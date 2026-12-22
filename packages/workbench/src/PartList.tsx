@@ -31,8 +31,8 @@ export default function PartList({
               )}
             >
               <span className={clsx("size-2 shrink-0 rounded-full", verdictDot(verdict))} />
-              <span className="mono-value truncate text-ink">{spokenName(part)}</span>
-              <span className="mono-caption ml-auto shrink-0 text-muted">{rev(part.revision)}</span>
+              <span className="text-label truncate text-ink">{spokenName(part)}</span>
+              <span className="text-caption ml-auto shrink-0 text-muted">{rev(part.revision)}</span>
             </button>
           </li>
         )

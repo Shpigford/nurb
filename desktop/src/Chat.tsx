@@ -190,7 +190,7 @@ function Turn({ who, n, text, goBack, fromLibrary, children }: { who: string; n?
       {context.menu}
       <div className="flex items-baseline justify-between gap-3">
         <span className="flex items-baseline gap-2">
-          <span className="mono-label text-muted">{who}</span>
+          <span className="text-label text-muted">{who}</span>
           {fromLibrary ? <span className="text-[11px] leading-[14px] text-faint">From library chat</span> : null}
         </span>
         <span className="flex items-baseline gap-3">
@@ -199,12 +199,12 @@ function Turn({ who, n, text, goBack, fromLibrary, children }: { who: string; n?
               type="button"
               title={GO_BACK_TITLE}
               onClick={goBack.onSelect}
-              className="mono-caption text-muted opacity-0 transition-opacity group-hover/turn:opacity-100 hover:text-ink focus-visible:opacity-100 focus-visible:outline-none focus-visible:text-ink"
+              className="text-caption text-muted opacity-0 transition-opacity group-hover/turn:opacity-100 hover:text-ink focus-visible:opacity-100 focus-visible:outline-none focus-visible:text-ink"
             >
               {goBack.label}
             </button>
           ) : null}
-          {n ? <span className="mono-caption text-faint [letter-spacing:0.1em]">{n}</span> : null}
+          {n ? <span className="text-caption text-faint">{n}</span> : null}
         </span>
       </div>
       {children}
@@ -243,7 +243,7 @@ function Attached({ projectId, names, thumbnails, readings }: { projectId?: stri
             className="size-20 rounded-[4px] border border-line object-cover"
           />
         ) : (
-          <span key={i} className="mono-id rounded-[3px] bg-raised px-1.5 py-0.5 text-muted">
+          <span key={i} className="text-caption rounded-[3px] bg-raised px-1.5 py-0.5 text-muted">
             {name}
           </span>
         );
@@ -269,7 +269,7 @@ function PartLink({ name, thumbnail, onOpen }: { name: string; thumbnail: string
       </div>
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="truncate text-[13px] font-medium text-ink">{name}</span>
-        <span className="mono-caption text-muted">Part in this project</span>
+        <span className="text-caption text-muted">Part in this project</span>
       </div>
       <Button size="sm" onClick={onOpen}>
         Open part
@@ -292,7 +292,7 @@ function SpotChip({ sentence, onRemove }: { sentence: string; onRemove?: () => v
         <button
           type="button"
           className="ml-0.5 grid size-4 place-items-center rounded-[3px] opacity-60 hover:opacity-100"
-          aria-label="remove spot"
+          aria-label="Remove spot"
           onClick={onRemove}
         >
           <Icon name="xmark" className="size-2.5" />
@@ -322,7 +322,7 @@ function QueuedRow({
   ].filter(Boolean);
   return (
     <li className="flex items-start gap-2">
-      <span className="mono-caption w-[46px] shrink-0 pt-px text-faint">{label}</span>
+      <span className="text-caption w-[46px] shrink-0 pt-px text-faint">{label}</span>
       <button
         type="button"
         title="edit before it sends"
@@ -335,7 +335,7 @@ function QueuedRow({
       <button
         type="button"
         className="grid size-4 shrink-0 place-items-center pt-0.5 text-faint hover:text-ink"
-        aria-label="remove queued message"
+        aria-label="Remove queued message"
         onClick={onRemove}
       >
         <Icon name="xmark" className="size-2.5" />
@@ -993,8 +993,8 @@ function Chat({
           keepOpen: true,
           trailing:
             option.loggedIn === false ? (
-              <span className="rounded-[2px] border border-line px-1 py-px font-mono text-[9px] leading-3 font-medium tracking-[0.1em] text-faint uppercase">
-                {option.id === "own" ? "set up" : "sign in"}
+              <span className="rounded-[2px] border border-line px-1 py-px text-caption font-medium text-faint">
+                {option.id === "own" ? "Set up" : "Sign in"}
               </span>
             ) : undefined,
           onSelect: () => {
@@ -1025,7 +1025,7 @@ function Chat({
             checked: option.value === row.value,
             keepOpen: true,
             trailing: study.hint(looking, row.category, option.value, viewedModel) ?? (short ? (
-              <span className="mono-caption text-faint">{option.description}</span>
+              <span className="text-caption text-faint">{option.description}</span>
             ) : undefined),
             title: short ? undefined : option.description,
             onSelect: () => pickFor(row.category, option.value),
@@ -1163,7 +1163,7 @@ function Chat({
   // A tool write owns its card's place in the transcript. Prose can link parts
   // the agent referred to without writing.
   const assembly = parts?.find((part) => part.id === chatId && part.assembly);
-  const chatLabel = !wholeProject ? "Conversation" : assembly ? "Assembly chat" : chatId === projectId ? "Project chat" : "Part chat";
+  const chatLabel = wholeProject && chatId === projectId ? "Project chat" : "Chat";
   const offered = (parts ?? []).filter((p) => p.name !== onStage);
   const cardsAt = new Map<number, string[]>();
   if (onOpenPart && offered.length > 0) {
@@ -1227,7 +1227,7 @@ function Chat({
       case "thought":
         return (
           <details key={index} className="group">
-            <summary className="mono-label chrome cursor-default list-none text-faint hover:text-muted">
+            <summary className="text-label chrome cursor-default list-none text-faint hover:text-muted">
               Thinking
             </summary>
             <div className="mt-1.5 text-[12.5px] leading-[18px] text-faint">{item.text}</div>
@@ -1261,9 +1261,13 @@ function Chat({
   const picker = (
         <Menu
           portal
-          label={config.length > 0 ? `${label} is set to ${summarize(config)}` : "switch agents"}
+          label={config.length > 0 ? `${label} is set to ${summarize(config)}` : "Switch agents"}
           disabled={!turn || busy || restoring}
-          triggerClassName="mono-caption h-[22px] max-w-[212px] gap-1.5 border border-line pr-1.5 pl-2 font-medium text-ink [letter-spacing:0.1em] hover:border-panel-edge disabled:opacity-40"
+          triggerClassName={clsx(
+            "text-caption h-[22px] gap-1.5 border border-line pr-1.5 pl-2 font-medium text-ink hover:border-panel-edge disabled:opacity-40",
+            // A longer title leaves less of a narrow panel to the picker.
+            !library && chatLabel === "Chat" ? "max-w-[212px]" : "max-w-[148px] min-[1360px]:max-w-[212px]",
+          )}
           trigger={() => (
             <>
               <span className="shrink-0">{label}</span>
@@ -1302,12 +1306,12 @@ function Chat({
         >
           <DropHint active={dropping} label="Drop a drawing, photo, scan, STEP file or logo here" />
           {queued.length > 0 && (
-            <ol className="flex flex-col gap-1.5 border-b border-line pb-2" aria-label="queued messages">
+            <ol className="flex flex-col gap-1.5 border-b border-line pb-2" aria-label="Queued messages">
               {queued.map((entry, at) => (
                 <QueuedRow
                   key={entry.id}
                   entry={entry}
-                  label={at === 0 ? "next" : "queued"}
+                  label={at === 0 ? "Next" : "Queued"}
                   onEdit={() => void editQueued(entry.id)}
                   onRemove={() => void invoke<TurnMessage | null>("turn_unqueue", { projectId, id: entry.id }).then((back) => {
                     if (back?.id === opening.current) opening.current = null;
@@ -1346,7 +1350,7 @@ function Chat({
                 ) : (
                   <span
                     key={path}
-                    className="mono-id inline-flex items-center gap-1 self-start rounded-[3px] bg-raised px-1.5 py-0.5 text-muted"
+                    className="text-caption inline-flex items-center gap-1 self-start rounded-[3px] bg-raised px-1.5 py-0.5 text-muted"
                   >
                     <span className="max-w-[140px] truncate">{basename(path)}</span>
                     <button
@@ -1398,23 +1402,23 @@ function Chat({
             <div className="flex min-w-0 items-center gap-0.5">
               {library ? null : <IconButton
                 icon="plus"
-                label="attach dimensioned drawings, photos, scans, logos or files"
+                label="Attach dimensioned drawings, photos, scans, logos or files"
                 className="size-6.5"
                 onClick={attach}
               />}
               {dictation.available !== "none" && (
                 <IconButton
                   icon="microphone"
-                  label={dictation.state === "off" ? "dictate a message" : "stop dictating"}
+                  label={dictation.state === "off" ? "Dictate a message" : "stop dictating"}
                   active={dictation.state !== "off"}
                   className="size-6.5"
                   onClick={dictation.toggle}
                 />
               )}
               {(dictation.state === "listening" || dictation.state === "preparing") && (
-                <p className="mono-caption ml-1.5 flex items-center gap-2 truncate text-muted">
+                <p className="text-caption ml-1.5 flex items-center gap-2 truncate text-muted">
                   <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-accent" aria-hidden="true" />
-                  {dictation.state === "preparing" ? "setting up dictation, first time only…" : "listening"}
+                  {dictation.state === "preparing" ? "Setting up dictation, first time only…" : "Listening"}
                 </p>
               )}
             </div>
@@ -1422,16 +1426,16 @@ function Chat({
               <div className="flex items-center gap-1.5">
                 {(!empty || spots.length > 0 || attachments.length > 0) && (
                   <Button type="submit" variant="ink" trailingIcon="arrow-up">
-                    queue
+                    Queue
                   </Button>
                 )}
                 <Button variant="accent" onClick={cancel}>
-                  {phase === "stopping" ? "stopping" : "stop"}
+                  {phase === "stopping" ? "Stopping" : "Stop"}
                 </Button>
               </div>
             ) : (
               <Button type="submit" variant="ink" trailingIcon="arrow-up">
-                {elsewhere ? "queue" : "send"}
+                {elsewhere ? "Queue" : "Send"}
               </Button>
             )}
           </div>
@@ -1466,7 +1470,7 @@ function Chat({
         )}
         {!said && !busy && !restoring && !wholeProject && !signedOut && pieces.length === 0 && (
           <div className="flex flex-col items-start gap-2">
-            <p className="mono-caption text-faint [letter-spacing:0.12em]">Try one</p>
+            <p className="text-caption text-faint">Try one</p>
             {(library ? LIBRARY_STARTERS : STARTERS).map((line) => (
               <button
                 key={line}
@@ -1520,11 +1524,11 @@ function Chat({
                   });
                 }}
               >
-                {copiedLogin ? "copied" : "copy command"}
+                {copiedLogin ? "Copied" : "Copy command"}
               </Button>
             ) : (
               <Button variant="accent" disabled={signingIn} onClick={signIn}>
-                {isOwn ? "set up" : signingIn ? "signing in…" : "sign in"}
+                {isOwn ? "Set up" : signingIn ? "Signing in…" : "Sign in"}
               </Button>
             )}
           </div>
@@ -1542,15 +1546,15 @@ function Chat({
           </Turn>
         )}
         {(restoring || (phase === "starting" && !status?.scanning)) && (
-          <p className="mono-caption text-muted">
-            {restoring ? "restoring conversation…" : `starting ${named}…`}
+          <p className="text-caption text-muted">
+            {restoring ? "Restoring conversation…" : `Starting ${named}…`}
           </p>
         )}
         {/* A first build can run ten minutes or more; a silent transcript
             reads as a hang, so the turn keeps a heartbeat on screen. Hidden
             while a dialog is up, since then it is the user's move. */}
         {status?.scanning ? <PixelStatus>Checking photos for hardware labels…</PixelStatus> : busy && phase !== "starting" && permissions.length === 0 && (
-          <p className="mono-caption flex items-center gap-2 text-muted">
+          <p className="text-caption flex items-center gap-2 text-muted">
             <span
               className="size-1.5 shrink-0 animate-pulse rounded-full bg-accent"
               aria-hidden="true"
@@ -1579,7 +1583,7 @@ function Chat({
                     });
                   }}
                 >
-                  {copiedLogin ? "copied" : "copy command"}
+                  {copiedLogin ? "Copied" : "Copy command"}
                 </Button>
                 <Button
                   onClick={() => {
@@ -1587,12 +1591,12 @@ function Chat({
                     void invoke("turn_signed_in", { projectId }).catch((e) => setNote(String(e)));
                   }}
                 >
-                  try again
+                  Try again
                 </Button>
               </div>
             ) : (
               <Button variant="accent" disabled={signingIn} onClick={signIn}>
-                {isOwn ? "set up" : signingIn ? "signing in…" : "sign in"}
+                {isOwn ? "Set up" : signingIn ? "Signing in…" : "Sign in"}
               </Button>
             )}
           </div>
@@ -1669,7 +1673,7 @@ function TestedPieces({
           <p className="text-[13px] leading-[18px] font-semibold text-ink">nurb has tested these</p>
           <p className="text-xs leading-4 text-muted">Press one to add it to your request.</p>
         </div>
-        <IconButton icon="xmark" label="hide these" className="size-6 shrink-0" onClick={onClose} />
+        <IconButton icon="xmark" label="Hide these" className="size-6 shrink-0" onClick={onClose} />
       </div>
       {pieces.map((item) => (
         <button

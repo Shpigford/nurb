@@ -104,7 +104,7 @@ export function ToolStepCard({ step, defaultOpen }: { step: ToolStep; defaultOpe
         <span aria-hidden="true" className={clsx("flex shrink-0 items-center", failed ? "text-fail" : "text-ink-soft")}>
           <Icon name={ICON_FOR[step.status]} />
         </span>
-        <span aria-hidden="true" className={clsx("mono-label shrink-0", failed ? "text-fail" : "text-muted")}>
+        <span aria-hidden="true" className={clsx("text-label shrink-0", failed ? "text-fail" : "text-muted")}>
           {step.verb.toUpperCase()}
         </span>
         <span aria-hidden="true" className="min-w-0 flex-1 truncate text-[13px] leading-[19px] text-ink-soft">
@@ -125,7 +125,7 @@ export function ToolStepCard({ step, defaultOpen }: { step: ToolStep; defaultOpe
         <span aria-hidden="true" className="absolute top-0 bottom-0 left-[13px] w-px bg-line-soft" />
         {input ? (
           <div className="flex flex-col gap-1">
-            <span className="mono-label text-muted">INPUT</span>
+            <span className="text-label text-muted">Input</span>
             <pre className="max-h-[216px] overflow-y-auto rounded-[6px] bg-raised px-2.5 py-2 font-mono text-[11.5px] leading-[17px] break-words whitespace-pre-wrap text-ink-soft">
               {input}
             </pre>
@@ -133,7 +133,7 @@ export function ToolStepCard({ step, defaultOpen }: { step: ToolStep; defaultOpe
         ) : null}
         {output ? (
           <div className="flex flex-col gap-1">
-            <span className="mono-label text-muted">OUTPUT</span>
+            <span className="text-label text-muted">Output</span>
             <pre className="max-h-[216px] overflow-y-auto rounded-[6px] bg-raised px-2.5 py-2 font-mono text-[11.5px] leading-[17px] break-words whitespace-pre-wrap text-ink-soft">
               {output}
             </pre>
@@ -188,7 +188,7 @@ function Group({ steps, defaultCollapsed }: { steps: ToolStep[]; defaultCollapse
         <span aria-hidden="true" className="flex shrink-0 items-center text-ink-soft">
           <Icon name="dots" />
         </span>
-        <span className="mono-label text-muted">{steps.length} STEPS</span>
+        <span className="text-label text-muted">{steps.length} steps</span>
         <span className="mono-value text-faint">
           <span aria-hidden="true">· </span>
           {elapsedLabel(total)}

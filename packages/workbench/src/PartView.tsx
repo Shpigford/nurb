@@ -15,6 +15,8 @@ import {
   Menu,
   ParamRail,
   ParamsPanel,
+  PartSize,
+  FoldChatContext,
   RailDisclosure,
   HardwareList,
   Stage,
@@ -23,6 +25,7 @@ import {
   StageNotice,
   StageSize,
   StageWorking,
+  WorkingFrame,
   VariantPicker,
   ViewerIsland,
   cue,
@@ -30,6 +33,7 @@ import {
   dirtyValues,
   dimensionSource,
   rev,
+  words,
   type BuildStats,
   type CameraState,
   type FeatureControl,
@@ -38,6 +42,7 @@ import {
   type MeasurePoints,
   type Param,
   type Params,
+  type Piece,
   type PinnedParam,
   type Section,
   type SharpEdge,
@@ -49,8 +54,9 @@ import { FitMeasurements } from "./FitMeasurements"
 import { EarlierChats } from "./Transcript"
 import ApproveBuild, { APPROVAL_CAPTION } from "./ApproveBuild"
 import { NextStepsContext, type OfferedStep } from "./nextSteps"
-import { MotionBar, usePlayback, useSweep } from "./MotionBar"
-import StageTools from "./StageTools"
+import { MotionControls, usePlayback, useSweep } from "./MotionBar"
+import PieceMenu from "./PieceMenu"
+import StageTools, { type Tool } from "./StageTools"
 import Starters from "./Starters"
 import {
   addArtwork,
@@ -122,6 +128,18 @@ const BOARDS = {
 const FIRST_BUILD_KEY = "nurb-first-build"
 const CONVERSATION_HIDDEN_KEY = "nurb.conversation-hidden"
 const LABELS_HIDDEN_KEY = "nurb.labels-hidden"
+// Folded until the person opens it: most changes are asked for in the chat.
+const SIZES_OPEN_KEY = "nurb.sizes-open"
+
+const TOOL_KEYS: Partial<Record<Tool, string>> = { measure: "m", section: "s", label: "l", point: "p" }
+
+interface Split {
+  part: string
+  pieces: Piece[]
+  apart: number
+  hidden: number[]
+}
+const WHOLE: Split = { part: "", pieces: [], apart: 0, hidden: [] }
 
 /** A parameter's name as the start of a line: snap_catch -> Snap catch. */
 const sentence = (name: string) => {
@@ -163,7 +181,7 @@ export function conversationHidden(): boolean {
   return readHidden(CONVERSATION_HIDDEN_KEY)
 }
 
-// A View menu choice that outlives a reload.
+// A choice that is off until it is made, and outlives a reload.
 function useHidden(key: string) {
   const [hidden, setHidden] = useState(() => readHidden(key))
   useEffect(() => saveHidden(key, hidden), [key, hidden])
@@ -257,6 +275,7 @@ export default function PartView({
   onAddToProject,
   header,
   chat,
+  chatReplies = 0,
   chatHidden: hostChatHidden,
   onChatHiddenChange,
   topInset,
@@ -313,6 +332,8 @@ export default function PartView({
   }
   /** The conversation column, 372 wide, left of the stage. Hiding it keeps it mounted. */
   chat?: ReactNode
+  /** How many replies the conversation holds, so a folded chat can say one came in. */
+  chatReplies?: number
   /** Controls part conversations only. Project chat is always visible. */
   chatHidden?: boolean
   onChatHiddenChange?: (hidden: boolean) => void
@@ -358,6 +379,7 @@ export default function PartView({
   const [hardwareHidden, setHardwareHidden] = useHidden(HARDWARE_HIDDEN_KEY)
   const [gridHidden, setGridHidden] = useHidden("nurb.grid-hidden")
   const [sizesHidden, setSizesHidden] = useHidden(SIZES_HIDDEN_KEY)
+  const [sizesOpen, setSizesOpen] = useHidden(SIZES_OPEN_KEY)
   const [highlight, setHighlight] = useState<number | null>(null)
   const [sharpShown, setSharpShown] = useState(false)
   // A refused rename, delete or label move says why for a few seconds, then gets out of the way.
@@ -415,6 +437,14 @@ export default function PartView({
     (inFolder ? null : activeParts.find((p) => !p.assembly) ?? activeParts[0] ?? parts[0] ?? null)
   shownId.current = part?.id ?? null
   const camera = view && view.part === part?.id ? view.camera : null
+  // What had been said when the chat was last open, for this conversation.
+  const read = useRef({ of: "", replies: 0 })
+  const conversationOf = part?.id ?? projectId ?? ""
+  if (!chatHidden || read.current.of !== conversationOf) read.current = { of: conversationOf, replies: chatReplies }
+  const unread = Math.max(0, chatReplies - read.current.replies)
+  // The stage between the panels, which the viewer runs on under.
+  const free = useRef<HTMLDivElement>(null)
+  const printCard = useRef<HTMLElement>(null)
   // Asked only once a part has a choice, since only a choice can be a font picker.
   const [fonts, setFonts] = useState<FontChoice[]>([])
   const hasChoice = Boolean(part?.params?.some((p) => p.kind === "choice"))
@@ -487,7 +517,7 @@ export default function PartView({
 
   // An earlier revision on stage in place of the current one. It is read-only: the
   // sliders, labels, exports and slicing all act on the part as it is now.
-  const openPrint = useRef<(compare?: boolean) => void>(null)
+  const openHistory = useRef<() => void>(null)
   const exportMenu = useRef<{ open: () => void }>(null)
   const history = useRevisionHistory(part, {
     enter: () => {
@@ -741,154 +771,75 @@ export default function PartView({
     [parts, part?.id, values, save]
   )
 
+  // What the bar is doing to the part. A build takes a moment, and so does a part's own state
+  // after a switch, so a tool the part cannot use right now waits without its controls.
+  const [tool, setTool] = useState<Tool | null>(null)
+  const measuring = tool === "measure"
+  const labelling = tool === "label"
   // One click on the part, then back to orbiting: pointing is a single question.
-  const [pointing, setPointing] = useState(false)
-  // Labelling is the same single click, which opens a name field on the spot.
-  const [labelling, setLabelling] = useState(false)
+  const pointing = tool === "point"
   // Hanging is one click too: the face that goes against the board, for the board chosen.
-  const [hanging, setHanging] = useState<keyof typeof BOARDS | null>(null)
-  // Cross-section cut plane: null when off, reset when switching parts so a cut never carries over.
+  const [board, setBoard] = useState<keyof typeof BOARDS>("skadis")
+  const hanging = tool === "hang"
+  // Where the section cut stands. Null when that tool is off.
   const [section, setSection] = useState<Section | null>(null)
-  // Point-to-point measurement mode: two clicks place a ruler on the part.
-  const [measuring, setMeasuring] = useState(false)
+  // Point-to-point measurement: two clicks place a ruler on the part.
   const [measurePoints, setMeasurePoints] = useState<MeasurePoints | null>(null)
-  // An assembly's pieces, as the viewer counts them, and how far they are pulled apart.
-  // Kept for one part: another starts assembled, and its viewer counts again.
-  const [split, setSplit] = useState({ part: "", pieces: 0, apart: 0 })
-  const { pieces, apart } = split.part === part?.id ? split : { pieces: 0, apart: 0 }
+  // An assembly's pieces, as the viewer finds them, how far they are pulled apart and which
+  // are hidden. Kept for one part: another starts whole, and its viewer looks again.
+  const [split, setSplit] = useState<Split>(WHOLE)
+  const { pieces, apart, hidden } = split.part === part?.id ? split : WHOLE
   const onPieces = useCallback(
-    (count: number) => setSplit((was) => ({ part: part?.id ?? "", pieces: count, apart: was.part === part?.id ? was.apart : 0 })),
+    (pieces: Piece[]) =>
+      setSplit((was) => {
+        if (was.part !== part?.id) return { ...WHOLE, part: part?.id ?? "", pieces }
+        // A number means the same piece only while the set is the same.
+        const same = was.pieces.length === pieces.length && was.pieces.every((p, i) => p.part === pieces[i].part)
+        return { ...was, pieces, hidden: same ? was.hidden : [] }
+      }),
     [part?.id]
   )
+  // The piece that was clicked, whose name and actions stand beside it.
+  const [chosen, setChosen] = useState<number | null>(null)
+  const pieceSet = pieces.map((p) => p.part).join("\n")
+  useEffect(() => setChosen(null), [part?.id, viewing?.id, tool, pieceSet])
+  // A problem marks a spot on the part, so showing one brings every piece back.
+  useEffect(() => {
+    if (highlight != null) setSplit((was) => (was.hidden.length ? { ...was, hidden: [] } : was))
+  }, [highlight])
   // The label being named or renamed: `was` is its saved name, missing for a new spot.
   const [draft, setDraft] = useState<{ point: PartLabel["point"]; was?: string; feature?: PartLabel["role"] } | null>(null)
   // A label waiting for its new spot: label mode, but the click moves it instead of naming one.
   const [moving, setMoving] = useState<string | null>(null)
-  const resetStageTools = useCallback(() => {
-    setPointing(false)
-    setLabelling(false)
-    setHanging(null)
-    setSection(null)
-    setMeasuring(false)
+  /** Turns a tool on in place of the one that was, or puts the part back as it was. */
+  const pickTool = useCallback((next: Tool | null) => {
+    setTool(next)
     setMeasurePoints(null)
     setDraft(null)
     setMoving(null)
+    setSection(next === "section" ? { axis: "z", t: 0.5 } : null)
+    setSplit((was) => ({ ...was, apart: next === "apart" ? 1 : 0 }))
+    // Naming a spot among hidden names would be naming it blind.
+    if (next === "label") setLabelsHidden(false)
   }, [])
+  const resetStageTools = useCallback(() => pickTool(null), [pickTool])
   useEffect(resetStageTools, [part?.id])
-  const toggleSection = () => setSection((was) => (was ? null : { axis: "z", t: 0.5 }))
-  // Picking a spot shows the whole part, but the cut keeps its side for when it comes back.
-  const picking = pointing || labelling || measuring || hanging !== null
-  const shownSection = useMemo(() => (section && picking ? { ...section, hidden: true } : section), [section, picking])
+  const picking = pointing || labelling || measuring || hanging
   // A measurement belongs to the geometry it was picked on, so clear it whenever a new build lands.
   useEffect(() => {
     setMeasurePoints(null)
     setDraft(null)
     setMoving(null)
-    setLabelling(false)
+    setTool((was) => (was === "label" ? null : was))
   }, [glbUrl])
   const labelRun = glbUrl ? new URLSearchParams(glbUrl.split("?")[1]).get("run") ?? undefined : undefined
-  const toggleLabelling = () => {
-    setPointing(false)
-    setHanging(null)
-    setMeasuring(false)
-    setMeasurePoints(null)
-    setDraft(null)
-    setMoving(null)
-    setLabelling((v) => !v)
-    // Labelling among hidden labels would mean naming spots blind.
-    setLabelsHidden(false)
-  }
-  const togglePointing = () => {
-    setLabelling(false)
-    setHanging(null)
-    setMeasuring(false)
-    setMeasurePoints(null)
-    setMoving(null)
-    setPointing((v) => !v)
-  }
-  const startHanging = (board: keyof typeof BOARDS) => {
-    setPointing(false)
-    setLabelling(false)
-    setMeasuring(false)
-    setMeasurePoints(null)
-    setDraft(null)
-    setMoving(null)
-    setHanging(board)
-  }
-  const toggleMeasuring = () => {
-    setPointing(false)
-    setHanging(null)
-    setLabelling(false)
-    setDraft(null)
-    setMoving(null)
-    setMeasuring((was) => {
-      if (was) setMeasurePoints(null)
-      return !was
-    })
-  }
   const onCopies = copiesOpen && !!part && !viewing
   // The stage's keys, shown beside the controls they press. Typing in a field
   // or a dialog never reaches them, and a key held with Cmd or Ctrl belongs to
   // the browser or the app, except Cmd+\, which hides the conversation.
   const tools = useRef<HTMLDivElement>(null)
   const copiesStage = useRef<HTMLDivElement>(null)
-  const keys = useRef<(event: KeyboardEvent) => void>(() => {})
-  keys.current = (event) => {
-    // The shell keeps this screen mounted under the library and lays settings
-    // over it; a stage whose tools are hidden or covered takes no keys.
-    // A revision that never built has no stage tools, so the banner stands in for them.
-    if (event.defaultPrevented || event.isComposing || !stageOnTop(viewing ? history.banner.current : onCopies ? copiesStage.current : tools.current)) return
-    const target = event.target
-    if (target instanceof Element && target.closest("input, textarea, select, [contenteditable=''], [contenteditable='true'], [role='dialog']")) return
-    const mod = event.metaKey || event.ctrlKey
-    if (mod && !event.altKey && !event.shiftKey && event.key === "\\" && chat) {
-      setChatHidden(!chatHidden)
-    } else if (mod || event.altKey || onCopies) {
-      // The rest are about the part, and the plate is on the stage.
-      return
-    } else if (history.comparing) {
-      if (event.key !== "Escape" || history.restoring) return
-      history.back()
-    } else if (viewing) {
-      // Labels and pointing are about the part as it is now, not the one on stage.
-      if ((event.key === "s" || event.key === "S") && glbUrl) {
-        toggleSection()
-      } else if ((event.key === "m" || event.key === "M") && glbUrl) {
-        toggleMeasuring()
-      } else if (event.key === "Escape" && measuring) {
-        setMeasuring(false)
-        setMeasurePoints(null)
-      } else if (event.key === "Escape" && section) {
-        // The cut closes first, the same as on the current part; the next Escape leaves the revision.
-        setSection(null)
-      } else if (event.key === "Escape") {
-        history.back()
-      } else return
-    } else if (event.key === "s" || event.key === "S") {
-      toggleSection()
-    } else if (event.key === "m" || event.key === "M") {
-      toggleMeasuring()
-    } else if (event.key === "l" || event.key === "L") {
-      toggleLabelling()
-    } else if ((event.key === "p" || event.key === "P") && onPointAt) {
-      togglePointing()
-    } else if (event.key === "Escape" && (labelling || pointing || measuring || hanging) && !draft) {
-      setHanging(null)
-      setLabelling(false)
-      setPointing(false)
-      setMeasuring(false)
-      setMeasurePoints(null)
-      setMoving(null)
-    } else if (event.key === "Escape" && section && !draft) {
-      setSection(null)
-    } else return
-    event.preventDefault()
-  }
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => keys.current(event)
-    window.addEventListener("keydown", onKey)
-    return () => window.removeEventListener("keydown", onKey)
-  }, [])
+  const emptyStage = useRef<HTMLDivElement>(null)
   const onPick = useCallback(
     ({ point, normal, on }: { point: [number, number, number]; normal: [number, number, number]; on: "part" | "object" }) => {
       if (measuring) {
@@ -898,13 +849,13 @@ export default function PartView({
       // A label names a place on the part; the object beside it is not the part.
       if ((labelling || hanging) && on === "object") return
       if (hanging) {
-        setHanging(null)
+        pickTool(null)
         setChatHidden(false)
-        onPointAt?.(joinSpots([spotText(point, normal, on)], BOARDS[hanging].ask))
+        onPointAt?.(joinSpots([spotText(point, normal, on)], BOARDS[board].ask))
         return
       }
       if (labelling) {
-        setLabelling(false)
+        setTool(null)
         if (moving && part) {
           setMoving(null)
           const role = part.labels?.find((label) => label.name === moving)?.role
@@ -922,11 +873,11 @@ export default function PartView({
         }
         return
       }
-      setPointing(false)
+      pickTool(null)
       setChatHidden(false)
       onPointAt?.(spotText(point, normal, on))
     },
-    [measuring, labelling, hanging, moving, part, build?.label_features, labelRun, onPointAt, setChatHidden]
+    [measuring, labelling, hanging, board, pickTool, moving, part, build?.label_features, labelRun, onPointAt, setChatHidden]
   )
   const partId = part?.id
   const anchors = useMemo<ViewerAnchor[]>(() => {
@@ -946,7 +897,7 @@ export default function PartView({
                     className="-translate-y-full -mt-2 flex flex-col gap-0.5 whitespace-nowrap rounded-[3px] border border-ink bg-ground px-2 py-1 shadow-sm"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="mono-label text-ink">{readout.distance} mm</span>
+                      <span className="text-label text-ink">{readout.distance} mm</span>
                       <div className="flex items-center gap-1">
                         {onPointAt && !viewing ? (
                           <button
@@ -956,7 +907,7 @@ export default function PartView({
                               onPointAt(measureText(a, b))
                             }}
                             title="Send this measurement to the chat"
-                            className="mono-caption rounded-[2px] border border-line px-1.5 py-0.5 text-ink-soft transition-colors hover:border-panel-edge hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+                            className="text-caption rounded-[2px] border border-line px-1.5 py-0.5 text-ink-soft transition-colors hover:border-panel-edge hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
                           >
                             Ask
                           </button>
@@ -972,7 +923,7 @@ export default function PartView({
                         </button>
                       </div>
                     </div>
-                    <span className="mono-caption text-ink-soft">
+                    <span className="text-caption text-ink-soft">
                       X {readout.dx} · Y {readout.dy} · Z {readout.dz}
                     </span>
                   </div>
@@ -983,7 +934,7 @@ export default function PartView({
         : []
     // A label marks the current surface; on an older shape it would mark nothing.
     if (!partId || viewing) return measureAnchor
-    const shown: ViewerAnchor[] = (labelsHidden ? [] : part?.labels ?? [])
+    const shown: ViewerAnchor[] = (labelsHidden || hidden.length > 0 ? [] : part?.labels ?? [])
       .filter((label) => label.name !== draft?.was)
       .map((label) => ({
         key: `label:${label.name}`,
@@ -1014,12 +965,8 @@ export default function PartView({
           was === undefined
             ? undefined
             : () => {
-                close()
-                setPointing(false)
-                setMeasuring(false)
-                setMeasurePoints(null)
+                pickTool("label")
                 setMoving(was)
-                setLabelling(true)
               }
         }
         onRemove={
@@ -1033,7 +980,7 @@ export default function PartView({
       />
     )
     return [...shown, { key: "label-draft", point: draft.point, keepVisible: true, node: editor }, ...measureAnchor]
-  }, [partId, part?.labels, labelRun, draft, labelsHidden, viewing, measurePoints, onPointAt, setChatHidden])
+  }, [partId, part?.labels, labelRun, draft, labelsHidden, hidden.length, viewing, measurePoints, onPointAt, setChatHidden])
 
   // Pass a stable slicer name to the desktop. Its native command resolves the
   // installed or user-configured executable, including Windows paths with spaces.
@@ -1163,11 +1110,75 @@ export default function PartView({
     (p) => (values[p.name] ?? p.default) === (part.overrides?.[p.name] ?? p.default)
   ) ? build.stats.bending : undefined
   const ready = currentBuild && !apart
-  const motion = currentBuild && !section && !part?.archived && build?.motion?.length ? build.motion : undefined
-  const playback = usePlayback(runId, apart ? undefined : motion)
+  const motion = currentBuild && !part?.archived && build?.motion?.length ? build.motion : undefined
+  // Taking hold of a piece that moves is the tool too, so the bar follows the hand.
+  const played = usePlayback(runId, tool === null || tool === "move" ? motion : undefined, tool === "move")
+  const playback = played && { ...played, seek: (...at: Parameters<typeof played.seek>) => {
+    if (at[2]) setTool("move")
+    played.seek(...at)
+  } }
   const sweep = useSweep(playback)
-  const canSeparate = pieces >= 2 && !viewing && !picking
-  const setApart = (apart: number) => setSplit({ ...split, apart })
+  const setApart = (apart: number) => setSplit((was) => ({ ...was, apart }))
+  // Every tool this part can use, in the order the bar shows them.
+  const usable: Tool[] = !glbUrl ? [] : viewing ? ["measure", "section"] : [
+    "measure",
+    "section",
+    ...(pieces.length >= 2 ? ["apart" as const] : []),
+    ...(motion ? ["move" as const] : []),
+    ...(onPointAt && pegboard.length > 0 ? ["hang" as const] : []),
+    "label",
+    ...(onPointAt ? ["point" as const] : []),
+  ]
+  const startTool = (next: Tool | null) => {
+    pickTool(next)
+    // Pressing Move shows what moves, once, and leaves it where it was.
+    if (next === "move") setTimeout(() => sweepNow.current(), 50)
+  }
+  const sweepNow = useRef(sweep)
+  sweepNow.current = sweep
+  const keys = useRef<(event: KeyboardEvent) => void>(() => {})
+  keys.current = (event) => {
+    // The shell keeps this screen mounted under the library and lays settings
+    // over it; a stage whose tools are hidden or covered takes no keys.
+    // A revision that never built has no stage tools, so the banner stands in for them.
+    if (event.defaultPrevented || event.isComposing || !stageOnTop(viewing ? history.banner.current : onCopies ? copiesStage.current : tools.current ?? emptyStage.current)) return
+    const target = event.target
+    // A slider takes keys too, and so does a list in the bar, but Escape there still ends the tool.
+    const leaving = event.key === "Escape" && target instanceof Element && (target.matches("input[type=range]") || (target.matches("select") && tools.current?.contains(target)))
+    if (!leaving && target instanceof Element && target.closest("input, textarea, select, [contenteditable=''], [contenteditable='true'], [role='dialog']")) return
+    const mod = event.metaKey || event.ctrlKey
+    if (mod && !event.altKey && !event.shiftKey && event.key === "\\" && chat) {
+      setChatHidden(!chatHidden)
+    } else if (mod || event.altKey || onCopies) {
+      // The rest are about the part, and the plate is on the stage.
+      return
+    } else if (history.comparing) {
+      if (event.key !== "Escape" || history.restoring) return
+      history.back()
+    } else if (viewing) {
+      // Labels and pointing are about the part as it is now, not the one on stage.
+      const wanted = usable.find((t) => TOOL_KEYS[t] === event.key.toLowerCase())
+      if (wanted) pickTool(tool === wanted ? null : wanted)
+      // The tool ends first, the same as on the current part; the next Escape leaves the revision.
+      else if (event.key === "Escape" && tool) pickTool(null)
+      else if (event.key === "Escape") history.back()
+      else return
+    } else if (event.key === "Escape" && clicked) {
+      setChosen(null)
+    } else if (event.key === "Escape" && tool && !draft) {
+      pickTool(null)
+    } else {
+      const wanted = usable.find((t) => TOOL_KEYS[t] === event.key.toLowerCase())
+      if (!wanted) return
+      pickTool(tool === wanted ? null : wanted)
+    }
+    event.preventDefault()
+  }
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => keys.current(event)
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [])
   const previewing = playback && playback.track.positions[playback.frame] !== playback.track.at
   // The rail's own button writes the same request in the chat, for the person to send.
   const fix = part?.archived ? undefined : part?.next_steps?.find((step) => step.id === "fix")?.say
@@ -1179,10 +1190,10 @@ export default function PartView({
     const run = {
       print_file: () => exportMenu.current?.open(),
       copies: canCopy(part) ? () => setCopiesOpen(true) : undefined,
-      pull_apart: pieces >= 2 ? () => { resetStageTools(); setApart(1) } : undefined,
-      motion: motion ? () => { resetStageTools(); setApart(0); setTimeout(sweep, 50) } : undefined,
+      pull_apart: pieces.length >= 2 ? () => startTool("apart") : undefined,
+      motion: motion ? () => startTool("move") : undefined,
       show_problem: at >= 0 ? () => setHighlight(at) : undefined,
-      history: () => openPrint.current?.(false),
+      history: () => openHistory.current?.(),
     }[step.id]
     return run ? [{ ...step, run }] : []
   })
@@ -1268,17 +1279,65 @@ export default function PartView({
       ? `${sentence(heldSize.name)} ${heldValue}${change ? " mm" : ""}`
       : null
 
-  // The bar that says who is working, or an assembly's parts, has the top of the stage.
-  const underTop = !!designer || (!!onSelectPart && !part?.archived && assemblyOf(part, activeParts).length > 0)
+
 
   const visibleFindings = useMemo(
     () => !markersHidden ? problems : highlight != null && problems[highlight] ? [problems[highlight]] : [],
     [markersHidden, problems, highlight]
   )
 
-  const heightMm = stats?.size_mm?.[2] ?? null
   // A build brought back from before took no time, so its first one says how long the next may take.
   const seconds = buildSeconds(build) || Number(build?.stats?.ms ?? 0) / 1000 || null
+
+  const foldChat = useMemo(() => (overview ? null : { fold: () => setChatHidden(true), keys: keyHint("⌘\\") }), [overview, setChatHidden])
+  // Folding the sizes takes the reason a part won't print out of sight, so the print card says it.
+  const trouble = viewing
+    ? null
+    : failedBuild
+      ? { text: build?.undo ? "These values don’t build" : "The part did not build", onShow: () => setSizesOpen(true) }
+      : problems.length > 0
+        ? {
+            text: `${problems.length} ${problems.length === 1 ? "problem" : "problems"} to fix`,
+            onShow: () => {
+              setSizesOpen(true)
+              setHighlight(0)
+            },
+          }
+        : buildError
+          ? { text: "That size didn’t rebuild", onShow: () => setSizesOpen(true) }
+          : null
+
+  const clicked = tool === null || tool === "apart" ? pieces.find((p) => p.index === chosen && !hidden.includes(p.index)) : undefined
+  const copies = clicked ? pieces.filter((p) => p.part === clicked.part) : []
+  const pieceMenu = clicked
+    ? {
+        index: clicked.index,
+        node: (
+          <PieceMenu
+            part={clicked.part}
+            at={copies.indexOf(clicked) + 1}
+            of={copies.length}
+            onChange={
+              ask
+                ? () => {
+                    setChosen(null)
+                    ask(`Change the ${clicked.part.replace(/_/g, " ")}: `)
+                  }
+                : undefined
+            }
+            onShowOnly={() => {
+              setChosen(null)
+              setSplit((was) => ({ ...was, hidden: was.pieces.filter((p) => p.index !== clicked.index).map((p) => p.index) }))
+            }}
+            onHide={() => {
+              setChosen(null)
+              setSplit((was) => ({ ...was, hidden: [...was.hidden, clicked.index] }))
+            }}
+            onOpen={() => onSelectPart?.(clicked.part)}
+          />
+        ),
+      }
+    : null
 
   const headerEl = (
     <FloatingHeader
@@ -1344,7 +1403,7 @@ export default function PartView({
               {/* The part is the unit, so it is what the header names. A part that has
                * no source yet wears its container's placeholder name until it has one. */}
               <HeaderStack
-                label={folderBoard ? (plateOpen ? "VIEW" : "PROJECT") : "PART"}
+                label={folderBoard ? (plateOpen ? "View" : "Project") : "Part"}
                 value={
                   folderBoard && project ? (
                     plateOpen ? "Print plate" : project.name
@@ -1394,7 +1453,7 @@ export default function PartView({
           {part && part.revision_id && !noDesign ? (
             <HistoryMenu
               key={part.id + ":" + part.revision_id + ":" + part.build?.id}
-              ref={openPrint}
+              ref={openHistory}
               partId={part.id}
               canComparePrint={part.can_compare_print}
               onAsk={part.archived || viewing ? undefined : ask}
@@ -1426,8 +1485,8 @@ export default function PartView({
                   }
                 >
                   <Icon name="folder" />
-                  <span className="mono-label max-sm:sr-only">In {project.name}</span>
-                  <span className="mono-caption text-faint max-sm:hidden">
+                  <span className="text-label max-sm:sr-only">In {project.name}</span>
+                  <span className="text-caption text-faint max-sm:hidden">
                     · {parts.length} {parts.length === 1 ? "part" : "parts"}
                   </span>
                   {partAdded ? (
@@ -1456,7 +1515,7 @@ export default function PartView({
               className="chrome flex h-[50px] items-center gap-2 border-l border-line px-3.5 text-muted transition-colors hover:text-ink"
             >
               <Icon name="folder" />
-              <span className="mono-label">Add to project</span>
+              <span className="text-label">Add to project</span>
             </button>
           ) : null}
           {folderBoard && !libraryOpen && earlierChats ? <EarlierChats key={projectId} messages={earlierChats} /> : null}
@@ -1469,9 +1528,26 @@ export default function PartView({
   return (
     <Stage className={viewing && !history.comparing ? "max-md:[&>div:last-child]:flex-col max-md:[&_aside]:max-h-[35%] max-md:[&_aside]:w-full" : "max-md:[&>div:last-child]:overflow-x-auto"} header={headerEl} topInset={topInset} dragRegion={dragRegion}>
       {chat ? (
-        <div hidden={chatHidden} className={chatHidden ? undefined : viewing ? "hidden lg:contents" : "contents"}>
-          <NextStepsContext value={nextSteps}>{chat}</NextStepsContext>
-        </div>
+        <>
+          <div hidden={chatHidden} className={chatHidden ? undefined : viewing ? "hidden lg:contents" : "contents"}>
+            <FoldChatContext.Provider value={foldChat}>
+              <NextStepsContext value={nextSteps}>{chat}</NextStepsContext>
+            </FoldChatContext.Provider>
+          </div>
+          {chatHidden && !history.comparing ? (
+            <button
+              type="button"
+              aria-expanded={false}
+              title={`Show the chat (${keyHint("⌘\\")})`}
+              onClick={() => setChatHidden(false)}
+              className="panel chrome absolute top-0 left-0 z-20 flex h-10 items-center gap-2.5 px-3.5 text-ink transition-colors hover:bg-raised focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+            >
+              <Icon name="chat" className="text-ink-soft" />
+              <span className="text-label font-semibold">Chat</span>
+              {unread ? <span className="text-label text-accent-ink">{unread} new</span> : null}
+            </button>
+          ) : null}
+        </>
       ) : null}
 
       {part && viewing && history.comparing ? (
@@ -1544,12 +1620,18 @@ export default function PartView({
       <StageColumn className={viewing ? undefined : "max-md:min-w-64"}>
         {/* The column is the package's; the geometry on it is what the tests read. */}
         <div
+          ref={free}
           data-testid="stage"
           data-glb-url={glbUrl ?? ""}
           className="relative flex min-h-0 min-w-0 flex-1 flex-col"
         >
         {glbUrl || drawing ? (
+          // The whole window, under the header and the panels, so a panel that folds away
+          // uncovers the part instead of resizing it.
+          <div className="fixed inset-0 z-0">
           <ViewerIsland
+            free={free}
+            corner={printCard}
             key={viewing?.id ?? part?.id}
             glbUrl={glbUrl && absolute(glbUrl)}
             sketch={sketch}
@@ -1563,6 +1645,8 @@ export default function PartView({
             onFeature={(feature) => {
               select(feature && (!("diameter" in feature) || feature.editable) ? { scope, feature } : null)
               if (feature) setSize({ owner, focus: feature.param, reveal: { param: feature.param } })
+              // Its size is only in the panel, so the panel opens to show it.
+              if (feature && "diameter" in feature && !feature.editable) setSizesOpen(true)
             }}
             instantSwap={!viewing && !!part && Object.keys(part.overrides ?? {}).length > 0}
             highlight={markersHidden && highlight != null ? 0 : highlight}
@@ -1571,13 +1655,13 @@ export default function PartView({
             // With one marker shown, its index in the viewer is 0, not its index in the rail.
             onHighlight={markersHidden ? (index) => index == null && setHighlight(null) : setHighlight}
             onPick={pointing || labelling || measuring || hanging ? onPick : null}
-            // A piece is a part of its own, and clicking it opens that part.
-            onPiece={onSelectPart && !viewing ? onSelectPart : null}
+            onPiece={onSelectPart && !viewing && !picking && (tool === null || tool === "apart") ? (piece) => setChosen(piece?.index ?? null) : null}
+            piece={pieceMenu}
+            hiddenPieces={viewing ? undefined : hidden}
             onPieces={onPieces}
-            // Spots and labels are where the pieces sit assembled, so marking one puts them
-            // back, and a past revision shows assembled, with no slider to pull it apart.
-            explode={picking || viewing ? 0 : apart}
-            section={shownSection}
+            // A past revision shows assembled, with no slider to pull it apart.
+            explode={viewing ? 0 : apart}
+            section={section}
             playback={playback}
             anchors={previewing ? [] : anchors}
             sizes={previewing ? [] : sizes}
@@ -1592,10 +1676,11 @@ export default function PartView({
             onCamera={viewing ? undefined : onCamera}
             // The model on screen is the one before the change until the new one lands. With the
             // change drawn over it, it already reads as that, and fading would hide both.
-            className={`min-h-0 flex-1 transition-opacity duration-300 ${rebuilding && !change ? "opacity-45" : ""}`}
+            className={`transition-opacity duration-300 ${rebuilding && !change ? "opacity-45" : ""}`}
           />
+          </div>
         ) : (
-          <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4">
+          <div ref={emptyStage} className="flex min-h-0 flex-1 flex-col items-center justify-center-safe gap-4 overflow-y-auto">
             <EmptyProject
               compact={offerStarters}
               title={
@@ -1643,10 +1728,10 @@ export default function PartView({
                   : checkingSizes
                     ? "The part is saved. It appears here when the check finishes."
                     : failedBuild
-                    ? "The rail says what went wrong. Change a value or ask for a fix, and it rebuilds."
+                    ? "The Sizes panel says what went wrong. Change a size or ask for a fix, and it rebuilds."
                     : project?.needs_approval
                     ? APPROVAL_CAPTION
-                    : "Build it once and it appears here. Dragging a parameter rebuilds it from then on."
+                    : "Build it once and it appears here. Changing a size rebuilds it from then on."
               }
             />
             {offerStarters ? <Starters onPick={pickStarter} /> : null}
@@ -1673,77 +1758,124 @@ export default function PartView({
                 >
                   {building ? "Building…" : `Build ${spokenName(part)}`}
                 </Button>
-                {buildError ? <p className="mono-caption max-w-sm text-center text-fail">{buildError}</p> : null}
+                {buildError ? <p className="text-caption max-w-sm text-center text-fail">{buildError}</p> : null}
               </>
             ) : null}
           </div>
         )}
-        {glbUrl && motion && (
-          <MotionBar key={runId} playback={playback} apart={apart} setApart={canSeparate ? setApart : undefined} />
-        )}
         {glbUrl ? (
           <StageTools
+            beside={!sizesOpen}
             ref={tools}
             viewItems={[
-              ...(chat
-                ? [{ label: "Conversation", checkbox: true, checked: !chatHidden, keepOpen: true, trailing: <Shortcut keys={"⌘\\"} />, onSelect: () => setChatHidden(!chatHidden) }]
-                : []),
               { label: "Floor grid", checkbox: true, checked: !gridHidden, keepOpen: true, onSelect: () => setGridHidden((v) => !v) },
               { label: "Spot labels", checkbox: true, checked: !labelsHidden, keepOpen: true, onSelect: () => setLabelsHidden((v) => !v) },
               { label: "Problem markers", checkbox: true, checked: !markersHidden, keepOpen: true, onSelect: () => setMarkersHidden((v) => !v) },
               { label: "Stand-in objects", checkbox: true, checked: !sceneryHidden, keepOpen: true, onSelect: () => setSceneryHidden((v) => !v) },
               { label: "Size handles", checkbox: true, checked: !sizesHidden, keepOpen: true, onSelect: () => setSizesHidden((v) => !v) },
               { label: "Hardware", checkbox: true, checked: !hardwareHidden, keepOpen: true, onSelect: () => setHardwareHidden((v) => !v) },
-              { label: "Section cut", checkbox: true, checked: section !== null, trailing: <Shortcut keys="S" />, onSelect: toggleSection },
             ]}
-            section={picking ? null : section}
+            tools={usable}
+            tool={tool}
+            onTool={startTool}
+            section={section}
             setSection={setSection}
-            apart={canSeparate && !motion ? apart : null}
+            apart={apart}
             setApart={setApart}
-            measuring={measuring}
-            measureCount={measurePoints?.length ?? 0}
-            toggleMeasuring={toggleMeasuring}
-            labelling={labelling}
+            measured={{
+              spots: measurePoints?.length ?? 0,
+              distance: measurePoints?.length === 2 ? `${measureReadout(...measurePoints).distance} mm` : undefined,
+            }}
+            onMeasureAgain={() => setMeasurePoints(null)}
             moving={moving}
-            toggleLabelling={viewing ? undefined : toggleLabelling}
-            boards={onPointAt && !viewing ? (Object.keys(BOARDS) as (keyof typeof BOARDS)[]).map((board) => ({
-              label: BOARDS[board].label,
-              onSelect: () => startHanging(board),
-            })) : []}
-            stopHanging={hanging ? () => setHanging(null) : undefined}
-            pointing={pointing}
-            togglePointing={onPointAt && !viewing ? togglePointing : undefined}
+            boards={(Object.keys(BOARDS) as (keyof typeof BOARDS)[]).map((next) => ({
+              label: BOARDS[next].label,
+              onSelect: () => {
+                setBoard(next)
+                pickTool("hang")
+              },
+            }))}
+            motion={playback ? <MotionControls playback={playback} /> : null}
           />
         ) : null}
-        {onSelectPart && !part?.archived ? (
-          <AssemblyStrip
-            group={assemblyOf(part, activeParts)}
-            selected={part}
-            onSelect={onSelectPart}
-            onInstructions={runInstructions}
-          />
-        ) : null}
-        {part?.archived && !viewing ? (
-          <div
-            role="status"
-            aria-label="Archived part"
-            className="panel chrome absolute inset-x-0 top-4 z-20 mx-auto flex w-fit max-w-[calc(100%-2rem)] items-center gap-3 rounded-[6px] py-1.5 pr-1.5 pl-3"
-          >
-            <span className="flex min-w-[140px] flex-col">
-              <span className="mono-label whitespace-nowrap text-ink">Archived</span>
-              <span className="mono-caption truncate text-muted">
-                {inFolder ? "Hidden from this project and its print plate" : "Hidden from your library"}
-              </span>
-            </span>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => void archivePart(part.id, false).catch(stageFail)}
-            >
-              Unarchive
-            </Button>
+        {glbUrl && hidden.length > 0 && !viewing ? (
+          <div className="pointer-events-none absolute inset-x-0 bottom-16 z-10 flex">
+            <span className="min-w-24 flex-1" />
+            <div role="status" className="panel chrome pointer-events-auto flex h-9 max-w-full items-center gap-[9px] rounded-[8px] pr-1 pl-3">
+              <Icon name="eye-slash" className="text-ink-soft" />
+              <span className="text-label min-w-0 truncate font-normal text-ink-soft">{hiddenNote(pieces, hidden)}</span>
+              <button
+                type="button"
+                onClick={() => setSplit((was) => ({ ...was, hidden: [] }))}
+                className="text-label h-[26px] shrink-0 rounded-[4px] bg-raised px-2.5 font-semibold text-ink transition-colors hover:bg-line focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+              >
+                Show all
+              </button>
+            </div>
+            <span className={`flex-1 ${!sizesOpen ? "min-w-[260px]" : ""}`} />
           </div>
         ) : null}
+        <WorkingFrame on={!!designer && !!part && !viewing} />
+        {/* Everything that says something at the top of the stage, one under the other, so none can cover another. */}
+        <div className={`pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-col items-center gap-2 *:pointer-events-auto ${chat && chatHidden ? "pl-36" : ""} ${!sizesOpen ? "pr-36" : ""}`}>
+          {onSelectPart && !part?.archived && !viewing ? (
+            <AssemblyStrip
+              group={assemblyOf(part, activeParts)}
+              selected={part}
+              onSelect={onSelectPart}
+              onInstructions={runInstructions}
+            />
+          ) : null}
+          {part?.archived && !viewing ? (
+            <div role="status" aria-label="Archived part" className="panel chrome flex max-w-full items-center gap-3 rounded-[8px] py-1.5 pr-1.5 pl-3.5">
+              <span className="flex min-w-[140px] flex-col">
+                <span className="text-label whitespace-nowrap text-ink">Archived</span>
+                <span className="text-caption truncate text-muted">
+                  {inFolder ? "Hidden from this project and its print plate" : "Hidden from your library"}
+                </span>
+              </span>
+              <Button variant="outline" size="sm" onClick={() => void archivePart(part.id, false).catch(stageFail)}>
+                Unarchive
+              </Button>
+            </div>
+          ) : null}
+          {viewing && part ? (
+            <RevisionBanner
+              ref={history.banner}
+              view={viewing}
+              current={part.revision ?? 0}
+              restoring={history.restoring}
+              error={history.error}
+              onBack={history.back}
+              onCompare={history.compare}
+              onRestore={() => void history.restore()}
+            />
+          ) : null}
+          {part && !viewing ? (
+            <StageWorking
+              key={`working:${part.id}`}
+              who={designer}
+              doing={doing}
+              // A turn that left no shape has asked something, and the chat has it.
+              finished={turnEnded === "finished" && !!glbUrl}
+              onStop={onStopDesigner}
+            />
+          ) : null}
+          <StageBuilding
+            open={!viewing && !heldLabel && ((rebuilding && !!glbUrl) || checking || checkingSizes)}
+            expected={rebuilding ? seconds : null}
+            label={checkingSizes ? "Still checking sizes" : checking && !rebuilding ? "Checking for problems" : undefined}
+          />
+          {heldLabel ? <StageSize hint={change ? undefined : "Let go to see the new shape"}>{heldLabel}</StageSize> : null}
+          {stageError ? <StageNotice>{stageError}</StageNotice> : null}
+          {failedBuild && !drawing ? (
+            <StageNotice>
+              {build?.undo
+                ? "Showing the last shape that built"
+                : `${build?.shown_revision != null && build.shown_revision !== part?.revision ? `Showing ${rev(build.shown_revision).toLowerCase()} · ` : ""}${rev(part?.revision ?? 0)} did not build`}
+            </StageNotice>
+          ) : null}
+        </div>
         {drawing ? (
           <p className="pointer-events-none absolute inset-x-6 bottom-8 z-10 text-center text-[14px] leading-[20px] text-balance text-on-stage-muted">
             {!sketch
@@ -1752,47 +1884,6 @@ export default function PartView({
                 ? "Rough sketch. Send a message in the chat to carry on."
                 : "Rough sketch. Sizes and details come with the real part."}
           </p>
-        ) : null}
-        {part && !viewing ? (
-          <StageWorking
-            key={`working:${part.id}`}
-            who={designer}
-            doing={doing}
-            // A turn that left no shape has asked something, and the chat has it.
-            finished={turnEnded === "finished" && !!glbUrl}
-            onStop={onStopDesigner}
-          />
-        ) : null}
-        <StageBuilding
-          low={underTop}
-          open={!viewing && !heldLabel && ((rebuilding && !!glbUrl) || checking || checkingSizes)}
-          expected={rebuilding ? seconds : null}
-          label={checkingSizes ? "Still checking sizes" : checking && !rebuilding ? "Checking for problems" : undefined}
-        />
-        {heldLabel ? (
-          <StageSize low={underTop} hint={change ? undefined : "Let go to see the new shape"}>
-            {heldLabel}
-          </StageSize>
-        ) : null}
-        {viewing && part ? (
-          <RevisionBanner
-            ref={history.banner}
-            view={viewing}
-            current={part.revision ?? 0}
-            restoring={history.restoring}
-            error={history.error}
-            onBack={history.back}
-            onCompare={history.compare}
-            onRestore={() => void history.restore()}
-          />
-        ) : null}
-        {stageError ? <StageNotice low={!!designer}>{stageError}</StageNotice> : null}
-        {failedBuild && !drawing ? (
-          <StageNotice low={!!designer}>
-            {build?.undo
-              ? "Showing the last shape that built"
-              : `${build?.shown_revision != null && build.shown_revision !== part?.revision ? `Showing ${rev(build.shown_revision)} · ` : ""}${rev(part?.revision ?? 0)} did not build`}
-          </StageNotice>
         ) : null}
         </div>
       </StageColumn>
@@ -1806,6 +1897,11 @@ export default function PartView({
         <div hidden={onCopies} className={onCopies ? undefined : "contents"}>
         <ParamRail
           count={viewing ? viewing.params.length : (part?.params?.length ?? 0)}
+          unsaved={viewing ? 0 : Object.keys(dirtyValues(draggable, values)).length}
+          folded={!sizesOpen}
+          printRef={printCard}
+          onFold={(folded) => setSizesOpen(!folded)}
+          problem={trouble}
           variantPicker={
             viewing || variants.length === 0 ? undefined : (
               <VariantPicker
@@ -1866,7 +1962,6 @@ export default function PartView({
                 onChange={onParamsChange}
                 onHold={onHold}
                 onApply={onApply}
-                building={rebuilding}
                 stats={stats}
                 measurements={project?.measurements}
                 nozzle={project?.printer ? Number(project.printer.nozzle) : undefined}
@@ -1883,14 +1978,6 @@ export default function PartView({
                   setPreferred({ part: part.id, name })
                   setNote(warning ?? `Saved ${name}. Pick it at the top of this panel any time.`)
                 }}
-                onChooseJoint={
-                  onPointAt
-                    ? () => {
-                        setChatHidden(false)
-                        onPointAt(CHOOSE_JOINT)
-                      }
-                    : undefined
-                }
                 onSuggestColors={
                   onPointAt
                     ? (hasColors) => {
@@ -1903,13 +1990,7 @@ export default function PartView({
             </>
             )
           }
-          readouts={{
-            // A price is the current part's; the older shape was never sliced.
-            grams: !viewing && sliceStatus?.state === "succeeded" ? (sliceStatus.grams ?? null) : null,
-            seconds: !viewing && sliceStatus?.state === "succeeded" ? (sliceStatus.seconds ?? null) : null,
-            heightMm,
-          }}
-          disclosures={
+          notes={
             <>
               {polished ? (
                 <SharpEdges
@@ -1929,8 +2010,8 @@ export default function PartView({
 
               {hardware.length > 0 ? (
                 <RailDisclosure
-                  label="HARDWARE"
-                  summary={`${hardwareCount(hardware)} ${hardwareCount(hardware) === 1 ? "PIECE" : "PIECES"}`}
+                  label="Hardware"
+                  summary={`${hardwareCount(hardware)} ${hardwareCount(hardware) === 1 ? "piece" : "pieces"}`}
                   open={hardwareOpen}
                   onToggle={() => setHardwareOpen((v) => !v)}
                 >
@@ -1938,13 +2019,9 @@ export default function PartView({
                 </RailDisclosure>
               ) : null}
 
-              {assemblyOf(part, activeParts).length === 0 && (hardware.length > 0 || stats?.joint) ? (
-                <InstructionsRow key={`instructions-${part.id}`} onInstructions={() => runInstructions(part.name)} />
-              ) : null}
-
               {channels.length > 0 ? (
                 <RailDisclosure
-                  label="CABLE CHANNEL"
+                  label="Cable channel"
                   summary={channelSize(channels)}
                   open={channelOpen}
                   onToggle={() => setChannelOpen((v) => !v)}
@@ -1955,7 +2032,7 @@ export default function PartView({
 
               {snaps.length > 0 ? (
                 <RailDisclosure
-                  label="SNAPS"
+                  label="Snaps"
                   summary={`${snaps.length} · ${snaps[0].material}`}
                   open={snapsOpen}
                   onToggle={() => setSnapsOpen((v) => !v)}
@@ -1966,7 +2043,7 @@ export default function PartView({
 
               {springs.length > 0 ? (
                 <RailDisclosure
-                  label="SPRINGS"
+                  label="Springs"
                   summary={`${springs.length} · ${springs[0].material}`}
                   open={springsOpen}
                   onToggle={() => setSpringsOpen((v) => !v)}
@@ -1977,7 +2054,7 @@ export default function PartView({
 
               {pegboard.length > 0 ? (
                 <RailDisclosure
-                  label="PEGBOARD"
+                  label="Pegboard"
                   summary={`${pegboard.reduce((n, row) => n + row.active.length, 0)} · ${[...new Set(pegboard.map((row) => row.board))].join(", ")}`}
                   open={pegboardOpen}
                   onToggle={() => setPegboardOpen((v) => !v)}
@@ -1986,16 +2063,23 @@ export default function PartView({
                 </RailDisclosure>
               ) : null}
 
+            </>
+          }
+          print={
+            <>
+              <PartSize stats={stats} building={rebuilding} onChooseJoint={onPointAt && !viewing && !part.params.some((p) => p.name === "joint") ? () => ask?.(CHOOSE_JOINT) : undefined} />
               {/* Hidden, not unmounted: the row prices the current run when it mounts,
                * and coming back from an old revision is not a reason to slice again. */}
               <div hidden={!!viewing} className={viewing ? undefined : "contents"}>
               <RailDisclosure
-                label="SLICE"
+                label="Slice"
                 summary={
-                  (project?.printers ?? []).length === 0
-                    ? "NO PRINTER"
+                  sliceStatus?.state === "succeeded" && priceOf(sliceStatus)
+                    ? priceOf(sliceStatus)
+                    : (project?.printers ?? []).length === 0
+                    ? "No printer"
                     : printSettings.length > 0
-                      ? `${printSettings.length} ${printSettings.length === 1 ? "SETTING" : "SETTINGS"}`
+                      ? `${printSettings.length} ${printSettings.length === 1 ? "setting" : "settings"}`
                       : undefined
                 }
                 open={sliceOpen}
@@ -2008,7 +2092,7 @@ export default function PartView({
                   {printSettings.length > 0 ? (
                     // What the part asked for with print_settings, which the 3MF carries to the slicer.
                     <div className="mb-2 flex flex-col gap-0.5">
-                      <span className="mono-caption text-muted">This part's slicer settings</span>
+                      <span className="text-caption text-muted">This part's slicer settings</span>
                       {printSettings.map((line) => (
                         <span key={line} className="text-[13px] leading-[18px] text-ink-soft">
                           {line}
@@ -2037,15 +2121,25 @@ export default function PartView({
                       archived={part.archived}
                     />
                   ) : (
-                    <p className="mono-caption text-muted">Build the part first.</p>
+                    <p className="text-caption text-muted">Build the part first.</p>
                   )}
                 </div>
               </RailDisclosure>
               </div>
-            </>
-          }
-          actions={
-            <div className="flex w-full flex-col gap-3">
+              {!viewing && assemblyOf(part, activeParts).length === 0 && (hardware.length > 0 || stats?.joint) ? (
+                <InstructionsRow key={`instructions-${part.id}`} onInstructions={() => runInstructions(part.name)} />
+              ) : null}
+              {!viewing && canCopy(part) ? (
+                <button
+                  type="button"
+                  onClick={() => setCopiesOpen(true)}
+                  className="chrome flex h-[34px] w-full items-center gap-2 border-t border-line-soft px-3.5 text-left text-ink-soft transition-colors hover:bg-raised hover:text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+                >
+                  <span className="text-label font-normal">Print several copies</span>
+                  <Icon name="chevron-right" className="ml-auto text-muted" />
+                </button>
+              ) : null}
+              <div className="flex flex-col gap-3 border-t border-line-soft px-3 py-2.5 empty:hidden">
               {part && project && !viewing && !part.archived ? (
                 <AssemblyHint siblings={redrawnSiblings(part, activeParts, project.shared ?? [], findings)} onAsk={ask} />
               ) : null}
@@ -2062,6 +2156,10 @@ export default function PartView({
                   scanned={scannedNames(build?.stats)}
                 />
               ) : null}
+              </div>
+            </>
+          }
+          actions={
             <div className="flex w-full gap-2">
               {viewing ? (
                 <Button variant="accent" size="md" className="flex-1" disabled={history.restoring} onClick={() => void history.restore()}>
@@ -2073,15 +2171,12 @@ export default function PartView({
                   key={`export-${part.id}`}
                   partId={part.id}
                   export={runExport}
-                  onComparePrint={part.can_compare_print && part.revision_id && !noDesign ? () => openPrint.current?.() : undefined}
                   status={sliceStatus}
-                  onCopies={canCopy(part) ? () => setCopiesOpen(true) : undefined}
                   revision={part.revision ?? 0}
                   runId={runId}
                   openIn={slicer ? { name: slicer.name, open: openInSlicer } : null}
                 />
               ) : null}
-            </div>
             </div>
           }
         />
@@ -2129,10 +2224,21 @@ function sharedLine(shared: { name: string; used_by: string[] }[]): string | und
   return `${files} · ${parts} ${shared.length === 1 ? "it" : "them"}`
 }
 
-/** A key hint at the end of a menu row. */
-function Shortcut({ keys }: { keys: string }) {
-  const label = /Mac/i.test(navigator.platform) ? keys : keys.replace(/⌘/g, "Ctrl+")
-  return <kbd aria-hidden="true" className="mono-caption text-faint">{label}</kbd>
+/** A shortcut as this computer writes it. */
+const keyHint = (keys: string) => (/Mac/i.test(navigator.platform) ? keys : keys.replace(/⌘/g, "Ctrl+"))
+
+/** What is not on the stage, for the line that brings it back. */
+function hiddenNote(pieces: Piece[], hidden: number[]): string {
+  const left = pieces.filter((p) => !hidden.includes(p.index))
+  if (left.length === 1 && hidden.length > 1) return `Showing only ${words(left[0].part).toLowerCase()}`
+  return `${hidden.length} ${hidden.length === 1 ? "piece" : "pieces"} hidden`
+}
+
+/** The slicer's weight and time, as the slice row says them. */
+function priceOf(status: ExportStatus): string {
+  const minutes = Math.round((status.seconds ?? 0) / 60)
+  const time = minutes >= 60 ? `${Math.floor(minutes / 60)} h ${minutes % 60} min` : minutes ? `${minutes} min` : null
+  return [status.grams ? `${Math.round(status.grams)} g` : null, time].filter(Boolean).join(" · ")
 }
 
 /** Whether these stage tools are shown and nothing covers them. */

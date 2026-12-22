@@ -97,7 +97,7 @@ export default function FitTest({
         <button
           type="button"
           onClick={() => onSelectPart(parent.name)}
-          className="mono-caption flex items-center gap-1 self-start text-muted transition-colors hover:text-ink"
+          className="text-caption flex items-center gap-1 self-start text-muted transition-colors hover:text-ink"
         >
           <Icon name="chevron-left" />
           Back to {title(parent)}
@@ -213,7 +213,7 @@ export function Card({ icon, heading, children }: { icon: "ruler" | "warning" | 
   return (
     <div className="flex flex-col overflow-hidden rounded-[6px] border border-line">
       <div className="chrome flex h-[30px] items-center border-b border-line-soft bg-raised px-3">
-        <span className="mono-label flex items-center gap-2 text-ink">
+        <span className="text-label flex items-center gap-2 text-ink">
           <Icon name={icon} />
           {heading}
         </span>

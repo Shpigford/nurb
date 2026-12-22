@@ -1,13 +1,15 @@
-import { useEffect } from "react"
+import { useEffect, type ReactNode } from "react"
 import { fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
+import { ChatPanel } from "@nurb/ui"
 import PartView from "./PartView"
+import type { PegboardRow } from "./api"
 import { part, project } from "./fixtures"
 
-const seen = vi.hoisted(() => ({ pieces: 0 }))
+const seen = vi.hoisted(() => ({ pieces: [] as { part: string; index: number }[] }))
 
-// A viewer that counts the pieces it was given, hands a click on one back, and shows how
-// far apart they are.
+// A viewer that finds the pieces it was given, hands a click on one back, and shows how far
+// apart they are, which are hidden and what stands beside the one that was clicked.
 vi.mock("@nurb/ui", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@nurb/ui")>()
   return {
@@ -16,91 +18,160 @@ vi.mock("@nurb/ui", async (importOriginal) => {
       onPiece,
       onPieces,
       explode,
+      hiddenPieces,
+      piece,
     }: {
-      onPiece?: ((part: string) => void) | null
-      onPieces?: (count: number) => void
+      onPiece?: ((piece: { part: string; index: number } | null) => void) | null
+      onPieces?: (pieces: { part: string; index: number }[]) => void
       explode?: number
+      hiddenPieces?: readonly number[]
+      piece?: { index: number; node: ReactNode } | null
     }) => {
-      useEffect(() => onPieces?.(seen.pieces), [onPieces])
+      useEffect(() => onPieces?.(seen.pieces), [onPieces, seen.pieces])
       return (
-        <div data-testid="viewer" data-explode={explode ?? 0}>
-          <button onClick={() => onPiece?.("peg")}>Click the peg</button>
+        <div data-testid="viewer" data-explode={explode ?? 0} data-hidden={hiddenPieces?.join(",")}>
+          <button onClick={() => onPiece?.({ part: "peg", index: 2 })}>Click the peg</button>
+          <button onClick={() => onPiece?.(null)}>Click the bed</button>
+          {piece?.node}
         </div>
       )
     },
   }
 })
 
+const HOOKS: PegboardRow = { board: "SKÅDIS", kind: "hook", facing: "back", face: [0, 0, 40, 40], pitch: [40, 40], active: [[20, 20]], available: [[20, 20]] }
 const chart = { ...part("chore_chart", "/glb/chart.glb"), id: "part-chart", uses: ["board", "peg"] }
 const board = { ...part("board", "/glb/board.glb"), id: "part-board", assembly: "chore_chart" }
 const peg = { ...part("peg", "/glb/peg.glb"), id: "part-peg", assembly: "chore_chart" }
 const home = project("p1", "Chores", [chart, board, peg])
 
 beforeEach(() => {
-  seen.pieces = 0
+  seen.pieces = []
   vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} })
   vi.stubGlobal("fetch", async () => new Response("{}", { status: 404 }))
 })
 afterEach(() => vi.unstubAllGlobals())
 
-it("opens the part a clicked piece is", () => {
-  seen.pieces = 2
+const three = [{ part: "board", index: 0 }, { part: "peg", index: 1 }, { part: "peg", index: 2 }]
+const viewer = () => screen.getByTestId("viewer").dataset
+const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }))
+
+it("names a clicked piece and opens it as a part only when asked", () => {
+  seen.pieces = three
   const onSelectPart = vi.fn()
   render(<PartView project={home} partName="chore_chart" onSelectPart={onSelectPart} />)
-  fireEvent.click(screen.getByRole("button", { name: "Click the peg" }))
+  press("Click the peg")
+  expect(onSelectPart).not.toHaveBeenCalled()
+  expect(screen.getByRole("group", { name: "Peg actions" })).toHaveTextContent("Peg2 of 2")
+  // Nobody to ask, so nothing offers to.
+  expect(screen.queryByRole("button", { name: "Change" })).toBeNull()
+  press("Open this part")
   expect(onSelectPart).toHaveBeenCalledWith("peg")
 })
 
-it("pulls the pieces apart from a slider, which only an assembly the viewer can split gets", () => {
-  seen.pieces = 2
+it("puts the actions away on Escape and on a click somewhere else", () => {
+  seen.pieces = three
+  render(<PartView project={home} partName="chore_chart" onSelectPart={() => {}} />)
+  press("Click the peg")
+  fireEvent.keyDown(window, { key: "Escape" })
+  expect(screen.queryByRole("group", { name: "Peg actions" })).toBeNull()
+  press("Click the peg")
+  press("Click the bed")
+  expect(screen.queryByRole("group", { name: "Peg actions" })).toBeNull()
+})
+
+it("leaves a tool on the first Escape, though a piece was clicked in it", () => {
+  seen.pieces = three
+  render(<PartView project={home} partName="chore_chart" onSelectPart={() => {}} />)
+  press("Section")
+  press("Click the peg")
+  fireEvent.keyDown(window, { key: "Escape" })
+  expect(screen.queryByRole("slider", { name: "Section position" })).toBeNull()
+  expect(screen.queryByRole("group", { name: "Peg actions" })).toBeNull()
+})
+
+it("lets go of a clicked piece when a rebuild changes which pieces there are", () => {
+  seen.pieces = three
+  const view = render(<PartView project={home} partName="chore_chart" onSelectPart={() => {}} />)
+  press("Click the peg")
+  seen.pieces = [{ part: "board", index: 0 }, { part: "board", index: 1 }, { part: "peg", index: 2 }]
+  view.rerender(<PartView project={{ ...home }} partName="chore_chart" onSelectPart={() => {}} />)
+  expect(screen.queryByRole("group", { name: "Peg actions" })).toBeNull()
+})
+
+it("hides a piece, or everything else, and brings them all back", () => {
+  seen.pieces = three
+  render(<PartView project={home} partName="chore_chart" onSelectPart={() => {}} />)
+  press("Click the peg")
+  press("Hide")
+  expect(viewer().hidden).toBe("2")
+  expect(screen.queryByRole("group", { name: "Peg actions" })).toBeNull()
+  expect(screen.getByText("1 piece hidden")).toBeVisible()
+  press("Show all")
+  expect(viewer().hidden).toBe("")
+  expect(screen.queryByRole("button", { name: "Show all" })).toBeNull()
+
+  press("Click the peg")
+  press("Show only this")
+  expect(viewer().hidden).toBe("0,1")
+  expect(screen.getByText("Showing only peg")).toBeVisible()
+})
+
+it("starts a message about the piece, with the chat open to finish it in", () => {
+  seen.pieces = three
+  const ask = vi.fn()
+  render(<PartView project={home} partName="chore_chart" onSelectPart={() => {}} onPointAt={ask} chat={<ChatPanel strip={{ label: "Chat" }} composer={null}><p>Conversation text</p></ChatPanel>} />)
+  fireEvent.click(screen.getByRole("button", { name: /^Fold the chat/ }))
+  press("Click the peg")
+  press("Change")
+  expect(ask).toHaveBeenCalledWith("Change the peg: ")
+  expect(screen.getByText("Conversation text")).toBeVisible()
+})
+
+it("pulls the pieces apart, which only an assembly the viewer can split offers", () => {
+  seen.pieces = three
   const { unmount } = render(<PartView project={home} partName="chore_chart" onSelectPart={() => {}} />)
+  press("Pull apart")
+  expect(viewer().explode).toBe("1")
   fireEvent.change(screen.getByRole("slider", { name: "Pull apart" }), { target: { value: "0.6" } })
-  expect(screen.getByTestId("viewer").dataset.explode).toBe("0.6")
+  expect(viewer().explode).toBe("0.6")
+  press("Done")
+  expect(viewer().explode).toBe("0")
   unmount()
 
   // Built before pieces had names, the viewer finds none, so there is nothing to pull.
-  seen.pieces = 0
+  seen.pieces = []
   render(<PartView project={home} partName="chore_chart" onSelectPart={() => {}} />)
-  expect(screen.queryByRole("slider", { name: "Pull apart" })).toBeNull()
+  expect(screen.queryByRole("button", { name: "Pull apart" })).toBeNull()
 })
 
-it("keeps every tool in one row and restores the assembly sliders after picking", () => {
-  seen.pieces = 2
+it("swaps the bar for a tool's own controls, one tool at a time", () => {
+  seen.pieces = three
   render(<PartView project={home} partName="chore_chart" onPointAt={() => {}} />)
-  fireEvent.change(screen.getByRole("slider", { name: "Pull apart" }), { target: { value: "0.6" } })
+  const names = () => Array.from(screen.getByRole("group", { name: "Part tools" }).querySelectorAll("button")).map((b) => b.textContent)
+  expect(names()).toEqual(["View", "Measure", "Section", "Pull apart", "Label", "Point"])
+  press("Pull apart")
+  expect(screen.queryByRole("group", { name: "Part tools" })).toBeNull()
+  // A key starts another tool, and the pieces go back together first.
   fireEvent.keyDown(window, { key: "s" })
-  const row = screen.getByRole("group", { name: "Part tools" })
-  expect(row).toHaveClass("flex")
-  expect(row).not.toHaveClass("flex-wrap")
-  for (const name of ["View", "Measure", "Label a spot", "Hang on a board", "Point at the part"]) {
-    expect(row).toContainElement(screen.getByRole("button", { name }))
-  }
-  expect(row).not.toContainElement(screen.getByRole("slider", { name: "Section position" }))
-  const measure = screen.getByRole("button", { name: "Measure" })
-  fireEvent.click(measure)
-  expect(measure).toHaveAttribute("aria-pressed", "true")
-  expect(row).not.toContainElement(screen.getByText("Click first spot"))
-  expect(screen.getByTestId("viewer").dataset.explode).toBe("0")
-  expect(screen.queryByRole("slider", { name: "Pull apart" })).toBeNull()
-  expect(screen.queryByRole("slider", { name: "Section position" })).toBeNull()
-  fireEvent.click(measure)
-  expect(screen.getByRole("slider", { name: "Pull apart" })).toHaveValue("0.6")
+  expect(viewer().explode).toBe("0")
   expect(screen.getByRole("slider", { name: "Section position" })).toBeInTheDocument()
-  expect(screen.getByTestId("viewer").dataset.explode).toBe("0.6")
-  fireEvent.click(screen.getByRole("button", { name: "View" }))
-  expect(screen.getByRole("menu")).toHaveClass("left-0")
+  expect(screen.queryByRole("slider", { name: "Pull apart" })).toBeNull()
+  fireEvent.keyDown(screen.getByRole("slider", { name: "Section position" }), { key: "Escape" })
+  expect(names()).toContain("Pull apart")
 })
 
-it("keeps the board tool available to cancel a face pick", () => {
+it("offers a board only to a part that hangs on one", () => {
   const ask = vi.fn()
-  render(<PartView project={home} partName="chore_chart" onPointAt={ask} />)
-  const board = () => screen.getByRole("button", { name: "Hang on a board" })
-  fireEvent.click(board())
+  const { rerender } = render(<PartView project={home} partName="chore_chart" onPointAt={ask} />)
+  expect(screen.queryByRole("button", { name: "Hang on a board" })).toBeNull()
+
+  const hook = { ...chart, build: { ...chart.build!, stats: { ...chart.build!.stats, pegboard: [HOOKS] } } }
+  rerender(<PartView project={{ ...home, parts: [hook, board, peg] }} partName="chore_chart" onPointAt={ask} />)
+  press("Hang on a board")
   fireEvent.click(screen.getByRole("menuitem", { name: "Multiboard wall" }))
-  expect(board()).toHaveAttribute("aria-pressed", "true")
   expect(screen.getByText("Click the face that goes on the board")).toBeVisible()
-  fireEvent.click(board())
-  expect(screen.queryByText("Click the face that goes on the board")).toBeNull()
-  expect(board()).toHaveAttribute("aria-haspopup", "menu")
+  press("Done")
+  expect(screen.getByRole("button", { name: "Hang on a board" })).toHaveAttribute("aria-haspopup", "menu")
   expect(ask).not.toHaveBeenCalled()
 })

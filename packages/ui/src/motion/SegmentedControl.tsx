@@ -90,7 +90,7 @@ export default function SegmentedControl({
             e.preventDefault()
           }}
           className={clsx(
-            "mono-label relative flex h-6 items-center justify-center rounded-[3px] px-2.5 whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
+            "text-label relative flex h-6 items-center justify-center rounded-[3px] px-2.5 whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
             i === index ? "text-ink" : "text-muted hover:text-ink-soft",
           )}
         >

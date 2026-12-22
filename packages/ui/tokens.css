@@ -154,52 +154,35 @@
   box-shadow: var(--shadow-panel);
 }
 
-/* Mono ALL-CAPS label: 10px / 500 / 0.14em. The default voice of every strip. */
-@utility mono-label {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  line-height: 12px;
+/* Label: 13px / 500. The name of a control, a panel or a row. Sentence case. */
+@utility text-label {
+  font-size: 13px;
+  line-height: 18px;
   font-weight: 500;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
 }
 
-/* Mono caption: 10px / 400 / 0.09em. Secondary lines, timestamps, dims.
+/* Caption: 12px / 400. Secondary lines, timestamps, dims.
    Tabular figures because the elapsed counters live here and must not jitter. */
-@utility mono-caption {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  line-height: 12px;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
+@utility text-caption {
+  font-size: 12px;
+  line-height: 16px;
   font-variant-numeric: tabular-nums;
 }
 
-/* Mono value: 11px / 500 readouts. */
+/* Mono value: 12px / 500. Numbers only, so a column of them lines up. */
 @utility mono-value {
   font-family: var(--font-mono);
-  font-size: 11px;
-  line-height: 14px;
+  font-size: 12px;
+  line-height: 16px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
 
-/* Mono identifier: 10.5px part names, file names, tab labels. */
-@utility mono-id {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  line-height: 14px;
-  letter-spacing: 0.04em;
-}
-
-/* Filled button label. The design's buttons are mono caps at 10.5 / 0.13em. */
+/* Button label: 13px / 600. */
 @utility btn-label {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  line-height: 14px;
-  font-weight: 500;
-  letter-spacing: 0.13em;
-  text-transform: uppercase;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
 }
 
 /* Chat prose: 12.5 / 18. Transcripts run long, so this sits under the 13.5 body size. */

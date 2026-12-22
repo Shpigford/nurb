@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react"
 import { Icon, motionUnit, type MotionTrack, type Playback } from "@nurb/ui"
-import { Slider } from "./StageTools"
 
 // A position belongs only to this displayed run. Leaving the assembled
 // view drops it, even if the next build fails and keeps the previous GLB.
-export function usePlayback(run: string | null, tracks?: MotionTrack[]): Playback | undefined {
+// `on` is false while nothing is being moved, which puts the pieces back where they were built.
+export function usePlayback(run: string | null, tracks?: MotionTrack[], on = true): Playback | undefined {
   const [position, set] = useState<{ run: string; index: number; frame: number; dragged: boolean }>()
-  if (position && (!tracks || position.run !== run)) set(undefined)
+  if (position && (!on || !tracks || position.run !== run)) set(undefined)
   if (!run || !tracks?.length) return
   const current = position?.run === run ? position : undefined
   const track = tracks[current?.index ?? 0]
@@ -57,34 +57,10 @@ export function useSweep(playback?: Playback): () => void {
 }
 
 const label = (t: MotionTrack) => t.name.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase())
-const button = "rounded px-2 py-1 font-medium focus-visible:outline-2 focus-visible:outline-accent pointer-coarse:min-h-11"
+const button = "text-label shrink-0 rounded-[4px] px-2 py-1 focus-visible:outline-2 focus-visible:outline-accent pointer-coarse:min-h-11"
 
-interface Props {
-  playback?: Playback
-  apart?: number
-  setApart?: (value: number) => void
-}
-
-export function MotionBar({ playback, apart, setApart }: Props) {
-  return (
-    <div role="group" aria-label="Preview motion" className="panel absolute right-2 bottom-18 left-[max(7rem,50%-12.5rem)] z-10 max-w-[25rem] rounded-[6px] px-3 py-2 text-[13px] text-ink">
-      {playback ? <Position playback={playback} /> : (
-        <div className="flex flex-wrap items-center justify-between gap-1">
-          <span>Reassemble to preview motion.</span>
-          <button type="button" className={button + " bg-raised hover:bg-line"} onClick={() => setApart?.(0)}>Reassemble</button>
-        </div>
-      )}
-      {setApart && (
-        <label className="mt-2 flex items-center gap-3 border-t border-line pt-2 text-ink-soft">
-          <span className="btn-label">Pull apart</span>
-          <Slider label="Pull apart" value={apart ?? 0} onChange={setApart} />
-        </label>
-      )}
-    </div>
-  )
-}
-
-function Position({ playback }: { playback: Playback }) {
+/** The motion's controls in the bar: what moves, how far, and whether it moves freely there. */
+export function MotionControls({ playback }: { playback: Playback }) {
   const { tracks, track, frame, seek } = playback
   const { positions, states, at } = track
   const [draft, edit] = useState<string>()
@@ -102,7 +78,7 @@ function Position({ playback }: { playback: Playback }) {
     contact: "Joint or stop contact",
     touch: "Parts touch here",
     near: "May rub here",
-    joint: "Moves freely here",
+    joint: "Moves freely",
     clear: "Clear here",
   }[state]
   function commit() {
@@ -116,55 +92,46 @@ function Position({ playback }: { playback: Playback }) {
 
   return (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-x-2 text-ink-soft">
-        <span className="btn-label">Preview motion</span>
-        {!playback.dragged && <span className="text-xs">{unit === "°" ? "Drag sideways to turn" : "Drag along the slide"}</span>}
+      {tracks.length > 1 ? (
+        <select aria-label="Moving piece" className="text-label max-w-28 truncate bg-ground font-semibold text-ink pointer-coarse:min-h-11" value={tracks.indexOf(track)}
+          onChange={(e) => {
+            const next = tracks[Number(e.target.value)]
+            seek(next, next.positions.indexOf(next.at))
+          }}>
+          {tracks.map((t, i) => <option key={i} value={i}>{label(t)}</option>)}
+        </select>
+      ) : <span className="text-label max-w-28 shrink-0 truncate font-semibold text-ink" title={label(track)}>{label(track)}</span>}
+      <div className="relative flex w-32 min-w-14 shrink items-center">
+        <input ref={slider} type="range" min={0} max={last} value={frame} aria-label={label(track) + " preview"}
+          aria-valuetext={value + suffix} onChange={(e) => seek(track, e.target.valueAsNumber)}
+          className="param-slider w-full pointer-coarse:min-h-11" style={{ "--pct": frame / (last || 1) } as CSSProperties} />
+        <span aria-hidden="true" className="pointer-events-none absolute inset-x-[6px] top-[calc(50%+5px)]">
+          <span className="absolute h-1.5 w-0.5 -translate-x-1/2 rounded bg-ink-soft" style={{ left: built / (last || 1) * 100 + "%" }} />
+        </span>
       </div>
-      <div className="my-1 flex items-center gap-2">
-        {tracks.length > 1 ? (
-          <select aria-label="Moving piece" className="max-w-24 truncate bg-ground pointer-coarse:min-h-11" value={tracks.indexOf(track)}
-            onChange={(e) => {
-              const next = tracks[Number(e.target.value)]
-              seek(next, next.positions.indexOf(next.at))
-            }}>
-            {tracks.map((t, i) => <option key={i} value={i}>{label(t)}</option>)}
-          </select>
-        ) : <span className="max-w-24 truncate font-medium" title={label(track)}>{label(track)}</span>}
-        <div className="relative flex min-w-10 flex-1 items-center">
-          <input ref={slider} type="range" min={0} max={last} value={frame} aria-label={label(track) + " preview"}
-            aria-valuetext={value + suffix} onChange={(e) => seek(track, e.target.valueAsNumber)}
-            className="param-slider w-full pointer-coarse:min-h-11" style={{ "--pct": frame / (last || 1) } as CSSProperties} />
-          <span aria-hidden="true" className="pointer-events-none absolute inset-x-[6px] top-[calc(50%+5px)]">
-            <span className="absolute h-1.5 w-0.5 -translate-x-1/2 rounded bg-ink-soft" style={{ left: built / (last || 1) * 100 + "%" }} />
-          </span>
-        </div>
-        <label className="flex items-center gap-1 rounded bg-raised pr-1.5 tabular-nums focus-within:outline-2 focus-within:outline-accent">
-          <input type="text" inputMode="decimal" aria-label={label(track) + " position in " + (unit === "°" ? "degrees" : "millimetres")} title="Snaps to the nearest checked position"
-            className="w-16 bg-transparent py-1 text-right outline-none pointer-coarse:min-h-11 pointer-coarse:text-base"
-            value={draft ?? value} onChange={(e) => edit(e.target.value)} onBlur={commit}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") e.currentTarget.blur()
-              if (e.key === "Escape") edit(undefined)
-            }} />{unit}
-        </label>
-        <button type="button" className={button + " shrink-0 hover:bg-raised disabled:text-muted"} disabled={frame === built}
-          onClick={() => { seek(track, built); slider.current?.focus() }}>Back to {at}{suffix}</button>
-      </div>
-      <div className="flex flex-wrap items-center justify-between gap-1">
-        <div role="status" className="flex items-center gap-1 font-medium">
-          <span className={jam ? "text-fail" : clear ? "text-pass" : "text-warn"}>
-            <Icon name={jam ? "xmark" : clear ? "check" : "warning"} />
-          </span>
-          {status}
-        </div>
-        {states.map((s, i) => s === "overlap" && i !== frame && (
-          <button key={i} type="button" className={button + " border border-line bg-raised hover:bg-line"}
-            onClick={() => { seek(track, i); slider.current?.focus() }}>
-            First overlap · {Number(positions[i].toPrecision(10))}{suffix}
-          </button>
-        ))}
-      </div>
-      {clear && <p className="text-xs text-ink-soft">Checked at {positions.length} positions. A jam can fall between them.</p>}
+      <label className="mono-value flex shrink-0 items-center gap-0.5 rounded-[4px] text-ink focus-within:bg-raised">
+        <input type="text" inputMode="decimal" aria-label={label(track) + " position in " + (unit === "°" ? "degrees" : "millimetres")} title="Type a position. It goes to the nearest one that was checked."
+          className="w-9 bg-transparent py-1 text-right outline-none pointer-coarse:min-h-11 pointer-coarse:text-base"
+          value={draft ?? value} onChange={(e) => edit(e.target.value)} onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") e.currentTarget.blur()
+            if (e.key === "Escape") edit(undefined)
+          }} />{unit}
+      </label>
+      <span
+        role="status"
+        title={clear ? `Checked at ${positions.length} positions. A jam can fall between them.` : undefined}
+        className="text-label flex min-w-0 items-center gap-[7px] font-normal text-ink-soft"
+      >
+        <Icon name={jam ? "xmark" : clear ? "check" : "warning"} className={jam ? "text-fail" : clear ? "text-pass" : "text-warn"} />
+        <span className="truncate">{status}</span>
+      </span>
+      {states.map((s, i) => s === "overlap" && i !== frame && (
+        <button key={i} type="button" className={button + " border border-line text-ink hover:bg-raised"}
+          onClick={() => { seek(track, i); slider.current?.focus() }}>
+          Jam at {Number(positions[i].toPrecision(10))}{suffix}
+        </button>
+      ))}
     </>
   )
 }

@@ -77,7 +77,7 @@ export default function AssemblyStrip({
   }, [selectedId, group.length])
   if (group.length < 2) return null
   const [top, ...pieces] = group
-  const tile = (part: Part, caption?: string) => {
+  const tile = (part: Part) => {
     const url = part.build?.thumbnail_url ? absolute(part.build.thumbnail_url) : null
     const on = part.id === selected?.id
     return (
@@ -87,33 +87,26 @@ export default function AssemblyStrip({
         aria-pressed={on}
         onClick={() => onSelect(part.name)}
         className={clsx(
-          "flex shrink-0 items-center gap-2 rounded-[4px] py-1 pr-2.5 pl-1 text-left transition-colors",
+          "flex shrink-0 items-center gap-2 rounded-[5px] py-1 pr-2.5 pl-1 text-left transition-colors",
           "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
-          on ? "bg-accent-wash" : "hover:bg-raised"
+          on ? "bg-raised" : "hover:bg-raised"
         )}
       >
-        <span className="flex h-[34px] w-11 shrink-0 items-center justify-center overflow-hidden rounded-[3px] bg-raised">
-          {url ? <img src={dark ? `${url}&theme=dark` : url} alt="" className="size-full object-contain p-0.5" /> : null}
+        <span className="flex h-[27px] w-9 shrink-0 items-center justify-center">
+          {url ? <img src={dark ? `${url}&theme=dark` : url} alt="" className="size-full object-contain" /> : null}
         </span>
-        <span className="flex min-w-0 flex-col">
-          <span className={clsx("truncate text-[13px] leading-4 font-medium", on ? "text-ink" : "text-ink-soft")}>
-            {named(part)}
-          </span>
-          {caption ? <span className="mono-caption text-muted">{caption}</span> : null}
-        </span>
+        <span className={clsx("text-label truncate", on ? "font-semibold text-ink" : "text-ink-soft")}>{named(part)}</span>
       </button>
     )
   }
   return (
-    // Centred by auto margins, not left-1/2: a box pinned at the middle may only
-    // grow into the right half, which hid the last parts once the strip grew.
-    <nav
+        <nav
       aria-label={`Parts of ${named(top)}`}
-      className="panel absolute inset-x-0 top-4 z-10 mx-auto flex w-fit max-w-[calc(100%-2rem)] items-stretch gap-1 rounded-[6px] p-1"
+      className="panel chrome flex h-11 max-w-full shrink-0 items-center gap-0.5 px-1"
     >
       {/* The assembly stays put; only its parts scroll when they do not fit. */}
-      {tile(top, `Assembly · ${pieces.length} ${pieces.length === 1 ? "part" : "parts"}`)}
-      <span aria-hidden="true" className="my-1 w-px shrink-0 bg-line" />
+      {tile(top)}
+      <span aria-hidden="true" className="h-7 w-px shrink-0 bg-line" />
       <div
         ref={row}
         onScroll={measure}
@@ -124,14 +117,14 @@ export default function AssemblyStrip({
         style={{
           maskImage: `linear-gradient(to right, ${more.left ? "transparent" : "black"}, black 32px, black calc(100% - 32px), ${more.right ? "transparent" : "black"})`,
         }}
-        className="flex min-w-0 items-stretch gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        className="flex min-w-0 items-stretch gap-0.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
         {pieces.map((part) => tile(part))}
       </div>
       {/* Instructions are about the whole set, so they sit on the strip that names it. */}
       {onInstructions ? (
         <>
-          <span aria-hidden="true" className="my-1 w-px shrink-0 bg-line" />
+          <span aria-hidden="true" className="h-7 w-px shrink-0 bg-line" />
           <button
             type="button"
             title="Download step-by-step assembly instructions as a PDF"
@@ -144,13 +137,10 @@ export default function AssemblyStrip({
                 .catch(() => {})
                 .finally(() => setDrawing(false))
             }}
-            className="flex shrink-0 items-center gap-2 rounded-[4px] px-2.5 text-left text-ink-soft transition-colors hover:bg-raised hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent disabled:cursor-progress disabled:hover:bg-transparent"
+            className="flex shrink-0 items-center h-9 gap-2 rounded-[5px] px-2.5 text-left text-ink-soft transition-colors hover:bg-raised hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent disabled:cursor-progress disabled:hover:bg-transparent"
           >
             <Icon name={drawing ? "loader" : "file"} className={drawing ? "text-accent motion-safe:animate-spin" : undefined} />
-            <span className="flex flex-col">
-              <span className="text-[13px] leading-4 font-medium">Instructions</span>
-              <span className="mono-caption text-muted">{drawing ? "Drawing pages..." : "Step-by-step PDF"}</span>
-            </span>
+            <span className="text-label">{drawing ? "Drawing pages…" : "Instructions"}</span>
           </button>
         </>
       ) : null}

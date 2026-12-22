@@ -229,7 +229,7 @@ export default function PlateView({
                     {(multi || status) && size ? (
                       <header className="flex items-center justify-center gap-2 px-2 pt-2 pb-1 text-on-stage">
                         <strong className="truncate text-sm font-medium" title={printerName(mid)}>{printerName(mid)}</strong>
-                        <span className="mono-caption shrink-0 text-on-stage-muted">{size[0]} × {size[1]} mm</span>
+                        <span className="text-caption shrink-0 text-on-stage-muted">{size[0]} × {size[1]} mm</span>
                       </header>
                     ) : null}
                     {status ? (
@@ -252,7 +252,7 @@ export default function PlateView({
                         {group.map((_, i) => (
                           <button key={i} type="button" role="tab" aria-selected={i === current}
                             onClick={() => setShown({ ...shown, [mid]: i })}
-                            className={clsx("mono-label shrink-0 rounded-[3px] px-3 py-1.5", i === current ? "bg-ink text-ground" : "text-ink-soft hover:bg-raised")}>
+                            className={clsx("text-label shrink-0 rounded-[3px] px-3 py-1.5", i === current ? "bg-ink text-ground" : "text-ink-soft hover:bg-raised")}>
                             Plate {i + 1}
                           </button>
                         ))}
@@ -284,7 +284,7 @@ export default function PlateView({
           )}
           <div className={clsx("z-10 flex justify-center", groups.size > 1 ? "shrink-0" : "absolute inset-x-4 bottom-4")}>
             {error ? (
-              <p role="alert" className="panel mono-caption px-3 py-2 text-fail">{error}</p>
+              <p role="alert" className="panel text-caption px-3 py-2 text-fail">{error}</p>
             ) : hanging > 0 && bed ? (
               <div role="status" className="panel flex flex-wrap items-center gap-3 border-fail! bg-fail-wash px-3 py-2">
                 <span className="text-fail"><Icon name="warning" /></span>
@@ -299,7 +299,7 @@ export default function PlateView({
                 </Button>
               </div>
             ) : layout?.split && overflow ? (
-              <p className="panel mono-caption px-3 py-2 text-ink-soft">
+              <p className="panel text-caption px-3 py-2 text-ink-soft">
                 Split across {plates.length} plates, one file each.{" "}
                 <button type="button" className="underline underline-offset-2 hover:text-ink" onClick={() => change({ split: false })}>
                   {groups.size > 1 ? "Use one per printer" : "Put it back on one"}
@@ -311,7 +311,7 @@ export default function PlateView({
       </StageColumn>
 
       <aside aria-label="On the plate" className="panel flex w-[288px] shrink-0 flex-col overflow-hidden">
-        <PanelStrip label="On the plate" inset={16} trailing={multi ? `${groups.size} ${groups.size === 1 ? "printer" : "printers"}` : bed ? `${bed[0]} × ${bed[1]} mm` : undefined} />
+        <PanelStrip label="On the plate" inset={14} trailing={multi ? `${groups.size} ${groups.size === 1 ? "printer" : "printers"}` : bed ? `${bed[0]} × ${bed[1]} mm` : undefined} />
         <ul className="flex min-h-0 flex-1 flex-col overflow-y-auto">
           {(layout?.items ?? []).map((item, i, items) => {
             // A part's rows sit together, and the last of them offers the variants not on yet.
@@ -388,7 +388,7 @@ export default function PlateView({
             <span className="mono-value text-ink">{grams > 0 ? `${Math.round(grams)} g` : "-"}</span>
           </div>
           {costs.some((c) => c === null) && seconds > 0 ? (
-            <p className="mono-caption text-muted">Totals include only parts with estimates for their assigned printer.</p>
+            <p className="text-caption text-muted">Totals include only parts with estimates for their assigned printer.</p>
           ) : null}
           {multi && excluded > 0 ? (
             <p className="text-xs text-fail">{excluded === 1 ? "1 row left out of export." : `${excluded} rows left out of export.`}</p>
@@ -409,7 +409,7 @@ export default function PlateView({
               </Button>
             ) : null}
           </div>
-          <p className="mono-caption text-muted">
+          <p className="text-caption text-muted">
             {groups.size > 1 && !overflow
               ? "One 3MF per printer."
               : arranges && opener
@@ -478,7 +478,7 @@ function PlateRow({
           ) : null}
           {/* A price is for the part at its defaults, so a variant's row says nothing rather than the wrong one. */}
           {showDetail ? (
-            <span className={clsx("mono-caption", why ? "truncate text-fail" : "text-muted")} title={item.error ?? why ?? undefined}>
+            <span className={clsx("text-caption", why ? "truncate text-fail" : "text-muted")} title={item.error ?? why ?? undefined}>
               {why ?? (price ? `${printTime(price.seconds)} each` : missing)}
             </span>
           ) : null}

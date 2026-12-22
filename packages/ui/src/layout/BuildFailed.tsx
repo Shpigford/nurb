@@ -3,7 +3,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react"
 import clsx from "clsx"
 import Icon from "../Icon"
 import Button from "../Button"
-import { rev } from "../format"
+import { rev, words } from "../format"
 import { duration, ease } from "../motion/tokens"
 import type { Finding } from "../types"
 
@@ -75,7 +75,7 @@ export function BuildFailedBanner({
             <Icon name="warning" />
           </span>
           <div className="flex min-w-0 flex-1 flex-col gap-1">
-            <span className="mono-label text-fail">
+            <span className="text-label text-fail">
               {changes.length ? "These values don’t build" : `${rev(revision)} did not build`}
             </span>
             {error ? <span className="text-chat text-ink">{error}</span> : null}
@@ -87,15 +87,15 @@ export function BuildFailedBanner({
             {changes.length ? (
               <dl className="flex flex-col gap-0.5 py-1">
                 {changes.slice(0, LISTED).map((change) => (
-                  <div key={change.name} className="mono-id flex justify-between gap-2">
-                    <dt className="min-w-0 truncate uppercase text-ink-soft [letter-spacing:0.06em]">
-                      {change.name.replace(/_/g, " ")}
+                  <div key={change.name} className="text-caption flex justify-between gap-2">
+                    <dt className="min-w-0 truncate text-ink-soft">
+                      {words(change.name)}
                     </dt>
                     <dd className="shrink-0 text-ink">{move(change)}</dd>
                   </div>
                 ))}
                 {changes.length > LISTED ? (
-                  <div className="mono-id text-ink-soft">and {changes.length - LISTED} more</div>
+                  <div className="text-caption text-ink-soft">and {changes.length - LISTED} more</div>
                 ) : null}
               </dl>
             ) : null}
@@ -152,7 +152,7 @@ export function ProblemsBanner({
             <Icon name="warning" />
           </span>
           <div className="flex min-w-0 flex-1 flex-col gap-1">
-            <span className="mono-label text-fail">Fix before printing</span>
+            <span className="text-label text-fail">Fix before printing</span>
             <ul className="-mx-1.5 flex flex-col">
               {problems.map((problem, index) =>
                 // Two regions can fail in the same words. One line says it, and both keep their marker.
@@ -187,12 +187,12 @@ export function ProblemsBanner({
   )
 }
 
-// The floating pill over the stage. The viewer column is not a panel, so the notice is.
-export function StageNotice({ children, low = false }: { children: ReactNode; low?: boolean }) {
+// A notice over the stage. The viewer column is not a panel, so the notice is.
+export function StageNotice({ children }: { children: ReactNode }) {
   return (
-    <div className={`panel chrome absolute ${low ? "top-17" : "top-4"} left-4 flex h-7 items-center gap-2 rounded-full px-3`}>
+    <div className="panel chrome flex min-h-8 max-w-full shrink-0 items-center gap-2 rounded-[8px] px-3 py-1">
       <span className="size-1.5 shrink-0 rounded-full bg-fail" />
-      <span className="mono-label text-ink">{children}</span>
+      <span className="text-label text-ink">{children}</span>
     </div>
   )
 }

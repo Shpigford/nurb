@@ -140,13 +140,13 @@ export default function PartCard({
           ) : null}
         </div>
         {/* The name is the title above, so this line is the size alone. A space keeps the height when there is none. */}
-        <p className="mono-caption truncate text-muted normal-case [letter-spacing:0.08em]">
+        <p className="text-caption truncate text-muted normal-case">
           {[dims ? `${dims} mm` : null, part.pieces ? `${part.pieces} ${part.pieces === 1 ? "part" : "parts"}` : null]
             .filter(Boolean)
             .join(" · ") || "\u00a0"}
         </p>
       </div>
-      <div className="mono-caption flex items-center justify-between border-t border-line-soft px-[13px] py-2 text-muted [letter-spacing:0.08em]">
+      <div className="text-caption flex items-center justify-between border-t border-line-soft px-[13px] py-2 text-muted">
         {draft ? (
           <span className="flex items-center gap-2">
             {part.designing ? (

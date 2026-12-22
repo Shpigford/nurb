@@ -47,25 +47,25 @@ describe("ToolStepCard", () => {
     render(<ToolStepCard step={step({ input: { part: "bracket" }, output: "ok\n2 faces" })} />)
     const button = screen.getByRole("button")
     expect(button).toHaveAttribute("aria-expanded", "false")
-    expect(screen.queryByText("INPUT")).toBeNull()
+    expect(screen.queryByText("Input")).toBeNull()
     fireEvent.click(button)
     expect(button).toHaveAttribute("aria-expanded", "true")
-    expect(screen.getByText("INPUT")).toBeInTheDocument()
-    expect(screen.getByText("OUTPUT")).toBeInTheDocument()
+    expect(screen.getByText("Input")).toBeInTheDocument()
+    expect(screen.getByText("Output")).toBeInTheDocument()
     expect(document.querySelectorAll("pre")).toHaveLength(2)
   })
 
   it("starts a failed step open", () => {
     render(<ToolStepCard step={step({ status: "failed", output: "BRep_API: command not done" })} />)
     expect(screen.getByRole("button")).toHaveAttribute("aria-expanded", "true")
-    expect(screen.getByText("OUTPUT")).toBeInTheDocument()
+    expect(screen.getByText("Output")).toBeInTheDocument()
   })
 
   it("opens when a mounted running step fails", () => {
     const { rerender } = render(<ToolStepCard step={step({ status: "running", elapsed_s: undefined })} />)
     rerender(<ToolStepCard step={step({ status: "failed", elapsed_s: 2.5, output: "BRep_API: command not done" })} />)
     expect(screen.getByRole("button")).toHaveAttribute("aria-expanded", "true")
-    expect(screen.getByText("OUTPUT")).toBeInTheDocument()
+    expect(screen.getByText("Output")).toBeInTheDocument()
   })
 
   it("reads 0.0s for a landed step with no recorded time", () => {

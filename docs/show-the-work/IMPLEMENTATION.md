@@ -214,22 +214,23 @@ The model gets most of the window, and the page shows only what this part can us
 At 1280 x 800 the model has 36% of the window. The number of controls is not the problem. Fixed columns and tools that don't fit are.
 
 ### Tasks
-- [ ] Mock up the page in Paper for a plain part, an assembly and an empty part. Get a yes before writing code.
-- [ ] Float the sizes panel over the stage. It folds, remembers its state, and keeps its sliders.
-- [ ] Let the chat fold the same way.
-- [ ] Center the model in the free space when a panel opens or closes.
-- [ ] Show stage tools when they apply: measure once there is a model, pull apart and motion for assemblies, "Hang on a board" only for parts that mount on a wall.
-- [ ] Turning on a tool swaps the bottom bar for that tool's controls, with Done.
-- [ ] Clicking a piece shows its name and actions beside it: change, hide, isolate.
-- [ ] A hidden piece leaves a "1 hidden, show all" button.
-- [ ] Right-click opens the same actions.
-- [ ] Unsaved sizes use a calm style, not a red box.
-- [ ] Sentence case for labels, buttons and menus. Keep capitals only where they earn their place.
-- [ ] Move "Compare a print" and "Print several copies" out of the download menu.
+- [x] Mock up the page in Paper for a plain part, an assembly and an empty part. Get a yes before writing code.
+- [x] Float the sizes panel over the stage. It starts folded, remembers being opened, and keeps its sliders.
+- [x] Let the chat fold the same way.
+- [x] Center the model in the free space when a panel opens or closes.
+- [x] Show stage tools when they apply: measure once there is a model, pull apart and motion for assemblies, "Hang on a board" only for parts that mount on a wall.
+- [x] Turning on a tool swaps the bottom bar for that tool's controls, with Done.
+- [x] Clicking a piece shows its name and actions beside it: change, hide, isolate.
+- [x] A hidden piece leaves a "1 hidden, show all" button.
+- [x] Right-click opens the same actions.
+- [x] Unsaved sizes use a calm style, not a red box.
+- [x] Sentence case for labels, buttons and menus. Keep capitals only where they earn their place.
+- [x] Move "Compare a print" and "Print several copies" out of the download menu.
 
 ### Success Criteria
 - At 1280 x 800 with the chat open, the model gets at least half of the window.
-- Folding the sizes panel is remembered after restarting the app.
+- The sizes panel starts folded for someone who never opened it.
+- Opening or folding the sizes panel is remembered after restarting the app.
 - The battery box shows no "Hang on a board" tool.
 - A pegboard hook still shows "Hang on a board".
 - A new empty part shows no measure tool.

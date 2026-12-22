@@ -299,7 +299,7 @@ A project has a print plate: its parts, as many of each as the person wants, lai
 
 When pieces sit past the bed's edge, the answer says how many plates splitting would take. That choice is the person's, so ask whether to split onto more plates or print fewer, and change nothing until they say. A part bigger than the bed stays off whatever you do; say so rather than trying to fit it. The person exports the plates or opens them in their slicer from the app, which can pack them tighter than the rows do, so the plate count is the most it will take.
 
-For many copies of one part, point the person to Print several copies in the menu beside Download: it fills the plate.
+For many copies of one part, point the person to Print several copies, above the Download button: it fills the plate.
 
 ## Print time and files
 

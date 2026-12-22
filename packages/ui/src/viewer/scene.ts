@@ -178,14 +178,33 @@ const spanOf = (box: Box3) => {
   return Math.max(size.x, size.y, size.z) || 10
 }
 
-/** v1's fit: iso direction, 2.1 of padding, near and far from the span (v1:1785-1804). */
+/** How much of the free stage a part fills when it is framed, across and up. */
+const FILL = [0.8, 0.64] as const
+
+/** The whole box in view from the iso direction, as near as leaves room around it for tags and tools. */
 export function frameCamera(camera: PerspectiveCamera, controls: OrbitControls, box: Box3): void {
   const mid = box.getCenter(new Vector3())
   const span = spanOf(box)
-  const dist = (span / (2 * Math.tan(((camera.fov * Math.PI) / 180) / 2))) * 2.1
-  const dir = [0.7, -0.75, 0.6] // v1's VIEWS.iso, used raw rather than normalized
   camera.up.set(0, 0, 1)
-  camera.position.set(mid.x + dist * dir[0], mid.y + dist * dir[1], mid.z + dist * dir[2])
+  camera.position.copy(mid).add(new Vector3(0.7, -0.75, 0.6)) // v1's VIEWS.iso
+  camera.lookAt(mid)
+  camera.updateMatrixWorld()
+  const tall = Math.tan(((camera.fov * Math.PI) / 180) / 2)
+  const across = new Vector3().setFromMatrixColumn(camera.matrixWorld, 0)
+  const up = new Vector3().setFromMatrixColumn(camera.matrixWorld, 1)
+  const back = new Vector3().setFromMatrixColumn(camera.matrixWorld, 2)
+  let dist = span / 2
+  const corner = new Vector3()
+  for (let i = 0; i < 8; i++) {
+    corner.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).sub(mid)
+    const near = corner.dot(back)
+    dist = Math.max(
+      dist,
+      near + Math.abs(corner.dot(across)) / (tall * camera.aspect * FILL[0]),
+      near + Math.abs(corner.dot(up)) / (tall * FILL[1])
+    )
+  }
+  camera.position.copy(mid).addScaledVector(back, dist)
   controls.target.copy(mid)
   camera.near = span / 100
   camera.far = span * 100
@@ -361,10 +380,27 @@ export function buildPartGroup(gltfScene: Object3D, plane: Plane, pal: Palette):
 const pieceMeshes = (group: Object3D): Mesh[] =>
   group.children.filter((c) => (c as Mesh).isMesh && c.userData.piece) as Mesh[]
 
-/** How many pieces are on screen: none for a part, or for an assembly built before pieces had names. */
-export function pieceCount(group: Object3D): number {
-  return new Set(pieceMeshes(group).map((m) => m.userData.piece.index)).size
+/** One piece of an assembly: the part it is, and its own number in the set. */
+export interface Piece {
+  part: string
+  index: number
 }
+
+/** What is on screen piece by piece: none for a part, or for an assembly built before pieces had names. */
+export function piecesOf(group: Object3D): Piece[] {
+  const found = new Map<number, Piece>()
+  for (const { userData } of pieceMeshes(group)) found.set(userData.piece.index, { part: userData.piece.part, index: userData.piece.index })
+  return [...found.values()].sort((a, b) => a.index - b.index)
+}
+
+/** Draw every piece but these. */
+export function hidePieces(group: Object3D, hidden: readonly number[]): void {
+  for (const mesh of pieceMeshes(group)) mesh.visible = !hidden.includes(mesh.userData.piece.index)
+}
+
+/** The meshes that are drawn as this piece. */
+export const meshesOf = (group: Object3D, index: number): Mesh[] =>
+  pieceMeshes(group).filter((mesh) => mesh.visible && mesh.userData.piece.index === index)
 
 // Pulled apart, each piece lifts clear of what it overlaps below it, plus a gap that
 // grows with the assembly, so a peg rises off its token and a drawer out of its box. Across,
@@ -446,12 +482,13 @@ export function explodePieces(group: Object3D, amount: number, up: [number, numb
   group.updateMatrixWorld(true)
 }
 
-/** The part a ray first meets as a piece, or null over nothing, scenery, or a piece no part placed. */
-export function pieceUnder(group: Object3D, ray: Raycaster, plane: Plane, cutting: boolean): string | null {
+/** The piece a ray first meets, or null over nothing, scenery, or a piece no part placed. */
+export function pieceUnder(group: Object3D, ray: Raycaster, plane: Plane, cutting: boolean): Piece | null {
   const hit = ray
-    .intersectObjects(printed(group as Group), false)
+    .intersectObjects(printed(group as Group).filter((mesh) => mesh.visible), false)
     .find((i) => !cutting || plane.distanceToPoint(i.point) >= 0)
-  return (hit?.object.userData.piece?.part as string | undefined) || null
+  const piece = hit?.object.userData.piece as Piece | undefined
+  return piece?.part ? piece : null
 }
 
 // Lifted toward white, so the part's own color still says what it is, and outlined solid.

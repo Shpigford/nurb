@@ -46,7 +46,7 @@ export function RevisionCompare({ partId, view, current, history, camera }: {
       </div>
       <aside ref={focusPanel} tabIndex={-1} aria-label="Compare revisions"
         className="panel flex w-[320px] flex-col overflow-hidden outline-none max-md:h-[55%] max-md:w-full">
-        <PanelStrip label="Compare" inset={16} />
+        <PanelStrip label="Compare" inset={14} />
         <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto p-4 text-[14px] text-ink">
           <label className="flex items-center justify-between gap-2">
             Compare {from} with

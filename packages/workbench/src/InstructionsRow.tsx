@@ -18,11 +18,11 @@ export default function InstructionsRow({ onInstructions }: { onInstructions: ()
           .catch(() => {})
           .finally(() => setDrawing(false))
       }}
-      className="chrome flex h-8 w-full items-center gap-2 px-4 text-left hover:bg-raised focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent disabled:cursor-progress"
+      className="chrome flex h-[34px] w-full items-center gap-2 border-t border-line-soft px-3.5 text-left hover:bg-raised focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent disabled:cursor-progress"
     >
-      <span className="mono-label text-ink">INSTRUCTIONS</span>
+      <span className="text-label font-normal text-ink-soft">Instructions</span>
       <span className="flex-1" />
-      <span className="mono-caption text-muted">{drawing ? "DRAWING PAGES..." : "STEP-BY-STEP PDF"}</span>
+      <span className="text-caption text-muted">{drawing ? "Drawing pages..." : "Step-by-step PDF"}</span>
       <span className="shrink-0 text-muted">
         <Icon name={drawing ? "loader" : "download"} className={drawing ? "text-accent motion-safe:animate-spin" : undefined} />
       </span>

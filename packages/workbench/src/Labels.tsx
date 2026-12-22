@@ -17,7 +17,7 @@ export function LabelTag({ label, onOpen }: { label: PartLabel; onOpen: () => vo
         className={`size-2.5 shrink-0 rounded-full border-2 ${off ? "border-dashed border-muted" : "border-ink bg-ground"}`}
       />
       <span
-        className={`mono-caption flex h-[22px] items-center gap-1.5 whitespace-nowrap rounded-[3px] border bg-ground px-2 ${
+        className={`text-caption flex h-[22px] items-center gap-1.5 whitespace-nowrap rounded-[3px] border bg-ground px-2 ${
           off ? "border-dashed border-muted text-muted" : "border-ink text-ink"
         }`}
       >
@@ -81,7 +81,7 @@ export function LabelEditor({
         className="flex w-72 flex-col gap-2.5 rounded-[6px] border border-panel-edge bg-ground p-3 shadow-[0_8px_24px_rgba(18,24,33,0.12)]"
       >
         <div className="flex h-7 items-center gap-1">
-          <label htmlFor="label-name" className="mono-caption flex-1 whitespace-nowrap text-muted">
+          <label htmlFor="label-name" className="text-caption flex-1 whitespace-nowrap text-muted">
             {was ? "Rename this spot" : "Name this spot"}
           </label>
           {onMove ? (

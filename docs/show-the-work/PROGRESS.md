@@ -1,6 +1,6 @@
 # Show the Work Progress
 
-## Status: Phase 4 - Completed. Next: the hand edit trial
+## Status: Phase 5 - Completed. Next: Phase 6
 
 ## Quick Reference
 - Research: `docs/show-the-work/RESEARCH.md`
@@ -218,7 +218,7 @@
 The parts: `gearbox/gearbox`, `chains/cable_chain_running`, `hinges/hinged_box`; `notch/bin_small_parts`, `bearings/bearing_block`, `enclosures/board_case`, `feet/desk_tray`, `notch/holder_needle_files`, `notch/holder_filament_spool`; `printing/weighted_base`, `cables/desk_clip`, `springs/centering_mount`, `lamps/table_lamp_base`, `seals/sealed_cap`, `tags/qr_sign`, `snaps/jar_lid`, `threads/jar_lid`, `grips/pull_plate`, `wall/wall_cleat`, `gridfinity/baseplate`.
 
 #### Results
-**16 of 20 parts kept both edits. By the agreed bar, Phase 10 goes ahead.** No edit in the scored run landed in a wrong place.
+**16 of 20 parts kept both edits. That passes the agreed bar. Whether to build Phase 10 is still to be decided.** No edit in the scored run landed in a wrong place.
 
 "Moved" is how far the clicked edge and the clicked face went in the largest change, in mm.
 
@@ -280,20 +280,47 @@ The trial scripts are not in the repo.
 ---
 
 ### Phase 5: A calmer part page
-**Status:** Not Started
-**Verified:** No
+**Status:** Completed
+**Verified:** Yes
 
 #### Tasks Completed
-- (none yet)
+- [x] Mockups for a plain part, an assembly and an empty part, approved with the sizes on the right.
+- [x] The 3D view fills the window and the panels float over it. The part is centered and framed in the space they leave, and moves over when one opens or closes, unless the person has moved the view.
+- [x] The sizes start folded to a button that says how many there are, or how many are unsaved, in the accent color. Opening them is remembered. The chat starts open and folds to a button that counts new replies, which is remembered too.
+- [x] Dimensions, slicing, copies and Download have a card of their own, which stays when the sizes fold and then also says what is wrong with the part.
+- [x] A tool shows only when the part can use it. Its controls take the bar's place, and Done or Escape puts the part back.
+- [x] Clicking or right-clicking a piece outlines it and opens its name with Change, Show only this, Hide and Open this part. A hidden piece leaves "1 piece hidden" with Show all.
+- [x] Unsaved sizes are a plain row with Reset, Save as default and Save as variant.
+- [x] Sentence case across the page, the library, settings and dialogs.
+- [x] "Print several copies" is in the print card and "Compare a print" is in History.
 
 #### Evidence
-- (none yet)
+- At 1280 x 800 with both panels open on the battery box, panels cover 41.6% of the window and 58.4% is clear. The space between the chat and the sizes, under the header, is 700 x 732, which is 50.0% of the window. Before, the model had 36%.
+- In the app: both panels open and folded, folds kept after a restart, a plain part, an assembly, an empty part, a pegboard part, every tool, light and dark, 1200 x 640, an old revision, the library and settings. Real Tab, Enter and Escape presses were checked in a browser, not in the app's window.
+- The pieces strip and the working bar did share a spot. They are in one column now, seen with a real agent turn at 1200 x 640.
+- With the sizes folded, seen in the app: an earlier install starts folded, a change from a size tag turns the button to "3 unsaved", Download writes the file, and opening the panel survives a restart. [As it opens](screenshots/phase-5-default.jpg), [with unsaved sizes](screenshots/phase-5-unsaved.jpg).
+- UI package 396 tests, workbench 292, desktop 107, all passing.
+- [Sizes open](screenshots/phase-5-plain.jpg), [a clicked piece](screenshots/phase-5-piece.jpg), [folded](screenshots/phase-5-folded.jpg), [section cut](screenshots/phase-5-section.jpg), [dark](screenshots/phase-5-dark.jpg), [empty part](screenshots/phase-5-empty.jpg), [smallest window](screenshots/phase-5-smallest.jpg), [an agent working](screenshots/phase-5-working.jpg).
+- A second agent with no context checked the criteria in a browser. Two failed: Escape needed two presses after a click on a piece in a tool, and the bar went under the print card with only the sizes folded. Hang shows only where there is a chat to ask, which the browser page lacks, so it was seen in the app. A third agent reviewed the code. Every bug they found is fixed except the ones under Known gaps.
+
+#### Design
+- Paper, nurb product design, page "78 · Show the work, phase 5: a calmer part page": [four of the mockups](screenshots/phase-5-mock.jpg).
 
 #### Decisions Made
-- (none yet)
+- The sizes start folded, for new and existing users. The user asked for this after the mockups: they make changes in the chat, and ten sliders for a 1 mm change took a large part of the screen. A chat-first page that shows only the real choices, such as counts, is being mocked up next.
+- Instructions for a part on its own moved to the print card, so folding the sizes does not hide it.
+- One tool is on at a time, so starting Measure closes a section cut. Hang now needs a part with a board mount. Any other part can still ask in the chat.
+- Clicking a piece no longer opens it, because it hid the assembly on a stray click.
+- Marks, labels and screws hide while any piece is hidden, because nothing says which piece they sit on. Showing a problem brings every piece back.
+- "Print several copies" stays on assemblies, as before. The mockup left it out.
+
+#### Known gaps
+- Hide and Show only this need a pointer. No key picks a piece.
+- The window no longer drags by the ground between panels where the 3D view fills it. The header still drags it.
+- The words the print card adds after a failed build are covered by a test and were not seen in the app.
 
 #### Blockers
-- The mockups need a yes before any code
+- (none)
 
 ---
 
@@ -391,7 +418,7 @@ The trial scripts are not in the repo.
 - (none yet)
 
 #### Blockers
-- Needs the hand edit trial to pass, and Phase 5
+- Needs a yes. The trial passed at the bar, and Phase 5 is done.
 
 ---
 
@@ -414,6 +441,12 @@ The trial scripts are not in the repo.
 ---
 
 ## Session Log
+
+### 2026-12-22, Phase 5
+- Built and verified Phase 5.
+- For Phase 6: the outline of a clicked piece is a mask and one full-screen pass in `viewer/outline.ts`, so new light and shadow must not draw into its mask. The canvas is the whole window now, so measure frame time at full size. `frameCamera` fits the part's box to the free space. The section cut's controls are in `StageTools.tsx`, with room for a position and flip, but the bar is nearly full at 1200 x 640.
+- For Phase 10, if it is built: `PieceMenu.tsx` is the menu beside a click, and `piece` on `ViewerIsland` places it. It knows pieces, not faces or edges.
+- Anything placed beside the part must stay off the print card. `corner` on `ViewerIsland` does that for size tags and the piece menu.
 
 ### 2026-12-22, Phase 4
 - For the hand edit trial: `polish()` keeps which edges landed for a body that is the same to the byte. A line that rounds an edge before `polish()` changes the body, so it is searched again.
@@ -459,6 +492,8 @@ Phase 3: `engine/src/nurb/` `sketch.py`, `mcp_server.py`, `serve.py`, `tools.jso
 
 Phase 4: `engine/src/nurb/` `engine_run.py`, `materialize.py`, `hinges.py`, `polish.py`, `measurements.py`, `dimensions.py`, `assembly.py`, `text.py`, `serve.py`; `packages/ui/src/` `viewer/sizeChange.ts`, `viewer/ViewerIsland.tsx`, `viewer/sketch.ts`, `layout/StageBuilding.tsx`, `panels/ParamsPanel.tsx`; `packages/workbench/src/` `sizeChange.ts`, `useParamBuild.ts`, `useProject.ts`, `PartView.tsx`, `SizeTag.tsx`, `api.ts`, `live.ts`, `verdict.ts`.
 
+Phase 5: `packages/ui/src/` `viewer/ViewerIsland.tsx`, `viewer/scene.ts`, `viewer/outline.ts`, `layout/ParamRail.tsx`, `ChatPanel.tsx`, `Stage.tsx`, `StageWorking.tsx`, `panels/ParamsPanel.tsx`, `ExportMenu.tsx`, `PanelStrip.tsx`, `Icon.tsx`, `tokens.css`; `packages/workbench/src/` `PartView.tsx`, `StageTools.tsx`, `PieceMenu.tsx`, `MotionBar.tsx`, `AssemblyStrip.tsx`, `History.tsx`, `App.tsx`; `desktop/src/` `App.tsx`, `Chat.tsx`, `Library.tsx`; the text styles, renamed in most other screens.
+
 ## Architectural Decisions
 - A stored build is keyed by contents, and by nurb's own source, so an update never shows what the last version built.
 - A run has its id before it is built. The early shape and the finished build have one address, so the page loads the geometry once.
@@ -467,6 +502,8 @@ Phase 4: `engine/src/nurb/` `engine_run.py`, `materialize.py`, `hinges.py`, `pol
 - A timeout saves and says so. Only a real failure refuses.
 
 ## Lessons Learned
+- **Ask what is under the pointer, not only what is on screen.** A frame that nobody could see took every click while an agent worked. `elementFromPoint` found it, and no test in jsdom could.
+- **Try one panel open and the other folded.** Both open and both folded were clean. The overlap was in between.
 - **The kernel finds the same wall a hair apart each time.** The hinge store missed two builds in three until the measured support was rounded to a nanometer, before the outline is drawn from it.
 - **A key that lists the project's files is not everything a part reads.** Fonts and files by their own path came from outside, and only a reviewer who tried them found it.
 - **A handler taken at pointer down is old by pointer up.** A build can land in between, so read the newest one when the drag ends.

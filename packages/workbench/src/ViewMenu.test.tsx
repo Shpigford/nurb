@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { Finding, MeasurePoints, Section, ViewerAnchor } from "@nurb/ui"
+import { ChatPanel, type Finding, type MeasurePoints, type Section, type ViewerAnchor } from "@nurb/ui"
 import PartView, { conversationHidden } from "./PartView"
 import { part, project } from "./fixtures"
 
@@ -39,7 +39,7 @@ vi.mock("@nurb/ui", async (importOriginal) => {
         data-anchors={anchors?.length ?? 0}
         data-findings={findings?.length ?? 0}
         data-highlight={highlight ?? ""}
-        data-section={section ? `${section.axis}:${section.t}${section.hidden ? ":hidden" : ""}` : ""}
+        data-section={section ? `${section.axis}:${section.t}` : ""}
         data-measure={measure?.length ?? 0}
       >
         <button onClick={() => onPick?.({ point: [1, 2, 3], normal: [0, 0, 1], on: "part" })}>Pick a spot</button>
@@ -75,6 +75,8 @@ function item(name: string) {
   return screen.getByRole("menuitemcheckbox", { name })
 }
 
+const chat = <ChatPanel strip={{ label: "Chat" }} composer={null}><p>Conversation text</p></ChatPanel>
+const fold = () => fireEvent.click(screen.getByRole("button", { name: /^Fold the chat/ }))
 const viewer = () => screen.getByTestId("viewer")
 
 beforeEach(() => {
@@ -90,23 +92,21 @@ afterEach(() => {
 })
 
 describe("the View menu", () => {
-  it("hides and restores the conversation without unmounting it", () => {
+  it("folds and restores the conversation without unmounting it", () => {
     const stopped = vi.fn()
     function Conversation() {
       useEffect(() => stopped, [])
-      return <input aria-label="Draft" defaultValue="" />
+      return <ChatPanel strip={{ label: "Chat" }} composer={<input aria-label="Draft" defaultValue="" />}>{null}</ChatPanel>
     }
     render(<PartView project={bracket} partName="bracket" chat={<Conversation />} />)
     const draft = screen.getByRole("textbox", { name: "Draft" })
     fireEvent.change(draft, { target: { value: "Make the arm shorter" } })
 
-    expect(item("Conversation")).toHaveAttribute("aria-checked", "true")
-    toggle("Conversation")
-    expect(item("Conversation")).toHaveAttribute("aria-checked", "false")
+    fireEvent.click(screen.getByRole("button", { name: /^Fold the chat/ }))
     expect(draft).not.toBeVisible()
     expect(stopped).not.toHaveBeenCalled()
 
-    toggle("Conversation")
+    fireEvent.click(screen.getByRole("button", { name: "Chat" }))
     expect(screen.getByRole("textbox", { name: "Draft" })).toBe(draft)
     expect(draft).toBeVisible()
     expect(draft).toHaveValue("Make the arm shorter")
@@ -161,19 +161,23 @@ describe("the View menu", () => {
     render(<PartView project={bracket} partName="bracket" />)
     toggle("Spot labels")
     fireEvent.keyDown(document, { key: "Escape" })
-    fireEvent.click(screen.getByRole("button", { name: "Label a spot" }))
+    fireEvent.click(screen.getByRole("button", { name: "Label" }))
     expect(viewer()).toHaveAttribute("data-anchors", "1")
   })
 
   it("remembers each choice when the workspace is reopened", () => {
-    const view = () => <PartView project={bracket} partName="bracket" chat={<p>Conversation text</p>} />
+    const view = () => <PartView project={bracket} partName="bracket" chat={chat} />
     const first = render(view())
-    toggle("Conversation")
+    fold()
+    // Folded until somebody opens it.
+    expect(screen.queryByRole("button", { name: "Fold the sizes" })).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: /^Sizes/ }))
     toggle("Problem markers")
     first.unmount()
 
     render(view())
     expect(screen.getByText("Conversation text")).not.toBeVisible()
+    expect(screen.getByRole("button", { name: "Fold the sizes" })).toBeVisible()
     expect(viewer()).toHaveAttribute("data-findings", "0")
     expect(viewer()).toHaveAttribute("data-anchors", "1")
   })
@@ -187,14 +191,14 @@ describe("the View menu", () => {
         throw new Error("Storage blocked")
       },
     })
-    render(<PartView project={bracket} partName="bracket" chat={<p>Conversation text</p>} />)
-    toggle("Conversation")
+    render(<PartView project={bracket} partName="bracket" chat={chat} />)
+    fold()
     expect(screen.getByText("Conversation text")).not.toBeVisible()
-    toggle("Conversation")
+    fireEvent.click(screen.getByRole("button", { name: "Chat" }))
     expect(screen.getByText("Conversation text")).toBeVisible()
   })
 
-  it("lets the host reveal a prepared prompt and keeps the menu in sync", () => {
+  it("lets the host reveal a prepared prompt and remembers it is open", () => {
     localStorage.setItem("nurb.conversation-hidden", "true")
     function Host() {
       const [hidden, setHidden] = useState(conversationHidden)
@@ -216,14 +220,13 @@ describe("the View menu", () => {
     fireEvent.click(screen.getByRole("button", { name: "Ask the agent" }))
     expect(screen.getByText("Prepared prompt")).toBeVisible()
     expect(localStorage.getItem("nurb.conversation-hidden")).toBe("false")
-    expect(item("Conversation")).toHaveAttribute("aria-checked", "true")
   })
 
   it("reveals the conversation when a picked spot is sent to the composer", () => {
     localStorage.setItem("nurb.conversation-hidden", "true")
     const onPointAt = vi.fn()
-    render(<PartView project={bracket} partName="bracket" chat={<p>Conversation text</p>} onPointAt={onPointAt} />)
-    fireEvent.click(screen.getByRole("button", { name: "Point at the part" }))
+    render(<PartView project={bracket} partName="bracket" chat={chat} onPointAt={onPointAt} />)
+    fireEvent.click(screen.getByRole("button", { name: "Point" }))
     fireEvent.click(screen.getByRole("button", { name: "Pick a spot" }))
     expect(onPointAt).toHaveBeenCalledOnce()
     expect(screen.getByText("Conversation text")).toBeVisible()
@@ -231,52 +234,52 @@ describe("the View menu", () => {
 
   it("names a tap on the object shown beside the part as a spot on the object", () => {
     const onPointAt = vi.fn()
-    render(<PartView project={bracket} partName="bracket" chat={<p>Conversation text</p>} onPointAt={onPointAt} />)
-    fireEvent.click(screen.getByRole("button", { name: "Point at the part" }))
+    render(<PartView project={bracket} partName="bracket" chat={chat} onPointAt={onPointAt} />)
+    fireEvent.click(screen.getByRole("button", { name: "Point" }))
     fireEvent.click(screen.getByRole("button", { name: "Pick the object" }))
     expect(onPointAt).toHaveBeenCalledWith("This spot on the object: 4, 5, 6 mm, on a side face pointing +X.")
   })
 
-  it("does not offer the conversation when there is none", () => {
+  it("offers no chat to fold or open when there is none", () => {
     render(<PartView project={bracket} partName="bracket" />)
-    item("Spot labels")
-    expect(screen.queryByRole("menuitemcheckbox", { name: "Conversation" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /chat/i })).not.toBeInTheDocument()
   })
 
-  it("opens, adjusts and closes the section cut from the View menu", () => {
+  it("says how many replies came in while the chat was folded", () => {
+    const view = (replies: number) => <PartView project={bracket} partName="bracket" chat={chat} chatReplies={replies} />
+    const { rerender } = render(view(3))
+    fold()
+    expect(screen.getByRole("button", { name: "Chat" })).toBeVisible()
+    rerender(view(4))
+    fireEvent.click(screen.getByRole("button", { name: "Chat 1 new" }))
+    fold()
+    expect(screen.getByRole("button", { name: "Chat" })).toBeVisible()
+  })
+
+  it("moves a problem to the print card while the sizes are folded, and back with Show", () => {
+    render(<PartView project={bracket} partName="bracket" />)
+    expect(screen.getByText("1 problem to fix")).toBeVisible()
+    fireEvent.click(screen.getByRole("button", { name: "Show" }))
+    expect(screen.queryByText("1 problem to fix")).toBeNull()
+    expect(screen.getByRole("region", { name: "Sizes" })).toContainElement(screen.getByText("Fix before printing"))
+    expect(viewer()).toHaveAttribute("data-highlight", "0")
+  })
+
+  it("opens, adjusts and ends the section cut from the bar", () => {
     render(<PartView project={bracket} partName="bracket" />)
     expect(viewer()).toHaveAttribute("data-section", "")
-    expect(screen.queryByRole("group", { name: "Section cut" })).not.toBeInTheDocument()
-
-    toggle("Section cut")
+    fireEvent.click(screen.getByRole("button", { name: "Section" }))
     expect(viewer()).toHaveAttribute("data-section", "z:0.5")
-    expect(screen.getByRole("group", { name: "Section cut" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Measure" })).toBeNull()
 
     fireEvent.click(screen.getByRole("radio", { name: "X" }))
     expect(viewer()).toHaveAttribute("data-section", "x:0.5")
-
     fireEvent.change(screen.getByRole("slider", { name: "Section position" }), { target: { value: "0.25" } })
     expect(viewer()).toHaveAttribute("data-section", "x:0.25")
 
-    fireEvent.click(screen.getByRole("button", { name: "Close section cut" }))
+    fireEvent.click(screen.getByRole("button", { name: "Done" }))
     expect(viewer()).toHaveAttribute("data-section", "")
-    expect(screen.queryByRole("group", { name: "Section cut" })).not.toBeInTheDocument()
-  })
-
-  it("temporarily hides the section cut while pointing at or labelling the part", () => {
-    render(<PartView project={bracket} partName="bracket" onPointAt={() => {}} />)
-    toggle("Section cut")
-    expect(viewer()).toHaveAttribute("data-section", "z:0.5")
-
-    fireEvent.click(screen.getByRole("button", { name: "Point at the part" }))
-    // Hidden rather than closed, so the viewer keeps the side it cut away.
-    expect(viewer()).toHaveAttribute("data-section", "z:0.5:hidden")
-    // Its controls would move nothing while it is hidden.
-    expect(screen.queryByRole("group", { name: "Section cut" })).not.toBeInTheDocument()
-
-    fireEvent.click(screen.getByRole("button", { name: "Point at the part", pressed: true }))
-    expect(viewer()).toHaveAttribute("data-section", "z:0.5")
-    expect(screen.getByRole("group", { name: "Section cut" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Measure" })).toBeInTheDocument()
   })
 })
 
@@ -286,20 +289,19 @@ describe("the stage keys", () => {
   it("starts and stops labelling with L and Escape", () => {
     render(<PartView project={bracket} partName="bracket" />)
     press("l")
-    expect(screen.getByRole("button", { name: "Label a spot", pressed: true })).toBeInTheDocument()
+    expect(screen.getByText("Click a spot to name it")).toBeInTheDocument()
     press("Escape")
-    expect(screen.getByRole("button", { name: "Label a spot", pressed: false })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Label" })).toBeInTheDocument()
   })
 
-  it("hides the section cut while measuring, and Escape stops measuring before it closes the cut", () => {
+  it("runs one tool at a time, so measuring ends the cut", () => {
     render(<PartView project={bracket} partName="bracket" />)
     press("s")
     press("m")
-    expect(viewer()).toHaveAttribute("data-section", "z:0.5:hidden")
-    press("Escape")
-    expect(viewer()).toHaveAttribute("data-section", "z:0.5")
-    press("Escape")
     expect(viewer()).toHaveAttribute("data-section", "")
+    expect(screen.getByText("Click the first spot")).toBeInTheDocument()
+    press("Escape")
+    expect(screen.getByRole("button", { name: "Measure" })).toBeInTheDocument()
   })
 
   it("toggles the section cut with S and closes it with Escape", () => {
@@ -316,9 +318,9 @@ describe("the stage keys", () => {
 
   it("takes keys when the hit test lands on a control in the click-through tool row", () => {
     render(<PartView project={bracket} partName="bracket" />)
-    const row = screen.getByRole("button", { name: "Label a spot" }).parentElement!
+    const row = screen.getByRole("button", { name: "Label" }).parentElement!.parentElement!
     row.style.pointerEvents = "none"
-    const button = screen.getByRole("button", { name: "Label a spot" })
+    const button = row.children[1]
     // Real layout: the row's empty middle falls through to the canvas, the button is hit.
     const canvas = document.createElement("canvas")
     document.body.append(canvas)
@@ -328,11 +330,11 @@ describe("the stage keys", () => {
     Object.defineProperty(document, "elementFromPoint", { value: at, configurable: true })
     try {
       press("l")
-      expect(screen.getByRole("button", { name: "Label a spot", pressed: true })).toBeInTheDocument()
+      expect(screen.getByText("Click a spot to name it")).toBeInTheDocument()
       // Something laid over the controls still takes the keys away.
       at.mockImplementation(() => canvas)
       press("Escape")
-      expect(screen.getByRole("button", { name: "Label a spot", pressed: true })).toBeInTheDocument()
+      expect(screen.getByText("Click a spot to name it")).toBeInTheDocument()
     } finally {
       delete (document as { elementFromPoint?: unknown }).elementFromPoint
       canvas.remove()
@@ -341,13 +343,13 @@ describe("the stage keys", () => {
 
   it("measures between two picked spots, sends the readout to chat, and clears with Escape", () => {
     const onPointAt = vi.fn()
-    render(<PartView project={bracket} partName="bracket" chat={<p>Conversation text</p>} onPointAt={onPointAt} />)
+    render(<PartView project={bracket} partName="bracket" chat={chat} onPointAt={onPointAt} />)
     press("m")
-    expect(screen.getByText("Click first spot")).toBeInTheDocument()
+    expect(screen.getByText("Click the first spot")).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: "Pick a spot" }))
     expect(viewer()).toHaveAttribute("data-measure", "1")
-    expect(screen.getByText("Click second spot")).toBeInTheDocument()
+    expect(screen.getByText("Click the second spot")).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: "Pick second spot" }))
     expect(viewer()).toHaveAttribute("data-measure", "2")
@@ -360,19 +362,19 @@ describe("the stage keys", () => {
     press("Escape")
     expect(viewer()).toHaveAttribute("data-measure", "0")
     expect(screen.queryByRole("status", { name: "Measurement readout" })).not.toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Measure", pressed: false })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Measure" })).toBeInTheDocument()
   })
 
   it("points at the part with P when the host can take the question", () => {
     render(<PartView project={bracket} partName="bracket" onPointAt={() => {}} />)
     press("p")
-    expect(screen.getByRole("button", { name: "Point at the part", pressed: true })).toBeInTheDocument()
+    expect(screen.getByText("Click a spot on the part")).toBeInTheDocument()
     press("p")
-    expect(screen.getByRole("button", { name: "Point at the part", pressed: false })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Point" })).toBeInTheDocument()
   })
 
   it("hides the conversation with Cmd+Backslash", () => {
-    render(<PartView project={bracket} partName="bracket" chat={<p>Conversation text</p>} />)
+    render(<PartView project={bracket} partName="bracket" chat={chat} />)
     press("\\", { metaKey: true })
     expect(screen.getByText("Conversation text")).not.toBeVisible()
     press("\\", { ctrlKey: true })
@@ -388,11 +390,11 @@ describe("the stage keys", () => {
     )
     fireEvent.keyDown(screen.getByRole("textbox", { name: "Draft" }), { key: "l" })
     press("l", { metaKey: true })
-    expect(screen.getByRole("button", { name: "Label a spot", pressed: false })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Label" })).toBeInTheDocument()
 
     container.firstElementChild!.setAttribute("hidden", "")
     press("l")
-    expect(screen.getByRole("button", { name: "Label a spot", pressed: false, hidden: true })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Label", hidden: true })).toBeInTheDocument()
   })
 })
 
@@ -431,7 +433,7 @@ describe("assembly instructions", () => {
     render(<PartView project={kit} partName="base" onSelectPart={() => {}} onSaveFile={onSaveFile} />)
     const button = screen.getByRole("button", { name: /Instructions/ })
     fireEvent.click(button)
-    expect(await screen.findByText("Drawing pages...")).toBeVisible()
+    expect(await screen.findByText("Drawing pages…")).toBeVisible()
     expect(button).toBeDisabled()
     expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith(`/api/parts/${kit.parts[0].id}/instructions`))).toBe(true)
     finish(new Response("%PDF", { headers: { "Content-Disposition": 'attachment; filename="Kit instructions.pdf"' } }))

@@ -139,7 +139,7 @@ describe("ExportMenu", () => {
     render(<ExportMenu partId="shelf" export={vi.fn()} status={{ state: "succeeded", grams: 42.4, seconds: 5400 }} revision={7} />)
     await open()
     expect(screen.getByText("Estimate · 42 g · 1.5 hr")).toBeInTheDocument()
-    expect(screen.getByText("REV 07")).toBeInTheDocument()
+    expect(screen.getByText("Rev 7")).toBeInTheDocument()
   })
 
   it("hands the keyboard back to the chevron when Escape closes the menu", async () => {

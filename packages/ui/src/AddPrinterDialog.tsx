@@ -45,7 +45,7 @@ export const bedLine = (bed: number[] | null | undefined) =>
 
 const fieldClass =
   "h-8 w-full rounded-[3px] border border-line bg-ground px-2.5 text-[13px] text-ink outline-none focus:border-accent"
-const labelClass = "font-mono text-[10px] leading-3 tracking-[0.08em] text-muted uppercase"
+const labelClass = "text-caption text-muted"
 
 // Picking the machine on the bench, or defining a custom one with its own build volume.
 export default function AddPrinterDialog({
@@ -140,7 +140,7 @@ export default function AddPrinterDialog({
       >
         <PanelStrip
           label="Add a printer"
-          inset={16}
+          inset={14}
           trailing={<IconButton icon="xmark" label="Close" onClick={onClose} className="-mr-2" />}
         />
 
@@ -176,11 +176,11 @@ export default function AddPrinterDialog({
               <input
                 name="printer-search"
                 aria-label="Search printers"
-                placeholder="SEARCH PRINTERS OR BED SIZE"
+                placeholder="Search printers or bed size"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 autoFocus
-                className="min-w-0 flex-1 bg-transparent font-mono text-[10.5px] tracking-[0.08em] text-ink uppercase placeholder:text-faint focus:outline-none"
+                className="min-w-0 flex-1 bg-transparent text-caption text-ink placeholder:text-faint focus:outline-none"
               />
             </div>
           ) : null}
@@ -196,7 +196,7 @@ export default function AddPrinterDialog({
                     <button
                       type="button"
                       onClick={() => openCustom(query)}
-                      className="chrome mono-label self-start text-accent-ink transition-colors hover:text-accent"
+                      className="chrome text-label self-start text-accent-ink transition-colors hover:text-accent"
                     >
                       + Add {query.trim() ? `"${query.trim()}"` : "a custom printer"}
                     </button>
@@ -205,7 +205,7 @@ export default function AddPrinterDialog({
               ) : (
                 groups.map((group) => (
                   <div key={group.brand} className="flex flex-col">
-                    <div className="flex h-6 items-center bg-raised px-5 font-mono text-[9.5px] leading-3 font-medium tracking-[0.12em] text-faint uppercase">
+                    <div className="flex h-6 items-center bg-raised px-5 text-caption font-medium text-faint">
                       {group.brand}
                     </div>
                     {group.rows.map((entry) => {
@@ -230,7 +230,7 @@ export default function AddPrinterDialog({
                           <span className="min-w-0 flex-1 truncate font-mono text-[11px] leading-4">
                             {entry.label}
                           </span>
-                          <span className="shrink-0 font-mono text-[10px] leading-4 tracking-[0.08em] text-muted tabular-nums">
+                          <span className="shrink-0 font-mono text-[10px] leading-4 text-muted tabular-nums">
                             {bedLine(entry.bed)}
                           </span>
                         </button>
@@ -303,7 +303,7 @@ export default function AddPrinterDialog({
                 <span className={labelClass}>Build volume (mm)</span>
                 <div className="grid grid-cols-3 gap-2.5">
                   <label className="flex flex-col gap-1">
-                    <span className="font-mono text-[9.5px] leading-3 tracking-[0.08em] text-faint uppercase">Width (X)</span>
+                    <span className="text-caption text-faint">Width (X)</span>
                     <input
                       name="bed-x"
                       inputMode="decimal"
@@ -313,7 +313,7 @@ export default function AddPrinterDialog({
                     />
                   </label>
                   <label className="flex flex-col gap-1">
-                    <span className="font-mono text-[9.5px] leading-3 tracking-[0.08em] text-faint uppercase">Depth (Y)</span>
+                    <span className="text-caption text-faint">Depth (Y)</span>
                     <input
                       name="bed-y"
                       inputMode="decimal"
@@ -323,7 +323,7 @@ export default function AddPrinterDialog({
                     />
                   </label>
                   <label className="flex flex-col gap-1">
-                    <span className="font-mono text-[9.5px] leading-3 tracking-[0.08em] text-faint uppercase">Height (Z)</span>
+                    <span className="text-caption text-faint">Height (Z)</span>
                     <input
                       name="bed-z"
                       inputMode="decimal"

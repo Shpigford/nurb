@@ -16,7 +16,7 @@ export default function EmptyProject({
     <div className={`relative flex flex-col items-center justify-center gap-5 text-center ${compact ? "" : "min-h-[320px] flex-1"}`}>
       <span aria-hidden="true" style={maskOf(brand.markOutline)} className="size-14 bg-ink" />
       <div className="flex flex-col items-center gap-2">
-        <p className="mono-label text-on-stage-muted">{title}</p>
+        <p className="text-label text-on-stage-muted">{title}</p>
         <p className="max-w-[34ch] text-[15px] leading-[22px] text-balance text-ink-soft">{caption}</p>
       </div>
     </div>

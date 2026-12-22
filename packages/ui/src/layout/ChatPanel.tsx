@@ -1,4 +1,5 @@
-import type { ReactNode } from "react"
+import { createContext, useContext, type ReactNode } from "react"
+import { IconButton } from "../Button"
 import PanelStrip from "../PanelStrip"
 
 export interface ChatPanelProps {
@@ -13,19 +14,24 @@ export interface ChatPanelProps {
   dragRegion?: boolean
 }
 
-// The conversation panel: 372 wide, the transcript scrolling between a strip and a pinned composer.
+/** Folds the chat away. The page that can give its room to the part provides it; anywhere else the panel has no button for it. */
+export const FoldChatContext = createContext<{ fold: () => void; keys: string } | null>(null)
+
+// The conversation panel: 372 wide, or 304 in a window too narrow for that beside a part. The transcript scrolls between a strip and a pinned composer.
 export default function ChatPanel({ strip, picker, children, composer, hidden, dragRegion }: ChatPanelProps) {
+  const folding = useContext(FoldChatContext)
   return (
-    <section className="panel flex w-[372px] shrink-0 flex-col overflow-hidden" hidden={hidden}>
+    <section className="panel z-10 flex w-[304px] shrink-0 min-[1360px]:w-[372px] flex-col overflow-hidden" hidden={hidden}>
       <div {...(dragRegion ? { "data-tauri-drag-region": true } : {})}>
         <PanelStrip
           label={strip.label}
-          inset={16}
+          inset={14}
           trailing={
-            picker || strip.trailing ? (
-              <span className="flex items-center gap-2">
+            picker || strip.trailing || folding ? (
+              <span className="flex min-w-0 items-center gap-2">
                 {strip.trailing}
                 {picker}
+                {folding ? <IconButton icon="sidebar" label={`Fold the chat (${folding.keys})`} className="-mr-2" onClick={folding.fold} /> : null}
               </span>
             ) : undefined
           }

@@ -196,11 +196,11 @@ function HistoryGroup({
               >
                 {title}
               </span>
-              <span className="mono-caption ml-auto shrink-0 text-muted">{relativeTime(shown.created_at)}</span>
+              <span className="text-caption ml-auto shrink-0 text-muted">{relativeTime(shown.created_at)}</span>
             </span>
             <span className="flex items-center gap-1.5">
               <Dot status={shown.status} />
-              <span className="mono-caption truncate text-ink-soft">
+              <span className="text-caption truncate text-ink-soft">
                 {[
                   rev(shown.revision),
                   steps.length > 1 ? `${steps.length} edits` : null,
@@ -208,7 +208,7 @@ function HistoryGroup({
                   shown.status === "ok" ? null : STATUS_WORD[shown.status],
                 ].filter(Boolean).join(" · ")}
               </span>
-              {current ? <span className="mono-caption text-accent-ink">CURRENT</span> : null}
+              {current ? <span className="text-caption text-accent-ink">Current</span> : null}
             </span>
           </span>
         </button>
@@ -242,9 +242,9 @@ function HistoryGroup({
                 )}
               >
                 <Dot status={step.status} />
-                <span className="mono-caption w-11 shrink-0 text-ink">{rev(step.revision)}</span>
+                <span className="text-caption w-11 shrink-0 text-ink">{rev(step.revision)}</span>
                 <span className="truncate text-[12px] leading-4 text-ink-soft">{changeOf(step) ?? STATUS_WORD[step.status]}</span>
-                <span className="mono-caption ml-auto shrink-0 text-muted">{relativeTime(step.created_at)}</span>
+                <span className="text-caption ml-auto shrink-0 text-muted">{relativeTime(step.created_at)}</span>
               </button>
             </li>
           ))}
@@ -269,7 +269,7 @@ export function HistoryMenu({
   onView,
 }: {
   partId: string
-  ref?: Ref<(compare?: boolean) => void>
+  ref?: Ref<() => void>
   canComparePrint?: boolean
   onAsk?: (text: string) => void
   /** The part's current revision number, which the trigger names. */
@@ -282,8 +282,8 @@ export function HistoryMenu({
   const [open, setOpen] = useState(false)
   const [rows, setRows] = useState<RevisionEntry[] | null>(null)
   const comparison = usePrintComparison()
-  useImperativeHandle(ref, () => (compare = true) => {
-    comparison.setExpanded(compare)
+  useImperativeHandle(ref, () => () => {
+    comparison.setExpanded(false)
     setOpen(true)
   }, [comparison.setExpanded])
   const [error, setError] = useState<string | null>(null)
@@ -369,7 +369,7 @@ export function HistoryMenu({
           viewing ? "bg-accent-wash text-accent-ink" : open ? "bg-raised text-ink" : "text-muted hover:text-ink"
         )}
       >
-        <span className="mono-label">{label}</span>
+        <span className="text-label">{label}</span>
         <Icon name="chevron-down" />
       </button>
       {open
@@ -381,7 +381,7 @@ export function HistoryMenu({
               style={anchor}
               className="z-30 flex max-h-[min(480px,70vh)] w-[320px] max-w-[calc(100vw-16px)] flex-col overflow-hidden rounded-[6px] border border-panel-edge bg-ground shadow-[var(--shadow-panel)]"
             >
-              <div className="flex h-8 shrink-0 items-center border-b border-line-soft px-3 font-mono text-[9.5px] leading-3 font-medium tracking-[0.12em] text-faint uppercase">
+              <div className="flex h-8 shrink-0 items-center border-b border-line-soft px-3 text-caption font-medium text-faint">
                 History
               </div>
               <div className="min-h-0 flex-1 overflow-y-auto py-1">
@@ -389,8 +389,8 @@ export function HistoryMenu({
                   <PrintComparison partId={partId} state={comparison}
                     onAsk={onAsk ? (text) => { setOpen(false); onAsk(text) } : undefined} />
                 ) : null}
-                {error ? <p className="mono-caption px-3 py-2 text-fail">{error}</p> : null}
-                {!rows && !error ? <p className="mono-caption px-3 py-2 text-muted">Reading the history…</p> : null}
+                {error ? <p className="text-caption px-3 py-2 text-fail">{error}</p> : null}
+                {!rows && !error ? <p className="text-caption px-3 py-2 text-muted">Reading the history…</p> : null}
                 {rows
                   ? groupsOf(rows).map((group) => (
                       <HistoryGroup
@@ -450,16 +450,16 @@ export function RevisionBanner({
       ref={ref}
       role="status"
       aria-label="Earlier revision on stage"
-      className="panel chrome absolute inset-x-0 top-4 z-20 mx-auto flex w-fit max-w-[calc(100%-2rem)] flex-col gap-1 rounded-[6px] py-1.5 pr-1.5 pl-3"
+      className="panel chrome flex max-w-full flex-col gap-1 rounded-[8px] py-1.5 pr-1.5 pl-3"
     >
       <div className="flex flex-wrap items-center gap-3">
         <span className="size-1.5 shrink-0 rounded-full bg-accent" />
         <span className="flex min-w-[160px] flex-col">
-          <span className="mono-label whitespace-nowrap text-ink">
+          <span className="text-label whitespace-nowrap text-ink">
             Viewing {rev(view.revision).toLowerCase()}
             {when ? ` · ${when}` : ""}
           </span>
-          <span className="mono-caption truncate text-muted">
+          <span className="text-caption truncate text-muted">
             {changeOf(view) ?? `The part is on ${rev(current).toLowerCase()} now`}
           </span>
         </span>
@@ -478,7 +478,7 @@ export function RevisionBanner({
         </span>
       </div>
       {view.can_compare !== undefined && unavailable ? <p className="pb-1 text-[13px] text-ink-soft">{unavailable}</p> : null}
-      {error ? <p className="mono-caption pb-0.5 text-fail">{error}</p> : null}
+      {error ? <p className="text-caption pb-0.5 text-fail">{error}</p> : null}
     </div>
   )
 }
@@ -494,28 +494,28 @@ export function RevisionParams({ view, current }: { view: RevisionView; current:
   const params = view.params
   return (
     <div className="flex flex-col">
-      <div className="flex items-start gap-2 bg-accent-wash px-4 py-2.5">
+      <div className="flex items-start gap-2 bg-accent-wash px-3.5 py-2.5">
         <span className="flex flex-col gap-1">
-          <span className="mono-label text-accent-ink">{rev(view.revision)} · read only</span>
+          <span className="text-label text-accent-ink">{rev(view.revision)} · read only</span>
           <span className="text-chat text-ink-soft">
             These are the values it was built at. Restore it to change them, or go back to {rev(current).toLowerCase()}.
           </span>
         </span>
       </div>
       {params.length === 0 ? (
-        <p className="mono-caption px-4 py-3 text-muted">
-          {view.status === "ok" ? "This revision has no parameters." : "Nothing built, so there are no values to show."}
+        <p className="text-caption px-3.5 py-3 text-muted">
+          {view.status === "ok" ? "This revision has no sizes." : "Nothing built, so there are no values to show."}
         </p>
       ) : (
         <ul className="flex flex-col py-2">
           {params.map((param) => {
             const moved = param.value !== param.default
             return (
-              <li key={param.name} className="flex h-8 items-center gap-2 px-4">
+              <li key={param.name} className="flex h-8 items-center gap-2 px-3.5">
                 <span className="truncate text-[13px] text-ink-soft">{param.name.replace(/_/g, " ")}</span>
                 <span className="ml-auto mono-value text-ink">{shown(param.value, param.kind)}</span>
                 {moved ? (
-                  <span className="mono-caption text-muted" title={`The saved default was ${shown(param.default, param.kind)}`}>
+                  <span className="text-caption text-muted" title={`The saved default was ${shown(param.default, param.kind)}`}>
                     dragged
                   </span>
                 ) : null}

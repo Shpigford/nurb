@@ -85,7 +85,7 @@ export function ViewCube({ cube, snap }: { cube: Ref<HTMLDivElement>; snap: (vie
         </div>
       </div>
       <div className="flex items-center rounded-[4px] border border-line bg-ground">
-        <button type="button" className="btn-label h-6 px-2 hover:text-ink" title="Reset camera" onClick={() => snap("home")}>Home</button>
+        <button type="button" className="text-caption h-6 px-2 font-medium hover:text-ink" title="Reset camera" onClick={() => snap("home")}>Home</button>
         <Menu
           label="Camera views"
           align="left"

@@ -20,12 +20,12 @@ function ChecksSection({ findings, passed }: { findings: Finding[]; passed: bool
       {passed ? (
         <li className="flex items-center gap-2">
           <span className="text-pass"><Icon name="check" /></span>
-          <span className="mono-id text-ink-soft uppercase [letter-spacing:0.06em]">Checks pass</span>
+          <span className="text-caption text-ink-soft">Checks pass</span>
         </li>
       ) : failed.length > 0 ? (
         <li className="flex items-center gap-2">
           <span className="text-fail"><Icon name="xmark" /></span>
-          <span className="mono-id text-ink-soft uppercase [letter-spacing:0.06em]">
+          <span className="text-caption text-ink-soft">
             {failed.length} check{failed.length === 1 ? "" : "s"} failed
           </span>
         </li>
@@ -35,7 +35,7 @@ function ChecksSection({ findings, passed }: { findings: Finding[]; passed: bool
           <span className={clsx("flex h-[14px] items-center", finding.severity === "fail" ? "text-fail" : "text-warn")}>
             <Icon name="warning" />
           </span>
-          <span className="mono-id shrink-0 text-ink-soft uppercase [letter-spacing:0.06em]">{finding.label || finding.rule}</span>
+          <span className="text-caption shrink-0 text-ink-soft">{finding.label || finding.rule}</span>
           <span className="min-w-0 text-xs leading-[14px] text-muted">{finding.message}</span>
         </li>
       ))}
@@ -67,7 +67,7 @@ export default function BuildCard({ build, collapsed }: { build: BuildEvent; col
   return (
     <div className="flex flex-col overflow-hidden rounded-[6px] border border-line">
       <div className="chrome flex h-[30px] items-center justify-between border-b border-line-soft bg-raised px-3">
-        <span className="mono-label flex items-center gap-2 text-ink">
+        <span className="text-label flex items-center gap-2 text-ink">
           {passed ? (
             <span className="text-pass"><Icon name="check" /></span>
           ) : running ? null : (
@@ -75,7 +75,7 @@ export default function BuildCard({ build, collapsed }: { build: BuildEvent; col
           )}
           {word}
         </span>
-        <span className="mono-caption text-muted [letter-spacing:0.06em]">
+        <span className="text-caption text-muted">
           {strip.map((part, index) => (
             <span key={index}>{index > 0 ? " · " : ""}{part}</span>
           ))}

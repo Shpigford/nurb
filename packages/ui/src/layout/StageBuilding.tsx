@@ -9,18 +9,17 @@ const OUT = ease.out as [number, number, number, number]
 // the eye already is, counts the wait, and fills a bar over the last build's time so the
 // wait has a length. The bar stops short of full: the new model arriving is what ends it.
 // It owns its presence, like the failure banner, so the caller flips `open`.
-// `label` names other work the stage is waiting on, and `low` leaves the top to the bar
-// that says who is working.
-export function StageBuilding({ open, expected, label = "Rebuilding", low = false }: { open: boolean; expected?: number | null; label?: string; low?: boolean }) {
-  return <AnimatePresence>{open ? <Pill key="building" expected={expected ?? null} label={label} low={low} /> : null}</AnimatePresence>
+// `label` names other work the stage is waiting on.
+export function StageBuilding({ open, expected, label = "Rebuilding" }: { open: boolean; expected?: number | null; label?: string }) {
+  return <AnimatePresence>{open ? <Pill key="building" expected={expected ?? null} label={label} /> : null}</AnimatePresence>
 }
 
 /** The size being dragged, where the stage says it is rebuilding a moment later. `hint` says what happens next, for a size the stage cannot draw. */
-export function StageSize({ children, hint, low = false }: { children: string; hint?: string; low?: boolean }) {
+export function StageSize({ children, hint }: { children: string; hint?: string }) {
   return (
     <div
       role="status"
-      className={`panel chrome pointer-events-none absolute ${low ? "top-19" : "top-4"} left-1/2 z-10 flex h-8 max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-2.5 rounded-full px-3.5 text-[13px] leading-[18px] whitespace-nowrap`}
+      className="panel chrome pointer-events-none flex h-8 max-w-full shrink-0 items-center gap-2.5 rounded-[8px] px-3.5 text-[13px] leading-[18px] whitespace-nowrap"
     >
       <span className="font-semibold text-ink tabular-nums">{children}</span>
       {hint ? <span className="truncate text-muted">{hint}</span> : null}
@@ -28,7 +27,7 @@ export function StageSize({ children, hint, low = false }: { children: string; h
   )
 }
 
-function Pill({ expected, label, low }: { expected: number | null; label: string; low: boolean }) {
+function Pill({ expected, label }: { expected: number | null; label: string }) {
   const reduced = useReducedMotion()
   const [started] = useState(() => performance.now())
   const [seconds, setSeconds] = useState(0)
@@ -51,14 +50,14 @@ function Pill({ expected, label, low }: { expected: number | null; label: string
       animate={{ opacity: 1, y: 0, transition: { duration: duration.settle, ease: OUT, delay: 0.15 } }}
       exit={{ opacity: 0, y: reduced ? 0 : -6 }}
       transition={{ duration: duration.settle, ease: OUT }}
-      className={`panel chrome pointer-events-none absolute ${low ? "top-19" : "top-4"} left-1/2 z-10 flex h-8 -translate-x-1/2 items-center gap-2.5 overflow-hidden rounded-full pr-3.5 pl-3`}
+      className="panel chrome pointer-events-none relative flex h-8 shrink-0 items-center gap-2.5 overflow-hidden rounded-[8px] pr-3.5 pl-3"
     >
       <span
         aria-hidden
         className="size-3 shrink-0 rounded-full border-[1.5px] border-accent/25 border-t-accent motion-safe:animate-spin"
       />
-      <span className="mono-label whitespace-nowrap text-ink">{label}</span>
-      <span className="mono-label w-9 text-right whitespace-nowrap text-muted tabular-nums">{elapsedLabel(seconds)}</span>
+      <span className="text-label whitespace-nowrap text-ink">{label}</span>
+      <span className="text-label min-w-9 text-right font-normal whitespace-nowrap text-muted tabular-nums">{elapsedLabel(seconds)}</span>
       {expected ? (
         <span aria-hidden className="absolute inset-x-0 bottom-0 h-0.5 bg-accent/15">
           <span

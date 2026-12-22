@@ -33,7 +33,7 @@ export default function Starters({ onPick }: { onPick: (name: string) => Promise
 
   return (
     <section aria-label="Start from a finished part" className="flex w-full max-w-[636px] flex-col items-center gap-3">
-      <p className="mono-label text-on-stage-muted">Or start from a finished part</p>
+      <p className="text-label text-on-stage-muted">Or start from a finished part</p>
       <ul className="grid w-full grid-cols-2 gap-3 sm:grid-cols-3">
         {starters.map((starter) => {
           const picture = absolute(starter.picture_url)
@@ -58,7 +58,7 @@ export default function Starters({ onPick }: { onPick: (name: string) => Promise
           )
         })}
       </ul>
-      {error ? <p className="mono-caption max-w-sm text-center text-fail">{error}</p> : null}
+      {error ? <p className="text-caption max-w-sm text-center text-fail">{error}</p> : null}
     </section>
   )
 }

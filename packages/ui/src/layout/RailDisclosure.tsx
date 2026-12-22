@@ -31,21 +31,21 @@ const TINT: Record<DisclosureTone, string> = {
 export default function RailDisclosure({ label, summary, tone = "none", open, onToggle, children }: RailDisclosureProps) {
   const glyph = GLYPH[tone]
   return (
-    <div className="flex flex-col">
+    <div className="flex flex-col border-t border-line-soft first:border-t-0">
       <button
         type="button"
         onClick={onToggle}
         aria-expanded={open}
-        className="chrome flex h-8 w-full items-center gap-2 px-4 text-left hover:bg-raised focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent"
+        className="chrome flex h-[34px] w-full items-center gap-2 px-3.5 text-left hover:bg-raised focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent"
       >
         {glyph ? (
           <span className={clsx("shrink-0", TINT[tone])}>
             <Icon name={glyph} />
           </span>
         ) : null}
-        <span className="mono-label text-ink">{label}</span>
+        <span className="text-label font-normal text-ink-soft">{label}</span>
         <span className="flex-1" />
-        {summary ? <span className="mono-caption text-muted">{summary}</span> : null}
+        {summary ? <span className="text-label min-w-0 truncate font-normal text-muted">{summary}</span> : null}
         <span className={clsx("shrink-0 text-muted transition-transform", open && "rotate-180")}>
           <Icon name="chevron-down" />
         </span>

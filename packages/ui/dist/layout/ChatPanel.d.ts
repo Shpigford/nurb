@@ -13,4 +13,9 @@ export interface ChatPanelProps {
     /** The desktop drags its window by the strip. */
     dragRegion?: boolean;
 }
+/** Folds the chat away. The page that can give its room to the part provides it; anywhere else the panel has no button for it. */
+export declare const FoldChatContext: import('react').Context<{
+    fold: () => void;
+    keys: string;
+} | null>;
 export default function ChatPanel({ strip, picker, children, composer, hidden, dragRegion }: ChatPanelProps): import("react").JSX.Element;

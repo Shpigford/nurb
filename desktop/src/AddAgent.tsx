@@ -31,7 +31,7 @@ function AgentRow({
     <div className="flex h-14 shrink-0 items-center justify-between rounded-[6px] bg-raised px-4">
       <div className="flex flex-col gap-[3px]">
         <div className="font-mono text-[12px] leading-4 text-ink">{name}</div>
-        <div className="mono-caption text-muted">{status}</div>
+        <div className="text-caption text-muted">{status}</div>
       </div>
       {action}
     </div>
@@ -63,7 +63,7 @@ export default function AddAgent({ missing, onClose }: Props) {
       >
         <PanelStrip
           label="Add an agent"
-          inset={16}
+          inset={14}
           trailing={<IconButton icon="xmark" label="Close" onClick={onClose} className="-mr-2" />}
         />
         <div className="flex flex-col gap-4 overflow-y-auto px-5 pt-5 pb-1">

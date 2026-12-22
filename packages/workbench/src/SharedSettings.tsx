@@ -33,7 +33,7 @@ export function SettingsDialog({ projectId, close }: { projectId: string; close:
   return <dialog ref={dialog} aria-label="Shared settings" onClose={close}
     className="panel m-auto max-h-[92vh] w-[640px] max-w-[94vw] overflow-auto p-0 text-ink backdrop:bg-scrim/50">
     <header className="flex items-center justify-between border-b border-line-soft px-7 py-3">
-      <span className="mono-label text-muted">Project</span>
+      <span className="text-label text-muted">Project</span>
       <Button variant="outline" onClick={close}>Close</Button>
     </header>
     {failure && <p role="alert" className="p-5 text-fail">{failure}</p>}
@@ -132,7 +132,7 @@ export function SharedSettings({ projectId, system, settled }: {
       </div>
     </div>
     {files.map(file => <fieldset disabled={busy || stale || !system.version} key={file.name} className="min-w-0">
-      {files.length > 1 && <legend className="mono-caption mb-2 uppercase text-faint">{file.name}{!common && ` · ${partsLabel(file.used_by.length)}`}</legend>}
+      {files.length > 1 && <legend className="text-caption mb-2 text-faint">{file.name}{!common && ` · ${partsLabel(file.used_by.length)}`}</legend>}
       <div className="-mx-4 grid grid-cols-[repeat(auto-fit,minmax(min(100%,255px),1fr))] gap-x-2 gap-y-3">
         {file.settings.map(setting => {
           const key = `${file.name}.${setting.name}`
@@ -165,7 +165,7 @@ export function SharedSettings({ projectId, system, settled }: {
         </> : error?.message}
       </div>}
       {dirty && <>
-        <span className="mono-label mr-auto whitespace-nowrap pl-1 text-muted">{changes.length} {changes.length === 1 ? "change" : "changes"}</span>
+        <span className="text-label mr-auto whitespace-nowrap pl-1 text-muted">{changes.length} {changes.length === 1 ? "change" : "changes"}</span>
         <Button variant="ghost" disabled={busy} onClick={reset}>Reset</Button>
         <Button variant="ink" disabled={busy || stale} onClick={() => void apply()}>
           {busy ? "Checking…" : `Apply to ${partsLabel(count)}`}

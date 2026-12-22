@@ -12,7 +12,7 @@ const types = Object.entries(hardwareTypes).sort(([, a], [, b]) => a.localeCompa
 const TIE_WIDTHS = ["2.5", "3.6", "4.8", "7.6"];
 
 const field = "h-8 w-full rounded-[3px] border border-line bg-ground px-2 text-[13px] text-ink outline-none focus:border-accent";
-const caption = "font-mono text-[10px] leading-3 tracking-[0.08em] text-muted uppercase";
+const caption = "text-caption text-muted";
 
 function Field({ label, children, width = "w-24" }: { label: string; children: React.ReactNode; width?: string }) {
   return (
@@ -145,7 +145,7 @@ export default function HardwareSetting({ items, take, ...scan }: Props) {
       <div className="flex items-center justify-between">
         <h2 className="font-display text-[17px] leading-[22px] tracking-tight text-ink">Hardware</h2>
         {!adding && <button type="button" disabled={busy || !items}
-          className="chrome mono-label text-accent-ink hover:text-accent disabled:opacity-50"
+          className="chrome text-label text-accent-ink hover:text-accent disabled:opacity-50"
           onClick={() => { setQuestion(undefined); setAdding(true); }}>+ Add manually</button>}
       </div>
       <p className="-mt-2.5 text-[13.5px] leading-[18px] text-muted">Nurb saves labeled hardware from chat photos here so you can use it across your projects.</p>
@@ -269,7 +269,7 @@ export default function HardwareSetting({ items, take, ...scan }: Props) {
             <div className="flex-1" />
             <button
               type="button"
-              className="chrome mono-label h-8 px-2 text-muted transition-colors hover:text-ink"
+              className="chrome text-label h-8 px-2 text-muted transition-colors hover:text-ink"
               onClick={() => {
                 setAdding(false);
                 setError(null);
@@ -280,7 +280,7 @@ export default function HardwareSetting({ items, take, ...scan }: Props) {
             <button
               type="submit"
               disabled={busy}
-              className="chrome mono-label h-8 rounded-[3px] bg-accent px-3.5 text-white transition-colors hover:bg-accent-hover disabled:opacity-50"
+              className="chrome text-label h-8 rounded-[3px] bg-accent px-3.5 text-white transition-colors hover:bg-accent-hover disabled:opacity-50"
             >
               Add
             </button>
@@ -298,7 +298,7 @@ export default function HardwareSetting({ items, take, ...scan }: Props) {
         </form>
       ) : null}
       {error ? (
-        <p className="mono-label text-fail" role="alert">
+        <p className="text-label text-fail" role="alert">
           {error}
         </p>
       ) : null}

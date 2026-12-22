@@ -71,12 +71,12 @@ export default function ProgressBar({
   return (
     <div className={clsx("w-full", className)}>
       <div className="flex items-baseline justify-between gap-3">
-        <span id={labelId} className="mono-label truncate text-ink-soft">
+        <span id={labelId} className="text-label truncate text-ink-soft">
           {label}
         </span>
         <span aria-hidden className="grid shrink-0 justify-items-end">
           <motion.span
-            className="mono-label col-start-1 row-start-1 whitespace-nowrap text-muted"
+            className="text-label col-start-1 row-start-1 whitespace-nowrap text-muted"
             initial={false}
             animate={{ opacity: indeterminate ? 1 : 0 }}
             transition={fill}

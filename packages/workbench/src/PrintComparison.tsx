@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { Button, rev } from "@nurb/ui"
+import { Button, Icon, rev } from "@nurb/ui"
 import { comparePrint, printDownloads, type PrintDifference, type PrintDownload, type PrintResult } from "./api"
 
 const field = "h-7 min-w-0 rounded-[3px] border border-line bg-ground px-1.5 text-[13px] text-ink focus-visible:outline-accent"
@@ -57,8 +57,12 @@ export function PrintComparison({ partId, state, onAsk }: {
   const item = items?.find((d) => d.id === session.selected)
   return (
     <details open={expanded} onToggle={(e) => setExpanded(e.currentTarget.open)}
-      className="border-b border-line-soft px-3 py-1 text-xs leading-4 text-ink-soft">
-      <summary className="cursor-pointer py-1.5 text-[13px] font-bold text-ink">Compare a print</summary>
+      className="group border-b border-line-soft px-3 text-xs leading-4 text-ink-soft">
+      <summary className="text-label flex h-10 cursor-pointer list-none items-center gap-[9px] font-semibold text-ink [&::-webkit-details-marker]:hidden">
+        <Icon name="ruler" className="text-ink-soft" />
+        Compare a print
+        <Icon name="chevron-right" className="ml-auto text-muted transition-transform group-open:rotate-90" />
+      </summary>
       {error ? <p role="alert" className="text-fail">{error}</p> : !items ? (
         <p role="status">Finding downloads…</p>
       ) : !item ? (

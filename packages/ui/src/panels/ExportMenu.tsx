@@ -26,9 +26,6 @@ export interface ExportMenuProps {
   revision?: number
   /** The build the prepared file came from; a newer one makes that file stale. */
   runId?: string | null
-  onComparePrint?: () => void
-  /** Opens the print plate for several copies of this part. */
-  onCopies?: () => void
   /** The slicer on this computer, when the host can hand it a file. */
   openIn?: { name: string; open: () => Promise<void> } | null
 }
@@ -64,7 +61,7 @@ function rememberedFormat(): ExportFormat {
 
 // One click downloads the remembered type. The chevron beside it is the only way to
 // another type, and picking one there downloads it and makes it the new default.
-export default function ExportMenu({ ref, partId, export: runExport, status, revision, runId, openIn, onComparePrint, onCopies }: ExportMenuProps) {
+export default function ExportMenu({ ref, partId, export: runExport, status, revision, runId, openIn }: ExportMenuProps) {
   const [format, setFormat] = useState<ExportFormat>(rememberedFormat)
   const [open, setOpen] = useState(false)
   const [preparing, setPreparing] = useState<ExportFormat | "slicer" | null>(null)
@@ -199,13 +196,13 @@ export default function ExportMenu({ ref, partId, export: runExport, status, rev
           className="z-30 overflow-hidden rounded-content border border-panel-edge bg-ground shadow-[var(--shadow-panel)]"
         >
           <div className="chrome flex h-[30px] items-center justify-between border-b border-line-soft px-3">
-            <span className="mono-label text-muted">File type</span>
-            {revision != null ? <span className="mono-caption text-muted">{rev(revision)}</span> : null}
+            <span className="text-label text-muted">File type</span>
+            {revision != null ? <span className="text-caption text-muted">{rev(revision)}</span> : null}
           </div>
 
           {error ? (
             <div className="border-b border-line-soft bg-fail-wash px-3 py-2 text-[11px] leading-4 text-ink-soft">
-              <p className="mono-label text-fail">Download failed</p>
+              <p className="text-label text-fail">Download failed</p>
               <p className="mt-0.5">{error}</p>
             </div>
           ) : null}
@@ -233,36 +230,21 @@ export default function ExportMenu({ ref, partId, export: runExport, status, rev
                   )}
                 >
                   <span className="flex w-full items-center">
-                    <span className="mono-value uppercase text-ink">{row.format}</span>
+                    <span className="text-label text-ink">{row.format.toUpperCase()}</span>
                     {current ? <Icon name="check" className="ml-1.5 text-accent-ink" /> : null}
                     {busy ? (
-                      <span className="mono-caption ml-auto flex items-center gap-1.5 text-muted">
+                      <span className="text-caption ml-auto flex items-center gap-1.5 text-muted">
                         <span className="size-1.5 rounded-full bg-accent" />
-                        preparing
+                        Preparing
                       </span>
                     ) : row.recommended ? (
-                      <span className="mono-caption ml-auto text-accent-ink">Recommended</span>
+                      <span className="text-caption ml-auto text-accent-ink">Recommended</span>
                     ) : null}
                   </span>
                   <span className="text-xs leading-4 text-ink-soft">{row.caption}</span>
                 </button>
               )
             })}
-            {onCopies ? (
-              <button
-                type="button"
-                role="menuitem"
-                disabled={preparing !== null}
-                onClick={() => {
-                  setOpen(false)
-                  onCopies()
-                }}
-                className="mt-1 flex w-full flex-col gap-0.5 border-t border-line-soft px-3 pt-2.5 pb-2 text-left transition-colors hover:bg-raised focus-visible:bg-raised focus-visible:outline-none disabled:opacity-60 disabled:hover:bg-transparent"
-              >
-                <span className="mono-value uppercase text-ink">Print several copies</span>
-                <span className="text-xs leading-4 text-ink-soft">Fill the print plate, or choose how many.</span>
-              </button>
-            ) : null}
             {openIn ? (
               <button
                 type="button"
@@ -272,11 +254,11 @@ export default function ExportMenu({ ref, partId, export: runExport, status, rev
                 className="mt-1 flex w-full flex-col gap-0.5 border-t border-line-soft px-3 pt-2.5 pb-2 text-left transition-colors hover:bg-raised focus-visible:bg-raised focus-visible:outline-none disabled:opacity-60 disabled:hover:bg-transparent"
               >
                 <span className="flex w-full items-center">
-                  <span className="mono-value uppercase text-ink">Open in {openIn.name}</span>
+                  <span className="text-label text-ink">Open in {openIn.name}</span>
                   {preparing === "slicer" ? (
-                    <span className="mono-caption ml-auto flex items-center gap-1.5 text-muted">
+                    <span className="text-caption ml-auto flex items-center gap-1.5 text-muted">
                       <span className="size-1.5 rounded-full bg-accent" />
-                      preparing
+                      Preparing
                     </span>
                   ) : null}
                 </span>
@@ -292,36 +274,21 @@ export default function ExportMenu({ ref, partId, export: runExport, status, rev
               className="mt-1 flex w-full flex-col gap-0.5 border-t border-line-soft px-3 pt-2.5 pb-2 text-left transition-colors hover:bg-raised focus-visible:bg-raised focus-visible:outline-none disabled:opacity-60 disabled:hover:bg-transparent"
             >
               <span className="flex w-full items-center">
-                <span className="mono-value uppercase text-ink">Turntable GIF</span>
+                <span className="text-label text-ink">Turntable GIF</span>
                 {preparing === "gif" ? (
-                  <span className="mono-caption ml-auto flex items-center gap-1.5 text-muted">
+                  <span className="text-caption ml-auto flex items-center gap-1.5 text-muted">
                     <span className="size-1.5 rounded-full bg-accent" />
-                    preparing
+                    Preparing
                   </span>
                 ) : null}
               </span>
               <span className="text-xs leading-4 text-ink-soft">The part turning on a loop, to post with your print.</span>
             </button>
-            {onComparePrint ? (
-              <button
-                type="button"
-                role="menuitem"
-                disabled={preparing !== null}
-                className="mt-1 flex items-center gap-2 border-t border-line-soft px-3 py-2.5 text-left text-[13px] font-medium text-ink hover:bg-raised focus-visible:bg-raised"
-                onClick={() => {
-                  setOpen(false)
-                  onComparePrint()
-                }}
-              >
-                <Icon name="ruler" />
-                Compare a print
-              </button>
-            ) : null}
           </div>
 
           {status ? (
             <div className="chrome border-t border-line-soft bg-raised px-3 py-2">
-              <span className="mono-caption text-muted">{estimateLine(status)}</span>
+              <span className="text-caption text-muted">{estimateLine(status)}</span>
             </div>
           ) : null}
         </Floating>

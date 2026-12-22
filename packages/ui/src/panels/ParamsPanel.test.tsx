@@ -2,7 +2,7 @@ import { describe, it, expect, vi, afterEach } from "vitest"
 import { render, screen, cleanup, fireEvent, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { useState } from "react"
-import ParamsPanel, { meshNames } from "./ParamsPanel"
+import ParamsPanel, { PartSize, meshNames } from "./ParamsPanel"
 import type { Param, Params, FontChoice } from "../types"
 
 const params: Param[] = [
@@ -33,44 +33,29 @@ describe("ParamsPanel", () => {
   afterEach(cleanup)
 
   it("separates finished and printed sizes until a rebuild removes the fins", () => {
-    const props = { params, values: {}, onChange: vi.fn(), onApply: vi.fn() }
-    const { rerender } = render(
-      <ParamsPanel {...props} stats={{ size_mm: [59.4, 33.8, 58.4], finished_bbox: [59.4, 30, 58.4] }} />
-    )
-    expect(screen.getByText("Finished 59.4 × 30 × 58.4 mm")).toBeInTheDocument()
-    expect(screen.getByText("With fins 59.4 × 33.8 × 58.4 mm")).toBeInTheDocument()
-    rerender(<ParamsPanel {...props} stats={{ size_mm: [59.4, 30, 58.4] }} />)
-    expect(screen.queryByText(/fins/)).toBeNull()
+    const { container, rerender } = render(<PartSize stats={{ size_mm: [59.4, 33.8, 58.4], finished_bbox: [59.4, 30, 58.4] }} />)
+    expect(container.textContent).toBe("Finished 59.4 × 30 × 58.4 mmWith fins 59.4 × 33.8 × 58.4 mm")
+    rerender(<PartSize stats={{ size_mm: [59.4, 30, 58.4] }} />)
+    expect(container.textContent).toBe("59.4 × 30 × 58.4 mm")
   })
 
   it("names the attached files a mesh part was made from, and nothing for a solid", () => {
     const { rerender } = render(
-      <ParamsPanel
-        params={params}
-        values={{}}
-        onChange={vi.fn()}
-        onApply={vi.fn()}
-        stats={{ size_mm: [221.7, 124, 128.7], meshes: ["meshes/truck_insert.stl", "meshes/holster.stl"] }}
-      />
+      <PartSize stats={{ size_mm: [221.7, 124, 128.7], meshes: ["meshes/truck_insert.stl", "meshes/holster.stl"] }} />
     )
     expect(screen.getByTestId("mesh-sources").textContent).toBe("Made from truck_insert.stl and holster.stl")
-    rerender(
-      <ParamsPanel params={params} values={{}} onChange={vi.fn()} onApply={vi.fn()} stats={{ size_mm: [10, 10, 10] }} />
-    )
+    rerender(<PartSize stats={{ size_mm: [10, 10, 10] }} />)
     expect(screen.queryByTestId("mesh-sources")).toBeNull()
   })
 
-  it("says how a split part's pieces join, and offers the choice until the part has one", async () => {
+  it("says how a split part's pieces join, and offers the choice where there is somebody to ask", async () => {
     const choose = vi.fn()
     const split = { size_mm: [420, 40, 10] as [number, number, number], pieces: 2, joint: "dovetail" as const }
-    const { rerender } = render(
-      <ParamsPanel params={params} values={{}} onChange={vi.fn()} onApply={vi.fn()} stats={split} onChooseJoint={choose} />
-    )
-    expect(screen.getByText(/prints in 2 pieces, joined with dovetails/)).toBeTruthy()
+    const { rerender } = render(<PartSize stats={split} onChooseJoint={choose} />)
+    expect(screen.getByText("Prints in 2 pieces, joined with dovetails")).toBeTruthy()
     await userEvent.click(screen.getByRole("button", { name: "Choose how the pieces join" }))
     expect(choose).toHaveBeenCalledOnce()
-    const withJoint: Param[] = [...params, { name: "joint", kind: "choice", default: "dovetail", options: ["dovetail", "puzzle", "pins"] }]
-    rerender(<ParamsPanel params={withJoint} values={{}} onChange={vi.fn()} onApply={vi.fn()} stats={split} onChooseJoint={choose} />)
+    rerender(<PartSize stats={split} />)
     expect(screen.queryByRole("button", { name: "Choose how the pieces join" })).toBeNull()
   })
 
@@ -84,9 +69,9 @@ describe("ParamsPanel", () => {
     const ids = Array.from(document.querySelectorAll("[id]")).map((el) => el.id)
     expect(new Set(ids).size).toBe(ids.length)
     // Each label still reaches its own control, not the first one in the document.
-    const sliders = screen.getAllByRole("slider", { name: "width" })
+    const sliders = screen.getAllByRole("slider", { name: "Width" })
     expect(sliders).toHaveLength(2)
-    const labels = screen.getAllByText("width")
+    const labels = screen.getAllByText("Width")
     expect(labels.map((l) => (l as HTMLLabelElement).htmlFor)).toEqual(sliders.map((s) => s.id))
   })
 
@@ -107,17 +92,17 @@ describe("ParamsPanel", () => {
       { name: "hole", kind: "float", default: 4 },
     ]
     render(<ParamsPanel params={grouped} values={{ height: 25 }} onChange={vi.fn()} onApply={vi.fn()} />)
-    expect(screen.getByRole("textbox", { name: "text" })).toBeInTheDocument()
+    expect(screen.getByRole("textbox", { name: "Text" })).toBeInTheDocument()
     const size = screen.getByRole("button", { name: /Size/ })
     expect(size).toHaveAttribute("aria-expanded", "false")
     // A folded group that holds a change says so.
     expect(size.textContent).toContain("has changes")
-    expect(screen.queryByRole("slider", { name: "width" })).toBeNull()
+    expect(screen.queryByRole("slider", { name: "Width" })).toBeNull()
     expect(screen.getByRole("button", { name: /More/ })).toHaveAttribute("aria-expanded", "false")
     await userEvent.click(size)
     expect(size).toHaveAttribute("aria-expanded", "true")
-    expect(screen.getByRole("slider", { name: "width" })).toBeInTheDocument()
-    expect(screen.queryByRole("slider", { name: "hole" })).toBeNull()
+    expect(screen.getByRole("slider", { name: "Width" })).toBeInTheDocument()
+    expect(screen.queryByRole("slider", { name: "Hole" })).toBeNull()
   })
 
   it("opens every group when nothing is main", () => {
@@ -126,27 +111,27 @@ describe("ParamsPanel", () => {
       { name: "hole", kind: "float", default: 4 },
     ]
     render(<ParamsPanel params={grouped} values={{}} onChange={vi.fn()} onApply={vi.fn()} />)
-    expect(screen.getByRole("slider", { name: "width" })).toBeInTheDocument()
-    expect(screen.getByRole("slider", { name: "hole" })).toBeInTheDocument()
+    expect(screen.getByRole("slider", { name: "Width" })).toBeInTheDocument()
+    expect(screen.getByRole("slider", { name: "Hole" })).toBeInTheDocument()
   })
 
   it("gives every adjustable param a control and pins the rest", () => {
     render(<ParamsPanel params={params} values={{}} onChange={vi.fn()} onApply={vi.fn()} />)
     expect(screen.getByLabelText("width value")).toHaveValue("40")
     expect(screen.getByLabelText("bracket_count value")).toHaveValue("4")
-    expect(screen.getByRole("switch", { name: "draft" })).toHaveAttribute("aria-checked", "false")
+    expect(screen.getByRole("switch", { name: "Draft" })).toHaveAttribute("aria-checked", "false")
     expect(screen.getByText("Set by the plan")).toBeInTheDocument()
     expect(screen.getByText("(1, 2)")).toBeInTheDocument()
-    expect(screen.getByRole("textbox", { name: "finish" })).toHaveValue("matte")
+    expect(screen.getByRole("textbox", { name: "Finish" })).toHaveValue("matte")
     expect(screen.getByRole("radio", { name: "raised" })).toHaveAttribute("aria-checked", "true")
     // Long option names do not fit a segmented control, so they get a menu.
-    expect(screen.getByRole("combobox", { name: "font" })).toHaveValue("Atkinson Bold")
+    expect(screen.getByRole("combobox", { name: "Font" })).toHaveValue("Atkinson Bold")
   })
 
   it("sends every keystroke of a text parameter, and Escape undoes the edit", async () => {
     const onApply = vi.fn()
     render(<Host onApply={onApply} />)
-    const box = screen.getByRole("textbox", { name: "finish" })
+    const box = screen.getByRole("textbox", { name: "Finish" })
     await userEvent.clear(box)
     await userEvent.type(box, "PLA Silk")
     expect(box).toHaveValue("PLA Silk")
@@ -159,7 +144,7 @@ describe("ParamsPanel", () => {
 
   it("shows the panel for a part whose only parameter is text", () => {
     render(<ParamsPanel params={[params[3]]} values={{}} onChange={vi.fn()} onApply={vi.fn()} />)
-    expect(screen.getByRole("textbox", { name: "finish" })).toBeInTheDocument()
+    expect(screen.getByRole("textbox", { name: "Finish" })).toBeInTheDocument()
     expect(screen.queryByText("Yours to drag")).toBeNull()
   })
 
@@ -172,9 +157,9 @@ describe("ParamsPanel", () => {
     await userEvent.type(field, "55")
     await userEvent.tab()
 
-    await userEvent.click(screen.getByRole("switch", { name: "draft" }))
+    await userEvent.click(screen.getByRole("switch", { name: "Draft" }))
 
-    expect(screen.getByText("2 changes")).toBeInTheDocument()
+    expect(screen.getByText("2 unsaved changes")).toBeInTheDocument()
     await userEvent.click(screen.getByRole("button", { name: "Save as default" }))
     expect(onApply).toHaveBeenCalledWith({ width: 55, draft: true })
   })
@@ -205,7 +190,7 @@ describe("ParamsPanel", () => {
     expect(screen.queryByRole("button", { name: "Save as default" })).toBeNull()
 
     rerender(<ParamsPanel params={params} values={{ width: 52 }} onChange={onChange} onApply={vi.fn()} />)
-    expect(screen.getByText("1 change")).toBeInTheDocument()
+    expect(screen.getByText("1 unsaved size")).toBeInTheDocument()
   })
 
   it("resets every value with the Reset button", async () => {
@@ -218,8 +203,8 @@ describe("ParamsPanel", () => {
   it("moves a slider in whole steps for an int and tidied steps for a float", async () => {
     const onChange = vi.fn()
     render(<ParamsPanel params={params} values={{}} onChange={onChange} onApply={vi.fn()} />)
-    expect(screen.getByRole("slider", { name: "bracket count" })).toHaveAttribute("step", "1")
-    expect(screen.getByRole("slider", { name: "width" })).toHaveAttribute("step", "1")
+    expect(screen.getByRole("slider", { name: "Bracket count" })).toHaveAttribute("step", "1")
+    expect(screen.getByRole("slider", { name: "Width" })).toHaveAttribute("step", "1")
   })
 
   it("keeps showing the controls when a build failed at these values", () => {
@@ -246,8 +231,9 @@ describe("ParamsPanel", () => {
         measurements={[{ value_mm: 1.6 }, { value_mm: 900 }]}
       />
     )
-    // Parked on the default, so the readout names the stop it is sitting on.
-    expect(screen.getByText("default")).toBeInTheDocument()
+    // Parked on the default, the row says nothing: the mark under the track shows it.
+    expect(screen.queryByText("default")).toBeNull()
+    expect(screen.getAllByTitle("default")).toHaveLength(1)
     expect(screen.getAllByTitle("measured")).toHaveLength(1)
     expect(screen.getAllByTitle("3 lines")).toHaveLength(1)
   })
@@ -262,17 +248,17 @@ describe("ParamsPanel", () => {
     const { rerender } = render(
       <ParamsPanel params={params} values={{ width: 80 }} onChange={vi.fn()} onApply={vi.fn()} />
     )
-    fireEvent.keyDown(screen.getByRole("slider", { name: "width" }), { key: "ArrowRight" })
+    fireEvent.keyDown(screen.getByRole("slider", { name: "Width" }), { key: "ArrowRight" })
     expect(screen.getByText("80 mm · widest this will go")).toBeInTheDocument()
 
     rerender(<ParamsPanel params={params} values={{ width: 20 }} onChange={vi.fn()} onApply={vi.fn()} />)
-    fireEvent.keyDown(screen.getByRole("slider", { name: "width" }), { key: "ArrowLeft" })
+    fireEvent.keyDown(screen.getByRole("slider", { name: "Width" }), { key: "ArrowLeft" })
     expect(screen.getByText("20 mm · thinnest this will go")).toBeInTheDocument()
   })
 
   it("says the same thing when a drag keeps pushing past the end of the track", () => {
     render(<ParamsPanel params={params} values={{ width: 80 }} onChange={vi.fn()} onApply={vi.fn()} />)
-    const slider = screen.getByRole("slider", { name: "width" })
+    const slider = screen.getByRole("slider", { name: "Width" })
     // jsdom lays nothing out, so the track has to be told where it is.
     slider.getBoundingClientRect = () =>
       ({ x: 0, y: 0, left: 0, right: 200, top: 0, bottom: 20, width: 200, height: 20, toJSON: () => ({}) }) as DOMRect
@@ -288,7 +274,7 @@ describe("ParamsPanel", () => {
 
   it("stays quiet while the pointer is still over the track", () => {
     render(<ParamsPanel params={params} values={{ width: 80 }} onChange={vi.fn()} onApply={vi.fn()} />)
-    const slider = screen.getByRole("slider", { name: "width" })
+    const slider = screen.getByRole("slider", { name: "Width" })
     slider.getBoundingClientRect = () =>
       ({ x: 0, y: 0, left: 0, right: 200, top: 0, bottom: 20, width: 200, height: 20, toJSON: () => ({}) }) as DOMRect
 
@@ -299,7 +285,7 @@ describe("ParamsPanel", () => {
 
   it("says nothing while there is still track left", () => {
     render(<ParamsPanel params={params} values={{ width: 50 }} onChange={vi.fn()} onApply={vi.fn()} />)
-    fireEvent.keyDown(screen.getByRole("slider", { name: "width" }), { key: "ArrowRight" })
+    fireEvent.keyDown(screen.getByRole("slider", { name: "Width" }), { key: "ArrowRight" })
     expect(screen.queryByText(/widest this will go/)).toBeNull()
   })
 
@@ -418,7 +404,7 @@ describe("ParamsPanel", () => {
     expect(screen.getByRole("radio", { name: "Black" })).toHaveAttribute("aria-checked", "true")
     await user.click(screen.getByRole("radio", { name: "Blue" }))
     expect(onChange).toHaveBeenCalledWith({ screen_color: "#2a5bb8" })
-    fireEvent.change(screen.getByLabelText("screen color, any other color"), { target: { value: "#123456" } })
+    fireEvent.change(screen.getByLabelText("Screen color, any other color"), { target: { value: "#123456" } })
     expect(onChange).toHaveBeenCalledWith({ screen_color: "#123456" })
     await user.click(screen.getByRole("button", { name: "Suggest other colors" }))
     expect(onSuggest).toHaveBeenCalledWith(true)
@@ -434,10 +420,10 @@ describe("ParamsPanel", () => {
     ]
     const logo: Param[] = [{ name: "logo", kind: "artwork", default: "ring" }]
     render(<ParamsPanel params={logo} values={{}} onChange={onChange} onApply={vi.fn()} artwork={{ kept, onAdd }} />)
-    expect(screen.getByRole("radio", { name: "ring" })).toHaveAttribute("aria-checked", "true")
-    await user.click(screen.getByRole("radio", { name: "mark" }))
+    expect(screen.getByRole("radio", { name: "Ring" })).toHaveAttribute("aria-checked", "true")
+    await user.click(screen.getByRole("radio", { name: "Mark" }))
     expect(onChange).toHaveBeenCalledWith({ logo: "mark" })
-    const input = screen.getByLabelText("logo, add a logo or drawing")
+    const input = screen.getByLabelText("Logo, add a logo or drawing")
     await user.upload(input, new File(["<svg/>"], "mark.svg", { type: "image/svg+xml" }))
     await waitFor(() => expect(onAdd).toHaveBeenCalledTimes(1))
     expect(onChange).toHaveBeenLastCalledWith({ logo: "mark" })
@@ -481,7 +467,7 @@ describe("the font picker", () => {
     ]
     const onChange = vi.fn()
     render(<ParamsPanel params={tag} values={{ font: "Heavy" }} onChange={onChange} onApply={vi.fn()} fonts={fonts} />)
-    const trigger = screen.getByRole("button", { name: "font" })
+    const trigger = screen.getByRole("button", { name: "Font" })
     expect(trigger).toHaveAttribute("aria-haspopup", "listbox")
     expect(trigger).toHaveTextContent("BiscuitHeavy")
     // The other choice is not made of fonts, so it stays a plain select.
@@ -508,7 +494,7 @@ describe("the font picker", () => {
     const names = fonts.map((f) => f.name)
     const only: Param[] = [{ name: "font", kind: "choice", default: names[0], options: names, font: true }]
     render(<ParamsPanel params={only} values={{}} onChange={vi.fn()} onApply={vi.fn()} fonts={fonts} />)
-    await userEvent.click(screen.getByRole("button", { name: "font" }))
+    await userEvent.click(screen.getByRole("button", { name: "Font" }))
     expect(screen.getAllByRole("option")).toHaveLength(10)
     await userEvent.click(screen.getByRole("button", { name: "Script" }))
     expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["Face 0Face 0", "Face 1Face 1", "Face 2Face 2", "Face 3Face 3"])
@@ -525,7 +511,7 @@ describe("the font picker", () => {
     const onChange = vi.fn()
     const only: Param[] = [{ name: "font", kind: "choice", default: names[0], options: names, font: true }]
     render(<ParamsPanel params={only} values={{}} onChange={onChange} onApply={vi.fn()} fonts={fonts} />)
-    await userEvent.click(screen.getByRole("button", { name: "font" }))
+    await userEvent.click(screen.getByRole("button", { name: "Font" }))
     expect(screen.getAllByRole("option")).toHaveLength(10)
     expect(screen.getByText("Installed on this computer")).toBeInTheDocument()
     const futura = screen.getAllByRole("option").find((o) => o.textContent === "FuturaFutura")!
@@ -548,6 +534,6 @@ describe("the font picker", () => {
     const fonts: FontChoice[] = [{ name: "Standard", kind: "sans", url: "/fonts/a.ttf" }]
     const only: Param[] = [{ name: "font", kind: "choice", default: "Futura", options: ["Standard"], font: true }]
     render(<ParamsPanel params={only} values={{}} onChange={vi.fn()} onApply={vi.fn()} fonts={fonts} />)
-    expect(screen.getByRole("button", { name: "font" })).toHaveTextContent("Not installed: Futura")
+    expect(screen.getByRole("button", { name: "Font" })).toHaveTextContent("Not installed: Futura")
   })
 })

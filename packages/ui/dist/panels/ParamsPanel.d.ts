@@ -18,9 +18,7 @@ export interface ParamsPanelProps {
     onHold?: (held: boolean) => void;
     /** The edited values only, keyed by name. An untouched panel never gets here. */
     onApply: (values: Params) => void;
-    /** A rebuild is in flight for these values. */
-    building?: boolean;
-    /** The last build's numbers, for the footer line. */
+    /** The last build's numbers, for a layout's compartments. */
     stats?: BuildStats | null;
     /** A build that failed at these values; the panel keeps showing the controls. */
     error?: string | null;
@@ -30,8 +28,6 @@ export interface ParamsPanelProps {
     artwork?: ArtworkSource;
     /** Asks the agent for colors. Given only where there is a chat to ask in. */
     onSuggestColors?: (hasColors: boolean) => void;
-    /** Writes a request in the chat to offer the joint between a split part's pieces as a choice. */
-    onChooseJoint?: () => void;
     /** The part's saved variants, so naming one can say when it replaces another. Picking them is VariantPicker's, in the rail's title. */
     variants?: Variant[];
     onSaveVariant?: (name: string) => Promise<void>;
@@ -68,4 +64,12 @@ export declare const FILAMENTS: {
     name: string;
     hex: string;
 }[];
-export default function ParamsPanel({ holes, revealSize, onSizeHighlight, params, measurements, nozzle, values, onChange, onHold, onApply, building, stats, error, note, artwork, onSuggestColors, onChooseJoint, variants, onSaveVariant, fonts, }: ParamsPanelProps): import("react").JSX.Element | null;
+export default function ParamsPanel({ holes, revealSize, onSizeHighlight, params, measurements, nozzle, values, onChange, onHold, onApply, stats, error, note, artwork, onSuggestColors, variants, onSaveVariant, fonts, }: ParamsPanelProps): import("react").JSX.Element | null;
+/** How big the part prints, and in how many pieces. */
+export declare function PartSize({ stats, building, onChooseJoint }: {
+    stats?: BuildStats | null;
+    /** A rebuild is on its way, so these are the numbers of the shape still on the stage. */
+    building?: boolean;
+    /** Writes a request in the chat to offer the joint between a split part's pieces as a choice. */
+    onChooseJoint?: () => void;
+}): import("react").JSX.Element | null;

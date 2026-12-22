@@ -57,8 +57,8 @@ export function AIChoices({
               <div className="flex items-center gap-2">
                 <span className="text-[15px] leading-5 font-semibold text-ink">{choice.name}</span>
                 {choice.free ? (
-                  <span className="rounded-[3px] bg-pass-wash px-1.5 py-0.5 font-mono text-[9.5px] leading-3 font-semibold tracking-[0.1em] text-pass">
-                    FREE TO START
+                  <span className="rounded-[3px] bg-pass-wash px-1.5 py-0.5 text-caption font-semibold text-pass">
+                    Free to start
                   </span>
                 ) : null}
               </div>
@@ -216,7 +216,7 @@ export function FirstRunPanel({ label, children }: { label: string; children: Re
       />
       <div className="panel flex w-[520px] flex-col overflow-hidden">
         <div className="flex h-[30px] shrink-0 items-center border-b border-line-soft px-4">
-          <span className="mono-label chrome text-muted">{label}</span>
+          <span className="text-label chrome text-muted">{label}</span>
         </div>
         <div className="flex flex-col p-7">
           <img src={brand.markSmall} alt="" aria-hidden="true" className="size-10 shrink-0" />

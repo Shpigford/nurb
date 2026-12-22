@@ -117,7 +117,7 @@ export default function EditChips({ input, className }: { input: unknown; classN
             aria-expanded={open === label}
             onClick={() => setOpen((current) => (current === label ? null : label))}
             className={clsx(
-              "mono-caption rounded-[3px] bg-raised px-1.5 py-0.5 text-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
+              "text-caption rounded-[3px] bg-raised px-1.5 py-0.5 text-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
               open === label && "text-ink"
             )}
           >
@@ -144,9 +144,9 @@ export default function EditChips({ input, className }: { input: unknown; classN
                 <button
                   type="button"
                   onClick={() => setAll(true)}
-                  className="mono-caption self-start px-2 pt-1 text-faint hover:text-ink"
+                  className="text-caption self-start px-2 pt-1 text-faint hover:text-ink"
                 >
-                  show more
+                  Show more
                 </button>
               ) : null}
             </div>

@@ -150,9 +150,9 @@ export default function FolderOverview({
               onValueChange={(next) => setView(next as "top" | "all")}
             />
           ) : null}
-          {summary.length ? <span className="mono-caption text-on-stage-muted">{summary.join(" · ")}</span> : null}
+          {summary.length ? <span className="text-caption text-on-stage-muted">{summary.join(" · ")}</span> : null}
           {needs > 0 ? (
-            <span className="mono-caption flex items-center gap-1.5 text-ink-soft">
+            <span className="text-caption flex items-center gap-1.5 text-ink-soft">
               <span className="size-1.5 rounded-full bg-fail" />
               {needs} {needs === 1 ? "part needs" : "parts need"} a fix before printing
             </span>
@@ -165,7 +165,7 @@ export default function FolderOverview({
               label="Sort parts"
               triggerClassName="h-6 rounded-control px-1.5"
               trigger={() => (
-                <span className="mono-caption flex items-center gap-1 text-on-stage-muted transition-colors hover:text-ink">
+                <span className="text-caption flex items-center gap-1 text-on-stage-muted transition-colors hover:text-ink">
                   Sort · {SORTS[sort]}
                   <Icon name="chevron-down" />
                 </span>
@@ -196,12 +196,12 @@ export default function FolderOverview({
         </div>
       </div>
       {failure ? (
-        <p className="mono-caption text-fail" role="alert">
+        <p className="text-caption text-fail" role="alert">
           {failure}
         </p>
       ) : null}
       {active.length === 0 && archived.length === 0 ? (
-        <p className="mono-caption pt-8 text-center text-on-stage-muted">
+        <p className="text-caption pt-8 text-center text-on-stage-muted">
           Nothing in {folder} yet. {onNewPart ? "Choose New part to get started." : "Ask for a part in the conversation and it appears here."}
         </p>
       ) : (
@@ -234,7 +234,7 @@ export default function FolderOverview({
               {hardware.length > 0 ? <ProjectHardware items={hardware} saved={saved ?? null} onManage={onManageHardware} /> : null}
             </>
           ) : (
-            <p className="mono-caption pt-2 text-on-stage-muted">
+            <p className="text-caption pt-2 text-on-stage-muted">
               All parts in {folder} are archived. Unarchive one below, or ask for a new part in the conversation.
             </p>
           )}
@@ -245,7 +245,7 @@ export default function FolderOverview({
                   type="button"
                   aria-expanded={showArchived}
                   onClick={() => setArchivedOpen((open) => !open)}
-                  className="mono-caption flex w-fit items-center gap-1.5 rounded-control px-1 py-0.5 text-on-stage-muted transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+                  className="text-caption flex w-fit items-center gap-1.5 rounded-control px-1 py-0.5 text-on-stage-muted transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
                 >
                   <span className={clsx("transition-transform", !showArchived && "-rotate-90")}>
                     <Icon name="chevron-down" />
@@ -253,7 +253,7 @@ export default function FolderOverview({
                   Archived · {archived.length}
                 </button>
               ) : (
-                <h3 className="mono-caption text-on-stage-muted">Archived · {archived.length}</h3>
+                <h3 className="text-caption text-on-stage-muted">Archived · {archived.length}</h3>
               )}
               {showArchived ? (
                 <div className="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-4">
@@ -291,7 +291,7 @@ function ProjectHardware({ items, saved, onManage }: { items: HardwareItem[]; sa
   const count = items.reduce((n, item) => n + item.count, 0)
   return (
     <section className="flex max-w-[420px] flex-col rounded-[6px] border border-line bg-surface">
-      <h3 className="mono-caption flex h-8 items-center gap-2 px-4 text-ink">
+      <h3 className="text-caption flex h-8 items-center gap-2 px-4 text-ink">
         Hardware <span className="text-muted">{count} {count === 1 ? "piece" : "pieces"} for one of each</span>
       </h3>
       <HardwareList items={items} saved={saved} onManage={onManage} />

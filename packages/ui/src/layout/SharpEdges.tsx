@@ -1,5 +1,4 @@
 import clsx from "clsx"
-import Icon from "../Icon"
 
 export interface SharpEdgesProps {
   /** Edges the part asked polish() to chamfer. */
@@ -24,26 +23,23 @@ export default function SharpEdges({ asked, kept, placed, shown, onToggle }: Sha
       aria-pressed={shown}
       onClick={onToggle}
       className={clsx(
-        "flex w-full items-start gap-2 border-t border-line-soft px-4 py-2 text-left hover:bg-raised focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent",
+        "flex w-full items-start gap-2 border-t border-line-soft px-3.5 py-[9px] text-left hover:bg-raised focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent",
         shown && "bg-raised"
       )}
     >
-      <span className={clsx("mt-0.5 shrink-0", shown ? "text-sharp" : "text-muted")}>
-        <Icon name="eye" />
-      </span>
       <span className="flex min-w-0 flex-1 flex-col gap-1">
         <span className="flex items-center gap-2">
-          <span className="mono-label text-ink">
+          <span className="text-label font-normal text-ink-soft">
             {sharp} sharp {sharp === 1 ? "edge" : "edges"}
           </span>
           <span className="flex-1" />
-          <span className="mono-caption text-accent-ink">{shown ? "Hide" : "Show"}</span>
+          <span className="text-label text-accent-ink">{shown ? "Hide" : "Show"}</span>
         </span>
-        <span className="text-chat text-ink-soft">
+        {shown ? <span className="text-chat text-ink-soft">
           The chamfer landed on {kept} of {asked} edges. {sharp === 1 ? "This one had" : `These ${sharp} had`} no room for it, so{" "}
           {sharp === 1 ? "it prints" : "they print"} sharp.
           {placed < sharp ? ` ${sharp - placed} of them moved with the part afterwards, so the view can't mark ${sharp - placed === 1 ? "it" : "them"}.` : null}
-        </span>
+        </span> : null}
       </span>
     </button>
   )

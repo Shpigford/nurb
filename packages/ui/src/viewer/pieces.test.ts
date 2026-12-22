@@ -1,6 +1,6 @@
 import { BoxGeometry, Box3, Group, Mesh, MeshStandardMaterial, Plane, Raycaster, Vector3 } from "three"
 import { expect, it } from "vitest"
-import { buildPartGroup, explodePieces, lightPiece, palette, pieceCount, pieceUnder, plateGroup } from "./scene"
+import { buildPartGroup, explodePieces, lightPiece, palette, hidePieces, piecesOf, pieceUnder, plateGroup } from "./scene"
 
 // Pieces from boxes: [node name, size, center].
 function set(pieces: [string, [number, number, number], [number, number, number]][]) {
@@ -28,7 +28,7 @@ const extent = (mesh: Mesh) => new Box3().setFromObject(mesh)
 it("reads each piece's paint and part from its node name", () => {
   const group = chart()
   expect(group.children.map((c) => c.name)).toEqual(["part", "color-ff0000-1", "part", "text"])
-  expect(pieceCount(group)).toBe(3)
+  expect(piecesOf(group)).toEqual([{ part: "board", index: 0 }, { part: "token", index: 1 }, { part: "peg", index: 2 }])
   // The lettering on the peg is the peg.
   expect(named(group, "peg")).toHaveLength(2)
 })
@@ -36,7 +36,7 @@ it("reads each piece's paint and part from its node name", () => {
 it("counts no pieces in a part, or in an assembly built before pieces had names", () => {
   const source = new Group()
   source.add(Object.assign(new Mesh(new BoxGeometry(10, 10, 10)), { name: "fixed" }))
-  expect(pieceCount(buildPartGroup(source, new Plane(), palette))).toBe(0)
+  expect(piecesOf(buildPartGroup(source, new Plane(), palette))).toEqual([])
 })
 
 it("pulls what stacks apart upward, keeps the lowest piece on the bed, and puts it all back", () => {
@@ -94,9 +94,9 @@ it("leaves pieces side by side at their height, spread a little apart", () => {
 it("names the part under a ray, and lights every piece of it", () => {
   const group = chart()
   const ray = new Raycaster(new Vector3(0, 0, 100), new Vector3(0, 0, -1))
-  expect(pieceUnder(group, ray, new Plane(), false)).toBe("peg")
+  expect(pieceUnder(group, ray, new Plane(), false)).toEqual({ part: "peg", index: 2 })
   const beside = new Raycaster(new Vector3(40, 0, 100), new Vector3(0, 0, -1))
-  expect(pieceUnder(group, beside, new Plane(), false)).toBe("board")
+  expect(pieceUnder(group, beside, new Plane(), false)).toEqual({ part: "board", index: 0 })
 
   lightPiece(group, "peg")
   const lit = (mesh: Mesh) => (mesh.material as MeshStandardMaterial).emissive.getHex() !== 0
@@ -104,6 +104,16 @@ it("names the part under a ray, and lights every piece of it", () => {
   expect(named(group, "board").some(lit)).toBe(false)
   lightPiece(group, null)
   expect(group.children.some((c) => lit(c as Mesh))).toBe(false)
+})
+
+it("finds what is behind a hidden piece, and draws it again when nothing is hidden", () => {
+  const group = chart()
+  const ray = new Raycaster(new Vector3(0, 0, 100), new Vector3(0, 0, -1))
+  hidePieces(group, [2])
+  expect(named(group, "peg").some((mesh) => mesh.visible)).toBe(false)
+  expect(pieceUnder(group, ray, new Plane(), false)).toEqual({ part: "token", index: 1 })
+  hidePieces(group, [])
+  expect(pieceUnder(group, ray, new Plane(), false)).toEqual({ part: "peg", index: 2 })
 })
 
 it("has no part under a ray over a piece nothing placed", () => {

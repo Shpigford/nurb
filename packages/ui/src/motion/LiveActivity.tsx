@@ -137,7 +137,7 @@ export default function LiveActivity({
               <span
                 className={clsx(
                   "block",
-                  tone === "fail" ? "text-[12px] leading-4 break-words text-ink-soft select-text" : "mono-caption truncate text-muted"
+                  tone === "fail" ? "text-[12px] leading-4 break-words text-ink-soft select-text" : "text-caption truncate text-muted"
                 )}
               >
                 {shown.detail}

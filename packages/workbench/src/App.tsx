@@ -52,8 +52,7 @@ export default function App() {
   const part = parts.find((p) => p.name === partName) ?? (project?.folder ? null : parts[0] ?? null)
   const chat = project?.folder ? projectChat(project.id, parts, project.messages, partName) : null
   const messages = project?.folder ? chat?.messages ?? [] : project?.messages ?? []
-  const label = !project?.folder ? "Conversation" : !partName ? "Project chat"
-    : part?.assembly || part?.uses?.length ? "Assembly chat" : "Part chat"
+  const label = project?.folder && !partName ? "Project chat" : "Chat"
 
   useEffect(() => {
     // Until the project has loaded there is no resolved part, and writing then
@@ -67,7 +66,7 @@ export default function App() {
       <Stage>
         <StageEmpty>
           <EmptyShelf />
-          <p className="mono-caption max-w-[40ch] text-center text-on-stage-muted">
+          <p className="text-caption max-w-[40ch] text-center text-on-stage-muted">
             Add the nurb connection to your agent, then ask it for a part.
           </p>
         </StageEmpty>
@@ -88,7 +87,7 @@ export default function App() {
           <HeaderStack
             // The breadcrumb names the project that is open; this switches to another.
             className="max-sm:px-2!"
-            label="SWITCH TO"
+            label="Switch to"
             value={
               <select
                 aria-label="Project"
@@ -97,7 +96,7 @@ export default function App() {
                   setProjectId(e.target.value)
                   setPartName(null)
                 }}
-                className="mono-value -mx-1 max-w-[180px] max-sm:max-w-[16vw] rounded-control bg-transparent px-1 text-ink hover:bg-raised"
+                className="text-label -mx-1 max-w-[180px] max-sm:max-w-[16vw] rounded-control bg-transparent px-1 text-ink hover:bg-raised"
               >
                 {projects.map((p) => (
                   <option key={p.id} value={p.id}>
@@ -109,12 +108,13 @@ export default function App() {
           />
         ),
       }}
+      chatReplies={messages.filter((m) => m.role !== "user").length}
       chat={
         <ChatPanel
           key={chat?.id ?? projectId}
-          strip={{ label, trailing: `${messages.length} turns` }}
+          strip={{ label, trailing: `${messages.length} ${messages.length === 1 ? "turn" : "turns"}` }}
           composer={
-            <p className="mono-caption text-muted">The agent talks here through the nurb connection.</p>
+            <p className="text-caption text-muted">The agent talks here through the nurb connection.</p>
           }
         >
           <Transcript messages={messages} />

@@ -14,10 +14,12 @@ import {
 } from "react"
 import clsx from "clsx"
 import { AnimatePresence, motion, useReducedMotion } from "motion/react"
+import Button from "../Button"
 import Icon from "../Icon"
 import LoadingButton from "../motion/LoadingButton"
 import { duration, ease } from "../motion/tokens"
 import { DetentMarks, useSliderDetents } from "../motion/useSliderDetents"
+import { words } from "../format"
 import { cue } from "../sound"
 import type { BuildStats, Param, Params, FontChoice, Variant } from "../types"
 import FontPicker from "./FontPicker"
@@ -66,9 +68,7 @@ export interface ParamsPanelProps {
   onHold?: (held: boolean) => void
   /** The edited values only, keyed by name. An untouched panel never gets here. */
   onApply: (values: Params) => void
-  /** A rebuild is in flight for these values. */
-  building?: boolean
-  /** The last build's numbers, for the footer line. */
+  /** The last build's numbers, for a layout's compartments. */
   stats?: BuildStats | null
   /** A build that failed at these values; the panel keeps showing the controls. */
   error?: string | null
@@ -78,8 +78,6 @@ export interface ParamsPanelProps {
   artwork?: ArtworkSource
   /** Asks the agent for colors. Given only where there is a chat to ask in. */
   onSuggestColors?: (hasColors: boolean) => void
-  /** Writes a request in the chat to offer the joint between a split part's pieces as a choice. */
-  onChooseJoint?: () => void
   /** The part's saved variants, so naming one can say when it replaces another. Picking them is VariantPicker's, in the rail's title. */
   variants?: Variant[]
   onSaveVariant?: (name: string) => Promise<void>
@@ -102,21 +100,16 @@ function formatValue(value: number, int: boolean, step: number): string {
   return int ? String(Math.round(value)) : String(tidy(value, step))
 }
 
-// A python identifier as a rail label: shelf_width -> shelf width.
 /** "holster.stl and truck_insert.stl", the names the person attached them under. */
 export function meshNames(paths: string[]): string {
   const names = paths.map((path) => path.split("/").pop() ?? path)
   return names.length < 3 ? names.join(" and ") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`
 }
 
-function label(name: string) {
-  return name.replace(/_/g, " ")
-}
-
 function SectionRule({ children }: { children: string }) {
   return (
-    <div className="chrome flex items-center gap-2 px-4 pt-[11px] pb-2">
-      <span className="mono-caption text-faint [letter-spacing:0.12em]">{children}</span>
+    <div className="chrome flex items-center gap-2 px-3.5 pt-[11px] pb-2">
+      <span className="text-caption text-faint">{children}</span>
       <span className="h-px flex-1 bg-line-soft" />
     </div>
   )
@@ -146,16 +139,16 @@ function FoldSection({
         aria-expanded={open}
         aria-controls={body}
         onClick={onToggle}
-        className="chrome flex h-9 w-full items-center gap-2 px-4 text-left transition-colors hover:bg-raised focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+        className="chrome flex h-9 w-full items-center gap-2 px-3.5 text-left transition-colors hover:bg-raised focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
       >
-        <span className="mono-caption min-w-0 truncate text-ink-soft [letter-spacing:0.12em]">{fold.name}</span>
+        <span className="text-caption min-w-0 truncate text-ink-soft">{fold.name}</span>
         {changed && !open ? (
           <span className="size-1.5 shrink-0 rounded-full bg-accent">
             <span className="sr-only">, has changes</span>
           </span>
         ) : null}
         <span className="flex-1" />
-        <span className="mono-caption text-faint tabular-nums">{fold.params.length}</span>
+        <span className="text-caption text-faint tabular-nums">{fold.params.length}</span>
         <span className={clsx("text-faint transition-transform", !open && "-rotate-90")}>
           <Icon name="chevron-down" />
         </span>
@@ -388,7 +381,7 @@ export function NumberRow({
   const describe = holeCount ? `${id}-holes` : undefined
   return (
     <div
-      className="flex flex-col gap-1 px-4"
+      className="flex flex-col gap-1 px-3.5"
       onFocus={() => onSizeHighlight?.("focus", param.name)}
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget)) onSizeHighlight?.("focus")
@@ -402,18 +395,27 @@ export function NumberRow({
     >
       {describe && <span className="sr-only" id={describe}>Sizes {holeCount === 1 ? "one through hole" : `${holeCount} through holes`}.</span>}
       <div className="flex items-baseline justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-1.5">
-          <label
-            htmlFor={id}
-            title={param.description}
-            className={clsx("mono-caption min-w-0 truncate", invalid ? "text-fail" : dirty ? "font-medium text-ink" : "text-muted")}
-          >
-            {label(param.name)}
-          </label>
-          {dirty ? <ResetDot param={param} onReset={() => onValue(param.default as number)} /> : null}
-        </div>
+        <label
+          htmlFor={id}
+          title={param.description}
+          className={clsx("text-label min-w-0 truncate", invalid ? "text-fail" : dirty ? "font-semibold text-ink" : "font-normal text-ink-soft")}
+        >
+          {words(param.name)}
+        </label>
         <div className="flex shrink-0 items-baseline gap-1.5">
-          {slider.activeLabel ? <span className="mono-caption text-faint">{slider.activeLabel}</span> : null}
+          {/* At its starting value a row has nothing to add; the mark under the track says where that is. */}
+          {slider.activeLabel && value !== param.default ? <span className="text-caption text-muted">{slider.activeLabel}</span> : null}
+          {dirty ? (
+            <button
+              type="button"
+              title={`Back to ${param.default}`}
+              aria-label={`Reset ${param.name} to default`}
+              onClick={() => onValue(param.default as number)}
+              className="text-caption rounded-[2px] text-muted decoration-line underline-offset-2 hover:text-ink hover:underline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+            >
+              was {param.default}
+            </button>
+          ) : null}
           <input
             value={text}
             onChange={(e) => {
@@ -447,11 +449,12 @@ export function NumberRow({
             inputMode={int ? "numeric" : "decimal"}
             aria-label={`${param.name} value`}
             className={clsx(
-              "mono-value w-16 cursor-ew-resize rounded-control border-0 bg-transparent p-0 text-right focus:bg-raised focus:outline-1 focus:outline-accent",
-              invalid ? "text-fail" : dirty ? "text-accent-ink" : "text-ink"
+              "mono-value w-12 cursor-ew-resize rounded-control border-0 bg-transparent p-0 text-right focus:bg-raised focus:outline-1 focus:outline-accent",
+              invalid ? "text-fail" : "text-ink",
+              dirty && "font-bold"
             )}
           />
-          {unit && <span id={`${id}-unit`} className="mono-caption text-muted">{unit}</span>}
+          {unit && <span id={`${id}-unit`} className="text-caption text-muted">{unit}</span>}
         </div>
       </div>
       <motion.div
@@ -474,7 +477,7 @@ export function NumberRow({
           onPointerUp={endTrackDrag}
           onPointerCancel={endTrackDrag}
           onLostPointerCapture={endTrackDrag}
-          aria-label={label(param.name)}
+          aria-label={words(param.name)}
           aria-invalid={invalid}
           aria-valuetext={unit ? `${value} ${unit}` : `${value}`}
           className="param-slider w-full"
@@ -489,7 +492,7 @@ export function NumberRow({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: reduced ? 0 : duration.settle, ease: OUT }}
-            className="mono-caption text-accent-ink"
+            className="text-caption text-accent-ink"
           >
             {limit.end === "max"
               ? `${formatValue(hi, int, step)} ${unit ?? UNIT} · widest this will go`
@@ -515,13 +518,13 @@ function BoolRow({
   onValue: (value: boolean) => void
 }) {
   return (
-    <div className="flex items-center gap-2 px-4 py-1">
+    <div className="flex items-center gap-2 px-3.5 py-1">
       <label
         htmlFor={id}
         title={param.description}
-        className={clsx("mono-caption min-w-0 truncate", dirty ? "font-medium text-ink" : "text-muted")}
+        className={clsx("text-label min-w-0 truncate", dirty ? "font-semibold text-ink" : "font-normal text-ink-soft")}
       >
-        {label(param.name)}
+        {words(param.name)}
       </label>
       {dirty ? <ResetDot param={param} onReset={() => onValue(param.default as boolean)} /> : null}
       <span className="flex-1" />
@@ -530,7 +533,7 @@ function BoolRow({
         type="button"
         role="switch"
         aria-checked={value}
-        aria-label={label(param.name)}
+        aria-label={words(param.name)}
         onClick={() => onValue(!value)}
         className={clsx(
           "relative h-4 w-7 shrink-0 rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
@@ -566,20 +569,20 @@ function TextRow({
 }) {
   const before = useRef(value)
   return (
-    <div className="flex flex-col gap-1.5 px-4">
+    <div className="flex flex-col gap-1.5 px-3.5">
       <div className="flex items-baseline justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
           <label
             htmlFor={id}
             title={param.description}
-            className={clsx("mono-caption min-w-0 truncate", dirty ? "font-medium text-ink" : "text-muted")}
+            className={clsx("text-label min-w-0 truncate", dirty ? "font-semibold text-ink" : "font-normal text-ink-soft")}
           >
-            {label(param.name)}
+            {words(param.name)}
           </label>
           {dirty ? <ResetDot param={param} onReset={() => onValue(param.default as string)} /> : null}
         </div>
         {value.length > TEXT_MAX * 0.8 ? (
-          <span className="mono-caption shrink-0 text-faint tabular-nums">
+          <span className="text-caption shrink-0 text-faint tabular-nums">
             {value.length} / {TEXT_MAX}
           </span>
         ) : null}
@@ -632,15 +635,15 @@ function ChoiceRow({
   const lettering = Boolean(param.font && fonts?.length)
   const segmented = options.length <= 3 && options.every((o) => o.length <= 10)
   return (
-    <div className="flex flex-col gap-1.5 px-4">
+    <div className="flex flex-col gap-1.5 px-3.5">
       <div className="flex min-w-0 items-center gap-1.5">
         <label
           htmlFor={id}
           id={`${id}-label`}
           title={param.description}
-          className={clsx("mono-caption min-w-0 truncate", dirty ? "font-medium text-ink" : "text-muted")}
+          className={clsx("text-label min-w-0 truncate", dirty ? "font-semibold text-ink" : "font-normal text-ink-soft")}
         >
-          {label(param.name)}
+          {words(param.name)}
         </label>
         {dirty ? <ResetDot param={param} onReset={() => onValue(param.default as string)} /> : null}
       </div>
@@ -719,19 +722,19 @@ function ColorRow({
   const current = value.toLowerCase()
   const preset = FILAMENTS.some((f) => f.hex === current)
   return (
-    <div className="flex flex-col gap-1.5 px-4">
+    <div className="flex flex-col gap-1.5 px-3.5">
       <div className="flex items-baseline justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
           <span
             id={`${id}-label`}
             title={param.description}
-            className={clsx("mono-caption min-w-0 truncate", dirty ? "font-medium text-ink" : "text-muted")}
+            className={clsx("text-label min-w-0 truncate", dirty ? "font-semibold text-ink" : "font-normal text-ink-soft")}
           >
-            {label(param.name)}
+            {words(param.name)}
           </span>
           {dirty ? <ResetDot param={param} onReset={() => onValue(param.default as string)} /> : null}
         </div>
-        <span className={clsx("mono-value shrink-0 uppercase", dirty ? "text-accent-ink" : "text-ink")}>{current}</span>
+        <span className={clsx("mono-value shrink-0 uppercase", dirty ? "font-semibold text-ink" : "text-ink")}>{current}</span>
       </div>
       <div role="radiogroup" aria-labelledby={`${id}-label`} className="flex items-center gap-1.5">
         {FILAMENTS.map((f) => (
@@ -767,7 +770,7 @@ function ColorRow({
             type="color"
             value={current}
             onChange={(e) => onValue(e.target.value)}
-            aria-label={`${label(param.name)}, any other color`}
+            aria-label={`${words(param.name)}, any other color`}
             className="absolute inset-0 cursor-pointer opacity-0"
           />
         </label>
@@ -825,19 +828,19 @@ function ArtworkRow({
   const tile =
     "flex size-12 shrink-0 items-center justify-center rounded-control border transition-shadow focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
   return (
-    <div className="flex flex-col gap-1.5 px-4">
+    <div className="flex flex-col gap-1.5 px-3.5">
       <div className="flex items-baseline justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
           <span
             id={`${id}-label`}
             title={param.description}
-            className={clsx("mono-caption min-w-0 truncate", dirty ? "font-medium text-ink" : "text-muted")}
+            className={clsx("text-label min-w-0 truncate", dirty ? "font-semibold text-ink" : "font-normal text-ink-soft")}
           >
-            {label(param.name)}
+            {words(param.name)}
           </span>
           {dirty ? <ResetDot param={param} onReset={() => onValue(param.default as string)} /> : null}
         </div>
-        <span className={clsx("mono-value min-w-0 truncate", dirty ? "text-accent-ink" : "text-ink")}>{label(value)}</span>
+        <span className={clsx("text-label min-w-0 truncate", dirty ? "font-semibold text-ink" : "text-ink")}>{words(value)}</span>
       </div>
       <div role="radiogroup" aria-labelledby={`${id}-label`} className="flex flex-wrap items-center gap-2">
         {kept.map((art) => (
@@ -846,8 +849,8 @@ function ArtworkRow({
             type="button"
             role="radio"
             aria-checked={art.name === value}
-            aria-label={label(art.name)}
-            title={label(art.name)}
+            aria-label={words(art.name)}
+            title={words(art.name)}
             onClick={() => {
               setProblem(null)
               onValue(art.name)
@@ -878,7 +881,7 @@ function ArtworkRow({
               accept=".svg,.png,.jpg,.jpeg,image/svg+xml,image/png,image/jpeg"
               disabled={adding}
               onChange={(e) => void add(e)}
-              aria-label={`${label(param.name)}, add a logo or drawing`}
+              aria-label={`${words(param.name)}, add a logo or drawing`}
               className="sr-only"
             />
           </label>
@@ -915,13 +918,11 @@ export default function ParamsPanel({
   onChange,
   onHold,
   onApply,
-  building,
   stats,
   error,
   note,
   artwork,
   onSuggestColors,
-  onChooseJoint,
   variants = [],
   onSaveVariant,
   fonts,
@@ -948,10 +949,11 @@ export default function ParamsPanel({
   const [opened, setOpened] = useState<Record<string, boolean>>({})
   const isOpen = (name: string) => opened[name] ?? lead.length === 0
   // The words a font picker draws each font with: the part's text, by that name when it has one.
-  const words = rows.find((p) => p.kind === "str" && p.name === "text") ?? rows.find((p) => p.kind === "str")
-  const sample = words ? String(values[words.name] ?? words.default) : ""
+  const lettering = rows.find((p) => p.kind === "str" && p.name === "text") ?? rows.find((p) => p.kind === "str")
+  const sample = lettering ? String(values[lettering.name] ?? lettering.default) : ""
   const dirty = useMemo(() => dirtyValues(params, values), [params, values])
   const dirtyCount = Object.keys(dirty).length
+  const onlySizes = params.every((p) => !(p.name in dirty) || p.kind === "int" || p.kind === "float")
   const [naming, setNaming] = useState(false)
   const message = naming ? null : note
   const status = useRef<HTMLParagraphElement>(null)
@@ -1039,10 +1041,10 @@ export default function ParamsPanel({
   if (rows.length === 0 && !onSuggestColors) return null
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col" role="group" aria-label="Part parameters">
+    <div className="flex shrink-0 flex-col" role="group" aria-label="Part sizes">
       {error ? (
-        <div className="border-b border-line-soft bg-fail-wash px-4 py-2.5">
-          <p className="mono-label flex items-center gap-2 text-fail">
+        <div className="border-b border-line-soft bg-fail-wash px-3.5 py-2.5">
+          <p className="text-label flex items-center gap-2 text-fail">
             <Icon name="warning" />
             Build failed at these values
           </p>
@@ -1051,7 +1053,7 @@ export default function ParamsPanel({
         </div>
       ) : null}
       <div
-        className={clsx("flex flex-1 flex-col overflow-y-auto pb-3", onSuggestColors ? "min-h-36" : "min-h-20")}
+        className="flex flex-col gap-2 py-2.5 empty:hidden"
         onPointerDown={(event) => {
           const input = event.target
           if (!onHold || event.button || !(input instanceof HTMLInputElement)) return
@@ -1072,12 +1074,12 @@ export default function ParamsPanel({
             <SectionRule>Set by the plan</SectionRule>
             <dl className="flex flex-col">
               {pinned.map((param) => (
-                <div key={param.name} className="flex items-center gap-[9px] px-4 py-1.5" title={param.description}>
+                <div key={param.name} className="flex items-center gap-[9px] px-3.5 py-1.5" title={param.description}>
                   <span className="text-muted">
                     <Icon name="lock" />
                   </span>
-                  <dt className="mono-id min-w-0 flex-1 truncate uppercase text-muted [letter-spacing:0.06em]">
-                    {label(param.name)}
+                  <dt className="text-caption min-w-0 flex-1 truncate text-muted">
+                    {words(param.name)}
                   </dt>
                   <dd className="mono-value text-muted">{String(values[param.name] ?? param.default)}</dd>
                 </div>
@@ -1087,76 +1089,58 @@ export default function ParamsPanel({
         ) : null}
 
         {settable.length > 0 ? (
-          <>
-            <SectionRule>Yours to set</SectionRule>
-            <div className="flex flex-col gap-3 pb-2">
-              {settable.map((param) => {
-                const shared = {
-                  id: `${prefix}${param.name}`,
-                  param,
-                  value: String(values[param.name] ?? param.default),
-                  dirty: param.name in dirty,
-                  onValue: (v: string) => setValue(param.name, v),
-                }
-                if (param.kind === "artwork") return <ArtworkRow key={param.name} {...shared} source={artwork} />
-                if (param.kind === "layout") return layoutEditor(param, shared.dirty)
-                return param.kind === "str" ? (
-                  <TextRow key={param.name} {...shared} />
-                ) : (
-                  <ChoiceRow key={param.name} {...shared} fonts={fonts} sample={sample} />
-                )
-              })}
-            </div>
-          </>
+          <div className="flex flex-col gap-3 pb-1">
+            {settable.map((param) => {
+              const shared = {
+                id: `${prefix}${param.name}`,
+                param,
+                value: String(values[param.name] ?? param.default),
+                dirty: param.name in dirty,
+                onValue: (v: string) => setValue(param.name, v),
+              }
+              if (param.kind === "artwork") return <ArtworkRow key={param.name} {...shared} source={artwork} />
+              if (param.kind === "layout") return layoutEditor(param, shared.dirty)
+              return param.kind === "str" ? (
+                <TextRow key={param.name} {...shared} />
+              ) : (
+                <ChoiceRow key={param.name} {...shared} fonts={fonts} sample={sample} />
+              )
+            })}
+          </div>
         ) : null}
 
-        {colors.length > 0 || onSuggestColors ? (
-          <>
-            <SectionRule>Colors</SectionRule>
-            <div className="flex flex-col gap-3 pb-2">
-              {colors.map((param) => (
-                <ColorRow
-                  key={param.name}
-                  id={`${prefix}${param.name}`}
-                  param={param}
-                  value={String(values[param.name] ?? param.default)}
-                  dirty={param.name in dirty}
-                  onValue={(v) => setValue(param.name, v)}
-                />
-              ))}
-              {onSuggestColors ? (
-                <div className="flex flex-col gap-1 px-4">
-                  <button
-                    type="button"
-                    title="Writes the request in the chat for you to send"
-                    onClick={() => onSuggestColors(colors.length > 0)}
-                    className="mono-label flex h-7 items-center justify-center gap-1.5 rounded-control border border-line text-ink-soft transition-colors hover:border-accent hover:text-ink focus-visible:outline-2 focus-visible:outline-accent"
-                  >
-                    <Icon name="chat" />
-                    {colors.length > 0 ? "Suggest other colors" : "Suggest colors"}
-                  </button>
-                </div>
-              ) : null}
-            </div>
-          </>
+        {colors.length > 0 ? (
+          <div className="flex flex-col gap-3 pb-1">
+            {colors.map((param) => (
+              <ColorRow
+                key={param.name}
+                id={`${prefix}${param.name}`}
+                param={param}
+                value={String(values[param.name] ?? param.default)}
+                dirty={param.name in dirty}
+                onValue={(v) => setValue(param.name, v)}
+              />
+            ))}
+          </div>
         ) : null}
 
-        {bools.length + numbers.length > 0 ? <SectionRule>Yours to drag</SectionRule> : null}
-        <div className="flex flex-col gap-3">
-          {bools.map((param) => (
-            <BoolRow
-              key={param.name}
-              id={`${prefix}${param.name}`}
-              param={param}
-              value={(values[param.name] ?? param.default) as boolean}
-              dirty={param.name in dirty}
-              onValue={(v) => setValue(param.name, v)}
-            />
-          ))}
-          {numbers.map(control)}
-        </div>
+        {bools.length + numbers.length > 0 ? (
+          <div className="flex flex-col gap-1.5">
+            {bools.map((param) => (
+              <BoolRow
+                key={param.name}
+                id={`${prefix}${param.name}`}
+                param={param}
+                value={(values[param.name] ?? param.default) as boolean}
+                dirty={param.name in dirty}
+                onValue={(v) => setValue(param.name, v)}
+              />
+            ))}
+            {numbers.map(control)}
+          </div>
+        ) : null}
         {folds.length > 0 ? (
-          <div className={clsx(lead.length > 0 || pinned.length > 0 ? "mt-4" : "mt-1")}>
+          <div className={clsx("-mb-2.5", lead.length > 0 || pinned.length > 0 ? "mt-1" : "-mt-2.5")}>
             {folds.map((fold) => (
               <FoldSection
                 key={fold.name}
@@ -1172,51 +1156,18 @@ export default function ParamsPanel({
         ) : null}
       </div>
 
-      {stats?.size_mm ? (
-        <div className="chrome flex shrink-0 flex-col gap-0.5 border-t border-line-soft px-4 py-2">
-          {stats.finished_bbox ? (
-            <span className="mono-caption text-muted">Finished {dimensions(stats.finished_bbox)}</span>
-          ) : null}
-          <span className="mono-caption text-muted">
-            {stats.finished_bbox ? "With fins " : null}{dimensions(stats.size_mm)}
-            {stats.pieces && stats.pieces > 1 ? ` · prints in ${stats.pieces} pieces` : null}
-            {stats.pieces && stats.pieces > 1 && stats.joint ? `, ${JOINED[stats.joint]}` : null}
-            {building ? " · rebuilding" : null}
-          </span>
-          {stats.pieces && stats.pieces > 1 && stats.joint && onChooseJoint && !params.some((p) => p.name === "joint") ? (
-            // A part that already offers the joint has its picker above; this is for one that does not.
-            <button
-              type="button"
-              title="Writes the request in the chat for you to send"
-              onClick={onChooseJoint}
-              className="mono-label mt-1 flex h-7 items-center justify-center gap-1.5 rounded-control border border-line text-ink-soft transition-colors hover:border-accent hover:text-ink focus-visible:outline-2 focus-visible:outline-accent"
-            >
-              <Icon name="chat" />
-              Choose how the pieces join
-            </button>
-          ) : null}
-          {stats.meshes?.length ? (
-            // A part cut from an attached file is triangles, not a solid: say which
-            // files, so the missing chamfers and STEP export have a visible reason.
-            <span className="text-xs leading-4 text-ink-soft" data-testid="mesh-sources">
-              Made from {meshNames(stats.meshes)}
-            </span>
-          ) : null}
-        </div>
-      ) : null}
-
       {/* Always mounted: a live region only announces text that changes inside it. */}
       <p
         ref={status}
         tabIndex={-1}
         role="status"
-        className={message ? "mx-4 mb-3 rounded-content bg-raised px-3 py-2 text-xs leading-4 text-ink-soft" : "sr-only"}
+        className={message ? "mx-3.5 mb-3 rounded-content bg-raised px-3 py-2 text-xs leading-4 text-ink-soft" : "sr-only"}
       >
         {message}
       </p>
 
       {dirtyCount > 0 && naming && onSaveVariant ? (
-        <div ref={saveBar} className="chrome mx-4 mb-3 rounded-content bg-accent-wash p-2 pl-3">
+        <div ref={saveBar} className="chrome sticky bottom-0 z-10 border-t border-line-soft bg-ground px-3.5 pt-2 pb-3">
           <VariantNamer
             variants={variants}
             onSave={onSaveVariant}
@@ -1224,43 +1175,99 @@ export default function ParamsPanel({
           />
         </div>
       ) : dirtyCount > 0 ? (
-        <div ref={saveBar} className="chrome mx-4 mb-3 flex flex-col gap-2 rounded-content bg-accent-wash p-2 pl-3">
-          <div className="flex h-6 items-center gap-2">
-            <span className="size-1.5 shrink-0 rounded-full bg-accent" />
-            <span className="mono-id flex-1 whitespace-nowrap uppercase text-accent-ink tabular-nums [letter-spacing:0.08em]">
-              {dirtyCount} {dirtyCount === 1 ? "change" : "changes"}
+        <div ref={saveBar} className="chrome sticky bottom-0 z-10 flex flex-col gap-1.5 border-t border-line-soft bg-ground px-3.5 pt-2 pb-3">
+          <div className="flex h-[22px] items-center gap-2">
+            <span className="text-label flex-1 whitespace-nowrap text-ink-soft">
+              {dirtyCount} unsaved {onlySizes ? (dirtyCount === 1 ? "size" : "sizes") : dirtyCount === 1 ? "change" : "changes"}
             </span>
             <button
               type="button"
               onClick={() => onChange({})}
-              className="mono-label shrink-0 rounded-control px-2 py-1 text-ink-soft transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-accent"
+              className="text-label shrink-0 rounded-control text-ink-soft transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
             >
               Reset
             </button>
           </div>
-          <span className="flex [&>*]:w-full" title="Make these values the part's defaults, so it opens and downloads this way.">
-            <LoadingButton
-              label="Save as default"
-              pendingLabel="Saving"
-              successLabel="Saved"
-              errorLabel="Try again"
-              resetAfter={1400}
-              variant="ink"
-              onAction={() => onApply(dirty)}
-            />
-          </span>
-          {onSaveVariant ? (
-            <button
-              type="button"
-              title="Keep these values under a name, and switch between them at the top of this panel."
-              onClick={() => setNaming(true)}
-              className="mono-label -mt-1 h-7 rounded-control text-ink-soft transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-accent"
-            >
-              Save as a variant
-            </button>
-          ) : null}
+          <div className="flex gap-1.5 [&_button]:h-[30px] [&_button]:px-1 [&_button]:text-xs">
+            <span className="flex min-w-0 flex-1 [&>*]:w-full" title="Make these values the part's defaults, so it opens and downloads this way.">
+              <LoadingButton
+                label="Save as default"
+                pendingLabel="Saving"
+                successLabel="Saved"
+                errorLabel="Try again"
+                resetAfter={1400}
+                variant="ink"
+                onAction={() => onApply(dirty)}
+              />
+            </span>
+            {onSaveVariant ? (
+              <Button
+                title="Keep these values under a name, and switch between them at the top of this panel."
+                onClick={() => setNaming(true)}
+                className="min-w-0 flex-1 text-ink"
+              >
+                Save as variant
+              </Button>
+            ) : null}
+          </div>
         </div>
       ) : null}
+
+      {onSuggestColors ? (
+        <button
+          type="button"
+          title="Writes the request in the chat for you to send"
+          onClick={() => onSuggestColors(params.some((p) => p.kind === "color"))}
+          className="text-label chrome flex h-9 items-center gap-2 border-t border-line-soft px-3.5 text-left font-normal text-ink-soft transition-colors hover:bg-raised hover:text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+        >
+          <Icon name="chat" />
+          {params.some((p) => p.kind === "color") ? "Suggest other colors" : "Suggest colors"}
+        </button>
+      ) : null}
     </div>
+  )
+}
+
+/** How big the part prints, and in how many pieces. */
+export function PartSize({ stats, building, onChooseJoint }: {
+  stats?: BuildStats | null
+  /** A rebuild is on its way, so these are the numbers of the shape still on the stage. */
+  building?: boolean
+  /** Writes a request in the chat to offer the joint between a split part's pieces as a choice. */
+  onChooseJoint?: () => void
+}) {
+  if (!stats?.size_mm) return null
+  const split = stats.pieces && stats.pieces > 1 ? stats.pieces : null
+  return (
+    <div className="chrome flex flex-col gap-0.5 border-b border-line-soft px-3.5 py-2 text-ink-soft">
+      {stats.finished_bbox ? <Dimensions label="Finished" size={stats.finished_bbox} /> : null}
+      <Dimensions label={stats.finished_bbox ? "With fins" : undefined} size={stats.size_mm} fading={building} />
+      {split ? (
+        <span className="text-caption">
+          Prints in {split} pieces{stats.joint ? `, ${JOINED[stats.joint]}` : null}
+        </span>
+      ) : null}
+      {split && stats.joint && onChooseJoint ? (
+        <Button className="mt-1" icon="chat" title="Writes the request in the chat for you to send" onClick={onChooseJoint}>
+          Choose how the pieces join
+        </Button>
+      ) : null}
+      {stats.meshes?.length ? (
+        // A part cut from an attached file is triangles, not a solid: say which
+        // files, so the missing chamfers and STEP export have a visible reason.
+        <span className="text-xs leading-4" data-testid="mesh-sources">
+          Made from {meshNames(stats.meshes)}
+        </span>
+      ) : null}
+    </div>
+  )
+}
+
+function Dimensions({ label, size, fading }: { label?: string; size: number[]; fading?: boolean }) {
+  return (
+    <span className={clsx("text-caption transition-opacity", fading && "opacity-50")}>
+      {label ? `${label} ` : null}
+      <span className="mono-value font-normal">{dimensions(size)}</span>
+    </span>
   )
 }

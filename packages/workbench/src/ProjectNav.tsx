@@ -94,7 +94,7 @@ export default function ProjectNav({
         <>
           <HeaderStack
             className="max-sm:hidden!"
-            label="PROJECT"
+            label="Project"
             value={
               <button
                 type="button"
@@ -108,13 +108,13 @@ export default function ProjectNav({
               </button>
             }
           />
-          <span aria-hidden="true" className="mono-value self-center text-faint max-sm:hidden">/</span>
+          <span aria-hidden="true" className="text-label self-center text-faint max-sm:hidden">/</span>
         </>
       ) : null}
       {/* The whole step is the menu's button: what is on screen, and everything else. */}
       {renaming && current ? (
         <HeaderStack
-          label="PART"
+          label="Part"
           value={
             <NameField
               name={spokenName(current)}
@@ -139,8 +139,8 @@ export default function ProjectNav({
             trigger={() => (
               <span className="flex items-center gap-2 text-left">
                 <span className="flex flex-col gap-[3px]">
-                  <span className="mono-label text-[9px] leading-[10px] text-faint">{view.kind === "part" || view.kind === "new" ? "PART" : "VIEW"}</span>
-                  <span className="mono-value flex items-center gap-1 text-ink">
+                  <span className="text-caption text-faint">{view.kind === "part" || view.kind === "new" ? "Part" : "View"}</span>
+                  <span className="text-label flex items-center gap-1 whitespace-nowrap text-ink">
                     <span className="max-sm:max-w-[22vw] max-sm:truncate">{current ? spokenName(current) : view.kind === "new" ? "New part" : view.kind === "plate" ? "Print plate" : "Overview"}</span>
                     {current?.archived ? <span className="text-muted">· Archived</span> : null}
                     {view.kind === "plate" && plateNote ? <span className="text-muted">· {plateNote}</span> : null}

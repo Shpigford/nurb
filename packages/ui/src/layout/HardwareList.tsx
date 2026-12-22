@@ -46,7 +46,7 @@ export default function HardwareList({ items, saved, onManage }: HardwareListPro
               <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className="text-[13px] leading-[18px] text-ink-soft">{item.name}</span>
                 {item.note ? <span className="text-[12px] leading-4 text-muted">{item.note}</span> : null}
-                {missing ? <span className="mono-caption text-warn">Not in your hardware</span> : null}
+                {missing ? <span className="text-caption text-warn">Not in your hardware</span> : null}
               </span>
               <span className="w-8 shrink-0 text-right font-mono text-[11px] leading-[18px] text-ink">×{item.count}</span>
             </li>
@@ -56,7 +56,7 @@ export default function HardwareList({ items, saved, onManage }: HardwareListPro
       {onManage ? (
         <button
           type="button"
-          className="chrome mono-caption border-t border-line-soft px-4 py-2 text-left text-accent-ink transition-colors hover:text-accent"
+          className="chrome text-caption border-t border-line-soft px-4 py-2 text-left text-accent-ink transition-colors hover:text-accent"
           onClick={onManage}
         >
           {saved?.length ? "Edit your hardware" : "Add the hardware you own"}

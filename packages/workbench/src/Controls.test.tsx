@@ -61,6 +61,7 @@ function install(routes: Record<string, (body: Record<string, unknown> | null) =
 
 beforeEach(() => {
   calls = []
+  vi.stubGlobal("localStorage", { getItem: (key: string) => (key === "nurb.sizes-open" ? "true" : null), setItem: () => {} })
   heard.length = 0
   state = withPart({})
   installSocket()
@@ -92,7 +93,7 @@ describe("sliders", { timeout: 15000 }, () => {
     // The panel opens on the declared defaults and takes the run's overrides a
     // moment later; a drag before that would be measuring the wrong start.
     await waitFor(() => expect(screen.getByLabelText("ribs value")).toHaveValue("6"), { timeout: 5000 })
-    const wall = screen.getByLabelText("wall")
+    const wall = screen.getByLabelText("Wall")
     vi.useFakeTimers()
     fireEvent.change(wall, { target: { value: "3" } })
     act(() => void vi.advanceTimersByTime(40))
@@ -108,7 +109,7 @@ describe("sliders", { timeout: 15000 }, () => {
     state = withPart({ params: [{ name: "ribs", kind: "int", default: 2, max: 8 }] })
     install({ "POST /api/parts/part-lid/params": () => ({ build: base.build }) })
     render(<App />)
-    const ribs = await screen.findByLabelText("ribs")
+    const ribs = await screen.findByLabelText("Ribs")
     await act(async () => {})
     vi.useFakeTimers()
     fireEvent.pointerDown(ribs)
@@ -121,7 +122,7 @@ describe("sliders", { timeout: 15000 }, () => {
     fireEvent.pointerUp(document.body) // let go outside the panel
     act(() => void vi.advanceTimersByTime(3000))
     expect(sent("/params")).toHaveLength(0)
-    expect(screen.queryByText(/^Ribs/)).toBeNull()
+    expect(screen.queryByText(/^Ribs \d/)).toBeNull()
   })
 
   it("flushes on release and keeps just the latest drag behind a slow build", async () => {
@@ -133,7 +134,7 @@ describe("sliders", { timeout: 15000 }, () => {
       return { build: base.build }
     } })
     render(<App />)
-    const ribs = await screen.findByLabelText("ribs")
+    const ribs = await screen.findByLabelText("Ribs")
     await act(async () => {})
     vi.useFakeTimers()
     for (const value of ["3", "4", "5"]) {
@@ -183,7 +184,7 @@ describe("sliders", { timeout: 15000 }, () => {
     install({ "POST /api/parts/part-lid/params": () => ({ build: base.build }) })
     render(<App />)
 
-    await waitFor(() => expect(screen.getByLabelText("wall")).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByLabelText("Wall")).toBeInTheDocument())
     // The slider shows in the render the part arrives in, and that render's effects,
     // which reset the panel for a newly opened part, can still be pending on a slow
     // runner. Run them now, or they cancel the drag below and nothing ever builds.
@@ -192,7 +193,7 @@ describe("sliders", { timeout: 15000 }, () => {
     expect(heard).not.toContain("ready")
 
     vi.useFakeTimers()
-    fireEvent.change(screen.getByLabelText("wall"), { target: { value: "3" } })
+    fireEvent.change(screen.getByLabelText("Wall"), { target: { value: "3" } })
     act(() => void vi.advanceTimersByTime(300))
     vi.useRealTimers()
     // One cue per build, not one per frame of the drag.
@@ -222,10 +223,10 @@ describe("sliders", { timeout: 15000 }, () => {
     install()
     render(<App />)
 
-    await screen.findByLabelText("wall")
+    await screen.findByLabelText("Wall")
     expect(screen.getByText("Set by the plan")).toBeInTheDocument()
     expect(screen.getByText("25.16 mm")).toBeInTheDocument()
-    expect(screen.queryByLabelText("rail_width")).toBeNull()
+    expect(screen.queryByLabelText("Rail width")).toBeNull()
   })
 
   it("uses the part's own locks instead of the latest sibling plan", async () => {
@@ -248,8 +249,8 @@ describe("sliders", { timeout: 15000 }, () => {
     }
     install()
     render(<App />)
-    await screen.findByLabelText("height")
-    expect(screen.queryByLabelText("width")).toBeNull()
+    await screen.findByLabelText("Height")
+    expect(screen.queryByLabelText("Width")).toBeNull()
     expect(screen.getByText("Set by the plan")).toBeInTheDocument()
   })
 
@@ -268,14 +269,14 @@ describe("sliders", { timeout: 15000 }, () => {
     install()
     render(<App />)
     await screen.findByText("Set by the plan")
-    expect(screen.queryByLabelText("rail_width")).toBeNull()
+    expect(screen.queryByLabelText("Rail width")).toBeNull()
   })
 
   it("drops a queued rebuild when the view goes away", async () => {
     install({ "POST /api/parts/part-lid/params": () => ({ build: base.build }) })
     const view = render(<App />)
 
-    const wall = await screen.findByLabelText("wall")
+    const wall = await screen.findByLabelText("Wall")
     // The panel is on the page before its opening effect has run, and that effect
     // calls off any drag already queued. Let it run first.
     await act(async () => {})
@@ -298,7 +299,7 @@ describe("sliders", { timeout: 15000 }, () => {
     })
     render(<App />)
 
-    const wall = await screen.findByLabelText("wall")
+    const wall = await screen.findByLabelText("Wall")
     // The panel is on the page before its opening effect has run, and that effect
     // calls off any drag already queued. Let it run first.
     await act(async () => {})
@@ -313,7 +314,7 @@ describe("sliders", { timeout: 15000 }, () => {
     expect(
       await screen.findByText("build lid once before changing its parameters", {}, { timeout: 5000 })
     ).toBeInTheDocument()
-    expect(screen.getByLabelText("wall")).toBeInTheDocument()
+    expect(screen.getByLabelText("Wall")).toBeInTheDocument()
   })
 
   it("swaps the stage geometry when the rebuild lands", async () => {
@@ -374,7 +375,7 @@ describe("apply", () => {
       },
     })
     render(<App />)
-    const wall = await screen.findByLabelText("wall")
+    const wall = await screen.findByLabelText("Wall")
     await act(async () => {})
     fireEvent.change(wall, { target: { value: "3" } })
     expect(await screen.findByText(error)).toBeInTheDocument()
@@ -487,8 +488,8 @@ describe("print time", () => {
     })
     render(<App />)
 
-    // The closed row says NO PRINTER; the answer to it is inside.
-    await userEvent.click(await screen.findByRole("button", { name: /SLICE/ }))
+    // The closed row says No printer; the answer to it is inside.
+    await userEvent.click(await screen.findByRole("button", { name: /Slice/ }))
     expect(await screen.findByText(/No printer yet/)).toBeInTheDocument()
     await userEvent.click(await screen.findByRole("button", { name: "Add a printer" }))
     await userEvent.click(await screen.findByRole("button", { name: /Prusa MK4/ }))
@@ -624,7 +625,7 @@ describe("print time", () => {
 
     await waitFor(() => expect(fetched()).toBeGreaterThan(before))
     await act(() => new Promise((done) => setTimeout(done, 50)))
-    expect(screen.getByRole("button", { name: /SLICE/ })).toHaveAttribute("aria-expanded", "true")
+    expect(screen.getByRole("button", { name: /Slice/ })).toHaveAttribute("aria-expanded", "true")
   })
 
   it("prices the rebuilt part once, whichever lands first", async () => {
@@ -709,7 +710,7 @@ describe("print time", () => {
     })
     render(<App />)
 
-    await userEvent.click(await screen.findByRole("button", { name: /SLICE/ }))
+    await userEvent.click(await screen.findByRole("button", { name: /Slice/ }))
     await userEvent.click(await screen.findByRole("button", { name: "Add a printer" }))
     await userEvent.click(await screen.findByRole("button", { name: /Prusa MK4/ }))
     await userEvent.click(screen.getByRole("button", { name: "Add printer" }))
@@ -727,7 +728,7 @@ describe("print time", () => {
     install({ "GET /api/printers": () => ({ ...BENCH, printers: [] }) })
     render(<App />)
 
-    expect(await screen.findByText("no slicer found")).toBeInTheDocument()
+    expect(await screen.findByText("No slicer found")).toBeInTheDocument()
     expect(screen.queryByText(/No printer yet/)).toBeNull()
   })
 
@@ -779,7 +780,7 @@ describe("print time", () => {
       }
       const pending = slicer()
       render(<App />)
-      await userEvent.click(await screen.findByRole("button", { name: /SLICE/ }))
+      await userEvent.click(await screen.findByRole("button", { name: /Slice/ }))
       await waitFor(() => expect(pending).toHaveLength(1))
 
       state = {
@@ -846,7 +847,7 @@ describe("print time", () => {
     })
     render(<App />)
 
-    await userEvent.click(await screen.findByRole("button", { name: /SLICE/ }))
+    await userEvent.click(await screen.findByRole("button", { name: /Slice/ }))
     await userEvent.click(await screen.findByRole("button", { name: "Add a printer" }))
     await userEvent.click(screen.getByRole("button", { name: "Add a custom printer" }))
     await userEvent.type(screen.getByPlaceholderText(/Custom CoreXY/i), "My 270")
@@ -943,7 +944,7 @@ describe("rail rows", () => {
     expect(screen.queryByRole("button", { name: /CHECKS/ })).toBeNull()
   })
 
-  it("says nothing about a build with only warnings, and opens SLICE on a seeded price", async () => {
+  it("says nothing about a build with only warnings, and opens Slice on a seeded price", async () => {
     state = withPart({
       build: {
         ...base.build!,
@@ -955,7 +956,7 @@ describe("rail rows", () => {
     render(<App />)
 
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: /SLICE/ })).toHaveAttribute("aria-expanded", "true")
+      expect(screen.getByRole("button", { name: /Slice/ })).toHaveAttribute("aria-expanded", "true")
     )
     expect(screen.queryByText("Fix before printing")).toBeNull()
     expect(screen.queryByText(/less support/)).toBeNull()
@@ -976,13 +977,13 @@ it("reveals the grouped control and links both inputs to the current holes witho
   install()
   render(<App />)
   const viewer = await screen.findByTestId("viewer")
-  expect(screen.queryByRole("slider", { name: "hole diameter" })).toBeNull()
+  expect(screen.queryByRole("slider", { name: "Hole diameter" })).toBeNull()
   fireEvent.click(viewer)
-  const slider = await screen.findByRole("slider", { name: "hole diameter" })
+  const slider = await screen.findByRole("slider", { name: "Hole diameter" })
   expect(slider).toHaveFocus()
   expect(slider).toHaveAccessibleDescription("Sizes 2 through holes.")
   expect(viewer).toHaveAttribute("data-active", "hole_diameter")
-  const pilot = screen.getByRole("slider", { name: "pilot" })
+  const pilot = screen.getByRole("slider", { name: "Pilot" })
   fireEvent.pointerOver(pilot)
   expect(viewer).toHaveAttribute("data-active", "pilot")
   fireEvent.pointerOut(pilot)
