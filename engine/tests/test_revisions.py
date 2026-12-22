@@ -313,7 +313,7 @@ def test_the_history_groups_revisions_by_the_message_that_asked_for_them(conn, c
     write(conn, project_id, cube(10.0))
     write(conn, project_id, cube(11.0))
     part_id = db.parts_of(conn, project_id)[0]["id"]
-    db.add_revision(conn, part_id, cube(12.0), note="Applied width from the sliders")
+    db.add_revision(conn, part_id, cube(12.0), note="Applied width by hand")
     db.add_message(conn, project_id, "user", "make it bigger", {})
     write(conn, project_id, cube(20.0))
     write(conn, project_id, cube(30.0))

@@ -15,7 +15,7 @@ defaults are its parameters; what it returns is placed solids rather than one so
 `use(name)` builds a sibling part where it was modelled, `hinge(solid, axis, through,
 at)` declares a revolute joint and poses it, and `obstacle(solid, name)` adds what the
 parts mount into: the machine, the wall, the shelf above. The joint angle is an
-ordinary keyword default, so the viewer's slider swings it live, and the slider ends
+ordinary keyword default, so Move under the part swings it live, and it ends
 exactly where the declared range does.
 
 **Previewing motion.** Press Move under the part, then drag a slide along its path or drag sideways to turn a piece. Drag across that direction to orbit the camera. You can also enter a position, or press Jam at a position to go to the overlap found there. The bar snaps to sampled poses, stopping at the first observed overlap in either direction from the built pose. An interference can fall between samples. A mark on the slider shows the built position, and Done returns to it. The preview never changes a parameter or the print layout. For a coupled drive, place the same rigid parts in the same order at every step. On paired devices, use the assembly findings or ask in chat where the first sampled overlap occurs.

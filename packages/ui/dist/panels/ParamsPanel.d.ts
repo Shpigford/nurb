@@ -1,3 +1,4 @@
+import { ReactNode } from 'react';
 import { BuildStats, Param, Params, FontChoice, Variant } from '../types';
 import { Measurement } from './paramsState';
 export interface ParamsPanelProps {
@@ -7,10 +8,13 @@ export interface ParamsPanelProps {
     };
     onSizeHighlight?: (source: "focus" | "hover", name?: string) => void;
     params: Param[];
-    /** Project measurements. Each one inside a float slider's range becomes a stop on it. */
-    measurements?: Measurement[];
-    /** Nozzle width in mm, which sets where the whole-line stops fall on a wall. */
-    nozzle?: number;
+    /** Whether the sizes are open under the choices. Without `onOpen` there is no row to close them with. */
+    open?: boolean;
+    onOpen?: (open: boolean) => void;
+    /** Leads the card: a part's saved variants. */
+    top?: ReactNode;
+    /** Rows about the part itself, under its sizes. */
+    details?: ReactNode;
     /** Session values keyed by parameter name; anything missing reads its default. */
     values: Params;
     onChange: (values: Params) => void;
@@ -45,6 +49,12 @@ export interface ArtworkSource {
 }
 /** "holster.stl and truck_insert.stl", the names the person attached them under. */
 export declare function meshNames(paths: string[]): string;
+/** The row that opens and closes the sizes. */
+export declare function SizesToggle({ label, open, onOpen }: {
+    label: string;
+    open: boolean;
+    onOpen: (open: boolean) => void;
+}): import("react").JSX.Element;
 export declare function NumberRow({ id, param, value, dirty, measurements, nozzle, restLabel, unit, invalid, holeCount, onSizeHighlight, onValue, }: {
     id: string;
     param: Param;
@@ -64,7 +74,7 @@ export declare const FILAMENTS: {
     name: string;
     hex: string;
 }[];
-export default function ParamsPanel({ holes, revealSize, onSizeHighlight, params, measurements, nozzle, values, onChange, onHold, onApply, stats, error, note, artwork, onSuggestColors, variants, onSaveVariant, fonts, }: ParamsPanelProps): import("react").JSX.Element | null;
+export default function ParamsPanel({ holes, revealSize, onSizeHighlight, params, open, onOpen, top, details, values, onChange, onHold, onApply, stats, error, note, artwork, onSuggestColors, variants, onSaveVariant, fonts, }: ParamsPanelProps): import("react").JSX.Element | null;
 /** How big the part prints, and in how many pieces. */
 export declare function PartSize({ stats, building, onChooseJoint }: {
     stats?: BuildStats | null;

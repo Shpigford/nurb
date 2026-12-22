@@ -88,9 +88,11 @@ How the other tool stays calm, and what to take from it:
 - A colored frame says who is working: the agent, or you.
 - Reset exists only when there is something to reset.
 
-What to keep from nurb, because it is better: sliders with ranges in plain sight, view menu items with words, one clear download button, and problems marked on the part.
+What to keep from nurb, because it is better: the choices about a part in plain sight, view menu items with words, one clear download button, and problems marked on the part.
 
-What not to copy: icon buttons with no labels, sizes two clicks deep, one word used for two things, and a history that mixes scene saves with shape changes.
+The audit also said to keep sliders in plain sight. That was one auditor's opinion, and there is no usage data behind it. The user decided against it on 2026-12-22: they make changes in the chat, and a row of sliders took a large part of the screen for a rare edit. 3D Builds has no sliders for sizes either, only number boxes. So counts, options and on or off stay in view, and plain sizes are number boxes behind one row.
+
+What not to copy: icon buttons with no labels, one word used for two things, and a history that mixes scene saves with shape changes.
 
 References: a floating canvas toolbar with a single object panel ([Krea](https://mobbin.com/screens/1afb1366-7b6c-4538-8d3e-ced25ade4b66)), and a blue frame with one Done button for a mode ([Rive](https://mobbin.com/screens/a21ef588-6033-4665-b4dc-c734fdac0220)). The Taste profile asks for clear hierarchy, generous spacing, medium sans-serif type and few dense blocks. Each phase still runs the design skill with its own references and mockups.
 

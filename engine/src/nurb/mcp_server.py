@@ -310,14 +310,13 @@ def _agent_stats(stats):
 
 
 def _controls(conn, project_id, part_name, params):
-    """What the person sees beside the part: the sliders they can drag, and the sizes the
-    plan fixed, which show locked. Only a real object's size locks (one measured, or a
-    published standard); a size the person asked for stays a slider. The workbench draws
+    """What the person can set beside the part, and the sizes the plan fixed, which show locked. Only a real object's size locks (one measured, or a
+    published standard); a size the person asked for stays theirs to change. The workbench draws
     the same split, so a closing message names exactly these."""
     fixed = spec_module.locked(spec_module.current(conn, project_id, part_name))
     names = [p["name"] for p in params]
     return {
-        "sliders": [n for n in names if n not in fixed],
+        "settings": [n for n in names if n not in fixed],
         "set_by_plan": [n for n in names if n in fixed],
     }
 
@@ -3114,8 +3113,10 @@ INSTRUCTIONS = (
     "To use less filament, read the less-filament topic and call reduce_filament. Never claim a saving it did not confirm. "
     "Before recommending a size, use run_build with trial_values for that combination. "
     "These disposable samples prove no interval. Check each choice separately. "
-    "When you name the controls, name the build result's `sliders` and `set_by_plan`: "
-    "they are exactly what the person sees, and the checks have already said whether "
+    "When you name the controls, name the build result's `settings` and `set_by_plan`: "
+    "they are exactly what the person sees. Counts, options and switches are in a card beside "
+    "the part and plain sizes are number boxes behind its sizes row, so never tell them to drag a slider. "
+    "The checks have already said whether "
     "the part is one closed piece."
 )
 

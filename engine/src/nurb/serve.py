@@ -2465,10 +2465,10 @@ def _routes(conn, lock, server, token, pid, lent=None):
             except trials.Refused as exc:
                 raise _Refused(409, str(exc)) from None
             plan = spec.follow(conn, part["project_id"], part["name"], values, trial.get("requirements", []))
-            # Spoken the way the sliders are labelled: the transcript is read by
+            # Spoken the way the page labels them: the transcript is read by
             # whoever owns the printer, not by whoever reads the signature.
             spoken = ", ".join(name.replace("_", " ") for name in written)
-            note = f"Applied {spoken} from the sliders"
+            note = f"Applied {spoken} by hand"
             revision_id = db.add_revision(
                 conn, part["id"], source, card_md=current["card_md"], note=note
             )
@@ -2482,7 +2482,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 conn,
                 part["project_id"],
                 "assistant",
-                f"Saved from the sliders: {edit.changed(current['source'], source) or spoken}.",
+                f"Saved by hand: {edit.changed(current['source'], source) or spoken}.",
                 {
                     "tool": "apply_params",
                     "summary": f"{part['name']} built: {run['status']}, "
