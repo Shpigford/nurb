@@ -59,6 +59,8 @@ def test_a_turned_shape_stands_where_build123d_would_put_it():
         ([LID], {"kind": "slide", "moves": ["Lid"]}, "needs travel"),
         ([{**LID, "at": [float("inf"), 0, 0]}], None, "Every number"),
         ([LID], {"kind": "slide", "moves": ["Lid"], "travel": [float("nan"), 0, 0]}, "Every number"),
+        ([LID], {"kind": "slide", "moves": ["Lid"], "travel": [1e300, 0, 0]}, "Every number"),
+        ([{**LID, "rotate": [float("inf"), 0, 0]}], None, "Every number"),
     ],
 )
 def test_a_bad_list_is_refused_in_words_to_act_on(shapes, motion, said):

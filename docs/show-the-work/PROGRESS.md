@@ -130,7 +130,8 @@
 - Stop on the stage, 7 s into a real run: the sketch went, the stage said "Stopped before the first version", and the history is empty ([sketch](screenshots/phase-3-sketch.jpg), [stopped](screenshots/phase-3-stopped.jpg)).
 - "Add a small shelf for earbuds" on the finished hook: the shelf was outlined on the part before the change landed, and went when it did ([screenshot](screenshots/phase-3-change.jpg)).
 - [Built](screenshots/phase-3-built.jpg), [finished](screenshots/phase-3-finished.jpg), [iPhone and Android](screenshots/phase-3-phones.jpg), [iPad](screenshots/phase-3-ipad.jpg), all from the same runs.
-VERIFIER
+- A second agent with no context checked ten criteria with its own scripts, a real browser and the compiled phone code. Nine passed. The tenth, Measure, failed on the M key because its browser tool kept the key pressed until after the build. One real press does nothing while there is only a sketch, in a browser and in a test. It also found that a slide of 1e300 mm broke the phone's picture, which is now refused.
+- Not fixed: renaming a part drops the outline on it, because a rename makes a new version.
 - A third agent reviewed the change and found six bugs, all fixed: a failed first build stayed hidden behind its sketch, a part opened with a sketch up lost the view the person had left, an old "stopped" hid a later sketch, one chat's stop took another part's sketch, an outline by an agent outside the app could stay for good, and an infinite number passed the size check.
 
 #### Design

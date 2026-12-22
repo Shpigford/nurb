@@ -99,3 +99,12 @@ it("outlines a change on the part it is about", () => {
   expect(drawn.props?.glbUrl).toContain("/clip.glb")
   expect(drawn.props?.sketch).toBe(sketch)
 })
+
+it("does not start measuring from the keyboard before there is a shape", () => {
+  const { rerender } = render(view({ sketch }, { designer: "Claude" }))
+  fireEvent.keyDown(window, { key: "m" })
+  fireEvent.keyDown(window, { key: "s" })
+  rerender(view({ ...part("clip", "/clip.glb"), id: "a" }, { designer: "Claude" }))
+  expect(screen.queryByText("Click first spot")).toBeNull()
+  expect(drawn.props?.section).toBeNull()
+})

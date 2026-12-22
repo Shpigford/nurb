@@ -42,6 +42,9 @@ def checked(shapes, motion=None):
             f"{len(shapes)} shapes is too many: a sketch takes up to {MAX_SHAPES}. Draw only the main masses, "
             "and use repeat for a row or a grid of the same shape."
         )
+    # Also false for infinity and for what is not a number, which JSON readers let in.
+    if not all(abs(number) <= 10 * MAX_MM for number in _numbers([shapes, motion])):
+        raise Refused("Every number in a sketch has to be a real size or place, in millimeters.")
     drawn, out = 0, []
     for at, shape in enumerate(shapes, start=1):
         name = f'shape {at} ("{shape["label"]}")'
@@ -50,8 +53,6 @@ def checked(shapes, motion=None):
     if drawn > MAX_DRAWN:
         raise Refused(f"The repeats come to {drawn} shapes, and a sketch draws up to {MAX_DRAWN}. Lower the counts.")
     sketch = {"shapes": out, "motion": _motion(motion, {shape["label"] for shape in out}) if motion else None}
-    if not _finite(sketch):
-        raise Refused("Every number in a sketch has to be a real size or place, in millimeters.")
     lo, hi = bounds(sketch)
     span = max(h - l for l, h in zip(lo, hi))
     if span > MAX_MM:
@@ -212,11 +213,12 @@ def _moved(points, motion):
     return (points - pin) @ _rotation(AXES[motion["axis"]], motion["angle"]).T + pin
 
 
-def _finite(sketch):
-    import numpy as np
-
-    rest, moved = _drawn(sketch)
-    return all(np.isfinite(line).all() for solid in rest + moved for line in solid)
+def _numbers(value):
+    if isinstance(value, dict):
+        value = list(value.values())
+    if isinstance(value, list):
+        return [number for each in value for number in _numbers(each)]
+    return [value] if isinstance(value, (int, float)) else []
 
 
 def bounds(sketch):
