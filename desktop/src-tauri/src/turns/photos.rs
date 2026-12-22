@@ -24,6 +24,8 @@ pub(super) struct Extras {
     /// What the library chat said about this part, and its message that did.
     pub(super) library: Option<String>,
     pub(super) library_turn: Option<String>,
+    /// What the person did to the part by hand since the last turn.
+    pub(super) by_person: Option<String>,
     summary: Option<String>,
     readings: Vec<Value>,
     screened: HashMap<usize, String>,

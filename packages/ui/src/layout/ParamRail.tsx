@@ -22,6 +22,10 @@ export interface ParamRailProps {
   notes?: ReactNode
   /** Draws <ParamsPanel/>, which puts `top` over the choices and `details` under the sizes. */
   params: (rows: { top: ReactNode; details: ReactNode }) => ReactNode
+  /** A change being made by hand on the part. It takes the settings' place while its size is chosen. */
+  hand?: ReactNode
+  /** The change is made and only says so, above the settings. */
+  handDone?: boolean
   /** What is wrong with the part, for the print card to say while the sizes that explain it are closed. */
   problem?: { text: string; onShow: () => void } | null
   /** The print card's rows, over its button. */
@@ -30,6 +34,7 @@ export interface ParamRailProps {
   /** The print card, for the stage to keep clear of. */
   printRef?: Ref<HTMLElement>
   cardRef?: Ref<HTMLElement>
+  handRef?: Ref<HTMLElement>
   folded?: boolean
   onFold?: (folded: boolean) => void
 }
@@ -76,11 +81,14 @@ export default function ParamRail({
   pinned,
   notes,
   params,
+  hand,
+  handDone = false,
   problem,
   print,
   actions,
   printRef,
   cardRef,
+  handRef,
   folded = false,
   onFold,
 }: ParamRailProps) {
@@ -100,9 +108,12 @@ export default function ParamRail({
   return (
     <aside
       aria-label="Settings and printing"
-      className={`pointer-events-none z-10 flex w-[244px] shrink-0 flex-col items-end justify-between gap-4 *:pointer-events-auto ${button ? "absolute inset-y-0 right-0" : ""}`}
+      className={`pointer-events-none z-10 flex w-[244px] shrink-0 flex-col items-end gap-4 *:pointer-events-auto ${button ? "absolute inset-y-0 right-0" : ""}`}
     >
-      {button ? (
+      {hand ? (
+        <section ref={handRef} aria-label="Change by hand" className="panel flex w-full shrink-0 flex-col overflow-hidden">{hand}</section>
+      ) : null}
+      {button && (!hand || handDone) ? (
         <button
           type="button"
           aria-expanded={false}
@@ -116,11 +127,11 @@ export default function ParamRail({
         </button>
       ) : null}
       {/* Hidden, not unmounted: what was opened in here is still open when it comes back. */}
-      <section ref={cardRef} aria-label="Settings" hidden={button} className={button ? undefined : "panel flex min-h-0 w-full flex-col overflow-hidden"}>
+      <section ref={cardRef} aria-label="Settings" hidden={button || (!!hand && !handDone)} className={button || (hand && !handDone) ? undefined : "panel flex min-h-0 w-full flex-col overflow-hidden"}>
         <div className="flex min-h-0 scroll-pb-20 flex-col overflow-y-auto">{params({ top, details })}</div>
       </section>
 
-      <section ref={printRef} aria-label="Print" className="panel flex max-h-[70%] w-full shrink-0 flex-col overflow-hidden">
+      <section ref={printRef} aria-label="Print" className="panel mt-auto flex max-h-[70%] w-full shrink-0 flex-col overflow-hidden">
         <div className="min-h-0 overflow-y-auto">
           {folded && problem ? (
             <div className="flex h-[38px] items-center gap-2 border-b border-line-soft px-3.5">

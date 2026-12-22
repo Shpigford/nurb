@@ -32,6 +32,7 @@ from .grille import grille  # noqa: E402
 from .grip import grip_pattern, knurl  # noqa: E402
 from .gridfinity import gridfinity_baseplate, gridfinity_bin  # noqa: E402
 from .holes import counterbore, fasten, hole  # noqa: E402
+from .hand import hand_hole, hand_round  # noqa: E402
 from .hinges import add_hinge, living_hinge  # noqa: E402
 from .chains import bend_chain, drag_chain  # noqa: E402
 from .snaps import snap_arm, snap_ring  # noqa: E402
@@ -105,6 +106,9 @@ from .ties import cable_clip, zip_tie_anchor, zip_tie_slot  # noqa: E402
 # round pin whose underside droops into its bore and fuses, a knuckle hung off a wall
 # on air, or a body parked inside the other half's swing. It takes the person's two
 # bodies and an axis, so one function covers a lid, a door, a stand and a case.
+# `hand_hole` and `hand_round` are here because a person can add a hole or round an edge on
+# the part itself, and that has to be a line of its source: it survives a new size, and an
+# agent rewriting the part can see it and keep it.
 # `dovetail`, `puzzle` and `sliding_lid` are here because two printed pieces that lock
 # by shape need a socket a clearance larger than its tongue, and drawn by hand that
 # clearance is zero, which never goes together, or a guess, which rattles. They come
@@ -260,6 +264,8 @@ __all__ = [
     "center_distance",
     "print_in_place",
     "add_hinge",
+    "hand_hole",
+    "hand_round",
     "living_hinge",
     "drag_chain",
     "bend_chain",

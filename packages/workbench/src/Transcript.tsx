@@ -45,7 +45,9 @@ export default function Transcript({ messages }: { messages: Message[] }) {
       {messages.filter((message) => shown(message) && !settled.has(message.id)).map((message) => (
         <div key={message.id} className="flex flex-col gap-3">
           {message.content ? (
-            message.role === "user" ? (
+            message.role === "event" ? (
+              <p className="text-caption text-muted">{message.content}</p>
+            ) : message.role === "user" ? (
               <p className="text-chat relative ml-8 rounded-content bg-raised px-3 py-2 text-ink"><span className="sr-only">You: </span>{message.content}</p>
             ) : (
               <div className="text-chat relative text-ink-soft">

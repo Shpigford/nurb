@@ -1342,6 +1342,24 @@ async fn a_part_waits_for_the_library_and_hears_what_was_said_there() {
 }
 
 #[tokio::test]
+async fn an_agent_hears_what_the_person_did_to_the_part_since_its_last_turn() {
+    let (fake, turns) = bench();
+    *fake.answer.lock().unwrap() = json!({ "by_person": ["You added a 4 mm hole on the top."] });
+    let project = turns.project("p1");
+    project.send(said("make it wider", "codex"));
+    let asked = fake.next().await;
+    assert!(asked.text.starts_with("make it wider") && asked.text.contains("You added a 4 mm hole on the top."));
+    asked.done.send(Ok("end_turn".into())).unwrap();
+    idle(&project).await;
+    *fake.answer.lock().unwrap() = json!({});
+    project.send(said("and taller", "codex"));
+    let asked = fake.next().await;
+    assert!(!asked.text.contains("4 mm hole"));
+    asked.done.send(Ok("end_turn".into())).unwrap();
+    idle(&project).await;
+}
+
+#[tokio::test]
 async fn chat_imports_labeled_photos_before_prompt_even_if_one_batch_failed() {
     let (fake, turns) = bench();
     let project = turns.project("p1");

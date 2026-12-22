@@ -1352,6 +1352,13 @@
     "design_id": {
      "type": "string",
      "description": "Instead of source, the selected option from compare_designs. Expires after 15 minutes or a change to the part."
+    },
+    "remove_hand_edits": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "Names of hand_hole or hand_round steps the person asked you to take out. A write that drops any other one is refused."
     }
    }
   },
@@ -1397,6 +1404,13 @@
     "note": {
      "type": "string",
      "description": "Plain words for the transcript: what this change is for."
+    },
+    "remove_hand_edits": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "Names of hand_hole or hand_round steps the person asked you to take out. A write that drops any other one is refused."
     }
    }
   },

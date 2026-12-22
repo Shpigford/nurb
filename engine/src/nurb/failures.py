@@ -59,6 +59,6 @@ def said(error):
     # A part that raises ValueError says why in its own words, and so does nurb. The same
     # type out of Python itself ("math domain error") comes from a line that raises nothing.
     raised = not frames or any(line.strip().startswith("raise ") for line in lines[frames[-1] + 1 :])
-    if raised and message and kind.rpartition(".")[2] in ("ValueError", "RuntimeError", "Rejected"):
+    if raised and message and kind.rpartition(".")[2] in ("ValueError", "RuntimeError", "Rejected", "Lost"):
         return message
     return MISTAKE

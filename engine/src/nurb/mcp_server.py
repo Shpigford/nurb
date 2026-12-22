@@ -847,6 +847,9 @@ def _build_result(conn, project_id, part_row, base_url, tool, note, deadline, ex
         payload["unmeasured"] = unmeasured
         payload["unmeasured_note"] = "Nobody has measured these yet. Say so when you report, and what to check before a long print."
     closed = _retire_old_asks(conn, project_id) if tool in SETTLING else []
+    if writing and payload.get("status") == "ok":
+        revision = db.get_revision(conn, part_row["id"], part_row["current_revision_id"])
+        payload.update(_hand_edits(conn, revision["parent_id"], part_row, run_id))
     if closed:
         payload["questions_closed"] = closed
         payload["questions_closed_note"] = "The person wrote something after you asked for these, so their cards are gone. Ask again for one you still need."
@@ -2268,6 +2271,62 @@ def _guard_source(conn, project, name, source, deadline):
         raise Refused(str(exc)) from None
 
 
+def _keep_hand_edits(before, source, args):
+    """A person's own edits stay in the part. A write that drops one has to name it, which
+    is for when the person asked for it to go."""
+    was = {step["name"]: step for step in edit.hand_steps(before or "")}
+    if was:
+        try:
+            ast.parse(source)
+        except SyntaxError as exc:
+            raise Refused(f"Not saved. The source does not parse: {exc.msg}, line {exc.lineno}. The person's own changes to this part can't be checked until it does.") from None
+    gone = [name for name in was if name not in {step["name"] for step in edit.hand_steps(source)}]
+    missing = [name for name in gone if name not in (args.get("remove_hand_edits") or [])]
+    if missing:
+        lines = "\n".join(f"    {was[name]['text']}  # {was[name]['param']}={was[name]['size']!r}" for name in missing)
+        raise Refused(
+            f"Not saved. The person made {'these changes' if len(missing) > 1 else 'this change'} to the part by hand, and your source leaves "
+            f"{'them' if len(missing) > 1 else 'it'} out:\n{lines}\nKeep each step last, just before the part returns, with its size as the same keyword "
+            "default. Rewrite near only so that it still gives the same spot from your new names. If you can't keep one, tell the person and ask. "
+            "Only when they asked for it to go, pass its name in remove_hand_edits."
+        )
+
+
+def _hand_edits(conn, before, part_row, run_id):
+    """Where each change made by hand sits after a write, and what moved or changed size."""
+    row = conn.execute("SELECT stats FROM build_runs WHERE id=?", (run_id,)).fetchone()
+    now = json.loads(row["stats"] or "{}").get("hand_edits") if row else None
+    if not now:
+        return {}
+    old = conn.execute(
+        "SELECT stats FROM build_runs WHERE revision_id=? AND status='ok' AND overrides='{}' ORDER BY started_at DESC LIMIT 1", (before,)
+    ).fetchone() if before else None
+    was = {e["name"]: e for e in json.loads(old["stats"] or "{}").get("hand_edits", [])} if old else {}
+    out, changed, lost = [], False, False
+    for e in now:
+        entry = {"name": e["name"], "kind": e["kind"], "size": e["size"], "at": e["at"]}
+        if e.get("gone"):
+            entry["gone"] = lost = True
+        then = was.get(e["name"])
+        if then and math.dist(then["at"], e["at"]) > 0.05:
+            entry["was_at"], changed = then["at"], True
+        if then and abs(then["size"] - e["size"]) > 1e-6:
+            entry["was_size"], changed = then["size"], True
+        out.append(entry)
+    said = {"hand_edits": out}
+    if lost:
+        said["hand_edits_note"] = (
+            "A change the person made by hand is in the source and not on the finished part: something after the step fills it, or the part "
+            "returns a shape from before it. Fix it now. The step goes last, and the part returns its result."
+        )
+    elif changed:
+        said["hand_edits_note"] = (
+            "The person made these by hand, and your write moved or resized one. If that is not what they asked for, put it back: "
+            "correct its near so it lands on the same spot of the part, and keep its size."
+        )
+    return said
+
+
 def compare_designs(conn, args, base_url, deadline=None):
     project = _project(conn, args["project_id"])["id"]
     answer, pictures = designs.compare(conn, args, deadline)
@@ -2354,6 +2413,7 @@ def write_part_source(conn, args, base_url, deadline=None):
         )
         return _ok({"changed": False, "note": "source unchanged from the current revision"})
     else:
+        _keep_hand_edits(row["source"], source, args)
         late = guard()
         db.add_revision(conn, row["id"], source, card_md=row["card_md"], note=args.get("note"))
     row = _part(conn, project["id"], name)
@@ -2391,6 +2451,7 @@ def edit_part_source(conn, args, base_url, deadline=None):
 
     # A plain replace, never re.sub: backslashes and \0 are ordinary text in Python source.
     source = row["source"].replace(old, args["new_string"], 1)
+    _keep_hand_edits(row["source"], source, args)
     late = _guard_source(conn, project["id"], name, source, deadline)
     db.add_revision(
         conn,
@@ -3248,6 +3309,8 @@ INSTRUCTIONS = (
     "with topic feature-labels. Derive positions in the part function and pin the relationship. "
     "Never relax a lock or relationship to make an edit pass. Explain the conflict and ask which can change. "
     "For an open choice between mechanisms, call compare_designs before writing either. "
+    "A step called hand_hole or hand_round is a change the person made on the part themselves. When you rewrite a part, keep "
+    "each one in the same place and at the same size, and tell the person if you can't. "
     "To use less filament, read the less-filament topic and call reduce_filament. Never claim a saving it did not confirm. "
     "Before recommending a size, use run_build with trial_values for that combination. "
     "These disposable samples prove no interval. Check each choice separately. "

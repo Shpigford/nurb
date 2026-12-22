@@ -143,7 +143,7 @@ export function tintSketch(group: Object3D): void {
  * many it has, and goes first, because names that would overlap give way to the ones before. */
 export function sketchLabels(sketch: Sketch | null | undefined): { text: string; point: Vector3 }[] {
   const named = new Map<string, SketchShape[]>()
-  for (const shape of sketch?.shapes ?? []) named.set(shape.label, [...(named.get(shape.label) ?? []), shape])
+  for (const shape of sketch?.shapes ?? []) if (shape.label) named.set(shape.label, [...(named.get(shape.label) ?? []), shape])
   return [...named]
     .map(([label, shapes]) => {
       const at = shapes.flatMap((shape) => repeats(shape).map((place) => place.add(new Vector3(...shape.at))))

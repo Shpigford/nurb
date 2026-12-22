@@ -1223,6 +1223,11 @@ function Chat({
     if (entry.kind === "stored") {
       const { message } = entry;
       if (message.payload?.type === "part_written") return null;
+      if (message.role === "event" && message.content) {
+        // What the person did on the part. Nobody said it, so nobody signs it, and whoever speaks next is named again.
+        speaker = "";
+        return <p key={message.id} className="text-caption text-muted select-text">{message.content}</p>;
+      }
       const who = message.role === "user" ? "You" : AGENT_LABEL[message.agent ?? ""] ?? label;
       const spoke = Boolean(message.content || message.files?.length);
       return (

@@ -931,6 +931,9 @@ impl Project {
             if let Some(story) = &live.extras.library {
                 notes.push(story.clone());
             }
+            if let Some(did) = &live.extras.by_person {
+                notes.push(did.clone());
+            }
             if let Some(from) = live.switched_from.as_deref().filter(|_| self.id != LIBRARY) {
                 let prev = agent_label(from);
                 notes.push(format!(
@@ -1051,6 +1054,13 @@ impl Project {
             live.extras.library = new.then(|| format!(
                 "(The person talked about this part in the library chat, which you did not see. It was: {}. \
                 The part may have changed since, so call get_project before you change it.)", story["said"]
+            ));
+        }
+        if let Some(did) = said["by_person"].as_array().filter(|did| !did.is_empty()) {
+            let did: Vec<_> = did.iter().filter_map(serde_json::Value::as_str).collect();
+            self.live().extras.by_person = Some(format!(
+                "(Since your last turn the person changed this part themselves, in the app. \"You\" is the person: {} \
+                The source has changed, so call get_project before you change it, and keep what they did.)", did.join(" ")
             ));
         }
         // Leave both slots for photos or review. A draft already has a usable title.

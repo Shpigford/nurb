@@ -5,6 +5,7 @@ sequence `nurb dev` runs, and write what came back into build_runs.
 """
 
 import atexit
+import collections
 import contextlib
 import faulthandler
 import functools
@@ -16,12 +17,13 @@ import pathlib
 import re
 import sqlite3
 import sys
+import tempfile
 import threading
 import time
 import traceback
 from dataclasses import replace
 
-from . import builder, checks, db, failures, fit_tests, materialize, orient, pieces, probe, raster, registry, reports, requirements, sandbox
+from . import builder, checks, db, edit, failures, fit_tests, hand, materialize, orient, pieces, probe, raster, registry, reports, requirements, sandbox
 from .polish import stats as polish_stats
 
 BUILD_TIMEOUT_SECONDS = 240
@@ -194,6 +196,7 @@ def _build_in_process(
         except Exception:  # a report that cannot be read must not fail a build that worked
             polished = None
         log = getattr(shape, "_nurb_polish", None)
+        by_hand = getattr(shape, "_nurb_hand", None)
         teeth = getattr(shape, "_nurb_teeth", None)
         from . import snaps as snap_fits
         from . import springs as flat_springs
@@ -282,6 +285,11 @@ def _build_in_process(
             stats["print_settings"] = asked
         if polished:
             stats["polish"] = polished
+        if by_hand:
+            settings = {s["name"]: s["param"] for s in edit.hand_steps(path.read_text(encoding="utf-8"))}
+            stats["hand_edits"] = [
+                {**row, "param": settings.get(row["name"]), **({} if hand.still_there(shape, row) else {"gone": True})} for row in by_hand
+            ]
         if used:
             stats["_measurements_read"] = sorted(used)
         if fit_steps:
@@ -1154,7 +1162,14 @@ def _project_file(**request):
     return project_export.build(**request)
 
 
-OPS = {"project_file": _project_file, "build": _build_in_process, "export": _export_in_process, "plate": _plate_in_process, "copies": _copies_in_process, "print": _print_in_process}
+def _hand_in_process(**request):
+    """A change made by hand on the part. See `hand_plan`."""
+    from . import hand_plan
+
+    return hand_plan.run(**request, unwanted=_unwanted)
+
+
+OPS = {"project_file": _project_file, "build": _build_in_process, "export": _export_in_process, "plate": _plate_in_process, "copies": _copies_in_process, "print": _print_in_process, "hand": _hand_in_process}
 
 
 # In the worker, the way to hand over a shape whose checks have not run yet.
@@ -1479,10 +1494,32 @@ def trial_build(root, name, values, measure, deadline, cancelled, *, check_mates
             _WORKER_LOCK.release()
 
 
+# How long nurb looks for a safe place for a change made by hand, and how long it then checks it.
+HAND_SECONDS = 45
+
+
 # Parts whose own source did not change but whose build is out of date, because a
 # shared file they import did. The serve's background builder works through them.
 _REBUILD = []
 _REBUILD_LOCK = threading.Lock()
+
+
+def by_hand(conn, part, step, seconds=HAND_SECONDS, attempt=None, **asked):
+    """One step of a change made by hand on a part: see `hand_plan`. Its answer, or `refused` with why not."""
+    if needs_approval(conn, part["project_id"]):
+        raise NeedsApproval(NEEDS_APPROVAL)
+    scratch = db.home() / "scratch"
+    scratch.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with tempfile.TemporaryDirectory(dir=scratch) as folder:
+        root = materialize.materialize(conn, part["project_id"], into=folder)
+        with store_released(), _WORKER_LOCK:
+            # The worker keeps its own time. This only catches a kernel that hangs.
+            result = _WORKER.run(dict(op="hand", scratch_root=str(root), step=step, seconds=seconds, attempt=attempt, **asked), seconds + 20)
+    if "part" in result or "refused" in result:
+        return result
+    if result.get("timed_out"):
+        return {"refused": "This part takes too long to build for nurb to find a safe place in its design."}
+    return {"refused": "nurb could not work this one out."}
 
 
 def want_rebuild(part_ids, project_id):
@@ -1843,6 +1880,8 @@ def run_build(
     with _INFLIGHT_LOCK:
         gate = _INFLIGHT.setdefault(key, _Inflight())
         gate.waiters += 1
+        if overrides:
+            _AT_OWN_SIZES[revision_id] += 1
     try:
         with _taken(gate.lock):
             if gate.run_id is not None and gate.overrides == (overrides or {}):
@@ -1857,8 +1896,19 @@ def run_build(
     finally:
         with _INFLIGHT_LOCK:
             gate.waiters -= 1
+            if overrides:
+                _AT_OWN_SIZES[revision_id] -= 1
             if gate.waiters == 0:
                 _INFLIGHT.pop(key, None)
+
+
+# Revisions being built at sizes the person is trying. A build at the saved sizes finishing
+# after one of these would take those sizes off their page.
+_AT_OWN_SIZES = collections.Counter()
+
+
+def at_own_sizes(revision_id):
+    return _AT_OWN_SIZES[revision_id] > 0
 
 
 class _Inflight:

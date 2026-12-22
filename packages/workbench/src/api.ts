@@ -553,8 +553,8 @@ async function checkedSave<T>(partId: string, action: "apply" | "variants", body
   }
 }
 
-export function applyParams(partId: string, values: Params, expected?: string | null): Promise<ApplyResult> {
-  return checkedSave(partId, "apply", { values, expected_revision_id: expected })
+export function applyParams(partId: string, values: Params, expected?: string | null, trying?: Params): Promise<ApplyResult> {
+  return checkedSave(partId, "apply", { values, expected_revision_id: expected, ...(trying && { trying }) })
 }
 
 /** Save the slider values under a name on the part, replacing a variant of that name. */
@@ -669,6 +669,46 @@ export function slicePrintBed(partId: string, values: Params): Promise<SliceResu
 /** One color's plate as a 3MF. */
 export function exportColorPlate(partId: string, values: Params, plate: number) {
   return file(partUrl(partId, "print/export"), { values, plate })
+}
+
+/** Where a change by hand can go, once nurb has worked it out, or why it can't. */
+export type HandPlan =
+  | { refused: string }
+  | {
+      id: string
+      part_id: string
+      part: string
+      /** A size that fits, to start from. */
+      size: number
+      /** The clicked thing is one of a row that a count makes. Which one to follow when the count changes. */
+      asks: { param: string; count: number; options: { id: string; say: string }[] }[]
+    }
+
+export type HandResult =
+  /** `size` is when another size may do. */
+  | { refused: string; size?: boolean }
+  | {
+      part_id: string
+      revision_id: string
+      /** The revision to go back to. */
+      before: string
+      /** The setting that holds its size. */
+      param: string
+      /** Checks that passed before it and fail now. */
+      problems: string[]
+      /** What would fail at another size. */
+      later: { param: string; value: number; message: string }[]
+    }
+
+export function planByHand(
+  partId: string,
+  asked: { kind: "round" | "hole"; at: number[]; normal: number[]; values: Params; piece?: string; attempt?: string }
+): Promise<HandPlan> {
+  return post(partUrl(partId, "hand/plan"), asked)
+}
+
+export function changeByHand(partId: string, asked: { plan: string; size: number; stay: Record<string, string> }): Promise<HandResult> {
+  return post(partUrl(partId, "hand"), asked)
 }
 
 /** Lays a part on the flat side that faces `normal`, as it stands with `up` pointing up, or
