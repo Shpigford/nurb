@@ -15,6 +15,26 @@ class Refused(ValueError):
     pass
 
 
+class TimedOut(Refused):
+    """The check never answered, which says nothing about the size."""
+
+
+def unfinished(conn, part_ids, presets=False):
+    """These parts were saved before their check finished. The background builder does the rest."""
+    with db.transaction(conn):
+        for part_id in part_ids:
+            conn.execute(
+                "INSERT INTO unfinished_checks VALUES (?, ?, ?) ON CONFLICT (part_id) DO UPDATE"
+                " SET token=excluded.token, presets=MAX(presets, excluded.presets)", (part_id, db.new_id(), int(presets)),
+            )
+            row = conn.execute("SELECT project_id FROM parts WHERE id=?", (part_id,)).fetchone()
+            db.changed("part", part_id, row["project_id"])
+
+
+def owes(conn, part_id):
+    return conn.execute("SELECT 1 FROM unfinished_checks WHERE part_id=?", (part_id,)).fetchone() is not None
+
+
 def cancel(part_id):
     _active.pop(part_id, None)
 
@@ -81,7 +101,7 @@ def _sample(conn, part, values, plan, deadline, cancelled, source, variant, *, f
     if cancelled():
         raise Refused("The part changed during the check. Check the new size again.")
     if result is None or result["timed_out"] or time.monotonic() >= deadline:
-        raise Refused("The size check ran out of time. Try again.")
+        raise TimedOut("The size check ran out of time. Try again.")
     sample = {"values": values}
     if result["glb_bytes"] is None:
         if files:
@@ -180,10 +200,14 @@ def check(conn, part, values, *, explore=False, source=None, deadline=None, vari
 
 
 def guard_sources(conn, project, files, deadline=None, *, users=()):
-    """Check the proposed files together before saving any revision, including a rewind."""
+    """Check the proposed files together before saving any revision, including a rewind.
+
+    Returns the parts whose check ran out of time. That is no answer, so it never refuses:
+    the caller saves, then marks them `unfinished`."""
     affected = {name for kind, name in files if kind == "part"} | set(users)
+    late = set()
     if not affected:
-        return
+        return late
     deadline = min(deadline if deadline is not None else math.inf, time.monotonic() + SECONDS)
 
     def state():
@@ -200,22 +224,31 @@ def guard_sources(conn, project, files, deadline=None, *, users=()):
 
     before = state()
     if not before[1]:
-        return
+        return late
     for name, plan in before[1].items():
         if engine_run.needs_approval(conn, project):
             raise engine_run.NeedsApproval(engine_run.NEEDS_APPROVAL)
-        result = _sample(conn, dict(name=name, project_id=project), {}, plan, deadline,
-                         lambda: False, None, None, files=files)
+        try:
+            result = _sample(conn, dict(name=name, project_id=project), {}, plan, deadline,
+                             lambda: False, None, None, files=files)
+        except TimedOut:
+            result = {}
+            late.add(name)
         if state() != before or engine_run.needs_approval(conn, project):
             raise Refused("The part changed during the check. Read it again before editing.")
         if "rule" in result:
             raise Refused(f"Not saved. {result['message']} Keep the fixed sizes or clarify which requirement can change.")
+    return late
 
 
 def restore(conn, part, revision_id, expected=None, deadline=None):
     old = db.get_revision(conn, part["id"], revision_id)
     current = part["current_revision_id"]
+    late = set()
     if old and revision_id != current and expected in (None, current):
         source = db.restored_source(conn, part, old)
-        guard_sources(conn, part["project_id"], {("part", part["name"]): source}, deadline)
-    return db.restore_revision(conn, part["id"], revision_id, expected=expected or current)
+        late = guard_sources(conn, part["project_id"], {("part", part["name"]): source}, deadline)
+    restored = db.restore_revision(conn, part["id"], revision_id, expected=expected or current)
+    if late:
+        unfinished(conn, [part["id"]])
+    return restored

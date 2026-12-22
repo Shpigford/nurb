@@ -9,11 +9,12 @@ const OUT = ease.out as [number, number, number, number]
 // the eye already is, counts the wait, and fills a bar over the last build's time so the
 // wait has a length. The bar stops short of full: the new model arriving is what ends it.
 // It owns its presence, like the failure banner, so the caller flips `open`.
-export function StageBuilding({ open, expected }: { open: boolean; expected?: number | null }) {
-  return <AnimatePresence>{open ? <Pill key="building" expected={expected ?? null} /> : null}</AnimatePresence>
+// `label` names other work the stage is waiting on.
+export function StageBuilding({ open, expected, label = "Rebuilding" }: { open: boolean; expected?: number | null; label?: string }) {
+  return <AnimatePresence>{open ? <Pill key="building" expected={expected ?? null} label={label} /> : null}</AnimatePresence>
 }
 
-function Pill({ expected }: { expected: number | null }) {
+function Pill({ expected, label }: { expected: number | null; label: string }) {
   const reduced = useReducedMotion()
   const [started] = useState(() => performance.now())
   const [seconds, setSeconds] = useState(0)
@@ -41,7 +42,7 @@ function Pill({ expected }: { expected: number | null }) {
         aria-hidden
         className="size-3 shrink-0 rounded-full border-[1.5px] border-accent/25 border-t-accent motion-safe:animate-spin"
       />
-      <span className="mono-label whitespace-nowrap text-ink">Rebuilding</span>
+      <span className="mono-label whitespace-nowrap text-ink">{label}</span>
       <span className="mono-label w-9 text-right whitespace-nowrap text-muted tabular-nums">{elapsedLabel(seconds)}</span>
       {expected ? (
         <span aria-hidden className="absolute inset-x-0 bottom-0 h-0.5 bg-accent/15">

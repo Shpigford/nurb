@@ -755,6 +755,8 @@ def _build_result(conn, project_id, part_row, base_url, tool, note, deadline, ex
         conn, project_id, tool, note, summary, {"run_id": run_id, "part_name": part_row["name"]}
     )
     if timed_out:
+        if trials.owes(conn, part_row["id"]):
+            return _error(f"{part_row['name']} is saved, and its size check needs longer than one call. nurb is finishing it in the background, so leave the design as it is and call run_build to read the result.")
         return _error(payload["error"])
     uses = _measurement_uses(db.parts_of(conn, project_id), db.project_files_of(conn, project_id))[part_row["id"]]
     unmeasured = [
@@ -2077,9 +2079,15 @@ def _rebuild_answers(conn, project_id, answers):
         ], project_id)
 
 
+LATE = {
+    "size_check": "The check against the plan ran out of time, so this saved first and this build finished the check. Read requirements for the answer."
+}
+
+
 def _guard_source(conn, project, name, source, deadline):
+    """Whether the check ran out of time, which the caller marks once the source is saved."""
     try:
-        trials.guard_sources(conn, project, {("part", name): source}, deadline)
+        return bool(trials.guard_sources(conn, project, {("part", name): source}, deadline))
     except trials.Refused as exc:
         raise Refused(str(exc)) from None
 
@@ -2090,7 +2098,7 @@ def compare_designs(conn, args, base_url, deadline=None):
     if pictures:
         # Into the conversation the person asked in, beside the agent's own words about them.
         payload = {"tool": "compare_designs", "summary": f"two designs for {args['part_name']}",
-                   "type": "designs", "designs": pictures}
+                   "type": "designs", "designs": pictures, "part_name": args["part_name"]}
         if db.active_chat(conn, project):
             payload["scoped"] = True
         db.add_message(conn, project, "assistant", None, payload, part=designs._turn(conn, project)[1])
@@ -2130,9 +2138,10 @@ def write_part_source(conn, args, base_url, deadline=None):
     source = args["source"] if "source" in args else designs.selected(*choice)
 
     def guard():
-        _guard_source(conn, project["id"], name, source, deadline)
+        late = _guard_source(conn, project["id"], name, source, deadline)
         if "design_id" in args:
             designs.selected(*choice, consume=True)
+        return late
 
     row = _part(conn, project["id"], name)
     if row is not None and row["archived"]:
@@ -2142,7 +2151,7 @@ def write_part_source(conn, args, base_url, deadline=None):
     if row is None:
         if any(other["name"] == name for other in db.parts_of(conn, project["id"])):
             raise Refused(f"{name} is a module in this project; pick another name")
-        guard()
+        late = guard()
         # The part the person started describing is already in the library, so the
         # first write names it rather than adding a second card beside it.
         chat = db.active_chat(conn, project["id"]) if project["folder"] else None
@@ -2169,9 +2178,11 @@ def write_part_source(conn, args, base_url, deadline=None):
         )
         return _ok({"changed": False, "note": "source unchanged from the current revision"})
     else:
-        guard()
+        late = guard()
         db.add_revision(conn, row["id"], source, card_md=row["card_md"], note=args.get("note"))
     row = _part(conn, project["id"], name)
+    if late:
+        trials.unfinished(conn, [row["id"]])
     return _build_result(
         conn,
         project["id"],
@@ -2180,7 +2191,7 @@ def write_part_source(conn, args, base_url, deadline=None):
         "write_part_source",
         args.get("note"),
         deadline,
-        {"changed": True},
+        {"changed": True, **(LATE if late else {})},
     )
 
 
@@ -2204,7 +2215,7 @@ def edit_part_source(conn, args, base_url, deadline=None):
 
     # A plain replace, never re.sub: backslashes and \0 are ordinary text in Python source.
     source = row["source"].replace(old, args["new_string"], 1)
-    _guard_source(conn, project["id"], name, source, deadline)
+    late = _guard_source(conn, project["id"], name, source, deadline)
     db.add_revision(
         conn,
         row["id"],
@@ -2213,6 +2224,8 @@ def edit_part_source(conn, args, base_url, deadline=None):
         note=args.get("note"),
     )
     row = _part(conn, project["id"], name)
+    if late:
+        trials.unfinished(conn, [row["id"]])
     return _build_result(
         conn,
         project["id"],
@@ -2221,7 +2234,7 @@ def edit_part_source(conn, args, base_url, deadline=None):
         "edit_part_source",
         args.get("note"),
         deadline,
-        {"changed": True},
+        {"changed": True, **(LATE if late else {})},
     )
 
 
@@ -2254,19 +2267,23 @@ def _shared(conn, project_id, name):
     return None
 
 
-def guard_files(conn, project_id, files):
-    """A rewind can include both a shared file and parts using it."""
+def guard_files(conn, project_id, files, late):
+    """A rewind can include both a shared file and parts using it. `late` collects the
+    ids of the parts whose check ran out of time, to mark once the rewind has landed."""
     rows = db.parts_of(conn, project_id)
     changed = [r for r in rows if (r["kind"], r["name"]) in files]
     modules = [r for r in changed if r["kind"] != "part"]
     if not modules:
-        return trials.guard_sources(conn, project_id, files)
+        names = trials.guard_sources(conn, project_id, files)
+        late.update(r["id"] for r in changed if r["name"] in names)
+        return None
     affected = {r["id"]: r for r in changed if r["kind"] == "part"}
     for module in modules:
         for user in importers(conn, project_id, module["id"]):
             affected[user["id"]] = user
     deadline = time.monotonic() + TOOL_TIMEOUT_SECONDS - TOOL_SAFETY_SECONDS
-    validate, _ = family.check(conn, project_id, files, list(affected.values()), deadline)
+    validate, _, owed = family.check(conn, project_id, files, list(affected.values()), deadline)
+    late.update(owed)
     return validate
 
 
@@ -2290,6 +2307,14 @@ def _save_shared(conn, project, name, source, note, tool, base_url, deadline):
         "importers": [other["name"] for other in using],
         "note": "All dependent parts and saved variants checked. Showing the first part.",
     }
+    late = [other for other in using if trials.owes(conn, other["id"])]
+    if late:
+        extra["still_checking"] = [other["name"] for other in late]
+        extra["note"] = "Saved. The parts in still_checking ran out of time and nurb is finishing their check now. Build one of them to see its result. This is not a problem with the design."
+        using = [other for other in using if other not in late]
+        if not using:
+            _record(conn, project["id"], tool, note, f"{name}.py saved; still checking the parts that use it", {"shared_file": name})
+            return _ok(extra)
     return _build_result(conn, project["id"], using[0], base_url, tool, note, deadline, extra, saved=True)
 
 
@@ -2863,10 +2888,14 @@ def restore_revision(conn, args, base_url, deadline=None):
 def rewind(conn, project_id, message_id, number):
     """Put the project back as it stood at one chat message, queue what changed to
     rebuild, and say so in the transcript. Shared by the tool and the chat's menu."""
+    late = set()
     try:
         restored, later = db.rewind_project(
-            conn, project_id, message_id, lambda files: guard_files(conn, project_id, files)
+            conn, project_id, message_id, lambda files: guard_files(conn, project_id, files, late)
         )
+        # Only a shared file's change owes the saved sizes a check, as it does in time.
+        shared_too = any(row["id"] in restored and row["kind"] != "part" for row in db.parts_of(conn, project_id))
+        trials.unfinished(conn, late, presets=shared_too)
     except (LookupError, trials.Refused, db.RevisionMoved) as exc:
         raise Refused(str(exc)) from None
     rows = {row["id"]: row for row in db.parts_of(conn, project_id)}

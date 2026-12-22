@@ -3,6 +3,8 @@ covers: comparing different constructions in chat before saving one
 
 ## When a choice matters
 
+`compare_designs` is for a choice the person will make: it puts two pictures in their chat and asks them to pick. Never use it to test, time or check your own ideas. For that, write the part and read the build. If you would save one of the designs yourself without asking, write it with `write_part_source` and skip the comparison, unless the person already named what decides it.
+
 For an ordinary part, a size change or a method the person already chose, build normally. For an open tradeoff like a removable clip versus a permanent mount, generate both constructions together in this turn. No extra agent calls. Use the same part name, dimensions, printer and material. Pin the common measurable requirements first. Respect the original words and all corrections. Set no_drilling for a rental or any request to avoid holes. Mark every design needing new holes, even if the screws are hidden. Never offer a design that violates the request.
 
 Use compare_designs once with both sources. Choose tradeoff unless the person gave a deciding priority. A model check cannot prove physical fit. Mention only comparable slicer estimates returned by the tool. Without seconds never say which prints faster. Never infer filament from solid volume.

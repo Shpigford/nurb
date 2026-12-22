@@ -1677,6 +1677,13 @@ def record_build(conn, row, result, started, overrides, tracked, plan, inputs):
             from . import labels
 
             labels.reconcile(conn, tracked, result["stats"].get("_features", []))
+        if not overrides and not result.get("timed_out"):
+            # This build judged the current defaults, which is all a source edit left owing.
+            conn.execute(
+                "DELETE FROM unfinished_checks WHERE part_id=? AND presets=0 AND EXISTS"
+                " (SELECT 1 FROM parts WHERE id=? AND current_revision_id=?)",
+                (row["id"], row["id"], row["current_revision_id"]),
+            )
     db.changed("build", run_id, row["project_id"])
     return run_id
 

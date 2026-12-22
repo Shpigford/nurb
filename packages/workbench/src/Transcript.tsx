@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { AssistantMarkdown, DesignsCard, IconButton, MeasurementCard, SizeCard, SpecCard, askedSizes, changedSize, photoDescription, type Message } from "@nurb/ui"
+import { AssistantMarkdown, DesignsCard, IconButton, MeasurementCard, SizeCard, SpecCard, askedSizes, changedSize, photoDescription, settledDesigns, type Message } from "@nurb/ui"
 
 // Tool calls, the builds they ran, and sizes first written down (the plan lists those)
 // are how the part got made; the page shows what was said and what changed.
@@ -25,6 +25,7 @@ function Payload({ message }: { message: Message }) {
 
 export default function Transcript({ messages }: { messages: Message[] }) {
   const scroller = useRef<HTMLDivElement>(null)
+  const settled = settledDesigns(messages)
 
   useEffect(() => {
     const el = scroller.current
@@ -41,7 +42,7 @@ export default function Transcript({ messages }: { messages: Message[] }) {
       {messages.length === 0 ? (
         <p className="mono-caption text-muted">Nothing here yet. Ask your agent to build a part.</p>
       ) : null}
-      {messages.filter(shown).map((message) => (
+      {messages.filter((message) => shown(message) && !settled.has(message.id)).map((message) => (
         <div key={message.id} className="flex flex-col gap-3">
           {message.content ? (
             message.role === "user" ? (

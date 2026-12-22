@@ -201,6 +201,29 @@ def test_a_part_reads_its_object_by_name_and_shows_it(conn, tmp_path):
     assert tapped["center"][2] == pytest.approx(94, abs=0.2)
 
 
+def test_an_object_that_only_touches_costs_no_depth_measure(monkeypatch):
+    """A battery in its cradle overlaps it by a few thousandths of a mm³. Splitting the
+    whole part to measure that took 7 seconds a battery, past the limit on saving."""
+    from nurb import compare
+    from nurb import Box, Cylinder, Pos
+
+    holder = Box(40, 40, 20) - Cylinder(10, 30)
+    monkeypatch.setattr(compare, "nearest", lambda *a: pytest.fail("split the whole part"))
+    assert objects.interference(holder, [Cylinder(10, 40), Pos(60, 0, 0) * Box(5, 5, 5)]) == []
+    deep, = objects.interference(holder, [Cylinder(10.6, 40)])
+    assert deep.severity == "fail" and deep.value == pytest.approx(0.6, abs=0.02)
+    assert "cuts 0.6" in deep.message
+
+
+def test_the_short_way_to_a_depth_is_exact():
+    import numpy as np
+    from nurb import Box, Cylinder, builder, compare
+
+    mesh = builder.to_mesh(Box(40, 40, 20) - Cylinder(10, 30), 0.2)
+    points = np.random.default_rng(0).uniform(-25, 25, (300, 3))
+    assert compare.depths(points, mesh) == pytest.approx(compare.nearest(points, mesh)[0], abs=1e-9)
+
+
 def test_a_part_that_cuts_into_its_object_fails_where_it_does(conn, tmp_path):
     project_id = db.create_project(conn, "drill holder")
     scanned = tmp_path / "drill.stl"

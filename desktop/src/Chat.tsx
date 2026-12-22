@@ -46,6 +46,7 @@ import {
   type MenuItem,
   type Message,
   type SizeAnswer,
+  settledDesigns,
 } from "@nurb/ui";
 import { joinSpots, splitSpots, spotPlace } from "@nurb/workbench/spot";
 import { restoreToMessage } from "@nurb/workbench/api";
@@ -1091,16 +1092,17 @@ function Chat({
   };
 
   // Two designs stay choosable until the person says anything after them.
+  const settled = settledDesigns(ordered);
   let openChoice: string | null = null;
   for (const message of ordered) {
-    if (message.payload?.type === "designs") openChoice = message.id;
+    if (message.payload?.type === "designs") openChoice = settled.has(message.id) ? openChoice : message.id;
     else if (message.role === "user") openChoice = null;
   }
 
   // The conversation in order: what was said, and the cards that carry meaning. The
   // tool calls in between are how it got there, and stay off the page.
   const flow: ({ kind: "stored"; message: Message } | { kind: "live"; item: Item; index: number })[] = [];
-  for (const message of ordered) if (message.content || !isWork(message)) flow.push({ kind: "stored", message });
+  for (const message of ordered) if (!settled.has(message.id) && (message.content || !isWork(message))) flow.push({ kind: "stored", message });
   items.forEach((item, index) => {
     if (item.kind === "step") return;
     // The prose between two thoughts moves into the transcript when it lands, which

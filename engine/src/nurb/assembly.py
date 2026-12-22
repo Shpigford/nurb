@@ -41,6 +41,7 @@ that ends it: a door resting on it, or the approach to a jam the sweep already r
 
 import copy
 import functools
+import hashlib
 import pathlib
 import re
 import sys
@@ -151,22 +152,35 @@ def _caller_root():
     return project_root(pathlib.Path(here).resolve().parent if here else None)
 
 
-_built = {}  # (path, stamp, overrides, draft) -> shape
-
-# Geometry can come from outside the part file: measured() reads measurements.toml
-# and any part can import from system.py. A cache keyed on the part's mtime alone
-# would keep serving the old solid after either of those changed -- silently, which
-# is the exact failure measurements.toml exists to prevent.
-_SHARED = ("system.py", "measurements.toml")
+_built = {}  # (path, stamp, overrides, draft) -> (shape, measurements it read)
+_KEPT = 64  # shapes are large, and a slider that feeds use() makes a new one per value
 
 
-def _stamp(root, path):
-    times = [path.stat().st_mtime_ns]
-    for name in _SHARED:
-        shared = root / name
-        if shared.is_file():
-            times.append(shared.stat().st_mtime_ns)
-    return max(times)
+@functools.lru_cache(maxsize=512)
+def _digest(path, mtime, size):
+    return hashlib.blake2b(pathlib.Path(path).read_bytes(), digest_size=16).digest()
+
+
+def _stamp(root):
+    """What every file a sibling can be built from says, whenever it was written.
+
+    A build writes the project's folder out again each time, so times always look new.
+    Geometry can come from outside the part file: measured() reads measurements.toml, any
+    part can import from system.py, load a mesh or draw an SVG. Some comes from Settings:
+    an insert's pocket follows the saved hardware, a vent's web the printer's nozzle, or
+    the nozzle of the plate being laid out. Missing one of those would keep serving the
+    old solid, silently, so any change to them rebuilds every sibling.
+    """
+    from .checks import global_file
+    from .grille import PLATE_WALL
+
+    files = [f for f in sorted(root.rglob("*")) if f.is_file() and "__pycache__" not in f.parts]
+    out = hashlib.blake2b(repr(PLATE_WALL.get()).encode(), digest_size=16)
+    for file in [*files, *sorted(global_file().parent.glob("*.toml"))]:
+        if file.is_file():
+            stat = file.stat()
+            out.update(repr((str(file), _digest(str(file), stat.st_mtime_ns, stat.st_size))).encode())
+    return out.hexdigest()
 
 
 def _sibling(root, name):
@@ -177,17 +191,29 @@ def _sibling(root, name):
 
 
 def _build(root, path, overrides, draft):
-    """A sibling part as built, cached on its file and the shared files that feed it."""
-    from . import builder
+    """A sibling part as built, cached on what the project's files say."""
+    from . import builder, measurements
 
-    key = (str(path), _stamp(root, path), tuple(sorted(overrides.items())), draft)
+    key = (str(path), _stamp(root), tuple(sorted(overrides.items())), draft)
     if key not in _built:
-        _built[key] = builder.build(path, overrides=overrides or None, draft=draft)[0]
+        read = set()
+        token = measurements.READ.set(read)
+        try:
+            shape = builder.build(path, overrides=overrides or None, draft=draft)[0]
+        finally:
+            measurements.READ.reset(token)
         # One stamp per file: a save invalidates, history does not accumulate.
-        stale = [k for k in _built if k[0] == key[0] and k[1] != key[1]]
-        for k in stale:
+        for k in [k for k in _built if k[0] == key[0] and k[1] != key[1]]:
             del _built[k]
-    return _built[key]
+        while len(_built) >= _KEPT:
+            del _built[next(iter(_built))]
+        _built[key] = shape, read
+    shape, read = _built[key] = _built.pop(key)  # the last one used is the last one dropped
+    # The assembly read these too, built just now or not, or its fit would never go stale.
+    used = measurements.READ.get()
+    if used is not None:
+        used.update(read)
+    return shape
 
 
 def cut_from(name, region):
@@ -247,11 +273,10 @@ def use(name, **overrides):
     """Build a sibling part by name and return its solid, placed where it was modelled.
 
     Cached, so dragging an assembly slider in the viewer does not pay for a rebuild of
-    every part it places. The cache stamp covers the part file and the shared files
-    that can feed its geometry, so a save to any of them lands on the next build. Each
-    call returns a fresh wrapper around the cached geometry, because the caller is
-    about to move it and two assemblies sharing one Python object would move each
-    other.
+    every part it places. The cache stamp covers every file in the project, so a save
+    to any of them lands on the next build. Each call returns a fresh wrapper around
+    the cached geometry, because the caller is about to move it and two assemblies
+    sharing one Python object would move each other.
     """
     from .meshpart import Mesh
 

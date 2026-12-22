@@ -40,6 +40,9 @@ SAMPLES = 1500
 # makes the candidate radius below provably catch the true nearest triangle.
 MAX_EDGE = 3.0
 
+# Points times triangles under which `depths` asks each triangle's box directly.
+FEW = 100_000_000
+
 
 def setting(settings):
     """The card's target, as (file, units-or-None), or None when the card names none."""
@@ -191,3 +194,30 @@ def nearest(points, mesh):
             j = int(c_gaps.argmin())
             distance[i], closest[i], facing[i] = c_gaps[j], flat[j], normals[which[j // 3]]
     return distance, closest, facing
+
+
+def depths(points, mesh):
+    """`nearest`'s distances alone, without splitting the mesh when there is little to ask.
+
+    Splitting a long cylinder's triangles down to MAX_EDGE turns 15,000 into two million,
+    which takes seconds and only pays for itself over many points. For few, each point
+    skips every triangle whose bounding box is further than the nearest corner.
+    """
+    if len(points) * len(mesh.faces) > FEW:
+        return nearest(points, mesh)[0]
+    import trimesh
+    from scipy.spatial import cKDTree
+
+    triangles = np.asarray(mesh.triangles)
+    low, high = triangles.min(axis=1), triangles.max(axis=1)
+    reach, _ = cKDTree(triangles.reshape(-1, 3)).query(points)
+    out = np.empty(len(points))
+    for i, (point, bound) in enumerate(zip(points, reach)):
+        away = np.maximum(np.maximum(low - point, point - high), 0.0)
+        near = triangles[(away**2).sum(axis=1) <= (bound + 1e-6) ** 2]
+        with np.errstate(divide="ignore", invalid="ignore"):
+            on = trimesh.triangles.closest_point(near, np.broadcast_to(point, near.shape[:1] + (3,)))
+        gaps = np.linalg.norm(on - point, axis=1)
+        # A degenerate triangle has no closest point, and its corners already gave `bound`.
+        out[i] = min(bound, np.min(gaps, where=np.isfinite(gaps), initial=np.inf))
+    return out

@@ -955,7 +955,7 @@
  {
   "name": "compare_designs",
   "title": "Compare two designs",
-  "description": "For an open choice of construction, including an infilled body versus a web or opening to save filament. Generate both together before writing either. Test against one pinned brief in scratch. Explain the returned tradeoffs in chat, wait for a choice when there are two, and never invent missing estimates. No presets or library writes. Read the design-choices guide.",
+  "description": "For a choice the person will make in chat, never to test your own ideas. For an open choice of construction, including an infilled body versus a web or opening to save filament. Generate both together before writing either. Test against one pinned brief in scratch. Explain the returned tradeoffs in chat, wait for a choice when there are two, and never invent missing estimates. No presets or library writes. Read the design-choices guide.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,

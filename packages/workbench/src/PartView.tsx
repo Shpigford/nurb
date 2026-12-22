@@ -512,6 +512,7 @@ export default function PartView({
   // What polish() kept, from the same run as the findings, so it goes when that run does.
   const polished = shownBuild?.stats?.polish as { asked: number; kept: number; sharp: SharpEdge[] } | undefined
   const failedBuild = !viewing && build?.status === "error"
+  const checkingSizes = !!part?.checking_sizes
   // Described and not written yet: the person's words are all there is.
   const noDesign = part != null && part.source == null
   // An empty stage the person can fill without the chat, from a finished part.
@@ -1538,7 +1539,9 @@ export default function PartView({
                   ? opening
                     ? "This can take a moment while another part is building."
                     : "It appears here, live, as soon as the plan is set."
-                  : failedBuild
+                  : checkingSizes
+                    ? "The part is saved. It appears here when the check finishes."
+                    : failedBuild
                     ? "The rail says what went wrong. Change a value or ask for a fix, and it rebuilds."
                     : project?.needs_approval
                     ? APPROVAL_CAPTION
@@ -1557,9 +1560,9 @@ export default function PartView({
                 </p>
               </>
             ) : null}
-            {part && !build && !noDesign && !viewing && !offerStarters && project?.needs_approval ? (
+            {part && !build && !checkingSizes && !noDesign && !viewing && !offerStarters && project?.needs_approval ? (
               <ApproveBuild bare projectId={project.id} what={part.name} onApproved={() => void sendParams(part.id, {})} />
-            ) : part && !build && !noDesign && !viewing && !offerStarters ? (
+            ) : part && !build && !checkingSizes && !noDesign && !viewing && !offerStarters ? (
               <>
                 <Button
                   variant="accent"
@@ -1640,7 +1643,11 @@ export default function PartView({
             </Button>
           </div>
         ) : null}
-        <StageBuilding open={building && !!glbUrl && !viewing} expected={seconds} />
+        <StageBuilding
+          open={!viewing && ((building && !!glbUrl) || checkingSizes)}
+          expected={building ? seconds : null}
+          label={checkingSizes ? "Still checking sizes" : undefined}
+        />
         {viewing && part ? (
           <RevisionBanner
             ref={history.banner}
