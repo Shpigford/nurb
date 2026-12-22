@@ -10020,7 +10020,7 @@ function cf(e) {
   return t;
 }
 function xv(e, t = !1) {
-  const n = new We(), i = new We(), r = { transparent: !0, depthTest: !1, depthWrite: !1 }, o = new rt({ color: pv, opacity: t ? 0.35 : 0.12, ...r }), s = new Ko({ color: t ? As : Cs(), linewidth: Il, ...r }), a = new Ko({ color: t ? As : Cs(), linewidth: Il, ...r, opacity: 0.4 }), { motion: l } = e, u = new We();
+  const n = new We(), i = new We(), r = { transparent: !0, depthTest: !1, depthWrite: !1 }, o = new rt({ color: pv, opacity: t ? 0.25 : 0.12, ...r }), s = new Ko({ color: t ? As : Cs(), linewidth: Il, ...r }), a = new Ko({ color: t ? As : Cs(), linewidth: Il, ...r, opacity: 0.4 }), { motion: l } = e, u = new We();
   if (l?.kind === "hinge") {
     const d = new Wr().setFromAxisAngle(new X(...mv[l.axis]), l.angle * Vt), f = new X(...l.at);
     u.quaternion.copy(d), u.position.copy(f).sub(f.clone().applyQuaternion(d));
