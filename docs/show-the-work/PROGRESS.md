@@ -203,7 +203,19 @@
 ---
 
 ### Checkpoint: the hand edit trial
-**Status:** Not Started, runs after Phase 4
+**Status:** Rules set, not yet run
+
+#### Rules, written before the run
+- **The parts.** `engine/examples/` has 74 parts. The 6 fit test coupons are left out, because the plan asks for real parts. The other 68 are ordered by the sha256 of `hand-edits-trial:<folder>/<part>`, and the first ones that fit are taken: both parts marked `@assembly` and the first print-in-place part (the examples have only two assemblies, so it stands in for the third), then 6 that call `polish()` with folders taken in turn, then 11 more from 11 other folders. A part that fails stays in.
+- **The click.** Picked by a random draw seeded with the part's name. The edge is an outside corner at least 5 mm long that turns 30 degrees or more, is not on the bed and has open space in front of it. Longer edges are likelier. The hole is a point on a flat face with room for a 3 mm hole and 1 mm around it. Larger faces are likelier. On an assembly, the draw picks one of its parts, and the edit goes into that part's own source.
+- **The lines.** `round_edge(made, near=..., facing=..., radius=1.0)` and `add_hole(made, near=..., facing=..., diameter=3.0)`, placed just before the part returns, so after any `polish()`. `near` is written from the click: each number the part can name is nudged once, the part is rebuilt, and the spot's movement becomes a sum such as `0.5 * width - 4.3`. `facing` is the way the clicked faces point. At build time the line takes the nearest edge or face that points the same way, and refuses when that is more than 0.5 mm off and not clearly the only candidate. The hole goes through the first wall it meets. If 1 mm will not round, 0.5 mm is tried once.
+- **The size changes.** Every number is raised by 50% and ranked by how much the outside of the part changes. The first is the large change, at 50%. The second is the small one, at 10%. Counts go up by at least one. If the part without edits refuses a change or gains a failed check from it, the next of -33%, +25%, -20% is used. Each part is built four times with both edits: original, large, small, and both.
+- **What counts.** A part passes only if all four builds work, both edits are in the right place in each, and no check fails that does not also fail without the edits.
+- **The right place is measured without the lines.** The clicked edge and face are followed through the part without edits, in small steps of the size, so nothing jumps. The rounded edge must be cut away along its whole length. The hole must start on the followed face, go straight in, and sit between "same distance from one side" and "same distance from the other". A count has no small steps, so those are also judged by eye. Every part's pictures are looked at.
+- **No tuning on the 20.** The method was built and tried only on the 48 parts that were not picked, and then frozen. The 20 were built once without edits, to see that they load.
+- **A control.** The same clicks are run with a line that knows only the clicked coordinates and never refuses, to show that the judging catches a wrong place.
+
+The parts: `gearbox/gearbox`, `chains/cable_chain_running`, `hinges/hinged_box`; `notch/bin_small_parts`, `bearings/bearing_block`, `enclosures/board_case`, `feet/desk_tray`, `notch/holder_needle_files`, `notch/holder_filament_spool`; `printing/weighted_base`, `cables/desk_clip`, `springs/centering_mount`, `lamps/table_lamp_base`, `seals/sealed_cap`, `tags/qr_sign`, `snaps/jar_lid`, `threads/jar_lid`, `grips/pull_plate`, `wall/wall_cleat`, `gridfinity/baseplate`.
 
 #### Results
 - (none yet)
