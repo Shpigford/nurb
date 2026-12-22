@@ -71,7 +71,7 @@ describe("a picked feature", () => {
   it("says what it is, how many there are and where, and reads back as a chip", () => {
     const said = featureText(groove)
     expect(said).toBe("This feature on the part: round groove, 15 mm across, 51.5 mm long, 8 alike, at -26.4, 38.1, 2.5 mm.")
-    expect(featureChip(said)).toEqual({ name: "Round groove", detail: "15 mm across, 8 alike" })
+    expect(featureChip(said)).toEqual({ name: "Round groove", detail: "15 mm, 8 alike" })
     expect(splitSpots(joinSpots([said], "make these wider"))).toEqual({ spots: [said], rest: "make these wider" })
   })
 

@@ -360,7 +360,7 @@ describe("the stage keys", () => {
     expect(screen.getByText("Click a hole, an edge or a face")).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: "Measure a face" }))
-    expect(screen.getByText("Flat face")).toBeInTheDocument()
+    expect(screen.getByRole("status", { name: "Measurement readout" })).toHaveTextContent("Flat face")
     expect(screen.getByText("Click another to get the gap")).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: "Measure to another" }))

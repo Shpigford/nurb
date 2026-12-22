@@ -912,8 +912,9 @@ export default function PartView({
   const stands = apart > 0 ? "pulled apart" : posedAt
   const anchors = useMemo<ViewerAnchor[]>(() => {
     const measureAnchor: ViewerAnchor[] = []
-    if (measurement?.gap) {
-      const { from, to } = measurement.gap
+    if (measurement) {
+      // One thing clicked says its own size where it was clicked, and two say the gap between them.
+      const { from, to } = measurement.gap ?? { from: measurement.first.at, to: measurement.first.at }
       const readout = measureReadout(measurement, stands)
       measureAnchor.push({
         key: `measure:${from.join(",")}:${to.join(",")}`,
@@ -926,9 +927,9 @@ export default function PartView({
             className="-translate-y-full -mt-2 flex flex-col gap-0.5 whitespace-nowrap rounded-[4px] border border-ink bg-ground px-2.5 py-1.5 shadow-sm"
           >
             <div className="flex items-center justify-between gap-2.5">
-              <span className="text-label font-semibold text-ink" title={measurement.gap.about ? "One of these is curved, and its shape on screen is drawn with flat pieces." : undefined}>{readout.main}</span>
+              <span className="text-label font-semibold text-ink" title={measurement.gap?.about ? "One of these is curved, and its shape on screen is drawn with flat pieces." : undefined}>{readout.main}</span>
               <div className="flex items-center gap-1">
-                {onPointAt && !viewing ? (
+                {onPointAt && !viewing && measurement.second ? (
                   <button
                     type="button"
                     onClick={() => {

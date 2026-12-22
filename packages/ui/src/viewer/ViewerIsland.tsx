@@ -2038,7 +2038,9 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
     const meshes = (h.part?.children ?? []).filter((o) => (o as Mesh).isMesh && o.visible)
     const seen = (i: { point: Vector3 }) => !h.cut.on || h.plane.distanceToPoint(i.point) >= 0
     const onPart = ray.intersectObjects(meshes.filter((o) => !notPrinted(o.name)), false).find(seen)
-    const hit = onPart ?? (edges ? ray.intersectObjects(meshes.filter((o) => o.name === "context"), false).find(seen) : undefined)
+    // What is measured is what is seen, so a battery in front of its cradle is the battery.
+    const shown = edges ? ray.intersectObjects(meshes.filter((o) => o.name === "context"), false).find(seen) : undefined
+    const hit = shown && (!onPart || shown.distance < onPart.distance) ? shown : onPart
     const pixel = (far: number) => (2 * Math.tan(MathUtils.degToRad(h.camera.fov / 2)) * far) / (h.free.height || h.lastH || 1)
     // The middle of a hole is open, so a click there meets what is behind it or nothing. A wide one has a floor worth clicking.
     if (h.part && !h.cut.on) {
@@ -2048,7 +2050,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
     }
     if (!hit?.face || hit.faceIndex == null) return null
     const perPx = pixel(h.camera.position.distanceTo(hit.point))
-    return featureAt(hit.object as Mesh, hit.faceIndex, hit.object.worldToLocal(hit.point.clone()), hit.face.normal, edges ? perPx * (touch ? 14 : 7) : 0, onPart ? "part" : "object")
+    return featureAt(hit.object as Mesh, hit.faceIndex, hit.object.worldToLocal(hit.point.clone()), hit.face.normal, edges ? perPx * (touch ? 14 : 7) : 0, hit === onPart ? "part" : "object")
   }
 
   function movingHit(h: Holder, ray: Raycaster | null) {

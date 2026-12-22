@@ -284,11 +284,11 @@ function SpotChip({ sentence, onRemove }: { sentence: string; onRemove?: () => v
   return (
     <span
       title={sentence}
-      className="inline-flex h-6 items-center gap-1.5 self-start rounded-[4px] bg-accent-wash pr-1.5 pl-1.5 text-[12px] leading-none text-accent-ink"
+      className="inline-flex h-6 max-w-full items-center gap-1.5 self-start rounded-[4px] bg-accent-wash pr-1.5 pl-1.5 text-[12px] leading-4 whitespace-nowrap text-accent-ink"
     >
       <Icon name="pointer" className="size-3.5" />
-      <span className="font-medium">{feature?.name ?? "Spot"}</span>
-      <span className="tabular-nums opacity-75">{feature?.detail ?? `${spotPlace(sentence)} mm`}</span>
+      <span className="shrink-0 font-medium">{feature?.name ?? "Spot"}</span>
+      <span className="min-w-0 truncate tabular-nums opacity-75">{feature?.detail ?? `${spotPlace(sentence)} mm`}</span>
       {onRemove && (
         <button
           type="button"
