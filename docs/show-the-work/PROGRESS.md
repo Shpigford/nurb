@@ -218,7 +218,7 @@
 The parts: `gearbox/gearbox`, `chains/cable_chain_running`, `hinges/hinged_box`; `notch/bin_small_parts`, `bearings/bearing_block`, `enclosures/board_case`, `feet/desk_tray`, `notch/holder_needle_files`, `notch/holder_filament_spool`; `printing/weighted_base`, `cables/desk_clip`, `springs/centering_mount`, `lamps/table_lamp_base`, `seals/sealed_cap`, `tags/qr_sign`, `snaps/jar_lid`, `threads/jar_lid`, `grips/pull_plate`, `wall/wall_cleat`, `gridfinity/baseplate`.
 
 #### Results
-**16 of 20 parts kept both edits. That passes the agreed bar. Whether to build Phase 10 is still to be decided.** No edit in the scored run landed in a wrong place.
+**16 of 20 parts kept both edits. That passes the agreed bar, only just. The user decided to build Phase 10, with limits.** No edit in the scored run landed in a wrong place.
 
 "Moved" is how far the clicked edge and the clicked face went in the largest change, in mm.
 
@@ -415,10 +415,11 @@ The trial scripts are not in the repo.
 - (none yet)
 
 #### Decisions Made
-- (none yet)
+- 2026-12-22: the user decided to build this phase, with limits. The trial was a thin pass: 16 of 20, and repeats scored 14, 12 and 12.
+- Two criteria are must-pass. nurb hides an edit where it can't work, or says clearly why and offers the agent instead: meshes, edges that won't round, no room for a hole. And an edit survives the agent rewriting the part.
 
 #### Blockers
-- Needs a yes. The trial passed at the bar, and Phase 5 is done.
+- (none)
 
 ---
 
@@ -442,10 +443,13 @@ The trial scripts are not in the repo.
 
 ## Session Log
 
+### 2026-12-22, Phase 10 decision
+- The user said yes to hand edits, with two must-pass criteria. They are in the Phase 10 section of `IMPLEMENTATION.md`. Nothing is built yet.
+
 ### 2026-12-22, Phase 5
 - Built and verified Phase 5.
 - For Phase 6: the outline of a clicked piece is a mask and one full-screen pass in `viewer/outline.ts`, so new light and shadow must not draw into its mask. The canvas is the whole window now, so measure frame time at full size. `frameCamera` fits the part's box to the free space. The section cut's controls are in `StageTools.tsx`, with room for a position and flip, but the bar is nearly full at 1200 x 640.
-- For Phase 10, if it is built: `PieceMenu.tsx` is the menu beside a click, and `piece` on `ViewerIsland` places it. It knows pieces, not faces or edges.
+- For Phase 10: `PieceMenu.tsx` is the menu beside a click, and `piece` on `ViewerIsland` places it. It knows pieces, not faces or edges.
 - Anything placed beside the part must stay off the print card. `corner` on `ViewerIsland` does that for size tags and the piece menu.
 
 ### 2026-12-22, Phase 4
