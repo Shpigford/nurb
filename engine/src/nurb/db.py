@@ -1628,18 +1628,19 @@ def add_message(conn, project_id, role, content, payload, part=None, message_id=
     return message_id
 
 
-def done_by_person(conn, project_id, part, before):
-    """What the person did to the part themselves since the last thing said about it, in
-    order. An agent's own conversation never held it, so its next turn is told."""
-    return [
-        row["content"]
-        for row in conn.execute(
-            "SELECT content FROM messages WHERE project_id=? AND part IS ? AND role='event' AND content != '' AND sequence_number<?"
-            " AND sequence_number > COALESCE((SELECT MAX(sequence_number) FROM messages WHERE project_id=? AND part IS ?"
-            " AND role='user' AND sequence_number<?), 0) ORDER BY sequence_number",
-            (project_id, part, before, project_id, part, before),
-        )
-    ]
+def done_by_person(conn, project_id, part, before, pieces=()):
+    """What the person did to the part themselves since the last thing they said about it, in
+    order. An agent's own conversation never held it, so its next turn is told. `pieces` are the
+    parts an assembly places, which it talks about too."""
+    since = conn.execute(
+        "SELECT COALESCE(MAX(sequence_number), 0) FROM messages WHERE project_id=? AND part IS ? AND role='user' AND sequence_number<?",
+        (project_id, part, before),
+    ).fetchone()[0]
+    rows = conn.execute(
+        "SELECT part, content FROM messages WHERE project_id=? AND role='event' AND content != '' AND sequence_number>? AND sequence_number<?"
+        " ORDER BY sequence_number", (project_id, since, before),
+    )
+    return [row["content"] for row in rows if row["part"] == part or row["part"] in pieces]
 
 
 def latest_run(conn, part_id, revision_id=None, *, summary=False):

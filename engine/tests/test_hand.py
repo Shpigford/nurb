@@ -344,3 +344,76 @@ def test_an_agent_hears_when_its_write_moved_or_resized_one(conn, client):
     failed, said = call(conn, "write_part_source", project, source=source.replace("near=(", "near=(-5 + ").replace("added_hole=4.0", "added_hole=6.0"))
     [made] = json.loads(said)["hand_edits"]
     assert made["was_at"] == pytest.approx([30, -20, 6]) and made["was_size"] == 4 and "hand_edits_note" in json.loads(said)
+
+
+# --- what a reviewer broke -----------------------------------------------------
+
+
+def test_an_edit_has_to_fit_at_the_saved_sizes_and_variants_too(conn, client):
+    source = BRACKET.replace("thickness=6.0", "thickness=3.0")
+    _, part = saved(conn, source=source)
+    out = by_hand(client, part, size=5.0, values={"thickness": 12.0}, kind="round", at=[0, -25, 12])
+    assert out["size"] is True and "not at the part's saved sizes" in out["refused"] and current(conn, part)["source"] == source
+    client.post(f"/api/parts/{part}/variants", json={"name": "Thin", "values": {"thickness": 1.2}})
+    assert "saved variant Thin" in by_hand(client, part, size=2.0, kind="round", at=[0, -25, 3])["refused"]
+
+
+def test_an_edit_has_to_fit_wherever_an_assembly_places_the_part(conn, client):
+    project = db.create_project(conn, "Box", folder=True)
+    plate = "from nurb import *\n\n\n@part\ndef plate(width=60.0):\n    return Box(width, 30, 4)\n"
+    part = db.create_part(conn, project, "plate", plate)
+    pair = db.create_part(conn, project, "pair", 'from nurb import *\n\n\n@assembly\ndef pair():\n    return use("plate"), Pos(0, 0, 30) * use("plate", width=12.0)\n')
+    engine_run.run_build(conn, pair)
+    out = by_hand(client, pair, size=12.0, at=[0, 0, 2], normal=[0, 0, 1], piece="plate")
+    assert "Pair places this part at another size" in out["refused"] and current(conn, part)["source"] == plate
+
+
+@pytest.mark.parametrize("line, at", [
+    ("    return Pos(max(w / 2, 35) - 15, 0, 0) * Box(30, 30, 6)", (30, 0, 3)),
+    ("    return Pos([40, 60, 90][int(w // 40)] / 2, 0, 0) * Box(30, 30, 6)", (50, 0, 3)),
+])
+def test_a_place_that_bends_with_a_size_is_refused(root, line, at):
+    out = add(root, "p", f"from nurb import *\n\n\n@part\ndef p(w=80.0):\n{line}\n", "hole", at, (0, 0, 1))
+    assert "safely" in out
+
+
+def test_a_number_that_picks_from_a_list_is_refused(root):
+    source = "from nurb import *\n\n\n@part\ndef p(pick=1):\n    return Box([40, 60, 90][pick], 30, 6)\n"
+    assert "safely" in add(root, "p", source, "hole", (20, 0, 3), (0, 0, 1))
+
+
+def test_an_agent_that_fills_or_skips_a_step_is_told(conn, client):
+    project, part = saved(conn)
+    by_hand(client, part)
+    source = current(conn, part)["source"]
+    for broken in (
+        source.replace("    return made", "    return made + Pos(30, -20, 3) * Box(10, 10, 6)"),
+        source.replace("    return made", "    return plate + wall"),
+    ):
+        failed, said = call(conn, "write_part_source", project, source=broken)
+        answer = json.loads(said)
+        assert not failed and answer["hand_edits"][0]["gone"] and "not on the finished part" in answer["hand_edits_note"]
+    failed, said = call(conn, "write_part_source", project, source=source.replace("return made", "retrun made"))
+    assert failed and "does not parse" in said and "leaves" not in said
+
+
+def test_a_failed_edit_says_so_in_its_own_words(conn, client):
+    _, part = saved(conn)
+    by_hand(client, part)
+    answer = client.post(f"/api/parts/{part}/params", json={"values": {"added_hole": 60.0}}).json()
+    assert "Added hole: a 60 mm hole does not fit" in json.dumps(answer)
+
+
+def test_an_assembly_hears_of_a_change_to_one_of_its_pieces(conn, client):
+    project = db.create_project(conn, "Box", folder=True)
+    db.create_part(conn, project, "plate", "from nurb import *\n\n\n@part\ndef plate(width=40.0):\n    return Box(width, 30, 4)\n")
+    pair = db.create_part(conn, project, "pair", 'from nurb import *\n\n\n@assembly\ndef pair():\n    return use("plate"), Pos(0, 0, 30) * use("plate")\n')
+    engine_run.run_build(conn, pair)
+    assert "refused" not in by_hand(client, pair, at=[0, 5, 32], normal=[0, 0, 1], piece="plate")
+    said = client.post(f"/api/projects/{project}/messages", json={"role": "user", "content": "paint it", "part": "pair"}).json()
+    assert said["by_person"] == ["You added a 4 mm hole on the top of the plate."]
+
+
+def test_a_default_in_parentheses_and_a_form_feed(root):
+    source = BRACKET.replace("upright=40.0", "upright=(20.0 * 2)").replace("    plate =", "\x0c\n    plate =")
+    assert "added_hole=4.0" in add(root, "bracket", source, "hole", (30, -20, 6), (0, 0, 1))["source"]

@@ -1582,7 +1582,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             if role == "user" and not library:
                 if story := library_story.told(conn, project_id, part, row["sequence_number"]):
                     result["library"] = story
-                if did := db.done_by_person(conn, project_id, part, row["sequence_number"]):
+                if did := db.done_by_person(conn, project_id, part, row["sequence_number"], _grouping(conn, project_id)[1].get(part, [])):
                     result["by_person"] = did
             if role == "user" and not files and not drafted and not library:
                 previous = conn.execute(
@@ -2582,7 +2582,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         def work(conn):
             part = _part_row(conn, request.path_params["part_id"])
             values = _values(conn, part, sent.get("values"))
-            made = engine_run.by_hand(conn, part, "plan", name=part["name"], values=values, kind=kind,
+            made = engine_run.by_hand(conn, part, "plan", attempt=sent.get("attempt"), name=part["name"], values=values, kind=kind,
                                       at=spots[0], normal=spots[1], piece=piece or None)
             if "refused" in made:
                 return made
@@ -2616,7 +2616,12 @@ def _routes(conn, lock, server, token, pid, lent=None):
             part = _part_row(conn, part_id)
             if part["current_revision_id"] != revision_id:
                 return moved
-            done = engine_run.by_hand(conn, part, "write", made=made, size=size, stay=stay)
+            full = mcp_server._part(conn, part["project_id"], part["name"])
+            saved_sizes = [("at the part's saved sizes", {}), *(
+                (f"in the saved variant {v['name']}", v["values"]) for v in variants.of(full["card_md"], _params_of(conn, part)))]
+            placed = _grouping(conn, part["project_id"])[1]
+            done = engine_run.by_hand(conn, part, "write", made=made, size=size, stay=stay, saved=saved_sizes,
+                                      assemblies=[name for name, uses in placed.items() if part["name"] in uses])
             if "refused" in done:
                 return done
             try:
@@ -2639,7 +2644,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             part = _part_row(conn, part_id)
             build = _part_build(conn, part["project_id"], part, run)
             # Clicked in an assembly, the part has to be named: the chat is about all of them.
-            whose = "" if part_id == request.path_params["part_id"] else f" of {part['name'].replace('_', ' ')}"
+            whose = "" if part_id == request.path_params["part_id"] else f" of the {part['name'].replace('_', ' ')}"
             did = f"You added {said}{whose}." if made["kind"] == "hole" else f"You rounded an edge{whose} at {size:g} mm, {'between' if ' and ' in where else 'on'} {where}."
             db.add_message(conn, part["project_id"], "event", did, {
                 "tool": "hand_edit", "summary": f"{part['name']} built: {run['status']}, {len(build['findings'])} findings",

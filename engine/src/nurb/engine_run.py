@@ -22,7 +22,7 @@ import time
 import traceback
 from dataclasses import replace
 
-from . import builder, checks, db, edit, failures, fit_tests, materialize, orient, pieces, probe, raster, registry, reports, requirements, sandbox
+from . import builder, checks, db, edit, failures, fit_tests, hand, materialize, orient, pieces, probe, raster, registry, reports, requirements, sandbox
 from .polish import stats as polish_stats
 
 BUILD_TIMEOUT_SECONDS = 240
@@ -286,7 +286,9 @@ def _build_in_process(
             stats["polish"] = polished
         if by_hand:
             settings = {s["name"]: s["param"] for s in edit.hand_steps(path.read_text(encoding="utf-8"))}
-            stats["hand_edits"] = [{**row, "param": settings.get(row["name"])} for row in by_hand]
+            stats["hand_edits"] = [
+                {**row, "param": settings.get(row["name"]), **({} if hand.still_there(shape, row) else {"gone": True})} for row in by_hand
+            ]
         if used:
             stats["_measurements_read"] = sorted(used)
         if fit_steps:
@@ -1163,7 +1165,7 @@ def _hand_in_process(**request):
     """A change made by hand on the part. See `hand_plan`."""
     from . import hand_plan
 
-    return hand_plan.run(**request)
+    return hand_plan.run(**request, unwanted=_unwanted)
 
 
 OPS = {"project_file": _project_file, "build": _build_in_process, "export": _export_in_process, "plate": _plate_in_process, "copies": _copies_in_process, "print": _print_in_process, "hand": _hand_in_process}
@@ -1501,7 +1503,7 @@ _REBUILD = []
 _REBUILD_LOCK = threading.Lock()
 
 
-def by_hand(conn, part, step, seconds=HAND_SECONDS, **asked):
+def by_hand(conn, part, step, seconds=HAND_SECONDS, attempt=None, **asked):
     """One step of a change made by hand on a part: see `hand_plan`. Its answer, or `refused` with why not."""
     if needs_approval(conn, part["project_id"]):
         raise NeedsApproval(NEEDS_APPROVAL)
@@ -1511,7 +1513,7 @@ def by_hand(conn, part, step, seconds=HAND_SECONDS, **asked):
         root = materialize.materialize(conn, part["project_id"], into=folder)
         with store_released(), _WORKER_LOCK:
             # The worker keeps its own time. This only catches a kernel that hangs.
-            result = _WORKER.run(dict(op="hand", scratch_root=str(root), step=step, seconds=seconds, **asked), seconds + 20)
+            result = _WORKER.run(dict(op="hand", scratch_root=str(root), step=step, seconds=seconds, attempt=attempt, **asked), seconds + 20)
     if "part" in result or "refused" in result:
         return result
     if result.get("timed_out"):

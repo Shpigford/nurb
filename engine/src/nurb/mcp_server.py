@@ -2275,6 +2275,11 @@ def _keep_hand_edits(before, source, args):
     """A person's own edits stay in the part. A write that drops one has to name it, which
     is for when the person asked for it to go."""
     was = {step["name"]: step for step in edit.hand_steps(before or "")}
+    if was:
+        try:
+            ast.parse(source)
+        except SyntaxError as exc:
+            raise Refused(f"Not saved. The source does not parse: {exc.msg}, line {exc.lineno}. The person's own changes to this part can't be checked until it does.") from None
     gone = [name for name in was if name not in {step["name"] for step in edit.hand_steps(source)}]
     missing = [name for name in gone if name not in (args.get("remove_hand_edits") or [])]
     if missing:
@@ -2297,9 +2302,11 @@ def _hand_edits(conn, before, part_row, run_id):
         "SELECT stats FROM build_runs WHERE revision_id=? AND status='ok' AND overrides='{}' ORDER BY started_at DESC LIMIT 1", (before,)
     ).fetchone() if before else None
     was = {e["name"]: e for e in json.loads(old["stats"] or "{}").get("hand_edits", [])} if old else {}
-    out, changed = [], False
+    out, changed, lost = [], False, False
     for e in now:
         entry = {"name": e["name"], "kind": e["kind"], "size": e["size"], "at": e["at"]}
+        if e.get("gone"):
+            entry["gone"] = lost = True
         then = was.get(e["name"])
         if then and math.dist(then["at"], e["at"]) > 0.05:
             entry["was_at"], changed = then["at"], True
@@ -2307,7 +2314,12 @@ def _hand_edits(conn, before, part_row, run_id):
             entry["was_size"], changed = then["size"], True
         out.append(entry)
     said = {"hand_edits": out}
-    if changed:
+    if lost:
+        said["hand_edits_note"] = (
+            "A change the person made by hand is in the source and not on the finished part: something after the step fills it, or the part "
+            "returns a shape from before it. Fix it now. The step goes last, and the part returns its result."
+        )
+    elif changed:
         said["hand_edits_note"] = (
             "The person made these by hand, and your write moved or resized one. If that is not what they asked for, put it back: "
             "correct its near so it lands on the same spot of the part, and keep its size."

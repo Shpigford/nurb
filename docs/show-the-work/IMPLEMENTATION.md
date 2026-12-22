@@ -434,13 +434,13 @@ Small changes take an agent turn today. nurb parts are Python, so an edit has to
 The user decided on 2026-12-22 to build this phase, with limits. The trial after Phase 4 was a thin pass: 16 of 20 parts, exactly the bar, and three repeats with other clicks scored 14, 12 and 12. So the two must-pass criteria below decide whether the phase is done. If either one fails, the phase does not ship.
 
 ### Tasks
-- [ ] Clicking an outside edge offers "Round this edge", with a size.
-- [ ] Clicking a flat face offers "Add a hole here", with a diameter.
-- [ ] Each edit adds one named step to the part's source, with its size as a number box beside the click and a comment that a person added it.
-- [ ] Tell the agent to keep hand-added steps when it rewrites a part, and to say so if it can't.
-- [ ] Run the normal checks after each edit, and show a new problem right away with Undo beside it.
-- [ ] Undo, and a history row for each edit.
-- [ ] When an edit can't be written safely, offer to ask the agent, with the spot already described.
+- [x] Clicking an outside edge offers "Round this edge", with a size.
+- [x] Clicking a flat face offers "Add a hole here", with a diameter.
+- [x] Each edit adds one named step to the part's source, with a comment that a person added it. Its size is a number box in the card at the side, never beside the click.
+- [x] Tell the agent to keep hand-added steps when it rewrites a part, and to say so if it can't.
+- [x] Run the normal checks after each edit, and show a new problem right away with Undo beside it.
+- [x] Undo, and a history row for each edit.
+- [x] When an edit can't be written safely, offer to ask the agent, with the spot already described.
 
 ### Must-pass criteria
 1. nurb hides an edit where it can't work, or says clearly why and offers the agent instead.
@@ -452,7 +452,7 @@ The user decided on 2026-12-22 to build this phase, with limits. The trial after
 ### Success Criteria
 - Rounding an edge adds one step to the source.
 - Adding a hole adds one step to the source.
-- The new step's size can be changed in a number box beside the click.
+- The new step's size can be changed in a number box in the card at the side.
 - The same size is in the part's sizes row.
 - The rounded edge survives a change to the part's width.
 - The hole survives a change to the part's width.

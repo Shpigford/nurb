@@ -31,6 +31,10 @@ USUAL = {"round": (1.0, 0.5), "hole": (4.0, 3.0, 2.0)}
 PLACE = {"round": "edge", "hole": "face"}
 
 
+# In the worker, whether the person has closed the card this is for.
+UNWANTED = None
+
+
 class No(ValueError):
     pass
 
@@ -159,13 +163,16 @@ class Bench:
             for path, text in kept.items():
                 path.write_text(text, encoding="utf-8")
 
-    def build(self, sizes=None, source=None):
-        """(shape, what was done by hand, params) with these numbers changed, and this source."""
+    def build(self, sizes=None, source=None, values=None):
+        """(shape, what was done by hand, params) with these numbers changed, and this source.
+        `values` stands in for the sizes on the page."""
+        if UNWANTED is not None and UNWANTED():
+            raise No("Called off.")
         if time.monotonic() + self.took > self.deadline:
             raise Slow()
         sizes = sizes or {}
         changed = {k: v for k, v in sizes.items() if k[0] != "param"}
-        values = {**self.values, **{k[1]: v for k, v in sizes.items() if k[0] == "param"}}
+        values = {**(self.values if values is None else values), **{k[1]: v for k, v in sizes.items() if k[0] == "param"}}
         started = time.monotonic()
         try:
             with self._files(changed, source):
@@ -374,6 +381,11 @@ def _formula(at, moves, cross=()):
 # --- the two calls -------------------------------------------------------------
 
 
+def _plain(name):
+    """PLANET_TEETH -> planet teeth."""
+    return name.lower().replace("_", " ")
+
+
 def _target(root, name, values, at, normal, piece):
     """The part to edit, the sizes it stands at, and the click in its own coordinates. On an
     assembly that is the clicked part's own source, before it was placed."""
@@ -443,11 +455,51 @@ def _best(spot, kind, size):
     return best if best >= SMALLEST[kind] and not _fits(spot, kind, best) else None
 
 
-def _editable(source, name):
+def _editable(source, name, kind):
+    """Whether a step can go into this source at all, tried before anything is built."""
     try:
-        edit.hand_place(source, name)
+        edit.add_hand_step(source, name, edit.HandStep(kind, "(0, 0, 0)", [[0, 0, 1], [0, 1, 0]] if kind == "round" else [0, 0, 1], 1.0, "the top"))
     except edit.EditError as exc:
         raise No(str(exc)) from None
+
+
+def _off(spot, face_or_edge, at):
+    """How far `at` is from every place a person could mean on the clicked thing, as another build has it."""
+    far, item, _ = face_or_edge
+    return max(far, spot.between(item, at)) if spot.kind == "hole" else far
+
+
+# How long the plan may spend on trying sizes further away.
+STRAIGHT_SECONDS = 15
+
+
+def _stays_straight(bench, spot, moves):
+    """Refuse when a number moves the spot by steps or bends, such as `max(width, 40)`: a sum
+    follows it near this size and leaves it further on. Each number is tried well down and well up."""
+    until = time.monotonic() + STRAIGHT_SECONDS
+    far = lambda m: float(np.linalg.norm(m["by"])) * abs(m["value"])  # noqa: E731
+    for m in sorted((m for m in moves if not isinstance(m["by"], dict)), key=far, reverse=True):
+        value, whole = m["value"], isinstance(m["value"], int)
+        for ways in ((-1 / 3, -0.15), (0.5, 0.2)):
+            for share in ways:
+                if time.monotonic() + bench.took > until:
+                    return
+                other = value + (max(1, round(abs(value) * abs(share))) * (1 if share > 0 else -1)) if whole else round(value * (1 + share), 4)
+                if whole and far(m) < 1e-3 and abs(value) > 12:
+                    break  # a seed or a year, not a size
+                try:
+                    built = bench.build({tuple(m["key"]): other})[0]
+                    if not built.solids():
+                        continue
+                except Slow:
+                    return
+                except Exception:
+                    continue
+                at = spot.at + np.array(m["by"]) * (other - value)
+                got = spot.near(built, at)
+                if got is None or _off(spot, got, at) > (0.1 if spot.kind == "hole" else hand.NEAR):
+                    raise No(f"nurb can't tie this to the part safely: it would {'move to another place' if spot.kind == 'hole' else 'lose its place'} when {_plain(m['key'][1])} changes.")
+                break
 
 
 def plan(root, name, values, kind, at, normal, piece, seconds):
@@ -455,7 +507,7 @@ def plan(root, name, values, kind, at, normal, piece, seconds):
     root = pathlib.Path(root)
     name, values, at, normal = _target(root, name, values or {}, at, normal, piece)
     source = (root / "parts" / f"{name}.py").read_text(encoding="utf-8")
-    _editable(source, name)
+    _editable(source, name, kind)
     bench = Bench(root, name, values, deadline)
     try:
         shape, _, params = bench.build()
@@ -525,6 +577,7 @@ def plan(root, name, values, kind, at, normal, piece, seconds):
             shift = float(abs(_box(built) - spot.box).max() + abs(built.volume - shape.volume) ** (1 / 3)) / abs(step)
             moves.append(dict(key=list(key), value=value, said=said, needs=needs, shift=shift, step=step,
                               by=by if isinstance(by, dict) else [float(v) for v in by]))
+        _stays_straight(bench, spot, moves)
         # One more in a row moves this one by the row's pitch, and the pitch can follow another
         # number. Both changed at once is then more than each of them alone.
         for row in [m for m in moves if isinstance(m["by"], dict)]:
@@ -587,6 +640,8 @@ def _changes(bench, made, stay, plain):
                 shape = bench.build({tuple(m["key"]): other})[0]
                 found = bench.judge(shape)
             except Slow:
+                if not out:
+                    raise
                 return clean, out
             except Exception:
                 continue
@@ -598,8 +653,11 @@ def _changes(bench, made, stay, plain):
     return clean, out
 
 
-def write(root, made, size, stay, seconds):
-    """The part's source with this edit in it, built and checked, or a `No`."""
+def write(root, made, size, stay, seconds, saved=(), assemblies=()):
+    """The part's source with this edit in it, built and checked, or a `No`.
+
+    `saved` is [(what to call it, values)]: the part's own sizes and its variants, which have to
+    take the edit as well as the sizes on the page. `assemblies` are the ones that place the part."""
     deadline = time.monotonic() + seconds
     root, name, kind = pathlib.Path(root), made["part"], made["kind"]
     source = (root / "parts" / f"{name}.py").read_text(encoding="utf-8")
@@ -632,37 +690,63 @@ def write(root, made, size, stay, seconds):
             raise No("nurb could not write this in a way that stays in its place.")
         if _bodies(shape) != _bodies(plain):
             raise No("This part is printed in several colors, and a change by hand would lose them.")
+        _fits_everywhere(bench, source, param, saved, assemblies)
         clean, others = _changes(bench, made, stay, plain)
         checked = bench.judge(shape)
-        problems, later, tried = _new(clean, checked), [], []
+        problems, later = _new(clean, checked), []
         for m, other, bare, found in others:
-            said = f"{hand.said(m['key'][1])} {m['value']:g} to {other:g}"
             try:
                 changed, done, _ = _edited(bench, source, {tuple(m["key"]): other}, param)
             except hand.Lost:
-                raise No(f"nurb can't tie this to the part safely: it would lose its place when {hand.said(m['key'][1])} changes.") from None
+                raise No(f"nurb can't tie this to the part safely: it would lose its place when {_plain(m['key'][1])} changes.") from None
             row = next(r for r in done if r["name"] == param)
             expect = np.array(made["at"]) + np.array(_by(m, stay)) * (other - m["value"])
             if kind == "hole":
                 face = spot.near(bare, expect)
                 if face is None or spot.between(face[1], row["at"]) > 0.1:
-                    raise No(f"nurb can't tie this to the part safely: it would move to another place when {hand.said(m['key'][1])} changes.")
+                    raise No(f"nurb can't tie this to the part safely: it would move to another place when {_plain(m['key'][1])} changes.")
             for ask in made["asks"]:
                 if ask["param"] != m["key"][1]:
                     _row_holds(bench, made, spot, stay, ask["param"], m, other, bare, expect)
-            tried.append(said)
             for problem in _new([*found, *(_Fail(r) for r in _rules(clean, checked))], bench.judge(changed)):
                 later.append(dict(param=m["key"][1], value=other, message=problem))
-        return dict(part=name, source=source, param=param, size=float(size), problems=problems, later=later, tried=tried, where=step.where)
+        return dict(part=name, source=source, param=param, size=float(size), problems=problems, later=later, where=step.where)
     finally:
         bench.close()
+
+
+def _fits_everywhere(bench, source, param, saved, assemblies):
+    for called, values in saved:
+        if values == bench.values:
+            continue
+        try:
+            bench.build(values=values)
+        except (Slow, No):
+            raise
+        except Exception:
+            continue  # It did not build before the edit either.
+        try:
+            _edited(bench, source, {}, param, values)
+        except hand.Lost as exc:
+            raise Size(f"It fits at the sizes you are trying, and not {called}. {exc}") from None
+    for name in assemblies:
+        path = bench.root / "parts" / f"{name}.py"
+        try:
+            builder.build(path)
+        except Exception:
+            continue
+        try:
+            with bench._files({}, source):
+                builder.build(path)
+        except Exception as exc:
+            raise Size(f"{hand.said(name)} places this part at another size, where it does not fit. {exc if isinstance(exc, hand.Lost) else ''}".strip()) from None
 
 
 def _row_holds(bench, made, spot, stay, count, m, other, bare, at):
     """One more in the row at this other size too: a long row can wrap or start again there, and
     then the one to follow is not where any sum would put it."""
     row = next(r for r in made["moves"] if r["key"][1] == count)
-    no = No(f"nurb can't tie this to the part safely: its place in the row changes when {hand.said(count)} and {hand.said(m['key'][1])} both change.")
+    no = No(f"nurb can't tie this to the part safely: its place in the row changes when {_plain(count)} and {_plain(m['key'][1])} both change.")
     try:
         there = Spot(spot.kind, bare, tuple(at), spot.facing[0] if spot.kind == "round" else spot.facing)
         both = bench.build({tuple(m["key"]): other, tuple(row["key"]): row["value"] + row["step"]})[0]
@@ -694,9 +778,9 @@ def _rules(before, after):
     return list((collections.Counter(f.rule for f in after if f.severity == checks.FAIL) - was).elements())
 
 
-def _edited(bench, source, sizes, param):
+def _edited(bench, source, sizes, param, values=None):
     try:
-        return bench.build(sizes, source)
+        return bench.build(sizes, source, values)
     except (hand.Lost, No):
         raise
     except Exception as exc:
@@ -719,8 +803,10 @@ def _where(facing, kind):
     return " and ".join(dict.fromkeys(words[way(f)] for f in facing))
 
 
-def run(scratch_root, step, seconds, **asked):
+def run(scratch_root, step, seconds, unwanted=None, **asked):
     """The worker's door: what was worked out, or `refused` with the sentence to show."""
+    global UNWANTED
+    UNWANTED = unwanted
     try:
         return plan(scratch_root, seconds=seconds, **asked) if step == "plan" else write(scratch_root, seconds=seconds, **asked)
     except (No, hand.Lost) as exc:

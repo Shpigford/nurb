@@ -223,6 +223,17 @@ def hand_hole(part, name, near, facing, diameter):
     return _changed(part, name, change)
 
 
+def still_there(shape, row):
+    """Whether a change made by hand is on the finished part, and was not filled in or left behind after."""
+    from build123d import Vector
+
+    at = Vector(*row["at"])
+    if row["kind"] == "hole":
+        spot = at - Vector(*row["facing"]) * min(row["depth"], 1.0) * 0.5
+        return shape.distance_to(spot) > row["size"] * 0.4
+    return shape.distance_to(at) > row["size"] * 0.02
+
+
 def ring(face, at, radius, count=16):
     n = face.normal_at()
     from build123d import Plane

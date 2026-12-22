@@ -145,3 +145,37 @@ it("opens the number box again for a hole made before", async () => {
   expect(sent.at(-1)!.body).toMatchObject({ values: { added_hole: 6 }, expected_revision_id: "rev-1", trying: {} })
   expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled()
 })
+
+it("never swaps a typed size for the one it worked out", async () => {
+  let land = () => {}
+  const landed = new Promise<void>((done) => (land = done))
+  const real = globalThis.fetch
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (String(url).endsWith("hand/plan")) await landed
+    return real(url, init)
+  })
+  answers["hand/plan"] = { id: "plan-1", part_id: "part-1", part: "bracket", size: 2, asks: [] }
+  answers["/hand"] = { refused: "no" }
+  show()
+  click(hole)
+  press("Add a hole here")
+  fireEvent.change(screen.getByLabelText(/Diameter/), { target: { value: "4.5" } })
+  fireEvent.change(screen.getByLabelText(/Diameter/), { target: { value: "4" } })
+  land()
+  await waitFor(() => expect(screen.getByRole("button", { name: "Add hole" })).toBeEnabled())
+  press("Add hole")
+  await waitFor(() => expect(sent.at(-1)!.body).toMatchObject({ size: 4 }))
+})
+
+it("lets the engine stop when the card is closed early", async () => {
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (init?.method === "POST") sent.push({ url: String(url), body: JSON.parse(String(init.body)) })
+    return String(url).endsWith("hand/plan") ? new Promise<Response>(() => {}) : new Response("{}", { status: 200 })
+  })
+  show()
+  click(hole)
+  press("Add a hole here")
+  press("Cancel")
+  await waitFor(() => expect(sent.at(-1)!.url).toMatch(/call-off$/))
+  expect(sent.at(-1)!.body.attempt).toBe(sent.find((s) => s.url.endsWith("hand/plan"))!.body.attempt)
+})

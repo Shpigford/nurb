@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { Button, Icon, countName, words, type HandSpot, type Params } from "@nurb/ui"
-import { changeByHand, planByHand, restoreRevision, type HandPlan, type HandResult } from "./api"
+import { callOffParams, changeByHand, planByHand, restoreRevision, type HandPlan, type HandResult } from "./api"
 import { facingWords } from "./spot"
 
 /** Where the person clicked and what can be done there. `piece` names the part, in an assembly. */
@@ -15,7 +15,7 @@ type Saved = Extract<HandResult, { revision_id: string }>
 /** A change by hand, from the action beside the click to Undo. */
 export type HandEdit =
   /** `was` is the size of one made before, which is then all there is to change. */
-  | { step: "asked" | "saving"; click: HandClick; size: number; plan: Planned | null; stay: Record<string, string>; tooBig?: string; was?: number }
+  | { step: "asked" | "saving"; click: HandClick; size: number; plan: Planned | null; stay: Record<string, string>; tooBig?: string; was?: number; typed?: boolean }
   | { step: "refused"; click: HandClick; why: string; size?: number }
   | { step: "saved" | "undoing"; click: HandClick; size: number; saved: Saved; failed?: string; was?: number }
 
@@ -41,13 +41,19 @@ export function useHandEdit({ partId, values, revisions, onResize, onSaved }: {
   revisions: Map<string, string | null>
   /** Saves another size for one made before, and gives the new revision. */
   onResize: (param: string, size: number) => Promise<string>
-  onSaved: () => void
+  /** A part was changed or put back: this one, or a piece of this assembly. */
+  onSaved: (partId: string) => void
 }) {
   const [edit, setEdit] = useState<HandEdit | null>(null)
-  // An answer for a click the person has left says nothing.
+  // An answer for a click the person has left says nothing, and the engine can stop looking.
   const turn = useRef(0)
+  const looking = useRef<{ partId: string; attempt: string } | null>(null)
+  const on = useRef(partId)
+  on.current = partId
   const close = () => {
     turn.current++
+    if (looking.current) void callOffParams(looking.current.partId, looking.current.attempt).catch(() => {})
+    looking.current = null
     setEdit(null)
   }
   useEffect(close, [partId])
@@ -63,15 +69,19 @@ export function useHandEdit({ partId, values, revisions, onResize, onSaved }: {
 
   const start = async (click: HandClick) => {
     if (!partId) return
+    if (looking.current) close()
     const mine = ++turn.current
+    const attempt = `hand-${Date.now()}-${mine}`
+    looking.current = { partId, attempt }
     setEdit({ step: "asked", click, size: START[click.spot.kind], plan: null, stay: {} })
     const { kind, at, normal } = click.spot
-    const plan = await planByHand(partId, { kind, at, normal, values, piece: click.piece }).catch((e: unknown) => ({ refused: said(e) }))
+    const plan = await planByHand(partId, { kind, at, normal, values, piece: click.piece, attempt }).catch((e: unknown) => ({ refused: said(e) }))
     if (mine !== turn.current) return
+    looking.current = null
     setEdit((was) => {
       if (was?.step !== "asked") return was
       if ("refused" in plan) return { step: "refused", click, why: plan.refused }
-      return { ...was, plan, size: was.size === START[kind] ? plan.size : was.size }
+      return { ...was, plan, size: was.typed ? was.size : plan.size }
     })
   }
   /** The number box again, for one made before. */
@@ -89,13 +99,15 @@ export function useHandEdit({ partId, values, revisions, onResize, onSaved }: {
       ? changeByHand(partId, { plan: plan.id, size, stay })
       : onResize(plan.id, size).then((revision_id) => ({ part_id: partId, revision_id, before: before ?? "", param: plan.id, problems: [], later: [] }))
     const saved = await asked.catch((e: unknown): HandResult => ({ refused: said(e), size: was !== undefined }))
+    // Another part is on the page now. Its own history has the change.
+    if (on.current !== partId) return
     // Saved is saved: a card that was closed meanwhile still comes back with its Undo.
     if ("refused" in saved) {
       if (mine === turn.current) setEdit("size" in saved && saved.size ? { ...edit, tooBig: saved.refused } : { step: "refused", click, why: saved.refused, size })
       return
     }
     setEdit({ step: "saved", click, size, saved, was })
-    onSaved()
+    onSaved(saved.part_id)
   }
   const undo = async () => {
     if (edit?.step !== "saved") return
@@ -104,6 +116,7 @@ export function useHandEdit({ partId, values, revisions, onResize, onSaved }: {
     setEdit({ ...rest, step: "undoing" })
     try {
       await restoreRevision(edit.saved.part_id, edit.saved.before, edit.saved.revision_id)
+      onSaved(edit.saved.part_id)
       if (mine === turn.current) setEdit(null)
     } catch (e) {
       if (mine === turn.current) setEdit({ ...rest, step: "saved", failed: said(e) })
@@ -116,13 +129,16 @@ export function useHandEdit({ partId, values, revisions, onResize, onSaved }: {
     save,
     undo,
     close,
-    setSize: (size: number) => setEdit((was) => (was?.step === "asked" ? { ...was, size, tooBig: undefined } : was)),
+    setSize: (size: number) => setEdit((was) => (was?.step === "asked" ? { ...was, size, typed: true, tooBig: undefined } : was)),
     follow: (param: string, id: string) => setEdit((was) => (was?.step === "asked" ? { ...was, stay: { ...was.stay, [param]: id } } : was)),
   }
 }
 
 const row =
   "text-label flex h-8 items-center gap-2.5 rounded-[5px] px-3 text-left whitespace-nowrap text-ink transition-colors hover:bg-raised focus-visible:bg-raised focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+
+/** A number and its unit stay on one line. */
+const whole = (text: string) => text.replace(/(\d) mm\b/g, "$1\u00a0mm")
 
 /** What can be done where the person clicked, beside the click. Never a size: that is in the card. */
 export function HandMenu({ click, made, onStart, onChangeSize, onAsk }: {
@@ -178,7 +194,7 @@ export function HandCard({ edit, copies, onSize, onFollow, onSave, onUndo, onClo
     return (
       <div role="alert">
         <Title>{kind === "round" ? "This edge can’t be rounded" : "No hole was added"}</Title>
-        <p className="px-3.5 pt-3 pb-3.5 text-[13px] leading-[19px] text-ink-soft">{edit.why}</p>
+        <p className="px-3.5 pt-3 pb-3.5 text-[13px] leading-[19px] text-ink-soft">{whole(edit.why)}</p>
         <div className="flex gap-2 px-3 pb-3">
           {onAsk ? (
             <Button variant="ink" size="md" className="flex-1" title="Writes the request in the chat for you to send" onClick={() => onAsk(handRequest(edit.click, edit.size))}>
@@ -209,7 +225,7 @@ export function HandCard({ edit, copies, onSize, onFollow, onSave, onUndo, onClo
         {bad ? (
           <div className="flex flex-col gap-1 bg-fail-wash px-3.5 pt-2.5 pb-3 text-[13px] leading-[19px]">
             <span className="text-label font-semibold text-fail">{problems.length === 1 ? "This caused a new problem" : `This caused ${problems.length} new problems`}</span>
-            {[...new Set(problems)].slice(0, 3).map((problem) => <span key={problem} className="text-ink">{problem}</span>)}
+            {[...new Set(problems)].slice(0, 3).map((problem) => <span key={problem} className="text-ink">{whole(problem)}</span>)}
           </div>
         ) : later.length ? (
           <p className="border-t border-line-soft px-3.5 pt-2.5 pb-3 text-[13px] leading-[19px] text-ink-soft">
@@ -260,7 +276,7 @@ export function HandCard({ edit, copies, onSize, onFollow, onSave, onUndo, onClo
       </label>
       {tooBig ? (
         <p role="alert" className="px-3.5 pb-3 text-[13px] leading-[19px] text-ink">
-          {tooBig}
+          {whole(tooBig)}
           {onAsk ? (
             <>
               {" "}

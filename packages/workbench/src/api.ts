@@ -702,7 +702,7 @@ export type HandResult =
 
 export function planByHand(
   partId: string,
-  asked: { kind: "round" | "hole"; at: number[]; normal: number[]; values: Params; piece?: string }
+  asked: { kind: "round" | "hole"; at: number[]; normal: number[]; values: Params; piece?: string; attempt?: string }
 ): Promise<HandPlan> {
   return post(partUrl(partId, "hand/plan"), asked)
 }

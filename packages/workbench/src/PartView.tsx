@@ -822,7 +822,11 @@ export default function PartView({
   // What can be done by hand where the part was clicked, and the change once it is asked for.
   const [clickedAt, setClickedAt] = useState<HandClick | null>(null)
   const revisions = useMemo(() => new Map(parts.map((p) => [p.id, p.revision_id])), [parts])
-  const byHand = useHandEdit({ partId: part?.id, values, revisions, onSaved: () => setClickedAt(null), onResize: async (param, size) => {
+  const byHand = useHandEdit({ partId: part?.id, values, revisions, onSaved: (changed) => {
+    setClickedAt(null)
+    // An assembly draws its pieces as they were when it was built.
+    if (part && changed !== part.id) sendParams(part.id, values)
+  }, onResize: async (param, size) => {
     // Only this size is saved. Any other the person is trying stays as it is.
     const { [param]: _, ...trying } = values
     return (await applyParams(part!.id, { [param]: size }, part!.revision_id, trying)).revision_id
