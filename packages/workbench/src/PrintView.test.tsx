@@ -143,6 +143,17 @@ describe("Print", () => {
     await waitFor(() => expect(exported.map((e) => (e as { plate: number }).plate)).toEqual([1, 0, 1]))
   })
 
+  it("says what to click in an assembly too, and asks for no color's price before its plates are here", async () => {
+    bed = laid({ pieces: [piece({ id: "p-body", name: "body" }), piece()], colors: 2 })
+    show()
+    await userEvent.click(await screen.findByRole("button", { name: "Change side" }))
+    expect(screen.getByText("Click the flat side that goes on the bed")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Done" })).toHaveFocus()
+    await userEvent.click(screen.getByRole("checkbox", { name: "One color per plate" }))
+    await screen.findByRole("tab", { name: "Plate 2" })
+    expect(asked.map((a) => a.by_color)).toEqual([false, true])
+  })
+
   it("lists what else it takes, and walks through the steps", async () => {
     bed = laid({ beside: [{ name: "AA battery", count: 8 }, { name: "Glue", count: 0 }] })
     show({ assembled: true, hardware: [{ kind: "screw", size: "M3", length: 8, name: "M3 × 8 mm screw", count: 4 }] })
@@ -151,8 +162,10 @@ describe("Print", () => {
     expect(screen.getByText("M3 × 8 mm screw")).toBeInTheDocument()
     await userEvent.click(await screen.findByRole("button", { name: /Put it together\s*2 steps/ }))
     expect(screen.getByText("Print these first.")).toBeInTheDocument()
+    expect(screen.getByText("Parts")).toBeInTheDocument()
     await userEvent.keyboard("{ArrowRight}{ArrowRight}")
     expect(screen.getByText("2. Fasten it with 4 screws.")).toBeInTheDocument()
+    expect(screen.getByText("Step 2 of 2")).toBeInTheDocument()
     expect(screen.getByRole("list", { name: "For this step" })).toHaveTextContent("4 × M3 x 8 mm screw")
     await userEvent.click(screen.getByRole("button", { name: "Download PDF" }))
     expect(onInstructions).toHaveBeenCalled()

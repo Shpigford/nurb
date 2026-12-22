@@ -115,6 +115,8 @@ export interface Part {
   card_md: string | null
   /** The material this part prints in when it differs from its project's; null when it prints in the project's. */
   material?: string | null
+  /** What points up when it prints, once it was laid on another side than it was designed on. */
+  side?: number[] | null
   params: Param[]
   /** Dimensions fixed by this part’s plan. Older engines send only the newest project plan. */
   set_by_plan?: string[]

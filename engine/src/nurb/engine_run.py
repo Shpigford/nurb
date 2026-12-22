@@ -334,6 +334,8 @@ def _build_in_process(
     with checks.shared_spans():
         try:
             found = checks.run(shape, ctx, stop=_unwanted if early else None, triangles=triangles)
+            if tuple(ctx.up) != orient.Z_UP and not orient.fixed(shape):
+                found = checks.propped(found, ctx)
             scene = getattr(shape, "_nurb_scene", None)
             tracks = scene.tracks if scene else getattr(shape, "_nurb_tracks", None)
             if tracks:

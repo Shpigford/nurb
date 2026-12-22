@@ -15,7 +15,7 @@ type Slicer = { name: string; app: string }
 
 /** The part on its bed, asked for again whenever its build, its printer or a side changes. */
 function useBed(partId: string, values: Params, basis: string, byColor: boolean) {
-  const [bed, setBed] = useState<PrintBed | null>(null)
+  const [bed, setBed] = useState<(PrintBed & { byColor: boolean }) | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(true)
   const [again, setAgain] = useState(0)
@@ -26,7 +26,7 @@ function useBed(partId: string, values: Params, basis: string, byColor: boolean)
     fetchPrintBed(partId, values, byColor, controller.signal).then(
       (now) => {
         if (controller.signal.aborted) return
-        setBed(now)
+        setBed({ ...now, byColor })
         setError(null)
         setBusy(false)
       },
@@ -156,7 +156,8 @@ export default function PrintView({
   })
   const { several } = copies
   const { bed, error, busy, refresh } = useBed(part.id, values, basis, byColor && !several)
-  const split = byColor && !several && !!bed && bed.colors > 1
+  // Only once the plates on hand are the split ones: before that they are all the part's.
+  const split = byColor && !several && !!bed?.byColor && bed.colors > 1
   const settled = bed?.plates[0]?.glb_url ?? ""
 
   // What was sent or shown was about one shape on one printer.
@@ -199,7 +200,7 @@ export default function PrintView({
   const name = spokenName(part)
   const pieces = bed?.pieces ?? []
   const rows = rowsOf(pieces)
-  const one = pieces.length === 1
+  const one = pieces.length ? pieces.length === 1 : !part.uses?.length
   const count = copies.count
   // A file only carries settings to the slicer that wrote them.
   const inFile = !!bed?.arranger && (!slicer || slicerName(bed.arranger) === slicer.name)
@@ -285,7 +286,9 @@ export default function PrintView({
     if (format === null || format === "3mf" || format === "stl") setSent({ opened: format === null })
   }
   const opener = slicer && onOpenInSlicer ? slicer : null
-  const blocked = building || failed || working || (several ? copies.busy || !plates.length : busy)
+  // Whether it needs supports is about the shape on the bed, and another is on its way.
+  const turning = !!side.busy || building || (busy && !several)
+  const blocked = turning || failed || working || (several ? copies.busy || !plates.length : busy)
 
   // ---- the side it lies on ----
   const layOn = async (picked: { normal: [number, number, number]; piece: number } | null) => {
@@ -310,6 +313,11 @@ export default function PrintView({
     const seen = new Set<string>()
     void lay(pieces.filter((p) => turned(p) && !seen.has(p.id) && seen.add(p.id)).map((piece) => ({ piece, side: null })))
   }
+  const doneRef = useRef<HTMLButtonElement>(null)
+  // The button that was pressed goes away, so the keyboard goes along to the bar.
+  useEffect(() => {
+    if (laying) doneRef.current?.focus({ preventScroll: true })
+  }, [laying])
   const leaveLaying = () => {
     setLaying(false)
     setSide({})
@@ -387,10 +395,10 @@ export default function PrintView({
                 {laying ? (
                   <div role="group" aria-label="Change side" className="panel pointer-events-auto flex min-h-14 max-w-full items-center gap-3 rounded-[8px] py-2 pr-[11px] pl-4">
                     <span role="status" className="text-label min-w-0 font-semibold text-ink">
-                      {side.busy ? "Turning it over…" : side.said ?? (one && pieces[0].fixed) ?? "Click the flat side that goes on the bed"}
+                      {side.busy ? "Turning it over…" : side.said ?? (one ? pieces[0]?.fixed : null) ?? "Click the flat side that goes on the bed"}
                     </span>
                     {laid ? <Button size="sm" className="h-8 text-ink" disabled={side.busy} title="Put it back the way it was designed" onClick={asDesigned}>As designed</Button> : null}
-                    <Button variant="ink" className="h-8 shrink-0 px-3.5" title="Keep it like this (Esc)" onClick={leaveLaying}>Done</Button>
+                    <Button ref={doneRef} variant="ink" className="h-8 shrink-0 px-3.5" title="Keep it like this (Esc)" onClick={leaveLaying}>Done</Button>
                   </div>
                 ) : several ? <FillingBar copies={copies} /> : null}
                 {bedSize && glbUrl ? (
@@ -441,8 +449,8 @@ export default function PrintView({
             ) : null}
             {bed ? (
               <div className="flex items-start gap-2">
-                <Icon name={supports.needs ? "warning" : "check"} className={clsx("mt-[3px] shrink-0", supports.needs ? "text-warn" : "text-pass")} />
-                <span role="status" aria-label="Supports" className="text-label min-w-0 flex-1 font-normal text-ink-soft">{supports.text}</span>
+                <Icon name={turning ? "loader" : supports.needs ? "warning" : "check"} className={clsx("mt-[3px] shrink-0", turning ? "text-muted motion-safe:animate-spin" : supports.needs ? "text-warn" : "text-pass")} />
+                <span role="status" aria-label="Supports" className="text-label min-w-0 flex-1 font-normal text-ink-soft">{turning ? "Checking for supports…" : supports.text}</span>
                 {part.archived || several || laying ? null : (
                   <button
                     type="button"
@@ -540,6 +548,7 @@ export default function PrintView({
               key={`export-${part.id}`}
               partId={part.id}
               export={exportWhole}
+              disabled={turning}
               revision={part.revision ?? 0}
               runId={runId}
               openIn={opener ? { name: opener.name, open: () => exportWhole(null) } : null}

@@ -147,7 +147,9 @@ def test_laying_a_part_on_its_side_turns_the_file_and_asks_for_supports(conn, cl
     assert printed(client, tee, "stl")[0].extents == pytest.approx((40, 40, 30), abs=0.01)
     # The checks judge the side it prints on, and the design itself did not move.
     run = db.latest_run(conn, tee)
-    assert {f["rule"] for f in json.loads(run["findings"]) if f["severity"] == "fail"} & {"overhang", "floating"}
+    found = {f["rule"]: f["severity"] for f in json.loads(run["findings"])}
+    # The file turns supports on, so the design has nothing to fix.
+    assert "warn" in (found.get("overhang"), found.get("floating")) and "fail" not in found.values()
     assert json.loads(run["stats"])["bbox"] == [40, 30, 40]
 
     client.post(f"/api/parts/{tee}/side", json={"normal": None})
@@ -235,6 +237,15 @@ def test_the_steps_on_the_page_are_the_steps_in_the_pdf(conn, client, monkeypatc
         assert picture.content.startswith(b"\x89PNG")
     # One plain part has nothing to put together, and the page asks before it offers.
     assert client.post(f"/api/parts/{parts['lid']}/steps", json={}).status_code == 409
+
+
+def test_a_price_or_another_page_never_takes_the_plates_away(conn, client):
+    parts = make(conn, lid=LID, body=BODY, box=BOX)
+    split = view(client, parts["box"], by_color=True)
+    client.post(f"/api/parts/{parts['box']}/print/slice", json={})
+    whole = view(client, parts["box"])
+    for plate in split["plates"] + whole["plates"]:
+        assert client.get(plate["glb_url"]).status_code == 200
 
 
 def test_a_side_that_is_not_one_is_refused(conn, client):

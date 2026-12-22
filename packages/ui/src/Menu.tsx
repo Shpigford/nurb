@@ -149,7 +149,8 @@ export default function Menu({
         }}
         // A row that handles keys (the library's project list) must not swallow the trigger's own.
         onKeyDown={(e) => {
-          e.stopPropagation()
+          // With nothing open, Escape is somebody else's: a tool on the stage, a view to leave.
+          if (e.key !== "Escape" || open) e.stopPropagation()
           if (e.key === "Escape") setOpen(false)
         }}
         className={clsx(

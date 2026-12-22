@@ -23,6 +23,8 @@ export interface ExportMenuProps {
   partId: string
   /** Builds the file and hands it over. The menu shows a pending state until this settles. */
   export: (format: ExportFormat) => Promise<void>
+  /** The file would be of a shape that is about to change. */
+  disabled?: boolean
   revision?: number
   /** The build the prepared file came from; a newer one makes that file stale. */
   runId?: string | null
@@ -51,7 +53,7 @@ function rememberedFormat(): ExportFormat {
 
 // One click opens the slicer or, without one, downloads the remembered type. The chevron beside it is the only way to
 // another type, and picking one there downloads it and makes it the new default.
-export default function ExportMenu({ ref, partId, export: runExport, revision, runId, openIn }: ExportMenuProps) {
+export default function ExportMenu({ ref, partId, export: runExport, disabled, revision, runId, openIn }: ExportMenuProps) {
   const [format, setFormat] = useState<ExportFormat>(rememberedFormat)
   const [open, setOpen] = useState(false)
   const [preparing, setPreparing] = useState<ExportFormat | "slicer" | null>(null)
@@ -151,10 +153,10 @@ export default function ExportMenu({ ref, partId, export: runExport, revision, r
 
   return (
     <div ref={rootRef} className="relative flex-1">
-      <div className="flex h-9 w-full overflow-hidden rounded-control bg-accent text-white">
+      <div className="flex h-9 w-full overflow-hidden rounded-control bg-accent text-white has-[button:disabled:last-child]:opacity-40">
         <button
           type="button"
-          disabled={preparing !== null}
+          disabled={disabled || preparing !== null}
           title={openIn ? `Saves a 3MF to Downloads and opens it in ${openIn.name}` : undefined}
           onClick={() => void (openIn ? run("slicer", openIn.open) : download(format))}
           className="chrome btn-label inline-flex flex-1 items-center justify-center gap-2 px-3 transition-colors hover:bg-accent-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white disabled:hover:bg-transparent"
@@ -165,6 +167,7 @@ export default function ExportMenu({ ref, partId, export: runExport, revision, r
         <button
           ref={triggerRef}
           type="button"
+          disabled={disabled}
           aria-haspopup="menu"
           aria-expanded={open}
           aria-label="More download options"

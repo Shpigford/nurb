@@ -546,7 +546,6 @@ export default function PartView({
       setBuilding(false)
       setValues(part?.overrides ?? {})
       resetStageTools()
-      setPrintOpen(false)
       setHighlight(null)
     },
     restored: (from, to, parameter) => {
@@ -2168,6 +2167,7 @@ export default function PartView({
           print={
             <>
               <PartSize stats={stats} building={rebuilding} now={position ? playback?.track.sizes?.[playback.frame] : undefined} room={motionRoom(motion, stats?.size_mm)} onChooseJoint={onPointAt && !viewing && !part.params.some((p) => p.name === "joint") ? () => ask?.(CHOOSE_JOINT) : undefined} />
+              {part.side && !viewing ? <p className="border-b border-line-soft px-3.5 py-2 text-xs leading-4 text-ink-soft">Prints lying on another side. See Print.</p> : null}
               <div className="flex flex-col gap-3 border-t border-line-soft px-3 py-2.5 empty:hidden">
               {part && project && !viewing && !part.archived ? (
                 <AssemblyHint siblings={redrawnSiblings(part, activeParts, project.shared ?? [], findings)} onAsk={ask} />

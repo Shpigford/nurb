@@ -18,6 +18,8 @@ export interface ExportMenuProps {
     partId: string;
     /** Builds the file and hands it over. The menu shows a pending state until this settles. */
     export: (format: ExportFormat) => Promise<void>;
+    /** The file would be of a shape that is about to change. */
+    disabled?: boolean;
     revision?: number;
     /** The build the prepared file came from; a newer one makes that file stale. */
     runId?: string | null;
@@ -27,4 +29,4 @@ export interface ExportMenuProps {
         open: () => Promise<void>;
     } | null;
 }
-export default function ExportMenu({ ref, partId, export: runExport, revision, runId, openIn }: ExportMenuProps): import("react").JSX.Element;
+export default function ExportMenu({ ref, partId, export: runExport, disabled, revision, runId, openIn }: ExportMenuProps): import("react").JSX.Element;

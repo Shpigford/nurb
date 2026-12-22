@@ -1005,6 +1005,7 @@ def _part_entry(conn, project_id, part, grouping=({}, {})):
         "source": part["source"],
         "card_md": part["card_md"],
         # Its own material, when its card names one; None prints in the project's.
+        "side": mcp_server.card_side(part["card_md"]),
         "material": mcp_server.card_material(part["card_md"]),
         # An assembly names the parts it places; a part inside one names the assembly.
         "uses": uses,
@@ -2608,8 +2609,10 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         return await acted(work)
 
-    # Each part's Print view as last laid out, newest last. Memory only, like the plates.
+    # The Print views laid out last, newest last. By version, so one page splitting a part by
+    # color never takes away the plates another is showing. Memory only, like the plates.
     beds = {}
+    one_bed = asyncio.Lock()
 
     async def bed_of(part_id, values, by_color):
         """The part's Print view at these values, laid out again when anything it was laid
@@ -2621,18 +2624,19 @@ def _routes(conn, lock, server, token, pid, lent=None):
             run = _run_for(conn, part, now)
             if run["glb"] is None:
                 raise _Refused(409, failures.said(run["error"]))
-            return engine_run.part_identity(conn, part_id), now, fill_key(conn, part, now, by_color)
+            return engine_run.part_identity(conn, part_id), now, json.dumps([part_id, by_color, fill_key(conn, part, now, None)])
 
         try:
             identity, now, key = await query(prepare)
-            bed = beds.get(part_id)
-            if bed is None or bed.key != key:
-                made = await anyio.to_thread.run_sync(lambda: engine_run.print_geometry(identity, overrides=now or None, by_color=by_color))
-                bed = _Bed(key, db.new_id(), made, identity, {"values": now})
-                beds.pop(part_id, None)
-                beds[part_id] = bed
-                for old in list(beds)[:-FILLS_KEPT]:
-                    beds.pop(old, None)
+            # Asked twice at once, for the plates and for their price, it is still one layout.
+            async with one_bed:
+                bed = next((b for b in beds.values() if b.key == key), None)
+                if bed is None:
+                    made = await anyio.to_thread.run_sync(lambda: engine_run.print_geometry(identity, overrides=now or None, by_color=by_color))
+                    bed = _Bed(key, db.new_id(), made, identity, {"values": now})
+                    beds[bed.version] = bed
+                    for old in list(beds)[:-FILLS_KEPT]:
+                        beds.pop(old, None)
         except ValueError as exc:
             raise _Refused(409, str(exc)) from None
         return bed
@@ -2659,9 +2663,9 @@ def _routes(conn, lock, server, token, pid, lent=None):
         }, headers={"Cache-Control": "no-store"})
 
     async def part_print_glb(request):
-        bed = beds.get(request.path_params["part_id"])
+        bed = beds.get(request.path_params["version"])
         index = request.path_params["index"]
-        if bed is None or bed.version != request.path_params["version"] or index >= len(bed.made["plates"]):
+        if bed is None or index >= len(bed.made["plates"]):
             return JSONResponse({"error": "that plate is out of date"}, status_code=404)
         return Response(bed.made["plates"][index]["glb"], media_type="model/gltf-binary", headers={"Cache-Control": "no-store"})
 

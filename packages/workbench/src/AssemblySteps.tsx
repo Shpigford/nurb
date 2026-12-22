@@ -22,6 +22,9 @@ export default function AssemblySteps({ steps, at, onStep, onClose, onDownload }
     const to = at + by
     if (to >= 0 && to < steps.length) onStep(to)
   }
+  // Counted as the row that opens them counts: the pages of parts and hardware are not steps.
+  const count = steps.filter((s) => /^\d+$/.test(s.heading)).length
+  const numbered = /^\d+$/.test(step.heading)
   const last = at >= steps.length - 1
   const several = step.pictures.length > 1
   return (
@@ -56,7 +59,7 @@ export default function AssemblySteps({ steps, at, onStep, onClose, onDownload }
       </header>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-6 max-[1100px]:p-4">
         <p role="status" className="text-[20px] leading-[26px] font-semibold text-pretty text-ink">
-          {/^\d+$/.test(step.heading) ? `${step.heading}. ` : ""}{step.text}
+          {numbered ? `${step.heading}. ` : ""}{step.text}
         </p>
         {step.hardware.length ? (
           <ul aria-label="For this step" className="flex flex-wrap gap-x-6 gap-y-2">
@@ -81,7 +84,7 @@ export default function AssemblySteps({ steps, at, onStep, onClose, onDownload }
       </div>
       <footer className="flex h-14 shrink-0 items-center justify-between border-t border-line-soft px-3">
         <Button size="md" className="min-w-20" disabled={at === 0} onClick={() => go(-1)}>Back</Button>
-        <span className="text-label font-normal text-muted tabular-nums">{at + 1} of {steps.length}</span>
+        <span className="text-label font-normal text-muted tabular-nums">{numbered ? `Step ${step.heading} of ${count}` : step.heading}</span>
         <Button ref={next} variant="ink" size="md" className="min-w-20" onClick={() => (last ? onClose() : go(1))}>{last ? "Done" : "Next"}</Button>
       </footer>
     </section>

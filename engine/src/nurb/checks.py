@@ -379,6 +379,14 @@ def jams(tracks):
     ]
 
 
+def propped(found, ctx):
+    """A part somebody laid on another side prints on supports there, which its print file
+    turns on (`orient.laid`). What they hold up is then something to know, not to fix."""
+    if tuple(ctx.up) == (0.0, 0.0, 1.0):
+        return found
+    return [replace(f, severity=WARN) if f.rule in ("overhang", "floating") else f for f in found]
+
+
 def _pieces_print(scene, only):
     """How each part an assembly prints will print, in the pose it was modelled in.
 
@@ -400,7 +408,7 @@ def _pieces_print(scene, only):
         name = pathlib.Path(instance.path).stem
         ctx = card_or_default(instance.path)
         kept = {}
-        for f in _run(instance.solid, ctx, rules):
+        for f in propped(_run(instance.solid, ctx, rules), ctx):
             kept.setdefault(f.rule, f)
         found.extend(
             replace(f, message=f"{name}: {f.message}", plain=f"{name}: {f.said}", where=None)

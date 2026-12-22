@@ -181,7 +181,8 @@ export default function Slice({
   // The download menu's estimate line is this tile's answer, seen from the other side.
   // An unchosen printer and a missing slicer are not failures, so they say nothing there.
   useEffect(() => {
-    if (running) {
+    // Between a new shape and its checks the slicer has not started, and it is about to.
+    if (running || (stale && !runId)) {
       onStatus({ state: "queued" })
     } else if (error) {
       onStatus({ state: "failed", error })
@@ -192,7 +193,7 @@ export default function Slice({
     } else {
       onStatus(null)
     }
-  }, [running, error, result, onStatus])
+  }, [running, error, result, stale, runId, onStatus])
 
   const ask = useCallback(async () => {
     setRunning(true)
@@ -561,7 +562,7 @@ export default function Slice({
     </span>
   ) : result ? (
     <span className={said}>{result.error}</span>
-  ) : stale ? (
+  ) : stale && runId ? (
     <div className="flex items-center justify-between gap-2">
       <span className="text-[12px] leading-[17px] text-ink-soft">The shape changed.</span>
       <button type="button" onClick={() => void ask()} className={link}>Slice again</button>
