@@ -1,6 +1,6 @@
 # Show the Work Progress
 
-## Status: Phase 4 - Not Started
+## Status: Phase 4 - Completed. Next: the hand edit trial
 
 ## Quick Reference
 - Research: `docs/show-the-work/RESEARCH.md`
@@ -154,17 +154,48 @@
 ---
 
 ### Phase 4: Sizes answer at once
-**Status:** Not Started
-**Verified:** No
+**Status:** Completed
+**Verified:** Yes
 
 #### Tasks Completed
-- (none yet)
+- [x] A held size draws where it is going: the part's outline, the inside walls or the hole, see-through and in blue, with the number. The build waits for the release.
+- [x] Where nothing proves what a size moves, the stage shows the number and "Let go to see the new shape".
+- [x] A stored run is used again when everything the build reads matches, across restarts too.
+- [x] Hinge clearances are kept in the build worker, at most 64, keyed by the numbers the outline is drawn from.
+- [x] `polish()` remembers which edges landed for a body that is the same to the byte. Without it snap catch took 0.68 s.
+- [x] A `shape` event carries the geometry before the checks. The page says "Checking for problems" until they arrive, and judges nothing before that.
+- [x] The page loads that geometry without reading the project again.
+- [x] Size handles are on by default, and stay whole at the edge of the stage.
 
 #### Evidence
-- (none yet)
+| From letting go to new geometry, engine | Before | After | Same value again |
+|---|---|---|---|
+| Battery box, snap catch | 2,271 to 2,398 ms | 485 to 499 ms | 3 ms, 14 ms with its checks |
+| Battery box, wall | 1,970 to 2,398 ms | 692 to 715 ms | 2 ms, 3 ms with its checks |
+| Gridfinity shelf | 602 to 640 ms | 380 to 389 ms | 3 ms, 4 ms with its checks |
+| Hinged box | 2,193 to 2,323 ms | 1,827 to 1,863 ms | 1 ms, 2 ms with its checks |
+
+- The Mac was busy, more so for the "before" runs (load 22, then 5, on 16 cores), so part of the gain on new values is the quieter machine. The uncached battery box build alone went from 1.7 to 1.3 s between the two.
+- The hinged box gains little, because its sliders change the hinge itself.
+- Gearbox `turn`, on the page: the new shape at 413 ms and its motion check at 4.2 s. Before, nothing showed for about 4.5 s.
+- In the app, from letting go to the shape on the stage: snap catch 555 to 579 ms, a value built before 48 to 54 ms, gearbox `turn` 436 to 512 ms, a plain tray 34 to 86 ms. The first build after opening the app has no hinge stored yet and took 1.6 s.
+- [The outline in the app](screenshots/phase-4-preview.jpg), [the walls](screenshots/phase-4-wall.jpg), [the number alone](screenshots/phase-4-number.jpg), [checks still running](screenshots/phase-4-checking.jpg).
+- A second agent with no context checked all eleven criteria with its own scripts and a real browser, and all passed. It also found an outline drawn for a `rib_width` that only happened to equal the part's width, and that a hinge's second build listed its points in another order than its first, which could have made "use less filament" refuse a save. Both are fixed, with tests. Snap catch was under 600 ms in 34 of its 35 runs, with one at 645 ms.
+- The full check passed: 2,709 engine tests, 302 Rust tests, 393 for the UI package and 286 for the workbench. The Mac's screen locked before the last two fixes, so those were seen in Chrome on the real engine and not in the app's own window.
+- A third agent reviewed the change and found five bugs, all fixed with tests: a slider let go on its old value after another build landed, a tag that left the part while it was held, stored builds that ignored fonts and files outside the project, `polish()` refusing a list of solids, and a printer change that brought the old shape back during checks.
+
+#### Design
+- References: [Rive](https://mobbin.com/screens/f0aeaceb-5b04-4aa4-b8aa-cb0799099ef6) for a blue outline over an orange shape, and [Fibery](https://mobbin.com/screens/23014d15-193a-45ae-808e-e8ab2d584c32) for a see-through blue body with a firm edge.
+- Paper, nurb product design, page "77 · Show the work, phase 4: sizes answer at once": [the four moments](screenshots/phase-4-mock.jpg).
 
 #### Decisions Made
-- (none yet)
+- A rebuilt part is centered on the bed again and stands on it, so an outline needs no guess about which side moves.
+- A size gets an outline only when it is the part's length along one axis. A round part's diameter is two, so it shows the number. A plain name such as `width` is believed until a build says otherwise. `rib_width` gets an outline only after a build has shown it moves that axis and nothing else. So a part whose `width` is really something else, and exactly as long as the part, can show one wrong outline, once.
+- The number has "mm" only when the size is proven to move something. Anything else can be an angle.
+- The view no longer turns a notch after a size changes, because the point is to compare.
+- A stored run is copied under a new id rather than shown again, so history stays as it happened.
+- Failed builds are never reused. Neither is a build that read an installed font or a file outside the project, because nothing says when those change.
+- Fast second drags still wait for the first one's checks. Only the shape comes early.
 
 #### Blockers
 - (none)
@@ -315,6 +346,13 @@
 
 ## Session Log
 
+### 2026-12-22, Phase 4
+- For the hand edit trial: `polish()` keeps which edges landed for a body that is the same to the byte. A line that rounds an edge before `polish()` changes the body, so it is searched again.
+- For Phase 5: the number pill, "Rebuilding" and "Checking for problems" share the top of the stage, and move under the parts strip or the working bar (`underTop`). Size tags show by default now, so tools that float over the stage meet them.
+- For Phase 7: an assembly's shape comes at once and its motion check seconds later. A second drag waits for that check. `assembly.sweep` already takes a `stop`, and nothing passes it one.
+- For Phase 8: `build.checking` on a part says its checks are still running.
+- "Save as default" and saving a size still refuse when their check times out. Phase 4 did not cover it.
+
 ### 2026-12-22, Phase 3
 - Built and verified Phase 3.
 - For Phase 4: `drawSketch` in `ViewerIsland.tsx` draws see-through shapes over a part in its own coordinates, and `sketchGroup(sketch, true)` has colors that read on orange. A drag preview can use both.
@@ -350,12 +388,19 @@ Phase 2: `engine/src/nurb/` `library_story.py`, `next_steps.py`, `serve.py`, `mc
 
 Phase 3: `engine/src/nurb/` `sketch.py`, `mcp_server.py`, `serve.py`, `tools.json`, `guide.py`, `library_story.py`; `packages/ui/src/` `viewer/sketch.ts`, `viewer/ViewerIsland.tsx`, `layout/StageWorking.tsx`, `StageBuilding.tsx`, `BuildFailed.tsx`; `packages/workbench/src/` `PartView.tsx`, `api.ts`, `live.ts`, `DesignWait.tsx` (removed); `desktop/src/` `App.tsx`, `turns.ts`, `chatItems.ts`; `desktop/src-tauri/src/` `turns.rs`, `acp.rs`, `phone/ops.rs`; `ios/`, `android/`, `relay/PROTOCOL.md`, `site/index.html`.
 
+Phase 4: `engine/src/nurb/` `engine_run.py`, `materialize.py`, `hinges.py`, `polish.py`, `measurements.py`, `dimensions.py`, `assembly.py`, `text.py`, `serve.py`; `packages/ui/src/` `viewer/sizeChange.ts`, `viewer/ViewerIsland.tsx`, `viewer/sketch.ts`, `layout/StageBuilding.tsx`, `panels/ParamsPanel.tsx`; `packages/workbench/src/` `sizeChange.ts`, `useParamBuild.ts`, `useProject.ts`, `PartView.tsx`, `SizeTag.tsx`, `api.ts`, `live.ts`, `verdict.ts`.
+
 ## Architectural Decisions
+- A stored build is keyed by contents, and by nurb's own source, so an update never shows what the last version built.
+- A run has its id before it is built. The early shape and the finished build have one address, so the page loads the geometry once.
 - The sibling cache compares file contents, not times, because `materialize` rewrites the folder on every build on purpose.
 - A sketch is never a revision and never reaches the kernel.
 - A timeout saves and says so. Only a real failure refuses.
 
 ## Lessons Learned
+- **The kernel finds the same wall a hair apart each time.** The hinge store missed two builds in three until the measured support was rounded to a nanometer, before the outline is drawn from it.
+- **A key that lists the project's files is not everything a part reads.** Fonts and files by their own path came from outside, and only a reviewer who tried them found it.
+- **A handler taken at pointer down is old by pointer up.** A build can land in between, so read the newest one when the drag ends.
 - **Look at an outline on the real part.** Lines that read well on the empty bed sank into dark orange. Only a screenshot of a real change showed it.
 - **A real agent finds what a stand-in cannot.** Only Claude's long reply showed that the chat stopped following its own end, which left the next steps out of sight.
 - **Copy a message under an id made from the original.** Every retry, restart and second write then finds the copy that is already there.

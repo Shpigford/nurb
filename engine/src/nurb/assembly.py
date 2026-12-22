@@ -213,6 +213,8 @@ def _build(root, path, overrides, draft):
     used = measurements.READ.get()
     if used is not None:
         used.update(read)
+    if measurements.OUTSIDE in read:
+        del _built[key]
     return shape
 
 

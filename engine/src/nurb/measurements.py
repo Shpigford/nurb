@@ -132,6 +132,36 @@ def measured(name, start=None):
 # A stored dimension only counts for a build that actually read it.
 READ = contextvars.ContextVar("nurb_measurements_read", default=None)
 
+# In READ beside the names, when the build read something the project does not hold: a font
+# installed on this computer, or a file by its own path. Nothing here can tell when one of
+# those changes, so such a build is never kept to be used again.
+OUTSIDE = "/outside"
+
+
+def outside():
+    used = READ.get()
+    if used is not None:
+        used.add(OUTSIDE)
+
+
+def watch_files(*inside):
+    """Call `outside()` for any file Python opens during a build that is in neither its project nor these folders."""
+    import os
+
+    from .meshpart import ROOT
+
+    folders = tuple({os.path.join(form(os.fspath(d)), "") for d in inside for form in (os.path.abspath, os.path.realpath)})
+
+    def opened(event, args):
+        if event != "open" or READ.get() is None or not isinstance(args[0], (str, bytes, os.PathLike)):
+            return
+        path = os.path.abspath(os.fsdecode(args[0]))
+        root = ROOT.get()
+        if not path.startswith(folders) and not (root and pathlib.Path(os.path.realpath(path)).is_relative_to(root)):
+            outside()
+
+    sys.addaudithook(opened)
+
 
 # The stepped values a fit test printed, collected while its part builds so the app can
 # offer exactly the steps that are on the plate. The builder opens a fresh dict per build.

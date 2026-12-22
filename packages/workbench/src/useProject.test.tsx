@@ -1,8 +1,8 @@
-import { renderHook, waitFor } from "@testing-library/react"
+import { act, renderHook, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { configure } from "./api"
 import { part, project } from "./fixtures"
-import { installSocket } from "./socket-stub"
+import { FakeSocket, installSocket } from "./socket-stub"
 import { useProject } from "./useProject"
 
 const first = project("p1", "First", [part("bracket", "/glb/p1/bracket.glb")])
@@ -74,5 +74,76 @@ describe("useProject", () => {
     result.current.reload()
     await waitFor(() => expect(result.current.project?.id).toBe("p1"))
     expect(result.current.missing).toBe(false)
+  })
+})
+
+describe("a shape sent ahead of its checks", () => {
+  const at = (second: number) => `2026-09-01T00:00:${second}.000001+00:00`
+  const run = (id: string, second: number, wall: number) => {
+    const p = part("bracket", `/glb/p1/bracket.glb?run=${id}`)
+    return project("p1", "First", [{ ...p, overrides: { wall }, build: { ...p.build!, id, started_at: at(second) } }])
+  }
+  const shape = (id: string, second: number, wall: number, over = {}) => ({
+    kind: "shape", id, project_id: "p1",
+    shape: { part_id: "part-bracket", revision_id: "r1", started_at: at(second), overrides: { wall }, stats: { bbox: [1, 2, 3] }, glb_url: `/glb/p1/bracket.glb?run=${id}`, ...over },
+  })
+  const shown = (result: { current: ReturnType<typeof useProject> }) => {
+    const { overrides, build } = result.current.project!.parts[0]
+    return [build!.id, overrides.wall, !!build!.checking]
+  }
+  const open = async (reads: (() => Response | Promise<Response>)[]) => {
+    const fetches = vi.fn()
+    let i = 0
+    vi.stubGlobal("fetch", async () => {
+      fetches()
+      return reads[Math.min(i++, reads.length - 1)]()
+    })
+    const { result } = renderHook(() => useProject("p1"))
+    await waitFor(() => expect(result.current.project).not.toBeNull())
+    const say = (event: unknown) => act(async () => FakeSocket.instances.at(-1)!.emit(event))
+    return { result, fetches, say }
+  }
+
+  it("is on the page at once, and nothing is read for it", async () => {
+    const { result, fetches, say } = await open([() => new Response(JSON.stringify(run("a", 10, 2)))])
+    await say(shape("b", 20, 3))
+    expect(shown(result)).toEqual(["b", 3, true])
+    expect(fetches).toHaveBeenCalledTimes(1)
+    // A printer or hardware saved meanwhile is about the bench, not this build.
+    await say({ kind: "workshop", id: "", project_id: null })
+    expect(shown(result)).toEqual(["b", 3, true])
+  })
+
+  it("keeps its address when the checks arrive", async () => {
+    const { result, say } = await open([() => new Response(JSON.stringify(run("a", 10, 2))), () => new Response(JSON.stringify(run("b", 20, 3)))])
+    await say(shape("b", 20, 3))
+    const url = result.current.project!.parts[0].build!.glb_url
+    await say({ kind: "build", id: "b", project_id: "p1" })
+    await waitFor(() => expect(shown(result)).toEqual(["b", 3, false]))
+    expect(result.current.project!.parts[0].build!.glb_url).toBe(url)
+  })
+
+  it("is never replaced by an older drag, however late that one answers", async () => {
+    let answer!: (r: Response) => void
+    const late = new Promise<Response>((resolve) => { answer = resolve })
+    const { result, say } = await open([() => new Response(JSON.stringify(run("a", 10, 2))), () => late])
+    await say(shape("b", 20, 3))
+    await say({ kind: "build", id: "b", project_id: "p1" }) // its read hangs
+    await say(shape("c", 30, 4))
+    await act(async () => answer(new Response(JSON.stringify(run("b", 20, 3)))))
+    expect(shown(result)).toEqual(["c", 4, true])
+    // Nor does a shape that was itself on its way for longer.
+    const newer = await open([() => new Response(JSON.stringify(run("c", 30, 4)))])
+    await newer.say(shape("b", 20, 3))
+    expect(shown(newer.result)).toEqual(["c", 4, false])
+  })
+
+  it("goes when its build ends without a result, or belongs to another revision", async () => {
+    const { result, say } = await open([() => new Response(JSON.stringify(run("a", 10, 2)))])
+    await say(shape("b", 20, 3))
+    await say({ kind: "shape", id: "b", project_id: "p1", shape: null })
+    expect(shown(result)).toEqual(["a", 2, false])
+    await say(shape("c", 30, 4, { revision_id: "r0" }))
+    expect(shown(result)).toEqual(["a", 2, false])
   })
 })

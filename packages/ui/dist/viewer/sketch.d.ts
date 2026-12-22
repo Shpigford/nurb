@@ -38,7 +38,7 @@ export interface Sketch {
 /** Every place a repeated shape stands, from the first. */
 export declare function repeats(shape: SketchShape): Vector3[];
 /** The sketch as see-through solids with outlines, seen through each other and through the part when it is `over` one. */
-export declare function sketchGroup(sketch: Sketch, over?: boolean): Group;
+export declare function sketchGroup(sketch: Sketch, over?: boolean, filled?: number): Group;
 /** The room the shapes take where they rest, which is what stands on the bed. */
 export declare function sketchBox(group: Group): Box3;
 /** The outlines in the theme's own blue. */

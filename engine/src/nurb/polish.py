@@ -12,9 +12,12 @@ far more likely, skip it and hand-narrow the set, which is exactly what the rule
 to prevent.
 """
 
+import collections
 import collections.abc
 import contextvars
 import functools
+import hashlib
+import io
 
 from build123d import chamfer as _chamfer
 
@@ -159,6 +162,27 @@ def chamfer(objects, length, *args, **kwargs):
     return _guarded(_chamfer, "chamfer", objects, length, *args, **kwargs)
 
 
+# Which edges landed, for a body already polished once in this process. A slider that
+# leaves a body alone would otherwise pay for every failed half of the same bisect again.
+# Only the choice is kept: the chamfer itself runs every time, so the answer is the one
+# the search gives.
+_LANDED = collections.OrderedDict()
+LANDED_LIMIT = 256
+
+
+def _key(shape, edges, size):
+    """The body to the byte, and the edges asked for, by where each sits in it. None for
+    edges of some other body, and for a list of solids, which is no one body to write out."""
+    from build123d import Shape, export_brep
+
+    place = {e: i for i, e in enumerate(shape.edges())}
+    if not edges or not isinstance(shape, Shape) or any(e not in place for e in edges):
+        return None
+    body = io.BytesIO()
+    export_brep(shape, body, binary=True, triangulation=False)
+    return hashlib.blake2b(body.getvalue(), digest_size=16).digest(), tuple(place[e] for e in edges), size
+
+
 def polish(shape, edges, size):
     """Chamfer as much of `edges` as will land, and stop there.
 
@@ -213,7 +237,17 @@ def polish(shape, edges, size):
         take(batch[half:])
 
     ordered = sorted(edges, key=lambda e: (-e.length, e.center().X, e.center().Y, e.center().Z))
-    take(ordered)
+    key = _key(shape, ordered, size)
+    if key in _LANDED:
+        kept = [ordered[i] for i in _LANDED[key]]
+        best = _chamfer(kept, size) if kept else shape
+        _LANDED.move_to_end(key)
+    else:
+        take(ordered)
+        if key is not None:
+            _LANDED[key] = tuple(i for e in kept for i, o in enumerate(ordered) if o is e)
+        if len(_LANDED) > LANDED_LIMIT:
+            _LANDED.popitem(last=False)
     log = LOG.get()
     if log is not None:
         # Identity, not equality: two distinct edges can compare equal in build123d.

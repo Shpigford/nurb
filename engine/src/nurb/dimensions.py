@@ -115,7 +115,7 @@ def face_controls(path, params, planes):
                 return []
     if not _call(box, "Box"):
         return []
-    controls = []
+    verified = {}
     for axis, extent in enumerate(box.args):
         length = direct(extent)
         shift = position.args[axis] if position else None
@@ -136,7 +136,7 @@ def face_controls(path, params, planes):
             length, travel = width - 2 * values[param], -1
         else:
             continue
-        if length is None or length <= 0 or sum(isinstance(n, ast.Name) and n.id == param for n in ast.walk(result)) != 1:
+        if length is None or length <= 0:
             continue
         pair = []
         for side in (-1, 1):
@@ -146,5 +146,12 @@ def face_controls(path, params, planes):
                 pair.append(dict(**matches[0], param=param, travel=1 if travel == 1 else travel * side,
                                  position=travel == 1))
         if len(pair) == 2:
-            controls.extend(pair)
-    return controls
+            verified.setdefault(param, []).append(pair)
+    # A tray's wall is the same number on two axes. Every use of it has to be one of these,
+    # or it moves something here has not been looked at.
+    return [
+        control for param, pairs in verified.items()
+        if (outer or len(pairs) == 1)
+        and sum(isinstance(n, ast.Name) and n.id == param for n in ast.walk(result)) == len(pairs)
+        for pair in pairs for control in pair
+    ]

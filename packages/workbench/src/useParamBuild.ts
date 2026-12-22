@@ -5,10 +5,13 @@ import { buildWithParams } from "./api"
 type Edit = { partId: string; values: Params; revision?: string | null }
 
 /** Aborting a fetch doesn't stop the kernel. Give it one job at a time and keep
- * just the newest edit while it works. A release can bypass the settling timer. */
+ * just the newest edit while it works. A size being dragged waits until it is let go;
+ * anything else settles for `wait` first. */
 export function useParamBuild() {
   const [building, setBuilding] = useState(false)
   const [buildError, setBuildError] = useState<string | null>(null)
+  const [holding, setHolding] = useState(false)
+  const held = useRef(false)
   const current = useRef<AbortController | null>(null)
   const queued = useRef<Edit | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -19,17 +22,20 @@ export function useParamBuild() {
     queued.current = null
     if (timer.current !== null) clearTimeout(timer.current)
     timer.current = null
+    // What was being held belongs to what was cancelled. A pointer still down just builds as it moves.
+    held.current = false
+    setHolding(false)
   }, [])
   useEffect(() => cancelDrag, [cancelDrag])
 
   const flush = useCallback(async () => {
     if (timer.current !== null) clearTimeout(timer.current)
     timer.current = null
-    if (current.current || !queued.current) return
+    if (held.current || current.current || !queued.current) return
     const controller = new AbortController()
     current.current = controller
     setBuilding(true)
-    while (queued.current && timer.current === null) {
+    while (queued.current && timer.current === null && !held.current) {
       const { partId, values, revision } = queued.current
       queued.current = null
       try {
@@ -42,18 +48,29 @@ export function useParamBuild() {
       }
     }
     current.current = null
-    if (!queued.current) setBuilding(false)
+    if (!queued.current || held.current) setBuilding(false)
   }, [])
 
   const sendParams = useCallback((partId: string, values: Params, wait = 0, revision?: string | null) => {
     queued.current = { partId, values, revision }
     if (timer.current !== null) clearTimeout(timer.current)
+    timer.current = null
+    if (held.current) return
     if (wait) timer.current = setTimeout(flush, wait)
     else void flush()
   }, [flush])
 
+  /** Take hold of a size, or let go of it and build. `asBuilt` says a drag ended back where the shape already is. */
+  const hold = useCallback((on: boolean, asBuilt?: (values: Params) => boolean) => {
+    held.current = on
+    setHolding(on)
+    if (on) return
+    if (!current.current && queued.current && asBuilt?.(queued.current.values)) queued.current = null
+    void flush()
+  }, [flush])
+
   return {
-    building, setBuilding, buildError, setBuildError, sendParams, cancelDrag, flush,
+    building, setBuilding, buildError, setBuildError, sendParams, cancelDrag, hold, holding,
     pending: () => !!(current.current || queued.current),
   }
 }

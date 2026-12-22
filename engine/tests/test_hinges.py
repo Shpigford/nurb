@@ -53,6 +53,7 @@ def test_identical_knuckles_share_their_sweep_within_one_hinge(monkeypatch):
         return offset(outline, gap)
 
     monkeypatch.setattr(hinges, "offset", record)
+    hinges._ROOMS.clear()
     add_hinge(*plates(), Axis((0, 0, 5), (1, 0, 0)), 40, 10, 5)
     assert len(offsets) == 2  # one clearance profile per swing direction
 
@@ -171,3 +172,58 @@ def test_the_diameter_a_pin_refusal_names_builds(rod, diameter):
         add_hinge(fixed, moving, Axis((0, 0, 4), (1, 0, 0)), 40, diameter, 3, kind="pin", rod=rod)
     named = float(str(refused.value).split("make the hinge ")[1].split("mm")[0])
     add_hinge(*plates(thickness=named / 2 - 0.5), Axis((0, 0, named / 2), (1, 0, 0)), 40, named, 3, kind="pin", rod=rod)
+
+
+def lid_and_base(thickness=3.0, height=5.0, back=0.0, **over):
+    """Two plates with a hinge. Thick plates under a high axis hold it on a leaning support,
+    longer the further `back` they stand."""
+    fixed, moving = plates(thickness=thickness)
+    return add_hinge(Pos(0, -back, 0) * fixed, Pos(0, back, 0) * moving, Axis((0, 0, height), (1, 0, 0)), 40, over.pop("diameter", 10), 5, **over)
+
+
+def test_a_stored_hinge_builds_the_same_part_as_a_fresh_one():
+    from nurb import hinges
+
+    def judged():
+        whole = print_in_place(*lid_and_base())
+        # The kernel's own sums end a few bits apart from one run to the next.
+        glb = builder.glb_with_mesh(whole, 0.1, up=(0, 0, 1))[0]
+        return round(whole.volume, 6), len(whole.edges()), glb, [f.said for f in checks.run(whole)]
+
+    hinges._ROOMS.clear()
+    fresh = judged()
+    swept = len(hinges._ROOMS)
+    assert judged() == fresh
+    assert len(hinges._ROOMS) == swept  # and the second one swept nothing
+
+
+def test_hinges_that_differ_never_share_a_clearance():
+    from nurb import hinges
+
+    variants = [
+        dict(),
+        dict(height=6.0),
+        dict(thickness=12, height=14),
+        dict(thickness=12, height=14, back=0.5),  # the same circle at the same height, on a longer support
+        dict(diameter=9),
+        dict(gap=0.4),
+        dict(through=(0, 120)),
+    ]
+    hinges._ROOMS.clear()
+    stored = []
+    for i, asked in enumerate(variants, 1):
+        stored.append([b.volume for b in lid_and_base(**asked)])
+        assert len(hinges._ROOMS) == 2 * i, asked  # one sweep per side, and never another hinge's
+    for asked, volumes in zip(variants, stored):
+        hinges._ROOMS.clear()
+        assert [b.volume for b in lid_and_base(**asked)] == pytest.approx(volumes, abs=1e-9)
+
+
+def test_the_hinge_store_is_bounded(monkeypatch):
+    from nurb import hinges
+
+    monkeypatch.setattr(hinges, "ROOM_LIMIT", 2)
+    hinges._ROOMS.clear()
+    for height in (5.0, 5.5, 6.0):
+        lid_and_base(height=height)
+    assert len(hinges._ROOMS) == 2
