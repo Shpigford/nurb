@@ -370,6 +370,7 @@ The trial scripts are not in the repo.
 - What a part holds is cut open too, but not hatched, because a scan is often not a closed shape.
 - See-through belongs to one part and is off again after a restart. It is a way to look, not a setting.
 - A view is kept in the part's own mm: a spot, a direction and how many mm the picture spans. It means the same in any window.
+- The how-to for saved views is part of the feature-labels guide. A guide of its own needs a line on nurb.app/can-do, and that would announce the feature before a release has it.
 - An agent cannot change or remove a view the person saved.
 - Views are rows in a table of their own, like labels. As a list on the part, the newer computer's copy wiped the other's.
 
@@ -548,7 +549,7 @@ Phase 4: `engine/src/nurb/` `engine_run.py`, `materialize.py`, `hinges.py`, `pol
 
 Phase 5: `packages/ui/src/` `viewer/ViewerIsland.tsx`, `viewer/scene.ts`, `viewer/outline.ts`, `layout/ParamRail.tsx`, `ChatPanel.tsx`, `Stage.tsx`, `StageWorking.tsx`, `panels/ParamsPanel.tsx`, `ExportMenu.tsx`, `PanelStrip.tsx`, `Icon.tsx`, `tokens.css`; `packages/workbench/src/` `PartView.tsx`, `StageTools.tsx`, `PieceMenu.tsx`, `MotionBar.tsx`, `AssemblyStrip.tsx`, `History.tsx`, `App.tsx`; `desktop/src/` `App.tsx`, `Chat.tsx`, `Library.tsx`; the text styles, renamed in most other screens.
 
-Phase 6: `packages/ui/src/viewer/` `light.ts`, `section.ts`, `views.ts`, `CutHandle.tsx`, `scene.ts`, `ViewerIsland.tsx`, `ViewCube.tsx`, `sketch.ts`, `sizeChange.ts`, `holeRims.ts`; `packages/workbench/src/` `StageTools.tsx`, `PartView.tsx`, `api.ts`; `engine/src/nurb/` `builder.py`, `db.py`, `mcp_server.py`, `serve.py`, `tools.json`, `topics/saved-views.md`; `desktop/src-tauri/src/phone/chat.rs`, `functions/s/[id]/index.js`.
+Phase 6: `packages/ui/src/viewer/` `light.ts`, `section.ts`, `views.ts`, `CutHandle.tsx`, `scene.ts`, `ViewerIsland.tsx`, `ViewCube.tsx`, `sketch.ts`, `sizeChange.ts`, `holeRims.ts`; `packages/workbench/src/` `StageTools.tsx`, `PartView.tsx`, `api.ts`; `engine/src/nurb/` `builder.py`, `db.py`, `mcp_server.py`, `serve.py`, `tools.json`, `topics/feature-labels.md`; `desktop/src-tauri/src/phone/chat.rs`, `functions/s/[id]/index.js`.
 
 ## Architectural Decisions
 - A stored build is keyed by contents, and by nurb's own source, so an update never shows what the last version built.

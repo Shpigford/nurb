@@ -97,7 +97,8 @@ def test_a_library_that_rebuilt_on_a_new_kernel_is_counted_once(tmp_path, capfd)
         # As a library from before the kernel changed has it.
         conn.execute("DROP TABLE kernel_rebuild")
         conn.execute("DROP TABLE unfinished_checks")
-        conn.execute(f"PRAGMA user_version = {len(db.MIGRATIONS) - 2}")
+        conn.execute("DROP TABLE views")
+        conn.execute(f"PRAGMA user_version = {len(db.MIGRATIONS) - 3}")
         conn.commit()
     finally:
         conn.close()

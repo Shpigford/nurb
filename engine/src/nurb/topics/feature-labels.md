@@ -1,5 +1,5 @@
 functions:
-covers: following a hole, flat face or slot through edits, checking hole size, count and spacing, and resizing holes and flats on the part
+covers: following a hole, flat face or slot through edits, checking hole size, count and spacing, resizing holes and flats on the part, and saving a camera view of a detail
 
 ## Follow a feature
 
@@ -34,3 +34,13 @@ Translate the person's words into math in the part function and a separate accep
 - “Keep a 5 mm gap” means `fixed_gap` with target 5 for the clear distance between two parallel hole rims or between a hole rim and a side face, hole first. Ask which surfaces if unclear. Use mm and the agreed tolerance for each relationship.
 
 For “keep the width fixed”, set `locked: true` on the matching numeric dimension and on the physical extent predicate. Measured and standard sizes already protect matching parameters. A parameter alone cannot prove the outside size. Read get_project for this part before changing the brief. Keep fixed sizes intact. On a conflict, explain the numbers and ask which rule may change. Never drop a check to get a passing build. Only after the person changes a rule, amend by predicate id or retire it with remove_criteria, then change the formula if needed. To unlock a user-fixed parameter, amend its dimension with locked false. A measurement needs an actual correction. Rebuild and read the new evidence.
+
+## Save a view
+
+A saved view is a name in the camera menu beside the part. Choosing it moves the camera there. Save one when the part has a detail the person has to look at closely and would not find by turning the part: a latch, a hinge, a cable exit, the hook that takes the load. A plain part needs none.
+
+Call `save_view` after a build passes, with the detail's middle as `at`, in the part's own coordinates. `from` is the way from that spot to the camera. Walk outward from the detail along it and check that no wall stands in the way. For a detail in the front wall, look from the front: a negative y. `across` is how many mm the picture spans, about two to three times the detail's size.
+
+You can keep three views on a part. Saving under a name you used before moves that view, so save again after an edit that moves the detail. Delete a view with `delete_view` when its detail is gone. A view the person saved is theirs: you cannot move or delete it.
+
+Say the view's name in your answer, so the person knows it is there.
