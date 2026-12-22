@@ -334,10 +334,10 @@ export default function Settings({
 
   return (
     <Stage
+      dragRegion
       header={
         <FloatingHeader
-          // Windows has no title bar of its own, so the header is where the window drags.
-          dragRegion={drawsWindowControls}
+          dragRegion
           end={drawsWindowControls ? <WindowControls /> : undefined}
           cells={
             <>

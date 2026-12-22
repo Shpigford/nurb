@@ -74,6 +74,7 @@ export default function ProjectPanel({
 
   return (
     <Stage
+      dragRegion
       header={
         <FloatingHeader
           dragRegion
