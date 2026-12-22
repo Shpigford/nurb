@@ -2406,7 +2406,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             values = _values(conn, part, sent.get("values"))
             trials.cancel(part["id"])
             try:
-                run_id, result = engine_run.run_build(conn, part["id"], overrides=values or None)
+                run_id, result = engine_run.run_build(conn, part["id"], overrides=values or None, attempt=sent.get("attempt"))
             except engine_run.Unwanted as moved_on:
                 raise _Refused(409, str(moved_on)) from None
             # Moving a guide invalidates a card for its old position. Slider
@@ -2427,7 +2427,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
     async def part_params_call_off(request):
         """A newer size is waiting, so stop checking the one before it. Touches no store."""
-        return JSONResponse({"called_off": engine_run.call_off(request.path_params["part_id"])})
+        return JSONResponse({"called_off": engine_run.call_off((await body_of(request)).get("attempt"))})
 
     async def part_variant_save(request):
         """Save the slider values under a name on the part, or replace that variant's."""

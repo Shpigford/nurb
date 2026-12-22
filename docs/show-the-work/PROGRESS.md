@@ -1,6 +1,6 @@
 # Show the Work Progress
 
-## Status: Phase 6 - Completed. Next: Phase 7
+## Status: Phase 7 - Completed. Next: the Try it checkpoint, then Phase 8
 
 ## Quick Reference
 - Research: `docs/show-the-work/RESEARCH.md`
@@ -399,17 +399,52 @@ The trial scripts are not in the repo.
 ---
 
 ### Phase 7: Motion and measuring
-**Status:** Not Started
-**Verified:** No
+**Status:** Completed
+**Verified:** Yes
 
 #### Tasks Completed
-- (none yet)
+- [x] `add_hinge` remembers its axis, travel and where its knuckles are. `print_in_place` finds whose knuckles they are from the geometry, because a body loses its attributes to the next cut. `motion.swing` checks the whole travel and makes the track.
+- [x] A handle on what moves: curved arrows on a hinge, straight ones on a slide, with the angle or distance beside it. It follows the piece's own path. No tool has to be on first.
+- [x] Where pieces meet is marked on the path, on the slider and on the part. An overlap that is shallow, short and clear again after is a `catch`. Anything else is a jam, and the handle stops there. In an assembly, only a snap made with `snap_arm` or `snap_ring` counts as a catch.
+- [x] Measure takes the face, edge, corner or hole under the pointer and lights it before the click. A hole or a post says its diameter at once. Two of anything give the smallest gap, and two round ones their centers.
+- [x] The ruler button in the Section, Pull apart and Move bars measures with the part like that. A gap between pieces that are not where they were built says so.
+- [x] The print card shows the size at the current position and the room needed to move.
+- [x] A click on a face lights it and every one like it, and puts a chip in the chat box. The chip goes with the next message.
+- [x] A newer size calls off the motion check of the one before.
+- [x] The choices card no longer cuts off the ring round a custom color.
 
 #### Evidence
-- (none yet)
+| Measure | Result |
+|---|---|
+| Battery box, whole swing | 266 positions checked in 0.31 s, in a build of 1.3 s |
+| Its latch | found without being told: 0.67 mm deep at about 178.6 degrees. The design asks for 0.6 plus a little for the lid's arc |
+| Its room | 110.2 x 166 x 93.5 mm, within 0.2 mm of the exact solids turned every 2 degrees |
+| Page's gap against the kernel's own distance | 120 random pairs of faces on three parts, 0.0023 mm off at worst |
+| Gearbox, second quick drag | waits 0.03 s, was 4.76 s |
+
+- In the app, on scratch data: [swinging](screenshots/phase-7-swing.jpg), [a picked cradle](screenshots/phase-7-pick.jpg), [cut, swung and measured at 1200 x 640 in dark](screenshots/phase-7-section-dark.jpg), [a real ChatGPT turn](screenshots/phase-7-turn.jpg). In a browser on the same build, with a real mouse: [the blocked hatch and pieces pulled apart](screenshots/phase-7-marks.jpg).
+- The turn was "Make these 0.5 mm wider" with a cradle picked. The answer began "I’ll widen all 16 grooves by 0.5 mm", and it did.
+- Pulled apart, the drawer set still says 34 x 44 x 20 mm.
+
+#### Design
+- References: [Krea](https://mobbin.com/screens/1afb1366-7b6c-4538-8d3e-ced25ade4b66) for handles that stand on the object itself, and [Hootsuite](https://mobbin.com/screens/f328bc16-c6ad-44ab-b8f7-8af798e40521) for context as a chip inside the chat box. Mobbin has nothing close to a hinge handle on a 3D part.
+- Paper, nurb product design, page "81 · Show the work, phase 7: motion and measuring" ([mockup](screenshots/phase-7-mock.jpg)). The mockup is why Measure is an icon in the other bars: the section bar has no room for a word.
 
 #### Decisions Made
-- (none yet)
+- The handle only goes to positions that were checked. Nothing between them is shown.
+- A step moves the far edge 1 mm, so a latch's bump cannot be stepped over.
+- A jam in a print-in-place part is a warning, not a failure. `through` is 180 degrees by default and many parts never need all of it, so a failure would turn working parts red after an update.
+- Nurb says how deep a latch overlaps, and says that how hard it pushes is not worked out.
+- Faces come from the model on the page. The kernel gives each face corners of its own, so triangles that share a corner share a face, and no call to the engine is needed.
+- A gap to a curve says "about" when the flat pieces it is drawn with could be off by more than 0.02 mm.
+- A picked feature replaces the one before it. One alone is never sent as a message.
+- A cut stays where it stands while a lid swings through it.
+
+#### Known gaps
+- A print-in-place part built before this phase shows no motion until it is built again. Any size change does that.
+- A living hinge bends and does not turn, so it has no motion. It still offers "Test the hinge".
+- The swing is checked between the printed bodies. What the part is shown with, such as the batteries, is not in it.
+- In an assembly a click opens the piece menu, so its features are picked on the part's own page.
 
 #### Blockers
 - (none)
@@ -499,6 +534,14 @@ The trial scripts are not in the repo.
 
 ## Session Log
 
+### 2026-12-22, Phase 7
+- Built and verified Phase 7.
+- For Phase 8: `playback.seek(track, frame)` moves a piece, `track.marks` says where it meets something, and `setSection` and `look()` do the cut and the camera. `h.chosen` with `drawPicks` lights any list of features.
+- For Phase 8: `usePlayback` forgets the position when neither Move nor Section is on, so an agent's `show` needs a way to hold one.
+- For Phase 9: `track.room` is the space a part needs to open, and `track.sizes` its size at each position.
+- For Phase 10: `featureAt` in `viewer/measure.ts` names the face, edge or hole under a click, with its mesh and triangles. An edge there is the kernel's own edge. Match it to the engine by its points.
+- For Phase 11: the overlap a latch pushes past is in `marks`, with its depth. The force is not.
+
 ### 2026-12-22, Phase 6
 - Built and verified Phase 6.
 - For Phase 7: `SectionCut` in `viewer/section.ts` owns the plane, and `h.cut.on` says whether a cut is up. Ghosts, caps and stencil writers follow each mesh's own matrix, so a posed hinge is cut where it stands. `CutHandle.tsx` is a drag handle on the model that places itself from `handle()`, and a hinge handle can work the same way.
@@ -568,6 +611,8 @@ Phase 5: `packages/ui/src/` `viewer/ViewerIsland.tsx`, `viewer/scene.ts`, `viewe
 
 Phase 6: `packages/ui/src/viewer/` `light.ts`, `section.ts`, `views.ts`, `CutHandle.tsx`, `scene.ts`, `ViewerIsland.tsx`, `ViewCube.tsx`, `sketch.ts`, `sizeChange.ts`, `holeRims.ts`; `packages/workbench/src/` `StageTools.tsx`, `PartView.tsx`, `api.ts`; `engine/src/nurb/` `builder.py`, `db.py`, `mcp_server.py`, `serve.py`, `tools.json`, `topics/feature-labels.md`; `desktop/src-tauri/src/phone/chat.rs`, `functions/s/[id]/index.js`.
 
+Phase 7: `engine/src/nurb/` `motion.py`, `inplace.py`, `hinges.py`, `assembly.py`, `checks.py`, `builder.py`, `engine_run.py`, `serve.py`, `topics/hinges.md`, `topics/assemblies.md`; `packages/ui/src/` `viewer/measure.ts`, `viewer/MotionHandle.tsx`, `viewer/assemblyMotion.ts`, `viewer/ViewerIsland.tsx`, `viewer/scene.ts`, `panels/ParamsPanel.tsx`; `packages/workbench/src/` `PartView.tsx`, `MotionBar.tsx`, `StageTools.tsx`, `spot.ts`, `useParamBuild.ts`, `api.ts`; `desktop/src/` `App.tsx`, `Chat.tsx`.
+
 ## Architectural Decisions
 - A stored build is keyed by contents, and by nurb's own source, so an update never shows what the last version built.
 - A run has its id before it is built. The early shape and the finished build have one address, so the page loads the geometry once.
@@ -576,6 +621,8 @@ Phase 6: `packages/ui/src/viewer/` `light.ts`, `section.ts`, `views.ts`, `CutHan
 - A timeout saves and says so. Only a real failure refuses.
 
 ## Lessons Learned
+- **Rebuild `packages/ui/dist` after every merge.** Git merges the built file as text without a conflict, and the app opened to a blank window. The build of the app does not rebuild it.
+- **A box that reads "every corner" also reads the outline's.** three.js draws thick lines from a small template, and its corners counted as the part's. A test with exact numbers found it.
 - **Read the pixel, not the picture.** The first light looked good and was 0.08 off the green swatch. A script that compared rendered pixels with the chosen color settled it in one run.
 - **A see-through thing takes the color behind it.** Sage batteries over orange came out brown until both sides of them were drawn.
 - **Tell an agent when it connects, not only in the tool.** A clear tool description was not enough for it to save a view.

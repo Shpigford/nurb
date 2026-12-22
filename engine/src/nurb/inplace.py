@@ -84,6 +84,8 @@ def _hinges(solids, made):
         out.append(dict(
             origin=tuple(link["origin"]), axis=tuple(link["axis"]), reach=link["reach"],
             through=(min(0.0, float(lo)), max(0.0, float(hi))), moving=sorted(swings),
+            # Held by no hinge, a captive peg or a chain: it can go along with either side.
+            loose=sorted(set(range(len(solids))) - {e for k in links for e in (k["fixed"], k["moving"])}),
         ))
     return out
 
@@ -128,7 +130,7 @@ def checked_bodies(shape, check):
             yield i, finding
 
 
-def findings(shape, ctx):
+def findings(shape, ctx, meshes=None):
     """The gap between every pair of bodies, and every body on the bed."""
     from build123d import Vector
 
@@ -153,7 +155,7 @@ def findings(shape, ctx):
                     where=tuple(round(v, 2) for v in body.center()),
                 )
             )
-    meshes = _Meshes()
+    meshes = meshes or _Meshes()
     # Mesh the underlying solids: each wrapper is unique even when all
     # the links in a chain share the same geometry.
     placed = {}

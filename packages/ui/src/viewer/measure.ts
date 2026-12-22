@@ -44,7 +44,7 @@ export interface Measurement {
 }
 
 /** A face with more triangles than this is a scan or a sculpted surface: one spot on it says more than all of it. */
-const MOST = 20_000
+const MOST = 5_000
 const SAME = 1e4 // positions a tenth of a micron apart are one corner
 
 interface Faces {

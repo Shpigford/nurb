@@ -1074,15 +1074,16 @@ class _EngineWorker:
         self.scratch = scratch
         self.connection = None
         self.process = None
-        # Which part's trial size is on the worker, and the ticket that names that run.
+        # Which attempt at a size is on the worker, and the ticket that names that run.
         self.trying = (None, 0)
         self.talking = threading.Lock()
 
-    def call_off(self, part_id):
-        """Tell the worker that the size it is checking for this part is no longer wanted."""
+    def call_off(self, attempt):
+        """Tell the worker that the size it is checking is no longer wanted. A late call about
+        a size that is over finds another attempt here, or none, and changes nothing."""
         with self.talking:
-            part, ticket = self.trying
-            if part != part_id:
+            running, ticket = self.trying
+            if not attempt or running != attempt:
                 return False
             with contextlib.suppress(OSError):
                 self.connection.send({"call_off": ticket})
@@ -1117,7 +1118,7 @@ class _EngineWorker:
         # connection. OS restrictions on part code are reported by sandbox.capabilities.
         revision_id = request.pop("revision_id", None)
         on_shape = request.pop("on_shape", None)
-        trying = request.pop("trying", None)
+        attempt = request.pop("attempt", None)
         if request.get("database_path") is not None:
             try:
                 request["scratch_root"] = str(
@@ -1134,7 +1135,7 @@ class _EngineWorker:
             self._start()
         try:
             with self.talking:
-                self.trying = (trying, self.trying[1] + 1)
+                self.trying = (attempt, self.trying[1] + 1)
                 self.connection.send({**request, "ticket": self.trying[1]})
             deadline = time.monotonic() + timeout
             while True:
@@ -1279,10 +1280,10 @@ def _on_worker(request, timeout):
         return _WORKER.run(request, timeout)
 
 
-def call_off(part_id):
-    """A newer size of this part is waiting, so stop checking the one before it. Its shape is
-    already on the page; only the checks are dropped. A build of the part as saved goes on."""
-    return _WORKER.call_off(part_id)
+def call_off(attempt):
+    """A newer size is waiting, so stop checking the one before it. Its shape is already on
+    the page; only the checks are dropped. A share, a download or a saved build goes on."""
+    return _WORKER.call_off(attempt)
 
 
 def trial_build(root, name, values, measure, deadline, cancelled, *, check_mates=False, comparison=False):
@@ -1572,7 +1573,7 @@ def export_part(conn, part_id, fmt, overrides=None, profile=None, timeout=BUILD_
     )
 
 
-def _build_project(database_path, project_id, part_name, overrides, profile, timeout, revision_id=None, measure=False, on_shape=None, trying=None):
+def _build_project(database_path, project_id, part_name, overrides, profile, timeout, revision_id=None, measure=False, on_shape=None, attempt=None):
     request = {
         "op": "build",
         "scratch_root": None,
@@ -1589,7 +1590,7 @@ def _build_project(database_path, project_id, part_name, overrides, profile, tim
         "tolerance": 0.1,
         "early": on_shape is not None,
         "on_shape": on_shape,
-        "trying": trying,
+        "attempt": attempt,
     }
     return _on_worker(request, timeout)
 
@@ -1621,8 +1622,12 @@ def run_build(
     profile=None,
     timeout=BUILD_TIMEOUT_SECONDS,
     deadline=None,
+    attempt=None,
 ):
     """Build a part and record the attempt. Returns (run_id, result).
+
+    `attempt` names a size somebody is trying, for `call_off` to drop its checks by. Only a
+    caller that catches `Unwanted` gives one.
 
     Two callers reach for the same revision whenever a request writes one: the request
     builds it, and the background builder wakes on that same change event and finds a
@@ -1653,7 +1658,7 @@ def run_build(
                 ).fetchone()
                 if done is not None:
                     return gate.run_id, _result_of(done)
-            run_id, result = _build_and_record(conn, row, overrides, profile, timeout, deadline, plan, inputs)
+            run_id, result = _build_and_record(conn, row, overrides, profile, timeout, deadline, plan, inputs, attempt)
             gate.run_id, gate.overrides = run_id, overrides or {}
             return run_id, result
     finally:
@@ -1756,7 +1761,7 @@ def _stored(conn, revision_id, key):
     ).fetchone()
 
 
-def _build_and_record(conn, row, overrides, profile, timeout, deadline, plan, inputs):
+def _build_and_record(conn, row, overrides, profile, timeout, deadline, plan, inputs, attempt=None):
     started = db.now()
     run_id = db.new_id()
     tracked = [] if overrides else [r for r in db.labels_of(conn, row["id"]) if r["role"]]
@@ -1788,11 +1793,13 @@ def _build_and_record(conn, row, overrides, profile, timeout, deadline, plan, in
                 row["current_revision_id"],
                 measure=bool(plan and "revision" in plan),
                 on_shape=announce,
-                trying=row["id"] if overrides else None,
+                attempt=attempt,
             )
             if result.get("unwanted"):
                 kept = True
-                threading.Timer(LINGER, _drop, (run_id, row["project_id"])).start()
+                timer = threading.Timer(LINGER, _drop, (run_id, row["project_id"]))
+                timer.daemon = True  # it must not hold up a serve that is closing
+                timer.start()
                 raise Unwanted(UNWANTED)
             # The store was free while this built. Whatever moved in it may have reached the build.
             whole = result["glb_bytes"] is not None and not any(f["rule"] == "check" for f in result["findings"])

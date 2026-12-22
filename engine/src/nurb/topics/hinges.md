@@ -29,4 +29,4 @@ Anything that swings gets its hinge from `add_hinge(fixed, moving, axis, length,
 - `pushes past 0.67 mm at 179 deg` is a bump that overlaps for a few millimeters and is clear again. It is right for a latch and a fault anywhere else, and geometry cannot tell which, so check that the point it names is your latch. Draw the latch with `snap_arm` or `snap_ring` where it fits, because those are also checked for strain. The overlap is measured, but how hard the lid pushes, or whether it stays shut when dropped, is not worked out: never say it will.
 - `passing through 110 x 166 x 93.5 mm` is the room it needs around it, the last number its height off the bed. Say it when the part has to open under a shelf or in a drawer.
 
-Move no body between `add_hinge` and `print_in_place`: a hinge that is not where it was drawn shows no motion.
+Move no body between `add_hinge` and `print_in_place`: a hinge that is not where it was drawn shows no motion. Put lettering on a body before `print_in_place` too, because `add_text` on its result drops the motion.

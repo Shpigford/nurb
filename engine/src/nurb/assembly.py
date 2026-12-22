@@ -719,12 +719,13 @@ def _graze_finding(g, solids, names, unit, pose):
     )
 
 
-def _hits(moved, others, snaps=None):
+def _hits(moved, others, snaps=None, axis=None):
     """The overlap volume and where it is, or (0, None).
 
     A snap overlaps its catch on the way past, on purpose. With `snaps`, a list, an overlap
-    on a snap either of them carries is added there and is not a hit."""
-    from .motion import CATCH, snap_spots
+    on a snap either of them carries is added there and is not a hit. Its depth is measured about
+    `axis`, so it is the same whichever way the hinge points."""
+    from .motion import CATCH, snap_spots, thinnest
 
     worst, where = 0.0, None
     clicks = snap_spots([moved, *others]) if snaps is not None else []
@@ -754,9 +755,10 @@ def _hits(moved, others, snaps=None):
                     f"({vol:.0f}mm3) -- that solid is likely degenerate"
                 )
             for piece in common.solids() if clicks else [common]:
-                size, spot = piece.bounding_box().size, piece.bounding_box().center()
-                if any(on(tuple(spot)) for on in clicks) and min(size) <= CATCH:
-                    snaps.append(dict(depth=round(min(size), 2), where=[round(v, 2) for v in spot]))
+                spot = piece.bounding_box().center()
+                deep = thinnest([tuple(v) for v in piece.vertices()], axis and (tuple(axis.position), tuple(axis.direction))) if clicks else 0
+                if any(on(tuple(spot)) for on in clicks) and deep <= CATCH:
+                    snaps.append(dict(depth=round(deep, 2), where=[round(v, 2) for v in spot]))
                 elif piece.volume > max(_EPS, worst):
                     worst, where = piece.volume, (*spot, label)
     return worst, where
@@ -770,6 +772,14 @@ def _clicked(marks, at, snaps):
             marks.append(dict(kind="catch", snap=True, at=at, **snap))
         elif snap["depth"] > same["depth"]:
             same.update(at=at, **snap)
+
+
+def _rewind(marks, walk, at, clear, free, snaps):
+    """Where to look for the start of an overlap that never cleared: behind the snap it was taken for."""
+    if snaps is not None or not marks or free == clear:
+        return clear, walk
+    marks[:] = [m for m in marks if abs(m["at"] - at) <= abs(free - at) or (m["at"] - at) * (clear - at) < 0]
+    return free, [row for row in walk if abs(row[0] - at) <= abs(free - at)]
 
 
 def _limit(h, others, direction, stop=None, near=None, marks=None):
@@ -788,18 +798,22 @@ def _limit(h, others, direction, stop=None, near=None, marks=None):
     if span < 1e-9:
         return end, None, walk, None
     clear, hit, contact = h.at, None, None
+    free = h.at  # the last pose where nothing overlapped, a snap included
     steps = int(span // h.step) + 1
     for i in range(1, steps + 1):
         if stop and stop():
             raise Interrupted
         t = h.at + direction * min(i * h.step, span)
         moved = h.solid.rotate(h.axis, t - h.at)
-        snaps = [] if marks is not None else None
-        vol, where = _hits(moved, others, snaps)
+        # A snap is excused on its way past. One still overlapping where the travel ends is a jam.
+        snaps = [] if marks is not None and i < steps and t != end else None
+        vol, where = _hits(moved, others, snaps, h.axis)
         if vol:
             hit, contact = t, where
+            clear, walk = _rewind(marks, walk, h.at, clear, free, snaps)
             break
         clear = t
+        free = free if snaps else t
         if snaps:
             _clicked(marks, t, snaps)
         if near:
@@ -811,7 +825,7 @@ def _limit(h, others, direction, stop=None, near=None, marks=None):
             raise Interrupted
         mid = (hit + clear) / 2
         moved = h.solid.rotate(h.axis, mid - h.at)
-        vol, where = _hits(moved, others, [] if marks is not None else None)
+        vol, where = _hits(moved, others, snaps, h.axis)
         if vol:
             hit, contact = mid, where
         else:
@@ -848,7 +862,7 @@ def sweep(scene, stop=None):
             if h.step > 0 and (h.hi - h.lo) / h.step <= 4096:
                 scene.tracks.append(hinge_track(index, h, scene=scene, meshes=meshes))
             continue
-        vol, where = _hits(h.solid, others, [])
+        vol, where = _hits(h.solid, others)
         if vol:
             found.append(
                 Finding(
@@ -1048,19 +1062,22 @@ def _drive_limit(d, pairs, meshes, direction, stop, near=None, marks=None):
     span = abs(end - d.at)
     walk = []
     clear, hit, contact = d.at, None, None
+    free = d.at
     steps = int(span // d.step) + (0 if span % d.step < 1e-9 else 1)
     for i in range(1, steps + 1):
         if stop and stop():
             raise Interrupted
         t = d.at + direction * min(i * d.step, span)
         solids = d.repose(t)
-        snaps = []
+        snaps = [] if marks is not None and i < steps else None
         found = _drive_hits(solids, pairs, meshes, snaps)
         if found:
             hit, contact = t, found
+            clear, walk = _rewind(marks, walk, d.at, clear, free, snaps)
             break
         clear = t
-        if marks is not None:
+        free = free if snaps else t
+        if snaps:
             _clicked(marks, t, snaps)
         if near:
             walk.append((t, near(solids)))
@@ -1071,7 +1088,7 @@ def _drive_limit(d, pairs, meshes, direction, stop, near=None, marks=None):
         if stop and stop():
             raise Interrupted
         mid = (hit + clear) / 2
-        found = _drive_hits(d.repose(mid), pairs, meshes, [])
+        found = _drive_hits(d.repose(mid), pairs, meshes, snaps)
         if found:
             hit, contact = mid, found
         else:
@@ -1116,7 +1133,7 @@ def _drive_findings(d, stop, walk, hits, marks):
     ]
     if not pairs:
         return []
-    found = _drive_hits(d.rest, pairs, meshes, [])
+    found = _drive_hits(d.rest, pairs, meshes)
     if found:
         _, where, a, b = found
         hits.append(d.at)

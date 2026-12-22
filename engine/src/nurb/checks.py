@@ -264,11 +264,14 @@ def _run(shape, ctx=None, only=None, stop=None, *, triangles=None):
         from .inplace import checked_bodies
         from .inplace import findings as in_place
 
-        found = in_place(shape, ctx) if not only or "in_place" in only else []
+        from .assembly import _Meshes
+
+        meshes = _Meshes()  # one set for both checks, because a dense body takes seconds to mesh
+        found = in_place(shape, ctx, meshes) if not only or "in_place" in only else []
         if not only or "motion" in only:
             from .motion import swing
 
-            shape._nurb_tracks = swing(shape, stop)
+            shape._nurb_tracks = swing(shape, stop, meshes)
             found.extend(jams(shape._nurb_tracks))
         # All bodies share the bed and the same pause schedule.
         whole = ("build_volume", "object", "sealed_cavity")

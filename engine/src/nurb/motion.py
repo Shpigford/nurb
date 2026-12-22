@@ -60,28 +60,43 @@ def _box(points):
 
 def _room(track, moving, still, origin, axis):
     """Add the size at each position, and the room the whole travel passes through."""
-    points = np.concatenate([_corners(m) for m in moving])
-    rest = [_box(_corners(m)) for m in still]
+    # A shape that does not close has no mesh to measure, and is left out.
+    points = np.concatenate([_corners(m) for m in moving if not m.is_empty()] or [np.zeros((1, 3))])
+    rest = [_box(_corners(m)) for m in still if not m.is_empty()]
     at, positions = track["at"], track["positions"]
     track["sizes"] = [_span(_box(_turned(points, origin, axis, t - at)), *rest) for t in positions]
     track["room"] = _span(_swept(points, origin, axis, positions[0] - at, positions[-1] - at), *rest)
     return track
 
 
-def overlap(a, b, skip=()):
+def thinnest(points, about=None):
+    """The thinnest side of these points. `about` is a hinge's (position, direction): the sides then
+    run along it, out from it and round it, so the answer is the same whichever way the hinge points."""
+    points = np.asarray(points, dtype=float)
+    if about is not None:
+        axis = np.asarray(about[1], dtype=float)
+        out = (points.max(0) + points.min(0)) / 2 - np.asarray(about[0], dtype=float)
+        out -= axis * (out @ axis)
+        if np.linalg.norm(out) > 1e-6:
+            out /= np.linalg.norm(out)
+            points = points @ np.column_stack([axis, out, np.cross(axis, out)])
+    return float(np.ptp(points, axis=0).min())
+
+
+def overlap(a, b, about=None):
     """How deep two meshes run into each other and where, or None when they only touch.
 
     Each place they meet is measured alone, by its thinnest side: two latches at the ends of
-    a lid are two shallow bumps and not one wide one. `skip` says which places do not count."""
+    a lid are two shallow bumps and not one wide one."""
     common = a ^ b
     if common.volume() <= _MESH_EPS:
         return None
     found = []
     for piece in common.decompose():
-        box = np.reshape(piece.bounding_box(), (2, 3))
-        where = box.mean(0)
-        if piece.volume() > _MESH_EPS and not any(near(where) for near in skip):
-            found.append((float((box[1] - box[0]).min()), [round(float(v), 2) for v in where]))
+        if piece.volume() > _MESH_EPS:
+            where = np.reshape(piece.bounding_box(), (2, 3)).mean(0)
+            points = np.asarray(piece.to_mesh().vert_properties)[:, :3]
+            found.append((thinnest(points, about), [round(float(v), 2) for v in where]))
     depth, where = max(found, default=(0, None))
     return (depth, where) if depth > KISS else None
 
@@ -138,11 +153,13 @@ def _walk(meet, end, step, stop, short=math.inf):
     return rows, marks
 
 
-def swing(shape, stop=None):
+def swing(shape, stop=None, to_mesh=None):
     """The tracks of a print-in-place part's hinges, each checked over its whole travel.
 
     `add_hinge` keeps its own knuckles clear, so what this finds is the rest of the two
-    bodies: a lid's corner on a wall, a latch pushing past its catch."""
+    bodies: a lid's corner on a wall, a latch pushing past its catch. A body no hinge holds is
+    left out, because nobody can say which side it goes with. `to_mesh` is a `_Meshes` that
+    has seen these bodies already."""
     import manifold3d
 
     from build123d import Plane, Vector
@@ -152,8 +169,11 @@ def swing(shape, stop=None):
     joints = getattr(shape, "_nurb_hinges", None) or []
     if not joints:
         return []
-    solids, to_mesh = shape.solids(), _Meshes()
-    meshes = [to_mesh(s) for s in solids]
+    solids, to_mesh, meshes = shape.solids(), to_mesh or _Meshes(), []
+    for solid in solids:
+        if stop and stop():
+            raise Interrupted
+        meshes.append(to_mesh(solid))
     place = _matrix(shape)
     snaps = [np.array(tuple(Plane(at).from_local_coords(Vector(*spec["mark"])))) for spec, at in placed_snaps(shape)]
     tracks = []
@@ -162,7 +182,7 @@ def swing(shape, stop=None):
         axis = place[:3, :3] @ np.asarray(joint["axis"], dtype=float)
         lo, hi = joint["through"]
         moving = [meshes[i] for i in joint["moving"]]
-        still = [m for i, m in enumerate(meshes) if i not in joint["moving"]]
+        still = [m for i, m in enumerate(meshes) if i not in joint["moving"] and i not in joint["loose"]]
         one, other = (manifold3d.Manifold.batch_boolean(side, manifold3d.OpType.Add) for side in (moving, still))
 
         def turned(mesh, t):
@@ -170,7 +190,7 @@ def swing(shape, stop=None):
             return mesh.transform(np.column_stack([(points[1:] - points[0]).T, points[0]]))
 
         def meet(t):
-            return overlap(turned(one, t), other)
+            return overlap(turned(one, t), other, (origin, axis))
 
         points = _corners(one)
         off = points - origin
@@ -199,7 +219,7 @@ def swing(shape, stop=None):
         tracks.append(_room(dict(
             name="hinge" if len(joints) == 1 else f"hinge_{n}", at=0.0, positions=positions, states=[states[t] for t in positions],
             bodies=joint["moving"], pieces=[], origin=[round(float(v), 4) for v in origin], axis=[round(float(v), 6) for v in axis],
-            through=[lo, hi], marks=marks,
+            through=[lo, hi], marks=marks, **({"loose": len(joint["loose"])} if joint["loose"] else {}),
         ), moving, still, origin, axis))
     return tracks
 
@@ -212,6 +232,8 @@ def said(track):
     unit = " deg" if "axis" in track else ""
     x, y, z = track["room"]
     lines = [f"  motion  {track['name']} checked from {lo:g} to {hi:g}{unit}, passing through {x:.1f} x {y:.1f} x {z:.1f} mm"]
+    if track.get("loose"):
+        lines.append(f"      {track['loose']} loose {'body' if track['loose'] == 1 else 'bodies'} left out: no hinge says which side they go with")
     for mark in track.get("marks", []):
         where = ", ".join(f"{v:.1f}" for v in mark["where"])
         lines.append(
@@ -318,11 +340,12 @@ def drive_track(scene, d, walk, hits, marks=()):
     if not pieces:
         return None
     meshes, moved = _Meshes(), dict(zip(pieces, matrices))
-    corners = [_corners(meshes(s)) for s in placed]
+    # A shape that does not close has no mesh to measure, and is left out.
+    corners = {i: _corners(mesh) for i, mesh in enumerate(map(meshes, placed)) if not mesh.is_empty()}
     boxes = []
     for n in range(len(track["positions"])):
         frame = [_box(p @ np.reshape(moved[i][n], (3, 4))[:, :3].T + np.reshape(moved[i][n], (3, 4))[:, 3]) if i in moved else _box(p)
-                 for i, p in enumerate(corners)]
+                 for i, p in corners.items()]
         boxes.append((np.min([lo for lo, _ in frame], 0), np.max([hi for _, hi in frame], 0)))
     return dict(track, name=d.param, pieces=pieces, matrices=matrices, through=[d.lo, d.hi],
                 sizes=[_span(b) for b in boxes], room=_span(*boxes))

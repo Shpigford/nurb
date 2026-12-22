@@ -14,7 +14,7 @@ export function useParamBuild() {
   const held = useRef(false)
   const current = useRef<AbortController | null>(null)
   const queued = useRef<Edit | null>(null)
-  const sent = useRef<string | null>(null)
+  const sent = useRef<{ partId: string; attempt: string } | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const cancelDrag = useCallback(() => {
@@ -35,7 +35,8 @@ export function useParamBuild() {
     if (held.current || !queued.current) return
     if (current.current) {
       // The shape at the last size is up and its checks can take seconds. Nobody waits for those now.
-      if (queued.current.partId === sent.current) void callOffParams(sent.current).catch(() => {})
+      const { partId, attempt } = sent.current!
+      if (queued.current.partId === partId) void callOffParams(partId, attempt).catch(() => {})
       return
     }
     const controller = new AbortController()
@@ -44,9 +45,10 @@ export function useParamBuild() {
     while (queued.current && timer.current === null && !held.current) {
       const { partId, values, revision } = queued.current
       queued.current = null
-      sent.current = partId
+      const attempt = crypto.randomUUID()
+      sent.current = { partId, attempt }
       try {
-        const { build } = await buildWithParams(partId, values, controller.signal, revision)
+        const { build } = await buildWithParams(partId, values, controller.signal, revision, attempt)
         if (controller.signal.aborted) return
         if (!queued.current) setBuildError(build.status === "error" ? build.error : null)
       } catch (failure) {

@@ -1560,6 +1560,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       scene.background = new Color(stageColors().stage)
       if (h.plateSize) syncPlate(h, h.plateSize)
       if (h.sketch) tintSketch(h.sketch)
+      drawTrail(h, h.previewing || latest.current.trail ? latest.current.playback : undefined, latest.current.trail)
       studio.tint()
       h.render()
     })

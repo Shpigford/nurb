@@ -7,6 +7,8 @@ export type MotionTrack = {
     states: ("clear" | "joint" | "near" | "touch" | "contact" | "catch" | "overlap")[];
     /** The bodies of a print-in-place part that move, in place of an assembly's `pieces`. */
     bodies?: number[];
+    /** How many bodies no hinge holds, which the check left out. */
+    loose?: number;
     /** The travel it was drawn for, which a jam can cut short. */
     through?: [number, number];
     /** Where pieces meet: a `catch` is pushed past, a `jam` stops it. */

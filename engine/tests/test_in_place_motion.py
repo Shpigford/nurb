@@ -156,27 +156,27 @@ def test_a_newer_size_calls_off_the_motion_check_of_the_one_before(tmp_path, mon
     (tmp_path / "scratch").mkdir()
     shapes, done = [], {}
 
-    def request(turn, trying="p"):
+    def request(turn, attempt):
         return {"op": "build", "scratch_root": str(tmp_path), "part_name": "slow", "overrides": {"turn": turn},
-                "early": True, "on_shape": shapes.append, "trying": trying}
+                "early": True, "on_shape": shapes.append, "attempt": attempt}
 
     try:
-        first = threading.Thread(target=lambda: done.update(a=worker.run(request(1.0), 100)))
+        first = threading.Thread(target=lambda: done.update(a=worker.run(request(1.0, "one"), 100)))
         first.start()
         while not shapes and first.is_alive():
             time.sleep(0.02)
         assert shapes and first.is_alive(), done
-        assert not worker.call_off("another part")
+        assert not worker.call_off("another")
         since = time.monotonic()
-        assert worker.call_off("p")
+        assert worker.call_off("one")
         first.join(20)
         assert time.monotonic() - since < 3
         assert done["a"]["unwanted"] and done["a"]["glb_bytes"] is None
-        assert not worker.call_off("p")  # nothing is running
+        assert not worker.call_off("one")  # nothing is running
         # A call that lands late is about a build that is over, never about the next one.
         worker.connection.send({"call_off": worker.trying[1]})
         (tmp_path / "parts/slow.py").write_text((tmp_path / "parts/slow.py").read_text().replace("0.05", "30"))
-        after = worker.run(request(2.0), 100)
+        after = worker.run(request(2.0, "two"), 100)
         assert after["glb_bytes"] and not after.get("unwanted") and after["stats"]["_motion"]
     finally:
         worker._stop()
@@ -198,5 +198,55 @@ def test_a_declared_snap_in_an_assembly_clicks_and_a_bare_bump_still_jams(tmp_pa
         assert not result["error"], result["error"]
         track, = result["stats"]["_motion"]
         kinds[name] = ([m["kind"] for m in track["marks"]], [f["severity"] for f in result["findings"] if f["rule"] == "motion"], track["states"])
+        if name == "clip":
+            # Built, or left, with the hook buried in the block: a snap only passes, it never rests there.
+            stuck = _build_in_process(tmp_path, "slide", overrides={"travel": 6.5})
+            assert [f["severity"] for f in stuck["findings"] if f["rule"] == "motion"] == ["fail"]
+            slide = tmp_path / "parts/slide.py"
+            slide.write_text(slide.read_text().replace("(0, 12)", "(0, 7)"))
+            short = _build_in_process(tmp_path, "slide")
+            assert [f["severity"] for f in short["findings"] if f["rule"] == "motion"] == ["fail"]
+            track, = short["stats"]["_motion"]
+            assert [m["kind"] for m in track["marks"]] == ["jam"] and track["states"][-1] == "overlap"
+            assert track["marks"][0]["at"] == pytest.approx(5.19, abs=0.1)
     assert kinds["clip"][0] == ["catch"] and "fail" not in kinds["clip"][1] and "catch" in kinds["clip"][2]
     assert kinds["bump"][0] == ["jam"] and "fail" in kinds["bump"][1]
+
+
+@pytest.mark.parametrize("turn", [30, 45])
+def test_a_latch_is_as_deep_whichever_way_the_hinge_points(battery_box, turn):
+    """The same box turned on the bed says the same thing about its latch."""
+    shape, track = battery_box
+    turned = Rot(0, 0, turn) * shape
+    turned._nurb_hinges = shape._nurb_hinges
+    again, = motion.swing(turned)
+    (was,), (now,) = track["marks"], again["marks"]
+    assert now["kind"] == "catch"
+    assert now["depth"] == pytest.approx(was["depth"], abs=0.03) and now["at"] == pytest.approx(was["at"], abs=0.3)
+
+
+def test_a_loose_body_is_left_out_and_said_so():
+    fixed, moving = leaves()
+    peg = Pos(0, 20, 6) * Box(4, 4, 4, align=BASE) + Pos(0, 20, 0) * Box(2, 2, 6, align=BASE)
+    moving -= Pos(0, 20, -1) * Box(3, 3, 8, align=BASE)
+    track, = motion.swing(print_in_place(*hinged(fixed, moving), peg))
+    assert track["loose"] == 1 and not track["marks"]
+    assert "1 loose body left out" in "\n".join(motion.said(track))
+
+
+def test_an_open_shape_beside_a_hinge_does_not_cost_the_other_checks(tmp_path):
+    (tmp_path / "parts").mkdir()
+    (tmp_path / "parts/rig.py").write_text(
+        "from nurb import *\nfrom build123d import Shell\n\n@assembly\ndef rig(swing=0.0):\n"
+        "    cup = Shell(Pos(60, 0, 0) * Box(10, 10, 10).faces().sort_by(Axis.Z)[:-1])\n"
+        "    return Box(20, 20, 4), hinge(Pos(0, 21, 0) * Box(20, 20, 4), Axis((0, 10.5, 2), (1, 0, 0)), (0, 90), at=swing), cup\n")
+    result = _build_in_process(tmp_path, "rig")
+    assert not [f for f in result["findings"] if f["rule"] == "check"], result["findings"]
+    assert result["stats"]["_motion"][0]["room"][2] > 20
+
+
+def test_only_a_size_being_tried_can_be_called_off():
+    """A share or a download at the same size gives no attempt, so nothing can name it."""
+    worker = engine_run._EngineWorker()
+    worker.trying = (None, 3)
+    assert not worker.call_off(None) and not worker.call_off("late")
