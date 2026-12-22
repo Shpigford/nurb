@@ -254,7 +254,7 @@ The user chose design A on 2026-12-22, with size tags hidden until the sizes are
 - [x] A small card shows only the real choices: counts, options, on and off, words, colors and anything tagged `Main`.
 - [x] The rest is behind one row, such as "10 sizes", as number boxes. A part with no choices shows only a small sizes button.
 - [x] Choices come from what the part declares. `_x` and `_y` counts share a row. A whole-number width, height, depth or wall is a size.
-- [x] Size tags show only while the sizes are open. Clicking a hole or face with its own size shows that one.
+- [x] Size tags and their drag handles show only while the sizes are open. Hovering, clicking or selecting something on the model never brings one up.
 - [x] Unsaved changes show with the sizes closed.
 
 ---
@@ -317,7 +317,7 @@ Motion works for assemblies only, and measuring is between two loose points.
 - [ ] Measure snaps to faces, edges and holes. A hole gives its diameter. Two faces give the smallest gap.
 - [ ] Keep measuring available while the part is cut or pulled apart. Say so when a distance crosses moved pieces.
 - [ ] Show the size of an assembly at its current position, and the room it needs to swing through.
-- [ ] Selecting a feature shows a number box beside the click for each size that drives it, and highlights every matching feature. It works with the sizes closed. Sizes start closed, so this is the main way to one dimension.
+- [ ] Selecting a feature gives the chat its context, so the person can say what to change, and highlights every matching feature. No size control appears on the model.
 
 ### Success Criteria
 - The battery box shows a hinge handle.
@@ -330,7 +330,8 @@ Motion works for assemblies only, and measuring is between two loose points.
 - Pulling an assembly apart does not change its stated size.
 - A hinged box states the height it needs to open.
 - That height is within 0.2 mm of a check over the full swing.
-- Clicking a battery cradle shows the battery diameter size beside it.
+- Clicking a battery cradle puts it in the chat box as context for the next message.
+- Clicking a battery cradle shows no size control on the model.
 
 ### Files Likely Affected
 `engine/src/nurb/hinges.py`, `inplace.py`, `motion.py`, `features.py`, `dimensions.py`, `probe.py`, `serve.py`, `packages/ui/src/viewer/assemblyMotion.ts`, `ViewerIsland.tsx`, `holeRims.ts`, `packages/workbench/src/MotionBar.tsx`, `PartView.tsx`, `spot.ts`

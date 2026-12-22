@@ -99,7 +99,6 @@ export interface ViewerAnchor {
 export interface ViewerSize {
   key: string
   axis: "x" | "y" | "z"
-  feature?: FeatureControl
   node: ReactNode
 }
 
@@ -952,29 +951,6 @@ function offPanels(covers: Cover[], x: number, y: number, w: number, h: number):
   return [x, y]
 }
 
-function featureSpot(mesh: Object3D, feature: FeatureControl, view: PerspectiveCamera, w: number, h: number) {
-  const project = (point: Vector3) => mesh.localToWorld(point).project(view)
-  const center = new Vector3(...feature.center)
-  const at = project(center.clone())
-  if (at.z > 1) return null
-  // A diameter can run along either in-plane axis. Prefer the less foreshortened one.
-  const bore = "diameter" in feature
-  const axes = bore ? [0, 1, 2].filter((i) => i !== feature.axis) : [feature.axis]
-  const directions = axes.map((axis) => {
-    const end = project(center.clone().add(new Vector3().setComponent(axis, bore ? 1 : feature.travel)))
-    const dx = (end.x - at.x) * w / 2
-    const dy = (at.y - end.y) * h / 2
-    const length = Math.hypot(dx, dy)
-    const scale = (bore && dx < 0 ? -length : length) || 1
-    return { dir: [dx / scale, dy / scale], pxPerMm: length }
-  })
-  const best = directions.sort((a, b) => b.pxPerMm - a.pxPerMm)[0]
-  // End-on, leave the field available but disable dragging.
-  if (best.pxPerMm < 0.1) best.pxPerMm = 0
-  const gap = bore ? feature.diameter * best.pxPerMm / 2 : 0
-  return { ...best, edge: [(1 + at.x) * w / 2, (1 - at.y) * h / 2 - gap], out: [0, -1] }
-}
-
 /**
  * Where a size tag stands on screen, and which way a drag grows it. Of the four edges of
  * the box along `axis`, a flat size takes the bottom edge nearest the camera and the up
@@ -1102,7 +1078,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
   labelsRef.current = labels
   const anchors = props.anchors ?? []
   const sizes = props.sizes ?? []
-  const anchorKey = [...anchors.map((a) => `${a.key}@${a.point.join(",")}`), ...sizes.map((s) => `${s.key}@${s.axis}:${s.feature?.center}`)].join("|")
+  const anchorKey = [...anchors.map((a) => `${a.key}@${a.point.join(",")}`), ...sizes.map((s) => `${s.key}@${s.axis}`)].join("|")
 
   // Position the editor before its name field takes focus, including when
   // the feature choice arrives and changes the height of the form.
@@ -1285,10 +1261,9 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         if (!el) continue
         // Mid-change a tag stands on the edge it is moving, not the one it left.
         const spot = !mesh || !h.localBox || h.explode ? null
-          : size.feature ? featureSpot(mesh, size.feature, view, h.lastW, h.lastH)
           : sizeSpot(mesh, h.changeBox ?? h.localBox, size.axis, view, h.lastW, h.lastH)
         // An edge zoomed out of sight takes its tag along; one near the side keeps its tag whole.
-        if (!spot || (!size.feature && (spot.edge[0] < 0 || spot.edge[0] > h.lastW || spot.edge[1] < 0 || spot.edge[1] > h.lastH))) {
+        if (!spot || spot.edge[0] < 0 || spot.edge[0] > h.lastW || spot.edge[1] < 0 || spot.edge[1] > h.lastH) {
           el.style.visibility = "hidden"
           continue
         }

@@ -39,7 +39,6 @@ import {
   words,
   type BuildStats,
   type CameraState,
-  type FeatureControl,
   type ExportFormat,
   type ExportStatus,
   type MeasurePoints,
@@ -591,7 +590,6 @@ export default function PartView({
   // fire only when the build happened while the user was watching: opening a part
   // that was already built is not news.
   const wasBuilding = useRef(false)
-  const resizing = useRef(false)
   useEffect(() => {
     if (building) wasBuilding.current = true
     if (!wasBuilding.current || building || checking) return
@@ -604,7 +602,7 @@ export default function PartView({
     cue("ready")
     // Leave a deliberately composed view alone, especially an exact face view. A size that
     // moved is compared with where it was, so the view holds still for that too.
-    if (!camera && !resizing.current && !moved.current) setSettleKey((n) => n + 1)
+    if (!camera && !moved.current) setSettleKey((n) => n + 1)
     if (claimFirstBuild()) setPurge(true)
   }, [building, checking, verdict])
   const hasSlice = Boolean(build?.slice)
@@ -1221,41 +1219,20 @@ export default function PartView({
   const owner = holes?.length ? `${part?.id}:${runId}` : null
   const [size, setSize] = useState<{ owner: string | null; focus?: string; hover?: string; reveal?: { param: string } }>({ owner })
   if (size.owner !== owner) setSize({ owner })
-  // Faces stay clickable with size handles off: a click still opens that one feature's tag.
   const faces = !ready
     ? undefined : stats?.face_controls?.filter((f) => draggable.some((p) => p.name === f.param))
-  const scope = JSON.stringify([part?.id, part?.revision_id])
-  const [selection, select] = useState<{ scope: string; feature: FeatureControl; held?: boolean } | null>(null)
-  const selected = selection?.scope === scope ? selection.feature : null
-  resizing.current = !!selected
-  // Keep the captured button alive while previews replace the mesh. Once released,
-  // only the same measured feature can bring its handle back.
-  const match = selected && ("diameter" in selected
-    ? stats?.hole_controls?.find((h) => h.editable && h.param === selected.param && h.axis === selected.axis &&
-        h.center.every((v, i) => Math.abs(v - selected.center[i]) < 0.001))
-    : stats?.face_controls?.find((f) => f.param === selected.param && f.axis === selected.axis && f.sign === selected.sign))
-  const feature = selection?.held ? selected : !build?.stale && build?.status === "ok" ? match : null
-  if (selection && (!selected || viewing || picking || apart || !draggable.some((p) => p.name === selected.param))) select(null)
 
   const sizes = useMemo<ViewerSize[]>(() => {
-    if (viewing || picking || apart || ((!sizesOpen || sizesHidden) && !feature)) return []
-    const param = feature && draggable.find((p) => p.name === feature.param)
-    const handles = param && feature
-      ? [{ param, axis: (["x", "y", "z"] as const)[feature.axis] }]
-      : sizeHandles(draggable, matched?.values ?? {}, matched?.box)
-    return handles.map(({ param, axis }) => ({
-      key: feature ? `feature:${scope}:${param.name}` : `size:${param.name}`,
+    // Only with the sizes open, which the person asked for. Nothing on the model brings one up.
+    if (viewing || picking || apart || !sizesOpen || sizesHidden) return []
+    return sizeHandles(draggable, matched?.values ?? {}, matched?.box).map(({ param, axis }) => ({
+      key: `size:${param.name}`,
       axis,
-      feature: feature ?? undefined,
       node: (
         <SizeTag
           param={param}
           value={(values[param.name] ?? param.default) as number}
-          feature={feature ? ("position" in feature && feature.position ? "position" : "size") : undefined}
-          onDrag={(held) => {
-            if (feature) select({ scope, feature, held })
-            onHold(held)
-          }}
+          onDrag={onHold}
           onValue={(v) => {
             const next = { ...values, [param.name]: v }
             if (v === param.default) delete next[param.name]
@@ -1264,7 +1241,7 @@ export default function PartView({
         />
       ),
     }))
-  }, [draggable, matched, feature, scope, sizesOpen, sizesHidden, viewing, picking, apart, values, onParamsChange, onHold])
+  }, [draggable, matched, sizesOpen, sizesHidden, viewing, picking, apart, values, onParamsChange, onHold])
 
   // While a size is held and until its shape lands, the stage draws where it is going.
   const changing = (holding || rebuilding) && !!glbUrl && !viewing && !picking && !apart
@@ -1652,14 +1629,12 @@ export default function PartView({
             gridfinity={!!shownBuild?.stats?.gridfinity}
             // A problem picked in the rail still shows its marker while the rest are hidden.
             findings={visibleFindings}
-            holes={holes}
+            // With the sizes open, a hole or a face on the part leads to its number box.
+            holes={sizesOpen ? holes : undefined}
             activeSize={size.hover ?? size.focus}
-            faces={faces}
+            faces={sizesOpen ? faces : undefined}
             onFeature={(feature) => {
-              select(feature && (!("diameter" in feature) || feature.editable) ? { scope, feature } : null)
               if (feature) setSize({ owner, focus: feature.param, reveal: { param: feature.param } })
-              // Its size is only in the panel, so the panel opens to show it.
-              if (feature && "diameter" in feature && !feature.editable) setSizesOpen(true)
             }}
             instantSwap={!viewing && !!part && Object.keys(part.overrides ?? {}).length > 0}
             highlight={markersHidden && highlight != null ? 0 : highlight}

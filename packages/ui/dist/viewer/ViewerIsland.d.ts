@@ -35,7 +35,6 @@ export interface ViewerAnchor {
 export interface ViewerSize {
     key: string;
     axis: "x" | "y" | "z";
-    feature?: FeatureControl;
     node: ReactNode;
 }
 export interface ViewerIslandProps {

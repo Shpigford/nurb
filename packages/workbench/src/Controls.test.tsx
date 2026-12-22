@@ -993,25 +993,7 @@ it("reveals the grouped control and links it to the current holes without a buil
   expect(sent("/params")).toHaveLength(0)
 })
 
-it("shows the size handles until they are turned off, and a clicked hole's tag either way", async () => {
-  state = withPart({
-    params: [{ name: "width", kind: "float", default: 80 }, { name: "bore", kind: "float", default: 6 }],
-    build: { ...base.build!, stats: { bbox: [80, 40, 10], hole_controls: [
-      { param: "bore", editable: true, center: [0, 0, 0], axis: 2, diameter: 6, depth: 4 },
-    ] } },
-  })
-  install()
-  render(<App />)
-  const viewer = await screen.findByTestId("viewer")
-  expect(screen.getByLabelText("width in mm")).toBeInTheDocument()
-  await userEvent.click(screen.getByRole("button", { name: /View/ }))
-  await userEvent.click(screen.getByRole("menuitemcheckbox", { name: "Size handles" }))
-  expect(screen.queryByLabelText("width in mm")).toBeNull()
-  fireEvent.click(viewer)
-  expect(screen.getByLabelText("bore in mm")).toBeInTheDocument()
-})
-
-it("keeps the size tags off a part whose sizes are closed, but for the hole that was clicked", async () => {
+it("shows size tags only while the sizes are open, and never from a click on the model", async () => {
   vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} })
   state = withPart({
     params: [{ name: "width", kind: "float", default: 80 }, { name: "bore", kind: "float", default: 6 }],
@@ -1022,12 +1004,21 @@ it("keeps the size tags off a part whose sizes are closed, but for the hole that
   install()
   render(<App />)
   const viewer = await screen.findByTestId("viewer")
-  expect(screen.queryByLabelText("width in mm")).toBeNull()
+  const tags = () => screen.queryAllByLabelText(/ in mm$/).map((tag) => tag.getAttribute("aria-label"))
   fireEvent.click(viewer)
-  expect(screen.getByLabelText("bore in mm")).toBeInTheDocument()
-  expect(screen.queryByLabelText("width in mm")).toBeNull()
-  // The tag edits it, so the sizes stay closed.
-  expect(screen.getByRole("button", { name: "2 sizes" })).toBeVisible()
+  expect(tags()).toEqual([])
+  await userEvent.click(screen.getByRole("button", { name: "2 sizes" }))
+  expect(tags()).toEqual(["width in mm"])
+  // A click on the hole leads to its number box, and leaves the tags as they were.
+  fireEvent.click(viewer)
+  expect(screen.getByLabelText("bore value")).toHaveFocus()
+  expect(tags()).toEqual(["width in mm"])
+  await userEvent.click(screen.getByRole("button", { name: /View/ }))
+  await userEvent.click(screen.getByRole("menuitemcheckbox", { name: "Size handles" }))
+  expect(tags()).toEqual([])
+  await userEvent.click(screen.getByRole("menuitemcheckbox", { name: "Size handles" }))
+  await userEvent.click(screen.getByRole("button", { name: "2 sizes" }))
+  expect(tags()).toEqual([])
 })
 
 it("previews a picked bore by keyboard and sends only the checked default on save", async () => {
@@ -1041,7 +1032,7 @@ it("previews a picked bore by keyboard and sends only the checked default on sav
     "POST /api/parts/part-lid/checked/apply": () => ({ written: ["bore"], skipped: [], revision: 2, build: base.build }) })
   render(<App />)
   fireEvent.click(await screen.findByTestId("viewer"))
-  const field = screen.getByLabelText("bore in mm")
+  const field = screen.getByLabelText("bore value")
   act(() => field.focus())
   fireEvent.keyDown(field, { key: "ArrowUp" })
   expect(field).toHaveFocus()

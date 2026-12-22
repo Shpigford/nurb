@@ -321,11 +321,12 @@ The trial scripts are not in the repo.
 - Number boxes have no stops, so a wall no longer marks whole lines for the nozzle, and a size no longer marks the project's measurements. Shared project settings and print copies keep their sliders.
 - A size's unit is mm unless its name says angle, ratio or similar.
 - The agent's guide says choices, sizes and number boxes. The build result's `sliders` is now `settings`.
-- Seen in the app: a Gridfinity bin, a ten-size part, a part with no choices, an assembly, a part with groups, changing and saving a choice, changing a size, a build that fails, a clicked hole with the sizes closed, an old revision, dark, and 1200 x 640. A reviewer with no context found nine problems. Eight are fixed, and the ninth is website wording that waits for a release.
+- Seen in the app: a Gridfinity bin, a ten-size part, a part with no choices, an assembly, a part with groups, changing and saving a choice, changing a size, a build that fails, a click on a hole, an old revision, dark, and 1200 x 640. A reviewer with no context found nine problems. Eight are fixed, and the ninth is website wording that waits for a release.
 - Different from the mockups: a part with only choices has a "More" row, for its notes and Suggest colors. The card has its own column, because over the stage it covered the corner of a wide part.
-- For Phase 7: `NumberRow` is only for shared settings now. `SizeRow` is the number box, and `SizeTag` is the one on the part.
+- The user then dropped the one exception, a tag on a clicked hole: "changing the width isn't something that I think a user's going to do that often", because the size is settled in the chat. Size tags and drag handles come only from opening the sizes. With them open, a click on a hole or a face goes to its number box in the card.
+- For Phase 7: a selected feature goes to the chat as context, and no size control appears on the model. `hole_controls` and `face_controls` in the build already say which setting drives a hole or a face, and `onFeature` on `ViewerIsland` reports the click. `SizeTag` is only for the sizes row.
 - For Phase 10: a new edit's size written as a float lands behind the sizes row by itself.
-- [The card](screenshots/chat-first-card.jpg), [ten sizes](screenshots/chat-first-closed.jpg), [opened](screenshots/chat-first-open.jpg), [no choices](screenshots/chat-first-none.jpg), [a clicked hole](screenshots/chat-first-hole.jpg), [smallest window, dark](screenshots/chat-first-small.jpg).
+- [The card](screenshots/chat-first-card.jpg), [ten sizes](screenshots/chat-first-closed.jpg), [opened](screenshots/chat-first-open.jpg), [no choices](screenshots/chat-first-none.jpg), [smallest window, dark](screenshots/chat-first-small.jpg).
 
 #### Known gaps
 - Hide and Show only this need a pointer. No key picks a piece.
