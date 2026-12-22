@@ -25,7 +25,7 @@ export function viewOf(name: string, part: Object3D, camera: PerspectiveCamera, 
 }
 
 /** Where the camera stands for a view, and what it looks at. */
-export function cameraOf(view: NamedView, part: Object3D, camera: PerspectiveCamera): { position: Vector3; target: Vector3 } {
+export function cameraOf(view: Omit<NamedView, "name"> & { name?: string }, part: Object3D, camera: PerspectiveCamera): { position: Vector3; target: Vector3 } {
   const at = new Vector3(...view.at)
   const from = new Vector3(...view.from).normalize()
   // Straight up or down has no heading, and this one keeps +X pointing right.

@@ -28,7 +28,7 @@ import urllib.parse
 import uuid
 
 from . import bambu, callouts, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, db, edit, engine_run, failures, family, fit_tests, labels, library_story, machines, materialize, mcp_server, nest, next_steps, og, plate, print_compare, reports, sandbox, share, shared, sketch, spec, sync, trials, turntable, variants, workshop
+from . import __version__, db, edit, engine_run, failures, family, fit_tests, labels, library_story, machines, materialize, mcp_server, nest, next_steps, og, plate, print_compare, reports, sandbox, share, shared, showing, sketch, spec, sync, trials, turntable, variants, workshop
 from .platform_support import migrate_windows_home, take_lock
 
 STATE = "serve.json"
@@ -1684,6 +1684,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
             for part_id in sketch.end_turn(turn, parts, unwritten if completed else ()):
                 if row := conn.execute("SELECT project_id FROM parts WHERE id = ?", (part_id,)).fetchone():
                     db.changed("sketch", part_id, row["project_id"])
+            # What the agent was pointing at goes too: at once when it broke off, or once it has been read.
+            db.changed("show_over" if completed else "show_stopped", turn, request.path_params["project_id"])
             return {"ok": True}
 
         return await acted(work)
@@ -4058,6 +4060,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
         event = {"kind": kind, "id": row_id, "project_id": project_id}
         if kind == "shape":
             event["shape"] = _early_shape(row_id)
+        if kind == "show":
+            event["show"] = showing.SENT.get(row_id)
         loop.call_soon_threadsafe(deliver, event)
 
     @contextlib.asynccontextmanager

@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render } from "@testing-library/react"
 import { ViewerIsland, crossfadeGroups } from "./ViewerIsland"
 import type { Finding } from "../types"
 import type { Sketch } from "./sketch"
-import { Box3, Frustum, Group, Matrix4, Mesh, MeshStandardMaterial, BoxGeometry, Vector3, type Object3D, type PerspectiveCamera } from "three"
+import { Box3, Frustum, Group, Matrix4, Mesh, MeshStandardMaterial, BoxGeometry, Vector3, type Object3D, type PerspectiveCamera, type Plane } from "three"
 import { duration } from "../motion/tokens"
 
 // jsdom has no WebGL and no GLTF, and its ResizeObserver does not exist at all. Those
@@ -167,7 +167,7 @@ type Holder = {
     position: { set: (x: number, y: number, z: number) => void; x: number; y: number; z: number }
   }
   controls: { dispatchEvent: (e: { type: string }) => void; target: { set: (x: number, y: number, z: number) => void }; update: () => boolean }
-  plane: { constant: number; normal: Vector3 }
+  plane: Plane
   cut: { attached: boolean; on: boolean; group: Group; handle: (camera: PerspectiveCamera, w: number, h: number) => { x: number; y: number; dir: [number, number]; perPx: number } | null }
   studio: { cast: (...at: unknown[]) => void }
   shade: boolean
@@ -1294,4 +1294,157 @@ it("reports a clicked face with the ones like it, and nothing for empty ground",
   expect(onSelect).toHaveBeenLastCalledWith(null)
   view.rerender(<ViewerIsland glbUrl="/box.glb" onSelect={onSelect} selected={null} />)
   expect(h.picks.children).toHaveLength(0)
+})
+
+const detail = { id: "s1", at: [5, 0, 0] as [number, number, number], from: [0, 1, 0.3] as [number, number, number], across: 30 }
+const arrived = () => act(async () => { await new Promise((r) => setTimeout(r, duration.arrive * 1000 + 60)) })
+
+it("follows to what is shown, and gives the person's own view back after", async () => {
+  const onCamera = vi.fn()
+  const onTurned = vi.fn()
+  const props = (follow: typeof detail | null) => ({ glbUrl: "/a.glb", follow, onCamera, onTurned })
+  const view = render(<ViewerIsland {...props(null)} />)
+  await settle()
+  const h = viewer(view.container)
+  act(() => {
+    h.camera.position.set(60, -50, 40)
+    h.controls.target.set(1, 2, 3)
+    h.controls.update()
+  })
+  const mine = matrix(h)
+  view.rerender(<ViewerIsland {...props(detail)} />)
+  await arrived()
+  expect(at(h.controls.target).x).toBeCloseTo(5)
+  expect(h.camera.position.y).toBeGreaterThan(20)
+  // Their view was told once as it was, and never the one they were taken to.
+  expect(onCamera.mock.calls.every(([said]) => Math.abs(said.position[0] - 60) < 1e-6)).toBe(true)
+  view.rerender(<ViewerIsland {...props({ ...detail, id: "s2", from: [1, 0, 0.3] })} />)
+  await arrived()
+  view.rerender(<ViewerIsland {...props(null)} />)
+  await arrived()
+  matrix(h).forEach((v, i) => expect(v).toBeCloseTo(mine[i], 5))
+  expect(onTurned).not.toHaveBeenCalled()
+})
+
+it("leaves the camera with a person who turns the part while following", async () => {
+  const onTurned = vi.fn()
+  const view = render(<ViewerIsland glbUrl="/a.glb" follow={null} onTurned={onTurned} />)
+  await settle()
+  const h = viewer(view.container)
+  view.rerender(<ViewerIsland glbUrl="/a.glb" follow={detail} onTurned={onTurned} />)
+  await arrived()
+  act(() => {
+    h.controls.dispatchEvent({ type: "start" })
+    h.camera.position.set(-60, -50, 40)
+    h.controls.update()
+    h.controls.dispatchEvent({ type: "end" })
+  })
+  expect(onTurned).toHaveBeenCalledTimes(1)
+  const theirs = matrix(h)
+  view.rerender(<ViewerIsland glbUrl="/a.glb" follow={null} onTurned={onTurned} />)
+  await arrived()
+  matrix(h).forEach((v, i) => expect(v).toBeCloseTo(theirs[i], 5))
+})
+
+it("never pulls the view out of a hand that is turning it", async () => {
+  const onTurned = vi.fn()
+  const view = render(<ViewerIsland glbUrl="/a.glb" follow={null} onTurned={onTurned} />)
+  await settle()
+  const h = viewer(view.container)
+  act(() => h.controls.dispatchEvent({ type: "start" }))
+  const held = matrix(h)
+  view.rerender(<ViewerIsland glbUrl="/a.glb" follow={detail} onTurned={onTurned} />)
+  await arrived()
+  expect(onTurned).toHaveBeenCalledTimes(1)
+  matrix(h).forEach((v, i) => expect(v).toBeCloseTo(held[i], 5))
+})
+
+it("jumps to what is shown when motion is turned down", async () => {
+  vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener() {}, removeEventListener() {} }))
+  const view = render(<ViewerIsland glbUrl="/a.glb" follow={null} />)
+  await settle()
+  const h = viewer(view.container)
+  view.rerender(<ViewerIsland glbUrl="/a.glb" follow={detail} />)
+  expect(at(h.controls.target).x).toBeCloseTo(5)
+  expect(h.camera.position.y).toBeGreaterThan(20)
+})
+
+it("cuts where somebody else says, then gives the person's own cut and pose back as they were", async () => {
+  const onSection = vi.fn()
+  const mine = { axis: "x" as const, t: 0.25 }
+  const hinge = (frame: number) => ({ track: swing, tracks: [swing], frame, seek: vi.fn() })
+  const view = render(<ViewerIsland glbUrl="/box.glb" section={mine} onSection={onSection} playback={hinge(9)} />)
+  await settle()
+  const h = viewer(view.container)
+  const [normal, constant] = [h.plane.normal.toArray(), h.plane.constant]
+  const lid = () => h.part!.children[1].matrix.toArray()
+  const stood = lid()
+  const shown = { axis: "x" as const, t: 0.5, mm: 10, away: -1 as const }
+  view.rerender(<ViewerIsland glbUrl="/box.glb" posedBy="s1" follow={{ ...detail, from: [-1, 0, 0.2] }} section={shown} playback={hinge(18)} />)
+  await arrived()
+  // 10 mm along the part's own x, which the bed has moved, with the low side taken away.
+  expect(h.plane.normal.x).toBe(1)
+  expect(h.plane.distanceToPoint((h.part as unknown as Group).localToWorld(new Vector3(10, 0, 0)))).toBeCloseTo(0)
+  view.rerender(<ViewerIsland glbUrl="/box.glb" section={mine} onSection={onSection} playback={hinge(9)} />)
+  await arrived()
+  expect(h.plane.normal.toArray()).toEqual(normal)
+  expect(h.plane.constant).toBeCloseTo(constant)
+  expect(lid()).toEqual(stood)
+  expect(onSection).not.toHaveBeenCalled()
+})
+
+it("poses a hinge that is shown while the pieces are pulled apart, and pulls them apart again after", async () => {
+  const slide = { name: "peg", pieces: [1], at: 0, positions: [0, 5], states: ["clear", "clear"], origin: [0, 0, 0], axis: [0, 0, 1] } as unknown as import("./assemblyMotion").MotionTrack
+  const view = render(<ViewerIsland glbUrl="/set.glb" explode={1} />)
+  await settle()
+  const h = viewer(view.container)
+  const before = matrix(h)
+  const peg = () => h.part!.children[1].matrix.toArray()
+  const apart = h.part!.children[1].position.toArray()
+  view.rerender(<ViewerIsland glbUrl="/set.glb" explode={0} posedBy="s1" follow={detail} playback={{ track: slide, tracks: [slide], frame: 1, seek: vi.fn() }} />)
+  await arrived()
+  expect(peg()).not.toEqual(new Matrix4().toArray())
+  view.rerender(<ViewerIsland glbUrl="/set.glb" explode={1} />)
+  await arrived()
+  expect(h.part!.children[1].position.toArray()).toEqual(apart)
+  matrix(h).forEach((v, i) => expect(v).toBeCloseTo(before[i], 5))
+})
+
+it("still knows the person's view when more is shown on the way back to it", async () => {
+  const view = render(<ViewerIsland glbUrl="/a.glb" follow={null} />)
+  await settle()
+  const h = viewer(view.container)
+  const mine = matrix(h)
+  view.rerender(<ViewerIsland glbUrl="/a.glb" follow={detail} />)
+  await arrived()
+  view.rerender(<ViewerIsland glbUrl="/a.glb" follow={null} />)
+  await act(async () => { await new Promise((r) => setTimeout(r, 100)) })
+  view.rerender(<ViewerIsland glbUrl="/a.glb" follow={{ ...detail, id: "s2" }} />)
+  await arrived()
+  view.rerender(<ViewerIsland glbUrl="/a.glb" follow={null} />)
+  await arrived()
+  matrix(h).forEach((v, i) => expect(v).toBeCloseTo(mine[i], 5))
+})
+
+it("leaves the camera under a hand that takes the hinge from what is shown", async () => {
+  const onTurned = vi.fn()
+  const seek = vi.fn()
+  const props = (follow: typeof detail | null) => ({ glbUrl: "/box.glb", follow, onTurned, playback: { track: swing, tracks: [swing], frame: 9, seek } })
+  const view = render(<ViewerIsland {...props(null)} />)
+  await settle()
+  laidOut(view)
+  const h = viewer(view.container)
+  view.rerender(<ViewerIsland {...props(detail)} />)
+  await arrived()
+  const handle = view.container.querySelector("[data-motion=hinge]") as HTMLElement
+  Object.defineProperty(handle, "offsetParent", { value: handle.parentElement })
+  handle.setPointerCapture = vi.fn()
+  pointer(handle, "pointerdown", ...onScreen(h, 20, 0, 54))
+  pointer(handle, "pointermove", ...onScreen(h, 20 + 44 * Math.SQRT1_2, 0, 10 + 44 * Math.SQRT1_2))
+  expect(seek).toHaveBeenCalled()
+  expect(onTurned).toHaveBeenCalledTimes(1)
+  const held = matrix(h)
+  view.rerender(<ViewerIsland {...props(null)} />)
+  await arrived()
+  matrix(h).forEach((v, i) => expect(v).toBeCloseTo(held[i], 5))
 })

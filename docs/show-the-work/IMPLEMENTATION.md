@@ -19,9 +19,9 @@ Stop hiding good designs, show a rough shape first, answer size changes at once,
 8. **The agent shows its checks.** It points, says and moves the view, and you can stop it.
 9. **One print view.** From finished part to slicer in one place.
 10. **Hand edits.** Round an edge or add a hole. Only if the trial after Phase 4 passes.
-11. **Try it.** Decided after Phase 7. Starts with Drop it, for boxes.
+11. **Try it.** Left out for now. The plan ends at Phase 10.
 
-Checkpoints: the hand edit trial after Phase 4, and the Try it decision after Phase 7.
+Checkpoints: the hand edit trial after Phase 4, and the Try it decision after Phase 7. Both are decided.
 
 ---
 
@@ -343,6 +343,8 @@ Workbench and desktop: build. Phones: skip for now, because their viewer has no 
 
 ## Checkpoint: is Try it still worth it?
 
+Decided on 2026-12-22: left out for now. The reasons are in the Phase 11 section. What follows is how to ask again, if people bring it up after a release.
+
 Ask this after Phase 7 has been in a release. Bring what people said about swinging the lid, seeing where it hits and the room it needs. If they ask for more, build Phase 11. If they don't, leave it.
 
 ---
@@ -356,12 +358,12 @@ While the agent checks its work, you see what it is looking at.
 Needs the section, motion and named views from Phases 6 and 7.
 
 ### Tasks
-- [ ] A `show` tool: a short sentence, plus a spot, a piece, a section position, a motion position or a camera view.
-- [ ] Play it on the stage with a labelled pointer and a smooth camera move.
-- [ ] "Following Claude" with Stop. Any drag by the person stops it for the turn.
-- [ ] Tell the agent to use it with its real checks, never as decoration.
-- [ ] Use the same tool to answer "where" and "how does it work" questions.
-- [ ] Put the view back where the person had it when the turn ends.
+- [x] A `show` tool: a short sentence, plus a spot, a piece, a section position, a motion position or a camera view.
+- [x] Play it on the stage with a labelled pointer and a smooth camera move.
+- [x] "Following Claude" with Stop. Any drag by the person stops it for the turn.
+- [x] Tell the agent to use it with its real checks, never as decoration.
+- [x] Use the same tool to answer "where" and "how does it work" questions.
+- [x] Put the view back where the person had it when the turn ends.
 
 ### Success Criteria
 - A real agent run on a hinged part shows at least one pointed check.
@@ -469,7 +471,14 @@ Sketching, pulling a side out, bevels and copying an edit to matching edges. Eac
 
 ---
 
-## Phase 11: Try it
+## Phase 11: Try it (left out for now)
+
+The user decided on 2026-12-22 to leave this phase out for now. The plan ends at Phase 10. The reasons:
+- Phase 7 already shows whether a lid closes, where it catches and the room it needs.
+- nurb can't honestly say whether a snap latch holds in a drop.
+- It adds a 13 MB physics engine.
+
+Revisit it only if people ask for it after a release, and consider a small latch and hinge test print first.
 
 ### Objective
 Drop a loaded box and see whether it stays shut.
@@ -514,6 +523,6 @@ Workbench and desktop: build. Phones: skip.
 ## Notes
 - Stress tests are left out for now. See Decisions Made in RESEARCH.md.
 - Phases 1 to 4 can ship on their own, one release each.
-- Phase 8 depends on 6 and 7. Phase 10 depends on 5, and goes ahead with limits after the trial. Phase 11 depends on 7. Every other phase can move.
+- Phase 8 depends on 6 and 7. Phase 10 depends on 5, and goes ahead with limits after the trial. Phase 11 is left out for now. Every other phase can move.
 - Every new tool also needs its line in `tools.json`, and its how-to in a topic file, not in `doctrine.md`. The one exception is the instruction to sketch first, because every part needs it.
 - Real agent runs cost usage. Use one or two per phase, and ask before more.
