@@ -28,7 +28,7 @@ import urllib.parse
 import uuid
 
 from . import bambu, callouts, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, db, edit, engine_run, failures, family, fit_tests, labels, library_story, machines, materialize, mcp_server, nest, next_steps, og, plate, print_compare, reports, sandbox, share, shared, spec, sync, trials, turntable, variants, workshop
+from . import __version__, db, edit, engine_run, failures, family, fit_tests, labels, library_story, machines, materialize, mcp_server, nest, next_steps, og, plate, print_compare, reports, sandbox, share, shared, sketch, spec, sync, trials, turntable, variants, workshop
 from .platform_support import migrate_windows_home, take_lock
 
 STATE = "serve.json"
@@ -999,6 +999,8 @@ def _part_entry(conn, project_id, part, grouping=({}, {})):
         "share": _share_of(conn, part["id"], run),
         # Saved before its size check finished. The background builder is on it.
         "checking_sizes": trials.owes(conn, part["id"]),
+        # The agent's rough shape, on the stage until a build takes its place.
+        "sketch": sketch.of(part["id"], shown["revision_id"] if (shown := _shown(conn, part, run)) else None),
     }
 
 
@@ -1645,6 +1647,25 @@ def _routes(conn, lock, server, token, pid, lent=None):
             title = word(sent, "title", "title must be what to call the part", db.NAME_LIMIT)
             part = word(sent, "part", "part must be the draft's name") or None
             return {"named": db.title_draft(conn, project_id, part, title)}
+
+        return await acted(work)
+
+    async def project_turn_ended(request):
+        """The desktop's agent stopped working here, so its sketches are no longer about to be."""
+        sent = await body_of(request)
+        turn = word(sent, "turn", "turn must name the message")
+        chat = word(sent, "chat_id", "chat_id must name the conversation")
+        completed = sent.get("completed") is True
+
+        def work(conn):
+            # A part on its own shares its project's one conversation, and a part in a
+            # project has a conversation under its own id.
+            parts = {chat} if chat else {row["id"] for row in db.parts_of(conn, request.path_params["project_id"])}
+            unwritten = [row["id"] for row in conn.execute("SELECT id FROM parts WHERE current_revision_id IS NULL")]
+            for part_id in sketch.end_turn(turn, parts, unwritten if completed else ()):
+                if row := conn.execute("SELECT project_id FROM parts WHERE id = ?", (part_id,)).fetchone():
+                    db.changed("sketch", part_id, row["project_id"])
+            return {"ok": True}
 
         return await acted(work)
 
@@ -3911,7 +3932,11 @@ def _routes(conn, lock, server, token, pid, lent=None):
         dark = request.query_params.get("theme") == "dark"
         key = f"{run_id}:dark" if dark else run_id
         png = THUMBNAILS.get(key)
-        if png is None:
+        if run_id.startswith("sketch-"):
+            png = await anyio.to_thread.run_sync(lambda: sketch.picture(run_id, dark))
+            if png is None:
+                return PlainTextResponse("no sketch", status_code=404)
+        elif png is None:
             glb = await query(lambda conn: _run_glb(conn, project_id, name, run_id))
             if glb is None:
                 return PlainTextResponse("no thumbnail", status_code=404)
@@ -4054,6 +4079,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/parts/{part_id}", endpoint=answering(changing_shares(part_delete)), methods=["DELETE"]),
         Route("/api/parts/{part_id}", endpoint=answering(part_rename), methods=["PATCH"]),
         Route("/api/library/messages", endpoint=library_messages),
+        Route("/api/projects/{project_id}/turn-ended", endpoint=answering(project_turn_ended), methods=["POST"]),
         Route("/api/projects/{project_id}/review", endpoint=answering(project_review), methods=["POST"]),
         Route("/api/projects/{project_id}/drawing", endpoint=answering(project_drawing), methods=["POST"]),
         Route("/api/projects/{project_id}/photo-readings", endpoint=answering(project_photo_readings), methods=["POST"]),

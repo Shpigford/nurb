@@ -8,6 +8,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -36,7 +37,10 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -86,7 +90,7 @@ fun PartScreen(ui: Ui) {
         // The stage runs 24dp under the sheet, so the sheet's rounded corners sit on the model's own background.
         Box(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxWidth().height(height * (1f - sheetShare) + 24.dp)) {
-                Stage(model, part?.glb, onViewer = { viewer = it })
+                Stage(model, part, onViewer = { viewer = it })
                 TopBar(ui, part, viewer, onBack = ::leave)
             }
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(sheetShare).clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
@@ -110,8 +114,14 @@ fun PartScreen(ui: Ui) {
 }
 
 @Composable
-private fun Stage(model: NurbModel, blob: String?, onViewer: (PartViewer) -> Unit) {
+private fun Stage(model: NurbModel, part: Part?, onViewer: (PartViewer) -> Unit) {
     val palette = LocalPalette.current
+    val blob = part?.glb
+    // With no shape yet, the part's picture is the agent's rough sketch.
+    val drawn = if (blob != null) null else if (palette == Dark) part?.pictureDark ?: part?.picture else part?.picture
+    val sketch by produceState<ImageBitmap?>(null, drawn, model.ready) {
+        value = drawn?.let { runCatching { withContext(Dispatchers.Default) { thumbnail(model.loadBlob(it).await())?.asImageBitmap() } }.getOrNull() }
+    }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var viewer by remember { mutableStateOf<PartViewer?>(null) }
     var note by remember { mutableStateOf<String?>(null) }
@@ -130,7 +140,13 @@ private fun Stage(model: NurbModel, blob: String?, onViewer: (PartViewer) -> Uni
         note = "Opening the part…"
         note = runCatching { val bytes = model.loadBlob(blob).await(); withContext(Dispatchers.Default) { target.load(bytes) }; null }.getOrElse { NurbModel.errorText(it) + " Tap to try again." }
     }
-    note?.let {
+    val rough = sketch
+    if (drawn != null && rough != null) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().padding(start = 16.dp, end = 16.dp, top = 64.dp, bottom = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Image(rough, "Rough sketch of the part", Modifier.weight(1f).fillMaxWidth(), contentScale = ContentScale.Fit)
+            Text("Rough sketch", style = MaterialTheme.typography.bodyMedium.copy(color = palette.muted))
+        }
+    } else note?.let {
         Box(Modifier.fillMaxSize().clickable(enabled = it.endsWith("try again.")) { attempt++ }.padding(32.dp).padding(bottom = 24.dp), contentAlignment = Alignment.Center) {
             Text(it, style = MaterialTheme.typography.bodyLarge.copy(color = palette.muted))
         }

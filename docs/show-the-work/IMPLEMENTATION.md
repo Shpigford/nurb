@@ -113,17 +113,17 @@ A rough shape of the actual part is on the stage while the agent is still planni
 All three audits put this at or near the top. The kernel can't help here, because the wait is the agent thinking.
 
 ### Tasks
-- [ ] A `sketch_part` tool that takes up to about 40 simple shapes (box, cylinder, ball, plate, tube) with labels, repeats, and one optional hinge or slide.
-- [ ] Check the shapes for size and count, and refuse a bad list with a message the agent can act on.
-- [ ] Keep the sketch in memory and send it over `/ws`. Never store it as a revision.
-- [ ] Draw it in the viewer as see-through shapes with outlines. The person can turn it at once.
-- [ ] Replace the waiting screen in `DesignWait.tsx` with this stage. Before the sketch arrives, show an empty bed and what the agent is doing.
-- [ ] Tell the agent to sketch in its first reply, before reading topics, and to update the sketch when the plan changes.
-- [ ] Fade from the sketch to the first real build without moving the camera.
-- [ ] Remove the sketch when the turn stops or fails, and say what happened.
-- [ ] Show who is working on the stage: "Claude is working" with Stop, then "Finished" for a moment.
-- [ ] Use the same outline to mark what is about to change on an existing part.
-- [ ] Phones: show the sketch as the part's picture while it is being designed.
+- [x] A `sketch_part` tool that takes up to about 40 simple shapes (box, cylinder, ball, plate, tube) with labels, repeats, and one optional hinge or slide.
+- [x] Check the shapes for size and count, and refuse a bad list with a message the agent can act on.
+- [x] Keep the sketch in memory and send it over `/ws`. Never store it as a revision.
+- [x] Draw it in the viewer as see-through shapes with outlines. The person can turn it at once.
+- [x] Replace the waiting screen in `DesignWait.tsx` with this stage. Before the sketch arrives, show an empty bed and what the agent is doing.
+- [x] Tell the agent to sketch in its first reply, before reading topics, and to update the sketch when the plan changes.
+- [x] Fade from the sketch to the first real build without moving the camera.
+- [x] Remove the sketch when the turn stops or fails, and say what happened.
+- [x] Show who is working on the stage: "Claude is working" with Stop, then "Finished" for a moment.
+- [x] Use the same outline to mark what is about to change on an existing part.
+- [x] Phones: show the sketch as the part's picture while it is being designed.
 
 ### Success Criteria
 - A new part request puts a sketch on the stage before the first build, in a real agent run.

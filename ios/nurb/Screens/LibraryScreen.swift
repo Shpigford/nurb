@@ -436,7 +436,9 @@ struct Picture: View {
         .accessibilityHidden(true)
         // Again when the computer comes back, for a picture that was not saved.
         .task(id: "\(name ?? "") \(state.reach == .connected)") {
-            guard let name, let data = try? await state.blob(name) else { return }
+            // A sketch goes when its agent stops, and there is nothing in its place.
+            guard let name else { return image = nil }
+            guard let data = try? await state.blob(name) else { return }
             image = await UIImage(data: data)?.byPreparingForDisplay()
         }
     }

@@ -173,6 +173,8 @@ pub(crate) struct Activity {
     pub(crate) agent: String,
     pub(crate) busy: bool,
     pub(crate) completed: bool,
+    /// Somebody stopped it, which is not the same as the agent giving up.
+    pub(crate) stopped: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -192,6 +194,8 @@ pub(crate) type Watcher = Box<dyn Fn(Update) + Send + Sync>;
 
 enum Job {
     Post { path: String, body: Value },
+    /// The agent stopped working, so what it sketched is no longer about to be.
+    Ended(Value),
     Flush(oneshot::Sender<()>),
 }
 
@@ -512,11 +516,11 @@ impl Project {
     }
 
     fn report(&self, busy: bool, completed: bool) {
-        let (agent, chat_id) = {
+        let (agent, chat_id, stopped) = {
             let live = self.live();
-            (live.status.agent.clone().unwrap_or_default(), live.status.chat_id.clone())
+            (live.status.agent.clone().unwrap_or_default(), live.status.chat_id.clone(), live.stopped)
         };
-        self.host.activity(Activity { project_id: self.id.clone(), chat_id, agent, busy, completed });
+        self.host.activity(Activity { project_id: self.id.clone(), chat_id, agent, busy, completed, stopped: !busy && stopped });
     }
 
     /// Every write queued so far has landed, or failed and said so.
@@ -746,6 +750,11 @@ impl Project {
             live.status.permissions.clear();
             live.writes.clear();
             let completed = matches!(end, End::Done);
+            // One that never reached the agent leaves what the library's is drawing alone.
+            if matches!(end, End::Done | End::Failed(_)) && live.turn_id.as_ref() == Some(&message.id) {
+                let said = json!({ "turn": message.id, "chat_id": live.status.chat_id, "completed": completed });
+                let _ = self.jobs.send(Job::Ended(said));
+            }
             let clear = completed || matches!(end, End::Repeated);
             let failed = !clear && !live.stopped;
             match end {
@@ -780,6 +789,7 @@ impl Project {
                     self.report(true, false);
                 } else if live.status.chat_id != message.chat_id {
                     drop(live);
+                    self.report(false, completed);
                     self.focus(message.chat_id.as_deref(), true);
                     self.report(true, false);
                 }
@@ -1443,6 +1453,10 @@ async fn write_down(project: Weak<Project>, mut waiting: mpsc::UnboundedReceiver
                     project.live().log(ChatEvent::Note { text: error }, None);
                 }
             }
+            // An engine on another computer may be older and have no sketches to end.
+            Job::Ended(body) => {
+                let _ = project.host.post(project.path("turn-ended"), body).await;
+            }
             Job::Flush(done) => {
                 let _ = done.send(());
             }
@@ -1477,6 +1491,7 @@ impl Turns {
                     agent: live.status.agent.clone().unwrap_or_default(),
                     busy,
                     completed: false,
+                    stopped: false,
                 })
             })
             .collect()

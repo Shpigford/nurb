@@ -188,9 +188,9 @@ export function ProblemsBanner({
 }
 
 // The floating pill over the stage. The viewer column is not a panel, so the notice is.
-export function StageNotice({ children }: { children: ReactNode }) {
+export function StageNotice({ children, low = false }: { children: ReactNode; low?: boolean }) {
   return (
-    <div className="panel chrome absolute top-4 left-4 flex h-7 items-center gap-2 rounded-full px-3">
+    <div className={`panel chrome absolute ${low ? "top-17" : "top-4"} left-4 flex h-7 items-center gap-2 rounded-full px-3`}>
       <span className="size-1.5 shrink-0 rounded-full bg-fail" />
       <span className="mono-label text-ink">{children}</span>
     </div>

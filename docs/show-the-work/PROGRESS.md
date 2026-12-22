@@ -1,6 +1,6 @@
 # Show the Work Progress
 
-## Status: Phase 3 - Not Started
+## Status: Phase 4 - Not Started
 
 ## Quick Reference
 - Research: `docs/show-the-work/RESEARCH.md`
@@ -99,17 +99,54 @@
 ---
 
 ### Phase 3: A sketch first
-**Status:** Not Started
-**Verified:** No
+**Status:** Completed
+**Verified:** Yes
 
 #### Tasks Completed
-- (none yet)
+- [x] `sketch_part`: up to 40 shapes (box, plate, cylinder, ball, tube) with labels, repeats, and one hinge or slide. What moves is outlined once more where it ends up.
+- [x] A bad list is refused in words the agent can act on: too many shapes, a missing size, a label nothing has, a size over 2 m.
+- [x] `sketch.py` holds sketches in memory. `/ws` says a part has a new one, and the part carries it. It is never a revision.
+- [x] The viewer draws it see-through with outlines and names, on the bed, where it can be turned at once.
+- [x] `DesignWait.tsx` is gone. The stage is an empty bed, then the sketch, then the part, in one viewer. The bar says what the agent is doing.
+- [x] The agent is told to sketch first: in the app's instructions, in what `create_project` answers, in the connect text and in the guide.
+- [x] The first build fades in where the sketch was. The camera stays.
+- [x] Stop or a failure takes the sketch away, and the stage says which it was.
+- [x] A frame and a bar on the stage: "Claude is working" with Stop, then "Finished" for three seconds.
+- [x] The same outline marks what is about to change on a part that has a design.
+- [x] iPhone, iPad and Android show the sketch as the part's picture, in the library and on the part.
+- [x] nurb.app: one line under "How it works".
 
 #### Evidence
-- (none yet)
+| Real Claude run, sent from the library chat | Sketch | First real shape |
+|---|---|---|
+| "A case for 8 AA batteries with a hinged lid that snaps shut" | 13.3 s | 161 s |
+| "A wall hook for my headphones" | 5.6 s | 71 s |
+| "A phone stand for my desk that folds flat" | 21.9 s | 134 s |
+| "A soap dish with a drip tray that slides out" | 7.0 s | stopped on purpose |
+
+- The battery box showed nothing for 6:23 before this plan. The same request in an earlier run of this phase had its sketch at 23.1 s.
+- In that run Claude changed its plan from stacked to flat and sent a new sketch without being asked, at 117 s.
+- The sketch was turned by a drag before the build in the battery run and the phone stand run. In the battery run the camera read the same to three decimals before and after, and again in two scripted runs in the app, one of them with a first build that failed. In the phone stand run it differed. The point the camera looks at had moved by 0.3 mm, which only a scroll over the window does, so somebody most likely touched it.
+- Stop on the stage, 7 s into a real run: the sketch went, the stage said "Stopped before the first version", and the history is empty ([sketch](screenshots/phase-3-sketch.jpg), [stopped](screenshots/phase-3-stopped.jpg)).
+- "Add a small shelf for earbuds" on the finished hook: the shelf was outlined on the part before the change landed, and went when it did ([screenshot](screenshots/phase-3-change.jpg)).
+- [Built](screenshots/phase-3-built.jpg), [finished](screenshots/phase-3-finished.jpg), [iPhone and Android](screenshots/phase-3-phones.jpg), [iPad](screenshots/phase-3-ipad.jpg), all from the same runs.
+- A second agent with no context checked ten criteria with its own scripts, a real browser and the compiled phone code. Nine passed. The tenth, Measure, failed on the M key because its browser tool kept the key pressed until after the build. One real press does nothing while there is only a sketch, in a browser and in a test. It also found that a slide of 1e300 mm broke the phone's picture, which is now refused.
+- Not fixed: renaming a part drops the outline on it, because a rename makes a new version.
+- A third agent reviewed the change and found six bugs, all fixed: a failed first build stayed hidden behind its sketch, a part opened with a sketch up lost the view the person had left, an old "stopped" hid a later sketch, one chat's stop took another part's sketch, an outline by an agent outside the app could stay for good, and an infinite number passed the size check.
+
+#### Design
+- References: [Rive](https://mobbin.com/screens/a21ef588-6033-4665-b4dc-c734fdac0220) for a frame that says the canvas is in a mode, with one button to leave it, and [Lindy](https://mobbin.com/screens/9f4affd5-f387-4149-860e-95c83f9bbba5) for saying the current step on an empty stage, without its jokes.
+- Blue is what is planned and orange is what is made, on every platform.
+- Paper, nurb product design, page "76 · Show the work, phase 3: a sketch first": [the four states](screenshots/phase-3-mock.jpg).
 
 #### Decisions Made
-- (none yet)
+- `/ws` carries a nudge, not the shapes. The page reads the part again, so a page opened later sees the sketch too.
+- A sketch belongs to the message its agent is answering. The app names that message when the turn ends, and only that turn's sketches go.
+- A turn that finishes with only a sketch has asked something, so the sketch stays for the answer.
+- While there is no shape there is no sizes panel and no Download, also when the first write is in but has not built.
+- An outline on a finished part goes after 15 minutes if no turn is known to end, because an agent outside the app never says that it gave up.
+- The moving nozzle and the jokes on the old waiting screen are gone. The stage shows the part instead.
+- The website line is live before the release that has the feature.
 
 #### Blockers
 - (none)
@@ -278,6 +315,13 @@
 
 ## Session Log
 
+### 2026-12-22, Phase 3
+- Built and verified Phase 3.
+- For Phase 4: `drawSketch` in `ViewerIsland.tsx` draws see-through shapes over a part in its own coordinates, and `sketchGroup(sketch, true)` has colors that read on orange. A drag preview can use both.
+- For Phase 5: the bar that says who is working sits top center on the stage. "Rebuilding" and the notices move below it while it is up (`low`).
+- For Phase 7 and 8: `StageWorking` takes `doing`, the words beside the agent's name. Phase 8 can say what is being checked there.
+- A hidden or covered app window pauses drawing. Uncover it before a screenshot.
+
 ### 2026-12-22, Phase 2
 - Built and verified Phase 2.
 - For Phase 3: a part exists as a draft from the moment the library's agent calls `create_project`, so a sketch has a tab and a stage to land on. `designer` in `App.tsx` already names the library's agent there, and the library's running turn reaches the part's chat through `librarySide` in `turns.ts`. Stop there stops the library's turn.
@@ -304,12 +348,15 @@ Phase 1: `engine/src/nurb/` `objects.py`, `compare.py`, `trials.py`, `family.py`
 
 Phase 2: `engine/src/nurb/` `library_story.py`, `next_steps.py`, `serve.py`, `mcp_server.py`, `db.py`, `edit.py`, `family.py`; `desktop/src-tauri/src/` `turns.rs`, `turns/photos.rs`, `acp.rs`, `phone/ops.rs`, `phone/chat.rs`; `desktop/src/` `App.tsx`, `Chat.tsx`, `LibraryChat.tsx`, `turns.ts`, `tabs.ts`; `packages/workbench/src/` `nextSteps.tsx`, `History.tsx`, `MotionBar.tsx`, `PartView.tsx`; `packages/ui/src/panels/ExportMenu.tsx`; `ios/`, `android/`, `relay/PROTOCOL.md`.
 
+Phase 3: `engine/src/nurb/` `sketch.py`, `mcp_server.py`, `serve.py`, `tools.json`, `guide.py`, `library_story.py`; `packages/ui/src/` `viewer/sketch.ts`, `viewer/ViewerIsland.tsx`, `layout/StageWorking.tsx`, `StageBuilding.tsx`, `BuildFailed.tsx`; `packages/workbench/src/` `PartView.tsx`, `api.ts`, `live.ts`, `DesignWait.tsx` (removed); `desktop/src/` `App.tsx`, `turns.ts`, `chatItems.ts`; `desktop/src-tauri/src/` `turns.rs`, `acp.rs`, `phone/ops.rs`; `ios/`, `android/`, `relay/PROTOCOL.md`, `site/index.html`.
+
 ## Architectural Decisions
 - The sibling cache compares file contents, not times, because `materialize` rewrites the folder on every build on purpose.
 - A sketch is never a revision and never reaches the kernel.
 - A timeout saves and says so. Only a real failure refuses.
 
 ## Lessons Learned
+- **Look at an outline on the real part.** Lines that read well on the empty bed sank into dark orange. Only a screenshot of a real change showed it.
 - **A real agent finds what a stand-in cannot.** Only Claude's long reply showed that the chat stopped following its own end, which left the next steps out of sight.
 - **Copy a message under an id made from the original.** Every retry, restart and second write then finds the copy that is already there.
 - **A cache that starts hitting needs every input in its key.** While it never hit, nobody noticed that saved hardware, the default nozzle and the plate's wall width also shape a sibling.

@@ -100,8 +100,8 @@ use events::{forward, permission_choice, permission_title, wire_string};
 pub(crate) const PROJECT_CHAT: &str = "//project";
 
 /// Every agent plans a new design in silence for minutes, so the first words of
-/// the turn are the only sign of life the person gets before the first build.
-pub(crate) const FIRST_WORD: &str = " When the part has no design yet, planning it takes minutes and the user sees nothing until you write, so before you plan, send one short sentence saying what you are about to make.";
+/// the turn and a rough sketch are the only signs of life before the first build.
+pub(crate) const FIRST_WORD: &str = " When the part has no design yet, planning it takes minutes and the user looks at an empty stage meanwhile. So first send one short sentence saying what you are about to make, and call sketch_part with your first rough idea of it, before you read the guide. A guess is fine. Before a bigger change to a part that has a design, call sketch_part with its part_name and only the shapes you are about to add or change.";
 
 /// How every hosted agent is spawned for a session: the provisioned PATH,
 /// your own model's isolated home and key, and OpenCode's per-session tool policy.
@@ -853,7 +853,7 @@ pub(crate) const LIBRARY_CONTEXT: &str = "Context: nurb library. You are in the 
     Use list_printers for the person's printers, read_printer_status for live progress, list_projects and get_project for their parts. \
     Answer questions without creating or changing anything. When asked to make a new part, \
     call create_project once and first, before you read the guide or ask about a size, then use its returned id with \
-    write_part_source and run_build. The app opens the part at once and keeps what you both say here in its own chat. Use only the nurb tools, never shell commands or files. \
+    sketch_part, write_part_source and run_build. The app opens the part at once and keeps what you both say here in its own chat. Use only the nurb tools, never shell commands or files. \
     Read read_guide before designing. Speak plainly to a 3D printing hobbyist, without code, paths or URLs.";
 
 /// The framing block appended to every ACP prompt (stripped again on replay by
