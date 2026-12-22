@@ -12530,6 +12530,7 @@ function rk({
       onClick: (l) => {
         l.target === l.currentTarget && o();
       },
+      "data-tauri-drag-region": "false",
       className: "panel m-auto w-[320px] max-w-[calc(100vw-32px)] p-0 text-ink backdrop:bg-scrim/30 backdrop:transition-colors backdrop:duration-[240ms] starting:backdrop:bg-scrim/0",
       children: [
         /* @__PURE__ */ g("div", { className: "flex flex-col gap-1.5 px-4 pt-4 pb-3.5", children: [
@@ -14943,6 +14944,7 @@ function D3({ header: e, children: t, className: n, style: i, topInset: r, dragR
       style: r == null ? i : { ...i, paddingTop: r },
       ...o ? { "data-tauri-drag-region": !0 } : {},
       children: [
+        o ? /* @__PURE__ */ u("div", { className: "fixed inset-x-0 top-0 z-[1] h-[84px]", "data-tauri-drag-region": !0 }) : null,
         e,
         /* @__PURE__ */ u("div", { className: "relative flex min-h-0 flex-1 gap-4", children: t })
       ]
@@ -15021,7 +15023,7 @@ function F3({ start: e, cells: t, end: n, children: i, dragRegion: r }) {
     "header",
     {
       className: "panel chrome z-10 flex h-[52px] shrink-0 items-center overflow-hidden",
-      ...r ? { "data-tauri-drag-region": !0 } : {},
+      ...r ? { "data-tauri-drag-region": "deep" } : {},
       children: [
         e,
         t,

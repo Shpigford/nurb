@@ -8,8 +8,9 @@ export interface StageProps {
   style?: CSSProperties
   /** Pad the top for a window titlebar. The design's 16 comes from `p-4`, so this only ever grows it. */
   topInset?: number
-  /** The desktop drags its window by the bare ground, where no part fills it. Tauri reads
-   * the attribute off the element under the pointer only, so a panel or a part is unaffected. */
+  /** The desktop drags its window by the top of the page, and by the bare ground where no
+   * part fills it. Tauri reads the attribute off the element under the pointer only, so a
+   * panel or a part is unaffected. */
   dragRegion?: boolean
 }
 
@@ -22,6 +23,9 @@ export default function Stage({ header, children, className, style, topInset, dr
       style={topInset == null ? style : { ...style, paddingTop: topInset }}
       {...(dragRegion ? { "data-tauri-drag-region": true } : {})}
     >
+      {/* The 3D view fills the window, so without this the air around the header would turn
+          the part. 84 is the 16 above the header, its 52 and the 16 below. */}
+      {dragRegion ? <div className="fixed inset-x-0 top-0 z-[1] h-[84px]" data-tauri-drag-region /> : null}
       {header}
       <div className="relative flex min-h-0 flex-1 gap-4">{children}</div>
     </div>

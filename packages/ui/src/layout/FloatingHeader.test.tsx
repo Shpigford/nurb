@@ -22,4 +22,8 @@ describe("FloatingHeader", () => {
     expect(screen.getByText("Bench shelf")).toBeTruthy()
   })
 
+  it("drags the window by its cells too, not only by its bare ground", () => {
+    const { container } = render(<FloatingHeader dragRegion start={<HeaderCell>LOCKUP</HeaderCell>} />)
+    expect(container.querySelector("header")!.getAttribute("data-tauri-drag-region")).toBe("deep")
+  })
 })
