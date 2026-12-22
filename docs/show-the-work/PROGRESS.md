@@ -1,6 +1,6 @@
 # Show the Work Progress
 
-## Status: Phase 5 - Completed. Next: Phase 6
+## Status: Phase 6 - Completed. Next: Phase 7
 
 ## Quick Reference
 - Research: `docs/show-the-work/RESEARCH.md`
@@ -339,17 +339,59 @@ The trial scripts are not in the repo.
 ---
 
 ### Phase 6: A better look at the part
-**Status:** Not Started
-**Verified:** No
+**Status:** Completed
+**Verified:** Yes
 
 #### Tasks Completed
-- (none yet)
+- [x] A soft room, one lamp overhead and a shadow on the bed, in `viewer/light.ts`. The tone curve is three's neutral one, which leaves a color alone until it is nearly white.
+- [x] A chosen color is drawn as chosen. The old trick of dimming it to 40% is gone, because the light no longer burns it out.
+- [x] Edges are 1.15 CSS pixels wide on every screen, in the body's own color, darker.
+- [x] The section cut has hatching in each body's color, a ghost of the half it took, the position in mm to read or type, Flip, and an arrow on the cut to drag.
+- [x] See-through, at the top of the View menu.
+- [x] Each different piece of an assembly has its own color, and copies share one. The bodies of a print-in-place part do too. Any color somebody chose turns this off for the whole part.
+- [x] What a part holds is sage, a color no body gets.
+- [x] `save_view` and `delete_view` for the agent, up to three views a part. The person can save up to twelve in all. They are at the top of the camera menu.
+- [x] Profiled an 84-piece assembly and a scan with 1.3 million triangles. No frames were missed, so nothing lowers the quality.
+- [x] The share page has the same light, colors, edges and shadow.
 
 #### Evidence
-- (none yet)
+- [Before and after, light](screenshots/phase-6-before-after.jpg), [dark](screenshots/phase-6-before-after-dark.jpg), the same parts from the same view in the app.
+
+| Turning the part, 2880 x 1800, full window | Before, drawing | After, drawing | Between frames, before | After |
+|---|---|---|---|---|
+| Battery box | 2 ms, 3 at worst | 4 ms, 5 at worst | 17 ms | 17 ms, 18 at worst |
+| Gearbox | 2 ms, 3 | 3 ms, 3 | 17 ms | 17 ms, 17 |
+| Rack, 84 pieces | 3 ms, 4 | 7 ms, 9 | 17 ms | 17 ms, 17 |
+| Scan, 1.3 million triangles | 5 ms, 6 | 8 ms, 9 | 17 ms, 23 | 17 ms, 20 |
+
+- "At worst" is the 95th percentile of 87 frames. The screen shows a frame every 17 ms, so nothing is missed. With the shadow drawn again on every frame, as a moving hinge does, the rack stays at 7 ms and 8 at worst, and the scan at 7 and 8.
+- A chosen color against its swatch, on a face that looks up, in OKLab: green 0.023, yellow 0.003, black 0.004, white 0.030 ([side by side](screenshots/phase-6-swatch.jpg)).
+- The 3MF of the battery box, a four-color block and the gearbox is the same as main's, byte for byte, apart from its random ids.
+- A real ChatGPT turn, "Make the snap latch catch 0.7 mm deep instead of 0.6", saved a view named "Latch" and said so in its answer. Two earlier turns did not, with only the tool's description to go on, so a line in the connect text and a note on the build result now ask for it. That is one success after the change, so it may not happen every time.
+- In the app: [section](screenshots/phase-6-section.jpg), [see-through](screenshots/phase-6-see-through.jpg), [saved views](screenshots/phase-6-views.jpg), [smallest window](screenshots/phase-6-smallest.jpg), [an agent's sketch over a see-through part](screenshots/phase-6-sketch.jpg). In a browser: [the share page](screenshots/phase-6-share.jpg), run from the real page code on a local server, and the outline of a dragged size in both themes.
+- A second agent with no context checked eleven of the twelve criteria in a browser, and all passed. Smooth turning is the table above. A third reviewed the code and found four bugs, all fixed with tests: a view saved on one computer was lost when the part changed on another, the camera flew through the part on its way to a view behind it, a drag was ignored until that move ended, and going from Pull apart to Section measured the cut on the pulled-apart pieces.
+
+#### Design
+- References: [Bonsai](https://mobbin.com/screens/b8fbf6ce-2dc7-4034-bf4a-e6ea622a9bc7) for saving the current view from the same menu that lists the views, and [Dropbox](https://mobbin.com/screens/b19834bf-22c7-41a4-9aff-88b7d7498e17) for Flip as a plain word beside the other controls. Mobbin has nothing close to a section cut in 3D.
+- Paper, nurb product design, page "80 · Show the work, phase 6: a better look at the part": the section bar, the camera menu, naming a view, the View menu and the colors ([mockup](screenshots/phase-6-mock.jpg)).
 
 #### Decisions Made
-- (none yet)
+- The light is set by measuring, not by eye. A face that looks up is within 0.04 of its swatch in OKLab for green, yellow, black and white. Nurb's own rule calls two filaments the same under 0.08.
+- The first color stays the brand orange. The others are cream, teal, plum, slate and tan. None is the blue of a plan, or the red or amber of a problem.
+- The engine names each print-in-place body in the model file, `body-<number>-<tint>`, because it knows which bodies are alike. The phones do not know the name and draw it in the part's own orange, as before.
+- The shadow is drawn again only when something on the bed changes, never while the part is turned.
+- The position is measured from the part's low end: up from the bottom, from the left, or from the front.
+- What a part holds is cut open too, but not hatched, because a scan is often not a closed shape.
+- See-through belongs to one part and is off again after a restart. It is a way to look, not a setting.
+- A view is kept in the part's own mm: a spot, a direction and how many mm the picture spans. It means the same in any window.
+- The how-to for saved views is part of the feature-labels guide. A guide of its own needs a line on nurb.app/can-do, and that would announce the feature before a release has it.
+- An agent cannot change or remove a view the person saved.
+- Views are rows in a table of their own, like labels. As a list on the part, the newer computer's copy wiped the other's.
+
+#### Known gaps
+- A print-in-place part built before this phase stays in one color until it is built again. Any size change does that.
+- The small pictures in the library, the parts strip and the share page's first frame are still orange. They come from the engine's own drawing code.
+- The phones do not list saved views.
 
 #### Blockers
 - (none)
@@ -457,6 +499,15 @@ The trial scripts are not in the repo.
 
 ## Session Log
 
+### 2026-12-22, Phase 6
+- Built and verified Phase 6.
+- For Phase 7: `SectionCut` in `viewer/section.ts` owns the plane, and `h.cut.on` says whether a cut is up. Ghosts, caps and stencil writers follow each mesh's own matrix, so a posed hinge is cut where it stands. `CutHandle.tsx` is a drag handle on the model that places itself from `handle()`, and a hinge handle can work the same way.
+- For Phase 7: `h.render()` draws the shadow again and `h.render(true)` does not. Use the second when only the camera moved.
+- For Phase 7: the battery box's halves are now separate meshes, `body-0-0` and `body-1-1`, but they have no `piece`, so nothing moves or picks them yet.
+- For Phase 8: `look()` in `ViewerIsland.tsx` glides to a view, and `NamedView` says what one is. `glide` already jumps with reduced motion on.
+- For Phase 9: lay-on-this-side changes where the part stands. A saved view is in the part's own mm, so it follows.
+- Any new material that is not lit needs `toneMapped: false`, or the tone curve shifts it.
+
 ### 2026-12-22, chat first
 - Built design A as a follow-up to Phase 5, on its own pull request beside Phase 6. See the follow-up in the Phase 5 block.
 
@@ -515,6 +566,8 @@ Phase 4: `engine/src/nurb/` `engine_run.py`, `materialize.py`, `hinges.py`, `pol
 
 Phase 5: `packages/ui/src/` `viewer/ViewerIsland.tsx`, `viewer/scene.ts`, `viewer/outline.ts`, `layout/ParamRail.tsx`, `ChatPanel.tsx`, `Stage.tsx`, `StageWorking.tsx`, `panels/ParamsPanel.tsx`, `ExportMenu.tsx`, `PanelStrip.tsx`, `Icon.tsx`, `tokens.css`; `packages/workbench/src/` `PartView.tsx`, `StageTools.tsx`, `PieceMenu.tsx`, `MotionBar.tsx`, `AssemblyStrip.tsx`, `History.tsx`, `App.tsx`; `desktop/src/` `App.tsx`, `Chat.tsx`, `Library.tsx`; the text styles, renamed in most other screens.
 
+Phase 6: `packages/ui/src/viewer/` `light.ts`, `section.ts`, `views.ts`, `CutHandle.tsx`, `scene.ts`, `ViewerIsland.tsx`, `ViewCube.tsx`, `sketch.ts`, `sizeChange.ts`, `holeRims.ts`; `packages/workbench/src/` `StageTools.tsx`, `PartView.tsx`, `api.ts`; `engine/src/nurb/` `builder.py`, `db.py`, `mcp_server.py`, `serve.py`, `tools.json`, `topics/feature-labels.md`; `desktop/src-tauri/src/phone/chat.rs`, `functions/s/[id]/index.js`.
+
 ## Architectural Decisions
 - A stored build is keyed by contents, and by nurb's own source, so an update never shows what the last version built.
 - A run has its id before it is built. The early shape and the finished build have one address, so the page loads the geometry once.
@@ -523,6 +576,11 @@ Phase 5: `packages/ui/src/` `viewer/ViewerIsland.tsx`, `viewer/scene.ts`, `viewe
 - A timeout saves and says so. Only a real failure refuses.
 
 ## Lessons Learned
+- **Read the pixel, not the picture.** The first light looked good and was 0.08 off the green swatch. A script that compared rendered pixels with the chosen color settled it in one run.
+- **A see-through thing takes the color behind it.** Sage batteries over orange came out brown until both sides of them were drawn.
+- **Tell an agent when it connects, not only in the tool.** A clear tool description was not enough for it to save a view.
+- **Two debug apps can run at once.** Give each its own `NURB_TEST_HOOK_PORT`, and find an engine by its folder, because its port moves when 7373 is taken.
+- **Quitting the debug app left its engine running.** The next app joined the old one. Check for it by its folder and stop it before testing engine changes.
 - **Ask what is under the pointer, not only what is on screen.** A frame that nobody could see took every click while an agent worked. `elementFromPoint` found it, and no test in jsdom could.
 - **Try one panel open and the other folded.** Both open and both folded were clean. The overlap was in between.
 - **The kernel finds the same wall a hair apart each time.** The hinge store missed two builds in three until the measured support was rounded to a nanometer, before the outline is drawn from it.

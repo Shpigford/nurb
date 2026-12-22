@@ -151,6 +151,22 @@ def test_the_newer_edit_shows_and_the_older_stays_in_history(pair):
     assert library(studio.conn) == library(laptop.conn)
 
 
+def test_views_saved_on_two_computers_both_stay(pair):
+    studio, laptop, _ = pair
+    part = db.create_part(studio.conn, db.create_project(studio.conn, "Box"), "box", SOURCE.format(name="box"))
+    both_ways(studio, laptop)
+    db.save_view(studio.conn, part, "Latch", (0, 0, 1), (1, -1, 1), 40, "agent")
+    tick()
+    db.save_view(laptop.conn, part, "Hinge", (0, 9, 1), (1, 1, 1), 40, "person")
+    db.rename_part(laptop.conn, part, "tackle_box")
+    both_ways(studio, laptop)
+    for computer in (studio, laptop):
+        assert {v["name"] for v in db.views_of(computer.conn, part)} == {"Latch", "Hinge"}
+    db.delete_view(laptop.conn, part, "Latch", "person")
+    both_ways(studio, laptop)
+    assert [v["name"] for v in db.views_of(studio.conn, part)] == ["Hinge"]
+
+
 def test_work_inside_a_part_does_not_undo_a_change_to_the_part(pair):
     studio, laptop, _ = pair
     shelf = db.create_project(studio.conn, "Shelf", folder=True)

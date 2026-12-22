@@ -838,7 +838,8 @@ def test_builds_from_the_old_kernel_are_dropped_so_the_library_rebuilds(tmp_path
         # As a library from before the kernel changed has it.
         conn.execute("DROP TABLE kernel_rebuild")
         conn.execute("DROP TABLE unfinished_checks")
-        conn.execute(f"PRAGMA user_version = {len(db.MIGRATIONS) - 2}")
+        conn.execute("DROP TABLE views")
+        conn.execute(f"PRAGMA user_version = {len(db.MIGRATIONS) - 3}")
         conn.commit()
     finally:
         conn.close()

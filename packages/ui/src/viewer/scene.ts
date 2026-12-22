@@ -5,14 +5,13 @@ import {
   BoxGeometry,
   BufferAttribute,
   BufferGeometry,
+  Color,
   DecrementWrapStencilOp,
-  DirectionalLight,
   DoubleSide,
   GreaterDepth,
   EdgesGeometry,
   FrontSide,
   Group,
-  HemisphereLight,
   IncrementWrapStencilOp,
   LineBasicMaterial,
   LineSegments,
@@ -20,58 +19,58 @@ import {
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
-  NotEqualStencilFunc,
   PlaneGeometry,
-  ReplaceStencilOp,
   Quaternion,
+  SRGBColorSpace,
   SphereGeometry,
   Vector3,
 } from "three"
-import type { Light, Material, Object3D, PerspectiveCamera, Plane, Raycaster } from "three"
+import type { Material, Object3D, PerspectiveCamera, Plane, Raycaster } from "three"
 import { Frustum } from "three"
+import { LineMaterial } from "three/addons/lines/LineMaterial.js"
+import { LineSegments2 } from "three/addons/lines/LineSegments2.js"
+import { LineSegmentsGeometry } from "three/addons/lines/LineSegmentsGeometry.js"
 import type { OrbitControls } from "three/addons/controls/OrbitControls.js"
 import type { Severity } from "../types"
 import { isDark } from "../theme"
 
-// The light palette, decided in PROGRESS.md Phase 7. The part wears the brand accent, as
-// the design draws it: --color-accent for the material, --color-part-edge for the outline.
-// The lit faces then land on the design's own three tones, top #ff7050, front #f0421f,
-// side #c42d12, which is what createLights() is tuned for.
+// The light palette. A material here is the color it is seen in: the light in light.ts is set
+// so a face that looks up shows it unchanged. The part wears the brand accent.
 export const palette = {
   stage: 0xe5f0fb,
   part: 0xff5230,
-  // Scenery stays neutral, and its albedo is pre-darkened because the key is bright enough
-  // to clip the part's red: 0x78818d lit from above reads as the grey-blue token, 0xaab6c6.
-  context: 0x78818d,
-  // Text is the second filament. Off-white, pre-darkened like the rest so the key does
-  // not clip it to paper, with a grey outline because the red one reads as a smudge.
-  text: 0xd9dde4,
-  textEdge: 0x8b95a6,
-  edge: 0xa32409,
+  // What the part is shown with: a sage no part wears, so it never reads as something to print.
+  context: 0xa9b4a2,
+  // Text is the second filament.
+  text: 0xf4f5f7,
   gridMinor: 0xcfe0f1,
   gridMajor: 0xbcd2e8,
   gridBorder: 0x9fb6cd,
   accent: 0xff5230,
   fail: 0xcf1228,
   warn: 0xe08700,
-  // Amber and violet are lit by the same key, so both are pre-darkened the same way.
-  ghost: 0x835b2a,
-  cap: 0x6d659c,
+  // A reference mesh laid over the part.
+  ghost: 0xb98542,
   // Every other piece of a part cut to fit the bed: the accent's darker neighbour, so the
   // cuts read without any piece looking like a second filament.
-  pieceAlt: 0x8f2a12,
+  pieceAlt: 0xb93a1e,
   // An edge polish left sharp: the one cool color on the stage, so it reads against the
   // red part, the amber and red findings, and both stage grounds.
   sharp: 0x4da3ff,
-  // Hardware is metal, pre-darkened like the rest: brass inserts and dark steel screws,
-  // and an O-ring's black rubber. A bulb is warm glass, drawn see-through.
-  brass: 0x9a6f22,
-  steel: 0x3f444c,
-  rubber: 0x1c1d21,
+  // Hardware is metal: brass inserts and dark steel screws, and an O-ring's black rubber.
+  // A bulb is warm glass, drawn see-through.
+  brass: 0xb5893b,
+  steel: 0x5b606a,
+  rubber: 0x28282c,
   bulb: 0xf0bd55,
 } as const
 
 export type Palette = typeof palette
+
+// What the pieces of a set wear when the person chose no colors, so one can be told from
+// the next. The first is the part's own. None is the blue of a plan, the red or amber of a
+// problem, or the sage of what the part is shown with. The share page has the same list.
+export const BODIES = [palette.part, 0xe6e1d8, 0x4f8a83, 0x8c6a9e, 0x5b6b80, 0xb98a6a] as const
 
 // The stage and the bed follow the theme; the part, its lights and the marks do not, so
 // a part looks the same printed colour in either. Dark mirrors --color-stage in tokens.css.
@@ -87,20 +86,6 @@ export const HIGHLIGHT_OPACITY = 0.62
 const EDGE_ANGLE = 25
 
 const severityColor = (severity: Severity, pal: Palette) => (severity === "fail" ? pal.fail : pal.warn)
-
-/**
- * One bright key, a little ambient. The key is steep and strong on purpose: the part's own
- * color is the accent, and only an exposure that clips its red lifts the top face to the
- * design's #ff7050 while the side falls to #c42d12. The hemisphere is moved to Z, which is
- * up in this scene, so that gradient runs top to bottom rather than front to back.
- */
-export function createLights(): Light[] {
-  const key = new DirectionalLight(0xffffff, 6)
-  key.position.set(0.4, -0.9, 2.9)
-  const sky = new HemisphereLight(0xffffff, palette.gridMajor, 1)
-  sky.position.set(0, 0, 1)
-  return [sky, key]
-}
 
 const segments = (points: number[], material: LineBasicMaterial) => {
   const geometry = new BufferGeometry()
@@ -136,10 +121,10 @@ export function plate([w, d]: [number, number], pitch = 10): Group {
   const colors = stageColors()
   const group = new Group()
   group.add(
-    segments(minor, new LineBasicMaterial({ color: colors.gridMinor })),
-    segments(major, new LineBasicMaterial({ color: colors.gridMajor })),
-    segments(border, new LineBasicMaterial({ color: colors.gridBorder })),
-    segments(cross, new LineBasicMaterial({ color: palette.accent, transparent: true, opacity: 0.35 }))
+    segments(minor, new LineBasicMaterial({ color: colors.gridMinor, toneMapped: false })),
+    segments(major, new LineBasicMaterial({ color: colors.gridMajor, toneMapped: false })),
+    segments(border, new LineBasicMaterial({ color: colors.gridBorder, toneMapped: false })),
+    segments(cross, new LineBasicMaterial({ color: palette.accent, transparent: true, opacity: 0.35, toneMapped: false }))
   )
   return group
 }
@@ -147,7 +132,7 @@ export function plate([w, d]: [number, number], pitch = 10): Group {
 /** Areas of the bed the printer uses itself, [x0, y0, x1, y1] from its middle, as flat shade under the grid. */
 export function keptClear(areas: [number, number, number, number][]): Group {
   const group = new Group()
-  const material = new MeshBasicMaterial({ color: stageColors().gridBorder, transparent: true, opacity: 0.45, depthWrite: false })
+  const material = new MeshBasicMaterial({ color: stageColors().gridBorder, transparent: true, opacity: 0.45, depthWrite: false, toneMapped: false })
   for (const [x0, y0, x1, y1] of areas) {
     const area = new Mesh(new PlaneGeometry(x1 - x0, y1 - y0), material)
     area.position.set((x0 + x1) / 2, (y0 + y1) / 2, -0.05)
@@ -167,7 +152,7 @@ export const PURGE_WIDTH = 1.2
 export function purgeBead(d: number): Mesh {
   const bead = new Mesh(
     new BoxGeometry(1, PURGE_WIDTH, PURGE_WIDTH),
-    new MeshBasicMaterial({ color: palette.accent, transparent: true, opacity: 0.9 })
+    new MeshBasicMaterial({ color: palette.accent, transparent: true, opacity: 0.9, toneMapped: false })
   )
   bead.position.set(0, -d / 2 + PURGE_WIDTH * 2, PURGE_WIDTH / 2)
   return bead
@@ -268,17 +253,44 @@ export function chosenColor(name: string): number | null {
   return found ? parseInt(found[1], 16) : null
 }
 
-// The key is bright enough to clip a chosen color's top face to white, which is what the
-// accent wants and a picked filament does not: scaled down, the lit faces land near the
-// swatch the person picked.
-const CHOSEN_EXPOSURE = 0.4
+// One body of a print-in-place part is `body-<i>-<tint>`: bodies made alike share a tint.
+const BODY_NODE = /^body-\d+-(\d+)$/
 
-// The outline in the body's own color, darker, the way the part's red edge is.
-const edgeOf = (hex: number) => {
-  const r = (hex >> 16) & 255
-  const g = (hex >> 8) & 255
-  const b = hex & 255
-  return (Math.round(r * 0.5) << 16) | (Math.round(g * 0.5) << 8) | Math.round(b * 0.5)
+/** The color a mesh of the part is drawn in. */
+export const bodyColor = (mesh: Object3D): number => mesh.userData.color as number
+
+/**
+ * Which of BODIES each piece wears, in the order the meshes come, or null for a part in one
+ * piece and for one whose colors somebody chose. Copies of one part are alike, and a set of
+ * nothing but copies takes turns.
+ */
+export function bodyTints(nodes: { paint: string; piece?: Piece }[]): (number | null)[] {
+  const printed = nodes.filter(({ paint }) => !notPrinted(paint))
+  const kinds = new Map<string, number>()
+  const kind = ({ part, index }: Piece) => part || `#${index}`
+  const ordered = printed.flatMap(({ piece }) => piece ?? []).sort((a, b) => a.index - b.index)
+  for (const piece of ordered) if (!kinds.has(kind(piece))) kinds.set(kind(piece), kinds.size)
+  const chosen = printed.some(({ paint }) => chosenColor(paint) !== null)
+  return nodes.map(({ paint, piece }) => {
+    if (chosen || paint === "text" || notPrinted(paint)) return null
+    if (piece) return kinds.size > 1 ? kinds.get(kind(piece))! % BODIES.length : piece.index % 2
+    const body = BODY_NODE.exec(paint)
+    return body ? Number(body[1]) % BODIES.length : null
+  })
+}
+
+/** Lines a hair over a pixel wide in CSS terms: WebGL's own are one device pixel, which a sharp screen all but loses. */
+const EDGE_WIDTH = 1.15
+const outlineOf = (geometry: BufferGeometry) => new LineSegmentsGeometry().fromEdgesGeometry(new EdgesGeometry(geometry, EDGE_ANGLE))
+
+/** Whether a color is so dark that a darker line on it would not be seen. */
+export const nearBlack = (color: Color) => color.getHSL({ h: 0, s: 0, l: 0 }, SRGBColorSpace).l < 0.2
+
+// The outline in the body's own color, darker. A material too dark to go darker goes lighter.
+const EDGE_SHADE = 0.42
+export function edgeOf(hex: number, shade = EDGE_SHADE): Color {
+  const color = new Color(hex)
+  return nearBlack(color) ? color.lerp(new Color(0xffffff), shade / 3) : color.multiplyScalar(1 - shade)
 }
 
 /** One Mesh per isMesh node, each with its own material, the clip plane and an edge overlay (v1:1908-1928). */
@@ -287,14 +299,21 @@ export function buildPartGroup(gltfScene: Object3D, plane: Plane, pal: Palette):
   gltfScene.traverse((o) => {
     if ((o as Mesh).isMesh) found.push(o as Mesh)
   })
+  const nodes = found.map((src) => {
+    // An assembly's piece names its part and its place after the paint: text@sign@2.
+    // The loader numbers a name it has seen before, and a copy's paint is in its name.
+    const [paint, part, at] = (src.userData.name || src.name || src.parent?.name || "").split("@") as string[]
+    return { paint, piece: at === undefined ? undefined : { part, index: Number(at) } }
+  })
+  const tints = bodyTints(nodes)
   const group = new Group()
   // A plate of copies draws one mesh many times, so its outline is worked out once.
-  const outlines = new Map<BufferGeometry, EdgesGeometry>()
-  for (const src of found) {
+  const outlines = new Map<BufferGeometry, LineSegmentsGeometry>()
+  for (const [i, src] of found.entries()) {
+    const { paint, piece } = nodes[i]
     const geometry = src.geometry
     if (!geometry.attributes.normal) geometry.computeVertexNormals() // never render unlit
     const material = new MeshStandardMaterial({
-      color: pal.part,
       // Flat and matte: printed plastic, no specular sheen over the accent.
       metalness: 0,
       roughness: 0.85,
@@ -303,23 +322,27 @@ export function buildPartGroup(gltfScene: Object3D, plane: Plane, pal: Palette):
       polygonOffsetFactor: 1,
       polygonOffsetUnits: 1,
       clippingPlanes: [plane],
+      // The shadow is of what is left standing.
+      clipShadows: true,
     })
     // The builder tints bridge surfaces via vertex colors, multipliers over the material color.
     if (geometry.attributes.color) material.vertexColors = true
     const mesh = new Mesh(geometry, material)
     for (const m of ([] as Material[]).concat(src.material)) m.dispose() // the GLB's own, never drawn
-    // An assembly's piece names its part and its place after the paint: text@sign@2.
-    // The loader numbers a name it has seen before, and a copy's paint is in its name.
-    const [paint, piece, at] = (src.userData.name || src.name || src.parent?.name || "").split("@")
     mesh.name = paint
     src.updateWorldMatrix(true, false)
     mesh.applyMatrix4(src.matrixWorld)
-    if (at !== undefined) mesh.userData.piece = { part: piece, index: Number(at) }
-    if (isHardware(mesh.name)) {
-      const bulb = mesh.name === "hardware-bulb"
-      const metal = mesh.name === "hardware-brass" ? pal.brass : mesh.name === "hardware-rubber" ? pal.rubber : bulb ? pal.bulb : pal.steel
+    if (piece) mesh.userData.piece = piece
+    group.add(mesh)
+    const outline = (color: Color) => {
+      if (!outlines.has(geometry)) outlines.set(geometry, outlineOf(geometry))
+      mesh.add(new LineSegments2(outlines.get(geometry)!, new LineMaterial({ color, linewidth: EDGE_WIDTH, clippingPlanes: [plane], toneMapped: false })))
+    }
+    if (isHardware(paint)) {
+      const bulb = paint === "hardware-bulb"
+      const metal = paint === "hardware-brass" ? pal.brass : paint === "hardware-rubber" ? pal.rubber : bulb ? pal.bulb : pal.steel
       material.color.setHex(metal)
-      material.roughness = mesh.name === "hardware-rubber" ? 0.8 : 0.45
+      material.roughness = paint === "hardware-rubber" ? 0.8 : 0.45
       // A bulb is a ghost: the shade's gap to it is what matters, so the shade stays readable through it.
       if (bulb) {
         material.transparent = true
@@ -328,52 +351,53 @@ export function buildPartGroup(gltfScene: Object3D, plane: Plane, pal: Palette):
         // Lit from inside, so it reads as a bulb rather than a brown blob on the dark stage.
         material.emissive.setHex(pal.bulb)
         material.emissiveIntensity = 0.4
-      }
-      mesh.add(
-        new LineSegments(
-          new EdgesGeometry(geometry, EDGE_ANGLE),
-          new LineBasicMaterial({ color: edgeOf(metal), transparent: true, opacity: EDGE_OPACITY, clippingPlanes: [plane] })
-        )
-      )
+      } else mesh.castShadow = mesh.receiveShadow = true
+      outline(edgeOf(metal))
       // Most hardware sits inside the part. This second pass draws only where the part
       // hides it, faintly, so a screw reads as a screw through the plastic around it.
       const through = new Mesh(
         geometry,
-        new MeshBasicMaterial({ color: metal, transparent: true, opacity: 0.35, depthFunc: GreaterDepth, depthWrite: false, clippingPlanes: [plane] })
+        new MeshBasicMaterial({ color: metal, transparent: true, opacity: 0.35, depthFunc: GreaterDepth, depthWrite: false, clippingPlanes: [plane], toneMapped: false })
       )
       through.renderOrder = 2
       mesh.add(through)
-    } else if (mesh.name === "context") {
-      // Obstacles are scenery: the machine a part mounts to, the wall behind it. Grey-blue,
-      // never the accent, because only the part being made is the part.
+    } else if (paint === "context") {
+      // Scenery: what the part holds, the machine it mounts to, the wall behind it. In a color
+      // of its own and see-through, because only the part being made is the part.
       material.color.setHex(pal.context)
       material.transparent = true
-      material.opacity = 0.3
+      material.opacity = CONTEXT_OPACITY
+      // A cut leaves it open rather than capped, because a scan is often not closed, so its inside is drawn.
+      material.side = DoubleSide
     } else {
-      const own = chosenColor(mesh.name)
-      if (mesh.name === "text") material.color.setHex(pal.text)
-      if (PIECE_NODE.test(mesh.name)) material.color.setHex(pal.pieceAlt)
-      if (own !== null) material.color.setHex(own).multiplyScalar(CHOSEN_EXPOSURE)
+      const tint = tints[i]
+      const color = chosenColor(paint) ?? (paint === "text" ? pal.text : PIECE_NODE.test(paint) ? pal.pieceAlt : tint !== null ? BODIES[tint] : pal.part)
+      mesh.userData.color = color
+      material.color.setHex(color)
+      mesh.castShadow = mesh.receiveShadow = true
       // A sculpted surface's creases are texture: outlined, they read as scratches.
-      if (src.userData.sculpted) {
-        group.add(mesh)
-        continue
-      }
-      if (!outlines.has(geometry)) outlines.set(geometry, new EdgesGeometry(geometry, EDGE_ANGLE))
-      const outline = new LineSegments(
-        outlines.get(geometry)!,
-        new LineBasicMaterial({
-          color: own !== null ? edgeOf(own) : mesh.name === "text" ? pal.textEdge : pal.edge,
-          transparent: true,
-          opacity: EDGE_OPACITY,
-          clippingPlanes: [plane],
-        })
-      )
-      mesh.add(outline)
+      if (!src.userData.sculpted) outline(edgeOf(color))
     }
-    group.add(mesh)
   }
   return group
+}
+
+const CONTEXT_OPACITY = 0.9
+/** How much of a face is left when the part is see-through. Its edges stay, front and back. */
+const THROUGH = 0.16
+
+/** Draw the part so what is inside it shows, or solid again. */
+export function seeThrough(group: Object3D, on: boolean): void {
+  for (const mesh of printed(group as Group) as Mesh<BufferGeometry, MeshStandardMaterial>[]) {
+    const { material } = mesh
+    if (material.transparent === on) continue
+    material.transparent = on
+    material.opacity = on ? THROUGH : 1
+    material.depthWrite = !on
+    // A shadow falling inside it would only darken what it is meant to show.
+    mesh.receiveShadow = !on
+    material.needsUpdate = true
+  }
 }
 
 /** An assembly's pieces: the meshes whose node named a piece (see buildPartGroup). */
@@ -493,19 +517,18 @@ export function pieceUnder(group: Object3D, ray: Raycaster, plane: Plane, cuttin
 
 // Lifted toward white, so the part's own color still says what it is, and outlined solid.
 const LIT = 0x555555
-const EDGE_OPACITY = 0.35
-const LIT_EDGE_OPACITY = 1
+const LIT_EDGE = 0.75
 
 /** Light every piece of `part`, the ones a change to it would change, and only those. */
 export function lightPiece(group: Object3D, part: string | null): void {
   for (const mesh of pieceMeshes(group)) {
     const on = !!part && mesh.userData.piece.part === part
     ;(mesh.material as MeshStandardMaterial).emissive.setHex(on ? LIT : 0)
-    for (const edge of mesh.children) ((edge as LineSegments).material as LineBasicMaterial).opacity = on ? LIT_EDGE_OPACITY : EDGE_OPACITY
+    for (const edge of mesh.children) if (edge instanceof LineSegments2) edge.material.color.copy(edgeOf(bodyColor(mesh), on ? LIT_EDGE : undefined))
   }
 }
 
-const printed = (group: Group) => group.children.filter((c) => (c as Mesh).isMesh && !notPrinted(c.name) && c.name !== "target")
+export const printed = (group: Group) => group.children.filter((c) => (c as Mesh).isMesh && !notPrinted(c.name) && c.name !== "target")
 
 /**
  * A part sits on the plate, centered, the way a slicer plates it. Where its own origin
@@ -547,7 +570,7 @@ const stencilBase = {
   stencilFunc: AlwaysStencilFunc,
 }
 
-/** Back writers increment, front writers decrement; both share the child's world matrix so a posed joint drags them (v1:1044-1060). */
+/** Back writers increment, front writers decrement, so what is left over is where the plane passes through material. */
 export function stencilWriters(child: Mesh, plane: Plane): Mesh[] {
   const back = new MeshBasicMaterial({
     ...stencilBase,
@@ -565,46 +588,7 @@ export function stencilWriters(child: Mesh, plane: Plane): Mesh[] {
     stencilZFail: DecrementWrapStencilOp,
     stencilZPass: DecrementWrapStencilOp,
   })
-  return [back, front].map((material) => {
-    const writer = new Mesh(child.geometry, material)
-    writer.matrixAutoUpdate = false
-    writer.matrix = child.matrixWorld
-    writer.renderOrder = 1
-    return writer
-  })
-}
-
-/** The cut is painted only where the stencil says material passes the plane (v1:1013-1034). */
-export function capMesh(): Mesh {
-  const mesh = new Mesh(
-    new PlaneGeometry(1, 1),
-    new MeshStandardMaterial({
-      // Violet, because the cap is the one surface that is not part material and must not
-      // impersonate a signal: amber is a warn, red a fail, orange the part itself.
-      color: palette.cap,
-      metalness: 0,
-      roughness: 0.85,
-      side: DoubleSide,
-      stencilWrite: true,
-      stencilRef: 0,
-      stencilFunc: NotEqualStencilFunc,
-      stencilFail: ReplaceStencilOp,
-      stencilZFail: ReplaceStencilOp,
-      stencilZPass: ReplaceStencilOp,
-    })
-  )
-  mesh.renderOrder = 1.1
-  mesh.visible = false
-  mesh.onAfterRender = (r) => r.clearStencil()
-  return mesh
-}
-
-/** Places the cap over the cut: the part's center projected onto the plane, not coplanarPoint (v1:1084-1090). */
-export function placeCap(cap: Mesh, plane: Plane, box: Box3): void {
-  const span = box.getSize(new Vector3()).length()
-  cap.scale.set(span, span, 1)
-  plane.projectPoint(box.getCenter(new Vector3()), cap.position)
-  cap.lookAt(cap.position.x - plane.normal.x, cap.position.y - plane.normal.y, cap.position.z - plane.normal.z)
+  return [back, front].map((material) => new Mesh(child.geometry, material))
 }
 
 /**
@@ -624,6 +608,7 @@ export function glowMesh(face: number[], severity: Severity, plane: Plane, pal: 
     polygonOffsetUnits: -2,
     depthWrite: false,
     clippingPlanes: [plane],
+    toneMapped: false,
   })
   return new Mesh(geometry, material)
 }
@@ -634,7 +619,7 @@ export function glowOutline(face: number[], plane: Plane, pal: Palette): LineSeg
   geometry.setAttribute("position", new BufferAttribute(new Float32Array(face), 3))
   const outline = new LineSegments(
     new EdgesGeometry(geometry, 1),
-    new LineBasicMaterial({ color: pal.accent, depthTest: false, clippingPlanes: [plane] })
+    new LineBasicMaterial({ color: pal.accent, depthTest: false, clippingPlanes: [plane], toneMapped: false })
   )
   outline.renderOrder = 998
   geometry.dispose()
@@ -653,13 +638,13 @@ export function sharpEdgeMark(line: number[], at: [number, number, number], scal
   const geometry = new BufferGeometry()
   geometry.setAttribute("position", new BufferAttribute(new Float32Array(segments), 3))
   const mark = new Group()
-  const seen = new LineSegments(geometry, new LineBasicMaterial({ color: pal.sharp, clippingPlanes: [plane] }))
+  const seen = new LineSegments(geometry, new LineBasicMaterial({ color: pal.sharp, clippingPlanes: [plane], toneMapped: false }))
   const hidden = new LineSegments(
     geometry,
-    new LineBasicMaterial({ color: pal.sharp, transparent: true, opacity: 0.35, depthTest: false, depthWrite: false, clippingPlanes: [plane] })
+    new LineBasicMaterial({ color: pal.sharp, transparent: true, opacity: 0.35, depthTest: false, depthWrite: false, clippingPlanes: [plane], toneMapped: false })
   )
   hidden.renderOrder = 997
-  const dot = new Mesh(new SphereGeometry(1, 12, 8), new MeshBasicMaterial({ color: pal.sharp, depthTest: false, depthWrite: false }))
+  const dot = new Mesh(new SphereGeometry(1, 12, 8), new MeshBasicMaterial({ color: pal.sharp, depthTest: false, depthWrite: false, toneMapped: false }))
   dot.position.set(at[0], at[1], at[2])
   dot.scale.setScalar(scale * 0.8)
   dot.renderOrder = 999
@@ -682,7 +667,7 @@ export function measureMark(
   if (points.length === 0) return mark
   const dotGeom = new SphereGeometry(1, 12, 8)
   // Cool blue reads cleanly against the red-orange part on both light and dark stage grounds.
-  const dotMat = new MeshBasicMaterial({ color: pal.sharp, depthTest: false, depthWrite: false, clippingPlanes: [plane] })
+  const dotMat = new MeshBasicMaterial({ color: pal.sharp, depthTest: false, depthWrite: false, clippingPlanes: [plane], toneMapped: false })
   for (const pt of points) {
     const dot = new Mesh(dotGeom, dotMat)
     dot.position.set(pt[0], pt[1], pt[2])
@@ -696,7 +681,7 @@ export function measureMark(
     geometry.setAttribute("position", new BufferAttribute(new Float32Array([...a, ...b]), 3))
     const line = new LineSegments(
       geometry,
-      new LineBasicMaterial({ color: pal.sharp, depthTest: false, depthWrite: false, clippingPlanes: [plane] })
+      new LineBasicMaterial({ color: pal.sharp, depthTest: false, depthWrite: false, clippingPlanes: [plane], toneMapped: false })
     )
     line.renderOrder = 998
     mark.add(line)
@@ -709,7 +694,7 @@ export function measureMark(
  * sits half inside the material and a marker you cannot see is worse than none (v1:798-808).
  */
 export function pinMesh(where: [number, number, number], severity: Severity, scale: number, pal: Palette): Mesh {
-  const material = new MeshBasicMaterial({ color: severityColor(severity, pal), depthTest: false, depthWrite: false })
+  const material = new MeshBasicMaterial({ color: severityColor(severity, pal), depthTest: false, depthWrite: false, toneMapped: false })
   const pin = new Mesh(new SphereGeometry(1, 12, 8), material)
   pin.position.set(where[0], where[1], where[2])
   pin.scale.setScalar(scale)

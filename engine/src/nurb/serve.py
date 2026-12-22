@@ -1135,6 +1135,7 @@ def _project(conn, project_id, part=None):
             ) if coupon else None,
             # A stepped fit test's printed values, which the page offers as "Which one fit?".
             "fit_steps": _fit_steps(run),
+            "views": db.views_of(conn, entry["id"]),
             # Only the part page draws labels, so the library's read never measures them.
             # Against the geometry on screen, the same run the build's glb_url names.
             "labels": labels.placed(
@@ -2229,6 +2230,30 @@ def _routes(conn, lock, server, token, pid, lent=None):
         def work(conn):
             try:
                 db.delete_label(conn, request.path_params["part_id"], request.path_params["name"])
+            except ValueError as exc:
+                raise _Refused(404, str(exc))
+            return {"ok": True}
+
+        return await acted(work)
+
+    async def part_view(request):
+        """Keep the view the person is looking at under a name."""
+        sent = await body_of(request)
+
+        def work(conn):
+            name = word(sent, "name", "a view needs a name", db.NAME_LIMIT)
+            try:
+                db.save_view(conn, request.path_params["part_id"], name, sent.get("at"), sent.get("from"), sent.get("across"), "person")
+            except (TypeError, ValueError) as exc:
+                raise _Refused(400, str(exc))
+            return {"ok": True}
+
+        return await acted(work)
+
+    async def part_view_delete(request):
+        def work(conn):
+            try:
+                db.delete_view(conn, request.path_params["part_id"], request.path_params["name"], "person")
             except ValueError as exc:
                 raise _Refused(404, str(exc))
             return {"ok": True}
@@ -4155,6 +4180,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/parts/{part_id}/labels", endpoint=answering(part_label), methods=["POST"]),
         Route("/api/parts/{part_id}/labels/{name:path}", endpoint=answering(part_label_rename), methods=["PATCH"]),
         Route("/api/parts/{part_id}/labels/{name:path}", endpoint=answering(part_label_delete), methods=["DELETE"]),
+        Route("/api/parts/{part_id}/views", endpoint=answering(part_view), methods=["POST"]),
+        Route("/api/parts/{part_id}/views/{name:path}", endpoint=answering(part_view_delete), methods=["DELETE"]),
         Route("/api/parts/{part_id}/params", endpoint=answering(part_params), methods=["POST"]),
         # A new workbench must never send a save to an older host that writes before checking.
         # Keep the original routes for installed clients. Both use the same checks.

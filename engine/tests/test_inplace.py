@@ -27,3 +27,26 @@ def test_two_identical_joints_are_measured_independently():
     parts = print_in_place(block, Pos(10.4, 0, 0) * block, Pos(20.6, 0, 0) * block)
     (warning,) = checks.run(parts, only={"in_place"})
     assert "bodies 2 and 3 are 0.20mm apart" in warning.message
+
+
+def test_the_viewer_gets_each_body_by_itself_and_the_print_does_not(tmp_path):
+    """Two halves made differently get two tints, and three alike take turns. What prints
+    is one filament either way, so the 3MF names no colors."""
+    import io
+    import zipfile
+
+    import trimesh
+    from build123d import Box, Pos
+
+    from nurb import builder, print_in_place
+
+    def nodes(shape):
+        return sorted(trimesh.load(io.BytesIO(builder.to_glb(shape)), file_type="glb").geometry)
+
+    halves = print_in_place(Pos(0, 0, 5) * Box(10, 10, 10), Pos(20, 0, 4) * Box(12, 10, 8))
+    assert nodes(halves) == ["body-0-0", "body-1-1"]
+    links = print_in_place(*(Pos(20 * i, 0, 5) * Box(10, 10, 10) for i in range(3)))
+    assert nodes(links) == ["body-0-0", "body-1-1", "body-2-0"]
+    builder.write_3mf(halves, tmp_path / "halves.3mf")
+    model = zipfile.ZipFile(tmp_path / "halves.3mf").read("3D/3dmodel.model").decode()
+    assert "displaycolor" not in model and "extruder" not in model

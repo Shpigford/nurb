@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
-import { act, cleanup, render } from "@testing-library/react"
+import { act, cleanup, fireEvent, render } from "@testing-library/react"
 import { ViewerIsland, crossfadeGroups } from "./ViewerIsland"
 import type { Finding } from "../types"
 import type { Sketch } from "./sketch"
@@ -14,12 +14,22 @@ const gl = vi.hoisted(() => ({
   instances: [] as { setSize: (w: number, h: number, u?: boolean) => void }[],
   lost: false,
   reinits: 0,
+  rooms: 0,
 }))
 
 vi.mock(import("three"), async (importOriginal) => {
   const actual = await importOriginal()
+  // The room's light is drawn by the graphics chip, which jsdom does not have.
+  class PMREMGenerator {
+    fromScene() {
+      gl.rooms++
+      return { texture: new actual.Texture(), dispose() {} }
+    }
+    dispose() {}
+  }
   class WebGLRenderer {
     domElement: HTMLCanvasElement
+    shadowMap = { needsUpdate: false }
     localClippingEnabled = false
     constructor(parameters: { canvas?: HTMLCanvasElement } = {}) {
       this.domElement = parameters.canvas ?? document.createElement("canvas")
@@ -51,7 +61,7 @@ vi.mock(import("three"), async (importOriginal) => {
     dispose() {}
     forceContextLoss() {}
   }
-  return { ...actual, WebGLRenderer: WebGLRenderer as unknown as typeof actual.WebGLRenderer }
+  return { ...actual, PMREMGenerator: PMREMGenerator as unknown as typeof actual.PMREMGenerator, WebGLRenderer: WebGLRenderer as unknown as typeof actual.WebGLRenderer }
 })
 
 const loads = vi.hoisted(() => ({ disposed: [] as string[], hold: false }))
@@ -148,8 +158,9 @@ type Holder = {
   }
   controls: { dispatchEvent: (e: { type: string }) => void; target: { set: (x: number, y: number, z: number) => void }; update: () => boolean }
   plane: { constant: number; normal: Vector3 }
-  writers: Object3D[]
-  cap: { visible: boolean }
+  cut: { attached: boolean; on: boolean; group: Group; handle: (camera: PerspectiveCamera, w: number, h: number) => { x: number; y: number; dir: [number, number]; perPx: number } | null }
+  studio: { cast: (...at: unknown[]) => void }
+  shade: boolean
   root: { children: Object3D[] }
   sketch: Group | null
   part: { getWorldPosition: (v: Vector3) => Vector3; children: Object3D[] } | null
@@ -180,15 +191,15 @@ it("swaps slider runs immediately and creates stencil meshes only when cutting",
   const view = render(<ViewerIsland glbUrl="/a.glb" />)
   await settle()
   const h = viewer(view.container)
-  expect(h.writers).toHaveLength(0)
+  expect(h.cut.attached).toBe(false)
   view.rerender(<ViewerIsland glbUrl="/b.glb" instantSwap />)
   await settle()
   expect(loads.disposed).toContain("/a.glb")
-  expect(h.writers).toHaveLength(0)
+  expect(h.cut.attached).toBe(false)
   view.rerender(<ViewerIsland glbUrl="/b.glb" section={{ axis: "z", t: 0.5 }} />)
   await settle()
-  expect(h.writers.length).toBeGreaterThan(0)
-  expect(h.writers.every((writer) => writer.visible)).toBe(true)
+  expect(h.cut.attached).toBe(true)
+  expect(h.cut.group.visible).toBe(true)
 })
 
 it("keeps the camera when a rebuild swaps in the same shape", async () => {
@@ -1096,4 +1107,67 @@ it("moves only the flat side a size drives, and draws a hole at its next diamete
   const [rim, side] = changeBoxes(h)
   expect(rim.max.x - rim.min.x).toBeCloseTo(8)
   expect([side.min.x, side.max.x, side.min.y, side.max.y]).toEqual([17, 17, -15, 15])
+})
+
+const back = { name: "Far side", at: [0, 0, 0] as [number, number, number], from: [0, 1, 0.3] as [number, number, number], across: 90 }
+const at = (p: object) => p as Vector3
+const pickView = (view: ReturnType<typeof render>, name: string) => {
+  fireEvent.click(view.getByRole("button", { name: "Camera views" }))
+  fireEvent.click(view.getByText(name))
+}
+
+it("swings around the part to a saved view, never through it, and says where it came to rest", async () => {
+  const onCamera = vi.fn()
+  const view = render(<ViewerIsland glbUrl="/a.glb" viewCube views={[back]} onCamera={onCamera} />)
+  await settle()
+  const h = viewer(view.container)
+  const away = () => at(h.camera.position).distanceTo(at(h.controls.target))
+  const start = away()
+  pickView(view, "Far side")
+  let nearest = Infinity
+  await act(async () => {
+    const until = performance.now() + duration.arrive * 1000 + 120
+    while (performance.now() < until) {
+      nearest = Math.min(nearest, away())
+      await new Promise((r) => setTimeout(r, 8))
+    }
+  })
+  expect(nearest).toBeGreaterThan(Math.min(start, away()) - 1)
+  expect(h.camera.position.y).toBeGreaterThan(50)
+  const said = onCamera.mock.lastCall![0].position as [number, number, number]
+  expect(new Vector3(...said).distanceTo(at(h.camera.position))).toBeLessThan(1e-6)
+})
+
+it("gives the camera to a hand that takes it on the way to a saved view", async () => {
+  const view = render(<ViewerIsland glbUrl="/a.glb" viewCube views={[back]} />)
+  await settle()
+  const h = viewer(view.container)
+  pickView(view, "Far side")
+  await act(async () => { await new Promise((r) => setTimeout(r, 60)) })
+  act(() => h.controls.dispatchEvent({ type: "start" }))
+  const held = matrix(h)
+  await act(async () => { await new Promise((r) => setTimeout(r, duration.arrive * 1000)) })
+  matrix(h).forEach((v, i) => expect(v).toBeCloseTo(held[i], 6))
+})
+
+it("cuts the pieces where they stand once they are back together", async () => {
+  const view = render(<ViewerIsland glbUrl="/set.glb" explode={1} />)
+  await settle()
+  const h = viewer(view.container)
+  view.rerender(<ViewerIsland glbUrl="/set.glb" explode={0} section={{ axis: "z", t: 0.5 }} />)
+  await settle()
+  // The set is 18 mm tall, so the middle is 9 up and not somewhere in the gap that was there.
+  expect(Math.abs(h.plane.constant)).toBeCloseTo(9)
+})
+
+it("draws the shadow again for a change on the bed, not for a turn of the camera", async () => {
+  const view = render(<ViewerIsland glbUrl="/a.glb" />)
+  await settle()
+  await act(async () => { await new Promise((r) => setTimeout(r, 60)) })
+  const h = viewer(view.container)
+  expect(h.shade).toBe(false)
+  act(() => h.controls.dispatchEvent({ type: "change" }))
+  expect(h.shade).toBe(false)
+  view.rerender(<ViewerIsland glbUrl="/a.glb" seeThrough />)
+  expect(h.shade).toBe(true)
 })

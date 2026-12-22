@@ -7,6 +7,7 @@ trailing face crosses into the slab's quadrant. Downward it interferes immediate
 No tolerance in these tests was tuned to make them pass.
 """
 
+import os
 import pathlib
 
 import pytest
@@ -191,7 +192,11 @@ def test_a_sibling_rebuilds_for_what_the_files_say_and_not_for_when(project, tmp
         (project / name).unlink()
         (project / name).write_text(text)
     assert rebuilds() == (False, 10.0)
+    before = shared.stat().st_mtime_ns
     shared.write_text("WIDE = 12.0\n")
+    # Windows can give two writes the same time when nothing happens between them, and these
+    # are the same length. A person's save never comes that soon after a build has read the file.
+    os.utime(shared, ns=(before + 10**9,) * 2)
     assert rebuilds() == (True, 12.0)
     assert len(_built) == 1  # the old entry was evicted, not joined
     hardware = tmp_path / "config" / "nurb" / "hardware.toml"

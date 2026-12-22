@@ -187,6 +187,8 @@ A folder has one tab. On desktop each part has its own conversation, the pieces 
 
 The part's page is the model with panels over it. The viewer fills the window and centers the part in the space the panels leave (`free` on `ViewerIsland`), so a new panel must sit inside the stage's column or beside it, never on a corner of its own. The card at the top right shows only what a person picks: counts, options, on and off, words, colors and anything the part tags `Main`. Plain sizes wait behind one row as number boxes, never sliders, and the size tags on the part show only while that row is open, never from a hover or a click on the model. It starts closed, so nothing a person needs may live only behind it. The chat folds too. One tool is on at a time (`Tool` in `StageTools.tsx`), its controls take the bar's place, and Done or Escape puts the part back. A tool shows only when the part on the stage can use it.
 
+The light in `packages/ui/src/viewer/light.ts` is set by measurement so a face that looks up shows its material's own color. A material's color is therefore the color it is seen in, and nothing is dimmed to suit the light. A material that is not lit takes `toneMapped: false`. The share page repeats the light and the body colors, so change both together.
+
 ### Tool names stay boring
 
 The tools' user is a language model, while the app's user is a person; both surfaces are real and neither substitutes for the other. An agent that has never seen this server can guess `run_build`, `read_findings`, `write_part_source`. It cannot guess a themed alias. Every clever name is an indirection that degrades in a fresh context. The brand can be distinctive; the interface cannot.

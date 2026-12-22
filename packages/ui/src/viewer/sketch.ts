@@ -84,7 +84,7 @@ export function repeats(shape: SketchShape): Vector3[] {
 export function sketchGroup(sketch: Sketch, over = false, filled = over ? 0.25 : 0.12): Group {
   const group = new Group()
   const rest = new Group()
-  const see = { transparent: true, depthTest: false, depthWrite: false }
+  const see = { transparent: true, depthTest: false, depthWrite: false, toneMapped: false }
   const fill = new MeshBasicMaterial({ color: FILL, opacity: filled, ...see })
   const outline = new LineMaterial({ color: over ? OVER : line(), linewidth: WIDTH, ...see })
   const later = new LineMaterial({ color: over ? OVER : line(), linewidth: WIDTH, ...see, opacity: 0.4 })
