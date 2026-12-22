@@ -2,7 +2,7 @@ import { describe, it, expect, vi, afterEach } from "vitest"
 import { render, screen, cleanup, fireEvent, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { useState } from "react"
-import ParamsPanel, { NumberRow, PartSize, meshNames } from "./ParamsPanel"
+import ParamsPanel, { PartSize, meshNames } from "./ParamsPanel"
 import type { Param, Params, FontChoice } from "../types"
 
 const params: Param[] = [
@@ -246,6 +246,15 @@ describe("ParamsPanel", () => {
     fireEvent(field, pointer("pointerup", 128))
   })
 
+  it("takes a decimal comma and a unit, as people write them", async () => {
+    const onChange = vi.fn()
+    render(<ParamsPanel params={[{ name: "wall", kind: "float", default: 2 }]} values={{ wall: 2 }} onChange={onChange} onApply={vi.fn()} />)
+    const field = screen.getByLabelText("wall value")
+    await userEvent.clear(field)
+    await userEvent.type(field, "2,5 mm{Enter}")
+    expect(onChange).toHaveBeenCalledWith({ wall: 2.5 })
+  })
+
   it("commits nothing when the field leaves with the number it already had", () => {
     // Issue #304: a click in and out rebuilt the part, and with a printer set, sliced it.
     const onChange = vi.fn()
@@ -364,79 +373,6 @@ describe("ParamsPanel", () => {
     // A part with no parameters at all still gets the way to color it.
     rerender(<ParamsPanel params={[]} values={{}} onChange={vi.fn()} onApply={vi.fn()} onSuggestColors={vi.fn()} />)
     expect(screen.getByRole("button", { name: "Suggest colors" })).toBeInTheDocument()
-  })
-})
-
-describe("the shared settings slider", () => {
-  afterEach(cleanup)
-
-  it("marks the default and every measurement that lands on the slider", () => {
-    render(
-      <NumberRow
-        id="wall"
-        param={{ name: "wall", kind: "float", default: 2.0 }}
-        value={2}
-        dirty={false}
-        onValue={vi.fn()}
-        measurements={[{ value_mm: 1.6 }, { value_mm: 900 }]}
-      />
-    )
-    // Parked on the default, the row says nothing: the mark under the track shows it.
-    expect(screen.queryByText("default")).toBeNull()
-    expect(screen.getAllByTitle("default")).toHaveLength(1)
-    expect(screen.getAllByTitle("measured")).toHaveLength(1)
-    expect(screen.getAllByTitle("3 lines")).toHaveLength(1)
-  })
-
-  it("gives an int slider no stops at all", () => {
-    render(<NumberRow id="n" param={params[1]} value={4} dirty={false} onValue={vi.fn()} />)
-    expect(screen.queryByTitle("default")).toBeNull()
-    expect(screen.getByRole("slider", { name: "Bracket count" })).toHaveAttribute("step", "1")
-  })
-
-  it("says how far the slider goes when a push lands on the end of the track", () => {
-    const { rerender } = render(
-      <NumberRow id="w" param={params[0]} value={80} dirty={false} onValue={vi.fn()} />
-    )
-    fireEvent.keyDown(screen.getByRole("slider", { name: "Width" }), { key: "ArrowRight" })
-    expect(screen.getByText("80 mm · widest this will go")).toBeInTheDocument()
-
-    rerender(<NumberRow id="w" param={params[0]} value={20} dirty={false} onValue={vi.fn()} />)
-    fireEvent.keyDown(screen.getByRole("slider", { name: "Width" }), { key: "ArrowLeft" })
-    expect(screen.getByText("20 mm · thinnest this will go")).toBeInTheDocument()
-  })
-
-  it("says the same thing when a drag keeps pushing past the end of the track", () => {
-    render(<NumberRow id="w" param={params[0]} value={80} dirty={false} onValue={vi.fn()} />)
-    const slider = screen.getByRole("slider", { name: "Width" })
-    // jsdom lays nothing out, so the track has to be told where it is.
-    slider.getBoundingClientRect = () =>
-      ({ x: 0, y: 0, left: 0, right: 200, top: 0, bottom: 20, width: 200, height: 20, toJSON: () => ({}) }) as DOMRect
-
-    fireEvent(slider, pointer("pointerdown", 195))
-    fireEvent(slider, pointer("pointermove", 260))
-    expect(screen.getByText("80 mm · widest this will go")).toBeInTheDocument()
-
-    // Still one line: an excursion speaks once, not once per pixel.
-    fireEvent(slider, pointer("pointermove", 300))
-    expect(screen.getAllByText("80 mm · widest this will go")).toHaveLength(1)
-  })
-
-  it("stays quiet while the pointer is still over the track", () => {
-    render(<NumberRow id="w" param={params[0]} value={80} dirty={false} onValue={vi.fn()} />)
-    const slider = screen.getByRole("slider", { name: "Width" })
-    slider.getBoundingClientRect = () =>
-      ({ x: 0, y: 0, left: 0, right: 200, top: 0, bottom: 20, width: 200, height: 20, toJSON: () => ({}) }) as DOMRect
-
-    fireEvent(slider, pointer("pointerdown", 100))
-    fireEvent(slider, pointer("pointermove", 203))
-    expect(screen.queryByText(/widest this will go/)).toBeNull()
-  })
-
-  it("says nothing while there is still track left", () => {
-    render(<NumberRow id="w" param={params[0]} value={50} dirty={false} onValue={vi.fn()} />)
-    fireEvent.keyDown(screen.getByRole("slider", { name: "Width" }), { key: "ArrowRight" })
-    expect(screen.queryByText(/widest this will go/)).toBeNull()
   })
 })
 

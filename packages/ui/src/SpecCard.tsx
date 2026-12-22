@@ -111,7 +111,7 @@ export default function SpecCard({ spec }: { spec: Spec; model?: string; effort?
 
         {spec.params.length > 0 ? (
           <div className="flex flex-col gap-1.5">
-            <Rule>{`${spec.params.length} slider${spec.params.length === 1 ? "" : "s"} to adjust`}</Rule>
+            <Rule>{`${spec.params.length} setting${spec.params.length === 1 ? "" : "s"} to adjust`}</Rule>
             <ul className="flex flex-wrap gap-1" role="list">
               {spec.params.map((p) => (
                 <li key={p.name} className="rounded-control bg-raised px-1.5 py-0.5 text-xs leading-4 text-ink-soft" title={p.description}>

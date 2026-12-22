@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react"
-import { Icon, motionUnit, type MotionTrack, type Playback } from "@nurb/ui"
+import { Icon, motionUnit, typedNumber, type MotionTrack, type Playback } from "@nurb/ui"
 
 // A position belongs only to this displayed run. Leaving the assembled
 // view drops it, even if the next build fails and keeps the previous GLB.
@@ -86,8 +86,8 @@ export function MotionControls({ playback }: { playback: Playback }) {
     clear: "Clear here",
   }[state]
   function commit() {
-    const target = Number(draft)
-    if (draft?.trim() && Number.isFinite(target)) {
+    const target = typedNumber(draft ?? "")
+    if (Number.isFinite(target)) {
       const nearest = positions.reduce((best, v, i) => Math.abs(v - target) < Math.abs(positions[best] - target) ? i : best, 0)
       seek(track, nearest)
     }
@@ -117,7 +117,7 @@ export function MotionControls({ playback }: { playback: Playback }) {
         </span>
       </div>
       <label className="mono-value flex shrink-0 items-center gap-0.5 rounded-[4px] text-ink focus-within:bg-raised">
-        <input type="text" inputMode="decimal" aria-label={label(track) + " position in " + (unit === "°" ? "degrees" : "millimetres")} title="Type a position. It goes to the nearest one that was checked."
+        <input type="text" inputMode="decimal" aria-label={label(track) + " position in " + (unit === "°" ? "degrees" : "millimeters")} title="Type a position. It goes to the nearest one that was checked."
           className="w-12 bg-transparent py-1 text-right outline-none pointer-coarse:min-h-11 pointer-coarse:text-base"
           value={draft ?? value} onChange={(e) => edit(e.target.value)} onBlur={commit}
           onKeyDown={(e) => {

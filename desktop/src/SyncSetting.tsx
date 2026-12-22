@@ -49,7 +49,7 @@ export default function SyncSetting({ status, onChange }: Props) {
     <div className="flex flex-col gap-1.5 border-t border-line-soft pt-2.5">
       <div className="flex items-center justify-between gap-6">
         <div className="flex min-w-0 flex-col gap-0.5">
-          <span className="font-mono text-[11px] text-ink">Sync</span>
+          <span className="text-label text-ink">Sync</span>
           <span className="text-[13.5px] leading-[18px] text-muted">
             {folder
               ? lastSynced(status!)

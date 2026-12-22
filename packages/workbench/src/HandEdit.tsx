@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { Button, Icon, countName, words, type HandSpot, type Params } from "@nurb/ui"
+import { Button, Icon, countName, typedNumber, words, type HandSpot, type Params } from "@nurb/ui"
 import { callOffParams, changeByHand, planByHand, restoreRevision, type HandPlan, type HandResult } from "./api"
 import { facingWords } from "./spot"
 
@@ -137,9 +137,6 @@ export function useHandEdit({ partId, values, revisions, onResize, onSaved }: {
 const row =
   "text-label flex h-8 items-center gap-2.5 rounded-[5px] px-3 text-left whitespace-nowrap text-ink transition-colors hover:bg-raised focus-visible:bg-raised focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
 
-/** A typed size: "2.5", "2,5" or "2.5 mm". NaN for anything else. */
-const sizeIn = (text: string) => (text.trim() ? Number(text.replace(",", ".").replace(/\s*mm\s*$/i, "")) : NaN)
-
 /** "the number of brackets", or the setting's own name where that already says it counts. */
 const counted = (param: string) => {
   const name = words(countName(param)).toLowerCase()
@@ -256,7 +253,7 @@ export function HandCard({ edit, copies, onSize, onFollow, onSave, onUndo, onClo
 
   const { plan, stay, tooBig, was } = edit
   const saving = edit.step === "saving"
-  const number = sizeIn(text)
+  const number = typedNumber(text)
   const good = Number.isFinite(number) && number > 0
   const ready = !!plan && good && plan.asks.every((ask) => stay[ask.param]) && !saving && !tooBig && number !== was
   return (
@@ -285,7 +282,7 @@ export function HandCard({ edit, copies, onSize, onFollow, onSave, onUndo, onClo
             onChange={(e) => {
               typed.current = true
               setText(e.target.value)
-              const next = sizeIn(e.target.value)
+              const next = typedNumber(e.target.value)
               if (Number.isFinite(next) && next > 0) onSize(next)
             }}
             className="mono-value min-w-0 flex-1 border-0 bg-transparent p-0 text-right text-ink outline-none"

@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { RailDisclosure, words } from "@nurb/ui"
+import { RailDisclosure, typedNumber, words } from "@nurb/ui"
 import { setMeasurement, type Part, type Project, type ProjectMeasurement } from "./api"
 
 export function MeasurementInput({
@@ -14,14 +14,13 @@ export function MeasurementInput({
     <label className="flex h-7 w-[92px] shrink-0 items-center justify-end gap-1 rounded-[3px] border border-line bg-ground px-2 focus-within:border-accent">
       <input
         key={value_mm}
-        aria-label={`${name} in millimetres`}
+        aria-label={`${name} in millimeters`}
         inputMode="decimal"
         defaultValue={value_mm}
         onBlur={({ currentTarget }) => {
-          const text = currentTarget.value.trim()
-          const value = Number(text)
+          const value = typedNumber(currentTarget.value)
           currentTarget.value = String(value_mm)
-          if (text && Number.isFinite(value) && value !== value_mm) onValue(value)
+          if (Number.isFinite(value) && value !== value_mm) onValue(value)
         }}
         onKeyDown={({ key, currentTarget }) => {
           if (key === "Escape") currentTarget.value = String(value_mm)

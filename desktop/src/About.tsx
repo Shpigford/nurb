@@ -27,7 +27,7 @@ function LinkRow({ label, hint, href, last }: { label: string; hint: string; hre
         last ? "" : "border-b border-line-soft"
       }`}
     >
-      <span className="truncate font-mono text-[11px] text-ink group-hover:text-accent-ink">{label}</span>
+      <span className="truncate text-label text-ink group-hover:text-accent-ink">{label}</span>
       <span className="text-label shrink-0 text-muted">{hint}</span>
     </button>
   );
@@ -131,7 +131,7 @@ export default function About({
         <div className="flex flex-col gap-1">
           <h2 className="font-display text-[17px] leading-[22px] tracking-tight text-ink">Licenses</h2>
           <p className="text-[13.5px] leading-[18px] text-muted">
-            nurb links the OCCT kernel and ships uv; their licences are below.
+            nurb links the OCCT kernel and ships uv; their licenses are below.
           </p>
         </div>
         <div className="flex flex-col gap-2">
@@ -151,7 +151,7 @@ export default function About({
           <License title="build123d · Apache 2.0">
             <p className="font-mono text-[10px] leading-4 text-ink-soft">
               build123d and the nanocct bindings are Apache-2.0. The workbench carries three.js r169 (MIT) and the
-              JetBrains Mono font (SIL OFL 1.1), each with its own licence file. Fetched at first launch
+              JetBrains Mono font (SIL OFL 1.1), each with its own license file. Fetched at first launch
               rather than shipped: Node.js (MIT), the Codex chat adapter under its publisher's own terms, a standalone CPython (PSF), and the CAD engine's dependencies, including
               trimesh (MIT), manifold3d (Apache-2.0), websockets (BSD-3-Clause), numpy (BSD-3-Clause) and spyrrow (MIT), which
               includes sparrow (MIT) and jagua-rs (MPL-2.0, source at github.com/JeroenGar/jagua-rs).

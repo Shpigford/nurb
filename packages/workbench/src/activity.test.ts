@@ -7,13 +7,13 @@ describe("activity", () => {
     const listen = (event: Event) => heard.push((event as CustomEvent<Activity>).detail)
     window.addEventListener("nurb:activity", listen)
 
-    activity({ id: "export-1", title: "Exporting lid.3mf", tone: "working" })
-    activity({ id: "export-1", title: "Exporting lid.3mf", detail: "Saved", tone: "done" })
+    activity({ id: "export-1", title: "Downloading lid.3mf", tone: "working" })
+    activity({ id: "export-1", title: "Downloading lid.3mf", detail: "Saved", tone: "done" })
     window.removeEventListener("nurb:activity", listen)
 
     expect(heard).toEqual([
-      { id: "export-1", title: "Exporting lid.3mf", tone: "working" },
-      { id: "export-1", title: "Exporting lid.3mf", detail: "Saved", tone: "done" },
+      { id: "export-1", title: "Downloading lid.3mf", tone: "working" },
+      { id: "export-1", title: "Downloading lid.3mf", detail: "Saved", tone: "done" },
     ])
   })
 })

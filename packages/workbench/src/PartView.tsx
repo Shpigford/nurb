@@ -737,17 +737,17 @@ export default function PartView({
       if (!part) throw new Error("There is no part to download yet.")
       const filename = `${part.name}.${format}`
       const id = `export-${part.id}-${format}-${Date.now()}`
-      activity({ id, title: `Exporting ${filename}`, tone: "working" })
+      activity({ id, title: `Downloading ${filename}`, tone: "working" })
       try {
         const { blob, note } = await exportPart(part.id, format, values)
         const where = await save(filename, blob)
         const saved = where ? `Saved to ${where}` : "Saved"
-        activity({ id, title: `Exporting ${filename}`, detail: note ? `${saved}. ${note}` : saved, tone: "done" })
+        activity({ id, title: `Downloading ${filename}`, detail: note ? `${saved}. ${note}` : saved, tone: "done" })
       } catch (failure) {
         activity({
           id,
-          title: `Exporting ${filename}`,
-          detail: failure instanceof Error ? failure.message : "The export did not finish.",
+          title: `Downloading ${filename}`,
+          detail: failure instanceof Error ? failure.message : "The download did not finish.",
           tone: "fail",
         })
         throw failure
@@ -1583,7 +1583,7 @@ export default function PartView({
       end={
         <>
           {canPrint ? (
-            <div className="flex h-full items-center border-l border-line px-3.5">
+            <div className="flex h-full shrink-0 items-center border-l border-line px-3.5">
               <SegmentedControl
                 label="What to do with the part"
                 value={onPrint ? "print" : "design"}

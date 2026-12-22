@@ -149,7 +149,7 @@ export default function AddPrinterDialog({
             <p className="min-w-0 flex-1 text-[13.5px] leading-[18px] text-ink-soft">
               {mode === "catalog"
                 ? "Choose a model. You can add the same model more than once."
-                : "Define your machine's build volume in millimetres. Checks and print plates use it immediately."}
+                : "Define your machine's build volume in millimeters. Checks and print plates use it immediately."}
             </p>
             {onCreateCustom ? (
               <SegmentedControl

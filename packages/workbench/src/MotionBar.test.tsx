@@ -44,7 +44,7 @@ it("jumps in either direction, snaps to a checked pose and forgets it on rebuild
   expect(position()).toBe("0")
 })
 
-it("counts a slide in millimetres, and says how the clear ones were checked", async () => {
+it("counts a slide in millimeters, and says how the clear ones were checked", async () => {
   const user = userEvent.setup()
   const slide: MotionTrack = {
     name: "drawer", at: 0, pieces: [0], positions: [0, 1], states: ["clear", "touch"],
@@ -56,7 +56,7 @@ it("counts a slide in millimetres, and says how the clear ones were checked", as
   }
   render(<Drawer />)
   expect(screen.getByRole("status").title).toContain("Checked at 2 positions")
-  await user.type(screen.getByRole("textbox", { name: /millimetres/ }), "1{Enter}")
+  await user.type(screen.getByRole("textbox", { name: /millimeters/ }), "1{Enter}")
   expect(screen.getByRole("slider", { name: "Drawer preview" })).toHaveAttribute("aria-valuetext", "1 mm")
   expect(screen.getByRole("status").title).toBe("")
 })

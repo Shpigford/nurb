@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react"
-import { Icon, cue, decimals, rangeFor, tidy, words, type Param } from "@nurb/ui"
+import { Icon, cue, decimals, rangeFor, tidy, typedNumber, words, type Param } from "@nurb/ui"
 
 /** Travel before a press on the name counts as a drag rather than a click. */
 const DRAG_PX = 3
@@ -63,10 +63,10 @@ export function SizeTag({ param, value, onValue, onDrag }: {
   }
 
   const commit = () => {
-    const parsed = Number(text)
+    const parsed = typedNumber(text ?? "")
     setText(null)
     // Focusing and leaving the field is not an edit.
-    if (text === null || text === shown || text.trim() === "" || !Number.isFinite(parsed)) return
+    if (text === null || text === shown || !Number.isFinite(parsed)) return
     const next = bound(param.kind === "int" ? Math.round(parsed) : parsed)
     if (next !== value) onValue(next)
   }

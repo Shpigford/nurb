@@ -7,7 +7,6 @@ import {
   useRef,
   useState,
   type ChangeEvent,
-  type CSSProperties,
   type KeyboardEvent,
   type PointerEvent,
   type ReactNode,
@@ -18,7 +17,6 @@ import Button from "../Button"
 import Icon from "../Icon"
 import LoadingButton from "../motion/LoadingButton"
 import { duration, ease } from "../motion/tokens"
-import { DetentMarks, useSliderDetents } from "../motion/useSliderDetents"
 import { words } from "../format"
 import { cue } from "../sound"
 import type { BuildStats, Param, Params, FontChoice, Variant } from "../types"
@@ -31,7 +29,6 @@ import {
   countName,
   isCount,
   decimals,
-  detentsFor,
   dirtyValues,
   paramLayout,
   rangeFor,
@@ -40,23 +37,17 @@ import {
   unitOf,
   TEXT_MAX,
   tidy,
+  typedNumber,
   type Fold,
-  type Measurement,
 } from "./paramsState"
 
 // motion wants a tuple; ease.out is a plain number[].
 const OUT = ease.out as [number, number, number, number]
 
-// No part declares a unit. Every dimension the engine reports is millimetres.
-const UNIT = "mm"
-
 // Horizontal travel that buys one step when scrubbing the number field.
 const SCRUB_PX = 4
 // Quiet enough that a fast scrub ticks, not buzzes.
 const TICK_MS = 60
-// How far past the end of the track a drag has to travel before it counts as a
-// push rather than a thumb parked on the last stop.
-const OVERSHOOT_PX = 6
 
 export interface ParamsPanelProps {
   holes?: BuildStats["hole_controls"]
@@ -220,11 +211,11 @@ function useNumberField({ value, int, step, param, floor = -Infinity, onValue }:
   const within = (n: number) => Math.min(param?.max ?? Infinity, Math.max(param?.min ?? -Infinity, n))
   const commitText = () => {
     editing.current = false
-    const parsed = Number(text)
+    const parsed = typedNumber(text)
     const next = within(int ? Math.round(parsed) : parsed)
     // Blur is a commit, so clicking in and out would rebuild the part, and slice it,
     // at the number it already had.
-    if (text.trim() === "" || !Number.isFinite(parsed) || next === value) {
+    if (!Number.isFinite(parsed) || next === value) {
       setText(formatValue(value, int, step))
       return
     }
@@ -324,12 +315,16 @@ function WasButton({ param, onValue }: { param: Param; onValue: (value: number) 
 
 const rowLabel = (dirty: boolean) => clsx("text-label min-w-0 flex-1 truncate", dirty ? "font-semibold text-ink" : "font-normal text-ink-soft")
 
-// One size: its name and a box to type in. The box drags sideways too.
-function SizeRow({ id, param, value, dirty, holeCount, onSizeHighlight, onValue }: {
+// One size: its name and a box to type in. The box drags sideways too. A project's
+// shared settings use it as well.
+export function SizeRow({ id, param, value, dirty, unit = unitOf(param), invalid, holeCount, onSizeHighlight, onValue }: {
   id: string
   param: Param
   value: number
   dirty: boolean
+  unit?: string
+  /** The last try with this number was refused. */
+  invalid?: boolean
   holeCount?: number
   onSizeHighlight?: ParamsPanelProps["onSizeHighlight"]
   onValue: (value: number) => void
@@ -338,7 +333,6 @@ function SizeRow({ id, param, value, dirty, holeCount, onSizeHighlight, onValue 
   // A typed 9.25 keeps its own decimals when it is stepped.
   const step = int ? 1 : Math.min(rangeFor(param, int).step, 10 ** -decimals(value))
   const field = useNumberField({ value, int, step, param, floor: (param.default as number) > 0 ? 0 : undefined, onValue })
-  const unit = unitOf(param)
   const describe = holeCount ? `${id}-holes` : undefined
   return (
     <div
@@ -355,20 +349,21 @@ function SizeRow({ id, param, value, dirty, holeCount, onSizeHighlight, onValue 
       }}
     >
       {describe ? <span className="sr-only" id={describe}>Sizes {holeCount === 1 ? "one through hole" : `${holeCount} through holes`}.</span> : null}
-      <label htmlFor={id} title={param.description} className={rowLabel(dirty)}>
+      <label htmlFor={id} title={param.description} className={clsx(rowLabel(dirty), invalid && "text-fail!")}>
         {words(param.name)}
       </label>
       {dirty ? <WasButton param={param} onValue={onValue} /> : null}
-      <span className="flex h-6 w-[76px] shrink-0 items-center gap-1 rounded-[4px] border border-line px-[7px] focus-within:border-accent">
+      <span className={clsx("flex h-6 w-[76px] shrink-0 items-center gap-1 rounded-[4px] border px-[7px] focus-within:border-accent", invalid ? "border-fail" : "border-line")}>
         <input
           id={id}
           {...field}
           inputMode={int ? "numeric" : "decimal"}
           aria-label={`${param.name} value`}
-          aria-describedby={describe}
+          aria-invalid={invalid}
+          aria-describedby={clsx(describe, unit && `${id}-unit`) || undefined}
           className={clsx("mono-value min-w-0 flex-1 cursor-ew-resize border-0 bg-transparent p-0 text-right text-ink outline-none", dirty && "font-bold")}
         />
-        {unit ? <span aria-hidden="true" className="mono-value font-normal text-muted">{unit}</span> : null}
+        {unit ? <span id={`${id}-unit`} aria-hidden="true" className="mono-value font-normal text-muted">{unit}</span> : null}
       </span>
     </div>
   )
@@ -433,229 +428,6 @@ export function SizesToggle({ label, open, onOpen }: { label: string; open: bool
       <span className="min-w-0 flex-1 truncate">{label}</span>
       <Icon name={open ? "chevron-up" : "chevron-down"} className="text-ink-soft" />
     </button>
-  )
-}
-
-// Label and value on one baseline, the slider beneath. The value is still a
-// field: click it to type an exact number, or drag it sideways to scrub.
-// Exported as ParamSlider: the project panel tunes a shared file's numbers with the
-// same control a part's rail uses.
-export function NumberRow({
-  id,
-  param,
-  value,
-  dirty,
-  measurements,
-  nozzle,
-  restLabel,
-  unit,
-  invalid,
-  holeCount,
-  onSizeHighlight,
-  onValue,
-}: {
-  id: string
-  param: Param
-  value: number
-  dirty: boolean
-  measurements?: Measurement[]
-  nozzle?: number
-  /** What the stop at the starting value is called: a part's default, a project's saved number. */
-  restLabel?: string
-  unit?: string
-  invalid?: boolean
-  holeCount?: number
-  onSizeHighlight?: ParamsPanelProps["onSizeHighlight"]
-  onValue: (value: number) => void
-}) {
-  const int = param.kind === "int"
-  const range = rangeFor(param, int)
-  const lo = Math.min(range.lo, value)
-  const hi = Math.max(range.hi, value)
-  // A typed 9.25 must stay on the grid too, or the thumb parks beside the fill.
-  const step = int ? 1 : Math.min(range.step, 10 ** -decimals(value))
-  const reduced = useReducedMotion()
-  const detents = useMemo(
-    () => detentsFor(param, measurements, nozzle, restLabel),
-    [param, measurements, nozzle, restLabel],
-  )
-  const slider = useSliderDetents({
-    value,
-    onValueChange: onValue,
-    min: lo,
-    max: hi,
-    step,
-    detents,
-    pull: (hi - lo) * 0.045,
-  })
-
-  // The end of the track, said once. A native range clamps in silence, so without
-  // this the thumb simply stops and never says why it stopped there.
-  const [limit, setLimit] = useState<{ end: "min" | "max" } | null>(null)
-  const [bump, setBump] = useState(0)
-  useEffect(() => {
-    if (!limit) return
-    setBump(limit.end === "max" ? 3 : -3)
-    const spring = setTimeout(() => setBump(0), reduced ? 0 : duration.tick * 1000)
-    const hide = setTimeout(() => setLimit(null), 1200)
-    return () => {
-      clearTimeout(spring)
-      clearTimeout(hide)
-    }
-  }, [limit, reduced])
-  // A fresh object every time, so pushing at the end twice replays the nudge.
-  const flash = (end: "min" | "max") => setLimit({ end })
-
-  const onSliderChange = (event: ChangeEvent<HTMLInputElement>) => {
-    if (int) {
-      onValue(Math.round(Number(event.target.value)))
-      return
-    }
-    slider.onChange(event)
-  }
-
-  // A range at its bound emits no change event, so a drag that keeps pushing is
-  // silent to onChange. The pointer's own position is what says the push happened.
-  const dragging = useRef(false)
-  const outside = useRef(false)
-
-  const onTrackPointerDown = (event: PointerEvent<HTMLInputElement>) => {
-    if (event.button !== 0) return
-    dragging.current = true
-    outside.current = false
-  }
-
-  const onTrackPointerMove = (event: PointerEvent<HTMLInputElement>) => {
-    if (!dragging.current) return
-    const rect = event.currentTarget.getBoundingClientRect()
-    const past =
-      event.clientX > rect.right + OVERSHOOT_PX ? "max" : event.clientX < rect.left - OVERSHOOT_PX ? "min" : null
-    if (!past) {
-      // Back over the track. The next push out earns its own line.
-      outside.current = false
-      return
-    }
-    if (outside.current) return
-    if (past === "max" && value >= hi) {
-      outside.current = true
-      flash("max")
-    } else if (past === "min" && value <= lo) {
-      outside.current = true
-      flash("min")
-    }
-  }
-
-  const endTrackDrag = () => {
-    dragging.current = false
-    outside.current = false
-  }
-
-  const onSliderKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    const up = event.key === "ArrowRight" || event.key === "ArrowUp" || event.key === "PageUp"
-    const down = event.key === "ArrowLeft" || event.key === "ArrowDown" || event.key === "PageDown"
-    if (up && value >= hi) flash("max")
-    else if (down && value <= lo) flash("min")
-    slider.onKeyDown(event)
-  }
-
-  const field = useNumberField({ value, int, step, onValue })
-  const describe = holeCount ? `${id}-holes` : undefined
-  return (
-    <div
-      className="flex flex-col gap-1 px-3.5"
-      onFocus={() => onSizeHighlight?.("focus", param.name)}
-      onBlur={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget)) onSizeHighlight?.("focus")
-      }}
-      onPointerEnter={(e) => {
-        if (e.pointerType !== "touch") onSizeHighlight?.("hover", param.name)
-      }}
-      onPointerLeave={(e) => {
-        if (e.pointerType !== "touch") onSizeHighlight?.("hover")
-      }}
-    >
-      {describe && <span className="sr-only" id={describe}>Sizes {holeCount === 1 ? "one through hole" : `${holeCount} through holes`}.</span>}
-      <div className="flex items-baseline justify-between gap-2">
-        <label
-          htmlFor={id}
-          title={param.description}
-          className={clsx("text-label min-w-0 truncate", invalid ? "text-fail" : dirty ? "font-semibold text-ink" : "font-normal text-ink-soft")}
-        >
-          {words(param.name)}
-        </label>
-        <div className="flex shrink-0 items-baseline gap-1.5">
-          {/* At its starting value a row has nothing to add; the mark under the track says where that is. */}
-          {slider.activeLabel && value !== param.default ? <span className="text-caption text-muted">{slider.activeLabel}</span> : null}
-          {dirty ? (
-            <button
-              type="button"
-              title={`Back to ${param.default}`}
-              aria-label={`Reset ${param.name} to default`}
-              onClick={() => onValue(param.default as number)}
-              className="text-caption rounded-[2px] text-muted decoration-line underline-offset-2 hover:text-ink hover:underline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
-            >
-              was {param.default}
-            </button>
-          ) : null}
-          <input
-            {...field}
-            aria-describedby={unit ? `${id}-unit` : describe}
-            aria-invalid={invalid}
-            inputMode={int ? "numeric" : "decimal"}
-            aria-label={`${param.name} value`}
-            className={clsx(
-              "mono-value w-12 cursor-ew-resize rounded-control border-0 bg-transparent p-0 text-right focus:bg-raised focus:outline-1 focus:outline-accent",
-              invalid ? "text-fail" : "text-ink",
-              dirty && "font-bold"
-            )}
-          />
-          {unit && <span id={`${id}-unit`} className="text-caption text-muted">{unit}</span>}
-        </div>
-      </div>
-      <motion.div
-        className="relative"
-        animate={{ x: bump }}
-        transition={{ duration: reduced ? 0 : duration.tick, ease: OUT }}
-      >
-        <input
-          id={id}
-          type="range"
-          aria-describedby={describe}
-          min={lo}
-          max={hi}
-          step={step}
-          value={value}
-          onChange={onSliderChange}
-          onKeyDown={onSliderKeyDown}
-          onPointerDown={onTrackPointerDown}
-          onPointerMove={onTrackPointerMove}
-          onPointerUp={endTrackDrag}
-          onPointerCancel={endTrackDrag}
-          onLostPointerCapture={endTrackDrag}
-          aria-label={words(param.name)}
-          aria-invalid={invalid}
-          aria-valuetext={unit ? `${value} ${unit}` : `${value}`}
-          className="param-slider w-full"
-          style={{ "--pct": hi === lo ? 0 : (value - lo) / (hi - lo) } as CSSProperties}
-        />
-        <DetentMarks detents={slider.detents} min={lo} max={hi} activeDetent={slider.activeDetent} />
-      </motion.div>
-      <AnimatePresence>
-        {limit ? (
-          <motion.p
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: reduced ? 0 : duration.settle, ease: OUT }}
-            className="text-caption text-accent-ink"
-          >
-            {limit.end === "max"
-              ? `${formatValue(hi, int, step)} ${unit ?? UNIT} · widest this will go`
-              : `${formatValue(lo, int, step)} ${unit ?? UNIT} · thinnest this will go`}
-          </motion.p>
-        ) : null}
-      </AnimatePresence>
-    </div>
   )
 }
 

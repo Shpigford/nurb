@@ -79,6 +79,10 @@ describe("a picked feature", () => {
     const said = featureText({ ...face([0, 0, 4]), id: "b", count: 1 } as Selected, "height")
     expect(said).toBe("This feature on the part: flat face, pointing up, at 0, 0, 4 mm. The setting height drives it.")
     expect(featureChip(said)).toEqual({ name: "Flat face", detail: "pointing up" })
+    // The agent reads the axis, and a person reads the side.
+    const side = featureText({ ...face([0, 0, 4]), normal: [0, -1, 0], id: "c", count: 1 } as Selected)
+    expect(side).toContain("pointing -Y")
+    expect(featureChip(side)?.detail).toBe("pointing to the front")
     expect(featureChip("make the flat face, at the top, taller")).toBeNull()
   })
 })
