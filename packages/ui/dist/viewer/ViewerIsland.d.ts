@@ -1,6 +1,7 @@
 import { JSX, ReactNode } from 'react';
 import { Box3, PerspectiveCamera, Object3D } from 'three';
 import { Playback } from './assemblyMotion';
+import { Sketch } from './sketch';
 import { Finding, SharpEdge, HoleControl, FaceControl, FeatureControl } from '../types';
 export type Vec3 = [number, number, number];
 /** A point-to-point ruler in the part's own mm: one point while aiming, two once placed. */
@@ -66,6 +67,8 @@ export interface ViewerIslandProps {
     measure?: MeasurePoints | null;
     /** Called when the user clicks a finding's glow (index) or empty space (null). */
     onHighlight?: (index: number | null) => void;
+    /** A rough shape drawn until there is a model, or over one to mark what is about to change. A model that lands as it goes takes its place. */
+    sketch?: Sketch | null;
     /** While set, a click on the part reports that spot instead, in the part's own mm. */
     /** `on` says whether the spot is on the part or on the object shown beside it. */
     onPick?: ((pick: {

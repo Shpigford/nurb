@@ -1,4 +1,4 @@
-import type { MotionTrack, ExportFormat, Finding, HardwareItem, FaceControl, HoleControl, Message, Param, Params, FontChoice, Spec, ValueChange, Variant } from "@nurb/ui"
+import type { MotionTrack, ExportFormat, Finding, HardwareItem, FaceControl, HoleControl, Message, Param, Params, FontChoice, Sketch, Spec, ValueChange, Variant } from "@nurb/ui"
 
 export interface ProjectSummary {
   id: string
@@ -113,6 +113,8 @@ export interface Part {
   next_steps?: NextStep[]
   /** Saved before its size check finished; the engine is finishing it now. */
   checking_sizes?: boolean
+  /** The agent's rough shape, until a build takes its place. Older engines send none. */
+  sketch?: Sketch | null
   /** The slicer's price for the current revision at its defaults, which is how the plate prints it. */
   default_slice?: SliceResult | null
   labels?: PartLabel[]

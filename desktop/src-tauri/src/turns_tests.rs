@@ -25,6 +25,8 @@ struct Fake {
     closed: Mutex<Vec<String>>,
     selected: Mutex<Vec<Option<String>>>,
     posts: Mutex<Vec<(String, Value)>>,
+    /// Every turn the engine was told is over.
+    ended: Mutex<Vec<(String, Value)>>,
     refuse: Mutex<Option<String>>,
     /// What a user message's write answers.
     answer: Mutex<Value>,
@@ -137,6 +139,10 @@ impl Host for FakeHost {
         Box::pin(async move {
             if let Some(refused) = fake.refuse.lock().unwrap().clone() {
                 return Err(refused);
+            }
+            if path.ends_with("/turn-ended") {
+                fake.ended.lock().unwrap().push((path, body));
+                return Err("an older engine has no such route".into());
             }
             let wait = if body["role"] == "assistant" { *fake.slow_prose.lock().unwrap() } else { None };
             if let Some(wait) = wait {
@@ -1269,6 +1275,37 @@ async fn each_library_message_ends_before_the_next_one_starts() {
     assert_eq!(heard, [(true, false), (false, true), (true, false)]);
     second.done.send(Ok("end_turn".into())).unwrap();
     idle(&library).await;
+}
+
+#[tokio::test]
+async fn the_engine_hears_how_each_turn_ended() {
+    let (fake, turns) = bench();
+    let project = turns.project("p1");
+    project.send(said("make a clip", "codex"));
+    fake.next().await.done.send(Ok("end_turn".into())).unwrap();
+    idle(&project).await;
+    project.send(said("thicker", "codex"));
+    let asked = fake.next().await;
+    project.stop();
+    asked.done.send(Ok("cancelled".into())).unwrap();
+    idle(&project).await;
+    project.flush().await;
+    let library = turns.project(LIBRARY);
+    library.send(said("make a hook", "codex"));
+    fake.next().await.done.send(Err("limit".into())).unwrap();
+    idle(&library).await;
+    library.flush().await;
+    let none = Value::Null;
+    assert_eq!(*fake.ended.lock().unwrap(), [
+        ("/api/projects/p1/turn-ended".into(), json!({ "completed": true, "library": none })),
+        ("/api/projects/p1/turn-ended".into(), json!({ "completed": false, "library": none })),
+        ("/api/projects/library/turn-ended".into(), json!({ "completed": false, "library": library_origin() })),
+    ]);
+    // The window tells a stop from a failure.
+    let stops: Vec<_> = fake.activity.lock().unwrap().iter().filter(|a| !a.busy).map(|a| (a.completed, a.stopped)).collect();
+    assert_eq!(stops, [(true, false), (false, true), (false, false)]);
+    // An engine too old to know the route is no trouble of the person's.
+    assert!(!project.now().1.iter().any(|entry| matches!(entry.event, ChatEvent::Note { .. })));
 }
 
 #[tokio::test]

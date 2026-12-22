@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { act, cleanup, render } from "@testing-library/react"
 import { ViewerIsland, crossfadeGroups } from "./ViewerIsland"
 import type { Finding } from "../types"
+import type { Sketch } from "./sketch"
 import { Box3, Frustum, Group, Matrix4, Mesh, MeshStandardMaterial, BoxGeometry, Vector3, type Object3D, type PerspectiveCamera } from "three"
 import { duration } from "../motion/tokens"
 
@@ -150,6 +151,7 @@ type Holder = {
   writers: Object3D[]
   cap: { visible: boolean }
   root: { children: Object3D[] }
+  sketch: Group | null
   part: { getWorldPosition: (v: Vector3) => Vector3; children: Object3D[] } | null
   box: Box3
   glows: { material: { opacity: number }; children: unknown[] }[]
@@ -960,4 +962,84 @@ it("scrubs a turn sideways and lets a crosswise drag on the same piece orbit", a
   pointer("pointerup", 400, 420)
   expect(playback.seek).toHaveBeenCalledTimes(1)
   expect(matrix(h)).not.toEqual(before)
+})
+
+const cells: Sketch = {
+  id: "s1",
+  shapes: [
+    { kind: "cylinder", label: "Battery", size: [14, 14, 50], at: [100, 0, 25], axis: "z", rotate: [0, 0, 0], inner: null,
+      repeat: [{ count: 4, step: [16, 0, 0] }, { count: 2, step: [0, 16, 0] }] },
+    { kind: "plate", label: "Lid", size: [64, 32, 2], at: [124, 8, 51], axis: "z", rotate: [0, 0, 0], inner: null, repeat: [] },
+    { kind: "box", label: "Lid", size: [10, 2, 2], at: [124, 8, 51], axis: "z", rotate: [0, 0, 0], inner: null, repeat: [] },
+  ],
+  motion: { kind: "hinge", moves: ["Lid"], at: [124, 24, 51], axis: "x", angle: -90 },
+}
+
+it("draws a sketch with every repeat, standing in the middle of the bed", async () => {
+  const view = render(<ViewerIsland glbUrl={null} sketch={cells} bed={[200, 200]} />)
+  await faded()
+  const h = viewer(view.container)
+  const rest = h.sketch!.children[0]
+  expect(rest.children.filter((o) => (o as Mesh).isMesh)).toHaveLength(10)
+  expect(h.box.min.z).toBeCloseTo(0)
+  expect(h.box.getCenter(new Vector3()).x).toBeCloseTo(0)
+  const said = [...view.container.querySelectorAll("div")].map((el) => el.textContent)
+  expect(said).toContain("Battery × 8")
+  expect(said).toContain("Lid")
+  // The lid once more where it opens to: up on its back edge.
+  const open = new Box3().setFromObject(h.sketch!.children[1]).getSize(new Vector3())
+  expect(open.z).toBeCloseTo(32)
+  expect(open.y).toBeCloseTo(2)
+})
+
+it("puts the first build where the sketch was without moving the camera", async () => {
+  const view = render(<ViewerIsland glbUrl={null} sketch={cells} bed={[200, 200]} />)
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, duration.arrive * 1000 + 120))
+  })
+  const h = viewer(view.container)
+  act(() => {
+    h.camera.position.set(-97.5, 82.25, 71.75)
+    h.controls.update()
+  })
+  const before = matrix(h)
+  const sketch = h.sketch!
+  loads.hold = true
+  view.rerender(<ViewerIsland glbUrl="/a.glb" sketch={null} bed={[200, 200]} />)
+  await settle()
+  expect(h.root.children, "the stage is never bare").toContain(sketch)
+  loads.hold = false
+  await faded()
+  expect(h.part).toBeTruthy()
+  expect(h.sketch).toBeNull()
+  expect(h.root.children).not.toContain(sketch)
+  matrix(h).forEach((v, i) => expect(v).toBeCloseTo(before[i], 6))
+})
+
+it("marks a part in its own coordinates, and lets the mark go with it", async () => {
+  const mark = { ...cells, id: "s2", motion: null }
+  const view = render(<ViewerIsland glbUrl="/a.glb" />)
+  await settle()
+  const h = viewer(view.container)
+  view.rerender(<ViewerIsland glbUrl="/a.glb" sketch={mark} />)
+  await faded()
+  expect(h.sketch!.position).toEqual((h.part as unknown as Group).position)
+  view.rerender(<ViewerIsland glbUrl="/a.glb" sketch={null} />)
+  await faded()
+  expect(h.sketch).toBeNull()
+  expect(h.part).toBeTruthy()
+})
+
+it("moves nothing for someone who asked for less motion", async () => {
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("reduce"), addEventListener() {}, removeEventListener() {} }))
+  const view = render(<ViewerIsland glbUrl={null} sketch={null} bed={[200, 200]} />)
+  await settle()
+  const h = viewer(view.container)
+  view.rerender(<ViewerIsland glbUrl={null} sketch={cells} bed={[200, 200]} />)
+  await settle()
+  const placed = matrix(h)
+  const lines = h.sketch!.children[0].children[1] as unknown as { material: { opacity: number } }
+  expect(lines.material.opacity).toBe(1)
+  await faded()
+  matrix(h).forEach((v, i) => expect(v).toBeCloseTo(placed[i], 6))
 })

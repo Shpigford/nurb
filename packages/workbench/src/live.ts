@@ -3,7 +3,7 @@ import { apiBase, resolveBase, type PrinterStatus } from "./api"
 
 export interface LiveEvent {
   /** "workshop" is the bench itself: a printer added, removed or made the default. */
-  kind: "project" | "part" | "build" | "message" | "workshop" | "library_project"
+  kind: "project" | "part" | "build" | "message" | "workshop" | "library_project" | "sketch"
   id: string
   status?: PrinterStatus | null
   project_id: string

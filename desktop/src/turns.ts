@@ -45,7 +45,7 @@ export type TurnUpdate =
   | { type: "event"; entry: Entry }
   | { type: "part_started"; name: string; chat_id: string | null };
 
-export type TurnActivity = { projectId: string; chatId: string | null; agent: string; busy: boolean; completed: boolean };
+export type TurnActivity = { projectId: string; chatId: string | null; agent: string; busy: boolean; completed: boolean; stopped: boolean };
 
 /**
  * `heard` is when the agent last said anything, so a long silence shows its length. `kept`

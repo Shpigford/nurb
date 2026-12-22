@@ -516,12 +516,17 @@ function App() {
     ? AGENT_LABEL[library.agent] ?? null
     : working && working.chatId === conversation?.id ? AGENT_LABEL[working.agent] ?? null : null;
 
+  // How the last turn here ended, for the stage. A project's chats each have their own.
+  const [endedTurns, setEndedTurns] = useState<Record<string, { chatId: string | null; how: "finished" | "stopped" | "failed" }>>({});
+  const ended = projectId ? endedTurns[projectId] : undefined;
+  const turnEnded = ended && (ended.chatId === LIBRARY || ended.chatId === (conversation?.id ?? null)) ? ended.how : null;
+
   // What a turn's end means for this window, read when it ends.
   const watchedChat = useRef<string | null>(null);
   watchedChat.current = chatVisible ? projectId : null;
   useEffect(() => {
     const heard = listen<TurnActivity>("turn-activity", ({ payload }) => {
-      const { projectId: id, busy, completed } = payload;
+      const { projectId: id, busy, completed, stopped } = payload;
       setBusyChats((map) => {
         const { [id]: _, ...rest } = map;
         return busy ? { ...rest, [id]: payload } : rest;
@@ -530,6 +535,9 @@ function App() {
       // The library's turn ends for each part it made, too.
       const ended = id === LIBRARY ? [...makingRef.current] : [id];
       if (id === LIBRARY) setMaking(new Set());
+      const how = completed ? "finished" : stopped ? "stopped" : "failed";
+      const chatId = id === LIBRARY ? LIBRARY : payload.chatId;
+      setEndedTurns((was) => ({ ...was, ...Object.fromEntries(ended.map((project) => [project, { chatId, how }])) }));
       const unwatched = ended.filter((project) => watchedChat.current !== project);
       if (unwatched.length > 0) setUnseenChats((seen) => new Set([...seen, ...unwatched]));
       // Every completed turn gets a cue: "ready" is for someone watching the part,
@@ -1215,6 +1223,8 @@ function App() {
           opening={Boolean(projectId) && !project}
           partName={partName}
           designer={designer}
+          onStopDesigner={() => void invoke("turn_stop", { projectId: library ? LIBRARY : projectId }).catch(() => {})}
+          turnEnded={turnEnded}
           onSelectPart={showPart}
           newPart={startingPart}
           onOpenProject={project && projectId ? () => setProjectPanel({ id: projectId, name: project.name }) : undefined}

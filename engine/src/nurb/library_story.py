@@ -12,7 +12,7 @@ import uuid
 from . import db
 
 # The calls that make a library turn about a part.
-TOOLS = ("create_project", "write_part_source", "edit_part_source")
+TOOLS = ("create_project", "sketch_part", "write_part_source", "edit_part_source")
 
 
 def _payload(row):

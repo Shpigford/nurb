@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type JSX, type ReactNode } from "react"
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type JSX, type ReactNode } from "react"
 import clsx from "clsx"
 import {
   Box3,
@@ -23,6 +23,7 @@ import { PartControls } from "./PartControls"
 import { ViewCube, orientCube, type CameraView } from "./ViewCube"
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js"
 import { holeRims, rimAt } from "./holeRims"
+import { sketchBox, sketchGroup, sketchLabels, tintSketch, type Sketch } from "./sketch"
 import type { Finding, SharpEdge, HoleControl, FaceControl, FeatureControl } from "../types"
 import { duration, ease } from "../motion/tokens"
 import { words } from "../format"
@@ -123,6 +124,8 @@ export interface ViewerIslandProps {
   measure?: MeasurePoints | null
   /** Called when the user clicks a finding's glow (index) or empty space (null). */
   onHighlight?: (index: number | null) => void
+  /** A rough shape drawn until there is a model, or over one to mark what is about to change. A model that lands as it goes takes its place. */
+  sketch?: Sketch | null
   /** While set, a click on the part reports that spot instead, in the part's own mm. */
   /** `on` says whether the spot is on the part or on the object shown beside it. */
   onPick?: ((pick: { point: Vec3; normal: Vec3; on: "part" | "object" }) => void) | null
@@ -309,6 +312,7 @@ interface Holder {
   /** The previous part, still drawn while it dissolves into the new one. */
   fading: { group: Group; cancel: () => void } | null
   ghost: Mesh | null
+  sketch: Group | null
   plate: Group | null
   floorGrid: boolean
   keptClear?: [number, number, number, number][]
@@ -416,9 +420,9 @@ function syncPlate(h: Holder, bed: [number, number] | null | undefined): void {
 }
 
 function fittedBed(h: Holder): [number, number] | null {
-  if (!h.part) return null
+  if (!h.part && !h.sketch) return null
   // World space, because the root is rotated when the part's own up is not Z.
-  const size = new Box3().setFromObject(h.part).getSize(new Vector3())
+  const size = (h.part ? new Box3().setFromObject(h.part) : sketchBox(h.sketch!)).getSize(new Vector3())
   const side = Math.max(100, Math.ceil((Math.max(size.x, size.y) * 1.8) / 50) * 50)
   return [side, side]
 }
@@ -501,6 +505,86 @@ function settle(h: Holder, wanted: CameraState | null | undefined): void {
   }
   h.quiet = false
   h.framed = true
+}
+
+/** An empty bed, framed for the size of thing most people print. */
+function frameEmpty(h: Holder): void {
+  if (!h.controls || h.part || h.sketch) return
+  h.quiet = true
+  frameCamera(h.camera, h.controls, new Box3(new Vector3(-50, -50, 0), new Vector3(50, 50, 50)))
+  h.quiet = false
+  h.framed = false
+}
+
+/** Stand the sketch where the part will be plated, or on the part it marks. */
+function standSketch(h: Holder, wanted: CameraState | null | undefined): void {
+  if (!h.sketch) return
+  if (h.part) {
+    h.sketch.position.copy(h.part.position)
+    showHardware(h)
+    return
+  }
+  h.sketch.position.set(0, 0, 0)
+  const box = sketchBox(h.sketch)
+  const middle = box.getCenter(new Vector3())
+  h.sketch.position.set(-middle.x, -middle.y, -box.min.z)
+  h.box = sketchBox(h.sketch)
+  h.size = h.box.getSize(new Vector3()).length()
+  if (!h.controls) return
+  const from = { position: h.camera.position.clone(), target: h.controls.target.clone() }
+  const first = !h.framed
+  h.quiet = true
+  const taken = h.framed ? keepCamera(h, h.box) : wanted ? applyCamera(h, wanted, h.box) : false
+  if (!taken) frameCamera(h.camera, h.controls, h.box)
+  h.quiet = false
+  h.framed = true
+  if (first && !taken) glide(h, from)
+}
+
+/** From where the camera stood to where it was just put, so the bed does not jump as the first sketch lands. */
+function glide(h: Holder, from: { position: Vector3; target: Vector3 }): void {
+  const controls = h.controls
+  if (!controls || reducedMotion()) return
+  if (h.nudgeRaf) cancelAnimationFrame(h.nudgeRaf)
+  const to = { position: h.camera.position.clone(), target: controls.target.clone() }
+  const start = performance.now()
+  h.quiet = true
+  const step = () => {
+    h.nudgeRaf = 0
+    const p = Math.min(1, (performance.now() - start) / (duration.arrive * 1000))
+    const at = eased(p, ease.out)
+    h.camera.position.lerpVectors(from.position, to.position, at)
+    controls.target.lerpVectors(from.target, to.target, at)
+    controls.update()
+    if (p >= 1) h.quiet = false
+    h.render()
+    if (p < 1) h.nudgeRaf = requestAnimationFrame(step)
+  }
+  step()
+}
+
+/** What was on the stage gives way to what is, over one short fade or at once. */
+function dissolve(h: Holder, from: Group | null, to: Group | null, instant: boolean): void {
+  if (instant || reducedMotion()) {
+    if (!from) return
+    h.root.remove(from)
+    disposeGroup(from)
+    return
+  }
+  const gone = from ?? new Group()
+  h.fading = {
+    group: gone,
+    cancel: crossfadeGroups(from, to, {
+      seconds: duration.settle,
+      render: h.render,
+      onDone: () => {
+        h.fading = null
+        h.root.remove(gone)
+        disposeGroup(gone)
+        h.render()
+      },
+    }),
+  }
 }
 
 /** A fade belongs to the generation that started it, so a newer build ends it now rather than stacking stale geometry. */
@@ -735,8 +819,10 @@ function showScenery(group: Group | null, shown: boolean) {
   for (const child of group?.children ?? []) if (child.name === "context") child.visible = shown
 }
 
-// A screw stays where its hole was, so it hides while the pieces are pulled apart.
+// A screw stays where its hole was, so it hides while the pieces are pulled apart. So
+// does a mark of what is about to change.
 function showHardware(h: Holder) {
+  if (h.sketch) h.sketch.visible = h.explode === 0 && !h.previewing
   const shown = h.hardware && h.explode === 0 && !h.previewing
   for (const child of h.part?.children ?? []) if (isHardware(child.name)) child.visible = shown
 }
@@ -866,6 +952,10 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
   const anchorEls = useRef<(HTMLDivElement | null)[]>([])
   const sizeEls = useRef<(HTMLDivElement | null)[]>([])
   const tagRef = useRef<HTMLDivElement>(null)
+  const labelEls = useRef<(HTMLDivElement | null)[]>([])
+  const labels = useMemo(() => sketchLabels(props.sketch), [props.sketch?.id])
+  const labelsRef = useRef(labels)
+  labelsRef.current = labels
   const anchors = props.anchors ?? []
   const sizes = props.sizes ?? []
   const anchorKey = [...anchors.map((a) => `${a.key}@${a.point.join(",")}`), ...sizes.map((s) => `${s.key}@${s.axis}:${s.feature?.center}`)].join("|")
@@ -909,6 +999,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       part: null,
       fading: null,
       ghost: null,
+      sketch: null,
       plate: null,
       floorGrid: props.floorGrid ?? true,
       keptClear: props.keptClear,
@@ -1051,6 +1142,21 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
           ? `translate(${Math.max(4, Math.min(x, h.lastW - 2 * hw - 4))}px, ${Math.max(4, Math.min(y, h.lastH - 2 * hh - 4))}px)`
           : `translate(${x}px, ${y}px)`
       }
+      // Where two names would cover each other, the first keeps its place.
+      const taken: [number, number, number, number][] = []
+      for (const [i, label] of labelsRef.current.entries()) {
+        const el = labelEls.current[i]
+        if (!el) continue
+        const at = h.sketch?.visible ? h.sketch.localToWorld(label.point.clone()).project(view) : null
+        const [w, ht] = [el.offsetWidth, el.offsetHeight]
+        const x = at ? ((at.x + 1) / 2) * h.lastW - w / 2 : 0
+        const y = at ? ((1 - at.y) / 2) * h.lastH - ht / 2 : 0
+        const clear = !!at && at.z <= 1 && taken.every(([l, t, r, b]) => x > r || x + w < l || y > b || y + ht < t)
+        el.style.visibility = clear ? "visible" : "hidden"
+        if (!clear) continue
+        el.style.transform = `translate(${x}px, ${y}px)`
+        taken.push([x - 4, y - 4, x + w + 4, y + ht + 4])
+      }
     }
     h.render = () => {
       if (!h.renderer || h.raf) return
@@ -1087,7 +1193,8 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
     }
     const onChange = () => {
       h.render()
-      if (h.quiet) return
+      // A look around the empty bed is not a view of the part.
+      if (h.quiet || (!h.part && !h.sketch)) return
       if (h.camTimer) clearTimeout(h.camTimer)
       h.camTimer = setTimeout(reportCamera, 250)
     }
@@ -1097,6 +1204,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
     const themeWatch = new MutationObserver(() => {
       scene.background = new Color(stageColors().stage)
       if (h.plateSize) syncPlate(h, h.plateSize)
+      if (h.sketch) tintSketch(h.sketch)
       h.render()
     })
     themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] })
@@ -1123,6 +1231,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       for (const child of marks.children) disposeGroup(child)
       finishFade(h) // a group still dissolving is still geometry to give back
       if (h.part) disposeGroup(h.part)
+      if (h.sketch) disposeGroup(h.sketch)
       if (h.ghost) {
         h.ghost.geometry.dispose()
         ;(h.ghost.material as Material).dispose()
@@ -1157,6 +1266,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       h.pieces = 0
       latest.current.onPieces?.(0)
       syncPlate(h, latest.current.bed)
+      frameEmpty(h)
       clearWriters(h)
       rebuildMarks(h, [], null, null)
       applySection(h, latest.current.section)
@@ -1209,29 +1319,26 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         applySection(h, latest.current.section)
         showRims(h, latest.current)
         rebuildMarks(h, latest.current.findings ?? [], latest.current.highlight, latest.current.sharpEdges, latest.current.measure)
-        if (previous && (latest.current.instantSwap || reducedMotion())) {
-          h.root.remove(previous)
-          disposeGroup(previous)
-        } else if (previous) {
-          h.fading = {
-            group: previous,
-            cancel: crossfadeGroups(previous, part, {
-              seconds: duration.settle,
-              render: h.render,
-              onDone: () => {
-                h.fading = null
-                h.root.remove(previous)
-                disposeGroup(previous)
-                h.render()
-              },
-            }),
-          }
+        // The sketch this model is the answer to goes with whatever it was drawn on.
+        const answered = latest.current.sketch ? null : h.sketch
+        if (answered) h.sketch = null
+        else standSketch(h, null)
+        const leaving = previous && answered ? new Group().add(previous, answered) : previous ?? answered
+        if (leaving) {
+          h.root.add(leaving)
+          dissolve(h, leaving, part, !!latest.current.instantSwap)
         }
         h.render()
       })
       .catch((error: unknown) => {
         if (generation !== h.generation) return
         latest.current.comparison?.failed()
+        if (!latest.current.sketch && h.sketch) {
+          h.root.remove(h.sketch)
+          disposeGroup(h.sketch)
+          h.sketch = null
+          h.render()
+        }
         console.warn(`ViewerIsland: could not load ${glbUrl}`, error)
       })
   }, [glbUrl, props.comparison?.glb])
@@ -1242,6 +1349,23 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
     showComparison(h.part, props.comparison.layer)
     h.render()
   }, [props.comparison?.layer])
+
+  useEffect(() => {
+    const h = holderRef.current
+    if (!h) return
+    const { sketch } = latest.current
+    // A model on its way takes the sketch's place itself, so the stage is never bare between them.
+    if (!sketch && glbUrl && h.loaded !== h.generation) return
+    if (!sketch && !h.sketch) return
+    finishFade(h)
+    const previous = h.sketch
+    h.sketch = sketch ? sketchGroup(sketch) : null
+    if (h.sketch) h.root.add(h.sketch)
+    standSketch(h, latest.current.camera)
+    if (!h.part) syncPlate(h, latest.current.bed)
+    dissolve(h, previous, h.sketch, false)
+    h.render()
+  }, [props.sketch?.id])
 
   const offsetKey = (targetOffset ?? [0, 0, 0]).join(",")
   useEffect(() => {
@@ -1337,6 +1461,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
     h.keptClear = props.keptClear
     if (!h.floorGrid) dropPurge(h)
     syncPlate(h, bed)
+    frameEmpty(h)
     h.render()
   }, [bed?.[0], bed?.[1], !bed, props.floorGrid, JSON.stringify(props.keptClear)])
 
@@ -1429,7 +1554,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
 
   function snap(view: CameraView) {
     const h = holderRef.current
-    if (!h?.controls || !h.part) return
+    if (!h?.controls || !(h.part || h.sketch)) return
     if (h.nudgeRaf) cancelAnimationFrame(h.nudgeRaf)
     h.nudgeRaf = 0
     h.quiet = false
@@ -1653,6 +1778,18 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
           onWheel={(e) => containerRef.current?.querySelector("canvas")?.dispatchEvent(new WheelEvent("wheel", e.nativeEvent))}
         >
           {size.node}
+        </div>
+      ))}
+      {labels.map(({ text }, i) => (
+        <div
+          key={text}
+          ref={(el) => {
+            labelEls.current[i] = el
+          }}
+          className="pointer-events-none absolute top-0 left-0 z-10 rounded-[3px] border border-panel-edge bg-ground px-[7px] py-[2px] text-[12px] leading-4 font-medium whitespace-nowrap text-ink"
+          style={{ visibility: "hidden" }}
+        >
+          {text}
         </div>
       ))}
       <div

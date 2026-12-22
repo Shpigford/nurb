@@ -21,6 +21,7 @@ import {
   StageBuilding,
   StageColumn,
   StageNotice,
+  StageWorking,
   VariantPicker,
   ViewerIsland,
   cue,
@@ -46,7 +47,6 @@ import {
 import { FitMeasurements } from "./FitMeasurements"
 import { EarlierChats } from "./Transcript"
 import ApproveBuild, { APPROVAL_CAPTION } from "./ApproveBuild"
-import DesignWait from "./DesignWait"
 import { NextStepsContext, type OfferedStep } from "./nextSteps"
 import { MotionBar, usePlayback, useSweep } from "./MotionBar"
 import StageTools from "./StageTools"
@@ -236,6 +236,8 @@ export default function PartView({
   opening,
   partName,
   designer,
+  onStopDesigner,
+  turnEnded,
   newPart = false,
   onSelectPart,
   onPartRenamed,
@@ -266,9 +268,12 @@ export default function PartView({
   /** A project is chosen and its read has not landed, which a running build can hold up. */
   opening?: boolean
   partName: string | null
-  /** Who is designing the part right now ("Claude"), while that turn runs. Only a
-   * part with no design yet says so on its stage. */
+  /** Who is at work on the part right now ("Claude"), while that turn runs. The stage
+   * says so. Null is nobody, and a page that cannot know leaves it out. */
   designer?: string | null
+  onStopDesigner?: () => void
+  /** How the last turn about this part ended, if it did since the app opened. */
+  turnEnded?: "finished" | "stopped" | "failed" | null
   /** A new part was asked for in this project, and its first message has not been sent. */
   newPart?: boolean
   /** The header's part switcher changes parts, and whoever owns the selection is told.
@@ -502,6 +507,18 @@ export default function PartView({
   const checkingSizes = !!part?.checking_sizes
   // Described and not written yet: the person's words are all there is.
   const noDesign = part != null && part.source == null
+  // A turn that broke off takes its sketch along, without waiting for the engine to say so.
+  const brokeOff = !designer && (turnEnded === "stopped" || turnEnded === "failed")
+  const sketch = viewing || brokeOff ? null : part?.sketch ?? null
+  // No shape yet, and somebody is on it: the stage is a bed, with the agent's sketch once there is one.
+  const drawing = !!part && !viewing && !glbUrl && !!(designer || sketch) && !project?.needs_approval
+  const doing = glbUrl
+    ? undefined
+    : !noDesign || project?.spec
+      ? "Building the first version"
+      : project?.measurements.length
+        ? "Noting the sizes"
+        : "Thinking it through"
   // An empty stage the person can fill without the chat, from a finished part.
   // A starter being opened has a part before it has a build, and the stage keeps its
   // card saying so rather than offering to build what is already building.
@@ -1461,10 +1478,11 @@ export default function PartView({
           data-glb-url={glbUrl ?? ""}
           className="relative flex min-h-0 min-w-0 flex-1 flex-col"
         >
-        {glbUrl ? (
+        {glbUrl || drawing ? (
           <ViewerIsland
             key={viewing?.id ?? part?.id}
-            glbUrl={absolute(glbUrl)}
+            glbUrl={glbUrl && absolute(glbUrl)}
+            sketch={sketch}
             gridfinity={!!shownBuild?.stats?.gridfinity}
             // A problem picked in the rail still shows its marker while the rest are hidden.
             findings={visibleFindings}
@@ -1494,7 +1512,7 @@ export default function PartView({
             sizes={previewing ? [] : sizes}
             scenery={!sceneryHidden}
             hardware={!hardwareHidden}
-            bed={bedOf(project)}
+            bed={bedOf(project) ?? (glbUrl || sketch ? null : [200, 200])}
             floorGrid={!gridHidden}
             viewCube
             camera={camera}
@@ -1504,8 +1522,6 @@ export default function PartView({
             // The model on screen is the one before the change until the new one lands.
             className={`min-h-0 flex-1 transition-opacity duration-300 ${building ? "opacity-45" : ""}`}
           />
-        ) : noDesign && designer && !viewing ? (
-          <DesignWait designer={designer} spec={project?.spec} measurements={project?.measurements} />
         ) : (
           <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4">
             <EmptyProject
@@ -1519,6 +1535,10 @@ export default function PartView({
                   ? drafting
                     ? "New part"
                     : "No part yet"
+                  : noDesign && brokeOff
+                  ? turnEnded === "stopped"
+                    ? "Stopped before the first version"
+                    : "The first version didn’t get made"
                   : noDesign
                   ? "No design yet"
                   : drafting
@@ -1538,6 +1558,10 @@ export default function PartView({
                     : "Nothing was built from it, so there is no shape to show. Restore it to build it."
                   : offerStarters
                   ? "Describe it in the chat and it appears here."
+                  : noDesign && brokeOff
+                  ? turnEnded === "stopped"
+                    ? "Send a message in the chat to carry on."
+                    : "The chat says what went wrong. Send a message there to try again."
                   : noDesign || drafting
                   ? "Describe the part in the chat and it appears here."
                   : !part
@@ -1555,7 +1579,7 @@ export default function PartView({
             />
             {offerStarters ? <Starters onPick={pickStarter} /> : null}
             {/* Only where there is a composer to attach to: the app's, not the served page. */}
-            {(noDesign || drafting || (!part && !opening)) && !viewing && onPointAt ? (
+            {(noDesign || drafting || (!part && !opening)) && !brokeOff && !viewing && onPointAt ? (
               <>
                 <p className="max-w-[34ch] text-center text-[13px] leading-[19px] text-balance text-on-stage-muted">
                   Making it for something you own? Attach a 3D scan of it, or the STEP file from its maker, with + in the chat, and the part is built to fit around it.
@@ -1648,7 +1672,27 @@ export default function PartView({
             </Button>
           </div>
         ) : null}
+        {drawing ? (
+          <p className="pointer-events-none absolute inset-x-6 bottom-8 z-10 text-center text-[14px] leading-[20px] text-balance text-on-stage-muted">
+            {!sketch
+              ? "A rough sketch shows up here first. The real part can take several minutes."
+              : designer === null
+                ? "Rough sketch. Send a message in the chat to carry on."
+                : "Rough sketch. Sizes and details come with the real part."}
+          </p>
+        ) : null}
+        {part && !viewing ? (
+          <StageWorking
+            key={`working:${part.id}`}
+            who={designer}
+            doing={doing}
+            // A turn that left no shape has asked something, and the chat has it.
+            finished={turnEnded === "finished" && !!glbUrl}
+            onStop={onStopDesigner}
+          />
+        ) : null}
         <StageBuilding
+          low={!!designer}
           open={!viewing && ((building && !!glbUrl) || checkingSizes)}
           expected={building ? seconds : null}
           label={checkingSizes ? "Still checking sizes" : undefined}
@@ -1665,9 +1709,9 @@ export default function PartView({
             onRestore={() => void history.restore()}
           />
         ) : null}
-        {stageError ? <StageNotice>{stageError}</StageNotice> : null}
-        {failedBuild ? (
-          <StageNotice>
+        {stageError ? <StageNotice low={!!designer}>{stageError}</StageNotice> : null}
+        {failedBuild && !drawing ? (
+          <StageNotice low={!!designer}>
             {build?.undo
               ? "Showing the last shape that built"
               : `${build?.shown_revision != null && build.shown_revision !== part?.revision ? `Showing ${rev(build.shown_revision)} · ` : ""}${rev(part?.revision ?? 0)} did not build`}
@@ -1678,8 +1722,8 @@ export default function PartView({
       )}
 
       {/* Sheet 30: an empty project has no rail; the stage runs to the edge. So does a
-       * part with no design yet, which has nothing to adjust. */}
-      {part && !noDesign && !history.comparing ? (
+       * part with no shape yet, which has nothing to adjust or download. */}
+      {part && !noDesign && !drawing && !history.comparing ? (
         // Hidden, not unmounted, while the part's copies have the plate: the rail's slice
         // row prices the part when it mounts.
         <div hidden={onCopies} className={onCopies ? undefined : "contents"}>

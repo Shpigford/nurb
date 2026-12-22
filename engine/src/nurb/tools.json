@@ -215,6 +215,205 @@
   }
  },
  {
+  "name": "sketch_part",
+  "title": "Sketch a part",
+  "description": "Show the person a rough see-through shape of the part, at once, while you plan. For a new part this is your first call after create_project, before read_guide and before any question: guess the sizes. Send the whole sketch again when the plan changes shape, never for a small size change. For a bigger change to a part that already has a design, name it and draw only what you are about to add or change, in the part's own coordinates. Nothing is built, checked or saved, and the next build takes its place. Up to 40 simple shapes, in millimeters, +Z up. Draw the main masses, and what the part holds when that explains it. A wall is a thin plate, and a hollow box is a floor and four walls.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id",
+    "shapes"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "From list_projects or create_project."
+    },
+    "part_name": {
+     "type": "string",
+     "pattern": "^[a-z][a-z0-9_]*$",
+     "description": "The part to mark, when it already has a design. Leave it out for a new part."
+    },
+    "shapes": {
+     "type": "array",
+     "minItems": 1,
+     "description": "Up to 40. Use repeat for rows and grids of the same shape.",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "kind",
+       "label",
+       "at"
+      ],
+      "properties": {
+       "kind": {
+        "type": "string",
+        "enum": [
+         "box",
+         "plate",
+         "cylinder",
+         "ball",
+         "tube"
+        ],
+        "description": "box and plate take size. cylinder and tube take diameter and length. ball takes diameter. tube also takes inner."
+       },
+       "label": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 30,
+        "description": "What it is, in the person's words: Lid, Battery, Hook. Shapes that belong together share a label."
+       },
+       "at": {
+        "type": "array",
+        "items": {
+         "type": "number"
+        },
+        "minItems": 3,
+        "maxItems": 3,
+        "description": "The shape's center, [x, y, z]."
+       },
+       "size": {
+        "type": "array",
+        "items": {
+         "type": "number"
+        },
+        "minItems": 3,
+        "maxItems": 3,
+        "description": "[x, y, z] lengths of a box or plate."
+       },
+       "diameter": {
+        "type": "number",
+        "description": "Across a cylinder, ball or tube."
+       },
+       "inner": {
+        "type": "number",
+        "description": "Across a tube's hole."
+       },
+       "length": {
+        "type": "number",
+        "description": "Along a cylinder or tube."
+       },
+       "axis": {
+        "type": "string",
+        "enum": [
+         "x",
+         "y",
+         "z"
+        ],
+        "description": "Which way a cylinder or tube points. z when left out."
+       },
+       "rotate": {
+        "type": "array",
+        "items": {
+         "type": "number"
+        },
+        "minItems": 3,
+        "maxItems": 3,
+        "description": "Degrees about x, y and z through its center, like Rot."
+       },
+       "repeat": {
+        "type": "array",
+        "maxItems": 3,
+        "description": "Copies along a step. Two entries make a grid: [{\"count\": 4, \"step\": [16, 0, 0]}, {\"count\": 2, \"step\": [0, 16, 0]}] is eight.",
+        "items": {
+         "type": "object",
+         "additionalProperties": false,
+         "required": [
+          "count",
+          "step"
+         ],
+         "properties": {
+          "count": {
+           "type": "integer",
+           "minimum": 1,
+           "maximum": 100,
+           "description": "How many, the first included."
+          },
+          "step": {
+           "type": "array",
+           "items": {
+            "type": "number"
+           },
+           "minItems": 3,
+           "maxItems": 3,
+           "description": "From one to the next, [x, y, z]."
+          }
+         }
+        }
+       }
+      }
+     }
+    },
+    "motion": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "kind",
+      "moves"
+     ],
+     "description": "One hinge or slide, when the part has one. What moves is also outlined where it ends up.",
+     "properties": {
+      "kind": {
+       "type": "string",
+       "enum": [
+        "hinge",
+        "slide"
+       ],
+       "description": "A hinge takes at, axis and angle. A slide takes travel."
+      },
+      "moves": {
+       "type": "array",
+       "minItems": 1,
+       "items": {
+        "type": "string"
+       },
+       "description": "Labels of the shapes that move."
+      },
+      "at": {
+       "type": "array",
+       "items": {
+        "type": "number"
+       },
+       "minItems": 3,
+       "maxItems": 3,
+       "description": "A hinge: a point on the pin."
+      },
+      "axis": {
+       "type": "string",
+       "enum": [
+        "x",
+        "y",
+        "z"
+       ],
+       "description": "A hinge: which way the pin points."
+      },
+      "angle": {
+       "type": "number",
+       "minimum": -360,
+       "maximum": 360,
+       "description": "A hinge: degrees it opens, counterclockwise looking back along the axis. A lid hinged at its back (+Y) edge opens with a negative angle about x. 90 when left out."
+      },
+      "travel": {
+       "type": "array",
+       "items": {
+        "type": "number"
+       },
+       "minItems": 3,
+       "maxItems": 3,
+       "description": "A slide: how far it goes, [x, y, z]."
+      }
+     }
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false
+  }
+ },
+ {
   "name": "read_guide",
   "title": "Read the guide",
   "description": "Read nurb's design doctrine, the part-file vocabulary and a build123d sheet. Call this once with no topic before writing any part source; it ends with an index of topics. Then call it with a topic before a part uses that feature or any helper the vocabulary marks with it.",

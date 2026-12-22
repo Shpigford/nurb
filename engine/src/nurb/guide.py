@@ -24,6 +24,8 @@ DROPPED = ("Cards",)
 
 PREAMBLE = (
     "The doctrine is binding. Call get_project before writing part source. "
+    "When a new part has no sketch on the stage yet, call sketch_part before you read on: the "
+    "person looks at an empty stage until you do. "
     "For a real choice of construction, read_guide(topic=\"design-choices\") "
     "and use compare_designs before saving either."
 )

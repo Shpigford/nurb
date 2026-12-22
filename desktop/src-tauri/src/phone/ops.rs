@@ -558,7 +558,9 @@ fn entry(part: &Value) -> Value {
     // The run whose shape is on screen, which for a failed build is the last good one.
     let run = build["glb_url"].as_str().and_then(|url| url.rsplit_once("?run=")).map(|(_, run)| run);
     let (project, slug) = (text(&part["project_id"]), text(&part["name"]));
-    let blob = |kind: &str| run.map(|run| format!("{kind}.{project}.{slug}.{run}"));
+    let blob = |kind: &str, run: Option<&str>| run.map(|run| format!("{kind}.{project}.{slug}.{run}"));
+    // Until there is a shape, the agent's rough sketch is the part's picture.
+    let seen = run.or_else(|| part["sketch"]["id"].as_str());
     json!({
         "id": part["id"],
         "name": part["title"].as_str().map_or_else(|| words(slug), str::to_string),
@@ -571,9 +573,9 @@ fn entry(part: &Value) -> Value {
         "size_mm": build["stats"]["bbox"],
         "built_at": build["finished_at"],
         "revision": part["revision"],
-        "glb": blob("glb"),
-        "picture": blob("picture"),
-        "picture_dark": blob("picture_dark"),
+        "glb": blob("glb", run),
+        "picture": blob("picture", seen),
+        "picture_dark": blob("picture_dark", seen),
         "link": part["share"]["url"].as_str().map(|url| json!({ "url": url, "current": part["share"]["current"] })),
     })
 }
@@ -717,6 +719,22 @@ mod tests {
         let failed = &said["parts"][2];
         assert_eq!((&failed["state"], &failed["verdict"], &failed["glb"]), (&json!("failed"), &json!("fail"), &json!("glb.b3.lid.r1")));
         assert!(!said.to_string().contains("secret source"));
+    }
+
+    #[test]
+    fn a_sketch_is_the_picture_until_there_is_a_shape() {
+        let mut raw = read();
+        for part in raw["parts"].as_array_mut().unwrap() {
+            part["sketch"] = json!({ "id": "sketch-5f" });
+        }
+        let said = library(&raw);
+        let draft = &said["parts"][1];
+        let name = draft["picture"].as_str().unwrap();
+        assert!(name.starts_with("picture.") && name.ends_with(".sketch-5f"));
+        assert!(blob_path(name).unwrap().ends_with(".png?run=sketch-5f"));
+        assert!(draft["picture_dark"].is_string() && draft["glb"].is_null());
+        // A change being outlined on a part is not what the part looks like.
+        assert_eq!(said["parts"][0]["picture"], "picture.a1.rail_bracket.r9");
     }
 
     #[test]

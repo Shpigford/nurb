@@ -9,12 +9,13 @@ const OUT = ease.out as [number, number, number, number]
 // the eye already is, counts the wait, and fills a bar over the last build's time so the
 // wait has a length. The bar stops short of full: the new model arriving is what ends it.
 // It owns its presence, like the failure banner, so the caller flips `open`.
-// `label` names other work the stage is waiting on.
-export function StageBuilding({ open, expected, label = "Rebuilding" }: { open: boolean; expected?: number | null; label?: string }) {
-  return <AnimatePresence>{open ? <Pill key="building" expected={expected ?? null} label={label} /> : null}</AnimatePresence>
+// `label` names other work the stage is waiting on, and `low` leaves the top to the bar
+// that says who is working.
+export function StageBuilding({ open, expected, label = "Rebuilding", low = false }: { open: boolean; expected?: number | null; label?: string; low?: boolean }) {
+  return <AnimatePresence>{open ? <Pill key="building" expected={expected ?? null} label={label} low={low} /> : null}</AnimatePresence>
 }
 
-function Pill({ expected, label }: { expected: number | null; label: string }) {
+function Pill({ expected, label, low }: { expected: number | null; label: string; low: boolean }) {
   const reduced = useReducedMotion()
   const [started] = useState(() => performance.now())
   const [seconds, setSeconds] = useState(0)
@@ -36,7 +37,7 @@ function Pill({ expected, label }: { expected: number | null; label: string }) {
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: reduced ? 0 : -6 }}
       transition={{ duration: duration.settle, ease: OUT }}
-      className="panel chrome pointer-events-none absolute top-4 left-1/2 z-10 flex h-8 -translate-x-1/2 items-center gap-2.5 overflow-hidden rounded-full pr-3.5 pl-3"
+      className={`panel chrome pointer-events-none absolute ${low ? "top-17" : "top-4"} left-1/2 z-10 flex h-8 -translate-x-1/2 items-center gap-2.5 overflow-hidden rounded-full pr-3.5 pl-3`}
     >
       <span
         aria-hidden

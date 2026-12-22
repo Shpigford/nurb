@@ -28,7 +28,8 @@ export declare function ProblemsBanner({ problems, highlight, onHighlight, onAsk
     /** Drafts a request for a fix in the chat. */
     onAsk?: () => void;
 }): import("react").JSX.Element;
-export declare function StageNotice({ children }: {
+export declare function StageNotice({ children, low }: {
     children: ReactNode;
+    low?: boolean;
 }): import("react").JSX.Element;
 export {};

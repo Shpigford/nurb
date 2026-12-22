@@ -202,6 +202,18 @@ struct PartScreen: View {
                     .padding(32)
             } else if part?.glb != nil {
                 ProgressView()
+            } else if let part, part.picture != nil {
+                VStack(spacing: 8) {
+                    Picture(part: part)
+                    if !writing {
+                        Text("Rough sketch")
+                            .font(Theme.text(15, .subheadline))
+                            .foregroundStyle(Theme.onStageMuted)
+                    }
+                }
+                .padding(16)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("sketch")
             } else if busy, !writing {
                 Steps(sizes: conversation?.sizes ?? 0, planned: conversation?.planned ?? false)
             } else {
