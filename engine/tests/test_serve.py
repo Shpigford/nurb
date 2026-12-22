@@ -758,7 +758,7 @@ def test_the_sliders_build_and_then_land_in_the_signature(home):
             assert revision["parent_id"] == first["revision_id"]
             assert "width=116.0" in revision["source"]
             assert "count=3" in revision["source"]
-            assert revision["note"] == "Applied count, width from the sliders"
+            assert revision["note"] == "Applied count, width by hand"
             run = conn.execute(
                 "SELECT * FROM build_runs WHERE id = ?", (applied["build"]["id"],)
             ).fetchone()
@@ -1434,7 +1434,7 @@ def test_the_transcript_names_a_parameter_the_way_the_slider_does(home):
 
         detail = json.loads(get(f"{url}/api/projects/{project_id}")[2])
         assert detail["messages"][-1]["content"] == (
-            "Saved from the sliders: Wall thickness 2 to 3."
+            "Saved by hand: Wall thickness 2 to 3."
         )
         conn = db.connect()
         try:
@@ -1443,7 +1443,7 @@ def test_the_transcript_names_a_parameter_the_way_the_slider_does(home):
             ).fetchone()["note"]
         finally:
             conn.close()
-        assert note == "Applied wall thickness from the sliders"
+        assert note == "Applied wall thickness by hand"
         row = json.loads(get(f"{url}/api/parts/{part_id}/revisions")[2])["revisions"][0]
         assert row["change"] == row["group_change"] == "Wall thickness 2 to 3"
 

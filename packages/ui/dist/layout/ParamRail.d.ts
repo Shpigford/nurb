@@ -4,19 +4,24 @@ export interface PinnedParam {
     value: string;
 }
 export interface ParamRailProps {
-    /** How many sizes the part has, said while they are folded away. */
-    count: number;
+    /** What the closed button calls what is behind it, such as "6 sizes". */
+    label: string;
+    /** The part has settings to pick, so its card stays while the sizes in it are closed. */
+    choices?: boolean;
     /** How many of them are changed and not saved. */
     unsaved?: number;
-    /** Sits in the title, for a part with saved variants. */
+    /** The part's saved variants, a choice like any other. */
     variantPicker?: ReactNode;
-    /** What the spec fixed. These carry a lock and never get a slider. */
+    /** What the spec fixed. These carry a lock and are never offered as a control. */
     pinned?: PinnedParam[];
-    /** Where the consumer drops <ParamsPanel/>. */
-    params: ReactNode;
     /** Rows about the part itself: its sharp edges, its hardware. */
     notes?: ReactNode;
-    /** What is wrong with the part, for the print card to say while the sizes are folded. */
+    /** Draws <ParamsPanel/>, which puts `top` over the choices and `details` under the sizes. */
+    params: (rows: {
+        top: ReactNode;
+        details: ReactNode;
+    }) => ReactNode;
+    /** What is wrong with the part, for the print card to say while the sizes that explain it are closed. */
     problem?: {
         text: string;
         onShow: () => void;
@@ -26,7 +31,8 @@ export interface ParamRailProps {
     actions: ReactNode;
     /** The print card, for the stage to keep clear of. */
     printRef?: Ref<HTMLElement>;
+    cardRef?: Ref<HTMLElement>;
     folded?: boolean;
     onFold?: (folded: boolean) => void;
 }
-export default function ParamRail({ count, unsaved, variantPicker, pinned, params, notes, problem, print, actions, printRef, folded, onFold, }: ParamRailProps): import("react").JSX.Element;
+export default function ParamRail({ label, choices, unsaved, variantPicker, pinned, notes, params, problem, print, actions, printRef, cardRef, folded, onFold, }: ParamRailProps): import("react").JSX.Element;

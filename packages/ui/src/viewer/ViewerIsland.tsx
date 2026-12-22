@@ -146,8 +146,8 @@ export interface ViewerIslandProps {
   /** The part of the canvas nothing covers, for a viewer that runs on under the panels around it.
    * The model is centred and framed in it, and moves over when a panel opens or closes. */
   free?: RefObject<HTMLElement | null>
-  /** A panel that may stand in the bottom right corner of `free`. What stands beside the part keeps off it. */
-  corner?: RefObject<HTMLElement | null>
+  /** Panels that may stand over the right edge of `free`. What stands beside the part keeps off them. */
+  covers?: RefObject<HTMLElement | null>[]
   /** 0 to 1, how far an assembly's pieces are pulled apart. Labels and check markers hide while it is above 0. */
   explode?: number
   playback?: Playback
@@ -370,7 +370,7 @@ interface Holder {
   quiet: boolean
   /** Whether the person has moved the camera, so a new free box keeps their view. */
   touched: boolean
-  corner: Corner
+  covers: Cover[]
   /** Whether any piece is hidden, which takes the marks that sat on it away too. */
   hiding: boolean
   lastW: number
@@ -935,16 +935,21 @@ function localBox(part: Group): Box3 | null {
 /** Room between a size tag and the edge it measures, in px. */
 const SIZE_GAP = 10
 
-/** The top left of a panel in the bottom right corner, in the canvas's px. */
-type Corner = [number, number] | null
+/** A panel over the stage: its left, top and bottom, in the canvas's px. */
+type Cover = [number, number, number]
 
-/** Move a box off the panel in the corner, by the shorter way. */
-function offCorner(corner: Corner, x: number, y: number, w: number, h: number): [number, number] {
-  if (!corner) return [x, y]
-  const over = x + w + 8 - corner[0]
-  const under = y + h + 8 - corner[1]
-  if (over <= 0 || under <= 0) return [x, y]
-  return over < under ? [x - over, y] : [x, y - under]
+/** Move a box off the panels at the right edge, by the shortest way. */
+function offPanels(covers: Cover[], x: number, y: number, w: number, h: number): [number, number] {
+  for (const [left, top, bottom] of covers) {
+    const over = x + w + 8 - left
+    const under = y + h + 8 - top
+    const above = bottom + 8 - y
+    if (over <= 0 || under <= 0 || above <= 0) continue
+    const least = Math.min(over, under, above)
+    if (least === over) x -= over
+    else y += least === under ? -under : above
+  }
+  return [x, y]
 }
 
 function featureSpot(mesh: Object3D, feature: FeatureControl, view: PerspectiveCamera, w: number, h: number) {
@@ -1069,7 +1074,7 @@ function placePiece(h: Holder, index: number | undefined, el: HTMLElement | null
   const x = right + PIECE_GAP <= last ? right + PIECE_GAP : left - PIECE_GAP - el.offsetWidth >= free.left ? left - PIECE_GAP - el.offsetWidth : last
   const y = clamp((top + bottom - el.offsetHeight) / 2, free.top, free.top + free.height - el.offsetHeight)
   el.style.visibility = "visible"
-  const at = offCorner(h.corner, clamp(x, free.left, last), y, el.offsetWidth, el.offsetHeight)
+  const at = offPanels(h.covers, clamp(x, free.left, last), y, el.offsetWidth, el.offsetHeight)
   el.style.transform = `translate(${Math.round(at[0])}px, ${Math.round(at[1])}px)`
 }
 
@@ -1169,7 +1174,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       targetGeneration: 0,
       quiet: false,
       touched: false,
-      corner: null,
+      covers: [],
       hiding: false,
       lastW: 0,
       lastH: 0,
@@ -1236,9 +1241,11 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       if (moving) h.render()
     }
     h.place = () => {
-      const covered = latest.current.corner?.current?.getBoundingClientRect()
-      const ground = covered?.width ? container.getBoundingClientRect() : null
-      h.corner = covered && ground ? [covered.left - ground.left, covered.top - ground.top] : null
+      const ground = container.getBoundingClientRect()
+      h.covers = (latest.current.covers ?? []).flatMap(({ current }) => {
+        const box = current?.getBoundingClientRect()
+        return box?.width ? [[box.left - ground.left, box.top - ground.top, box.bottom - ground.top] satisfies Cover] : []
+      })
       const mesh = h.part?.children.find((o) => (o as Mesh).isMesh && !notPrinted(o.name))
       for (const [i, anchor] of (latest.current.anchors ?? []).entries()) {
         const el = anchorEls.current[i]
@@ -1297,7 +1304,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         const x = spot.edge[0] + ox * reach - hw
         const y = spot.edge[1] + oy * reach - hh
         const { left, top, width, height } = h.free
-        const at = offCorner(h.corner, Math.max(left + 4, Math.min(x, left + width - 2 * hw - 4)), Math.max(top + 4, Math.min(y, top + height - 2 * hh - 4)), 2 * hw, 2 * hh)
+        const at = offPanels(h.covers, Math.max(left + 4, Math.min(x, left + width - 2 * hw - 4)), Math.max(top + 4, Math.min(y, top + height - 2 * hh - 4)), 2 * hw, 2 * hh)
         el.style.transform = `translate(${at[0]}px, ${at[1]}px)`
       }
       placePiece(h, latest.current.piece?.index, pieceEl.current)

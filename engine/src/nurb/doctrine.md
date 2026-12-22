@@ -27,7 +27,8 @@ two would drift.
 
 **Write a continuous dimension as a float.** The type of a default is the only thing
 that says whether a value is a count or a measurement, and the viewer reads it: an `int`
-default gets a slider that steps by one, a `float` default one that moves continuously.
+default is a choice, with buttons for one less and one more in the card beside the part. A
+`float` default is a size, a box to type in behind one row under the choices.
 `bracket_count=4` is a count and `chamfer_size=1.0` is a millimetre, so the trailing
 `.0` is doing work. Nothing else has to be declared, and there is no annotation to keep
 in sync, because the type is already there in the signature.
@@ -40,12 +41,12 @@ suggests.
 
 **A parameter with named options is a choice.** Annotate it with `Literal` and the viewer shows a picker instead of a locked value: `style: Literal["raised", "engraved", "flush"] = "raised"`. A font is `font: Font = "Standard"`, a picker over every font nurb ships and every one installed on the computer. A string with no annotation is text the person types, in a box.
 
-**A part with more than about eight parameters groups them.** Tag each one with the heading a person would look under, `wall: Annotated[float, Group("Size")] = 2.0`, and tag the two to four they change on nearly every print with `Main`: `text: Annotated[str, Main] = "NURB"`. The panel shows the main ones first and folds each group away under its heading, with anything untagged under "More". Group by what the person is adjusting (Text, Size, Ring hole, Mounting), never by kind of control, and keep a group to one idea. The tags sit beside a `Literal` or a `FilamentColor` in the same annotation, `Annotated[Literal["raised", "flush"], Group("Text")]`. A part with a handful of parameters needs none of this.
+**A part with more than about eight parameters groups them.** Tag each one with the heading a person would look under, `wall: Annotated[float, Group("Size")] = 2.0`, and tag the two to four they change on nearly every print with `Main`: `text: Annotated[str, Main] = "NURB"`. The card beside the part shows the main ones, and any untagged count, option, switch, word or color. Each group waits under its heading with the sizes, and an untagged size goes under "More". Group by what the person is adjusting (Text, Size, Ring hole, Mounting), never by kind of control, and keep a group to one idea. The tags sit beside a `Literal` or a `FilamentColor` in the same annotation, `Annotated[Literal["raised", "flush"], Group("Text")]`. A part with a handful of parameters needs none of this, but tag a size `Main` when it is the one thing the person picks, such as the width of the phone a stand holds.
 
 Return one solid. A function that returns two loose bodies still reports a plausible
 bounding box and still exports, so nothing downstream catches it.
 
-**When a configuration cannot work, refuse it with `reject`, never a bare raise.** A holder whose hole is narrower than the tool it holds should not build, and `reject("drill_hole_width 14 is under the 14.27mm pin vise plus print shrink: raise it above 14.77", param="drill_hole_width")` is how a part says so. The message states what is wrong and what value fixes it; `param` names the offending parameter so the viewer marks its slider. The viewer presents a refusal as a limit of the design, in amber with the last good geometry still on screen, where a bare `ValueError` arrives as a red traceback that reads as the part being broken. Guard only what would print wrong or not work at all; taste stays a slider.
+**When a configuration cannot work, refuse it with `reject`, never a bare raise.** A holder whose hole is narrower than the tool it holds should not build, and `reject("drill_hole_width 14 is under the 14.27mm pin vise plus print shrink: raise it above 14.77", param="drill_hole_width")` is how a part says so. The message states what is wrong and what value fixes it; `param` names the offending parameter so the viewer marks its row. The viewer presents a refusal as a limit of the design, in amber with the last good geometry still on screen, where a bare `ValueError` arrives as a red traceback that reads as the part being broken. Guard only what would print wrong or not work at all; taste stays a slider.
 
 ## Printability
 
@@ -167,7 +168,7 @@ Function is not the whole job. A part gets looked at every day it hangs on the w
 - **Features align.** Holes share a centerline, faces land on shared planes, repeated features sit on an even rhythm. An edge that almost lines up with another is worse than either placement.
 - **Restraint is the ornament.** The faceted language, one chamfer size, every facet at 45 degrees, is already the decoration. Nothing decorative gets added that printability has to pay for, and nothing arbitrary breaks the system.
 
-Beyond these, proportion is taste, and taste is a slider: expose the parameter and let the user's eye decide in the viewer rather than defending a number in chat.
+Beyond these, proportion is taste, and taste is a setting: expose the parameter and let the user's eye decide in the viewer rather than defending a number in chat.
 
 ## Polish pass
 
@@ -238,9 +239,9 @@ sliver = 6
 
 ### Variants
 
-A version of a part that is the same function at different numbers is a variant, not a new part: a 0.4 and a 0.6 nozzle version, PETG and ASA versions, three sizes of a stand. Save it with `save_variant`, and read the part's variants with `list_variants`. The person picks a variant beside the sliders, saves their own there, and can put a part on the print plate at several of them at once, each with its own count (`set_plate` takes a `variant` per row). A copy of the part per version drifts apart the first time one of them is fixed.
+A version of a part that is the same function at different numbers is a variant, not a new part: a 0.4 and a 0.6 nozzle version, PETG and ASA versions, three sizes of a stand. Save it with `save_variant`, and read the part's variants with `list_variants`. The person picks a variant at the top of the card beside the part, saves their own there, and can put a part on the print plate at several of them at once, each with its own count (`set_plate` takes a `variant` per row). A copy of the part per version drifts apart the first time one of them is fixed.
 
-A variant holds every slider value, so changing the part's defaults later leaves each variant as it was saved. A parameter added later reads its default in every variant; one removed is dropped from them. When a fix belongs in every version, change the geometry in the source, not the numbers in each variant.
+A variant holds every value, so changing the part's defaults later leaves each variant as it was saved. A parameter added later reads its default in every variant; one removed is dropped from them. When a fix belongs in every version, change the geometry in the source, not the numbers in each variant.
 
 The test is whether it is the same geometry. A wider cradle on the same J is a variant. A different mechanism is a part, however similar the slab looks.
 

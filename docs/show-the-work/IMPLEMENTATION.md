@@ -215,7 +215,7 @@ At 1280 x 800 the model has 36% of the window. The number of controls is not the
 
 ### Tasks
 - [x] Mock up the page in Paper for a plain part, an assembly and an empty part. Get a yes before writing code.
-- [x] Float the sizes panel over the stage. It starts folded, remembers being opened, and keeps its sliders.
+- [x] Float the sizes panel over the stage. It starts folded and remembers being opened. Its sliders became number boxes in the follow-up below.
 - [x] Let the chat fold the same way.
 - [x] Center the model in the free space when a panel opens or closes.
 - [x] Show stage tools when they apply: measure once there is a model, pull apart and motion for assemblies, "Hang on a board" only for parts that mount on a wall.
@@ -248,6 +248,14 @@ At 1280 x 800 the model has 36% of the window. The number of controls is not the
 
 ### Platforms
 Workbench and desktop: build. Phones: skip, they have their own layout.
+
+### Follow-up: chat first
+The user chose design A on 2026-12-22, with size tags hidden until the sizes are opened.
+- [x] A small card shows only the real choices: counts, options, on and off, words, colors and anything tagged `Main`.
+- [x] The rest is behind one row, such as "10 sizes", as number boxes. A part with no choices shows only a small sizes button.
+- [x] Choices come from what the part declares. `_x` and `_y` counts share a row. A whole-number width, height, depth or wall is a size.
+- [x] Size tags show only while the sizes are open. Clicking a hole or face with its own size shows that one.
+- [x] Unsaved changes show with the sizes closed.
 
 ---
 
@@ -309,7 +317,7 @@ Motion works for assemblies only, and measuring is between two loose points.
 - [ ] Measure snaps to faces, edges and holes. A hole gives its diameter. Two faces give the smallest gap.
 - [ ] Keep measuring available while the part is cut or pulled apart. Say so when a distance crosses moved pieces.
 - [ ] Show the size of an assembly at its current position, and the room it needs to swing through.
-- [ ] Selecting a feature shows the sizes that drive it, and highlights every matching feature.
+- [ ] Selecting a feature shows a number box beside the click for each size that drives it, and highlights every matching feature. It works with the sizes closed. Sizes start closed, so this is the main way to one dimension.
 
 ### Success Criteria
 - The battery box shows a hinge handle.
@@ -425,7 +433,7 @@ The user decided on 2026-12-22 to build this phase, with limits. The trial after
 ### Tasks
 - [ ] Clicking an outside edge offers "Round this edge", with a size.
 - [ ] Clicking a flat face offers "Add a hole here", with a diameter.
-- [ ] Each edit adds one named step to the part's source, with its size as a slider and a comment that a person added it.
+- [ ] Each edit adds one named step to the part's source, with its size as a number box beside the click and a comment that a person added it.
 - [ ] Tell the agent to keep hand-added steps when it rewrites a part, and to say so if it can't.
 - [ ] Run the normal checks after each edit, and show a new problem right away with Undo beside it.
 - [ ] Undo, and a history row for each edit.
@@ -441,7 +449,8 @@ The user decided on 2026-12-22 to build this phase, with limits. The trial after
 ### Success Criteria
 - Rounding an edge adds one step to the source.
 - Adding a hole adds one step to the source.
-- The new step has its own size slider.
+- The new step's size can be changed in a number box beside the click.
+- The same size is in the part's sizes row.
 - The rounded edge survives a change to the part's width.
 - The hole survives a change to the part's width.
 - Undo restores the exact source.

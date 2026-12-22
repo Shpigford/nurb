@@ -75,10 +75,19 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-// Each slider test renders the whole app and waits out a debounce, a request and a
+// Typing a size counts once it is committed, which leaving the box does.
+const typed = (field: HTMLElement, value: string) => {
+  fireEvent.change(field, { target: { value } })
+  fireEvent.blur(field)
+}
+// A box drags sideways, four pixels a step. jsdom has no PointerEvent, so a MouseEvent carries the place.
+const slideTo = (field: HTMLElement, type: "pointerdown" | "pointermove" | "pointerup", steps = 0) =>
+  fireEvent(field, new MouseEvent(type, { bubbles: true, clientX: 100 + steps * 4 }))
+
+// Each size test renders the whole app and waits out a debounce, a request and a
 // rebuild. A loaded CI runner has taken over a second for that chain, so the waits
 // below allow five, and the tests get room for two of them.
-describe("sliders", { timeout: 15000 }, () => {
+describe("sizes", { timeout: 15000 }, () => {
   it("posts the whole value map once, after the debounce", async () => {
     state = withPart({
       params: [
@@ -95,7 +104,7 @@ describe("sliders", { timeout: 15000 }, () => {
     await waitFor(() => expect(screen.getByLabelText("ribs value")).toHaveValue("6"), { timeout: 5000 })
     const wall = screen.getByLabelText("Wall")
     vi.useFakeTimers()
-    fireEvent.change(wall, { target: { value: "3" } })
+    typed(wall, "3")
     act(() => void vi.advanceTimersByTime(40))
     expect(sent("/params")).toHaveLength(0)
 
@@ -112,13 +121,13 @@ describe("sliders", { timeout: 15000 }, () => {
     const ribs = await screen.findByLabelText("Ribs")
     await act(async () => {})
     vi.useFakeTimers()
-    fireEvent.pointerDown(ribs)
-    fireEvent.change(ribs, { target: { value: "5" } })
+    slideTo(ribs, "pointerdown")
+    slideTo(ribs, "pointermove", 3)
     act(() => void vi.advanceTimersByTime(3000))
     expect(sent("/params")).toHaveLength(0)
     expect(screen.getByText("Ribs 5")).toBeInTheDocument()
     expect(screen.getByText("Let go to see the new shape")).toBeInTheDocument()
-    fireEvent.change(ribs, { target: { value: "2" } })
+    slideTo(ribs, "pointermove", 0)
     fireEvent.pointerUp(document.body) // let go outside the panel
     act(() => void vi.advanceTimersByTime(3000))
     expect(sent("/params")).toHaveLength(0)
@@ -137,30 +146,15 @@ describe("sliders", { timeout: 15000 }, () => {
     const ribs = await screen.findByLabelText("Ribs")
     await act(async () => {})
     vi.useFakeTimers()
-    for (const value of ["3", "4", "5"]) {
-      fireEvent.pointerDown(ribs)
-      fireEvent.change(ribs, { target: { value } })
-      fireEvent.pointerUp(ribs)
+    for (let press = 0; press < 3; press++) {
+      slideTo(ribs, "pointerdown")
+      slideTo(ribs, "pointermove", 1)
+      slideTo(ribs, "pointerup", 1)
       expect(sent("/params")).toHaveLength(1)
       act(() => void vi.advanceTimersByTime(300))
     }
     await act(async () => finish())
     expect(sent("/params").map((c) => c.body)).toEqual([{ values: { ribs: 3 }, expected_revision_id: "r1" }, { values: { ribs: 5 }, expected_revision_id: "r1" }])
-  })
-
-  it("marks a wall's whole lines for the project's nozzle", async () => {
-    // Issue #521: the stops assumed a 0.4 nozzle on every printer.
-    state = {
-      ...withPart({ params: [{ name: "wall", kind: "float", default: 2, min: 0, max: 3 }] }),
-      printer: { ...printer("prusa_mk4", [250, 210, 220]), nozzle: "0.6" },
-    }
-    install()
-    render(<App />)
-
-    // On a 0.6 nozzle three lines are 1.8 mm, 60% along a 0 to 3 track.
-    const three = await screen.findByTitle("3 lines")
-    expect(three.style.left).toBe("60%")
-    expect(screen.queryByTitle("6 lines")).toBeNull()
   })
 
   it("builds nothing when a number field is clicked and left unchanged", async () => {
@@ -193,7 +187,7 @@ describe("sliders", { timeout: 15000 }, () => {
     expect(heard).not.toContain("ready")
 
     vi.useFakeTimers()
-    fireEvent.change(screen.getByLabelText("Wall"), { target: { value: "3" } })
+    typed(screen.getByLabelText("Wall"), "3")
     act(() => void vi.advanceTimersByTime(300))
     vi.useRealTimers()
     // One cue per build, not one per frame of the drag.
@@ -281,7 +275,7 @@ describe("sliders", { timeout: 15000 }, () => {
     // calls off any drag already queued. Let it run first.
     await act(async () => {})
     vi.useFakeTimers()
-    fireEvent.change(wall, { target: { value: "3" } })
+    typed(wall, "3")
     act(() => void vi.advanceTimersByTime(40))
     view.unmount()
     act(() => void vi.advanceTimersByTime(400))
@@ -304,7 +298,7 @@ describe("sliders", { timeout: 15000 }, () => {
     // calls off any drag already queued. Let it run first.
     await act(async () => {})
     vi.useFakeTimers()
-    fireEvent.change(wall, { target: { value: "3" } })
+    typed(wall, "3")
     act(() => void vi.advanceTimersByTime(300))
     vi.useRealTimers()
 
@@ -377,12 +371,12 @@ describe("apply", () => {
     render(<App />)
     const wall = await screen.findByLabelText("Wall")
     await act(async () => {})
-    fireEvent.change(wall, { target: { value: "3" } })
+    typed(wall, "3")
     expect(await screen.findByText(error)).toBeInTheDocument()
 
     // Save the correction before its debounced preview can replace the first error.
     const save = screen.getByRole("button", { name: "Save as default" })
-    fireEvent.change(wall, { target: { value: "4" } })
+    typed(wall, "4")
     save.focus()
     fireEvent.click(save)
     await waitFor(() => expect(sent("/apply")).toHaveLength(1))
@@ -963,7 +957,7 @@ describe("rail rows", () => {
   })
 })
 
-it("reveals the grouped control and links both inputs to the current holes without a build", async () => {
+it("reveals the grouped control and links it to the current holes without a build", async () => {
   const hole = { param: "hole_diameter", axis: 2 as const, diameter: 8, depth: 4 }
   state = withPart({
     params: [
@@ -977,26 +971,24 @@ it("reveals the grouped control and links both inputs to the current holes witho
   install()
   render(<App />)
   const viewer = await screen.findByTestId("viewer")
-  expect(screen.queryByRole("slider", { name: "Hole diameter" })).toBeNull()
+  expect(screen.queryByLabelText("hole_diameter value")).toBeNull()
   fireEvent.click(viewer)
-  const slider = await screen.findByRole("slider", { name: "Hole diameter" })
-  expect(slider).toHaveFocus()
-  expect(slider).toHaveAccessibleDescription("Sizes 2 through holes.")
+  const field = await screen.findByLabelText("hole_diameter value")
+  expect(field).toHaveFocus()
+  expect(field).toHaveAccessibleDescription("Sizes 2 through holes.")
   expect(viewer).toHaveAttribute("data-active", "hole_diameter")
-  const pilot = screen.getByRole("slider", { name: "Pilot" })
+  const pilot = screen.getByLabelText("pilot value")
   fireEvent.pointerOver(pilot)
   expect(viewer).toHaveAttribute("data-active", "pilot")
   fireEvent.pointerOut(pilot)
   expect(viewer).toHaveAttribute("data-active", "hole_diameter")
-  const field = screen.getByLabelText("hole_diameter value")
-  expect(field).toHaveAccessibleDescription("Sizes 2 through holes.")
   act(() => field.focus())
   expect(viewer).toHaveAttribute("data-active", "hole_diameter")
   act(() => field.blur())
   expect(viewer).not.toHaveAttribute("data-active")
-  fireEvent.pointerOver(slider)
+  fireEvent.pointerOver(field)
   expect(viewer).toHaveAttribute("data-active", "hole_diameter")
-  fireEvent.pointerOut(slider)
+  fireEvent.pointerOut(field)
   expect(viewer).not.toHaveAttribute("data-active")
   expect(sent("/params")).toHaveLength(0)
 })
@@ -1017,6 +1009,25 @@ it("shows the size handles until they are turned off, and a clicked hole's tag e
   expect(screen.queryByLabelText("width in mm")).toBeNull()
   fireEvent.click(viewer)
   expect(screen.getByLabelText("bore in mm")).toBeInTheDocument()
+})
+
+it("keeps the size tags off a part whose sizes are closed, but for the hole that was clicked", async () => {
+  vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} })
+  state = withPart({
+    params: [{ name: "width", kind: "float", default: 80 }, { name: "bore", kind: "float", default: 6 }],
+    build: { ...base.build!, stats: { bbox: [80, 40, 10], hole_controls: [
+      { param: "bore", editable: true, center: [0, 0, 0], axis: 2, diameter: 6, depth: 4 },
+    ] } },
+  })
+  install()
+  render(<App />)
+  const viewer = await screen.findByTestId("viewer")
+  expect(screen.queryByLabelText("width in mm")).toBeNull()
+  fireEvent.click(viewer)
+  expect(screen.getByLabelText("bore in mm")).toBeInTheDocument()
+  expect(screen.queryByLabelText("width in mm")).toBeNull()
+  // The tag edits it, so the sizes stay closed.
+  expect(screen.getByRole("button", { name: "2 sizes" })).toBeVisible()
 })
 
 it("previews a picked bore by keyboard and sends only the checked default on save", async () => {

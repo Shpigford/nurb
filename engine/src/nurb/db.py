@@ -1657,17 +1657,18 @@ def list_revisions(conn, part_id):
     return entries
 
 
-_FROM_SLIDERS = re.compile(r"^Applied .* from the sliders$")
+# "from the sliders" is what older revisions say.
+_SET_BY_HAND = re.compile(r"^Applied .* (from the sliders|by hand)$")
 
 
 def _change(note, before, source):
-    """What one revision changed, in words: its sizes when the sliders wrote it, the
+    """What one revision changed, in words: its sizes when a person set them, the
     writer's own note, or the sizes that moved. None when nothing says."""
     from . import edit
 
     sizes = lambda: edit.changed(before, source) if before is not None else None  # noqa: E731
     note = (note or "").strip()
-    if not note or _FROM_SLIDERS.match(note):
+    if not note or _SET_BY_HAND.match(note):
         return sizes() or note or None
     # A note can carry a part's name as the code spells it.
     return re.sub(r"(?<=[A-Za-z0-9])_(?=[A-Za-z0-9])", " ", note)
@@ -1700,7 +1701,7 @@ def _name_changes(entries, sources):
 
 # What a person did by hand rather than asked for: each is one step of its own, never
 # folded into the agent's work on a message.
-_BY_HAND = re.compile(r"^(Applied .* from the sliders|Restored rev \d+|Renamed from .*|.* renamed to .*|Set .* from the project panel)$")
+_BY_HAND = re.compile(r"^(Applied .* (from the sliders|by hand)|Restored rev \d+|Renamed from .*|.* renamed to .*|Set .* from the project panel)$")
 # An agent outside the app stores no messages, so a long pause also ends a turn.
 _TURN_GAP = datetime.timedelta(minutes=30)
 
