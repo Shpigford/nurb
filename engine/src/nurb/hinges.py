@@ -19,7 +19,7 @@ import math
 from build123d import Align, Axis, Box, Circle, Cone, Cylinder, Plane, Polygon, Pos, Rectangle, Vector, extrude, offset
 
 from .holes import teardrop
-from .inplace import MOVING
+from .inplace import MOVING, joined
 from .registry import reject
 
 KINDS = ("in_place", "pin", "snap")
@@ -266,6 +266,16 @@ def add_hinge(
             # Cut one at a time: overlapping tools in one cut leave their overlap behind.
             out["moving"] -= extrude(plane(-1) * hole, amount=length + 2)
             out["moving"] -= extrude(plane(-1) * mouth, amount=length + 2)
+    # Where each knuckle has material whatever its kind: under the axis and beside it, between the bore and the rim.
+    inside = {"in_place": 0.75 * r, "pin": (r + (rod + SLACK) / 2) / 2, "snap": (r + r / 2 + gap) / 2}[kind]
+    joined(
+        origin=start,
+        axis=a * lift,
+        through=through,
+        # Nothing of the hinge itself is further from the axis than this.
+        reach=max([r, *(math.hypot(*s) if s else math.hypot(r, start.Z) for s in supports)]) + gap,
+        knuckles=[(o, start + a * ((s0 + s1) / 2) + way * inside) for o, (s0, s1) in zip(owner, spans) for way in (-UP, across, -across)],
+    )
     return out["fixed"], out["moving"]
 
 

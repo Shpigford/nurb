@@ -201,6 +201,8 @@ function App() {
     setPartChat(null);
     setPartName(name);
   }, []);
+  // The feature lit on the part, which the chat holds for the next message. It belongs to that part.
+  const [feature, setFeature] = useState<{ of: string; text: string } | null>(null);
   const [composerSeed, setComposerSeed] = useState<{ projectId: string; text: string } | null>(null);
   const [partChatHidden, setPartChatHidden] = useState(conversationHidden);
   const [showAddAgent, setShowAddAgent] = useState(false);
@@ -506,6 +508,7 @@ function App() {
     [project?.parts],
   );
   const overview = project?.folder && !partName && !startingPart;
+  const pickedOf = `${projectId}:${stagePart ?? ""}`;
   const chatVisible = screen === "workspace" && (overview || !partChatHidden);
 
   // Who is at work on the part on screen, for the stage of a part with no design yet.
@@ -1240,6 +1243,8 @@ function App() {
               : undefined
           }
           onPointAt={(text) => projectId && setComposerSeed({ projectId, text })}
+          pickedFeature={feature?.of === pickedOf ? feature.text : null}
+          onPickFeature={(text) => setFeature(text === null ? null : { of: pickedOf, text })}
           onPartRenamed={(was, name) => projectId && partRenamed(projectId, was, name)}
           onManagePrinters={() => setSettingsSection("printers")}
           onManageHardware={() => setSettingsSection("hardware")}
@@ -1297,6 +1302,8 @@ function App() {
                 hidden={!chatVisible}
                 seed={chatVisible && composerSeed?.projectId === projectId ? composerSeed.text : null}
                 onSeed={() => setComposerSeed(null)}
+                feature={feature?.of === pickedOf ? feature.text : null}
+                onFeatureDone={() => setFeature(null)}
                 onAgent={chooseAgent}
                 onSignIn={signInAgent}
                 parts={chatParts}

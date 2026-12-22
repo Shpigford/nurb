@@ -526,9 +526,15 @@ export function buildWithParams(
   partId: string,
   values: Params,
   signal?: AbortSignal,
-  expected?: string | null
+  expected?: string | null,
+  attempt?: string
 ): Promise<{ build: PartBuild }> {
-  return post(partUrl(partId, "params"), { values, expected_revision_id: expected }, signal)
+  return post(partUrl(partId, "params"), { values, expected_revision_id: expected, attempt }, signal)
+}
+
+/** A newer size is waiting: the engine stops checking the one this attempt was for. */
+export function callOffParams(partId: string, attempt: string): Promise<unknown> {
+  return post(partUrl(partId, "params/call-off"), { attempt })
 }
 
 // A legacy host accepts the same payload on the original paths without checking the size.

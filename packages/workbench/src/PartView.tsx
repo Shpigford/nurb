@@ -32,6 +32,7 @@ import {
   VariantPicker,
   ViewerIsland,
   cue,
+  motionUnit,
   currentVariant,
   dirtyValues,
   dimensionSource,
@@ -41,12 +42,14 @@ import {
   type CameraState,
   type ExportFormat,
   type ExportStatus,
-  type MeasurePoints,
+  type Measurement,
+  type MotionTrack,
   type Param,
   type Params,
   type Piece,
   type PinnedParam,
   type Section,
+  type Selected,
   type SharpEdge,
   type FontChoice,
   type ViewerAnchor,
@@ -113,7 +116,7 @@ import SpringList from "./SpringList"
 import PegboardList from "./PegboardList"
 import ChannelList, { channelSize } from "./ChannelList"
 import { isFitTest } from "./fits"
-import { joinSpots, measureReadout, measureText, spotText } from "./spot"
+import { featureText, joinSpots, measureReadout, measureText, spotText } from "./spot"
 import { spokenName } from "./cards"
 import { verdictOf } from "./verdict"
 import { useParamBuild } from "./useParamBuild"
@@ -290,6 +293,8 @@ export default function PartView({
   onChooseExportFolder,
   onSuggestExportSettings,
   onPointAt,
+  pickedFeature,
+  onPickFeature,
   onOpenInSlicer,
   onCopyText,
   onOpenLink,
@@ -356,6 +361,10 @@ export default function PartView({
   onSaveFile?: (filename: string, blob: Blob) => Promise<string | void>
   /** Puts a sentence naming a clicked spot on the part into this part's chat. */
   onPointAt?: (text: string) => void
+  /** The sentence about the feature clicked on the part, which the chat holds for the next message.
+   * The host clears it when that message goes, and the light on the part goes with it. */
+  pickedFeature?: string | null
+  onPickFeature?: (text: string | null) => void
   /** Saves a file and opens it in the named slicer app. Only the desktop can. */
   onOpenInSlicer?: (filename: string, blob: Blob, app: string) => Promise<void>
   /** The desktop's clipboard and browser; a page in a browser uses its own. */
@@ -781,7 +790,9 @@ export default function PartView({
   // What the bar is doing to the part. A build takes a moment, and so does a part's own state
   // after a switch, so a tool the part cannot use right now waits without its controls.
   const [tool, setTool] = useState<Tool | null>(null)
-  const measuring = tool === "measure"
+  // Measuring has a bar of its own, and can also be turned on over a tool that changes how the part stands.
+  const [over, setOver] = useState(false)
+  const measuring = tool === "measure" || (over && (tool === "section" || tool === "apart" || tool === "move"))
   const labelling = tool === "label"
   // One click on the part, then back to orbiting: pointing is a single question.
   const pointing = tool === "point"
@@ -790,8 +801,19 @@ export default function PartView({
   const hanging = tool === "hang"
   // Where the section cut stands. Null when that tool is off.
   const [section, setSection] = useState<Section | null>(null)
-  // Point-to-point measurement: two clicks place a ruler on the part.
-  const [measurePoints, setMeasurePoints] = useState<MeasurePoints | null>(null)
+  const [measurement, setMeasurement] = useState<Measurement | null>(null)
+  // The feature that was clicked, lit with the ones like it. The chat has it as context.
+  const [selected, setSelected] = useState<Selected | null>(null)
+  const pickFeature = useCallback((feature: Selected | null, param?: string) => {
+    setSelected(feature)
+    onPickFeature?.(feature && featureText(feature, param))
+  }, [onPickFeature])
+  const held = useRef(false)
+  useEffect(() => {
+    // Sent, or taken off in the chat.
+    if (held.current && !pickedFeature) setSelected(null)
+    held.current = !!pickedFeature
+  }, [pickedFeature])
   // An assembly's pieces, as the viewer finds them, how far they are pulled apart and which
   // are hidden. Kept for one part: another starts whole, and its viewer looks again.
   const [split, setSplit] = useState<Split>(WHOLE)
@@ -821,7 +843,8 @@ export default function PartView({
   /** Turns a tool on in place of the one that was, or puts the part back as it was. */
   const pickTool = useCallback((next: Tool | null) => {
     setTool(next)
-    setMeasurePoints(null)
+    setOver(false)
+    setMeasurement(null)
     setDraft(null)
     setMoving(null)
     setSection(next === "section" ? { axis: "z", t: 0.5 } : null)
@@ -834,7 +857,8 @@ export default function PartView({
   const picking = pointing || labelling || measuring || hanging
   // A measurement belongs to the geometry it was picked on, so clear it whenever a new build lands.
   useEffect(() => {
-    setMeasurePoints(null)
+    setMeasurement(null)
+    pickFeature(null)
     setDraft(null)
     setMoving(null)
     setTool((was) => (was === "label" ? null : was))
@@ -849,10 +873,6 @@ export default function PartView({
   const emptyStage = useRef<HTMLDivElement>(null)
   const onPick = useCallback(
     ({ point, normal, on }: { point: [number, number, number]; normal: [number, number, number]; on: "part" | "object" }) => {
-      if (measuring) {
-        setMeasurePoints((was) => (!was || was.length === 2 ? [point] : [was[0], point]))
-        return
-      }
       // A label names a place on the part; the object beside it is not the part.
       if ((labelling || hanging) && on === "object") return
       if (hanging) {
@@ -884,61 +904,60 @@ export default function PartView({
       setChatHidden(false)
       onPointAt?.(spotText(point, normal, on))
     },
-    [measuring, labelling, hanging, board, pickTool, moving, part, build?.label_features, labelRun, onPointAt, setChatHidden]
+    [labelling, hanging, board, pickTool, moving, part, build?.label_features, labelRun, onPointAt, setChatHidden]
   )
   const partId = part?.id
+  // Where the pieces are, for a measurement between two that are not where they were built.
+  const [posedAt, setPosedAt] = useState<string | undefined>()
+  const stands = apart > 0 ? "pulled apart" : posedAt
   const anchors = useMemo<ViewerAnchor[]>(() => {
-    const measureAnchor: ViewerAnchor[] =
-      measurePoints && measurePoints.length === 2
-        ? (() => {
-            const [a, b] = measurePoints
-            const readout = measureReadout(a, b)
-            return [
-              {
-                key: `measure:${a.join(",")}:${b.join(",")}`,
-                point: readout.midpoint,
-                node: (
-                  <div
-                    role="status"
-                    aria-label="Measurement readout"
-                    className="-translate-y-full -mt-2 flex flex-col gap-0.5 whitespace-nowrap rounded-[3px] border border-ink bg-ground px-2 py-1 shadow-sm"
+    const measureAnchor: ViewerAnchor[] = []
+    if (measurement) {
+      // One thing clicked says its own size where it was clicked, and two say the gap between them.
+      const { from, to } = measurement.gap ?? { from: measurement.first.at, to: measurement.first.at }
+      const readout = measureReadout(measurement, stands)
+      measureAnchor.push({
+        key: `measure:${from.join(",")}:${to.join(",")}`,
+        point: [0, 1, 2].map((k) => (from[k] + to[k]) / 2) as [number, number, number],
+        asShown: true,
+        node: (
+          <div
+            role="status"
+            aria-label="Measurement readout"
+            className="-translate-y-full -mt-2 flex flex-col gap-0.5 whitespace-nowrap rounded-[4px] border border-ink bg-ground px-2.5 py-1.5 shadow-sm"
+          >
+            <div className="flex items-center justify-between gap-2.5">
+              <span className="text-label font-semibold text-ink" title={measurement.gap?.about ? "One of these is curved, and its shape on screen is drawn with flat pieces." : undefined}>{readout.main}</span>
+              <div className="flex items-center gap-1">
+                {onPointAt && !viewing && measurement.second ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setChatHidden(false)
+                      onPointAt(measureText(measurement, stands))
+                    }}
+                    title="Send this measurement to the chat"
+                    className="text-caption rounded-[2px] border border-line px-1.5 py-0.5 text-ink-soft transition-colors hover:border-panel-edge hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-label text-ink">{readout.distance} mm</span>
-                      <div className="flex items-center gap-1">
-                        {onPointAt && !viewing ? (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setChatHidden(false)
-                              onPointAt(measureText(a, b))
-                            }}
-                            title="Send this measurement to the chat"
-                            className="text-caption rounded-[2px] border border-line px-1.5 py-0.5 text-ink-soft transition-colors hover:border-panel-edge hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
-                          >
-                            Ask
-                          </button>
-                        ) : null}
-                        <button
-                          type="button"
-                          onClick={() => setMeasurePoints(null)}
-                          aria-label="Clear measurement"
-                          title="Clear measurement"
-                          className="flex h-5 w-5 items-center justify-center rounded-[2px] text-muted transition-colors hover:bg-raised hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
-                        >
-                          <Icon name="xmark" />
-                        </button>
-                      </div>
-                    </div>
-                    <span className="text-caption text-ink-soft">
-                      X {readout.dx} · Y {readout.dy} · Z {readout.dz}
-                    </span>
-                  </div>
-                ),
-              },
-            ]
-          })()
-        : []
+                    Ask
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={() => setMeasurement(null)}
+                  aria-label="Clear measurement"
+                  title="Clear measurement"
+                  className="flex h-5 w-5 items-center justify-center rounded-[2px] text-muted transition-colors hover:bg-raised hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+                >
+                  <Icon name="xmark" />
+                </button>
+              </div>
+            </div>
+            {readout.more.map((line) => <span key={line} className="text-caption text-ink-soft">{line}</span>)}
+          </div>
+        ),
+      })
+    }
     // A label marks the current surface; on an older shape it would mark nothing.
     if (!partId || viewing) return measureAnchor
     const shown: ViewerAnchor[] = (labelsHidden || hidden.length > 0 ? [] : part?.labels ?? [])
@@ -987,7 +1006,7 @@ export default function PartView({
       />
     )
     return [...shown, { key: "label-draft", point: draft.point, keepVisible: true, node: editor }, ...measureAnchor]
-  }, [partId, part?.labels, labelRun, draft, labelsHidden, hidden.length, viewing, measurePoints, onPointAt, setChatHidden])
+  }, [partId, part?.labels, labelRun, draft, labelsHidden, hidden.length, viewing, measurement, stands, onPointAt, setChatHidden])
 
   // Pass a stable slicer name to the desktop. Its native command resolves the
   // installed or user-configured executable, including Windows paths with spaces.
@@ -1119,19 +1138,24 @@ export default function PartView({
     lastGood.current = { ...now, revision: part.revision_id }
   }
   const matched = lastGood.current?.part === part?.id ? lastGood.current : null
-  const currentBuild = !viewing && !picking && !rebuilding && !buildError && !build?.stale && build?.status === "ok"
+  const currentBuild = !viewing && !rebuilding && !buildError && !build?.stale && build?.status === "ok"
   // The build request can finish before the change bus delivers its matching run.
   const bending = currentBuild && build.stats.bending && part?.params.every(
     (p) => (values[p.name] ?? p.default) === (part.overrides?.[p.name] ?? p.default)
   ) ? build.stats.bending : undefined
-  const ready = currentBuild && !apart
+  const ready = currentBuild && !picking && !apart
   const motion = currentBuild && !part?.archived && build?.motion?.length ? build.motion : undefined
   // Taking hold of a piece that moves is the tool too, so the bar follows the hand.
-  const played = usePlayback(runId, tool === null || tool === "move" ? motion : undefined, tool === "move")
+  // In a section cut it only moves: the cut stays open and stays the tool.
+  const swings = tool === "move" || tool === "section"
+  const played = usePlayback(runId, tool === null || swings ? motion : undefined, swings)
   const playback = played && { ...played, seek: (...at: Parameters<typeof played.seek>) => {
-    if (at[2]) setTool("move")
+    if (at[2] && tool !== "section") setTool("move")
     played.seek(...at)
   } }
+  const position = playback && playback.track.positions[playback.frame] !== playback.track.at
+    ? `at ${Number(playback.track.positions[playback.frame].toFixed(1))}${motionUnit(playback.track) === "mm" ? " mm" : "°"}` : undefined
+  if (position !== posedAt) setPosedAt(position)
   const sweep = useSweep(playback)
   const setApart = (apart: number) => setSplit((was) => ({ ...was, apart }))
   // Every tool this part can use, in the order the bar shows them.
@@ -1182,9 +1206,17 @@ export default function PartView({
       setChosen(null)
     } else if (event.key === "Escape" && tool && !draft) {
       pickTool(null)
+    } else if (event.key === "Escape" && selected && !draft) {
+      pickFeature(null)
     } else {
       const wanted = usable.find((t) => TOOL_KEYS[t] === event.key.toLowerCase())
       if (!wanted) return
+      // Measuring goes over a cut, a swing or pieces pulled apart, and leaves them as they are.
+      if (wanted === "measure" && (tool === "section" || tool === "apart" || tool === "move")) {
+        setOver(!over)
+        setMeasurement(null)
+        return event.preventDefault()
+      }
       pickTool(tool === wanted ? null : wanted)
     }
     event.preventDefault()
@@ -1538,6 +1570,7 @@ export default function PartView({
             >
               <Icon name="chat" className="text-ink-soft" />
               <span className="text-label font-semibold">Chat</span>
+              {pickedFeature ? <span className="text-label font-normal text-ink-soft">1 thing picked</span> : null}
               {unread ? <span className="text-label text-accent-ink">{unread} new</span> : null}
             </button>
           ) : null}
@@ -1643,10 +1676,14 @@ export default function PartView({
             instantSwap={!viewing && !!part && Object.keys(part.overrides ?? {}).length > 0}
             highlight={markersHidden && highlight != null ? 0 : highlight}
             sharpEdges={sharpShown ? polished?.sharp : null}
-            measure={measurePoints}
+            measuring={measuring}
+            measurement={measurement}
+            onMeasure={setMeasurement}
+            selected={selected?.id ?? null}
+            onSelect={viewing || picking || part?.archived ? undefined : (feature) => pickFeature(feature, feature ? drivenBy(feature, stats) : undefined)}
             // With one marker shown, its index in the viewer is 0, not its index in the rail.
             onHighlight={markersHidden ? (index) => index == null && setHighlight(null) : setHighlight}
-            onPick={pointing || labelling || measuring || hanging ? onPick : null}
+            onPick={pointing || labelling || hanging ? onPick : null}
             onPiece={onSelectPart && !viewing && !picking && (tool === null || tool === "apart") ? (piece) => setChosen(piece?.index ?? null) : null}
             piece={pieceMenu}
             hiddenPieces={viewing ? undefined : hidden}
@@ -1660,7 +1697,8 @@ export default function PartView({
             onSaveView={part && !viewing ? (view) => saveView(part.id, view) : undefined}
             onRemoveView={part && !viewing ? (name) => deleteView(part.id, name).catch(stageFail) : undefined}
             playback={playback}
-            anchors={previewing ? [] : anchors}
+            trail={tool === "move"}
+            anchors={anchors}
             sizes={previewing ? [] : sizes}
             scenery={!sceneryHidden}
             hardware={!hardwareHidden}
@@ -1779,14 +1817,16 @@ export default function PartView({
             onTool={startTool}
             section={section}
             setSection={setSection}
-            size={shownBuild?.stats?.bbox as [number, number, number] | undefined}
+            size={(position && playback?.track.sizes?.[playback.frame]) || (shownBuild?.stats?.bbox as [number, number, number] | undefined)}
             apart={apart}
             setApart={setApart}
-            measured={{
-              spots: measurePoints?.length ?? 0,
-              distance: measurePoints?.length === 2 ? `${measureReadout(...measurePoints).distance} mm` : undefined,
+            measured={{ text: measurement ? measureReadout(measurement, stands).main : undefined, half: !!measurement && !measurement.second }}
+            onMeasureAgain={() => setMeasurement(null)}
+            measuring={over}
+            onMeasuring={(on) => {
+              setOver(on)
+              setMeasurement(null)
             }}
-            onMeasureAgain={() => setMeasurePoints(null)}
             moving={moving}
             boards={(Object.keys(BOARDS) as (keyof typeof BOARDS)[]).map((next) => ({
               label: BOARDS[next].label,
@@ -2080,7 +2120,7 @@ export default function PartView({
           }
           print={
             <>
-              <PartSize stats={stats} building={rebuilding} onChooseJoint={onPointAt && !viewing && !part.params.some((p) => p.name === "joint") ? () => ask?.(CHOOSE_JOINT) : undefined} />
+              <PartSize stats={stats} building={rebuilding} now={position ? playback?.track.sizes?.[playback.frame] : undefined} room={motionRoom(motion, stats?.size_mm)} onChooseJoint={onPointAt && !viewing && !part.params.some((p) => p.name === "joint") ? () => ask?.(CHOOSE_JOINT) : undefined} />
               {/* Hidden, not unmounted: the row prices the current run when it mounts,
                * and coming back from an old revision is not a reason to slice again. */}
               <div hidden={!!viewing} className={viewing ? undefined : "contents"}>
@@ -2197,6 +2237,28 @@ export default function PartView({
       ) : null}
     </Stage>
   )
+}
+
+/** The setting that drives a clicked hole or face, where the build could tell. */
+function drivenBy(feature: Selected, stats: BuildStats | null): string | undefined {
+  const { center, across, at, normal } = feature
+  const hole = center && stats?.hole_controls?.find((h) => Math.abs(h.diameter - (across ?? 0)) < 0.01 && Math.hypot(...h.center.map((c, i) => c - center[i])) < 0.05)
+  const face = stats?.face_controls?.find((f) => f.sign * normal[f.axis] > 0.999 && Math.abs(at[f.axis] - f.center[f.axis]) < 0.01)
+  return hole?.param ?? (feature.kind === "face" ? face?.param : undefined)
+}
+
+/** What a part needs around it to move: its height where that is what grows, or its footprint too. */
+function motionRoom(motion: MotionTrack[] | undefined, size: [number, number, number] | undefined): { text: string; title: string } | undefined {
+  const rooms = (motion ?? []).flatMap((track) => (track.room ? [track.room] : []))
+  if (!rooms.length || !size) return
+  const [x, y, z] = [0, 1, 2].map((k) => Math.max(...rooms.map((room) => room[k])))
+  const swings = motion!.some((track) => "axis" in track)
+  const mm = (v: number) => String(Math.round(v * 10) / 10)
+  // Rounded up: a shelf set to exactly this height should clear it.
+  const up = (v: number) => String(Math.ceil(v * 10 - 1e-6) / 10)
+  const text = z > size[2] + 0.5 ? `Needs ${up(z)} mm of height to ${swings ? "swing" : "move"}`
+    : x > size[0] + 0.5 || y > size[1] + 0.5 ? `Needs ${up(x)} × ${up(y)} mm to move` : null
+  return text ? { text, title: `Passes through ${mm(x)} × ${mm(y)} × ${mm(z)} mm on the way` } : undefined
 }
 
 // The part's name in the header, which is also where it is renamed: click it, type,

@@ -23,8 +23,9 @@ export { motionUnit, type MotionTrack, type Playback } from './viewer/assemblyMo
 export { ViewerIsland } from './viewer/ViewerIsland';
 export type { Sketch, SketchShape, SketchMotion } from './viewer/sketch';
 export type { SizeChange } from './viewer/sizeChange';
-export type { ViewerIslandProps, ViewerAnchor, ViewerSize, CameraState, MeasurePoints, NamedView, Section, Vec3 } from './viewer/ViewerIsland';
+export type { ViewerIslandProps, ViewerAnchor, ViewerSize, CameraState, NamedView, Section, Selected, Vec3 } from './viewer/ViewerIsland';
 export type { Piece } from './viewer/scene';
+export type { Feature, Measurement } from './viewer/measure';
 export { default as ParamsPanel, NumberRow as ParamSlider, PartSize, SizesToggle } from './panels/ParamsPanel';
 export type { ParamsPanelProps } from './panels/ParamsPanel';
 export { default as VariantPicker } from './panels/VariantPicker';

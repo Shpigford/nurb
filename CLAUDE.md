@@ -95,6 +95,7 @@ engine/src/nurb/checks.py        printability rules, convexity, Finding/Context,
 engine/src/nurb/compare.py       deviation from a target mesh, the ghost's numbers
 engine/src/nurb/polish.py        the bisecting polish pass, and chamfer with real errors
 engine/src/nurb/springs.py       serpentine, leaf, spiral and centering springs, laid out from their travel and judged by strain
+engine/src/nurb/motion.py        what moves and what it meets on the way: the positions checked, the marks, the size at each and the room it needs
 engine/src/nurb/orient.py        stand(), the diagonal print stance with its bed facet
 engine/src/nurb/probe.py         what the inspect tool measures, in the rules' own units
 engine/src/nurb/api.py           the vocabulary, derived from __all__ so it cannot drift

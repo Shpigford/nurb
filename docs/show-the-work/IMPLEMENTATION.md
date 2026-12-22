@@ -311,13 +311,13 @@ Swing the lid with your hand, and get the number that decides whether a print fi
 Motion works for assemblies only, and measuring is between two loose points.
 
 ### Tasks
-- [ ] `add_hinge` records its axis and travel, and `print_in_place` turns them into a motion track.
-- [ ] A curved handle on the hinge, and a straight one on a slide, with the angle or distance beside it. No need to open a menu first.
-- [ ] Mark the positions where pieces touch. Keep a snap latch's planned overlap apart from a real jam.
-- [ ] Measure snaps to faces, edges and holes. A hole gives its diameter. Two faces give the smallest gap.
-- [ ] Keep measuring available while the part is cut or pulled apart. Say so when a distance crosses moved pieces.
-- [ ] Show the size of an assembly at its current position, and the room it needs to swing through.
-- [ ] Selecting a feature gives the chat its context, so the person can say what to change, and highlights every matching feature. No size control appears on the model.
+- [x] `add_hinge` records its axis and travel, and `print_in_place` turns them into a motion track.
+- [x] A curved handle on the hinge, and a straight one on a slide, with the angle or distance beside it. No need to open a menu first.
+- [x] Mark the positions where pieces touch. Keep a snap latch's planned overlap apart from a real jam.
+- [x] Measure snaps to faces, edges and holes. A hole gives its diameter. Two faces give the smallest gap.
+- [x] Keep measuring available while the part is cut or pulled apart. Say so when a distance crosses moved pieces.
+- [x] Show the size of an assembly at its current position, and the room it needs to swing through.
+- [x] Selecting a feature gives the chat its context, so the person can say what to change, and highlights every matching feature. No size control appears on the model.
 
 ### Success Criteria
 - The battery box shows a hinge handle.

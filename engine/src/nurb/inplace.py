@@ -8,7 +8,20 @@ it to: bodies that touch print fused, and a gap under the moving fit prints fuse
 the next printer.
 """
 
+import contextvars
+
 MOVING = 0.3  # the fits table's moving pair: the least that frees on any printer
+
+# The hinges drawn during this build. A body loses its attributes to the next boolean, so
+# they are held here, and print_in_place finds whose knuckles they are from the geometry.
+JOINTS = contextvars.ContextVar("nurb_joints", default=None)
+
+
+def joined(**hinge):
+    """Remember a hinge add_hinge drew, for print_in_place to turn into motion."""
+    held = JOINTS.get()
+    if held is not None:
+        held.append(hinge)
 
 
 def print_in_place(*bodies, gap=MOVING):
@@ -30,7 +43,56 @@ def print_in_place(*bodies, gap=MOVING):
         )
     whole = Compound(children=solids)
     whole._nurb_in_place = float(gap)
+    whole._nurb_hinges = _hinges(solids, JOINTS.get() or [])
     return whole
+
+
+def _hinges(solids, made):
+    """Each hinge that joins two of these bodies: its axis and travel, and which bodies swing.
+
+    A body that was moved after add_hinge has no knuckle where the hinge was drawn, and one
+    that is hinged all the way round a loop cannot swing by itself. Neither is a motion."""
+    from build123d import Vector
+
+    def owner(points):
+        held = [i for i, s in enumerate(solids) if all(s.is_inside(Vector(*p)) for p in points)]
+        return held[0] if len(held) == 1 else None
+
+    links = []
+    for hinge in made:
+        fixed, moving = (owner([p for o, p in hinge["knuckles"] if o == who]) for who in ("fixed", "moving"))
+        if fixed is None or moving is None or fixed == moving:
+            continue
+        # Two hinges on one line, as at both ends of a lid, are one motion.
+        twin = next((k for k in links if {k["fixed"], k["moving"]} == {fixed, moving} and _same_line(k, hinge)), None)
+        if twin is None:
+            links.append(dict(hinge, fixed=fixed, moving=moving))
+        else:
+            twin["reach"] = max(twin["reach"], hinge["reach"])
+            if twin["moving"] == moving and (twin["axis"] - hinge["axis"]).length < 1e-6:
+                twin["through"] = (max(twin["through"][0], hinge["through"][0]), min(twin["through"][1], hinge["through"][1]))
+    out = []
+    for link in links:
+        swings, more = {link["moving"]}, True
+        while more:  # what hangs off the moving body goes with it
+            near = {e for k in links if k is not link for e in (k["fixed"], k["moving"]) if swings & {k["fixed"], k["moving"]}}
+            more = bool(near - swings)
+            swings |= near
+        if link["fixed"] in swings:
+            continue
+        lo, hi = link["through"]
+        out.append(dict(
+            origin=tuple(link["origin"]), axis=tuple(link["axis"]), reach=link["reach"],
+            through=(min(0.0, float(lo)), max(0.0, float(hi))), moving=sorted(swings),
+            # Held by no hinge, a captive peg or a chain: it can go along with either side.
+            loose=sorted(set(range(len(solids))) - {e for k in links for e in (k["fixed"], k["moving"])}),
+        ))
+    return out
+
+
+def _same_line(a, b):
+    way, across = a["axis"], b["origin"] - a["origin"]
+    return way.cross(b["axis"]).length < 1e-6 and across.cross(way).length < 1e-3
 
 
 def bodies(shape):
@@ -68,7 +130,7 @@ def checked_bodies(shape, check):
             yield i, finding
 
 
-def findings(shape, ctx):
+def findings(shape, ctx, meshes=None):
     """The gap between every pair of bodies, and every body on the bed."""
     from build123d import Vector
 
@@ -93,7 +155,7 @@ def findings(shape, ctx):
                     where=tuple(round(v, 2) for v in body.center()),
                 )
             )
-    meshes = _Meshes()
+    meshes = meshes or _Meshes()
     # Mesh the underlying solids: each wrapper is unique even when all
     # the links in a chain share the same geometry.
     placed = {}

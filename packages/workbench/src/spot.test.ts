@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
-import { joinSpots, measureReadout, measureText, splitSpots, spotPlace, spotText } from "./spot"
+import type { Feature, Measurement, Selected } from "@nurb/ui"
+import { featureChip, featureText, joinSpots, measureReadout, measureText, splitSpots, spotPlace, spotText } from "./spot"
 
 describe("spotText", () => {
   it("names the spot in the part's mm and says which way its face points", () => {
@@ -32,15 +33,52 @@ it("names a spot on the object shown beside the part, and reads it back as a spo
   expect(spotPlace(said)).toBe("1, 2, 3")
 })
 
+const face = (at: [number, number, number], more: Partial<Feature> = {}): Feature =>
+  ({ kind: "face", at, normal: [0, 0, 1], piece: -1, slack: 0, on: "part", ...more })
+
 describe("measureReadout and measureText", () => {
-  it("computes Euclidean distance, axis deltas, midpoint and chat text", () => {
-    expect(measureReadout([1, 2, 3], [4, 6, 3])).toEqual({
-      distance: "5",
-      dx: "3",
-      dy: "4",
-      dz: "0",
-      midpoint: [2.5, 4, 3],
-    })
-    expect(measureText([1, 2, 3], [4, 6, 3])).toBe("Measured 5 mm between (1, 2, 3) and (4, 6, 3) mm (X 3, Y 4, Z 0 mm).")
+  const walls: Measurement = { first: face([1, 2, 3]), second: face([4, 6, 3]), spots: 5, gap: { mm: 3.354, from: [1, 2, 3], to: [4, 2, 3], about: false } }
+
+  it("gives the gap to a hundredth, and the clicks' own distance after it", () => {
+    expect(measureReadout(walls)).toEqual({ main: "Gap 3.35 mm", more: ["5 mm between the spots you clicked"] })
+    expect(measureText(walls)).toBe("Measured gap 3.35 mm between the flat face at (1, 2, 3) and the flat face at (4, 6, 3) mm. 5 mm between the spots you clicked.")
+  })
+
+  it("says about when a curve was drawn with flat pieces, and gives a tenth", () => {
+    expect(measureReadout({ ...walls, gap: { ...walls.gap!, about: true } }).main).toBe("Gap about 3.4 mm")
+  })
+
+  it("says so when the pieces are not where they were built", () => {
+    expect(measureReadout({ ...walls, moved: true }, "pulled apart").more).toContain("With the pieces pulled apart")
+    expect(measureReadout({ ...walls, moved: true }, "at 90°").more).toContain("With the pieces at 90°")
+  })
+
+  it("answers for one hole at once, and gives two holes' centers", () => {
+    const hole = face([0, 0, 0], { kind: "hole", across: 5.2, length: 10 })
+    expect(measureReadout({ first: hole }).main).toBe("Hole, 5.2 mm across")
+    expect(measureReadout({ ...walls, first: hole, second: hole, centers: 20 }).more).toEqual(["Centers 20 mm apart"])
+  })
+
+  it("measures spot to spot where there is nothing but spots, and never calls touching a gap", () => {
+    expect(measureReadout({ ...walls, gap: { ...walls.gap!, mm: 5 } })).toEqual({ main: "Distance 5 mm", more: [] })
+    expect(measureReadout({ ...walls, gap: { ...walls.gap!, mm: 0 } }).main).toBe("These touch")
+  })
+})
+
+describe("a picked feature", () => {
+  const groove = { ...face([-26.4, 38.1, 2.5], { kind: "groove", across: 15, length: 51.5 }), id: "a", count: 8 } as Selected
+
+  it("says what it is, how many there are and where, and reads back as a chip", () => {
+    const said = featureText(groove)
+    expect(said).toBe("This feature on the part: round groove, 15 mm across, 51.5 mm long, 8 alike, at -26.4, 38.1, 2.5 mm.")
+    expect(featureChip(said)).toEqual({ name: "Round groove", detail: "15 mm, 8 alike" })
+    expect(splitSpots(joinSpots([said], "make these wider"))).toEqual({ spots: [said], rest: "make these wider" })
+  })
+
+  it("names the setting that drives it, and which way a flat face points", () => {
+    const said = featureText({ ...face([0, 0, 4]), id: "b", count: 1 } as Selected, "height")
+    expect(said).toBe("This feature on the part: flat face, pointing up, at 0, 0, 4 mm. The setting height drives it.")
+    expect(featureChip(said)).toEqual({ name: "Flat face", detail: "pointing up" })
+    expect(featureChip("make the flat face, at the top, taller")).toBeNull()
   })
 })

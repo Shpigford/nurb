@@ -327,7 +327,7 @@ describe("history", { timeout: 15000 }, () => {
     await openRevision(/Rev 1/)
     await waitFor(() => expect(stage()).toHaveAttribute("data-glb-url", "/glb/p2/lid.glb?run=old-run"))
     await userEvent.keyboard("m")
-    expect(await screen.findByText("Click the first spot")).toBeInTheDocument()
+    expect(await screen.findByText("Click a hole, an edge or a face")).toBeInTheDocument()
     await userEvent.keyboard("{Escape}")
     expect(await screen.findByRole("button", { name: "Measure" })).toBeInTheDocument()
     expect(stage()).toHaveAttribute("data-glb-url", "/glb/p2/lid.glb?run=old-run")

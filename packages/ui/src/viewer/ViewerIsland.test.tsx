@@ -91,6 +91,16 @@ vi.mock(import("three/addons/loaders/GLTFLoader.js"), async () => {
         }
         return { scene }
       }
+      if (url === "/box.glb") {
+        // A hinged part printed open: a base, and a lid beside it that says which body it is.
+        for (const [body, x] of [[0, 0], [1, 40]] as const) {
+          const half = new three.Mesh(new three.BoxGeometry(39.4, 30, 10).translate(x, 0, 5))
+          half.name = `body-${body}-${body}`
+          half.userData.body = body
+          scene.add(half)
+        }
+        return { scene }
+      }
       const [x, y, z] = SIZES[url] ?? [10, 10, 10]
       const mesh = new three.Mesh(new three.BoxGeometry(x, y, z))
       mesh.geometry.addEventListener("dispose", () => loads.disposed.push(url))
@@ -1170,4 +1180,118 @@ it("draws the shadow again for a change on the bed, not for a turn of the camera
   expect(h.shade).toBe(false)
   view.rerender(<ViewerIsland glbUrl="/a.glb" seeThrough />)
   expect(h.shade).toBe(true)
+})
+
+const swing = {
+  name: "hinge", pieces: [], bodies: [1], at: 0, positions: Array.from({ length: 19 }, (_, i) => i * 10),
+  states: Array.from({ length: 19 }, (_, i) => (i === 17 ? "catch" : i === 18 ? "contact" : "clear")),
+  origin: [20, 0, 10], axis: [0, -1, 0],
+  marks: [{ kind: "catch", at: 170, where: [0, 0, 20], depth: 0.6 }],
+} as unknown as import("./assemblyMotion").MotionTrack
+
+/** A pointer on the stage, or on a handle over it. */
+const pointer = (el: Element, type: string, x: number, y: number) =>
+  act(() => {
+    el.dispatchEvent(Object.assign(new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y }), { pointerId: 1, pointerType: "mouse", isPrimary: true }))
+  })
+
+/** Lays the stage out at 800 x 600, which jsdom leaves at nothing. */
+function laidOut(view: ReturnType<typeof render>) {
+  const canvas = view.container.querySelector("canvas")!
+  const box = () => new DOMRect(0, 0, 800, 600)
+  canvas.parentElement!.getBoundingClientRect = canvas.getBoundingClientRect = box
+  canvas.setPointerCapture = canvas.releasePointerCapture = vi.fn()
+  return canvas
+}
+
+function onScreen(h: Holder, x: number, y: number, z: number): [number, number] {
+  const camera = (h as Holder & { camera: PerspectiveCamera }).camera
+  const at = (h.part as unknown as Group).localToWorld(new Vector3(x, y, z)).project(camera)
+  return [400 * (1 + at.x), 300 * (1 - at.y)]
+}
+
+it("swings a hinged body along its own path by the handle on it", async () => {
+  const seek = vi.fn()
+  const props = (frame: number) => ({ glbUrl: "/box.glb", playback: { track: swing, tracks: [swing], frame, seek } })
+  const view = render(<ViewerIsland {...props(0)} />)
+  await settle()
+  laidOut(view)
+  const h = viewer(view.container)
+  const [base, lid] = h.part!.children
+  const handle = view.container.querySelector("[data-motion=hinge]") as HTMLElement
+  Object.defineProperty(handle, "offsetParent", { value: handle.parentElement })
+  handle.setPointerCapture = vi.fn()
+  // The far edge of the lid, 40 out from the hinge, and where it stands at a right angle.
+  const start = onScreen(h, 20 + 44, 0, 10)
+  pointer(handle, "pointerdown", ...start)
+  pointer(handle, "pointermove", ...onScreen(h, 20 + 44 * Math.SQRT1_2, 0, 10 + 44 * Math.SQRT1_2))
+  pointer(handle, "pointermove", ...onScreen(h, 20, 0, 10 + 44))
+  pointer(handle, "pointerup", ...start)
+  const [, frame, dragged] = seek.mock.lastCall!
+  // The path is worked out from the lid's own corners, so it is near the arc above and not on it.
+  expect(Math.abs(swing.positions[frame])).toBeGreaterThanOrEqual(70)
+  expect(Math.abs(swing.positions[frame])).toBeLessThanOrEqual(110)
+  expect(dragged).toBe(true)
+  view.rerender(<ViewerIsland {...props(9)} />)
+  expect(base.matrix.equals(new Matrix4())).toBe(true)
+  expect(lid.matrix.equals(new Matrix4())).toBe(false)
+  expect(view.container.querySelector("[data-motion-at]")!.textContent).toBe("90°")
+})
+
+it("measures what is clicked, says when a piece it is on has moved, and lets go when one moves again", async () => {
+  const onMeasure = vi.fn()
+  const seek = vi.fn()
+  const props = (frame: number, more = {}) => ({ glbUrl: "/box.glb", measuring: true, onMeasure, playback: { track: swing, tracks: [swing], frame, seek }, ...more })
+  const view = render(<ViewerIsland {...props(18)} />)
+  await settle()
+  const canvas = laidOut(view)
+  const h = viewer(view.container) as Holder & { ruler: Group }
+  const click = (at: [number, number]) => {
+    pointer(canvas, "pointerdown", ...at)
+    pointer(canvas, "pointerup", ...at)
+  }
+  click(onScreen(h, -10, 0, 20)) // the lid, folded over onto the base
+  expect(onMeasure.mock.lastCall![0].first).toMatchObject({ kind: "face", piece: 1 })
+  click(onScreen(h, 20, -5, 5)) // the base's right side
+  const found = onMeasure.mock.lastCall![0]
+  expect(found.second).toMatchObject({ kind: "face", piece: 0 })
+  expect(found.moved).toBe(true)
+  view.rerender(<ViewerIsland {...props(18, { measurement: found })} />)
+  expect(h.ruler.children).toHaveLength(3) // both faces, and the gap between them
+  view.rerender(<ViewerIsland {...props(10, { measurement: found })} />)
+  expect(onMeasure).toHaveBeenLastCalledWith(null)
+})
+
+it("keeps a cut where it stands while a lid swings through it", async () => {
+  const onSection = vi.fn()
+  const section = { axis: "z" as const, t: 0.5 }
+  const props = (frame: number) => ({ glbUrl: "/box.glb", section, onSection, playback: { track: swing, tracks: [swing], frame, seek: vi.fn() } })
+  const view = render(<ViewerIsland {...props(0)} />)
+  await settle()
+  const h = viewer(view.container) as Holder & { plane: { constant: number } }
+  const stood = Math.abs(h.plane.constant)
+  view.rerender(<ViewerIsland {...props(9)} />)
+  // Upright, the lid makes the part five times as tall, and the cut is still 5 mm up.
+  expect(Math.abs(h.plane.constant)).toBeCloseTo(stood, 3)
+  expect(onSection.mock.lastCall![0].t).toBeLessThan(0.2)
+})
+
+it("reports a clicked face with the ones like it, and nothing for empty ground", async () => {
+  const onSelect = vi.fn()
+  const view = render(<ViewerIsland glbUrl="/box.glb" onSelect={onSelect} />)
+  await settle()
+  const canvas = laidOut(view)
+  const h = viewer(view.container) as Holder & { picks: Group }
+  const at = onScreen(h, -5, 2, 10)
+  pointer(canvas, "pointerdown", ...at)
+  pointer(canvas, "pointerup", ...at)
+  const feature = onSelect.mock.lastCall![0]
+  expect(feature).toMatchObject({ kind: "face", normal: [0, 0, 1], piece: 0, count: 1 })
+  view.rerender(<ViewerIsland glbUrl="/box.glb" onSelect={onSelect} selected={feature.id} />)
+  expect(h.picks.children).toHaveLength(1)
+  pointer(canvas, "pointerdown", 5, 5)
+  pointer(canvas, "pointerup", 5, 5)
+  expect(onSelect).toHaveBeenLastCalledWith(null)
+  view.rerender(<ViewerIsland glbUrl="/box.glb" onSelect={onSelect} selected={null} />)
+  expect(h.picks.children).toHaveLength(0)
 })

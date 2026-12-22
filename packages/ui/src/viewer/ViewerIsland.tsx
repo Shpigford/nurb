@@ -18,7 +18,9 @@ import {
   WebGLRenderer,
 } from "three"
 import type { BufferGeometry, Material, Object3D } from "three"
-import { dragVector, pose, type Playback } from "./assemblyMotion"
+import { dragVector, handlePath, pose, type MotionTrack, type Playback } from "./assemblyMotion"
+import MotionHandle, { type HandleEls } from "./MotionHandle"
+import { alike, featureAt, holeAlong, measure, type Feature, type Found, type Measurement } from "./measure"
 import { bindTouch } from "./touch"
 import { PartControls } from "./PartControls"
 import { ViewCube, orientCube, type CameraView } from "./ViewCube"
@@ -45,6 +47,8 @@ import {
   notPrinted,
   lightPiece,
   measureMark,
+  pickMark,
+  trailMark,
   palette,
   hidePieces,
   meshesOf,
@@ -72,8 +76,11 @@ export type Vec3 = [number, number, number]
 export type { Section } from "./section"
 export type { NamedView } from "./views"
 
-/** A point-to-point ruler in the part's own mm: one point while aiming, two once placed. */
-export type MeasurePoints = [Vec3] | [Vec3, Vec3]
+/** A feature somebody clicked, and how many like it there are, itself included. */
+export interface Selected extends Feature {
+  id: string
+  count: number
+}
 
 export interface CameraState {
   position: Vec3
@@ -86,6 +93,8 @@ export interface ViewerAnchor {
   /** In the part's own mm, the same space `onPick` reports. */
   point: Vec3
   keepVisible?: boolean
+  /** The point is where things stand now, pieces pulled apart or swung included, so it stays up for those. */
+  asShown?: boolean
   node: ReactNode
 }
 
@@ -123,8 +132,16 @@ export interface ViewerIslandProps {
   highlight?: number | null
   /** Edges polish() left sharp, drawn as lines with a dot at each midpoint. */
   sharpEdges?: SharpEdge[] | null
-  /** A point-to-point measurement drawn over the part in its own mm. */
-  measure?: MeasurePoints | null
+  /** While true, a click takes the face, edge or hole under it, and a second one measures between the two. */
+  measuring?: boolean
+  /** The measurement on show, as `onMeasure` gave it. null takes it away. */
+  measurement?: Measurement | null
+  /** Called with each click's measurement, and with null when what it was between has moved. */
+  onMeasure?: (measurement: Measurement | null) => void
+  /** The id of the picked feature, lit along with every one like it. */
+  selected?: string | null
+  /** A click on a face reports what it is, and one on empty ground reports null. */
+  onSelect?: (feature: Selected | null) => void
   /** Called when the user clicks a finding's glow (index) or empty space (null). */
   onHighlight?: (index: number | null) => void
   /** A rough shape drawn until there is a model, or over one to mark what is about to change. A model that lands as it goes takes its place. */
@@ -150,6 +167,8 @@ export interface ViewerIslandProps {
   /** 0 to 1, how far an assembly's pieces are pulled apart. Labels and check markers hide while it is above 0. */
   explode?: number
   playback?: Playback
+  /** Draw the path what moves takes, before it has moved. */
+  trail?: boolean
   /** Printer bed [width, depth] in mm; otherwise sized to the part. */
   bed?: [number, number] | null
   /** The geometry is already where it prints on the bed, and these areas of it, [x0, y0, x1, y1]
@@ -332,6 +351,19 @@ interface Holder {
   root: Group
   rims: Group
   marks: Group
+  /** What was measured and picked, which stays up while pieces are apart or a cut is open. */
+  ruler: Group
+  picks: Group
+  hover: Group
+  /** Which feature the pointer is over, so it is drawn once. */
+  over: string
+  measured: Found[]
+  chosen: { id: string; found: Found[] } | null
+  /** The path of what moves, and where pieces meet. */
+  trail: Group
+  paths: Map<MotionTrack, Vector3[]>
+  /** The motion and position the pieces were last put in. */
+  posed: string
   part: Group | null
   /** The previous part, still drawn while it dissolves into the new one. */
   fading: { group: Group; cancel: () => void } | null
@@ -470,13 +502,127 @@ function pullApart(h: Holder, amount: number, up?: Vec3): void {
   keepInView(h)
 }
 
-function preview(h: Holder, playback?: Playback) {
+function preview(h: Holder, playback: Playback | undefined, props: ViewerIslandProps) {
   if (!h.part || h.explode || (!playback && !h.previewing)) return
+  const was = h.cut.on && props.section ? printedBox(h.part, h.previewing) : null
   pose(h.part, playback)
   h.previewing = !!playback && playback.track.positions[playback.frame] !== playback.track.at
   h.marks.visible = !h.previewing && !h.hiding
+  for (const mark of h.picks.children) mark.matrixWorldNeedsUpdate = true
   showHardware(h)
+  const now = playback && h.previewing ? `${playback.tracks.indexOf(playback.track)}:${playback.frame}` : ""
+  if (now !== h.posed) {
+    h.posed = now
+    if (h.measured.length) props.onMeasure?.(null)
+    // The cut stays where it stands while the pieces move through it, so its share of a size that changed does too.
+    if (was && props.section) {
+      const { axis } = props.section
+      const box = printedBox(h.part, h.previewing)
+      const at = was.min[axis] + (was.max[axis] - was.min[axis]) * props.section.t
+      const section = { ...props.section, t: Math.max(0, Math.min(1, (at - box.min[axis]) / (box.max[axis] - box.min[axis] || 1))) }
+      applySection(h, section)
+      props.onSection?.(section)
+    }
+  }
   h.render()
+}
+
+/** The path what moves takes, and where pieces meet at this position. */
+function drawTrail(h: Holder, playback: Playback | undefined, open: boolean | undefined) {
+  if (!playback && !h.trail.children.length) return
+  disposeGroup(h.trail)
+  h.trail.clear()
+  if (!h.part || !playback || h.explode || !(open || h.previewing)) return h.render(true)
+  const { track, frame } = playback
+  const scale = Math.max(0.6, h.size / 90)
+  h.trail.position.copy(h.part.position)
+  const path = pathOf(h, track)
+  if (path.length) h.trail.add(trailMark(path, track.states, scale))
+  const state = track.states[frame]
+  if (state === "overlap" || state === "catch") {
+    const kind = state === "catch" ? "catch" : "jam"
+    const at = track.positions[frame]
+    const mark = (track.marks ?? []).filter((m) => m.kind === kind).sort((a, b) => Math.abs(a.at - at) - Math.abs(b.at - at))[0]
+    if (mark) h.trail.add(pinMesh(mark.where, state === "catch" ? "warn" : "fail", scale * 1.2, palette))
+  }
+  h.render(true)
+}
+
+function pathOf(h: Holder, track: MotionTrack): Vector3[] {
+  if (!h.part) return []
+  if (!h.paths.has(track)) h.paths.set(track, handlePath(track, h.part))
+  return h.paths.get(track)!
+}
+
+/** The same path in the canvas's own pixels. */
+function pathOnScreen(h: Holder, track: MotionTrack): { x: number; y: number }[] {
+  if (!h.part) return []
+  h.camera.updateMatrixWorld()
+  return pathOf(h, track).map((p) => {
+    const at = h.part!.localToWorld(p.clone()).project(h.camera)
+    return { x: ((at.x + 1) / 2) * h.lastW, y: ((1 - at.y) / 2) * h.lastH }
+  })
+}
+
+const pinned = (h: Holder, { mesh, shape, feature }: Found, faint = false) => {
+  const holder = new Group()
+  holder.matrixAutoUpdate = false
+  holder.matrix = mesh.matrix
+  holder.matrixWorldNeedsUpdate = true
+  return holder.add(pickMark(shape, feature.kind, Math.max(0.6, h.size / 90), h.plane, faint))
+}
+
+/** Light what was measured, and draw the gap between the two. */
+function drawRuler(h: Holder, measurement: Measurement | null | undefined) {
+  if (!measurement) h.measured = []
+  if (!h.ruler.children.length && !h.measured.length) return
+  disposeGroup(h.ruler)
+  h.ruler.clear()
+  if (h.part) {
+    h.ruler.position.copy(h.part.position)
+    for (const found of h.measured) h.ruler.add(pinned(h, found))
+    const gap = measurement?.gap
+    if (gap) h.ruler.add(measureMark([gap.from, gap.to], Math.max(0.6, h.size / 90) * 0.7, h.plane, palette))
+  }
+  h.render(true)
+}
+
+/** Light the picked feature and the ones like it. */
+function drawPicks(h: Holder, id: string | null | undefined) {
+  if (h.chosen && h.chosen.id !== id) h.chosen = null
+  if (!h.picks.children.length && !h.chosen) return
+  disposeGroup(h.picks)
+  h.picks.clear()
+  if (h.part && h.chosen) {
+    h.picks.position.copy(h.part.position)
+    for (const found of h.chosen.found) h.picks.add(pinned(h, found))
+  }
+  h.render(true)
+}
+
+/** Show what a click here would take. */
+function drawHover(h: Holder, found: Found | null) {
+  const over = found ? `${found.feature.kind}:${found.mesh.uuid}:${found.shape.length}:${found.shape.slice(0, 9).join()}` : ""
+  if (over === h.over) return
+  h.over = over
+  disposeGroup(h.hover)
+  h.hover.clear()
+  if (h.part && found) {
+    h.hover.position.copy(h.part.position)
+    h.hover.add(pinned(h, found, true))
+  }
+  h.render(true)
+}
+
+/** Everything drawn for a shape that is going away. */
+function forgetPicks(h: Holder) {
+  h.paths.clear()
+  h.measured = []
+  h.chosen = null
+  drawRuler(h, null)
+  drawPicks(h, null)
+  drawHover(h, null)
+  drawTrail(h, undefined, false)
 }
 
 /** Room around pulled-apart pieces, so the highest is not cut by the edge of the stage. */
@@ -788,7 +934,7 @@ function applySection(h: Holder, section: Section | null | undefined) {
       h.part.updateMatrixWorld(true)
       h.cut.attach(printed(h.part) as Mesh[])
     }
-    h.cut.apply(section, printedBox(h.part), h.camera)
+    h.cut.apply(section, printedBox(h.part, h.previewing), h.camera)
   } else h.cut.park(PARKED)
   h.render()
 }
@@ -810,8 +956,7 @@ function rebuildMarks(
   h: Holder,
   findings: Finding[],
   highlight: number | null | undefined,
-  sharp: SharpEdge[] | null | undefined,
-  measure?: MeasurePoints | null
+  sharp: SharpEdge[] | null | undefined
 ) {
   for (const child of h.marks.children) disposeGroup(child)
   h.marks.clear()
@@ -847,11 +992,6 @@ function rebuildMarks(
     const mark = sharpEdgeMark(edge.line, edge.at, scale, h.plane, palette)
     mark.position.copy(shift)
     h.marks.add(mark)
-  }
-  if (measure && measure.length > 0) {
-    const ruler = measureMark(measure, scale, h.plane, palette)
-    ruler.position.copy(shift)
-    h.marks.add(ruler)
   }
   h.render()
 }
@@ -1038,8 +1178,42 @@ function placeHandle(h: Holder, el: HTMLElement | null): void {
   el.style.transform = `translate(${at[0]}px, ${at[1]}px) rotate(${Math.atan2(spot.dir[1], spot.dir[0])}rad)`
 }
 
+/** Put each motion's handle on the edge of what it moves, inside the free box and off the panels, with its number above it. */
+function placeMotion(h: Holder, playback: Playback | undefined, els: (HandleEls | null)[], cut: HTMLElement | null): void {
+  const taken: [number, number][] = []
+  // The cut's own handle can stand on the same edge, and it was there first.
+  const put = cut?.style.visibility === "visible" ? /translate\(([-\d.]+)px, ([-\d.]+)px/.exec(cut.style.transform) : null
+  if (put) taken.push([Number(put[1]), Number(put[2])])
+  for (const [i, el] of els.entries()) {
+    if (!el?.handle) continue
+    const track = playback?.tracks[i]
+    const path = track && !h.explode && !h.hiding && h.loaded === h.generation ? pathOnScreen(h, track) : []
+    const frame = !track ? -1 : track === playback!.track ? playback!.frame : track.positions.indexOf(track.at)
+    const at = path[frame]
+    for (const part of [el.handle, el.tag]) if (part) part.style.visibility = at ? "visible" : "hidden"
+    if (!at) continue
+    const { left, top, width, height } = h.free
+    const inside = (x: number, y: number, w: number, ht: number) =>
+      offPanels(h.covers, Math.max(left, Math.min(x, left + width - w)), Math.max(top, Math.min(y, top + height - ht)), w, ht)
+    const size = el.handle.offsetWidth
+    let [x, y] = inside(at.x - size / 2, at.y - size / 2, size, size)
+    // Two on one spot: the second steps aside.
+    for (let tries = 0; tries < 6 && taken.some(([a, b]) => Math.hypot(a - x, b - y) < size + 4); tries++) x += 12
+    taken.push([x, y])
+    const before = path[Math.max(0, frame - 1)]
+    const after = path[Math.min(path.length - 1, frame + 1)]
+    const turn = Math.atan2(after.y - before.y, after.x - before.x)
+    // Upside down reads the same way round, so the arrows never hang under the curve.
+    el.handle.style.transform = `translate(${x}px, ${y}px) rotate(${Math.abs(turn) > Math.PI / 2 ? turn + Math.PI : turn}rad)`
+    if (el.tag) {
+      const spot = inside(x + size / 2 - el.tag.offsetWidth / 2, y - el.tag.offsetHeight - 8, el.tag.offsetWidth, el.tag.offsetHeight)
+      el.tag.style.transform = `translate(${Math.round(spot[0])}px, ${Math.round(spot[1])}px)`
+    }
+  }
+}
+
 export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
-  const { glbUrl, targetUrl, targetOffset, findings, highlight, sharpEdges, measure, bed, up, section, camera, settleKey, purge, explode, className } = props
+  const { glbUrl, targetUrl, targetOffset, findings, highlight, sharpEdges, bed, up, section, camera, settleKey, purge, explode, className } = props
   const [asked, setAsked] = useState(false)
   const gridfinity = asked || !!props.gridfinity
   const cubeRef = useRef<HTMLDivElement>(null)
@@ -1057,6 +1231,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
   const tagRef = useRef<HTMLDivElement>(null)
   const pieceEl = useRef<HTMLDivElement>(null)
   const handleEl = useRef<HTMLButtonElement>(null)
+  const motionEls = useRef<(HandleEls | null)[]>([])
   /** The saved view the camera is at, until it is turned away from it. */
   const [atView, setAtView] = useState<string | null>(null)
   const labelEls = useRef<(HTMLDivElement | null)[]>([])
@@ -1087,7 +1262,8 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
     view.up.set(0, 0, 1) // before OrbitControls, which reads it; never Object3D.DEFAULT_UP
     const root = new Group()
     const marks = new Group()
-    root.add(marks)
+    const [ruler, picks, hover, trail] = [new Group(), new Group(), new Group(), new Group()]
+    root.add(marks, ruler, picks, hover, trail)
     scene.add(root)
     const plane = new Plane(new Vector3(0, 0, -1), PARKED)
     const cut = new SectionCut(plane)
@@ -1106,6 +1282,15 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       root,
       rims: new Group(),
       marks,
+      ruler,
+      picks,
+      hover,
+      over: "",
+      measured: [],
+      chosen: null,
+      trail,
+      paths: new Map(),
+      posed: "",
       part: null,
       fading: null,
       ghost: null,
@@ -1225,10 +1410,11 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       for (const [i, anchor] of (latest.current.anchors ?? []).entries()) {
         const el = anchorEls.current[i]
         if (!el) continue
-        const at = mesh ? mesh.localToWorld(new Vector3(...anchor.point)).project(view) : null
-        // Behind the camera, or no part to stand on: nowhere to draw it. Pulled apart, the
-        // part it names is not where it was.
-        if (!at || at.z > 1 || h.explode || h.loaded !== h.generation) {
+        const from = anchor.asShown ? h.part : mesh
+        const at = from ? from.localToWorld(new Vector3(...anchor.point)).project(view) : null
+        // Behind the camera, or no part to stand on: nowhere to draw it. Pulled apart or swung,
+        // the part it names is not where it was.
+        if (!at || at.z > 1 || (!anchor.asShown && (h.explode || h.previewing)) || h.loaded !== h.generation) {
           el.style.visibility = "hidden"
           continue
         }
@@ -1283,6 +1469,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       }
       placePiece(h, latest.current.piece?.index, pieceEl.current)
       placeHandle(h, handleEl.current)
+      placeMotion(h, latest.current.playback, motionEls.current, handleEl.current)
       // Where two names would cover each other, the first keeps its place.
       const taken: [number, number, number, number][] = []
       for (const [i, label] of labelsRef.current.entries()) {
@@ -1373,6 +1560,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       scene.background = new Color(stageColors().stage)
       if (h.plateSize) syncPlate(h, h.plateSize)
       if (h.sketch) tintSketch(h.sketch)
+      drawTrail(h, h.previewing || latest.current.trail ? latest.current.playback : undefined, latest.current.trail)
       studio.tint()
       h.render()
     })
@@ -1394,7 +1582,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       }
       h.generation++
       h.targetGeneration++
-      disposeGroup(h.rims)
+      for (const group of [h.rims, h.ruler, h.picks, h.hover, h.trail]) disposeGroup(group)
       h.controls?.removeEventListener("change", onChange)
       h.controls?.removeEventListener("start", onStart)
       unbindTouch?.()
@@ -1435,6 +1623,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       h.localBox = null
     }
     if (!glbUrl && !props.comparison) {
+      forgetPicks(h)
       drop()
       drawChange(h, null)
       light(h, null)
@@ -1470,6 +1659,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
           applySection(h, latest.current.section)
           return
         }
+        forgetPicks(h)
         // The old part stays in the scene until the new one is in it too: dropping it first
         // is what made every rebuild blink.
         const previous = h.part
@@ -1489,7 +1679,9 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         hide(h, part, latest.current.hiddenPieces ?? [])
         settle(h, latest.current.camera)
         pullApart(h, latest.current.explode ?? 0, latest.current.up)
-        preview(h, latest.current.playback)
+        h.posed = ""
+        preview(h, latest.current.playback, { ...latest.current, section: null })
+        drawTrail(h, latest.current.playback, latest.current.trail)
         latest.current.onPieces?.(pieces)
         syncPlate(h, latest.current.bed)
         tryPurge(h, latest.current.purge, purged)
@@ -1498,7 +1690,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         h.cut.detach()
         applySection(h, latest.current.section)
         showRims(h, latest.current)
-        rebuildMarks(h, latest.current.findings ?? [], latest.current.highlight, latest.current.sharpEdges, latest.current.measure)
+        rebuildMarks(h, latest.current.findings ?? [], latest.current.highlight, latest.current.sharpEdges)
         // The sketch this model is the answer to goes with whatever it was drawn on. One
         // that is still meant marks this model.
         const answered = h.sketch
@@ -1617,14 +1809,32 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
 
   useLayoutEffect(() => {
     const h = holderRef.current
-    if (h) preview(h, h.loadedUrl === glbUrl ? props.playback : undefined)
-  }, [props.playback, glbUrl])
+    if (!h) return
+    const playback = h.loadedUrl === glbUrl ? props.playback : undefined
+    preview(h, playback, latest.current)
+    drawTrail(h, playback, props.trail)
+  }, [props.playback?.track, props.playback?.frame, props.trail, glbUrl])
+
+  useLayoutEffect(() => {
+    const h = holderRef.current
+    if (h) drawRuler(h, props.measurement)
+  }, [props.measurement])
+
+  useLayoutEffect(() => {
+    const h = holderRef.current
+    if (h) drawPicks(h, props.selected)
+  }, [props.selected])
+
+  useEffect(() => {
+    const h = holderRef.current
+    if (h && !props.measuring) drawHover(h, null)
+  }, [props.measuring])
 
   useEffect(() => {
     const h = holderRef.current
     if (!h || h.loaded !== h.generation) return // the load's own pass draws them on the new part
-    rebuildMarks(h, findings ?? [], highlight, sharpEdges, measure)
-  }, [findings, highlight, sharpEdges, measure])
+    rebuildMarks(h, findings ?? [], highlight, sharpEdges)
+  }, [findings, highlight, sharpEdges])
 
   useEffect(() => {
     const h = holderRef.current
@@ -1713,7 +1923,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       syncPlate(h, latest.current.bed)
       applySection(h, latest.current.section)
       showRims(h, latest.current)
-      rebuildMarks(h, latest.current.findings ?? [], latest.current.highlight, latest.current.sharpEdges, latest.current.measure)
+      rebuildMarks(h, latest.current.findings ?? [], latest.current.highlight, latest.current.sharpEdges)
     }
     h.render()
   }, [upKey])
@@ -1722,7 +1932,9 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
   useEffect(() => {
     const h = holderRef.current
     if (!h) return
+    if (h.measured.length && h.explode !== (explode ?? 0)) latest.current.onMeasure?.(null)
     pullApart(h, explode ?? 0, latest.current.up)
+    for (const mark of h.picks.children) mark.matrixWorldNeedsUpdate = true
   }, [explode])
 
   useEffect(() => {
@@ -1748,7 +1960,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
   }, [props.piece])
 
   // A click that marks a spot is not one that opens a piece, so nothing stays lit for it.
-  const picking = !!props.onPick
+  const picking = !!props.onPick || !!props.measuring
   useEffect(() => {
     const h = holderRef.current
     if (h && picking) light(h, null)
@@ -1822,6 +2034,26 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
     return ray
   }
 
+  /** The face, edge or hole under the pointer. An edge counts from 7 px away, twice that under a finger. */
+  function under(h: Holder, ray: Raycaster, edges: boolean, touch = false): Found | null {
+    const meshes = (h.part?.children ?? []).filter((o) => (o as Mesh).isMesh && o.visible)
+    const seen = (i: { point: Vector3 }) => !h.cut.on || h.plane.distanceToPoint(i.point) >= 0
+    const onPart = ray.intersectObjects(meshes.filter((o) => !notPrinted(o.name)), false).find(seen)
+    // What is measured is what is seen, so a battery in front of its cradle is the battery.
+    const shown = edges ? ray.intersectObjects(meshes.filter((o) => o.name === "context"), false).find(seen) : undefined
+    const hit = shown && (!onPart || shown.distance < onPart.distance) ? shown : onPart
+    const pixel = (far: number) => (2 * Math.tan(MathUtils.degToRad(h.camera.fov / 2)) * far) / (h.free.height || h.lastH || 1)
+    // The middle of a hole is open, so a click there meets what is behind it or nothing. A wide one has a floor worth clicking.
+    if (h.part && !h.cut.on) {
+      const inside = holeAlong(ray.ray.clone().applyMatrix4(h.part.matrixWorld.clone().invert()), meshes.filter((o) => !notPrinted(o.name)) as Mesh[])
+      const open = inside && (!hit || (hit.distance > inside.far && inside.found.feature.across! < pixel(inside.far) * 40))
+      if (open) return inside.found
+    }
+    if (!hit?.face || hit.faceIndex == null) return null
+    const perPx = pixel(h.camera.position.distanceTo(hit.point))
+    return featureAt(hit.object as Mesh, hit.faceIndex, hit.object.worldToLocal(hit.point.clone()), hit.face.normal, edges ? perPx * (touch ? 14 : 7) : 0, hit === onPart ? "part" : "object")
+  }
+
   function movingHit(h: Holder, ray: Raycaster | null) {
     const play = latest.current.playback
     if (!play || !ray || !h.part || h.loadedUrl !== glbUrl || h.loaded !== h.generation) return
@@ -1852,7 +2084,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
   return (
     <div
       ref={containerRef}
-      className={clsx("relative block h-full w-full", props.onPick && "cursor-crosshair", className)}
+      className={clsx("relative block h-full w-full", (props.onPick || props.measuring) && "cursor-crosshair", className)}
       onMouseDown={(e) => {
         // Only suppress the synthetic mouse down that would blur a just-revealed slider.
         if (tappedRim.current) e.preventDefault()
@@ -1906,6 +2138,11 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
           playback.seek(track, Math.max(0, Math.min(last, drag.start + step)), true)
           return
         }
+        if (latest.current.measuring) {
+          if (!h?.part || e.buttons || e.target !== h.renderer?.domElement) return
+          const ray = rayAt(e, h)
+          return drawHover(h, ray && under(h, ray, true))
+        }
         // Not while orbiting, and not while a click means a spot rather than a piece.
         if (!h?.part || !h.pieces || (!open && !playback) || pick || e.buttons) return
         const ray = rayAt(e, h)
@@ -1920,7 +2157,9 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       }}
       onPointerLeave={() => {
         const h = holderRef.current
-        if (h) light(h, null)
+        if (!h) return
+        light(h, null)
+        drawHover(h, null)
       }}
       onPointerUp={(e) => {
         if (scrub.current) e.currentTarget.style.cursor = ""
@@ -1928,11 +2167,20 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         const down = downRef.current
         downRef.current = null
         const h = holderRef.current
-        const { onHighlight: report, onPick: pick, onPiece: open, holes, faces, onFeature } = latest.current
+        const { onHighlight: report, onPick: pick, onPiece: open, holes, faces, onFeature, measuring, onMeasure, onSelect: select } = latest.current
         // 5 px tells a click from the end of an orbit (v1's pick gate).
-        if (!down || !h || (!report && !pick && !open && !onFeature) || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return
+        if (!down || !h || (!report && !pick && !open && !onFeature && !measuring && !select) || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return
         const ray = rayAt(e, h)
         if (!ray) return
+        if (measuring) {
+          if (e.button !== 0 || h.loaded !== h.generation) return
+          const found = under(h, ray, true, e.pointerType === "touch")
+          if (!found) return
+          h.measured = h.measured.length === 1 ? [h.measured[0], found] : [found]
+          drawHover(h, null)
+          onMeasure?.(measure(h.measured[0], h.measured[1], h.explode > 0 || h.previewing))
+          return
+        }
         if (pick) {
           if (e.button !== 0) return
           if (h.loaded !== h.generation) return
@@ -1966,6 +2214,16 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
           return
         }
         open?.(null)
+        if (select && e.button === 0 && h.loaded === h.generation) {
+          const found = under(h, ray, false)
+          // A scan or a sculpted surface has no features, only spots, and Point is for those.
+          const all = found && !["spot", "curved"].includes(found.feature.kind) ? alike(found, (h.part!.children as Mesh[]).filter((o) => o.isMesh && !notPrinted(o.name))) : null
+          if (found && all) {
+            const id = `${found.mesh.uuid}:${found.shape.slice(0, 9).join()}`
+            h.chosen = { id, found: all }
+            select({ ...found.feature, id, count: all.length })
+          } else select(null)
+        }
         if (onFeature && (holes?.length || faces?.length) && h.part && h.loadedUrl === glbUrl && h.loaded === h.generation && !h.explode && e.button === 0) {
           const meshes = h.part.children.filter((o) => (o as Mesh).isMesh && o.visible)
           const spot = ray.intersectObjects(meshes, false).find((i) => !h.cut.on || h.plane.distanceToPoint(i.point) >= 0)
@@ -2040,6 +2298,18 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         >
           {text}
         </div>
+      ))}
+      {props.playback?.tracks.map((track, i) => (
+        <MotionHandle
+          key={i}
+          ref={(els) => {
+            motionEls.current[i] = els
+          }}
+          track={track}
+          frame={track === props.playback!.track ? props.playback!.frame : track.positions.indexOf(track.at)}
+          path={() => (holderRef.current ? pathOnScreen(holderRef.current, track) : [])}
+          onSeek={(frame) => latest.current.playback?.seek(track, frame, true)}
+        />
       ))}
       {section && props.onSection ? (
         <CutHandle

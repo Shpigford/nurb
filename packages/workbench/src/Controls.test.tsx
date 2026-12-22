@@ -111,7 +111,7 @@ describe("sizes", { timeout: 15000 }, () => {
     act(() => void vi.advanceTimersByTime(200))
     vi.useRealTimers()
     await waitFor(() => expect(sent("/params")).toHaveLength(1), { timeout: 5000 })
-    expect(sent("/params")[0].body).toEqual({ values: { ribs: 6, wall: 3 }, expected_revision_id: "r1" })
+    expect(sent("/params")[0].body).toEqual({ values: { ribs: 6, wall: 3 }, expected_revision_id: "r1", attempt: expect.any(String) })
   })
 
   it("builds nothing while a size is held, and nothing at all when it goes back", async () => {
@@ -154,7 +154,14 @@ describe("sizes", { timeout: 15000 }, () => {
       act(() => void vi.advanceTimersByTime(300))
     }
     await act(async () => finish())
-    expect(sent("/params").map((c) => c.body)).toEqual([{ values: { ribs: 3 }, expected_revision_id: "r1" }, { values: { ribs: 5 }, expected_revision_id: "r1" }])
+    expect(sent("/params").map((c) => c.body)).toEqual([
+      { values: { ribs: 3 }, expected_revision_id: "r1", attempt: expect.any(String) },
+      { values: { ribs: 5 }, expected_revision_id: "r1", attempt: expect.any(String) },
+    ])
+    // Nobody waits for the checks of the size that was left, and only that one is named.
+    const called = sent("/params/call-off").map((c) => c.body)
+    expect(called.length).toBeGreaterThan(0)
+    for (const body of called) expect(body).toEqual({ attempt: (sent("/params")[0].body as { attempt: string }).attempt })
   })
 
   it("builds nothing when a number field is clicked and left unchanged", async () => {
@@ -334,7 +341,7 @@ describe("first build", () => {
 
     await userEvent.click(await screen.findByRole("button", { name: "Build Lid" }))
     await waitFor(() => expect(sent("/params")).toHaveLength(1), { timeout: 5000 })
-    expect(sent("/params")[0].body).toEqual({ values: {} })
+    expect(sent("/params")[0].body).toEqual({ values: {}, attempt: expect.any(String) })
   })
 })
 
@@ -1039,7 +1046,7 @@ it("previews a picked bore by keyboard and sends only the checked default on sav
   fireEvent.change(field, { target: { value: "8" } })
   fireEvent.keyDown(field, { key: "Enter" })
   await waitFor(() => expect(sent("/params")).toHaveLength(1))
-  expect(sent("/params")[0].body).toEqual({ values: { bore: 8 }, expected_revision_id: "r1" })
+  expect(sent("/params")[0].body).toEqual({ values: { bore: 8 }, expected_revision_id: "r1", attempt: expect.any(String) })
   expect(sent("/apply")).toHaveLength(0)
   fireEvent.click(screen.getByRole("button", { name: "Save as default" }))
   await waitFor(() => expect(sent("/apply")).toHaveLength(1))

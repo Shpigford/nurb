@@ -104,8 +104,9 @@ export declare const printed: (group: Group) => Object3D<import('three').Object3
  * bounds in the plated position, the box every frame, cut and pin is measured against.
  */
 export declare function plateGroup(group: Group, placed?: boolean): Box3;
-/** The bounds the section slider spans: the printed children only, in world space (v1:1063-1066). */
-export declare function printedBox(group: Group): Box3;
+/** The bounds the section slider spans: the printed children only, in world space (v1:1063-1066).
+ * `exact` reads every corner, because a box round a piece that is turned reaches well past the piece. */
+export declare function printedBox(group: Group, exact?: boolean): Box3;
 /** Back writers increment, front writers decrement, so what is left over is where the plane passes through material. */
 export declare function stencilWriters(child: Mesh, plane: Plane): Mesh[];
 /**
@@ -122,6 +123,10 @@ export declare function glowOutline(face: number[], plane: Plane, pal: Palette):
  * still on screen without passing for one on the near side.
  */
 export declare function sharpEdgeMark(line: number[], at: [number, number, number], scale: number, plane: Plane, pal: Palette): Group;
+/** A face, an edge or a corner somebody picked, in the coordinates of the mesh it is on. */
+export declare function pickMark(shape: Float32Array, kind: string, scale: number, plane: Plane, faint?: boolean): Object3D;
+/** The path a moving piece's edge takes: thin where it runs free, heavy where it is pushed past something, and a dot where it stops. */
+export declare function trailMark(path: Vector3[], states: string[], scale: number): Group;
 /**
  * A point-to-point ruler drawn in the part's own mm: endpoint dots, and a line
  * between them once both spots are placed. Drawn through the solid like pins so

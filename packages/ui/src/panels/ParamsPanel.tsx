@@ -891,6 +891,7 @@ function ColorRow({
         </div>
         <span className={clsx("mono-value shrink-0 uppercase", dirty ? "font-semibold text-ink" : "text-ink")}>{current}</span>
       </div>
+      {/* Nine of these, and the ring round the last, fit across the choices card. */}
       <div role="radiogroup" aria-labelledby={`${id}-label`} className="flex items-center gap-1.5">
         {FILAMENTS.map((f) => (
           <button
@@ -902,7 +903,7 @@ function ColorRow({
             title={f.name}
             onClick={() => onValue(f.hex)}
             className={clsx(
-              "size-5 shrink-0 rounded-control border border-line transition-shadow focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
+              "size-[18px] shrink-0 rounded-control border border-line transition-shadow focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
               f.hex === current && "ring-2 ring-ink ring-offset-2 ring-offset-ground"
             )}
             style={{ background: f.hex }}
@@ -911,7 +912,7 @@ function ColorRow({
         <label
           title="Any other color"
           className={clsx(
-            "relative size-5 shrink-0 cursor-pointer overflow-hidden rounded-control border border-line focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-accent",
+            "relative size-[18px] shrink-0 cursor-pointer overflow-hidden rounded-control border border-line focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-accent",
             !preset && "ring-2 ring-ink ring-offset-2 ring-offset-ground"
           )}
           style={{
@@ -1368,10 +1369,14 @@ export default function ParamsPanel({
 }
 
 /** How big the part prints, and in how many pieces. */
-export function PartSize({ stats, building, onChooseJoint }: {
+export function PartSize({ stats, building, now, room, onChooseJoint }: {
   stats?: BuildStats | null
   /** A rebuild is on its way, so these are the numbers of the shape still on the stage. */
   building?: boolean
+  /** Its size with the pieces where a motion has put them. */
+  now?: [number, number, number]
+  /** What it needs around it to move. */
+  room?: { text: string; title: string }
   /** Writes a request in the chat to offer the joint between a split part's pieces as a choice. */
   onChooseJoint?: () => void
 }) {
@@ -1380,7 +1385,8 @@ export function PartSize({ stats, building, onChooseJoint }: {
   return (
     <div className="chrome flex flex-col gap-0.5 border-b border-line-soft px-3.5 py-2 text-ink-soft">
       {stats.finished_bbox ? <Dimensions label="Finished" size={stats.finished_bbox} /> : null}
-      <Dimensions label={stats.finished_bbox ? "With fins" : undefined} size={stats.size_mm} fading={building} />
+      <Dimensions label={stats.finished_bbox ? "With fins" : undefined} size={now ?? stats.size_mm} fading={building} />
+      {room ? <span className="text-xs leading-4" title={room.title}>{room.text}</span> : null}
       {split ? (
         <span className="text-caption">
           Prints in {split} pieces{stats.joint ? `, ${JOINED[stats.joint]}` : null}

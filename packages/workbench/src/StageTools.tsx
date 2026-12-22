@@ -5,7 +5,7 @@ import { Button, Icon, Menu, SegmentedControl, type IconName, type MenuItem, typ
 export type Tool = "measure" | "section" | "apart" | "move" | "hang" | "label" | "point"
 
 const TOOLS: { tool: Tool; icon: IconName; label: string; title: string; shortcut?: string }[] = [
-  { tool: "measure", icon: "ruler", label: "Measure", title: "Measure between two spots", shortcut: "M" },
+  { tool: "measure", icon: "ruler", label: "Measure", title: "Measure a hole, an edge or the gap between two faces", shortcut: "M" },
   { tool: "section", icon: "section", label: "Section", title: "Cut the part open to look inside", shortcut: "S" },
   { tool: "apart", icon: "layers", label: "Pull apart", title: "Pull the pieces apart to see how they fit" },
   { tool: "move", icon: "turn", label: "Move", title: "See the pieces move" },
@@ -84,9 +84,12 @@ interface StageToolsProps {
   size?: [number, number, number]
   apart: number
   setApart: (value: number) => void
-  /** How many of the two spots are placed, and how far apart they are once both are. */
-  measured: { spots: number; distance?: string }
+  /** The measurement so far in words, and whether it still waits for the second thing to click. */
+  measured: { text?: string; half?: boolean }
   onMeasureAgain: () => void
+  /** Measuring while the part is cut, pulled apart or swung, beside that tool's own controls. */
+  measuring?: boolean
+  onMeasuring?: (on: boolean) => void
   /** The label waiting for its new spot. */
   moving: string | null
   boards: MenuItem[]
@@ -101,7 +104,7 @@ interface StageToolsProps {
  * tool's controls in place of the rest, and Done, or Escape, puts them back.
  */
 export default function StageTools({
-  ref, viewItems, tools, tool, onTool, section, setSection, size, apart, setApart, measured, onMeasureAgain, moving, boards, motion, beside,
+  ref, viewItems, tools, tool, onTool, section, setSection, size, apart, setApart, measured, onMeasureAgain, measuring, onMeasuring, moving, boards, motion, beside,
 }: StageToolsProps) {
   const bar = useRef<HTMLDivElement>(null)
   // Swapping the bar takes away the button that was pressed. A keyboard stays in the bar:
@@ -133,12 +136,13 @@ export default function StageTools({
   const on = TOOLS.find((t) => t.tool === tool)
   const say = (text: string) => <span role="status" className="text-label min-w-0 font-normal wrap-anywhere text-ink-soft">{text}</span>
   const controls = {
-    measure: () => measured.distance ? (
+    measure: () => !measured.text ? say("Click a hole, an edge or a face") : (
       <>
-        <span role="status" className="mono-value text-ink">{measured.distance}</span>
-        <Button size="sm" className="h-8 text-ink" onClick={onMeasureAgain}>Measure again</Button>
+        <span role="status" className="text-label min-w-0 truncate font-normal text-ink">{measured.text}</span>
+        {measured.half ? <span className="text-label font-normal text-ink-soft max-[1360px]:hidden">Click another to get the gap</span> : null}
+        <Button size="sm" className="h-8 text-ink" onClick={onMeasureAgain}>Start over</Button>
       </>
-    ) : say(measured.spots ? "Click the second spot" : "Click the first spot"),
+    ),
     section: () => section ? (
       <>
         <span className="shrink-0">
@@ -177,6 +181,19 @@ export default function StageTools({
             <Icon name={on.icon} className="size-4! text-ink" />
             {on.tool === "move" ? null : <span className={`text-label shrink-0 font-semibold text-ink ${on.tool === "section" ? "max-[1360px]:sr-only" : ""}`}>{on.tool === "section" ? "Section cut" : on.label}</span>}
             {controls[on.tool]()}
+            {onMeasuring && (on.tool === "section" || on.tool === "apart" || on.tool === "move") ? (
+              <button
+                type="button"
+                aria-pressed={!!measuring}
+                aria-label="Measure"
+                aria-keyshortcuts="M"
+                title={measuring ? "Stop measuring (M)" : "Measure with the part like this (M)"}
+                onClick={() => onMeasuring(!measuring)}
+                className={`grid size-8 shrink-0 place-items-center rounded-[4px] border transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent pointer-coarse:size-11 ${measuring ? "border-ink bg-ink text-ground" : "border-line text-ink hover:bg-raised"}`}
+              >
+                <Icon name="ruler" />
+              </button>
+            ) : null}
             <Button variant="ink" className={`${tool === "section" ? "max-[1360px]:ml-0" : ""} ml-3.5 h-8 shrink-0 px-3.5`} title="Put the part back and show the tools (Esc)" onClick={() => pick(null)}>
               Done
             </Button>
