@@ -1,6 +1,6 @@
 # Show the Work Progress
 
-## Status: Phase 9 - Completed. Next: Phase 10, the last one
+## Status: Phase 10 - Completed. Every phase that was planned is built. What is left is the list at the end of IMPLEMENTATION.md
 
 ## Quick Reference
 - Research: `docs/show-the-work/RESEARCH.md`
@@ -569,18 +569,58 @@ Real turns in the app, on scratch data, none of them told to point at anything:
 ---
 
 ### Phase 10: Hand edits
-**Status:** Not Started
-**Verified:** No
+**Status:** Completed
+**Verified:** Yes. See Known gaps for what was not looked at in the app's own window.
 
 #### Tasks Completed
-- (none yet)
+- [x] A click on an outside edge offers "Round this edge", and one on a flat face "Add a hole here". One small action beside the click, no tool and no panel.
+- [x] The size is a number box in the card on the right, in the place of the sizes while it is open. Clicking the edit later offers "Change its size", in the same card.
+- [x] Each edit is one step at the end of the part's source, `hand_round` or `hand_hole`, with its size as a keyword default and a comment that a person made it. `near` is a sum of the part's own numbers.
+- [x] The step is built and checked before it is saved: at the sizes on the page, at the saved sizes, at each variant, in each assembly that places the part, and with sizes well up and well down.
+- [x] When a count repeats the clicked thing, the card asks which one to follow: "2nd from the front" or "2nd from the back".
+- [x] A new problem shows at once with Undo beside it. Undo brings the source back to the letter. Each edit has a history row.
+- [x] Where nurb is not sure, it says why and starts the message in the chat, with the spot described.
+- [x] An agent's write that leaves a step out is refused, with the step in the message. Only `remove_hand_edits` takes one out. A build tells the agent when a step moved, changed size or is no longer on the finished part.
+- [x] In the chat, what a person did is a quiet line that nobody signs: "You added a 4 mm hole on the top." The agent hears of it with the next message.
+
+#### Must-pass criteria
+**1. Hidden, or a clear reason and the agent: holds.** On a mesh nothing is offered. An edge that will not round, an edge on the print bed and a size that does not fit each say why, name a size that fits when there is one, and offer "Ask in the chat". A face with no room for a hole offers none, and a spot too near the edge says so. [A refusal, dark, smallest window](screenshots/phase-10-refused-dark.jpg).
+
+**2. An edit survives an agent rewriting the part: holds.** Three real turns in the app. Measured on the finished solids, from the corner of the part:
+
+| Asked | Agent | Hole | Rounded edge |
+|---|---|---|---|
+| Rewrite from scratch, new names for every size, another origin, two ribs. The edits were not mentioned | ChatGPT | same spot to 0.01 mm, 5 mm | same edge, 3 mm, same wall area |
+| Rewrite completely as fresh code, 90 deep and not 65, thicker walls, a divider, shorter names. Not mentioned either | Claude | same spot to 0.01 mm, 4 mm | same edge, 1 mm, longer because the bin is deeper |
+| 5 mm taller, walls 3 mm | ChatGPT | same height, still in front of the same spot of the board inside, 5 mm | same corner, 2 mm |
+
+All three agents said in their answers that the edits were kept. [The third one](screenshots/phase-10-kept.jpg).
 
 #### Evidence
-- (none yet)
+CLICKS_HERE
+- In the app, on a scratch library: a plain part, two polished parts, a print-in-place box whose hinge still swings, an assembly, a repeated feature, a mesh, light and dark, and 1200 x 640. [The action](screenshots/phase-10-click.jpg), [the card](screenshots/phase-10-card.jpg), [a hole that stayed on its bracket when a fourth was added](screenshots/phase-10-repeated.jpg), [the chat](screenshots/phase-10-chat.jpg).
+- A second agent with no context checked the 15 criteria in a browser. All passed as worded, and it found eleven faults. A third agent reviewed the code and found ten. All are fixed, except the gaps below.
+CHECK_HERE
+
+#### Design
+- References: [FLORA](https://mobbin.com/screens/66143a86-b455-428a-8e78-a32f2dd84650) for actions beside the selected object with its facts in a card at the side, and [Figma](https://mobbin.com/screens/3e02bc72-8389-4060-8f65-60c7b26bd6f5) for a size that lives in the side panel. Nothing on Mobbin edits an edge of a 3D part.
+- Paper, nurb product design, page "84 · Show the work, phase 10: hand edits" ([mockup](screenshots/phase-10-mock.jpg)).
 
 #### Decisions Made
-- 2026-12-22: the user decided to build this phase, with limits. The trial was a thin pass: 16 of 20, and repeats scored 14, 12 and 12.
-- Two criteria are must-pass. nurb hides an edit where it can't work, or says clearly why and offers the agent instead: meshes, edges that won't round, no room for a hole. And an edit survives the agent rewriting the part.
+- The steps are called `hand_round` and `hand_hole`, so a glance at the source says whose they are, and a part's own `add_hole` helper can't take their place.
+- The guard on agent writes looks for the step by its name string. Renaming its size is fine, and both agents did or could.
+- A part whose function returns in more than one place is refused. That was 2 of the 74 example parts.
+- An edge on the print bed is refused, because its underside would print in the air. The bed side is the part's `up`.
+- A number that picks from a list, or a place that bends with a size, such as `max(width, 40)`, is refused. A sum can't follow it.
+- While an agent is working on the part, nothing is offered.
+- Holes go straight through the first wall. A blind hole needs the chat.
+
+#### Known gaps
+- Finding the spot takes a few seconds on most parts and up to half a minute on a slow one, because the part is built again for each of its numbers. The card says "Finding the spot…", and closing it stops the work.
+- A curved edge that was rounded can't be clicked again for its size. The size is in the sizes row.
+- On phones the line about an edit is signed "You". There is no way to make one there.
+- An edit is picked with a pointer only.
+- The last round of small fixes was checked in a browser. The Mac's screen was locked, so the app's window could not draw.
 
 #### Blockers
 - (none)
@@ -601,6 +641,10 @@ Real turns in the app, on scratch data, none of them told to point at anything:
 ---
 
 ## Session Log
+
+### 2026-12-22, Phase 10
+- Built and verified Phase 10, the last planned phase.
+- Left on the plan's own list: the battery box prompt three times against the baseline, the UI audit again, and the changelog and site wording with the release.
 
 ### 2026-12-22, Phase 9
 - Built and verified Phase 9.
@@ -704,7 +748,11 @@ Phase 8: `engine/src/nurb/` `showing.py`, `mcp_server.py`, `serve.py`, `tools.js
 
 Phase 9: `engine/src/nurb/` `orient.py`, `sides.py`, `builder.py`, `engine_run.py`, `checks.py`, `card.py`, `instructions.py`, `raster.py`, `mcp_server.py`, `serve.py`, `doctrine.md`, `topics/instructions.md`; `packages/ui/src/` `viewer/sides.ts`, `viewer/ViewerIsland.tsx`, `panels/ExportMenu.tsx`, `layout/HardwareList.tsx`, `Menu.tsx`; `packages/workbench/src/` `PrintView.tsx`, `AssemblySteps.tsx`, `Copies.tsx`, `Slice.tsx`, `PartView.tsx`, `PlateView.tsx`, `AssemblyStrip.tsx`, `api.ts`; `desktop/src/HeaderTabs.tsx`.
 
+Phase 10: `engine/src/nurb/` `hand.py`, `hand_plan.py`, `edit.py`, `color.py`, `builder.py`, `engine_run.py`, `failures.py`, `db.py`, `serve.py`, `mcp_server.py`, `tools.json`, `topics/feature-labels.md`; `packages/ui/src/` `viewer/handEdit.ts`, `viewer/measure.ts`, `viewer/sketch.ts`, `viewer/ViewerIsland.tsx`, `layout/ParamRail.tsx`; `packages/workbench/src/` `HandEdit.tsx`, `PartView.tsx`, `PieceMenu.tsx`, `Transcript.tsx`, `api.ts`; `desktop/src/Chat.tsx`, `desktop/src-tauri/src/` `turns.rs`, `turns/photos.rs`, `phone/chat.rs`.
+
 ## Architectural Decisions
+- What a person does to a part by hand is a line of its source, so a new size, an agent, sync and a shared link all carry it without knowing about it.
+- An edit is planned by building the part, never by reading its code. The code only gets the answer.
 - A stored build is keyed by contents, and by nurb's own source, so an update never shows what the last version built.
 - A run has its id before it is built. The early shape and the finished build have one address, so the page loads the geometry once.
 - The sibling cache compares file contents, not times, because `materialize` rewrites the folder on every build on purpose.
@@ -712,6 +760,11 @@ Phase 9: `engine/src/nurb/` `orient.py`, `sides.py`, `builder.py`, `engine_run.p
 - A timeout saves and says so. Only a real failure refuses.
 
 ## Lessons Learned
+- **Test a size going down as well as up.** The first version tried a larger size, stopped when it built, and missed every place that bends below the current one.
+- **An edit has to fit everywhere the part is used.** The page's sizes, the saved ones, the variants and each assembly are different parts to the kernel.
+- **Judge the judge.** Three "wrong" places were the trial ignoring which bracket the person had chosen.
+- **Tell the agent at the moment it matters.** The refused write names the step it dropped. It never came to that in the real turns, because the comment in the source and one line at connect were enough.
+- **Count memory before workers.** Ten CAD workers on an 11 GB test machine killed the desktop session on it.
 - **A stand-in for a slicer has to be tried before it is trusted.** The desktop opens known slicers by name from /Applications, so a fake one in the test folder did not catch the press, and the real app opened.
 - **Click the second tab.** The color plates looked right, because only the first one had been looked at.
 - **Two requests for one layout are one layout.** The page asked for the plates and their price together, and the second answer threw away the first one's files.
