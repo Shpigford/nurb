@@ -297,7 +297,11 @@ THUMBNAILS = {}
 
 
 def _run_glb(conn, project_id, name, run_id):
-    """The GLB of one successful run of this part, or None."""
+    """The GLB of one successful run of this part, or None. A run whose checks are still
+    going has one too."""
+    early = engine_run.SHAPES.get(run_id)
+    if early and (early["project_id"], early["name"]) == (project_id, name):
+        return early["glb"]
     row = conn.execute(
         "SELECT build_runs.glb FROM build_runs"
         " JOIN part_revisions ON part_revisions.id = build_runs.revision_id"
@@ -306,6 +310,20 @@ def _run_glb(conn, project_id, name, run_id):
         (run_id, project_id, name),
     ).fetchone()
     return row["glb"] if row else None
+
+
+def _early_shape(run_id):
+    """A shape whose checks are still running, for the page to draw at once: everything it
+    needs is here, so it reads nothing back. None once the run is over without a result."""
+    early = engine_run.SHAPES.get(run_id)
+    if early is None:
+        return None
+    return {
+        **{key: early[key] for key in ("part_id", "revision_id", "started_at", "overrides", "stats")},
+        "glb_url": _glb_url(early["project_id"], early["name"], run_id),
+        "render_url": None,
+        "thumbnail_url": None,
+    }
 
 
 def _elapsed(started, finished):
@@ -4005,7 +4023,10 @@ def _routes(conn, lock, server, token, pid, lent=None):
         loop = running["loop"]
         if loop is None:
             return
-        loop.call_soon_threadsafe(deliver, {"kind": kind, "id": row_id, "project_id": project_id})
+        event = {"kind": kind, "id": row_id, "project_id": project_id}
+        if kind == "shape":
+            event["shape"] = _early_shape(row_id)
+        loop.call_soon_threadsafe(deliver, event)
 
     @contextlib.asynccontextmanager
     async def events():

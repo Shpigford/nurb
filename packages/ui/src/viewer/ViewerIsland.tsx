@@ -24,6 +24,7 @@ import { ViewCube, orientCube, type CameraView } from "./ViewCube"
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js"
 import { holeRims, rimAt } from "./holeRims"
 import { sketchBox, sketchGroup, sketchLabels, tintSketch, type Sketch } from "./sketch"
+import { changeGroup, changedBox, type SizeChange } from "./sizeChange"
 import type { Finding, SharpEdge, HoleControl, FaceControl, FeatureControl } from "../types"
 import { duration, ease } from "../motion/tokens"
 import { words } from "../format"
@@ -126,6 +127,8 @@ export interface ViewerIslandProps {
   onHighlight?: (index: number | null) => void
   /** A rough shape drawn until there is a model, or over one to mark what is about to change. A model that lands as it goes takes its place. */
   sketch?: Sketch | null
+  /** A size on its way to a new number, drawn see-through where it will be until the model at that size is on the stage. */
+  change?: SizeChange | null
   /** While set, a click on the part reports that spot instead, in the part's own mm. */
   /** `on` says whether the spot is on the part or on the object shown beside it. */
   onPick?: ((pick: { point: Vec3; normal: Vec3; on: "part" | "object" }) => void) | null
@@ -313,6 +316,9 @@ interface Holder {
   fading: { group: Group; cancel: () => void } | null
   ghost: Mesh | null
   sketch: Group | null
+  /** The size being changed, drawn where it is going, and the box that gives the size tags. */
+  change: Group | null
+  changeBox: Box3 | null
   plate: Group | null
   floorGrid: boolean
   keptClear?: [number, number, number, number][]
@@ -546,6 +552,20 @@ function drawSketch(h: Holder, sketch: Sketch | null | undefined, wanted: Camera
   h.sketch = sketch ? sketchGroup(sketch, !!h.part) : null
   if (h.sketch) h.root.add(h.sketch)
   standSketch(h, wanted)
+}
+
+/** Draw what is changing over the part in place of what was, or take it away. */
+function drawChange(h: Holder, change: SizeChange | null | undefined): void {
+  if (h.change) {
+    h.root.remove(h.change)
+    disposeGroup(h.change)
+  }
+  h.change = change && h.part ? changeGroup(change, h.part, h.localBox) : null
+  h.changeBox = h.change && h.localBox ? changedBox(h.localBox, change?.outline) : null
+  if (!h.change || !h.part) return
+  h.change.position.copy(h.part.position)
+  h.root.add(h.change)
+  showHardware(h)
 }
 
 /** From where the camera stood to where it was just put, so the bed does not jump as the first sketch lands. */
@@ -829,7 +849,7 @@ function showScenery(group: Group | null, shown: boolean) {
 // A screw stays where its hole was, so it hides while the pieces are pulled apart. So
 // does a mark of what is about to change.
 function showHardware(h: Holder) {
-  if (h.sketch) h.sketch.visible = h.explode === 0 && !h.previewing
+  for (const mark of [h.sketch, h.change]) if (mark) mark.visible = h.explode === 0 && !h.previewing
   const shown = h.hardware && h.explode === 0 && !h.previewing
   for (const child of h.part?.children ?? []) if (isHardware(child.name)) child.visible = shown
 }
@@ -1007,6 +1027,8 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       fading: null,
       ghost: null,
       sketch: null,
+      change: null,
+      changeBox: null,
       plate: null,
       floorGrid: props.floorGrid ?? true,
       keptClear: props.keptClear,
@@ -1127,10 +1149,12 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       for (const [i, size] of (latest.current.sizes ?? []).entries()) {
         const el = sizeEls.current[i]
         if (!el) continue
+        // Mid-change a tag stands on the edge it is moving, not the one it left.
         const spot = !mesh || !h.localBox || h.explode ? null
           : size.feature ? featureSpot(mesh, size.feature, view, h.lastW, h.lastH)
-          : sizeSpot(mesh, h.localBox, size.axis, view, h.lastW, h.lastH)
-        if (!spot) {
+          : sizeSpot(mesh, h.changeBox ?? h.localBox, size.axis, view, h.lastW, h.lastH)
+        // An edge zoomed out of sight takes its tag along; one near the side keeps its tag whole.
+        if (!spot || (!size.feature && (spot.edge[0] < 0 || spot.edge[0] > h.lastW || spot.edge[1] < 0 || spot.edge[1] > h.lastH))) {
           el.style.visibility = "hidden"
           continue
         }
@@ -1145,9 +1169,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         const reach = SIZE_GAP + Math.min(ox ? hw / Math.abs(ox) : Infinity, oy ? hh / Math.abs(oy) : Infinity)
         const x = spot.edge[0] + ox * reach - hw
         const y = spot.edge[1] + oy * reach - hh
-        el.style.transform = size.feature
-          ? `translate(${Math.max(4, Math.min(x, h.lastW - 2 * hw - 4))}px, ${Math.max(4, Math.min(y, h.lastH - 2 * hh - 4))}px)`
-          : `translate(${x}px, ${y}px)`
+        el.style.transform = `translate(${Math.max(4, Math.min(x, h.lastW - 2 * hw - 4))}px, ${Math.max(4, Math.min(y, h.lastH - 2 * hh - 4))}px)`
       }
       // Where two names would cover each other, the first keeps its place.
       const taken: [number, number, number, number][] = []
@@ -1239,6 +1261,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       finishFade(h) // a group still dissolving is still geometry to give back
       if (h.part) disposeGroup(h.part)
       if (h.sketch) disposeGroup(h.sketch)
+      if (h.change) disposeGroup(h.change)
       if (h.ghost) {
         h.ghost.geometry.dispose()
         ;(h.ghost.material as Material).dispose()
@@ -1269,6 +1292,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
     }
     if (!glbUrl && !props.comparison) {
       drop()
+      drawChange(h, null)
       light(h, null)
       h.pieces = 0
       latest.current.onPieces?.(0)
@@ -1313,6 +1337,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         h.root.add(part, h.rims)
         h.part = part
         h.localBox = localBox(part)
+        drawChange(h, null)
         light(h, null)
         h.pieces = pieceCount(part)
         settle(h, latest.current.camera)
@@ -1322,6 +1347,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         syncPlate(h, latest.current.bed)
         tryPurge(h, latest.current.purge, purged)
         appliedCamera.current = latest.current.camera ?? null
+        drawChange(h, latest.current.change)
         clearWriters(h)
         applySection(h, latest.current.section)
         showRims(h, latest.current)
@@ -1339,6 +1365,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       })
       .catch((error: unknown) => {
         if (generation !== h.generation) return
+        drawChange(h, latest.current.change)
         latest.current.comparison?.failed()
         const answered = h.sketch
         drawSketch(h, latest.current.sketch, null)
@@ -1369,6 +1396,16 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
     dissolve(h, previous, h.sketch, false)
     h.render()
   }, [props.sketch?.id])
+
+  const changeKey = JSON.stringify(props.change ?? null)
+  useEffect(() => {
+    const h = holderRef.current
+    // The model at the new size takes the preview away as it lands, so the old size never shows between them.
+    if (!h || (glbUrl && h.loaded !== h.generation)) return
+    if (!props.change && !h.change) return
+    drawChange(h, props.change)
+    h.render()
+  }, [changeKey])
 
   const offsetKey = (targetOffset ?? [0, 0, 0]).join(",")
   useEffect(() => {

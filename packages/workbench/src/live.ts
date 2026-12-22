@@ -1,12 +1,14 @@
 import { useEffect, useRef } from "react"
-import { apiBase, resolveBase, type PrinterStatus } from "./api"
+import { apiBase, resolveBase, type EarlyShape, type PrinterStatus } from "./api"
 
 export interface LiveEvent {
   /** "workshop" is the bench itself: a printer added, removed or made the default. */
-  kind: "project" | "part" | "build" | "message" | "workshop" | "library_project" | "sketch"
+  kind: "project" | "part" | "build" | "message" | "workshop" | "library_project" | "sketch" | "shape"
   id: string
   status?: PrinterStatus | null
   project_id: string
+  /** With "shape": geometry whose checks are still running, or null when its build ended without a result. */
+  shape?: EarlyShape | null
 }
 
 type Listener = (event: LiveEvent) => void

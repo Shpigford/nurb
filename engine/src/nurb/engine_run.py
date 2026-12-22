@@ -7,11 +7,13 @@ sequence `nurb dev` runs, and write what came back into build_runs.
 import atexit
 import contextlib
 import faulthandler
+import functools
 import hashlib
 import json
 import multiprocessing
 import os
 import pathlib
+import re
 import sqlite3
 import sys
 import threading
@@ -113,6 +115,7 @@ def _build_in_process(
     measure=False,
     comparison=False,
     check_mates=False,
+    early=False,
 ):
     """Build one part out of a materialized folder. Never raises for a bad part.
 
@@ -134,6 +137,8 @@ def _build_in_process(
             shape, params, ms = builder.build(path, overrides=overrides)
         finally:
             measurements.READ.reset(token)
+        result["outside"] = measurements.OUTSIDE in used
+        used.discard(measurements.OUTSIDE)
         result["params"] = params
         scene = getattr(shape, "_nurb_scene", None)
         if check_mates and scene:
@@ -320,6 +325,8 @@ def _build_in_process(
         result["values"]["parameters"] = {p["name"]: p["value"] for p in params if type(p["value"]) in (int, float)}
     result["glb_bytes"] = glb
     result["stats"] = stats
+    if early and _say_early:
+        _say_early({"glb_bytes": glb, "stats": stats})
 
     # The rules and the measurements that pin their findings ask the same spans of the
     # same faces, so they share one memo for this unchanged shape.
@@ -965,14 +972,26 @@ def _project_file(**request):
 OPS = {"project_file": _project_file, "build": _build_in_process, "export": _export_in_process, "plate": _plate_in_process, "copies": _copies_in_process}
 
 
+# In the worker, the way to hand over a shape whose checks have not run yet.
+_say_early = None
+
+
 def _worker_main(connection, walls=None):
     """Keep OCCT warm while containing user exits, hangs and kernel crashes.
 
     On macOS, Seatbelt is applied before the first part runs. Other platforms report
     their process-only isolation through the serve's health response.
     """
+    global _say_early
+    _say_early = lambda shape: connection.send({"early": shape})  # noqa: E731
+    from . import measurements
+
     refused = None
     reports.held = []
+    measurements.watch_files(
+        pathlib.Path(walls[0]) if walls else db.home() / "scratch", checks.global_file().parent,
+        pathlib.Path(__file__).parent, sys.prefix, sys.base_prefix, "/dev",
+    )
     if walls is not None:
         # The serve already made and hardened the home these walls sit in. Naming it
         # keeps db.home() here from chmodding a folder the walls refuse (issue #631).
@@ -1055,6 +1074,7 @@ class _EngineWorker:
         # The parent materializes the project so the worker does not need a database
         # connection. OS restrictions on part code are reported by sandbox.capabilities.
         revision_id = request.pop("revision_id", None)
+        on_shape = request.pop("on_shape", None)
         if request.get("database_path") is not None:
             try:
                 request["scratch_root"] = str(
@@ -1071,13 +1091,19 @@ class _EngineWorker:
             self._start()
         try:
             self.connection.send(request)
-            if not self.connection.poll(timeout):
-                self._stop()
-                return _empty_result(
-                    f"build exceeded the {timeout:g} second deadline; simplify the part and try again",
-                    timed_out=True,
-                )
-            result = self.connection.recv()
+            deadline = time.monotonic() + timeout
+            while True:
+                if not self.connection.poll(max(0, deadline - time.monotonic())):
+                    self._stop()
+                    return _empty_result(
+                        f"build exceeded the {timeout:g} second deadline; simplify the part and try again",
+                        timed_out=True,
+                    )
+                result = self.connection.recv()
+                if not (isinstance(result, dict) and "early" in result):
+                    break
+                if on_shape:
+                    on_shape(result["early"])
             for line in result.pop("reports", []) if isinstance(result, dict) else []:
                 reports.say(line)
             return result
@@ -1492,7 +1518,7 @@ def export_part(conn, part_id, fmt, overrides=None, profile=None, timeout=BUILD_
     )
 
 
-def _build_project(database_path, project_id, part_name, overrides, profile, timeout, revision_id=None, measure=False):
+def _build_project(database_path, project_id, part_name, overrides, profile, timeout, revision_id=None, measure=False, on_shape=None):
     request = {
         "op": "build",
         "scratch_root": None,
@@ -1507,6 +1533,8 @@ def _build_project(database_path, project_id, part_name, overrides, profile, tim
         "overrides": overrides,
         "profile": profile,
         "tolerance": 0.1,
+        "early": on_shape is not None,
+        "on_shape": on_shape,
     }
     return _on_worker(request, timeout)
 
@@ -1608,35 +1636,112 @@ def _result_of(row):
     }
 
 
+# Shapes on the page whose checks are still running, by the id their run will have. Held
+# here because a run is stored once, whole.
+SHAPES = {}
+
+
+def _announce(run_id, row, started, overrides, result):
+    """Put a shape on the page before its run is stored."""
+    stats = {k: v for k, v in result["stats"].items() if not k.startswith("_")}
+    SHAPES[run_id] = {
+        "glb": result["glb_bytes"], "project_id": row["project_id"], "name": row["name"], "part_id": row["id"],
+        "revision_id": row["current_revision_id"], "started_at": started, "overrides": overrides or {}, "stats": stats,
+    }
+    db.changed("shape", run_id, row["project_id"])
+
+
+@functools.lru_cache(maxsize=1)
+def _engine():
+    """This nurb and its kernel, so an update never hands back what the last one built."""
+    import importlib.metadata
+
+    here = pathlib.Path(__file__).parent
+    out = hashlib.blake2b(importlib.metadata.version("build123d").encode(), digest_size=16)
+    for file in sorted([*here.glob("*.py"), *here.glob("*.toml")]):
+        out.update(file.read_bytes())
+    return out.hexdigest()
+
+
+def _build_key(conn, row, overrides, profile, plan, inputs):
+    """Everything a build of this part reads and is judged by, said once. Contents, never
+    times: two builds with one key are the same build."""
+    out = hashlib.blake2b(digest_size=32)
+    said = [_engine(), row["id"], row["current_revision_id"], sorted((overrides or {}).items()), str(profile), plan, inputs]
+    out.update(json.dumps(said, sort_keys=True).encode())
+    out.update(materialize.digest(conn, row["project_id"]).encode())
+    # The printer's own settings and the hardware the person saved live outside the project.
+    for file in sorted(checks.global_file().parent.glob("*.toml")):
+        with contextlib.suppress(OSError):
+            out.update(file.name.encode() + b"\0" + file.read_bytes())
+    return out.hexdigest()
+
+
+def _imports_cad(conn, project_id):
+    """The kernel opens these files itself, where `measurements.watch_files` cannot see it."""
+    return any(re.search(r"\bimport_(step|brep|svg)", r["source"] or "") for r in db.parts_of(conn, project_id))
+
+
+def _stored(conn, revision_id, key):
+    """The newest run built under this key, or None. A key is too long to turn up in the
+    stats by accident, and `instr` does not read every run's JSON to find it."""
+    return conn.execute(
+        "SELECT * FROM build_runs WHERE revision_id = ? AND status = 'ok' AND glb IS NOT NULL AND instr(stats, ?)"
+        " ORDER BY started_at DESC LIMIT 1",
+        (revision_id, key),
+    ).fetchone()
+
+
 def _build_and_record(conn, row, overrides, profile, timeout, deadline, plan, inputs):
     started = db.now()
+    run_id = db.new_id()
     tracked = [] if overrides else [r for r in db.labels_of(conn, row["id"]) if r["role"]]
     remaining = deadline - time.monotonic()
-    if remaining <= 0:
-        result = _empty_result(
-            f"build exceeded the {timeout:g} second deadline; simplify the part and try again",
-            timed_out=True,
-        )
-    else:
-        database_path = conn.execute("PRAGMA database_list").fetchone()["file"]
-        result = _build_project(
-            database_path,
-            row["project_id"],
-            row["name"],
-            overrides,
-            profile,
-            remaining,
-            row["current_revision_id"],
-            measure=bool(plan and "revision" in plan),
-        )
+    key = _build_key(conn, row, overrides, profile, plan, inputs)
+    stored = _stored(conn, row["current_revision_id"], key)
+    announce = functools.partial(_announce, run_id, row, started, overrides)
+    recorded = False
+    try:
+        if stored is not None:
+            result = _result_of(stored)
+            result["stats"].pop("_review", None)  # an answer about that run, not about this one
+            result["slice"] = stored["slice"]
+            announce(result)
+        elif remaining <= 0:
+            result = _empty_result(
+                f"build exceeded the {timeout:g} second deadline; simplify the part and try again",
+                timed_out=True,
+            )
+        else:
+            database_path = conn.execute("PRAGMA database_list").fetchone()["file"]
+            result = _build_project(
+                database_path,
+                row["project_id"],
+                row["name"],
+                overrides,
+                profile,
+                remaining,
+                row["current_revision_id"],
+                measure=bool(plan and "revision" in plan),
+                on_shape=announce,
+            )
+            # The store was free while this built. Whatever moved in it may have reached the build.
+            whole = result["glb_bytes"] is not None and not any(f["rule"] == "check" for f in result["findings"])
+            whole = whole and not result.get("outside") and not _imports_cad(conn, row["project_id"])
+            if whole and _build_key(conn, row, overrides, profile, plan, inputs) == key:
+                result["stats"]["_build_key"] = key
 
-    run_id = record_build(conn, row, result, started, overrides, tracked, plan, inputs)
+        record_build(conn, row, result, started, overrides, tracked, plan, inputs, run_id=run_id)
+        recorded = True
+    finally:
+        if SHAPES.pop(run_id, None) and not recorded:
+            db.changed("shape", run_id, row["project_id"])  # nothing is coming after it
     if not overrides:
         _rebuild_cut_from(conn, row)
     return run_id, result
 
 
-def record_build(conn, row, result, started, overrides, tracked, plan, inputs):
+def record_build(conn, row, result, started, overrides, tracked, plan, inputs, *, run_id=None):
     """Store a finished build, including a default promoted with its shared files."""
     if "bending" in result["stats"]:
         result["stats"]["_bending_inputs"] = inputs
@@ -1644,17 +1749,17 @@ def record_build(conn, row, result, started, overrides, tracked, plan, inputs):
         result["stats"]["_fit_inputs"] = inputs
     else:
         result["stats"].pop("_measurements_read", None)
-    if plan:
+    if plan and "_request" not in result["stats"]:  # a stored run was judged by this same plan
         results = requirements.evaluate(plan, result.pop("values", {}), result["findings"])
         result["stats"]["_request"] = {"plan": plan, "results": results}
     if conn.execute("SELECT 1 FROM part_revisions WHERE id = ?", (row["current_revision_id"],)).fetchone() is None:
         raise ValueError(f"{row['name']} was deleted while it built")
-    run_id = db.new_id()
+    run_id = run_id or db.new_id()
     with db.transaction(conn):
         conn.execute(
             "INSERT INTO build_runs (id, revision_id, status, error, findings, inspect_report, stats,"
-            " params, overrides, glb, render, started_at, finished_at)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " params, overrides, glb, render, slice, started_at, finished_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 run_id,
                 row["current_revision_id"],
@@ -1667,6 +1772,7 @@ def record_build(conn, row, result, started, overrides, tracked, plan, inputs):
                 json.dumps(overrides or {}),
                 result["glb_bytes"],
                 result["render"],
+                result.get("slice"),
                 started,
                 db.now(),
             ),

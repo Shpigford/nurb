@@ -1,6 +1,38 @@
-import { useCallback, useEffect, useRef, useState } from "react"
-import { ApiError, fetchProject, type Project } from "./api"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { ApiError, fetchProject, type EarlyShape, type Part, type Project } from "./api"
 import { useLive } from "./live"
+
+/** The part with geometry the engine sent ahead of its checks, until a read brings that
+ * build or a newer one. Whichever build started last is the one to show, so neither a read
+ * that was already on its way nor an older drag can put an older shape back. */
+export function withShape(part: Part, id: string, shape: EarlyShape): Part {
+  const was = part.build
+  if (part.revision_id !== shape.revision_id || (was && was.started_at >= shape.started_at)) return part
+  return {
+    ...part,
+    overrides: shape.overrides,
+    next_steps: [],
+    // A sketch of a revision that has a shape now is answered.
+    sketch: was && was.shown_revision === part.revision ? part.sketch : null,
+    build: {
+      id,
+      status: "ok",
+      passed: true,
+      checking: true,
+      started_at: shape.started_at,
+      finished_at: null,
+      error: null,
+      findings: [],
+      stats: shape.stats,
+      glb_url: shape.glb_url,
+      render_url: was?.render_url ?? null,
+      thumbnail_url: was?.thumbnail_url ?? null,
+      shown_revision: part.revision,
+      stale: false,
+      slice: null,
+    },
+  }
+}
 
 /**
  * One project, kept current. A build lands as a part, a build and a message in the
@@ -16,6 +48,7 @@ export function useProject(projectId: string | null): {
 } {
   const [project, setProject] = useState<Project | null>(null)
   const [missing, setMissing] = useState(false)
+  const [early, setEarly] = useState<Record<string, { id: string; shape: EarlyShape }>>({})
   const seq = useRef(0)
   const asked = useRef<string | null>(null)
 
@@ -50,10 +83,22 @@ export function useProject(projectId: string | null): {
   useEffect(reload, [reload])
 
   useLive((event) => {
+    if (event.kind === "shape") {
+      const { id, shape } = event
+      if (event.project_id !== projectId) return
+      if (shape) return setEarly((was) => ({ ...was, [shape.part_id]: { id, shape } }))
+      setEarly((was) => Object.fromEntries(Object.entries(was).filter(([, sent]) => sent.id !== id)))
+    }
+    // An engine that came back has forgotten what it was checking. A bench change has no project either.
+    if (!event.project_id && event.kind !== "workshop") setEarly({})
     // A reconnect arrives with no project, so it refetches too. So does a bench
     // change, because it can move the printer this project prices against.
     if (!event.project_id || event.kind === "workshop" || event.project_id === projectId) reload()
   })
 
-  return { project, missing, reload }
+  const current = useMemo(() => {
+    if (!project || !Object.keys(early).length) return project
+    return { ...project, parts: project.parts.map((p) => (early[p.id] ? withShape(p, early[p.id].id, early[p.id].shape) : p)) }
+  }, [project, early])
+  return { project: current, missing, reload }
 }

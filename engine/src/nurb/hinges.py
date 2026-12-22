@@ -11,6 +11,8 @@ has a fixed answer, so `add_hinge` takes the two bodies and an axis and does all
 lasts in a material that forgives bending, PP among those a project can name. It tags the part so the checks can say so.
 """
 
+import collections
+import copy
 import functools
 import math
 
@@ -24,6 +26,11 @@ KINDS = ("in_place", "pin", "snap")
 UP = Vector(0, 0, 1)
 SLACK = 0.3  # on a rod's diameter: the bore rule's slack, 2.05 for 1.75 filament
 EMBED = 0.5  # how far a knuckle's support runs into its own body
+
+# Sweeping one knuckle is most of what a hinged part costs, and a slider that leaves the
+# hinge alone asks for the same sweep again. Held for the life of the build worker.
+_ROOMS = collections.OrderedDict()
+ROOM_LIMIT = 64
 
 
 def add_hinge(
@@ -137,8 +144,8 @@ def add_hinge(
     bodies = {"fixed": fixed, "moving": moving}
 
     def knuckle(i):
-        """The knuckle's outline across the axis, axis at the origin: a circle, and under
-        it either a 45 degree support leaning into its own body or a square drop to the
+        """What holds the knuckle up, for `profile` to draw its outline from: under it is
+        either a 45 degree support leaning into its own body or a square drop to the
         bed, whichever its body leaves room for."""
         s0, s1 = spans[i]
         body = bodies[owner[i]]
@@ -152,12 +159,12 @@ def add_hinge(
             hits = [(Vector(v) - origin).dot(fall) for v in body.intersect(Axis(origin, fall)).vertices()]
             reach = max(reach, min([t for t in hits if t > 1e-6], default=math.inf))
         if reach >= (start.Z + far.Z) * math.sqrt(2):
-            return profile(None)
+            return None
         point = far + fall * (reach + EMBED)
-        return profile((point.dot(across), point.Z))
+        # To the nanometer, because the kernel finds the same wall a hair apart from one
+        # build to the next, and the outline drawn from this is swept once and kept.
+        return (round(point.dot(across), 6), round(point.Z, 6))
 
-    # A straight leaf has the same profile at every knuckle. Measure each
-    # position above, but sweep each distinct outline just once per hinge.
     @functools.cache
     def profile(support):
         if support is None:
@@ -173,8 +180,22 @@ def add_hinge(
         drop = Polygon((-edge, -edge), (0, -r * math.sqrt(2)), (edge, -edge), align=None)
         return Circle(r) + drop + Polygon((u, v), *tangents, align=None)
 
-    @functools.cache
-    def room(outline, sign):
+    def room(support, sign):
+        """`swept` from the store, or into it. The support, the radius and the height over
+        the bed are all `profile` draws from, so they name the exact outline, where its
+        corners alone could stand for two different curves. A copy goes out, because a
+        boolean or a mesh can write on the shape it is given."""
+        key = (support, r, start.Z, gap, tuple(through), sign)
+        if key not in _ROOMS:
+            # Its own drawing of the outline: `offset` writes on the one it is given, and a
+            # knuckle grown from that one would come out ordered differently than from a clean one.
+            _ROOMS[key] = swept(profile.__wrapped__(support), sign)
+            if len(_ROOMS) > ROOM_LIMIT:
+                _ROOMS.popitem(last=False)
+        _ROOMS.move_to_end(key)
+        return copy.deepcopy(_ROOMS[key])
+
+    def swept(outline, sign):
         """Where a knuckle passes, widened by the gap, as the hinge swings through
         `through`, seen from the other body: `sign` turns it the way it moves relative
         to that body. Above the axis the swept area as it is; below, each side squared
@@ -183,14 +204,14 @@ def add_hinge(
         lo, hi = through
         steps = max(2, math.ceil((hi - lo) / 5) + 1)
         wide = offset(outline, gap)
-        swept = None
+        area = None
         for k in range(steps):
             turned = wide.rotate(Axis.Z, sign * (lo + (hi - lo) * k / (steps - 1)))
-            swept = turned if swept is None else swept + turned
+            area = turned if area is None else area + turned
         big = 4 * (r + start.Z + 1e3)
-        shape = swept & Rectangle(big, big, align=(Align.CENTER, Align.MIN))
+        shape = area & Rectangle(big, big, align=(Align.CENTER, Align.MIN))
         for side in (Align.MIN, Align.MAX):
-            quarter = swept & Rectangle(big, big, align=(side, Align.MAX))
+            quarter = area & Rectangle(big, big, align=(side, Align.MAX))
             if quarter.area > 1e-6:
                 box = quarter.bounding_box()
                 shape = shape + Rectangle(box.size.X, box.size.Y, align=(Align.MIN, Align.MIN)).moved(
@@ -198,7 +219,7 @@ def add_hinge(
                 )
         return shape
 
-    outlines = [knuckle(i) for i in range(knuckles)]
+    supports = [knuckle(i) for i in range(knuckles)]
     # Positive angles lift the moving body off the bed, whichever side of the axis it is on.
     lift = 1.0 if (moving.center() - start).dot(across) >= 0 else -1.0
 
@@ -207,12 +228,12 @@ def add_hinge(
     for name, body in bodies.items():
         before = len(body.solids())
         sign = lift if name == "fixed" else -lift
-        for (s0, _), o, outline in zip(spans, owner, outlines):
+        for (s0, _), o, support in zip(spans, owner, supports):
             if o != name:
-                body = body - extrude(plane(s0 - gap) * room(outline, sign), amount=width + 2 * gap)
-        for (s0, _), o, outline in zip(spans, owner, outlines):
+                body = body - extrude(plane(s0 - gap) * room(support, sign), amount=width + 2 * gap)
+        for (s0, _), o, support in zip(spans, owner, supports):
             if o == name:
-                body = body + extrude(plane(s0) * outline, amount=width)
+                body = body + extrude(plane(s0) * profile(support), amount=width)
         if len(body.solids()) > before:
             reject(f"the {name} body does not reach its knuckles: put the axis where the two bodies meet")
         out[name] = body

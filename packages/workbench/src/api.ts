@@ -84,6 +84,18 @@ export interface PartBuild {
   label_features?: boolean
   stale: boolean
   slice: SliceResult | null
+  /** The geometry is new and its checks are still running, so nothing here has judged it yet. */
+  checking?: boolean
+}
+
+/** A build's geometry, sent before its checks have run. The finished build has the same id and the same `glb_url`. */
+export interface EarlyShape {
+  part_id: string
+  revision_id: string
+  started_at: string
+  overrides: Params
+  stats: PartBuild["stats"]
+  glb_url: string
 }
 
 export interface Part {

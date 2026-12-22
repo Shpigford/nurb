@@ -3,7 +3,7 @@
 import pathlib
 import sys
 
-from build123d import Box, Part
+from build123d import Box, Location, Part
 
 from nurb import builder, engine_run, mcp_server
 
@@ -88,3 +88,34 @@ def test_the_agent_gets_counts_without_the_viewer_paths():
     stats = {"ms": 1.0, "polish": {"asked": 3, "kept": 2, "sharp": [{"at": [0, 0, 0], "length": 1.0, "line": [0] * 6}]}}
     assert mcp_server._agent_stats(stats) == {"ms": 1.0, "polish": {"asked": 3, "kept": 2}}
     assert mcp_server._agent_stats({"ms": 1.0}) == {"ms": 1.0}
+
+
+def test_a_body_polished_before_takes_one_chamfer_and_comes_out_the_same(monkeypatch):
+    calls, chamfer = [], polish_mod._chamfer
+    monkeypatch.setattr(polish_mod, "_chamfer", lambda *a: calls.append(1) or chamfer(*a))
+
+    def polished(edges=lambda body: body.edges(), size=1.5, **moved):
+        body = Box(20, moved.get("depth", 20), 2)
+        calls.clear()
+        log = polish_mod.LOG.set([])
+        try:
+            out = polish_mod.polish(body, edges(body), size)
+            asked, kept, dropped = polish_mod.LOG.get()[0]
+        finally:
+            polish_mod.LOG.reset(log)
+        return len(calls), (out.volume, len(out.faces()), asked, kept, [tuple(e.center()) for e in dropped])
+
+    polish_mod._LANDED.clear()
+    tries, first = polished()
+    again, second = polished()
+    assert tries > 1 and again == 1 and second == first
+    # Another body, size or set of edges is another question.
+    for other in (dict(depth=21), dict(size=1.4), dict(edges=lambda body: body.edges()[:6])):
+        assert polished(**other)[0] != 1 or other.get("edges")
+    assert len(polish_mod._LANDED) == 4
+
+
+def test_a_list_of_solids_still_polishes():
+    solids = (Box(20, 20, 6) + Box(5, 5, 5).moved(Location((40, 0, 0)))).solids()
+    out = polish_mod.polish(solids, solids.edges(), 0.5)
+    assert out.volume < sum(s.volume for s in solids)

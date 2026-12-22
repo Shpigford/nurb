@@ -1054,3 +1054,51 @@ it("moves nothing for someone who asked for less motion", async () => {
   await faded()
   matrix(h).forEach((v, i) => expect(v).toBeCloseTo(placed[i], 6))
 })
+
+/** The see-through shapes over the part, as boxes in the part's own mm. */
+const changeBoxes = (h: { change: Group | null }) => {
+  const out: Box3[] = []
+  h.change?.traverse((o) => {
+    if ((o as Mesh).isMesh && (o as Mesh).material instanceof Object && !(o as { isLineSegments2?: boolean }).isLineSegments2) {
+      const box = new Box3().setFromBufferAttribute((o as Mesh).geometry.attributes.position as never)
+      out.push(box.translate(o.position))
+    }
+  })
+  return out
+}
+
+it("draws a size where it is going, and keeps it until the new model is on the stage", async () => {
+  const { container, rerender } = render(<ViewerIsland glbUrl="/a.glb" change={null} />)
+  const h = (container.firstChild as HTMLElement & { __nurbViewer: { part: Group | null; change: Group | null } }).__nurbViewer
+  await vi.waitFor(() => expect(h.part).not.toBeNull())
+  expect(h.change).toBeNull()
+  // 40 wide becomes 60: both ends move, and the box still stands on the bed.
+  rerender(<ViewerIsland glbUrl="/a.glb" change={{ outline: { x: 60 } }} />)
+  const [outline] = changeBoxes(h)
+  expect([outline.min.x, outline.max.x, outline.min.z, outline.max.z]).toEqual([-30, 30, -10, 10])
+  expect(h.change!.position).toEqual(h.part!.position)
+  // Taller grows upward only.
+  rerender(<ViewerIsland glbUrl="/a.glb" change={{ outline: { z: 30 } }} />)
+  expect([changeBoxes(h)[0].min.z, changeBoxes(h)[0].max.z]).toEqual([-10, 20])
+  // The new model is asked for and has not come: the preview stays over the old one.
+  const first = h.part
+  loads.hold = true
+  rerender(<ViewerIsland glbUrl="/b.glb" change={null} instantSwap />)
+  await new Promise((r) => setTimeout(r, 5))
+  expect(h.part).toBe(first)
+  expect(h.change).not.toBeNull()
+  loads.hold = false
+  await vi.waitFor(() => expect(h.part).not.toBe(first))
+  expect(h.change).toBeNull()
+})
+
+it("moves only the flat side a size drives, and draws a hole at its next diameter", async () => {
+  const face = { param: "wall", axis: 0 as const, center: [20, 0, 0] as [number, number, number], sign: 1, travel: -1, position: false }
+  const hole = { param: "bore", axis: 2 as const, center: [5, 0, 0] as [number, number, number], diameter: 6, depth: 20 }
+  const { container } = render(<ViewerIsland glbUrl="/a.glb" change={{ sides: [{ face, by: 3 }], holes: [{ hole, diameter: 8 }] }} />)
+  const h = (container.firstChild as HTMLElement & { __nurbViewer: { change: Group | null } }).__nurbViewer
+  await vi.waitFor(() => expect(h.change).not.toBeNull())
+  const [rim, side] = changeBoxes(h)
+  expect(rim.max.x - rim.min.x).toBeCloseTo(8)
+  expect([side.min.x, side.max.x, side.min.y, side.max.y]).toEqual([17, 17, -15, 15])
+})

@@ -11,12 +11,12 @@ const TICK_MS = 60
  * step (shift for ten), the number is typed into, and the name drags along the edge.
  * Every change goes out through `onValue`, the same path the rail's slider takes.
  */
-export function SizeTag({ param, value, onValue, onRelease, feature, onDrag }: {
+export function SizeTag({ param, value, onValue, feature, onDrag }: {
   param: Param
   value: number
   onValue: (value: number) => void
-  onRelease?: () => void
   feature?: "position" | "size"
+  /** The name is held, and then let go. */
   onDrag?: (active: boolean) => void
 }) {
   const range = rangeFor(param, param.kind === "int")
@@ -52,6 +52,11 @@ export function SizeTag({ param, value, onValue, onRelease, feature, onDrag }: {
     window.addEventListener("keydown", escape, true)
     return () => window.removeEventListener("keydown", escape, true)
   })
+
+  // A build landing mid-drag can take the tag off the part. The hold ends with it.
+  const letGo = useRef(onDrag)
+  letGo.current = onDrag
+  useEffect(() => () => { if (drag.current) letGo.current?.(false) }, [])
 
   const nudge = (steps: number) => {
     const next = clamp(value + steps * step)
@@ -111,8 +116,7 @@ export function SizeTag({ param, value, onValue, onRelease, feature, onDrag }: {
   }
   const onUp = (e: PointerEvent<HTMLButtonElement>) => {
     if (drag.current?.id !== e.pointerId) return
-    if (drag.current.moved) onRelease?.()
-    else input.current?.focus()
+    if (!drag.current.moved) input.current?.focus()
     onDrag?.(false)
     drag.current = null
     if (e.currentTarget.hasPointerCapture?.(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId)

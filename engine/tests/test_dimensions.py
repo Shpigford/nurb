@@ -70,6 +70,20 @@ def test_direct_planes(tmp_path, expression, expected):
     assert [(c["center"][0], c["travel"]) for c in controls] == expected
     assert all(c["axis"] == 0 and c["position"] == (c["param"] == "offset") for c in controls)
 
+def test_a_wall_all_round_a_tray_is_every_inside_wall(tmp_path):
+    (tmp_path / "parts").mkdir()
+
+    def walls(floor="0, 0, 2"):
+        (tmp_path / "parts/tray.py").write_text(
+            "from nurb import *\n@part\ndef tray(width=40.0, depth=30.0, wall=2.0):\n"
+            f"    return Box(width, depth, 10) - Pos({floor}) * Box(width - 2 * wall, depth - 2 * wall, 10)\n")
+        found = engine_run._build_in_process(tmp_path, "tray", defer_render=True)["stats"].get("face_controls", [])
+        return [(c["param"], c["axis"], c["center"][c["axis"]], c["travel"]) for c in found]
+
+    assert walls() == [("wall", 0, -18, 1), ("wall", 0, 18, -1), ("wall", 1, -13, 1), ("wall", 1, 13, -1)]
+    assert walls("0, 0, wall") == []  # it lifts the floor too, and nothing here checked that
+
+
 def test_expression_default_only_reveals_the_slider(tmp_path):
     (tmp_path / "parts").mkdir()
     (tmp_path / "parts/plate.py").write_text(PLATE.replace("hole_diameter=12.0", "hole_diameter=2 * 6.0"))

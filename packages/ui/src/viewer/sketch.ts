@@ -81,11 +81,11 @@ export function repeats(shape: SketchShape): Vector3[] {
 }
 
 /** The sketch as see-through solids with outlines, seen through each other and through the part when it is `over` one. */
-export function sketchGroup(sketch: Sketch, over = false): Group {
+export function sketchGroup(sketch: Sketch, over = false, filled = over ? 0.25 : 0.12): Group {
   const group = new Group()
   const rest = new Group()
   const see = { transparent: true, depthTest: false, depthWrite: false }
-  const fill = new MeshBasicMaterial({ color: FILL, opacity: over ? 0.25 : 0.12, ...see })
+  const fill = new MeshBasicMaterial({ color: FILL, opacity: filled, ...see })
   const outline = new LineMaterial({ color: over ? OVER : line(), linewidth: WIDTH, ...see })
   const later = new LineMaterial({ color: over ? OVER : line(), linewidth: WIDTH, ...see, opacity: 0.4 })
   const { motion } = sketch

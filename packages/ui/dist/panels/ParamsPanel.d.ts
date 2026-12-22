@@ -14,7 +14,8 @@ export interface ParamsPanelProps {
     /** Session values keyed by parameter name; anything missing reads its default. */
     values: Params;
     onChange: (values: Params) => void;
-    onRelease?: () => void;
+    /** A slider or a number is held, and then let go wherever the pointer ends up. */
+    onHold?: (held: boolean) => void;
     /** The edited values only, keyed by name. An untouched panel never gets here. */
     onApply: (values: Params) => void;
     /** A rebuild is in flight for these values. */
@@ -67,4 +68,4 @@ export declare const FILAMENTS: {
     name: string;
     hex: string;
 }[];
-export default function ParamsPanel({ holes, revealSize, onSizeHighlight, params, measurements, nozzle, values, onChange, onRelease, onApply, building, stats, error, note, artwork, onSuggestColors, onChooseJoint, variants, onSaveVariant, fonts, }: ParamsPanelProps): import("react").JSX.Element | null;
+export default function ParamsPanel({ holes, revealSize, onSizeHighlight, params, measurements, nozzle, values, onChange, onHold, onApply, building, stats, error, note, artwork, onSuggestColors, onChooseJoint, variants, onSaveVariant, fonts, }: ParamsPanelProps): import("react").JSX.Element | null;

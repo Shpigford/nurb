@@ -158,14 +158,14 @@ Dragging a size shows the change under the finger, and going back to a size is i
 The preview hides the rebuild. The caches make the rebuild shorter. Neither needs the other.
 
 ### Tasks
-- [ ] While dragging, draw the moving side, hole rim or outline as a see-through preview with the live number. Rebuild on release.
-- [ ] Where nurb can't tell which side a size moves, show only the number. Never guess.
-- [ ] Reuse a stored build when the revision, values, printer and project contents all match.
-- [ ] Keep hinge clearances in a bounded store in the worker, with a key that covers the exact outline, gap, travel, direction and bed.
-- [ ] Send the geometry as soon as it exists, then the checks. Mark the checks as running until they arrive.
-- [ ] Load the new geometry without waiting for the project to be read again.
-- [ ] Turn size handles on by default.
-- [ ] Record the time from release to new geometry on the battery box, the gridfinity shelf and the hinged box.
+- [x] While dragging, draw the moving side, hole rim or outline as a see-through preview with the live number. Rebuild on release.
+- [x] Where nurb can't tell which side a size moves, show only the number. Never guess.
+- [x] Reuse a stored build when the revision, values, printer and project contents all match.
+- [x] Keep hinge clearances in a bounded store in the worker, with a key that covers the exact outline, gap, travel, direction and bed.
+- [x] Send the geometry as soon as it exists, then the checks. Mark the checks as running until they arrive.
+- [x] Load the new geometry without waiting for the project to be read again.
+- [x] Turn size handles on by default.
+- [x] Record the time from release to new geometry on the battery box, the gridfinity shelf and the hinged box.
 
 ### Success Criteria
 - Dragging the wall slider moves a preview before the rebuild finishes.

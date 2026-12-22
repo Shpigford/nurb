@@ -187,8 +187,9 @@ def typeface(font):
     """
     if font in FONTS:
         return font_file(font), FONTS[font].stroke, None
-    from . import installed_fonts
+    from . import installed_fonts, measurements
 
+    measurements.outside()  # installed, changed or removed without the project knowing
     if font not in installed_fonts.installed():
         return font_file("Standard"), FONTS["Standard"].stroke, font
     judged = installed_fonts.judged(font)

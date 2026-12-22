@@ -21,6 +21,7 @@ import {
   StageBuilding,
   StageColumn,
   StageNotice,
+  StageSize,
   StageWorking,
   VariantPicker,
   ViewerIsland,
@@ -86,6 +87,7 @@ import { loadCamera, saveCamera } from "./camera"
 import { LabelEditor, LabelTag } from "./Labels"
 import { SizeTag } from "./SizeTag"
 import { sizeHandles } from "./sizeHandles"
+import { changedParams, shows, sizeChange } from "./sizeChange"
 import AssemblyStrip, { assemblyOf, partTree } from "./AssemblyStrip"
 import FolderOverview from "./FolderOverview"
 import InstructionsRow from "./InstructionsRow"
@@ -121,6 +123,12 @@ const FIRST_BUILD_KEY = "nurb-first-build"
 const CONVERSATION_HIDDEN_KEY = "nurb.conversation-hidden"
 const LABELS_HIDDEN_KEY = "nurb.labels-hidden"
 
+/** A parameter's name as the start of a line: snap_catch -> Snap catch. */
+const sentence = (name: string) => {
+  const words = name.replace(/_/g, " ")
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
+
 /** How many pieces of hardware a list adds up to. */
 const hardwareCount = (items: { count: number }[]) => items.reduce((n, item) => n + item.count, 0)
 
@@ -132,8 +140,8 @@ function scannedNames(stats: unknown): string[] {
 const MARKERS_HIDDEN_KEY = "nurb.markers-hidden"
 const SCENERY_HIDDEN_KEY = "nurb.scenery-hidden"
 const HARDWARE_HIDDEN_KEY = "nurb.hardware-hidden"
-// Size handles are opt-in: a new key, so an old "hidden" value from when they showed by default does not carry over.
-const SIZES_SHOWN_KEY = "nurb.sizes-shown"
+// A new key: every page wrote the last one, so it does not say who really turned them off.
+const SIZES_HIDDEN_KEY = "nurb.size-handles-hidden"
 
 function readHidden(key: string): boolean {
   try {
@@ -349,7 +357,7 @@ export default function PartView({
   const [sceneryHidden, setSceneryHidden] = useHidden(SCENERY_HIDDEN_KEY)
   const [hardwareHidden, setHardwareHidden] = useHidden(HARDWARE_HIDDEN_KEY)
   const [gridHidden, setGridHidden] = useHidden("nurb.grid-hidden")
-  const [sizesShown, setSizesShown] = useHidden(SIZES_SHOWN_KEY)
+  const [sizesHidden, setSizesHidden] = useHidden(SIZES_HIDDEN_KEY)
   const [highlight, setHighlight] = useState<number | null>(null)
   const [sharpShown, setSharpShown] = useState(false)
   // A refused rename, delete or label move says why for a few seconds, then gets out of the way.
@@ -364,8 +372,10 @@ export default function PartView({
   const [view, setView] = useState<{ part: string; camera: CameraState | null } | null>(null)
 
   const [values, setValues] = useState<Params>({})
-  const { building, setBuilding, buildError, setBuildError, sendParams, cancelDrag, flush, pending } = useParamBuild()
+  const { building, setBuilding, buildError, setBuildError, sendParams, cancelDrag, hold, holding, pending } = useParamBuild()
   const editId = useRef(0)
+  // The size last moved, which is the one the stage names while it is held.
+  const moved = useRef<string | null>(null)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [note, setNote] = useState<string | null>(null)
   const [sliceStatus, setSliceStatus] = useState<ExportStatus | null>(null)
@@ -458,6 +468,10 @@ export default function PartView({
   const printSettings = build?.stats?.print_settings ?? []
   const savedHardware = project?.hardware ?? null
   const runId = build?.id ?? null
+  // The shape is new and the checks have not come back. Nothing on the page may judge it yet.
+  const checking = !!build?.checking
+  // The wait a person sees ends when the shape at these values is on the stage.
+  const rebuilding = building && !(checking && changedParams(part?.params ?? [], values, part?.overrides ?? {}).length === 0)
   const printer = project?.printer ?? null
   const copiesPrinter: CopiesPrinter | null = bedOf(project)
     ? {
@@ -544,19 +558,20 @@ export default function PartView({
   const wasBuilding = useRef(false)
   const resizing = useRef(false)
   useEffect(() => {
-    const was = wasBuilding.current
-    wasBuilding.current = building
-    if (!was || building) return
+    if (building) wasBuilding.current = true
+    if (!wasBuilding.current || building || checking) return
+    wasBuilding.current = false
     if (verdict === "fail") {
       cue("error")
       return
     }
     if (verdict !== "pass") return
     cue("ready")
-    // Leave a deliberately composed view alone, especially an exact face view.
-    if (!camera && !resizing.current) setSettleKey((n) => n + 1)
+    // Leave a deliberately composed view alone, especially an exact face view. A size that
+    // moved is compared with where it was, so the view holds still for that too.
+    if (!camera && !resizing.current && !moved.current) setSettleKey((n) => n + 1)
     if (claimFirstBuild()) setPurge(true)
-  }, [building, verdict])
+  }, [building, checking, verdict])
   const hasSlice = Boolean(build?.slice)
 
   // Another part is another question, so the rows go back to answering it themselves.
@@ -639,11 +654,17 @@ export default function PartView({
       const changed = Object.keys({ ...values, ...next }).filter((key) => values[key] !== next[key])
       // Nothing moved, so there is nothing to build or slice.
       if (!partId || changed.length === 0) return
+      moved.current = changed[0]
       // Let typing settle longer than a numeric nudge. A switch is one click.
       const kinds = changed.map((key) => typeof (next[key] ?? values[key]))
       sendParams(partId, next, kinds.includes("string") ? 250 : kinds.includes("number") ? 75 : 0, part.revision_id)
     },
     [part?.id, part?.revision_id, sendParams, values]
+  )
+
+  const onHold = useCallback(
+    (on: boolean) => hold(on, (next) => changedParams(part?.params ?? [], next, part?.overrides ?? {}).length === 0),
+    [hold, part?.params, part?.overrides]
   )
 
   const onApply = useCallback(
@@ -1121,11 +1142,22 @@ export default function PartView({
   // and for a part whose sizes are not its own to change.
   // A run with no box (failed, or still going) keeps the last good model on screen, so
   // its handles stay too: a drag that breaks the build must still be able to drag back.
-  const lastGood = useRef<{ part: string; box: [number, number, number]; values: Params } | null>(null)
+  const lastGood = useRef<{ part: string; revision: string | null; box: [number, number, number]; values: Params } | null>(null)
   const runBox = build?.stats?.bbox as [number, number, number] | undefined
-  if (part && runBox) lastGood.current = { part: part.id, box: runBox, values: part.overrides ?? {} }
+  const shown = useRef(new Map<string, boolean>())
+  if (part && runBox) {
+    const was = lastGood.current
+    const now = { part: part.id, box: runBox, values: part.overrides ?? {} }
+    // What moves where is this source's own answer, so another revision starts over.
+    if (was?.part !== part.id || was.revision !== part.revision_id) shown.current = new Map()
+    else {
+      const said = shows(part.params, was, now)
+      if (said) shown.current.set(...said)
+    }
+    lastGood.current = { ...now, revision: part.revision_id }
+  }
   const matched = lastGood.current?.part === part?.id ? lastGood.current : null
-  const currentBuild = !viewing && !picking && !building && !buildError && !build?.stale && build?.status === "ok"
+  const currentBuild = !viewing && !picking && !rebuilding && !buildError && !build?.stale && build?.status === "ok"
   // The build request can finish before the change bus delivers its matching run.
   const bending = currentBuild && build.stats.bending && part?.params.every(
     (p) => (values[p.name] ?? p.default) === (part.overrides?.[p.name] ?? p.default)
@@ -1141,7 +1173,7 @@ export default function PartView({
   const fix = part?.archived ? undefined : part?.next_steps?.find((step) => step.id === "fix")?.say
   const askForFix = ask && fix ? () => ask(fix) : undefined
   // How the page does each step the engine offers. One it cannot do right now is left out.
-  const nextSteps: OfferedStep[] = !part || viewing || building || onCopies || checkingSizes ? [] : (part.next_steps ?? []).flatMap((step) => {
+  const nextSteps: OfferedStep[] = !part || viewing || building || checking || onCopies || checkingSizes ? [] : (part.next_steps ?? []).flatMap((step) => {
     if (step.say) return [step]
     const at = problems.findIndex((p) => p.where)
     const run = {
@@ -1182,7 +1214,7 @@ export default function PartView({
   if (selection && (!selected || viewing || picking || apart || !draggable.some((p) => p.name === selected.param))) select(null)
 
   const sizes = useMemo<ViewerSize[]>(() => {
-    if (viewing || picking || apart || (!sizesShown && !feature)) return []
+    if (viewing || picking || apart || (sizesHidden && !feature)) return []
     const param = feature && draggable.find((p) => p.name === feature.param)
     const handles = param && feature
       ? [{ param, axis: (["x", "y", "z"] as const)[feature.axis] }]
@@ -1196,8 +1228,10 @@ export default function PartView({
           param={param}
           value={(values[param.name] ?? param.default) as number}
           feature={feature ? ("position" in feature && feature.position ? "position" : "size") : undefined}
-          onDrag={feature ? (held) => select({ scope, feature, held }) : undefined}
-          onRelease={flush}
+          onDrag={(held) => {
+            if (feature) select({ scope, feature, held })
+            onHold(held)
+          }}
           onValue={(v) => {
             const next = { ...values, [param.name]: v }
             if (v === param.default) delete next[param.name]
@@ -1206,7 +1240,36 @@ export default function PartView({
         />
       ),
     }))
-  }, [draggable, matched, feature, scope, sizesShown, viewing, picking, apart, values, onParamsChange, flush])
+  }, [draggable, matched, feature, scope, sizesHidden, viewing, picking, apart, values, onParamsChange, onHold])
+
+  // While a size is held and until its shape lands, the stage draws where it is going.
+  const changing = (holding || rebuilding) && !!glbUrl && !viewing && !picking && !apart
+  const change = useMemo(
+    () =>
+      changing
+        ? sizeChange({
+            params: part?.params ?? [],
+            values,
+            built: matched?.values ?? {},
+            box: matched?.box,
+            stats,
+            handles: sizeHandles(draggable, matched?.values ?? {}, matched?.box),
+            shown: shown.current,
+          })
+        : null,
+    [changing, part?.params, values, matched, stats, draggable]
+  )
+  // The number, when no tag on the part is already showing it. It is in mm when it is known
+  // to move a side or a hole; anything else can be an angle or a count.
+  const heldSize = holding && !viewing ? draggable.find((p) => p.name === moved.current && typeof p.default === "number") : undefined
+  const heldValue = heldSize && (values[heldSize.name] ?? heldSize.default)
+  const heldLabel =
+    heldSize && heldValue !== (part?.overrides?.[heldSize.name] ?? heldSize.default) && !sizes.some((s) => s.key.endsWith(`:${heldSize.name}`))
+      ? `${sentence(heldSize.name)} ${heldValue}${change ? " mm" : ""}`
+      : null
+
+  // The bar that says who is working, or an assembly's parts, has the top of the stage.
+  const underTop = !!designer || (!!onSelectPart && !part?.archived && assemblyOf(part, activeParts).length > 0)
 
   const visibleFindings = useMemo(
     () => !markersHidden ? problems : highlight != null && problems[highlight] ? [problems[highlight]] : [],
@@ -1214,7 +1277,8 @@ export default function PartView({
   )
 
   const heightMm = stats?.size_mm?.[2] ?? null
-  const seconds = buildSeconds(build)
+  // A build brought back from before took no time, so its first one says how long the next may take.
+  const seconds = buildSeconds(build) || Number(build?.stats?.ms ?? 0) / 1000 || null
 
   const headerEl = (
     <FloatingHeader
@@ -1489,6 +1553,7 @@ export default function PartView({
             key={viewing?.id ?? part?.id}
             glbUrl={glbUrl && absolute(glbUrl)}
             sketch={sketch}
+            change={change}
             gridfinity={!!shownBuild?.stats?.gridfinity}
             // A problem picked in the rail still shows its marker while the rest are hidden.
             findings={visibleFindings}
@@ -1525,8 +1590,9 @@ export default function PartView({
             settleKey={settleKey}
             purge={purge}
             onCamera={viewing ? undefined : onCamera}
-            // The model on screen is the one before the change until the new one lands.
-            className={`min-h-0 flex-1 transition-opacity duration-300 ${building ? "opacity-45" : ""}`}
+            // The model on screen is the one before the change until the new one lands. With the
+            // change drawn over it, it already reads as that, and fading would hide both.
+            className={`min-h-0 flex-1 transition-opacity duration-300 ${rebuilding && !change ? "opacity-45" : ""}`}
           />
         ) : (
           <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4">
@@ -1626,7 +1692,7 @@ export default function PartView({
               { label: "Spot labels", checkbox: true, checked: !labelsHidden, keepOpen: true, onSelect: () => setLabelsHidden((v) => !v) },
               { label: "Problem markers", checkbox: true, checked: !markersHidden, keepOpen: true, onSelect: () => setMarkersHidden((v) => !v) },
               { label: "Stand-in objects", checkbox: true, checked: !sceneryHidden, keepOpen: true, onSelect: () => setSceneryHidden((v) => !v) },
-              { label: "Size handles", checkbox: true, checked: sizesShown, keepOpen: true, onSelect: () => setSizesShown((v) => !v) },
+              { label: "Size handles", checkbox: true, checked: !sizesHidden, keepOpen: true, onSelect: () => setSizesHidden((v) => !v) },
               { label: "Hardware", checkbox: true, checked: !hardwareHidden, keepOpen: true, onSelect: () => setHardwareHidden((v) => !v) },
               { label: "Section cut", checkbox: true, checked: section !== null, trailing: <Shortcut keys="S" />, onSelect: toggleSection },
             ]}
@@ -1698,11 +1764,16 @@ export default function PartView({
           />
         ) : null}
         <StageBuilding
-          low={!!designer}
-          open={!viewing && ((building && !!glbUrl) || checkingSizes)}
-          expected={building ? seconds : null}
-          label={checkingSizes ? "Still checking sizes" : undefined}
+          low={underTop}
+          open={!viewing && !heldLabel && ((rebuilding && !!glbUrl) || checking || checkingSizes)}
+          expected={rebuilding ? seconds : null}
+          label={checkingSizes ? "Still checking sizes" : checking && !rebuilding ? "Checking for problems" : undefined}
         />
+        {heldLabel ? (
+          <StageSize low={underTop} hint={change ? undefined : "Let go to see the new shape"}>
+            {heldLabel}
+          </StageSize>
+        ) : null}
         {viewing && part ? (
           <RevisionBanner
             ref={history.banner}
@@ -1729,7 +1800,7 @@ export default function PartView({
 
       {/* Sheet 30: an empty project has no rail; the stage runs to the edge. So does a
        * part with no shape yet, which has nothing to adjust or download. */}
-      {part && !noDesign && !drawing && !history.comparing ? (
+      {part && !noDesign && !drawing && !(checking && !part.params.length) && !history.comparing ? (
         // Hidden, not unmounted, while the part's copies have the plate: the rail's slice
         // row prices the part when it mounts.
         <div hidden={onCopies} className={onCopies ? undefined : "contents"}>
@@ -1793,9 +1864,9 @@ export default function PartView({
                 )}
                 values={values}
                 onChange={onParamsChange}
-                onRelease={flush}
+                onHold={onHold}
                 onApply={onApply}
-                building={building}
+                building={rebuilding}
                 stats={stats}
                 measurements={project?.measurements}
                 nozzle={project?.printer ? Number(project.printer.nozzle) : undefined}
@@ -1954,7 +2025,8 @@ export default function PartView({
                       choice={project?.printer ?? null}
                       ownMaterial={part.material ?? null}
                       folder={project?.folder ?? false}
-                      runId={runId}
+                      // Nothing is priced until the checks are in, and the run then has its stored price.
+                      runId={checking ? null : runId}
                       seed={build?.slice ?? null}
                       onStatus={setSliceStatus}
                       // A choice clears the stored price, and an untouched row follows the

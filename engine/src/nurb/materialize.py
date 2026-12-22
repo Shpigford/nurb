@@ -5,6 +5,7 @@ starts by writing the project out to a scratch directory. It is a snapshot, not 
 a part deleted in the database must not survive on disk as a file that still imports.
 """
 
+import hashlib
 import math
 import os
 import pathlib
@@ -71,6 +72,22 @@ def write_project_files(conn, project_id, root):
         target.write_bytes(row["content"])
         if row["executable"]:
             target.chmod(target.stat().st_mode | 0o111)
+
+
+def digest(conn, project_id):
+    """What `materialize` would write, as one hash, without writing it."""
+    out = hashlib.sha256()
+
+    def say(*values):
+        out.update(repr(values).encode())
+
+    for row in db.parts_of(conn, project_id):
+        say(row["kind"], row["name"], row["source"], row["card_md"])
+    for row in db.project_files_of(conn, project_id):
+        say(row["path"], row["executable"], hashlib.sha256(row["content"]).digest())
+    project = db.get_project(conn, project_id)
+    say(measurements_toml(db.measurements_of(conn, project_id)), project and project["printer_toml"])
+    return out.hexdigest()
 
 
 def materialize(conn, project_id, into=None, revision_id=None):

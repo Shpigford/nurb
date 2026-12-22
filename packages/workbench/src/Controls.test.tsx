@@ -104,6 +104,26 @@ describe("sliders", { timeout: 15000 }, () => {
     expect(sent("/params")[0].body).toEqual({ values: { ribs: 6, wall: 3 }, expected_revision_id: "r1" })
   })
 
+  it("builds nothing while a size is held, and nothing at all when it goes back", async () => {
+    state = withPart({ params: [{ name: "ribs", kind: "int", default: 2, max: 8 }] })
+    install({ "POST /api/parts/part-lid/params": () => ({ build: base.build }) })
+    render(<App />)
+    const ribs = await screen.findByLabelText("ribs")
+    await act(async () => {})
+    vi.useFakeTimers()
+    fireEvent.pointerDown(ribs)
+    fireEvent.change(ribs, { target: { value: "5" } })
+    act(() => void vi.advanceTimersByTime(3000))
+    expect(sent("/params")).toHaveLength(0)
+    expect(screen.getByText("Ribs 5")).toBeInTheDocument()
+    expect(screen.getByText("Let go to see the new shape")).toBeInTheDocument()
+    fireEvent.change(ribs, { target: { value: "2" } })
+    fireEvent.pointerUp(document.body) // let go outside the panel
+    act(() => void vi.advanceTimersByTime(3000))
+    expect(sent("/params")).toHaveLength(0)
+    expect(screen.queryByText(/^Ribs/)).toBeNull()
+  })
+
   it("flushes on release and keeps just the latest drag behind a slow build", async () => {
     state = withPart({ params: [{ name: "ribs", kind: "int", default: 2, max: 8 }] })
     let finish!: () => void
@@ -117,6 +137,7 @@ describe("sliders", { timeout: 15000 }, () => {
     await act(async () => {})
     vi.useFakeTimers()
     for (const value of ["3", "4", "5"]) {
+      fireEvent.pointerDown(ribs)
       fireEvent.change(ribs, { target: { value } })
       fireEvent.pointerUp(ribs)
       expect(sent("/params")).toHaveLength(1)
@@ -979,7 +1000,7 @@ it("reveals the grouped control and links both inputs to the current holes witho
   expect(sent("/params")).toHaveLength(0)
 })
 
-it("hides the size handles by default but still opens a clicked hole's tag", async () => {
+it("shows the size handles until they are turned off, and a clicked hole's tag either way", async () => {
   state = withPart({
     params: [{ name: "width", kind: "float", default: 80 }, { name: "bore", kind: "float", default: 6 }],
     build: { ...base.build!, stats: { bbox: [80, 40, 10], hole_controls: [
@@ -989,6 +1010,9 @@ it("hides the size handles by default but still opens a clicked hole's tag", asy
   install()
   render(<App />)
   const viewer = await screen.findByTestId("viewer")
+  expect(screen.getByLabelText("width in mm")).toBeInTheDocument()
+  await userEvent.click(screen.getByRole("button", { name: /View/ }))
+  await userEvent.click(screen.getByRole("menuitemcheckbox", { name: "Size handles" }))
   expect(screen.queryByLabelText("width in mm")).toBeNull()
   fireEvent.click(viewer)
   expect(screen.getByLabelText("bore in mm")).toBeInTheDocument()

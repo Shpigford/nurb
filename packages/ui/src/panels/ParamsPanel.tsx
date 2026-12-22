@@ -62,7 +62,8 @@ export interface ParamsPanelProps {
   /** Session values keyed by parameter name; anything missing reads its default. */
   values: Params
   onChange: (values: Params) => void
-  onRelease?: () => void
+  /** A slider or a number is held, and then let go wherever the pointer ends up. */
+  onHold?: (held: boolean) => void
   /** The edited values only, keyed by name. An untouched panel never gets here. */
   onApply: (values: Params) => void
   /** A rebuild is in flight for these values. */
@@ -912,7 +913,7 @@ export default function ParamsPanel({
   nozzle,
   values,
   onChange,
-  onRelease,
+  onHold,
   onApply,
   building,
   stats,
@@ -925,6 +926,9 @@ export default function ParamsPanel({
   onSaveVariant,
   fonts,
 }: ParamsPanelProps) {
+  // Read as the hold ends, because the part can be another build by then.
+  const latestHold = useRef(onHold)
+  latestHold.current = onHold
   const rows = useMemo(() => params.filter(adjustable), [params])
   const pinned = useMemo(() => params.filter((p) => !adjustable(p)), [params])
   // The part's own groups, when it declares any; otherwise every row leads, as before.
@@ -1048,8 +1052,19 @@ export default function ParamsPanel({
       ) : null}
       <div
         className={clsx("flex flex-1 flex-col overflow-y-auto pb-3", onSuggestColors ? "min-h-36" : "min-h-20")}
-        onPointerUp={(event) => {
-          if (event.target instanceof HTMLInputElement && event.target.type === "range") onRelease?.()
+        onPointerDown={(event) => {
+          const input = event.target
+          if (!onHold || event.button || !(input instanceof HTMLInputElement)) return
+          // The number beside a slider drags too.
+          if (input.type !== "range" && !["numeric", "decimal"].includes(input.inputMode)) return
+          onHold(true)
+          // On the window, because a drag can end outside the panel or with the app behind another.
+          const ends = ["pointerup", "pointercancel", "blur"] as const
+          const letGo = () => {
+            for (const end of ends) window.removeEventListener(end, letGo)
+            latestHold.current?.(false)
+          }
+          for (const end of ends) window.addEventListener(end, letGo)
         }}
       >
         {pinned.length > 0 ? (

@@ -15,6 +15,19 @@ export function StageBuilding({ open, expected, label = "Rebuilding", low = fals
   return <AnimatePresence>{open ? <Pill key="building" expected={expected ?? null} label={label} low={low} /> : null}</AnimatePresence>
 }
 
+/** The size being dragged, where the stage says it is rebuilding a moment later. `hint` says what happens next, for a size the stage cannot draw. */
+export function StageSize({ children, hint, low = false }: { children: string; hint?: string; low?: boolean }) {
+  return (
+    <div
+      role="status"
+      className={`panel chrome pointer-events-none absolute ${low ? "top-19" : "top-4"} left-1/2 z-10 flex h-8 max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-2.5 rounded-full px-3.5 text-[13px] leading-[18px] whitespace-nowrap`}
+    >
+      <span className="font-semibold text-ink tabular-nums">{children}</span>
+      {hint ? <span className="truncate text-muted">{hint}</span> : null}
+    </div>
+  )
+}
+
 function Pill({ expected, label, low }: { expected: number | null; label: string; low: boolean }) {
   const reduced = useReducedMotion()
   const [started] = useState(() => performance.now())
@@ -34,10 +47,11 @@ function Pill({ expected, label, low }: { expected: number | null; label: string
     <motion.div
       role="status"
       initial={{ opacity: 0, y: reduced ? 0 : -6 }}
-      animate={{ opacity: 1, y: 0 }}
+      // A rebuild that takes a blink is over before there is anything to say about it.
+      animate={{ opacity: 1, y: 0, transition: { duration: duration.settle, ease: OUT, delay: 0.15 } }}
       exit={{ opacity: 0, y: reduced ? 0 : -6 }}
       transition={{ duration: duration.settle, ease: OUT }}
-      className={`panel chrome pointer-events-none absolute ${low ? "top-17" : "top-4"} left-1/2 z-10 flex h-8 -translate-x-1/2 items-center gap-2.5 overflow-hidden rounded-full pr-3.5 pl-3`}
+      className={`panel chrome pointer-events-none absolute ${low ? "top-19" : "top-4"} left-1/2 z-10 flex h-8 -translate-x-1/2 items-center gap-2.5 overflow-hidden rounded-full pr-3.5 pl-3`}
     >
       <span
         aria-hidden
