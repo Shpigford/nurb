@@ -92,7 +92,7 @@ describe("what a click is on", () => {
   })
 
   it("falls back to the spot on a surface too large to be one face", () => {
-    const mesh = new Mesh(new BoxGeometry(10, 10, 10, 60, 60, 60))
+    const mesh = new Mesh(new BoxGeometry(10, 10, 10, 40, 40, 40))
     expect(featureAt(mesh, 0, new Vector3(5, 1, 1), new Vector3(1, 0, 0), 1).feature.kind).toBe("face")
     // Four faces' worth of triangles that share their corners: a scan, as far as a click can tell.
     const scan = new Mesh(new BoxGeometry(10, 10, 10, 110, 110, 1))

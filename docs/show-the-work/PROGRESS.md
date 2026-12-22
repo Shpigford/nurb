@@ -422,8 +422,10 @@ The trial scripts are not in the repo.
 | Page's gap against the kernel's own distance | 120 random pairs of faces on three parts, 0.0023 mm off at worst |
 | Gearbox, second quick drag | waits 0.03 s, was 4.76 s |
 
-- In the app, on scratch data: [swinging](screenshots/phase-7-swing.jpg), [a picked cradle](screenshots/phase-7-pick.jpg), [cut, swung and measured at 1200 x 640 in dark](screenshots/phase-7-section-dark.jpg), [a real ChatGPT turn](screenshots/phase-7-turn.jpg). In a browser on the same build, with a real mouse: [the blocked hatch and pieces pulled apart](screenshots/phase-7-marks.jpg).
+- In the app, on scratch data: [swinging](screenshots/phase-7-swing.jpg), [a picked cradle, with the real ChatGPT turn above it](screenshots/phase-7-pick.jpg), [cut, swung and measured at 1200 x 640 in dark](screenshots/phase-7-section-dark.jpg), [a blocked hatch, pieces pulled apart, a hole and the latch](screenshots/phase-7-marks.jpg). The app was driven by scripted pointer events. The same drags were made with a real mouse in a browser.
 - The turn was "Make these 0.5 mm wider" with a cradle picked. The answer began "I’ll widen all 16 grooves by 0.5 mm", and it did.
+- Turning the lid at full speed holds 60 frames a second: 17.3 ms at the 95th percentile.
+- A second agent with no context reviewed the code and found five faults, all fixed with tests: a snap built or left buried in its mate passed, a new size could cancel a share or a download, a late cancel could hit the newest size, a latch measured deeper when the hinge ran at an angle, and one open shape in an assembly cost it every check.
 - Pulled apart, the drawer set still says 34 x 44 x 20 mm.
 
 #### Design
@@ -444,6 +446,8 @@ The trial scripts are not in the repo.
 - A print-in-place part built before this phase shows no motion until it is built again. Any size change does that.
 - A living hinge bends and does not turn, so it has no motion. It still offers "Test the hinge".
 - The swing is checked between the printed bodies. What the part is shown with, such as the batteries, is not in it.
+- A body no hinge holds, such as a captive peg, is left out of the swing, and the build says so.
+- Lettering added to the result of `print_in_place` drops the motion. Added to a body first, it does not.
 - In an assembly a click opens the piece menu, so its features are picked on the part's own page.
 
 #### Blockers

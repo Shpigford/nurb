@@ -130,7 +130,7 @@ export function MotionControls({ playback }: { playback: Playback }) {
         title={clear ? `Checked at ${positions.length} positions. A jam can fall between them.${track.loose ? " Loose pieces inside were left out." : ""}`
           : state === "catch" ? `The pieces overlap by up to ${mark?.depth ?? "a little"} mm here and are clear again after. A snap latch does this on purpose. Anything else will catch. How hard it has to be pushed is not worked out.`
           : undefined}
-        className="text-label flex w-36 min-w-0 items-center gap-[7px] font-normal text-ink-soft"
+        className="text-label flex w-40 min-w-0 items-center gap-[7px] font-normal text-ink-soft"
       >
         <Icon name={jam ? "xmark" : clear || resting ? "check" : "warning"} className={jam ? "text-fail" : clear || resting ? "text-pass" : "text-warn"} />
         <span className="truncate">{status}</span>
