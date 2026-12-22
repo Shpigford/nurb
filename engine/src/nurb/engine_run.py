@@ -5,6 +5,7 @@ sequence `nurb dev` runs, and write what came back into build_runs.
 """
 
 import atexit
+import collections
 import contextlib
 import faulthandler
 import functools
@@ -1879,6 +1880,8 @@ def run_build(
     with _INFLIGHT_LOCK:
         gate = _INFLIGHT.setdefault(key, _Inflight())
         gate.waiters += 1
+        if overrides:
+            _AT_OWN_SIZES[revision_id] += 1
     try:
         with _taken(gate.lock):
             if gate.run_id is not None and gate.overrides == (overrides or {}):
@@ -1893,8 +1896,19 @@ def run_build(
     finally:
         with _INFLIGHT_LOCK:
             gate.waiters -= 1
+            if overrides:
+                _AT_OWN_SIZES[revision_id] -= 1
             if gate.waiters == 0:
                 _INFLIGHT.pop(key, None)
+
+
+# Revisions being built at sizes the person is trying. A build at the saved sizes finishing
+# after one of these would take those sizes off their page.
+_AT_OWN_SIZES = collections.Counter()
+
+
+def at_own_sizes(revision_id):
+    return _AT_OWN_SIZES[revision_id] > 0
 
 
 class _Inflight:

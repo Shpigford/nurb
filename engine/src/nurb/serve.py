@@ -2604,7 +2604,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         here first, at these sizes and at others. `refused` says why it was not saved."""
         sent = await body_of(request)
         size, stay = sent.get("size"), sent.get("stay") or {}
-        if type(size) not in (int, float) or not 0 < size < 1000 or not isinstance(stay, dict):
+        if type(size) not in (int, float) or not 0 < size < 1e6 or not isinstance(stay, dict):
             raise _Refused(400, "size takes a number of mm above zero")
 
         def work(conn):
@@ -2632,8 +2632,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
             if part is None or part["current_revision_id"] != revision_id:
                 return moved
             where = done["where"]
-            said = f"a {size:g} mm hole on {where}" if made["kind"] == "hole" else f"an edge rounded at {size:g} mm, {'between' if ' and ' in where else 'on'} {where}"
-            note = f"Added by hand: {said}"
+            hole = made["kind"] == "hole"
+            note = f"{size:g} mm hole by hand" if hole else f"{size:g} mm rounded edge by hand"
             saved = db.add_revision(conn, part_id, done["source"], card_md=part["card_md"], note=note)
             if late:
                 trials.unfinished(conn, [part_id])
@@ -2645,11 +2645,16 @@ def _routes(conn, lock, server, token, pid, lent=None):
             build = _part_build(conn, part["project_id"], part, run)
             # Clicked in an assembly, the part has to be named: the chat is about all of them.
             whose = "" if part_id == request.path_params["part_id"] else f" of the {part['name'].replace('_', ' ')}"
-            did = f"You added {said}{whose}." if made["kind"] == "hole" else f"You rounded an edge{whose} at {size:g} mm, {'between' if ' and ' in where else 'on'} {where}."
+            an = "an" if re.match(r"8|1[18](\D|$)", f"{size:g}") else "a"
+            did = f"You added {an} {size:g} mm hole on {where}{whose}." if hole else f"You rounded an edge{whose} at {size:g} mm, {'between' if ' and ' in where else 'on'} {where}."
             db.add_message(conn, part["project_id"], "event", did, {
                 "tool": "hand_edit", "summary": f"{part['name']} built: {run['status']}, {len(build['findings'])} findings",
                 "run_id": run_id, "part_name": part["name"],
             }, part=part["name"])
+            # The one on the page is built again by the page, at the position it shows.
+            asked = request.path_params["part_id"]
+            engine_run.want_rebuild([p["id"] for p in db.parts_of(conn, part["project_id"])
+                                     if part["name"] in placed.get(p["name"], []) and p["id"] != asked and not p["archived"]], part["project_id"])
             return {"part_id": part_id, "revision_id": saved, "before": revision_id, "param": done["param"],
                     "problems": done["problems"], "later": done["later"]}
 
@@ -4603,6 +4608,8 @@ def build_unbuilt(wake, stop):
                 if next_part:
                     part_id, revision_id = next_part
                     tried.add(revision_id)
+                    if engine_run.at_own_sizes(revision_id):
+                        continue
                 else:
                     part_id = engine_run.take_rebuild()
                     if part_id is None and (owed := next_unfinished(conn, tried)):

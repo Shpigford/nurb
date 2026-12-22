@@ -1,6 +1,7 @@
 """Changes made by hand on a part: a rounded edge, a hole, and what keeps them there."""
 
 import json
+import re
 import threading
 
 import pytest
@@ -110,12 +111,12 @@ def test_two_changes_stack_and_the_second_keeps_the_first(root):
     ("round", (0, -25, 0), (0, -1, 0), "print bed"),
     ("round", (0, 19, 6), (0, 0, 1), "inside corner"),
     ("hole", (0, 22, 40), (0, 0, 1), None),
-    ("hole", (0, 24.6, 40), (0, 0, 1), "no room"),
+    ("hole", (0, 24.6, 40), (0, 0, 1), "does not fit|no room"),
     ("hole", (0, 0, 60), (0, 0, 1), "flat face"),
 ])
 def test_says_no_where_it_would_not_work(root, kind, at, normal, why):
     out = add(root, "bracket", BRACKET, kind, at, normal)
-    assert why in out if why else isinstance(out, dict)
+    assert re.search(why, out) if why else isinstance(out, dict)
 
 
 def test_says_no_to_a_size_that_does_not_fit_and_names_one_that_does(root):
@@ -236,8 +237,8 @@ def by_hand(client, part, size=4.0, values=None, **click):
 def test_save_history_and_undo(conn, client):
     project, part = saved(conn)
     out = by_hand(client, part, values={"width": 90.0}, at=[30, -20, 6])
-    assert out["problems"] == [] and current(conn, part)["note"] == "Added by hand: a 4 mm hole on the top"
-    assert db.list_revisions(conn, part)[0]["change"] == "Added by hand: a 4 mm hole on the top"
+    assert out["problems"] == [] and current(conn, part)["note"] == "4 mm hole by hand"
+    assert db.list_revisions(conn, part)[0]["change"] == "4 mm hole by hand"
     run = db.latest_run(conn, part)
     # The sizes on the page stay as they were, saved or not.
     assert json.loads(run["overrides"]) == {"width": 90.0} and "width=80.0" in current(conn, part)["source"]
@@ -285,12 +286,44 @@ def test_nothing_is_saved_when_it_can_not_be_or_the_part_moved_on(conn, client):
 
 
 def test_a_new_problem_is_saved_and_said(conn, client):
-    # The post stands on the one spot the hole takes away.
-    source = "from nurb import *\n\n\n@part\ndef post(size=30.0):\n    return Box(size, size, 3) + Pos(0, 0, 11.5) * Box(4, 4, 20)\n"
-    _, part = saved(conn, "post", source)
-    out = by_hand(client, part, size=8.0, at=[0, 0, -1.5], normal=[0, 0, -1])
-    if "refused" not in out:
-        assert out["problems"], out
+    # A bar on a hollow leg and a post. The hole takes away what the leg stands on.
+    source = """from nurb import *
+
+
+@part
+def grip(width=60.0, depth=30.0, base=3.0, tall=20.0):
+    plate = Pos(0, 0, base / 2) * Box(width, depth, base)
+    leg = Pos(-10, 0, base + tall / 2) * (Box(12, 12, tall) - Box(4, 4, tall))
+    post = Pos(12, 0, base + tall / 2) * Box(8, 8, tall)
+    bar = Pos(0, 0, base + tall + 3) * Box(32, 8, 6)
+    return plate + leg + post + bar
+"""
+    _, part = saved(conn, "grip", source)
+    out = by_hand(client, part, size=18.0, at=[-10, 0, 0], normal=[0, 0, -1])
+    assert out["problems"] and "added_hole" in current(conn, part)["source"]
+
+
+def test_sizes_being_tried_outlive_the_background_builder(conn, client):
+    _, part = saved(conn)
+    seen = []
+    real = engine_run._build_and_record
+
+    def slow(conn, row, overrides, *rest, **more):
+        seen.append(engine_run.at_own_sizes(row["current_revision_id"]))
+        return real(conn, row, overrides, *rest, **more)
+
+    engine_run._build_and_record = slow
+    try:
+        by_hand(client, part, values={"width": 90.0})
+    finally:
+        engine_run._build_and_record = real
+    assert seen == [True] and not engine_run.at_own_sizes(current(conn, part)["id"])
+
+
+def test_a_size_far_too_large_still_names_one_that_fits(conn, client):
+    _, part = saved(conn)
+    out = by_hand(client, part, size=4000.0, kind="round", at=[0, -25, 6])
+    assert out["size"] is True and re.search(r"5(\.5)? mm fits", out["refused"])
 
 
 def test_a_change_on_an_assembly_goes_into_the_clicked_part(conn, client):
@@ -401,7 +434,7 @@ def test_a_failed_edit_says_so_in_its_own_words(conn, client):
     _, part = saved(conn)
     by_hand(client, part)
     answer = client.post(f"/api/parts/{part}/params", json={"values": {"added_hole": 60.0}}).json()
-    assert "Added hole: a 60 mm hole does not fit" in json.dumps(answer)
+    assert "Added hole: a hole of 60 mm does not fit" in json.dumps(answer)
 
 
 def test_an_assembly_hears_of_a_change_to_one_of_its_pieces(conn, client):

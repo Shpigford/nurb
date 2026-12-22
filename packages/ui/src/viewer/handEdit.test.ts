@@ -64,6 +64,30 @@ it("finds the other side of an edge on a mesh of another color", () => {
   expect(handSpot([top], top, 0, new Vector3(20, 0.2, 4), UP, 1)?.spot.kind).toBe("hole")
 })
 
+it("does not take the edge where a rounded one runs into its neighbor for a corner", () => {
+  // A quarter round of 5 mm drawn with four flat pieces, 22.5 degrees each, between a top and a front.
+  const at: number[] = []
+  const index: number[] = []
+  const strip = (points: [number, number][]) => {
+    const n = at.length / 3
+    for (const [y, z] of points) at.push(0, y, z, 40, y, z)
+    for (let i = 0; i < points.length - 1; i++) index.push(n + i * 2, n + i * 2 + 1, n + i * 2 + 3, n + i * 2, n + i * 2 + 3, n + i * 2 + 2)
+  }
+  const arc = Array.from({ length: 5 }, (_, i): [number, number] => [5 - 5 * Math.cos((i * Math.PI) / 8), 5 + 5 * Math.sin((i * Math.PI) / 8)])
+  strip([[0, 0], [0, 5]])
+  strip(arc)
+  strip([[5, 10], [30, 10]])
+  const geometry = new BufferGeometry()
+  geometry.setAttribute("position", new Float32BufferAttribute(at, 3))
+  geometry.setIndex(index)
+  const mesh = new Mesh(geometry)
+  const top = index.length / 3 - 2
+  const [a, b, c] = [0, 1, 2].map((k) => new Vector3().fromArray(at, index[top * 3 + k] * 3))
+  const up = b.sub(a).cross(c.sub(a)).normalize()
+  expect(up.z).toBeCloseTo(1)
+  expect(handSpot([mesh], mesh, top, new Vector3(20, 5.3, 10), up, 1)?.spot.kind).toBe("hole")
+})
+
 it("stands the plug square to the face", () => {
   const { rotate, size } = plug([1, 2, 3], [1, 0, 0], 5)
   expect(size.slice(0, 2)).toEqual([5, 5])

@@ -137,6 +137,17 @@ export function useHandEdit({ partId, values, revisions, onResize, onSaved }: {
 const row =
   "text-label flex h-8 items-center gap-2.5 rounded-[5px] px-3 text-left whitespace-nowrap text-ink transition-colors hover:bg-raised focus-visible:bg-raised focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
 
+/** A typed size: "2.5", "2,5" or "2.5 mm". NaN for anything else. */
+const sizeIn = (text: string) => (text.trim() ? Number(text.replace(",", ".").replace(/\s*mm\s*$/i, "")) : NaN)
+
+/** "the number of brackets", or the setting's own name where that already says it counts. */
+const counted = (param: string) => {
+  const name = words(countName(param)).toLowerCase()
+  return /count|number/.test(name) ? `the ${name}` : `the number of ${name}`
+}
+
+const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
+
 /** A number and its unit stay on one line. */
 const whole = (text: string) => text.replace(/(\d) mm\b/g, "$1\u00a0mm")
 
@@ -184,10 +195,15 @@ export function HandCard({ edit, copies, onSize, onFollow, onSave, onUndo, onClo
   const { kind } = edit.click.spot
   const [text, setText] = useState(String(edit.step === "asked" ? edit.size : ""))
   const typed = useRef(false)
+  const box = useRef<HTMLInputElement>(null)
   const size = edit.step === "asked" ? edit.size : undefined
   // The first size is worked out while the card is open, and never replaces one being typed.
   useEffect(() => {
-    if (!typed.current && size !== undefined) setText(String(size))
+    if (typed.current || size === undefined) return
+    setText(String(size))
+    // Still selected, so typing replaces it.
+    const frame = requestAnimationFrame(() => document.activeElement === box.current && box.current?.select())
+    return () => cancelAnimationFrame(frame)
   }, [size])
 
   if (edit.step === "refused") {
@@ -208,7 +224,8 @@ export function HandCard({ edit, copies, onSize, onFollow, onSave, onUndo, onClo
   }
 
   if ("saved" in edit) {
-    const { problems, later } = edit.saved
+    const { later } = edit.saved
+    const problems = [...new Set(edit.saved.problems)]
     const bad = problems.length > 0
     return (
       <div role="status">
@@ -225,7 +242,8 @@ export function HandCard({ edit, copies, onSize, onFollow, onSave, onUndo, onClo
         {bad ? (
           <div className="flex flex-col gap-1 bg-fail-wash px-3.5 pt-2.5 pb-3 text-[13px] leading-[19px]">
             <span className="text-label font-semibold text-fail">{problems.length === 1 ? "This caused a new problem" : `This caused ${problems.length} new problems`}</span>
-            {[...new Set(problems)].slice(0, 3).map((problem) => <span key={problem} className="text-ink">{whole(problem)}</span>)}
+            {problems.slice(0, 3).map((problem) => <span key={problem} className="text-ink">{capital(whole(problem))}</span>)}
+            {problems.length > 3 ? <span className="text-ink-soft">and {problems.length - 3} more</span> : null}
           </div>
         ) : later.length ? (
           <p className="border-t border-line-soft px-3.5 pt-2.5 pb-3 text-[13px] leading-[19px] text-ink-soft">
@@ -238,8 +256,8 @@ export function HandCard({ edit, copies, onSize, onFollow, onSave, onUndo, onClo
 
   const { plan, stay, tooBig, was } = edit
   const saving = edit.step === "saving"
-  const number = Number(text)
-  const good = text.trim() !== "" && Number.isFinite(number) && number > 0
+  const number = sizeIn(text)
+  const good = Number.isFinite(number) && number > 0
   const ready = !!plan && good && plan.asks.every((ask) => stay[ask.param]) && !saving && !tooBig && number !== was
   return (
     <form
@@ -258,6 +276,7 @@ export function HandCard({ edit, copies, onSize, onFollow, onSave, onUndo, onClo
         <span className="text-label flex-1 font-normal text-ink-soft">{kind === "round" ? "Radius" : "Diameter"}</span>
         <span className="flex h-6 w-[76px] items-center gap-1 rounded-[4px] border border-line px-[7px] focus-within:border-accent">
           <input
+            ref={box}
             autoFocus
             inputMode="decimal"
             value={text}
@@ -266,8 +285,8 @@ export function HandCard({ edit, copies, onSize, onFollow, onSave, onUndo, onClo
             onChange={(e) => {
               typed.current = true
               setText(e.target.value)
-              const next = Number(e.target.value)
-              if (e.target.value.trim() !== "" && Number.isFinite(next) && next > 0) onSize(next)
+              const next = sizeIn(e.target.value)
+              if (Number.isFinite(next) && next > 0) onSize(next)
             }}
             className="mono-value min-w-0 flex-1 border-0 bg-transparent p-0 text-right text-ink outline-none"
           />
@@ -289,7 +308,7 @@ export function HandCard({ edit, copies, onSize, onFollow, onSave, onUndo, onClo
       ) : null}
       {plan?.asks.map((ask) => (
         <fieldset key={ask.param} disabled={saving} className="flex flex-col px-3.5 pb-3">
-          <legend className="pb-1.5 text-[13px] leading-[19px] text-ink">If the number of {words(countName(ask.param)).toLowerCase()} changes, keep it on the one that is</legend>
+          <legend className="pb-1.5 text-[13px] leading-[19px] text-ink">If {counted(ask.param)} changes, keep it on the one that is</legend>
           {ask.options.map((option) => (
             <label key={option.id} className="text-label flex h-7 cursor-pointer items-center gap-2 font-normal text-ink">
               <input type="radio" name={`follow-${ask.param}`} checked={stay[ask.param] === option.id} onChange={() => onFollow(ask.param, option.id)} className="size-3.5 shrink-0 appearance-none rounded-full border border-panel-edge bg-ground checked:border-[4px] checked:border-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent" />

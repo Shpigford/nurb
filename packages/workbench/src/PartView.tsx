@@ -1840,7 +1840,8 @@ export default function PartView({
             playback={stagePlayback}
             trail={show ? !!show.motion : tool === "move"}
             anchors={show ? shownAnchors : [...shownAnchors, ...handMenu]}
-            sizes={previewing || show ? [] : sizes}
+            // Nothing on the part takes a size while there is something to do by hand beside it.
+            sizes={previewing || show || placing || handMenu.length ? [] : sizes}
             scenery={!sceneryHidden}
             hardware={!hardwareHidden}
             bed={bedOf(project) ?? (glbUrl || sketch ? null : [200, 200])}

@@ -167,10 +167,23 @@ it("never swaps a typed size for the one it worked out", async () => {
   await waitFor(() => expect(sent.at(-1)!.body).toMatchObject({ size: 4 }))
 })
 
+it("reads a size with a comma or its unit, and counts one problem once", async () => {
+  show()
+  click(hole)
+  press("Add a hole here")
+  await waitFor(() => expect(screen.getByRole("button", { name: "Add hole" })).toBeEnabled())
+  answers["/hand"] = { part_id: "part-1", revision_id: "rev-2", before: "rev-1", param: "added_hole", problems: ["thin wall", "thin wall", "floating"], later: [] }
+  fireEvent.change(screen.getByLabelText(/Diameter/), { target: { value: "2,5 mm" } })
+  press("Add hole")
+  await screen.findByText("This caused 2 new problems")
+  expect(screen.getByText("Thin wall")).toBeInTheDocument()
+  expect(sent.at(-1)!.body).toMatchObject({ size: 2.5 })
+})
+
 it("lets the engine stop when the card is closed early", async () => {
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     if (init?.method === "POST") sent.push({ url: String(url), body: JSON.parse(String(init.body)) })
-    return String(url).endsWith("hand/plan") ? new Promise<Response>(() => {}) : new Response("{}", { status: 200 })
+    return String(url).endsWith("hand/plan") ? new Promise<Response>(() => {}) : new Response("{}", { status: 404 })
   })
   show()
   click(hole)

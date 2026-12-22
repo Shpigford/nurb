@@ -1,5 +1,5 @@
 import { Quaternion, Euler, Vector3, type Mesh } from "three"
-import { borderOf, corners, facesOf, featureAt, nearestOn, type Found } from "./measure"
+import { borderOf, corners, facesOf, featureAt, nearestOn, roundAt, type Found } from "./measure"
 import type { SketchShape } from "./sketch"
 
 type P = [number, number, number]
@@ -19,11 +19,30 @@ export interface HandSpot {
 
 /** Two faces that meet flatter than this have no corner to round, in degrees. */
 const CORNER = 20
+/** The same where one of them is curved in a way only its flat pieces tell. */
+const UNSURE = 40
 /** From the middle of the least hole to the nearest edge of its face, in mm. */
 const ROOM = 1.8
 const TRIED = 60
 
 const arr = (p: Vector3): P => [p.x, p.y, p.z]
+
+/** Which way a face points at a spot on it. A round one is drawn with flat pieces, and the edge where
+ * it runs smoothly into its neighbor would look like a corner by those. */
+function facing(mesh: Mesh, triangle: number, flat: Vector3, at: Vector3): { normal: Vector3; sure: boolean } {
+  const all = facesOf(mesh.geometry)
+  if (!all) return { normal: flat, sure: false }
+  const id = all.of[triangle]
+  const round = roundAt(mesh.geometry, all, id)
+  if (round) {
+    const out = at.clone().sub(round.foot)
+    out.addScaledVector(round.axis, -out.dot(round.axis)).normalize()
+    return { normal: round.hollow ? out.negate() : out, sure: true }
+  }
+  const shape = corners(mesh.geometry, all.faces[id].slice(0, 200))
+  for (let i = 0; i < shape.length; i += 3) if (Math.abs(new Vector3().fromArray(shape, i).sub(at).dot(flat)) > 0.005) return { normal: flat, sure: false }
+  return { normal: flat, sure: true }
+}
 
 /** Whether the side a to b is a corner that sticks out: the face on its other side falls away from this one. */
 function outside(meshes: Mesh[], mesh: Mesh, triangle: number, normal: Vector3, a: Vector3, b: Vector3): boolean {
@@ -41,9 +60,11 @@ function outside(meshes: Mesh[], mesh: Mesh, triangle: number, normal: Vector3, 
       p.forEach((v, k) => v.fromBufferAttribute(at, index.getX(t * 3 + k)))
       const free = p.filter((v) => !near(v, a) && !near(v, b))
       if (free.length !== 1) continue
-      const facing = p[1].clone().sub(p[0]).cross(p[2].clone().sub(p[0])).normalize()
-      const turn = (Math.acos(Math.max(-1, Math.min(1, facing.dot(normal)))) * 180) / Math.PI
-      return turn >= CORNER && free[0].clone().sub(a).normalize().dot(normal) < -1e-3
+      const middle = a.clone().add(b).multiplyScalar(0.5)
+      const here = facing(mesh, triangle, normal, middle)
+      const there = facing(other, t, p[1].clone().sub(p[0]).cross(p[2].clone().sub(p[0])).normalize(), middle)
+      const turn = (Math.acos(Math.max(-1, Math.min(1, here.normal.dot(there.normal)))) * 180) / Math.PI
+      return turn >= (here.sure && there.sure ? CORNER : UNSURE) && free[0].clone().sub(a).normalize().dot(normal) < -1e-3
     }
   }
   return false

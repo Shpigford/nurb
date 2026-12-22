@@ -265,7 +265,7 @@ def drill(solid, face, at, diameter, name):
     n = face.normal_at()
     around = ring(face, at, diameter / 2 + 0.05)
     if any(face.distance_to(p) > 1e-3 for p in around):
-        raise Lost(f"{said(name)}: a {diameter:g} mm hole does not fit on this face. Make it smaller, or give it more room.")
+        raise Lost(f"{said(name)}: a hole of {diameter:g} mm does not fit on this face. Make it smaller, or give it more room.")
     # Through the first wall: the furthest first way out, from the middle and the rim.
     depth = max(ways_out(solid, at, [at, *around[::4]], -n))
     if not depth:

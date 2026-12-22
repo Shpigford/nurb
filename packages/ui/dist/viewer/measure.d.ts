@@ -67,6 +67,7 @@ interface Round {
     /** The widest step between two corners of it, in degrees. */
     step: number;
 }
+export declare function roundAt(geometry: BufferGeometry, all: Faces, id: number): Round | null;
 type Line = [Vector3, Vector3];
 /** The edges round these triangles. A full cylinder is drawn cut open along a line that is not an edge, so a
  * side both ends of which turn up twice is left out. */

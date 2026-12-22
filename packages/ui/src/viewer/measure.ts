@@ -194,7 +194,7 @@ function roundOf(shape: Float32Array): Round | null {
   return { axis, foot, radius: found.r, hollow: normals[0].dot(out) < 0, lo, hi, turn: whole ? 360 : 360 - steps[0], step: whole ? steps[0] : steps[1] }
 }
 
-function roundAt(geometry: BufferGeometry, all: Faces, id: number): Round | null {
+export function roundAt(geometry: BufferGeometry, all: Faces, id: number): Round | null {
   if (!all.round.has(id)) all.round.set(id, all.faces[id].length > MOST ? null : roundOf(corners(geometry, all.faces[id])))
   return all.round.get(id)!
 }

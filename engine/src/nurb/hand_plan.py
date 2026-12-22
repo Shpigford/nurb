@@ -440,7 +440,7 @@ def _refusal(kind, why, size, best):
         return "The wall behind this spot is not the same all over, so a hole here would cut into what is behind it. Another spot may work."
     if kind == "round":
         return f"This edge won't round at {size:g} mm." + (f" {best:g} mm fits." if best else " There is no room for it, or the corners at its ends don't allow it.")
-    return f"There is no room for a {size:g} mm hole here." + (f" {best:g} mm fits." if best else "")
+    return f"A hole of {size:g} mm does not fit here." + (f" {best:g} mm fits." if best else "")
 
 
 def _best(spot, kind, size):
@@ -448,8 +448,9 @@ def _best(spot, kind, size):
     lo, hi = SMALLEST[kind], size
     if _fits(spot, kind, lo):
         return None
-    for _ in range(6):
-        mid = (lo + hi) / 2
+    # By ratio, so a size of 999 finds 5.5 as surely as a size of 6 does.
+    for _ in range(9):
+        mid = math.sqrt(lo * hi)
         lo, hi = (lo, mid) if _fits(spot, kind, mid) else (mid, hi)
     best = math.floor(lo * 2 + 1e-6) / 2 if lo >= 1 else math.floor(lo * 10 + 1e-6) / 10
     return best if best >= SMALLEST[kind] and not _fits(spot, kind, best) else None
@@ -677,10 +678,11 @@ def write(root, made, size, stay, seconds, saved=(), assemblies=()):
             best = _best(spot, kind, size)
             raise (Size if best else No)(_refusal(kind, why, size, best))
         moves = [(m["value"], m["said"], _by(m, stay)) for m in made["moves"]]
-        used = [m for m in made["moves"] if any(abs(v) >= 2e-3 for v in _by(m, stay))]
+        paired = {c["other"][1] for c in made["cross"]}
+        used = [m for m in made["moves"] if m["said"] in paired or any(abs(v) >= 2e-3 for v in _by(m, stay))]
         step = edit.HandStep(
             kind=kind, near=_formula(made["at"], moves, [(c["count"], c["other"], c["by"][stay[c["row"]]]) for c in made["cross"]]), facing=made["facing"], size=float(size),
-            where=_where(made["facing"], kind), needs=[tuple(m["needs"]) for m in used if m["needs"]],
+            where=_where(spot), needs=[tuple(m["needs"]) for m in used if m["needs"]],
         )
         source, param = edit.add_hand_step(source, name, step)
         shape, done, _ = _edited(bench, source, {}, param)
@@ -784,7 +786,7 @@ def _edited(bench, source, sizes, param, values=None):
     except (hand.Lost, No):
         raise
     except Exception as exc:
-        raise No(f"The part did not build with this change. {type(exc).__name__}: {exc}".splitlines()[0]) from None
+        raise No("The part did not build with this change.") from exc
 
 
 def _bodies(shape):
@@ -794,13 +796,16 @@ def _bodies(shape):
     return sorted(str(c) for c, _ in found) if found else []
 
 
-def _where(facing, kind):
+def _where(spot):
+    """Which side of the part it is on, in words."""
     from .labels import facing as way
 
     words = {"up": "the top", "down": "the underside", "+X": "the right side", "-X": "the left side", "+Y": "the back", "-Y": "the front", "sloped": "a sloped side"}
-    if kind == "hole":
-        return words[way(facing)]
-    return " and ".join(dict.fromkeys(words[way(f)] for f in facing))
+    if spot.kind == "hole":
+        return words[way(spot.facing)]
+    # Round a hole or a post only the flat side says where it is: the other one faces every way.
+    flat = [n for n, face in zip(spot.facing, spot.faces) if face.geom_type.name == "PLANE"]
+    return " and ".join(dict.fromkeys(words[way(n)] for n in (flat or spot.facing[:1])))
 
 
 def run(scratch_root, step, seconds, unwanted=None, **asked):
