@@ -1129,7 +1129,7 @@ def test_a_build_names_the_controls_the_person_sees(conn):
         "conventions": {"expose_params": True, "parameter_style": "plain words"},
     }))
     body = payload(call(conn, "write_part_source", {"project_id": project_id, "part_name": "holder", "source": holder}))
-    assert body["sliders"] == ["height", "wall"]
+    assert body["settings"] == ["height", "wall"]
     assert body["set_by_plan"] == ["phone_width"]
 
     from nurb import serve, spec
@@ -1143,7 +1143,7 @@ def test_a_build_names_the_controls_the_person_sees(conn):
     spec.pin(conn, project_id, {**plan, "part_name": "base", "dimensions": [dims[0]]})
     rebuilt = payload(call(conn, "run_build", {"project_id": project_id, "part_name": "holder"}))
     assert rebuilt["set_by_plan"] == ["phone_width", "wall"]
-    assert rebuilt["sliders"] == ["height"]
+    assert rebuilt["settings"] == ["height"]
     page = serve._project(conn, project_id)
     assert page["spec"]["part_name"] == "base"
     assert page["parts"][0]["set_by_plan"] == rebuilt["set_by_plan"]

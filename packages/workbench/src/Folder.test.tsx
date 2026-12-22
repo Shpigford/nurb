@@ -380,9 +380,9 @@ describe("the print plate", () => {
     expect(screen.queryByText(/Copies/)).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Print several copies" }))
     expect(await screen.findByLabelText("Copies of Lid")).toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: /^Sizes/ })).toBeNull()
+    expect(screen.queryByRole("button", { name: /^\d+ sizes?$/ })).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Back to Lid" }))
-    expect(screen.getByRole("button", { name: /^Sizes/ })).toBeVisible()
+    expect(screen.getByRole("button", { name: /^\d+ sizes?$/ })).toBeVisible()
   })
 
   it("says what hangs off and holds the export until the set is split or trimmed", async () => {

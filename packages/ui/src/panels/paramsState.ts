@@ -164,3 +164,56 @@ export function paramLayout(rows: Param[]): { lead: Param[]; folds: Fold[] } {
   if (rest.length) folds.set(MORE, [...(folds.get(MORE) ?? []), ...rest])
   return { lead: rows.filter((p) => p.main), folds: [...folds].map(([name, params]) => ({ name, params })) }
 }
+
+// A whole number named like one of these is a dimension somebody wrote without its decimal.
+const DIMENSION = /(^|_)(width|height|depth|length|wall|floor|thick|thickness|diameter|radius|gap|clearance|size|hole|bore|pitch|spacing|offset|reach|angle)$/
+
+/** A whole number that counts something. */
+export const isCount = (p: Pick<Param, "name" | "kind">) => p.kind === "int" && !DIMENSION.test(p.name)
+
+/**
+ * What a person picks on a part, apart from how big its details are: counts, options, on and
+ * off, words and colors, and whatever the part marks as main. Every other number is a size.
+ * Anything the part put in a group of its own stays in that group.
+ */
+export function splitParams(rows: Param[]): { choices: Param[]; rest: Param[] } {
+  const choice = (p: Param) =>
+    p.main || (!p.group && (p.kind === "int" ? isCount(p) : p.kind !== "float"))
+  const shown = rows.filter(adjustable)
+  return { choices: shown.filter(choice), rest: shown.filter((p) => !choice(p)) }
+}
+
+/** "10 sizes", or "12 settings" where some of them are not sizes. */
+export function restLabel(rest: Pick<Param, "name" | "kind">[]): string {
+  const sizes = rest.every((p) => p.kind === "float" || (p.kind === "int" && !isCount(p)))
+  return `${rest.length} ${sizes ? "size" : "setting"}${rest.length === 1 ? "" : "s"}`
+}
+
+/** "Brackets" for bracket_count: beside a stepper, the word count says nothing. A word that
+ * takes more than an s keeps its count. */
+export function countName(name: string): string {
+  const one = name.replace(/_count$/, "")
+  return one === name || /(s|x|z|ch|sh|th|f|fe|foot|man|[^aeiou]y)$/.test(one) ? name : `${one}s`
+}
+
+/** The choices as rows: grid_x and grid_y, one after the other, share one. */
+export function choiceRows(choices: Param[]): (Param | [Param, Param])[] {
+  const rows: (Param | [Param, Param])[] = []
+  for (const p of choices) {
+    const last = rows[rows.length - 1]
+    if (last && !Array.isArray(last) && last.kind === "int" && p.kind === "int" && last.name.endsWith("_x") && p.name === `${last.name.slice(0, -1)}y`)
+      rows[rows.length - 1] = [last, p]
+    else rows.push(p)
+  }
+  return rows
+}
+
+const ANGLE = /(^|_)(angle|deg|degrees|turn|tilt|twist|lean|rotation)(_|$)/
+const PLAIN = /(^|_)(ratio|factor|scale|percent|fraction|density|roughness|taper|curl)(_|$)/
+const LENGTH = /(^|_)(width|height|depth|length|wall|thick|thickness|diameter|radius|gap|clearance|spacing|offset)$/
+
+/** Every number in a part is in mm unless its name says otherwise. */
+export function unitOf(param: Param): string {
+  if (LENGTH.test(param.name)) return "mm"
+  return ANGLE.test(param.name) ? "°" : PLAIN.test(param.name) ? "" : "mm"
+}

@@ -2,7 +2,7 @@ import { describe, it, expect, vi, afterEach } from "vitest"
 import { render, screen, cleanup, fireEvent, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { useState } from "react"
-import ParamsPanel, { PartSize, meshNames } from "./ParamsPanel"
+import ParamsPanel, { NumberRow, PartSize, meshNames } from "./ParamsPanel"
 import type { Param, Params, FontChoice } from "../types"
 
 const params: Param[] = [
@@ -69,10 +69,10 @@ describe("ParamsPanel", () => {
     const ids = Array.from(document.querySelectorAll("[id]")).map((el) => el.id)
     expect(new Set(ids).size).toBe(ids.length)
     // Each label still reaches its own control, not the first one in the document.
-    const sliders = screen.getAllByRole("slider", { name: "Width" })
-    expect(sliders).toHaveLength(2)
+    const fields = screen.getAllByLabelText("width value")
+    expect(fields).toHaveLength(2)
     const labels = screen.getAllByText("Width")
-    expect(labels.map((l) => (l as HTMLLabelElement).htmlFor)).toEqual(sliders.map((s) => s.id))
+    expect(labels.map((l) => (l as HTMLLabelElement).htmlFor)).toEqual(fields.map((s) => s.id))
   })
 
   it("gives a dirty bool the same reset dot as a number, and announces the note", async () => {
@@ -97,12 +97,12 @@ describe("ParamsPanel", () => {
     expect(size).toHaveAttribute("aria-expanded", "false")
     // A folded group that holds a change says so.
     expect(size.textContent).toContain("has changes")
-    expect(screen.queryByRole("slider", { name: "Width" })).toBeNull()
+    expect(screen.queryByLabelText("width value")).toBeNull()
     expect(screen.getByRole("button", { name: /More/ })).toHaveAttribute("aria-expanded", "false")
     await userEvent.click(size)
     expect(size).toHaveAttribute("aria-expanded", "true")
-    expect(screen.getByRole("slider", { name: "Width" })).toBeInTheDocument()
-    expect(screen.queryByRole("slider", { name: "Hole" })).toBeNull()
+    expect(screen.getByLabelText("width value")).toBeInTheDocument()
+    expect(screen.queryByLabelText("hole value")).toBeNull()
   })
 
   it("opens every group when nothing is main", () => {
@@ -111,8 +111,8 @@ describe("ParamsPanel", () => {
       { name: "hole", kind: "float", default: 4 },
     ]
     render(<ParamsPanel params={grouped} values={{}} onChange={vi.fn()} onApply={vi.fn()} />)
-    expect(screen.getByRole("slider", { name: "Width" })).toBeInTheDocument()
-    expect(screen.getByRole("slider", { name: "Hole" })).toBeInTheDocument()
+    expect(screen.getByLabelText("width value")).toBeInTheDocument()
+    expect(screen.getByLabelText("hole value")).toBeInTheDocument()
   })
 
   it("gives every adjustable param a control and pins the rest", () => {
@@ -200,13 +200,6 @@ describe("ParamsPanel", () => {
     expect(onChange).toHaveBeenCalledWith({})
   })
 
-  it("moves a slider in whole steps for an int and tidied steps for a float", async () => {
-    const onChange = vi.fn()
-    render(<ParamsPanel params={params} values={{}} onChange={onChange} onApply={vi.fn()} />)
-    expect(screen.getByRole("slider", { name: "Bracket count" })).toHaveAttribute("step", "1")
-    expect(screen.getByRole("slider", { name: "Width" })).toHaveAttribute("step", "1")
-  })
-
   it("keeps showing the controls when a build failed at these values", () => {
     render(
       <ParamsPanel
@@ -219,74 +212,6 @@ describe("ParamsPanel", () => {
     )
     expect(screen.getByText("Build failed at these values")).toBeInTheDocument()
     expect(screen.getByLabelText("width value")).toHaveValue("52")
-  })
-
-  it("marks the default and every measurement that lands on the slider", () => {
-    render(
-      <ParamsPanel
-        params={[{ name: "wall", kind: "float", default: 2.0 }]}
-        values={{}}
-        onChange={vi.fn()}
-        onApply={vi.fn()}
-        measurements={[{ value_mm: 1.6 }, { value_mm: 900 }]}
-      />
-    )
-    // Parked on the default, the row says nothing: the mark under the track shows it.
-    expect(screen.queryByText("default")).toBeNull()
-    expect(screen.getAllByTitle("default")).toHaveLength(1)
-    expect(screen.getAllByTitle("measured")).toHaveLength(1)
-    expect(screen.getAllByTitle("3 lines")).toHaveLength(1)
-  })
-
-  it("gives an int slider no stops at all", () => {
-    render(<ParamsPanel params={params} values={{}} onChange={vi.fn()} onApply={vi.fn()} />)
-    // Only the float row is marked; bracket_count carries nothing.
-    expect(screen.getAllByTitle("default")).toHaveLength(1)
-  })
-
-  it("says how far the slider goes when a push lands on the end of the track", () => {
-    const { rerender } = render(
-      <ParamsPanel params={params} values={{ width: 80 }} onChange={vi.fn()} onApply={vi.fn()} />
-    )
-    fireEvent.keyDown(screen.getByRole("slider", { name: "Width" }), { key: "ArrowRight" })
-    expect(screen.getByText("80 mm · widest this will go")).toBeInTheDocument()
-
-    rerender(<ParamsPanel params={params} values={{ width: 20 }} onChange={vi.fn()} onApply={vi.fn()} />)
-    fireEvent.keyDown(screen.getByRole("slider", { name: "Width" }), { key: "ArrowLeft" })
-    expect(screen.getByText("20 mm · thinnest this will go")).toBeInTheDocument()
-  })
-
-  it("says the same thing when a drag keeps pushing past the end of the track", () => {
-    render(<ParamsPanel params={params} values={{ width: 80 }} onChange={vi.fn()} onApply={vi.fn()} />)
-    const slider = screen.getByRole("slider", { name: "Width" })
-    // jsdom lays nothing out, so the track has to be told where it is.
-    slider.getBoundingClientRect = () =>
-      ({ x: 0, y: 0, left: 0, right: 200, top: 0, bottom: 20, width: 200, height: 20, toJSON: () => ({}) }) as DOMRect
-
-    fireEvent(slider, pointer("pointerdown", 195))
-    fireEvent(slider, pointer("pointermove", 260))
-    expect(screen.getByText("80 mm · widest this will go")).toBeInTheDocument()
-
-    // Still one line: an excursion speaks once, not once per pixel.
-    fireEvent(slider, pointer("pointermove", 300))
-    expect(screen.getAllByText("80 mm · widest this will go")).toHaveLength(1)
-  })
-
-  it("stays quiet while the pointer is still over the track", () => {
-    render(<ParamsPanel params={params} values={{ width: 80 }} onChange={vi.fn()} onApply={vi.fn()} />)
-    const slider = screen.getByRole("slider", { name: "Width" })
-    slider.getBoundingClientRect = () =>
-      ({ x: 0, y: 0, left: 0, right: 200, top: 0, bottom: 20, width: 200, height: 20, toJSON: () => ({}) }) as DOMRect
-
-    fireEvent(slider, pointer("pointerdown", 100))
-    fireEvent(slider, pointer("pointermove", 203))
-    expect(screen.queryByText(/widest this will go/)).toBeNull()
-  })
-
-  it("says nothing while there is still track left", () => {
-    render(<ParamsPanel params={params} values={{ width: 50 }} onChange={vi.fn()} onApply={vi.fn()} />)
-    fireEvent.keyDown(screen.getByRole("slider", { name: "Width" }), { key: "ArrowRight" })
-    expect(screen.queryByText(/widest this will go/)).toBeNull()
   })
 
   it("scrubs the number field by one step every four pixels", () => {
@@ -439,6 +364,163 @@ describe("ParamsPanel", () => {
     // A part with no parameters at all still gets the way to color it.
     rerender(<ParamsPanel params={[]} values={{}} onChange={vi.fn()} onApply={vi.fn()} onSuggestColors={vi.fn()} />)
     expect(screen.getByRole("button", { name: "Suggest colors" })).toBeInTheDocument()
+  })
+})
+
+describe("the shared settings slider", () => {
+  afterEach(cleanup)
+
+  it("marks the default and every measurement that lands on the slider", () => {
+    render(
+      <NumberRow
+        id="wall"
+        param={{ name: "wall", kind: "float", default: 2.0 }}
+        value={2}
+        dirty={false}
+        onValue={vi.fn()}
+        measurements={[{ value_mm: 1.6 }, { value_mm: 900 }]}
+      />
+    )
+    // Parked on the default, the row says nothing: the mark under the track shows it.
+    expect(screen.queryByText("default")).toBeNull()
+    expect(screen.getAllByTitle("default")).toHaveLength(1)
+    expect(screen.getAllByTitle("measured")).toHaveLength(1)
+    expect(screen.getAllByTitle("3 lines")).toHaveLength(1)
+  })
+
+  it("gives an int slider no stops at all", () => {
+    render(<NumberRow id="n" param={params[1]} value={4} dirty={false} onValue={vi.fn()} />)
+    expect(screen.queryByTitle("default")).toBeNull()
+    expect(screen.getByRole("slider", { name: "Bracket count" })).toHaveAttribute("step", "1")
+  })
+
+  it("says how far the slider goes when a push lands on the end of the track", () => {
+    const { rerender } = render(
+      <NumberRow id="w" param={params[0]} value={80} dirty={false} onValue={vi.fn()} />
+    )
+    fireEvent.keyDown(screen.getByRole("slider", { name: "Width" }), { key: "ArrowRight" })
+    expect(screen.getByText("80 mm · widest this will go")).toBeInTheDocument()
+
+    rerender(<NumberRow id="w" param={params[0]} value={20} dirty={false} onValue={vi.fn()} />)
+    fireEvent.keyDown(screen.getByRole("slider", { name: "Width" }), { key: "ArrowLeft" })
+    expect(screen.getByText("20 mm · thinnest this will go")).toBeInTheDocument()
+  })
+
+  it("says the same thing when a drag keeps pushing past the end of the track", () => {
+    render(<NumberRow id="w" param={params[0]} value={80} dirty={false} onValue={vi.fn()} />)
+    const slider = screen.getByRole("slider", { name: "Width" })
+    // jsdom lays nothing out, so the track has to be told where it is.
+    slider.getBoundingClientRect = () =>
+      ({ x: 0, y: 0, left: 0, right: 200, top: 0, bottom: 20, width: 200, height: 20, toJSON: () => ({}) }) as DOMRect
+
+    fireEvent(slider, pointer("pointerdown", 195))
+    fireEvent(slider, pointer("pointermove", 260))
+    expect(screen.getByText("80 mm · widest this will go")).toBeInTheDocument()
+
+    // Still one line: an excursion speaks once, not once per pixel.
+    fireEvent(slider, pointer("pointermove", 300))
+    expect(screen.getAllByText("80 mm · widest this will go")).toHaveLength(1)
+  })
+
+  it("stays quiet while the pointer is still over the track", () => {
+    render(<NumberRow id="w" param={params[0]} value={80} dirty={false} onValue={vi.fn()} />)
+    const slider = screen.getByRole("slider", { name: "Width" })
+    slider.getBoundingClientRect = () =>
+      ({ x: 0, y: 0, left: 0, right: 200, top: 0, bottom: 20, width: 200, height: 20, toJSON: () => ({}) }) as DOMRect
+
+    fireEvent(slider, pointer("pointerdown", 100))
+    fireEvent(slider, pointer("pointermove", 203))
+    expect(screen.queryByText(/widest this will go/)).toBeNull()
+  })
+
+  it("says nothing while there is still track left", () => {
+    render(<NumberRow id="w" param={params[0]} value={50} dirty={false} onValue={vi.fn()} />)
+    fireEvent.keyDown(screen.getByRole("slider", { name: "Width" }), { key: "ArrowRight" })
+    expect(screen.queryByText(/widest this will go/)).toBeNull()
+  })
+})
+
+describe("choices and sizes", () => {
+  afterEach(cleanup)
+  const bin: Param[] = [
+    { name: "grid_x", kind: "int", default: 2 },
+    { name: "grid_y", kind: "int", default: 1 },
+    { name: "bracket_count", kind: "int", default: 3 },
+    { name: "lip", kind: "bool", default: true },
+    { name: "clip_pitch", kind: "float", default: 14, main: true },
+    { name: "wall", kind: "int", default: 2 },
+    { name: "bin_depth", kind: "float", default: 65 },
+    { name: "open_angle", kind: "float", default: 110 },
+  ]
+  const show = (props = {}) => {
+    const onChange = vi.fn()
+    const onOpen = vi.fn()
+    const view = render(<ParamsPanel params={bin} values={{}} onChange={onChange} onApply={vi.fn()} open={false} onOpen={onOpen} {...props} />)
+    return { onChange, onOpen, ...view }
+  }
+
+  it("shows the choices, and keeps the sizes behind one row", async () => {
+    const { onOpen, rerender } = show()
+    expect(screen.getByRole("group", { name: "Grid" })).toBeVisible()
+    expect(screen.getByText("Brackets")).toBeVisible()
+    expect(screen.getByRole("switch", { name: "Lip" })).toBeVisible()
+    // Marked main by the part, so a size leads too.
+    expect(screen.getByLabelText("clip_pitch value")).toBeVisible()
+    // A wall written as a whole number is still a size.
+    expect(screen.getByLabelText("wall value")).not.toBeVisible()
+    expect(screen.queryByRole("slider")).toBeNull()
+    await userEvent.click(screen.getByRole("button", { name: "3 sizes" }))
+    expect(onOpen).toHaveBeenCalledWith(true)
+    rerender(<ParamsPanel params={bin} values={{}} onChange={vi.fn()} onApply={vi.fn()} open onOpen={onOpen} />)
+    expect(screen.getByLabelText("bin_depth value").parentElement).toHaveTextContent("mm")
+    expect(screen.getByLabelText("open_angle value").parentElement).toHaveTextContent("°")
+  })
+
+  it("steps each side of a grid, and never below one", async () => {
+    const { onChange } = show()
+    await userEvent.click(screen.getByRole("button", { name: "More grid x" }))
+    expect(onChange).toHaveBeenCalledWith({ grid_x: 3 })
+    expect(screen.getByRole("button", { name: "Fewer grid y" })).toBeDisabled()
+    await userEvent.click(screen.getByRole("button", { name: "Fewer brackets" }))
+    expect(onChange).toHaveBeenLastCalledWith({ bracket_count: 2 })
+  })
+
+  it("puts a changed grid back in one press, and says what is unsaved with the sizes closed", async () => {
+    const { onChange } = show({ values: { grid_y: 2, wall: 3 } })
+    expect(screen.getByText("2 unsaved changes")).toBeVisible()
+    await userEvent.click(screen.getByRole("button", { name: "Reset grid to default" }))
+    expect(onChange).toHaveBeenCalledWith({ grid_x: 2, grid_y: 1, wall: 3 })
+  })
+
+  it("keeps a grouped count a count, and stops at the limits a part declares", () => {
+    const onChange = vi.fn()
+    const rack: Param[] = [
+      { name: "shelf_count", kind: "int", default: 4, group: "Shelves" },
+      { name: "open_angle", kind: "float", default: 90, min: 0, max: 110 },
+      { name: "bore", kind: "int", default: 8 },
+    ]
+    render(<ParamsPanel params={rack} values={{}} onChange={onChange} onApply={vi.fn()} open onOpen={vi.fn()} />)
+    expect(screen.getByRole("button", { name: "3 settings" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Fewer shelf count" })).toBeInTheDocument()
+    expect(screen.getByLabelText("bore value").parentElement).toHaveTextContent("mm")
+    const angle = screen.getByLabelText("open_angle value")
+    fireEvent.change(angle, { target: { value: "200" } })
+    fireEvent.blur(angle)
+    expect(onChange).toHaveBeenLastCalledWith({ open_angle: 110 })
+  })
+
+  it("can always be closed again, with nothing behind the row", async () => {
+    const { onOpen } = show({ params: [], open: true, details: <></> })
+    expect(screen.getByText("Nothing else to change on this part.")).toBeInTheDocument()
+    await userEvent.click(screen.getByRole("button", { name: "More" }))
+    expect(onOpen).toHaveBeenCalledWith(false)
+  })
+
+  it("names the row by what is behind it", () => {
+    const { rerender } = render(<ParamsPanel params={bin.slice(0, 2)} values={{}} onChange={vi.fn()} onApply={vi.fn()} open={false} onOpen={vi.fn()} details={<p>Sharp edges</p>} />)
+    expect(screen.getByRole("button", { name: "More" })).toBeInTheDocument()
+    rerender(<ParamsPanel params={[{ name: "width", kind: "float", default: 4 }, { name: "font", kind: "str", default: "a", group: "Text" }]} values={{}} onChange={vi.fn()} onApply={vi.fn()} open={false} onOpen={vi.fn()} />)
+    expect(screen.getByRole("button", { name: "2 settings" })).toBeInTheDocument()
   })
 })
 

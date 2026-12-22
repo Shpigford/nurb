@@ -307,12 +307,26 @@ The trial scripts are not in the repo.
 - Paper, nurb product design, page "78 · Show the work, phase 5: a calmer part page": [four of the mockups](screenshots/phase-5-mock.jpg).
 
 #### Decisions Made
-- The sizes start folded, for new and existing users. The user asked for this after the mockups: they make changes in the chat, and ten sliders for a 1 mm change took a large part of the screen. A chat-first page that shows only the real choices, such as counts, is being mocked up next.
+- The sizes start folded, for new and existing users. The user asked for this after the mockups: they make changes in the chat, and ten sliders for a 1 mm change took a large part of the screen. The follow-up below replaced the sliders.
 - Instructions for a part on its own moved to the print card, so folding the sizes does not hide it.
 - One tool is on at a time, so starting Measure closes a section cut. Hang now needs a part with a board mount. Any other part can still ask in the chat.
 - Clicking a piece no longer opens it, because it hid the assembly on a stray click.
 - Marks, labels and screws hide while any piece is hidden, because nothing says which piece they sit on. Showing a problem brings every piece back.
 - "Print several copies" stays on assemblies, as before. The mockup left it out.
+
+#### Follow-up: chat first
+- 2026-12-22: the user picked design A from the mockups on Paper page "79 · Chat-first part page", with size tags hidden until the sizes are opened. nurb records no usage data, so this rests on the user's own experience.
+- The rule is `splitParams` in `packages/ui/src/panels/paramsState.ts`. A setting in a `Group` stays in its group unless it is also `Main`, so a part that groups 12 settings does not put them all in the card.
+- Of 82 example and starter parts, 53 have at least one choice, and one wrote its dimensions as whole numbers.
+- Number boxes have no stops, so a wall no longer marks whole lines for the nozzle, and a size no longer marks the project's measurements. Shared project settings and print copies keep their sliders.
+- A size's unit is mm unless its name says angle, ratio or similar.
+- The agent's guide says choices, sizes and number boxes. The build result's `sliders` is now `settings`.
+- Seen in the app: a Gridfinity bin, a ten-size part, a part with no choices, an assembly, a part with groups, changing and saving a choice, changing a size, a build that fails, a click on a hole, an old revision, dark, and 1200 x 640. A reviewer with no context found nine problems. Eight are fixed, and the ninth is website wording that waits for a release.
+- Different from the mockups: a part with only choices has a "More" row, for its notes and Suggest colors. The card has its own column, because over the stage it covered the corner of a wide part.
+- The user then dropped the one exception, a tag on a clicked hole: "changing the width isn't something that I think a user's going to do that often", because the size is settled in the chat. Size tags and drag handles come only from opening the sizes. With them open, a click on a hole or a face goes to its number box in the card.
+- For Phase 7: a selected feature goes to the chat as context, and no size control appears on the model. `hole_controls` and `face_controls` in the build already say which setting drives a hole or a face, and `onFeature` on `ViewerIsland` reports the click. `SizeTag` is only for the sizes row.
+- For Phase 10: a new edit's size written as a float lands behind the sizes row by itself.
+- [The card](screenshots/chat-first-card.jpg), [ten sizes](screenshots/chat-first-closed.jpg), [opened](screenshots/chat-first-open.jpg), [no choices](screenshots/chat-first-none.jpg), [smallest window, dark](screenshots/chat-first-small.jpg).
 
 #### Known gaps
 - Hide and Show only this need a pointer. No key picks a piece.
@@ -493,6 +507,9 @@ The trial scripts are not in the repo.
 - For Phase 8: `look()` in `ViewerIsland.tsx` glides to a view, and `NamedView` says what one is. `glide` already jumps with reduced motion on.
 - For Phase 9: lay-on-this-side changes where the part stands. A saved view is in the part's own mm, so it follows.
 - Any new material that is not lit needs `toneMapped: false`, or the tone curve shifts it.
+
+### 2026-12-22, chat first
+- Built design A as a follow-up to Phase 5, on its own pull request beside Phase 6. See the follow-up in the Phase 5 block.
 
 ### 2026-12-22, Phase 10 decision
 - The user said yes to hand edits, with two must-pass criteria. They are in the Phase 10 section of `IMPLEMENTATION.md`. Nothing is built yet.

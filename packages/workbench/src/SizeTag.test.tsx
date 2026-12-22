@@ -23,14 +23,9 @@ it.each(["pointercancel", "lostpointercapture", "Escape"])("restores the start o
   expect(onDrag.mock.invocationCallOrder[1]).toBeGreaterThan(onValue.mock.invocationCallOrder[1])
 })
 
-it("nudges whole sizes by one and permits signed positions", () => {
+it("nudges whole sizes by one", () => {
   const onValue = vi.fn()
-  const view = render(<SizeTag param={{ name: "bore", kind: "int", default: 6 }} value={6} onValue={onValue} />)
+  render(<SizeTag param={{ name: "bore", kind: "int", default: 6 }} value={6} onValue={onValue} />)
   fireEvent.click(screen.getByLabelText("Increase bore"))
   expect(onValue).toHaveBeenCalledWith(7)
-  view.rerender(<SizeTag feature="position" param={{ name: "offset", kind: "float", default: 3 }} value={3} onValue={onValue} />)
-  const field = screen.getByLabelText("offset in mm")
-  fireEvent.change(field, { target: { value: "-4" } })
-  fireEvent.keyDown(field, { key: "Enter" })
-  expect(onValue).toHaveBeenLastCalledWith(-4)
 })

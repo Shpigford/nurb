@@ -27,11 +27,17 @@ import LayoutEditor from "./LayoutEditor"
 import { VariantNamer } from "./VariantPicker"
 import {
   adjustable,
+  choiceRows,
+  countName,
+  isCount,
   decimals,
   detentsFor,
   dirtyValues,
   paramLayout,
   rangeFor,
+  restLabel,
+  splitParams,
+  unitOf,
   TEXT_MAX,
   tidy,
   type Fold,
@@ -57,10 +63,13 @@ export interface ParamsPanelProps {
   revealSize?: { param: string }
   onSizeHighlight?: (source: "focus" | "hover", name?: string) => void
   params: Param[]
-  /** Project measurements. Each one inside a float slider's range becomes a stop on it. */
-  measurements?: Measurement[]
-  /** Nozzle width in mm, which sets where the whole-line stops fall on a wall. */
-  nozzle?: number
+  /** Whether the sizes are open under the choices. Without `onOpen` there is no row to close them with. */
+  open?: boolean
+  onOpen?: (open: boolean) => void
+  /** Leads the card: a part's saved variants. */
+  top?: ReactNode
+  /** Rows about the part itself, under its sizes. */
+  details?: ReactNode
   /** Session values keyed by parameter name; anything missing reads its default. */
   values: Params
   onChange: (values: Params) => void
@@ -161,7 +170,7 @@ function FoldSection({
             animate={{ height: "auto", opacity: 1 }}
             onAnimationComplete={() => {
               const active = document.activeElement
-              if (active?.matches(".param-slider[aria-describedby]") && document.getElementById(body)?.contains(active)) {
+              if (active?.matches("input[aria-describedby]") && document.getElementById(body)?.contains(active)) {
                 active.scrollIntoView?.({ block: "nearest" })
               }
             }}
@@ -187,6 +196,243 @@ function ResetDot({ param, onReset }: { param: Param; onReset: () => void }) {
       aria-label={`Reset ${param.name} to default`}
       className="size-1.5 shrink-0 rounded-full bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
     />
+  )
+}
+
+/** A number you can type, drag sideways or step with the arrow keys. Spread onto an input. */
+function useNumberField({ value, int, step, param, floor = -Infinity, onValue }: {
+  value: number
+  int: boolean
+  step: number
+  /** Whose declared limits nothing goes past, typed or dragged. */
+  param?: Param
+  /** Where dragging and the arrow keys stop. Typing can still go under it. */
+  floor?: number
+  onValue: (value: number) => void
+}) {
+  const [text, setText] = useState(() => formatValue(value, int, step))
+  const editing = useRef(false)
+  if (!editing.current) {
+    const shown = formatValue(value, int, step)
+    if (shown !== text) setText(shown)
+  }
+
+  const within = (n: number) => Math.min(param?.max ?? Infinity, Math.max(param?.min ?? -Infinity, n))
+  const commitText = () => {
+    editing.current = false
+    const parsed = Number(text)
+    const next = within(int ? Math.round(parsed) : parsed)
+    // Blur is a commit, so clicking in and out would rebuild the part, and slice it,
+    // at the number it already had.
+    if (text.trim() === "" || !Number.isFinite(parsed) || next === value) {
+      setText(formatValue(value, int, step))
+      return
+    }
+    onValue(next)
+  }
+
+  // The grid is passed in, never read at the time of the move: a gesture that
+  // crosses a decimal boundary would otherwise finish on a step ten times the one
+  // it started with, and jump.
+  const stepFrom = (from: number, steps: number, grid: number) => {
+    const next = within(Math.max(Math.min(floor, value), int ? Math.round(from + steps * grid) : tidy(from + steps * grid, grid)))
+    if (next !== value) onValue(next)
+    return next
+  }
+
+  // Scrubbing the field. Nothing is captured until the pointer actually travels,
+  // so a plain click still places the caret and typing works as it always did.
+  const drag = useRef<{ x: number; from: number; step: number; scrubbing: boolean } | null>(null)
+  const ticked = useRef(0)
+
+  const onFieldPointerDown = (event: PointerEvent<HTMLInputElement>) => {
+    if (event.button !== 0) return
+    drag.current = { x: event.clientX, from: value, step, scrubbing: false }
+  }
+
+  const onFieldPointerMove = (event: PointerEvent<HTMLInputElement>) => {
+    const held = drag.current
+    if (!held) return
+    const dx = event.clientX - held.x
+    if (!held.scrubbing) {
+      if (Math.abs(dx) < SCRUB_PX) return
+      held.scrubbing = true
+      event.currentTarget.setPointerCapture?.(event.pointerId)
+    }
+    const before = value
+    const next = stepFrom(held.from, Math.round(dx / SCRUB_PX), held.step)
+    if (next === before) return
+    const now = Date.now()
+    if (now - ticked.current >= TICK_MS) {
+      ticked.current = now
+      cue("tick")
+    }
+  }
+
+  const onFieldPointerUp = (event: PointerEvent<HTMLInputElement>) => {
+    const held = drag.current
+    drag.current = null
+    if (held?.scrubbing && event.currentTarget.hasPointerCapture?.(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId)
+    }
+  }
+
+  return {
+    value: text,
+    onChange: (e: ChangeEvent<HTMLInputElement>) => {
+      editing.current = true
+      setText(e.target.value)
+    },
+    onBlur: commitText,
+    onPointerDown: onFieldPointerDown,
+    onPointerMove: onFieldPointerMove,
+    onPointerUp: onFieldPointerUp,
+    onPointerCancel: onFieldPointerUp,
+    onKeyDown: (e: KeyboardEvent<HTMLInputElement>) => {
+      if (e.key === "Enter") commitText()
+      if (e.key === "Escape") {
+        // Escape mid-scrub puts back the number the drag started from.
+        const held = drag.current
+        drag.current = null
+        editing.current = false
+        if (held?.scrubbing) onValue(held.from)
+        else setText(formatValue(value, int, step))
+      }
+      // Up and down step the value. Left and right stay with the caret,
+      // because this is still a field someone types into.
+      if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+        e.preventDefault()
+        stepFrom(value, (e.key === "ArrowUp" ? 1 : -1) * (e.shiftKey ? 10 : 1), step)
+      }
+    },
+  }
+}
+
+function WasButton({ param, onValue }: { param: Param; onValue: (value: number) => void }) {
+  return (
+    <button
+      type="button"
+      title={`Back to ${param.default}`}
+      aria-label={`Reset ${param.name} to default`}
+      onClick={() => onValue(param.default as number)}
+      className="text-caption shrink-0 rounded-[2px] text-muted decoration-line underline-offset-2 hover:text-ink hover:underline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+    >
+      was {param.default}
+    </button>
+  )
+}
+
+const rowLabel = (dirty: boolean) => clsx("text-label min-w-0 flex-1 truncate", dirty ? "font-semibold text-ink" : "font-normal text-ink-soft")
+
+// One size: its name and a box to type in. The box drags sideways too.
+function SizeRow({ id, param, value, dirty, holeCount, onSizeHighlight, onValue }: {
+  id: string
+  param: Param
+  value: number
+  dirty: boolean
+  holeCount?: number
+  onSizeHighlight?: ParamsPanelProps["onSizeHighlight"]
+  onValue: (value: number) => void
+}) {
+  const int = param.kind === "int"
+  // A typed 9.25 keeps its own decimals when it is stepped.
+  const step = int ? 1 : Math.min(rangeFor(param, int).step, 10 ** -decimals(value))
+  const field = useNumberField({ value, int, step, param, floor: (param.default as number) > 0 ? 0 : undefined, onValue })
+  const unit = unitOf(param)
+  const describe = holeCount ? `${id}-holes` : undefined
+  return (
+    <div
+      className="flex h-[30px] items-center gap-2 px-3.5"
+      onFocus={() => onSizeHighlight?.("focus", param.name)}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) onSizeHighlight?.("focus")
+      }}
+      onPointerEnter={(e) => {
+        if (e.pointerType !== "touch") onSizeHighlight?.("hover", param.name)
+      }}
+      onPointerLeave={(e) => {
+        if (e.pointerType !== "touch") onSizeHighlight?.("hover")
+      }}
+    >
+      {describe ? <span className="sr-only" id={describe}>Sizes {holeCount === 1 ? "one through hole" : `${holeCount} through holes`}.</span> : null}
+      <label htmlFor={id} title={param.description} className={rowLabel(dirty)}>
+        {words(param.name)}
+      </label>
+      {dirty ? <WasButton param={param} onValue={onValue} /> : null}
+      <span className="flex h-6 w-[76px] shrink-0 items-center gap-1 rounded-[4px] border border-line px-[7px] focus-within:border-accent">
+        <input
+          id={id}
+          {...field}
+          inputMode={int ? "numeric" : "decimal"}
+          aria-label={`${param.name} value`}
+          aria-describedby={describe}
+          className={clsx("mono-value min-w-0 flex-1 cursor-ew-resize border-0 bg-transparent p-0 text-right text-ink outline-none", dirty && "font-bold")}
+        />
+        {unit ? <span aria-hidden="true" className="mono-value font-normal text-muted">{unit}</span> : null}
+      </span>
+    </div>
+  )
+}
+
+// A count: one less, the number, one more. The number can still be typed.
+function Stepper({ id, param, value, narrow, onValue }: { id: string; param: Param; value: number; narrow?: boolean; onValue: (value: number) => void }) {
+  const min = param.min ?? ((param.default as number) >= 1 ? 1 : (param.default as number) >= 0 ? 0 : -Infinity)
+  const max = param.max ?? Infinity
+  const field = useNumberField({ value, int: true, step: 1, param, floor: min, onValue })
+  const button = (by: -1 | 1) => (
+    <button
+      type="button"
+      aria-label={`${by < 0 ? "Fewer" : "More"} ${words(countName(param.name)).toLowerCase()}`}
+      title={by < 0 ? "One less" : "One more"}
+      disabled={by < 0 ? value <= min : value >= max}
+      onClick={() => onValue(value + by)}
+      className="flex h-full w-[22px] shrink-0 items-center justify-center rounded-[3px] text-ink-soft transition-colors hover:bg-raised hover:text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent disabled:text-faint disabled:opacity-40 disabled:hover:bg-transparent"
+    >
+      <Icon name={by < 0 ? "minus" : "plus"} />
+    </button>
+  )
+  return (
+    <span className={clsx("flex h-7 shrink-0 items-center rounded-[4px] border border-line focus-within:border-accent", narrow ? "w-[66px]" : "w-[74px]")}>
+      {button(-1)}
+      <input
+        id={id}
+        {...field}
+        inputMode="numeric"
+        aria-label={`${param.name} value`}
+        className="mono-value min-w-0 flex-1 cursor-ew-resize border-0 bg-transparent p-0 text-center text-ink outline-none"
+      />
+      {button(1)}
+    </span>
+  )
+}
+
+function CountRow({ id, param, value, dirty, onValue }: { id: string; param: Param; value: number; dirty: boolean; onValue: (value: number) => void }) {
+  return (
+    <div className="flex h-8 items-center gap-2 px-3.5">
+      <label htmlFor={id} title={param.description} className={rowLabel(dirty)}>
+        {words(countName(param.name))}
+      </label>
+      {dirty ? <WasButton param={param} onValue={onValue} /> : null}
+      <Stepper id={id} param={param} value={value} onValue={onValue} />
+    </div>
+  )
+}
+
+/** The row that opens and closes the sizes. */
+export function SizesToggle({ label, open, onOpen }: { label: string; open: boolean; onOpen: (open: boolean) => void }) {
+  return (
+    <button
+      type="button"
+      aria-expanded={open}
+      onClick={() => onOpen(!open)}
+      className={clsx(
+        "text-label chrome flex h-9 w-full shrink-0 items-center gap-2 px-3.5 text-left transition-colors hover:bg-raised hover:text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent",
+        open ? "font-semibold text-ink" : "font-normal text-ink-soft"
+      )}
+    >
+      <span className="min-w-0 flex-1 truncate">{label}</span>
+      <Icon name={open ? "chevron-up" : "chevron-down"} className="text-ink-soft" />
+    </button>
   )
 }
 
@@ -228,13 +474,6 @@ export function NumberRow({
   const hi = Math.max(range.hi, value)
   // A typed 9.25 must stay on the grid too, or the thumb parks beside the fill.
   const step = int ? 1 : Math.min(range.step, 10 ** -decimals(value))
-  const [text, setText] = useState(() => formatValue(value, int, step))
-  const editing = useRef(false)
-  if (!editing.current) {
-    const shown = formatValue(value, int, step)
-    if (shown !== text) setText(shown)
-  }
-
   const reduced = useReducedMotion()
   const detents = useMemo(
     () => detentsFor(param, measurements, nozzle, restLabel),
@@ -319,65 +558,7 @@ export function NumberRow({
     slider.onKeyDown(event)
   }
 
-  const commitText = () => {
-    editing.current = false
-    const parsed = Number(text)
-    const next = int ? Math.round(parsed) : parsed
-    // Blur is a commit, so clicking in and out would rebuild the part, and slice it,
-    // at the number it already had.
-    if (text.trim() === "" || !Number.isFinite(parsed) || next === value) {
-      setText(formatValue(value, int, step))
-      return
-    }
-    onValue(next)
-  }
-
-  // The grid is passed in, never read at the time of the move: a gesture that
-  // crosses a decimal boundary would otherwise finish on a step ten times the one
-  // it started with, and jump.
-  const stepFrom = (from: number, steps: number, grid: number) => {
-    const next = int ? Math.round(from + steps * grid) : tidy(from + steps * grid, grid)
-    if (next !== value) onValue(next)
-    return next
-  }
-
-  // Scrubbing the field. Nothing is captured until the pointer actually travels,
-  // so a plain click still places the caret and typing works as it always did.
-  const drag = useRef<{ x: number; from: number; step: number; scrubbing: boolean } | null>(null)
-  const ticked = useRef(0)
-
-  const onFieldPointerDown = (event: PointerEvent<HTMLInputElement>) => {
-    if (event.button !== 0) return
-    drag.current = { x: event.clientX, from: value, step, scrubbing: false }
-  }
-
-  const onFieldPointerMove = (event: PointerEvent<HTMLInputElement>) => {
-    const held = drag.current
-    if (!held) return
-    const dx = event.clientX - held.x
-    if (!held.scrubbing) {
-      if (Math.abs(dx) < SCRUB_PX) return
-      held.scrubbing = true
-      event.currentTarget.setPointerCapture?.(event.pointerId)
-    }
-    const before = value
-    const next = stepFrom(held.from, Math.round(dx / SCRUB_PX), held.step)
-    if (next === before) return
-    const now = Date.now()
-    if (now - ticked.current >= TICK_MS) {
-      ticked.current = now
-      cue("tick")
-    }
-  }
-
-  const onFieldPointerUp = (event: PointerEvent<HTMLInputElement>) => {
-    const held = drag.current
-    drag.current = null
-    if (held?.scrubbing && event.currentTarget.hasPointerCapture?.(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId)
-    }
-  }
-
+  const field = useNumberField({ value, int, step, onValue })
   const describe = holeCount ? `${id}-holes` : undefined
   return (
     <div
@@ -417,33 +598,7 @@ export function NumberRow({
             </button>
           ) : null}
           <input
-            value={text}
-            onChange={(e) => {
-              editing.current = true
-              setText(e.target.value)
-            }}
-            onBlur={commitText}
-            onPointerDown={onFieldPointerDown}
-            onPointerMove={onFieldPointerMove}
-            onPointerUp={onFieldPointerUp}
-            onPointerCancel={onFieldPointerUp}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") commitText()
-              if (e.key === "Escape") {
-                // Escape mid-scrub puts back the number the drag started from.
-                const held = drag.current
-                drag.current = null
-                editing.current = false
-                if (held?.scrubbing) onValue(held.from)
-                else setText(formatValue(value, int, step))
-              }
-              // Up and down step the value. Left and right stay with the caret,
-              // because this is still a field someone types into.
-              if (e.key === "ArrowUp" || e.key === "ArrowDown") {
-                e.preventDefault()
-                stepFrom(value, (e.key === "ArrowUp" ? 1 : -1) * (e.shiftKey ? 10 : 1), step)
-              }
-            }}
+            {...field}
             aria-describedby={unit ? `${id}-unit` : describe}
             aria-invalid={invalid}
             inputMode={int ? "numeric" : "decimal"}
@@ -537,7 +692,7 @@ function BoolRow({
         onClick={() => onValue(!value)}
         className={clsx(
           "relative h-4 w-7 shrink-0 rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
-          value ? "bg-accent" : "bg-line"
+          value ? "bg-ink" : "bg-line"
         )}
       >
         <span
@@ -655,7 +810,7 @@ function ChoiceRow({
           role="radiogroup"
           aria-labelledby={`${id}-label`}
           className="grid overflow-hidden rounded-control border border-line"
-          style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
+          style={{ gridTemplateColumns: `repeat(${options.length}, auto)` }}
         >
           {options.map((option, i) => (
             <button
@@ -665,7 +820,7 @@ function ChoiceRow({
               aria-checked={option === value}
               onClick={() => onValue(option)}
               className={clsx(
-                "truncate px-2 py-1.5 text-xs capitalize transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent",
+                "truncate px-1.5 py-1.5 text-xs capitalize transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent",
                 i > 0 && "border-l border-line",
                 option === value ? "bg-raised font-medium text-ink" : "text-muted hover:text-ink"
               )}
@@ -912,8 +1067,10 @@ export default function ParamsPanel({
   revealSize,
   onSizeHighlight,
   params,
-  measurements,
-  nozzle,
+  open = true,
+  onOpen,
+  top,
+  details,
   values,
   onChange,
   onHold,
@@ -932,28 +1089,23 @@ export default function ParamsPanel({
   latestHold.current = onHold
   const rows = useMemo(() => params.filter(adjustable), [params])
   const pinned = useMemo(() => params.filter((p) => !adjustable(p)), [params])
-  // The part's own groups, when it declares any; otherwise every row leads, as before.
-  const { lead, folds } = useMemo(() => paramLayout(rows), [rows])
-  const bools = lead.filter((p) => p.kind === "bool")
-  const numbers = lead.filter((p) => p.kind === "int" || p.kind === "float")
-  // Text first, then the choices that shape it: on a part with words on it, the words
-  // are the value people change most.
-  const settable = [
-    ...lead.filter((p) => p.kind === "layout"),
-    ...lead.filter((p) => p.kind === "artwork"),
-    ...lead.filter((p) => p.kind === "str"),
-    ...lead.filter((p) => p.kind === "choice"),
-  ]
-  const colors = lead.filter((p) => p.kind === "color")
-  // Folded while something leads; with nothing leading, closed groups would be an empty panel.
+  const { choices, rest } = useMemo(() => splitParams(rows), [rows])
+  // Words and drawings first: on a part with words on it, they are what people change most.
+  const leading = useMemo(() => {
+    const first = (p: Param) => p.kind === "layout" || p.kind === "artwork" || p.kind === "str"
+    return choiceRows([...choices.filter(first), ...choices.filter((p) => !first(p))])
+  }, [choices])
+  // The part's own groups, when it declares any.
+  const { lead, folds } = useMemo(() => paramLayout(rest), [rest])
+  // Folded while the card leads with something; with nothing over them, closed groups would be an empty panel.
   const [opened, setOpened] = useState<Record<string, boolean>>({})
-  const isOpen = (name: string) => opened[name] ?? lead.length === 0
+  const isOpen = (name: string) => opened[name] ?? choices.length === 0
   // The words a font picker draws each font with: the part's text, by that name when it has one.
   const lettering = rows.find((p) => p.kind === "str" && p.name === "text") ?? rows.find((p) => p.kind === "str")
   const sample = lettering ? String(values[lettering.name] ?? lettering.default) : ""
   const dirty = useMemo(() => dirtyValues(params, values), [params, values])
   const dirtyCount = Object.keys(dirty).length
-  const onlySizes = params.every((p) => !(p.name in dirty) || p.kind === "int" || p.kind === "float")
+  const onlySizes = !choices.some((p) => p.name in dirty) && rest.every((p) => !(p.name in dirty) || p.kind === "int" || p.kind === "float")
   const [naming, setNaming] = useState(false)
   const message = naming ? null : note
   const status = useRef<HTMLParagraphElement>(null)
@@ -1009,22 +1161,22 @@ export default function ParamsPanel({
     )
   }
 
-  // One row of whatever kind, for a group, where the part's own order is kept.
+  const number = (param: Param) => (values[param.name] ?? param.default) as number
+  // One row of whatever kind, in the part's own order.
   const control = (param: Param) => {
     const common = { id: `${prefix}${param.name}`, param, dirty: param.name in dirty }
     const current = values[param.name] ?? param.default
     if (param.kind === "bool") return <BoolRow key={param.name} {...common} value={current as boolean} onValue={(v) => setValue(param.name, v)} />
+    if (isCount(param)) return <CountRow key={param.name} {...common} value={number(param)} onValue={(v) => setValue(param.name, v)} />
     if (param.kind === "int" || param.kind === "float") {
       const holeCount = holes?.filter((h) => h.param === param.name).length
       return (
-        <NumberRow
+        <SizeRow
           key={param.name}
           {...common}
           holeCount={holeCount}
           onSizeHighlight={holeCount ? onSizeHighlight : undefined}
           value={current as number}
-          measurements={measurements}
-          nozzle={nozzle}
           onValue={(v) => setValue(param.name, v)}
         />
       )
@@ -1038,22 +1190,41 @@ export default function ParamsPanel({
     return <Row key={param.name} {...common} value={String(current)} onValue={(v) => setValue(param.name, v)} />
   }
 
-  if (rows.length === 0 && !onSuggestColors) return null
+  const choiceRow = (row: Param | [Param, Param]) => {
+    if (Array.isArray(row)) {
+      const [x, y] = row
+      const moved = x.name in dirty || y.name in dirty
+      const name = words(x.name.slice(0, -2))
+      return (
+        <div key={x.name} role="group" aria-label={name} className="flex h-8 items-center gap-1.5 px-3.5">
+          <span title={[x.description, y.description].filter(Boolean).join("\n")} className={clsx("text-label min-w-0 truncate", moved ? "font-semibold text-ink" : "font-normal text-ink-soft")}>
+            {name}
+          </span>
+          {moved ? (
+            <button
+              type="button"
+              title={`Back to ${x.default} × ${y.default}`}
+              aria-label={`Reset ${name.toLowerCase()} to default`}
+              onClick={() => onChange({ ...values, [x.name]: x.default, [y.name]: y.default })}
+              className="size-1.5 shrink-0 rounded-full bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+            />
+          ) : null}
+          <span className="flex-1" />
+          <Stepper narrow id={prefix + x.name} param={x} value={number(x)} onValue={(v) => setValue(x.name, v)} />
+          <span aria-hidden="true" className="text-label font-normal text-muted">×</span>
+          <Stepper narrow id={prefix + y.name} param={y} value={number(y)} onValue={(v) => setValue(y.name, v)} />
+        </div>
+      )
+    }
+    return control(row)
+  }
+
+  if (rows.length === 0 && !onSuggestColors && !onOpen) return null
 
   return (
     <div className="flex shrink-0 flex-col" role="group" aria-label="Part sizes">
-      {error ? (
-        <div className="border-b border-line-soft bg-fail-wash px-3.5 py-2.5">
-          <p className="text-label flex items-center gap-2 text-fail">
-            <Icon name="warning" />
-            Build failed at these values
-          </p>
-          <p className="mt-1 text-xs leading-4 text-ink-soft">{error}</p>
-          <p className="mt-0.5 text-xs leading-4 text-muted">Showing the last part that built.</p>
-        </div>
-      ) : null}
       <div
-        className="flex flex-col gap-2 py-2.5 empty:hidden"
+        className="flex flex-col"
         onPointerDown={(event) => {
           const input = event.target
           if (!onHold || event.button || !(input instanceof HTMLInputElement)) return
@@ -1069,91 +1240,71 @@ export default function ParamsPanel({
           for (const end of ends) window.addEventListener(end, letGo)
         }}
       >
-        {pinned.length > 0 ? (
-          <>
-            <SectionRule>Set by the plan</SectionRule>
-            <dl className="flex flex-col">
-              {pinned.map((param) => (
-                <div key={param.name} className="flex items-center gap-[9px] px-3.5 py-1.5" title={param.description}>
-                  <span className="text-muted">
-                    <Icon name="lock" />
-                  </span>
-                  <dt className="text-caption min-w-0 flex-1 truncate text-muted">
-                    {words(param.name)}
-                  </dt>
-                  <dd className="mono-value text-muted">{String(values[param.name] ?? param.default)}</dd>
-                </div>
-              ))}
-            </dl>
-          </>
-        ) : null}
-
-        {settable.length > 0 ? (
-          <div className="flex flex-col gap-3 pb-1">
-            {settable.map((param) => {
-              const shared = {
-                id: `${prefix}${param.name}`,
-                param,
-                value: String(values[param.name] ?? param.default),
-                dirty: param.name in dirty,
-                onValue: (v: string) => setValue(param.name, v),
-              }
-              if (param.kind === "artwork") return <ArtworkRow key={param.name} {...shared} source={artwork} />
-              if (param.kind === "layout") return layoutEditor(param, shared.dirty)
-              return param.kind === "str" ? (
-                <TextRow key={param.name} {...shared} />
-              ) : (
-                <ChoiceRow key={param.name} {...shared} fonts={fonts} sample={sample} />
-              )
-            })}
-          </div>
-        ) : null}
-
-        {colors.length > 0 ? (
-          <div className="flex flex-col gap-3 pb-1">
-            {colors.map((param) => (
-              <ColorRow
-                key={param.name}
-                id={`${prefix}${param.name}`}
-                param={param}
-                value={String(values[param.name] ?? param.default)}
-                dirty={param.name in dirty}
-                onValue={(v) => setValue(param.name, v)}
-              />
-            ))}
-          </div>
-        ) : null}
-
-        {bools.length + numbers.length > 0 ? (
-          <div className="flex flex-col gap-1.5">
-            {bools.map((param) => (
-              <BoolRow
-                key={param.name}
-                id={`${prefix}${param.name}`}
-                param={param}
-                value={(values[param.name] ?? param.default) as boolean}
-                dirty={param.name in dirty}
-                onValue={(v) => setValue(param.name, v)}
-              />
-            ))}
-            {numbers.map(control)}
-          </div>
-        ) : null}
-        {folds.length > 0 ? (
-          <div className={clsx("-mb-2.5", lead.length > 0 || pinned.length > 0 ? "mt-1" : "-mt-2.5")}>
-            {folds.map((fold) => (
-              <FoldSection
-                key={fold.name}
-                fold={fold}
-                open={isOpen(fold.name)}
-                changed={fold.params.some((p) => p.name in dirty)}
-                onToggle={() => setOpened((o) => ({ ...o, [fold.name]: !isOpen(fold.name) }))}
+        {top}
+        {leading.length > 0 ? <div className="flex flex-col gap-2 py-2">{leading.map(choiceRow)}</div> : null}
+        {/* Everything that is not a choice, behind one row. A part with nothing in here shows no row for it. */}
+        <div className={clsx("flex flex-col not-first:border-t not-first:border-line-soft", !open && "has-[>[data-rest]:empty]:hidden")}>
+          {onOpen ? <SizesToggle label={rest.length > 0 ? restLabel(rest) : "More"} open={open} onOpen={onOpen} /> : null}
+          <div data-rest hidden={!open} className={open ? "peer flex flex-col empty:hidden" : undefined}>
+            {error ? (
+              <div className="border-b border-line-soft bg-fail-wash px-3.5 py-2.5">
+                <p className="text-label flex items-center gap-2 text-fail">
+                  <Icon name="warning" />
+                  Build failed at these values
+                </p>
+                <p className="mt-1 text-xs leading-4 text-ink-soft">{error}</p>
+                <p className="mt-0.5 text-xs leading-4 text-muted">Showing the last part that built.</p>
+              </div>
+            ) : null}
+            {pinned.length > 0 ? (
+              <>
+                <SectionRule>Set by the plan</SectionRule>
+                <dl className="flex flex-col">
+                  {pinned.map((param) => (
+                    <div key={param.name} className="flex items-center gap-[9px] px-3.5 py-1.5" title={param.description}>
+                      <span className="text-muted">
+                        <Icon name="lock" />
+                      </span>
+                      <dt className="text-caption min-w-0 flex-1 truncate text-muted">
+                        {words(param.name)}
+                      </dt>
+                      <dd className="mono-value text-muted">{String(values[param.name] ?? param.default)}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </>
+            ) : null}
+            {lead.length > 0 ? <div className="flex flex-col pb-2">{lead.map(control)}</div> : null}
+            {folds.length > 0 ? (
+              <div className="flex flex-col">
+                {folds.map((fold) => (
+                  <FoldSection
+                    key={fold.name}
+                    fold={fold}
+                    open={isOpen(fold.name)}
+                    changed={fold.params.some((p) => p.name in dirty)}
+                    onToggle={() => setOpened((o) => ({ ...o, [fold.name]: !isOpen(fold.name) }))}
+                  >
+                    {fold.params.map(control)}
+                  </FoldSection>
+                ))}
+              </div>
+            ) : null}
+            {details}
+            {onSuggestColors ? (
+              <button
+                type="button"
+                title="Writes the request in the chat for you to send"
+                onClick={() => onSuggestColors(params.some((p) => p.kind === "color"))}
+                className="text-label chrome flex h-9 items-center gap-2 border-t border-line-soft px-3.5 text-left font-normal text-ink-soft transition-colors hover:bg-raised hover:text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
               >
-                {fold.params.map(control)}
-              </FoldSection>
-            ))}
+                <Icon name="chat" />
+                {params.some((p) => p.kind === "color") ? "Suggest other colors" : "Suggest colors"}
+              </button>
+            ) : null}
           </div>
-        ) : null}
+          {open && onOpen ? <p className="text-label hidden px-3.5 pb-3 font-normal text-muted peer-empty:block">Nothing else to change on this part.</p> : null}
+        </div>
       </div>
 
       {/* Always mounted: a live region only announces text that changes inside it. */}
@@ -1202,7 +1353,7 @@ export default function ParamsPanel({
             </span>
             {onSaveVariant ? (
               <Button
-                title="Keep these values under a name, and switch between them at the top of this panel."
+                title="Keep these values under a name, and switch between them at the top of this card."
                 onClick={() => setNaming(true)}
                 className="min-w-0 flex-1 text-ink"
               >
@@ -1211,18 +1362,6 @@ export default function ParamsPanel({
             ) : null}
           </div>
         </div>
-      ) : null}
-
-      {onSuggestColors ? (
-        <button
-          type="button"
-          title="Writes the request in the chat for you to send"
-          onClick={() => onSuggestColors(params.some((p) => p.kind === "color"))}
-          className="text-label chrome flex h-9 items-center gap-2 border-t border-line-soft px-3.5 text-left font-normal text-ink-soft transition-colors hover:bg-raised hover:text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
-        >
-          <Icon name="chat" />
-          {params.some((p) => p.kind === "color") ? "Suggest other colors" : "Suggest colors"}
-        </button>
       ) : null}
     </div>
   )

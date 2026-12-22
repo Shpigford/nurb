@@ -470,7 +470,7 @@
     "params": {
      "type": "array",
      "minItems": 1,
-     "description": "The exposed parameter signature: these become the user's sliders. Name them in the user's words.",
+     "description": "The exposed parameter signature: these become the settings the person can change. Name them in the user's words.",
      "items": {
       "type": "object",
       "additionalProperties": false,
@@ -509,7 +509,7 @@
        },
        "description": {
         "type": "string",
-        "description": "One line: what it moves. Shown on slider hover."
+        "description": "One line: what it moves. Shown when the person points at its name."
        }
       }
      }
@@ -683,7 +683,7 @@
       "expose_params": {
        "type": "boolean",
        "const": true,
-       "description": "Every listed param must be a keyword argument with its default: floats stay floats (1.0 not 1) so sliders are continuous."
+       "description": "Every listed param must be a keyword argument with its default: floats stay floats (1.0 not 1) so a size is not taken for a count."
       },
       "parameter_style": {
        "type": "string",
@@ -777,7 +777,7 @@
        },
        "description": {
         "type": "string",
-        "description": "One line: what it moves. Shown on slider hover."
+        "description": "One line: what it moves. Shown when the person points at its name."
        }
       }
      }
@@ -1547,7 +1547,7 @@
  {
   "name": "run_build",
   "title": "Build the part",
-  "description": "Build the current source again without changing it and run every check. Every write_part_source and edit_part_source already builds, so this is only for a rebuild of unchanged source. Returns status, findings, guides (the topic to read before fixing a finding, when one answers it), stats, sliders and set_by_plan (the controls the person sees: the parameters they can drag, and the sizes the plan fixed, which show locked), and inspect (the inspect report: findings resolved to faces, the edges polish left sharp with their midpoints, the largest faces, the concave edges). The passed flag covers print checks only. Read requirements separately for each requested measurement. Only pass proves a match. A passing build also returns one picture, the part from four angles (iso, back, top, under), and a link to the full-size iso render; the other views are MCP resources under nurb://render/.",
+  "description": "Build the current source again without changing it and run every check. Every write_part_source and edit_part_source already builds, so this is only for a rebuild of unchanged source. Returns status, findings, guides (the topic to read before fixing a finding, when one answers it), stats, settings and set_by_plan (the controls the person sees: the parameters they can change, and the sizes the plan fixed, which show locked), and inspect (the inspect report: findings resolved to faces, the edges polish left sharp with their midpoints, the largest faces, the concave edges). The passed flag covers print checks only. Read requirements separately for each requested measurement. Only pass proves a match. A passing build also returns one picture, the part from four angles (iso, back, top, under), and a link to the full-size iso render; the other views are MCP resources under nurb://render/.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -2445,7 +2445,7 @@
  {
   "name": "list_revisions",
   "title": "List revisions",
-  "description": "List the part's saved revisions, newest first: each one's number (rev N, as the person sees it), when it was saved, the note saying what changed, whether it built, which one is current, and the number of the chat message it was made for. Every write and every Apply from the sliders is a revision, and none is ever lost. Pass revision for its source. Include compare_to to get measured holes, values and approximate removed and added material in model coordinates instead of source. Compare to the current revision to find restorable diameters. Use it when the person asks what changed, or to go back to how the part was.",
+  "description": "List the part's saved revisions, newest first: each one's number (rev N, as the person sees it), when it was saved, the note saying what changed, whether it built, which one is current, and the number of the chat message it was made for. Every write and every size the person saves is a revision, and none is ever lost. Pass revision for its source. Include compare_to to get measured holes, values and approximate removed and added material in model coordinates instead of source. Compare to the current revision to find restorable diameters. Use it when the person asks what changed, or to go back to how the part was.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -2782,7 +2782,7 @@
  {
   "name": "list_variants",
   "title": "List variants",
-  "description": "List the part's variants: named sets of parameter values the person or an agent saved, such as a 0.6 nozzle version or a large size. Each has every parameter's value as saved; a parameter the part has since added reads its default, and one it has lost is named under dropped. The person picks a variant beside the sliders in the app, and the print plate can print a part at one.",
+  "description": "List the part's variants: named sets of parameter values the person or an agent saved, such as a 0.6 nozzle version or a large size. Each has every parameter's value as saved; a parameter the part has since added reads its default, and one it has lost is named under dropped. The person picks a variant beside the part in the app, and the print plate can print a part at one.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -2810,7 +2810,7 @@
  {
   "name": "save_variant",
   "title": "Save a variant",
-  "description": "Save a named set of parameter values on the part, so the person can pick it beside the sliders instead of keeping a copy of the part. Use this when the person wants several versions of one part (two nozzle sizes, two materials, three sizes); a copy of the part per version drifts apart. Give the values that differ from the part's defaults; every other parameter is saved at its current default, so later changes to the defaults leave the variant as saved. Saving under an existing name replaces that variant's values. The part's defaults themselves are changed in its source, not here.",
+  "description": "Save a named set of parameter values on the part, so the person can pick it beside the part instead of keeping a copy of the part. Use this when the person wants several versions of one part (two nozzle sizes, two materials, three sizes); a copy of the part per version drifts apart. Give the values that differ from the part's defaults; every other parameter is saved at its current default, so later changes to the defaults leave the variant as saved. Saving under an existing name replaces that variant's values. The part's defaults themselves are changed in its source, not here.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,

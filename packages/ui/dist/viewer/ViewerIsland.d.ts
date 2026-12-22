@@ -34,7 +34,6 @@ export interface ViewerAnchor {
 export interface ViewerSize {
     key: string;
     axis: "x" | "y" | "z";
-    feature?: FeatureControl;
     node: ReactNode;
 }
 export interface ViewerIslandProps {
@@ -91,8 +90,8 @@ export interface ViewerIslandProps {
     /** The part of the canvas nothing covers, for a viewer that runs on under the panels around it.
      * The model is centred and framed in it, and moves over when a panel opens or closes. */
     free?: RefObject<HTMLElement | null>;
-    /** A panel that may stand in the bottom right corner of `free`. What stands beside the part keeps off it. */
-    corner?: RefObject<HTMLElement | null>;
+    /** Panels that may stand over the right edge of `free`. What stands beside the part keeps off them. */
+    covers?: RefObject<HTMLElement | null>[];
     /** 0 to 1, how far an assembly's pieces are pulled apart. Labels and check markers hide while it is above 0. */
     explode?: number;
     playback?: Playback;
