@@ -170,14 +170,13 @@ describe("the View menu", () => {
     const first = render(view())
     fold()
     // Folded until somebody opens it.
-    expect(screen.queryByRole("button", { name: "Fold the sizes" })).toBeNull()
-    fireEvent.click(screen.getByRole("button", { name: /^Sizes/ }))
+    fireEvent.click(screen.getByRole("button", { name: /sizes?$|^More$/, expanded: false }))
     toggle("Problem markers")
     first.unmount()
 
     render(view())
     expect(screen.getByText("Conversation text")).not.toBeVisible()
-    expect(screen.getByRole("button", { name: "Fold the sizes" })).toBeVisible()
+    expect(screen.getByRole("button", { name: /sizes?$|^More$/, expanded: true })).toBeVisible()
     expect(viewer()).toHaveAttribute("data-findings", "0")
     expect(viewer()).toHaveAttribute("data-anchors", "1")
   })
@@ -261,7 +260,7 @@ describe("the View menu", () => {
     expect(screen.getByText("1 problem to fix")).toBeVisible()
     fireEvent.click(screen.getByRole("button", { name: "Show" }))
     expect(screen.queryByText("1 problem to fix")).toBeNull()
-    expect(screen.getByRole("region", { name: "Sizes" })).toContainElement(screen.getByText("Fix before printing"))
+    expect(screen.getByRole("region", { name: "Settings" })).toContainElement(screen.getByText("Fix before printing"))
     expect(viewer()).toHaveAttribute("data-highlight", "0")
   })
 

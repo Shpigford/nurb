@@ -11,7 +11,7 @@ Read `get_project` after a build. A tracked label has a stable `role_id`. When `
 
 ## Find a hole’s size control
 
-Read `stats.hole_controls` in `read_findings` for the current build. Each entry links a parameter (`param`) to a through hole at `center`, with its axis (0 for X, 1 for Y, 2 for Z), depth and diameter in mm. A single parameter can size several holes. Use the declared default or override for the control value, since a radius is half the diameter. In the workbench, focus the number or slider to outline the rims, or tap a rim to reveal its control.
+Read `stats.hole_controls` in `read_findings` for the current build. Each entry links a parameter (`param`) to a through hole at `center`, with its axis (0 for X, 1 for Y, 2 for Z), depth and diameter in mm. A single parameter can size several holes. Use the declared default or override for the control value, since a radius is half the diameter. In the workbench, open the sizes and focus the number to outline the rims, or click a rim to reach its number.
 
 Only simple parts with direct cylinder radii such as `Cylinder(bore / 2, height)` qualify. A missing link means the relationship is unknown. Never infer one from a matching number alone.
 

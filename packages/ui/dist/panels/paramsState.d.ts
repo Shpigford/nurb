@@ -32,3 +32,23 @@ export declare function paramLayout(rows: Param[]): {
     lead: Param[];
     folds: Fold[];
 };
+/** A whole number that counts something. */
+export declare const isCount: (p: Pick<Param, "name" | "kind">) => boolean;
+/**
+ * What a person picks on a part, apart from how big its details are: counts, options, on and
+ * off, words and colors, and whatever the part marks as main. Every other number is a size.
+ * Anything the part put in a group of its own stays in that group.
+ */
+export declare function splitParams(rows: Param[]): {
+    choices: Param[];
+    rest: Param[];
+};
+/** "10 sizes", or "12 settings" where some of them are not sizes. */
+export declare function restLabel(rest: Pick<Param, "name" | "kind">[]): string;
+/** "Brackets" for bracket_count: beside a stepper, the word count says nothing. A word that
+ * takes more than an s keeps its count. */
+export declare function countName(name: string): string;
+/** The choices as rows: grid_x and grid_y, one after the other, share one. */
+export declare function choiceRows(choices: Param[]): (Param | [Param, Param])[];
+/** Every number in a part is in mm unless its name says otherwise. */
+export declare function unitOf(param: Param): string;

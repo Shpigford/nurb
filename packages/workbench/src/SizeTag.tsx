@@ -9,20 +9,19 @@ const TICK_MS = 60
 /**
  * One of the part's main sizes, standing on the edge it measures. The arrows nudge it a
  * step (shift for ten), the number is typed into, and the name drags along the edge.
- * Every change goes out through `onValue`, the same path the rail's slider takes.
+ * Every change goes out through `onValue`, the same path its number box takes.
  */
-export function SizeTag({ param, value, onValue, feature, onDrag }: {
+export function SizeTag({ param, value, onValue, onDrag }: {
   param: Param
   value: number
   onValue: (value: number) => void
-  feature?: "position" | "size"
   /** The name is held, and then let go. */
   onDrag?: (active: boolean) => void
 }) {
   const range = rangeFor(param, param.kind === "int")
   const step = param.kind === "int" ? 1 : Math.min(range.step, 10 ** -decimals(param.default as number))
   // The rail's range is soft, so only a declared bound or zero stops a size.
-  const floor = param.min ?? (feature === "position" ? -Infinity : step)
+  const floor = param.min ?? step
   const bound = (v: number) => Math.min(param.max ?? Infinity, Math.max(floor, v))
   // A drag and the arrows land on the grid; a typed number is kept as typed.
   const clamp = (v: number) => tidy(bound(v), step)
@@ -128,7 +127,7 @@ export function SizeTag({ param, value, onValue, feature, onDrag }: {
     <div
       role="group"
       aria-label={`${name} size`}
-      className={`text-caption flex items-stretch whitespace-nowrap rounded-[4px] border border-ink bg-ground text-ink shadow-sm ${feature ? "h-8 pointer-coarse:h-11" : "h-[26px]"}`}
+      className="text-caption flex h-[26px] items-stretch whitespace-nowrap rounded-[4px] border border-ink bg-ground text-ink shadow-sm"
     >
       <button type="button" className={`${arrow} border-r border-line`} title={`Make ${name} smaller (shift for ten steps)`} aria-label={`Decrease ${name}`} onClick={(e) => nudge(e.shiftKey ? -10 : -1)}>
         <Icon name="minus" />
@@ -145,7 +144,7 @@ export function SizeTag({ param, value, onValue, feature, onDrag }: {
           onPointerCancel={(e) => { if (drag.current?.id === e.pointerId) cancel() }}
           onLostPointerCapture={(e) => { if (drag.current?.id === e.pointerId) cancel() }}
         >
-          {feature && <span aria-hidden="true">↔ </span>}{words(param.name)}
+          {words(param.name)}
         </button>
         <input
           ref={input}

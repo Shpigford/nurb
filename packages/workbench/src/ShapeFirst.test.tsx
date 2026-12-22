@@ -26,6 +26,10 @@ const page = (p: Part) => <PartView project={project("p1", "First", [p])} partNa
 let answer: (r: Response) => void
 let sent: Params[]
 
+// A box drags sideways, four pixels a step. jsdom has no PointerEvent, so a MouseEvent carries the place.
+const slideTo = (field: HTMLElement, type: "pointerdown" | "pointermove" | "pointerup", steps = 0) =>
+  fireEvent(field, new MouseEvent(type, { bubbles: true, clientX: 100 + steps * 4 }))
+
 beforeEach(() => {
   vi.stubGlobal("localStorage", { getItem: (key: string) => (key === "nurb.sizes-open" ? "true" : null), setItem: () => {} })
   viewer.change = undefined
@@ -39,15 +43,15 @@ beforeEach(() => {
 
 it("draws where a size is going until the shape lands, then says it is checking", async () => {
   const { rerender } = render(page(at("b1", 80)))
-  const slider = await screen.findByRole("slider", { name: "Width" })
+  const field = await screen.findByLabelText("width value")
   await act(async () => {})
   expect(viewer.change).toBeNull()
-  fireEvent.pointerDown(slider)
-  fireEvent.change(slider, { target: { value: "90" } })
+  slideTo(field, "pointerdown")
+  slideTo(field, "pointermove", 10)
   expect(viewer.change).toEqual({ outline: { x: 90 } })
   // The tag on the part has the number, so the stage does not say it twice.
   expect(screen.queryByText(/Let go/)).toBeNull()
-  fireEvent.pointerUp(slider)
+  slideTo(field, "pointerup")
   expect(await screen.findByText("Rebuilding")).toBeInTheDocument()
   expect(viewer.change).toEqual({ outline: { x: 90 } })
 
@@ -63,18 +67,18 @@ it("draws where a size is going until the shape lands, then says it is checking"
 
 it("builds the way back when the shape it left landed during the drag", async () => {
   const { rerender } = render(page(at("b1", 80)))
-  const slider = await screen.findByRole("slider", { name: "Width" })
+  const field = await screen.findByLabelText("width value")
   await act(async () => {})
-  fireEvent.pointerDown(slider)
-  fireEvent.change(slider, { target: { value: "90" } })
-  fireEvent.pointerUp(slider)
-  fireEvent.pointerDown(slider)
-  fireEvent.change(slider, { target: { value: "95" } })
+  slideTo(field, "pointerdown")
+  slideTo(field, "pointermove", 10)
+  slideTo(field, "pointerup")
+  slideTo(field, "pointerdown")
+  slideTo(field, "pointermove", 5)
   const landed = at("b2", 90, {}, { width: 90 })
   await act(async () => answer(new Response(JSON.stringify({ build: landed.build }))))
   rerender(page(landed))
-  fireEvent.change(slider, { target: { value: "80" } })
-  await act(async () => void fireEvent.pointerUp(slider))
+  slideTo(field, "pointermove", -10)
+  await act(async () => void slideTo(field, "pointerup"))
   expect(sent).toEqual([{ width: 90 }, { width: 80 }])
 })
 

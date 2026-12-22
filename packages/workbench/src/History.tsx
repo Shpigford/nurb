@@ -369,7 +369,7 @@ export function HistoryMenu({
           viewing ? "bg-accent-wash text-accent-ink" : open ? "bg-raised text-ink" : "text-muted hover:text-ink"
         )}
       >
-        <span className="text-label">{label}</span>
+        <span className="whitespace-nowrap text-label">{label}</span>
         <Icon name="chevron-down" />
       </button>
       {open
@@ -516,7 +516,7 @@ export function RevisionParams({ view, current }: { view: RevisionView; current:
                 <span className="ml-auto mono-value text-ink">{shown(param.value, param.kind)}</span>
                 {moved ? (
                   <span className="text-caption text-muted" title={`The saved default was ${shown(param.default, param.kind)}`}>
-                    dragged
+                    changed
                   </span>
                 ) : null}
               </li>

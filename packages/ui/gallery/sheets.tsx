@@ -474,8 +474,8 @@ function BuiltSheet({ desktop, dirty, exportOpen, failed, disclosuresOpen }: Bui
       </StageColumn>
 
       <ParamRail
-        count={14}
-        params={
+        label="14 sizes"
+        params={() => (
           <>
             {failed ? <BuildFailedBanner revision={5} shownRevision={4} /> : null}
             <ProblemsBanner
@@ -492,7 +492,7 @@ function BuiltSheet({ desktop, dirty, exportOpen, failed, disclosuresOpen }: Bui
               stats={{ size_mm: [92.5, 41.2, 18], volume_mm3: 14820, faces: 62, build_s: 3.1 }}
             />
           </>
-        }
+        )}
         print={
           <>
             <PartSize stats={{ size_mm: [92.5, 41.2, 18] }} />
@@ -572,8 +572,8 @@ function HeroSheet() {
       </StageColumn>
 
       <ParamRail
-        count={13}
-        params={
+        label="13 sizes"
+        params={() => (
           <ParamsPanel
             params={heroParams}
             values={{}}
@@ -581,7 +581,7 @@ function HeroSheet() {
             onApply={noop}
             stats={heroBuild.stats}
           />
-        }
+        )}
         print={
           <>
             <PartSize stats={heroBuild.stats} />

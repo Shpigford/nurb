@@ -2,7 +2,7 @@
 
 Tell your AI what you need printed. Watch the part take shape live. Print it.
 
-nurb turns the AI you already pay for into a CAD partner for 3D printing. You describe the part in plain words, the AI models it, and every version is measured against print physics and shown to you in a live viewer. You judge, drag sliders, click `3mf`, print.
+nurb turns the AI you already pay for into a CAD partner for 3D printing. You describe the part in plain words, the AI models it, and every version is measured against print physics and shown to you in a live viewer. You judge, change a size if you like, click `3mf`, print.
 
 <img width="1600" height="1000" alt="The nurb app: a floppy drive phone stand built as an assembly of two parts, with SAVE added to the disk label from the conversation" src="https://raw.githubusercontent.com/Shpigford/nurb/main/.github/app.png" />
 
@@ -16,7 +16,7 @@ Then say something like:
 
 > Make an adapter that connects my shop vac hose to the dust port on my table saw
 
-The part appears while you read the reply. When it looks right: drag the sliders if you want, click `3mf`, print.
+The part appears while you read the reply. When it looks right: change a size if you want, click `3mf`, print.
 
 ## On your iPhone and iPad
 
@@ -38,7 +38,7 @@ The chat inside the app runs the agent you already have: Claude Code, Codex, Ant
 
 **A live view of every change.** Every edit updates the viewer without moving your camera. Orbit it and watch it evolve as you talk, and a build that fails leaves the last good version on screen.
 
-**Sliders for every dimension.** Each parameter of the part gets a slider, words on the part get a text box, and choices like a font get a picker. Drag or type until it looks right, click `Save as default`, and the change is saved where the AI sees it too.
+**Every dimension is yours to change.** Set any count, option or size of the part by hand. Words on the part get a text box, and choices like a font get a picker. Change them until it looks right, click `Save as default`, and the change is saved where the AI sees it too.
 
 **Point at it, name it.** Click **Point at the part**, then a spot on the model, and that spot goes into your message, so "make this thicker" means exactly there. **Label a spot** gives a place a lasting name like "hinge pin" or "cable exit", and the label says so if a change moves the surface out from under it.
 
@@ -110,7 +110,7 @@ AIs forget everything between sessions, so each part keeps its own history: ever
 
 ## How parts are described
 
-You never have to read this, but for the curious: a part is a small Python function the AI writes, and its keyword defaults are the parameters. That one line is where the viewer's sliders and the tests both come from.
+You never have to read this, but for the curious: a part is a small Python function the AI writes, and its keyword defaults are the parameters. That one line is where the viewer's controls and the tests both come from.
 
 ```python
 from nurb import *
