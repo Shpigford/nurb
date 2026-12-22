@@ -203,10 +203,79 @@
 ---
 
 ### Checkpoint: the hand edit trial
-**Status:** Not Started, runs after Phase 4
+**Status:** Completed. Passed at 16 of 20, exactly the bar. Read the repeats below before starting Phase 10
+
+#### Rules, written before the run
+- **The parts.** `engine/examples/` has 74 parts. The 6 fit test coupons are left out, because the plan asks for real parts. The other 68 are ordered by the sha256 of `hand-edits-trial:<folder>/<part>`, and the first ones that fit are taken: both parts marked `@assembly` and the first print-in-place part (the examples have only two assemblies, so it stands in for the third), then 6 that call `polish()` with folders taken in turn, then 11 more from 11 other folders. A part that fails stays in.
+- **The click.** Picked by a random draw seeded with the part's name. The edge is an outside corner at least 5 mm long that turns 30 degrees or more, is not on the bed and has open space in front of it. Longer edges are likelier. The hole is a point on a flat face with room for a 3 mm hole and 1 mm around it. Larger faces are likelier. On an assembly, the draw picks one of its parts, and the edit goes into that part's own source.
+- **The lines.** `round_edge(made, near=..., facing=..., radius=1.0)` and `add_hole(made, near=..., facing=..., diameter=3.0)`, placed just before the part returns, so after any `polish()`. `near` is written from the click: each number the part can name is nudged once, the part is rebuilt, and the spot's movement becomes a sum such as `0.5 * width - 4.3`. `facing` is the way the clicked faces point. At build time the line takes the nearest edge or face that points the same way, and refuses when that is more than 0.5 mm off and not clearly the only candidate. The hole goes through the first wall it meets. If 1 mm will not round, 0.5 mm is tried once.
+- **The size changes.** Every number is raised by 50% and ranked by how much the outside of the part changes. The first is the large change, at 50%. The second is the small one, at 10%. Counts go up by at least one. If the part without edits refuses a change or gains a failed check from it, the next of -33%, +25%, -20% is used. Each part is built four times with both edits: original, large, small, and both.
+- **What counts.** A part passes only if all four builds work, both edits are in the right place in each, and no check fails that does not also fail without the edits.
+- **The right place is measured without the lines.** The clicked edge and face are followed through the part without edits, in small steps of the size, so nothing jumps. The rounded edge must be cut away along its whole length. The hole must start on the followed face, go straight in, and sit between "same distance from one side" and "same distance from the other". A count has no small steps, so those are also judged by eye. Every part's pictures are looked at.
+- **No tuning on the 20.** The method was built and tried only on the 48 parts that were not picked, and then frozen. The 20 were built once without edits, to see that they load.
+- **A control.** The same clicks are run with a line that knows only the clicked coordinates and never refuses, to show that the judging catches a wrong place.
+
+The parts: `gearbox/gearbox`, `chains/cable_chain_running`, `hinges/hinged_box`; `notch/bin_small_parts`, `bearings/bearing_block`, `enclosures/board_case`, `feet/desk_tray`, `notch/holder_needle_files`, `notch/holder_filament_spool`; `printing/weighted_base`, `cables/desk_clip`, `springs/centering_mount`, `lamps/table_lamp_base`, `seals/sealed_cap`, `tags/qr_sign`, `snaps/jar_lid`, `threads/jar_lid`, `grips/pull_plate`, `wall/wall_cleat`, `gridfinity/baseplate`.
 
 #### Results
-- (none yet)
+**16 of 20 parts kept both edits. By the agreed bar, Phase 10 goes ahead.** No edit in the scored run landed in a wrong place.
+
+"Moved" is how far the clicked edge and the clicked face went in the largest change, in mm.
+
+| Part | Edited piece | Small change | Large change | Edge moved | Face moved | Result |
+|---|---|---|---|---|---|---|
+| `gearbox/gearbox` | carrier | pin 5 to 5.5 | tooth size 1.5 to 2.25 | 10.2 | 1.2 | kept |
+| `chains/cable_chain_running` | cable_chain | links 12 to 13 | height 10 to 15 | 2.5 | 13.5 | kept |
+| `hinges/hinged_box` | | diameter 6 to 6.6 | size 25.4 to 38.1 | 16.0 | 9.0 | kept, rounded at 0.5 mm |
+| `notch/bin_small_parts` | | bin depth 65 to 71.5 | brackets 3 to 5 | 25.2 | 0 | kept, see below |
+| `bearings/bearing_block` | | base 6 to 6.6 | wall 3 to 4.5 | 0.6 | 1.4 | kept |
+| `enclosures/board_case` | | standoff 6 to 6.6 | wall 2 to 3 | 1.2 | 0 | kept |
+| `feet/desk_tray` | | depth 80 to 88 | width 120 to 180 | 30.0 | 30.0 | kept |
+| `notch/holder_needle_files` | | height 28 to 30.8 | brackets 2 to 3 | 12.9 | 25.2 | kept, see below |
+| `notch/holder_filament_spool` | | length 120 to 132 | height 65 to 97.5 | 16.3 | 32.6 | kept |
+| `printing/weighted_base` | | height 16 to 17.6 | diameter 90 to 135 | 3.0 | 3.0 | kept |
+| `cables/desk_clip` | | width 8 to 8.8 | cable 6 to 9 | 1.6 | 0.4 | kept |
+| `lamps/table_lamp_base` | | height 90 to 99 | diameter 120 to 180 | 9.0 | 9.0 | **failed** at the small change: both edits in the right place, but the hole now runs 34 mm down inside the sloped wall and "floating" fails |
+| `seals/sealed_cap` | | thickness 6.5 to 7.15 | diameter 64 to 96 | 0.7 | 0.7 | kept |
+| `tags/qr_sign` | | thickness 3 to 3.3 | width 50 to 75 | 8.0 | 0.3 | kept, rounded at 0.5 mm |
+| `snaps/jar_lid` | | wall 2 to 2.2 | diameter 60 to 90 | 1.7 | 1.7 | kept |
+| `threads/jar_lid` | | neck 16 to 17.6 | diameter 60 to 90 | 3.6 | 1.7 | kept, but the draw picked the thread itself |
+| `wall/wall_cleat` | | depth 8 to 8.8 | length 100 to 150 | 0.8 | 1.4 | kept |
+| `springs/centering_mount` | | | | | | **failed**: no flat face has room for a 3 mm hole |
+| `gridfinity/baseplate` | | | | | | **failed**: no flat face has room for a 3 mm hole |
+| `grips/pull_plate` | | | | | | **failed**: the part is a mesh, so it has no edges or flat faces |
+
+#### How far to trust it
+**The placing is solid. The score is lucky.** Three more sets of random clicks on the same 20 parts, with nothing else changed, scored 14, 12 and 12. They were added after the scored run because it landed exactly on the bar. They don't replace it, but an ordinary set of clicks is likelier to miss 16 than to reach it.
+
+| All four sets, 80 tries | Count |
+|---|---|
+| Kept both edits | 54 |
+| No place to click: a mesh, a gear, or no room for the hole | 14 |
+| Failed at the original size: the edge would not round, or a check failed at once | 4 |
+| Worked at first, then refused after a size change, with a message | 3 |
+| Worked at first, then failed a new check after a size change | 4 |
+| Worked at first, then landed in a wrong place without a word | 1 |
+
+- Of the 62 tries that worked at the original size, 54 (87%) survived the size changes. Most lost parts were lost before any size changed.
+- **The one wrong place:** `cable_chain`, fourth set, height 10 to 15. The hole was on the right face, 0.2 mm outside the allowed range, because the link length does not follow the height in a straight line. No edit in any set landed on a wrong edge or a wrong face.
+- **The control:** a line that knows only the clicked coordinates scored 10 of 20 and put an edit in a wrong place on 4 parts. The judging caught all 4, so it can see this kind of mistake.
+- **Two passes depend on how a count is read.** When brackets are added, the hole in `bin_small_parts` stays in the second channel, which was the middle one, and the hole in `holder_needle_files` stays in the last channel. Both keep their distance from one end, which the rules allow. A person could have meant the middle. If either is refused, the score drops below the bar.
+- **One flaw in the judging was fixed.** It counted one hole as two when the hole grazed an opening. All sets were run again. The scored run was 16 both times, with the same lines and the same results. The third set went from 11 to 12.
+- On the 48 parts used to build the method, 32 kept both edits. One of them, `springs/return_knob`, never finished and was stopped.
+- Not covered: whether an edit survives the agent rewriting the part, and whether an edit makes sense. nurb's checks said nothing about a rounded jar thread or a hole through a sealed cap.
+
+#### What Phase 10 should take from it
+- **Write the spot as a sum of the part's own numbers.** This is what made the edits hold. It costs one rebuild for each number, about 1 second for most parts and 10 for the hinged box.
+- **Put the line after `polish()`,** just before the return. All 6 polished parts kept both edits, and `polish()` does not search again.
+- **Refuse instead of guessing.** 0.5 mm from the expected spot, and the same facing, was enough to keep every edit off the wrong edge and face. A refusal must name the edit and offer the agent.
+- **Say no at the click.** Don't offer the edits on a mesh, on an edge that will not round, or where the hole has no room. That is where most tries were lost.
+- **Test the edit before saving it.** Build the part once with a changed size and run the checks. That would have warned about the lamp base.
+- **Ask about counts.** When a part repeats a feature, ask whether the edit belongs to this one, the last one or all of them.
+- **Edits on an assembly go into the clicked part's own source.** That worked on both assemblies.
+- Keep the person's edits out of threads and other fits, or warn.
+
+The trial scripts are not in the repo.
 
 ---
 

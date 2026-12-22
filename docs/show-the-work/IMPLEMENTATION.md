@@ -193,11 +193,11 @@ Workbench: build. Phones get the faster rebuilds for free. The drag preview is s
 Run this after Phase 4. It builds no interface. It answers one question: does an edit written into a part's Python still work after a size changes?
 
 ### Tasks
-- [ ] Pick 20 real parts from `engine/examples/`, simple to complex, with at least 5 that use `polish()` and 3 assemblies.
-- [ ] On each, write a line that rounds one outside edge and a line that adds one hole, from a clicked point only.
-- [ ] Change two sizes on each part, one small and one large, and build again.
-- [ ] Count an edit as working when the part builds, the edit is on the same edge or face, and no new check fails.
-- [ ] Record every failure and its cause in PROGRESS.md.
+- [x] Pick 20 real parts from `engine/examples/`, simple to complex, with at least 5 that use `polish()` and 3 assemblies.
+- [x] On each, write a line that rounds one outside edge and a line that adds one hole, from a clicked point only.
+- [x] Change two sizes on each part, one small and one large, and build again.
+- [x] Count an edit as working when the part builds, the edit is on the same edge or face, and no new check fails.
+- [x] Record every failure and its cause in PROGRESS.md.
 
 ### Decision
 - 16 or more of 20 parts work for both edits: build Phase 10.
