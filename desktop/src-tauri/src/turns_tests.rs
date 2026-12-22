@@ -39,6 +39,8 @@ struct Fake {
     scans: Mutex<VecDeque<Result<String, String>>>,
     calls: Mutex<Vec<(String, Vec<String>, String)>>,
     scan_wait: Mutex<Option<oneshot::Receiver<()>>>,
+    /// The library message its agent is still on, until the test lets it go.
+    library: Mutex<Option<(String, oneshot::Receiver<()>)>>,
     /// What an answered size gives to tell the agent.
     say: Mutex<Option<String>>,
 }
@@ -120,6 +122,15 @@ impl Host for FakeHost {
         self.0.calls.lock().unwrap().push((agent.into(), vec![], text));
         let title = self.0.title.lock().unwrap().clone();
         Box::pin(async move { title })
+    }
+    fn library_done(&self, message: String) -> Later<()> {
+        let held = self.0.library.lock().unwrap().take();
+        Box::pin(async move {
+            if let Some((busy, wait)) = held {
+                assert_eq!(busy, message);
+                let _ = wait.await;
+            }
+        })
     }
     fn post(&self, path: String, body: Value) -> Later<Result<Value, String>> {
         let fake = self.0.clone();
@@ -1242,6 +1253,51 @@ async fn library_keeps_its_exchange_separate_from_part_chats() {
     assert_eq!(fake.rows(), [pair("user", "make a clip"), pair("assistant", "Made a clip.")]);
     assert!(fake.posts.lock().unwrap().iter().all(|(path, _)| path.ends_with("/library/messages")));
     assert!(turns.project("p1").live().entries.is_empty());
+}
+
+#[tokio::test]
+async fn each_library_message_ends_before_the_next_one_starts() {
+    let (fake, turns) = bench();
+    let library = turns.project(LIBRARY);
+    library.send(said("make a clip", "codex"));
+    let first = fake.next().await;
+    library.send(said("which printers?", "codex"));
+    first.done.send(Ok("end_turn".into())).unwrap();
+    let second = fake.next().await;
+    // A part the first one made stops showing the library's turn here.
+    let heard: Vec<_> = fake.activity.lock().unwrap().iter().map(|a| (a.busy, a.completed)).collect();
+    assert_eq!(heard, [(true, false), (false, true), (true, false)]);
+    second.done.send(Ok("end_turn".into())).unwrap();
+    idle(&library).await;
+}
+
+#[tokio::test]
+async fn a_part_waits_for_the_library_and_hears_what_was_said_there() {
+    let (fake, turns) = bench();
+    let (done, wait) = oneshot::channel();
+    *fake.library.lock().unwrap() = Some(("lib1".into(), wait));
+    *fake.answer.lock().unwrap() = json!({ "library": { "turn": "lib1", "said": [{ "role": "user", "content": "make a clip" }] } });
+    let project = turns.project("p1");
+    project.send(said("make it red", "codex"));
+    // Kept at once, and not sent while the library's agent is still on the part.
+    until("the row", || (!fake.rows().is_empty()).then_some(())).await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(fake.asked.lock().unwrap().is_empty());
+    done.send(()).unwrap();
+    let asked = fake.next().await;
+    assert!(asked.text.starts_with("make it red") && asked.text.contains("make a clip"));
+    asked.done.send(Ok("end_turn".into())).unwrap();
+    idle(&project).await;
+
+    // Stop works while it waits.
+    let (_hold, wait) = oneshot::channel();
+    *fake.library.lock().unwrap() = Some(("lib1".into(), wait));
+    project.send(said("and blue", "codex"));
+    until("the second row", || (fake.rows().len() > 1).then_some(())).await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    project.stop();
+    idle(&project).await;
+    assert!(fake.asked.lock().unwrap().is_empty());
 }
 
 #[tokio::test]

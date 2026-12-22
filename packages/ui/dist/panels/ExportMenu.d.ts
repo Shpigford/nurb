@@ -1,3 +1,4 @@
+import { Ref } from 'react';
 export type ExportFormat = "3mf" | "stl" | "step" | "gif";
 /** What the slicer said about the last export, once it has answered. */
 export interface ExportStatus {
@@ -7,6 +8,10 @@ export interface ExportStatus {
     error?: string | null;
 }
 export interface ExportMenuProps {
+    /** Opens the file types, for a host that offers the download somewhere else too. */
+    ref?: Ref<{
+        open: () => void;
+    }>;
     /** Stable identity of the part being exported. */
     partId: string;
     /** Builds the file and hands it over. The menu shows a pending state until this settles. */
@@ -25,4 +30,4 @@ export interface ExportMenuProps {
         open: () => Promise<void>;
     } | null;
 }
-export default function ExportMenu({ partId, export: runExport, status, revision, runId, openIn, onComparePrint, onCopies }: ExportMenuProps): import("react").JSX.Element;
+export default function ExportMenu({ ref, partId, export: runExport, status, revision, runId, openIn, onComparePrint, onCopies }: ExportMenuProps): import("react").JSX.Element;

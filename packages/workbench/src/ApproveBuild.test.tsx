@@ -29,7 +29,7 @@ describe("someone else's part", () => {
   it("asks before the first build, then approves and builds it", async () => {
     render(<PartView project={{ ...project("p1", "Bracket", [unbuilt]), needs_approval: true }} partName="bracket" />)
     expect(screen.getByText(/Someone else made it\. Building it runs their code on your computer/)).toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Build bracket" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Build Bracket" })).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Trust and build" }))
     await waitFor(() => expect(calls).toContain("POST /api/parts/part-b/params"))
     expect(calls.indexOf("POST /api/projects/p1/approve")).toBeLessThan(calls.indexOf("POST /api/parts/part-b/params"))
@@ -44,6 +44,6 @@ describe("someone else's part", () => {
   it("does not ask about the person's own part", () => {
     render(<PartView project={project("p1", "Bracket", [unbuilt])} partName="bracket" />)
     expect(screen.queryByRole("button", { name: "Trust and build" })).toBeNull()
-    expect(screen.getByRole("button", { name: "Build bracket" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Build Bracket" })).toBeInTheDocument()
   })
 })

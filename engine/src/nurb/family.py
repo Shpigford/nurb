@@ -164,7 +164,11 @@ def _settle(conn, part_id, token, part=None, said=None):
         mine = conn.execute("DELETE FROM unfinished_checks WHERE part_id=? AND token=?", (part_id, token)).rowcount
         if mine and part is not None:
             if said:
-                db.add_message(conn, part["project_id"], "assistant", said, {"scoped": True})
+                project = part["project_id"]
+                db.add_message(conn, project, "assistant", said, {"scoped": True})
+                # In a project the line above is on its Overview, and this is about one part.
+                if db.get_project(conn, project)["folder"]:
+                    db.add_message(conn, project, "assistant", said, {"scoped": True}, part=part["name"])
             db.changed("part", part_id, part["project_id"])
 
 

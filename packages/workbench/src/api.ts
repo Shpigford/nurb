@@ -109,6 +109,8 @@ export interface Part {
   /** Named sets of slider values saved on the part. */
   variants?: Variant[]
   build: PartBuild | null
+  /** What to do next, picked by the engine from the build. Older engines send none. */
+  next_steps?: NextStep[]
   /** Saved before its size check finished; the engine is finishing it now. */
   checking_sizes?: boolean
   /** The slicer's price for the current revision at its defaults, which is how the plate prints it. */
@@ -128,6 +130,13 @@ export interface Part {
   fit_export_id?: string | null
   /** A stepped fit test's printed values: the person picks the one that fit. */
   fit_steps?: { name: string; values: number[] } | null
+}
+
+/** One thing to do next. `say` is a request for the chat; without it the page does the step. */
+export interface NextStep {
+  id: string
+  label: string
+  say?: string
 }
 
 /** A part's public link. `current` is false once the part has built again since. */
@@ -333,6 +342,10 @@ export interface RevisionEntry {
   created_at: string
   /** What changed, when the change said ("Applied width from the sliders"). */
   note: string | null
+  /** What it changed in words: "Wall 2.4 to 3", or the note. Older engines send none. */
+  change?: string | null
+  /** The same for the whole message's edits together. */
+  group_change?: string | null
   current: boolean
   status: RevisionStatus
   /** The chat message it was made for, when one was stored. */
@@ -384,6 +397,7 @@ export interface RevisionView {
   revision: number
   created_at: string
   note: string | null
+  change?: string | null
   current: boolean
   status: RevisionStatus
   /** Why it did not build, when it did not. */

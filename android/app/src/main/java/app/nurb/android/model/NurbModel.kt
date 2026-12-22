@@ -124,6 +124,26 @@ class NurbModel(private val context: Context) {
     val paired get() = client.isPaired
     val selectedPart get() = parts.find { it.id == selectedPartId }
     val agent: JSONObject? get() = chatNow?.optJSONObject("agent") ?: history.optJSONObject("agent") ?: defaultAgent
+    /** What to do next, picked by the computer from the build. Only the steps this phone can do. */
+    val nextSteps: List<JSONObject> get() = detail?.optJSONArray("next_steps")?.objects()
+        ?.filter { it.stringOrNull("say") != null || (it.optString("id") == "print_file" && supports("part.file")) } ?: emptyList()
+    /** Replies whose next steps were already answered, by picking one or by writing. */
+    val stepsGone = mutableSetOf<String>()
+    fun offeredSteps(): List<JSONObject> {
+        val last = lastSaid() ?: return emptyList()
+        val open = history.optJSONArray("asks")?.objects()?.any { it.optBoolean("open") } == true
+        val waiting = draft.isNotEmpty() || photos.isNotEmpty() || files.isNotEmpty() || chat?.let { outbox.forChat(it).isNotEmpty() } == true
+        if (demo || !ready || agent == null || busy || open || waiting || chatNow?.stringOrNull("trouble") != null || (chatNow?.optJSONArray("notes")?.length() ?: 0) > 0) return emptyList()
+        return if (last.optBoolean("mine") || last.optString("id") in stepsGone) emptyList() else nextSteps
+    }
+    private fun lastSaid() = history.optJSONArray("rows")?.objects()?.lastOrNull { it.stringOrNull("text") != null }
+    fun dropSteps() { lastSaid()?.let { stepsGone.add(it.optString("id")) }; emit() }
+    /** Sends the step's words. Before the person agreed to this AI they wait in the composer, whose Send asks. */
+    fun say(words: String) {
+        dropSteps(); draft = words
+        if (agent?.let(::hasConsent) == true) send()
+        emit()
+    }
     val busy get() = chatNow?.optString("phase") in setOf("starting", "working", "stopping", "restoring")
     fun supports(op: String) = ready && op in ops
     fun foreground() { if (!demo) client.connect() }

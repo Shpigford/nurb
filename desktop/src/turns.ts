@@ -5,6 +5,9 @@ import { useEffect, useRef, useState } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { applyChatEvent, type ChatEvent, type Item, type PermissionOption } from "./chatItems.ts";
 
+/** The library's own conversation, which belongs to no part. */
+export const LIBRARY = "library";
+
 // These mirror src-tauri/src/turns.rs.
 export type TurnMessage = {
   id: string;
@@ -44,8 +47,11 @@ export type TurnUpdate =
 
 export type TurnActivity = { projectId: string; chatId: string | null; agent: string; busy: boolean; completed: boolean };
 
-/** `heard` is when the agent last said anything, so a long silence shows its length. */
-export type Turn = { status: TurnStatus; items: Item[]; heard: number };
+/**
+ * `heard` is when the agent last said anything, so a long silence shows its length. `kept`
+ * are the transcript rows of the words a snapshot came with, which may be an earlier turn's.
+ */
+export type Turn = { status: TurnStatus; items: Item[]; heard: number; kept?: string[] };
 
 const fold = (items: Item[], entry: Entry) => applyChatEvent(items, entry.event, entry.at, entry.row);
 
@@ -56,6 +62,7 @@ export function applyUpdate(turn: Turn | null, update: TurnUpdate): Turn | null 
         status: update.status,
         items: update.entries.reduce(fold, []),
         heard: update.entries.reduce((at, entry) => Math.max(at, entry.at), 0),
+        kept: update.entries.flatMap((entry) => entry.row ?? []),
       };
     case "status":
       return turn && { ...turn, status: update.status };
@@ -66,12 +73,22 @@ export function applyUpdate(turn: Turn | null, update: TurnUpdate): Turn | null 
   }
 }
 
+/**
+ * What the library's running turn looks like in the chat of the part it is making. The
+ * finished words come as copies in that chat, so only words with no copy yet are shown.
+ */
+export function librarySide(turn: Turn, messages: { from_library?: string }[]): Item[] {
+  const shown = new Set([...(turn.kept ?? []), ...messages.map((message) => message.from_library)]);
+  return turn.items.filter((item) => (item.kind === "agent" ? !item.row || !shown.has(item.row) : item.kind !== "note"));
+}
+
 /** The project's conversation, live for as long as the caller is mounted. */
-export function useTurn(projectId: string, chatId: string | null, onPartStarted?: (name: string) => void): Turn | null {
+export function useTurn(projectId: string | null, chatId: string | null, onPartStarted?: (name: string) => void): Turn | null {
   const [turn, setTurn] = useState<Turn | null>(null);
   const started = useRef(onPartStarted);
   started.current = onPartStarted;
   useEffect(() => {
+    if (!projectId) return setTurn(null);
     let gone = false;
     const onUpdate = new Channel<TurnUpdate>();
     onUpdate.onmessage = (update) => {
@@ -90,7 +107,7 @@ export function useTurn(projectId: string, chatId: string | null, onPartStarted?
   const active = turn?.status.chatId ?? null;
   const phase = turn?.status.phase;
   useEffect(() => {
-    if (phase === "idle" && active !== chatId) {
+    if (projectId && phase === "idle" && active !== chatId) {
       void invoke("turn_focus", { projectId, chatId });
     }
   }, [projectId, chatId, phase, active]);

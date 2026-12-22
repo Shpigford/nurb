@@ -50,6 +50,7 @@ import {
 } from "@nurb/ui";
 import { joinSpots, splitSpots, spotPlace } from "@nurb/workbench/spot";
 import { restoreToMessage } from "@nurb/workbench/api";
+import { NextSteps, useNextSteps } from "@nurb/workbench/nextSteps";
 import {
   activity,
   claudeNote,
@@ -60,7 +61,7 @@ import {
 } from "./chatItems";
 import { AttachmentDraft, foldDrafts, restoreDraftText, stashDraft, unstashDraft, type Draft } from "./chatDraft";
 import { useModelPicker, type ConfigRow } from "./useModelPicker";
-import { useTurn, type TurnMessage, type TurnStatus } from "./turns";
+import { LIBRARY, librarySide, useTurn, type TurnMessage, type TurnStatus } from "./turns";
 import { titleCase } from "./parts";
 import { pathName } from "./paths";
 import { submitForm } from "./submitForm";
@@ -153,6 +154,10 @@ function readPrimed(): boolean {
   }
 }
 
+// Replies whose next steps the person already answered, by picking one or writing. They stay
+// away when the part's tab is left and opened again.
+const stepsGone = new Set<string>();
+
 // How far up the transcript counts as reading rather than following.
 const PINNED_SLACK_PX = 24;
 // The viewer resnaps its grid on this, so a held key cannot make it stutter.
@@ -167,7 +172,7 @@ const GO_BACK_TITLE =
 /** A turn: who spoke and its number over the prose itself. */
 // A right-click on a turn copies the whole of it, which a drag across a long
 // reply with tables and lists in it does badly.
-function Turn({ who, n, text, goBack, children }: { who: string; n?: string; text?: string; goBack?: GoBack; children: ReactNode }) {
+function Turn({ who, n, text, goBack, fromLibrary, children }: { who: string; n?: string; text?: string; goBack?: GoBack; fromLibrary?: boolean; children: ReactNode }) {
   const context = useContextMenu();
   const items: MenuItem[] = [
     ...(text ? [{ label: "Copy message", onSelect: () => void writeText(text) }] : []),
@@ -184,7 +189,10 @@ function Turn({ who, n, text, goBack, children }: { who: string; n?: string; tex
     >
       {context.menu}
       <div className="flex items-baseline justify-between gap-3">
-        <span className="mono-label text-muted">{who}</span>
+        <span className="flex items-baseline gap-2">
+          <span className="mono-label text-muted">{who}</span>
+          {fromLibrary ? <span className="text-[11px] leading-[14px] text-faint">From library chat</span> : null}
+        </span>
         <span className="flex items-baseline gap-3">
           {goBack ? (
             <button
@@ -358,7 +366,7 @@ function Stored({ projectId, message, who, n, goBack, onChoose }: { projectId: s
   return (
     <div className="flex flex-col gap-4">
       {message.content || message.files?.length ? (
-        <Turn who={message.role === "user" ? "You" : who} n={n} text={message.content ?? undefined} goBack={goBack}>
+        <Turn who={message.role === "user" ? "You" : who} n={n} text={message.content ?? undefined} goBack={goBack} fromLibrary={Boolean(message.from_library)}>
           {message.role === "user" ? (
             <>
               {message.content && <Said text={message.content} />}
@@ -402,6 +410,7 @@ function Chat({
   newPart,
   onPartStarted,
   library = false,
+  fromLibrary = false,
   onClose,
 }: {
   projectId: string;
@@ -436,14 +445,22 @@ function Chat({
   newPart?: boolean;
   onPartStarted?: (name: string) => void;
   library?: boolean;
+  // The library's agent is making this part right now, so its turn shows here.
+  fromLibrary?: boolean;
   // The library's column can be put away; a part's conversation is always there.
   onClose?: () => void;
 }) {
   const runner = useTurn(projectId, chatId, onPartStarted);
-  const turn = (runner?.status.chatId ?? null) === chatId ? runner : null;
-  const elsewhere = runner && !turn && runner.status.phase !== "idle";
+  const own = (runner?.status.chatId ?? null) === chatId ? runner : null;
+  const libraryTurn = useTurn(fromLibrary ? LIBRARY : null, null);
+  const beside = libraryTurn && !["idle", "restoring"].includes(libraryTurn.status.phase) ? libraryTurn : null;
+  const turn = beside ?? own;
+  // Whose turn Stop and the questions on screen are about.
+  const running = beside ? LIBRARY : projectId;
+  const elsewhere = runner && !own && runner.status.phase !== "idle";
   const status = turn?.status;
-  const agent = status?.agent ?? defaultAgent;
+  // A part that was started in the library goes on with the agent that made it.
+  const agent = status?.agent ?? messages.find((m) => m.from_library && m.agent)?.agent ?? defaultAgent;
   const phase = status?.phase ?? "idle";
   const restoring = phase === "restoring";
   const busy = phase !== "idle" && !restoring;
@@ -469,6 +486,11 @@ function Chat({
   const trouble = status?.trouble ?? null;
   const signInNeeded = Boolean(trouble?.includes("auth_required") || trouble?.includes("claude_missing"));
   const troubleNote = !trouble || signInNeeded ? null : (isClaude && claudeNote(trouble)) || trouble;
+  // The library's turn on this part broke off, and this is where the person is looking.
+  const libraryTrouble = libraryTurn?.status.phase === "idle" ? libraryTurn.status.trouble : null;
+  useEffect(() => {
+    if (libraryTrouble) setNote(claudeNote(libraryTrouble) || libraryTrouble);
+  }, [libraryTrouble]);
   const opening = useRef<string | null>(null);
   const draftKey = chatId ?? `standalone-${projectId}`;
   const [signingIn, setSigningIn] = useState(false);
@@ -523,11 +545,13 @@ function Chat({
   // The project's transcript in the order it was written, then whatever this
   // turn has produced that has not reached the store yet.
   const ordered = [...messages].sort((a, b) => (a.sequence_number ?? 0) - (b.sequence_number ?? 0));
-  const live = turn?.items;
-  const items = useMemo(() => pruneLanded(live ?? [], messages), [live, messages]);
+  const items = useMemo(
+    () => (beside ? librarySide(beside, messages) : pruneLanded(own?.items ?? [], messages)),
+    [beside, own?.items, messages],
+  );
   // The message being answered, until its row is in the transcript.
-  const current = status?.current && (status.current.chatId ?? null) === chatId &&
-    !messages.some((m) => m.id === status.current?.id) ? status.current : null;
+  const asked = own?.status.current;
+  const current = asked && (asked.chatId ?? null) === chatId && !messages.some((m) => m.id === asked.id) ? asked : null;
   const said = messages.length > 0 || items.length > 0 || current !== null;
   const pieces = library || said || piecesClosed ? [] : piecesFor(canDo, draft);
   // When the agent last said anything, so a long silent think shows its length.
@@ -542,7 +566,21 @@ function Chat({
   }, [busy]);
   // The model and effort this conversation runs on. Empty before the agent has
   // ever reported its lists, which is only ever the first chat on this computer.
-  const session = status?.session ?? null;
+  const session = own?.status.session ?? null;
+  // What to do next, once the reply is in: until the person writes something or picks one.
+  const steps = useNextSteps();
+  const [, redraw] = useState(0);
+  const lastSaid = [...ordered].reverse().find((m) => m.content && m.role !== "event") ?? null;
+  const offering =
+    !library && !busy && !restoring && !elsewhere && !trouble && !current && !items.some((item) => item.kind === "agent") && queued.length === 0 &&
+    empty && spots.length === 0 && attachments.length === 0 &&
+    lastSaid?.role === "assistant" && !stepsGone.has(lastSaid.id) && !messages.some((m) => m.payload?.type === "ask" && m.payload.ask.state === "open");
+  const stepIds = offering ? steps.map((step) => step.id).join() : "";
+  const dropSteps = () => {
+    if (lastSaid?.role !== "assistant" || stepsGone.has(lastSaid.id)) return;
+    stepsGone.add(lastSaid.id);
+    redraw((n) => n + 1);
+  };
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   // The composer grows with its text, two lines at rest and twelve at most,
@@ -581,8 +619,14 @@ function Chat({
     // wraps, since the panel shell keeps that element to itself.
     const pane = scrollRef.current?.parentElement;
     if (!pane) return;
+    let was = pane.scrollTop;
     const onScroll = () => {
       const atEnd = pane.scrollHeight - pane.scrollTop - pane.clientHeight <= PINNED_SLACK_PX;
+      // Only going up leaves the end. Words that arrive while the last scroll is still
+      // being reported put the end further down without anybody having moved.
+      const up = pane.scrollTop < was;
+      was = pane.scrollTop;
+      if (!atEnd && !up) return;
       if (atEnd === pinnedRef.current) return;
       pinnedRef.current = atEnd;
       if (atEnd) setNewReply(false);
@@ -596,7 +640,7 @@ function Chat({
     // Follow the end of the transcript, and only from the end of it.
     const pane = scrollRef.current?.parentElement;
     if (pane && pinnedRef.current) pane.scrollTop = pane.scrollHeight;
-  }, [messages, items, permissions, busy, hidden]);
+  }, [messages, items, permissions, busy, hidden, stepIds]);
 
   // The sizes the agent is waiting for. One answered on a phone closes here too, because
   // the answer is written into the same row.
@@ -658,7 +702,7 @@ function Chat({
 
   // A stopped or failed turn is the person's move: what it left unsent comes back
   // to the composer, in order, ahead of anything typed since.
-  const unsent = Boolean(status?.paused) && phase === "idle" && !hidden;
+  const unsent = Boolean(own?.status.paused) && own?.status.phase === "idle" && !hidden;
   useEffect(() => {
     if (!unsent) return;
     invoke<TurnMessage[]>("turn_reclaim", { projectId, chatId })
@@ -862,6 +906,7 @@ function Chat({
 
   const typed = (event: FormEvent<HTMLTextAreaElement>) => {
     grow();
+    dropSteps();
     nudgeGridfinity(event.currentTarget.value);
   };
 
@@ -891,7 +936,7 @@ function Chat({
     }
   };
 
-  const cancel = () => void invoke("turn_stop", { projectId }).catch(() => {});
+  const cancel = () => void invoke("turn_stop", { projectId: running }).catch(() => {});
 
   // A different agent cannot read this one's conversation, so either way it is new.
   const startFresh = (next: string | null) =>
@@ -1065,7 +1110,7 @@ function Chat({
   const priming = !library && !wholeProject && !primed && !busy && !restoring && empty;
 
   const answerPermission = (permission: Permission, option: string) => {
-    invoke("turn_answer", { projectId, request: permission.id, option }).catch(() => {});
+    invoke("turn_answer", { projectId: running, request: permission.id, option }).catch(() => {});
   };
 
   // Turn numbers run across the stored transcript and whatever this turn has
@@ -1567,6 +1612,16 @@ function Chat({
             if (permission) answerPermission(permission, optionId);
           }}
         />
+        {offering && !openChoice && (
+          <NextSteps
+            steps={steps}
+            onPick={(step) => {
+              dropSteps();
+              if (step.say) send(step.say, Promise.resolve([]));
+              else step.run?.();
+            }}
+          />
+        )}
         <SizeCard asks={sizes} onAnswer={answerSize} onPhoto={photoOfSize} wait={busy ? `You can answer when ${named} is done.` : null} />
         {/* The pill rides the end of the transcript, so a reply that lands while
             the user is reading further up is an offer rather than a jump. */}

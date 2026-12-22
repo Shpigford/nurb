@@ -133,6 +133,8 @@ engine/src/nurb/db.py            the SQLite store: projects, parts, revisions, b
 engine/src/nurb/sync.py          the library kept the same across a person's computers, through a folder they already sync
 engine/src/nurb/materialize.py   rows written back out as the folder the engine can build
 engine/src/nurb/folder.py        import_folder and checkout, the two doors between a folder and the store
+engine/src/nurb/library_story.py  the library chat's words about a part, copied into that part's own chat
+engine/src/nurb/next_steps.py    what to do next with a part, picked from its build for the chat and the phones
 engine/src/nurb/guide.py         doctrine, vocabulary and kernel notes as the one document a model reads
 engine/src/nurb/workbench/       the built workbench page, from packages/workbench
 engine/examples/notch/           the real parts, which are also the calibration set

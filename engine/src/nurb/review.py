@@ -22,10 +22,7 @@ NOTES = {
 
 
 def _current(conn, project, turn, name, key, agent):
-    user = conn.execute(
-        "SELECT * FROM messages WHERE project_id=? AND role='user' ORDER BY sequence_number DESC LIMIT 1",
-        (project,),
-    ).fetchone()
+    user = db.asked(conn, project)
     if not user or user["id"] != turn or not isinstance(agent, str) or not agent or json.loads(user["payload"]).get("agent") != agent:
         return
     part = next((p for p in db.parts_of(conn, project) if p["name"] == name and p["kind"] == "part"), None)

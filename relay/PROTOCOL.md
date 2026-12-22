@@ -106,7 +106,7 @@ Responses come in any order. `message` is a sentence a person can read. Unknown 
 | `hello` | `proto`, `min`, `app`, `epoch`, `after` | `proto`, `min`, `app`, `name`, `epoch`, `seq`, `reset`, `ops`, `agent`, `working`, and in `alerts` the kinds of app an alert can reach |
 | `printers.list` | none | `printers`, each with `id`, `name` and nullable `status` containing `state`, `percent` and `minutes_left`. Read again on library changes. Never cached offline. |
 | `library.list` | none | `parts`, each with `id`, `name`, `slug`, `project`, `assembly`, `state`, `verdict`, `checks`, `size_mm`, `built_at`, `revision`, the blobs `glb`, `picture`, `picture_dark`, and `link` with the `url` of its public page and whether that is `current`, or null |
-| `part.get` | `part` | the same fields, `findings` with `severity`, `label`, `message`, `hardware` with `kind`, `name`, `count` and, for an embedded magnet, a `note` saying where to pause the print, for the hardware to buy, `print_settings`, the lines saying what the part asks of the slicer, and `slicer`, the app it opens in on the computer, or null |
+| `part.get` | `part` | the same fields, `findings` with `severity`, `label`, `message`, `hardware` with `kind`, `name`, `count` and, for an embedded magnet, a `note` saying where to pause the print, for the hardware to buy, `print_settings`, the lines saying what the part asks of the slicer, `next_steps`, up to three things to do next with an `id`, a `label` and, for a request to send to the chat, the words in `say`, and `slicer`, the app it opens in on the computer, or null |
 | `part.open` | `part` | `app`. Saves the 3MF to Downloads on the computer and opens it in that slicer |
 | `part.file` | `part` | `blob` and `name`, the same 3MF, to read with `blob.get` soon after |
 | `part.review` | `part` | Local `summary` of inputs, dependencies and engine, plus a `digest` for the next link request. No upload or hosted execution |
@@ -150,7 +150,7 @@ A conversation is a project's, and both sides of it are in the project's transcr
  "trouble":null,"retry":false,"said":[{"id":"…","text":"…"}],"text":"…","notes":[]}
 ```
 
-`phase` is `idle`, `restoring`, `starting`, `working` or `stopping`. `text` is what the agent is saying now. `said` holds finished blocks, each one once for every `chat.open`, under the id its row in the transcript will have. A phone keeps showing a block until that row is in `chat.history`. `chat.open` never waits for a build, and `chat.history` can.
+`phase` is `idle`, `restoring`, `starting`, `working` or `stopping`. `text` is what the agent is saying now. `said` holds finished blocks, each one once for every `chat.open`, under the id its row in the transcript will have. A phone keeps showing a block until that row is in `chat.history`. A row with `from_library` was said in the desktop's library chat about this part, and is a copy of it. `chat.open` never waits for a build, and `chat.history` can.
 
 A message the computer answered for is in its memory, and then in the transcript. Until the phone has seen the row, it names the message in `sent`, and the computer says in `lost` which of those it does not have and will not send: nurb was closed there, or somebody took the message off the line. The phone keeps a lost message for the person, and does not send it again by itself. A message with no answer yet is sent again under the same id.
 

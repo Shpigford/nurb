@@ -341,6 +341,9 @@ fn shown(row: &Value, room: &mut usize) -> Option<Value> {
         return None;
     }
     out["mine"] = json!(role == "user");
+    if row["from_library"].is_string() {
+        out["from_library"] = json!(true);
+    }
     out["text"] = json!(text);
     out["agent"] = row["agent"].as_str().map_or(Value::Null, |agent| json!(label(agent)));
     let pictures = row["thumbnails"].as_array().map(Vec::as_slice).unwrap_or_default();
@@ -401,7 +404,7 @@ mod tests {
                     "dimensions": [{ "name": "cable_width", "value_mm": 6.0, "how": "the user said so", "provisional": false },
                                    { "name": "hole", "value_mm": 4.0, "how": "guess", "source": "doctrine", "provisional": true }] } } },
                 { "id": "5", "sequence_number": 5, "role": "event", "content": null, "payload": { "type": "measurement", "measurement": { "name": "cable", "value_mm": 7.0, "previous_value_mm": 6.0 } } },
-                { "id": "6", "sequence_number": 6, "role": "assistant", "content": "Done.", "agent": "codex" },
+                { "id": "6", "sequence_number": 6, "role": "assistant", "content": "Done.", "agent": "codex", "from_library": "l6" },
                 { "id": "7", "sequence_number": 7, "role": "assistant", "content": null, "payload": { "type": "ask", "ask": { "name": "old", "state": "measured", "told": true } } },
                 { "id": "8", "sequence_number": 8, "role": "assistant", "content": null, "payload": { "type": "ask", "ask": { "name": "other", "state": "dropped", "told": false } } },
                 { "id": "9", "sequence_number": 9, "role": "assistant", "content": null, "payload": { "type": "ask", "ask": {
@@ -420,6 +423,7 @@ mod tests {
         assert_eq!(all["rows"][1]["plan"]["sizes"][0], json!({ "name": "Cable width", "mm": 6.0, "source": "You told us", "guess": false }));
         assert_eq!(all["rows"][1]["plan"]["sizes"][1]["source"], "A guess until it is measured");
         assert_eq!(all["rows"][3]["agent"], "ChatGPT");
+        assert_eq!((&all["rows"][3]["from_library"], &all["rows"][0]["from_library"]), (&json!(true), &Value::Null));
         assert_eq!(all["lost"], json!(["x"]));
         assert!(!all.to_string().contains("secret"));
         assert_eq!(history(&read, 5, &[])["rows"].as_array().unwrap().len(), 1);

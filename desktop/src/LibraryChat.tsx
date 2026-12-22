@@ -1,22 +1,21 @@
 import { useEffect, useRef, useState, type ComponentProps } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { Message } from "@nurb/ui";
-import { ApiError, fetchLibraryMessages, type LibraryPart } from "@nurb/workbench/api";
+import { ApiError, fetchLibraryMessages } from "@nurb/workbench/api";
 import { useLive } from "@nurb/workbench/live";
 import Chat from "./Chat";
 import { createLatestRequestGate } from "./latestRequest";
+import { LIBRARY } from "./turns";
 
-export const LIBRARY = "library";
+export { LIBRARY };
 
 type Props = Pick<ComponentProps<typeof Chat>, "hidden" | "defaultAgent" | "agents" | "onAgent" | "onSignIn" | "onClose"> & {
-  parts: LibraryPart[];
-  busy: boolean;
-  onLibraryPart: (id: string, name: string) => void;
+  /** The agent here started a part, and is about to make it. */
+  onLibraryPart: (projectId: string) => void;
 };
 
-export default function LibraryChat({ parts, busy, onLibraryPart, ...props }: Props) {
+export default function LibraryChat({ onLibraryPart, ...props }: Props) {
   const [chat, setChat] = useState<[string, string]>();
-  const [created, setCreated] = useState<string>();
   const [messages, setMessages] = useState<Message[]>([]);
   const [failure, setFailure] = useState(false);
   const latest = useRef(createLatestRequestGate());
@@ -37,27 +36,10 @@ export default function LibraryChat({ parts, busy, onLibraryPart, ...props }: Pr
   };
   useEffect(() => { void reload(); }, []);
   useLive((event) => {
-    if (event.kind === "library_project" && event.id === chat?.[1] && !props.hidden) {
-      setCreated(event.project_id);
-    }
+    // Only this window's own library chat opens what it started.
+    if (event.kind === "library_project" && event.id === chat?.[1]) onLibraryPart(event.project_id);
     if (!event.project_id || event.project_id === LIBRARY) void reload();
   });
-
-  // A question can separate creation from the first write. Wait for the card
-  // and the reply, without taking someone away from a part they opened meanwhile.
-  useEffect(() => {
-    if (!created) return;
-    if (props.hidden) {
-      setCreated(undefined);
-      return;
-    }
-    if (busy) return;
-    const part = parts.find((row) => row.project_id === created && !row.archived);
-    if (part) {
-      setCreated(undefined);
-      onLibraryPart(created, part.name);
-    }
-  }, [created, props.hidden, busy, parts, onLibraryPart]);
 
   return (
     <>

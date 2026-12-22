@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { closeTab, keepProjects, NO_TABS, openTab, readTabs, renameInTabs, settleActive, stepTab, writeTabs, type Tabs } from "../src/tabs.ts";
+import { addTab, closeTab, keepProjects, NO_TABS, openTab, readTabs, renameInTabs, settleActive, stepTab, writeTabs, type Tabs } from "../src/tabs.ts";
 
 // A folder has one tab, whichever of its parts is on screen; a part on its own is its tab.
 const shelf = { projectId: "shelf", part: "bin" };
@@ -12,6 +12,11 @@ const three: Tabs = { open: [shelf, hook, desk], active: 1 };
 test("opening a part adds a tab after the others and shows it", () => {
   assert.deepEqual(openTab(NO_TABS, shelf), { open: [shelf], active: 0 });
   assert.deepEqual(openTab({ open: [shelf], active: 0 }, hook), { open: [shelf, hook], active: 1 });
+});
+
+test("a part the library started joins the tabs without taking the person off theirs", () => {
+  assert.deepEqual(addTab({ open: [shelf], active: 0 }, hook), { open: [shelf, hook], active: 0 });
+  assert.deepEqual(addTab(three, { projectId: "shelf", part: null }), three);
 });
 
 test("opening a part in a folder that has a tab brings that tab forward on the part", () => {

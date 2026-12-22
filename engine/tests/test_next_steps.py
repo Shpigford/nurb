@@ -1,0 +1,59 @@
+"""The next steps come from the build, so each kind of build gets its own."""
+
+import pytest
+
+from nurb import edit, next_steps
+
+SOURCE = "from nurb import *\n\n@part\ndef aa_battery_box(wall=2.4, cells=8, lid=True, name='A'):\n    return Box(1, 1, 1)\n"
+
+
+def offered(status="ok", findings=(), uses=(), source=SOURCE, revision=2, fit_test=False, **build):
+    part = {"name": "aa_battery_box", "title": None, "source": source, "archived": 0}
+    run = {"status": status, "findings": list(findings), "finished_at": "now", "stale": False, **build}
+    return next_steps.offered(part, revision, run, list(uses), fit_test)
+
+
+def ids(steps):
+    return [step["id"] for step in steps]
+
+
+@pytest.mark.parametrize(
+    "build, expected",
+    [
+        ({}, ["print_file", "copies"]),
+        ({"findings": [{"severity": "warn", "message": "thin"}]}, ["print_file", "copies"]),
+        ({"uses": ["lid", "base"]}, ["print_file", "pull_apart"]),
+        ({"uses": ["lid"], "motion": [{}]}, ["print_file", "pull_apart", "motion"]),
+        ({"source": SOURCE + "add_hinge(a, b)"}, ["print_file", "test_hinge"]),
+        ({"fit_test": True}, ["print_file"]),
+        ({"status": "error"}, ["fix", "history"]),
+        ({"status": "error", "revision": 1}, ["fix"]),
+        ({"findings": [{"severity": "fail", "message": "thin", "where": [0, 0, 0]}]}, ["fix", "show_problem"]),
+        ({"stale": True}, []),
+        ({"finished_at": None}, []),
+        ({"source": None}, []),
+    ],
+)
+def test_each_build_gets_its_own_steps(build, expected):
+    assert ids(offered(**build)) == expected
+
+
+def test_a_fix_says_what_is_wrong_in_the_persons_words():
+    problem = {"severity": "fail", "message": "the lid is too thin"}
+    fix = offered(findings=[problem, problem])[0]
+    assert fix["label"] == "Fix this"
+    assert fix["say"].startswith("Aa battery box won't print as it is. The lid is too thin. Read")
+    moved = offered(status="error", undo={"changed": [{"name": "wall_gap", "from": 2, "to": 9}]})[0]
+    assert "does not build with wall gap at 9 (2 builds)" in moved["say"]
+
+
+def test_a_change_is_named_by_the_size_that_moved():
+    after = SOURCE.replace("wall=2.4", "wall=3.0")
+    assert edit.changed(SOURCE, after) == "Wall 2.4 to 3"
+    assert edit.changed(SOURCE, SOURCE) is None
+    assert edit.changed("not python (", after) is None
+    # Text can become a number, and a history with such a pair still has to open.
+    assert edit.changed(SOURCE, SOURCE.replace("'A'", "3.0")) == "Name “A” to 3"
+    assert edit.changed(SOURCE.replace("True", "2"), SOURCE) == "Lid on"
+    more = after.replace("cells=8", "cells=10").replace("True", "False").replace("'A'", "'B'")
+    assert edit.changed(SOURCE, more) == "Wall 2.4 to 3, cells 8 to 10, lid off and 1 more"

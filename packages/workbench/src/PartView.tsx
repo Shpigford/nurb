@@ -31,7 +31,6 @@ import {
   type BuildStats,
   type CameraState,
   type FeatureControl,
-  type Finding,
   type ExportFormat,
   type ExportStatus,
   type MeasurePoints,
@@ -48,7 +47,8 @@ import { FitMeasurements } from "./FitMeasurements"
 import { EarlierChats } from "./Transcript"
 import ApproveBuild, { APPROVAL_CAPTION } from "./ApproveBuild"
 import DesignWait from "./DesignWait"
-import { MotionBar, usePlayback } from "./MotionBar"
+import { NextStepsContext, type OfferedStep } from "./nextSteps"
+import { MotionBar, usePlayback, useSweep } from "./MotionBar"
 import StageTools from "./StageTools"
 import Starters from "./Starters"
 import {
@@ -178,20 +178,6 @@ function bedOf(project: Project | null): [number, number] | null {
   return Array.isArray(bed) && bed.length >= 2 ? [Number(bed[0]), Number(bed[1])] : null
 }
 
-// The agent builds at the defaults, so a request about moved sliders has to name them.
-function fixRequest(part: Part, undo: PartBuild["undo"]): string {
-  if (!undo) return `${rev(part.revision ?? 0)} of ${spokenName(part)} did not build. Read the error from that build, fix it and rebuild.`
-  const moved = undo.changed.map(({ name, from, to }) => `${name.replace(/_/g, " ")} at ${to} (${from} builds)`)
-  return `${spokenName(part)} does not build with ${moved.join(", ")}. Read the error from that build, then make it work at these values or say why it can't.`
-}
-
-// What "Ask for a fix" puts in the chat when the part built but will not print as it is.
-function problemsRequest(part: Part, problems: Finding[]): string {
-  const said = [...new Set(problems.map((p) => p.message.trim()))]
-    .map((m) => m.charAt(0).toUpperCase() + m.slice(1) + (/[.!?]$/.test(m) ? "" : "."))
-  return `${spokenName(part)} won't print as it is. ${said.join(" ")} Read the findings from the latest build, fix them and rebuild.`
-}
-
 // How long the run on screen took, so the header's detail is about this geometry.
 function buildSeconds(build: PartBuild | null): number | null {
   if (!build?.started_at || !build.finished_at) return null
@@ -228,7 +214,7 @@ function applyNote(result: ApplyResult, params: Param[], diff: Params): string {
   } else if (written.length === 1) {
     const name = written[0]
     const before = params.find((p) => p.name === name)?.default
-    note = `Saved as rev ${result.revision}. ${name} ${before} → ${diff[name]}`
+    note = `Saved as rev ${result.revision}. ${name.replace(/_/g, " ")} ${before} → ${diff[name]}`
   } else {
     note = `Saved as rev ${result.revision}. ${written.length} changes.`
   }
@@ -480,7 +466,8 @@ export default function PartView({
 
   // An earlier revision on stage in place of the current one. It is read-only: the
   // sliders, labels, exports and slicing all act on the part as it is now.
-  const openPrint = useRef<() => void>(null)
+  const openPrint = useRef<(compare?: boolean) => void>(null)
+  const exportMenu = useRef<{ open: () => void }>(null)
   const history = useRevisionHistory(part, {
     enter: () => {
       // A drag still settling would build the current part under the old one's picture,
@@ -1123,9 +1110,27 @@ export default function PartView({
   const ready = currentBuild && !apart
   const motion = currentBuild && !section && !part?.archived && build?.motion?.length ? build.motion : undefined
   const playback = usePlayback(runId, apart ? undefined : motion)
+  const sweep = useSweep(playback)
   const canSeparate = pieces >= 2 && !viewing && !picking
   const setApart = (apart: number) => setSplit({ ...split, apart })
   const previewing = playback && playback.track.positions[playback.frame] !== playback.track.at
+  // The rail's own button writes the same request in the chat, for the person to send.
+  const fix = part?.archived ? undefined : part?.next_steps?.find((step) => step.id === "fix")?.say
+  const askForFix = ask && fix ? () => ask(fix) : undefined
+  // How the page does each step the engine offers. One it cannot do right now is left out.
+  const nextSteps: OfferedStep[] = !part || viewing || building || onCopies || checkingSizes ? [] : (part.next_steps ?? []).flatMap((step) => {
+    if (step.say) return [step]
+    const at = problems.findIndex((p) => p.where)
+    const run = {
+      print_file: () => exportMenu.current?.open(),
+      copies: canCopy(part) ? () => setCopiesOpen(true) : undefined,
+      pull_apart: pieces >= 2 ? () => { resetStageTools(); setApart(1) } : undefined,
+      motion: motion ? () => { resetStageTools(); setApart(0); setTimeout(sweep, 50) } : undefined,
+      show_problem: at >= 0 ? () => setHighlight(at) : undefined,
+      history: () => openPrint.current?.(false),
+    }[step.id]
+    return run ? [{ ...step, run }] : []
+  })
   const holes = useMemo(() => {
     if (!ready) return
     return stats?.hole_controls?.filter((h) => draggable.some((p) =>
@@ -1258,7 +1263,7 @@ export default function PartView({
                     plateOpen ? "Print plate" : project.name
                   ) : part ? (
                     <PartName
-                      name={part.title ?? part.name}
+                      name={spokenName(part)}
                       onRename={(name) =>
                         renamePart(part.id, name)
                           .then((renamed) => onPartRenamed?.(renamed.was, renamed.name))
@@ -1348,7 +1353,7 @@ export default function PartView({
                 ...(onNewPart ? [{ label: `New part in ${project.name}`, onSelect: onNewPart }] : []),
                 ...partTree(parts).map(({ part: p, depth }, index) => ({
                   separated: Boolean(onNewPart) && index === 0,
-                  label: p.title ?? p.name,
+                  label: spokenName(p),
                   depth,
                   checked: p.name === part?.name,
                   onSelect: () => onSelectPart?.(p.name),
@@ -1378,7 +1383,7 @@ export default function PartView({
     <Stage className={viewing && !history.comparing ? "max-md:[&>div:last-child]:flex-col max-md:[&_aside]:max-h-[35%] max-md:[&_aside]:w-full" : "max-md:[&>div:last-child]:overflow-x-auto"} header={headerEl} topInset={topInset} dragRegion={dragRegion}>
       {chat ? (
         <div hidden={chatHidden} className={chatHidden ? undefined : viewing ? "hidden lg:contents" : "contents"}>
-          {chat}
+          <NextStepsContext value={nextSteps}>{chat}</NextStepsContext>
         </div>
       ) : null}
 
@@ -1520,8 +1525,8 @@ export default function PartView({
                   ? "New part"
                   : part
                   ? failedBuild
-                    ? `${part.name} did not build`
-                    : `${part.name} is not built yet`
+                    ? `${spokenName(part)} did not build`
+                    : `${spokenName(part)} is not built yet`
                   : opening
                     ? "Opening part"
                     : "No part yet"
@@ -1561,7 +1566,7 @@ export default function PartView({
               </>
             ) : null}
             {part && !build && !checkingSizes && !noDesign && !viewing && !offerStarters && project?.needs_approval ? (
-              <ApproveBuild bare projectId={project.id} what={part.name} onApproved={() => void sendParams(part.id, {})} />
+              <ApproveBuild bare projectId={project.id} what={spokenName(part)} onApproved={() => void sendParams(part.id, {})} />
             ) : part && !build && !checkingSizes && !noDesign && !viewing && !offerStarters ? (
               <>
                 <Button
@@ -1570,7 +1575,7 @@ export default function PartView({
                   disabled={building}
                   onClick={() => void sendParams(part.id, {})}
                 >
-                  {building ? "Building…" : `Build ${part.name}`}
+                  {building ? "Building…" : `Build ${spokenName(part)}`}
                 </Button>
                 {buildError ? <p className="mono-caption max-w-sm text-center text-fail">{buildError}</p> : null}
               </>
@@ -1713,13 +1718,13 @@ export default function PartView({
                 error={failedBuild ? build?.error : null}
                 changes={build?.undo?.changed}
                 onUndo={() => build?.undo && onParamsChange(build.undo.values)}
-                onAsk={ask && !part.archived ? () => ask(fixRequest(part, build?.undo)) : undefined}
+                onAsk={askForFix}
               />
               <ProblemsBanner
                 problems={failedBuild ? [] : problems}
                 highlight={highlight}
                 onHighlight={setHighlight}
-                onAsk={ask && !part.archived ? () => ask(problemsRequest(part, problems)) : undefined}
+                onAsk={askForFix}
               />
               {part.fixed_copy && (
                 <p className="px-4 py-3 text-[13px] leading-[19px] text-muted">
@@ -1942,6 +1947,7 @@ export default function PartView({
                 </Button>
               ) : part ? (
                 <ExportMenu
+                  ref={exportMenu}
                   key={`export-${part.id}`}
                   partId={part.id}
                   export={runExport}

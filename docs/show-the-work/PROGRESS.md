@@ -1,6 +1,6 @@
 # Show the Work Progress
 
-## Status: Phase 2 - Not Started
+## Status: Phase 3 - Not Started
 
 ## Quick Reference
 - Research: `docs/show-the-work/RESEARCH.md`
@@ -55,17 +55,43 @@
 ---
 
 ### Phase 2: A part keeps its story
-**Status:** Not Started
-**Verified:** No
+**Status:** Completed
+**Verified:** Yes
 
 #### Tasks Completed
-- (none yet)
+- [x] The part opens in its own tab as soon as the library's agent starts it. The library's turn goes on beside it: the part's chat shows what the agent is doing, with Stop.
+- [x] A question asked before the first design is in the part's chat, and the answer given there reaches the agent with what was said in the library.
+- [x] `library_story.py` copies the request and what the agent says into the part's chat, marked "From library chat".
+- [x] `next_steps.py` picks up to three steps from the build. The desktop, iPhone, iPad and Android draw them.
+- [x] Steps go when the person types or picks one, and stay gone.
+- [x] History rows are named by what changed, with the revision number, smaller, under the name.
+- [x] The part's spoken name in tabs, the library, history, the composer, the empty stage and the build notices.
+- [x] Phones show the copied messages and the steps a phone can do.
 
 #### Evidence
-- (none yet)
+- Real Claude, "Make a tiny box, 30 mm wide, with a lid on a hinge that prints in place": the tab opened 5 s after sending, long before the first build. The part's chat ended with the answer, "Get the print file" and "Test the hinge", and its history row reads "Tiny box and lid with a print-in-place hinge".
+- With another part open, the new part's tab joined the others and the person stayed where they were.
+- After quitting and opening the app again, each message was there once.
+- "Get the print file" opened the download choices. A part in two loose pieces offered "Fix this" first ([screenshot](screenshots/phase-2-fix-first.jpg)). The gearbox offered "Pull it apart" and "See it move", and both did it ([screenshot](screenshots/phase-2-assembly.jpg)).
+- Width dragged from 40 to 52 and saved: the history row reads "Width 40 to 52" ([screenshot](screenshots/phase-2-history.jpg)).
+- A message written in the part while the library's agent was still making it waited, then went out once that turn ended.
+- iPhone and Android, paired with the same desktop, show "make a cable clip" marked "From library chat", and hand over the 3MF from the step ([screenshot](screenshots/phase-2-phones.jpg)). [iPad](screenshots/phase-2-ipad.jpg).
+
+- A second agent with no context checked seven criteria with its own scripts and a rendered page, and all passed. It found that a request for a second part was copied to the first part as well. A third reviewed the change and found six bugs. All seven are fixed, with tests: history that would not open after a size changed from text to a number, a size card filed in another part's chat, an unrelated library reply showing in a part, a new part's request landing after its first version, words the part's agent never heard, and a resend that did not wait for the library.
+- The Mac's screen locked before the last fixes could be seen in the app's own window. They were checked in Chrome, running the app's real page against the real engine with a scripted bridge: a queued library question stays out of the part, a turn that breaks off says why, and the chat follows its end.
+
+#### Design
+- References: [Etsy](https://mobbin.com/screens/df6afabd-a4dc-4dca-ace4-16e2e5d182de) for short answers under the last reply, [Zapier](https://mobbin.com/screens/42123c6a-683e-4108-9067-85f3055bc051) for steps that sit just above the box you type in, [GitBook](https://mobbin.com/screens/3ca28996-7b99-4add-af2f-c3ee8a8ceac4) for history rows that say what was done. No pill shapes: the buttons match the chat's own "Try one" buttons.
+- Paper, nurb product design, page "75 · Show the work, phase 2: a part keeps its story": [chat](screenshots/phase-2-mock-chat.jpg), [history](screenshots/phase-2-mock-history.jpg), [phone](screenshots/phase-2-mock-phone.jpg).
 
 #### Decisions Made
-- (none yet)
+- Everything the agent says in the turn is copied, not only its last words. The person can watch the part being made in its own chat, and a turn that breaks off still leaves its story.
+- A later library turn that changes the part is copied too.
+- The engine picks the steps, so every client agrees. `say` is a request for the chat, and a step without it is something the client does. A client leaves out the ids it does not know.
+- "Test the hinge" asks for a small test print, because a hinge printed in place has no motion preview until Phase 7. An assembly that records motion gets "See it move".
+- A row with several edits is named by what its first edit was for. The later ones mostly correct it.
+- A check that failed after a shared change is said in that part's own chat as well as on the project's Overview. "Still checking 1." stays on the Overview, and the part's page has its own line.
+- The browser page shows the copied messages without next steps, because nobody can answer in its chat.
 
 #### Blockers
 - (none)
@@ -252,6 +278,12 @@
 
 ## Session Log
 
+### 2026-12-22, Phase 2
+- Built and verified Phase 2.
+- For Phase 3: a part exists as a draft from the moment the library's agent calls `create_project`, so a sketch has a tab and a stage to land on. `designer` in `App.tsx` already names the library's agent there, and the library's running turn reaches the part's chat through `librarySide` in `turns.ts`. Stop there stops the library's turn.
+- For Phase 7: give `print_in_place` a motion track and `next_steps.py` offers "See it move" by itself, in place of "Test the hinge".
+- For Phase 9: "Get the print file" opens the download menu through `ExportMenu`'s `open` handle.
+
 ### 2026-12-22, Phase 1
 - Built and verified Phase 1.
 - For Phase 2: `family.finish` and the "Still checking" count write to the project's chat, so they are messages the part's story has to place.
@@ -270,12 +302,16 @@
 ## Files Changed
 Phase 1: `engine/src/nurb/` `objects.py`, `compare.py`, `trials.py`, `family.py`, `mcp_server.py`, `serve.py`, `engine_run.py`, `assembly.py`, `db.py`, `tools.json`, `topics/design-choices.md`; `packages/ui/src/` `DesignsCard.tsx`, `layout/StageBuilding.tsx`; `packages/workbench/src/` `PartView.tsx`, `Transcript.tsx`; `desktop/src/Chat.tsx`.
 
+Phase 2: `engine/src/nurb/` `library_story.py`, `next_steps.py`, `serve.py`, `mcp_server.py`, `db.py`, `edit.py`, `family.py`; `desktop/src-tauri/src/` `turns.rs`, `turns/photos.rs`, `acp.rs`, `phone/ops.rs`, `phone/chat.rs`; `desktop/src/` `App.tsx`, `Chat.tsx`, `LibraryChat.tsx`, `turns.ts`, `tabs.ts`; `packages/workbench/src/` `nextSteps.tsx`, `History.tsx`, `MotionBar.tsx`, `PartView.tsx`; `packages/ui/src/panels/ExportMenu.tsx`; `ios/`, `android/`, `relay/PROTOCOL.md`.
+
 ## Architectural Decisions
 - The sibling cache compares file contents, not times, because `materialize` rewrites the folder on every build on purpose.
 - A sketch is never a revision and never reaches the kernel.
 - A timeout saves and says so. Only a real failure refuses.
 
 ## Lessons Learned
+- **A real agent finds what a stand-in cannot.** Only Claude's long reply showed that the chat stopped following its own end, which left the next steps out of sight.
+- **Copy a message under an id made from the original.** Every retry, restart and second write then finds the copy that is already there.
 - **A cache that starts hitting needs every input in its key.** While it never hit, nobody noticed that saved hardware, the default nozzle and the plate's wall width also shape a sibling.
 - **Measure the fix, not the idea.** Asking whether two solids overlap took 4 ms and still left 16 s, because touching parts do overlap by a hair.
 - **Test a speed idea before planning it.** Joining all hinge steps in one call looked obvious and was about 4 times slower.

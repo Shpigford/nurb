@@ -92,6 +92,8 @@ struct ChatRow: Codable, Equatable, Identifiable, Sendable {
     var plan: Plan?
     var size: Change?
     var part: String?
+    /// Said in the library on the computer, about this part.
+    var fromLibrary: Bool?
 }
 
 /// A size the agent needs and only the person can get. Here while it is open, or answered
