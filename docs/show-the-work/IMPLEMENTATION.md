@@ -418,7 +418,9 @@ Workbench and desktop: build. Phones: skip.
 Round an edge or add a hole without asking the agent.
 
 ### Rationale
-Small changes take an agent turn today. nurb parts are Python, so an edit has to become clear source that survives a size change. The trial after Phase 4 decides whether this phase happens. It needs the actions beside the click from Phase 5.
+Small changes take an agent turn today. nurb parts are Python, so an edit has to become clear source that survives a size change. It needs the actions beside the click from Phase 5.
+
+The user decided on 2026-12-22 to build this phase, with limits. The trial after Phase 4 was a thin pass: 16 of 20 parts, exactly the bar, and three repeats with other clicks scored 14, 12 and 12. So the two must-pass criteria below decide whether the phase is done. If either one fails, the phase does not ship.
 
 ### Tasks
 - [ ] Clicking an outside edge offers "Round this edge", with a size.
@@ -429,6 +431,13 @@ Small changes take an agent turn today. nurb parts are Python, so an edit has to
 - [ ] Undo, and a history row for each edit.
 - [ ] When an edit can't be written safely, offer to ask the agent, with the spot already described.
 
+### Must-pass criteria
+1. nurb hides an edit where it can't work, or says clearly why and offers the agent instead.
+   - On a mesh, neither edit is offered, or the reason is shown with the agent as the way forward.
+   - On an edge that will not round, the same.
+   - On a face with no room for a hole, the same.
+2. An edit survives the agent rewriting the part. After a real agent turn that rewrites the part's source, the rounded edge and the hole are both still there, in the same place and at the same size.
+
 ### Success Criteria
 - Rounding an edge adds one step to the source.
 - Adding a hole adds one step to the source.
@@ -438,8 +447,6 @@ Small changes take an agent turn today. nurb parts are Python, so an edit has to
 - Undo restores the exact source.
 - An edit that breaks the build is not saved.
 - An edit that causes a new blocking problem shows that problem with Undo.
-- After a real agent turn that changes another feature, the hand-added step is still there.
-- An edit nurb can't write offers the agent instead.
 
 ### Files Likely Affected
 `engine/src/nurb/edit.py`, `features.py`, `dimensions.py`, `polish.py`, `serve.py`, `guide.py`, `packages/ui/src/viewer/ViewerIsland.tsx`, `packages/workbench/src/PartView.tsx`, `sizeHandles.ts`
@@ -497,6 +504,6 @@ Workbench and desktop: build. Phones: skip.
 ## Notes
 - Stress tests are left out for now. See Decisions Made in RESEARCH.md.
 - Phases 1 to 4 can ship on their own, one release each.
-- Phase 8 depends on 6 and 7. Phase 10 depends on the trial and on 5. Phase 11 depends on 7. Every other phase can move.
+- Phase 8 depends on 6 and 7. Phase 10 depends on 5, and goes ahead with limits after the trial. Phase 11 depends on 7. Every other phase can move.
 - Every new tool also needs its line in `tools.json`, and its how-to in a topic file, not in `doctrine.md`. The one exception is the instruction to sketch first, because every part needs it.
 - Real agent runs cost usage. Use one or two per phase, and ask before more.
