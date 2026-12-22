@@ -597,10 +597,23 @@ Real turns in the app, on scratch data, none of them told to point at anything:
 All three agents said in their answers that the edits were kept. [The third one](screenshots/phase-10-kept.jpg).
 
 #### Evidence
-CLICKS_HERE
+Random clicks on all 74 example parts, 3 edges and 3 faces each, picked and judged by the old trial's code and not by nurb's:
+
+| 444 clicks | Edges | Holes | All |
+|---|---|---|---|
+| Not offered: a mesh, or nothing there to click | 24 | 30 | 54 |
+| Refused with a reason | 62 | 72 | 134 |
+| Saved | 136 | 120 | 256 |
+| Landed in a wrong place | 0 | 0 | **0** |
+
+- 238 of the 256 saved edits were on parts with a size to change, and were built again at three other sets of sizes, up to 50% larger. All 238 were in the right place when saved. Of the 714 later builds, 700 kept the edit with nothing new wrong, 11 kept it and gained a problem that nurb's checks report, 1 refused to build with a message, 1 could not be judged, and 1 was flagged as wrong by the judge and is not: a channel behind the hole splits its wall in two, and the judge counted two holes. It is on the right face at the right distance.
+- 4 edits caused a new problem at once. The card shows those with Undo.
+- Most refusals: 58 where the place would be lost or move when a size changes, 22 with an uneven wall behind the spot, 12 on two parts that return in more than one place, 8 on a screw thread, 8 on parts too slow to build. Two came from a missing import, which is fixed since.
+- Median 4.5 s to find the spot and 3.6 s to check and save, on a busy test machine. One in ten took over 26 s to find.
+
 - In the app, on a scratch library: a plain part, two polished parts, a print-in-place box whose hinge still swings, an assembly, a repeated feature, a mesh, light and dark, and 1200 x 640. [The action](screenshots/phase-10-click.jpg), [the card](screenshots/phase-10-card.jpg), [a hole that stayed on its bracket when a fourth was added](screenshots/phase-10-repeated.jpg), [the chat](screenshots/phase-10-chat.jpg).
 - A second agent with no context checked the 15 criteria in a browser. All passed as worded, and it found eleven faults. A third agent reviewed the code and found ten. All are fixed, except the gaps below.
-CHECK_HERE
+- Full check: 2,850 engine tests, 455 UI, 334 workbench and 304 desktop Rust tests, all passing. CI passes on Linux and Windows too.
 
 #### Design
 - References: [FLORA](https://mobbin.com/screens/66143a86-b455-428a-8e78-a32f2dd84650) for actions beside the selected object with its facts in a card at the side, and [Figma](https://mobbin.com/screens/3e02bc72-8389-4060-8f65-60c7b26bd6f5) for a size that lives in the side panel. Nothing on Mobbin edits an edge of a 3D part.
