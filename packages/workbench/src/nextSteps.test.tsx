@@ -35,11 +35,13 @@ function Chat({ onSay }: { onSay?: (text: string) => void }) {
 const show = (next_steps: NextStep[], over: Partial<Part> = {}, onSay?: (text: string) => void) =>
   render(<PartView project={project("p1", "First", [{ ...part("lid", "/lid.glb"), ...over, next_steps }])} partName="lid" chat={<Chat onSay={onSay} />} />)
 
-it("opens the download choices from the chat", async () => {
+it("opens Print from the chat, and leaves the step out once it is there", async () => {
   show([PRINT])
-  expect(screen.queryByRole("menu", { name: "Download format" })).toBeNull()
+  expect(screen.queryByRole("complementary", { name: "Print" })).toBeNull()
   await userEvent.click(screen.getByRole("button", { name: "Get the print file" }))
-  expect(screen.getByRole("menu", { name: "Download format" })).toBeInTheDocument()
+  expect(screen.getByRole("complementary", { name: "Print" })).toBeInTheDocument()
+  expect(screen.getByRole("button", { name: "Download 3MF" })).toBeInTheDocument()
+  expect(screen.queryByRole("button", { name: "Get the print file" })).toBeNull()
 })
 
 it("sends a fix in words, and points at the problem", async () => {

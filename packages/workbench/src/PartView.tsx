@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { createPortal } from "react-dom"
 import {
   BuildFailedBanner,
   ProblemsBanner,
   Button,
   EmptyProject,
-  ExportMenu,
   SharpEdges,
   FloatingHeader,
   HeaderDivider,
@@ -21,7 +21,7 @@ import {
   PartSize,
   FoldChatContext,
   RailDisclosure,
-  HardwareList,
+  SegmentedControl,
   Stage,
   StageBuilding,
   StageColumn,
@@ -104,7 +104,6 @@ import { sizeHandles } from "./sizeHandles"
 import { changedParams, shows, sizeChange } from "./sizeChange"
 import AssemblyStrip, { assemblyOf, partTree } from "./AssemblyStrip"
 import FolderOverview from "./FolderOverview"
-import InstructionsRow from "./InstructionsRow"
 import NameField from "./NameField"
 import ProjectNav, { type FolderView } from "./ProjectNav"
 import PlateView, { type PlateCount } from "./PlateView"
@@ -121,7 +120,8 @@ import { featureText, joinSpots, measureReadout, measureText, spotText } from ".
 import { spokenName } from "./cards"
 import { verdictOf } from "./verdict"
 import { useParamBuild } from "./useParamBuild"
-import CopiesPlate, { type CopiesPrinter } from "./Copies"
+import type { CopiesPrinter } from "./Copies"
+import PrintView from "./PrintView"
 
 // The boards "Hang on a board" offers, and what the chat is asked once the face is picked.
 const BOARDS = {
@@ -154,9 +154,6 @@ const sentence = (name: string) => {
   const words = name.replace(/_/g, " ")
   return words.charAt(0).toUpperCase() + words.slice(1)
 }
-
-/** How many pieces of hardware a list adds up to. */
-const hardwareCount = (items: { count: number }[]) => items.reduce((n, item) => n + item.count, 0)
 
 /** The scanned objects a build showed beside the part, by name, in words. */
 function scannedNames(stats: unknown): string[] {
@@ -230,12 +227,10 @@ const CHOOSE_JOINT =
   "Let me choose how this part's pieces join, beside the part: filament pins, dovetails or puzzle tabs. First re-read the nurb guide's section on parts bigger than the bed."
 const SUGGEST_OTHER_COLORS = "Suggest three other color schemes for this part, set the one you like best, and list the others."
 
-// The footer's g/hr readouts and the SLICE row are the same two numbers, so the
-// cached price on the part seeds both. Without this the row read them off the part
-// payload and the readouts above it reverted to dashes on every load.
+// The price stored with the build, so the Print view has it before the slicer is asked again.
 function seedStatus(slice: SliceResult | null | undefined): ExportStatus | null {
   if (slice?.kind !== "slice") return null
-  return { state: "succeeded", grams: slice.grams, seconds: slice.seconds }
+  return { state: "succeeded", grams: slice.grams, seconds: slice.seconds, slicer: slice.slicer }
 }
 
 // One change is worth naming, because the user wants to see it landed where they put
@@ -421,16 +416,13 @@ export default function PartView({
   const [purge, setPurge] = useState(false)
 
   const [sliceOpen, setSliceOpen] = useState(false)
-  const [hardwareOpen, setHardwareOpen] = useState(false)
+  // Where the printer's row is drawn: in the Print view, and nowhere while the design is on
+  // the stage. It is mounted all along, because it is also what prices each build.
+  const [sliceHost] = useState(() => document.createElement("div"))
   const [snapsOpen, setSnapsOpen] = useState(false)
   const [springsOpen, setSpringsOpen] = useState(false)
   const [pegboardOpen, setPegboardOpen] = useState(true)
   const [channelOpen, setChannelOpen] = useState(true)
-  // Once the user has opened or closed a row themselves, the part's own answer stops
-  // overruling them.
-  const touched = useRef({ slice: false })
-  // The next part is opened to choose a printer on it.
-  const slicePending = useRef(false)
 
   const parts = project?.parts ?? []
   const activeParts = useMemo(() => parts.filter((p) => !p.archived), [parts])
@@ -494,11 +486,10 @@ export default function PartView({
   // What the plate last came to, for the strip: a count of plates, or that it does not
   // fit yet. Only known once laid out, and cleared when anything rebuilds.
   const [plateLaid, setPlateLaid] = useState<PlateCount | null>(null)
-  const [plateFilling, setPlateFilling] = useState(false)
   useEffect(() => setPlateLaid(null), [projectId, buildKey])
   // The slicer packs the set itself, so the rows' count is the most it takes.
   const mostPlates = plateLaid ? Math.max(plateLaid.plates, plateLaid.needed) : 0
-  const plateNote = !plateLaid || plateFilling
+  const plateNote = !plateLaid
     ? null
     : plateLaid.arranges && plateLaid.plates > 0
       ? { text: `up to ${mostPlates} ${mostPlates === 1 ? "plate" : "plates"}`, warn: false }
@@ -527,16 +518,22 @@ export default function PartView({
         name: printer?.label ?? "Plate",
       }
     : null
-  // This part's own print plate, in place of the part. A fit test is printed once and
-  // then answered for, so it has none.
-  const [copiesOpen, setCopiesOpen] = useState(false)
-  useEffect(() => setCopiesOpen(false), [part?.id, libraryOpen])
+  // Print in place of Design. It holds from one part of a project to the next, and `fill`
+  // is the part whose bed opens full of copies.
+  const [printOpen, setPrintOpen] = useState(false)
+  const [fillFor, setFillFor] = useState<string | null>(null)
+  useEffect(() => setPrintOpen(false), [projectId, libraryOpen])
+  const openPrint = (fill?: string) => {
+    stopShowing.current()
+    setFillFor(fill ?? null)
+    setPrintOpen(true)
+  }
+  const stopShowing = useRef(() => {})
   const canCopy = (p: Part) => !p.archived && !isFitTest(p.name) && !!p.build?.glb_url
 
   // An earlier revision on stage in place of the current one. It is read-only: the
   // sliders, labels, exports and slicing all act on the part as it is now.
   const openHistory = useRef<() => void>(null)
-  const exportMenu = useRef<{ open: () => void }>(null)
   const history = useRevisionHistory(part, {
     enter: () => {
       // A drag still settling would build the current part under the old one's picture,
@@ -547,6 +544,7 @@ export default function PartView({
       setBuilding(false)
       setValues(part?.overrides ?? {})
       resetStageTools()
+      setPrintOpen(false)
       setHighlight(null)
     },
     restored: (from, to, parameter) => {
@@ -619,21 +617,6 @@ export default function PartView({
     if (!camera && !moved.current) setSettleKey((n) => n + 1)
     if (claimFirstBuild()) setPurge(true)
   }, [building, checking, verdict])
-  const hasSlice = Boolean(build?.slice)
-
-  // Another part is another question, so the rows go back to answering it themselves.
-  useEffect(() => {
-    touched.current = { slice: slicePending.current }
-    if (slicePending.current) setSliceOpen(true)
-    slicePending.current = false
-  }, [part?.id])
-
-  // The slice row opens on a part that has a price. The row itself is always in the
-  // rail, so a closed one is still one click away.
-  useEffect(() => {
-    if (!touched.current.slice) setSliceOpen(hasSlice)
-  }, [part?.id, hasSlice])
-
   // The stored view is the proof a rebuild did not move the camera.
   useEffect(() => {
     if (!projectId || !part) {
@@ -865,12 +848,14 @@ export default function PartView({
     setTool((was) => (was === "label" ? null : was))
   }, [glbUrl])
   const labelRun = glbUrl ? new URLSearchParams(glbUrl.split("?")[1]).get("run") ?? undefined : undefined
-  const onCopies = copiesOpen && !!part && !viewing
+  // A part that has never been built has nothing to lay on a bed.
+  const canPrint = !!part && !viewing && !noDesign && !!build?.glb_url
+  const onPrint = printOpen && canPrint
   // The stage's keys, shown beside the controls they press. Typing in a field
   // or a dialog never reaches them, and a key held with Cmd or Ctrl belongs to
   // the browser or the app, except Cmd+\, which hides the conversation.
   const tools = useRef<HTMLDivElement>(null)
-  const copiesStage = useRef<HTMLDivElement>(null)
+  const printStage = useRef<HTMLDivElement>(null)
   const emptyStage = useRef<HTMLDivElement>(null)
   const onPick = useCallback(
     ({ point, normal, on }: { point: [number, number, number]; normal: [number, number, number]; on: "part" | "object" }) => {
@@ -1155,12 +1140,13 @@ export default function PartView({
     played.seek(...at)
   } }
   // What an agent is showing stands in for the person's own cut, pose and camera, which stay as they are underneath.
-  const { show, held: theirs, stop: stopShowing, turned: onTurned } = useFollowing({
+  const { show, held: theirs, stop: endShowing, turned: onTurned } = useFollowing({
     partId: part?.id,
-    runId: currentBuild && !checking && !onCopies ? runId : null,
+    runId: currentBuild && !checking && !onPrint ? runId : null,
     working: !!designer,
     busy: picking || !!draft || holding,
   })
+  stopShowing.current = endShowing
   // Its last pointer can outlast the turn, so the name is kept with the turn.
   const shower = useRef<{ turn: string | null; who: string } | null>(null)
   if (show && designer) shower.current = { turn: show.turn, who: designer }
@@ -1172,7 +1158,7 @@ export default function PartView({
         tracks: motion, track: shownTrack, frame: shownFrame,
         // A hand on the handle takes over from where it is.
         seek: (...at: Parameters<NonNullable<typeof playback>["seek"]>) => {
-          stopShowing()
+          endShowing()
           if (tool === "apart") return pickTool("move")
           played?.seek(...at)
           if (tool !== "section") setTool("move")
@@ -1195,7 +1181,7 @@ export default function PartView({
     ...(onPointAt ? ["point" as const] : []),
   ]
   const startTool = (next: Tool | null) => {
-    stopShowing()
+    endShowing()
     pickTool(next)
     // Pressing Move shows what moves, once, and leaves it where it was.
     if (next === "move") setTimeout(() => sweepNow.current(), 50)
@@ -1207,7 +1193,7 @@ export default function PartView({
     // The shell keeps this screen mounted under the library and lays settings
     // over it; a stage whose tools are hidden or covered takes no keys.
     // A revision that never built has no stage tools, so the banner stands in for them.
-    if (event.defaultPrevented || event.isComposing || !stageOnTop(viewing ? history.banner.current : onCopies ? copiesStage.current : tools.current ?? emptyStage.current)) return
+    if (event.defaultPrevented || event.isComposing || !stageOnTop(viewing ? history.banner.current : onPrint ? printStage.current : tools.current ?? emptyStage.current)) return
     const target = event.target
     // A slider takes keys too, and so does a list in the bar, but Escape there still ends the tool.
     const leaving = event.key === "Escape" && target instanceof Element && (target.matches("input[type=range]") || (target.matches("select") && tools.current?.contains(target)))
@@ -1215,8 +1201,8 @@ export default function PartView({
     const mod = event.metaKey || event.ctrlKey
     if (mod && !event.altKey && !event.shiftKey && event.key === "\\" && chat) {
       setChatHidden(!chatHidden)
-    } else if (mod || event.altKey || onCopies) {
-      // The rest are about the part, and the plate is on the stage.
+    } else if (mod || event.altKey || onPrint) {
+      // The rest are about the design, and the bed is on the stage.
       return
     } else if (history.comparing) {
       if (event.key !== "Escape" || history.restoring) return
@@ -1230,7 +1216,7 @@ export default function PartView({
       else if (event.key === "Escape") history.back()
       else return
     } else if (event.key === "Escape" && show) {
-      stopShowing()
+      endShowing()
     } else if (event.key === "Escape" && clicked) {
       setChosen(null)
     } else if (event.key === "Escape" && tool && !draft) {
@@ -1240,7 +1226,7 @@ export default function PartView({
     } else {
       const wanted = usable.find((t) => TOOL_KEYS[t] === event.key.toLowerCase())
       if (!wanted) return
-      stopShowing()
+      endShowing()
       // Measuring goes over a cut, a swing or pieces pulled apart, and leaves them as they are.
       if (wanted === "measure" && (tool === "section" || tool === "apart" || tool === "move")) {
         setOver(!over)
@@ -1261,12 +1247,12 @@ export default function PartView({
   const fix = part?.archived ? undefined : part?.next_steps?.find((step) => step.id === "fix")?.say
   const askForFix = ask && fix ? () => ask(fix) : undefined
   // How the page does each step the engine offers. One it cannot do right now is left out.
-  const nextSteps: OfferedStep[] = !part || viewing || building || checking || onCopies || checkingSizes ? [] : (part.next_steps ?? []).flatMap((step) => {
+  const nextSteps: OfferedStep[] = !part || viewing || building || checking || onPrint || checkingSizes ? [] : (part.next_steps ?? []).flatMap((step) => {
     if (step.say) return [step]
     const at = problems.findIndex((p) => p.where)
     const run = {
-      print_file: () => exportMenu.current?.open(),
-      copies: canCopy(part) ? () => setCopiesOpen(true) : undefined,
+      print_file: canPrint ? () => openPrint() : undefined,
+      copies: canCopy(part) ? () => openPrint(part.id) : undefined,
       pull_apart: pieces.length >= 2 ? () => startTool("apart") : undefined,
       motion: motion ? () => startTool("move") : undefined,
       show_problem: at >= 0 ? () => setHighlight(at) : undefined,
@@ -1506,6 +1492,16 @@ export default function PartView({
       }
       end={
         <>
+          {canPrint ? (
+            <div className="flex h-full items-center border-l border-line px-3.5">
+              <SegmentedControl
+                label="What to do with the part"
+                value={onPrint ? "print" : "design"}
+                onValueChange={(next) => (next === "print" ? openPrint() : setPrintOpen(false))}
+                options={[{ value: "design", label: "Design" }, { value: "print", label: "Print" }]}
+              />
+            </div>
+          ) : null}
           {part && build?.glb_url && !viewing && !isFitTest(part.name) ? (
             <ShareMenu
               buildId={build.id}
@@ -1632,11 +1628,9 @@ export default function PartView({
             slicer={slicer}
             onOpenInSlicer={onOpenInSlicer}
             onLayout={setPlateLaid}
-            onFilling={setPlateFilling}
             fillable={activeParts.filter(canCopy)}
-            printer={copiesPrinter}
-            onChoosePrinter={(p) => {
-              slicePending.current = true
+            onFill={(p) => {
+              openPrint(p.id)
               onSelectPart?.(p.name)
             }}
           />
@@ -1664,24 +1658,36 @@ export default function PartView({
             />
           </StageColumn>
         )
-      ) : onCopies && part ? (
-        <CopiesPlate
-          ref={copiesStage}
+      ) : onPrint ? (
+        <PrintView
+          ref={printStage}
           key={part.id}
           part={part}
-          printer={copiesPrinter}
+          named={(name) => spokenName(parts.find((p) => p.name === name) ?? { name })}
+          values={values}
           building={building}
+          printer={copiesPrinter}
+          slice={<div ref={(el) => { el?.append(sliceHost) }} />}
+          sliceStatus={sliceStatus}
+          hardware={hardware}
+          savedHardware={savedHardware}
+          onManageHardware={onManageHardware}
+          assembled={hardware.length > 0 || !!stats?.joint || !!part.uses?.length}
           floorGrid={!gridHidden}
-          back={`Back to ${spokenName(part)}`}
-          onBack={() => setCopiesOpen(false)}
-          onChoosePrinter={() => {
-            touched.current.slice = true
-            setSliceOpen(true)
-            setCopiesOpen(false)
-          }}
+          fill={fillFor === part.id}
+          notices={
+            <>
+              {onSelectPart && !part.archived ? <AssemblyStrip group={assemblyOf(part, activeParts)} selected={part} onSelect={onSelectPart} /> : null}
+              <StageWorking who={designer} finished={turnEnded === "finished"} onStop={onStopDesigner} />
+              {stageError ? <StageNotice>{stageError}</StageNotice> : null}
+            </>
+          }
           save={save}
           slicer={slicer}
           onOpenInSlicer={onOpenInSlicer}
+          onExport={(format) => (format ? runExport(format) : openInSlicer())}
+          onInstructions={() => runInstructions(part.name)}
+          onDesign={() => setPrintOpen(false)}
         />
       ) : (
       <StageColumn className={viewing ? undefined : "max-md:min-w-64"}>
@@ -1884,7 +1890,7 @@ export default function PartView({
               found: foundThere(show, motion),
               action: theirs ? "Put it back" : "Stop following",
               hint: theirs ? "Put the part back the way it was (Esc)" : `Go back to your own view. ${agent ?? "The agent"} keeps working. (Esc)`,
-              onAction: stopShowing,
+              onAction: endShowing,
             } : null}
           />
         ) : null}
@@ -1913,7 +1919,6 @@ export default function PartView({
               group={assemblyOf(part, activeParts)}
               selected={part}
               onSelect={onSelectPart}
-              onInstructions={runInstructions}
             />
           ) : null}
           {part?.archived && !viewing ? (
@@ -1981,10 +1986,7 @@ export default function PartView({
 
       {/* Sheet 30: an empty project has no rail; the stage runs to the edge. So does a
        * part with no shape yet, which has nothing to adjust or download. */}
-      {part && !noDesign && !drawing && !(checking && !part.params.length) && !history.comparing ? (
-        // Hidden, not unmounted, while the part's copies have the plate: the rail's slice
-        // row prices the part when it mounts.
-        <div hidden={onCopies} className={onCopies ? undefined : "contents"}>
+      {part && !noDesign && !drawing && !(checking && !part.params.length) && !history.comparing && !onPrint ? (
         <ParamRail
           label={sizesLabel}
           choices={choosing}
@@ -2111,17 +2113,6 @@ export default function PartView({
                 <FitMeasurements key={part.id} project={project} part={part} onError={stageFail} />
               ) : null}
 
-              {hardware.length > 0 ? (
-                <RailDisclosure
-                  label="Hardware"
-                  summary={`${hardwareCount(hardware)} ${hardwareCount(hardware) === 1 ? "piece" : "pieces"}`}
-                  open={hardwareOpen}
-                  onToggle={() => setHardwareOpen((v) => !v)}
-                >
-                  <HardwareList items={hardware} saved={savedHardware} onManage={onManageHardware} />
-                </RailDisclosure>
-              ) : null}
-
               {channels.length > 0 ? (
                 <RailDisclosure
                   label="Cable channel"
@@ -2171,77 +2162,6 @@ export default function PartView({
           print={
             <>
               <PartSize stats={stats} building={rebuilding} now={position ? playback?.track.sizes?.[playback.frame] : undefined} room={motionRoom(motion, stats?.size_mm)} onChooseJoint={onPointAt && !viewing && !part.params.some((p) => p.name === "joint") ? () => ask?.(CHOOSE_JOINT) : undefined} />
-              {/* Hidden, not unmounted: the row prices the current run when it mounts,
-               * and coming back from an old revision is not a reason to slice again. */}
-              <div hidden={!!viewing} className={viewing ? undefined : "contents"}>
-              <RailDisclosure
-                label="Slice"
-                summary={
-                  sliceStatus?.state === "succeeded" && priceOf(sliceStatus)
-                    ? priceOf(sliceStatus)
-                    : (project?.printers ?? []).length === 0
-                    ? "No printer"
-                    : printSettings.length > 0
-                      ? `${printSettings.length} ${printSettings.length === 1 ? "setting" : "settings"}`
-                      : undefined
-                }
-                open={sliceOpen}
-                onToggle={() => {
-                  touched.current.slice = true
-                  setSliceOpen((v) => !v)
-                }}
-              >
-                <div className="px-4 py-2">
-                  {printSettings.length > 0 ? (
-                    // What the part asked for with print_settings, which the 3MF carries to the slicer.
-                    <div className="mb-2 flex flex-col gap-0.5">
-                      <span className="text-caption text-muted">This part's slicer settings</span>
-                      {printSettings.map((line) => (
-                        <span key={line} className="text-[13px] leading-[18px] text-ink-soft">
-                          {line}
-                        </span>
-                      ))}
-                    </div>
-                  ) : null}
-                  {part && projectId ? (
-                    <Slice
-                      key={`slice-${part.id}`}
-                      partId={part.id}
-                      projectId={projectId}
-                      printer={project?.printer?.name ?? null}
-                      choice={project?.printer ?? null}
-                      ownMaterial={part.material ?? null}
-                      folder={project?.folder ?? false}
-                      // Nothing is priced until the checks are in, and the run then has its stored price.
-                      runId={checking ? null : runId}
-                      seed={build?.slice ?? null}
-                      onStatus={setSliceStatus}
-                      // A choice clears the stored price, and an untouched row follows the
-                      // stored price, so without this it closes under the hand that chose.
-                      onChoose={() => (touched.current.slice = true)}
-                      onManagePrinters={onManagePrinters}
-                      onAsk={ask}
-                      archived={part.archived}
-                    />
-                  ) : (
-                    <p className="text-caption text-muted">Build the part first.</p>
-                  )}
-                </div>
-              </RailDisclosure>
-              </div>
-              {!viewing && assemblyOf(part, activeParts).length === 0 && (hardware.length > 0 || stats?.joint) ? (
-                <InstructionsRow key={`instructions-${part.id}`} onInstructions={() => runInstructions(part.name)} />
-              ) : null}
-              {!viewing && canCopy(part) ? (
-                <button
-                  type="button"
-                  onClick={() => setCopiesOpen(true)}
-                  className="chrome flex h-[34px] w-full items-center gap-2 border-t border-line-soft px-3.5 text-left text-ink-soft transition-colors hover:bg-raised hover:text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
-                >
-                  <span className="text-label font-normal">Print several copies</span>
-                  <Icon name="chevron-right" className="ml-auto text-muted" />
-                </button>
-              ) : null}
               <div className="flex flex-col gap-3 border-t border-line-soft px-3 py-2.5 empty:hidden">
               {part && project && !viewing && !part.archived ? (
                 <AssemblyHint siblings={redrawnSiblings(part, activeParts, project.shared ?? [], findings)} onAsk={ask} />
@@ -2268,23 +2188,46 @@ export default function PartView({
                 <Button variant="accent" size="md" className="flex-1" disabled={history.restoring} onClick={() => void history.restore()}>
                   {history.restoring ? "Restoring…" : `Restore ${rev(viewing.revision).toLowerCase()}`}
                 </Button>
-              ) : part ? (
-                <ExportMenu
-                  ref={exportMenu}
-                  key={`export-${part.id}`}
-                  partId={part.id}
-                  export={runExport}
-                  status={sliceStatus}
-                  revision={part.revision ?? 0}
-                  runId={runId}
-                  openIn={slicer ? { name: slicer.name, open: openInSlicer } : null}
-                />
-              ) : null}
+              ) : (
+                <Button variant="accent" size="md" className="flex-1" disabled={!canPrint} title="Lay it on your printer’s bed and get the file" onClick={() => openPrint()}>
+                  Print this part
+                </Button>
+              )}
             </div>
           }
         />
-        </div>
       ) : null}
+      {part && projectId && !noDesign && !drawing
+        ? createPortal(
+            <Slice
+              key={`slice-${part.id}`}
+              partId={part.id}
+              projectId={projectId}
+              printer={project?.printer?.name ?? null}
+              choice={project?.printer ?? null}
+              ownMaterial={part.material ?? null}
+              folder={project?.folder ?? false}
+              // Nothing is priced until the checks are in, and the run then has its stored price.
+              runId={checking ? null : runId}
+              seed={build?.slice ?? null}
+              onStatus={setSliceStatus}
+              onManagePrinters={onManagePrinters}
+              onAsk={ask}
+              archived={part.archived}
+              open={sliceOpen}
+              onOpen={setSliceOpen}
+            >
+              {printSettings.length > 0 ? (
+                // What the part asked for with print_settings, which the 3MF carries to the slicer.
+                <div className="mt-1 flex flex-col gap-0.5">
+                  <span className="text-label text-muted">This part’s slicer settings</span>
+                  {printSettings.map((line) => <span key={line} className="text-[13px] leading-[18px] text-ink-soft">{line}</span>)}
+                </div>
+              ) : null}
+            </Slice>,
+            sliceHost
+          )
+        : null}
     </Stage>
   )
 }
@@ -2357,13 +2300,6 @@ function hiddenNote(pieces: Piece[], hidden: number[]): string {
   const left = pieces.filter((p) => !hidden.includes(p.index))
   if (left.length === 1 && hidden.length > 1) return `Showing only ${words(left[0].part).toLowerCase()}`
   return `${hidden.length} ${hidden.length === 1 ? "piece" : "pieces"} hidden`
-}
-
-/** The slicer's weight and time, as the slice row says them. */
-function priceOf(status: ExportStatus): string {
-  const minutes = Math.round((status.seconds ?? 0) / 60)
-  const time = minutes >= 60 ? `${Math.floor(minutes / 60)} h ${minutes % 60} min` : minutes ? `${minutes} min` : null
-  return [status.grams ? `${Math.round(status.grams)} g` : null, time].filter(Boolean).join(" · ")
 }
 
 /** Whether these stage tools are shown and nothing covers them. */

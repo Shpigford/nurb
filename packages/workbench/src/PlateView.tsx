@@ -7,7 +7,6 @@ import { useLive } from "./live"
 import { activity } from "./activity"
 import { priced, printTime, spokenName } from "./cards"
 import { partTree } from "./AssemblyStrip"
-import CopiesPlate, { type CopiesPrinter } from "./Copies"
 
 /** What a layout came to, for the breadcrumb's count. */
 export type PlateCount = { plates: number; hanging: number; needed: number; arranges: boolean }
@@ -32,10 +31,8 @@ export default function PlateView({
   slicer,
   onOpenInSlicer,
   onLayout,
-  onFilling,
   fillable,
-  printer,
-  onChoosePrinter,
+  onFill,
 }: {
   projectId: string
   folder: string
@@ -50,21 +47,11 @@ export default function PlateView({
   onOpenInSlicer?: (filename: string, blob: Blob, app: string) => Promise<void>
   /** Told each layout, so the breadcrumb can say how many plates it came to. */
   onLayout?: (laid: PlateCount) => void
-  /** Told when one part takes over the plate, because the rows' count says nothing about it. */
-  onFilling?: (filling: boolean) => void
   /** The parts a whole plate can be filled with, the pieces of an assembly included. */
   fillable: Part[]
-  /** The project's printer, which a plate of copies is laid out for. */
-  printer: CopiesPrinter | null
-  onChoosePrinter: (part: Part) => void
+  /** Opens that part's own Print view with as many copies as the plate holds. */
+  onFill: (part: Part) => void
 }) {
-  const [filling, setFilling] = useState<string | null>(null)
-  const filled = fillable.find((p) => p.id === filling)
-  const isFilled = filled !== undefined
-  useEffect(() => {
-    onFilling?.(isFilled)
-    return () => onFilling?.(false)
-  }, [isFilled])
   const [layout, setLayout] = useState<PlateLayout | null>(null)
   const [error, setError] = useState<string | null>(null)
   // A refetch and a change can be out together, so the controls wait for both.
@@ -193,22 +180,6 @@ export default function PlateView({
   const arranges = arrangesIn(layout)
   const bed = single?.bed ?? layout?.bed
   const overflow = plates.length > groups.size
-
-  if (filled) {
-    return (
-      <CopiesPlate
-        key={filled.id}
-        part={filled}
-        printer={printer}
-        back="Back to all parts"
-        onBack={() => setFilling(null)}
-        onChoosePrinter={() => onChoosePrinter(filled)}
-        save={save}
-        slicer={slicer}
-        onOpenInSlicer={onOpenInSlicer}
-      />
-    )
-  }
 
   return (
     <>
@@ -373,7 +344,7 @@ export default function PlateView({
               items={partTree(fillable).map(({ part, depth }) => ({
                 label: spokenName(part),
                 depth,
-                onSelect: () => setFilling(part.id),
+                onSelect: () => onFill(part),
               }))}
             />
           </div>

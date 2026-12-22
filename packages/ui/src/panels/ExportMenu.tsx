@@ -6,11 +6,13 @@ import { rev } from "../format"
 
 export type ExportFormat = "3mf" | "stl" | "step" | "gif"
 
-/** What the slicer said about the last export, once it has answered. */
+/** What the slicer said about a print, once it has answered. */
 export interface ExportStatus {
   state: "queued" | "succeeded" | "failed"
   grams?: number | null
   seconds?: number | null
+  /** Which slicer said so. */
+  slicer?: string
   error?: string | null
 }
 
@@ -21,12 +23,10 @@ export interface ExportMenuProps {
   partId: string
   /** Builds the file and hands it over. The menu shows a pending state until this settles. */
   export: (format: ExportFormat) => Promise<void>
-  /** The slicer estimate for the export just handed out. */
-  status?: ExportStatus | null
   revision?: number
   /** The build the prepared file came from; a newer one makes that file stale. */
   runId?: string | null
-  /** The slicer on this computer, when the host can hand it a file. */
+  /** The slicer on this computer, when the host can hand it a file. It is then what the button does. */
   openIn?: { name: string; open: () => Promise<void> } | null
 }
 
@@ -35,16 +35,6 @@ const ROWS: { format: ExportFormat; caption: string; recommended?: boolean }[] =
   { format: "stl", caption: "Print-ready mesh. Works in every slicer." },
   { format: "step", caption: "Solid model, for another CAD tool." },
 ]
-
-function estimateLine(status: ExportStatus): string {
-  if (status.state === "queued") return "Estimate · slicing…"
-  if (status.state === "failed") return `Estimate · ${status.error ?? "unavailable"}`
-  const parts = [
-    status.grams ? `${Math.round(status.grams)} g` : null,
-    status.seconds ? `${(status.seconds / 3600).toFixed(1)} hr` : null,
-  ].filter(Boolean)
-  return `Estimate · ${parts.length ? parts.join(" · ") : "unavailable"}`
-}
 
 const FORMAT_KEY = "nurb.exportFormat"
 
@@ -59,9 +49,9 @@ function rememberedFormat(): ExportFormat {
   return "3mf"
 }
 
-// One click downloads the remembered type. The chevron beside it is the only way to
+// One click opens the slicer or, without one, downloads the remembered type. The chevron beside it is the only way to
 // another type, and picking one there downloads it and makes it the new default.
-export default function ExportMenu({ ref, partId, export: runExport, status, revision, runId, openIn }: ExportMenuProps) {
+export default function ExportMenu({ ref, partId, export: runExport, revision, runId, openIn }: ExportMenuProps) {
   const [format, setFormat] = useState<ExportFormat>(rememberedFormat)
   const [open, setOpen] = useState(false)
   const [preparing, setPreparing] = useState<ExportFormat | "slicer" | null>(null)
@@ -165,11 +155,12 @@ export default function ExportMenu({ ref, partId, export: runExport, status, rev
         <button
           type="button"
           disabled={preparing !== null}
-          onClick={() => void download(format)}
+          title={openIn ? `Saves a 3MF to Downloads and opens it in ${openIn.name}` : undefined}
+          onClick={() => void (openIn ? run("slicer", openIn.open) : download(format))}
           className="chrome btn-label inline-flex flex-1 items-center justify-center gap-2 px-3 transition-colors hover:bg-accent-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white disabled:hover:bg-transparent"
         >
-          <Icon name="download" />
-          {preparing ? "Preparing…" : `Download ${format.toUpperCase()}`}
+          {openIn ? null : <Icon name="download" />}
+          {preparing ? "Preparing…" : openIn ? `Open in ${openIn.name}` : `Download ${format.toUpperCase()}`}
         </button>
         <button
           ref={triggerRef}
@@ -196,7 +187,7 @@ export default function ExportMenu({ ref, partId, export: runExport, status, rev
           className="z-30 overflow-hidden rounded-content border border-panel-edge bg-ground shadow-[var(--shadow-panel)]"
         >
           <div className="chrome flex h-[30px] items-center justify-between border-b border-line-soft px-3">
-            <span className="text-label text-muted">File type</span>
+            <span className="text-label text-muted">{openIn ? "Download instead" : "File type"}</span>
             {revision != null ? <span className="text-caption text-muted">{rev(revision)}</span> : null}
           </div>
 
@@ -215,7 +206,8 @@ export default function ExportMenu({ ref, partId, export: runExport, status, rev
           >
             {ROWS.map((row) => {
               const busy = preparing === row.format
-              const current = format === row.format
+              // With a slicer to open, no file type is the one the button takes.
+              const current = !openIn && format === row.format
               return (
                 <button
                   key={row.format}
@@ -245,26 +237,6 @@ export default function ExportMenu({ ref, partId, export: runExport, status, rev
                 </button>
               )
             })}
-            {openIn ? (
-              <button
-                type="button"
-                role="menuitem"
-                disabled={preparing !== null}
-                onClick={() => void run("slicer", openIn.open)}
-                className="mt-1 flex w-full flex-col gap-0.5 border-t border-line-soft px-3 pt-2.5 pb-2 text-left transition-colors hover:bg-raised focus-visible:bg-raised focus-visible:outline-none disabled:opacity-60 disabled:hover:bg-transparent"
-              >
-                <span className="flex w-full items-center">
-                  <span className="text-label text-ink">Open in {openIn.name}</span>
-                  {preparing === "slicer" ? (
-                    <span className="text-caption ml-auto flex items-center gap-1.5 text-muted">
-                      <span className="size-1.5 rounded-full bg-accent" />
-                      Preparing
-                    </span>
-                  ) : null}
-                </span>
-                <span className="text-xs leading-4 text-ink-soft">Saves a 3MF and opens it there.</span>
-              </button>
-            ) : null}
             {/* A picture to post rather than a file to print, so it never becomes the button's default. */}
             <button
               type="button"
@@ -286,11 +258,6 @@ export default function ExportMenu({ ref, partId, export: runExport, status, rev
             </button>
           </div>
 
-          {status ? (
-            <div className="chrome border-t border-line-soft bg-raised px-3 py-2">
-              <span className="text-caption text-muted">{estimateLine(status)}</span>
-            </div>
-          ) : null}
         </Floating>
       ) : null}
     </div>

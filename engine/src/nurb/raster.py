@@ -113,15 +113,16 @@ def frame(glb_bytes, view=None, width=WIDTH, height=HEIGHT, ghost=True, cut=None
 FADE = 0.55
 
 
-def pointed_out(glb_bytes, over_bytes, view, width, height):
+def pointed_out(glb_bytes, over_bytes, view, width, height, dark=False):
     """One picture of two GLBs through one camera, as `frame` returns it: the first faded,
     the second in full color in front of it. A screw drawn against the part it goes in is
     a speck the same darkness as the part's own edges."""
     under, over = _split(glb_bytes)[0], _split(over_bytes)[0]
     direction = _direction(view)
     bounds = np.vstack([under.vertices, over.vertices])
-    faded = _frame(under, None, None, width, height, direction, bounds=bounds)
-    faded[..., :3] = (faded[..., :3] + (255.0 - faded[..., :3]) * FADE).astype(np.uint8)
+    faded = _frame(under, None, None, width, height, direction, SHADOW_DARK if dark else SHADOW, bounds=bounds)
+    ground = SHADOW_DARK if dark else PAPER
+    faded[..., :3] = (faded[..., :3] + (np.array(ground, dtype=float) - faded[..., :3]) * FADE).astype(np.uint8)
     return _over(_frame(over, None, None, width, height, direction, shadow=None, bounds=bounds), faded)
 
 

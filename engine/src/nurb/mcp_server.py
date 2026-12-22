@@ -1050,6 +1050,50 @@ def choose_part_material(conn, part_row, material):
     return revision
 
 
+def card_side(card_md):
+    """Which way is up when this part prints, as its card says, or None for the way it was
+    modeled."""
+    from . import checks
+
+    try:
+        block = checks.settings_of(card_md or "")
+    except ValueError:
+        return None
+    up = {**block.get("printer", {}), **block.get("part", {})}.get("up")
+    return tuple(up) if up else None
+
+
+def choose_side(conn, part_row, up):
+    """Lay one part on another side to print, or on the one it was modeled on for None, as a
+    new revision of its card, which the checks and every print file read. `up` is what
+    points at the ceiling then, in the part's own axes. Returns the revision id, or None
+    when it already lies that way."""
+    from . import card, shared, sides
+
+    if up is not None:
+        if not isinstance(up, (list, tuple)) or len(up) != 3 or not all(isinstance(v, (int, float)) and math.isfinite(v) for v in up) or not any(up):
+            raise Refused("up must be three numbers, the direction that points up when it prints")
+        up = tuple(round(v, 6) + 0.0 for v in sides.unit(up))
+        if math.dist(up, sides.Z_UP) < 1e-4:
+            up = None
+    if part_row["source"] is None:
+        raise Refused(f"{part_row['name']} has no design yet, so there is nothing to lay down")
+    if card_side(part_row["card_md"]) == up:
+        return None
+    try:
+        card_md = card.with_side(part_row["card_md"], up)
+    except ValueError as exc:
+        raise Refused(f"{part_row['name']}: {exc}") from None
+    note = "Prints on another side" if up else "Prints the way it was designed"
+    revision = db.add_revision(conn, part_row["id"], part_row["source"], card_md=card_md, note=note)
+    # An assembly prints its pieces, so it says again which of them need supports.
+    engine_run.want_rebuild(
+        [r["id"] for r in db.parts_of(conn, part_row["project_id"]) if r["kind"] == "part" and not r["archived"] and part_row["name"] in shared.placed(r["source"] or "")],
+        part_row["project_id"],
+    )
+    return revision
+
+
 def set_printer(conn, args, base_url):
     project = _project(conn, args["project_id"])
     if "part_name" in args:

@@ -801,6 +801,9 @@ def print_set(shape, bed=(256.0, 256.0, 256.0), gap=5.0):
     slicer handed that scene prints the pose instead of the parts. Repeats print as
     many times as they were placed; a use() that was not returned, or was returned as an obstacle, never prints.
 
+    A part whose card names another build direction lies on that side: see `orient.laid`.
+    An assembly's pieces read their own cards, and `_solid` hands a part its own.
+
     Laid out by `plates`, on one plate. A slicer that arranges on load will repack
     them, and one that does not still opens a plate with nothing overlapping.
     """
@@ -811,9 +814,12 @@ def print_set(shape, bed=(256.0, 256.0, 256.0), gap=5.0):
             solid.label = name
         return [solid for _, solid in placed]
     scene = getattr(shape, "_nurb_scene", None)
+    from . import checks, orient
+
     if scene is None:
-        return [shape]
-    (placed,) = plates([(pathlib.Path(i.path).stem, i.solid) for i in scene.instances], bed, gap)
+        ctx = getattr(shape, "_nurb_side", None)
+        return [orient.laid(shape, ctx) if ctx else shape]
+    (placed,) = plates([(pathlib.Path(i.path).stem, orient.laid(i.solid, checks.card_or_default(i.path))) for i in scene.instances], bed, gap)
     for name, solid in placed:
         solid.label = name
     return [solid for _, solid in placed]

@@ -49,6 +49,8 @@ JOINTS = {
     "puzzle": "Put glue on the faces that meet, then slide {it} down so the tabs go into their sockets.",
     "glue": "Put glue on the faces that meet and push {it} on.",
 }
+# What a thing is put on or hung from, which nobody goes and gets.
+PLACES = re.compile(r"\b(wall|pegboard|desk|table|floor|ceiling|door)$")
 UP = np.array([0.0, 0.0, 1.0])
 # The four corners above, then the four below: the first that shows the most wins.
 CORNERS = [np.array([x, y, z]) for z in (0.6, -0.6) for x, y in ((0.7, -0.75), (-0.7, -0.75), (0.7, 0.75), (-0.7, 0.75))]
@@ -385,7 +387,7 @@ def _place(blocks):
     low, high = _span([m for meshes in printed for m in meshes])
     out = []
     for i, block in blocks.items():
-        called = re.search(r"\b(wall|pegboard|desk|table|floor|ceiling|door)$", block["label"].lower())
+        called = PLACES.search(block["label"].lower())
         if not block["thing"] or not (called or _size(block["meshes"]) > max(map(_size, printed))):
             continue
         ends = _span(block["meshes"])
@@ -532,7 +534,33 @@ def _the(label, thing=False):
 
 
 def assembly_pages(glb_bytes, title, named, hardware=()):
-    """Flat-pack instructions from a build alone: a page of every part and how many, a
+    """`assembly_plan` as pages to print."""
+    return drawn(assembly_plan(glb_bytes, title, named, hardware), title)
+
+
+def drawn(plan, title):
+    """Every step of a plan as a page."""
+    def draw(at):
+        n, step = at
+        return page(step["heading"], step["text"], step["pictures"], (title, f"{n} / {len(plan)}"), step["hardware"], compact=step["heading"] == "Hardware")
+
+    # Threads for the reason raster.turntable has them: a page is mostly numpy on whole images.
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 1)) as pool:
+        return list(pool.map(draw, enumerate(plan, 1)))
+
+
+def picture(step, n, width, height, dark=False):
+    """The nth picture of a step by itself, for the app: its pictures, then its hardware."""
+    shots = [(glb, view, raster.SHADOW_DARK if dark else raster.SHADOW) for glb, view, _ in step["pictures"]] + [(glb, None, None) for glb, *_ in step["hardware"]]
+    glb, view, shadow = shots[n]
+    if isinstance(glb, bytes):
+        return raster.frame(glb, view, width, height, shadow=shadow)
+    return raster.pointed_out(*glb, view, width, height, dark=dark)
+
+
+def assembly_plan(glb_bytes, title, named, hardware=()):
+    """Flat-pack instructions from a build alone, as [{heading, text, pictures, hardware}]
+    in `document.page`'s own terms: a page of every part and how many, a
     page of the hardware, a page for each part that inserts, magnets or a board go into
     first, a page per step with what is added drawn off the side it comes from and then
     its screws going in, a page for what hangs it up, and the finished thing. `named`
@@ -630,15 +658,7 @@ def assembly_pages(glb_bytes, title, named, hardware=()):
     # A crowded page is one nobody can tell the parts on.
     plan = [(heading, text, pictures[at:at + 12], boxed) for heading, text, pictures, boxed in plan for at in range(0, len(pictures), 12)]
     numbers = itertools.count(1)
-    numbered = [(heading or str(next(numbers)), *rest) for heading, *rest in plan]
-
-    def draw(at):
-        n, (heading, text, pictures, boxed) = at
-        return page(heading, text, pictures, (title, f"{n} / {len(plan)}"), boxed, compact=heading == "Hardware")
-
-    # Threads for the reason raster.turntable has them: a page is mostly numpy on whole images.
-    with concurrent.futures.ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 1)) as pool:
-        return list(pool.map(draw, enumerate(numbered, 1)))
+    return [{"heading": heading or str(next(numbers)), "text": text, "pictures": pictures, "hardware": boxed} for heading, text, pictures, boxed in plan]
 
 
 def _with_hardware(parts, hardware, items, inside, shown, bring):

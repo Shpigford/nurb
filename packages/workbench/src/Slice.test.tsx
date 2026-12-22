@@ -11,7 +11,7 @@ vi.mock("./live", () => ({ useLive: () => {} }))
 
 const priced = { kind: "slice", grams: 42, weight: "42g", seconds: 4320, spoken: "1h 12m" } as SliceResult
 const view = (more: Partial<Parameters<typeof Slice>[0]> = {}) => (
-  <Slice partId="p" projectId="f" printer="prusa_mk4" choice={null} runId="r" seed={priced} onStatus={() => {}} {...more} />
+  <Slice partId="p" projectId="f" printer="prusa_mk4" choice={null} runId="r" seed={priced} onStatus={() => {}} open onOpen={() => {}} {...more} />
 )
 
 afterEach(() => vi.unstubAllGlobals())

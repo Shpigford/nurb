@@ -92,7 +92,6 @@ function ExportMenuDemo() {
       <ExportMenu
         partId="shelf-bracket"
         export={slowExport}
-        status={{ state: "succeeded", grams: 42.4, seconds: 5400 }}
         revision={26}
       />
     </div>

@@ -1,0 +1,243 @@
+"""One part's Print view: what goes on the bed, the side it lies on, and the steps."""
+
+import io
+import json
+import math
+import tempfile
+import threading
+import zipfile
+
+import pytest
+import trimesh
+
+from nurb import card, checks, db, document, engine_run, instructions, mcp_server, sides, threemf
+
+BASE = "http://127.0.0.1:7373"
+
+# A post on a plate: clean the way it is designed, over nothing on its side.
+TEE = """from nurb import *
+
+
+@part
+def tee(height=40.0):
+    return Pos(0, 0, 2) * Box(40, 30, 4) + Pos(0, 0, height / 2) * Box(10, 10, height)
+"""
+
+LID = """from nurb import *
+
+
+@part
+def lid():
+    return add_color(Box(40, 30, 3), "#1a1a1a")
+"""
+
+BODY = """from nurb import *
+
+
+@part
+def body():
+    return add_color(Pos(0, 0, 10) * Box(40, 30, 20), "#e8704a")
+"""
+
+BOX = """from nurb import *
+
+
+@assembly
+def box():
+    desk = obstacle(Pos(0, 0, -5) * Box(200, 200, 4), "desk")
+    cube = obstacle(Pos(0, 0, 40) * Box(5, 5, 5), "sugar cube")
+    return use("body"), Pos(0, 0, 21.5) * use("lid"), desk, cube
+"""
+
+
+@pytest.fixture
+def conn(tmp_path, monkeypatch):
+    monkeypatch.setenv("NURB_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setattr("nurb.slicing.kit", lambda *a: (None, "no slicer found that can write these print settings"))
+    conn = db.connect(tmp_path / "x.db", check_same_thread=False)
+    yield conn
+    conn.close()
+
+
+@pytest.fixture
+def client(conn):
+    from starlette.applications import Starlette
+    from starlette.testclient import TestClient
+
+    from nurb import serve
+
+    _, routes, _ = serve._routes(conn, threading.Lock(), None, "t", 0)
+    return TestClient(Starlette(routes=[r for r in routes if getattr(r, "path", "").startswith("/api/")]))
+
+
+def make(conn, **sources):
+    project_id = db.create_project(conn, "Tests", folder=len(sources) > 1)
+    db.set_printer(conn, project_id, "bed = [120, 120, 120]\n")
+    for name, source in sources.items():
+        result = mcp_server.dispatch(conn, "write_part_source", {"project_id": project_id, "part_name": name, "source": source}, BASE)
+        assert result.is_error is False, result.content[0].text
+    return {row["name"]: row["id"] for row in db.parts_of(conn, project_id)}
+
+
+def view(client, part, **asked):
+    answer = client.post(f"/api/parts/{part}/print", json=asked)
+    assert answer.status_code == 200, answer.text
+    return answer.json()
+
+
+def model(data, fmt="3mf"):
+    if fmt == "3mf":
+        with tempfile.NamedTemporaryFile(suffix=".3mf") as file:
+            file.write(data)
+            file.flush()
+            return trimesh.util.concatenate([mesh for _, mesh in threemf.items(file.name)])
+    return trimesh.load(io.BytesIO(data), file_type=fmt)
+
+
+def printed(client, part, fmt="3mf"):
+    answer = client.post(f"/api/parts/{part}/export", json={"format": fmt})
+    assert answer.status_code == 200, answer.text
+    return model(answer.content, fmt), answer.headers.get("X-Nurb-Print-Settings", "")
+
+
+@pytest.mark.parametrize("up", [(0, 0, 1), (0, 0, -1), (1, 0, 0), (0, -1, 0), (0.6, 0, 0.8), (0.48, 0.6, -0.64)])
+@pytest.mark.parametrize("normal", [(0, 0, 1), (0, 0, -1), (0, 1, 0), (0.6, 0.8, 0)])
+def test_the_clicked_face_ends_up_facing_the_bed(up, normal):
+    from build123d import Location
+
+    def turned(v, up):
+        return tuple((Location((0, 0, 0), *sides.turn(up)) * Location(tuple(v))).position)
+
+    now = sides.side_down(up, normal)
+    assert math.isclose(math.hypot(*now), 1, abs_tol=1e-5)
+    # Its normal in the part's axes is the opposite of the new build direction, so in the
+    # part as it stood before it was `normal`, and as it stands now it points straight down.
+    down = tuple(-c for c in now)
+    assert turned(down, up) == pytest.approx(normal, abs=1e-5)
+    assert turned(down, now) == pytest.approx((0, 0, -1), abs=1e-5)
+
+
+def test_a_card_keeps_its_side_and_loses_it_again():
+    text = card.with_side("# Tee\n\n```toml\n[printer]\nmaterial = \"petg\"\n```\n", (0.0, -1.0, 0.0))
+    assert checks.settings_of(text) == {"printer": {"material": "petg"}, "part": {"up": [0, -1, 0]}}
+    assert mcp_server.card_side(text) == (0, -1, 0)
+    assert mcp_server.card_side(card.with_side(text, None)) is None
+    assert checks.settings_of(card.with_side(text, None))["printer"] == {"material": "petg"}
+
+
+def test_laying_a_part_on_its_side_turns_the_file_and_asks_for_supports(conn, client):
+    tee = make(conn, tee=TEE)["tee"]
+    before = view(client, tee)
+    assert before["pieces"][0]["supports"] is None and before["pieces"][0]["up"] == [0, 0, 1]
+    was, note = printed(client, tee)
+    assert was.extents == pytest.approx((40, 30, 40), abs=0.01) and "support" not in note
+
+    answer = client.post(f"/api/parts/{tee}/side", json={"normal": [0, 1, 0], "up": before["pieces"][0]["up"]})
+    assert answer.json() == {"side": [0, -1, 0]}
+
+    after = view(client, tee)
+    assert after["pieces"][0]["supports"] == "on" and after["pieces"][0]["size"] == [40, 40, 30]
+    assert after["plates"][0]["glb_url"] != before["plates"][0]["glb_url"]
+    now, note = printed(client, tee)
+    assert now.extents == pytest.approx((40, 40, 30), abs=0.01)
+    assert now.bounds[0][2] == pytest.approx(0, abs=0.01), "it stands on the bed"
+    assert now.volume == pytest.approx(was.volume, rel=1e-3)
+    assert "turn on tree supports" in note
+    assert printed(client, tee, "stl")[0].extents == pytest.approx((40, 40, 30), abs=0.01)
+    # The checks judge the side it prints on, and the design itself did not move.
+    run = db.latest_run(conn, tee)
+    assert {f["rule"] for f in json.loads(run["findings"]) if f["severity"] == "fail"} & {"overhang", "floating"}
+    assert json.loads(run["stats"])["bbox"] == [40, 30, 40]
+
+    client.post(f"/api/parts/{tee}/side", json={"normal": None})
+    assert view(client, tee)["pieces"][0]["supports"] is None
+    assert printed(client, tee)[0].extents == pytest.approx((40, 30, 40), abs=0.01)
+
+
+def test_copies_and_the_step_file_know_the_side(conn, client):
+    tee = make(conn, tee=TEE)["tee"]
+    client.post(f"/api/parts/{tee}/side", json={"normal": [0, 0, 1], "up": [0, 0, 1]})
+    made = engine_run.copies_geometry(engine_run.part_identity(conn, tee), "stl", plate=[[(0, 0, 0, 0)]])
+    copy = trimesh.load(io.BytesIO(made["bytes"]), file_type="stl")
+    # Upside down it stands on the post, so the plate is on top.
+    top = copy.vertices[copy.vertices[:, 2] > copy.bounds[1][2] - 0.01]
+    assert max(top[:, 0]) - min(top[:, 0]) == pytest.approx(40, abs=0.01)
+    # STEP is the design, for CAD, and stays as it was drawn.
+    step = client.post(f"/api/parts/{tee}/export", json={"format": "step"})
+    assert step.status_code == 200
+
+
+@pytest.mark.parametrize("line, why", [
+    ("print_settings(vase=True)", "spiral"),
+    ("pause_at(7.45)", "pauses"),
+])
+def test_a_part_that_only_prints_one_way_says_why(conn, client, line, why):
+    part = make(conn, tee=TEE.replace("    return", f"    {line}\n    return"))["tee"]
+    client.post(f"/api/parts/{part}/side", json={"normal": [0, 1, 0], "up": [0, 0, 1]})
+    piece = view(client, part)["pieces"][0]
+    assert why in piece["fixed"] and piece["size"] == [40, 30, 40] and piece["up"] == [0, 0, 1]
+    assert printed(client, part)[0].extents == pytest.approx((40, 30, 40), abs=0.01)
+
+
+def test_what_a_part_is_shown_with_is_listed_and_left_off_the_bed(conn, client):
+    held = TEE.replace("    return ", "    cells = [Pos(60, y, 25) * Cylinder(7, 50) for y in (0, 20)]\n    for cell in cells:\n        cell.label = 'AA_battery'\n    return show_with(").rstrip() + ", *cells, Pos(0, 60, 0) * Box(9, 8, 7))\n"
+    part = make(conn, tee=held)["tee"]
+    seen = view(client, part)
+    assert seen["beside"] == [{"name": "AA battery", "count": 2}, {"name": "Object 9 × 8 × 7 mm", "count": 1}]
+    glb = client.get(seen["plates"][0]["glb_url"])
+    scene = trimesh.load(io.BytesIO(glb.content), file_type="glb")
+    assert scene.extents == pytest.approx((40, 30, 40), abs=0.01)
+    assert list(scene.graph.nodes_geometry) == ["part"]
+
+
+def test_an_assembly_splits_into_a_plate_for_each_color(conn, client):
+    parts = make(conn, lid=LID, body=BODY, box=BOX)
+    whole = view(client, parts["box"])
+    assert [p["name"] for p in whole["pieces"]] == ["body", "lid"]
+    assert whole["colors"] == 2 and len(whole["plates"]) == 1
+    # The desk is where it stands, not something to go and get.
+    assert whole["beside"] == [{"name": "Sugar cube", "count": 1}]
+    split = view(client, parts["box"], by_color=True)
+    assert [(p["pieces"], p["colors"]) for p in split["plates"]] == [([0], ["#e8704a"]), ([1], ["#1a1a1a"])]
+    sizes = []
+    for i in range(2):
+        answer = client.post(f"/api/parts/{parts['box']}/print/export", json={"plate": i})
+        assert answer.status_code == 200, answer.text
+        sizes.append(tuple(round(float(v)) for v in model(answer.content).extents))
+        said = zipfile.ZipFile(io.BytesIO(answer.content)).read("3D/3dmodel.model").decode().lower()
+        assert ("#e8704a" in said) == (i == 0) and ("#1a1a1a" in said) == (i == 1)
+    assert sizes == [(40, 30, 20), (40, 30, 3)]
+    assert client.post(f"/api/parts/{parts['box']}/print/export", json={"plate": 2}).status_code == 400
+    # One part in one color has nothing to split.
+    assert view(client, parts["lid"])["colors"] == 1
+
+
+def test_a_piece_laid_on_its_side_lies_that_way_in_its_assembly(conn, client):
+    parts = make(conn, lid=LID, body=BODY, box=BOX)
+    view(client, parts["box"])
+    client.post(f"/api/parts/{parts['body']}/side", json={"normal": [1, 0, 0], "up": [0, 0, 1]})
+    sizes = {p["name"]: p["size"] for p in view(client, parts["box"])["pieces"]}
+    assert sizes == {"body": [20, 30, 40], "lid": [40, 30, 3]}
+
+
+def test_the_steps_on_the_page_are_the_steps_in_the_pdf(conn, client, monkeypatch):
+    parts = make(conn, lid=LID, body=BODY, box=BOX)
+    shown = client.post(f"/api/parts/{parts['box']}/steps", json={}).json()["steps"]
+    pages = []
+    real = document.page
+    monkeypatch.setattr(instructions, "page", lambda heading, text, pictures, *rest, **more: pages.append((heading, text, [label for *_, label in pictures])) or real(heading, text, pictures, *rest, **more))
+    pdf = client.post(f"/api/parts/{parts['box']}/instructions", json={})
+    assert pdf.content.startswith(b"%PDF")
+    assert sorted(pages) == sorted((s["heading"], s["text"], [p["label"] for p in s["pictures"]]) for s in shown)
+    for theme in ("light", "dark"):
+        picture = client.get(shown[-1]["pictures"][0]["url"], params={"theme": theme})
+        assert picture.content.startswith(b"\x89PNG")
+    # One plain part has nothing to put together, and the page asks before it offers.
+    assert client.post(f"/api/parts/{parts['lid']}/steps", json={}).status_code == 409
+
+
+def test_a_side_that_is_not_one_is_refused(conn, client):
+    tee = make(conn, tee=TEE)["tee"]
+    for bad in ({"normal": [0, 0]}, {"normal": [0, 0, 0]}, {"normal": "up"}, {"normal": [0, 0, 1], "up": [0, 0, 0]}, {"normal": [0, None, 1]}):
+        assert client.post(f"/api/parts/{tee}/side", json=bad).status_code == 400, bad

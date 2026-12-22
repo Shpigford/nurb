@@ -409,7 +409,6 @@ function AutoOpenExport() {
       <ExportMenu
         partId="rail-bracket"
         export={fakeExport}
-        status={{ state: "succeeded", grams: 42, seconds: 4320 }}
         revision={4}
         openIn={{ name: "Bambu Studio", open: fakeExport.bind(null, "3mf") }}
       />
@@ -509,7 +508,6 @@ function BuiltSheet({ desktop, dirty, exportOpen, failed, disclosuresOpen }: Bui
               <ExportMenu
                 partId="rail-bracket"
                 export={fakeExport}
-                status={{ state: "succeeded", grams: 42, seconds: 4320 }}
                 revision={4}
               />
             )}
@@ -597,7 +595,6 @@ function HeroSheet() {
           <ExportMenu
             partId="shelf-gridfinity"
             export={fakeExport}
-            status={{ state: "succeeded", grams: 41, seconds: 4260 }}
             revision={1}
           />
         }

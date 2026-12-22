@@ -1,3 +1,4 @@
+import { useState } from "react"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import PartView from "./PartView"
@@ -358,31 +359,33 @@ describe("the print plate", () => {
     expect(await screen.findByRole("combobox", { name: "Printer for Lid" })).toHaveAccessibleDescription("Too big for this printer. Fits Studio.")
   })
 
-  it("fills with one part, the pieces of an assembly included, and comes back to all of them", async () => {
+  it("fills with one part in that part's own Print view, the pieces of an assembly included", async () => {
     const set = { ...part("shelf_set", "/glb/set.glb"), id: "part-set", uses: ["bin"] }
     const assembled = project("p1", "Shelf", [set, { ...bin, assembly: "shelf_set" }, lid, { ...part("bin_fit_test", "/glb/t.glb"), id: "part-t" }])
-    render(<PartView project={assembled} partName={null} onSelectPart={() => {}} />)
+    const Page = () => {
+      const [on, setOn] = useState<string | null>(null)
+      return <PartView project={assembled} partName={on} onSelectPart={setOn} />
+    }
+    render(<Page />)
     await openPlate()
-    expect(await screen.findByText("Does not fit")).toBeInTheDocument()
     fireEvent.click(await screen.findByRole("button", { name: "Fill a plate with one part" }))
     expect(screen.getAllByRole("menuitem").map((row) => row.textContent)).toEqual(["Shelf set", "Bin", "Lid"])
     fireEvent.click(screen.getByRole("menuitem", { name: "Bin" }))
     expect(await screen.findByLabelText("Copies of Bin")).toBeInTheDocument()
-    // The rows' count is about the plate with every part on it, not this one.
-    expect(screen.queryByText("Does not fit")).toBeNull()
-    fireEvent.click(screen.getByRole("button", { name: "Back to all parts" }))
-    expect(await screen.findByRole("button", { name: "Fill a plate with one part" })).toBeInTheDocument()
-    expect(screen.getByText("Does not fit")).toBeInTheDocument()
+    expect(screen.getByRole("complementary", { name: "Print" })).toBeInTheDocument()
   })
 
-  it("opens a part's own plate from the print card, and puts the panels away for it", async () => {
-    render(<PartView project={shelf} partName="lid" onSelectPart={() => {}} />)
-    expect(screen.queryByText(/Copies/)).toBeNull()
-    fireEvent.click(screen.getByRole("button", { name: "Print several copies" }))
-    expect(await screen.findByLabelText("Copies of Lid")).toBeInTheDocument()
+  it("puts Print on every part, in place of the design's own cards, and keeps it from part to part", async () => {
+    const { rerender } = render(<PartView project={shelf} partName="lid" onSelectPart={() => {}} />)
+    fireEvent.click(screen.getByRole("button", { name: "Print this part" }))
+    expect(await screen.findByLabelText("Copies of Lid")).toHaveValue("1")
     expect(screen.queryByRole("button", { name: /^\d+ sizes?$/ })).toBeNull()
-    fireEvent.click(screen.getByRole("button", { name: "Back to Lid" }))
+    rerender(<PartView project={shelf} partName="bin" onSelectPart={() => {}} />)
+    expect(await screen.findByLabelText("Copies of Bin")).toHaveValue("1")
+    fireEvent.click(screen.getByRole("radio", { name: "Design" }))
     expect(screen.getByRole("button", { name: /^\d+ sizes?$/ })).toBeVisible()
+    // What moved to Print is nowhere else.
+    for (const name of [/Download/, /Instructions/, /Print several copies/, /^Slice/, /^Hardware/]) expect(screen.queryByRole("button", { name })).toBeNull()
   })
 
   it("says what hangs off and holds the export until the set is split or trimmed", async () => {

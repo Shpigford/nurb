@@ -126,4 +126,6 @@ def aa_battery_box(
         for x in xs
         for y in ys
     ]
+    for cell in cells:
+        cell.label = "AA battery"
     return show_with(print_in_place(base, lid), *cells)

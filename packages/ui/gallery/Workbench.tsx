@@ -184,7 +184,6 @@ export default function Workbench() {
                 <ExportMenu
                   partId="shelf-bracket"
                   export={fakeExport}
-                  status={{ state: "succeeded", grams: 42.4, seconds: 5400 }}
                   revision={REVISION}
                 />
               </div>

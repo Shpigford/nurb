@@ -16,11 +16,13 @@ print-farm practice with fixed numbers, not a judgement. The fin body stays clea
 part; only the tines touch, small enough to break away after printing.
 """
 
+from dataclasses import replace
 from math import radians, sin
 
-from build123d import Axis, Box, CenterOf, Keep, Plane, Polygon, Pos, Vector, extrude, split
+from build123d import Axis, Box, CenterOf, Keep, Location, Plane, Polygon, Pos, Vector, extrude, split
 
-from .checks import LEVERAGE
+from .checks import FAIL, LEVERAGE
+from .sides import Z_UP, turn
 
 FIN_THICK = 1.0  # a couple of beads of wall: stiff enough to hold, thin enough to lift
                  # off whole, and exactly the printer's min_wall so the checker does
@@ -100,6 +102,51 @@ def finished(shape):
         return shape
     _, original, seated = record
     return (shape.location * original.inverse()) * seated
+
+
+def fixed(shape):
+    """Why this part can only print the way it was modeled, or None. What it asks of the
+    print is measured up from that bed, so on another side it would be wrong."""
+    from .magnets import pauses
+    from .printsettings import carried
+
+    if getattr(shape, "_nurb_pieces", None):
+        return "It prints in pieces that were cut to lie this way."
+    if finished(shape) is not shape:
+        return "It already stands on a corner, with its own flat to stand on."
+    if getattr(carried(shape), "vase", False):
+        return "It prints as one spiral wall, which only works this way up."
+    if pauses([shape]):
+        return "The print pauses to put hardware in, so it has to stay this way up."
+    return None
+
+
+def laid(shape, ctx):
+    """The part as it goes on the bed: `shape` itself, or turned so that `ctx.up` points up,
+    with its colors, its text and its slicer settings along.
+
+    A side somebody chose can leave parts of it over nothing. The file then asks for tree
+    supports from the bed, because without them that print fails.
+    """
+    from .color import moved
+    from .printsettings import Print, carried
+
+    if tuple(ctx.up) == Z_UP or fixed(shape):
+        return shape
+    axis, angle = turn(ctx.up)
+    out = moved(shape, Location((0, 0, 0), axis, angle))
+    box = out.bounding_box()
+    out = moved(out, Pos(-box.center().X, -box.center().Y, -box.min.Z))
+    if needs_support(shape, ctx):
+        out._nurb_print = replace(carried(out) or Print(), supports=True)
+    return out
+
+
+def needs_support(shape, ctx):
+    """Whether part of this would print over nothing, with `ctx.up` as the build direction."""
+    from . import checks
+
+    return any(f.severity == FAIL for f in checks.run(shape, ctx, only=("overhang", "floating")))
 
 
 def _underside(seated, s, z):

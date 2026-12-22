@@ -398,10 +398,7 @@ def _pieces_print(scene, only):
             continue
         seen.add(key)
         name = pathlib.Path(instance.path).stem
-        try:
-            ctx = from_card(instance.path)
-        except ValueError:
-            ctx = Context()  # a card that does not parse is that part's build to report
+        ctx = card_or_default(instance.path)
         kept = {}
         for f in _run(instance.solid, ctx, rules):
             kept.setdefault(f.rule, f)
@@ -2270,6 +2267,15 @@ def from_card(part_path, base=None):
     card = pathlib.Path(part_path).with_suffix(".md")
     base = base or printer(_project_root(part_path))
     return _apply(base, settings(part_path), card.name)
+
+
+def card_or_default(part_path):
+    """`from_card`, for a piece of an assembly: a card that does not parse is that part's
+    own build to report."""
+    try:
+        return from_card(part_path)
+    except ValueError:
+        return Context()
 
 
 def configurations(part_path, base=None):

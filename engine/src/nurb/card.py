@@ -257,7 +257,19 @@ def write(part_path, shape, ctx=None, findings=None, variants=None):
 
 def with_material(text, material):
     """The card `text` with its settings block naming `material` for this part alone,
-    or naming none when `material` is None, so the part prints in its project's.
+    or naming none when `material` is None, so the part prints in its project's."""
+    return _with_setting(text, "printer", "material", f'"{material}"' if material else None)
+
+
+def with_side(text, up):
+    """The card `text` with its settings block saying which way is up when this part prints,
+    or saying nothing when `up` is None, so it prints the way it was modeled."""
+    return _with_setting(text, "part", "up", f"[{', '.join(f'{v:g}' for v in up)}]" if up else None)
+
+
+def _with_setting(text, home, name, value):
+    """The card `text` with `name` set to `value`, already written as TOML, in the table
+    `home`, and gone from every other table; None takes it out.
 
     Edited as lines rather than re-serialized, because the block is hand-written TOML
     with comments and a person's ordering, and tomllib only reads.
@@ -266,9 +278,9 @@ def with_material(text, material):
 
     opening = f"```{checks.CARD_SETTINGS}"
     if not text or opening not in text:
-        if not material:
+        if value is None:
             return text
-        fence = f'{opening}\n[printer]\nmaterial = "{material}"\n```\n'
+        fence = f"{opening}\n[{home}]\n{name} = {value}\n```\n"
         return f"{text.rstrip()}\n\n{fence}" if text and text.strip() else fence
     head, rest = text.split(opening, 1)
     block, tail = rest.split("```", 1)
@@ -278,18 +290,18 @@ def with_material(text, material):
         stripped = line.strip()
         if found := header.match(stripped):
             table = found.group(1)
-        # `_apply` reads material from either table, so both lose it.
-        elif table in ("printer", "part") and re.match(r"material\s*=", stripped):
+        # `_apply` reads a setting from either table, so both lose it.
+        elif table in ("printer", "part") and re.match(rf"{name}\s*=", stripped):
             continue
         out.append(line)
-    if material:
-        at = next((i for i, line in enumerate(out) if (h := header.match(line.strip())) and h.group(1) == "printer"), None)
+    if value is not None:
+        at = next((i for i, line in enumerate(out) if (h := header.match(line.strip())) and h.group(1) == home), None)
         if at is not None:
-            out.insert(at + 1, f'material = "{material}"')
+            out.insert(at + 1, f"{name} = {value}")
         else:
             while out and not out[-1].strip():
                 out.pop()
-            out += ["", "[printer]", f'material = "{material}"', ""]
+            out += ["", f"[{home}]", f"{name} = {value}", ""]
     block = "\n".join(out)
     try:
         tomllib.loads(block)
