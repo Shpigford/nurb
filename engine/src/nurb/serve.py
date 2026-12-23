@@ -29,7 +29,7 @@ import uuid
 from dataclasses import dataclass
 
 from . import bambu, callouts, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, db, edit, engine_run, failures, family, fit_tests, labels, library_story, machines, making, materialize, mcp_server, nest, next_steps, og, owned, plate, print_compare, progress, reports, sandbox, saved_beds, share, shared, showing, sketch, spec, sync, trials, turntable, variants, workshop
+from . import __version__, cutlist, db, edit, engine_run, failures, family, fit_tests, labels, library_story, machines, making, materialize, mcp_server, nest, next_steps, og, owned, plate, print_compare, progress, reports, sandbox, saved_beds, share, shared, sheets, showing, sketch, spec, sync, trials, turntable, variants, workshop
 from .lettered import letter
 from .platform_support import migrate_windows_home, take_lock
 
@@ -3087,16 +3087,32 @@ def _routes(conn, lock, server, token, pid, lent=None):
             hardware = json.loads(run["stats"] or "{}").get("hardware") or []
             waiting = {"project_id": part["project_id"], "part_name": part["name"]}
             again = engine_run.part_identity(conn, part["id"]), json.loads(run["overrides"] or "null")
-            return run["id"], names.get(part["name"], part["name"]), run["glb"], names, hardware, again, waiting
+            return run["id"], names.get(part["name"], part["name"]), run["glb"], names, hardware, again, waiting, sheets_of(run)
 
-        run_id, title, glb, names, hardware, again, waiting = await query(prepare)
+        run_id, title, glb, names, hardware, again, waiting, cut = await query(prepare)
+        # Another sheet or saw is another plan, though the build is the same.
+        basis = names, cut and (cut["unit"], [s["sheet_said"] for s in cut["stocks"]], len(cut["sheets"]))
         async with one_plan:
             kept = plans.get(run_id)
-            if not kept or kept[0] != names:
-                await make_plan(run_id, title, glb, names, hardware, again, waiting)
+            if not kept or kept[0] != basis:
+                await make_plan(run_id, title, glb, names, hardware, again, waiting, cut, basis)
             return run_id, title, plans[run_id][1]
 
-    async def make_plan(run_id, title, glb, names, hardware, again, waiting):
+    def sheets_of(run, *, say=False):
+        """The checked cut plan of a build: None when nothing in it is cut from sheet, and False, or
+        why with `say`, when nurb won't give one."""
+        stats = json.loads(run["stats"] or "{}")
+        if not any(row["how"] == "sheet" for row in (stats.get("making") or {}).get("rows", ())):
+            return None
+        try:
+            return sheets.made(stats, json.loads(run["findings"] or "[]"), run["glb"], owned.read())
+        except sheets.Refused as why:
+            if say:
+                raise
+            print(f"no cut list: {why}", flush=True)
+            return False
+
+    async def make_plan(run_id, title, glb, names, hardware, again, waiting, cut, basis):
         from . import instructions, raster  # trimesh and the page fonts, only when asked
 
         def work():
@@ -3105,13 +3121,13 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 # Built by a nurb from before a build said where each part and screw goes.
                 drawn = engine_run.picture_geometry(*again)
             with progress.heard(engine_run._telling(waiting)):
-                return instructions.assembly_plan(drawn, title, lambda name: names.get(name, name.replace("_", " ").capitalize()), hardware=hardware)
+                return instructions.assembly_plan(drawn, title, lambda name: names.get(name, name.replace("_", " ").capitalize()), hardware=hardware, sawn=cut)
 
         try:
             steps = await anyio.to_thread.run_sync(work)
         except (ValueError, raster.Unrenderable) as exc:
             raise _Refused(409, str(exc)) from None
-        plans[run_id] = (names, steps)
+        plans[run_id] = (basis, steps)
         for old in list(plans)[:-FILLS_KEPT]:
             plans.pop(old, None)
         for old in [key for key in step_pictures if key[0] == run_id or key[0] not in plans]:
@@ -3124,6 +3140,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         return JSONResponse({"title": title, "needs": steps[0]["needs"], "steps": [
             {
                 **({"groups": step["groups"]} if "groups" in step else {}),
+                **({"use": step["use"]} if "use" in step else {}),
                 "heading": step["heading"], "text": step["text"], "uses": step["uses"],
                 "pictures": [{"url": f"{url}/{n}/{k}.png", "label": label} for k, (_, _, label) in enumerate(step["pictures"])],
                 "hardware": [
@@ -3164,16 +3181,127 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
     async def part_instructions(request):
         """The same steps as a PDF: the button's own, with no agent in the loop."""
-        _, title, steps = await plan_of(request)
+        run_id, title, steps = await plan_of(request)
         from . import document, instructions, raster
 
         try:
             body = await anyio.to_thread.run_sync(lambda: document.pdf(instructions.drawn(steps, title)))
+            # The cut list goes first, because the cutting does.
+            if cut := await query(lambda conn: sheets_of(_run_row(conn, run_id))):
+                body = await anyio.to_thread.run_sync(lambda: cutlist.before(cutlist.pdf(cut, title, "letter"), body))
         except (ValueError, raster.Unrenderable) as exc:
             raise _Refused(409, str(exc)) from None
         filename = f"{title} instructions.pdf"
         headers = {"Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "no-store"}
         return Response(body, media_type="application/pdf", headers=headers)
+
+    def cut_run(conn, request, sent):
+        part = _part_row(conn, request.path_params["part_id"])
+        values = _values(conn, part, sent.get("values"))
+        run = _run_for(conn, part, values)
+        if run["glb"] is None:
+            raise _Refused(409, failures.said(run["error"]))
+        stats = json.loads(run["stats"] or "{}")
+        if "_cut" not in stats and any(row["how"] == "sheet" for row in (stats.get("making") or {}).get("rows", ())):
+            # Built by a nurb from before it read panels off a design.
+            run_id, _ = engine_run.run_build(conn, part["id"], overrides=values or None)
+            run = _run_row(conn, run_id)
+        return part, values, run
+
+    async def part_sheets(request):
+        """The panels laid out on sheets, or why there is no cut list and what to do about it."""
+        sent = await body_of(request)
+
+        def work(conn):
+            _, _, run = cut_run(conn, request, sent)
+            try:
+                plan = sheets_of(run, say=True)
+            except sheets.Refused as why:
+                return {"refused": str(why).split("\n")}
+            if plan is None:
+                raise _Refused(409, "Nothing in this design is cut from sheet.")
+            return {"plan": cutlist.shown(plan)}
+
+        return await acted(work)
+
+    async def part_cut_list(request):
+        """The cut list as a PDF, for US Letter or A4."""
+        sent = await body_of(request)
+        paper = sent.get("paper") or "letter"
+        if paper not in cutlist.PAPERS:
+            raise _Refused(400, "Choose letter or a4.")
+
+        def work(conn):
+            part, _, run = cut_run(conn, request, sent)
+            title = part["title"] or part["name"].replace("_", " ").capitalize()
+            try:
+                plan = sheets_of(run, say=True)
+                if plan is None:
+                    raise _Refused(409, "Nothing in this design is cut from sheet.")
+                return title, cutlist.pdf(plan, title, paper)
+            except sheets.Refused as why:
+                raise _Refused(409, str(why).replace("\n", " ")) from None
+
+        title, body = await query(work)
+        headers = {"Content-Disposition": f'attachment; filename="{title} cut list.pdf"', "Cache-Control": "no-store"}
+        return Response(body, media_type="application/pdf", headers=headers)
+
+    async def part_sheet_size(request):
+        """The thickness of the person's sheet or the width of their blade, from the boxes in Make.
+        Both go on the list in Settings. A thickness goes into the design too, so its joints move."""
+        sent = await body_of(request)
+        kind = sent.get("kind")
+        size = word(sent, "size", "size must be text, like 0.703 in", most=40)
+        if kind not in ("blade", "thickness") or not size:
+            raise _Refused(400, "Send blade or thickness, and its size.")
+
+        def work(conn):
+            part, values, run = cut_run(conn, request, sent)
+            have = owned.read()
+            try:
+                if kind == "blade":
+                    saws = [t for t in have["tools"] if "saw" in t["name"].lower()]
+                    used = next((t for t in saws if t["name"] == sent.get("saw")), None) or next((t for t in saws if t.get("blade")), None) or next(iter(saws), None)
+                    owned.add(tools=[{"name": used["name"] if used else "Saw", "blade": size}])
+                    db.changed("tools", "tools", None)
+                    return {"saved": True}
+                material = word(sent, "material", "material must be text")
+                row = sheets.owned_sheet(have, {"material": material})
+                mm = owned.sizes(size)[1][0]
+                owned.add(materials=[{"name": row["name"] if row else material, "thickness": size}])
+            except (ValueError, OSError) as exc:
+                raise _Refused(400, str(exc)) from None
+            db.changed("tools", "tools", None)
+            name, value = thicker(conn, part, values, json.loads(run["stats"]), material, mm)
+            # The page puts it in the design the way it saves any size, once every panel is seen to follow it.
+            return {"saved": True, "param": name, "value": value}
+
+        return await acted(work)
+
+    def thicker(conn, part, values, stats, material, mm):
+        """(size, value): the size in the design that sets this sheet's thickness. (None, None) when no
+        one size does, and (None, mm) when it is that thick already."""
+        mine = lambda cut: {round(p["thick"], 3) for p in cut or () if p["material"].casefold() == material.casefold()}  # noqa: E731
+        now = mine(stats.get("_cut"))
+        if len(now) != 1:
+            return None, None
+        [thick] = now
+        if abs(thick - mm) < 0.005:
+            return None, mm
+        found = []
+        for p in _params_of(conn, part):
+            at = values.get(p["name"], p.get("value", p.get("default")))
+            if type(at) not in (int, float):
+                continue
+            for scale in (1.0, sheets.INCH):
+                if abs(at * scale - thick) < 0.02:
+                    named = bool(re.search(r"ply|thick|sheet|board|panel|wood|stock|material", p["name"], re.I))
+                    found.append((not named, p["name"], round(mm / scale, 5)))
+        for _, name, value in sorted(found):
+            _, tried = engine_run.run_build(conn, part["id"], overrides={**values, name: value})
+            if tried["error"] is None and all(abs(t - mm) < 0.02 for t in mine(tried["stats"].get("_cut"))):
+                return name, value
+        return None, None
 
     def reviewed_bundle(conn, part, values, run, digest=None, *, offer_fixed=False):
         row = next(r for r in db.parts_of(conn, part["project_id"]) if r["id"] == part["id"])
@@ -4645,6 +4773,9 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/parts/{part_id}/steps", endpoint=answering(part_steps), methods=["POST"]),
         Route("/api/parts/{part_id}/steps/{run_id}/{step:int}/{picture:int}.png", endpoint=answering(part_step_picture)),
         Route("/api/parts/{part_id}/instructions", endpoint=answering(part_instructions), methods=["POST"]),
+        Route("/api/parts/{part_id}/sheets", endpoint=answering(part_sheets), methods=["POST"]),
+        Route("/api/parts/{part_id}/sheets/pdf", endpoint=answering(part_cut_list), methods=["POST"]),
+        Route("/api/parts/{part_id}/sheets/size", endpoint=answering(part_sheet_size), methods=["POST"]),
         Route("/api/parts/{part_id}/confirm-fit", endpoint=answering(confirm_fit), methods=["POST"]),
         Route("/api/parts/{part_id}/hand/plan", endpoint=answering(part_hand_plan), methods=["POST"]),
         Route("/api/parts/{part_id}/hand", endpoint=answering(part_hand), methods=["POST"]),

@@ -307,6 +307,19 @@ def pdf(plan, title, paper="letter"):
     return data
 
 
+def before(data, pages):
+    """The cut list with another PDF's pages after it, as one file."""
+    import io
+
+    import pypdfium2
+
+    with pypdfium2.PdfDocument(data) as whole, pypdfium2.PdfDocument(pages) as more:
+        whole.import_pages(more)
+        out = io.BytesIO()
+        whole.save(out)
+        return out.getvalue()
+
+
 def _top(ink, heading, right):
     wide, _ = ink.size
     size = 20
@@ -614,3 +627,45 @@ def verify(data, plan):
 
 def _joined(text):
     return re.sub(r"\s+", " ", text)
+
+
+# ---- for the page on screen ----
+
+
+def shown(plan):
+    """The plan as Make draws it, with every size already in words: the same strings the PDF prints."""
+    unit, step = plan["unit"], plan["step"]
+    drawings = {p["letter"] for p in plan["panels"] if marked(p)}
+    said = lambda mm: f"{sheets.measured(mm, unit)} {unit}"  # noqa: E731
+    return {
+        "unit": unit,
+        "fine": fine(plan),
+        "blade": {"mm": plan["blade"], "said": sheets.measured(plan["blade"], unit), "guess": plan["blade_said"] is None, "saw": plan["saw"]},
+        "stocks": [
+            {
+                "material": s["material"], "thick": s["thick"], "said": sheets.measured(s["thick"], unit), "sheet": s["sheet_said"], "sheet_guess": not s["sheet_known"],
+                "measured": s["measured"] and said(s["measured"]), "measured_on": s.get("measured_on"), "differs": bool(s.get("differs")),
+            }
+            for s in plan["stocks"]
+        ],
+        "panels": [
+            {"letter": p["letter"], "name": p["name"], "count": len(p["pieces"]), "size": _both(plan, *along_across(p)), "drawing": p["letter"] in drawings,
+             "material": p["material"], "thick": p["thick"]}
+            for p in plan["panels"]
+        ],
+        "sheets": [
+            {
+                "number": sheet["number"], "material": sheet["material"], "size": sheet["size"],
+                "pieces": [{**{k: round(piece[k], 2) for k in ("u", "v", "along", "across")}, "letter": piece["letter"], "size": _both(plan, piece["along"], piece["across"])} for piece in sheet["pieces"]],
+                "cuts": [round(c["line"][0] + sheet["blade"] / 2, 2) for c in sheet["cuts"] if c["kind"] == "across"],
+                "caption": caption(plan, sheet), "notes": [n["text"] for n in sheet["notes"]],
+            }
+            for sheet in plan["sheets"]
+        ],
+    }
+
+
+def caption(plan, sheet):
+    n = sum(c["kind"] == "across" for c in sheet["cuts"])
+    first_ = f"Make {'cut 1' if n == 1 else f'cuts 1 to {n}' if n > 2 else 'cuts 1 and 2'} first, then the long cuts." if n else "Make the long cuts first."
+    return f"{stock_words(plan, sheet)['sheet_said']} sheet. The grain runs left to right. {first_}"

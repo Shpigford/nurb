@@ -231,11 +231,11 @@ def test_print_checks_judge_prints_and_nothing_else(root):
     assert "overhang" in rules
     body = LEDGE.split("return ")[1].strip()
     write(root, "shelf", f'    return made({body}, "sheet", "Shelf", material="plywood")\n')
-    assert build(root, "shelf")["findings"] == []
+    assert not {f["rule"] for f in build(root, "shelf")["findings"]} & set(checks.RULES)
     # Side by side, the print still answers for itself.
     write(root, "both", '    return [use("ledge"), Pos(0, 0, 200) * use("shelf")]\n', "assembly")
     found = build(root, "both")["findings"]
-    assert found and all(f["message"].startswith("ledge: ") for f in found)
+    assert all(f["message"].startswith("ledge: ") for f in found if f["rule"] in checks.PRINTS) and "overhang" in {f["rule"] for f in found}
 
 
 def test_a_drawn_piece_nobody_makes_is_a_finding(root):

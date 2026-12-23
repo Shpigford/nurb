@@ -661,6 +661,41 @@ def _mid(block):
     return label[0].lower() + label[1:] if leaf.get("mixed") and label[1:2].islower() else label
 
 
+def _lettered(said, block):
+    """A panel with the letter somebody wrote on it: "the left end, B"."""
+    letter = next(iter(block["leaves"].values())).get("letter") if len(block["leaves"]) == 1 else None
+    return f"{said}, {letter}" if letter and not block["label"].endswith(f" {letter}") else said
+
+
+# The hole to drill first for a wood screw into plywood, by its gauge. As finepowertools.com lists them
+# for softwood, read on 23 December 2026. A screw in mm gets about two thirds of its own width.
+PILOTS = {6: "3/32 in", 8: "7/64 in", 10: "1/8 in"}
+
+
+def tools_for(names):
+    """What a person picks up to put these in: "Drill, 7/64 in bit, screwdriver". None for nothing bought that fastens."""
+    out = []
+    for name in names:
+        low = name.lower()
+        if re.search(r"\b(screw|lag|confirmat)s?\b", low) and not re.search(r"\b(machine|cap|set|thumb) screw|^\s*m\d", low):
+            gauge, wide = re.search(r"#\s*(\d+)\b", name), re.match(r"\s*(\d+(?:\.\d+)?)\s*(?:mm\s*)?[×x]", name)
+            bit = PILOTS.get(int(gauge[1])) if gauge else f"{round(float(wide[1]) * 1.3) / 2:g} mm" if wide and "mm" in low and 2 < float(wide[1]) < 9 else None
+            out += ["Drill", *([f"{bit} bit"] if bit else ["a bit thinner than the screw"]), "screwdriver"]
+        elif re.search(r"\b(bolt|nut)s?\b", low):
+            out += ["Wrench"]
+        elif re.search(r"\b(screw)s?\b", low):
+            out += ["Screwdriver"]
+        elif re.search(r"\b(nail|brad)s?\b", low):
+            out += ["Hammer"]
+        elif re.search(r"\bdowels?\b", low):
+            out += ["Drill", "mallet"]
+    seen = {}
+    for one in out:
+        seen.setdefault(one.lower(), one)
+    said = list(seen.values())
+    return ", ".join([said[0], *(one if re.match(r"[A-Z]?\d", one) else one[0].lower() + one[1:] for one in said[1:])]) if said else None
+
+
 def _the(label, thing=False):
     """"the Lid", or a name that is already one: "Piece 2", "a full roll"."""
     return label if re.fullmatch(r"(Piece|Row) \w+", label) or thing and label.split()[0].lower() in ("the", "a", "an", "your", "some") else f"the {label}"
@@ -694,7 +729,7 @@ def picture(step, n, width, height, dark=False):
     return raster.pointed_out(*glb, view, width, height, dark=dark)
 
 
-def assembly_plan(glb_bytes, title, named, hardware=()):
+def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None):
     """Flat-pack instructions from a build alone, as [{heading, text, pictures, hardware}]
     in `document.page`'s own terms: a page of every part and how many, a
     page of the hardware, a page for each part that inserts, magnets or a board go into
@@ -705,7 +740,10 @@ def assembly_plan(glb_bytes, title, named, hardware=()):
 
     Each step also has `uses`, the names of what goes on in it, and the first has `needs`:
     {"pieces", "things"}, each [{name, count}], every one of which some `uses` can name. A
-    count of 0 is "some"."""
+    count of 0 is "some".
+
+    `sawn` is what the serve knows about the sheets: `sheets.plan` when there is one, False when
+    it refused, so no size to cut is shown, and None when nobody asked."""
     leaves, things = _leaves(glb_bytes)
     if not leaves:
         raise ValueError("there is nothing here to put together")
@@ -758,7 +796,7 @@ def assembly_plan(glb_bytes, title, named, hardware=()):
     needs = {"pieces": [{"name": label, "count": len(same)} for label, same in parts.items()],
              "things": [{"name": _spoken(label), "count": beside.count(label)} for label in shown] + [{"name": _spoken(name), "count": 0} for name in bring]}
     if mixed:
-        overview, pages, needs["pieces"], buy = _ways(every)
+        overview, pages, needs["pieces"], buy = _ways(every, sawn)
         needs["things"] = buy + needs["things"]
         first, *more = _with_hardware((plan[0][0], " ".join(["Get these ready.", *said[1:]]), overview, (), ()), hardware, items, inside, shown, bring)
         plan = [first, *pages, *more]
@@ -816,8 +854,10 @@ def assembly_plan(glb_bytes, title, named, hardware=()):
     plan = [{"heading": heading or str(next(numbers)), "text": text, "pictures": pictures, "hardware": boxed, "uses": list(uses)} for heading, text, pictures, boxed, uses in plan]
     plan[0]["needs"] = needs
     if mixed:
-        plan[0]["groups"] = [{"title": label, "text": words} for _, _, label, words in _grouped(every)]
+        plan[0]["groups"] = [{"title": label, "text": words} for _, _, label, words in _grouped(every, sawn)]
         for step in plan:
+            if step["heading"].isdigit() and (use := tools_for(name for *_, name in step["hardware"])):
+                step["use"] = use
             # The page fonts have no multiplication sign, and these names come with one.
             step["text"] = plain(step["text"])
             step["pictures"] = [(shot, view, plain(label)) for shot, view, label in step["pictures"]]
@@ -827,7 +867,7 @@ def assembly_plan(glb_bytes, title, named, hardware=()):
     return plan
 
 
-def _grouped(leaves):
+def _grouped(leaves, cut=None):
     """[(how, rows, "Cut 13 panels", "From 3/4 in plywood, 17.9 mm thick.")]: what a mixed thing is made
     of, in the order a person gets it ready. A row is every piece with one name."""
     out = []
@@ -841,8 +881,9 @@ def _grouped(leaves):
         n = sum(map(len, rows.values()))
         each = _listed([f"{len(same)} × {label}" for label, same in rows.items()]) + "."
         if how == "sheet":
-            kinds = dict.fromkeys(_stock(same[0]) for same in rows.values())
-            title, words = f"Cut {n} panel{'s' * (n > 1)}", f"From {_listed(list(kinds))}."
+            kinds = [_sheets_of(cut, stock) for stock in cut["stocks"]] if cut else list(dict.fromkeys(same[0]["material"] if cut is False else _stock(same[0]) for same in rows.values()))
+            title = f"Cut {n} panel{'s' * (n > 1)}"
+            words = f"From {_listed(kinds)}." + (" Write each letter on its panel as you cut it." if cut else " There is no cut list for it yet. Make says why." if cut is False else "")
         elif how is None:
             title, words = f"Print {n} part{'s' * (n > 1)}", each
         elif how == "ordered":
@@ -853,6 +894,14 @@ def _grouped(leaves):
             title, words = f"{n} other piece{'s' * (n > 1)}", "nurb doesn't know yet how to get " + ("it" if n == 1 else "them") + f": {_listed(list(rows))}. Ask in the chat."
         out.append((how, rows, title, words))
     return out
+
+
+def _sheets_of(cut, stock):
+    """"one 4 × 8 ft sheet of 3/4 in plywood"."""
+    many = sum(sheet["material"] == stock["material"] and abs(sheet["thick"] - stock["thick"]) < 0.1 for sheet in cut["sheets"])
+    material = stock["material"]
+    material = material[0].lower() + material[1:] if material[1:2].islower() else material
+    return f"{ {1: 'one', 2: 'two', 3: 'three', 4: 'four'}.get(many, many)} {stock['sheet_said']} sheet{'s' * (many > 1)} of {material}"
 
 
 def _listed(said):
@@ -868,18 +917,19 @@ def _stock(leaf):
     return material if said else f"{material}, {leaf['thick']:g} mm thick"
 
 
-def _ways(leaves):
+def _ways(leaves, cut=None):
     """What to get ready for a thing that is not all printed: (the pictures of the first page,
     a page for each way with every piece and its size, the rows for the pieces, and for what to buy)."""
     overview, pages, rows, buy = [], [], [], []
-    for how, named, title, words in _grouped(leaves):
+    for how, named, title, words in _grouped(leaves, cut):
         ones = [same[0]["meshes"] for same in named.values()]
         # Panels where they stand say what they make. Anything else is laid out, one of each.
         scene = [m for same in named.values() for leaf in same for m in leaf["meshes"]] if how == "sheet" else _laid(ones)
         overview.append((_scene(scene), CORNERS[0], title))
-        listed = [{"name": label, "count": len(same), "how": how or "printed", **({"material": same[0]["material"]} if "material" in same[0] else {})} for label, same in named.items()]
+        listed = [{"name": label, "count": len(same), "how": how or "printed", **({"material": same[0]["material"]} if "material" in same[0] else {}), **({"letter": same[0]["letter"]} if "letter" in same[0] else {})} for label, same in named.items()]
         (buy if how == "bought" else rows).extend(listed)
-        if how in WAYS:
+        # The cut list itself goes in front of the steps, with its sizes checked. Without one, there is no size to cut to.
+        if how in WAYS and not (how == "sheet" and cut is not None):
             size = {label: ", " + " x ".join(f"{v:g}" for v in same[0]["size"]) + " mm" if "size" in same[0] else "" for label, same in named.items()}
             told = f"{title}." if how in (None, "bought") else f"{title}. {words}"
             pages.append((WAYS[how], told, [(_scene(meshes), CORNERS[0], f"{len(same)}{'x' if how == 'bought' else ' x'} {label}{size[label]}") for meshes, (label, same) in zip(ones, named.items())], (), ()))
@@ -1042,7 +1092,7 @@ def _said(blocks, step, place, there, first):
     """One step in words: what to pick up, where it comes from, and what holds it."""
     ids, block = step["ids"], blocks[step["ids"][0]]
     one = len(ids) == 1
-    said = _the(_mid(block), block["thing"]) if one else f"{len(ids)} x {block['label']}"
+    said = _lettered(_the(_mid(block), block["thing"]) if one else f"{len(ids)} x {block['label']}", block)
     if step.get("joint"):
         said = " and ".join(blocks[i]["label"] for i in ids)
         return f"Start with {said}." if first else f"Add {said}. {JOINTS[step['joint']].format(it='it' if one else 'them')}"
@@ -1059,5 +1109,5 @@ def _said(blocks, step, place, there, first):
         return f"Push {said} {'down' if all(w[2] > 0.7 for w in ways) else 'in'}{where} until {'it clicks' if one else 'they click'}."
     if held["teeth"] and not where:
         return f"Add {said}. Turn {'it' if one else 'them'} until the teeth mesh."
-    return (f"Add {said}{where}" + (", one at a time." if step.get("stack") else ".")
+    return (f"Add {said}{',' if where and _lettered('', block) else ''}{where}" + (", one at a time." if step.get("stack") else ".")
             + (f" You may need to turn or tilt {'it' if one else 'them'} to get past the other parts." if step["tilt"] else ""))

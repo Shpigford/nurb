@@ -634,3 +634,17 @@ def _described(p, solid, wrong):
     small = sum(math.pi * (h.get("wide", h["d"]) / 2) ** 2 * p["thick"] for h in p["holes"]) + p["edge_holes"] * 60 * 30
     if not whole - small - 0.002 * whole <= solid["volume"] <= whole * 1.002:
         raise wrong(f"{p['name']} has more or less wood in the design than on the list")
+
+
+def refused_by(findings):
+    """The findings that mean nobody should cut yet, in the words a person reads."""
+    from . import checks
+
+    return [f["message"] for f in findings if f.get("severity") == checks.FAIL and f.get("rule") in (*checks.WOOD, "solids", "mesh", "check")]
+
+
+def made(stats, findings, glb, have):
+    """The checked plan for one build, or Refused with everything that is in the way."""
+    if wrong := refused_by(findings):
+        raise Refused("\n".join(dict.fromkeys(wrong)))
+    return check(plan(stats.get("_cut") or [], stats.get("_joined"), have), glb)

@@ -850,6 +850,8 @@ def _build_result(conn, project_id, part_row, base_url, tool, note, deadline, ex
     if writing and payload.get("status") == "ok":
         revision = db.get_revision(conn, part_row["id"], part_row["current_revision_id"])
         payload.update(_hand_edits(conn, revision["parent_id"], part_row, run_id))
+    if payload.get("status") == "ok" and (cut := _cut_list(conn, run_id)):
+        payload["cut_list"] = cut
     if closed:
         payload["questions_closed"] = closed
         payload["questions_closed_note"] = "The person wrote something after you asked for these, so their cards are gone. Ask again for one you still need."
@@ -869,6 +871,37 @@ def _build_result(conn, project_id, part_row, base_url, tool, note, deadline, ex
         "use read_findings for the stored build error",
     )
     return _ok(body, links, "use read_findings for the full result", image=image)
+
+
+def _cut_list(conn, run_id):
+    """What the person sees under Make for the panels, so the agent never works one out by hand."""
+    from . import cutlist, sheets
+
+    run = conn.execute("SELECT stats, findings, glb FROM build_runs WHERE id = ?", (run_id,)).fetchone()
+    stats = json.loads(run["stats"] or "{}")
+    if not stats.get("_cut"):
+        return None
+    try:
+        plan = cutlist.shown(sheets.made(stats, json.loads(run["findings"] or "[]"), run["glb"], owned.read()))
+    except sheets.Refused as why:
+        return {"refused": str(why).split("\n"), "note": "The person sees this in place of a cut list. Fix the design and build again."}
+    check = []
+    for stock in plan["stocks"]:
+        if not stock["measured"]:
+            check.append(f"nobody has measured their {stock['material']}: the design is for {stock['said']} {plan['unit']}, so ask them to measure it before the first cut")
+        elif stock["differs"]:
+            check.append(f"their {stock['material']} measures {stock['measured']} and the design is for {stock['said']} {plan['unit']}: set the design to theirs")
+        if stock["sheet_guess"]:
+            check.append(f"a {stock['sheet']} sheet is a guess")
+    if plan["blade"]["guess"]:
+        check.append(f"a {plan['blade']['said']} {plan['unit']} blade is a guess")
+    check += [note for sheet in plan["sheets"] for note in sheet["notes"]]
+    return {
+        "sheets": len(plan["sheets"]), "sizes_in": plan["unit"],
+        "panels": [f"{p['letter']} {p['name']} x{p['count']}: {p['size']}" for p in plan["panels"]],
+        "tell_the_person": check,
+        "note": "nurb checked these sizes twice, and Make shows them with the layout, the cut order and a page to print. Point there and do not retype them or work out a layout. Your last message has to carry what is in tell_the_person.",
+    }
 
 
 def part_repeats(conn, project_id, name):
