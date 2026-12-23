@@ -252,8 +252,7 @@ MIGRATIONS = [
     # restamps every row it touches, which makes those rows win the next merge.
     lambda conn: _stamp_tables(conn),
     # Set on a project that arrived with someone else's code in it, a shared link or an
-    # imported folder, until the person says to build it. Only a build worker with no
-    # sandbox around it asks (see engine_run.needs_approval).
+    # imported folder, until the person says to build it (see engine_run.needs_approval).
     lambda conn: _add_needs_approval(conn),
     # A part the person hid without deleting it: kept in the database and materialized so
     # assemblies that place it still build, while hidden from active lists and the plate.
