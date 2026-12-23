@@ -148,6 +148,8 @@ struct TellMe: View {
 struct ShareMenu: View {
     let part: Part
     let slicer: String?
+    /// False when nothing in it is printed, so there is no file to share.
+    let printed: Bool
     let handoff: Handoff
     let open: () -> Void
     @Environment(AppState.self) private var state
@@ -161,10 +163,12 @@ struct ShareMenu: View {
     var body: some View {
         Menu("Share", systemImage: "square.and.arrow.up") {
             if let slicer { Button("Open in \(slicer)", action: open) }
-            Button("Share the 3MF file") {
-                handoff.run("Getting the file from \(computer)") {
-                    handoff.file = SharedFile(url: try await state.file(of: part))
-                    return nil
+            if printed {
+                Button("Share the 3MF file") {
+                    handoff.run("Getting the file from \(computer)") {
+                        handoff.file = SharedFile(url: try await state.file(of: part))
+                        return nil
+                    }
                 }
             }
             Button("Copy a link") {

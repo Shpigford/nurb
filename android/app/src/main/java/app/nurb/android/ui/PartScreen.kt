@@ -170,7 +170,8 @@ private fun TopBar(ui: Ui, part: Part?, viewer: PartViewer?, onBack: () -> Unit)
     if (part != null && (ending || review != null)) {
         PublicLinkDialog(ui, part, review) { review = null; ending = false }
     }
-    val slicer = model.detail?.stringOrNull("slicer")
+    val printed = model.detail?.unprinted != true
+    val slicer = if (printed) model.detail?.stringOrNull("slicer") else null
     Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         RoundIcon(Glyph.back, "Back to parts", onClick = onBack)
         Text(part?.name ?: "New part", Modifier.weight(1f).padding(horizontal = 12.dp).semantics { heading() }, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -180,7 +181,7 @@ private fun TopBar(ui: Ui, part: Part?, viewer: PartViewer?, onBack: () -> Unit)
                 Box(contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = palette.accent) }
             } else RoundIcon(Glyph.more, "Part options") { menu = true }
             DropdownMenu(menu, { menu = false }, shape = RoundedCornerShape(12.dp), containerColor = palette.sheet, offset = androidx.compose.ui.unit.DpOffset(0.dp, 4.dp)) {
-                MenuRow("Save 3MF", Glyph.save, enabled = !saving && part?.glb != null && model.supports("part.file")) {
+                if (printed) MenuRow("Save 3MF", Glyph.save, enabled = !saving && part?.glb != null && model.supports("part.file")) {
                     menu = false; saving = true; exportPart(context, model) { saving = false }
                 }
                 if (slicer != null) MenuRow("Open in $slicer", Glyph.open, enabled = model.supports("part.open")) {
@@ -217,6 +218,9 @@ private fun StatusLine(model: NurbModel, part: Part?, drag: Modifier) {
     val palette = LocalPalette.current
     // Only what has to be fixed before printing. An older computer also sends warnings.
     val findings = model.detail?.optJSONArray("findings")?.objects()?.filter { it.optString("severity") == "fail" } ?: emptyList()
+    val needs = if (part?.state == "built") model.detail?.needs ?: emptyList() else emptyList()
+    val mixed = model.detail?.mixed == true
+    val more = findings.isNotEmpty() || needs.isNotEmpty()
     var open by rememberSaveable { mutableStateOf(false) }
     if (part == null) return
     val color = when {
@@ -225,16 +229,29 @@ private fun StatusLine(model: NurbModel, part: Part?, drag: Modifier) {
         part.state in setOf("draft", "unbuilt") -> palette.muted
         else -> palette.pass
     }
-    Column(drag.fillMaxWidth().clickable(enabled = findings.isNotEmpty()) { open = !open }.padding(horizontal = 20.dp).padding(bottom = 10.dp)) {
+    Column(drag.fillMaxWidth().clickable(enabled = more) { open = !open }.padding(horizontal = 20.dp).padding(bottom = 10.dp)) {
         Row(Modifier.heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically) {
             Dot(color)
-            Text(part.headline, Modifier.padding(start = 10.dp).weight(1f), style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(if (mixed && part.state == "built" && part.verdict != "fail") "Ready to make" else part.headline, Modifier.padding(start = 10.dp).weight(1f), style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (part.size.isNotEmpty()) Text(part.size, Modifier.padding(start = 8.dp), style = numbers(), maxLines = 1)
-            if (findings.isNotEmpty()) Icon(Glyph.chevron, if (open) "Hide what to fix" else "Show what to fix", Modifier.padding(start = 6.dp).size(20.dp).rotate(if (open) 180f else 0f), tint = palette.muted)
+            if (more) Icon(Glyph.chevron, (if (open) "Hide" else "Show") + if (findings.isNotEmpty()) " what to fix" else " what you’ll need", Modifier.padding(start = 6.dp).size(20.dp).rotate(if (open) 180f else 0f), tint = palette.muted)
         }
-        if (open) Column(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState()).padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (open && more) Column(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState()).padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             findings.forEach {
                 Text("${it.stringOrNull("label") ?: "Check"}: ${it.optString("message")}", style = MaterialTheme.typography.bodySmall.copy(color = palette.fail))
+            }
+            if (mixed && needs.isNotEmpty()) Text("What you’ll need", style = MaterialTheme.typography.labelMedium.copy(color = palette.muted))
+            needs.forEach { (way, rows) ->
+                Text(way, Modifier.padding(top = 4.dp).semantics { heading() }, style = MaterialTheme.typography.labelLarge)
+                rows.forEach { row ->
+                    Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
+                        Column(Modifier.weight(1f)) {
+                            Text(row.optString("name"), style = MaterialTheme.typography.bodyMedium)
+                            row.stringOrNull("note")?.let { Text(it, style = MaterialTheme.typography.bodySmall.copy(color = palette.muted)) }
+                        }
+                        Text("× ${row.optInt("count")}", Modifier.padding(start = 12.dp), style = numbers())
+                    }
+                }
             }
         }
     }
