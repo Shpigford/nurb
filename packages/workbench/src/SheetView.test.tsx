@@ -55,7 +55,7 @@ it("gives no size and no page when the plan is refused, and says why", async () 
   answers["/sheets"] = { refused: ["Top (A) runs into Side (B)."], ...sizes }
   render(<Sheet />)
   expect(await screen.findByText("Top (A) runs into Side (B).")).toBeInTheDocument()
-  expect(card()).not.toHaveTextContent(/\d\/\d ×|× \d/)
+  expect(card()).not.toHaveTextContent(/\d-\d\/\d|\d × \d{2}/)
   expect(screen.queryByText("Download cut list")).toBeNull()
   fireEvent.click(screen.getByText("Fix this in the chat"))
   expect(onAsk).toHaveBeenCalledWith("Fix this so I can cut it: Top (A) runs into Side (B).")
