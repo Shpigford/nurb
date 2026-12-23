@@ -254,6 +254,14 @@ if [ "$RELEASE_STATE" = published ]; then
     echo "❌ $TAG is published without its full artifact set. Refusing to upload twice."
     exit 1
   fi
+  # From here a release somebody paused looks the same as one that was cut short, and
+  # putting a paused one back would hand a broken app to everyone. So a person says which.
+  if [ "${NURB_FINISH_FEED:-}" != "$VERSION" ]; then
+    echo "❌ $TAG is published, but the feed offers ${PUBLISHED_VERSION:-nothing}."
+    echo "   If $VERSION was paused on purpose, stop here and release a newer version instead."
+    echo "   If an earlier run died before it moved the feed, run: NURB_FINISH_FEED=$VERSION scripts/release.sh"
+    exit 1
+  fi
   echo "↻ $TAG is published but the feed does not offer it. Finishing the feed."
   ARTIFACTS="$(mktemp -d)"
   gh release download "$TAG" --repo "$REPO" --pattern '*.sig' --dir "$ARTIFACTS"
