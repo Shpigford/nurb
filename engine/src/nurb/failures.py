@@ -11,6 +11,12 @@ import re
 UNKNOWN = "The shape can't be made this way. A size may be too big or too small for what sits next to it."
 SILENT = "This did not build, and the part gave no reason."
 MISTAKE = "There's a mistake in this part's design."
+FAULT = "nurb hit a problem of its own and couldn't build this. Your design is saved."
+# For the agent, in the stored traceback, and how `said` knows whose fault it was.
+OURS = (
+    "This failed inside nurb, not in the part's code. Do not change the part to work around it: "
+    "tell the person that nurb could not build it."
+)
 
 # What the kernel and build123d say, in words about the part. The first match wins.
 _KNOWN = (
@@ -40,6 +46,8 @@ def said(error):
     text = (error or "").strip()
     if not text:
         return SILENT
+    if OURS in text:
+        return FAULT
     lines = text.splitlines()
     frames = [i for i, line in enumerate(lines) if _FRAME.match(line)]
     # Past the last frame, the source line and its carets are indented. The exception is
