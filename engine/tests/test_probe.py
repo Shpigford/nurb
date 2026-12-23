@@ -6,7 +6,7 @@ the droop this prints is the angle the overhang rule fired on, and the face this
 attributes a finding to is the face the rule measured.
 """
 
-from build123d import Box, Pos
+from build123d import Axis, Box, Cylinder, GeomType, Pos, chamfer
 import pytest
 
 from nurb import probe
@@ -115,3 +115,22 @@ def test_no_negative_zero_in_the_droop_column():
     rows, _ = probe.faces(shape, ctx)
     wall = next(r for r in rows if abs(r["droop"]) < 0.05)
     assert "-0.0" not in probe._face_line(wall)
+
+
+def _holes(shape):
+    text = "\n".join(probe.report("plate", shape, Context(), []))
+    return [line.split("mm across")[0].strip() + line.split("center")[1] for line in text.splitlines() if "mm across" in line]
+
+
+def test_the_report_gives_each_hole_its_own_width_and_center():
+    """A drawing asks for 40.00 ± 0.05 between two holes of different widths, one chamfered
+    and one blind. The face lines cannot answer that: their center is a point on the wall."""
+    shape = Box(60, 40, 6) - Pos(-20.04, 0) * Cylinder(2.5, 10) - Pos(20.04, 0, 2) * Cylinder(3, 4)
+    rims = shape.edges().filter_by(GeomType.CIRCLE).group_by(Axis.X)[0]
+    assert sorted(_holes(chamfer(rims, 0.6))) == ["5.000 (-20.040, 0.000, 0.000)", "6.000 (20.040, 0.000, 0.000)"]
+
+
+def test_a_boss_is_not_a_hole_and_a_vent_is_not_searched(monkeypatch):
+    assert _holes(Box(30, 30, 4) + Pos(0, 0, 5) * Cylinder(4, 10)) == []
+    monkeypatch.setattr(probe, "MAX_ROUND", 1)
+    assert _holes(Box(60, 40, 6) - Pos(-9, 0) * Cylinder(2, 9) - Pos(9, 0) * Cylinder(2, 9)) == []

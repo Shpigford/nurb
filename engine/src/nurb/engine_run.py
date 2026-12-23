@@ -1283,7 +1283,11 @@ def _worker_main(connection):
     through the serve's health response.
     """
     global _say_early, _unwanted, _ask
-    _say_early = lambda shape: connection.send({"early": shape})  # noqa: E731
+    from . import answers, built_parts
+    from .assembly import _built
+
+    say = lambda said: connection.send_bytes(answers.write(said))  # noqa: E731
+    _say_early = lambda shape: say({"early": shape})  # noqa: E731
     called_off = ticket = None
 
     def _unwanted():
@@ -1294,15 +1298,12 @@ def _worker_main(connection):
 
     def _ask(question):
         nonlocal called_off
-        connection.send({"ask": question})
+        say({"ask": question})
         while "answer" not in (said := connection.recv()):
             called_off = said["call_off"]
         return said["answer"]
 
-    from . import built_parts
-    from .assembly import _built
-
-    progress.listener = lambda what: connection.send({"progress": what})
+    progress.listener = lambda what: say({"progress": what})
     refused = None
     reports.held = []
     while True:
@@ -1347,7 +1348,7 @@ def _worker_main(connection):
             # A copy: a cached result would otherwise carry these into every later hit.
             result, reports.held = {**result, "reports": reports.held}, []
         try:
-            connection.send(result)
+            say(result)
         except (BrokenPipeError, EOFError, OSError):
             return
         built_parts.keep(_built)

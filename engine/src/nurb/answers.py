@@ -13,6 +13,8 @@ import pickle
 import re
 import zipfile
 
+import numpy as np
+
 from . import reports, slicing
 from .printsettings import SUPPORTS, VASE
 
@@ -26,6 +28,29 @@ class Garbled(ValueError):
     """The worker sent something nurb's own code never does."""
 
 
+class _Plainly(pickle.Pickler):
+    """In the worker: what a check measured with numpy or a kind of list of its own, said as
+    the plain value it is."""
+
+    def reducer_override(self, value):
+        if isinstance(value, np.generic):
+            return type(value.item()), (value.item(),)
+        if isinstance(value, np.ndarray):
+            return list, (value.tolist(),)
+        if isinstance(value, pathlib.PurePath):
+            return str, (str(value),)
+        for plain in (list, tuple, str, float, int):
+            if isinstance(value, plain):
+                return plain, (plain(value) if plain in (str, float, int) else list(value),)
+        return NotImplemented
+
+
+def write(said):
+    out = io.BytesIO()
+    _Plainly(out, 5).dump(said)
+    return out.getvalue()
+
+
 class _Plain(pickle.Unpickler):
     """Plain values, and the one record a build hands back."""
 
@@ -34,7 +59,7 @@ class _Plain(pickle.Unpickler):
             from .nest import Bed
 
             return Bed
-        if module == "builtins" and name in ("set", "frozenset"):
+        if module == "builtins" and name in ("set", "frozenset", "list", "tuple", "str", "float", "int", "bool", "complex"):
             return super().find_class(module, name)
         raise Garbled(f"the build worker sent a {module}.{name}")
 
