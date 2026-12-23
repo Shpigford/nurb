@@ -179,7 +179,7 @@ def _build_in_process(
             reports.build_failed(exc, path)
         except Exception:
             pass  # a report must never cost a build its result
-        hint = _import_hint(exc)
+        hint = failures.OURS if reports.system_failed(exc, path) else _import_hint(exc)
         if hint:
             # Above the exception line, not after it: the app shows a failed
             # build's last line to the person, and the hint is for the agent.
@@ -785,8 +785,7 @@ def _part_digest(root, part_name, part_names):
         todo += [*shared.placed(source), *shared.cut(source)]
     digest = hashlib.blake2b(digest_size=16)
     # A pocket follows the saved hardware, which is outside the project.
-    for path in sorted(checks.global_file().parent.glob("*.toml")):
-        digest.update(path.name.encode() + b"\0" + path.read_bytes())
+    digest.update(checks.settings_digest().encode())
     for path in sorted(root.rglob("*")):
         if not path.is_file() or "__pycache__" in path.parts:
             continue
@@ -1305,6 +1304,10 @@ def _worker_main(connection, walls=None):
             # A ValueError here is already a sentence for whoever asked; everything
             # else is a fault and says what kind it was.
             said = str(exc) if isinstance(exc, ValueError) else f"{type(exc).__name__}: {exc}"
+            if op != "build" and request.get("scratch_root") and reports.system_failed(
+                exc, pathlib.Path(request["scratch_root"]) / "parts" / f"{request.get('part_name')}.py"
+            ):
+                said = failures.FAULT
             result = _empty_result(said if op != "build" else f"{type(exc).__name__}: {exc}")
             if op == "build" and request["scratch_root"] is not None:
                 path = pathlib.Path(request["scratch_root"]) / "parts" / f"{request['part_name']}.py"
@@ -1658,6 +1661,19 @@ def rebuild_fastened(conn):
     ).fetchall()
     for project_id in {row["project_id"] for row in rows}:
         want_rebuild([row["id"] for row in rows if row["project_id"] == project_id], project_id)
+
+
+def rebuild_refused(conn):
+    """Queue every part 1.43.0 could not build on a Mac with a connected printer: it asked for
+    the printer's login, which the build worker may not read. Nothing was wrong with them."""
+    rows = conn.execute(
+        "SELECT p.id, p.project_id FROM parts p JOIN build_runs b ON b.id ="
+        " (SELECT id FROM build_runs WHERE revision_id = p.current_revision_id ORDER BY started_at DESC LIMIT 1)"
+        " WHERE p.archived = 0 AND b.status = 'error' AND instr(b.error, 'PermissionError') AND instr(b.error, ?)",
+        (checks.LOGINS,),
+    ).fetchall()
+    for row in rows:
+        want_rebuild([row["id"]], row["project_id"])
 
 
 def take_rebuild():
@@ -2100,9 +2116,7 @@ def _build_key(conn, row, overrides, profile, plan, inputs):
     out.update(json.dumps(said, sort_keys=True).encode())
     out.update(materialize.digest(conn, row["project_id"]).encode())
     # The printer's own settings and the hardware the person saved live outside the project.
-    for file in sorted(checks.global_file().parent.glob("*.toml")):
-        with contextlib.suppress(OSError):
-            out.update(file.name.encode() + b"\0" + file.read_bytes())
+    out.update(checks.settings_digest().encode())
     return out.hexdigest()
 
 

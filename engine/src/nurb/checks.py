@@ -10,6 +10,8 @@ see each other, and `run` gathers them.
 import atexit
 import contextlib
 import contextvars
+import hashlib
+import os
 import pathlib
 from dataclasses import dataclass, field, replace
 from math import asin, atan2, cos, degrees, pi, sin, sqrt
@@ -1905,6 +1907,28 @@ def global_file():
     from .platform_support import user_config_dir
 
     return user_config_dir() / "config.toml"
+
+
+# The printers' access codes. The build worker's walls refuse this file, even a look at its size.
+LOGINS = "printer-connections.toml"
+
+
+def settings_digest():
+    """What the person's saved settings say, for a key that has to change when they do.
+
+    No shape depends on a printer's login, so that file is left out by name. Any other file
+    that can't be read makes the answer match nothing: the part builds again, and no kept
+    shape stands in for settings nobody could see.
+    """
+    out = hashlib.blake2b(digest_size=16)
+    for file in sorted(global_file().parent.glob("*.toml")):
+        if file.name == LOGINS:
+            continue
+        try:
+            out.update(file.name.encode() + b"\0" + file.read_bytes() + b"\0")
+        except OSError:
+            out.update(os.urandom(16))
+    return out.hexdigest()
 
 
 def _read_toml(file, label):

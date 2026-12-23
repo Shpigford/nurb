@@ -164,6 +164,10 @@ printf dmg > "$bundle/dmg/nurb_{VERSION}_${{dmg_arch}}.dmg"
     )
     for command in ("rustup", "codesign", "spctl", "xcrun"):
         write_executable(fake_bin / command, "exit 0\n")
+    # Stands in for the check that makes a part with the app's own engine.
+    (desktop / "scripts" / "first_part.py").write_text(
+        "import os, sys\nprint('first part:', sys.argv[1])\nsys.exit(int(os.environ.get('FIRST_PART', '0')))\n", encoding="utf-8"
+    )
     write_executable(fake_bin / "shlock", '[ "${RELEASE_LOCKED:-}" = 1 ] && exit 1 || exit 0\n')
     write_executable(
         fake_bin / "git",
@@ -244,6 +248,16 @@ def test_first_release_uploads_to_a_draft_then_publishes_and_moves_the_feed(tmp_
     assert linux["url"] == f"https://github.com/Shpigford/nurb/releases/download/{TAG}/nurb-linux-x86_64.AppImage"
     assert linux["signature"] == "signature-linux"
     assert "/nurb-linux-x86_64.AppImage.sig " in calls[upload] and "/nurb-linux-amd64.deb " in calls[upload]
+
+
+def test_an_app_that_cannot_make_a_part_is_never_uploaded(tmp_path):
+    desktop, env, logs = release_fixture(tmp_path)
+
+    result = run(desktop, env | {"FIRST_PART": "1"})
+
+    assert result.returncode == 1
+    assert "first part: src-tauri/target/aarch64-apple-darwin/release/bundle/macos/nurb.app" in result.stdout
+    assert not [c for c in gh_calls(logs) if "upload" in c or "create" in c]
 
 
 def test_a_missing_windows_build_stops_before_the_mac_build(tmp_path):

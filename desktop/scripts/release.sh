@@ -332,6 +332,9 @@ for target in aarch64-apple-darwin x86_64-apple-darwin; do
   spctl --assess --type execute "$APP"
   xcrun stapler validate "$APP"
 
+  echo "🧩 Making a first part with the $arch app's own engine, as someone with a connected printer..."
+  python3 scripts/first_part.py "$APP"
+
   # Stapling the DMG of a reused build either finds its ticket already there
   # or fetches the one Apple issued after the earlier run stopped waiting.
   # Only a DMG Apple never accepted goes back into the queue.
