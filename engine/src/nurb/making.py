@@ -27,9 +27,17 @@ class Made:
     how: str
     name: str
     material: str | None = None
+    grain: str | None = None
 
 
-def made(solid, how, name, material=None):
+GRAINS = ("long", "short", "any")
+# Sheets that look the same every way round.
+NO_GRAIN = ("mdf", "hdf", "particle", "chipboard", "osb", "melamine", "hardboard", "acrylic")
+# Letters nobody reads as another letter or a number, written on a panel in pencil.
+LETTERS = "ABCDEFGHJKMNPRSTUVWXYZ"
+
+
+def made(solid, how, name, material=None, grain=None):
     """Say that a piece is not printed, and how the person gets it. Returns the piece.
 
     how: "sheet" for a flat piece cut from sheet, like plywood. "bought" for a finished thing
@@ -37,6 +45,8 @@ def made(solid, how, name, material=None):
     name: what the person calls it. For something bought, what to ask for in the shop, like
         "#8 × 2 in wood screw".
     material: for "sheet" and "ordered", like "3/4 in plywood". The thickness is the solid's own.
+    grain: for "sheet", which way the wood's lines run: along its "long" side, which it is when you
+        don't say, along its "short" side, or "any" when nobody will see it, which wastes less.
 
     A piece is printed unless this says otherwise.
     """
@@ -52,6 +62,8 @@ def made(solid, how, name, material=None):
         raise ValueError("a bought piece has no material: put what to ask for in its name")
     if how != "bought" and (not isinstance(material, str) or not material.strip()):
         raise ValueError(f'made({name!r}) needs its material, like material="{"3/4 in plywood" if how == "sheet" else "3 mm mild steel"}"')
+    if grain is not None and (how != "sheet" or grain not in GRAINS):
+        raise ValueError(f'made({name!r}): grain is "long", "short" or "any", and only for a piece cut from sheet')
     if getattr(solid, "volume", 0) <= 0:
         raise ValueError(f"made({name!r}) needs a solid")
     if getattr(solid, "_nurb_scene", None) is not None:
@@ -63,7 +75,7 @@ def made(solid, how, name, material=None):
         raise ValueError(f"{name!r} is an obstacle(), which is already there. Use made() for what the person has to get, and only one of the two")
     # A mark on the caller's own solid would also be on the printed piece they go on to make from it.
     out = solid if rec is not None and id(solid) in rec.hinges else copy.copy(solid)
-    out._nurb_made = Made(how, " ".join(name.split()), " ".join(material.split()) if material else None)
+    out._nurb_made = Made(how, " ".join(name.split()), " ".join(material.split()) if material else None, grain)
     out.label = out._nurb_made.name
     marks = MARKS.get()
     if marks is not None:
@@ -155,10 +167,51 @@ def _spoken(solid):
     return name[:1].upper() + name[1:]
 
 
-def told(found):
-    """What the GLB says about each piece that is not a plain print: {piece: fields}."""
+def grain(mark):
+    return mark.grain or ("any" if any(word in mark.material.lower() for word in NO_GRAIN) else "long")
+
+
+def _sheet_rows(found, cut):
+    """{piece: letter and size} for what is cut from sheet: one letter for every panel that is
+    the same, the longest first, as somebody writes it on the wood and finds it in the steps."""
+    from . import panels
+
+    kinds = []
+    for one in found:
+        if (read := cut.get(one["piece"])) is None:
+            continue
+        mark = one["made"]
+        key = mark.name, mark.material, grain(mark)
+        same = next((kind for kind in kinds if kind["key"] == key and (panels.alike(kind["read"], read) if "at" in read else kind["read"].get("problem") == read["problem"] and size(kind["solid"]) == size(one["solid"]))), None)
+        if same:
+            same["pieces"].append(one["piece"])
+        else:
+            kinds.append({"key": key, "read": read, "solid": one["solid"], "pieces": [one["piece"]]})
+    for kind in kinds:
+        read = kind["read"]
+        kind["size"] = [round(v, 1) for v in read["size"]] if "at" in read else size(kind["solid"])["size"]
+    kinds.sort(key=lambda kind: (-kind["size"][0], -kind["size"][1], kind["key"]))
+    names = [kind["key"][0] for kind in kinds]
+    out = {}
+    for n, kind in enumerate(kinds):
+        letter = LETTERS[n] if n < len(LETTERS) else LETTERS[n // len(LETTERS) - 1] + LETTERS[n % len(LETTERS)]
+        name = kind["key"][0]
+        for piece in kind["pieces"]:
+            out[piece] = {"called": name if names.count(name) == 1 else f"{name} {letter}", "letter": letter, "grain": kind["key"][2]}
+            if "at" in kind["read"]:
+                out[piece].update(size=kind["size"], thick=round(kind["read"]["thick"], 2))
+            else:
+                out[piece].update(size(kind["solid"]))
+    return out
+
+
+def told(found, cut=None):
+    """What the GLB says about each piece that is not a plain print: {piece: fields}. `cut` is
+    `wood.survey` of the same pieces, for who has it already."""
+    from . import wood
     from .lettered import letter
 
+    lettered = _sheet_rows(found, wood.survey(found) if cut is None else cut)
     out = {}
     for one in found:
         mark, solid = one["made"], one["solid"]
@@ -167,17 +220,36 @@ def told(found):
                 out[one["piece"]] = {"how": "loose", "called": _spoken(solid) or "Piece"}
             continue
         row = {"how": mark.how, "called": mark.name}
-        if mark.how != "bought":
+        if mark.how == "sheet":
+            row.update(material=mark.material, **lettered[one["piece"]])
+        elif mark.how == "ordered":
             row.update(material=mark.material, volume=round(solid.volume, 0), area=round(solid.area if hasattr(solid, "area") else solid.trimesh.area, 0), **size(solid))
         out[one["piece"]] = row
     rows = [{**row, "label": row["called"]} for row in out.values()]
     # Two of one thing to buy are the same however they are drawn.
-    letter(rows, lambda a, b: a["how"] == "bought" == b["how"] or all(a.get(k) == b.get(k) for k in ("how", "material", "size", "thick", "volume", "area")))
+    letter(rows, lambda a, b: a["how"] == "bought" == b["how"] or all(a.get(k) == b.get(k) for k in ("how", "material", "letter", "size", "thick", "volume", "area")))
     for row, of_it in zip(out.values(), rows):
         row["called"] = of_it["label"]
         row.pop("volume", None)
         row.pop("area", None)
     return out
+
+
+def to_cut(found, cut, rows):
+    """Everything `sheets.py` lays out: a row for each letter, with what to cut and which pieces it is."""
+    out = {}
+    for one in found:
+        piece = one["piece"]
+        if piece not in cut:
+            continue
+        row = rows[piece]
+        kind = out.setdefault(row["letter"], {"letter": row["letter"], "name": row["called"], "material": row["material"], "grain": row["grain"], "pieces": []})
+        kind["pieces"].append(piece)
+        if len(kind["pieces"]) == 1:
+            kind.update({k: v for k, v in cut[piece].items() if k != "at"})
+        if "at" in cut[piece]:
+            kind.setdefault("at", []).append([[round(float(v), 6) for v in line] for line in cut[piece]["at"]])
+    return [out[key] for key in sorted(out, key=lambda k: (len(k), k))]
 
 
 def summary(found, rows):

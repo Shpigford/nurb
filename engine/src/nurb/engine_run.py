@@ -24,7 +24,7 @@ import time
 import traceback
 from dataclasses import replace
 
-from . import builder, checks, db, edit, failures, fit_tests, hand, making, materialize, orient, pieces, probe, progress, raster, registry, reports, requirements, sandbox
+from . import builder, checks, db, edit, failures, fit_tests, hand, making, materialize, orient, pieces, probe, progress, raster, registry, reports, requirements, sandbox, wood
 from .polish import stats as polish_stats
 
 BUILD_TIMEOUT_SECONDS = 240
@@ -277,7 +277,11 @@ def _build_in_process(
         stats["assembles"] = bool(hardware or stats.get("joint") or (scene and len(set(scene.places)) > 1))
         # Only a build that calls made() says anything here. Without it, everything is printed.
         if ways := making.leaves(shape):
-            stats["making"] = making.summary(ways, making.told(ways))
+            cut = wood.survey(ways)
+            told = making.told(ways, cut)
+            stats["making"] = making.summary(ways, told)
+            if cut:
+                stats["_cut"] = making.to_cut(ways, cut, told)
             stats["assembles"] = stats["assembles"] or len(ways) > 1
         if snaps:
             stats["snaps"] = snap_fits.rows(shape, ctx.material)
@@ -364,6 +368,8 @@ def _build_in_process(
             tracks = scene.tracks if scene else getattr(shape, "_nurb_tracks", None)
             if tracks:
                 stats["_motion"] = tracks
+            if joined := wood.for_serve(shape):
+                stats["_joined"] = joined
             del triangles
             fit = getattr(shape, "_nurb_fit", None)
             scan = any(isinstance(item, Scan) and item.exact is None for item in getattr(shape, "_nurb_shown", None) or [])

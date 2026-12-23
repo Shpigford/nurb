@@ -1,0 +1,573 @@
+"""What has to be true before somebody cuts wood for a design: panels are flat, they meet where
+they are joined and nowhere run into each other, and every screw holds what it is drawn through.
+
+It reads the solids, like the print rules do. What it learns about how the panels meet goes to
+the serve with the build, where `sheets.py` lays them out.
+"""
+
+import functools
+import math
+import re
+
+import numpy as np
+
+from . import making, panels, progress
+
+# Two pieces this close, in mm, meet. The cut list says the same number.
+MEET = 0.5
+# Two pieces share this much, in mm3, before it is more than the kernel's own noise.
+SHARED = 1.0
+# A gap up to this between two panels is a size put in wrong more often than a clearance.
+NEARLY = 1.6
+# Pieces with this much room or less between them keep it when the sizes are rounded.
+ROOM = 15.0
+# The least wood, in mm, around a hole and between a screw's side and a face.
+AROUND = 3.0
+SIDE = 2.0
+# A screw into an edge closer than this to its end splits plywood.
+SPLITS = 12.0
+FASTENS = re.compile(r"\b(screw|bolt|nail|rivet|dowel|brad|lag|confirmat)s?\b", re.I)
+WOOD_SCREW = re.compile(r"\b(screw|lag|confirmat)s?\b", re.I)
+NOT_WOOD = re.compile(r"\b(machine|cap|set|thumb) screws?\b|^\s*M\d", re.I)
+# A wood screw's gauge as its shank, in mm.
+GAUGE = {4: 2.84, 5: 3.18, 6: 3.51, 7: 3.84, 8: 4.17, 9: 4.5, 10: 4.83, 12: 5.49, 14: 6.15}
+# Tipping. In g/cm3: plywood, a sparse print, steel. Rough, and said to be.
+WEIGHS = {"sheet": 0.6, None: 0.8, "bought": 7.8, "ordered": 7.8}
+LOAD = 1.5  # times its own weight, standing against the side it tips to
+TIPS = 12.0  # degrees
+
+
+def survey(found):
+    """{piece: what to cut} for every sheet piece in `making.leaves`, with its pilot holes known:
+    the ones a screw ends in, which are drilled as it goes together."""
+    out = {}
+    for one in found:
+        if one["made"] is not None and one["made"].how == "sheet":
+            read = panels.read(one["solid"])
+            out[one["piece"]] = {**read, "holes": [dict(h) for h in read.get("holes", ())]} if "at" in read else read
+    blind = [p for p in out.values() if any(not h["through"] for h in p.get("holes", ()))]
+    if blind:
+        screws = fasteners(found)
+        for p in blind:
+            back = np.linalg.inv(p["at"])
+            for h in p["holes"]:
+                if not h["through"] and any(_ends_in(back, s, h) for s in screws):
+                    h["pilot"] = True
+    return out
+
+
+def _ends_in(back, screw, hole):
+    a, b = _to(back, screw["head"]), _to(back, screw["tip"])
+    way = (b - a) / max(np.linalg.norm(b - a), 1e-9)
+    if abs(way[2]) < 0.99:
+        return False
+    low, high = hole["from"]
+    return math.dist(b[:2], hole["at"]) < 0.6 and low - 1 < b[2] < high + 1
+
+
+def _to(matrix, point):
+    return (matrix @ np.append(point, 1.0))[:3]
+
+
+def fasteners(found):
+    """Every screw, bolt and nail as a line from its head to its tip, with the radius of its shank and head."""
+    out = []
+    for one in found:
+        mark = one["made"]
+        if mark is None or mark.how != "bought" or not FASTENS.search(mark.name):
+            continue
+        line = _line(one["solid"])
+        if line:
+            out.append({"piece": one["piece"], "name": mark.name, **line})
+    return out
+
+
+def _line(solid):
+    from . import builder, checks
+
+    def local():
+        points = np.asarray(builder.to_mesh(solid.moved(solid.location.inverse()), 0.05).vertices, dtype=float)
+        middle = (points.min(axis=0) + points.max(axis=0)) / 2
+        best = None
+        spun = np.linalg.svd(points - points.mean(axis=0), full_matrices=False)[2]
+        for axis in (*np.eye(3), *spun):
+            along = (points - middle) @ axis
+            off = (points - middle) - np.outer(along, axis)
+            wide = np.linalg.norm(off - (off.min(axis=0) + off.max(axis=0)) / 2, axis=1).max()
+            if best is None or np.ptp(along) / wide > best[0] * 1.02:
+                best = np.ptp(along) / max(wide, 1e-9), axis, along, off - (off.min(axis=0) + off.max(axis=0)) / 2, (off.min(axis=0) + off.max(axis=0)) / 2
+        ratio, axis, along, off, shift = best
+        if ratio < 1.5:  # as wide as it is long: a nut, a washer
+            return None
+        wide = np.linalg.norm(off, axis=1)
+        reach = np.ptp(along) * 0.05
+        ends = wide[along > along.max() - reach].max(), wide[along < along.min() + reach].max()
+        if ends[1] > ends[0]:
+            axis, along = -axis, -along
+        # What is slimmest for most of its length is the shank: the head is short.
+        shank = wide[along < along.max() - 0.35 * np.ptp(along)].max()
+        return middle + shift + axis * along.max(), middle + shift + axis * along.min(), float(shank), float(wide.max())
+
+    kept = checks.kept(solid, "fastener", local)
+    if kept is None:
+        return None
+    at = panels._matrix(solid.location)
+    head, tip, shank, wide = kept
+    return {"head": _to(at, head), "tip": _to(at, tip), "r": shank, "wide": wide}
+
+
+def _inside(points, loop):
+    """Which of these points are inside a closed line, by how often a ray crosses it."""
+    ring = np.asarray(panels.corners(loop))
+    a, b = ring, np.roll(ring, -1, axis=0)
+    u, v = points[:, 0, None], points[:, 1, None]
+    cross = (a[:, 1] > v) != (b[:, 1] > v)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        at = (b[:, 0] - a[:, 0]) * (v - a[:, 1]) / (b[:, 1] - a[:, 1]) + a[:, 0]
+    return (cross & (u < at)).sum(axis=1) % 2 == 1
+
+
+def _edge_gap(point, loop):
+    """How far a point is from a closed line."""
+    ring = np.asarray(panels.corners(loop))
+    a, along = ring, np.roll(ring, -1, axis=0) - ring
+    t = np.clip(((point - a) * along).sum(axis=1) / np.maximum((along**2).sum(axis=1), 1e-12), 0, 1)
+    return float(np.linalg.norm(a + along * t[:, None] - point, axis=1).min())
+
+
+class Shop:
+    """One design's pieces, each with what the checks ask about it."""
+
+    def __init__(self, shape, found):
+        self.found = found
+        self.cut = survey(found)
+        self.solids = {one["piece"]: one["solid"] for one in found}
+        self.made = {one["piece"]: one["made"] for one in found}
+        self.boxes = {piece: solid.bounding_box() for piece, solid in self.solids.items()}
+        self.flat = {piece: p for piece, p in self.cut.items() if "at" in p}
+        self.back = {piece: np.linalg.inv(p["at"]) for piece, p in self.flat.items()}
+        self.screws = fasteners(found)
+        held = {s["piece"] for s in self.screws}
+        self.held = held
+        # Nuts and washers are around a bolt on purpose.
+        self.loose_metal = {p for p, m in self.made.items() if m and m.how == "bought" and p not in held and re.search(r"\b(nut|washer)s?\b", m.name, re.I)}
+        rows = making.told(found, self.cut)
+        self.names = {piece: rows[piece]["called"] if piece in rows else _name(one) for one in found for piece in [one["piece"]]}
+        self.letters = {piece: rows[piece].get("letter") for piece in self.cut}
+
+    def say(self, piece):
+        letter = self.letters.get(piece)
+        name = self.names[piece]
+        return f"{name} ({letter})" if letter and not name.endswith(f" {letter}") else name
+
+    def through(self, screw):
+        """[(piece, where along the screw it starts and ends)] for every piece it is in, head first."""
+        length = float(np.linalg.norm(screw["tip"] - screw["head"]))
+        many = max(20, math.ceil(length / 0.2))
+        along = np.linspace(0, length, many + 1)
+        line = screw["head"] + np.outer(along / length, screw["tip"] - screw["head"])
+        low, high = line.min(axis=0) - 1, line.max(axis=0) + 1
+        out = []
+        for piece, solid in self.solids.items():
+            if piece in self.held or piece in self.loose_metal or not _near(self.boxes[piece], low, high):
+                continue
+            if piece in self.flat:
+                p = self.flat[piece]
+                local = (self.back[piece] @ np.c_[line, np.ones(len(line))].T).T[:, :3]
+                here = (local[:, 2] > -1e-3) & (local[:, 2] < p["thick"] + 1e-3)
+                here &= _inside(local[:, :2], p["outline"])
+                for loop in p["openings"]:
+                    here &= ~_inside(local[:, :2], loop)
+                if here.any():
+                    out.append((piece, float(along[here][0]), float(along[here][-1])))
+            elif piece not in self.cut:
+                spots = [t for t, point in zip(along[:: max(1, many // 24)], line[:: max(1, many // 24)]) if _gap(solid, point) < screw["r"] + 1.0]
+                if spots:
+                    out.append((piece, float(spots[0]), float(spots[-1])))
+        return sorted(out, key=lambda row: (row[1], row[2]))
+
+
+def _name(one):
+    name = (one["name"] or making._spoken(one["solid"]) or "a piece").replace("_", " ")
+    return name[:1].upper() + name[1:]
+
+
+def _near(box, low, high):
+    return box.min.X < high[0] and box.max.X > low[0] and box.min.Y < high[1] and box.max.Y > low[1] and box.min.Z < high[2] and box.max.Z > low[2]
+
+
+def _gap(solid, point):
+    from build123d import Vector, Vertex
+
+    return solid.distance_to(Vertex(Vector(*map(float, point))))
+
+
+def shop(shape):
+    """The design's Shop, once per build, or None when nothing in it is cut from sheet."""
+    held = vars(shape).get("_nurb_shop")
+    if held is None:
+        found = making.leaves(shape)
+        held = Shop(shape, found) if found and any(one["made"] and one["made"].how == "sheet" for one in found) else False
+        shape._nurb_shop = held
+    return held or None
+
+
+def findings(shape):
+    here = shop(shape)
+    if here is None:
+        return []
+    out = [*_flat(here)]
+    done = 0
+    for work in (_overlaps, _screws, _holes, _meeting, _tipping):
+        done += 1
+        progress.say("checking wood", None, done, 5)
+        out += work(here)
+    return out
+
+
+def _say(rule, severity, message, plain=None, where=None, value=None):
+    from .checks import Finding
+
+    return Finding(rule, severity, message, plain=plain, where=tuple(round(float(v), 2) for v in where) if where is not None else None, value=value)
+
+
+def _fail():
+    from .checks import FAIL
+
+    return FAIL
+
+
+def _warn():
+    from .checks import WARN
+
+    return WARN
+
+
+def _flat(here):
+    said = {}
+    for piece, p in here.cut.items():
+        if "problem" in p:
+            said.setdefault((here.names[piece], p["problem"]), piece)
+    return [_say("panel_flat", _fail(), f"{name} can't go on a cut list: {why}", f"There is no cut list yet. {name}: {why}") for name, why in said]
+
+
+def _overlaps(here):
+    """Two pieces in one place. A screw is cut out of what it goes through or it isn't: that is not a cut to a panel."""
+    out = []
+    ids = [p for p in here.solids if p not in here.held and p not in here.loose_metal]
+    for n, a in enumerate(ids):
+        for b in ids[n + 1 :]:
+            if a not in here.cut and b not in here.cut:
+                continue
+            one, other = here.boxes[a], here.boxes[b]
+            if any(min(hi, hj) - max(lo, lj) < 0.02 for lo, hi, lj, hj in zip(tuple(one.min), tuple(one.max), tuple(other.min), tuple(other.max))):
+                continue
+            try:
+                shared = here.solids[a] & here.solids[b]
+                volume = shared.volume if shared else 0.0
+            except Exception:
+                volume = 0.0
+            if volume > SHARED:
+                box = shared.bounding_box()
+                deep = min(box.size)
+                out.append(_say("panel_overlap", _fail(), f"{here.say(a)} and {here.say(b)} are in the same place, {deep:.2f} mm deep ({volume:.0f} mm3). Shorten one of them or cut a groove for it",
+                                f"{here.say(a)} runs into {here.say(b)}, so they won't go together as drawn", tuple(box.center()), round(volume, 1)))
+    return out
+
+
+def _screws(here):
+    out, said = [], set()
+
+    def add(rule, severity, screw, message, plain, value=None):
+        # Eight screws with one fault are one thing to fix.
+        key = rule, message
+        if key not in said:
+            said.add(key)
+            out.append(_say(rule, severity, message, plain, screw["head"], value))
+
+    here.joins = []
+    for screw in here.screws:
+        name = screw["name"]
+        length = float(np.linalg.norm(screw["tip"] - screw["head"]))
+        through = here.through(screw)
+        screw["through"] = [piece for piece, *_ in through]
+        _named(screw, length, add)
+        if len(through) < 2:
+            only = f" It is only in {here.say(through[0][0])}." if through else ""
+            add("screw_hold", _fail(), screw, f"a {name} holds nothing together.{only} Move it, or make it reach the next piece", f"A {name} holds nothing together.{only}")
+            continue
+        here.joins.append((screw, through))
+        last, start, end = through[-1]
+        wood = bool(WOOD_SCREW.search(name)) and not NOT_WOOD.search(name)
+        if last in here.flat and wood:
+            bite, past = end - start, length - end
+            if past > 0.5:
+                add("screw_through", _fail(), screw, f"a {name} comes {past:.1f} mm out of {here.say(last)}. Use a shorter screw", f"A {name} comes out through {here.say(last)}. Use a shorter screw", round(past, 1))
+            elif bite < max(9.5, 2.5 * 2 * screw["r"]):
+                add("screw_bite", _warn(), screw, f"a {name} has only {bite:.0f} mm in {here.say(last)}, which may pull out. Use a longer screw", f"A {name} has only {bite:.0f} mm of wood to hold in {here.say(last)}", round(bite, 1))
+        for piece, start, end in through:
+            if piece in here.flat:
+                _in_panel(here, screw, piece, (start + end) / 2, end - start, add)
+        for piece, box in here.boxes.items():
+            # Something bolted over a screw's head: it can't be driven in, or got out again.
+            mark = here.made[piece]
+            if mark and mark.how == "bought" and piece not in here.held and piece not in here.loose_metal and piece not in screw["through"] and _covers(here.solids[piece], box, screw):
+                add("screw_hidden", _warn(), screw, f"{here.say(piece)} covers part of the head of a {name}. Move the screw or the {here.say(piece)}", f"{here.say(piece)} covers part of a {name}, so you can’t drive that screw")
+    out += _met(here)
+    return out
+
+
+def _named(screw, length, add):
+    """The size in its name against the size it is drawn, because the name is what gets bought."""
+    name = screw["name"]
+    size = re.search(r"[×x]\s*(?:(\d+)[-\s])?(\d+)/(\d+)\s*(?:in\b|inch|\"|″)|[×x]\s*(\d+(?:\.\d+)?)\s*(in\b|inch|\"|″|mm)", name)
+    if size:
+        said = ((int(size[1] or 0) + int(size[2]) / int(size[3])) * 25.4) if size[3] else float(size[4]) * (1 if size[5] == "mm" else 25.4)
+        # A round or hex head stands on top of the length in the name.
+        if not said - 1.0 < length < said + max(1.0, 2.2 * screw["r"]):
+            add("screw_size", _fail(), screw, f"a {name} is drawn {length:.1f} mm long, and its name says {said:.1f} mm. Draw the screw the person will buy", f"A {name} is drawn {length:.0f} mm long, not {said:.0f} mm")
+    gauge = re.search(r"#\s*(\d+)\b", name)
+    if gauge and int(gauge[1]) in GAUGE and abs(2 * screw["r"] / GAUGE[int(gauge[1])] - 1) > 0.3:
+        add("screw_size", _warn(), screw, f"a {name} is drawn {2 * screw['r']:.1f} mm thick, and a #{gauge[1]} screw is {GAUGE[int(gauge[1])]:.1f} mm", None)
+
+
+def _in_panel(here, screw, piece, middle, length, add):
+    """How much wood is around a screw where it goes through a panel."""
+    p, name = here.flat[piece], screw["name"]
+    way = screw["tip"] - screw["head"]
+    way = way / np.linalg.norm(way)
+    at = _to(here.back[piece], screw["head"] + way * middle)
+    turn = here.back[piece][:3, :3] @ way
+    if abs(turn[2]) > 0.7:  # through the face
+        left = _edge_gap(at[:2], p["outline"]) - screw["r"]
+        if left < AROUND:
+            add("hole_edge", _fail() if left < 0.5 else _warn(), screw, f"a {name} is {max(left, 0):.1f} mm from the edge of {here.say(piece)}, which will break out. Keep {AROUND:g} mm of wood beside it",
+                f"A {name} is too close to the edge of {here.say(piece)}", round(left, 1))
+        return
+    side = min(at[2], p["thick"] - at[2]) - screw["r"]
+    if side < SIDE:
+        add("screw_side", _fail() if side < 0.3 else _warn(), screw, f"a {name} in the edge of {here.say(piece)} has {max(side, 0):.1f} mm of wood beside it. Put it in the middle of the {p['thick']:.1f} mm",
+            f"A {name} breaks out of the side of {here.say(piece)}" if side < 0.3 else f"A {name} is close to breaking out of the side of {here.say(piece)}", round(side, 1))
+    across = np.array([-turn[1], turn[0]]) / np.hypot(turn[0], turn[1])
+    steps = np.arange(0.5, SPLITS + 0.5, 0.5)
+    for sign in (1, -1):
+        there = _inside(at[:2] + np.outer(sign * steps, across), p["outline"])
+        if not there.all():
+            near = float(steps[~there][0])
+            add("screw_split", _warn(), screw, f"a {name} goes into the edge of {here.say(piece)} {near:.0f} mm from its end, which can split it. Keep it {SPLITS:g} mm in", f"A {name} is close to the end of {here.say(piece)}, which can split it", near)
+
+
+def _covers(solid, box, screw):
+    from build123d import Cylinder, Plane, Vector
+
+    out = (screw["head"] - screw["tip"]) / np.linalg.norm(screw["head"] - screw["tip"])
+    low, high = np.minimum(screw["head"], screw["head"] + out * 5) - screw["wide"], np.maximum(screw["head"], screw["head"] + out * 5) + screw["wide"]
+    if not _near(box, low, high):
+        return False
+    over = Plane(Vector(*map(float, screw["head"] + out * 2.6)), z_dir=Vector(*map(float, out))) * Cylinder(screw["wide"], 5)
+    both = over & solid
+    return bool(both) and both.volume > SHARED
+
+
+def _met(here):
+    out, said = [], set()
+    ends = [(s["head"], s["tip"], s["r"]) for s in here.screws]
+    for n, (a, b, r) in enumerate(ends):
+        for m in range(n + 1, len(ends)):
+            c, d, q = ends[m]
+            if np.any(np.maximum(a, b) + r + q < np.minimum(c, d)) or np.any(np.maximum(c, d) + r + q < np.minimum(a, b)):
+                continue
+            gap, spot = _apart(a, b, c, d)
+            if gap < r + q - 0.05:
+                one, other = here.screws[n], here.screws[m]
+                key = tuple(sorted([one["name"], other["name"]])), tuple(sorted({here.names[p] for s in (one, other) for p in s.get("through", ())}))
+                if key not in said:
+                    said.add(key)
+                    where = " and ".join(key[1][:3]) or "the wood"
+                    out.append(_say("screws_meet", _fail(), f"a {one['name']} and a {other['name']} run into each other inside {where}. Move one by {r + q - gap + 2:.0f} mm", f"Two screws run into each other inside {where}", spot, round(gap, 1)))
+    return out
+
+
+def _apart(a, b, c, d):
+    """How close two lines from end to end come, and where."""
+    u, v, w = b - a, d - c, a - c
+    uu, uv, vv, uw, vw = u @ u, u @ v, v @ v, u @ w, v @ w
+    det = uu * vv - uv * uv
+    s = np.clip((uv * vw - vv * uw) / det, 0, 1) if det > 1e-9 else 0.0
+    t = np.clip((uv * s + vw) / vv, 0, 1)
+    s = np.clip((uv * t - uw) / uu, 0, 1)
+    p, q = a + u * s, c + v * t
+    return float(np.linalg.norm(p - q)), (p + q) / 2
+
+
+def _holes(here):
+    """Holes that aren't for a screw nurb sees, too near an edge."""
+    out, said = [], set()
+    for piece, p in here.flat.items():
+        for hole in p["holes"]:
+            left = _edge_gap(np.array(hole["at"]), p["outline"]) - hole["d"] / 2
+            spot = _to(p["at"], np.array([*hole["at"], p["thick"] / 2]))
+            if left < AROUND and here.names[piece] not in said and not any(_on(s, spot) for s in here.screws):
+                said.add(here.names[piece])
+                out.append(_say("hole_edge", _warn(), f"a {hole['d']:.1f} mm hole is {max(left, 0):.1f} mm from the edge of {here.say(piece)}, which will break out. Keep {AROUND:g} mm of wood beside it",
+                                f"A hole is too close to the edge of {here.say(piece)}", spot, round(left, 1)))
+    return out
+
+
+def _on(screw, spot):
+    way = screw["tip"] - screw["head"]
+    t = np.clip((spot - screw["head"]) @ way / (way @ way), 0, 1)
+    return np.linalg.norm(screw["head"] + way * t - spot) < 1.5
+
+
+def facing(a, b, within=ROOM):
+    """[(way from a to b, gap)] for the flat sides of two pieces that look at each other this close, over some area."""
+    from build123d import GeomType
+
+    out = []
+    for f in a.faces():
+        if f.geom_type != GeomType.PLANE:
+            continue
+        n, c = f.normal_at(f.center()), f.center()
+        way = np.array(tuple(n))
+        side = np.cross(way, (1, 0, 0) if abs(way[0]) < 0.9 else (0, 1, 0))
+        side /= np.linalg.norm(side)
+        frame = np.stack([side, np.cross(way, side)])
+        mine = np.array([tuple(v) for v in f.vertices()])
+        for g in b.faces():
+            if g.geom_type != GeomType.PLANE or n.dot(g.normal_at(g.center())) > -0.99999:
+                continue
+            gap = (g.center() - c).dot(n)
+            if not -MEET < gap <= within:
+                continue
+            its = np.array([tuple(v) for v in g.vertices()])
+            if not len(mine) or not len(its):
+                continue
+            p, q = mine @ frame.T, its @ frame.T
+            if (np.minimum(p.max(axis=0), q.max(axis=0)) - np.maximum(p.min(axis=0), q.min(axis=0)) > 0.5).all():
+                out.append((way, float(gap)))
+    return out
+
+
+def _meeting(here):
+    """Do the pieces a screw holds touch, is a panel left standing by itself, and what room is there beside it?"""
+    out, said = [], set()
+    ids = list(here.flat)
+    here.meets = []
+    touching = {p: set() for p in here.cut}
+    gaps = {}
+    for n, a in enumerate(ids):
+        for b in ids[n + 1 :]:
+            one, other = here.boxes[a], here.boxes[b]
+            if any(max(lo, lj) - min(hi, hj) > ROOM for lo, hi, lj, hj in zip(tuple(one.min), tuple(one.max), tuple(other.min), tuple(other.max))):
+                continue
+            rows = facing(here.solids[a], here.solids[b])
+            here.meets += [{"a": a, "b": b, "way": [round(float(v), 6) for v in way], "gap": round(max(gap, 0.0), 4)} for way, gap in rows]
+            gap = min((g for _, g in rows), default=None)
+            if gap is None or gap > MEET:
+                gap = here.solids[a].distance_to(here.solids[b])
+            gaps[a, b] = gaps[b, a] = gap
+            if gap <= MEET:
+                touching[a].add(b)
+                touching[b].add(a)
+    for screw, through in here.joins:
+        for (a, *_), (b, *_) in zip(through, through[1:]):
+            gap = gaps.get((a, b))
+            if gap is None:
+                gap = here.solids[a].distance_to(here.solids[b])
+            key = frozenset((here.names[a], here.names[b]))
+            if gap > MEET and key not in said:
+                said.add(key)
+                out.append(_say("panels_meet", _fail(), f"a {screw['name']} joins {here.say(a)} and {here.say(b)}, and they are {gap:.2f} mm apart. Make them touch", f"{here.say(a)} and {here.say(b)} don't meet where a screw joins them", screw["head"], round(gap, 2)))
+            for piece in (a, b):
+                touching.setdefault(piece, set()).add(b if piece == a else a)
+    for (a, b), gap in gaps.items():
+        key = frozenset((here.names[a], here.names[b]))
+        if a < b and MEET < gap < NEARLY and key not in said:
+            said.add(key)
+            out.append(_say("panels_meet", _warn(), f"{here.say(a)} and {here.say(b)} are {gap:.2f} mm apart. If they should touch, a size is wrong. If one slides past the other, leave it", f"{here.say(a)} and {here.say(b)} almost touch, with {gap:.1f} mm between them", value=round(gap, 2)))
+    for piece, others in touching.items():
+        if piece in here.flat and not others and len(here.solids) > 1:
+            solid, box = here.solids[piece], here.boxes[piece]
+            low, high = np.array(tuple(box.min)) - 1, np.array(tuple(box.max)) + 1
+            if not any(q != piece and _near(here.boxes[q], low, high) and solid.distance_to(here.solids[q]) <= 1.0 for q in here.solids):
+                out.append(_say("panels_meet", _warn(), f"{here.say(piece)} touches nothing, so nothing holds it", f"{here.say(piece)} touches nothing, so nothing holds it"))
+    return out
+
+
+def _tipping(here):
+    """How far it leans before it goes over, for what is on wheels or taller than it is deep."""
+    from scipy.spatial import ConvexHull, QhullError
+
+    from . import builder
+
+    names = " ".join(m.name.lower() for m in here.made.values() if m)
+    wheels = bool(re.search(r"\b(caster|castor|wheel)s?\b", names))
+    if re.search(r"\b(wall (screw|anchor|bracket|strap)|french cleat|anti-tip|z-clip)s?\b", names):
+        return []
+    points, weight, middle = {}, 0.0, np.zeros(3)
+    for piece, solid in here.solids.items():
+        points[piece] = np.asarray(builder.to_mesh(solid, 0.5).vertices, dtype=float)
+        mark = here.made[piece]
+        mass = solid.volume * WEIGHS[mark.how if mark else None] / 1e6
+        weight += mass
+        middle += mass * np.array(tuple(solid.center()))
+    every = np.concatenate(list(points.values()))
+    low, high = every.min(axis=0), every.max(axis=0)
+    size = high - low
+    if not weight or not (wheels or size[2] > min(size[:2])):
+        return []
+    middle /= weight
+    feet = []
+    for piece, mine in points.items():
+        on = mine[mine[:, 2] < low[2] + 3]
+        if not len(on):
+            continue
+        mark = here.made[piece]
+        if mark and re.search(r"\b(caster|castor)s?\b", mark.name, re.I) and not re.search(r"\b(rigid|fixed)\b", mark.name, re.I):
+            # A swivel wheel turns in under it as it rolls, so it is taken there.
+            stem = mine[mine[:, 2] > mine[:, 2].max() - 3][:, :2].mean(axis=0)
+            swing = np.linalg.norm(on[:, :2].mean(axis=0) - stem)
+            toward = middle[:2] - stem
+            feet.append(stem + toward / max(np.linalg.norm(toward), 1e-9) * swing)
+        else:
+            feet += list(on[:, :2])
+    feet = np.array(feet)
+    try:
+        hull = feet[ConvexHull(feet).vertices]
+    except (QhullError, ValueError):
+        return []
+    # The body it loads: what stands above its bottom third, not the base it stands on.
+    upper = every[every[:, 2] > low[2] + size[2] / 3]
+    worst = None
+    for a, b in zip(hull, np.roll(hull, -1, axis=0)):
+        out = np.array([b[1] - a[1], a[0] - b[0]]) / max(np.linalg.norm(b - a), 1e-9)
+        if np.linalg.norm(b - a) < 20:
+            continue
+        reach = upper[:, :2] @ out
+        load = reach.max() - np.ptp(reach) / 8
+        lean = (a @ out - (middle[:2] @ out + LOAD * load) / (1 + LOAD), (middle[2] - low[2] + LOAD * size[2] / 2) / (1 + LOAD))
+        empty = math.degrees(math.atan2(a @ out - middle[:2] @ out, middle[2] - low[2]))
+        angle = math.degrees(math.atan2(*lean))
+        if worst is None or angle < worst[0]:
+            worst = angle, empty, out
+    if worst is None or min(worst[:2]) > TIPS:
+        return []
+    angle, empty, out = worst
+    load = LOAD * weight
+    when = f"at a {max(angle, 0):.0f}° lean" if angle > 0.5 else "standing still"
+    fix = "Make the base deeper or move the wheels out" if wheels else "Fix it to the wall or make it deeper"
+    return [_say("tipping", _warn(),
+                 f"nurb's own estimate: it tips {when} with a guessed {load:.0f} kg standing against that side, and at {max(empty, 0):.0f}° empty (about {weight:.0f} kg). It goes over toward ({out[0]:.1f}, {out[1]:.1f}). {fix}. Tell the person",
+                 f"It could tip over. nurb's estimate is that it goes {when} with {load:.0f} kg standing against one side, which is a guess at the load. {fix}", value=round(angle, 1))]
+
+
+def for_serve(shape):
+    """What `sheets.py` needs that the panels don't say by themselves: which face which, and what each screw goes through."""
+    here = shop(shape)
+    if here is None or not hasattr(here, "meets"):
+        return None
+    return {
+        "meets": here.meets,
+        "screws": [{"name": s["name"], "piece": s["piece"], "r": round(s["r"], 3), "through": [p for p, *_ in rows]} for s, rows in here.joins],
+    }

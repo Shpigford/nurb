@@ -69,6 +69,19 @@ LABELS = {
     # with less than the moving gap to spare.
     "motion": "jams or rubs",
     "how_made": "how it is made",
+    "panel_flat": "can't be cut",
+    "panel_overlap": "panels overlap",
+    "panels_meet": "panels don't meet",
+    "screw_hold": "screw misses",
+    "screw_through": "screw comes out",
+    "screw_bite": "screw too short",
+    "screw_side": "screw breaks out",
+    "screw_split": "wood may split",
+    "screw_hidden": "screw covered",
+    "screw_size": "wrong screw size",
+    "screws_meet": "screws collide",
+    "hole_edge": "hole near an edge",
+    "tipping": "may tip over",
     "screw_fit": "screw length",
     "insert_wall": "insert wall",
     "nut_slot": "nut access",
@@ -170,10 +183,12 @@ RULES = {}
 # Judged across several solids rather than per part, so they are not in RULES: how an
 # assembly moves, how a print-in-place set holds apart, what the material makes of a
 # living hinge, the screws and inserts `fasten` placed, metal beside an NFC tag, plastic near a bulb, the zip-tie slots, a mounted board, keyholes and strips, how an O-ring groove prints, the snaps, the springs, how pegboard hooks print, bearing pockets, and a vase part's outline. Each still has a label.
+WOOD = ("panel_flat", "panel_overlap", "panels_meet", "screw_hold", "screw_through", "screw_bite", "screw_side", "screw_split", "screw_hidden", "screw_size", "screws_meet", "hole_edge", "tipping")
 ACROSS = (
     "opening",  # A pocket and the real sizes that pass through it.
     "motion",
     "how_made",  # A piece of a mixed assembly nobody will print, cut or buy.
+    *WOOD,
     "in_place",
     "living_hinge",
     "screw_fit",
@@ -246,7 +261,8 @@ def _run(shape, ctx=None, only=None, stop=None, *, triangles=None):
     from . import meshpart
 
     if (rules := beyond_print(shape)) is not None:
-        return [f for name in rules if not only or name in only for f in RULES[name](shape, ctx or Context())]
+        found = [f for name in rules if not only or name in only for f in RULES[name](shape, ctx or Context())]
+        return found + _wood(shape, only)
     if isinstance(shape, meshpart.Mesh):
         solid = None
         if getattr(shape, "_nurb_hardware", None) is not None:
@@ -276,6 +292,7 @@ def _run(shape, ctx=None, only=None, stop=None, *, triangles=None):
         found.extend(_pieces_print(scene, only))
         if not only or "how_made" in only:
             found.extend(making.findings(shape))
+        found.extend(_wood(shape, only))
         # Sorted like every other part's findings: a jam reads before a pass that rubs.
         return sorted(found, key=lambda f: (f.severity != FAIL, f.rule))
     ctx = ctx or Context()
@@ -379,6 +396,13 @@ def _run(shape, ctx=None, only=None, stop=None, *, triangles=None):
         placed = placed_hardware(shape)
         found = [f for f in found if f.rule != "bed_bevel" or not at_insert_mouth(f.where, placed)]
     return sorted(found, key=lambda f: (f.severity != FAIL, f.rule))
+
+
+def _wood(shape, only):
+    """What is wrong for a saw and a drill, in a design with a piece cut from sheet."""
+    from . import wood
+
+    return [f for f in wood.findings(shape) if not only or f.rule in only] if not only or set(only) & set(WOOD) else []
 
 
 # What an assembly repeats about each part it prints: whether that part needs support
