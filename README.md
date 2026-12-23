@@ -96,11 +96,11 @@ A clean result means no problem was found. `min_wall` checks sample points, so i
 | **[Windows](https://nurb.app/windows)** (beta) | 64-bit Windows 10 or 11 | Updates itself |
 | **[Linux](https://nurb.app/linux)** (beta) | 64-bit Ubuntu 22.04 or newer, or a system like it | The AppImage updates itself. Install each new [.deb](https://github.com/Shpigford/nurb/releases/latest/download/nurb-linux-amd64.deb) by hand |
 | **[iPhone and iPad](https://nurb.app/ios)** | iOS 18, and nurb on a computer | App Store |
-| **[Android](android/README.md)** | Android 9, and nurb on a computer | Build it from this repository |
+| **[Android](android/README.md)** | Android 9, and nurb on a computer | No public download yet. You can build it from this repository |
 
 **If Windows says it protected your PC,** click **More info**, check that the publisher is Josh Pigford, then **Run anyway**.
 
-**The phone apps** ask for parts, show them in 3D and send them to the slicer on your computer. The computer does the designing. Connect one in **Settings > Phones**.
+**The phone apps** ask for parts, show them in 3D and send them to the slicer on your computer. The computer does the designing. Connect one in **Settings > Devices**.
 
 **Your parts stay on your computer,** and there's no nurb account. The AI you talk to runs in the cloud, so designing a part needs an internet connection.
 
