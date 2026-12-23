@@ -24,7 +24,7 @@ import time
 import traceback
 from dataclasses import replace
 
-from . import builder, checks, db, edit, failures, fit_tests, hand, materialize, orient, pieces, probe, progress, raster, registry, reports, requirements, sandbox
+from . import answers, builder, checks, db, edit, failures, fit_tests, hand, materialize, orient, pieces, probe, progress, raster, registry, reports, requirements, sandbox
 from .polish import stats as polish_stats
 
 BUILD_TIMEOUT_SECONDS = 240
@@ -1254,7 +1254,8 @@ def _worker_main(connection, walls=None):
     their process-only isolation through the serve's health response.
     """
     global _say_early, _unwanted
-    _say_early = lambda shape: connection.send({"early": shape})  # noqa: E731
+    reply = lambda value: connection.send_bytes(answers.write(value))  # noqa: E731
+    _say_early = lambda shape: reply({"early": shape})  # noqa: E731
     called_off = None
 
     def _unwanted():
@@ -1266,7 +1267,7 @@ def _worker_main(connection, walls=None):
     from . import built_parts, measurements
     from .assembly import _built
 
-    progress.listener = lambda what: connection.send({"progress": what})
+    progress.listener = lambda what: reply({"progress": what})
     refused = None
     reports.held = []
     measurements.watch_files(
@@ -1322,7 +1323,7 @@ def _worker_main(connection, walls=None):
             # A copy: a cached result would otherwise carry these into every later hit.
             result, reports.held = {**result, "reports": reports.held}, []
         try:
-            connection.send(result)
+            reply(result)
         except (BrokenPipeError, EOFError, OSError):
             return
         built_parts.keep(_built)
@@ -1405,7 +1406,7 @@ class _EngineWorker:
                         f"build exceeded the {timeout:g} second deadline; simplify the part and try again",
                         timed_out=True,
                     )
-                result = self.connection.recv()
+                result = answers.read(self.connection.recv_bytes())
                 if isinstance(result, dict) and "progress" in result:
                     if on_progress:
                         on_progress(result["progress"])
@@ -1417,6 +1418,9 @@ class _EngineWorker:
             for line in result.pop("reports", []) if isinstance(result, dict) else []:
                 reports.say(line)
             return result
+        except answers.Garbled as exc:
+            self._stop()
+            return _empty_result(str(exc))
         except (BrokenPipeError, EOFError, OSError):
             process = self.process
             self._stop()
