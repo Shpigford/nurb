@@ -1569,6 +1569,12 @@ def _routes(conn, lock, server, token, pid, lent=None):
                     raise _Refused(404, "this part is no longer in this project")
                 else:
                     part = owner["name"]
+            if role == "assistant" and project and project["folder"] and part is None and not chat_id:
+                # The part grew into a project during this turn, and its chat became the part's.
+                # The rest of the answer belongs under the question, not on the new Overview.
+                asked = db.asked(conn, project_id)
+                if asked and asked["part"] and not asked["scoped"]:
+                    part = asked["part"]
             if part is not None and conn.execute(
                 "SELECT 1 FROM parts WHERE project_id = ? AND name = ? AND kind = 'part'",
                 (project_id, part),

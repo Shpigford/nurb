@@ -206,6 +206,8 @@ A click on an outside edge or a flat face offers one thing to do by hand, beside
 
 The agent speaks as nurb. Its messages, and every line about its work, say "nurb" (`SPEAKER` in `packages/workbench/src/notes.ts`), whichever model runs. The model's own name stays where it matters: picking and starting it, signing in, plan limits and errors of that service, approvals, the design study and where data goes. Who wrote a reply is on hover over the name and in a right-click on the message. So a sentence must never use "nurb" for the app and the speaker at once.
 
+The last thing the agent says in a turn is its reply. What it says on the way is a note: small while it works, then folded into one line. `tell` in `notes.ts` decides that from the order of a turn's rows and from the tool call that wrote a line. An earlier message that is long, laid out or asks something stays open too. The agents are told the same in `IN_CHAT` (`acp.rs`), so a warning or a question belongs in the last message.
+
 What a person does on the part is a chat message with the role `event`. Nobody signs it, and the agent hears of it with the next message.
 
 Every part has a Print view beside its design (`PrintView.tsx`), and what it takes to make the part is there and nowhere else: the bed, copies, the printer and what a slicer says it costs, what else to have ready and the file. It stays quiet: a new print setting goes behind the printer's one row. A number nurb worked out itself is called rough, and one from a slicer names the slicer. Which side goes on the bed is `up` in the part's card, the direction the checks already judge along, and `orient.laid` turns the part to it in every print file. The design never turns, and STEP keeps it as drawn.

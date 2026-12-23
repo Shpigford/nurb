@@ -1,3 +1,4 @@
+import { useMemo } from "react"
 import Markdown, { type Components } from "react-markdown"
 import remarkGfm from "remark-gfm"
 import clsx from "clsx"
@@ -46,8 +47,9 @@ const COMPONENTS: Components = {
 const REMARK_PLUGINS = [remarkGfm]
 
 export default function AssistantMarkdown({ content, streaming = false }: { content: string; streaming?: boolean }) {
-  return (
-    <div className={clsx(streaming && "md-streaming")}>
+  // A long chat renders again with every word that streams in, and reading the markdown of all of it is most of that.
+  const read = useMemo(
+    () => (
       <Markdown
         skipHtml
         remarkPlugins={REMARK_PLUGINS}
@@ -56,6 +58,8 @@ export default function AssistantMarkdown({ content, streaming = false }: { cont
       >
         {content}
       </Markdown>
-    </div>
+    ),
+    [content]
   )
+  return <div className={clsx(streaming && "md-streaming")}>{read}</div>
 }

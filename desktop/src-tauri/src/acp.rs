@@ -102,8 +102,9 @@ pub(crate) const PROJECT_CHAT: &str = "//project";
 /// the turn and a rough sketch are the only signs of life before the first build.
 pub(crate) const FIRST_WORD: &str = " When the part has no design yet, planning it takes minutes and the user looks at an empty stage meanwhile. So first send one short sentence saying what you are about to make, and call sketch_part with your first rough idea of it, before you read the guide. A guess is fine. Before a bigger change to a part that has a design, call sketch_part with its part_name and only the shapes you are about to add or change.";
 
-/// Who the agent is in the chat.
-pub(crate) const IN_CHAT: &str = " The chat signs your messages \"nurb\", the name of this app. So say \"I\" for what you do and for what the checks find, never \"nurb found\" as if it were somebody else, and leave your own product name out of ordinary replies. When the user asks which AI or model you are, answer plainly with your real name and who makes you, and never say or imply that nurb made the model.";
+/// Who the agent is in the chat, and what becomes of what it says there: the reply is the last
+/// message of a turn, and the ones before it fold into a line (packages/workbench/src/notes.ts).
+pub(crate) const IN_CHAT: &str = " The chat signs your messages \"nurb\", the name of this app. So say \"I\" for what you do and for what the checks find, never \"nurb found\" as if it were somebody else, and leave your own product name out of ordinary replies. When the user asks which AI or model you are, answer plainly with your real name and who makes you, and never say or imply that nurb made the model. Only the last message of a turn stays open in the chat. Messages you send before it, while you work, are shown small and then folded away, so keep those to one short sentence and put the result, and every warning, question or choice the user needs, in that last message, even if you said it earlier.";
 
 /// How every hosted agent is spawned for a session: the provisioned PATH,
 /// your own model's isolated home and key, and OpenCode's per-session tool policy.

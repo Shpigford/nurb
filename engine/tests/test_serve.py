@@ -1679,6 +1679,28 @@ def test_a_reply_says_which_model_wrote_it_and_a_line_of_nurbs_own_says_that(hom
         assert (reply["agent"], reply["model"], "by_app" in reply) == ("codex", "6.3 Astra", False)
 
 
+def test_a_reply_stays_with_its_question_when_the_part_grows_into_a_project(home):
+    from nurb import db
+
+    conn = db.connect()
+    project_id = db.create_project(conn, "birdhouse")
+    with serving(home, free_port()) as url:
+        route = f"{url}/api/projects/{project_id}/messages"
+
+        def say(role, content):
+            return json.loads(post(route, {"role": role, "content": content, "agent": "codex", "chat_id": None})[2])
+
+        say("user", "a birdhouse")
+        db.create_part(conn, project_id, "roof", "x = 1")
+        asked = db.asked(conn, project_id)
+        assert db.get_project(conn, project_id)["folder"] and asked["part"]
+        assert say("assistant", "It's ready.")["part"] == asked["part"]
+        # The Overview's own conversation is still the Overview's.
+        assert say("user", "make them all thicker")["project_chat"]
+        assert say("assistant", "Done.")["project_chat"]
+    conn.close()
+
+
 def test_a_project_asked_for_twice_is_made_once(home):
     """A phone names the part it starts, and resends when the answer was lost."""
     with serving(home, free_port()) as url:
