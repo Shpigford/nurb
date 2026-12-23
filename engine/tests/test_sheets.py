@@ -317,6 +317,22 @@ def test_what_is_wrong_with_the_wood_is_found(change, rule, severity, tmp_path_f
             plan_of(found)
 
 
+def test_a_panel_that_only_stands_there_is_named(tmp_path_factory):
+    found = build("two", tmp_path_factory, two(x=0, z=18, more="", extra=""))
+    assert rules(found)["panel_loose"] == "warn" and plan_of(found)
+    assert "panel_loose" not in rules(build("bookcase", tmp_path_factory))  # its shelves are in grooves
+
+
+def test_a_screw_without_a_head_is_named(tmp_path_factory):
+    bare = 'pin = Pos(9, 100, 25.4) * Cylinder(2.1, 50.8); job.panels["Base"][0] -= pin; job.panels["Side"][0] -= pin; job.metal.append(made(pin, "bought", "#8 × 2 in flat head wood screw"))'
+    assert rules(build("two", tmp_path_factory, two(x=0, z=18, more=bare, extra="")))["screw_size"] == "warn"
+
+
+def test_the_page_says_which_edge_is_up(tmp_path_factory):
+    page = cutlist.read(cutlist.pdf(plan_of(build("bookcase", tmp_path_factory)), "Test"))
+    assert "This edge is up" in page["drawings"]["B"]["text"]
+
+
 def test_a_screw_that_comes_out_the_far_side_is_found(tmp_path_factory):
     found = build("two", tmp_path_factory, two(x=0, z=18, more='job.panel("Lid", box(0, 0, 218, 400, 300, 18)); job.fix(Pos(200, 100, 236) * DOWN, "Lid"); job.panel("Cleat", box(180, 0, 200, 60, 300, 18)); job.fix(Pos(200, 200, 236) * DOWN, "Lid", "Cleat")', extra=""))
     assert rules(found)["screw_through"] == "fail"

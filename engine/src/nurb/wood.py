@@ -336,6 +336,8 @@ def _named(screw, length, add):
         # A round or hex head stands on top of the length in the name.
         if not said - 1.0 < length < said + max(1.0, 2.2 * screw["r"]):
             add("screw_size", _fail(), screw, f"a {name} is drawn {length:.1f} mm long, and its name says {said:.1f} mm. Draw the screw the person will buy", f"A {name} is drawn {length:.0f} mm long, not {said:.0f} mm")
+    if WOOD_SCREW.search(name) and screw["wide"] < 1.25 * screw["r"]:
+        add("screw_size", _warn(), screw, f"a {name} is drawn without its head, so the panel has no room for it. Draw the head, and cut a countersink with it", f"A {name} is drawn without its head, so the cut list has no countersink for it")
     gauge = re.search(r"#\s*(\d+)\b", name)
     if gauge and int(gauge[1]) in GAUGE and abs(2 * screw["r"] / GAUGE[int(gauge[1])] - 1) > 0.3:
         add("screw_size", _warn(), screw, f"a {name} is drawn {2 * screw['r']:.1f} mm thick, and a #{gauge[1]} screw is {GAUGE[int(gauge[1])]:.1f} mm", None)
@@ -504,6 +506,7 @@ def _meeting(here):
         (a, b), gap = min(close.items(), key=lambda row: row[1])
         more = f", and {len(close) - 1} more pairs like it" if len(close) > 1 else ""
         out.append(_say("panels_meet", _warn(), f"{a} and {b} are {gap:.2f} mm apart{more}. If they should touch, a size is wrong. If one slides past the other, leave it", f"{a} and {b} almost touch, with {gap:.1f} mm between them{more}", value=round(gap, 2)))
+    out += _loose(here, touching)
     for piece, others in touching.items():
         if piece in here.flat and not others and len(here.solids) > 1:
             solid, box = here.solids[piece], here.boxes[piece]
@@ -511,6 +514,32 @@ def _meeting(here):
             if not any(q != piece and _near(here.boxes[q], low, high) and solid.distance_to(here.solids[q]) <= 1.0 for q in here.solids):
                 out.append(_say("panels_meet", _warn(), f"{here.say(piece)} touches nothing, so nothing holds it", f"{here.say(piece)} touches nothing, so nothing holds it"))
     return out
+
+
+def _loose(here, touching):
+    """Panels that only stand against others, with no screw, no groove and nothing bought to hold them."""
+    held = {piece for s in here.screws for piece in s.get("through", ())}
+    sides = {}
+    for row in here.meets:
+        if row["gap"] <= MEET:
+            sides.setdefault((row["a"], row["b"]), []).append(np.array(row["way"]))
+    for pair, ways in sides.items():
+        # Met from more than one side, it sits in a groove or on a ledge cut for it.
+        if any(a @ b < 0.99 for n, a in enumerate(ways) for b in ways[n + 1 :]):
+            held |= set(pair)
+    names = []
+    for piece, others in touching.items():
+        if piece not in here.flat or piece in held or not others:
+            continue
+        box = here.boxes[piece]
+        if any(m and m.how != "sheet" and q not in here.held and _boxes_near(here.boxes[q], box, 1.0) and here.solids[q].distance_to(here.solids[piece]) < 1.0 for q, m in here.made.items()):
+            continue
+        names.append(here.say(piece))
+    if not names:
+        return []
+    names = list(dict.fromkeys(names))
+    said = ", ".join(names[:4]) + (f" and {len(names) - 4} more" if len(names) > 4 else "")
+    return [_say("panel_loose", _warn(), f"nothing holds {said}: no screw, no groove. Add screws, or a groove if they have the tool for it. If it is only glued or stays loose, tell the person", f"No screw or groove holds {said}")]
 
 
 def _tipping(here):

@@ -1,5 +1,5 @@
 functions: made
-rules: how_made, panel_flat, panel_overlap, panels_meet, screw_hold, screw_through, screw_bite, screw_side, screw_split, screw_hidden, screw_size, screws_meet, hole_edge, tipping
+rules: how_made, panel_flat, panel_overlap, panels_meet, panel_loose, screw_hold, screw_through, screw_bite, screw_side, screw_split, screw_hidden, screw_size, screws_meet, hole_edge, tipping
 covers: pieces that are not printed: cut from plywood or another sheet, bought in a shop, or ordered from a cutting service
 
 ## Pieces that are not printed

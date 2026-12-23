@@ -50,7 +50,7 @@ class _Paper:
         data = (text + "\0").encode("utf-16-le")
         raw.FPDFText_SetText(obj, ctypes.cast(ctypes.create_string_buffer(data, len(data)), raw.FPDF_WIDESTRING))
         raw.FPDFPageObj_SetFillColor(obj, ink, ink, ink, 255)
-        if turn:
+        if turn:  # reads from the bottom up
             raw.FPDFPageObj_Transform(obj, 0, 1, -1, 0, x, self.size[1] - y + shift)
         else:
             raw.FPDFPageObj_Transform(obj, 1, 0, 0, 1, x + shift, self.size[1] - y)
@@ -206,6 +206,7 @@ def marked(p):
 
 def _front(p):
     """The panel seen from the side most of the work is on, with the corner to measure from at the bottom left."""
+    p = {**p, "up": _up(p)}
     votes = [h["face"] for h in p["holes"] if not h.get("pilot")] + [g["face"] for g in p["grooves"]]
     seen = p if votes.count("back") <= votes.count("front") else _over(p)
     # Turned half round it is the same panel. The way with its marks nearest the corner is the one to print,
@@ -213,12 +214,21 @@ def _front(p):
     return min((seen, _round(seen)), key=lambda q: [[round(v, 1) for v in at] for at in sorted([h["at"] for h in q["holes"] if not h.get("pilot")] + [c[:2] for c in q["outline"]] + [c[:2] for g in q["grooves"] for c in g["loop"]])])
 
 
+def _up(p):
+    """Which of its own edges looks up when it is in place, as [along, up], or None when it lies flat or its copies differ."""
+    ways = []
+    for at in p.get("_at", ()):
+        u, v = at[2][0], at[2][1]
+        ways.append([round(u), 0] if abs(u) > 0.9 else [0, round(v)] if abs(v) > 0.9 else None)
+    return ways[0] if ways and all(way == ways[0] for way in ways) else None
+
+
 def _round(p):
     """The panel turned half round, still seen from the same side."""
     length, width = p["size"]
     turn = lambda c: [length - c[0], width - c[1], *([length - c[2], width - c[3], c[4], c[5]] if len(c) > 2 else [])]  # noqa: E731
     return {
-        **p, "outline": [turn(c) for c in p["outline"]], "openings": [[turn(c) for c in o] for o in p["openings"]], "holes": [{**h, "at": turn(h["at"])} for h in p["holes"]],
+        **p, "up": p["up"] and [-p["up"][0], -p["up"][1]], "outline": [turn(c) for c in p["outline"]], "openings": [[turn(c) for c in o] for o in p["openings"]], "holes": [{**h, "at": turn(h["at"])} for h in p["holes"]],
         "grooves": [{**g, "loop": [turn(c) for c in g["loop"]]} for g in p["grooves"]], "slants": [{**s, "line": [turn(c) for c in s["line"]]} for s in p["slants"]],
     }
 
@@ -238,7 +248,7 @@ def _over(p):
         return out
 
     return {
-        **p, "outline": ring(p["outline"]), "openings": [ring(o) for o in p["openings"]],
+        **p, "up": p["up"] and [-p["up"][0], p["up"][1]], "outline": ring(p["outline"]), "openings": [ring(o) for o in p["openings"]],
         "holes": [{**h, "at": over(h["at"]), "face": swap.get(h["face"], h["face"])} for h in p["holes"]],
         "grooves": [{**g, "loop": ring(g["loop"]), "face": swap[g["face"]]} for g in p["grooves"]],
         "slants": [{**s, "line": [over(c) for c in s["line"]], "long": swap[s["long"]]} for s in p["slants"]],
@@ -252,9 +262,13 @@ def bit(mm, unit):
     return sheets.said(math.ceil((mm - 0.05) / (sheets.INCH / 64)) * sheets.INCH / 64, "in", sheets.INCH / 64)
 
 
-def _small(mm, unit):
-    """A depth or a width too small for the plan's own rounding: to 1/32 in or half a mm."""
-    return sheets.said(mm, "in", sheets.INCH / 32) if unit == "in" else f"{round(mm * 2) / 2:g}"
+def _small(mm, unit, up=False):
+    """A depth or a width too small for the plan's own rounding: to 1/32 in or half a mm. A countersink goes
+    `up`, because a head that sits proud is worse than one a hair too deep."""
+    step = sheets.INCH / 32 if unit == "in" else 0.5
+    if up:
+        mm = math.ceil((mm - 0.02) / step) * step
+    return sheets.said(mm, "in", step) if unit == "in" else f"{round(mm * 2) / 2:g}"
 
 
 def points(plan, p):
@@ -283,7 +297,7 @@ def points(plan, p):
         sink = max((max(s[1:3]) for s in h["steps"] if s[0] == "sink"), default=None)
         bore = max(((s[1], s[3] - s[2]) for s in h["steps"] if s[0] == "bore"), default=None)
         deep = None if h["through"] else high - low
-        kinds.setdefault((bit(h["d"], unit), sink and _small(sink, unit), bore and (bit(bore[0], unit), _small(bore[1], unit)), deep and said(deep), h["face"] if h["face"] != "either" else "front"), []).append(h["at"])
+        kinds.setdefault((bit(h["d"], unit), sink and _small(sink, unit, up=True), bore and (bit(bore[0], unit), _small(bore[1], unit)), deep and said(deep), h["face"] if h["face"] != "either" else "front"), []).append(h["at"])
     for (size, sink, bore, deep, face), places in kinds.items():
         does.append(f"Drill {add(places)}: {size} {unit}, " + (f"{deep} {unit} deep" if deep else "right through") + (f", with a countersink {sink} {unit} wide" if sink else "") + (f", then {bore[0]} {unit} wide and only {bore[1]} {unit} deep for the head" if bore else "") + (", from the other side" if face == "back" else "") + ".")
     for loop in q["openings"]:
@@ -532,7 +546,7 @@ def _panel_page(ink, plan, p, title, page, of):
     room = wide - 2 * MARGIN - columns * each - (24 if columns else 0)
     length, width = q["size"]
     scale = min((room - 14) / length, (deep - 24) / width)
-    x0, base = MARGIN + 12, y + 12 + width * scale
+    x0, base = MARGIN + 12, y + 14 + width * scale
     at = lambda c: (x0 + c[0] * scale, base - c[1] * scale)  # noqa: E731
     from .panels import corners
 
@@ -551,6 +565,14 @@ def _panel_page(ink, plan, p, title, page, of):
     for h in q["holes"]:
         if not h.get("pilot"):
             ink.circle(*at(h["at"]), max(1.6, h["d"] / 2 * scale), line=0.8)
+    if q["up"]:
+        # Two sides that mirror each other are easy to fit upside down.
+        along, up = q["up"]
+        words_ = "This edge is up"
+        if up:
+            ink.text(x0 + length * scale / 2, base - width * scale - 4 if up > 0 else base + 11, words_, 8, True, align="middle")
+        else:
+            ink.text(x0 + length * scale + 9 if along > 0 else x0 - 4, base - width * scale / 2, words_, 8, True, align="middle", turn=True)
     ink.text(x0 - 4, base + 9, "0", 10, True, align="right")
     taken, marks = [], [at((u, v)) for _, u, v in rows]
     for n, u, v in rows:
