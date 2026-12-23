@@ -76,6 +76,8 @@ import {
   deleteVariant,
   deleteView,
   assembles,
+  makingOf,
+  unprinted,
   exportInstructions,
   exportPart,
   fetchFonts,
@@ -126,6 +128,7 @@ import { verdictOf } from "./verdict"
 import { useParamBuild } from "./useParamBuild"
 import type { CopiesPrinter } from "./Copies"
 import AssembleView from "./AssembleView"
+import MakeView from "./Making"
 import PrintView from "./PrintView"
 
 // The boards "Hang on a board" offers, and what the chat is asked once the face is picked.
@@ -540,7 +543,7 @@ export default function PartView({
     setOpen("assemble")
   }
   const stopShowing = useRef(() => {})
-  const canCopy = (p: Part) => !p.archived && !isFitTest(p.name) && !!p.build?.glb_url
+  const canCopy = (p: Part) => !p.archived && !unprinted(p) && !isFitTest(p.name) && !!p.build?.glb_url
 
   // An earlier revision on stage in place of the current one. It is read-only: the
   // sliders, labels, exports and slicing all act on the part as it is now.
@@ -889,6 +892,9 @@ export default function PartView({
   const canPrint = !!part && !viewing && !noDesign && !!build?.glb_url
   const onPrint = open === "print" && canPrint
   const canAssemble = canPrint && assembles(part)
+  const making = makingOf(part)
+  // The whole project's, so the header says one thing from piece to piece.
+  const mixed = !!making || activeParts.some((p) => makingOf(p))
   const onAssemble = open === "assemble" && canAssemble
   // The design is off the stage, with its tools and its keys.
   const away = onPrint || onAssemble
@@ -1342,6 +1348,7 @@ export default function PartView({
     const at = problems.findIndex((p) => p.where)
     const run = {
       print_file: canPrint ? () => openPrint() : undefined,
+      make: canPrint ? () => openPrint() : undefined,
       copies: canCopy(part) ? () => openPrint(part.id) : undefined,
       pull_apart: pieces.length >= 2 ? () => startTool("apart") : undefined,
       motion: motion ? () => startTool("move") : undefined,
@@ -1625,7 +1632,7 @@ export default function PartView({
                 onValueChange={(next) => (next === "print" ? openPrint() : next === "assemble" ? openAssemble() : setOpen("design"))}
                 options={[
                   { value: "design", label: "Design" },
-                  { value: "print", label: "Print" },
+                  { value: "print", label: mixed ? "Make" : "Print" },
                   ...(canAssemble ? [{ value: "assemble", label: "Assemble" }] : []),
                 ]}
               />
@@ -1779,6 +1786,28 @@ export default function PartView({
           onInstructions={() => runInstructions(part.name)}
           onDesign={() => setOpen("design")}
         />
+      ) : onPrint && making?.printed === 0 ? (
+        <MakeView
+          ref={awayStage}
+          key={part.id}
+          part={part}
+          making={making}
+          values={values}
+          building={building}
+          floorGrid={!gridHidden}
+          hardware={hardware}
+          savedHardware={savedHardware}
+          onManageHardware={onManageHardware}
+          notices={
+            <>
+              {strip}
+              {working}
+              {stageError ? <StageNotice>{stageError}</StageNotice> : null}
+            </>
+          }
+          onExport={() => runExport("step")}
+          onDesign={() => setOpen("design")}
+        />
       ) : onPrint ? (
         <PrintView
           ref={awayStage}
@@ -1794,7 +1823,7 @@ export default function PartView({
           savedHardware={savedHardware}
           onManageHardware={onManageHardware}
           progress={progress}
-          expected={pieces}
+          expected={pieces.filter((piece) => !unprinted(parts.find((p) => p.name === piece.part)))}
           floorGrid={!gridHidden}
           fill={fillFor === part.id}
           notices={
@@ -2318,15 +2347,15 @@ export default function PartView({
                   {history.restoring ? "Restoring…" : `Restore ${rev(viewing.revision).toLowerCase()}`}
                 </Button>
               ) : (
-                <Button variant="accent" size="md" className="flex-1" disabled={!canPrint} title="Lay it on your printer’s bed and get the file" onClick={() => openPrint()}>
-                  Print this part
+                <Button variant="accent" size="md" className="flex-1" disabled={!canPrint} title={making ? "See what to cut, print and buy" : "Lay it on your printer’s bed and get the file"} onClick={() => openPrint()}>
+                  {making ? "Make this" : "Print this part"}
                 </Button>
               )}
             </div>
           }
         />
       ) : null}
-      {part && projectId && !noDesign && !drawing
+      {part && projectId && !noDesign && !drawing && !unprinted(part)
         ? createPortal(
             <Slice
               key={`slice-${part.id}`}

@@ -37,6 +37,7 @@ def test_the_documented_vocabulary_is_the_exported_one():
         "reject",
         "polish",
         "crown",
+        "made",
         "is_convex",
         "add_color",
         "add_qr",

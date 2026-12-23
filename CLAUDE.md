@@ -17,6 +17,10 @@ Built on build123d (OCCT), so parts are real B-rep solids.
 
 An iPhone and iPad companion is being built in phases. The plan, the decisions already made and where it stands are in `docs/ios-app/`; start with `PROGRESS.md`. A phase's PR updates that file, so a new worktree always starts from the current state.
 
+## Work in progress: nurb for makers
+
+nurb is growing from 3D printing to making things with every tool a person owns, in six phases. The plan and where it stands are in `docs/makers/`; start with `PROGRESS.md`. Nothing on the site, in the changelog or in `can-do.json` announces it yet.
+
 ## The part contract
 
 One convention carries the whole system:
@@ -97,6 +101,7 @@ engine/src/nurb/checks.py        printability rules, convexity, Finding/Context,
 engine/src/nurb/compare.py       deviation from a target mesh, the ghost's numbers
 engine/src/nurb/polish.py        the bisecting polish pass, and chamfer with real errors
 engine/src/nurb/springs.py       serpentine, leaf, spiral and centering springs, laid out from their travel and judged by strain
+engine/src/nurb/making.py        made(), which marks a piece as cut from sheet, bought or ordered, and what the page and the steps are told about it
 engine/src/nurb/motion.py        what moves and what it meets on the way: the positions checked, the marks, the size at each and the room it needs
 engine/src/nurb/orient.py        stand(), the diagonal print stance with its bed facet, and laid(), a part turned to the side its card names
 engine/src/nurb/sides.py         that side as plain vectors, for the serve, which never loads the kernel
@@ -213,6 +218,8 @@ What a person does on the part is a chat message with the role `event`. Nobody s
 Every part has a Print view beside its design (`PrintView.tsx`), and what it takes to make the part is there and nowhere else: the bed, copies, the printer and what a slicer says it costs, what else to have ready and the file. It stays quiet: a new print setting goes behind the printer's one row. A number nurb worked out itself is called rough, and one from a slicer names the slicer. Which side goes on the bed is `up` in the part's card, the direction the checks already judge along, and `orient.laid` turns the part to it in every print file. The design never turns, and STEP keeps it as drawn.
 
 A part with something to put together also has an Assemble view (`AssembleView.tsx`): the steps one at a time, beside the pieces and hardware the job takes. The switch in the header reads Design, Print, Assemble, and it decides on the third from `stats.assembles`, which comes with the shape and never from the steps, so the header never shifts. That stat has to answer what `assembly_plan` would: several pieces, a joint, or hardware. The person's place is kept per part on this computer, and holds only while that step still says the same. Use the name Assemble for it everywhere.
+
+A piece is printed unless its solid went through `made()`. A project with a piece that isn't printed calls the middle view Make, and that view lists what to cut, order and buy beside the prints (`Making.tsx`, from `stats.making`). A print-only project keeps Print and never sees any of it: `stats.making` is missing there, and its files, findings and steps are byte for byte what they were. Whatever lays out, prices or judges prints asks `builder.printing` or `making.of`, never `scene.instances`.
 
 The light in `packages/ui/src/viewer/light.ts` is set by measurement so a face that looks up shows its material's own color. A material's color is therefore the color it is seen in, and nothing is dimmed to suit the light. A material that is not lit takes `toneMapped: false`. The share page repeats the light and the body colors, so change both together.
 

@@ -64,6 +64,25 @@ export interface BendingReport {
   }
 }
 
+/** One kind of piece that is not printed, and how many of it. */
+export interface MadeRow {
+  /** "loose" is drawn in the design, and nothing says how to get it. */
+  how: "sheet" | "ordered" | "bought" | "loose"
+  name: string
+  count: number
+  material?: string
+  /** In mm: longest side and the one across it, or all three for a piece that is not flat. */
+  size?: number[]
+  thick?: number
+}
+
+/** How a build's pieces are made, when they are not all printed. Without it, they are. */
+export interface Making {
+  /** How many of the pieces are prints. */
+  printed: number
+  rows: MadeRow[]
+}
+
 export interface PartBuild {
   motion?: MotionTrack[]
   id: string
@@ -76,7 +95,7 @@ export interface PartBuild {
   /** The slider moves that broke it, and the values that built. Absent when a slider did not cause it. */
   undo?: { values: Params; changed: ValueChange[] } | null
   findings: Finding[]
-  stats: { bending?: BendingReport; face_controls?: FaceControl[]; hole_controls?: HoleControl[]; object_fit?: { insert: string | null; access: string[] | null; spans?: PocketSpan[] }; bbox?: [number, number, number]; volume?: number; ms?: number; hardware?: HardwareItem[]; snaps?: SnapRow[]; springs?: SpringRow[]; pegboard?: PegboardRow[]; channel?: ChannelRow[]; print_settings?: string[]; gridfinity?: boolean; [key: string]: unknown }
+  stats: { bending?: BendingReport; face_controls?: FaceControl[]; hole_controls?: HoleControl[]; object_fit?: { insert: string | null; access: string[] | null; spans?: PocketSpan[] }; bbox?: [number, number, number]; volume?: number; ms?: number; hardware?: HardwareItem[]; snaps?: SnapRow[]; springs?: SpringRow[]; pegboard?: PegboardRow[]; channel?: ChannelRow[]; print_settings?: string[]; gridfinity?: boolean; making?: Making; [key: string]: unknown }
   glb_url: string | null
   render_url: string | null
   // One view on a transparent ground, for a library card.
@@ -613,6 +632,11 @@ export async function exportPart(
   return { blob: await res.blob(), note: res.headers.get("X-Nurb-Print-Settings") }
 }
 
+export const makingOf = (part: Part | null | undefined): Making | null => part?.build?.stats?.making ?? null
+
+/** Is there nothing to print here? */
+export const unprinted = (part: Part | null | undefined): boolean => makingOf(part)?.printed === 0
+
 /** Whether there is anything to put together: several pieces, or one with hardware to put in.
  * The build says so with its shape. One from before it did is judged by what it lists. */
 export function assembles(part: Part): boolean {
@@ -735,12 +759,17 @@ export interface AssemblyStep {
   hardware: { url: string; count: number; name: string }[]
   /** The names of what goes on in this step, as `AssemblyPlan.needs` and the hardware list say them. */
   uses: string[]
+  /** What to get ready, on the first page of a thing that is not all printed: one for each picture. */
+  groups?: { title: string; text: string }[]
 }
 
 /** A thing the job takes. A count of 0 is "some". */
 export interface Needed {
   name: string
   count: number
+  /** Only in a thing that is not all printed. */
+  how?: MadeRow["how"] | "printed"
+  material?: string
 }
 
 export interface AssemblyPlan {

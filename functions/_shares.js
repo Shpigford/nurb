@@ -13,6 +13,7 @@ export const FILES = {
   "part.png": "image/png",
   "og.png": "image/png",
 };
+const PRINTS = ["part.stl", "part.3mf"];
 const MOST = 40 * 1024 * 1024;
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
 export const ID = /^[A-Za-z0-9]{10}$/;
@@ -63,16 +64,18 @@ export async function readUpload(request) {
     if (!(name in FILES) || typeof value === "string") return { error: `${name} is not part of a shared part` };
     files[name] = new Uint8Array(await value.arrayBuffer());
   }
-  for (const name of Object.keys(FILES)) {
-    if (!files[name]?.length) return { error: `${name} is missing` };
-  }
   let meta;
   try {
-    meta = JSON.parse(new TextDecoder().decode(files["part.json"]));
+    meta = files["part.json"] ? JSON.parse(new TextDecoder().decode(files["part.json"])) : null;
   } catch {
     return { error: "part.json is not JSON" };
   }
-  if (meta?.format !== 1 || typeof meta.name !== "string" || typeof meta.source !== "string") {
+  // Format 2 says how each piece is made, and one with no prints has no print files.
+  const unprinted = meta?.format === 2 && meta.making?.printed === 0;
+  for (const name of Object.keys(FILES)) {
+    if (!files[name]?.length && !(unprinted && PRINTS.includes(name))) return { error: `${name} is missing` };
+  }
+  if (![1, 2].includes(meta?.format) || typeof meta.name !== "string" || typeof meta.source !== "string") {
     return { error: "part.json is not a nurb part" };
   }
   // The page renders these, so their shapes are checked here rather than trusted there.
@@ -88,7 +91,7 @@ export async function readUpload(request) {
   }
   // The bytes have to be what the name says, so the bucket only ever holds parts.
   if (!starts(files["part.glb"], 0x67, 0x6c, 0x54, 0x46)) return { error: "part.glb is not a GLB" };
-  if (!starts(files["part.3mf"], 0x50, 0x4b)) return { error: "part.3mf is not a 3MF" };
+  if (files["part.3mf"] && !starts(files["part.3mf"], 0x50, 0x4b)) return { error: "part.3mf is not a 3MF" };
   for (const name of ["part.png", "og.png"]) {
     if (!starts(files[name], 0x89, 0x50, 0x4e, 0x47)) return { error: `${name} is not a PNG` };
   }
@@ -101,7 +104,11 @@ export async function store(env, id, upload, token) {
   // part.json last: it is what makes a share exist, so a page never finds it half written.
   const names = Object.keys(FILES).filter((name) => name !== "part.json");
   await Promise.all(
-    names.map((name) => env.SHARES.put(`s/${id}/${name}`, files[name], { httpMetadata: { contentType: FILES[name] } }))
+    names.map((name) =>
+      files[name]
+        ? env.SHARES.put(`s/${id}/${name}`, files[name], { httpMetadata: { contentType: FILES[name] } })
+        : env.SHARES.delete(`s/${id}/${name}`) // a print file from before the part was changed
+    )
   );
   await env.SHARES.put(`s/${id}/part.json`, files["part.json"], {
     httpMetadata: { contentType: FILES["part.json"] },
