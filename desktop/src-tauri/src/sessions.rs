@@ -40,6 +40,26 @@ struct PartChat {
     project: String,
     part: String,
     session_id: Option<String>,
+    /// The id this session was filed under when nurb 1.34 to 1.43.1 lost track of it.
+    /// Taking the repair back removes the entries that have one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    moved_from: Option<String>,
+}
+
+/// Which chats lost their agent's session, as the engine reads it from the messages.
+#[derive(Deserialize, Default)]
+pub struct OldConversations {
+    lost: Vec<OldConversation>,
+    undone: Vec<OldConversation>,
+}
+
+#[derive(Deserialize)]
+struct OldConversation {
+    project: String,
+    agent: String,
+    chat: String,
+    /// Every id the conversation may have been filed under since.
+    chats: Vec<String>,
 }
 
 impl SessionStore {
@@ -151,14 +171,53 @@ impl SessionStore {
             .iter_mut()
             .find(|chat| chat.project == project && chat.part == part)
         {
-            Some(chat) => chat.session_id = session_id,
+            Some(chat) => {
+                if chat.session_id != session_id {
+                    chat.moved_from = None;
+                }
+                chat.session_id = session_id;
+            }
             None => part_chats.push(PartChat {
                 project: project.to_string(),
                 part: part.to_string(),
                 session_id,
+                moved_from: None,
             }),
         }
         self.save_part_chats(&part_chats);
+    }
+
+    /// Gives a chat its agent's old session back, and nothing else: a chat that ever had
+    /// one of its own, or was started over, stays as it is.
+    pub fn repair(&self, old: OldConversations) {
+        let sessions = self.sessions.lock().unwrap();
+        let mut part_chats = self.part_chats.lock().unwrap();
+        let before = part_chats.len();
+        part_chats.retain(|entry| {
+            entry.moved_from.is_none() || !old.undone.iter().any(|undone| undone.project == entry.project && undone.chat == entry.part)
+        });
+        let mut changed = part_chats.len() != before;
+        for lost in old.lost {
+            let of = |id: &str| part_chats.iter().find(|entry| entry.project == lost.project && entry.part == id);
+            if lost.chats.iter().any(|id| of(id).is_some()) {
+                continue;
+            }
+            let Some(session) = of(crate::acp::PROJECT_CHAT).and_then(|entry| entry.session_id.clone()) else { continue };
+            // One an ACP agent kept for itself would bring its turns over again when it resumes.
+            if !sessions.get(&session).is_some_and(|meta| meta.agent == lost.agent && meta.stored) {
+                continue;
+            }
+            part_chats.push(PartChat {
+                project: lost.project,
+                part: lost.chat,
+                session_id: Some(session),
+                moved_from: Some(crate::acp::PROJECT_CHAT.into()),
+            });
+            changed = true;
+        }
+        if changed {
+            self.save_part_chats(&part_chats);
+        }
     }
 
     fn save_sessions(&self, sessions: &HashMap<String, SessionMeta>) {
@@ -223,6 +282,49 @@ mod tests {
         reloaded.record("s2", "codex", project, Some("bracket".into()));
         assert_eq!(reloaded.part_of("s2", project).as_deref(), Some("bracket"));
         assert_eq!(reloaded.part_of("s1", project), None);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_lost_session_comes_back_only_where_there_is_none() {
+        let dir = std::env::temp_dir().join(format!("nurb-sessions-repair-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let store = SessionStore::load(&dir);
+        let old = |field: &str, project: &str| {
+            let one = serde_json::json!([{ "project": project, "agent": "codex", "chat": "set", "chats": ["badge", "set"] }]);
+            let mut all = serde_json::json!({ "lost": [], "undone": [] });
+            all[field] = one;
+            serde_json::from_value::<OldConversations>(all).unwrap()
+        };
+        let saved = |project: &str, chat: &str| store.saved_chat(project, chat).map(|(session, _)| session);
+        for project in ["clear", "newer", "fresh", "unsaved"] {
+            store.record(project, "codex", project, Some("//project".into()));
+            if project != "unsaved" {
+                store.mark_stored(project);
+            }
+        }
+        store.record("later", "codex", "newer", Some("badge".into()));
+        store.select_part_chat("fresh", "set", None);
+        store.record("other", "claude", "agent", Some("//project".into()));
+        let before = fs::read(dir.join("part-chats.json")).unwrap();
+        for project in ["newer", "fresh", "unsaved", "agent", "gone"] {
+            store.repair(old("lost", project));
+            assert_eq!(saved(project, "set"), None, "{project}");
+        }
+        assert_eq!(fs::read(dir.join("part-chats.json")).unwrap(), before, "nothing to repair, nothing written");
+
+        store.repair(old("lost", "clear"));
+        store.repair(old("lost", "clear"));
+        assert_eq!(saved("clear", "set").as_deref(), Some("clear"));
+        assert_eq!(saved("clear", "//project").as_deref(), Some("clear"), "the old link stays");
+        store.repair(old("undone", "clear"));
+        assert_eq!(fs::read(dir.join("part-chats.json")).unwrap(), before);
+
+        // A conversation the person started since is theirs, whatever is taken back.
+        store.repair(old("lost", "clear"));
+        store.record("theirs", "codex", "clear", Some("set".into()));
+        store.repair(old("undone", "clear"));
+        assert_eq!(saved("clear", "set").as_deref(), Some("theirs"));
         fs::remove_dir_all(dir).unwrap();
     }
 

@@ -102,7 +102,15 @@ async fn serve_info(app: AppHandle, asked: bool) -> Result<ServeInfo, EngineFail
     tauri::async_runtime::spawn_blocking(move || {
         let supervisor = app.state::<Supervisor>();
         let serve = if asked { supervisor.ensure_asked() } else { supervisor.ensure() };
-        serve.map_err(|message| EngineFailure { message, file: supervisor.file_fault() })
+        let serve = serve.map_err(|message| EngineFailure { message, file: supervisor.file_fault() })?;
+        // Before the page can open a chat. Another computer's engine has its own app to do this.
+        if !serve.remote {
+            match supervisor::ask(serve.port, "/api/old-conversations") {
+                Ok(old) => app.state::<sessions::SessionStore>().repair(old),
+                Err(error) => diagnostic!("[sessions] old conversations: {error}"),
+            }
+        }
+        Ok(serve)
     })
     .await
     .map_err(|e| EngineFailure { message: e.to_string(), file: None })?
