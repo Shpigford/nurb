@@ -2,9 +2,9 @@
 
 A part is Python, and a part can arrive from a stranger's share link, so the process
 that runs it gets no network, can write only where a build writes, and can start no
-program at all. Reading stays open: Python and the CAD kernel live all over the
-disk, and with no way out a part can read but has nowhere to send what it read. The
-slicer needs all three, so it runs outside on the finished file: it reads geometry,
+program at all. Reading stays open, all but the printers' logins: a part can read any
+file the person can, and what it read can leave in the error text an agent gets back.
+The slicer needs all three, so it runs outside on the finished file: it reads geometry,
 never the part's code.
 
 macOS uses Seatbelt. On other platforms the worker contains crashes and timeouts,
