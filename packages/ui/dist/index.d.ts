@@ -21,6 +21,7 @@ export { default as SizeCard, askedSizes } from './SizeCard';
 export type { AskedSize } from './SizeCard';
 export { motionUnit, type MotionTrack, type Playback } from './viewer/assemblyMotion';
 export { ViewerIsland } from './viewer/ViewerIsland';
+export { steer, step, type Cap, type Step } from './viewer/spaceMouse';
 export { plug, type HandSpot } from './viewer/handEdit';
 export type { Sketch, SketchShape, SketchMotion } from './viewer/sketch';
 export type { SizeChange } from './viewer/sizeChange';

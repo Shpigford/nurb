@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react"
 import { ViewerIsland, crossfadeGroups } from "./ViewerIsland"
+import { steer } from "./spaceMouse"
 import type { Finding } from "../types"
 import type { Sketch } from "./sketch"
 import { Box3, Frustum, Group, Matrix4, Mesh, MeshStandardMaterial, BoxGeometry, Vector3, type Object3D, type PerspectiveCamera, type Plane } from "three"
@@ -1463,6 +1464,54 @@ it("leaves the camera with a person who turns the part while following", async (
   view.rerender(<ViewerIsland glbUrl="/a.glb" follow={null} onTurned={onTurned} />)
   await arrived()
   matrix(h).forEach((v, i) => expect(v).toBeCloseTo(theirs[i], 5))
+})
+
+it("gives the view to a person who turns the part with a 3D mouse while following", async () => {
+  const onTurned = vi.fn()
+  const onCamera = vi.fn()
+  const view = render(<ViewerIsland glbUrl="/a.glb" follow={null} onTurned={onTurned} onCamera={onCamera} />)
+  await settle()
+  const h = viewer(view.container)
+  view.rerender(<ViewerIsland glbUrl="/a.glb" follow={detail} onTurned={onTurned} onCamera={onCamera} />)
+  await arrived()
+  onCamera.mockClear()
+  await act(async () => {
+    steer({ axes: [0, 0, 0, 0, 0, 1], buttons: 0 })
+    await new Promise((r) => setTimeout(r, 100))
+    steer({ axes: [0, 0, 0, 0, 0, 0], buttons: 0 })
+    await new Promise((r) => setTimeout(r, 1200))
+  })
+  expect(onTurned).toHaveBeenCalledTimes(1)
+  expect(onCamera).toHaveBeenCalledTimes(1) // kept with the part, like any other view of theirs
+  const theirs = matrix(h)
+  view.rerender(<ViewerIsland glbUrl="/a.glb" follow={null} onTurned={onTurned} onCamera={onCamera} />)
+  await arrived()
+  matrix(h).forEach((v, i) => expect(v).toBeCloseTo(theirs[i], 5))
+})
+
+it("fits the part from the side it is seen from, and goes back to the starting view", async () => {
+  vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener() {}, removeEventListener() {} }))
+  const view = render(<ViewerIsland glbUrl="/a.glb" />)
+  await settle()
+  const h = viewer(view.container)
+  const opened = matrix(h)
+  act(() => {
+    h.camera.position.set(500, 500, 100)
+    h.controls.target.set(60, 60, 0)
+    h.controls.update()
+  })
+  const side = matrix(h).slice(8, 11)
+  act(() => steer({ axes: [0, 0, 0, 0, 0, 0], buttons: 0b10 }))
+  matrix(h).slice(8, 11).forEach((v, i) => expect(v).toBeCloseTo(side[i], 5))
+  const { x, y, z } = h.box.getCenter(new Vector3())
+  const { target } = h.controls as unknown as { target: Vector3 }
+  target.toArray().forEach((v, i) => expect(v).toBeCloseTo([x, y, z][i], 5))
+  act(() => {
+    steer({ axes: [0, 0, 0, 0, 0, 0], buttons: 0 })
+    steer({ axes: [0, 0, 0, 0, 0, 0], buttons: 0b01 })
+    steer({ axes: [0, 0, 0, 0, 0, 0], buttons: 0 })
+  })
+  matrix(h).forEach((v, i) => expect(v).toBeCloseTo(opened[i], 5))
 })
 
 it("never pulls the view out of a hand that is turning it", async () => {

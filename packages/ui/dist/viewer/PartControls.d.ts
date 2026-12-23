@@ -4,6 +4,10 @@ export declare class PartControls extends OrbitControls {
     private _panOffset;
     private _scale;
     private _pointers;
+    private _pan;
+    private _rotateLeft;
+    private _rotateUp;
+    private _dollyOut;
     private _updateZoomParameters;
     private _interceptControlDown;
     private _interceptControlUp;
@@ -14,6 +18,7 @@ export declare class PartControls extends OrbitControls {
     connect(element: HTMLElement): void;
     disconnect(): void;
     pinchAt(x: number, y: number, ratio: number): void;
+    push(x: number, y: number, left: number, up: number, ratio: number): void;
     hasTouchPair(): boolean;
     stopMotion(): void;
 }

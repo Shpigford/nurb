@@ -51,6 +51,7 @@ import { connectCommands, maskToken } from "./connect";
 import { readCrashReports, setCrashReports } from "./crashReports";
 import { syncWindowTheme } from "./windowTheme";
 import { setTextSize, TEXT_SIZES, useTextSize } from "./textSize";
+import { setSpaceMouse, SPEEDS, useSpaceMouse } from "./spaceMouse";
 import GeminiKeyForm from "./GeminiKeyForm";
 import About from "./About";
 import PhonesSetting from "./PhonesSetting";
@@ -151,6 +152,7 @@ export default function Settings({
   const [soundPrefs, setSoundPrefs] = useState(readSoundPrefs);
   const [theme, setTheme] = useState(readThemeChoice);
   const textSize = useTextSize();
+  const spaceMouse = useSpaceMouse();
   // Null until the shell answers, so the switch never flashes the wrong way.
   const [crashReports, setCrashReportsShown] = useState<boolean | null>(null);
   // The rail's error line is on another screen, so a failed sign-in reports here.
@@ -947,6 +949,45 @@ export default function Settings({
                           style={{ "--pct": soundPrefs.volume } as CSSProperties}
                           className="param-slider grow"
                         />
+                      </div>
+                    ) : null}
+                    {spaceMouse.seen ? (
+                      <div className="flex flex-col gap-2.5 border-t border-line-soft pt-2.5">
+                        <div className="flex items-center justify-between gap-6">
+                          <div className="flex min-w-0 flex-col gap-0.5">
+                            <span className="text-label text-ink">SpaceMouse speed</span>
+                            <span className="text-[13.5px] leading-[18px] text-muted">
+                              How fast the part follows the cap. The right button fits the part in view, and the left one goes back to the starting view, unless 3Dconnexion's software gives them another job.
+                            </span>
+                          </div>
+                          <SegmentedControl
+                            label="SpaceMouse speed"
+                            options={SPEEDS.map(({ value, label }) => ({ value: String(value), label }))}
+                            value={String(spaceMouse.speed)}
+                            onValueChange={(value) => setSpaceMouse({ speed: Number(value) })}
+                            className="shrink-0"
+                          />
+                        </div>
+                        <div className="flex items-center justify-between gap-6">
+                          <div className="flex min-w-0 flex-col gap-0.5">
+                            <span className="text-label text-ink">Reverse the SpaceMouse</span>
+                            <span className="text-[13.5px] leading-[18px] text-muted">
+                              The part follows your hand. Turn this on to move the camera instead.
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={spaceMouse.reverse}
+                            aria-label="Reverse the SpaceMouse"
+                            onClick={() => setSpaceMouse({ reverse: !spaceMouse.reverse })}
+                            className={`flex h-[18px] w-8 shrink-0 items-center rounded-full px-0.5 transition-colors ${
+                              spaceMouse.reverse ? "justify-end bg-accent" : "justify-start bg-line"
+                            }`}
+                          >
+                            <span className="size-3.5 shrink-0 rounded-full bg-white" />
+                          </button>
+                        </div>
                       </div>
                     ) : null}
                     {crashReports !== null ? (
