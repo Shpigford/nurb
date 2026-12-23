@@ -29,6 +29,7 @@ export declare function step(by: Step, speed?: number): void;
 export declare function capMoves(root: HTMLElement, controls: PartControls, does: Omit<Stage, "root">): {
     /** Moves the camera by what the cap did since the last frame. Answers whether it is still held. */
     push(): boolean;
+    holds: () => boolean;
     leave(): void;
 };
 export {};

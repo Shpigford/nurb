@@ -49,6 +49,10 @@ export class PartControls extends OrbitControls {
     this._dollyOut(ratio)
   }
 
+  hasPointer() {
+    return this._pointers.length > 0
+  }
+
   hasTouchPair() {
     return this._pointers.length >= 2
   }

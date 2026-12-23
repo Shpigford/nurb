@@ -45,6 +45,8 @@ const REST = [0, 0, 0, 0, 0, 0]
 const NOTHING: Step = { right: 0, sink: 0, closer: 0, tip: 0, twist: 0 }
 /** A cap off its middle: how far it is pushed, or the steps not drawn yet, by which of the two tells of it. */
 let held: { axes: number[]; steps: Step; at: number } | null = null
+/** When a cap off its middle was last heard, whether or not it was let move anything. */
+let heardAt = -Infinity
 let down = 0
 let typedAt = -Infinity
 
@@ -65,6 +67,7 @@ function onKey(event: KeyboardEvent) {
 export function steer({ axes, buttons }: Cap, speed = 1): void {
   const pressed = buttons & ~down
   down = buttons
+  if (axes.some((way) => way)) heardAt = performance.now()
   const stage = front()
   if (!stage || busy()) {
     held = null
@@ -81,6 +84,7 @@ export function steer({ axes, buttons }: Cap, speed = 1): void {
 
 /** The maker's software moved its view by this much. */
 export function step(by: Step, speed = 1): void {
+  heardAt = performance.now()
   const stage = front()
   if (!stage || busy()) return
   const add = (way: keyof Step) => (held?.steps[way] ?? 0) + by[way] * speed
@@ -96,9 +100,9 @@ export function capMoves(root: HTMLElement, controls: PartControls, does: Omit<S
   if (!stages.length) window.addEventListener("keydown", onKey, true)
   stages.push(stage)
 
-  // For an app it does not know, the maker's own software also turns the cap into scrolling, which would zoom twice.
+  // For an app it does not know, the maker's own software can also turn the cap into scrolling, which would zoom twice.
   const wheel = (event: Event) => {
-    if (!last) return
+    if (performance.now() - heardAt > SILENT_MS) return
     event.preventDefault()
     event.stopPropagation()
   }
@@ -111,8 +115,9 @@ export function capMoves(root: HTMLElement, controls: PartControls, does: Omit<S
       const now = performance.now()
       if (held && (now - held.at > SILENT_MS || busy())) held = null
       if (!held || !controls.enabled || front() !== stage) {
-        if (last) controls.dispatchEvent({ type: "end" })
+        const held = !!last
         last = 0
+        if (held) controls.dispatchEvent({ type: "end" })
         return false
       }
       if (!last) controls.dispatchEvent({ type: "start" })
@@ -132,6 +137,7 @@ export function capMoves(root: HTMLElement, controls: PartControls, does: Omit<S
       )
       return true
     },
+    holds: () => !!last,
     leave() {
       root.removeEventListener("wheel", wheel, { capture: true })
       stages.splice(stages.indexOf(stage), 1)

@@ -1489,6 +1489,27 @@ it("gives the view to a person who turns the part with a 3D mouse while followin
   matrix(h).forEach((v, i) => expect(v).toBeCloseTo(theirs[i], 5))
 })
 
+it("keeps the view with a held cap when the mouse clicks meanwhile", async () => {
+  const onTurned = vi.fn()
+  const view = render(<ViewerIsland glbUrl="/a.glb" follow={null} onTurned={onTurned} />)
+  await settle()
+  const h = viewer(view.container) as Holder & { hand: boolean }
+  await act(async () => {
+    steer({ axes: [0, 0, 0, 0, 0, 0.5], buttons: 0 })
+    await new Promise((r) => setTimeout(r, 60))
+  })
+  act(() => {
+    h.controls.dispatchEvent({ type: "start" })
+    h.controls.dispatchEvent({ type: "end" })
+  })
+  expect(h.hand).toBe(true)
+  await act(async () => {
+    steer({ axes: [0, 0, 0, 0, 0, 0], buttons: 0 })
+    await new Promise((r) => setTimeout(r, 100))
+  })
+  expect(h.hand).toBe(false)
+})
+
 it("fits the part from the side it is seen from, and goes back to the starting view", async () => {
   vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener() {}, removeEventListener() {} }))
   const view = render(<ViewerIsland glbUrl="/a.glb" />)

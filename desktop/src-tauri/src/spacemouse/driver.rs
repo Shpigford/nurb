@@ -94,10 +94,17 @@ pub(super) fn front(app: &AppHandle, front: bool) {
                 tell(&heard, Cap::default());
             }
         };
-        if let Err(why) = listen(&host, front, hear).await {
-            diagnostic!("[spacemouse] not hearing 3Dconnexion's software: {why}");
+        // It may be starting, or starting again. After a few tries, the next look is when nurb comes to the front.
+        let mut tries = 0;
+        while tries < 5 && *front.borrow() {
+            let began = Instant::now();
+            if let Err(why) = listen(&host, front.clone(), &hear).await {
+                diagnostic!("[spacemouse] not hearing 3Dconnexion's software: {why}");
+            }
+            let _ = app.emit("spacemouse", Cap::default());
+            tries = if began.elapsed() > Duration::from_secs(60) { 0 } else { tries + 1 };
+            tokio::time::sleep(PATIENCE).await;
         }
-        let _ = app.emit("spacemouse", Cap::default());
         JOINED.store(false, Ordering::Relaxed);
     });
 }
@@ -132,7 +139,10 @@ pub(super) async fn listen(host: &str, mut front: watch::Receiver<bool>, hear: i
             message = socket.next() => match message {
                 Some(message) => {
                     let Message::Text(text) = message? else { continue };
-                    let Ok(message) = serde_json::from_str(&text) else { continue };
+                    let Ok(message) = serde_json::from_str::<Value>(&text) else { continue };
+                    if talk.controller.is_none() && message[0].as_u64() == Some(ERROR) {
+                        return Err(format!("it said no: {message}").into());
+                    }
                     let (replies, said) = talk.take(&message, *front.borrow());
                     if let Some(said) = said {
                         hear(said);

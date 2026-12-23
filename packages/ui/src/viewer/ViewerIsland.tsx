@@ -1671,6 +1671,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       if (sameSide && !h.keptClear) frameCamera(h.camera, h.controls, h.box, side)
       else frameWhole(h)
       keepInView(h)
+      h.quiet = false
       h.touched = true
       setAtView(null)
       letGo()
@@ -1685,7 +1686,8 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       h.quiet = false
       letGo()
     }
-    const onEnd = () => { h.hand = false }
+    // One hand can let go while the other still holds the mouse or the cap.
+    const onEnd = () => { h.hand = !!h.controls?.hasPointer() || !!cap?.holds() }
     h.controls?.addEventListener("start", onStart)
     h.controls?.addEventListener("end", onEnd)
 

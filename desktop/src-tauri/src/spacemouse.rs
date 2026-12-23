@@ -102,6 +102,11 @@ pub struct SpaceMouse {
     /// nurb is the window in front.
     front: AtomicBool,
     last: Mutex<Cap>,
+    reading: Mutex<Vec<async_hid::DeviceId>>,
+    /// A device could not be read, or stopped, and may still be there: somebody else had it, or the
+    /// computer slept. Looked for again when nurb next comes to the front.
+    lost: AtomicBool,
+    look: tokio::sync::Notify,
 }
 
 impl SpaceMouse {
@@ -134,6 +139,8 @@ pub fn front(app: &AppHandle, front: bool) {
     mouse.front.store(front, Ordering::Relaxed);
     if !front {
         tell(app, Cap::default());
+    } else if mouse.lost.swap(false, Ordering::Relaxed) {
+        mouse.look.notify_one();
     }
     #[cfg(target_os = "macos")]
     driver::front(app, front);
@@ -161,36 +168,45 @@ pub fn start(app: &AppHandle) {
 
 /// Reads every device that is here and every one that comes, and sleeps in between.
 async fn watch(app: &AppHandle) -> HidResult<()> {
+    let mouse = app.state::<SpaceMouse>();
     let backend = HidBackend::default();
     // Listening first, so one plugged in meanwhile is not missed.
     let mut events = backend.watch()?;
-    let here: Vec<Device> = backend.enumerate().await?.collect().await;
-    // On a Mac, `watch` also names what is here already.
-    let mut reading: Vec<async_hid::DeviceId> = Vec::new();
-    read_from(app, &mut reading, here);
-    while let Some(event) = events.next().await {
-        match event {
-            DeviceEvent::Connected(id) if !reading.contains(&id) => {
-                if let Ok(devices) = backend.query_devices(&id).await {
-                    let devices = devices.collect();
-                    read_from(app, &mut reading, devices);
+    read_from(app, backend.enumerate().await?.collect().await);
+    loop {
+        tokio::select! {
+            event = events.next() => match event {
+                Some(DeviceEvent::Connected(id)) => {
+                    if let Ok(devices) = backend.query_devices(&id).await {
+                        read_from(app, devices.collect());
+                    }
                 }
-            }
-            DeviceEvent::Connected(_) => {}
-            DeviceEvent::Disconnected(id) => reading.retain(|read| *read != id),
+                Some(DeviceEvent::Disconnected(_)) => {} // its reader hears that too
+                None => return Ok(()),
+            },
+            () = mouse.look.notified() => read_from(app, backend.enumerate().await?.collect().await),
         }
     }
-    Ok(())
 }
 
-fn read_from(app: &AppHandle, reading: &mut Vec<async_hid::DeviceId>, devices: Vec<Device>) {
+fn read_from(app: &AppHandle, devices: Vec<Device>) {
+    let mouse = app.state::<SpaceMouse>();
+    let mut reading = mouse.reading.lock().unwrap();
     let infos: Vec<DeviceInfo> = devices.iter().map(|device| DeviceInfo::clone(device)).collect();
     for device in devices {
         if !is_cap(&device) || reading.contains(&device.id) || asks_permission(&device.id, &infos) {
             continue;
         }
         reading.push(device.id.clone());
-        tauri::async_runtime::spawn(read(app.clone(), device));
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            read(&app, &device).await;
+            // Unplugged with the cap off its middle, the last thing it said would turn the view for good.
+            tell(&app, Cap::default());
+            let mouse = app.state::<SpaceMouse>();
+            mouse.reading.lock().unwrap().retain(|id| *id != device.id);
+            mouse.lost.store(true, Ordering::Relaxed);
+        });
     }
 }
 
@@ -212,7 +228,7 @@ fn asks_permission(id: &async_hid::DeviceId, infos: &[DeviceInfo]) -> bool {
 }
 
 /// Follows one device until it is unplugged.
-async fn read(app: AppHandle, device: Device) {
+async fn read(app: &AppHandle, device: &Device) {
     use async_hid::AsyncHidRead;
     let mut reader = match device.open_readable().await {
         Ok(reader) => reader,
@@ -220,7 +236,7 @@ async fn read(app: AppHandle, device: Device) {
         Err(error) => return diagnostic!("[spacemouse] cannot read {}: {error}", device.name),
     };
     diagnostic!("[spacemouse] reading {}", device.name);
-    found(&app);
+    found(app);
     let mut reports = Reports::default();
     let mut buffer = [0; 64];
     while let Ok(n) = reader.read_input_report(&mut buffer).await {
@@ -229,11 +245,9 @@ async fn read(app: AppHandle, device: Device) {
             continue;
         }
         if reports.read(&buffer[..n]) {
-            tell(&app, reports.cap());
+            tell(app, reports.cap());
         }
     }
-    // Unplugged with the cap off its middle, the last thing it said would turn the view for good.
-    tell(&app, Cap::default());
 }
 
 #[cfg(test)]

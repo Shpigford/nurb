@@ -194,6 +194,18 @@ it("waits while the person types, and moves with a box only in focus", () => {
   expect(s.moves.push()).toBe(true)
 })
 
+it("does not zoom by the driver's made-up scrolling either while the person types", () => {
+  const s = show()
+  const box = document.createElement("textarea")
+  document.body.append(box)
+  box.dispatchEvent(new KeyboardEvent("keydown", { key: "a", bubbles: true }))
+  steer(cap({ toward: 0.5 }))
+  const distance = s.controls.getDistance()
+  s.root.firstElementChild!.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 100 }))
+  s.controls.update()
+  expect(s.controls.getDistance()).toBeCloseTo(distance, 6)
+})
+
 it("leaves the view alone behind a dialog", () => {
   const s = show()
   const dialog = document.createElement("dialog")

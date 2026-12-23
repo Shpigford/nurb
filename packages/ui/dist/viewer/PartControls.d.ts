@@ -19,6 +19,7 @@ export declare class PartControls extends OrbitControls {
     disconnect(): void;
     pinchAt(x: number, y: number, ratio: number): void;
     push(x: number, y: number, left: number, up: number, ratio: number): void;
+    hasPointer(): boolean;
     hasTouchPair(): boolean;
     stopMotion(): void;
 }
