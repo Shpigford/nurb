@@ -4342,10 +4342,6 @@ def _routes(conn, lock, server, token, pid, lent=None):
             # still happens, and gives the kernel a head start on the first edit.
             if payload and any(entry["params"] for entry in payload["parts"]):
                 engine_run.warm()
-                for row in db.parts_of(conn, project_id) if part else ():
-                    if part in (row["id"], row["name"]) and row["kind"] == "part" and not row["archived"]:
-                        shown = db.latest_ok_run(conn, row["id"])
-                        engine_run.ready_soon(conn, row, json.loads(shown["overrides"] or "{}") if shown else None)
             return payload
 
         payload = await query(detail)
@@ -4685,7 +4681,6 @@ def run(port=None):
     if hasattr(signal, "SIGUSR1"):
         faulthandler.register(signal.SIGUSR1, all_threads=True)
     migrate_windows_home()
-    engine_run.READY_AFTER = 2
     home = db.home()
     home.mkdir(parents=True, exist_ok=True)
     fd, existing = _acquire_lock_or_url(home)

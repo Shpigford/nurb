@@ -7,12 +7,10 @@ the shape of the assemblies people make, small enough to build in a test.
 import importlib
 import json
 import pathlib
-import threading
-import time
 
 import pytest
 
-from nurb import builder, checks, db, engine_run, materialize, saved_beds
+from nurb import builder, checks, db, engine_run, saved_beds
 
 assembly = importlib.import_module("nurb.assembly")  # `nurb.assembly` is the decorator
 
@@ -179,33 +177,6 @@ def test_the_page_hears_what_the_engine_is_doing(stored, monkeypatch):
     assert {"building", "turning"} <= {w["doing"] for w in said}
     assert all(1 <= w["done"] <= w["total"] for w in said if w["done"])
     assert heard[-1][2] is None and not engine_run.PROGRESS
-
-
-def test_getting_ready_gives_way_and_keeps_what_it_built(stored, monkeypatch):
-    """Nobody waits for work nobody asked for."""
-    conn, project, part = stored
-    slow = PARTS["plate"].replace("def plate(wide=80.0, holes=4):", "def plate(wide=80.0, holes=4):\n    import time\n    time.sleep(1.5)")
-    db.add_revision(conn, next(r["id"] for r in db.parts_of(conn, project) if r["name"] == "plate"), slow)
-    row = next(r for r in db.parts_of(conn, project) if r["id"] == part)
-    engine_run.warm()
-    monkeypatch.setattr(engine_run, "READY_AFTER", 0)
-    monkeypatch.setattr(engine_run, "_readied", [None, None])
-    before = engine_run._WORKER.process.pid
-    engine_run.ready_soon(conn, row, {})
-    for _ in range(400):
-        if engine_run._WORKER.trying[0] == engine_run.READY:
-            break
-        time.sleep(0.02)
-    else:
-        pytest.fail("it never started")
-    done, root = [], materialize.materialize(conn, project)
-    asked = threading.Thread(target=lambda: done.append(engine_run.build(root, "pin")))
-    asked.start()
-    asked.join(60)
-    assert done and done[0]["error"] is None
-    assert engine_run._WORKER.process.pid == before  # called off, not killed
-    assert engine_run._readied[0] is None  # so the next look at the part carries on
-    engine_run.READY_AFTER = None
 
 
 def test_a_print_view_is_kept_across_restarts_and_only_for_the_same_nurb(tmp_path, monkeypatch):

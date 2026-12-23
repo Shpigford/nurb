@@ -1215,16 +1215,7 @@ def _hand_in_process(**request):
     return hand_plan.run(**request, unwanted=_unwanted)
 
 
-def _ready_in_process(scratch_root, part_name, overrides=None):
-    """Everything a first change or a first print would wait for, done while nobody waits:
-    see `ready_soon`. The answer is only in what this process now holds."""
-    path = pathlib.Path(scratch_root) / "parts" / f"{part_name}.py"
-    if _whole_key(pathlib.Path(scratch_root), path, overrides) not in _whole:
-        return {"unwanted": _build_in_process(scratch_root, part_name, overrides=overrides, defer_render=True).get("unwanted", False)}
-    return {}
-
-
-OPS = {"ready": _ready_in_process, "project_file": _project_file, "build": _build_in_process, "export": _export_in_process, "plate": _plate_in_process, "copies": _copies_in_process, "print": _print_in_process, "hand": _hand_in_process}
+OPS = {"project_file": _project_file, "build": _build_in_process, "export": _export_in_process, "plate": _plate_in_process, "copies": _copies_in_process, "print": _print_in_process, "hand": _hand_in_process}
 
 
 # In the worker, the way to hand over a shape whose checks have not run yet.
@@ -1257,18 +1248,9 @@ def _worker_main(connection, walls=None):
             called_off = connection.recv()["call_off"]
         return called_off == ticket
 
-    def _tell(what):
-        connection.send({"progress": what})
-
-    def _tell_or_stop(what):
-        from .assembly import Interrupted
-
-        _tell(what)
-        if _unwanted():
-            raise Interrupted
-
     from . import measurements
 
+    progress.listener = lambda what: connection.send({"progress": what})
     refused = None
     reports.held = []
     measurements.watch_files(
@@ -1296,7 +1278,6 @@ def _worker_main(connection, walls=None):
             continue  # the build it was about had already finished
         ticket = request.pop("ticket", None)
         op = request.pop("op", "build")
-        progress.listener = _tell_or_stop if op == "ready" else _tell
         try:
             if refused:
                 # Fail closed: a worker that could not be walled in runs no part at all.
@@ -1568,20 +1549,12 @@ def _telling(request):
 @contextlib.contextmanager
 def _worker_for(request):
     """The worker, once it is free: `run` for this request, which tells the pages how it goes."""
-    global _on_it, _wanted
+    global _on_it
     tell = _telling(request)
     with store_released():
-        with _INFLIGHT_LOCK:
-            _wanted += 1
-        try:
-            # What is only being made ready gives way.
-            _WORKER.call_off(READY)
-            if not _WORKER_LOCK.acquire(blocking=False):
-                tell({"doing": "waiting", "name": _on_it, "done": None, "total": None})
-                _WORKER_LOCK.acquire()
-        finally:
-            with _INFLIGHT_LOCK:
-                _wanted -= 1
+        if not _WORKER_LOCK.acquire(blocking=False):
+            tell({"doing": "waiting", "name": _on_it, "done": None, "total": None})
+            _WORKER_LOCK.acquire()
         try:
             _on_it = request.get("part_name")
             if _WORKER.process is None or not _WORKER.process.is_alive():
@@ -1599,61 +1572,6 @@ def _on_worker(request, timeout):
         return run(timeout)
 
 
-# How many requests are waiting for the worker, which work nobody asked for looks at.
-_wanted = 0
-READY = "ready"
-# How long an assembly is open before it is made ready, in seconds. None is never: only a
-# running serve does it.
-READY_AFTER = None
-_readied = [None, None]  # (what was made ready last and on which worker, the timer)
-
-
-def ready_soon(conn, part, overrides):
-    """An assembly is open. A cold engine takes most of a minute to build a big one's parts,
-    and the first change or print would wait for all of it, so they are built now, while the
-    person looks. It stops between two parts as soon as anything is asked for, and what it
-    has built by then is kept."""
-    from . import shared
-
-    if READY_AFTER is None or not shared.placed(part["source"]) or needs_approval(conn, part["project_id"]):
-        return
-    process = _WORKER.process
-    what = (part["id"], part["current_revision_id"], json.dumps(overrides or {}, sort_keys=True), process and process.pid)
-    if _readied[0] == what:
-        return
-    if _readied[1]:
-        _readied[1].cancel()
-    database = str(conn.execute("PRAGMA database_list").fetchone()["file"])
-    request = {"op": "ready", "scratch_root": None, "database_path": database, "project_id": part["project_id"], "part_name": part["name"], "overrides": overrides or None}
-    timer = threading.Timer(READY_AFTER, _make_ready, (request, what))
-    timer.daemon = True
-    _readied[:] = what, timer
-    timer.start()
-
-
-def _make_ready(request, what):
-    if _wanted or not _WORKER_LOCK.acquire(blocking=False):
-        _readied[0] = None  # busy with something somebody wants, so the next look at the part asks again
-        return
-    try:
-        def between(_):
-            # Somebody came while this was still being sent, too early to be called off.
-            if _wanted:
-                _WORKER.call_off(READY)
-
-        root = _root_for(None, request.pop("database_path"), request.pop("project_id"))
-        result = _WORKER.run({**request, "scratch_root": str(root), "attempt": READY, "on_progress": between}, BUILD_TIMEOUT_SECONDS)
-        if result.get("unwanted") or result.get("error"):
-            _readied[0] = None
-        else:
-            _readied[0] = (*what[:3], _WORKER.process and _WORKER.process.pid)
-    except Exception as exc:  # nobody asked for it, so nobody is told
-        _readied[0] = None
-        print(f"  could not get {request['part_name']} ready: {exc}", file=sys.stderr, flush=True)
-    finally:
-        _WORKER_LOCK.release()
-
-
 def call_off(attempt):
     """A newer size is waiting, so stop checking the one before it. Its shape is already on
     the page; only the checks are dropped. A share, a download or a saved build goes on."""
@@ -1665,7 +1583,6 @@ def trial_build(root, name, values, measure, deadline, cancelled, *, check_mates
     request = dict(scratch_root=str(root), part_name=name, overrides=values, measure=measure, defer_render=True,
                    check_mates=check_mates, comparison=comparison)
     with store_released():
-        _WORKER.call_off(READY)
         if not _WORKER_LOCK.acquire(timeout=max(0, deadline - time.monotonic())):
             return None
         try:

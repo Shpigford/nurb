@@ -1,8 +1,7 @@
 """What the engine is busy with, said by the work itself so a page that waits can show it.
 
 The build worker sets `listener` and passes each line on. Everywhere else nobody listens and
-`say` does nothing. A listener may also raise, which is how work nobody asked for yet stops
-between two pieces when somebody asks for something."""
+`say` does nothing."""
 
 listener = None
 
