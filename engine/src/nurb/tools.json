@@ -1866,7 +1866,7 @@
     },
     "they_said": {
      "type": "string",
-     "description": "Their own words in this chat about the tools they have, like \"I only have a printer\". Empty when they said nothing about it."
+     "description": "Their own words in this chat about the tools they have, like \"I only have a printer\". Empty when they named no tool, also when they named plywood or another material."
     }
    }
   },

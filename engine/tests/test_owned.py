@@ -98,7 +98,8 @@ def test_somebody_who_already_said_it_gets_no_card(conn, project):
 
 
 def test_a_material_alone_still_leaves_the_question_about_tools(conn, project):
-    call(conn, "save_tools", project_id=project, materials=[{"name": "3/4 in plywood"}])
+    saved = call(conn, "save_tools", project_id=project, materials=[{"name": "3/4 in plywood"}])
+    assert "call ask_tools now" in saved["note"]
     assert call(conn, "ask_tools", project_id=project, they_said="")["asked"] and len(cards(conn, project)) == 1
 
 
