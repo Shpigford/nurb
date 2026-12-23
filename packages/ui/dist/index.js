@@ -9646,15 +9646,18 @@ function g4({
       ] }),
       t ? /* @__PURE__ */ b(X, { children: [
         /* @__PURE__ */ u("div", { className: "grid grid-cols-2 gap-x-2", children: e.offered.map((p) => /* @__PURE__ */ b("label", { className: "flex min-h-[30px] items-center gap-2.5 text-[13px] leading-[18px] text-ink-soft has-checked:font-medium has-checked:text-ink", children: [
-          /* @__PURE__ */ u(
-            "input",
-            {
-              type: "checkbox",
-              className: "size-4 shrink-0 accent-ink",
-              checked: i.includes(p),
-              onChange: (g) => r(g.target.checked ? [...i, p] : i.filter((w) => w !== p))
-            }
-          ),
+          /* @__PURE__ */ b("span", { className: "relative grid size-4 shrink-0 place-items-center text-ground", children: [
+            /* @__PURE__ */ u(
+              "input",
+              {
+                type: "checkbox",
+                className: "absolute inset-0 appearance-none rounded-[3px] border-[1.5px] border-panel-edge bg-ground checked:border-ink checked:bg-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
+                checked: i.includes(p),
+                onChange: (g) => r(g.target.checked ? [...i, p] : i.filter((w) => w !== p))
+              }
+            ),
+            i.includes(p) ? /* @__PURE__ */ u(q, { name: "check", className: "pointer-events-none relative size-3" }) : null
+          ] }),
           p
         ] }, p)) }),
         /* @__PURE__ */ u(
