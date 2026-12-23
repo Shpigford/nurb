@@ -24,6 +24,7 @@ export default function SegmentedControl({
   label,
   value,
   onValueChange,
+  fit = false,
   className,
 }: {
   options: SegmentedOption[]
@@ -32,6 +33,8 @@ export default function SegmentedControl({
   /** Empty while nothing is picked yet. */
   value: string
   onValueChange: (value: string) => void
+  /** Each segment as wide as its own word, for where room is short. Otherwise they are all as wide as the widest. */
+  fit?: boolean
   className?: string
 }) {
   const thumbId = useId()
@@ -62,7 +65,8 @@ export default function SegmentedControl({
         if (!e.currentTarget.contains(e.relatedTarget)) setFocused(null)
       }}
       className={clsx(
-        "chrome grid auto-cols-fr grid-flow-col gap-px rounded-[3px] border border-line bg-raised p-[2px]",
+        "chrome grid grid-flow-col gap-px rounded-[3px] border border-line bg-raised p-[2px]",
+        fit ? "auto-cols-auto" : "auto-cols-fr",
         className,
       )}
     >
@@ -90,7 +94,8 @@ export default function SegmentedControl({
             e.preventDefault()
           }}
           className={clsx(
-            "text-label relative flex h-6 items-center justify-center rounded-[3px] px-2.5 whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
+            "text-label relative flex h-6 items-center justify-center rounded-[3px] whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
+            fit ? "px-2" : "px-2.5",
             i === index ? "text-ink" : "text-muted hover:text-ink-soft",
           )}
         >

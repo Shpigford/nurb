@@ -72,8 +72,8 @@ function Bench({ run = "r1", status = "ok", values = {}, printer = "p1s", fill =
   } as unknown as Part
   return (
     <PrintView part={part} named={(name) => name} values={values} building={false} printer={printer ? { key: printer, name: "P1S" } : null} fill={fill}
-      slice={null} sliceStatus={null} hardware={[]} savedHardware={null} assembled={false} save={save}
-      slicer={{ name: "Bambu Studio", app: "BambuStudio" }} onOpenInSlicer={openIn} onExport={async () => {}} onInstructions={async () => {}} onDesign={() => {}} />
+      slice={null} sliceStatus={null} hardware={[]} savedHardware={null} save={save}
+      slicer={{ name: "Bambu Studio", app: "BambuStudio" }} onOpenInSlicer={openIn} onExport={async () => {}} onDesign={() => {}} />
   )
 }
 

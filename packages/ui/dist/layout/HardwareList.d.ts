@@ -8,7 +8,11 @@ export interface HardwareListProps {
     onManage?: () => void;
     /** Part of a longer list: no rules between the rows, and no dot to match a piece on the stage. */
     plain?: boolean;
+    /** The names of what is being used right now, which stand out. */
+    using?: string[];
 }
-export default function HardwareList({ items, saved, onManage, plain }: HardwareListProps): import("react").JSX.Element;
+/** A row of a plain list, and the same row while its thing is being used. */
+export declare const plainRow: (used: boolean) => "mx-2.5 flex items-start gap-2 rounded-[4px] bg-raised px-1.5 py-[3px] font-semibold text-ink" | "flex items-start gap-2 px-4 py-[3px] text-ink-soft";
+export default function HardwareList({ items, saved, onManage, plain, using }: HardwareListProps): import("react").JSX.Element;
 /** Rows from several builds added together, for a project's whole list. */
 export declare function totalHardware(lists: (HardwareItem[] | undefined)[]): HardwareItem[];

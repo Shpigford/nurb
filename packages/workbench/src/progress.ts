@@ -3,7 +3,7 @@ import { subscribe } from "./live"
 
 /** What the engine is busy with for one part: see `progress.py`. */
 export interface Progress {
-  doing: "waiting" | "starting" | "building" | "drawing" | "turning" | "checking" | "laying"
+  doing: "waiting" | "starting" | "building" | "drawing" | "turning" | "checking" | "laying" | "ordering"
   name: string | null
   /** This one of how many, only when both are known. */
   done: number | null
@@ -46,6 +46,8 @@ export function progressWords({ doing, name }: Progress, named: (name: string) =
       return `Checking ${it ?? "each piece"}`
     case "laying":
       return "Laying out the pieces"
+    case "ordering":
+      return "Working out the order"
   }
 }
 

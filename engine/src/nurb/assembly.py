@@ -485,6 +485,14 @@ def _flatten(result):
     return [result]
 
 
+def _places(solid, place):
+    """Where each instance `solid` stands for is in the scene, numbered the way `builder._leaves` does."""
+    inner = getattr(solid, "_nurb_scene", None)
+    if inner is not None and len(inner.places) == len(solid._nurb_instances):
+        return [f"{place}.{below}" for below in inner.places]
+    return [place] * len(solid._nurb_instances)
+
+
 def assembly(fn):
     """Mark a function as an assembly. Its keyword defaults are parameters, exactly
     like a part's, so the viewer's sliders drive the pose.
@@ -550,6 +558,13 @@ def assembly(fn):
                 scene.obstacles.append(s)
             else:
                 scene.statics.append(s)
+        at = {id(s): i for i, s in enumerate([h.solid for h in scene.hinges] + scene.statics)}
+        scene.places = tuple(
+            place
+            for s in solids
+            if id(s) not in rec.obstacles and getattr(s, "_nurb_instances", ())
+            for place in _places(s, str(at[id(s)]))
+        )
         comp = Compound(children=[copy.copy(s) for s in solids])
         comp._nurb_scene = scene
         return comp

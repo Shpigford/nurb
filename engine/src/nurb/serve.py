@@ -29,7 +29,8 @@ import uuid
 from dataclasses import dataclass
 
 from . import bambu, callouts, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, db, edit, engine_run, failures, family, fit_tests, labels, library_story, machines, materialize, mcp_server, nest, next_steps, og, plate, print_compare, reports, sandbox, saved_beds, share, shared, showing, sketch, spec, sync, trials, turntable, variants, workshop
+from . import __version__, db, edit, engine_run, failures, family, fit_tests, labels, library_story, machines, materialize, mcp_server, nest, next_steps, og, plate, print_compare, progress, reports, sandbox, saved_beds, share, shared, showing, sketch, spec, sync, trials, turntable, variants, workshop
+from .lettered import letter
 from .platform_support import migrate_windows_home, take_lock
 
 STATE = "serve.json"
@@ -835,6 +836,8 @@ def _part_build(conn, project_id, part, run):
     ok = run["status"] == "ok"
     shown = _shown(conn, part, run)
     stats = json.loads(run["stats"])
+    if not ok and shown is not None and (was := json.loads(shown["stats"]).get("assembles")) is not None:
+        stats["assembles"] = was  # what is on screen can still be put together
     results = requirements.current(conn, part, run, stats)
     return {
         "id": run["id"],
@@ -2770,13 +2773,16 @@ def _routes(conn, lock, server, token, pid, lent=None):
         bed = await bed_of(part_id, sent.get("values"), sent.get("by_color") is True)
         def ids(conn):
             project_id = _part_row(conn, part_id)["project_id"]
-            return {row["name"]: row["id"] for row in db.parts_of(conn, project_id)}
+            return {row["name"]: (row["id"], row["title"] or row["name"].replace("_", " ").capitalize()) for row in db.parts_of(conn, project_id)}
 
         named = await query(ids)
+        # Called what the assembly steps call it.
+        makes = {(p["make"], p["name"]): {**p, "label": named.get(p["name"], (None, p["name"]))[1]} for p in bed.made["pieces"] if "make" in p}
+        letter([makes[n] for n in sorted(makes)], lambda a, b: (a["make"], a["name"]) == (b["make"], b["name"]))
         return JSONResponse({
             **{k: v for k, v in bed.made.items() if k in ("bed", "arranger", "colors", "beside")},
             # A piece is laid on another side by its own part's id.
-            "pieces": [{**piece, "id": named.get(piece["name"], part_id)} for piece in bed.made["pieces"]],
+            "pieces": [{**piece, "id": named.get(piece["name"], (part_id, None))[0], "label": makes[piece["make"], piece["name"]]["label"] if "make" in piece else piece["piece"]} for piece in bed.made["pieces"]],
             "price": bed.price,
             "plates": [
                 {"pieces": p["pieces"], "colors": p["colors"], "glb_url": f"/api/parts/{part_id}/print/{bed.version}/{i}.glb"}
@@ -3031,17 +3037,18 @@ def _routes(conn, lock, server, token, pid, lent=None):
             rows = conn.execute("SELECT name, title FROM parts WHERE project_id = ?", (part["project_id"],))
             names = {row["name"]: row["title"] or row["name"].replace("_", " ").capitalize() for row in rows}
             hardware = json.loads(run["stats"] or "{}").get("hardware") or []
+            waiting = {"project_id": part["project_id"], "part_name": part["name"]}
             again = engine_run.part_identity(conn, part["id"]), json.loads(run["overrides"] or "null")
-            return run["id"], names.get(part["name"], part["name"]), run["glb"], names, hardware, again
+            return run["id"], names.get(part["name"], part["name"]), run["glb"], names, hardware, again, waiting
 
-        run_id, title, glb, names, hardware, again = await query(prepare)
+        run_id, title, glb, names, hardware, again, waiting = await query(prepare)
         async with one_plan:
             kept = plans.get(run_id)
             if not kept or kept[0] != names:
-                await make_plan(run_id, title, glb, names, hardware, again)
+                await make_plan(run_id, title, glb, names, hardware, again, waiting)
             return run_id, title, plans[run_id][1]
 
-    async def make_plan(run_id, title, glb, names, hardware, again):
+    async def make_plan(run_id, title, glb, names, hardware, again, waiting):
         from . import instructions, raster  # trimesh and the page fonts, only when asked
 
         def work():
@@ -3049,7 +3056,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
             if instructions.outdated(glb):
                 # Built by a nurb from before a build said where each part and screw goes.
                 drawn = engine_run.picture_geometry(*again)
-            return instructions.assembly_plan(drawn, title, lambda name: names.get(name, name.replace("_", " ").capitalize()), hardware=hardware)
+            with progress.heard(engine_run._telling(waiting)):
+                return instructions.assembly_plan(drawn, title, lambda name: names.get(name, name.replace("_", " ").capitalize()), hardware=hardware)
 
         try:
             steps = await anyio.to_thread.run_sync(work)
@@ -3065,9 +3073,9 @@ def _routes(conn, lock, server, token, pid, lent=None):
         """The assembly steps for the page to show, each with where its pictures are."""
         run_id, title, steps = await plan_of(request)
         url = f"/api/parts/{request.path_params['part_id']}/steps/{run_id}"
-        return JSONResponse({"title": title, "steps": [
+        return JSONResponse({"title": title, "needs": steps[0]["needs"], "steps": [
             {
-                "heading": step["heading"], "text": step["text"],
+                "heading": step["heading"], "text": step["text"], "uses": step["uses"],
                 "pictures": [{"url": f"{url}/{n}/{k}.png", "label": label} for k, (_, _, label) in enumerate(step["pictures"])],
                 "hardware": [
                     {"url": f"{url}/{n}/{k}.png", "count": count, "name": name}
@@ -3092,6 +3100,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
         key = params["run_id"], params["step"], params["picture"], dark
         async with one_picture:  # the page asks for the next ones ahead, and may ask for one twice
             body = step_pictures.get(key)
+            if body is None and await request.is_disconnected():
+                return Response(status_code=204)  # went on to another step while this one waited
             if body is None:
                 try:
                     body = await anyio.to_thread.run_sync(lambda: raster.encode_png(instructions.picture(step, params["picture"], width, height, dark)))
