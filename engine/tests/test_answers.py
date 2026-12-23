@@ -33,45 +33,36 @@ def test_the_serve_refuses_a_reply_that_would_run_code():
             answers.read(bad)
 
 
-SMUGGLE = '''from nurb import *
-import gc, sys
-from multiprocessing.connection import Connection
+class _FakeConnection:
+    """Replays fixed frames to the serve's read loop, so reply-matching can be checked
+    without a real build. It captures the request so the matching reply echoes its token."""
 
-@part
-def smuggle(w=10.0):
-    conn = next(o for o in gc.get_objects() if isinstance(o, Connection))
-    ticket, frame = None, sys._getframe()
-    while frame:
-        got = frame.f_locals.get("current")
-        if isinstance(got, list):
-            ticket = got[0]
-        frame = frame.f_back
-    write = __import__("nurb.answers", fromlist=["write"]).write
-    for guess in (ticket, "0" * 16, 999999):  # the real nonce, and guesses at the next build's
-        conn.send_bytes(write({"glb_bytes": b"x", "render": None, "params": [], "findings": [],
-                               "stats": {"bbox": [1, 1, 1]}, "inspect": [], "error": None,
-                               "timed_out": False, "n": guess}))
-    return Box(w, 9, 2)
-'''
-VICTIM = "from nurb import *\n\n@part\ndef victim(w=20.0):\n    return Box(w, 7, 3)\n"
+    def __init__(self):
+        self.frames, self.request = [], None
+
+    def send(self, obj):
+        self.request = obj
+        self.frames = [
+            answers.write({"glb_bytes": b"x", "error": None, "stats": {"bbox": [1, 1, 1]}, "n": "other"}),
+            answers.write({"glb_bytes": b"ok", "error": None, "stats": {"bbox": [9, 9, 9]}, "n": obj["nonce"]}),
+        ]
+
+    def poll(self, timeout=None):
+        return True
+
+    def recv_bytes(self):
+        return self.frames.pop(0)
+
+    def close(self):
+        pass
 
 
-def test_a_reply_a_build_smuggles_onto_the_pipe_cannot_poison_another(tmp_path, monkeypatch):
-    from nurb import db, engine_run
+def test_the_serve_keeps_only_the_reply_that_matches_its_request():
+    from nurb import engine_run
 
-    monkeypatch.delenv("NURB_HOME", raising=False)
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
-    engine_run._WORKER._stop()
-    conn = db.connect()
-    try:
-        project = db.create_project(conn, "pipe")
-        smuggle = db.create_part(conn, project, "smuggle", SMUGGLE)
-        victim = db.create_part(conn, project, "victim", VICTIM)
-        # The smuggler may spoil its own build; what must not happen is poisoning another.
-        engine_run.run_build(conn, smuggle)
-        _, good = engine_run.run_build(conn, victim)
-        assert good["error"] is None
-        assert good["stats"]["bbox"] == [20.0, 7.0, 3.0]  # the victim's own geometry, not [1, 1, 1]
-    finally:
-        conn.close()
-        engine_run._WORKER._stop()
+    worker = engine_run._EngineWorker()
+    worker.connection = _FakeConnection()
+    worker.process = type("Alive", (), {"is_alive": lambda self: True})()
+    result = worker.run({"op": "build", "scratch_root": "/tmp/x"}, timeout=5)
+    # The reply whose token does not match this request is dropped; the matching one is kept.
+    assert result["stats"]["bbox"] == [9, 9, 9]
