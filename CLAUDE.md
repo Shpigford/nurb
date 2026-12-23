@@ -137,6 +137,7 @@ engine/src/nurb/instructions.py  assembly steps from a build alone, for the Asse
 engine/src/nurb/doctrine.md      the doctrine itself, shipped in the package
 engine/src/nurb/topics/          one feature's how-to per file, read with read_guide(topic=...)
 engine/src/nurb/serve.py         HTTP, websocket and MCP on one port, the one process that owns the database
+engine/src/nurb/remote.py        the one door for an agent on another device, over `tailscale serve`: off by default, its own token, and the only tools it gets
 engine/src/nurb/mcp_server.py    the tool dispatcher: tools.json is the contract, this is its only implementation
 engine/src/nurb/tools.json       the tool contract an agent sees
 engine/src/nurb/db.py            the SQLite store: projects, parts, revisions, build runs

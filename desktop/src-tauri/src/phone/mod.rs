@@ -303,7 +303,9 @@ impl Desk for AppDesk {
             let method = reqwest::Method::from_bytes(method.as_bytes()).map_err(|_| trouble("bad_request", "That is not a request."))?;
             // As this computer's own: the engine's host check, and its token for the agents' tools.
             let mut request = engine_client()
-                .request(method, format!("http://127.0.0.1:{}{path}", serve.port));
+                .request(method, format!("http://127.0.0.1:{}{path}", serve.port))
+                // The engine keeps remote access to itself: a removed computer must not have left a way back in.
+                .header("x-nurb-paired", "1");
             for (name, value) in headers {
                 if name.eq_ignore_ascii_case("authorization") {
                     if value == "authenticated" {

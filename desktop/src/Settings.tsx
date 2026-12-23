@@ -56,6 +56,8 @@ import About from "./About";
 import PhonesSetting from "./PhonesSetting";
 import { onPhones, readPhones, type PhonesState } from "./phones";
 import SyncSetting from "./SyncSetting";
+import RemoteSetting from "./RemoteSetting";
+import { readRemote, type RemoteAccess } from "./remoteAccess";
 import HardwareSetting from "./HardwareSetting";
 import { useLive } from "@nurb/workbench/live";
 import type { HardwareItem } from "@nurb/ui";
@@ -191,6 +193,20 @@ export default function Settings({
   }, [hardwareRevision]);
   // Null until the shell has read its list, which leaves the section out of the nav.
   const [phones, setPhones] = useState<PhonesState | null>(null);
+  // Null until the engine answers, and always while another computer's engine is in use: only that computer may change it.
+  const [remote, setRemote] = useState<RemoteAccess | null>(null);
+  useEffect(() => {
+    if (!serve || !ownEngine) return setRemote(null);
+    let live = true;
+    const read = () => void readRemote(serve).then((said) => live && setRemote(said), () => {});
+    read();
+    // So "last used" is true while someone watches the other device connect.
+    const timer = section === "connect" ? setInterval(read, 5000) : undefined;
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+  }, [serve?.url, serve?.token, ownEngine, section]);
   // One object so the rows read from a single non-null value.
   const connect = serve ? { ...connectCommands(serve), token: serve.token } : null;
   // The nav's trailing captions, present only once there is an answer to show.
@@ -200,6 +216,7 @@ export default function Settings({
     printers: workshop ? String(printers.length) : undefined,
     hardware: hardware ? String(hardware.length) : undefined,
     phones: phones?.phones.length ? String(phones.phones.length) : undefined,
+    connect: remote?.on ? "Remote on" : undefined,
   };
 
   useEffect(() => {
@@ -1026,6 +1043,7 @@ export default function Settings({
                           </Button>
                         )}
                       </div>
+                      {serve && remote ? <RemoteSetting serve={serve} remote={remote} onChange={setRemote} row={commandRow} /> : null}
                     </>
                   )}
                 </section>

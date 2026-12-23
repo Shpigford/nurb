@@ -2,7 +2,7 @@
 
 Everything else talks to it: an agent's tools arrive at `/mcp`, and a viewer fetches geometry from `/glb`. A file lock makes "one process" true rather than hoped for, and `serve.json` is how the others find the port and the token.
 
-Every route rejects non-loopback Host headers so DNS rebinding cannot expose local state. The MCP endpoint also requires a bearer token to keep a page in the user's own browser from driving their tools.
+Every route rejects non-loopback Host headers so DNS rebinding cannot expose local state. The MCP endpoint also requires a bearer token to keep a page in the user's own browser from driving their tools. The one exception is a Tailscale address the person named, which reaches a smaller set of tools and nothing else: remote.py.
 """
 
 import asyncio
@@ -29,7 +29,7 @@ import uuid
 from dataclasses import dataclass
 
 from . import bambu, callouts, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, db, edit, engine_run, failures, family, fit_tests, labels, library_story, machines, materialize, mcp_server, nest, next_steps, og, plate, print_compare, progress, reports, sandbox, saved_beds, share, shared, showing, sketch, spec, sync, trials, turntable, variants, workshop
+from . import __version__, db, edit, engine_run, failures, family, fit_tests, labels, library_story, machines, materialize, mcp_server, nest, next_steps, og, plate, print_compare, progress, remote, reports, sandbox, saved_beds, share, shared, showing, sketch, spec, sync, trials, turntable, variants, workshop
 from .lettered import letter
 from .platform_support import migrate_windows_home, take_lock
 
@@ -1346,7 +1346,7 @@ def _finite(value):
     return value
 
 
-def _routes(conn, lock, server, token, pid, lent=None):
+def _routes(conn, lock, server, token, pid, lent=None, door=None):
     import anyio
     from mcp.server.streamable_http_manager import StreamableHTTPASGIApp, StreamableHTTPSessionManager
     from mcp.server.transport_security import TransportSecuritySettings
@@ -4386,6 +4386,29 @@ def _routes(conn, lock, server, token, pid, lent=None):
         # asking for asset names that no longer exist.
         return HTMLResponse(page.read_bytes(), headers={"Cache-Control": "no-store"})
 
+    def remote_said(**more):
+        return JSONResponse(
+            {**door.state(), "walled": sandbox.capabilities()["filesystem"], **more}, headers={"Cache-Control": "no-store"}
+        )
+
+    async def remote_setting(request):
+        """Read, open (or give a new token to) and close the door for another device. The token is in the answer that made it and nowhere after."""
+        # A paired computer reaches the engine as this one does. It may not leave itself a second way in.
+        if request.headers.get("x-nurb-paired"):
+            raise _Refused(403, "Change this on the computer nurb runs on.")
+        if request.method == "GET":
+            return remote_said()
+        try:
+            if request.method == "DELETE":
+                door.turn_off()
+                return remote_said()
+            host = remote.address(word(await body_of(request), "host", "host must be text", 300))
+            if host is None:
+                raise _Refused(400, "That is not a Tailscale address. It looks like my-computer.tail1234.ts.net.")
+            return remote_said(token=door.turn_on(host))
+        except OSError as exc:
+            raise _Refused(500, f"Remote access is off for now, but nurb could not save that: {exc.strerror or exc}") from None
+
     sockets = set()
     running = {"loop": None}
 
@@ -4519,6 +4542,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/sync", endpoint=answering(sync_read)),
         Route("/api/sync", endpoint=answering(sync_now), methods=["POST"]),
         Route("/api/sync/push", endpoint=_Bearer(request_response(answering(sync_push)), token), methods=["POST"]),
+        # With the token, so a program that only found the port cannot open the door.
+        Route("/api/remote", endpoint=_Bearer(request_response(answering(remote_setting)), token), methods=["GET", "POST", "DELETE"]),
         Route("/api/sync/folder", endpoint=answering(sync_folder), methods=["POST"]),
         Route("/api/printers", endpoint=answering(printers_read)),
         Route("/api/printers", endpoint=answering(printers_add), methods=["POST"]),
@@ -4698,6 +4723,7 @@ def build_unbuilt(wake, stop):
 def run(port=None):
     """Serve until interrupted. Raises AlreadyServing when another one holds the lock."""
     import uvicorn
+    from mcp.server.streamable_http_manager import StreamableHTTPASGIApp, StreamableHTTPSessionManager
     from starlette.applications import Starlette
     from starlette.middleware import Middleware
     from starlette.middleware.cors import CORSMiddleware
@@ -4731,7 +4757,13 @@ def run(port=None):
     lock = threading.Lock()
     lent = {}
     server = mcp_server.make_server(conn, url, lock=lock, lent=lent)
-    manager, routes, events = _routes(conn, lock, server, token, os.getpid(), lent)
+    door = remote.Remote(home)
+    manager, routes, events = _routes(conn, lock, server, token, os.getpid(), lent, door)
+    # The door's own server, so what it leaves out is not there to reach. The gate has checked Host and Origin.
+    remote_manager = StreamableHTTPSessionManager(
+        app=mcp_server.make_server(conn, url, lock=lock, allowed=remote.TOOLS), stateless=True, json_response=True
+    )
+    door.mcp = StreamableHTTPASGIApp(remote_manager)
     # Set once for whatever is already unbuilt, then again whenever a part lands.
     wake, stop = threading.Event(), threading.Event()
     wake.set()
@@ -4746,7 +4778,7 @@ def run(port=None):
     @contextlib.asynccontextmanager
     async def lifespan(app):
         # Without manager.run() every request answers "Task group is not initialized".
-        async with events(), manager.run():
+        async with events(), manager.run(), remote_manager.run():
             yield
         # Quitting with the window focused never blurs it, so the page's last sync
         # may predate the last edit. A failure here must not hold up the exit.
@@ -4780,7 +4812,9 @@ def run(port=None):
     _publish(home, {"port": port, "pid": os.getpid(), "token": token, "url": url})
     print(f"  serving {url}", flush=True)
     try:
-        server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
+        # In front of everything, the middleware included: a remote request never reaches the app.
+        door.app = app
+        server = uvicorn.Server(uvicorn.Config(door, host="127.0.0.1", port=port, log_level="warning"))
         app.state.quitting = lambda: server.should_exit
         server.run()
     except KeyboardInterrupt:

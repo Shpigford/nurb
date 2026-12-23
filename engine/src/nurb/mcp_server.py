@@ -3322,9 +3322,10 @@ INSTRUCTIONS = (
 )
 
 
-def make_server(conn, base_url, lock=None, lent=None):
+def make_server(conn, base_url, lock=None, lent=None, allowed=None):
     """The MCP server for one database. `base_url` only addresses the GLB link, and
-    `lent` is what the serve lends LENT_TOOLS, filled once its routes exist."""
+    `lent` is what the serve lends LENT_TOOLS, filled once its routes exist. `allowed`
+    is the one set of tools a remote agent gets, whose calls end with their grant."""
     guard = lock or threading.Lock()
 
     def unlocked(work):
@@ -3332,9 +3333,11 @@ def make_server(conn, base_url, lock=None, lent=None):
             return work()
 
     async def on_list_tools(ctx, params):
-        return types.ListToolsResult(tools=TOOLS)
+        return types.ListToolsResult(tools=TOOLS if allowed is None else [t for t in TOOLS if t.name in allowed])
 
     async def on_call_tool(ctx, params):
+        if allowed is not None and params.name not in allowed:
+            return _error(f"{params.name} works only from an agent on the computer nurb runs on")
         deadline = time.monotonic() + TOOL_TIMEOUT_SECONDS - TOOL_SAFETY_SECONDS
 
         def work():
@@ -3346,6 +3349,9 @@ def make_server(conn, base_url, lock=None, lent=None):
                     f"tool call exceeded the {TOOL_TIMEOUT_SECONDS:g} second deadline; retry"
                 )
             try:
+                # A call that waited its turn while remote access was turned off never starts.
+                if allowed is not None and not ctx.request.scope["nurb.grant"].live:
+                    return _error("remote access was turned off")
                 with engine_run.holding(guard):
                     # A turn in the desktop's library chat, which this call may make about a part.
                     origin = ctx.request.query_params.get("library") if ctx.request is not None else None
@@ -3405,7 +3411,8 @@ def make_server(conn, base_url, lock=None, lent=None):
         instructions=INSTRUCTIONS.format(base_url=base_url),
         on_list_tools=on_list_tools,
         on_call_tool=on_call_tool,
-        on_list_resources=on_list_resources,
-        on_list_resource_templates=on_list_resource_templates,
-        on_read_resource=on_read_resource,
+        # A remote agent gets its pictures in the tool results, so there is only the one list to hold it to.
+        on_list_resources=on_list_resources if allowed is None else None,
+        on_list_resource_templates=on_list_resource_templates if allowed is None else None,
+        on_read_resource=on_read_resource if allowed is None else None,
     )
