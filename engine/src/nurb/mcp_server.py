@@ -2178,6 +2178,7 @@ ONLY_PRINTER_NOTE = (
     "it still takes, even a screwdriver. "
     "If they mention a tool, keep it with save_tools."
 )
+NO_TOOLS_YET_NOTE = "Saved. nurb does not know their tools yet, so call ask_tools now, with they_said empty, before you plan how to cut anything."
 ASKED_TOOLS_NOTE = (
     "The person has a card on their screen with the common tools to tick. Say in one sentence why this job is better "
     "with more than a printer, then end your turn without building or listing the tools yourself. Their answer is their "
@@ -2253,7 +2254,7 @@ def save_tools(conn, args, base_url):
     said = ", ".join([row["name"] for row in [*tools, *materials]] + [f"{name} removed" for name in remove])
     _record(conn, project["id"], "save_tools", args.get("note"), f"your tools: {said or 'only a printer'}", {})
     db.changed("tools", "tools", None)
-    return _ok({**owned.for_agent(have), "note": TOOLS_NOTE if have["tools"] else ONLY_PRINTER_NOTE})
+    return _ok({**owned.for_agent(have), "note": TOOLS_NOTE if have["tools"] else ONLY_PRINTER_NOTE if have["asked"] else NO_TOOLS_YET_NOTE})
 
 
 def answer_tools(conn, project_id, card_id, answer_id, tools=(), other="", skip=False):
