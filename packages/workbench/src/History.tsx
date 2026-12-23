@@ -1,8 +1,8 @@
 import { PrintComparison, usePrintComparison } from "./PrintComparison"
 import clsx from "clsx"
-import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type CSSProperties, type Ref } from "react"
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react"
 import { createPortal } from "react-dom"
-import { Button, Icon, relativeTime, rev, useIsDark } from "@nurb/ui"
+import { Button, Icon, relativeTime, rev, useBeside, useIsDark } from "@nurb/ui"
 import {
   absolute,
   fetchRevision,
@@ -287,7 +287,6 @@ export function HistoryMenu({
     setOpen(true)
   }, [comparison.setExpanded])
   const [error, setError] = useState<string | null>(null)
-  const [anchor, setAnchor] = useState<CSSProperties>()
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const trigger = useRef<HTMLButtonElement>(null)
   const panel = useRef<HTMLDivElement>(null)
@@ -312,22 +311,7 @@ export function HistoryMenu({
     setExpanded(new Set())
   }, [partId])
 
-  useLayoutEffect(() => {
-    if (!open) return
-    function position() {
-      const rect = trigger.current?.getBoundingClientRect()
-      if (!rect) return
-      setAnchor({
-        position: "fixed",
-        top: rect.bottom + 4,
-        right: Math.max(8, Math.min(window.innerWidth - 328, window.innerWidth - rect.right)),
-        maxHeight: comparison.expanded ? `min(760px, calc(100dvh - ${rect.bottom + 12}px))` : undefined,
-      })
-    }
-    position()
-    window.addEventListener("resize", position)
-    return () => window.removeEventListener("resize", position)
-  }, [open, comparison.expanded])
+  useBeside(panel, trigger, open, {}, comparison.expanded)
 
   useLayoutEffect(() => {
     if (open && comparison.expanded) panel.current?.querySelector("summary")?.focus()
@@ -378,8 +362,7 @@ export function HistoryMenu({
               ref={panel}
               role="dialog"
               aria-label="Part history"
-              style={anchor}
-              className="z-30 flex max-h-[min(480px,70vh)] w-[320px] max-w-[calc(100vw-16px)] flex-col overflow-hidden rounded-[6px] border border-panel-edge bg-ground shadow-[var(--shadow-panel)]"
+              className={clsx("fixed z-30 flex w-[320px] flex-col overflow-hidden rounded-[6px] border border-panel-edge bg-ground shadow-[var(--shadow-panel)]", comparison.expanded ? "max-h-[760px]" : "max-h-[min(480px,70vh)]")}
             >
               <div className="flex h-8 shrink-0 items-center border-b border-line-soft px-3 text-caption font-medium text-faint">
                 History

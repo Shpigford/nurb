@@ -1629,9 +1629,8 @@ export default function PartView({
           {project && !project.folder && parts.length > 1 ? (
             <Menu
               label={`Parts in ${project.name}`}
-              portal
               filter={parts.length > 8 ? "Find a part" : undefined}
-              menuClassName="w-[260px] max-h-[min(420px,70vh)] overflow-y-auto!"
+              menuClassName="w-[260px] max-h-[min(420px,70vh)]"
               triggerClassName="h-[50px] rounded-none border-l border-line"
               onOpenChange={(open) => {
                 if (open) setSeenParts({ id: project.id, ids: new Set(parts.map((p) => p.id)) })

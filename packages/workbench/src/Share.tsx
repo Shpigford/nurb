@@ -1,7 +1,7 @@
 import clsx from "clsx"
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
-import { Button, Icon, relativeTime, type Params } from "@nurb/ui"
+import { Button, Icon, relativeTime, useBeside, type Params } from "@nurb/ui"
 import { previewShare, reviewShare, type ShareReview, sharePart, unsharePart, type PartShare } from "./api"
 
 /**
@@ -32,7 +32,6 @@ export function ShareMenu({
   const [error, setError] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
   const [confirming, setConfirming] = useState(false)
-  const [anchor, setAnchor] = useState<CSSProperties>()
   const [review, setReview] = useState<ShareReview>()
   const [retry, setRetry] = useState(0)
   const needsReview = open && !share?.current
@@ -63,19 +62,9 @@ export function ShareMenu({
     }
   }, [open])
 
+  useBeside(panel, trigger, open)
   useLayoutEffect(() => {
-    if (!open) return
-    const rect = trigger.current?.getBoundingClientRect()
-    if (!rect) return
-    const position = () => {
-      const bounds = trigger.current?.getBoundingClientRect() ?? rect
-      const right = Math.max(8, Math.min(window.innerWidth - 348, window.innerWidth - bounds.right))
-      setAnchor({ position: "fixed", top: bounds.bottom + 4, right, maxHeight: window.innerHeight - bounds.bottom - 12 })
-    }
-    position()
-    panel.current?.focus()
-    window.addEventListener("resize", position)
-    return () => window.removeEventListener("resize", position)
+    if (open) panel.current?.focus()
   }, [open])
 
   useEffect(() => {
@@ -139,8 +128,7 @@ export function ShareMenu({
               role="dialog"
               tabIndex={-1}
               aria-label="Share this part"
-              style={anchor}
-              className="z-30 flex w-[340px] max-w-[calc(100vw-16px)] flex-col overflow-y-auto outline-none rounded-[6px] border border-panel-edge bg-ground shadow-[var(--shadow-panel)]"
+              className="fixed z-30 flex w-[340px] flex-col overflow-y-auto outline-none rounded-[6px] border border-panel-edge bg-ground shadow-[var(--shadow-panel)]"
             >
               <div className="flex h-8 shrink-0 items-center justify-between border-b border-line-soft px-3">
                 <span className="text-caption font-medium text-faint">

@@ -2262,12 +2262,15 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
   }
 
   /** Light a part's pieces and name it beside the pointer, or put both away. */
-  const light = (h: Holder, part: string | null, at?: { clientX: number; clientY: number }) => {
+  const light = (h: Holder, part: string | null, at?: { clientX: number; clientY: number }, note = "") => {
     const tag = tagRef.current
     const rect = containerRef.current?.getBoundingClientRect()
     if (tag && rect && part && at) {
-      tag.textContent = words(part)
-      tag.style.transform = `translate(${at.clientX - rect.left + 14}px, ${at.clientY - rect.top + 14}px)`
+      tag.textContent = words(part) + note
+      // Near the right or bottom edge it stops short of it, so the name is never cut off.
+      const x = Math.min(at.clientX - rect.left + 14, rect.width - tag.offsetWidth - 8)
+      const y = Math.min(at.clientY - rect.top + 14, rect.height - tag.offsetHeight - 8)
+      tag.style.transform = `translate(${x}px, ${y}px)`
       tag.style.visibility = "visible"
     } else if (tag) tag.style.visibility = "hidden"
     if (containerRef.current) containerRef.current.style.cursor = part ? "pointer" : ""
@@ -2350,9 +2353,8 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         const ray = rayAt(e, h)
         const hit = movingHit(h, ray)
         if (hit) {
-          light(h, hit.piece.part || null, e)
+          light(h, hit.piece.part || null, e, " · Drag to move")
           e.currentTarget.style.cursor = "grab"
-          if (tagRef.current && hit.piece.part) tagRef.current.textContent = `${words(hit.piece.part)} · Drag to move`
         } else {
           light(h, (ray && open && pieceUnder(h.part, ray, h.plane, h.cut.on)?.part) || null, e)
         }

@@ -303,7 +303,6 @@ export default function PlateView({
                     <Menu
                       label={`Add ${spokenNameOf(byName.get(item.name), item.name)} at another variant`}
                       align="left"
-                      portal
                       disabled={busy}
                       menuClassName="min-w-[180px]"
                       triggerClassName="flex h-6 items-center gap-1.5 rounded-[3px] text-xs font-medium text-accent-ink hover:text-ink disabled:opacity-40"
@@ -325,11 +324,10 @@ export default function PlateView({
           <div className="border-t border-line px-4 py-3">
             <Menu
               label="Fill a plate with one part"
-              portal
               above
               filter={fillable.length > 8 ? "Find a part" : undefined}
               className="w-full"
-              menuClassName="w-[254px] max-h-[min(420px,60vh)] overflow-y-auto!"
+              menuClassName="w-[254px] max-h-[min(420px,60vh)]"
               triggerClassName="flex h-9 w-full items-center justify-center gap-2 rounded-control border border-line text-ink-soft hover:border-panel-edge hover:text-ink"
               trigger={() => (
                 <>

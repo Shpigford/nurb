@@ -150,7 +150,7 @@ export function ViewCube({ cube, snap, views = [], at, onView, onSave, onRemove 
           above
           trigger={() => <Icon name="chevron-up" />}
           triggerClassName="size-6 border-l border-line"
-          menuClassName="max-h-[min(420px,60vh)] max-w-64 overflow-y-auto!"
+          menuClassName="max-h-[min(420px,60vh)] max-w-64"
           items={[
             ...views.map((view) => ({ label: view.name, section: "Saved views", checked: view === here, onSelect: () => onView?.(view) })),
             ...(onSave ? [{ label: "Save this view…", separated: views.length > 0, onSelect: () => setNaming(true) }] : []),

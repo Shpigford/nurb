@@ -56,6 +56,33 @@ describe("Menu", () => {
     expect(pick).toHaveBeenCalledWith("hinge")
   })
 
+  it("leads Tab from the trigger into the menu, and out of it again", () => {
+    render(<Menu label="View" items={["Grid", "Labels"].map((label) => ({ label, onSelect: vi.fn() }))} />)
+    const trigger = screen.getByRole("button", { name: "View" })
+    trigger.focus()
+    fireEvent.click(trigger)
+    fireEvent.keyDown(trigger, { key: "Tab" })
+    const [grid, labels] = screen.getAllByRole("menuitem")
+    expect(grid).toHaveFocus()
+    fireEvent.keyDown(grid, { key: "Tab", shiftKey: true })
+    expect(trigger).toHaveFocus()
+    expect(screen.getByRole("menu")).toBeInTheDocument()
+    labels.focus()
+    fireEvent.keyDown(labels, { key: "Tab" })
+    expect(trigger).toHaveFocus()
+    expect(screen.queryByRole("menu")).toBeNull()
+  })
+
+  it("keeps a wide menu inside the window beside a trigger near its edge", () => {
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(160, 91, 150, 22))
+    const width = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(360)
+    render(<Menu label="Model" items={[{ label: "Sol", onSelect: vi.fn() }]} />)
+    fireEvent.click(screen.getByRole("button", { name: "Model" }))
+    expect(screen.getByRole("menu").style.right).toBe(`${window.innerWidth - 8 - 360}px`)
+    rect.mockRestore()
+    width.mockRestore()
+  })
+
   it("leaves the page once it has closed, so nothing invisible catches clicks", async () => {
     render(<Menu label="More" items={[{ label: "Rename", onSelect: () => {} }]} />)
     fireEvent.click(screen.getByRole("button", { name: "More" }))

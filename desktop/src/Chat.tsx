@@ -1309,7 +1309,6 @@ function Chat({
 
   const picker = (
         <Menu
-          portal
           label={config.length > 0 ? `${label} is set to ${summarize(config)}` : "Switch agents"}
           disabled={!turn || busy || restoring}
           triggerClassName={clsx(
@@ -1329,8 +1328,8 @@ function Chat({
           filter={pickerItems.length > 14 ? "Find a model" : undefined}
           menuClassName={
             pickerItems.length > 14
-              ? "w-[360px] max-h-[min(600px,calc(100vh-120px))] overflow-y-auto! normal-case"
-              : "w-[360px] max-h-[min(480px,70vh)] overflow-y-auto! normal-case"
+              ? "w-[360px] max-h-[min(600px,calc(100vh-120px))] normal-case"
+              : "w-[360px] max-h-[min(480px,70vh)] normal-case"
           }
           items={pickerItems}
           footer={footer}

@@ -72,7 +72,7 @@ export default function PrinterMenu({
       gap={6}
       role="menu"
       aria-label="Print on"
-      className="z-30 overflow-hidden rounded-[6px] border border-panel-edge bg-ground shadow-[var(--shadow-panel)]"
+      className="z-30 rounded-[6px] border border-panel-edge bg-ground shadow-[var(--shadow-panel)]"
     >
       <div className="flex h-6 items-center justify-between px-3 text-caption font-medium text-faint">
         <span>Print on</span>
