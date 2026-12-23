@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react"
+import { fireEvent, render, screen } from "@testing-library/react"
 import { expect, it, vi } from "vitest"
 import type { Message } from "@nurb/ui"
 import PartView from "./PartView"
@@ -38,5 +38,24 @@ it("says who wrote each message to a screen reader", () => {
   const said = (id: string, role: string, content: string) => ({ id, role, content, created_at: "2026-12-22T00:00:00Z" }) as Message
   render(<Transcript messages={[said("a", "user", "Thinner"), said("b", "assistant", "Walls are now 2.4 mm.")]} />)
   expect(screen.getByText("You:").parentElement).toHaveTextContent("You: Thinner")
-  expect(screen.getByText("Agent:").parentElement).toHaveTextContent("Agent: Walls are now 2.4 mm.")
+  expect(screen.getByText("nurb:").parentElement).toHaveTextContent("nurb: Walls are now 2.4 mm.")
+})
+
+it("folds a turn's notes into one line that opens, and leaves its reply", () => {
+  const said = (id: string, role: Message["role"], content: string): Message => ({ id, role, content, created_at: "2026-12-23T00:00:00Z" })
+  const noted = { ...said("n", "assistant", "Raise the gables"), payload: { type: "step", tool: "edit_part_source", step: { status: "done" } } } as unknown as Message
+  const { container } = render(<Transcript messages={[
+    said("a", "user", "A birdhouse"), said("b", "assistant", "I'll sketch it first."), noted, said("c", "assistant", "It's ready."),
+  ]} />)
+  const line = screen.getByRole("button", { name: "2 steps" })
+  expect(line).toHaveAttribute("aria-expanded", "false")
+  expect(screen.getByText("It's ready.").closest("[hidden]")).toBeNull()
+  // Still in the page, so the browser's own search finds it.
+  const folded = screen.getByText("Raise the gables").closest("[hidden]")!
+  expect(folded).toHaveAttribute("hidden", "until-found")
+  fireEvent(folded, new Event("beforematch"))
+  expect(line).toHaveAttribute("aria-expanded", "true")
+  expect(container.querySelector("[hidden]")).toBeNull()
+  fireEvent.click(line)
+  expect(container.querySelectorAll("[hidden]")).toHaveLength(2)
 })

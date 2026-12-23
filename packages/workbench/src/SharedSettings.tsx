@@ -120,7 +120,7 @@ export function SharedSettings({ projectId, system, settled }: {
     : !system.version ? "Update the computer running nurb to change these settings."
     : !dirty && last ? summary(last, false)
     : !dirty && undone && undone.version === system.version ? summary(undone.group, true)
-    : !files.length ? "Ask the agent to describe the shared sizes you want to adjust."
+    : !files.length ? "Ask in the chat for the shared sizes you want to adjust."
     : `${common > 1 ? `${common === 2 ? "Both" : `All ${common}`} parts and their saved variants` : "Every affected part and saved variant"} must pass before saving.`
   return <section className="flex flex-col gap-3.5 px-7 py-5.5">
     <div className="flex flex-col gap-1">

@@ -300,7 +300,7 @@ export default function PartView({
   /** A project is chosen and its read has not landed, which a running build can hold up. */
   opening?: boolean
   partName: string | null
-  /** Who is at work in this project right now ("Claude"), while that turn runs. The stage
+  /** Who is at work in this project right now ("nurb"), while that turn runs. The stage
    * says so. Null is nobody, and a page that cannot know leaves it out. */
   designer?: string | null
   /** Set when that turn belongs to another conversation than the one on screen: what it is about, and the way there. */
