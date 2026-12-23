@@ -329,7 +329,12 @@ def test_a_screw_without_a_head_is_named(tmp_path_factory):
 
 
 def test_the_page_says_which_edge_is_up(tmp_path_factory):
-    page = cutlist.read(cutlist.pdf(plan_of(build("bookcase", tmp_path_factory)), "Test"))
+    plan = plan_of(build("bookcase", tmp_path_factory))
+    side = cutlist._front(next(p for p in plan["panels"] if p["name"] == "Left side"))
+    # Its two screws hold the top, 35.6 in up, so they are at the end that is up.
+    along = [h["at"][0] for h in side["holes"]]
+    assert side["up"] == ([1, 0] if min(along) > 450 else [-1, 0])
+    page = cutlist.read(cutlist.pdf(plan, "Test"))
     assert "This edge is up" in page["drawings"]["B"]["text"]
 
 
