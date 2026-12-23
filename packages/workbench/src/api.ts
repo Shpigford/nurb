@@ -613,6 +613,13 @@ export async function exportPart(
   return { blob: await res.blob(), note: res.headers.get("X-Nurb-Print-Settings") }
 }
 
+/** Whether there is anything to put together: several pieces, or one with hardware to put in.
+ * The build says so with its shape. One from before it did is judged by what it lists. */
+export function assembles(part: Part): boolean {
+  const stats = part.build?.stats
+  return (stats?.assembles as boolean | undefined) ?? (!!stats?.hardware?.length || !!stats?.joint || !!part.uses?.length)
+}
+
 /** An assembly's flat-pack instructions as a PDF, drawn by the engine from its build:
  * the parts, a step per part bottom up, and the finished thing. */
 export async function exportInstructions(partId: string, values: Params): Promise<{ blob: Blob; filename: string }> {
@@ -631,6 +638,8 @@ export interface PrintPiece {
   /** The part it is, which for an assembly is one of its pieces. */
   id: string
   name: string
+  /** What the assembly steps call it: "Shelf B" beside another shelf. Null for pieces that never join. */
+  label: string | null
   /** What points up as it prints, in the part's own axes. */
   up: [number, number, number]
   /** Why it can only print the way it was designed. */
@@ -724,9 +733,23 @@ export interface AssemblyStep {
   text: string
   pictures: { url: string; label: string }[]
   hardware: { url: string; count: number; name: string }[]
+  /** The names of what goes on in this step, as `AssemblyPlan.needs` and the hardware list say them. */
+  uses: string[]
 }
 
-export function fetchSteps(partId: string, values: Params, signal?: AbortSignal): Promise<{ title: string; steps: AssemblyStep[] }> {
+/** A thing the job takes. A count of 0 is "some". */
+export interface Needed {
+  name: string
+  count: number
+}
+
+export interface AssemblyPlan {
+  title: string
+  steps: AssemblyStep[]
+  needs: { pieces: Needed[]; things: Needed[] }
+}
+
+export function fetchSteps(partId: string, values: Params, signal?: AbortSignal): Promise<AssemblyPlan> {
   return post(partUrl(partId, "steps"), { values }, signal)
 }
 

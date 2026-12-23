@@ -1,0 +1,152 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import type { ComponentProps } from "react"
+import { afterEach, beforeEach, expect, it, vi } from "vitest"
+import type { AssemblyStep, Part } from "./api"
+import AssembleView from "./AssembleView"
+import PartView from "./PartView"
+import { part as fixture, project } from "./fixtures"
+import { installSocket } from "./socket-stub"
+
+vi.mock("@nurb/ui", async (original) => ({ ...(await original<object>()), ViewerIsland: () => <div data-testid="viewer" /> }))
+
+const step = (heading: string, text: string, uses: string[] = []): AssemblyStep => ({ heading, text, uses, pictures: [{ url: `/s/${heading}.png`, label: "" }], hardware: [] })
+const STEPS = [
+  step("Parts", "Print these first."),
+  step("1", "Start with the Body.", ["Body"]),
+  { ...step("2", "Add the Lid. Fasten it with 4 screws.", ["Lid", "M3 × 8 mm screw"]), hardware: [{ url: "/s/h.png", count: 4, name: "M3 x 8 mm screw" }] },
+  step("Done", "That is the whole Box."),
+]
+const screws = [{ kind: "screw" as const, size: "M3", length: 8, name: "M3 × 8 mm screw", count: 4 }]
+let steps: AssemblyStep[]
+let refused: string | null
+beforeEach(() => {
+  const kept = new Map<string, string>()
+  vi.stubGlobal("localStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) })
+  steps = STEPS
+  refused = null
+  installSocket()
+  vi.stubGlobal("fetch", async (url: string) => {
+    if (!url.endsWith("/steps")) return new Response("{}", { status: 404 })
+    if (refused) return new Response(JSON.stringify({ error: refused }), { status: 409 })
+    return new Response(JSON.stringify({ title: "Box", steps, needs: { pieces: [{ name: "Body", count: 1 }, { name: "Lid", count: 1 }], things: [{ name: "AA battery", count: 8 }, { name: "Glue", count: 0 }] } }))
+  })
+})
+afterEach(() => vi.unstubAllGlobals())
+
+const box = { id: "p-box", name: "box", title: null, params: [], overrides: {}, revision: 1, uses: ["body", "lid"], build: { id: "r1", status: "ok", glb_url: "/box.glb", stats: { hardware: screws } } } as unknown as Part
+const onInstructions = vi.fn(async () => {})
+const view = (over: Partial<ComponentProps<typeof AssembleView>> = {}) => (
+  <AssembleView part={box} named={(n) => n[0].toUpperCase() + n.slice(1)} values={{}} building={false} hardware={screws} savedHardware={null}
+    onInstructions={onInstructions} onDesign={() => {}} {...over} />
+)
+const marked = () => screen.getAllByRole("listitem").filter((li) => li.getAttribute("aria-current") === "step").map((li) => li.textContent)
+
+it("opens on the steps, marks what each one uses, and goes by arrow", async () => {
+  render(view())
+  expect(await screen.findByText("Print these first.")).toBeInTheDocument()
+  const card = screen.getByRole("complementary", { name: "What you need" })
+  expect(card).toHaveTextContent("PiecesBody×1Lid×1You’ll also needAA battery×8GlueM3 × 8 mm screw×4")
+  expect(marked()).toEqual([])
+  expect(screen.getByRole("button", { name: "Next" })).toHaveFocus()
+  await userEvent.keyboard("{ArrowRight}{ArrowRight}")
+  expect(screen.getByText("Step 2 of 2")).toBeInTheDocument()
+  expect(marked()).toEqual(["Lid×1", "M3 × 8 mm screw×4"])
+  // A click on the page takes the focus off the buttons, and the arrows still work.
+  ;(document.activeElement as HTMLElement).blur()
+  await userEvent.keyboard("{ArrowLeft}")
+  expect(marked()).toEqual(["Body×1"])
+  await userEvent.click(within(card).getByRole("button", { name: "Download PDF" }))
+  expect(onInstructions).toHaveBeenCalled()
+  await userEvent.keyboard("{ArrowRight}{ArrowRight}")
+  await userEvent.click(screen.getByRole("button", { name: "Start over" }))
+  expect(screen.getByText("Print these first.")).toBeInTheDocument()
+})
+
+it("opens where the person left off, and at the start once that step is another one", async () => {
+  const first = render(view())
+  await screen.findByText("Print these first.")
+  await userEvent.keyboard("{ArrowRight}{ArrowRight}")
+  first.unmount()
+  const again = render(view())
+  expect(await screen.findByText("Step 2 of 2")).toBeInTheDocument()
+  again.unmount()
+  steps = [STEPS[0], STEPS[1], step("2", "Add 2 x Lid.", ["Lid"]), STEPS[3]]
+  render(view())
+  expect(await screen.findByText("Print these first.")).toBeInTheDocument()
+})
+
+it("never takes the keyboard from somebody who types", async () => {
+  render(<><textarea aria-label="Chat" />{view()}</>)
+  screen.getByRole("textbox", { name: "Chat" }).focus()
+  await screen.findByText("Print these first.")
+  expect(screen.getByRole("textbox", { name: "Chat" })).toHaveFocus()
+  await userEvent.keyboard("{ArrowRight}")
+  expect(screen.getByText("Print these first.")).toBeInTheDocument()
+})
+
+it("says what the engine is on, then why there are no steps, and tries again", async () => {
+  refused = "The kernel stopped."
+  render(view({ progress: { doing: "ordering", name: null, done: 12, total: 80 }, expected: [{ part: "body" }, { part: "lid" }, { part: "lid" }] }))
+  expect(screen.getByText("Working out the order")).toBeInTheDocument()
+  expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "12")
+  expect(screen.getByRole("complementary")).toHaveTextContent("Body×1Lid×2")
+  expect(await screen.findByText("The kernel stopped.")).toBeInTheDocument()
+  refused = null
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }))
+  expect(await screen.findByText("Print these first.")).toBeInTheDocument()
+})
+
+it("works the steps out again when the engine lost its pictures, and only then says that they did not load", async () => {
+  let asked = 0
+  const rest = fetch
+  vi.stubGlobal("fetch", async (url: string) => (asked++, rest(url)))
+  render(view())
+  const picture = () => screen.findByAltText("Print these first.")
+  const was = await picture()
+  fireEvent.error(was)
+  expect(screen.queryByRole("alert")).toBeNull()
+  await waitFor(() => expect(asked).toBe(2))
+  await waitFor(() => expect(was).not.toBeInTheDocument())
+  fireEvent.error(await picture())
+  expect(screen.getByRole("alert")).toHaveTextContent("The pictures did not load.")
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }))
+  await waitFor(() => expect(asked).toBe(3))
+  expect(screen.queryByRole("alert")).toBeNull()
+  fireEvent.load(await picture())
+  expect(screen.queryByRole("status", { name: "Drawing the picture" })).toBeNull()
+})
+
+const base = fixture("lid", "/lid.glb")
+const shown = (over: Partial<Part>, stats: object = {}) =>
+  render(<PartView project={project("p1", "First", [{ ...base, ...over, build: { ...base.build!, ...over.build, stats: { ...base.build!.stats, ...stats } } }])} partName="lid" chat={<textarea aria-label="Chat" />} />)
+const offers = () => screen.getAllByRole("radio").map((r) => r.textContent)
+
+it("is offered only for a part with something to put together, by what its build says", () => {
+  for (const [over, stats, expected] of [
+    [{}, {}, false],
+    [{}, { assembles: false }, false],
+    [{ uses: ["foot"] }, { assembles: false }, false], // one piece on a desk
+    [{ uses: ["foot"] }, {}, true], // built before the build said so
+    [{}, { hardware: screws }, true],
+    [{}, { joint: "pins" }, true],
+    [{}, { assembles: true }, true],
+  ] as const) {
+    const { unmount } = shown(over as Partial<Part>, stats)
+    expect(offers()).toEqual(expected ? ["Design", "Print", "Assemble"] : ["Design", "Print"])
+    unmount()
+  }
+})
+
+it("takes the design's place with the switch as the way out", async () => {
+  shown({}, { assembles: true })
+  await userEvent.click(screen.getByRole("radio", { name: "Assemble" }))
+  expect(await screen.findByText("Print these first.")).toBeInTheDocument()
+  expect(screen.queryByTestId("viewer")).toBeNull()
+  expect(screen.queryByRole("region", { name: "Part settings" })).toBeNull()
+  expect(screen.getByRole("textbox", { name: "Chat" })).toBeInTheDocument()
+  await userEvent.click(screen.getByRole("radio", { name: "Print" }))
+  expect(screen.getByRole("complementary", { name: "Print" })).toBeInTheDocument()
+  await userEvent.click(screen.getByRole("radio", { name: "Design" }))
+  expect(screen.getByTestId("viewer")).toBeInTheDocument()
+})

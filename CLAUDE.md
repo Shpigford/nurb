@@ -132,7 +132,8 @@ engine/src/nurb/share.py         a part as a public link on nurb.app (NURB_SHARE
 engine/src/nurb/og.py            the link card a shared part shows when its link is pasted somewhere
 engine/src/nurb/starters.py      the finished parts New part offers, from starter_parts/, each with its picture
 engine/src/nurb/document.py      pages with pictures of parts as a PDF, for export_document and for instructions.py
-engine/src/nurb/instructions.py  assembly steps from a build alone, for Put it together in the Print view and its PDF: the order, the way each part goes on, what holds it
+engine/src/nurb/lettered.py      "Shelf A" and "Shelf B" for two prints with one name, the same in Print and Assemble
+engine/src/nurb/instructions.py  assembly steps from a build alone, for the Assemble view and its PDF: the order, the way each part goes on, what holds it
 engine/src/nurb/doctrine.md      the doctrine itself, shipped in the package
 engine/src/nurb/topics/          one feature's how-to per file, read with read_guide(topic=...)
 engine/src/nurb/serve.py         HTTP, websocket and MCP on one port, the one process that owns the database
@@ -201,7 +202,9 @@ A click on an outside edge or a flat face offers one thing to do by hand, beside
 
 What a person does on the part is a chat message with the role `event`. Nobody signs it, and the agent hears of it with the next message.
 
-Every part has a Print view beside its design (`PrintView.tsx`), and what it takes to make the part is there and nowhere else: the bed, copies, the printer and what a slicer says it costs, what else to have ready, the assembly steps and the file. It stays quiet: a new print setting goes behind the printer's one row. A number nurb worked out itself is called rough, and one from a slicer names the slicer. Which side goes on the bed is `up` in the part's card, the direction the checks already judge along, and `orient.laid` turns the part to it in every print file. The design never turns, and STEP keeps it as drawn.
+Every part has a Print view beside its design (`PrintView.tsx`), and what it takes to make the part is there and nowhere else: the bed, copies, the printer and what a slicer says it costs, what else to have ready and the file. It stays quiet: a new print setting goes behind the printer's one row. A number nurb worked out itself is called rough, and one from a slicer names the slicer. Which side goes on the bed is `up` in the part's card, the direction the checks already judge along, and `orient.laid` turns the part to it in every print file. The design never turns, and STEP keeps it as drawn.
+
+A part with something to put together also has an Assemble view (`AssembleView.tsx`): the steps one at a time, beside the pieces and hardware the job takes. The switch in the header reads Design, Print, Assemble, and it decides on the third from `stats.assembles`, which comes with the shape and never from the steps, so the header never shifts. That stat has to answer what `assembly_plan` would: several pieces, a joint, or hardware. The person's place is kept per part on this computer, and holds only while that step still says the same. Use the name Assemble for it everywhere.
 
 The light in `packages/ui/src/viewer/light.ts` is set by measurement so a face that looks up shows its material's own color. A material's color is therefore the color it is seen in, and nothing is dimmed to suit the light. A material that is not lit takes `toneMapped: false`. The share page repeats the light and the body colors, so change both together.
 

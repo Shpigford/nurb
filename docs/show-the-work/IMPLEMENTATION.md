@@ -403,7 +403,7 @@ nurb has the parts already, and does more than the other tool: real slicing, pri
 - [x] A Design and Print switch on every part, not only in projects.
 - [x] Print shows the part on the person's own bed, with print time and filament from the slicer, and a rough weight until it answers. Say which one is shown.
 - [x] Group what's needed: print these, you'll also need these, put it together.
-- [x] Show the assembly steps in the app, from the same source as the PDF.
+- [x] Show the assembly steps in the app, from the same source as the PDF. They have since moved from Print to a view of their own, Assemble.
 - [x] "Lay on this side": click a flat face to put it on the bed, with the support check beside it.
 - [x] One color per plate, for parts with several colors.
 - [x] A short "How to print" for the person's slicer after a download.

@@ -4,7 +4,7 @@ import AssemblySteps from "./AssemblySteps"
 
 afterEach(() => vi.unstubAllGlobals())
 
-const step = (n: number) => ({ heading: String(n), text: `Step ${n}`, pictures: [{ url: `/s/${n}/0.png`, label: "" }], hardware: [] })
+const step = (n: number) => ({ heading: String(n), text: `Step ${n}`, pictures: [{ url: `/s/${n}/0.png`, label: "" }], hardware: [], uses: [] })
 
 it("has the next steps drawn while this one is read, one at a time, and says when a picture is still coming", async () => {
   const asked: { src: string; done: () => void }[] = []
@@ -17,7 +17,7 @@ it("has the next steps drawn while this one is read, one at a time, and says whe
   }
   vi.stubGlobal("Image", Ahead)
   const steps = [1, 2, 3, 4, 5].map(step)
-  const at = (n: number) => <AssemblySteps steps={steps} at={n} onStep={() => {}} onClose={() => {}} onDownload={async () => {}} />
+  const at = (n: number) => <AssemblySteps steps={steps} at={n} onStep={() => {}} onRetry={() => {}} />
   const { rerender, container } = render(at(0))
   const finish = () => act(async () => asked.at(-1)!.done())
   expect(asked.map((a) => a.src)).toEqual(["/s/1/0.png"])

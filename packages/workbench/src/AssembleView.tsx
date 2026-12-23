@@ -1,0 +1,188 @@
+import clsx from "clsx"
+import { useEffect, useRef, useState, type ReactNode, type Ref } from "react"
+import { Button, EmptyProject, HardwareList, plainRow, StageBuilding, StageColumn, StageWaiting, type HardwareItem, type Params } from "@nurb/ui"
+import { fetchSteps, type AssemblyPlan, type AssemblyStep, type Needed, type Part } from "./api"
+import AssemblySteps from "./AssemblySteps"
+import { progressLine, progressWords, type Progress } from "./progress"
+
+/** The steps, worked out again whenever the part's build changes. The old ones stay until the new are here. */
+function usePlan(part: Part, values: Params, failed: boolean) {
+  const [plan, setPlan] = useState<AssemblyPlan | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(true)
+  const [again, setAgain] = useState(0)
+  const at = JSON.stringify(values)
+  useEffect(() => {
+    if (failed) return setBusy(false)
+    const controller = new AbortController()
+    setBusy(true)
+    setError(null)
+    fetchSteps(part.id, values, controller.signal)
+      .then(
+        (now) => !controller.signal.aborted && setPlan(now),
+        (failure) => {
+          if (controller.signal.aborted) return
+          setPlan(null)
+          setError(failure instanceof Error ? failure.message : "The steps did not load.")
+        }
+      )
+      .finally(() => !controller.signal.aborted && setBusy(false))
+    return () => controller.abort()
+  }, [part.id, part.build?.id, at, failed, again])
+  return { plan, error, busy, refresh: () => setAgain((n) => n + 1) }
+}
+
+const placeKey = (partId: string) => `nurb.assemble.${partId}`
+const words = (step: AssemblyStep) => `${step.heading} ${step.text}`
+
+/** Where the person left off, or the start when that step says something else now. */
+export function placeIn(partId: string, steps: AssemblyStep[]): number {
+  try {
+    const { at, step } = JSON.parse(localStorage.getItem(placeKey(partId)) ?? "{}") as { at?: number; step?: string }
+    return at !== undefined && steps[at] && words(steps[at]) === step ? at : 0
+  } catch {
+    return 0
+  }
+}
+
+function keepPlace(partId: string, at: number, step: AssemblyStep) {
+  try {
+    localStorage.setItem(placeKey(partId), JSON.stringify({ at, step: words(step) }))
+  } catch {
+    // It opens at the start next time.
+  }
+}
+
+function Rows({ items, using }: { items: Needed[]; using: string[] }) {
+  return (
+    <ul className="flex flex-col">
+      {items.map(({ name, count }) => {
+        const used = using.includes(name)
+        return (
+          <li key={name} aria-current={used ? "step" : undefined} className={plainRow(used)}>
+            <span className="min-w-0 flex-1 text-[13px] leading-[18px]">{name}</span>
+            {count ? <span className={clsx("text-label shrink-0 text-ink", used && "font-semibold")}>×{count}</span> : null}
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+const heading = "text-label px-4 pb-1.5 font-semibold text-ink"
+
+/** How do I put it together? One step at a time in place of the design, beside what the job takes. */
+export default function AssembleView({ ref, part, named, values, building, progress = null, expected = [], hardware, savedHardware, onManageHardware, notices, onInstructions, onDesign }: {
+  ref?: Ref<HTMLDivElement>
+  part: Part
+  /** What the page calls a part, from its name. */
+  named: (name: string) => string
+  values: Params
+  /** A change is on its way, so these steps are for the shape before it. */
+  building: boolean
+  /** What the engine is doing for this part right now. */
+  progress?: Progress | null
+  /** The pieces as the design shows them, for the list before the steps are here. */
+  expected?: { part: string }[]
+  hardware: HardwareItem[]
+  savedHardware: HardwareItem[] | null
+  onManageHardware?: () => void
+  notices?: ReactNode
+  /** Saves the steps as a PDF. */
+  onInstructions: () => Promise<void>
+  onDesign: () => void
+}) {
+  const failed = part.build?.status === "error"
+  const { plan, error, busy, refresh } = usePlan(part, values, failed)
+  const [at, setAt] = useState(0)
+  const [placed, setPlaced] = useState<AssemblyPlan | null>(null)
+  // Before the first of them is drawn, so the page never shows one step and jumps to another.
+  if (plan && plan !== placed) {
+    setPlaced(plan)
+    setAt(placeIn(part.id, plan.steps))
+  }
+  const go = (to: number) => {
+    setAt(to)
+    if (plan) keepPlace(part.id, to, plan.steps[to])
+  }
+  const [drawing, setDrawing] = useState(false)
+  const using = (!failed && plan?.steps[at]?.uses) || []
+  const counts = new Map<string, number>()
+  for (const { part: of } of expected) if (of) counts.set(of, (counts.get(of) ?? 0) + 1)
+  const pieces = plan?.needs.pieces ?? [...counts].map(([name, count]) => ({ name: named(name), count }))
+  const things = plan?.needs.things ?? []
+  const card = useRef<HTMLElement>(null)
+  // A long list follows the steps.
+  useEffect(() => {
+    card.current?.querySelector("[aria-current]")?.scrollIntoView?.({ block: "nearest" })
+  }, [at, plan])
+
+  return (
+    <>
+      <StageColumn className="max-md:min-w-64">
+        <div ref={ref} data-testid="assemble-stage" className="relative flex min-h-0 min-w-0 flex-1 flex-col gap-2">
+          <div className="flex flex-col items-center gap-2 empty:hidden">{notices}</div>
+          {failed ? (
+            <EmptyProject title="The last change did not build" caption="The steps appear here once the design builds." />
+          ) : plan ? (
+            <>
+              <div className="pointer-events-none absolute inset-x-0 top-2 z-20 flex justify-center">
+                <StageBuilding open={building || busy} label={(progress && progressLine(progress, named)) ?? undefined} />
+              </div>
+              <AssemblySteps steps={plan.steps} at={at} onStep={go} onRetry={refresh} className={clsx("transition-opacity duration-300", (building || busy) && "opacity-45")} />
+            </>
+          ) : error ? (
+            <div role="alert" className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4">
+              <EmptyProject title="The steps did not load" caption={error} />
+              <Button size="md" onClick={refresh}>Try again</Button>
+            </div>
+          ) : (
+            <StageWaiting
+              title="Getting the steps ready"
+              doing={progress ? progressWords(progress, named) : "Reading the design"}
+              done={progress?.done}
+              total={progress?.total}
+              longer="You can go somewhere else and come back, it carries on."
+            />
+          )}
+        </div>
+      </StageColumn>
+
+      <aside ref={card} aria-label="What you need" className="panel z-10 flex max-h-full w-[288px] shrink-0 flex-col self-start overflow-hidden">
+        <div className="min-h-0 overflow-y-auto">
+          {pieces.length ? (
+            <div className="border-line-soft pt-3.5 pb-2.5 not-first:border-t">
+              <h2 className={heading}>Pieces</h2>
+              <Rows items={pieces} using={using} />
+            </div>
+          ) : null}
+          {things.length || hardware.length ? (
+            <div className="border-line-soft pt-3.5 pb-2.5 not-first:border-t">
+              <h2 className={heading}>You’ll also need</h2>
+              <Rows items={things} using={using} />
+              {hardware.length ? <HardwareList plain items={hardware} using={using} saved={savedHardware} onManage={onManageHardware} /> : null}
+            </div>
+          ) : null}
+        </div>
+        <div className={clsx("flex shrink-0 flex-col p-3", (pieces.length > 0 || hardware.length > 0) && "border-t border-line-soft")}>
+          {failed ? (
+            <Button variant="accent" size="md" onClick={onDesign}>Fix it in Design</Button>
+          ) : (
+            <Button
+              size="md"
+              icon="download"
+              disabled={drawing || building || busy || !plan}
+              onClick={() => {
+                setDrawing(true)
+                // A failure is reported by the caller; the button only has to come back.
+                onInstructions().catch(() => {}).finally(() => setDrawing(false))
+              }}
+            >
+              {drawing ? "Drawing pages…" : "Download PDF"}
+            </Button>
+          )}
+        </div>
+      </aside>
+    </>
+  )
+}

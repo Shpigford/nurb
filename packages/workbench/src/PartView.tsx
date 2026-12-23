@@ -76,6 +76,7 @@ import {
   deletePart,
   deleteVariant,
   deleteView,
+  assembles,
   exportInstructions,
   exportPart,
   fetchFonts,
@@ -125,6 +126,7 @@ import { spokenName } from "./cards"
 import { verdictOf } from "./verdict"
 import { useParamBuild } from "./useParamBuild"
 import type { CopiesPrinter } from "./Copies"
+import AssembleView from "./AssembleView"
 import PrintView from "./PrintView"
 
 // The boards "Hang on a board" offers, and what the chat is asked once the face is picked.
@@ -516,15 +518,19 @@ export default function PartView({
         name: printer?.label ?? "Plate",
       }
     : null
-  // Print in place of Design. It holds from one part of a project to the next, and `fill`
+  // What stands in place of the design. It holds from one part of a project to the next, and `fill`
   // is the part whose bed opens full of copies.
-  const [printOpen, setPrintOpen] = useState(false)
+  const [open, setOpen] = useState<"design" | "print" | "assemble">("design")
   const [fillFor, setFillFor] = useState<string | null>(null)
-  useEffect(() => setPrintOpen(false), [projectId, libraryOpen])
+  useEffect(() => setOpen("design"), [projectId, libraryOpen])
   const openPrint = (fill?: string) => {
     stopShowing.current()
     setFillFor(fill ?? null)
-    setPrintOpen(true)
+    setOpen("print")
+  }
+  const openAssemble = () => {
+    stopShowing.current()
+    setOpen("assemble")
   }
   const stopShowing = useRef(() => {})
   const canCopy = (p: Part) => !p.archived && !isFitTest(p.name) && !!p.build?.glb_url
@@ -872,7 +878,11 @@ export default function PartView({
   const labelRun = glbUrl ? new URLSearchParams(glbUrl.split("?")[1]).get("run") ?? undefined : undefined
   // A part that has never been built has nothing to lay on a bed.
   const canPrint = !!part && !viewing && !noDesign && !!build?.glb_url
-  const onPrint = printOpen && canPrint
+  const onPrint = open === "print" && canPrint
+  const canAssemble = canPrint && assembles(part)
+  const onAssemble = open === "assemble" && canAssemble
+  // The design is off the stage, with its tools and its keys.
+  const away = onPrint || onAssemble
   // Asked for once: coming back to the part later keeps the count it was left at.
   useEffect(() => {
     if (onPrint && fillFor === part?.id) setFillFor(null)
@@ -881,7 +891,7 @@ export default function PartView({
   // or a dialog never reaches them, and a key held with Cmd or Ctrl belongs to
   // the browser or the app, except Cmd+\, which hides the conversation.
   const tools = useRef<HTMLDivElement>(null)
-  const printStage = useRef<HTMLDivElement>(null)
+  const awayStage = useRef<HTMLDivElement>(null)
   const emptyStage = useRef<HTMLDivElement>(null)
   const onPick = useCallback(
     ({ point, normal, on }: { point: [number, number, number]; normal: [number, number, number]; on: "part" | "object" }) => {
@@ -1181,7 +1191,7 @@ export default function PartView({
   // What an agent is showing stands in for the person's own cut, pose and camera, which stay as they are underneath.
   const { show, held: theirs, stop: endShowing, turned: onTurned } = useFollowing({
     partId: part?.id,
-    runId: currentBuild && !checking && !onPrint ? runId : null,
+    runId: currentBuild && !checking && !away ? runId : null,
     working: !!designer,
     busy: picking || !!draft || holding,
   })
@@ -1260,7 +1270,7 @@ export default function PartView({
     // The shell keeps this screen mounted under the library and lays settings
     // over it; a stage whose tools are hidden or covered takes no keys.
     // A revision that never built has no stage tools, so the banner stands in for them.
-    if (event.defaultPrevented || event.isComposing || !stageOnTop(viewing ? history.banner.current : onPrint ? printStage.current : tools.current ?? emptyStage.current)) return
+    if (event.defaultPrevented || event.isComposing || !stageOnTop(viewing ? history.banner.current : away ? awayStage.current : tools.current ?? emptyStage.current)) return
     const target = event.target
     // A slider takes keys too, and so does a list in the bar, but Escape there still ends the tool.
     const leaving = event.key === "Escape" && target instanceof Element && (target.matches("input[type=range]") || (target.matches("select") && tools.current?.contains(target)))
@@ -1268,8 +1278,8 @@ export default function PartView({
     const mod = event.metaKey || event.ctrlKey
     if (mod && !event.altKey && !event.shiftKey && event.key === "\\" && chat) {
       setChatHidden(!chatHidden)
-    } else if (mod || event.altKey || onPrint) {
-      // The rest are about the design, and the bed is on the stage.
+    } else if (mod || event.altKey || away) {
+      // The rest are about the design, and something else is on the stage.
       return
     } else if (history.comparing) {
       if (event.key !== "Escape" || history.restoring) return
@@ -1317,7 +1327,7 @@ export default function PartView({
   const fix = part?.archived ? undefined : part?.next_steps?.find((step) => step.id === "fix")?.say
   const askForFix = ask && fix ? () => ask(fix) : undefined
   // How the page does each step the engine offers. One it cannot do right now is left out.
-  const offered: OfferedStep[] = !part || viewing || building || checking || onPrint || checkingSizes ? [] : (part.next_steps ?? []).flatMap((step) => {
+  const offered: OfferedStep[] = !part || viewing || building || checking || away || checkingSizes ? [] : (part.next_steps ?? []).flatMap((step) => {
     if (step.say) return [step]
     const at = problems.findIndex((p) => p.where)
     const run = {
@@ -1591,12 +1601,17 @@ export default function PartView({
       end={
         <>
           {canPrint ? (
-            <div className="flex h-full shrink-0 items-center border-l border-line px-3.5">
+            <div className="flex h-full shrink-0 items-center border-l border-line px-2">
               <SegmentedControl
+                fit
                 label="What to do with the part"
-                value={onPrint ? "print" : "design"}
-                onValueChange={(next) => (next === "print" ? openPrint() : setPrintOpen(false))}
-                options={[{ value: "design", label: "Design" }, { value: "print", label: "Print" }]}
+                value={onPrint ? "print" : onAssemble ? "assemble" : "design"}
+                onValueChange={(next) => (next === "print" ? openPrint() : next === "assemble" ? openAssemble() : setOpen("design"))}
+                options={[
+                  { value: "design", label: "Design" },
+                  { value: "print", label: "Print" },
+                  ...(canAssemble ? [{ value: "assemble", label: "Assemble" }] : []),
+                ]}
               />
             </div>
           ) : null}
@@ -1758,9 +1773,26 @@ export default function PartView({
             />
           </StageColumn>
         )
+      ) : onAssemble ? (
+        <AssembleView
+          ref={awayStage}
+          key={part.id}
+          part={part}
+          named={nameOf}
+          values={values}
+          building={building}
+          progress={progress}
+          expected={pieces}
+          hardware={hardware}
+          savedHardware={savedHardware}
+          onManageHardware={onManageHardware}
+          notices={stageError ? <StageNotice>{stageError}</StageNotice> : null}
+          onInstructions={() => runInstructions(part.name)}
+          onDesign={() => setOpen("design")}
+        />
       ) : onPrint ? (
         <PrintView
-          ref={printStage}
+          ref={awayStage}
           key={part.id}
           part={part}
           named={nameOf}
@@ -1774,7 +1806,6 @@ export default function PartView({
           onManageHardware={onManageHardware}
           progress={progress}
           expected={pieces}
-          assembled={hardware.length > 0 || !!stats?.joint || !!part.uses?.length}
           floorGrid={!gridHidden}
           fill={fillFor === part.id}
           notices={
@@ -1788,8 +1819,7 @@ export default function PartView({
           slicer={slicer}
           onOpenInSlicer={onOpenInSlicer}
           onExport={(format) => (format ? runExport(format) : openInSlicer())}
-          onInstructions={() => runInstructions(part.name)}
-          onDesign={() => setPrintOpen(false)}
+          onDesign={() => setOpen("design")}
         />
       ) : (
       <StageColumn className={viewing ? undefined : "max-md:min-w-64"}>
@@ -2102,7 +2132,7 @@ export default function PartView({
 
       {/* Sheet 30: an empty project has no rail; the stage runs to the edge. So does a
        * part with no shape yet, which has nothing to adjust or download. */}
-      {part && !noDesign && !drawing && !(checking && !part.params.length) && !history.comparing && !onPrint ? (
+      {part && !noDesign && !drawing && !(checking && !part.params.length) && !history.comparing && !away ? (
         <ParamRail
           empty={nothingToSet}
           pending={settingsPending}

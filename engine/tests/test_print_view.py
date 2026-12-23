@@ -377,3 +377,91 @@ def test_two_pieces_that_only_measure_the_same_get_their_own_answer(conn, client
     above, below = view(client, part)["pieces"]
     assert above["size"] == below["size"] and above["grams"] == below["grams"]
     assert above["supports"] is None and below["supports"] == "off"
+
+
+SHELF = """from nurb import *
+
+
+@part
+def shelf(deep=30.0):
+    return Box(40, deep, 3)
+"""
+
+RACK = """from nurb import *
+
+
+@assembly
+def rack():
+    at = [use("shelf"), Pos(0, 0, 20) * use("shelf", deep=20.0), Pos(0, 0, 40) * use("shelf", deep=20.0)]
+    return *at, Pos(0, 0, 60) * use("lid"), obstacle(Pos(0, 0, 10) * Box(5, 5, 5), "sugar_cube")
+"""
+
+
+def test_print_and_the_steps_call_each_piece_the_same(conn, client):
+    parts = make(conn, shelf=SHELF, lid=LID, rack=RACK)
+    said = client.post(f"/api/parts/{parts['rack']}/steps", json={}).json()
+    assert said["needs"]["pieces"] == [{"name": "Shelf A", "count": 1}, {"name": "Shelf B", "count": 2}, {"name": "Lid", "count": 1}]
+    assert said["needs"]["things"] == [{"name": "Sugar cube", "count": 1}]
+    assert sorted(p["label"] for p in view(client, parts["rack"])["pieces"]) == ["Lid", "Shelf A", "Shelf B", "Shelf B"]
+    # Every step says what goes on in it, in the names the list has.
+    listed = {row["name"] for rows in said["needs"].values() for row in rows}
+    steps = [s for s in said["steps"] if s["heading"].isdigit()]
+    assert all(s["uses"] and set(s["uses"]) <= listed for s in steps) and {n for s in steps for n in s["uses"]} == listed
+
+
+@pytest.mark.parametrize("source, together", [
+    (LID, False),
+    (LID.replace("Box(40, 30, 3)", "Box(40, 30, 13) - fasten(Pos(0, 0, 6.5), 'M3', 'insert')"), True),
+    (LID.replace('add_color(Box(40, 30, 3), "#1a1a1a")', "Mesh(Box(40, 30, 3))"), False),
+])
+def test_one_part_says_with_its_shape_whether_there_is_anything_to_put_together(conn, client, source, together):
+    part = make(conn, lid=source)["lid"]
+    assert json.loads(db.latest_run(conn, part)["stats"])["assembles"] is together
+    assert (client.post(f"/api/parts/{part}/steps", json={}).status_code == 200) is together
+
+
+def test_one_piece_on_a_desk_is_nothing_to_put_together(conn, client):
+    parts = make(conn, lid=LID, alone="from nurb import *\n\n\n@assembly\ndef alone():\n    return use('lid'), obstacle(Pos(0, 0, -5) * Box(200, 200, 4), 'desk')\n", body=BODY, box=BOX)
+    says = {name: json.loads(db.latest_run(conn, part)["stats"])["assembles"] for name, part in parts.items()}
+    assert says == {"lid": False, "alone": False, "body": False, "box": True}
+
+
+def test_a_page_that_waits_for_the_steps_hears_how_far_they_are(conn, client, monkeypatch):
+    parts = make(conn, lid=LID, body=BODY, box=BOX)
+    heard = []
+    monkeypatch.setattr(engine_run, "_telling", lambda request: lambda what: heard.append((request["part_name"], what)))
+    client.post(f"/api/parts/{parts['box']}/steps", json={})
+    counts = [(what["done"], what["total"]) for _, what in heard[:-1]]
+    assert {name for name, _ in heard} == {"box"} and heard[-1][1] is None
+    assert counts == [(n, len(counts)) for n in range(1, len(counts) + 1)] and counts
+
+
+@pytest.mark.parametrize("placed", [
+    # A color the assembly adds, on the first and on the second of two.
+    'add_color(use("shelf"), "#ff0000"), Pos(0, 0, 20) * use("shelf", deep=20.0)',
+    'use("shelf"), Pos(0, 0, 20) * add_color(use("shelf"), "#ff0000")',
+    # What turns is counted first, whatever is returned first.
+    'use("shelf"), hinge(Pos(0, 0, 40) * use("shelf", deep=20.0), Axis((0, 0, 40), (1, 0, 0)), through=(0, 10), name="lid")',
+    # Pieces of a smaller assembly count in its own order.
+    'use("rack"), Pos(0, 0, 90) * use("shelf", deep=20.0)',
+])
+def test_each_piece_has_one_letter_in_both_views(conn, client, placed):
+    parts = make(conn, shelf=SHELF, lid=LID, rack=RACK, both=f"from nurb import *\n\n\n@assembly\ndef both():\n    return {placed}\n")
+    said = client.post(f"/api/parts/{parts['both']}/steps", json={})
+    assert said.status_code == 200, said.text
+    listed = {row["name"]: row["count"] for row in said.json()["needs"]["pieces"]}
+    pieces = view(client, parts["both"])["pieces"]
+    assert {name: sum(p["label"] == name for p in pieces) for name in listed} == listed and len(pieces) == sum(listed.values())
+    # And the one letter is the one shape: the sizes come from Print, the outlines from the steps' own build.
+    leaves, _ = instructions._leaves(conn.execute("SELECT glb FROM build_runs WHERE id = ?", (db.latest_run(conn, parts["both"])["id"],)).fetchone()[0])
+    instructions._called(leaves.values(), lambda n: n.capitalize(), "Both")
+    deep = {leaf["label"]: round(float(max(m.bounds[1][1] for _, m in leaf["meshes"]) - min(m.bounds[0][1] for _, m in leaf["meshes"]))) for leaf in leaves.values()}
+    assert {p["label"]: round(p["size"][1]) for p in pieces} == deep
+
+
+def test_a_chain_that_prints_joined_is_nothing_to_put_together(conn, client):
+    chain = "from nurb import *\n\n\n@part\ndef chain():\n    return drag_chain()\n"
+    parts = make(conn, chain=chain, run="from nurb import *\n\n\n@assembly\ndef run(travel=0.0):\n    return bend_chain(use('chain'), travel)\n")
+    run = db.latest_run(conn, parts["run"])
+    assert run["status"] == "ok", run["error"]
+    assert json.loads(run["stats"])["assembles"] is False
