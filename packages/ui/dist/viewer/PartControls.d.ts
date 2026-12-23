@@ -5,9 +5,14 @@ export declare class PartControls extends OrbitControls {
     private _scale;
     private _pointers;
     private _updateZoomParameters;
+    private _interceptControlDown;
+    private _interceptControlUp;
+    private page?;
     zoomToCursor: boolean;
     enableDamping: boolean;
     dampingFactor: number;
+    connect(element: HTMLElement): void;
+    disconnect(): void;
     pinchAt(x: number, y: number, ratio: number): void;
     hasTouchPair(): boolean;
     stopMotion(): void;

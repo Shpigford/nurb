@@ -71,3 +71,29 @@ test("queued messages fold back in the order they were written", () => {
   });
   assert.deepEqual(foldDrafts([]), { text: "", files: [] });
 });
+
+// The system can end a page that is out of sight. Nothing unmounts then, and the next page starts from disk.
+test("a half-typed message is there for the page that loads next", async () => {
+  const disk = new Map<string, string>();
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: { getItem: (key: string) => disk.get(key) ?? null, setItem: (key: string, value: string) => void disk.set(key, value) },
+  });
+  const page = (n: number) => import(`../src/chatDraft.ts?page=${n}`) as Promise<typeof import("../src/chatDraft.ts")>;
+  try {
+    const first = await page(1);
+    first.stashDraft("shelf", { text: "Make it", files: [] });
+    first.stashDraft("shelf", { text: "Make it taller", files: ["/photo.png"] });
+    first.stashDraft("hook", { text: "sent already", files: [] });
+    first.stashDraft("hook", { text: "", files: [] });
+    const second = await page(2);
+    assert.deepEqual(second.unstashDraft("shelf"), { text: "Make it taller", files: ["/photo.png"] });
+    assert.deepEqual(second.unstashDraft("hook"), { text: "", files: [] });
+    disk.set("nurb.drafts", '{"shelf":null,"hook":{"text":"still here"}}');
+    const third = await page(3);
+    assert.deepEqual(third.unstashDraft("shelf"), { text: "", files: [] });
+    assert.deepEqual(third.unstashDraft("hook"), { text: "still here", files: [] });
+  } finally {
+    Reflect.deleteProperty(globalThis, "localStorage");
+  }
+});

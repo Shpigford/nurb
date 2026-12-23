@@ -600,6 +600,12 @@ function Chat({
   };
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  // Kept as it is written. A page the system ends never gets to say goodbye.
+  const keepDraft = () =>
+    stashDraft(draftKey, {
+      text: joinSpots(spotsRef.current, inputRef.current?.value ?? ""),
+      files: attachmentDraft.current,
+    });
   // The composer grows with its text, two lines at rest and twelve at most,
   // then scrolls. Called after every programmatic write too, because only
   // typing fires onInput.
@@ -610,6 +616,7 @@ function Chat({
     box.style.height = `${box.scrollHeight}px`;
     setEmpty(box.value.trim().length === 0);
     if (!said) setDraft(box.value);
+    keepDraft();
   };
   // Into the composer, at the end, the way the person would have typed it.
   const putInComposer = (text: string) => {
@@ -705,6 +712,8 @@ function Chat({
       if (box) box.value = "";
     };
   }, [draftKey, attachmentDraft, addSpots]);
+  // After the restore above, which reads what this writes.
+  useEffect(keepDraft, [spots, attachments]);
 
   // Unsent messages become a draft again. One that was starting a new part still is,
   // and one that lands after this column has gone waits with its project's draft.

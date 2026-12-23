@@ -23,12 +23,29 @@ export function foldDrafts(drafts: Draft[]): Draft {
 }
 
 // A column goes away when its project is left, and the composer's text lives in the
-// DOM. Unsent work waits here, by project, until that column mounts again.
-const stashed = new Map<string, Draft>();
+// DOM. Unsent work waits here, by project, until that column mounts again. It is on disk
+// too, because the system can end a page that is out of sight and load it again.
+const KEY = "nurb.drafts";
+
+function readKept(): Map<string, Draft> {
+  try {
+    const kept = Object.entries(JSON.parse(localStorage.getItem(KEY) ?? "{}") as Record<string, Partial<Draft> | null>);
+    return new Map(kept.map(([key, draft]) => [key, { text: String(draft?.text ?? ""), files: Array.isArray(draft?.files) ? draft.files : [] }]));
+  } catch {
+    return new Map();
+  }
+}
+
+const stashed = readKept();
 
 export function stashDraft(key: string, draft: Draft): void {
   if (draft.text.trim() || draft.files.length) stashed.set(key, draft);
-  else stashed.delete(key);
+  else if (!stashed.delete(key)) return;
+  try {
+    localStorage.setItem(KEY, JSON.stringify(Object.fromEntries(stashed)));
+  } catch {
+    // The draft still waits for as long as this page is up.
+  }
 }
 
 export function unstashDraft(key: string): Draft {
