@@ -23,6 +23,12 @@ def stop(*_):
 
 
 signal.signal(signal.SIGINT, stop)
+if "--safe-mode" in args:
+    # The look nurb takes at a photo before the agent gets it, which finds nothing here.
+    ask = json.loads(sys.stdin.readline())["message"]["content"][0]["text"]
+    out({"type": "system", "subtype": "init", "session_id": "x", "tools": []})
+    out({"type": "result", "subtype": "success", "is_error": False, "result": "[]" if "inventory" in ask else "none"})
+    sys.exit(0)
 server = json.loads(args[args.index("--mcp-config") + 1])["mcpServers"]["nurb"]
 base = server["url"].removesuffix("/mcp")
 found = re.search(r'project_id "(\w+)"', " ".join(args))
