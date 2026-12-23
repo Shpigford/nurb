@@ -224,7 +224,10 @@ impl Supervisor {
                 }
                 Phase::Idle => {
                     if let Some(held) = state.held.as_ref().filter(|held| !asked && !held.due()) {
-                        return Err(held.fault.message());
+                        // One already running, started by something else, needs no file of ours.
+                        if !self.published().is_some_and(|info| alive(&info)) {
+                            return Err(held.fault.message());
+                        }
                     }
                     state.phase = Phase::Starting(None);
                     break;
@@ -1061,12 +1064,30 @@ mod tests {
         // A Python that only notes it was started.
         let python = launcher.paths().unwrap().venv_python();
         std::fs::create_dir_all(python.parent().unwrap()).unwrap();
-        std::fs::write(&python, format!("#!/bin/sh\necho >> '{}/started'\necho 'RuntimeError: other trouble' >&2\nexit 1\n", data.display())).unwrap();
-        std::fs::set_permissions(&python, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let put_python = || {
+            std::fs::write(&python, format!("#!/bin/sh\necho >> '{}/started'\necho 'RuntimeError: other trouble' >&2\nexit 1\n", data.display())).unwrap();
+            std::fs::set_permissions(&python, std::fs::Permissions::from_mode(0o755)).unwrap();
+        };
+        put_python();
         for _ in 0..20 {
             assert_eq!(supervisor.ensure().err().unwrap(), message);
         }
         assert!(!data.join("started").exists());
+
+        // An engine something else started is used all the same.
+        let (pid, port) = fake_serve(Some("1.2.0"), false, false);
+        std::fs::write(data.join("home/serve.json"), serde_json::to_string(&info(pid, port)).unwrap()).unwrap();
+        assert_eq!(supervisor.ensure().ok().unwrap().pid, pid);
+        assert_eq!(supervisor.file_fault(), None);
+        crate::process::signal_pid(pid as i32, crate::process::KILL);
+        std::fs::remove_file(data.join("home/serve.json")).unwrap();
+        std::fs::remove_file(&python).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while supervisor.file_fault().is_none() && Instant::now() < deadline {
+            let _ = supervisor.ensure();
+        }
+        assert_eq!(supervisor.ensure().err().unwrap(), message);
+        put_python();
 
         assert_eq!(supervisor.ensure_asked().err().unwrap(), "other trouble");
         assert!(data.join("started").exists());
