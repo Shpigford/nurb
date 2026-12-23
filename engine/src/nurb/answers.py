@@ -11,8 +11,6 @@ reported as failed instead.
 import io
 import pickle
 
-import numpy as np
-
 from .nest import Bed
 
 
@@ -30,14 +28,6 @@ class _Writer(pickle.Pickler):
     def reducer_override(self, value):
         if isinstance(value, Bed):
             return _bed, tuple(getattr(value, f) for f in Bed.__dataclass_fields__)
-        if isinstance(value, np.generic):
-            return value.item().__class__, (value.item(),)
-        if isinstance(value, np.ndarray):
-            return list, (value.tolist(),)
-        import pathlib
-
-        if isinstance(value, pathlib.PurePath):
-            return str, (str(value),)
         return NotImplemented
 
 
@@ -53,6 +43,14 @@ _SAFE = {
     ("builtins", "dict"), ("builtins", "str"), ("builtins", "bytes"), ("builtins", "bytearray"),
     ("builtins", "int"), ("builtins", "float"), ("builtins", "bool"), ("builtins", "complex"),
     ("nurb.answers", "_bed"),
+    # numpy's own data reconstructors: they build arrays and scalars from a dtype and a
+    # buffer, never run code, and any object held inside still comes back through this
+    # same reader. Both the numpy 2.x and the older module names, so a lock bump is safe.
+    ("numpy", "dtype"), ("numpy", "ndarray"),
+    ("numpy._core.multiarray", "scalar"), ("numpy._core.multiarray", "_reconstruct"),
+    ("numpy._core.numeric", "_frombuffer"),
+    ("numpy.core.multiarray", "scalar"), ("numpy.core.multiarray", "_reconstruct"),
+    ("numpy.core.numeric", "_frombuffer"),
 }
 
 
