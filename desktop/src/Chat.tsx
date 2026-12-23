@@ -202,7 +202,7 @@ function Turn({ mine, who, named, n, text, goBack, fromLibrary, children }: { mi
               aria-label={goBack.label}
               title={`${goBack.label}. ${GO_BACK_TITLE}`}
               onClick={goBack.onSelect}
-              className="rounded-[3px] text-ink-soft opacity-0 underline-offset-2 group-hover/turn:opacity-100 hover:text-ink hover:underline focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+              className="rounded-[3px] text-ink-soft opacity-0 underline-offset-2 group-hover/turn:opacity-100 hover:text-ink hover:underline focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
             >
               {goBack.short}
             </button>

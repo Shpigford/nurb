@@ -22,6 +22,8 @@ export default function MotionHandle({ ref, track, frame, path, onSeek }: {
 }) {
   const els = useRef<HandleEls>({ handle: null, tag: null })
   const drag = useRef<{ id: number; dx: number; dy: number; frame: number } | null>(null)
+  // A click that moved nothing was meant for the part under the handle, so it goes on to the stage.
+  const sought = useRef(false)
   const [held, setHeld] = useState(false)
   const end = () => {
     drag.current = null
@@ -45,10 +47,10 @@ export default function MotionHandle({ ref, track, frame, path, onSeek }: {
         aria-hidden="true"
         data-motion={track.name}
         title={slide ? "Drag to slide it" : "Drag to swing it"}
-        className="group absolute top-0 left-0 z-20 grid size-8 cursor-grab touch-none place-items-center rounded-full active:cursor-grabbing pointer-coarse:size-11"
+        className="group absolute top-0 left-0 z-20 grid size-8 cursor-grab touch-none place-items-center rounded-full outline-none active:cursor-grabbing pointer-coarse:size-11"
         style={{ visibility: "hidden" }}
         onPointerDown={(e) => {
-          e.stopPropagation()
+          sought.current = false
           if (e.button !== 0) return
           const here = path()[frame]
           const ground = e.currentTarget.offsetParent?.getBoundingClientRect()
@@ -66,12 +68,15 @@ export default function MotionHandle({ ref, track, frame, path, onSeek }: {
           const next = nearestFrame(path(), was.frame, e.clientX - ground.left + was.dx, e.clientY - ground.top + was.dy)
           if (next === was.frame) return
           was.frame = next
+          sought.current = true
           onSeek(next)
         }}
         onPointerUp={(e) => {
-          e.stopPropagation()
+          if (sought.current) e.stopPropagation()
           end()
         }}
+        // A wheel over it zooms, the same as anywhere else on the stage.
+        onWheel={(e) => e.currentTarget.parentElement?.querySelector("canvas")?.dispatchEvent(new WheelEvent("wheel", e.nativeEvent))}
         onLostPointerCapture={end}
         onPointerCancel={end}
       >
@@ -86,7 +91,7 @@ export default function MotionHandle({ ref, track, frame, path, onSeek }: {
         aria-hidden="true"
         data-motion-at={track.name}
         hidden={!held && !moved}
-        className="mono-value pointer-events-none absolute top-0 left-0 z-20 rounded-[4px] border border-ink bg-ground px-2 py-1 text-ink"
+        className="mono-value pointer-events-none absolute top-0 left-0 z-30 rounded-[4px] border border-ink bg-ground px-2 py-1 text-ink"
         style={{ visibility: "hidden" }}
       >
         {at}{unit === "mm" ? " mm" : "°"}

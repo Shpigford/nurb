@@ -1,5 +1,5 @@
 import clsx from "clsx"
-import { Fragment, useEffect, useId, useRef, useState } from "react"
+import { Fragment, useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react"
 import { Button, EmptyProject, Icon, Menu, PanelStrip, StageColumn, ViewerIsland } from "@nurb/ui"
 import { absolute, exportPlate, fetchPlate, setPlate, slicerName, type Part, type PlateChoice, type PlateItem, type PlateLayout } from "./api"
 import { progressText, usePrinters } from "./printerStatus"
@@ -182,12 +182,11 @@ export default function PlateView({
   const overflow = plates.length > groups.size
   // Printers stand side by side once there are two.
   const side = groups.size > 1
-  const free = useRef<HTMLDivElement>(null)
 
   return (
     <>
       <StageColumn>
-        <div ref={free} className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
           {plates.length ? (
             <div className={clsx("min-h-0 flex-1", side ? "grid auto-rows-[minmax(240px,1fr)] grid-cols-[repeat(auto-fit,minmax(min(100%,320px),1fr))] gap-4 overflow-auto" : "flex flex-col")}>
               {Array.from(groups, ([mid, group]) => {
@@ -198,30 +197,30 @@ export default function PlateView({
                 const opener = openerFor(plate)
                 const arrange = arrangesWith(layout, plate.arranger, plate)
                 return (
-                  <section key={mid} aria-label={multi ? printerName(mid) : "Print plate"}
-                    className={clsx("pointer-events-none flex min-h-0 min-w-0 flex-1 flex-col items-center gap-1.5", side && "relative isolate overflow-hidden rounded-panel border border-panel-edge p-2.5")}>
-                    {plate.glb_url ? (
-                      // One printer has the whole window, under the header and the panels, the same as
-                      // the part's page. Beside another, each has a frame of its own.
-                      <div className={clsx("pointer-events-auto inset-0", side ? "absolute -z-10" : "fixed z-0")}>
-                        <ViewerIsland
-                          key={plate.glb_url}
-                          free={side ? undefined : free}
-                          glbUrl={absolute(plate.glb_url)}
-                          bed={size ?? null}
-                          viewCube={!side}
-                          className={clsx("transition-opacity duration-300", busy && "opacity-45")}
-                        />
-                      </div>
+                  <PlateStage key={mid} label={multi ? printerName(mid) : "Print plate"} framed={side}
+                    viewer={plate.glb_url ? (free) => (
+                      <ViewerIsland
+                        key={plate.glb_url}
+                        free={free}
+                        glbUrl={absolute(plate.glb_url!)}
+                        bed={size ?? null}
+                        viewCube={!side}
+                        className={clsx("transition-opacity duration-300", busy && "opacity-45")}
+                      />
                     ) : null}
+                    action={side && opener && onOpenInSlicer ? (
+                      <Button variant="outline" size="md" className="pointer-events-auto relative" disabled={busy || (!arrange && plate.pieces.some((p) => !p.on))}
+                        onClick={() => void exportOne(plate, true, arrange)}>
+                        {arrange || group.length === 1 ? `Open in ${opener.name}` : `Open plate ${current + 1} in ${opener.name}`}
+                      </Button>
+                    ) : null}
+                  >
                     {(multi || status) && size ? (
-                      <header className="relative flex max-w-full items-center justify-center gap-2 text-on-stage">
-                        <strong className="truncate text-sm font-medium" title={printerName(mid)}>{printerName(mid)}</strong>
-                        <span className="text-caption shrink-0 text-on-stage-muted">{size[0]} × {size[1]} mm</span>
+                      <header className="panel relative flex h-8 max-w-full shrink-0 items-center gap-2 rounded-[8px] px-3">
+                        <strong className="text-label truncate font-semibold text-ink" title={printerName(mid)}>{printerName(mid)}</strong>
+                        <span className="text-label shrink-0 font-normal text-ink-soft">{size[0]} × {size[1]} mm</span>
+                        {status ? <span className="text-label truncate font-normal text-ink-soft tabular-nums">{progressText(status)}</span> : null}
                       </header>
-                    ) : null}
-                    {status ? (
-                      <div className="relative text-center text-[13px] text-on-stage tabular-nums">{progressText(status)}</div>
                     ) : null}
                     {group.length > 1 ? (
                       <div role="tablist" aria-label={multi ? `Plates for ${printerName(mid)}` : "Plates"}
@@ -235,13 +234,7 @@ export default function PlateView({
                         ))}
                       </div>
                     ) : null}
-                    {side && opener && onOpenInSlicer ? (
-                      <Button variant="outline" size="md" className="pointer-events-auto relative mt-auto" disabled={busy || (!arrange && plate.pieces.some((p) => !p.on))}
-                        onClick={() => void exportOne(plate, true, arrange)}>
-                        {arrange || group.length === 1 ? `Open in ${opener.name}` : `Open plate ${current + 1} in ${opener.name}`}
-                      </Button>
-                    ) : null}
-                  </section>
+                  </PlateStage>
                 )
               })}
             </div>
@@ -396,6 +389,26 @@ export default function PlateView({
         </div>
       </aside>
     </>
+  )
+}
+
+/** One plate in 3D, with what names it on top and the plate itself in the room under that. One printer has the
+ * whole window, under the header and the panels, the same as the part's page. Beside another, each has a frame. */
+function PlateStage({ label, framed, viewer, action, children }: {
+  label: string
+  framed: boolean
+  viewer: ((free: RefObject<HTMLDivElement | null>) => ReactNode) | null
+  action: ReactNode
+  children: ReactNode
+}) {
+  const free = useRef<HTMLDivElement>(null)
+  return (
+    <section aria-label={label} className={clsx("pointer-events-none flex min-h-0 min-w-0 flex-1 flex-col items-center gap-1.5", framed && "relative isolate overflow-hidden rounded-panel border border-panel-edge p-2.5")}>
+      {viewer ? <div className={clsx("pointer-events-auto inset-0", framed ? "absolute -z-10" : "fixed z-0")}>{viewer(free)}</div> : null}
+      <div className="flex max-w-full flex-wrap items-center justify-center gap-1.5">{children}</div>
+      <div ref={free} className="min-h-0 w-full flex-1" />
+      {action}
+    </section>
   )
 }
 

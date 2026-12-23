@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
-import { act, cleanup, fireEvent, render } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react"
 import { ViewerIsland, crossfadeGroups } from "./ViewerIsland"
 import type { Finding } from "../types"
 import type { Sketch } from "./sketch"
@@ -1236,6 +1236,51 @@ it("swings a hinged body along its own path by the handle on it", async () => {
   expect(base.matrix.equals(new Matrix4())).toBe(true)
   expect(lid.matrix.equals(new Matrix4())).toBe(false)
   expect(view.container.querySelector("[data-motion-at]")!.textContent).toBe("90°")
+})
+
+it("sends a click on the handle on to the part under it, but not a drag, and draws none when they are off", async () => {
+  const onSelect = vi.fn()
+  const seek = vi.fn()
+  const props = { glbUrl: "/box.glb", onSelect, playback: { track: swing, tracks: [swing], frame: 0, seek } }
+  const view = render(<ViewerIsland {...props} />)
+  await settle()
+  laidOut(view)
+  const h = viewer(view.container)
+  const handle = view.container.querySelector("[data-motion=hinge]") as HTMLElement
+  Object.defineProperty(handle, "offsetParent", { value: handle.parentElement })
+  handle.setPointerCapture = vi.fn()
+  const on = onScreen(h, -5, 2, 10)
+  pointer(handle, "pointerdown", ...on)
+  pointer(handle, "pointerup", ...on)
+  expect(seek).not.toHaveBeenCalled()
+  expect(onSelect.mock.lastCall![0]).toMatchObject({ kind: "face", on: "part" })
+  onSelect.mockClear()
+  pointer(handle, "pointerdown", ...onScreen(h, 64, 0, 10))
+  pointer(handle, "pointermove", ...onScreen(h, 20, 0, 54))
+  pointer(handle, "pointerup", ...onScreen(h, 20, 0, 54))
+  expect(seek).toHaveBeenCalled()
+  expect(onSelect).not.toHaveBeenCalled()
+  view.rerender(<ViewerIsland {...props} motionHandles={false} />)
+  expect(view.container.querySelector("[data-motion]")).toBeNull()
+  view.rerender(<ViewerIsland {...props} motionHandles />)
+  await waitFor(() => expect((view.container.querySelector("[data-motion]") as HTMLElement).style.visibility).toBe("visible"))
+})
+
+it("hides what a part is shown with while its pieces are apart, and only then", async () => {
+  const view = render(<ViewerIsland glbUrl="/set.glb" />)
+  await settle()
+  const h = viewer(view.container)
+  const thing = new Mesh()
+  thing.name = "context"
+  ;(h.part as unknown as Group).add(thing)
+  view.rerender(<ViewerIsland glbUrl="/set.glb" explode={0.5} />)
+  expect(thing.visible).toBe(false)
+  view.rerender(<ViewerIsland glbUrl="/set.glb" explode={0} />)
+  expect(thing.visible).toBe(true)
+  // Someone who had them off keeps them off when the pieces come back.
+  view.rerender(<ViewerIsland glbUrl="/set.glb" explode={0.5} scenery={false} />)
+  view.rerender(<ViewerIsland glbUrl="/set.glb" explode={0} scenery={false} />)
+  expect(thing.visible).toBe(false)
 })
 
 it("measures what is clicked, says when a piece it is on has moved, and lets go when one moves again", async () => {

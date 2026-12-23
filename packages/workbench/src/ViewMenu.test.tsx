@@ -20,6 +20,8 @@ vi.mock("@nurb/ui", async (importOriginal) => {
       floorGrid,
       scenery,
       hardware,
+      motionHandles,
+      playback,
       section,
       measuring,
       measurement,
@@ -33,6 +35,8 @@ vi.mock("@nurb/ui", async (importOriginal) => {
       floorGrid?: boolean
       scenery?: boolean
       hardware?: boolean
+      motionHandles?: boolean
+      playback?: unknown
       section?: Section | null
       measuring?: boolean
       measurement?: Measurement | null
@@ -44,6 +48,7 @@ vi.mock("@nurb/ui", async (importOriginal) => {
         data-grid={String(floorGrid)}
         data-scenery={String(scenery)}
         data-hardware={String(hardware)}
+        data-handles={String(!!playback && motionHandles)}
         data-anchors={anchors?.length ?? 0}
         data-findings={findings?.length ?? 0}
         data-highlight={highlight ?? ""}
@@ -168,6 +173,24 @@ describe("the View menu", () => {
     expect(viewer()).toHaveAttribute("data-hardware", "false")
     toggle("Hardware")
     expect(viewer()).toHaveAttribute("data-hardware", "true")
+  })
+
+  it("offers the move handles only where something moves, turns them off for good and keeps Move", () => {
+    const hinge = { name: "lid", pieces: [1], at: 0, positions: [0, 45, 90], states: ["clear", "clear", "clear"], origin: [0, 0, 0], axis: [1, 0, 0] }
+    const moving = project("p1", "Bracket", [{ ...bracketPart, build: { ...bracketPart.build!, motion: [hinge] } } as typeof bracketPart], [])
+    const still = render(<PartView project={bracket} partName="bracket" />)
+    fireEvent.click(screen.getByRole("button", { name: "View" }))
+    expect(screen.queryByRole("menuitemcheckbox", { name: "Move handles" })).toBeNull()
+    still.unmount()
+    const view = render(<PartView project={moving} partName="bracket" />)
+    expect(viewer()).toHaveAttribute("data-handles", "true")
+    toggle("Move handles")
+    expect(viewer()).toHaveAttribute("data-handles", "false")
+    view.unmount()
+    render(<PartView project={moving} partName="bracket" />)
+    expect(viewer()).toHaveAttribute("data-handles", "false")
+    fireEvent.click(screen.getByRole("button", { name: "Move" }))
+    expect(screen.getByRole("slider", { name: /lid/i })).toBeInTheDocument()
   })
 
   it("shows labels again when the person starts labelling a spot", () => {

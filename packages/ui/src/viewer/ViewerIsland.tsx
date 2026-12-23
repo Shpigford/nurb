@@ -1990,6 +1990,9 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
     h.render()
   }, [scenery])
 
+  // Handles that were off are placed by the next frame, and nothing else asks for one.
+  useEffect(() => holderRef.current?.render(true), [props.motionHandles])
+
   useEffect(() => {
     const h = holderRef.current
     if (!h) return

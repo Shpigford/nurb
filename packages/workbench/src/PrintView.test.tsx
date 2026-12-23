@@ -166,6 +166,16 @@ describe("Print", () => {
     await userEvent.keyboard("{ArrowRight}{ArrowRight}")
     expect(screen.getByText("2. Fasten it with 4 screws.")).toBeInTheDocument()
     expect(screen.getByText("Step 2 of 2")).toBeInTheDocument()
+    // A click on the page takes the focus off the buttons, and the arrows still work.
+    ;(document.activeElement as HTMLElement).blur()
+    await userEvent.keyboard("{ArrowLeft}")
+    expect(screen.getByText("Step 1 of 2")).toBeInTheDocument()
+    // In a box they move the caret.
+    screen.getByRole("textbox", { name: /Copies|Sets/ }).focus()
+    await userEvent.keyboard("{ArrowRight}")
+    expect(screen.getByText("Step 1 of 2")).toBeInTheDocument()
+    ;(document.activeElement as HTMLElement).blur()
+    await userEvent.keyboard("{ArrowRight}")
     expect(screen.getByRole("list", { name: "For this step" })).toHaveTextContent("4 × M3 x 8 mm screw")
     await userEvent.click(screen.getByRole("button", { name: "Download PDF" }))
     expect(onInstructions).toHaveBeenCalled()
