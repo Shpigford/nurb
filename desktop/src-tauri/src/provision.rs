@@ -20,6 +20,7 @@ use tauri::ipc::Channel;
 use tauri::Manager;
 
 use crate::agents;
+use crate::engine_files::FileFault;
 use crate::env::{uv_sidecar, Launcher, Paths, NODE_VERSION};
 
 #[cfg(windows)]
@@ -85,6 +86,12 @@ struct Stamp {
     node: String,
     adapters: Vec<String>,
     adapter_lock: String,
+    /// The Windows runtime last unpacked, and when in seconds. It outlives `clear_env`,
+    /// so files that vanish during or soon after setup are noticed.
+    #[serde(default)]
+    unpacked: String,
+    #[serde(default)]
+    unpacked_at: u64,
 }
 
 pub struct Provisioner {
@@ -554,22 +561,29 @@ pub async fn parts_import_ok(app: tauri::AppHandle) -> Result<bool, String> {
 #[tauri::command]
 pub async fn provision(
     app: tauri::AppHandle,
+    // The person chose Try again, so what is missing may be downloaded again.
+    asked: bool,
     on_event: Channel<ProvisionEvent>,
-) -> Result<(), String> {
+) -> Result<(), crate::EngineFailure> {
     let launcher = app.state::<Launcher>().inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let Some(paths) = launcher.paths() else {
             return Ok(());
         };
-        run(&app, paths, &on_event)
+        run(&app, paths, asked, &on_event)
     })
     .await
-    .map_err(|e| e.to_string())?
+    .unwrap_or_else(|e| Err(e.to_string()))
+    .map_err(|message| {
+        crate::crash::setup_failed(&message);
+        crate::EngineFailure { file: FileFault::in_setup(&message), message }
+    })
 }
 
 fn run(
     app: &tauri::AppHandle,
     paths: &Paths,
+    asked: bool,
     channel: &Channel<ProvisionEvent>,
 ) -> Result<(), String> {
     let provisioner = app.state::<Provisioner>();
@@ -578,7 +592,19 @@ fn run(
     std::fs::create_dir_all(paths.data()).map_err(|e| format!("could not create app data: {e}"))?;
     let mut stamp = read_stamp(paths);
     if !parts_import(paths, &res, &stamp) {
-        install_parts(&provisioner, paths, &res, &mut stamp, channel)?;
+        // Windows only: the same download was unpacked days ago at most, so something
+        // took files out of it, or setup was cut short. Fetching 268 MB again unasked
+        // would hide that and most likely end the same way.
+        let kept = if recently_unpacked(&stamp, &res.lock_hash, unix_now()) {
+            warmup(&provisioner, paths, channel)
+        } else {
+            Err(String::new())
+        };
+        match kept {
+            Ok(()) => {}
+            Err(why) if !why.is_empty() && !asked => return Err(why),
+            Err(_) => install_parts(&provisioner, paths, &res, &mut stamp, channel)?,
+        }
         stamp.lock = res.lock_hash.clone();
         stamp.wheel = res.wheel_hash.clone();
         write_stamp(paths, &stamp)?;
@@ -591,6 +617,28 @@ fn run(
         write_stamp(paths, &stamp)?;
     }
     Ok(())
+}
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |now| now.as_secs())
+}
+
+fn recently_unpacked(stamp: &Stamp, runtime: &str, now: u64) -> bool {
+    const WEEK: u64 = 7 * 24 * 60 * 60;
+    stamp.unpacked == runtime && now.saturating_sub(stamp.unpacked_at) < WEEK
+}
+
+#[cfg(test)]
+#[test]
+fn only_this_download_from_the_last_week_counts_as_just_unpacked() {
+    let day = 24 * 60 * 60;
+    let stamp = Stamp { unpacked: "this".into(), unpacked_at: 100 * day, ..Stamp::default() };
+    assert!(recently_unpacked(&stamp, "this", 106 * day));
+    assert!(!recently_unpacked(&stamp, "this", 108 * day));
+    assert!(!recently_unpacked(&stamp, "an update", 101 * day));
+    // A stamp written before nurb kept this still reads.
+    let old: Stamp = serde_json::from_str(r#"{"lock":"this","wheel":"","node":"","adapters":[],"adapter_lock":""}"#).unwrap();
+    assert!(!recently_unpacked(&old, "this", day));
 }
 
 /// uv, contained: managed Python installs, the cache, and all discovery kept

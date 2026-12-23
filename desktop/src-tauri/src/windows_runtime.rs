@@ -68,6 +68,9 @@ fn unpack(
         "the CAD engine unpack",
         Some("Unpacking the CAD engine"),
     )?;
+    stamp.unpacked = sha.to_owned();
+    stamp.unpacked_at = unix_now();
+    write_stamp(paths, stamp)?;
     warmup(provisioner, paths, channel)
 }
 
@@ -125,6 +128,7 @@ mod tests {
         )
         .unwrap();
         assert!(!paths.data().join("runtime.zip").exists());
+        assert!(recently_unpacked(&read_stamp(&paths), SHA.unwrap(), unix_now()));
         assert!(venv_runs(
             &paths,
             "import nurb, build123d as b; assert abs(b.Box(2,3,4).volume - 24) < 1e-6"

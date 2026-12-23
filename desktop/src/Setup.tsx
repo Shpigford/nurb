@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Button, TaskSteps } from "@nurb/ui";
+import EngineFile from "./EngineFile";
+import { engineFailure, type EngineFailure } from "./engineFailure";
 import { setupErrorMessage, setupReportUrl } from "./setupReport";
 import { AIChoices, choiceName, FirstRunPanel } from "./ConnectAI";
 
@@ -34,8 +36,11 @@ const STAGES = [
 /// hands the window back the moment the environment is healthy.
 export default function Setup({
   onDone,
+  repair = false,
   picker,
 }: {
+  // The person already chose Try again, so what is missing is downloaded at once.
+  repair?: boolean;
   onDone: () => void;
   // On a first install the AI is picked while the engine downloads; its sign-in
   // starts the moment setup finishes. Absent on a repair or an update.
@@ -43,10 +48,10 @@ export default function Setup({
 }) {
   const [stage, setStage] = useState<string | null>(null);
   const [line, setLine] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<EngineFailure | null>(null);
   const started = useRef(false);
 
-  const start = async () => {
+  const start = async (asked: boolean) => {
     setError(null);
     const channel = new Channel<ProvisionEvent>();
     channel.onmessage = (event) => {
@@ -58,10 +63,10 @@ export default function Setup({
       }
     };
     try {
-      await invoke("provision", { onEvent: channel });
+      await invoke("provision", { asked, onEvent: channel });
       onDone();
     } catch (e) {
-      setError(String(e));
+      setError(engineFailure(e));
     }
   };
 
@@ -89,18 +94,26 @@ export default function Setup({
     } catch {
       // The report is still useful without version info.
     }
-    openUrl(setupReportUrl(version, error ?? ""));
+    openUrl(setupReportUrl(version, error?.message ?? ""));
   };
 
   useEffect(() => {
     if (started.current) return;
     started.current = true;
-    start();
+    start(repair);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Before the first stage event the first row is the one in flight.
   const current = Math.max(0, STAGES.findIndex((s) => s.id === stage));
+
+  if (error?.file) {
+    return (
+      <FirstRunPanel label="Setting up">
+        <EngineFile file={error.file} onRetry={() => void start(true)} />
+      </FirstRunPanel>
+    );
+  }
 
   return (
     <FirstRunPanel label={picker ? "Getting ready" : "Setting up"}>
@@ -138,10 +151,10 @@ export default function Setup({
         <div className="mt-5 flex flex-col">
           <div className="flex flex-col rounded-content bg-fail-wash p-3">
             <div className="btn-label text-fail">Setup did not finish</div>
-            <p className="mt-1.5 text-[13px] leading-5 text-ink-soft">{setupErrorMessage(error)}</p>
+            <p className="mt-1.5 text-[13px] leading-5 text-ink-soft">{setupErrorMessage(error.message)}</p>
           </div>
           <div className="mt-5 flex items-center gap-2">
-            <Button variant="accent" size="md" className="px-[18px]" onClick={start}>
+            <Button variant="accent" size="md" className="px-[18px]" onClick={() => void start(true)}>
               Try again
             </Button>
             <Button variant="outline" size="md" className="px-[18px]" onClick={report}>
