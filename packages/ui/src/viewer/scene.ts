@@ -572,7 +572,16 @@ export function printedBox(group: Group, exact = false): Box3 {
     }
     // The mesh alone: its outline is drawn from a template whose own corners are nowhere on the part.
     child.updateWorldMatrix(true, false)
-    const at = (child as Mesh).geometry.getAttribute("position")
+    const { geometry } = child as Mesh
+    // One that only slid has the box it was made with. Reading every corner of a whole
+    // assembly takes longer than a frame, and a cut asks at each step of its slider.
+    const { elements: m } = child.matrixWorld
+    if (m[0] === 1 && m[5] === 1 && m[10] === 1) {
+      if (!geometry.boundingBox) geometry.computeBoundingBox()
+      box.union(geometry.boundingBox!.clone().applyMatrix4(child.matrixWorld))
+      continue
+    }
+    const at = geometry.getAttribute("position")
     for (let i = 0; i < at.count; i++) box.expandByPoint(corner.fromBufferAttribute(at, i).applyMatrix4(child.matrixWorld))
   }
   return box

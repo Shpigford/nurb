@@ -11008,8 +11008,13 @@ function $r(e, t = !1) {
       continue;
     }
     r.updateWorldMatrix(!0, !1);
-    const s = r.geometry.getAttribute("position");
-    for (let o = 0; o < s.count; o++) n.expandByPoint(i.fromBufferAttribute(s, o).applyMatrix4(r.matrixWorld));
+    const { geometry: s } = r, { elements: o } = r.matrixWorld;
+    if (o[0] === 1 && o[5] === 1 && o[10] === 1) {
+      s.boundingBox || s.computeBoundingBox(), n.union(s.boundingBox.clone().applyMatrix4(r.matrixWorld));
+      continue;
+    }
+    const a = s.getAttribute("position");
+    for (let l = 0; l < a.count; l++) n.expandByPoint(i.fromBufferAttribute(a, l).applyMatrix4(r.matrixWorld));
   }
   return n;
 }

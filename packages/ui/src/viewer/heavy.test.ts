@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest"
-import { BoxGeometry, CylinderGeometry, EdgesGeometry, Mesh, Raycaster, SphereGeometry, TorusKnotGeometry, Vector3, type BufferGeometry } from "three"
+import { Box3, BoxGeometry, CylinderGeometry, EdgesGeometry, Group, Mesh, Raycaster, SphereGeometry, TorusKnotGeometry, Vector3, type BufferGeometry } from "three"
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js"
 import { edgesOf } from "./edges"
 import { raycastInChunks } from "./raycast"
+import { printedBox } from "./scene"
 
 const shapes: Record<string, () => BufferGeometry> = {
   box: () => new BoxGeometry(10, 20, 3),
@@ -44,5 +45,36 @@ describe("raycastInChunks", () => {
     }
     expect(hits).toBeGreaterThan(300)
     expect(geometry.drawRange).toEqual({ start: 0, count: Infinity })
+  })
+})
+
+describe("printedBox", () => {
+  it("reads every corner of what turned and of nothing else, for the same box", () => {
+    const group = new Group()
+    group.position.set(7, -3, 0)
+    const [still, slid, turned] = [0, 1, 2].map((i) => {
+      const mesh = new Mesh(new BoxGeometry(40, 10, 5).translate(i * 30, 0, 0))
+      mesh.name = "part"
+      group.add(mesh)
+      return mesh
+    })
+    slid.position.set(0, 25, 4)
+    turned.rotation.set(0, 0, 0.6)
+    group.updateMatrixWorld(true)
+    const every = new Box3()
+    for (const mesh of [still, slid, turned]) {
+      const at = mesh.geometry.getAttribute("position")
+      for (let i = 0; i < at.count; i++) every.expandByPoint(mesh.localToWorld(new Vector3().fromBufferAttribute(at, i)))
+    }
+    const read: Mesh[] = []
+    for (const mesh of [still, slid, turned]) {
+      const get = mesh.geometry.getAttribute.bind(mesh.geometry)
+      mesh.geometry.computeBoundingBox()
+      mesh.geometry.getAttribute = ((name: "position") => (read.push(mesh), get(name))) as typeof get
+    }
+    const box = printedBox(group, true)
+    expect(box.min.distanceTo(every.min)).toBeLessThan(1e-5)
+    expect(box.max.distanceTo(every.max)).toBeLessThan(1e-5)
+    expect(read).toEqual([turned])
   })
 })
