@@ -1,4 +1,4 @@
-import { Matrix4, Vector2, Vector3, Camera, Group } from 'three';
+import { Matrix4, Vector2, Vector3, Camera, Group, Mesh } from 'three';
 export type MotionTrack = {
     name: string;
     at: number;
@@ -53,8 +53,12 @@ export declare function dragVector(track: MotionTrack, piece: number, point: Vec
 /**
  * Where a hand would take hold of what moves, at every position, in the part's own mm: a point just
  * past the far edge of the moving piece. Following it is what a drag does, whether it turns or slides.
+ * With it, the meshes of that piece, which the handle keeps clear of.
  */
-export declare function handlePath(track: MotionTrack, group: Group): Vector3[];
+export declare function handlePath(track: MotionTrack, group: Group): {
+    path: Vector3[];
+    meshes: Mesh[];
+};
 /** The position on the path nearest the pointer, looking outward from where it is, so a drag never jumps to the
  * far side of a circle that happens to cross behind it on screen. */
 export declare function nearestFrame(path: {

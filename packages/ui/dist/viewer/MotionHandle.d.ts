@@ -6,7 +6,7 @@ export interface HandleEls {
     tag: HTMLDivElement | null;
 }
 /**
- * The handle on what moves: curved arrows on a hinge, straight ones on a slide. Dragging it takes
+ * The handle beside what moves: curved arrows on a hinge, straight ones on a slide. It is drawn small, and answers the pointer all round. Dragging it takes
  * the piece along its own path, to the positions that were checked, and the number beside it says
  * where. The slider in the Move bar does the same from the keyboard, so this one stays out of the tab order.
  */

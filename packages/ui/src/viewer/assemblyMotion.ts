@@ -89,11 +89,12 @@ export function dragVector(track: MotionTrack, piece: number, point: Vector3, gr
 /**
  * Where a hand would take hold of what moves, at every position, in the part's own mm: a point just
  * past the far edge of the moving piece. Following it is what a drag does, whether it turns or slides.
+ * With it, the meshes of that piece, which the handle keeps clear of.
  */
-export function handlePath(track: MotionTrack, group: Group): Vector3[] {
+export function handlePath(track: MotionTrack, group: Group): { path: Vector3[]; meshes: Mesh[] } {
   const last = track.positions.length - 1
   const built = Math.max(0, track.positions.indexOf(track.at))
-  let best: { path: Vector3[]; far: number } | null = null
+  let best: { path: Vector3[]; far: number; meshes: Mesh[] } | null = null
   const count = "matrices" in track ? track.matrices.length : 1
   for (let index = 0; index < count; index++) {
     const meshes = group.children.filter((mesh) => ("axis" in track ? movingIndex(track, mesh) >= 0 : movingIndex(track, mesh) === index)) as Mesh[]
@@ -127,9 +128,9 @@ export function handlePath(track: MotionTrack, group: Group): Vector3[] {
     }
     const path = track.positions.map((_, frame) => start.clone().applyMatrix4(placement(track, frame, index)))
     const far = path.reduce((n, p, i) => (i ? n + p.distanceTo(path[i - 1]) : 0), 0)
-    if (!best || far > best.far) best = { path, far }
+    if (!best || far > best.far) best = { path, far, meshes }
   }
-  return best && best.far > 1e-3 ? best.path : []
+  return best && best.far > 1e-3 ? best : { path: [], meshes: [] }
 }
 
 /** The position on the path nearest the pointer, looking outward from where it is, so a drag never jumps to the
