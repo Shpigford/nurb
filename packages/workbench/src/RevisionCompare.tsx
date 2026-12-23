@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import { Button, PanelStrip, rev, ViewerIsland, type CameraState } from "@nurb/ui"
 import { compareRevisions, type RevisionComparison } from "./api"
 import type { useRevisionHistory } from "./History"
@@ -11,12 +11,14 @@ function focusPanel(panel: HTMLElement | null) {
   panel?.focus()
 }
 
-export function RevisionCompare({ partId, view, current, history, camera }: {
+export function RevisionCompare({ partId, view, current, history, camera, strip }: {
   partId: string
   view: NonNullable<History["viewing"]>
   current: number
   history: History
   camera: CameraState | null
+  /** The project's strip, at the top of the stage. */
+  strip?: ReactNode
 }) {
   const free = useRef<HTMLDivElement>(null)
   const [other, setOther] = useState(view.targets[0])
@@ -47,6 +49,7 @@ export function RevisionCompare({ partId, view, current, history, camera }: {
               comparison={{ glb: data.glb, layer, failed: () => setError("Couldn’t draw these shapes. Choose another revision.") }} />
           </div>
         ) : null}
+        <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-col *:pointer-events-auto">{strip}</div>
       </div>
       <aside ref={focusPanel} tabIndex={-1} aria-label="Compare revisions"
         className="panel z-10 flex w-[320px] flex-col overflow-hidden outline-none max-md:h-[55%] max-md:w-full">

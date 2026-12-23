@@ -46,7 +46,7 @@ it("opens on the steps, marks what each one uses, and goes by arrow", async () =
   render(view())
   expect(await screen.findByText("Print these first.")).toBeInTheDocument()
   const card = screen.getByRole("complementary", { name: "What you need" })
-  expect(card).toHaveTextContent("PiecesBody×1Lid×1You’ll also needAA battery×8GlueM3 × 8 mm screw×4")
+  expect(card).toHaveTextContent("Pieces of BoxBody×1Lid×1You’ll also needAA battery×8GlueM3 × 8 mm screw×4")
   expect(marked()).toEqual([])
   expect(screen.getByRole("button", { name: "Next" })).toHaveFocus()
   await userEvent.keyboard("{ArrowRight}{ArrowRight}")

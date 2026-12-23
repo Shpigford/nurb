@@ -50,8 +50,8 @@ describe("workbench", () => {
   it("selects the project and part named in the query string", async () => {
     render(<App />)
     await waitFor(() => expect(screen.getByLabelText("Project")).toHaveValue("p2"))
-    // The project's parts live behind one switcher in the header, the open one checked.
-    fireEvent.click(await screen.findByRole("button", { name: "Everything in Second" }))
+    // The project's parts live behind All parts, the open one checked.
+    fireEvent.click(await screen.findByRole("button", { name: /^All parts in Second/ }))
     expect(await screen.findByRole("menuitemradio", { name: "Lid" })).toHaveAttribute("aria-checked", "true")
     expect(screen.getByRole("menuitemradio", { name: "Body" })).toHaveAttribute("aria-checked", "false")
     expect(screen.getByTestId("stage")).toHaveAttribute("data-glb-url", "/glb/p2/lid.glb?run=1")
@@ -81,7 +81,7 @@ describe("workbench", () => {
     rerender(<PartView project={{ ...before, parts: [body] }} partName="body" onSelectPart={select} />)
     rerender(<PartView project={{ ...before, parts: [body, part("cap", "/cap.glb")] }} partName="body" onSelectPart={select} />)
     expect(screen.getByLabelText("A part was added")).toBeInTheDocument()
-    fireEvent.click(screen.getByRole("button", { name: "Everything in Second" }))
+    fireEvent.click(screen.getByRole("button", { name: /^All parts in Second/ }))
     await screen.findByRole("menuitemradio", { name: "Cap" })
     expect(screen.queryByLabelText("A part was added")).toBeNull()
   })
@@ -113,7 +113,7 @@ describe("workbench", () => {
     // The plan lists sizes; a size first written down is not news in the transcript.
     expect(screen.queryByText("Measurement recorded")).toBeNull()
     expect(screen.queryByText("Change all mounts")).toBeNull()
-    fireEvent.click(screen.getByRole("button", { name: "Everything in Second" }))
+    fireEvent.click(screen.getByRole("button", { name: /^All parts in Second/ }))
     fireEvent.click(await screen.findByRole("menuitemradio", { name: "Overview" }))
     expect(await screen.findByText("Change all mounts")).toBeInTheDocument()
     expect(screen.queryByText("Original mount")).toBeNull()

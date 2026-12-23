@@ -6,9 +6,9 @@ import { progressText, usePrinters } from "./printerStatus"
 import { useLive } from "./live"
 import { activity } from "./activity"
 import { priced, printTime, spokenName } from "./cards"
-import { partTree } from "./AssemblyStrip"
+import { partTree } from "./partTree"
 
-/** What a layout came to, for the breadcrumb's count. */
+/** What a layout came to, for the strip's count. */
 export type PlateCount = { plates: number; hanging: number; needed: number; arranges: boolean }
 
 /** What a row's pieces are called on the plate, as the engine names them. */
@@ -31,6 +31,7 @@ export default function PlateView({
   slicer,
   onOpenInSlicer,
   onLayout,
+  strip,
   fillable,
   onFill,
 }: {
@@ -45,8 +46,10 @@ export default function PlateView({
   save: (filename: string, blob: Blob) => Promise<string | void>
   slicer: { name: string; app: string } | null
   onOpenInSlicer?: (filename: string, blob: Blob, app: string) => Promise<void>
-  /** Told each layout, so the breadcrumb can say how many plates it came to. */
+  /** Told each layout, so the strip can say how many plates it came to. */
   onLayout?: (laid: PlateCount) => void
+  /** The project's strip, at the top of the stage. */
+  strip?: ReactNode
   /** The parts a whole plate can be filled with, the pieces of an assembly included. */
   fillable: Part[]
   /** Opens that part's own Print view with as many copies as the plate holds. */
@@ -186,7 +189,9 @@ export default function PlateView({
   return (
     <>
       <StageColumn>
-        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col gap-2">
+          {/* Over the 3D view, which fills the window behind it. */}
+          <div className="relative z-10 flex flex-col empty:hidden">{strip}</div>
           {plates.length ? (
             <div className={clsx("min-h-0 flex-1", side ? "grid auto-rows-[minmax(240px,1fr)] grid-cols-[repeat(auto-fit,minmax(min(100%,320px),1fr))] gap-4 overflow-auto" : "flex flex-col")}>
               {Array.from(groups, ([mid, group]) => {

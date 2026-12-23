@@ -10,6 +10,8 @@ export type TabView = {
   renamable: boolean;
   // A project's tab, which holds all its parts and shows whichever is on screen.
   folder: boolean;
+  // The open part, when it is the only one in its project and so nothing else on the page names it.
+  only: string | null;
   // The part's last render, or null until it has one.
   thumbnail: string | null;
   // A turn is running in this part's conversation.
@@ -116,8 +118,9 @@ export default function HeaderTabs({ tabs, active, onLibrary, onSelect, onClose,
             </button>
           );
           return (
-            // Wide enough that a short name sits clear of the close button that appears on hover.
-            <div key={tab.key} className="group relative flex h-full min-w-[120px] shrink-0 items-center">
+            // Wide enough that a short name sits clear of the close button that appears on hover,
+            // and scrolled into sight it stops clear of the fade.
+            <div key={tab.key} className="group relative flex h-full min-w-[120px] shrink-0 scroll-mx-12 items-center">
               {renaming === tab.key ? (
                 <RenameInput
                   name={tab.label}
@@ -139,8 +142,9 @@ export default function HeaderTabs({ tabs, active, onLibrary, onSelect, onClose,
                     if (e.button === 1) onClose(i);
                   }}
                   className={clsx(
-                    "chrome flex h-full max-w-[240px] min-w-0 flex-1 items-center justify-center gap-2 pl-3.5 transition-colors",
+                    "chrome flex h-full min-w-0 flex-1 items-center justify-center gap-2 pl-3.5 transition-colors",
                     trailing ? "pr-2" : "pr-4",
+                    tab.only ? "max-w-[320px]" : "max-w-[240px]",
                     // The whole tab is one hover target, so reaching for the close button keeps the name lit.
                     selected ? "text-ink" : "text-muted group-hover:text-ink",
                   )}
@@ -160,12 +164,19 @@ export default function HeaderTabs({ tabs, active, onLibrary, onSelect, onClose,
                   <span
                     className={clsx(
                       "text-label truncate decoration-line underline-offset-4",
-                      selected ? "font-medium" : "font-normal",
+                      selected && !tab.only ? "font-medium" : "font-normal",
+                      selected && tab.only && "text-muted",
                       selected && tab.renamable && "hover:underline",
                     )}
                   >
                     {tab.label}
                   </span>
+                  {tab.only ? (
+                    <>
+                      <span aria-hidden="true" className="text-label font-normal text-faint">/</span>
+                      <span className={clsx("text-label truncate", selected ? "font-medium" : "font-normal")}>{tab.only}</span>
+                    </>
+                  ) : null}
                 </button>
               )}
               {trailing ? (

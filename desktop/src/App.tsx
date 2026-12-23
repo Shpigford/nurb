@@ -38,6 +38,7 @@ import ConnectAI, { needsConnect } from "./ConnectAI";
 import OwnModel from "./OwnModel";
 import Chat, { AGENT_LABEL } from "./Chat";
 import { spokenName } from "@nurb/workbench/cards";
+import { aloneIn, besideProject } from "@nurb/workbench/partTree";
 import { projectChat } from "@nurb/workbench/projectChat";
 import type { TurnActivity } from "./turns";
 import EngineStarting from "./EngineStarting";
@@ -201,6 +202,12 @@ function App() {
     setPartChat(null);
     setPartName(name);
   }, []);
+  // The print plate has no part open either, so the way back to Overview is asked for on its own.
+  const [overviewKey, setOverviewKey] = useState(0);
+  const goOverview = () => {
+    showPart(null);
+    setOverviewKey((key) => key + 1);
+  };
   // The feature lit on the part, which the chat holds for the next message. It belongs to that part.
   const [feature, setFeature] = useState<{ of: string; text: string } | null>(null);
   const [composerSeed, setComposerSeed] = useState<{ projectId: string; text: string } | null>(null);
@@ -1080,6 +1087,10 @@ function App() {
       label:
         // The same name the header has always shown, so a tab reads as the part.
         folder?.folder ? folder.name : part && !isDraft(part) ? spokenName(part) : part?.title ?? "New part",
+      only:
+        folder?.folder && tab.part && part && aloneIn(allParts.filter((p) => p.project_id === tab.projectId), tab.part)
+          ? besideProject(part, folder.name)
+          : null,
       renamable: Boolean(!folder?.folder && part && !isDraft(part)),
       thumbnail: !folder?.folder && part && !isDraft(part) && part.build?.thumbnail_url ? absolute(part.build.thumbnail_url) : null,
       busy: isBusy(tab.projectId),
@@ -1184,8 +1195,8 @@ function App() {
       active={screen === "workspace" ? tabs.active : null}
       onLibrary={() => setScreen("library")}
       onSelect={(index) =>
-        // A project's tab clicked again goes back to its overview, as the breadcrumb's first step did.
-        screen === "workspace" && index === tabs.active && tabViews[index]?.folder ? showPart(null) : showTabs({ ...tabs, active: index })
+        // A project's tab clicked again goes back to its overview.
+        screen === "workspace" && index === tabs.active && tabViews[index]?.folder ? goOverview() : showTabs({ ...tabs, active: index })
       }
       onClose={closeTabAt}
       onNewPart={() => void newPart(openFolder)}
@@ -1230,6 +1241,7 @@ function App() {
           onStopDesigner={() => void invoke("turn_stop", { projectId: library ? LIBRARY : projectId }).catch(() => {})}
           turnEnded={turnEnded}
           onSelectPart={showPart}
+          overviewKey={overviewKey}
           newPart={startingPart}
           onOpenProject={project && projectId ? () => setProjectPanel({ id: projectId, name: project.name }) : undefined}
           onNewPart={project?.folder ? () => void newPart(project.id) : undefined}

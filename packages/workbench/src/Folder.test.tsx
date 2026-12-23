@@ -2,7 +2,6 @@ import { useState } from "react"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import PartView from "./PartView"
-import ProjectNav from "./ProjectNav"
 import type { PlateLayout } from "./api"
 import { part, project } from "./fixtures"
 
@@ -162,15 +161,17 @@ describe("a folder", () => {
     expect(screen.queryByText("See them put together")).toBeNull()
   })
 
-  it("moves about the project from the header's menu", async () => {
+  it("moves about the project from the strip", async () => {
     const onSelectPart = vi.fn()
     render(<PartView project={shelf} partName="bin" onSelectPart={onSelectPart} />)
-    fireEvent.click(screen.getByRole("button", { name: "Everything in Shelf" }))
-    fireEvent.click(await screen.findByRole("menuitemradio", { name: "Lid" }))
+    fireEvent.click(screen.getByRole("button", { name: "Lid" }))
     expect(onSelectPart).toHaveBeenLastCalledWith("lid")
+    fireEvent.click(screen.getByRole("button", { name: "All parts in Shelf" }))
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: "Overview" }))
+    expect(onSelectPart).toHaveBeenLastCalledWith(null)
   })
 
-  it("finds a part inside an assembly from the overview and the menu", async () => {
+  it("finds a part inside an assembly from the overview", async () => {
     const onSelectPart = vi.fn()
     const drawer = { ...part("drawer", "/glb/d.glb"), id: "part-drawer", uses: ["handle"] }
     const handle = { ...part("handle", "/glb/h.glb"), id: "part-handle", assembly: "drawer" }
@@ -182,38 +183,30 @@ describe("a folder", () => {
     fireEvent.click(screen.getByRole("button", { name: "Open Handle" }))
     expect(onSelectPart).toHaveBeenLastCalledWith("handle")
     expect(screen.getByText("In Drawer")).toBeInTheDocument()
-    fireEvent.click(screen.getByRole("button", { name: "Everything in Wall" }))
-    fireEvent.click(await screen.findByRole("menuitemradio", { name: "Handle" }))
-    expect(onSelectPart).toHaveBeenLastCalledWith("handle")
   })
 
-  it("renames the part from the header's menu", async () => {
-    const onRename = vi.fn()
-    render(<ProjectNav project="Shelf" parts={shelf.parts} view={{ kind: "part", name: "bin" }} onView={() => {}} onRename={onRename} />)
-    fireEvent.click(screen.getByRole("button", { name: "Everything in Shelf" }))
-    fireEvent.click(await screen.findByRole("menuitemradio", { name: "Rename part…" }))
-    const field = await screen.findByRole("textbox", { name: "Rename Bin" })
-    fireEvent.change(field, { target: { value: "Tray" } })
-    fireEvent.keyDown(field, { key: "Enter" })
-    expect(onRename).toHaveBeenCalledWith("Tray")
+  it("gives a part that is alone in its project no strip, until there is somewhere to go", () => {
+    const strip = () => screen.queryByRole("navigation", { name: "Parts in Shelf" })
+    const one = project("p1", "Shelf", [bin])
+    const { rerender } = render(<PartView project={one} partName="bin" onSelectPart={() => {}} />)
+    expect(strip()).toBeNull()
+    rerender(<PartView project={shelf} partName="bin" onSelectPart={() => {}} />)
+    expect(strip()).toBeInTheDocument()
+    rerender(<PartView project={one} partName={null} newPart onSelectPart={() => {}} />)
+    expect(strip()).toHaveTextContent("New part")
   })
 
-  it("deletes the part on screen from the header's menu, and says which assembly it leaves", async () => {
-    const drawer = { ...part("drawer", "/glb/d.glb"), id: "part-drawer", uses: ["handle"] }
-    const handle = { ...part("handle", "/glb/h.glb"), id: "part-handle", assembly: "drawer" }
-    const wall = project("p1", "Wall", [bin, drawer, handle])
-    render(<PartView project={wall} partName="handle" onSelectPart={() => {}} />)
-    fireEvent.click(screen.getByRole("button", { name: "Everything in Wall" }))
-    fireEvent.click(await screen.findByRole("menuitemradio", { name: "Delete part…" }))
-    const dialog = screen.getByRole("dialog", { name: "Delete Handle?" })
-    expect(dialog).toHaveTextContent("Drawer uses this part and will stop building without it.")
-  })
-
-  it("offers no Delete where nothing is on screen to delete", async () => {
-    render(<ProjectNav project="Shelf" parts={shelf.parts} view={{ kind: "overview" }} onView={() => {}} onDelete={() => {}} />)
-    fireEvent.click(screen.getByRole("button", { name: "Everything in Shelf" }))
-    await screen.findByRole("menuitemradio", { name: "Overview" })
-    expect(screen.queryByRole("menuitemradio", { name: "Delete part…" })).toBeNull()
+  it("opens the print plate and the project's settings from the overview, and leaves the plate when asked for the overview", async () => {
+    const settings = vi.fn()
+    const view = (key: number) => <PartView project={shelf} partName={null} onSelectPart={() => {}} onOpenProject={settings} overviewKey={key} />
+    const { rerender } = render(view(0))
+    fireEvent.click(screen.getByRole("button", { name: "Project settings" }))
+    expect(settings).toHaveBeenCalledOnce()
+    fireEvent.click(screen.getByRole("button", { name: "Print plate" }))
+    expect(await screen.findByRole("complementary", { name: "On the plate" })).toBeInTheDocument()
+    expect(screen.getByRole("navigation", { name: "Parts in Shelf" })).toBeInTheDocument()
+    rerender(view(1))
+    expect(screen.getByRole("heading", { name: "Shelf" })).toBeInTheDocument()
   })
 
   it("names the project in the header, and the name goes back to it", () => {
@@ -257,7 +250,7 @@ describe("a folder", () => {
     await waitFor(() => expect(calls.at(-1)).toEqual({ url: "/api/parts/part-lid/archive", body: { archived: false } }))
   })
 
-  it("archives from the project header menu, returns to overview, and offers unarchive on an archived part stage", async () => {
+  it("archives from the open part's menu, returns to overview, and offers unarchive on an archived part stage", async () => {
     const calls: Array<{ url: string; body: unknown }> = []
     vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
       if (url.endsWith("/archive") && init?.method === "POST") {
@@ -269,8 +262,8 @@ describe("a folder", () => {
     })
     const onSelectPart = vi.fn()
     const { rerender } = render(<PartView project={shelf} partName="lid" onSelectPart={onSelectPart} />)
-    fireEvent.click(screen.getByRole("button", { name: "Everything in Shelf" }))
-    fireEvent.click(await screen.findByRole("menuitemradio", { name: "Archive part" }))
+    fireEvent.click(screen.getByRole("button", { name: "More for Lid" }))
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Archive" }))
     await waitFor(() => expect(calls).toEqual([{ url: "/api/parts/part-lid/archive", body: { archived: true } }]))
     await waitFor(() => expect(onSelectPart).toHaveBeenCalledWith(null))
 
@@ -299,10 +292,9 @@ describe("a folder", () => {
   })
 })
 
-// The print plate is one pick in the header's menu.
+// The print plate is a button on the overview, and a tile beside separate parts.
 async function openPlate() {
-  fireEvent.click(screen.getByRole("button", { name: "Everything in Shelf" }))
-  fireEvent.click(await screen.findByRole("menuitemradio", { name: /Print plate/ }))
+  fireEvent.click(await screen.findByRole("button", { name: "Print plate" }))
 }
 
 describe("the print plate", () => {

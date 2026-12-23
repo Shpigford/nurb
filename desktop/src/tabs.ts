@@ -26,8 +26,8 @@ export function addTab(tabs: Tabs, tab: Tab): Tabs {
 }
 
 /**
- * The workspace moved in place (the folder's strip, the header's part switcher, a
- * draft getting its name, a part moved into a folder), and the active tab goes with
+ * The workspace moved in place (the project's strip, a draft getting its
+ * name, a part moved into a folder), and the active tab goes with
  * it. When that project already has a tab of its own, that tab is the one kept.
  */
 export function settleActive(tabs: Tabs, tab: Tab): Tabs {

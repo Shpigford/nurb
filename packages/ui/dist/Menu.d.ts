@@ -23,7 +23,7 @@ export interface MenuItem {
     /** How far the row is nested under the ones above it, for a menu that is an outline. */
     depth?: number;
 }
-export default function Menu({ label, items, align, above, gap, className, menuClassName, trigger, footer, disabled, triggerClassName, onOpenChange, filter, }: {
+export default function Menu({ label, items, align, above, gap, className, menuClassName, trigger, footer, pinned, disabled, triggerClassName, onOpenChange, filter, }: {
     label: string;
     items: MenuItem[];
     align?: "left" | "right";
@@ -37,6 +37,8 @@ export default function Menu({ label, items, align, above, gap, className, menuC
     trigger?: (open: boolean) => ReactNode;
     /** A well under the items (the note about what a choice costs). */
     footer?: ReactNode;
+    /** Rows that stay at the bottom while the items scroll, whatever is typed in the find field. */
+    pinned?: MenuItem[];
     disabled?: boolean;
     /** Fires on every open and close, for an owner that commits a choice when the menu goes away. */
     onOpenChange?: (open: boolean) => void;
