@@ -11,7 +11,7 @@ import threading
 import plywood
 import pytest
 
-from nurb import cutlist, db, engine_run, owned, sheets
+from nurb import cutlist, db, engine_run, making, owned, sheets
 from test_making import forget
 
 NOTHING = {"tools": [], "materials": []}
@@ -209,6 +209,21 @@ def test_the_cuts_run_across_first_then_along_then_to_length():
     plan = sheets.plan([panel(1, 700, 400, 6), panel(2, 500, 90, 3)], {}, NOTHING)
     order = [["across", "rip", "length", "trim"].index(c["kind"]) for c in plan["sheets"][0]["cuts"]]
     assert order[: len(order)] == sorted(order)
+
+
+@pytest.mark.parametrize("paper", cutlist.PAPERS)
+def test_a_page_with_long_steps_reads_back(paper):
+    """Sentences that wrap in both columns, side by side, are still the sentences they were."""
+    rng = random.Random(5)
+    for _ in range(25):
+        cut = [{**panel(n, rng.uniform(300, 700), rng.uniform(40, 400), rng.choice([1, 2, 3])), "letter": making.LETTERS[n], "name": "Drawer bottom " * rng.randint(1, 3),
+                "outline": [], "holes": [], "openings": [], "grooves": [], "slants": [], "eased": False} for n in range(rng.randint(2, 16))]
+        for p in cut:
+            length, width = p["size"]
+            p["outline"] = [[0, 0], [length, 0], [length, width], [0, width]]
+        have = {"tools": [{"name": "Table saw", "blade": rng.choice(["1/8 in", "3 mm"]), "takes": "10 in"}], "materials": []}
+        plan = sheets.plan(cut, {}, have)
+        assert len(cutlist.read(cutlist.pdf(plan, "A long name for a drawer unit", paper))["sheets"]) == len(plan["sheets"])
 
 
 def test_a_narrow_strip_a_short_piece_and_a_wide_cut_are_named_once():

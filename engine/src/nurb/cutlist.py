@@ -612,7 +612,15 @@ def read(data):
                     if was and was[1:] != (a, b):
                         raise sheets.Refused(f"The page says two sizes for {letter}.")
                     out["panels"][letter] = (n + (was[0] if was else 0), a, b)
-                body = text
+                # The steps stand in two columns, and a sentence goes on under itself, not across to the other one.
+                columns = []
+                for row in rows:
+                    for x, word in row:
+                        column = next((c for c in columns if abs(c[0] - x) < 3), None)
+                        if column is None:
+                            columns.append(column := (x, []))
+                        column[1].append(word)
+                body = " ".join(" ".join(words) for _, words in columns)
                 out["sheets"].append({
                     "across": re.findall(rf"Cut \d+: ({SIZE}) from", body),
                     "to": {letter: size for some, size in re.findall(rf"((?:[A-Z]{{1,2}}(?:, | and )?)+) to ({SIZE})\.", body) for letter in re.findall(r"[A-Z]{1,2}", some)},
