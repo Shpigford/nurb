@@ -51,13 +51,15 @@
 
   /* Text */
   --color-faint: #6f7c8d;
-  --color-muted: #64707f;
+  --color-muted: #606c7b;
   --color-on-stage-muted: #556174;
   --color-ink-soft: #38424f;
   --color-ink: #121821;
 
   /* Accent and semantics */
   --color-accent: #ff5230;
+  /* Words and icons on the accent, in both themes. White on it is only 3.2:1. */
+  --color-on-accent: #121821;
   --color-accent-hover: #f0421f;
   --color-accent-ink: #d6380e;
   --color-accent-wash: #ffede8;

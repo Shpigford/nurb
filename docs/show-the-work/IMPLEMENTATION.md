@@ -257,6 +257,14 @@ The user chose design A on 2026-12-22, with size tags hidden until the sizes are
 - [x] Size tags and their drag handles show only while the sizes are open. Hovering, clicking or selecting something on the model never brings one up.
 - [x] Unsaved changes show with the sizes closed.
 
+### Follow-up: the card folds away
+The user never uses the settings and asks in the chat, so on 2026-12-22 the whole card got the fold that only the sizes had. This replaces the first two points above.
+- [x] "Part settings" is one button until it is opened, on every part. Opening it is remembered. "Settings" alone is the app's own, one row higher.
+- [x] Folded, it still shows changes that are not saved, with Undo and Save.
+- [x] A numbered run, such as `tag_01` to `tag_05`, is one row. A name leaves its unit to the box.
+- [x] "Suggest colors" is a next step in the chat, on every part that built.
+- [x] "Measurements" is "Fit gaps", in the same place, and says what it is for.
+
 ---
 
 ## Phase 6: A better look at the part

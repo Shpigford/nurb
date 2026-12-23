@@ -39,6 +39,7 @@ not the motion, and a stretch that runs into either end of the travel is the sto
 that ends it: a door resting on it, or the approach to a jam the sweep already reports.
 """
 
+import ast
 import copy
 import functools
 import hashlib
@@ -101,6 +102,10 @@ class Scene:
     uses: tuple = ()  # the part files use() built, so a watcher can rebuild dependents
     instances: tuple = ()  # each printable use(), including repeats and its overrides
     tracks: list = field(default_factory=list, repr=False)
+    values: dict = field(default_factory=dict, repr=False)  # what the assembly was called with
+    solids: list = field(default_factory=list, repr=False)  # everything it returned, in order
+    again: object = field(default=None, repr=False)  # calls it with one value changed: (hinges, solids)
+    steers: object = None  # the parameters a hinge's angle can come from, or None when the source does not say
 
 
 @dataclass(frozen=True)
@@ -472,6 +477,18 @@ def assembly(fn):
                 for n in getattr(s, "_nurb_instances", ())
             ),
         )
+        if rec.hinges:
+            scene.values, scene.solids = kwargs, solids
+
+            def again(name, value):
+                other = _Recorder(draft=draft)
+                _active.append(other)
+                try:
+                    return other.hinges, _flatten(fn(**{**kwargs, name: value}))
+                finally:
+                    _active.pop()
+
+            scene.again, scene.steers = again, _steers(fn)
         if rec.drive is not None:
             scene.drive = _declare_drive(fn, kwargs, draft, rec.drive, len(solids))
             scene.drive.rest = solids
@@ -865,6 +882,7 @@ def sweep(scene, stop=None):
         found += words
         if walk is not None:
             scene.tracks.append(hinge_track(index, h, walk, hits, marks, scene=scene, meshes=meshes))
+    _name_poses(scene)
     return found
 
 
@@ -936,6 +954,109 @@ def _walk_hinge(h, others, meshes, stop):
         if graze is not None:
             found.append(graze)
     return found, walk, hits, marks
+
+
+def _steers(fn):
+    """The names a hinge's `at` can come from in this assembly's source, or None when that
+    cannot be read there: a helper declares the hinge, or its arguments are unpacked."""
+    try:
+        tree = ast.parse(pathlib.Path(fn.__code__.co_filename).read_text(encoding="utf-8"))
+    except (OSError, SyntaxError, ValueError):
+        return None
+    body = next((n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == fn.__name__), None)
+
+    def hinges(node):
+        return [n for n in ast.walk(node) if isinstance(n, ast.Call) and getattr(n.func, "id", getattr(n.func, "attr", None)) == "hinge"]
+
+    if body is None or not hinges(body) or len(hinges(body)) != len(hinges(tree)):
+        return None
+
+    above = {child: node for node in ast.walk(body) for child in ast.iter_child_nodes(node)}
+
+    def names(*nodes):
+        return [n for node in nodes if node is not None for n in ast.walk(node) if isinstance(n, ast.Name)]
+
+    # (what gets a value, what the value comes from) for everything that sets, fills or decides a name.
+    gives = []
+    for n in ast.walk(body):
+        if isinstance(n, ast.Assign):
+            gives.append((n.targets, [n.value, *n.targets]))
+        elif isinstance(n, (ast.AugAssign, ast.AnnAssign, ast.NamedExpr)):
+            gives.append(([n.target], [n.value, n.target]))
+        elif isinstance(n, (ast.For, ast.comprehension)):
+            gives.append(([n.target], [n.iter]))
+        elif isinstance(n, ast.withitem):
+            gives.append(([n.optional_vars], [n.context_expr]))
+        elif isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute):
+            gives.append(([n.func.value], [*n.args, *(k.value for k in n.keywords)]))
+        elif isinstance(n, (ast.If, ast.While)):
+            gives.append(([x for x in names(*n.body, *n.orelse) if isinstance(x.ctx, ast.Store)], [n.test]))
+        elif isinstance(n, ast.FunctionDef) and n is not body:
+            gives.append(([ast.Name(n.name)], n.body))
+
+    def sources(name):
+        """What this use of a name can hold. In a loop that counts with it, only what that
+        loop gives it: the same letter counts something else in the next one."""
+        node = name
+        while node in above:
+            inside, node = node, above[node]
+            if isinstance(node, ast.For) and inside is not node.iter and name.id in {n.id for n in names(node.target)}:
+                if not any(n.id == name.id and isinstance(n.ctx, ast.Store) for n in names(*node.body)):
+                    return names(node.iter)
+        return [n for targets, takes in gives if any(t.id == name.id for t in names(*targets)) for n in names(*takes)]
+
+    todo = []
+    for call in hinges(body):
+        if any(k.arg is None for k in call.keywords) or any(isinstance(a, ast.Starred) for a in call.args):
+            return None
+        todo += names(*call.args[3:4], *(k.value for k in call.keywords if k.arg == "at"))
+    seen = set()
+    while todo:
+        name = todo.pop()
+        if name not in seen:
+            seen.add(name)
+            todo += sources(name)
+    return {name.id for name in seen}
+
+
+def _name_poses(scene):
+    """Give a hinge's track the parameter that only sets its angle, when there is one.
+
+    `hinge(..., at=open_deg)` says the angle and not where it came from, so the assembly is
+    called again with that parameter moved. It only poses when every solid keeps its shape
+    and nothing but hinged solids changed place.
+    """
+    import numpy as np
+
+    from .motion import _rigid
+
+    if scene.again is None:  # nothing to call, so nothing to learn
+        return
+    for track in scene.tracks:
+        if "axis" not in track:
+            continue
+        h = scene.hinges[track["pieces"][0]]
+        spot = next(i for i, s in enumerate(scene.solids) if s is h.solid)
+        for name, value in scene.values.items():
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or abs(value) != abs(h.at):
+                continue
+            # Each try runs the whole assembly, so only a value that can reach the angle gets one.
+            if scene.steers is not None and name not in scene.steers:
+                continue
+            by = min(h.step, (h.hi - h.lo) / 2)
+            for to in (value + by, value - by):
+                try:
+                    hinges, solids = scene.again(name, type(value)(to))
+                except Exception:  # past the end of the travel, so try the other way
+                    continue
+                turned = {i for i, s in enumerate(solids) if id(s) in hinges}
+                if len(solids) == len(scene.solids) and spot in turned and hinges[id(solids[spot])].at != h.at and all(
+                    _rigid(a, b, delta) and (i in turned or np.allclose(delta, np.eye(4), atol=1e-6))
+                    for i, (a, b) in enumerate(zip(scene.solids, solids))
+                    for delta in [_matrix(b) @ np.linalg.inv(_matrix(a))]
+                ):
+                    track["param"] = name
+                break
 
 
 # --- the drive sweep ----------------------------------------------------------

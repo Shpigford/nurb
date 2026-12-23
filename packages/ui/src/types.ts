@@ -43,6 +43,8 @@ export interface Param {
   group?: string
   /** One the person changes on nearly every print, `Annotated[str, Main]`: shown first. */
   main?: boolean
+  /** It only drives a motion, and never changes a shape: Move and the handle on the part are for that. */
+  pose?: boolean
 }
 
 /** A font a part can name, as the serve lists it at /api/fonts: one nurb ships, or one installed on this computer. */

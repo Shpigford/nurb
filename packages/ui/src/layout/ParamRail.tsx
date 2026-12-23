@@ -1,4 +1,5 @@
 import type { ReactNode, Ref } from "react"
+import clsx from "clsx"
 import Icon from "../Icon"
 import { words } from "../format"
 
@@ -8,25 +9,25 @@ export interface PinnedParam {
 }
 
 export interface ParamRailProps {
-  /** What the closed button calls what is behind it, such as "6 sizes". */
-  label: string
-  /** The part has settings to pick, so its card stays while the sizes in it are closed. */
-  choices?: boolean
-  /** How many of them are changed and not saved. */
-  unsaved?: number
+  /** The part has nothing to set, so there is no card and no button for one. */
+  empty?: boolean
+  /** Something in the folded card still has to be read or answered: changes that are not saved, or what saving them said. */
+  pending?: boolean
+  /** The saved variant the part stands on, which the folded button names. */
+  variant?: string | null
   /** The part's saved variants, a choice like any other. */
   variantPicker?: ReactNode
   /** What the spec fixed. These carry a lock and are never offered as a control. */
   pinned?: PinnedParam[]
   /** Rows about the part itself: its sharp edges, its hardware. */
   notes?: ReactNode
-  /** Draws <ParamsPanel/>, which puts `top` over the choices and `details` under the sizes. */
+  /** Draws <ParamsPanel/>, which puts `top` over the choices and `details` under the sizes. Folded, it draws only what is pending. */
   params: (rows: { top: ReactNode; details: ReactNode }) => ReactNode
   /** A change being made by hand on the part. It takes the settings' place while its size is chosen. */
   hand?: ReactNode
   /** The change is made and only says so, above the settings. */
   handDone?: boolean
-  /** What is wrong with the part, for the print card to say while the sizes that explain it are closed. */
+  /** What is wrong with the part, for the print card to say while the card that explains it is folded. */
   problem?: { text: string; onShow: () => void } | null
   /** The print card's rows, over its button. */
   print?: ReactNode
@@ -68,15 +69,22 @@ function PlannedSizes({ rows }: { rows: PinnedParam[] }) {
   )
 }
 
-// The right side of the stage, as two cards: what a person picks about the part, with its
-// plain sizes behind one row, and what it takes to print it. A part with nothing to pick
-// shows a button for its sizes instead of a card. Each is only as tall as what is in it, and
-// the stage shows and answers the pointer between them. Behind the button, neither takes room
-// from the stage. A card that shows does, so the part is never drawn under it.
+// A shade along the bottom while there is more to scroll to. The first layer moves with the
+// rows, and covers the shade once the last of them is in view.
+const MORE_BELOW = {
+  background:
+    "linear-gradient(transparent, var(--color-ground) 50%) bottom / 100% 40px no-repeat local, linear-gradient(transparent, var(--color-line)) bottom / 100% 20px no-repeat scroll",
+}
+
+// The right side of the stage, as two cards: what can be set on the part, and what it takes
+// to print it. The first folds to a button, choices and all, because most changes are asked
+// for in the chat. Each is only as tall as what is in it, and the stage shows and answers the
+// pointer between them. Folded, neither takes room from the stage. Open, the card does, so
+// the part is never drawn under it.
 export default function ParamRail({
-  label,
-  choices = false,
-  unsaved = 0,
+  empty = false,
+  pending = false,
+  variant,
   variantPicker,
   pinned,
   notes,
@@ -92,7 +100,8 @@ export default function ParamRail({
   folded = false,
   onFold,
 }: ParamRailProps) {
-  const button = folded && !choices
+  const away = !!hand && !handDone
+  const small = folded && !pending
   const top = variantPicker ? (
     <div className="flex h-10 items-center gap-2 border-b border-line-soft px-3.5">
       <span className="text-label flex-1 font-normal text-ink-soft">Variant</span>
@@ -107,28 +116,30 @@ export default function ParamRail({
   )
   return (
     <aside
-      aria-label="Settings and printing"
-      className={`pointer-events-none z-10 flex w-[244px] shrink-0 flex-col items-end gap-4 *:pointer-events-auto ${button ? "absolute inset-y-0 right-0" : ""}`}
+      aria-label="Part settings and printing"
+      className={`pointer-events-none z-10 flex w-[244px] shrink-0 flex-col items-end gap-4 *:pointer-events-auto ${folded || empty ? "absolute inset-y-0 right-0" : ""}`}
     >
       {hand ? (
         <section ref={handRef} aria-label="Change by hand" className="panel flex w-full shrink-0 flex-col overflow-hidden">{hand}</section>
       ) : null}
-      {button && (!hand || handDone) ? (
+      <section
+        ref={cardRef}
+        aria-label="Part settings"
+        hidden={empty || away}
+        className={empty || away ? undefined : clsx("panel flex min-h-0 flex-col overflow-hidden", small ? "max-w-full shrink-0" : "w-full")}
+      >
         <button
           type="button"
-          aria-expanded={false}
-          title="Show the sizes"
-          onClick={() => onFold?.(false)}
-          className="panel chrome flex h-10 shrink-0 items-center gap-2.5 px-3.5 text-ink transition-colors hover:bg-raised focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          aria-expanded={!folded}
+          title={folded ? "Show what can be changed on this part" : "Fold the settings away"}
+          onClick={() => onFold?.(!folded)}
+          className="chrome flex h-10 w-full shrink-0 items-center gap-2.5 px-3.5 text-left transition-colors hover:bg-raised focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
         >
-          <span className="text-label font-medium text-ink-soft">{label}</span>
-          {unsaved ? <span className="text-label text-accent-ink">{unsaved} unsaved</span> : null}
-          <Icon name="chevron-down" className="text-ink-soft" />
+          <span className={clsx("text-label shrink-0 font-semibold", folded ? "text-ink-soft" : "text-ink")}>Part settings</span>
+          {folded && variant ? <span className="text-label min-w-0 truncate font-normal text-muted">{variant}</span> : null}
+          <Icon name={folded ? "chevron-down" : "chevron-up"} className="ml-auto text-ink-soft" />
         </button>
-      ) : null}
-      {/* Hidden, not unmounted: what was opened in here is still open when it comes back. */}
-      <section ref={cardRef} aria-label="Settings" hidden={button || (!!hand && !handDone)} className={button || (hand && !handDone) ? undefined : "panel flex min-h-0 w-full flex-col overflow-hidden"}>
-        <div className="flex min-h-0 scroll-pb-20 flex-col overflow-y-auto">{params({ top, details })}</div>
+        <div className={small ? undefined : "flex min-h-0 scroll-pb-20 flex-col overflow-y-auto border-t border-line-soft"} style={small ? undefined : MORE_BELOW}>{params({ top, details })}</div>
       </section>
 
       <section ref={printRef} aria-label="Print" className="panel mt-auto flex max-h-[70%] w-full shrink-0 flex-col overflow-hidden">

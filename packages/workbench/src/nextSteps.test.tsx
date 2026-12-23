@@ -1,4 +1,4 @@
-import { act, render, renderHook, screen } from "@testing-library/react"
+import { act, render, renderHook, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import type { MotionTrack, Playback } from "@nurb/ui"
@@ -26,11 +26,11 @@ beforeEach(() => {
 })
 afterEach(() => vi.unstubAllGlobals())
 
-const PRINT = { id: "print_file", label: "Get the print file" }
+const PRINT = { id: "print_file", label: "Print this part" }
 
 /** Stands in for the app's chat, which is where the steps show. */
 function Chat({ onSay }: { onSay?: (text: string) => void }) {
-  return <NextSteps steps={useNextSteps()} onPick={(step) => (step.say ? onSay?.(step.say) : step.run?.())} />
+  return <div data-testid="chat"><NextSteps steps={useNextSteps()} onPick={(step) => (step.say ? onSay?.(step.say) : step.run?.())} /></div>
 }
 const show = (next_steps: NextStep[], over: Partial<Part> = {}, onSay?: (text: string) => void) =>
   render(<PartView project={project("p1", "First", [{ ...part("lid", "/lid.glb"), ...over, next_steps }])} partName="lid" chat={<Chat onSay={onSay} />} />)
@@ -38,10 +38,10 @@ const show = (next_steps: NextStep[], over: Partial<Part> = {}, onSay?: (text: s
 it("opens Print from the chat, and leaves the step out once it is there", async () => {
   show([PRINT])
   expect(screen.queryByRole("complementary", { name: "Print" })).toBeNull()
-  await userEvent.click(screen.getByRole("button", { name: "Get the print file" }))
+  await userEvent.click(within(screen.getByTestId("chat")).getByRole("button", { name: "Print this part" }))
   expect(screen.getByRole("complementary", { name: "Print" })).toBeInTheDocument()
   expect(screen.getByRole("button", { name: "Download 3MF" })).toBeInTheDocument()
-  expect(screen.queryByRole("button", { name: "Get the print file" })).toBeNull()
+  expect(screen.queryByRole("button", { name: "Print this part" })).toBeNull()
 })
 
 it("sends a fix in words, and points at the problem", async () => {
@@ -92,4 +92,12 @@ it("plays a motion out and back, and lets go when somebody takes hold of it", ()
   tick()
   expect(frames).toEqual([0])
   vi.useRealTimers()
+})
+
+it("offers colors in the chat, and nowhere in the settings", async () => {
+  const said: string[] = []
+  show([PRINT, { id: "colors", label: "Suggest colors", say: "Suggest colors for it." }], { params: [{ name: "body_color", kind: "color", default: "#1a1a1a" }] }, (text) => said.push(text))
+  await userEvent.click(screen.getByRole("button", { name: "Part settings" }))
+  await userEvent.click(screen.getByRole("button", { name: /Suggest/ }))
+  expect(said).toEqual(["Suggest colors for it."])
 })

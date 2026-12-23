@@ -153,13 +153,13 @@ export default function ExportMenu({ ref, partId, export: runExport, disabled, r
 
   return (
     <div ref={rootRef} className="relative flex-1">
-      <div className="flex h-9 w-full overflow-hidden rounded-control bg-accent text-white has-[button:disabled:last-child]:opacity-40">
+      <div className="flex h-9 w-full overflow-hidden rounded-control bg-accent text-on-accent has-[button:disabled:last-child]:bg-raised has-[button:disabled:last-child]:text-muted">
         <button
           type="button"
           disabled={disabled || preparing !== null}
           title={openIn ? `Saves a 3MF to Downloads and opens it in ${openIn.name}` : undefined}
           onClick={() => void (openIn ? run("slicer", openIn.open) : download(format))}
-          className="chrome btn-label inline-flex flex-1 items-center justify-center gap-2 px-3 transition-colors hover:bg-accent-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white disabled:hover:bg-transparent"
+          className="chrome btn-label inline-flex flex-1 items-center justify-center gap-2 px-3 transition-colors hover:bg-accent-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-on-accent disabled:hover:bg-transparent"
         >
           {openIn ? null : <Icon name="download" />}
           {preparing ? "Preparing…" : openIn ? `Open in ${openIn.name}` : `Download ${format.toUpperCase()}`}
@@ -173,7 +173,7 @@ export default function ExportMenu({ ref, partId, export: runExport, disabled, r
           aria-label="More download options"
           title="More download options"
           onClick={() => setOpen((v) => !v)}
-          className="inline-flex w-9 shrink-0 items-center justify-center border-l border-white/25 transition-colors hover:bg-accent-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white"
+          className="inline-flex w-9 shrink-0 items-center justify-center border-l border-on-accent/25 transition-colors hover:bg-accent-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-on-accent disabled:hover:bg-transparent"
         >
           <Icon name="chevron-down" />
         </button>

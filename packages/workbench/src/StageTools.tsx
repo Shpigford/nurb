@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, 
 import { Button, Icon, Menu, SegmentedControl, typedNumber, type IconName, type MenuItem, type Section } from "@nurb/ui"
 
 /** What the pointer or the bar is doing to the part. One at a time, and none puts the part back as it was. */
-export type Tool = "measure" | "section" | "apart" | "move" | "hang" | "label" | "point"
+export type Tool = "measure" | "section" | "apart" | "move" | "hang" | "label"
 
 const TOOLS: { tool: Tool; icon: IconName; label: string; title: string; shortcut?: string }[] = [
   { tool: "measure", icon: "ruler", label: "Measure", title: "Measure a hole, an edge or the gap between two faces", shortcut: "M" },
@@ -11,7 +11,6 @@ const TOOLS: { tool: Tool; icon: IconName; label: string; title: string; shortcu
   { tool: "move", icon: "turn", label: "Move", title: "See the pieces move" },
   { tool: "hang", icon: "pegboard", label: "Hang", title: "Hang on a board" },
   { tool: "label", icon: "tag", label: "Label", title: "Name a spot on the part", shortcut: "L" },
-  { tool: "point", icon: "pointer", label: "Point", title: "Point at a spot to talk about it", shortcut: "P" },
 ]
 
 const cell =
@@ -164,7 +163,6 @@ export default function StageTools({
     move: () => motion,
     hang: () => say("Click the face that goes on the board"),
     label: () => say(moving ? `Click the new spot for ${moving}` : "Click a spot to name it"),
-    point: () => say("Click a spot on the part"),
   }
 
   return (

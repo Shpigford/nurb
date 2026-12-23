@@ -473,7 +473,6 @@ function BuiltSheet({ desktop, dirty, exportOpen, failed, disclosuresOpen }: Bui
       </StageColumn>
 
       <ParamRail
-        label="14 sizes"
         params={() => (
           <>
             {failed ? <BuildFailedBanner revision={5} shownRevision={4} /> : null}
@@ -570,7 +569,6 @@ function HeroSheet() {
       </StageColumn>
 
       <ParamRail
-        label="13 sizes"
         params={() => (
           <ParamsPanel
             params={heroParams}

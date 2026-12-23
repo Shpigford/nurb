@@ -14,8 +14,7 @@ import {
   Lockup,
   Menu,
   ParamRail,
-  SizesToggle,
-  restLabel,
+  paramWords,
   splitParams,
   ParamsPanel,
   PartSize,
@@ -140,9 +139,10 @@ const FIRST_BUILD_KEY = "nurb-first-build"
 const CONVERSATION_HIDDEN_KEY = "nurb.conversation-hidden"
 const LABELS_HIDDEN_KEY = "nurb.labels-hidden"
 // Folded until the person opens it: most changes are asked for in the chat.
+const SETTINGS_OPEN_KEY = "nurb.part-settings-open"
 const SIZES_OPEN_KEY = "nurb.sizes-open"
 
-const TOOL_KEYS: Partial<Record<Tool, string>> = { measure: "m", section: "s", label: "l", point: "p" }
+const TOOL_KEYS: Partial<Record<Tool, string>> = { measure: "m", section: "s", label: "l" }
 
 interface Split {
   part: string
@@ -151,12 +151,6 @@ interface Split {
   hidden: number[]
 }
 const WHOLE: Split = { part: "", pieces: [], apart: 0, hidden: [] }
-
-/** A parameter's name as the start of a line: snap_catch -> Snap catch. */
-const sentence = (name: string) => {
-  const words = name.replace(/_/g, " ")
-  return words.charAt(0).toUpperCase() + words.slice(1)
-}
 
 /** The scanned objects a build showed beside the part, by name, in words. */
 function scannedNames(stats: unknown): string[] {
@@ -219,16 +213,9 @@ function buildSeconds(build: PartBuild | null): number | null {
   return Number.isFinite(seconds) && seconds >= 0 ? seconds : null
 }
 
-// What "Suggest colors" puts in the chat. The person sends it, so it reads as theirs.
-// It sends the agent back to the guide first: a conversation that began before an
-// update still holds the old guide, and one from before colors told the agent that
-// only text could have a color of its own.
-const SUGGEST_COLORS =
-  "Suggest colors for a multi-color print of this part. First re-read the nurb guide's rule on color, then split the part into regions that each print in their own filament, give each a color I can change, and tell me how many filaments it needs."
 // What "Choose how the pieces join" puts in the chat, for a part cut to fit the bed.
 const CHOOSE_JOINT =
   "Let me choose how this part's pieces join, beside the part: filament pins, dovetails or puzzle tabs. First re-read the nurb guide's section on parts bigger than the bed."
-const SUGGEST_OTHER_COLORS = "Suggest three other color schemes for this part, set the one you like best, and list the others."
 
 // The price stored with the build, so the Print view has it before the slicer is asked again.
 function seedStatus(slice: SliceResult | null | undefined): ExportStatus | null {
@@ -393,6 +380,7 @@ export default function PartView({
   const [sizesHidden, setSizesHidden] = useHidden(SIZES_HIDDEN_KEY)
   // Kept for one part: another opens solid.
   const [through, setThrough] = useState<string | null>(null)
+  const [settingsOpen, setSettingsOpen] = useHidden(SETTINGS_OPEN_KEY)
   const [sizesOpen, setSizesOpen] = useHidden(SIZES_OPEN_KEY)
   const [highlight, setHighlight] = useState<number | null>(null)
   const [sharpShown, setSharpShown] = useState(false)
@@ -783,8 +771,6 @@ export default function PartView({
   const [over, setOver] = useState(false)
   const measuring = tool === "measure" || (over && (tool === "section" || tool === "apart" || tool === "move"))
   const labelling = tool === "label"
-  // One click on the part, then back to orbiting: pointing is a single question.
-  const pointing = tool === "point"
   // Hanging is one click too: the face that goes against the board, for the board chosen.
   const [board, setBoard] = useState<keyof typeof BOARDS>("skadis")
   const hanging = tool === "hang"
@@ -819,6 +805,8 @@ export default function PartView({
   )
   // The piece that was clicked, whose name and actions stand beside it.
   const [chosen, setChosen] = useState<number | null>(null)
+  // What was clicked on it, which goes with a change asked for from its menu.
+  const chosenAt = useRef<Selected | null>(null)
   // What can be done by hand where the part was clicked, and the change once it is asked for.
   const [clickedAt, setClickedAt] = useState<HandClick | null>(null)
   const revisions = useMemo(() => new Map(parts.map((p) => [p.id, p.revision_id])), [parts])
@@ -865,7 +853,7 @@ export default function PartView({
   }, [])
   const resetStageTools = useCallback(() => pickTool(null), [pickTool])
   useEffect(resetStageTools, [part?.id])
-  const picking = pointing || labelling || measuring || hanging
+  const picking = labelling || measuring || hanging
   // A measurement belongs to the geometry it was picked on, so clear it whenever a new build lands.
   useEffect(() => {
     setMeasurement(null)
@@ -899,28 +887,23 @@ export default function PartView({
         onPointAt?.(joinSpots([spotText(point, normal, on)], BOARDS[board].ask))
         return
       }
-      if (labelling) {
-        setTool(null)
-        if (moving && part) {
-          setMoving(null)
-          const role = part.labels?.find((label) => label.name === moving)?.role
-          void setLabel(part.id, moving, point, labelRun, role).catch((failure: unknown) =>
-            setStageError(failure instanceof Error ? failure.message : "The label did not move.")
+      if (!labelling) return
+      setTool(null)
+      if (moving && part) {
+        setMoving(null)
+        const role = part.labels?.find((label) => label.name === moving)?.role
+        void setLabel(part.id, moving, point, labelRun, role).catch((failure: unknown) =>
+          setStageError(failure instanceof Error ? failure.message : "The label did not move.")
+        )
+      } else {
+        setDraft({ point })
+        if (part && build?.label_features && labelRun) {
+          void labelFeature(part.id, labelRun, point).then(
+            (feature) => setDraft((d) => d?.point === point ? { ...d, feature } : d),
+            () => {} // A point can still be named without tracking.
           )
-        } else {
-          setDraft({ point })
-          if (part && build?.label_features && labelRun) {
-            void labelFeature(part.id, labelRun, point).then(
-              (feature) => setDraft((d) => d?.point === point ? { ...d, feature } : d),
-              () => {} // A point can still be named without tracking.
-            )
-          }
         }
-        return
       }
-      pickTool(null)
-      setChatHidden(false)
-      onPointAt?.(spotText(point, normal, on))
     },
     [labelling, hanging, board, pickTool, moving, part, build?.label_features, labelRun, onPointAt, setChatHidden]
   )
@@ -1104,25 +1087,27 @@ export default function PartView({
 
   // Instead of, not as well as: a pinned dimension listed above and offered as a
   // size below would be the same number twice, and only one of them locked.
-  const draggable = useMemo<Param[]>(
+  const unlocked = useMemo<Param[]>(
     () => (part?.params ?? []).filter((p) => !locked.has(p.name)),
     [part?.params, locked]
   )
+  // One that only drives a motion is what Move is for. Standing anywhere else than it was
+  // written, it shows, because Move puts nothing back.
+  const draggable = useMemo<Param[]>(
+    () => unlocked.filter((p) => !p.pose || (values[p.name] ?? p.default) !== p.default),
+    [unlocked, values]
+  )
 
-  // What a person picks stands in the card, and the sizes wait behind its one row.
-  const { choices, rest } = useMemo(() => splitParams(draggable), [draggable])
-  const choosing = !viewing && (choices.length > 0 || !!part?.variants?.length)
-  // With only a button on the right, the stage runs on under it and beside the print card.
-  const sizesFolded = !sizesOpen && !choosing
-  const behind = viewing ? viewing.params : rest
-  const sizesLabel = behind.length > 0 ? restLabel(behind) : "More"
-
+  // What a person picks leads the card, and the sizes wait behind a row under it. With nothing
+  // to pick, the card is the sizes.
+  const { choices } = useMemo(() => splitParams(draggable), [draggable])
+  const choosing = choices.length > 0 || !!part?.variants?.length
   // The variant last picked or saved, so of two that hold the same values the title names that one.
   const [preferred, setPreferred] = useState<{ part: string; name: string | null } | null>(null)
   const variants = part?.variants ?? []
   const currentPicked = useMemo(
-    () => currentVariant(draggable, values, variants, preferred?.part === part?.id ? preferred?.name : null),
-    [draggable, values, variants, preferred, part?.id]
+    () => currentVariant(unlocked, values, variants, preferred?.part === part?.id ? preferred?.name : null),
+    [unlocked, values, variants, preferred, part?.id]
   )
 
   const artwork = useMemo(
@@ -1161,6 +1146,22 @@ export default function PartView({
   const bending = currentBuild && build.stats.bending && part?.params.every(
     (p) => (values[p.name] ?? p.default) === (part.overrides?.[p.name] ?? p.default)
   ) ? build.stats.bending : undefined
+  // What went wrong has its place in the card too, so a part that has something wrong keeps it.
+  const nothingToSet = !viewing && !draggable.length && !part?.variants?.length && !pinned.length && !polished && !failedBuild && !problems.length && !buildError &&
+    !bending && !snaps.length && !springs.length && !pegboard.length && !channels.length && !part?.fixed_copy && !project?.measurements.some((m) => m.fit_family && part?.measures?.includes(m.name))
+  // Folded, the stage runs on under the button and beside the print card.
+  const settingsShown = settingsOpen && !nothingToSet
+  const sizesShown = settingsShown && (sizesOpen || !choosing)
+  // Folded, the card still says what is not saved, unless a saved variant holds exactly that.
+  const unsaved = !viewing && !currentPicked && Object.keys(dirtyValues(draggable, values)).length > 0
+  const said = note ?? saveError
+  const settingsPending = !viewing && (unsaved || !!said)
+  // What a folded card said is read in a moment, and then it is a button again.
+  useEffect(() => {
+    if (settingsShown || !note) return
+    const timer = setTimeout(() => setNote(null), 6000)
+    return () => clearTimeout(timer)
+  }, [settingsShown, note])
   const ready = currentBuild && !picking && !apart
   const motion = currentBuild && !part?.archived && build?.motion?.length ? build.motion : undefined
   // Taking hold of a piece that moves is the tool too, so the bar follows the hand.
@@ -1211,7 +1212,6 @@ export default function PartView({
     ...(motion ? ["move" as const] : []),
     ...(onPointAt && pegboard.length > 0 ? ["hang" as const] : []),
     "label",
-    ...(onPointAt ? ["point" as const] : []),
   ]
   const startTool = (next: Tool | null) => {
     endShowing()
@@ -1269,7 +1269,7 @@ export default function PartView({
       if (event.key !== "Escape" || history.restoring) return
       history.back()
     } else if (viewing) {
-      // Labels and pointing are about the part as it is now, not the one on stage.
+      // Labels are about the part as it is now, not the one on stage.
       const wanted = usable.find((t) => TOOL_KEYS[t] === event.key.toLowerCase())
       if (wanted) pickTool(tool === wanted ? null : wanted)
       // The tool ends first, the same as on the current part; the next Escape leaves the revision.
@@ -1340,7 +1340,7 @@ export default function PartView({
 
   const sizes = useMemo<ViewerSize[]>(() => {
     // Only with the sizes open, which the person asked for. Nothing on the model brings one up.
-    if (viewing || picking || apart || !sizesOpen || sizesHidden) return []
+    if (viewing || picking || apart || !sizesShown || sizesHidden) return []
     return sizeHandles(draggable, matched?.values ?? {}, matched?.box).map(({ param, axis }) => ({
       key: `size:${param.name}`,
       axis,
@@ -1357,7 +1357,7 @@ export default function PartView({
         />
       ),
     }))
-  }, [draggable, matched, sizesOpen, sizesHidden, viewing, picking, apart, values, onParamsChange, onHold])
+  }, [draggable, matched, sizesShown, sizesHidden, viewing, picking, apart, values, onParamsChange, onHold])
 
   // While a size is held and until its shape lands, the stage draws where it is going.
   const changing = (holding || rebuilding) && !!glbUrl && !viewing && !picking && !apart
@@ -1382,7 +1382,7 @@ export default function PartView({
   const heldValue = heldSize && (values[heldSize.name] ?? heldSize.default)
   const heldLabel =
     heldSize && heldValue !== (part?.overrides?.[heldSize.name] ?? heldSize.default) && !sizes.some((s) => s.key.endsWith(`:${heldSize.name}`))
-      ? `${sentence(heldSize.name)} ${heldValue}${change ? " mm" : ""}`
+      ? `${paramWords(heldSize)} ${heldValue}${change ? " mm" : ""}`
       : null
 
 
@@ -1396,21 +1396,21 @@ export default function PartView({
   const seconds = buildSeconds(build) || Number(build?.stats?.ms ?? 0) / 1000 || null
 
   const foldChat = useMemo(() => (overview ? null : { fold: () => setChatHidden(true), keys: keyHint("⌘\\") }), [overview, setChatHidden])
-  // Folding the sizes takes the reason a part won't print out of sight, so the print card says it.
+  // Folding the card takes the reason a part won't print out of sight, so the print card says it.
   const trouble = viewing
     ? null
     : failedBuild
-      ? { text: build?.undo ? "These values don’t build" : "The part did not build", onShow: () => setSizesOpen(true) }
+      ? { text: build?.undo ? "These values don’t build" : "The part did not build", onShow: () => setSettingsOpen(true) }
       : problems.length > 0
         ? {
             text: `${problems.length} ${problems.length === 1 ? "problem" : "problems"} to fix`,
             onShow: () => {
-              setSizesOpen(true)
+              setSettingsOpen(true)
               setHighlight(0)
             },
           }
         : buildError
-          ? { text: "That size didn’t rebuild", onShow: () => setSizesOpen(true) }
+          ? { text: "That size didn’t rebuild", onShow: () => setSettingsOpen(true) }
           : null
 
   const clicked = tool === null || tool === "apart" ? pieces.find((p) => p.index === chosen && !hidden.includes(p.index)) : undefined
@@ -1427,6 +1427,7 @@ export default function PartView({
               ask
                 ? () => {
                     setChosen(null)
+                    pickFeature(chosenAt.current)
                     ask(`Change the ${clicked.part.replace(/_/g, " ")}: `)
                   }
                 : undefined
@@ -1804,9 +1805,9 @@ export default function PartView({
             // A problem picked in the rail still shows its marker while the rest are hidden.
             findings={visibleFindings}
             // With the sizes open, a hole or a face on the part leads to its number box.
-            holes={sizesOpen ? holes : undefined}
+            holes={sizesShown ? holes : undefined}
             activeSize={size.hover ?? size.focus}
-            faces={sizesOpen ? faces : undefined}
+            faces={sizesShown ? faces : undefined}
             onFeature={(feature) => {
               if (feature) setSize({ owner, focus: feature.param, reveal: { param: feature.param } })
             }}
@@ -1818,11 +1819,21 @@ export default function PartView({
             onMeasure={setMeasurement}
             selected={placing?.click.spot.id ?? (clickedAt?.spot.kind === "round" ? clickedAt.spot.id : null) ?? selected?.id ?? null}
             onHand={handy && !picking && !show && !draft ? onHand : undefined}
-            onSelect={viewing || picking || show || part?.archived ? undefined : (feature) => pickFeature(feature, feature ? drivenBy(feature, stats) : undefined)}
+            onSelect={viewing || picking || show || part?.archived ? undefined : (feature, add) => {
+              // The one before goes on in the chat, beside the new one.
+              if (add && pickedFeature && onPointAt) {
+                setChatHidden(false)
+                onPointAt(pickedFeature)
+              }
+              pickFeature(feature, feature ? drivenBy(feature, stats) : undefined)
+            }}
             // With one marker shown, its index in the viewer is 0, not its index in the rail.
             onHighlight={markersHidden ? (index) => index == null && setHighlight(null) : setHighlight}
-            onPick={pointing || labelling || hanging ? onPick : null}
-            onPiece={onSelectPart && !viewing && !picking && !show && (tool === null || tool === "apart") ? (piece) => setChosen(piece?.index ?? null) : null}
+            onPick={labelling || hanging ? onPick : null}
+            onPiece={onSelectPart && !viewing && !picking && !show && (tool === null || tool === "apart") ? (piece, at) => {
+              setChosen(piece?.index ?? null)
+              chosenAt.current = at ?? null
+            } : null}
             piece={show ? shownPiece : pieceMenu}
             hiddenPieces={viewing || show ? undefined : hidden}
             onPieces={onPieces}
@@ -1905,7 +1916,7 @@ export default function PartView({
                   : checkingSizes
                     ? "The part is saved. It appears here when the check finishes."
                     : failedBuild
-                    ? "The Sizes panel says what went wrong. Change a size or ask for a fix, and it rebuilds."
+                    ? "Part settings says what went wrong. Change a size or ask for a fix, and it rebuilds."
                     : project?.needs_approval
                     ? APPROVAL_CAPTION
                     : "Build it once and it appears here. Changing a size rebuilds it from then on."
@@ -1942,7 +1953,7 @@ export default function PartView({
         )}
         {glbUrl ? (
           <StageTools
-            beside={sizesFolded}
+            beside={!settingsShown}
             ref={tools}
             viewItems={[
               { label: "See-through", checkbox: true, checked: !!part && through === part.id, keepOpen: true, onSelect: () => setThrough((v) => (v === part?.id ? null : part?.id ?? null)) },
@@ -1951,7 +1962,7 @@ export default function PartView({
               { label: "Problem markers", checkbox: true, checked: !markersHidden, keepOpen: true, onSelect: () => setMarkersHidden((v) => !v) },
               { label: "Stand-in objects", checkbox: true, checked: !sceneryHidden, keepOpen: true, onSelect: () => setSceneryHidden((v) => !v) },
               // They stand on the part while the sizes are open, so closed there is nothing to turn off.
-              ...(sizesOpen ? [{ label: "Size handles", checkbox: true, checked: !sizesHidden, keepOpen: true, onSelect: () => setSizesHidden((v) => !v) }] : []),
+              ...(sizesShown ? [{ label: "Size handles", checkbox: true, checked: !sizesHidden, keepOpen: true, onSelect: () => setSizesHidden((v) => !v) }] : []),
               { label: "Hardware", checkbox: true, checked: !hardwareHidden, keepOpen: true, onSelect: () => setHardwareHidden((v) => !v) },
             ]}
             tools={usable}
@@ -2001,12 +2012,12 @@ export default function PartView({
                 Show all
               </button>
             </div>
-            <span className={`flex-1 ${sizesFolded ? "min-w-[260px]" : ""}`} />
+            <span className={`flex-1 ${settingsShown ? "" : "min-w-[260px]"}`} />
           </div>
         ) : null}
         <WorkingFrame on={!!designer && !!part && !viewing} />
         {/* Everything that says something at the top of the stage, one under the other, so none can cover another. */}
-        <div className={`pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-col items-center gap-2 *:pointer-events-auto ${chat && chatHidden ? "pl-36" : ""} ${sizesFolded ? "pr-36" : ""}`}>
+        <div className={`pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-col items-center gap-2 *:pointer-events-auto ${chat && chatHidden ? "pl-36" : ""} ${settingsShown || nothingToSet ? "" : settingsPending || currentPicked ? "pr-[260px]" : "pr-[148px]"}`}>
           {onSelectPart && !part?.archived && !viewing ? (
             <AssemblyStrip
               group={assemblyOf(part, activeParts)}
@@ -2081,10 +2092,10 @@ export default function PartView({
        * part with no shape yet, which has nothing to adjust or download. */}
       {part && !noDesign && !drawing && !(checking && !part.params.length) && !history.comparing && !onPrint ? (
         <ParamRail
-          label={sizesLabel}
-          choices={choosing}
-          unsaved={viewing ? 0 : Object.keys(dirtyValues(draggable, values)).length}
-          folded={!sizesOpen}
+          empty={nothingToSet}
+          pending={settingsPending}
+          variant={viewing ? null : currentPicked?.name}
+          folded={!settingsShown}
           printRef={printCard}
           cardRef={settingsCard}
           handRef={handCard}
@@ -2102,7 +2113,10 @@ export default function PartView({
               onAsk={askByHand}
             />
           ) : undefined}
-          onFold={(folded) => setSizesOpen(!folded)}
+          onFold={(folded) => {
+            setSettingsOpen(!folded)
+            if (folded) setNote(null)
+          }}
           problem={trouble}
           variantPicker={
             viewing || variants.length === 0 ? undefined : (
@@ -2118,8 +2132,6 @@ export default function PartView({
                 onDelete={(name) => {
                   deleteVariant(part.id, name).then(
                     () => {
-                      // Its card may go with it, and the note is in there.
-                      if (variants.length === 1) setSizesOpen(true)
                       setNote(`Deleted ${name}. The part keeps its values until you change them.`)
                     },
                     (failure: Error) => setNote(failure.message)
@@ -2131,16 +2143,15 @@ export default function PartView({
           pinned={viewing ? undefined : pinned}
           params={({ top, details }) =>
             viewing ? (
-              <>
-                <SizesToggle label={sizesLabel} open onOpen={setSizesOpen} />
+              settingsShown && <>
                 <RevisionParams view={viewing} current={part.revision ?? 0} />
                 {details}
               </>
             ) : (
             <>
-              {/* With the sizes closed the print card says these, and its Show opens them. */}
+              {/* With the card folded the print card says these, and its Show opens them. */}
               <BuildFailedBanner
-                open={failedBuild && sizesOpen}
+                open={failedBuild && settingsShown}
                 revision={part?.revision ?? 0}
                 shownRevision={build?.shown_revision ?? null}
                 error={failedBuild ? build?.error : null}
@@ -2149,12 +2160,12 @@ export default function PartView({
                 onAsk={askForFix}
               />
               <ProblemsBanner
-                problems={failedBuild || !sizesOpen ? [] : problems}
+                problems={failedBuild || !settingsShown ? [] : problems}
                 highlight={highlight}
                 onHighlight={setHighlight}
                 onAsk={askForFix}
               />
-              {part.fixed_copy && sizesOpen && (
+              {part.fixed_copy && settingsShown && (
                 <p className="px-4 py-3 text-[13px] leading-[19px] text-muted">
                   Fixed-size copy. The original size controls weren’t shared.
                 </p>
@@ -2163,8 +2174,10 @@ export default function PartView({
                 // One panel per part: an answer that lands late (an artwork still
                 // tracing) must not set a value on the part someone switched to.
                 key={part.id}
-                open={sizesOpen}
-                onOpen={setSizesOpen}
+                open={sizesShown}
+                onOpen={choosing ? setSizesOpen : undefined}
+                folded={!settingsShown}
+                variant={currentPicked?.name}
                 top={top}
                 details={details}
                 params={draggable}
@@ -2181,7 +2194,7 @@ export default function PartView({
                 artwork={artwork}
                 // While the banner is open it carries the reason; this is for a rebuild that never answered.
                 error={failedBuild ? null : buildError}
-                note={note ?? saveError}
+                note={said}
                 variants={part.variants}
                 fonts={fonts}
                 onSaveVariant={async (name) => {
@@ -2189,16 +2202,8 @@ export default function PartView({
                   const { warning } = await saveVariant(part.id, name, values)
                   if (id !== editId.current) return
                   setPreferred({ part: part.id, name })
-                  setNote(warning ?? `Saved ${name}. Pick it at the top of this card any time.`)
+                  setNote(warning ?? `Saved ${name}. Pick it at the top of Part settings any time.`)
                 }}
-                onSuggestColors={
-                  onPointAt
-                    ? (hasColors) => {
-                        setChatHidden(false)
-                        onPointAt(hasColors ? SUGGEST_OTHER_COLORS : SUGGEST_COLORS)
-                      }
-                    : undefined
-                }
               />
             </>
             )

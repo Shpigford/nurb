@@ -3,7 +3,8 @@ import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from "react"
 import Icon, { type IconName } from "./Icon"
 
 // Two heights only: 28 (chrome, inline actions) and 36/40 (the page's one
-// primary). Labels are sentence case. Filled accent carries white; secondary is a
+// primary). Labels are sentence case. Filled accent carries near-black words, and
+// goes gray when disabled so they still read; secondary is a
 // hairline outline on white; ghost is text.
 
 type Variant = "accent" | "ink" | "outline" | "ghost" | "danger"
@@ -18,7 +19,7 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 
 const VARIANT: Record<Variant, string> = {
-  accent: "bg-accent text-white hover:bg-accent-hover",
+  accent: "bg-accent text-on-accent hover:bg-accent-hover disabled:bg-raised disabled:text-muted",
   ink: "bg-ink text-ground hover:bg-ink-soft",
   outline: "border border-line bg-ground text-ink-soft hover:border-panel-edge hover:text-ink",
   ghost: "text-muted hover:bg-raised hover:text-ink",
@@ -40,8 +41,9 @@ const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
       ref={ref}
       type={type}
       className={clsx(
-        "chrome btn-label inline-flex shrink-0 items-center justify-center gap-2 rounded-[3px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50",
+        "chrome btn-label inline-flex shrink-0 items-center justify-center gap-2 rounded-[3px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed",
         VARIANT[variant],
+        variant !== "accent" && "disabled:opacity-50",
         SIZE[size],
         icon && "pl-2.5",
         trailingIcon && "pr-2.5",

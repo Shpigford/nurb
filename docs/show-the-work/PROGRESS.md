@@ -690,18 +690,19 @@ Fixed:
 - [x] Names in Settings were still in monospace. The app also had some British spellings, and said "All 2 parts".
 
 Left, with a recommendation:
-- **Point does what a click does.** A click on the part puts that feature in the chat box, and Point puts a spot there. Take Point off the bar, and keep the spot for a click on a curved or meshed surface.
-- **A mechanism's position is also a size.** The gearbox shows "1 size: Turn 0°" beside the Move tool and the handle. Leave out a size that only drives a motion.
-- **Four names for one road:** "Get the print file" after a reply, "Print this part" on the card, Print in the header, "Download 3MF" at the end. The first could say "Print this part". It is shared with the phones, where it does hand over a file.
 - **Pictures are still one orange** in the library, the pieces strip, the print plate and the assembly steps, while the stage gives each piece a color. It shows most in Print, where the steps open beside the colored pieces.
 - **The View menu lists things the part does not have,** such as Hardware and Spot labels.
-- **Muted text on a tinted block is 4.49:1,** a hair under the 4.5:1 limit. The same color is in the phone apps, the site and the share page, so it has to change in all of them at once.
-- **White on the orange button is 3.2:1.** The limit for text this size is 4.5:1. It is the brand color, so it is a choice.
 - **"Aa battery box".** A part's spoken name comes from its code name, so capitals are lost, also where the project says "AA battery box".
 - The project's own Export button and dialog still say Export.
 
+Fixed after the user chose them, and seen in the app's own window:
+- [x] Point is gone from the bar. A click takes over what only Point did: a spot on a scan or a sculpted surface, a spot on the object beside the part, and several places in one message, with Shift. In an assembly, Change in a piece's menu sends the clicked place along.
+- [x] A size that only drives a motion is left to Move. The motion check says which one it is: `drive` names it, and a `hinge` is tried again with the setting moved. The page gets it as `pose` on the setting. It shows while it stands anywhere but its default, because Move saves nothing and could not put it back.
+- [x] "Print this part" is what every button that opens the Print view says. A phone still says "Get the print file", because there it hands over the file.
+- [x] Words on orange are near-black, `--color-on-accent`, at 5.5:1. A disabled orange button is gray with words at 4.8:1. Muted text is a shade darker and at least 4.5:1 on every tint. The iPhone app follows the same muted color, which a test checks. Android, the site and the share page have colors of their own and still have the old ones.
+
 #### Phase 10's last fixes
-Seen on the app's real page in Chrome: a size being tried (thickness 7.5) stayed after a hole was saved, the size tags went while the card was open and came back after, "2,5" made a 2.5 mm hole, and the History rows read "2.5 mm hole by hand" and "4 mm hole by hand".
+Seen on the app's real page in Chrome: a size being tried (thickness 7.5) stayed after a hole was saved, the size tags went while the card was open and came back after, "2,5" made a 2.5 mm hole, and the History rows read "2.5 mm hole by hand" and "4 mm hole by hand". The same four were seen in the app's own window later that day.
 
 #### Not checked
 - The app's own window, for anything in this block.
@@ -723,6 +724,9 @@ Seen on the app's real page in Chrome: a size being tried (thickness 7.5) stayed
 ---
 
 ## Session Log
+
+### 2026-12-22, part settings fold away
+The user never uses the settings, and found "Suggest colors" under "7 sizes". The whole card is now one button, "Part settings", until it is opened ([Krea](https://mobbin.com/screens/1afb1366-7b6c-4538-8d3e-ced25ade4b66) for one name over a row of small boxes; Paper page "86 · Part settings fold away"). "Suggest colors" is a next step in the chat, also in a chat that has no reply yet, so a part made from a starter or imported has it. A numbered run is one row only when the names differ in one number at the end, the settings are of one kind and the numbers count up from 0 or 1 with none missing. "Measurements" held the gaps that parts fit with, which are sizes, so it stayed under the sizes and is now "Fit gaps". Seen in the app's own window, in light and dark, at 1440 x 900 and 1200 x 640, on an assembly with 22 settings, a gearbox, a part with nothing to set, one with four variants and a Gridfinity bin that a real Claude turn colored ([before and after](screenshots/part-settings.jpg), on a made-up part).
 
 ### 2026-12-22, the end list
 - Ran the battery box three times, tested the upgrade on a copy of a real library, repeated the UI audit and fixed what was small. The release wording is a draft outside the repo.

@@ -7,7 +7,7 @@ it does not know.
 
 import re
 
-MOST = 3
+MOST = 4
 _HINGE = re.compile(r"\b(?:add_hinge|living_hinge)\s*\(")
 
 
@@ -36,7 +36,23 @@ def _fix(part, revision, build, problems):
             "and rebuild.")
 
 
-def offered(part, revision, build, uses, fit_test=False):
+def _colors(colored, assembly):
+    """The request for colors. It sends the agent back to the guide first, because a conversation
+    that began before an update still holds the old one."""
+    if assembly:  # its pieces have the colors, whether or not they have any yet
+        return {"id": "colors", "label": "Suggest colors",
+                "say": "Suggest three color schemes for the pieces of this assembly, set the one you like best, and list "
+                       "the others. First re-read the nurb guide's rule on color."}
+    if colored:
+        return {"id": "colors", "label": "Suggest other colors",
+                "say": "Suggest three other color schemes for this part, set the one you like best, and list the others."}
+    return {"id": "colors", "label": "Suggest colors",
+            "say": "Suggest colors for a multi-color print of this part. First re-read the nurb guide's rule on color, "
+                   "then split the part into regions that each print in their own filament, give each a color I can "
+                   "change, and tell me how many filaments it needs."}
+
+
+def offered(part, revision, build, uses, fit_test=False, colored=False):
     """The steps for one part, the most useful first."""
     if build is None or not build["finished_at"] or part["source"] is None or part["archived"]:
         return []
@@ -51,7 +67,7 @@ def offered(part, revision, build, uses, fit_test=False):
     # The picture is of an older shape, so nothing about it is a step yet.
     if build["stale"]:
         return []
-    steps = [{"id": "print_file", "label": "Get the print file"}]
+    steps = [{"id": "print_file", "label": "Print this part"}]
     if uses:
         steps.append({"id": "pull_apart", "label": "Pull it apart"})
     if build.get("motion"):
@@ -65,4 +81,7 @@ def offered(part, revision, build, uses, fit_test=False):
         })
     if len(steps) == 1 and not fit_test:
         steps.append({"id": "copies", "label": "Print several copies"})
+    # Asked for in the chat, so it is offered there. A test print is one color on purpose.
+    if not fit_test:
+        steps.append(_colors(colored, bool(uses)))
     return steps[:MOST]

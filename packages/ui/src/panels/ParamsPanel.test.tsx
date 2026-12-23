@@ -193,10 +193,10 @@ describe("ParamsPanel", () => {
     expect(screen.getByText("1 unsaved size")).toBeInTheDocument()
   })
 
-  it("resets every value with the Reset button", async () => {
+  it("puts every value back with Undo", async () => {
     const onChange = vi.fn()
     render(<ParamsPanel params={params} values={{ width: 52 }} onChange={onChange} onApply={vi.fn()} />)
-    await userEvent.click(screen.getByRole("button", { name: "Reset" }))
+    await userEvent.click(screen.getByRole("button", { name: "Undo" }))
     expect(onChange).toHaveBeenCalledWith({})
   })
 
@@ -327,21 +327,18 @@ describe("ParamsPanel", () => {
     expect(container).toBeEmptyDOMElement()
   })
 
-  it("shows a color as filament swatches plus a picker, and asks for colors", async () => {
+  it("shows a color as filament swatches plus a picker", async () => {
     const user = userEvent.setup()
     const onChange = vi.fn()
-    const onSuggest = vi.fn()
     const colored: Param[] = [{ name: "screen_color", kind: "color", default: "#1a1a1a" }]
     render(
-      <ParamsPanel params={colored} values={{}} onChange={onChange} onApply={vi.fn()} onSuggestColors={onSuggest} />
+      <ParamsPanel params={colored} values={{}} onChange={onChange} onApply={vi.fn()} />
     )
     expect(screen.getByRole("radio", { name: "Black" })).toHaveAttribute("aria-checked", "true")
     await user.click(screen.getByRole("radio", { name: "Blue" }))
     expect(onChange).toHaveBeenCalledWith({ screen_color: "#2a5bb8" })
     fireEvent.change(screen.getByLabelText("Screen color, any other color"), { target: { value: "#123456" } })
     expect(onChange).toHaveBeenCalledWith({ screen_color: "#123456" })
-    await user.click(screen.getByRole("button", { name: "Suggest other colors" }))
-    expect(onSuggest).toHaveBeenCalledWith(true)
   })
 
   it("shows artwork as tiles, swaps it, and adds a file in place", async () => {
@@ -363,16 +360,6 @@ describe("ParamsPanel", () => {
     expect(onChange).toHaveBeenLastCalledWith({ logo: "mark" })
     await user.upload(input, new File(["x"], "photo.png", { type: "image/png" }))
     expect(await screen.findByRole("alert")).toHaveTextContent("photo.png was not added: this picture has no drawing in it")
-  })
-
-  it("offers colors on a one-color part only where there is a chat to ask", () => {
-    const { rerender } = render(<ParamsPanel params={params} values={{}} onChange={vi.fn()} onApply={vi.fn()} />)
-    expect(screen.queryByText("Colors")).toBeNull()
-    rerender(<ParamsPanel params={params} values={{}} onChange={vi.fn()} onApply={vi.fn()} onSuggestColors={vi.fn()} />)
-    expect(screen.getByRole("button", { name: "Suggest colors" })).toBeInTheDocument()
-    // A part with no parameters at all still gets the way to color it.
-    rerender(<ParamsPanel params={[]} values={{}} onChange={vi.fn()} onApply={vi.fn()} onSuggestColors={vi.fn()} />)
-    expect(screen.getByRole("button", { name: "Suggest colors" })).toBeInTheDocument()
   })
 })
 
@@ -445,11 +432,40 @@ describe("choices and sizes", () => {
     expect(onChange).toHaveBeenLastCalledWith({ open_angle: 110 })
   })
 
-  it("can always be closed again, with nothing behind the row", async () => {
-    const { onOpen } = show({ params: [], open: true, details: <></> })
-    expect(screen.getByText("Nothing else to change on this part.")).toBeInTheDocument()
-    await userEvent.click(screen.getByRole("button", { name: "More" }))
-    expect(onOpen).toHaveBeenCalledWith(false)
+  it("folds everything away but what is not saved, and a saved variant is saved", async () => {
+    const onChange = vi.fn()
+    const panel = (over: object) => <ParamsPanel params={bin} values={{ grid_x: 4 }} onChange={onChange} onApply={vi.fn()} onOpen={vi.fn()} folded {...over} />
+    const { rerender } = render(panel({}))
+    expect(screen.getByLabelText("grid_x value")).not.toBeVisible()
+    expect(screen.getByText("1 unsaved change")).toBeVisible()
+    expect(screen.getByRole("button", { name: "Save as default" })).toBeVisible()
+    await userEvent.click(screen.getByRole("button", { name: "Undo" }))
+    expect(onChange).toHaveBeenCalledWith({})
+    rerender(panel({ variant: "Wide" }))
+    expect(screen.queryByRole("button", { name: "Save as default" })).toBeNull()
+    rerender(panel({ variant: "Wide", folded: false }))
+    expect(screen.getByText("Saved variant")).toBeVisible()
+    expect(screen.queryByText(/unsaved/)).toBeNull()
+  })
+
+  it("puts a numbered run in one row, and leaves the unit to the box", async () => {
+    const onChange = vi.fn()
+    const rack: Param[] = [
+      ...[1, 2, 3].map((n): Param => ({ name: `tag_0${n}`, kind: "str", default: `T${n}` })),
+      ...[1, 2, 3].map((n): Param => ({ name: `active_0${n}`, kind: "bool", default: true })),
+      ...[1, 2].map((n): Param => ({ name: `shelf_0${n}_mm`, kind: "float", default: 0 })),
+      { name: "cord_mm", kind: "float", default: 6 },
+    ]
+    render(<ParamsPanel params={rack} values={{ active_02: false, shelf_01_mm: 4 }} onChange={onChange} onApply={vi.fn()} />)
+    const row = (name: string) => within(screen.getByRole("group", { name }))
+    expect(row("Tag").getAllByRole("textbox")).toHaveLength(3)
+    expect(row("Active").getByRole("switch", { name: "Active 02" })).toHaveAttribute("aria-checked", "false")
+    await userEvent.click(row("Active").getByRole("switch", { name: "Active 03" }))
+    expect(onChange).toHaveBeenLastCalledWith({ active_02: false, shelf_01_mm: 4, active_03: false })
+    expect(row("Shelf").getByLabelText("shelf_02_mm value").parentElement).toHaveTextContent("02mm")
+    await userEvent.click(screen.getByRole("button", { name: "Reset shelf to default" }))
+    expect(onChange).toHaveBeenLastCalledWith({ active_02: false, shelf_01_mm: 0 })
+    expect(screen.getByText("Cord")).toBeInTheDocument()
   })
 
   it("names the row by what is behind it", () => {
