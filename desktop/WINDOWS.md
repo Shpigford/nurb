@@ -53,7 +53,7 @@ Windows Credential Manager stores the phone host identity and your own model's A
 
 Slicer discovery checks Program Files and per-user Programs installations of Bambu Studio, OrcaSlicer, Flash Studio and PrusaSlicer. The [Flash Studio 1.7.15 installer](https://github.com/FlashForge/Orca-Flashforge/releases/tag/1.7.15) puts `flash studio.exe` in `Flashforge\Flash Studio Desktop` under Program Files. The GUI executable is used for opening exports. An installed console companion is used for command-line slicing when available. Custom portable installations can still require manual configuration.
 
-The desktop uses native window controls and Ctrl keyboard shortcuts. Settings > Connect generates PowerShell commands on Windows. Shared `nurb://` links register with Windows and forward to the existing app instance. Settings > Phones pairs an iPhone or iPad with this computer.
+The desktop uses native window controls and Ctrl keyboard shortcuts. Settings > Connect generates PowerShell commands on Windows. Shared `nurb://` links register with Windows and forward to the existing app instance. Settings > Devices pairs an iPhone or iPad with this computer.
 
 ## Model and agent permissions
 

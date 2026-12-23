@@ -27,7 +27,7 @@ A build error takes the same path: the traceback is trimmed to the user's own pa
 
 ### The workbench
 
-`packages/workbench` is a React page built into `engine/src/nurb/workbench/`: three.js, Z-up, camera persistence across rebuilds, one control per keyword parameter, a section plane, check findings pinned to the faces they fired on, a print time row, a stress button, and export buttons. The desktop app embeds the same page, so a browser tab and the app show the same thing.
+`packages/workbench` is a React page built into `engine/src/nurb/workbench/`: three.js, Z-up, camera persistence across rebuilds, Part settings from the keyword parameters, tools for measuring, cutting and pulling apart, check findings pinned to the faces they fired on, and a Print and an Assemble view beside the design. The desktop app embeds the same page, so a browser tab and the app show the same thing.
 
 ### The modules
 
