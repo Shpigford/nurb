@@ -4230,7 +4230,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         return await acted(work)
 
     def owned_list(have):
-        return {"tools": have["tools"], "materials": have["materials"], "common": owned.COMMON}
+        return {"tools": have["tools"], "materials": have["materials"], "common": owned.COMMON, "units": have["units"]}
 
     async def tools_read(request):
         """The tools and sheet materials the person saved, and the common ones to pick from."""
@@ -4245,7 +4245,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         def work(conn):
             try:
-                have = owned.change(sent.get("kind"), word(sent, "name", "name must be the row to change"), row)
+                have = owned.set_units(sent.get("units")) if sent.get("kind") == "units" else owned.change(sent.get("kind"), word(sent, "name", "name must be the row to change"), row)
             except (ValueError, OSError) as exc:
                 raise _Refused(400, str(exc)) from None
             db.changed("tools", "tools", None)

@@ -1229,6 +1229,8 @@ export interface Owned {
   materials: OwnedMaterial[]
   /** The tools to pick from, and which sizes are worth keeping about each. `takes` is what its biggest piece is called. */
   common: { name: string; blade?: boolean; takes?: string }[]
+  /** What sizes to cut are shown in, or null for what the person writes in. */
+  units?: "in" | "mm" | null
 }
 
 /** The tools and materials saved for every project on this computer. */
@@ -1239,6 +1241,11 @@ export function fetchOwned(): Promise<Owned> {
 /** Add a row (no `name`), change the row called `name`, or remove it (a null `row`). */
 export function changeOwned(kind: "tools" | "materials", name: string | null, row: OwnedTool | OwnedMaterial | null): Promise<Owned> {
   return post("/api/tools", { kind, name, row })
+}
+
+/** Shows sizes to cut in inches or mm, or in what the person writes in for null. */
+export function setUnits(units: "in" | "mm" | null): Promise<Owned> {
+  return post("/api/tools", { kind: "units", units })
 }
 
 /** The hardware saved for this computer, each named by the engine. */

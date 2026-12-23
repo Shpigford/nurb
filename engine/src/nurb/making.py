@@ -254,9 +254,12 @@ def to_cut(found, cut, rows):
 
 def summary(found, rows):
     """What the page needs before anything is laid out: how many prints there are, and a row
-    for everything else, the same ones in the same order as the steps list them."""
+    for everything else, the same ones in the same order as the steps list them. A panel comes
+    without its size: that is a number somebody cuts to, and only the checked plan gives those."""
     listed = {}
     for row in rows.values():
+        if row["how"] == "sheet":
+            row = {k: v for k, v in row.items() if k not in ("size", "thick")}
         listed.setdefault((row["how"], row["called"]), {**row, "name": row["called"], "count": 0})["count"] += 1
     way = {how: n for n, how in enumerate(ORDER)}
     return {

@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Button } from "@nurb/ui";
-import { changeOwned, type Owned, type OwnedMaterial, type OwnedTool } from "@nurb/workbench/api";
+import { changeOwned, setUnits, type Owned, type OwnedMaterial, type OwnedTool } from "@nurb/workbench/api";
 
 type Kind = "tools" | "materials";
 type Row = OwnedTool & OwnedMaterial;
@@ -127,12 +127,42 @@ function List({ kind, owned, take }: { kind: Kind; owned: Owned; take: (owned: O
   );
 }
 
+const UNITS = [[null, "As I write them"], ["in", "Inches"], ["mm", "Millimeters"]] as const;
+
+function Units({ owned, take }: { owned: Owned; take: (owned: Owned) => void }) {
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <fieldset className="flex flex-col">
+      <legend className="text-[13.5px] leading-[18px] font-semibold text-ink">Sizes on cut lists</legend>
+      <div className="flex flex-wrap gap-x-5 gap-y-2 pt-3">
+        {UNITS.map(([units, label]) => (
+          <label key={label} className="flex cursor-pointer items-center gap-2 text-[13.5px] leading-[18px] text-ink">
+            <input
+              type="radio"
+              name="cut-list-units"
+              className="size-4 accent-accent"
+              checked={(owned.units ?? null) === units}
+              onChange={() => {
+                setError(null);
+                setUnits(units).then(take, (e) => setError(e instanceof Error ? e.message : String(e)));
+              }}
+            />
+            {label}
+          </label>
+        ))}
+      </div>
+      {error ? <p role="alert" className="text-label pt-2 text-fail">{error}</p> : null}
+    </fieldset>
+  );
+}
+
 /** Settings, Tools and materials: what the person has besides a printer, for every project. */
 export default function ToolsSetting({ owned, take }: { owned: Owned; take: (owned: Owned) => void }) {
   return (
     <div className="flex flex-col gap-7 pt-2">
       <List kind="tools" owned={owned} take={take} />
       <List kind="materials" owned={owned} take={take} />
+      <Units owned={owned} take={take} />
     </div>
   );
 }

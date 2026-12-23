@@ -131,8 +131,10 @@ def test_a_wrong_mark_is_refused_with_the_fix(root, call, said):
 ])
 def test_the_mark_stays_on_through_what_an_agent_does_next(root, after):
     write(root, "wrong", f'    panel = made(Box(90, 60, 12), "sheet", "Panel", material="plywood")\n    return [use("foot"), Pos(0, 0, 90) * Box(1, 1, 1), {after}]\n', "assembly")
-    [row] = [r for r in build(root, "wrong")["stats"]["making"]["rows"] if r["how"] == "sheet"]
-    assert row["name"] == "Panel" and row["thick"] == 12
+    stats = build(root, "wrong")["stats"]
+    [row] = [r for r in stats["making"]["rows"] if r["how"] == "sheet"]
+    # Its size is something to cut to, which only the checked plan says.
+    assert row["name"] == "Panel" and "size" not in row and round(stats["_cut"][0]["thick"], 3) == 12
 
 
 @pytest.mark.parametrize("after", ["panel - Cylinder(3, 50)", "chamfer(panel.edges(), 1)", "offset(panel, 3) - panel"])
@@ -252,8 +254,10 @@ def test_a_piece_s_size_is_its_own_whichever_way_it_stands(root):
     return [use("foot"), Rot(0, 30, 45) * Pos(9, 9, 9) * made(clipped, "sheet", "End", material="plywood"),
             Pos(0, 0, 500) * made(Sphere(20), "ordered", "Ball", material="steel")]
 ''', "assembly")
-    end, ball = build(root, "tilted")["stats"]["making"]["rows"]
-    assert (end["size"], end["thick"]) == ([300, 200], 12)
+    stats = build(root, "tilted")["stats"]
+    ball = stats["making"]["rows"][1]
+    [end] = stats["_cut"]
+    assert (end["size"], end["thick"]) == (pytest.approx([300, 200]), pytest.approx(12))
     assert "thick" not in ball and ball["size"] == [40, 40, 40]
 
 
@@ -276,8 +280,8 @@ def test_a_new_material_or_thickness_is_never_the_old_answer(root, tmp_path_fact
     engine_run._print_in_process(root, "stool")
     built_parts.keep(assembly._built)
     warm = build(root, **changed)
-    row = warm["stats"]["making"]["rows"][0]
-    assert (row["material"], row["thick"]) == now
+    row = warm["stats"]["_cut"][0]
+    assert (row["material"], round(row["thick"], 3)) == now
     forget()
     cold = build(root, **changed)
     assert cold["glb_bytes"] == warm["glb_bytes"] and cold["stats"]["making"] == warm["stats"]["making"]

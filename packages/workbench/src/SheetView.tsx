@@ -142,6 +142,7 @@ function SizeBox({ label, value, unit, wide, disabled, onSize }: { label: string
       <span className={clsx(row, "min-w-0 flex-1 truncate text-ink-soft")} title={label}>{label}</span>
       <span className={clsx("flex h-7 shrink-0 items-center gap-[5px] rounded-[4px] border border-line bg-ground pr-2 pl-2.5 focus-within:border-accent", wide ? "w-[136px]" : "w-24")}>
         <input
+          aria-label={label}
           value={typed}
           disabled={disabled}
           inputMode={unit ? "decimal" : "text"}
