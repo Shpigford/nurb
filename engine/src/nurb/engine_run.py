@@ -380,7 +380,8 @@ def _build_in_process(
                         found.extend(issues)
             from .color import near_findings
 
-            found.extend(near_findings(shape, part_name, root))
+            if making.of(shape) is None:
+                found.extend(near_findings(shape, part_name, root))
             rows = probe.finding_faces(shape, ctx, found) if found else []
             if any(row is not None for row in rows):
                 shape.mesh(tolerance)  # checks.run destroys the GLB's tessellation

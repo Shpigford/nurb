@@ -110,7 +110,7 @@ def _in_reach(leaves):
     sizes = {place: _size(leaf["meshes"]) for place, leaf in leaves.items()}
     held = _touched(leaves, sizes)
 
-    def standing(place, seen=()):
+    def standing(place):
         """The pieces it is really on: a nut on a bolt is where the bolt is."""
         return {q for p in held[place] for q in (standing(p) if p in held else [p])}
 

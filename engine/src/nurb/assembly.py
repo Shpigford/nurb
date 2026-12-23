@@ -799,7 +799,7 @@ def _graze_finding(g, solids, names, unit, pose):
         WARN,
         f"{a} passes {gap:.2f}mm from {b} at {pose}{g.at:.1f}{unit}, under the {MOVING:g}mm "
         f"a moving pair needs from {pose}{g.lo:.1f} to {g.hi:.1f}{unit}",
-        plain=f"{a} brushes past {b} with only {gap:.1f}mm to spare, so once printed it will likely rub or catch there",
+        plain=f"{a} brushes past {b} with only {gap:.1f}mm to spare, so {'' if making.of(solids[i]) and making.of(solids[j]) else 'once printed '}it will likely rub or catch there",
         value=g.at,
         where=tuple(round(v, 2) for v in ((p.X + q.X) / 2, (p.Y + q.Y) / 2, (p.Z + q.Z) / 2)),
     )
