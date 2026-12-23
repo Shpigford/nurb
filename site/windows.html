@@ -23,12 +23,11 @@
   .btn.sm svg.win { width: 13px; height: 13px; }
   /* A real capture of the app on Windows, cut off at the fold like the home page's. */
   .window {
-    aspect-ratio: 1920 / 1032; overflow: hidden;
+    aspect-ratio: 1440 / 900; overflow: hidden;
     border: 1px solid var(--panel-edge); border-bottom: 0; border-radius: 14px 14px 0 0;
     box-shadow: 0 24px 64px rgba(24, 42, 74, .15), 0 2px 6px rgba(24, 42, 74, .08);
     background: var(--stage);
   }
-  .older { margin-bottom: 12px; font-size: 14px; line-height: 20px; color: var(--on-stage-muted); }
   .window img { display: block; width: 100%; height: auto; }
   .install { display: flex; align-items: center; gap: 96px; padding-top: 112px; padding-bottom: 112px; }
   .install .copy { display: flex; flex-direction: column; gap: 32px; width: 520px; flex: none; }
@@ -61,9 +60,6 @@
     .hero .lede { font-size: 17px; }
     .hero .get { align-items: stretch; }
     .hero .get .btn { justify-content: center; }
-    /* On a phone the whole window is too small to read; show the part. */
-    .window { position: relative; aspect-ratio: 350 / 260; border-radius: 12px 12px 0 0; }
-    .window img { position: absolute; width: 230%; max-width: none; left: -70%; top: -38%; }
     .install { flex-direction: column; align-items: stretch; gap: 40px; padding-top: 64px; padding-bottom: 64px; }
     .install .copy { width: auto; }
     .install .shot { padding: 32px 16px; }
@@ -71,6 +67,11 @@
     .warning b { font-size: 20px; line-height: 26px; }
     .help .wrap { flex-direction: column; gap: 32px; padding-top: 56px; padding-bottom: 64px; }
     .help .side { width: auto; }
+  }
+  @media (max-width: 600px) {
+    /* On a phone the whole window is too small to read; show the part. */
+    .window { position: relative; aspect-ratio: 350 / 260; border-radius: 12px 12px 0 0; }
+    .window img { position: absolute; width: 230%; max-width: none; left: -97%; top: -63%; }
   }
 </style>
 </head>
@@ -106,10 +107,7 @@
         <p>Free, for 64-bit Windows 10 and 11. It's a beta, so <a class="link" href="https://github.com/Shpigford/nurb/issues/new?template=bug_report.yml&amp;os=Windows">tell us what breaks</a>.</p>
       </div>
     </div>
-    <div class="picture">
-      <p class="older">This picture is from an earlier version. The app looks a little different now.</p>
-      <div class="window"><img src="windows-app.jpg" width="1920" height="1032" alt="nurb on Windows, in an earlier version: a name tag that says Biscuit on the stage, with its text, style, font and sizes beside it"></div>
-    </div>
+    <div class="window"><img src="windows-app.jpg" srcset="windows-app-small.jpg 1440w, windows-app.jpg 2880w" sizes="(max-width: 600px) 230vw, (max-width: 1440px) calc(100vw - 128px), 1312px" width="2880" height="1800" alt="nurb on Windows: a mint green soap dish with wavy slats over a white tray, beside the chat that asked for it"></div>
   </div>
 </div>
 
