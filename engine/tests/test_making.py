@@ -6,8 +6,9 @@ import json
 import re
 
 import pytest
+import trimesh
 
-from nurb import built_parts, builder, checks, db, engine_run, instructions, next_steps, plate, share
+from nurb import built_parts, builder, checks, db, engine_run, instructions, making, next_steps, plate, requirements, share
 
 assembly = importlib.import_module("nurb.assembly")  # `nurb.assembly` is the decorator
 
@@ -126,13 +127,60 @@ def test_a_wrong_mark_is_refused_with_the_fix(root, call, said):
 
 
 @pytest.mark.parametrize("after", [
-    "Pos(5, 0, 0) * panel", "Rot(0, 90, 0) * panel", "panel - Cylinder(3, 50)", "add_color(panel, '#aa7744')",
-    "hinge(panel, Axis.X, through=(0, 90))", "chamfer(panel.edges(), 1)",
+    "Pos(5, 0, 0) * panel", "Rot(0, 90, 0) * panel", "add_color(panel, '#aa7744')", "hinge(panel, Axis.X, through=(0, 90))",
 ])
 def test_the_mark_stays_on_through_what_an_agent_does_next(root, after):
     write(root, "wrong", f'    panel = made(Box(90, 60, 12), "sheet", "Panel", material="plywood")\n    return [use("foot"), Pos(0, 0, 90) * Box(1, 1, 1), {after}]\n', "assembly")
     [row] = [r for r in build(root, "wrong")["stats"]["making"]["rows"] if r["how"] == "sheet"]
     assert row["name"] == "Panel" and row["thick"] == 12
+
+
+@pytest.mark.parametrize("after", ["panel - Cylinder(3, 50)", "chamfer(panel.edges(), 1)", "offset(panel, 3) - panel"])
+def test_a_piece_changed_after_its_mark_is_refused_and_never_guessed_at(root, after):
+    """The kernel keeps the name through a cut, and a cap shaped round a panel has it as well."""
+    panel = '    panel = made(Box(90, 60, 12), "sheet", "Panel", material="plywood")\n'
+    for kind, given in (("part", after), ("assembly", f"[use('foot'), {after}]")):
+        write(root, "wrong", f"{panel}    return {given}\n", kind)
+        assert "Call made() last" in engine_run._build_in_process(root, "wrong")["error"]
+    # With a name of its own, the cap is a print, and is judged as one.
+    write(root, "cap", f"{panel}    cap = offset(panel, 3) - panel - Pos(0, 0, -10) * Box(200, 200, 20)\n    cap.label = 'Cap'\n    return cap\n")
+    found = build(root, "cap")
+    assert "making" not in found["stats"] and "overhang" in {f["rule"] for f in found["findings"]}
+    assert len(engine_run._print_in_process(root, "cap")["pieces"]) == 1
+
+
+def test_a_print_cut_after_use_is_not_counted_as_the_part_that_prints(root):
+    write(root, "cut", """    screw = Cylinder(2, 60)
+    return [use("foot") - screw, made(screw, "bought", "M4 screw"), Pos(0, 0, 40) * use("ledge")]
+""", "assembly")
+    found = build(root, "cut")
+    assert found["stats"]["making"]["printed"] == 1 == len(engine_run._print_in_process(root, "cut")["pieces"])
+    assert ("loose", "Foot") in [(r["how"], r["name"]) for r in found["stats"]["making"]["rows"]]
+    assert any(f["rule"] == "how_made" and "Foot" in f["message"] for f in found["findings"])
+
+
+def test_a_mesh_can_be_ordered(root):
+    trimesh.creation.icosphere(radius=20).export(root / "ball.stl")
+    write(root, "ball", '    return made(load_mesh("ball.stl", units="mm"), "ordered", "Ball", material="steel")\n')
+    assert build(root, "ball")["stats"]["making"]["rows"][0]["size"] == [40, 40, 40]
+
+
+def test_a_requirement_about_a_print_rule_is_not_met_by_plywood(root):
+    write(root, "shelf", f'    return made({LEDGE.split("return ")[1].strip()}, "sheet", "Shelf", material="plywood")\n')
+    assert "overhang" not in requirements.measure(builder.build(root / "parts" / "shelf.py")[0])["rules"]
+
+
+def test_a_panel_and_a_print_with_one_name_are_told_apart(root):
+    write(root, "pair", '    return [use("foot"), Pos(0, 0, 60) * made(Box(90, 60, 12), "sheet", "Foot", material="plywood")]\n', "assembly")
+    assert [p["name"] for p in steps(build(root, "pair"))[0]["needs"]["pieces"]] == ["Foot", "Foot (printed)"]
+
+
+@pytest.mark.parametrize("source, calls", [
+    ('from nurb import *\ndef a():\n    return made(b, "bought", "c")', True), ('"""A hook made (mostly) for rails."""', False), ("# made (by hand)", False),
+    ("def made(x):\n    return x\nmade(1)", False), ("from system import made\nmade(1)", False), ("made = 3", False), (None, False),
+])
+def test_only_a_real_call_makes_a_part_mixed(source, calls):
+    assert making.says_so(source) is calls
 
 
 def test_a_mark_never_reaches_the_solid_it_was_made_from(root):

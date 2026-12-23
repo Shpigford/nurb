@@ -5,9 +5,9 @@ The mark rides on the solid like the rest of what a build records, and everythin
 whether a piece is printed asks `of`.
 """
 
+import ast
 import contextvars
 import copy
-import re
 from dataclasses import dataclass
 
 WAYS = ("sheet", "bought", "ordered")
@@ -18,7 +18,7 @@ WOOD = "#dcb582"
 METAL = "#8e9299"
 WOODS = ("ply", "wood", "mdf", "osb", "birch", "oak", "pine", "maple", "walnut", "cedar", "fir", "melamine", "particle")
 
-# Every mark the build running now has made, by name. builder.build opens it.
+# The names the build running now has marked. builder.build opens it.
 MARKS = contextvars.ContextVar("nurb_making", default=None)
 
 
@@ -67,7 +67,7 @@ def made(solid, how, name, material=None):
     out.label = out._nurb_made.name
     marks = MARKS.get()
     if marks is not None:
-        marks[out.label] = out._nurb_made
+        marks.add(out.label)
     return out
 
 
@@ -76,12 +76,18 @@ def of(solid):
     return getattr(solid, "_nurb_made", None)
 
 
-def keep(solid):
-    """A piece cut or rounded after made() is a new shape without the mark, and still has the
-    label made() gave it."""
-    marks = MARKS.get()
-    if marks and solid is not None and of(solid) is None and not hasattr(solid, "_nurb_instances") and getattr(solid, "label", "") in marks:
-        solid._nurb_made = marks[solid.label]
+def settled(solid):
+    """Refuses a piece that was changed after made(). The kernel makes a new shape then, without
+    the mark and still with its name. Guessing which one it is could call a print bought, and
+    nobody would check or print it."""
+    if solid is None or of(solid) is not None or hasattr(solid, "_nurb_instances"):
+        return
+    name = getattr(solid, "label", "")
+    if name and name in (MARKS.get() or ()):
+        raise ValueError(
+            f"{name!r} was changed after made(), so nothing says how it is made any more. Call made() last, "
+            "after every cut, edge and color. If this is another piece that is printed, give it a name of its own: piece.label = \"...\""
+        )
 
 
 def leaves(shape):
@@ -96,8 +102,9 @@ def leaves(shape):
 
 
 def loose(one):
-    """A solid drawn in the assembly itself that nothing prints and nobody said how to get."""
-    return one["made"] is None and one["name"] == "" and not hasattr(one["solid"], "_nurb_instances")
+    """A solid that nothing prints and nobody said how to get: drawn in the assembly itself, or
+    a part changed there after use(), which is no longer the part that prints."""
+    return one["made"] is None and not hasattr(one["solid"], "_nurb_instances")
 
 
 def size(solid):
@@ -143,6 +150,11 @@ def _size(solid):
     return {"size": [round(v, 1) for v in across], "thick": round(thick, 2)}
 
 
+def _spoken(solid):
+    name = (getattr(solid, "label", "") or "").replace("_", " ")
+    return name[:1].upper() + name[1:]
+
+
 def told(found):
     """What the GLB says about each piece that is not a plain print: {piece: fields}."""
     from .lettered import letter
@@ -152,11 +164,11 @@ def told(found):
         mark, solid = one["made"], one["solid"]
         if mark is None:
             if loose(one):
-                out[one["piece"]] = {"how": "loose", "called": getattr(solid, "label", "") or "Piece"}
+                out[one["piece"]] = {"how": "loose", "called": _spoken(solid) or "Piece"}
             continue
         row = {"how": mark.how, "called": mark.name}
         if mark.how != "bought":
-            row.update(material=mark.material, volume=round(solid.volume, 0), area=round(solid.area, 0), **size(solid))
+            row.update(material=mark.material, volume=round(solid.volume, 0), area=round(solid.area if hasattr(solid, "area") else solid.trimesh.area, 0), **size(solid))
         out[one["piece"]] = row
     rows = [{**row, "label": row["called"]} for row in out.values()]
     # Two of one thing to buy are the same however they are drawn.
@@ -193,11 +205,11 @@ def findings(shape):
     found = [one for one in leaves(shape) or () if loose(one)]
     if not found:
         return []
-    names = list(dict.fromkeys(getattr(one["solid"], "label", "") or "a piece without a name" for one in found))
+    names = list(dict.fromkeys(_spoken(one["solid"]) or "a piece without a name" for one in found))
     said = ", ".join(names[:4]) + (f" and {len(names) - 4} more" if len(names) > 4 else "")
     return [Finding(
         "how_made", WARN,
-        f"nothing says how to get {said}. Mark each with made() if it is cut, bought or ordered, or give it a part file and place it with use() if it is printed",
+        f"nothing says how to get {said}. Mark each with made() if it is cut, bought or ordered, or give it a part file and place it with use() if it is printed. A printed part is cut in its own file: changed after use(), it is no longer the part that prints",
         plain=f"nurb doesn't know how these are made yet: {said}",
         value=float(len(found)),
     )]
@@ -205,7 +217,16 @@ def findings(shape):
 
 def says_so(source):
     """Does this source call made()? Not a function of its own by that name."""
-    return bool(re.search(r"\bmade\s*\(", source or "")) and not re.search(r"\bdef\s+made\b", source)
+    if "made" not in (source or ""):
+        return False
+    try:
+        tree = list(ast.walk(ast.parse(source)))
+    except SyntaxError:
+        return False
+    own = any(isinstance(n, ast.FunctionDef) and n.name == "made" for n in tree) or any(
+        isinstance(n, ast.ImportFrom) and n.module != "nurb" and any((a.asname or a.name) == "made" for a in n.names) for n in tree
+    )
+    return not own and any(isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "made" for n in tree)
 
 
 def nothing_printed(stats):

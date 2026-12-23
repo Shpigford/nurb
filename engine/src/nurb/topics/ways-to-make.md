@@ -18,8 +18,8 @@ def stool(plywood=18.0):
 - `"bought"`: a finished thing from a shop. The name is what to ask for there. Screws, bolts, casters, hinges.
 - `"ordered"`: cut by a service, like a steel plate. A last resort, for when nothing the person has can do it. Say why, and give the best way to do it at home.
 
-Put panels, screws and casters in the assembly itself, each its own solid with its own mark. Give each printed piece a part file and place it with `use()`. `made()` goes last on a piece, after its holes and color. Pieces with one name are one row with a count, so give the same name only to the same piece.
+Put panels, screws and casters in the assembly itself, each its own solid with its own mark. Give each printed piece a part file and place it with `use()`. `made()` goes last on a piece, after its holes, edges and color: a cut after it is refused. Pieces with one name are one row with a count, so give the same name only to the same piece.
 
-Draw each screw where it goes, through one piece and into the next: Assemble works out the order from what touches, and adds a screw once every piece it holds is there. Cut its hole in the pieces, so nothing overlaps.
+Draw each screw where it goes, through one piece and into the next: Assemble works out the order from what touches, and adds a screw once every piece it holds is there. Cut its hole in the pieces, so nothing overlaps: a panel's in the assembly, a printed piece's in its own file.
 
 Say in one sentence what is not printed and why. Never call the design safe or strong enough. Make shows what to cut, print and buy, and Assemble the steps. nurb has no cut layout for the sheet yet, so do not offer one.

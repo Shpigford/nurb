@@ -286,10 +286,13 @@ def _called(leaves, named, title):
     for leaf in leaves:
         if "how" in leaf:
             leaf["label"] = leaf["called"]
+    taken = {leaf["label"] for leaf in leaves if "how" in leaf}
     leaves = [leaf for leaf in leaves if "how" not in leaf]
     for n, leaf in enumerate(leaves, 1):
         name = leaf["name"]
         leaf["label"] = f"Piece {n}" if "cell" in leaf else title if name is None else named(name) if name else "Piece"
+        if leaf["label"] in taken:
+            leaf["label"] += " (printed)"
     letter(leaves, lambda a, b: (a["name"], a.get("made")) == (b["name"], b.get("made")))
 
 

@@ -180,7 +180,7 @@ def build(path, overrides=None, draft=False):
     token = ROOT.set(path.parent.parent if path.parent.name == "parts" else path.parent)
     log = LOG.set([])
     by_hand = DONE.set([])
-    marks = MARKS.set({})
+    marks = MARKS.set(set())
     # Open before the module runs, so a `fit_steps` call at the top of the file counts too.
     stepped = STEPPED.set({})
     teeth = TEETH.set(set())
@@ -422,7 +422,7 @@ def _build(path, overrides, draft):
         shape = fn(**call)
         if isinstance(shape, sdf.Field):
             shape = shape.mesh()
-        making.keep(shape)
+        making.settled(shape)
         # Letters put on pieces that were joined afterwards are still letters: found
         # again here, they keep their color and stay out of the geometry rules.
         if shape is not None and text.lettering(shape) is None and not hasattr(shape, "_nurb_pieces") and not hasattr(shape, "_nurb_scene"):

@@ -520,7 +520,8 @@ def assembly(fn):
 
         solids = _flatten(result)
         for s in solids:
-            making.keep(s)
+            if id(s) not in rec.obstacles:
+                making.settled(s)
         returned = {id(s) for s in solids}
         for h in rec.hinges.values():
             if id(h.solid) not in returned:

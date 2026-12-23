@@ -218,6 +218,15 @@ WHOLE = ("solids", "mesh", "text", "build_volume", "object", "sealed_cavity")
 NOT_PRINTED = ("solids", "mesh", "object")
 
 
+def beyond_print(shape):
+    """The rules a cut, bought or ordered piece is held to, or None for a print. A caster is one
+    thing to buy however many solids draw it."""
+    from .meshpart import Mesh
+
+    mark = making.of(shape)
+    return None if mark is None else ("object",) if mark.how == "bought" or isinstance(shape, Mesh) else NOT_PRINTED
+
+
 def judged(shape, *, cosmetic=False):
     """What the geometry rules read: the part without added lettering, but with cuts."""
     from .text import lettering
@@ -236,9 +245,7 @@ def run(shape, ctx=None, only=None, stop=None, *, triangles=None):
 def _run(shape, ctx=None, only=None, stop=None, *, triangles=None):
     from . import meshpart
 
-    if (mark := making.of(shape)) is not None:
-        # Nothing about printing holds for it. A caster is one thing to buy however many solids draw it.
-        rules = ("object",) if mark.how == "bought" or isinstance(shape, meshpart.Mesh) else NOT_PRINTED
+    if (rules := beyond_print(shape)) is not None:
         return [f for name in rules if not only or name in only for f in RULES[name](shape, ctx or Context())]
     if isinstance(shape, meshpart.Mesh):
         solid = None
