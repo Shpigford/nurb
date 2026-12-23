@@ -16,9 +16,25 @@ npm run tauri --workspace desktop -- build --target x86_64-pc-windows-msvc --con
 
 The installer is written to `desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/`. It installs for the current user and offers the WebView2 bootstrapper when needed. The build does not require a POSIX shell. The staging script builds the engine wheel, exports the locked Python dependencies, copies the adapter metadata, and downloads a checksum-verified Windows uv sidecar.
 
-A local build is unsigned and uses uv for setup. On main, the `windows` workflow assembles standalone Python 3.13, the locked binary wheels and the nurb wheel. Azure Artifact Signing signs unsigned EXEs, DLLs and PYDs. Existing valid signatures stay in place. Packaging checks signatures again and embeds the archive SHA-256 in the desktop executable before signing the app and installer. The release script publishes `nurb-windows-x64-runtime.zip` with the installer under the same version tag. Only the installer goes into the update feed.
+A local build is unsigned and uses uv for setup. On main, the `windows` workflow assembles standalone Python 3.13, the locked binary wheels and the nurb wheel. Existing valid signatures stay in place. The rest get the signed copy an earlier release shipped, or are signed by Azure Artifact Signing (see below). Packaging checks signatures again and embeds the archive SHA-256 in the desktop executable before signing the app and installer. The release script publishes `nurb-windows-x64-runtime.zip` with the installer under the same version tag. Only the installer goes into the update feed.
+
+### The same signed files from release to release
+
+Signing a file changes its hash, and antivirus programs know files by their hash. So a third-party file that has not changed since the last release ships as the same signed copy, byte for byte, and only new or changed files are signed.
+
+`desktop/scripts/windows-signed-runtime.json` pins the release the copies come from: its version, the SHA-256 of its runtime archive, and the identity in our signing certificate. The build downloads that archive and stops if the hash is wrong. It then compares each unsigned file from the publisher with the signed copy, leaving out only what signing adds. Names and versions play no part. A copy is used when the program is the same and the signature is valid, timestamped and ours. Anything else is signed as new. The "Assemble the portable CAD runtime" step prints how many files were kept, which ones need signing, and the hash of `python.exe`.
+
+A Python or library update needs no change here: the files it touches no longer match, so they are signed. They would be signed again in every later build, though, so after a release whose build had files to sign, move the pin to that release. The files it kept are in its archive too.
+
+```sh
+node desktop/scripts/signed-runtime.mjs pin X.Y.Z
+```
+
+Commit the changed JSON file. Pin only a published release, never a build from main. The `signer` value changes only if the Azure signing identity does.
 
 First launch, an upgrade from the old environment, or a changed archive downloads the runtime. Setup checks the archive before clearing the previous environment and records success only after importing the CAD engine. Each new signed archive requires a fresh download. The app keeps its existing Python path, with the standard library and packages beside the interpreter. A Windows Application Control policy may still require administrator approval.
+
+When a file of the engine is missing or blocked, the window says so and offers Try again. The engine starts again by itself twice, after 10 and 40 seconds, and then only when the person asks. If the files of a download unpacked in the last seven days are gone, setup says so before it downloads them again. Each run of the app sends at most one report of a missing or blocked file, and one of any other setup failure.
 
 For development, first build the workbench and install the locked Python environment as above. Use a scratch app data directory so tests and experiments do not touch your own library:
 

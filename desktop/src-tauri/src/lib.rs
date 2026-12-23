@@ -19,6 +19,7 @@ mod credentials;
 #[cfg(target_os = "linux")]
 #[path = "credentials_linux.rs"]
 mod credentials;
+mod engine_files;
 mod env;
 #[cfg(any(windows, test))]
 mod engine_shutdown;
@@ -97,10 +98,21 @@ fn opened_links(app: &AppHandle, links: Vec<String>) {
 /// The serve every project in this window talks to. Blocking, because a cold
 /// start pays for the OCCT import before it answers.
 #[tauri::command]
-async fn serve_info(app: AppHandle) -> Result<ServeInfo, String> {
-    tauri::async_runtime::spawn_blocking(move || app.state::<Supervisor>().ensure())
-        .await
-        .map_err(|e| e.to_string())?
+async fn serve_info(app: AppHandle, asked: bool) -> Result<ServeInfo, EngineFailure> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let supervisor = app.state::<Supervisor>();
+        let serve = if asked { supervisor.ensure_asked() } else { supervisor.ensure() };
+        serve.map_err(|message| EngineFailure { message, file: supervisor.file_fault() })
+    })
+    .await
+    .map_err(|e| EngineFailure { message: e.to_string(), file: None })?
+}
+
+/// Why the engine or its setup failed, and whether one of nurb's own files is the reason.
+#[derive(serde::Serialize)]
+struct EngineFailure {
+    message: String,
+    file: Option<engine_files::FileFault>,
 }
 
 /// The tail of the serve's own log, for the screen that says the engine did

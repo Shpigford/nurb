@@ -107,8 +107,12 @@ jobs:
       - name: Assemble the portable CAD runtime
         shell: pwsh
         run: ./desktop/scripts/windows-runtime.ps1 -OutputDir "$env:RUNNER_TEMP/cad"
+      - name: Check that only our own signatures are reused
+        shell: pwsh
+        run: ./desktop/scripts/signed-copy.test.ps1 -Signed "$env:RUNNER_TEMP/cad/pinned"
+      # Nothing to sign is the usual case: the pinned release already signed the same files.
       - name: Sign unsigned CAD binaries
-        if: github.event_name != 'pull_request' && env.NURB_SIGNING != ''
+        if: github.event_name != 'pull_request' && env.NURB_SIGNING != '' && env.NURB_FILES_TO_SIGN != '0'
         uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2
         with:
           azure-tenant-id: ${{ env.AZURE_TENANT_ID }}
@@ -146,8 +150,10 @@ jobs:
           $signing = if ($env:NURB_SIGNING) { @("--config", $env:NURB_SIGNING) } else { @() }
           npm run tauri -- build --target x86_64-pc-windows-msvc --config src-tauri/tauri.windows.conf.json @signing --bundles nsis
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      # Without the signing secrets too: the reused files are signed already, so nothing
+      # before this step would stop an unsigned installer from reaching a release.
       - name: Check the installer is signed
-        if: github.event_name != 'pull_request' && env.NURB_SIGNING != ''
+        if: github.event_name != 'pull_request'
         shell: pwsh
         run: |
           $installer = Get-Item desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe

@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { brand, Button } from "@nurb/ui";
+import EngineFile from "./EngineFile";
+import type { EngineFailure } from "./engineFailure";
 import WindowControls from "./WindowControls";
 
 /// Sheets 24 and 24b: waiting for the serve, or reporting why it never came up.
@@ -10,7 +12,7 @@ export default function EngineStarting({
   onRetry,
   log,
 }: {
-  error: string | null;
+  error: EngineFailure | null;
   onRetry: () => void;
   log?: string | null;
 }) {
@@ -42,12 +44,14 @@ export default function EngineStarting({
         </div>
         <div className="flex flex-col p-7">
           <img src={brand.markSmall} alt="" aria-hidden="true" className="size-10 shrink-0" />
-          {error ? (
+          {error?.file ? (
+            <EngineFile file={error.file} onRetry={onRetry} />
+          ) : error ? (
             <>
               <h1 className="font-display mt-5 text-[22px] leading-7 tracking-[-0.02em] text-ink">The engine did not start</h1>
               <div className="mt-5 flex flex-col rounded-content bg-fail-wash p-3">
                 <div className="btn-label text-fail">Engine stopped</div>
-                <p className="mt-1.5 text-[13px] leading-5 text-ink-soft">{error}</p>
+                <p className="mt-1.5 text-[13px] leading-5 text-ink-soft">{error.message}</p>
               </div>
               {lines.length > 0 && showLog ? (
                 <div className="mt-4 flex flex-col gap-1 rounded-content bg-raised p-3">

@@ -11,6 +11,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::crash;
+use crate::engine_files::{FileFault, Held};
 
 const DEFAULT_PORT: u16 = 7373;
 // The first request absorbs the cold OCCT import, which alone takes ~45 seconds
@@ -67,6 +68,8 @@ pub struct Supervisor {
 struct SupervisorState {
     phase: Phase,
     shutting_down: bool,
+    /// Set while one of the engine's files is gone or blocked.
+    held: Option<Held>,
 }
 
 #[derive(Default)]
@@ -107,6 +110,7 @@ impl Supervisor {
             state: Mutex::new(SupervisorState {
                 phase: Phase::Idle,
                 shutting_down: false,
+                held: None,
             }),
             changed: Condvar::new(),
             launcher,
@@ -129,7 +133,24 @@ impl Supervisor {
     /// first rather than spawn a second serve. A remembered serve that no
     /// longer answers is dropped and replaced, which is how the page recovers
     /// after a crash: its websocket drops and it asks again.
+    ///
+    /// Every page reconnect, chat and phone comes through here, so an engine whose
+    /// file is gone is started again only a couple of times.
     pub fn ensure(&self) -> Result<ServeInfo, String> {
+        self.serve(false)
+    }
+
+    /// The same when the person asked, which always tries.
+    pub fn ensure_asked(&self) -> Result<ServeInfo, String> {
+        self.serve(true)
+    }
+
+    /// Why the engine cannot start, when one of its files is the reason.
+    pub fn file_fault(&self) -> Option<FileFault> {
+        self.state.lock().unwrap().held.as_ref().map(|held| held.fault)
+    }
+
+    fn serve(&self, asked: bool) -> Result<ServeInfo, String> {
         if let Some(info) = self.remote.lock().unwrap().clone() {
             return Ok(info);
         }
@@ -202,6 +223,12 @@ impl Supervisor {
                     drop(state);
                 }
                 Phase::Idle => {
+                    if let Some(held) = state.held.as_ref().filter(|held| !asked && !held.due()) {
+                        // One already running, started by something else, needs no file of ours.
+                        if !self.published().is_some_and(|info| alive(&info)) {
+                            return Err(held.fault.message());
+                        }
+                    }
                     state.phase = Phase::Starting(None);
                     break;
                 }
@@ -215,6 +242,7 @@ impl Supervisor {
             Ok(running) if !state.shutting_down => {
                 let info = running.info.clone();
                 state.phase = Phase::Running(running);
+                state.held = None;
                 Ok(info)
             }
             Ok(running) => {
@@ -226,7 +254,15 @@ impl Supervisor {
                 state.phase = Phase::Idle;
                 let report = !state.shutting_down && error.should_report();
                 let message = error.message();
-                if report {
+                if let NotReady::File(fault, said) = &error {
+                    state.held = Some(Held::after(state.held.as_ref().filter(|_| !asked), *fault));
+                    if report {
+                        crash::file_fault(*fault, "start", said);
+                    }
+                } else {
+                    state.held = None;
+                }
+                if report && state.held.is_none() {
                     crash::engine_error(
                         "The engine did not start",
                         &format!("{message}\n\n{}", self.tail_text()),
@@ -263,7 +299,8 @@ impl Supervisor {
             // A timed-out serve is almost always a slow one, not a dead one
             // (issue #202), so starting over just pays the same cost again.
             // A logoff or app shutdown kills any retry the same way (NURB-DESKTOP-5).
-            Err(error @ (NotReady::TimedOut | NotReady::ShuttingDown)) => return Err(error),
+            // A file that is gone is still gone a moment later.
+            Err(error @ (NotReady::TimedOut | NotReady::ShuttingDown | NotReady::File(..))) => return Err(error),
             Err(NotReady::Exited(reason)) => reason,
         };
         if self.is_shutting_down() {
@@ -273,7 +310,7 @@ impl Supervisor {
         // so one retry on a fresh port covers the race.
         match self.attempt() {
             Ok(running) => Ok(running),
-            Err(NotReady::ShuttingDown) => Err(NotReady::ShuttingDown),
+            Err(error @ (NotReady::ShuttingDown | NotReady::File(..))) => Err(error),
             Err(second) => match second.message() {
                 // The same reason twice is one reason.
                 second if second == first => Err(NotReady::Exited(first)),
@@ -285,7 +322,7 @@ impl Supervisor {
     /// Spawn one serve and wait for it to publish serve.json.
     fn attempt(&self) -> Result<Running, NotReady> {
         let port = self.preferred_port().map_err(NotReady::Exited)?;
-        let child = self.spawn(port).map_err(NotReady::Exited)?;
+        let child = self.spawn(port).map_err(NotReady::from_words)?;
         self.publish_child(&child).map_err(NotReady::Exited)?;
         let deadline = Instant::now() + READY_TIMEOUT;
         loop {
@@ -316,9 +353,15 @@ impl Supervisor {
                 // the person should read. The reader thread may still be draining
                 // the pipe, so give it a moment.
                 thread::sleep(Duration::from_millis(200));
-                let said = last_words(&self.tail.lock().unwrap().lines);
+                let tail = self.tail.lock().unwrap();
+                let last = tail.lines.iter().rev().find(|line| !line.trim().is_empty());
+                let exit = format!("the serve exited: {status}");
+                if let error @ NotReady::File(..) = NotReady::from_words(format!("{exit}: {}", last.map_or("", String::as_str))) {
+                    return Err(error);
+                }
+                let said = last_words(&tail.lines);
                 return Err(NotReady::Exited(
-                    said.unwrap_or_else(|| format!("the serve exited: {status}")),
+                    said.unwrap_or(exit),
                 ));
             }
             if Instant::now() >= deadline {
@@ -771,6 +814,8 @@ fn is_logoff_startup_exit(status: ExitStatus) -> bool {
 enum NotReady {
     /// The child died before publishing serve.json: a port race or a broken env.
     Exited(String),
+    /// One of the engine's files is gone or blocked, and what the system said about it.
+    File(FileFault, String),
     /// Still alive, just not ready yet.
     TimedOut,
     /// The app is shutting down or Windows rejected child DLL init during logoff,
@@ -779,6 +824,13 @@ enum NotReady {
 }
 
 impl NotReady {
+    fn from_words(said: String) -> Self {
+        match FileFault::read(&said) {
+            Some(fault) => Self::File(fault, said),
+            None => Self::Exited(said),
+        }
+    }
+
     fn should_report(&self) -> bool {
         !matches!(self, Self::ShuttingDown)
     }
@@ -786,6 +838,7 @@ impl NotReady {
     fn message(&self) -> String {
         match self {
             Self::Exited(reason) => reason.clone(),
+            Self::File(fault, _) => fault.message(),
             Self::TimedOut => format!(
                 "the serve did not become ready within {}s",
                 READY_TIMEOUT.as_secs()
@@ -994,6 +1047,53 @@ mod tests {
         std::fs::write(home.join("connect.json"), "{\"token\": \"t\", \"port\": 99999}").unwrap();
         assert!(supervisor.preferred_port().is_ok());
         std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    // Two computers sent 3,966 reports, because every page reconnect started the engine
+    // again with its python.exe gone (NURB-DESKTOP-5).
+    #[test]
+    fn an_engine_whose_file_is_gone_starts_again_only_when_asked() {
+        use std::os::unix::fs::PermissionsExt;
+        let data = std::env::temp_dir().join(format!("nurb-gone-{}", uuid::Uuid::new_v4()));
+        let launcher = crate::env::Launcher::Provisioned { paths: crate::env::Paths::new(data.clone()) };
+        let supervisor = Supervisor { home: Some(data.join("home")), launcher: launcher.clone(), ..supervisor() };
+        let message = supervisor.ensure().err().unwrap();
+        assert_eq!(message, FileFault::Missing.message());
+        assert_eq!(supervisor.file_fault(), Some(FileFault::Missing));
+
+        // A Python that only notes it was started.
+        let python = launcher.paths().unwrap().venv_python();
+        std::fs::create_dir_all(python.parent().unwrap()).unwrap();
+        let put_python = || {
+            std::fs::write(&python, format!("#!/bin/sh\necho >> '{}/started'\necho 'RuntimeError: other trouble' >&2\nexit 1\n", data.display())).unwrap();
+            std::fs::set_permissions(&python, std::fs::Permissions::from_mode(0o755)).unwrap();
+        };
+        put_python();
+        for _ in 0..20 {
+            assert_eq!(supervisor.ensure().err().unwrap(), message);
+        }
+        assert!(!data.join("started").exists());
+
+        // An engine something else started is used all the same.
+        let (pid, port) = fake_serve(Some("1.2.0"), false, false);
+        std::fs::write(data.join("home/serve.json"), serde_json::to_string(&info(pid, port)).unwrap()).unwrap();
+        assert_eq!(supervisor.ensure().ok().unwrap().pid, pid);
+        assert_eq!(supervisor.file_fault(), None);
+        crate::process::signal_pid(pid as i32, crate::process::KILL);
+        std::fs::remove_file(data.join("home/serve.json")).unwrap();
+        std::fs::remove_file(&python).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while supervisor.file_fault().is_none() && Instant::now() < deadline {
+            let _ = supervisor.ensure();
+        }
+        assert_eq!(supervisor.ensure().err().unwrap(), message);
+        put_python();
+
+        assert_eq!(supervisor.ensure_asked().err().unwrap(), "other trouble");
+        assert!(data.join("started").exists());
+        // Another reason is handled as it always was.
+        assert_eq!(supervisor.file_fault(), None);
+        std::fs::remove_dir_all(data).unwrap();
     }
 
     #[test]

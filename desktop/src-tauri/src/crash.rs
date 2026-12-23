@@ -9,6 +9,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use crate::engine_files::{os_code, FileFault};
+
 use tauri::State;
 
 #[cfg(not(debug_assertions))]
@@ -120,6 +122,62 @@ pub fn engine_error(title: &str, log: &str, probe: Option<&str>) {
         },
         || sentry::capture_message(title, sentry::Level::Error),
     );
+}
+
+/// A file fault or a failed setup, each sent once while the app runs: neither changes
+/// until the person does something, and two computers once sent 3,966 of these.
+struct Once {
+    file: AtomicBool,
+    setup: AtomicBool,
+}
+
+static SENT: Once = Once { file: AtomicBool::new(false), setup: AtomicBool::new(false) };
+
+/// One of the engine's files is gone or blocked. `during` is "start" or "setup".
+pub fn file_fault(fault: FileFault, during: &str, said: &str) {
+    SENT.report(Some(fault), during, said);
+}
+
+/// Setup did not finish.
+pub fn setup_failed(said: &str) {
+    SENT.report(FileFault::in_setup(said), "setup", said);
+}
+
+impl Once {
+    fn report(&self, fault: Option<FileFault>, during: &str, said: &str) {
+        let title = match fault {
+            Some(fault) => fault.title().to_owned(),
+            // A dropped connection and quitting are nothing to fix here.
+            None if said.starts_with("Could not reach the internet") || said == "app is shutting down" => return,
+            None => format!("Setup did not finish: {}", setup_step(said)),
+        };
+        let sent = if fault.is_some() { &self.file } else { &self.setup };
+        if sent.swap(true, Ordering::Relaxed) {
+            return;
+        }
+        diagnostic!("[report] {title}");
+        sentry::with_scope(
+            |scope| {
+                scope.set_tag("source", "engine");
+                scope.set_tag("during", during);
+                if let Some(fault) = fault {
+                    scope.set_tag("engine_file", fault.tag());
+                }
+                if let Some(code) = os_code(said) {
+                    scope.set_tag("os_error", code);
+                }
+            },
+            || sentry::capture_message(&title, sentry::Level::Error),
+        );
+    }
+}
+
+/// The part of a setup error that nurb wrote, which ends at the first colon. What follows
+/// is a tool's own output, and that can name the person's folders.
+fn setup_step(said: &str) -> &str {
+    let step = said.split(':').next().unwrap_or_default().trim();
+    // An error passed on with no words of ours.
+    if step.is_empty() || step.contains("(os error") || step.contains(['/', '\\']) { "a file step" } else { step }
 }
 
 /// What starts a line the engine writes for `engine_report`.
@@ -246,6 +304,7 @@ pub fn set_crash_reports(reports: State<CrashReports>, enabled: bool) -> Result<
 #[cfg(test)]
 mod tests {
     use super::{memory_free_percent, report_title, scrub_text};
+    use crate::engine_files::FileFault;
 
     #[test]
     fn an_engine_report_carries_its_kernel_and_tags() {
@@ -256,6 +315,38 @@ mod tests {
         assert_eq!(tags["report"], "kernel_rebuild");
         assert_eq!(tags["kernel"], "build123d 0.15.0");
         assert_eq!((tags["parts"].as_str(), tags["broke"].as_str()), ("13", "0"));
+    }
+
+    #[test]
+    fn a_missing_engine_file_is_reported_once_and_names_nobody() {
+        let once = super::Once { file: false.into(), setup: false.into() };
+        let said = r"could not start C:\Users\Ada\env\python.exe: Datei nicht finden (os error 2)";
+        let events = sentry::test::with_captured_events(|| {
+            for _ in 0..50 {
+                once.report(Some(FileFault::Missing), "start", said);
+            }
+            once.report(FileFault::in_setup("the CAD engine warmup failed: x (os error 2)"), "setup", said);
+        });
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].message.as_deref(), Some("An engine file is missing"));
+        let tags = &events[0].tags;
+        assert_eq!((tags["engine_file"].as_str(), tags["os_error"].as_str(), tags["during"].as_str()), ("missing", "2", "start"));
+        assert!(!serde_json::to_string(&events[0]).unwrap().contains("Ada"));
+    }
+
+    #[test]
+    fn a_failed_setup_is_reported_once_by_its_step() {
+        let once = super::Once { file: false.into(), setup: false.into() };
+        let events = sentry::test::with_captured_events(|| {
+            once.report(None, "setup", "Could not reach the internet for the CAD engine download. Check your connection");
+            once.report(None, "setup", "app is shutting down");
+            once.report(None, "setup", r"the agent install failed: npm error C:\Users\Ada\x");
+            once.report(None, "setup", "the CAD engine unpack failed: tar");
+        });
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].message.as_deref(), Some("Setup did not finish: the agent install failed"));
+        assert!(!serde_json::to_string(&events[0]).unwrap().contains("Ada"));
+        assert_eq!(super::setup_step("Zugriff verweigert (os error 5)"), "a file step");
     }
 
     #[test]

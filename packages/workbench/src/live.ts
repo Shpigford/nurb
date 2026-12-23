@@ -124,14 +124,15 @@ export function subscribe(listener: Listener, onDrop?: () => void): () => void {
 // A host that configures the base after the first subscriber mounted (the desktop
 // learns its serve's port asynchronously) drops the socket it opened against the
 // wrong address and opens one against the right one, with no backoff and no refetch.
-export function reconnect() {
+// After an engine that was gone, `missed` has every listener refetch as well.
+export function reconnect(missed = false) {
   const ws = socket
   socket = null
   if (timer) {
     clearTimeout(timer)
     timer = null
   }
-  retry = 0
+  retry = missed ? 1 : 0
   if (ws) {
     ws.onclose = null
     ws.close()
