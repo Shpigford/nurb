@@ -3011,6 +3011,12 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
     # The last few assemblies' steps, each from one run. Memory only: made again in seconds.
     plans = {}
+    # A page asks again whenever anything about its part may have moved, and does not call off
+    # what it asked before. Each of those once worked the same steps out for itself, twenty at a
+    # time beside a big assembly, and none of them ever finished.
+    one_plan, one_picture = asyncio.Lock(), asyncio.Lock()
+    step_pictures = {}
+    PICTURES_KEPT = 400
 
     async def plan_of(request):
         """(run id, title, steps): how this goes together, read off its build at the values
@@ -3029,9 +3035,13 @@ def _routes(conn, lock, server, token, pid, lent=None):
             return run["id"], names.get(part["name"], part["name"]), run["glb"], names, hardware, again
 
         run_id, title, glb, names, hardware, again = await query(prepare)
-        kept = plans.get(run_id)
-        if kept and kept[0] == names:
-            return run_id, title, kept[1]
+        async with one_plan:
+            kept = plans.get(run_id)
+            if not kept or kept[0] != names:
+                await make_plan(run_id, title, glb, names, hardware, again)
+            return run_id, title, plans[run_id][1]
+
+    async def make_plan(run_id, title, glb, names, hardware, again):
         from . import instructions, raster  # trimesh and the page fonts, only when asked
 
         def work():
@@ -3048,7 +3058,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
         plans[run_id] = (names, steps)
         for old in list(plans)[:-FILLS_KEPT]:
             plans.pop(old, None)
-        return run_id, title, steps
+        for old in [key for key in step_pictures if key[0] == run_id or key[0] not in plans]:
+            step_pictures.pop(old, None)  # another name on a part is another plan, with other pictures
 
     async def part_steps(request):
         """The assembly steps for the page to show, each with where its pictures are."""
@@ -3078,10 +3089,18 @@ def _routes(conn, lock, server, token, pid, lent=None):
         # Twice what the page shows it at. Several share the page, so they are drawn smaller.
         width, height = ((1200, 900) if len(step["pictures"]) == 1 else (720, 600)) if big else (240, 180)
         dark = request.query_params.get("theme") == "dark"
-        try:
-            body = await anyio.to_thread.run_sync(lambda: raster.encode_png(instructions.picture(step, params["picture"], width, height, dark)))
-        except raster.Unrenderable as exc:
-            raise _Refused(409, str(exc)) from None
+        key = params["run_id"], params["step"], params["picture"], dark
+        async with one_picture:  # the page asks for the next ones ahead, and may ask for one twice
+            body = step_pictures.get(key)
+            if body is None:
+                try:
+                    body = await anyio.to_thread.run_sync(lambda: raster.encode_png(instructions.picture(step, params["picture"], width, height, dark)))
+                except raster.Unrenderable as exc:
+                    raise _Refused(409, str(exc)) from None
+                if plans.get(params["run_id"], (None, None))[1] is steps:  # not for a plan that was made again meanwhile
+                    step_pictures[key] = body
+                for old in list(step_pictures)[:-PICTURES_KEPT]:
+                    step_pictures.pop(old)
         return Response(body, media_type="image/png", headers={"Cache-Control": "private, max-age=86400"})
 
     async def part_instructions(request):
