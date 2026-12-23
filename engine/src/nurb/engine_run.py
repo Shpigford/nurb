@@ -271,6 +271,10 @@ def _build_in_process(
         hardware = bill(placed, bed)
         if hardware:
             stats["hardware"] = hardware
+        # Whether the page offers Assemble: the same answer the steps would come to, known with the shape.
+        # Pieces are what prints apart: a chain that prints joined is one, however many links move.
+        scene = getattr(shape, "_nurb_scene", None)
+        stats["assembles"] = bool(hardware or stats.get("joint") or (scene and len(set(scene.places)) > 1))
         if snaps:
             stats["snaps"] = snap_fits.rows(shape, ctx.material)
         if bending:
@@ -1094,7 +1098,7 @@ def _print_in_process(
     import tempfile
 
     from . import slicing
-    from .color import bodies, slot, slots
+    from .color import bodies, placed_bodies, slot, slots
     from .printsettings import carried
 
     root = _root_for(scratch_root, database_path, project_id)
@@ -1106,6 +1110,12 @@ def _print_in_process(
         split = getattr(shape, "_nurb_pieces", None)
         modeled = [(i.solid, checks.card_or_default(i.path)) for i in scene.instances] if scene else [(s, ctx) for s in split or [shape]]
         seen, rows = {}, []
+        # Which of the pieces with its name each one is, counted the way the assembly steps count them.
+        makes, made = {}, {}
+        for place, name, leaf in builder.printed_parts(shape) if scene else ():
+            made[place] = makes.setdefault((name, *builder.made_like(leaf, placed_bodies(leaf) or [(None, leaf)])), len(makes))
+        # Pieces of one part are only numbered when there are steps that call them that. A set of bins never joins.
+        joined = split and (getattr(shape, "_nurb_joint", None) or builder.placed_hardware(shape))
         for i, ((solid, its), flat) in enumerate(zip(modeled, builder.print_set(shape, ctx.bed)), 1):
             progress.say("laying", pathlib.Path(scene.instances[i - 1].path).stem if scene else None, i, len(modeled))
             name = part_name if scene is None else flat.label
@@ -1125,7 +1135,13 @@ def _print_in_process(
                     "too_big": any(a > b + 1e-6 for a, b in zip(size, ctx.bed)),
                     "grams": round(_rough_grams(flat, its.material or ctx.material, float(checks.nozzle(root))), 1),
                 }
-            rows.append((flat, seen[alike]))
+            if split:
+                called = {"piece": f"Piece {i}" if joined else None}
+            elif scene:
+                called = {"make": made.get(scene.places[i - 1], len(makes) + i)}
+            else:
+                called = {"make": 0}
+            rows.append((flat, {**seen[alike], **called}))
         _prints.clear()
         _prints[key] = (rows, replace(ctx, up=orient.Z_UP), _beside(shape))
     rows, ctx, beside = _prints[key]

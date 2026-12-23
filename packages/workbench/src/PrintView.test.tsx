@@ -15,17 +15,12 @@ vi.mock("@nurb/ui", async (original) => ({
 }))
 
 const piece = (over: Partial<PrintPiece> = {}): PrintPiece => ({
-  id: "p-lid", name: "lid", up: [0, 0, 1], fixed: null, size: [40, 30, 3], supports: null, too_big: false, grams: 6.4, ...over,
+  id: "p-lid", name: "lid", label: "Lid", up: [0, 0, 1], fixed: null, size: [40, 30, 3], supports: null, too_big: false, grams: 6.4, ...over,
 })
 const laid = (over: Partial<PrintBed> = {}): PrintBed => ({
   bed: [256, 256], arranger: "BambuStudio", pieces: [piece()], beside: [], colors: 1, price: null,
   plates: [{ pieces: [0], colors: [null], glb_url: "/whole.glb" }], ...over,
 })
-const STEPS = [
-  { heading: "Parts", text: "Print these first.", pictures: [{ url: "/s/0/0.png", label: "1 x Lid" }], hardware: [] },
-  { heading: "1", text: "Start with the Body.", pictures: [{ url: "/s/1/0.png", label: "" }], hardware: [] },
-  { heading: "2", text: "Fasten it with 4 screws.", pictures: [{ url: "/s/2/0.png", label: "" }], hardware: [{ url: "/s/2/1.png", count: 4, name: "M3 x 8 mm screw" }] },
-]
 
 let bed: PrintBed
 let sides: unknown[]
@@ -52,7 +47,6 @@ beforeEach(() => {
       sides.push([url, body])
       return reply({ side: null })
     }
-    if (url.endsWith("/steps")) return reply({ title: "Box", steps: STEPS })
     return new Response("{}", { status: 404 })
   })
 })
@@ -61,13 +55,12 @@ afterEach(() => vi.unstubAllGlobals())
 const save = vi.fn(async () => {})
 const openIn = vi.fn(async () => {})
 const onExport = vi.fn(async () => {})
-const onInstructions = vi.fn(async () => {})
 const part = { id: "p-lid", name: "lid", title: null, params: [], overrides: {}, revision: 1, build: { id: "r1", status: "ok", glb_url: "/lid.glb" } } as unknown as Part
 const show = (over: Partial<ComponentProps<typeof PrintView>> = {}) =>
   render(
     <PrintView part={part} named={(name) => name[0].toUpperCase() + name.slice(1)} values={{}} building={false} printer={{ key: "p1s", name: "Bambu Lab P1S" }}
-      slice={null} sliceStatus={null} hardware={[]} savedHardware={null} assembled={false} save={save}
-      slicer={null} onExport={onExport} onInstructions={onInstructions} onDesign={() => {}} {...over} />
+      slice={null} sliceStatus={null} hardware={[]} savedHardware={null} save={save}
+      slicer={null} onExport={onExport} onDesign={() => {}} {...over} />
   )
 const bambu = { slicer: { name: "Bambu Studio", app: "BambuStudio" }, onOpenInSlicer: openIn }
 
@@ -107,8 +100,8 @@ describe("Print", () => {
     expect(screen.getByText("Slicing…")).toBeInTheDocument()
     rerender(
       <PrintView part={part} named={(n) => n} values={{}} building={false} printer={{ key: "p1s", name: "P1S" }} slice={null}
-        sliceStatus={{ state: "succeeded", grams: 7, seconds: 1800, slicer: "BambuStudio" }} hardware={[]} savedHardware={null} assembled={false}
-        save={save} slicer={null} onExport={onExport} onInstructions={onInstructions} onDesign={() => {}} />
+        sliceStatus={{ state: "succeeded", grams: 7, seconds: 1800, slicer: "BambuStudio" }} hardware={[]} savedHardware={null}
+        save={save} slicer={null} onExport={onExport} onDesign={() => {}} />
     )
     expect(screen.getByText("7 g")).toBeInTheDocument()
     expect(screen.getByText("30 min")).toBeInTheDocument()
@@ -182,40 +175,32 @@ describe("Print", () => {
     expect(asked.map((a) => a.by_color)).toEqual([false, true])
   })
 
-  it("lists what else it takes, and walks through the steps", async () => {
+  it("lists what else it takes, and leaves the steps to Assemble", async () => {
     bed = laid({ beside: [{ name: "AA battery", count: 8 }, { name: "Glue", count: 0 }] })
-    show({ assembled: true, hardware: [{ kind: "screw", size: "M3", length: 8, name: "M3 × 8 mm screw", count: 4 }] })
+    show({ hardware: [{ kind: "screw", size: "M3", length: 8, name: "M3 × 8 mm screw", count: 4 }] })
     expect((await screen.findByText("AA battery")).parentElement).toHaveTextContent("AA battery×8")
     expect(screen.getByText("Glue").parentElement).toHaveTextContent(/^Glue$/)
     expect(screen.getByText("M3 × 8 mm screw")).toBeInTheDocument()
-    await userEvent.click(await screen.findByRole("button", { name: /Put it together\s*2 steps/ }))
-    expect(screen.getByText("Print these first.")).toBeInTheDocument()
-    expect(screen.getByText("Parts")).toBeInTheDocument()
-    await userEvent.keyboard("{ArrowRight}{ArrowRight}")
-    expect(screen.getByText("2. Fasten it with 4 screws.")).toBeInTheDocument()
-    expect(screen.getByText("Step 2 of 2")).toBeInTheDocument()
-    // A click on the page takes the focus off the buttons, and the arrows still work.
-    ;(document.activeElement as HTMLElement).blur()
-    await userEvent.keyboard("{ArrowLeft}")
-    expect(screen.getByText("Step 1 of 2")).toBeInTheDocument()
-    // In a box they move the caret.
-    screen.getByRole("textbox", { name: /Copies|Sets/ }).focus()
-    await userEvent.keyboard("{ArrowRight}")
-    expect(screen.getByText("Step 1 of 2")).toBeInTheDocument()
-    ;(document.activeElement as HTMLElement).blur()
-    await userEvent.keyboard("{ArrowRight}")
-    expect(screen.getByRole("list", { name: "For this step" })).toHaveTextContent("4 × M3 x 8 mm screw")
-    await userEvent.click(screen.getByRole("button", { name: "Download PDF" }))
-    expect(onInstructions).toHaveBeenCalled()
-    await userEvent.click(screen.getByRole("button", { name: "Done" }))
-    expect(screen.getByTestId("viewer")).toBeInTheDocument()
+    expect(screen.queryByText(/together|steps/i)).toBeNull()
+  })
+
+  it("lists two that measure the same by the names the steps have, and pieces that never join by size", async () => {
+    bed = laid({ pieces: [piece({ label: "Shelf A" }), piece({ label: "Shelf B" }), piece({ label: "Shelf B" })] })
+    const { unmount } = show({ part: { ...part, name: "rack" } })
+    await screen.findByText("Shelf A")
+    expect(screen.getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Shelf A×1", "Shelf B×2"])
+    unmount()
+    bed = laid({ pieces: [piece({ label: null }), piece({ label: null }), piece({ label: null, size: [20, 20, 3] })] })
+    show()
+    await screen.findByText("Piece 1")
+    expect(screen.getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Piece 1×2", "Piece 2×1"])
   })
 })
 
 describe("the words", () => {
   const named = (name: string) => name[0].toUpperCase() + name.slice(1)
   it("says who turns supports on", () => {
-    const [clean, on, off] = [piece(), piece({ name: "arm", supports: "on" as const }), piece({ name: "arm", supports: "off" as const })]
+    const [clean, on, off] = [piece(), piece({ name: "arm", label: "Arm", supports: "on" as const }), piece({ name: "arm", label: "Arm", supports: "off" as const })]
     expect(supportNote([clean], true, named).text).toBe("No supports needed")
     expect(supportNote([on], true, named).text).toBe("Needs supports. The print file turns them on.")
     // A file with no settings in it turns nothing on.

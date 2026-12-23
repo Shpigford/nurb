@@ -15,8 +15,9 @@ import re
 
 import numpy as np
 
-from . import raster
+from . import progress, raster
 from .document import page
+from .lettered import letter
 
 # Hardware that goes through parts to hold them, so it waits for the last one it passes through.
 JOINS = ("screw", "pin")
@@ -169,25 +170,7 @@ def _called(leaves, named, title):
     for n, leaf in enumerate(leaves, 1):
         name = leaf["name"]
         leaf["label"] = f"Piece {n}" if "cell" in leaf else title if name is None else named(name) if name else "Piece"
-    _lettered(leaves, lambda a, b: (a["name"], a.get("made")) == (b["name"], b.get("made")))
-
-
-def _lettered(every, alike):
-    """Adds "A", "B" to the labels of what shares one and is not `alike`."""
-    labels = {}
-    for one in every:
-        labels.setdefault(one["label"], []).append(one)
-    for label, same in labels.items():
-        makes = []
-        for one in same:
-            make = next((make for make in makes if alike(make[0], one)), None)
-            if make:
-                make.append(one)
-            else:
-                makes.append([one])
-        for n, make in enumerate(makes if len(makes) > 1 else ()):
-            for one in make:
-                one["label"] = f"{label} {chr(65 + n) if n < 26 else n + 1}"
+    letter(leaves, lambda a, b: (a["name"], a.get("made")) == (b["name"], b.get("made")))
 
 
 def _same_build(a, b):
@@ -211,7 +194,7 @@ def _blocks(leaves, things, named):
         block["leaves"][place] = leaf
         if "within" in leaf and len(block["leaves"]) > 1:
             block["label"] = named(leaf["within"]) if leaf["within"] else "Set"
-    _lettered([block for block in blocks.values() if len(block["leaves"]) > 1], _same_build)
+    letter([block for block in blocks.values() if len(block["leaves"]) > 1], _same_build)
     for n, thing in enumerate(things):
         if thing["name"] not in ("", "an obstacle"):  # what obstacle() calls one nobody named
             blocks[f"thing{n}"] = {"leaves": {f"thing{n}": thing}, "label": thing["name"], "thing": True}
@@ -250,12 +233,13 @@ def _in_the_way(blocks, axes):
     scale = GRID / max(float(np.linalg.norm(high - low)), 1e-6)
     middle = (low + high) / 2
     out = []
-    for axis in axes:
+    for n, axis in enumerate(axes):
         side = np.cross(axis, (1, 0, 0) if abs(axis[0]) < 0.9 else (0, 1, 0))
         side = side / np.linalg.norm(side)
         over = np.cross(axis, side)
         tops, bottoms = {}, {}
-        for i in ids:
+        for k, i in enumerate(ids, 1):
+            progress.say("ordering", None, n * len(ids) + k, len(axes) * len(ids))
             meshes = [m for _, m in blocks[i]["meshes"]]
             verts = np.concatenate([m.vertices for m in meshes]) - middle
             faces = np.concatenate([m.faces + at for m, at in zip(meshes, np.cumsum([0] + [len(m.vertices) for m in meshes]))])
@@ -576,7 +560,11 @@ def assembly_plan(glb_bytes, title, named, hardware=()):
     first, a page per step with what is added drawn off the side it comes from and then
     its screws going in, a page for what hangs it up, and the finished thing. `named`
     turns a part's name into what the page calls it, and `hardware` is the build's
-    counted screws and inserts."""
+    counted screws and inserts.
+
+    Each step also has `uses`, the names of what goes on in it, and the first has `needs`:
+    {"pieces", "things"}, each [{name, count}], every one of which some `uses` can name. A
+    count of 0 is "some"."""
     leaves, things = _leaves(glb_bytes)
     if not leaves:
         raise ValueError("there is nothing here to put together")
@@ -584,6 +572,7 @@ def assembly_plan(glb_bytes, title, named, hardware=()):
     blocks = _blocks(leaves, things, named)
     wall = _place(blocks)
     shown = {b["label"]: b["meshes"] for i, b in blocks.items() if b["thing"] and i not in wall}
+    beside = [b["label"] for i, b in blocks.items() if b["thing"] and i not in wall]
     cut = any("cell" in leaf for leaf in leaves.values())
     items = hardware_pieces(glb_bytes)
     for item in items:
@@ -615,10 +604,12 @@ def assembly_plan(glb_bytes, title, named, hardware=()):
     said += [f"If {_the(label)} is too big for your printer, it prints in pieces: open it by itself for the steps that join them." for label, same in parts.items() if same[0].get("split")]
     plan = [(
         "Parts", " ".join(said),
-        [(_scene(same[0]["meshes"]), CORNERS[0], label if cut else f"{len(same)} x {label}") for label, same in parts.items()], (),
+        [(_scene(same[0]["meshes"]), CORNERS[0], label if cut else f"{len(same)} x {label}") for label, same in parts.items()], (), (),
     )]
     joints = {leaf.get("joint") for leaf in leaves.values()} - {None}
     bring = ["1.75 mm filament"] * ("pins" in joints) + ["glue"] * bool(joints)
+    needs = {"pieces": [{"name": label, "count": len(same)} for label, same in parts.items()],
+             "things": [{"name": _spoken(label), "count": beside.count(label)} for label in shown] + [{"name": _spoken(name), "count": 0} for name in bring]}
     plan = _with_hardware(plan[0], hardware, items, inside, shown, bring)
     plan += _readied(leaves, inside)
     fitted = {place: leaf["meshes"] + [item["mesh"] for item in inside.get(place, ())] for place, leaf in leaves.items()}
@@ -648,8 +639,8 @@ def assembly_plan(glb_bytes, title, named, hardware=()):
             pages, _ = _built({p: {"leaves": {p: leaf}, "label": leaf["label"], "thing": False, "meshes": leaf["meshes"]} for p, leaf in block["leaves"].items()},
                               mine, leaves, fitted, cut)
             first = f"Build {_the(block['label'])} first." if same == 1 else f"Build {same} x {block['label']} first, all the same way."
-            plan += [(heading, f"{first} {text}" if n == 0 else text, pictures, boxed if same == 1 else [(p, c * same, t) for p, c, t in boxed])
-                     for n, (heading, text, pictures, boxed) in enumerate(pages)]
+            plan += [(heading, f"{first} {text}" if n == 0 else text, pictures, boxed if same == 1 else [(p, c * same, t) for p, c, t in boxed], uses)
+                     for n, (heading, text, pictures, boxed, uses) in enumerate(pages)]
         for place in block["leaves"]:
             fitted[place] = fitted[place] + [item["mesh"] for item in mine if item["piece"] == place]
     if len(blocks) > 1 or joins:
@@ -662,14 +653,26 @@ def assembly_plan(glb_bytes, title, named, hardware=()):
         if mine:
             one = len(mine) == 1
             text = words.format(what=_many(mine), whole=title, lip=f"{mine[0].get('lip', 2) + 0.5:g}", they="it" if one else "they", them="it" if one else "them")
-            plan.append((None, text, _labelled(_hardware_views(standing, mine, leaves, _size(standing))), _boxed(mine)))
+            plan.append((None, text, _labelled(_hardware_views(standing, mine, leaves, _size(standing))), _boxed(mine), _names(mine)))
             standing = standing + [item["mesh"] for item in mine]
-    plan.append(("Done", f"That is the whole {title}.", [(_scene(standing), _corners(blocks)[0], "")], ()))
+    plan.append(("Done", f"That is the whole {title}.", [(_scene(standing), _corners(blocks)[0], "")], (), ()))
 
     # A crowded page is one nobody can tell the parts on.
-    plan = [(heading, text, pictures[at:at + 12], boxed) for heading, text, pictures, boxed in plan for at in range(0, len(pictures), 12)]
+    plan = [(heading, text, pictures[at:at + 12], boxed, uses) for heading, text, pictures, boxed, uses in plan for at in range(0, len(pictures), 12)]
     numbers = itertools.count(1)
-    return [{"heading": heading or str(next(numbers)), "text": text, "pictures": pictures, "hardware": boxed} for heading, text, pictures, boxed in plan]
+    plan = [{"heading": heading or str(next(numbers)), "text": text, "pictures": pictures, "hardware": boxed, "uses": list(uses)} for heading, text, pictures, boxed, uses in plan]
+    plan[0]["needs"] = needs
+    return plan
+
+
+def _spoken(name):
+    """A thing's name as a list shows it. The Print view's `_beside` says it the same way."""
+    name = " ".join(name.replace("_", " ").split())
+    return name[:1].upper() + name[1:]
+
+
+def _names(items):
+    return list(dict.fromkeys(item["name"] for item in items))
 
 
 def _with_hardware(parts, hardware, items, inside, shown, bring):
@@ -690,7 +693,7 @@ def _with_hardware(parts, hardware, items, inside, shown, bring):
         # Nothing but words: they go on the page of parts.
         heading, first, *rest = parts
         return [(heading, " ".join([first, *text]), *rest)]
-    return [parts, ("Hardware", " ".join(text), pictures, ())]
+    return [parts, ("Hardware", " ".join(text), pictures, (), ())]
 
 
 def _readied(leaves, inside):
@@ -721,7 +724,7 @@ def _readied(leaves, inside):
                 said.append(f"Slide {_many(side)} into {one} from the side. Hold {hold} against the stop while starting the screw.")
             if not said:
                 said = [f"Fasten the board with {_many(mine)}."]
-            plan.append((None, " ".join(said), _labelled(_hardware_views(standing, mine, leaves, _size(meshes))), _boxed([item for _, item in every])))
+            plan.append((None, " ".join(said), _labelled(_hardware_views(standing, mine, leaves, _size(meshes))), _boxed([item for _, item in every]), [label, *_names(mine)]))
             standing = standing + [item["mesh"] for item in mine]
     return plan
 
@@ -774,7 +777,9 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None):
             text = " ".join(([] if alone else [text]) + said)
             pictures += _labelled(_hardware_views(standing, mine, leaves, _size(standing)))
             standing = standing + [item["mesh"] for item in mine]
-        plan.append((None, text, pictures, _boxed(mine)))
+        uses = [_spoken(leaf["name"]) if blocks[i]["thing"] else leaf["label"] for i in ids for leaf in blocks[i]["leaves"].values()]
+        glue = {"pins": ["1.75 mm filament", "Glue"], None: []}.get(step.get("joint"), ["Glue"])
+        plan.append((None, text, pictures, _boxed(mine), [*dict.fromkeys(uses), *([] if first else glue), *_names(mine)]))
     return plan, standing
 
 

@@ -2,10 +2,9 @@ import clsx from "clsx"
 import { useEffect, useRef, useState, type ReactNode, type Ref } from "react"
 import { Button, EmptyProject, ExportMenu, HardwareList, Icon, StageBuilding, StageColumn, StageWaiting, ViewerIsland, type ExportFormat, type ExportStatus, type HardwareItem, type Params } from "@nurb/ui"
 import { activity } from "./activity"
-import { absolute, exportColorPlate, exportCopies, fetchPrintBed, fetchSteps, setPrintSide, slicePrintBed, slicerName, type AssemblyStep, type Part, type PrintBed, type PrintPiece, type SliceResult } from "./api"
+import { absolute, exportColorPlate, exportCopies, fetchPrintBed, setPrintSide, slicePrintBed, slicerName, type Part, type PrintBed, type PrintPiece, type SliceResult } from "./api"
 import { printTime, spokenName } from "./cards"
 import { CopiesOptions, CopiesStepper, FillingBar, useCopies, type CopiesPrinter } from "./Copies"
-import AssemblySteps from "./AssemblySteps"
 import { progressLine, progressWords, type Progress } from "./progress"
 
 const message = (failure: unknown, fallback: string) => (failure instanceof Error ? failure.message : fallback)
@@ -46,7 +45,8 @@ function useBed(partId: string, values: Params, basis: string, byColor: boolean)
 function rowsOf(pieces: PrintPiece[]): { piece: PrintPiece; count: number }[] {
   const rows = new Map<string, { piece: PrintPiece; count: number }>()
   for (const piece of pieces) {
-    const key = [piece.name, ...piece.size, piece.grams].join()
+    // By the steps' own name, which tells apart two that only measure the same.
+    const key = piece.label ?? [piece.name, ...piece.size, piece.grams].join()
     const row = rows.get(key)
     if (row) row.count++
     else rows.set(key, { piece, count: 1 })
@@ -59,9 +59,9 @@ export function supportNote(pieces: PrintPiece[], inFile: boolean, named: (name:
   const needing = pieces.filter((p) => p.supports)
   if (!needing.length) return { text: "No supports needed", needs: false, byHand: false }
   const byHand = needing.some((p) => p.supports === "off") || !inFile
-  const names = [...new Set(needing.map((p) => p.name))]
+  const names = [...new Set(needing.map((p) => p.label ?? named(p.name)))]
   const all = needing.length === pieces.length
-  const who = all ? "Needs supports" : names.length === 1 ? `${named(names[0])} needs supports` : `${names.length} parts need supports`
+  const who = all ? "Needs supports" : names.length === 1 ? `${names[0]} needs supports` : `${names.length} parts need supports`
   return { text: byHand ? `${who}. Turn them on in your slicer.` : `${who}. The print file turns them on.`, needs: true, byHand }
 }
 
@@ -102,8 +102,8 @@ const section = "flex flex-col gap-2.5 border-b border-line-soft px-4 py-3.5"
  * stage and the panel beside it, in place of the design's.
  */
 export default function PrintView({
-  ref, part, named, values, building, progress = null, expected = [], printer, slice, sliceStatus, hardware, savedHardware, onManageHardware, assembled,
-  floorGrid, fill, notices, save, slicer, onOpenInSlicer, onExport, onInstructions, onDesign,
+  ref, part, named, values, building, progress = null, expected = [], printer, slice, sliceStatus, hardware, savedHardware, onManageHardware,
+  floorGrid, fill, notices, save, slicer, onOpenInSlicer, onExport, onDesign,
 }: {
   ref?: Ref<HTMLDivElement>
   part: Part
@@ -125,8 +125,6 @@ export default function PrintView({
   hardware: HardwareItem[]
   savedHardware: HardwareItem[] | null
   onManageHardware?: () => void
-  /** There is something to put together: pieces, screws, or a part cut for the bed. */
-  assembled: boolean
   floorGrid?: boolean
   /** Open with as many copies as the plate holds. */
   fill?: boolean
@@ -137,16 +135,12 @@ export default function PrintView({
   onOpenInSlicer?: (filename: string, blob: Blob, app: string) => Promise<void>
   /** Saves the whole part as a file, or opens it in the slicer for null. */
   onExport: (format: ExportFormat | null) => Promise<void>
-  onInstructions: () => Promise<void>
   onDesign: () => void
 }) {
   const [byColor, setByColor] = useState(false)
   const [shown, show] = useState(0)
   const [laying, setLaying] = useState(false)
   const [side, setSide] = useState<{ busy?: boolean; said?: string }>({})
-  const [steps, setSteps] = useState<AssemblyStep[] | null>(null)
-  const [noSteps, setNoSteps] = useState(false)
-  const [step, setStep] = useState<number | null>(null)
   const [sent, setSent] = useState<{ opened: boolean } | null>(null)
   const [colorPrice, setColorPrice] = useState<{ of: string; said?: SliceResult; error?: string } | null>(null)
   const free = useRef<HTMLDivElement>(null)
@@ -174,20 +168,6 @@ export default function PrintView({
     setByColor(false)
   }, [several])
 
-  // Only the count of the steps is on the panel, and it waits for nothing.
-  const stepsAt = JSON.stringify(values)
-  useEffect(() => {
-    setSteps(null)
-    setNoSteps(false)
-    if (!assembled || failed) return
-    const controller = new AbortController()
-    fetchSteps(part.id, values, controller.signal).then(
-      ({ steps }) => !controller.signal.aborted && setSteps(steps),
-      () => !controller.signal.aborted && setNoSteps(true)
-    )
-    return () => controller.abort()
-  }, [part.id, runId, stepsAt, assembled, failed])
-
   useEffect(() => {
     if (!split || !settled) return
     if (bed?.price) return setColorPrice({ of: settled, said: bed.price })
@@ -204,11 +184,12 @@ export default function PrintView({
 
   const name = spokenName(part)
   const pieces = bed?.pieces ?? []
-  const rows = rowsOf(pieces).map(({ piece, count }) => ({ name: piece.name, count }))
+  const called = (of: string, i: number) => (part.name === of ? `Piece ${i + 1}` : named(of))
+  const rows = rowsOf(pieces).map(({ piece, count }, i) => ({ name: piece.label ?? called(piece.name, i), count }))
   // What is on the bed is known from the design long before where each piece goes.
   const coming = new Map<string, number>()
   if (!pieces.length) for (const { part: of } of expected) if (of) coming.set(of, (coming.get(of) ?? 0) + 1)
-  const listed = pieces.length ? rows : [...coming].map(([name, count]) => ({ name, count }))
+  const listed = pieces.length ? rows : [...coming].map(([name, count], i) => ({ name: called(name, i), count }))
   const one = pieces.length ? pieces.length === 1 : !part.uses?.length
   const doing = progress ? progressWords(progress, named) : null
   const count = copies.count
@@ -336,10 +317,8 @@ export default function PrintView({
   }
   const escape = useRef<() => boolean>(() => false)
   escape.current = () => {
-    if (step !== null) setStep(null)
-    else if (laying) leaveLaying()
-    else return false
-    return true
+    if (laying) leaveLaying()
+    return laying
   }
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -359,8 +338,6 @@ export default function PrintView({
     if (sent) guideRef.current?.scrollIntoView?.({ block: "nearest" })
   }, [sent])
   const beside = bed?.beside ?? []
-  const pages = steps?.filter((s) => /^\d+$/.test(s.heading)).length ?? 0
-  const togetherRow = assembled && !noSteps && !failed
 
   return (
     <>
@@ -370,7 +347,7 @@ export default function PrintView({
           if (typeof ref === "function") ref(el)
           else if (ref) ref.current = el
         }} data-testid="print-stage" className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-          {glbUrl && step === null ? (
+          {glbUrl ? (
             // The whole window, under the header and the panels, the same as the design.
             <div className="fixed inset-0 z-0">
               <ViewerIsland
@@ -387,7 +364,7 @@ export default function PrintView({
                 className={clsx("transition-opacity duration-300", (building || side.busy || (several ? copies.asking : busy)) && "opacity-45")}
               />
             </div>
-          ) : step === null && !failed && busy && !several ? (
+          ) : !failed && busy && !several ? (
             <StageWaiting
               title="Getting the plates ready"
               doing={doing ?? "Laying it on the bed"}
@@ -395,7 +372,7 @@ export default function PrintView({
               total={progress?.total}
               longer="The first time takes the longest. You can go somewhere else and come back, it carries on."
             />
-          ) : step === null ? (
+          ) : (
             <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4">
               <EmptyProject
                 title={failed ? "The last change did not build" : several && !printer ? "No printer yet" : (several ? copies.busy : busy) ? "Laying it on the bed" : "Nothing on the bed"}
@@ -403,37 +380,31 @@ export default function PrintView({
               />
               {error && !several && !failed ? <Button size="md" onClick={refresh}>Try again</Button> : null}
             </div>
-          ) : null}
-          {step !== null && steps ? (
-            <AssemblySteps steps={steps} at={step} onStep={setStep} onClose={() => setStep(null)} onDownload={onInstructions} />
-          ) : (
-            <>
-              <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-col items-center gap-2 *:pointer-events-auto">
-                {notices}
-                <StageBuilding open={!!glbUrl && (building || (busy && !several))} label={(progress && progressLine(progress, named)) ?? (building ? undefined : "Laying it on the bed")} />
-                <PlateTabs plates={plates} shown={at} onShow={several ? copies.show : show} />
+          )}
+          <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-col items-center gap-2 *:pointer-events-auto">
+            {notices}
+            <StageBuilding open={!!glbUrl && (building || (busy && !several))} label={(progress && progressLine(progress, named)) ?? (building ? undefined : "Laying it on the bed")} />
+            <PlateTabs plates={plates} shown={at} onShow={several ? copies.show : show} />
+          </div>
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex flex-col items-center gap-2 pl-28">
+            {laying ? (
+              <div role="group" aria-label="Change side" className="panel pointer-events-auto flex min-h-14 max-w-full items-center gap-3 rounded-[8px] py-2 pr-[11px] pl-4">
+                <span role="status" className="text-label min-w-0 font-semibold text-ink">
+                  {side.busy ? "Turning it over…" : side.said ?? (one ? pieces[0]?.fixed : null) ?? "Click the flat side that goes on the bed"}
+                </span>
+                {laid ? <Button size="sm" className="h-8 text-ink" disabled={side.busy} title="Put it back the way it was designed" onClick={asDesigned}>As designed</Button> : null}
+                <Button ref={doneRef} variant="ink" className="h-8 shrink-0 px-3.5" title="Keep it like this (Esc)" onClick={leaveLaying}>Done</Button>
               </div>
-              <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex flex-col items-center gap-2 pl-28">
-                {laying ? (
-                  <div role="group" aria-label="Change side" className="panel pointer-events-auto flex min-h-14 max-w-full items-center gap-3 rounded-[8px] py-2 pr-[11px] pl-4">
-                    <span role="status" className="text-label min-w-0 font-semibold text-ink">
-                      {side.busy ? "Turning it over…" : side.said ?? (one ? pieces[0]?.fixed : null) ?? "Click the flat side that goes on the bed"}
-                    </span>
-                    {laid ? <Button size="sm" className="h-8 text-ink" disabled={side.busy} title="Put it back the way it was designed" onClick={asDesigned}>As designed</Button> : null}
-                    <Button ref={doneRef} variant="ink" className="h-8 shrink-0 px-3.5" title="Keep it like this (Esc)" onClick={leaveLaying}>Done</Button>
-                  </div>
-                ) : several ? <FillingBar copies={copies} /> : null}
-                {bedSize && glbUrl ? (
-                  <div className="text-caption flex flex-wrap items-center justify-center gap-x-6 gap-y-1 pb-1 text-on-stage-muted">
-                    <span>{printer ? printer.name : "No printer chosen"} · {bedSize[0]} × {bedSize[1]} mm bed</span>
-                    {several && copies.laid?.kept_clear.length ? (
-                      <span className="flex items-center gap-2"><span aria-hidden className="size-3 bg-panel-edge" /> Kept clear for the printer</span>
-                    ) : null}
-                  </div>
+            ) : several ? <FillingBar copies={copies} /> : null}
+            {bedSize && glbUrl ? (
+              <div className="text-caption flex flex-wrap items-center justify-center gap-x-6 gap-y-1 pb-1 text-on-stage-muted">
+                <span>{printer ? printer.name : "No printer chosen"} · {bedSize[0]} × {bedSize[1]} mm bed</span>
+                {several && copies.laid?.kept_clear.length ? (
+                  <span className="flex items-center gap-2"><span aria-hidden className="size-3 bg-panel-edge" /> Kept clear for the printer</span>
                 ) : null}
               </div>
-            </>
-          )}
+            ) : null}
+          </div>
         </div>
       </StageColumn>
 
@@ -451,7 +422,7 @@ export default function PrintView({
               <ul className="flex flex-col gap-1.5">
                 {listed.map(({ name: of, count: n }, i) => (
                   <li key={i} className="flex items-baseline gap-2">
-                    <span className="text-label min-w-0 flex-1 truncate font-normal text-ink-soft" title={named(of)}>{part.name === of ? `Piece ${i + 1}` : named(of)}</span>
+                    <span className="text-label min-w-0 flex-1 truncate font-normal text-ink-soft" title={of}>{of}</span>
                     <span className="text-label shrink-0 text-ink">×{n * count}</span>
                   </li>
                 ))}
@@ -477,10 +448,7 @@ export default function PrintView({
                   <button
                     type="button"
                     title="Choose which flat side goes on the bed"
-                    onClick={() => {
-                      setStep(null)
-                      setLaying(true)
-                    }}
+                    onClick={() => setLaying(true)}
                     className="text-label shrink-0 rounded-[3px] text-accent-ink hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                   >
                     Change side
@@ -532,26 +500,9 @@ export default function PrintView({
               {hardware.length ? <HardwareList plain items={count > 1 ? hardware.map((item) => ({ ...item, count: item.count * count })) : hardware} saved={savedHardware} onManage={onManageHardware} /> : null}
             </div>
           ) : null}
-
-          {togetherRow ? (
-            <button
-              type="button"
-              disabled={!steps}
-              aria-expanded={step !== null}
-              onClick={() => {
-                leaveLaying()
-                setStep(step === null ? 0 : null)
-              }}
-              className="chrome flex h-11 w-full items-center gap-2 px-4 text-left transition-colors hover:bg-raised focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent disabled:hover:bg-transparent"
-            >
-              <span className={`${heading} shrink-0 whitespace-nowrap`}>Put it together</span>
-              <span className="text-label ml-auto truncate font-normal text-muted">{!steps ? "Preparing steps…" : `${pages} ${pages === 1 ? "step" : "steps"}`}</span>
-              <Icon name="chevron-right" className="text-muted" />
-            </button>
-          ) : null}
         </div>
 
-        <div className={clsx("flex shrink-0 flex-col gap-2 p-3", togetherRow && "border-t border-line-soft")}>
+        <div className="flex shrink-0 flex-col gap-2 p-3">
           {failed ? (
             <Button variant="accent" size="md" onClick={onDesign}>Fix it in Design</Button>
           ) : several || split ? (

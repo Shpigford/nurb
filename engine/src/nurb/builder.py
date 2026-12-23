@@ -352,6 +352,24 @@ def _leaves(solid, piece, name, at=None):
         yield from _leaves(inner, f"{piece}.{i}", _part_name(inner, parts), at)
 
 
+def printed_parts(shape):
+    """(piece, name, solid) for every printed part an assembly places, in the order everything
+    that lists them counts them."""
+    scene = shape._nurb_scene
+    parts = {pathlib.Path(path).stem for path in scene.uses}
+    for i, solid in enumerate([h.solid for h in scene.hinges] + scene.statics):
+        yield from _leaves(solid, str(i), _part_name(solid, parts))
+
+
+def made_like(leaf, bodies):
+    """The same for two placed parts only when they print the same: two calls of one part that
+    came out different are two things to print. A hole that only moved shifts the center by microns."""
+    from . import checks
+
+    volume, center = checks.kept(leaf, "middle", lambda: (leaf.volume, tuple(leaf.moved(leaf.location.inverse()).center())))
+    return [round(volume, 1), *(round(v, 3) + 0.0 for v in center), *(str(color) for color, _ in bodies)]
+
+
 def _put(solid, at):
     """`solid` moved by `at`, still carrying what its build recorded on it."""
     out = copy.copy(solid)
@@ -720,7 +738,6 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
         return out.export(file_type="glb"), None
     from build123d import Pos
 
-    from . import checks
     from .color import placed_bodies
     from .snaps import placed_snaps
 
@@ -736,10 +753,7 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
             # The assembly a nested part belongs to, so instructions can build it on its own first.
             whole = {"within": piece} if place != str(i) else {}
             bodies = placed_bodies(leaf) or [(None, leaf)]
-            # Two calls of one part that came out different are two things to print. A hole
-            # that only moved shifts the center by microns.
-            volume, center = checks.kept(leaf, "middle", lambda leaf=leaf: (leaf.volume, tuple(leaf.moved(leaf.location.inverse()).center())))
-            made = [round(volume, 1), *(round(v, 3) + 0.0 for v in center), *(str(color) for color, _ in bodies)]
+            made = made_like(leaf, bodies)
             stood = [[round(v, 5) for v in (leaf.location * Pos(*axis)).position - leaf.location.position] for axis in ((0, 0, 1), (1, 0, 0), (0, 1, 0))]
             for color, body in bodies:
                 key = f"{node_name(color, i)}@{piece}@{i}"

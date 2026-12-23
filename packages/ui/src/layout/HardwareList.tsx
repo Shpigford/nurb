@@ -28,17 +28,23 @@ export interface HardwareListProps {
   onManage?: () => void
   /** Part of a longer list: no rules between the rows, and no dot to match a piece on the stage. */
   plain?: boolean
+  /** The names of what is being used right now, which stand out. */
+  using?: string[]
 }
 
+/** A row of a plain list, and the same row while its thing is being used. */
+export const plainRow = (used: boolean) =>
+  used ? "mx-2.5 flex items-start gap-2 rounded-[4px] bg-raised px-1.5 py-[3px] font-semibold text-ink" : "flex items-start gap-2 px-4 py-[3px] text-ink-soft"
+
 // What to buy for this part: one row per distinct piece of hardware, with how many.
-export default function HardwareList({ items, saved, onManage, plain }: HardwareListProps) {
+export default function HardwareList({ items, saved, onManage, plain, using }: HardwareListProps) {
   return (
     <div className="flex flex-col">
       <ul className="flex flex-col">
         {items.map((item) => {
           const missing = !!saved?.length && !onHand(item, saved)
           return (
-            <li key={item.name} className={plain ? "flex items-start gap-2 px-4 py-[3px]" : "flex items-start gap-2 border-t border-line-soft px-4 py-2"}>
+            <li key={item.name} aria-current={using?.includes(item.name) ? "step" : undefined} className={plain ? plainRow(!!using?.includes(item.name)) : "flex items-start gap-2 border-t border-line-soft px-4 py-2 text-ink-soft"}>
               {plain ? null : <span className="flex w-4 shrink-0 pt-[5px]" aria-hidden>
                 <span
                   className="size-2 rounded-full"
@@ -46,11 +52,11 @@ export default function HardwareList({ items, saved, onManage, plain }: Hardware
                 />
               </span>}
               <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span className="text-[13px] leading-[18px] text-ink-soft">{item.name}</span>
-                {item.note ? <span className="text-[12px] leading-4 text-muted">{item.note}</span> : null}
+                <span className="text-[13px] leading-[18px]">{item.name}</span>
+                {item.note ? <span className="text-[12px] leading-4 font-normal text-muted">{item.note}</span> : null}
                 {missing ? <span className="text-caption text-warn">Not in your hardware</span> : null}
               </span>
-              <span className={plain ? "text-label shrink-0 text-ink" : "w-8 shrink-0 text-right font-mono text-[11px] leading-[18px] text-ink"}>×{item.count}</span>
+              <span className={plain ? `text-label shrink-0 text-ink ${using?.includes(item.name) ? "font-semibold" : ""}` : "w-8 shrink-0 text-right font-mono text-[11px] leading-[18px] text-ink"}>×{item.count}</span>
             </li>
           )
         })}

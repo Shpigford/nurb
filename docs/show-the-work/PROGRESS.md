@@ -555,6 +555,18 @@ Real turns in the app, on scratch data, none of them told to point at anything:
 - The gap between copies is a number box. It was the last slider about printing.
 - What a part is shown with is listed by its label, and by its size when nobody named it. The guide now tells the agent to name it.
 
+#### Follow-up: Assemble, a third view
+The steps opened from a row at the bottom of the Print card. The user asked for a third button, because people design a part, print it, and then put it together.
+- The switch reads Design, Print, Assemble. The third is there only when the build says there is something to put together (`stats.assembles`), which comes with the shape. The rule is the one the steps go by: several pieces, a joint, or hardware. So one piece on a desk no longer offers steps that would be refused.
+- Assemble opens on the steps, with no title bar and no close button. The card beside them lists the pieces and what else is needed, and marks what the step on screen uses.
+- It opens on the step the person left, also after a restart. The place is kept with that step's words, so a changed design starts from the beginning.
+- Print lists pieces by the names the steps use. Print used to group by size and weight, which joined prints that differ, such as cord markers with other text on them.
+- The steps say how far the search for the order is, as a count of pieces looked at.
+- The switch sizes each segment to its word (`fit` on `SegmentedControl`), after the user found it too wide: 188 px, where three equal segments took 249.
+- Going quickly through the steps calls off the pictures in between. One behind eight unwanted ones came after 27 s and now comes after 3. After the engine restarts, the steps are worked out again without a word, and a message shows only when that fails too.
+- In the app, on a scratch library: [Design](screenshots/assemble-view-design.jpg), [Print](screenshots/assemble-view-print.jpg), [Assemble](screenshots/assemble-view-assemble.jpg), [dark](screenshots/assemble-view-assemble-dark.jpg).
+- Paper, nurb product design, page "87 · Assemble: a third view". Reference: [Julienne](https://mobbin.com/screens/98649fbb-7de2-4bbf-b9a5-72e9bed2629d) for one step large with what it takes listed on the right.
+
 #### Known gaps
 - The slicer's window was never looked at. One press of the button in the app saved the file and launched the real Bambu Studio, which was then closed. After the last fixes the button is covered by component tests only.
 - The button names in "How to print" were not checked against the slicers' own screens.
