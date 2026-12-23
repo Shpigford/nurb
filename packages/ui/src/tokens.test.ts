@@ -18,8 +18,11 @@ const contrast = (a: string, b: string) => {
 }
 
 describe.each(Object.entries(themes))("%s", (_, color) => {
-  it.each(["accent", "accent-hover"])("words on %s can be read", (ground) => {
-    expect(contrast(color["on-accent"], color[ground])).toBeGreaterThanOrEqual(4.5)
+  // White on this orange is 3.2:1. The maintainer chose it over near-black at 5.5:1, so 4.5:1 is not asked for here.
+  it("words on the accent are white, and read better hovered than at rest", () => {
+    expect(color.accent).toBe("#ff5230")
+    expect(color["on-accent"]).toBe("#ffffff")
+    expect(contrast(color["on-accent"], color["accent-hover"])).toBeGreaterThan(contrast(color["on-accent"], color.accent))
   })
   it.each(["ground", "raised", "stage", "line-soft", "accent-wash", "pass-wash", "warn-wash", "fail-wash"])("muted words on %s can be read", (ground) => {
     expect(contrast(color.muted, color[ground])).toBeGreaterThanOrEqual(4.5)

@@ -58,8 +58,10 @@
 
   /* Accent and semantics */
   --color-accent: #ff5230;
-  /* Words and icons on the accent, in both themes. White on it is only 3.2:1. */
-  --color-on-accent: #121821;
+  /* Words and icons on the accent, in both themes. White is 3.2:1 on it, under the usual 4.5:1.
+     The maintainer compared it with near-black and chose white, so do not change it for contrast alone. */
+  --color-on-accent: #ffffff;
+  /* Hovered and pressed, in both themes: darker, so the words read better than at rest. */
   --color-accent-hover: #f0421f;
   --color-accent-ink: #d6380e;
   --color-accent-wash: #ffede8;
@@ -130,7 +132,6 @@
   --color-ink-soft: #c2cad5;
   --color-ink: #edf1f6;
 
-  --color-accent-hover: #ff6a4c;
   --color-accent-ink: #ff7a5c;
   --color-accent-wash: #3a1c15;
   --color-pass: #2bc27a;

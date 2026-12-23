@@ -3,7 +3,7 @@ import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from "react"
 import Icon, { type IconName } from "./Icon"
 
 // Two heights only: 28 (chrome, inline actions) and 36/40 (the page's one
-// primary). Labels are sentence case. Filled accent carries near-black words, and
+// primary). Labels are sentence case. Filled accent carries white words, and
 // goes gray when disabled so they still read; secondary is a
 // hairline outline on white; ghost is text.
 
