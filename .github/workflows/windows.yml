@@ -9,6 +9,7 @@ on:
       - "engine/**"
       - "packages/**"
       - "package*.json"
+      - "site/can-do.json"
       - ".github/workflows/windows.yml"
   pull_request:
     paths:
@@ -16,6 +17,7 @@ on:
       - "engine/**"
       - "packages/**"
       - "package*.json"
+      - "site/can-do.json"
       - ".github/workflows/windows.yml"
   workflow_dispatch:
 

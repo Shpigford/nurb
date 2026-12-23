@@ -10,6 +10,7 @@
 <meta property="og:url" content="https://nurb.app/linux">
 <meta property="og:image" content="https://nurb.app/og.png">
 <meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://nurb.app/linux">
 <link rel="icon" href="vendor/brand/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="site.css">
 <style>
@@ -22,7 +23,7 @@
   .btn.sm svg.dl { width: 13px; height: 13px; }
   /* A real capture of the app on Ubuntu, cut off at the fold like the home page's. */
   .window {
-    aspect-ratio: 1440 / 936; overflow: hidden;
+    aspect-ratio: 1440 / 937; overflow: hidden;
     border: 1px solid var(--panel-edge); border-bottom: 0; border-radius: 14px 14px 0 0;
     box-shadow: 0 24px 64px rgba(24, 42, 74, .15), 0 2px 6px rgba(24, 42, 74, .08);
     background: var(--stage);
@@ -56,15 +57,17 @@
     .hero .lede { font-size: 17px; }
     .hero .get { align-items: stretch; }
     .hero .get .btn { justify-content: center; }
-    /* On a phone the whole window is too small to read; show the part. */
-    .window { position: relative; aspect-ratio: 350 / 260; border-radius: 12px 12px 0 0; }
-    .window img { position: absolute; width: 230%; max-width: none; left: -70%; top: -38%; }
     .install { flex-direction: column; align-items: stretch; gap: 40px; padding-top: 64px; padding-bottom: 64px; }
     .install .copy { width: auto; }
     .install .shot { padding: 32px 16px; }
     .term pre { padding: 16px 14px 18px; font-size: 11.5px; line-height: 21px; }
     .help .wrap { flex-direction: column; gap: 32px; padding-top: 56px; padding-bottom: 64px; }
     .help .side { width: auto; }
+  }
+  @media (max-width: 600px) {
+    /* On a phone the whole window is too small to read; show the part. */
+    .window { position: relative; aspect-ratio: 350 / 260; border-radius: 12px 12px 0 0; }
+    .window img { position: absolute; width: 230%; max-width: none; left: -95%; top: -63%; }
   }
 </style>
 </head>
@@ -100,7 +103,7 @@
         <p>Free, for 64-bit Ubuntu 22.04 or newer and other Linux systems like it. On Ubuntu or Debian you can get the <a class="link" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-linux-amd64.deb">.deb</a> instead. It's a beta, so <a class="link" href="https://github.com/Shpigford/nurb/issues/new?template=bug_report.yml&amp;os=Linux">tell us what breaks</a>.</p>
       </div>
     </div>
-    <div class="window"><img src="linux-app.jpg" width="1440" height="936" alt="nurb on Ubuntu: a wall hook with one screw hole on the stage, the conversation that made it on the left, and its length, width, reach and lip sliders on the right"></div>
+    <div class="window"><img src="linux-app.jpg" srcset="linux-app-small.jpg 1440w, linux-app.jpg 2880w" sizes="(max-width: 600px) 230vw, (max-width: 1440px) calc(100vw - 128px), 1312px" width="2880" height="1874" alt="nurb on Ubuntu: a green cactus headphone stand in a terracotta pot, beside the chat that asked for it"></div>
   </div>
 </div>
 
@@ -130,7 +133,7 @@
       <dl>
         <div><dt>What's different from the Mac app?</dt><dd>On a Mac, a part's code builds in a closed-off space with no internet and no access to your files. Linux doesn't have that yet, so a part someone shares with you asks before it builds the first time. Open parts from people you trust.</dd></div>
         <div><dt>Which AI can I use?</dt><dd>The ones nurb supports that have a Linux version, on your own plan. The app shows which are ready and how to sign in.</dd></div>
-        <div><dt>Will it find my slicer?</dt><dd>Bambu Studio, OrcaSlicer and PrusaSlicer are found when they're installed as a package, an AppImage on your PATH, or a Flatpak, so the print time and the Open in button work like they do on a Mac.</dd></div>
+        <div><dt>Will it find my slicer?</dt><dd>Bambu Studio, OrcaSlicer and PrusaSlicer are found when they're installed as a package, an AppImage on your PATH, or a Flatpak, so the print time and the Open in button work like they do on a Mac. For Flash Studio, put the unpacked app's <code>bin</code> folder on your PATH.</dd></div>
         <div><dt>What does it cost?</dt><dd>nurb is free. It uses the AI plan you already pay for.</dd></div>
       </dl>
     </div>
