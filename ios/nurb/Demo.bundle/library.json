@@ -1,73 +1,73 @@
 {
  "parts": [
   {
-   "state": "built",
-   "glb": "desk_headphone_hook.glb",
-   "id": "desk_headphone_hook",
-   "pictureDark": "desk_headphone_hook-dark.png",
-   "revision": 4,
+   "pictureDark": "biscuit_sign-dark.png",
    "sizeMm": [
-    62,
-    73.3,
-    25
+    210,
+    82,
+    8.8
    ],
-   "slug": "desk_headphone_hook",
-   "project": {
-    "id": "desk_headphone_hook",
-    "name": "Quirky Gantry",
-    "folder": false
-   },
-   "name": "Desk headphone hook",
-   "picture": "desk_headphone_hook.png",
-   "builtAt": "2026-12-03T19:55:57.646191+00:00",
+   "revision": 1,
+   "name": "Biscuit sign",
+   "glb": "biscuit_sign.glb",
+   "builtAt": "2026-12-23T15:21:46.043653+00:00",
    "checks": 0,
-   "verdict": "pass"
+   "id": "biscuit_sign",
+   "state": "built",
+   "verdict": "pass",
+   "project": {
+    "name": "Giddy Chamfer",
+    "folder": false,
+    "id": "biscuit_sign"
+   },
+   "picture": "biscuit_sign.png",
+   "slug": "biscuit_sign"
   },
   {
-   "state": "built",
-   "glb": "dog_name_tag.glb",
-   "id": "dog_name_tag",
-   "pictureDark": "dog_name_tag-dark.png",
-   "revision": 7,
+   "name": "Battery case",
+   "slug": "battery_case",
    "sizeMm": [
-    45,
-    18,
-    3
+    134,
+    124.9,
+    13.6
    ],
-   "slug": "dog_name_tag",
-   "project": {
-    "id": "dog_name_tag",
-    "name": "Hasty First Layer",
-    "folder": false
-   },
-   "name": "Dog name tag",
-   "picture": "dog_name_tag.png",
-   "builtAt": "2026-12-03T19:58:38.923259+00:00",
    "checks": 0,
-   "verdict": "pass"
+   "glb": "battery_case.glb",
+   "id": "battery_case",
+   "revision": 6,
+   "state": "built",
+   "verdict": "pass",
+   "pictureDark": "battery_case-dark.png",
+   "project": {
+    "name": "Humble Skirt",
+    "folder": false,
+    "id": "battery_case"
+   },
+   "builtAt": "2026-12-23T15:35:07.459519+00:00",
+   "picture": "battery_case.png"
   },
   {
-   "state": "built",
-   "glb": "desk_tray.glb",
-   "id": "desk_tray",
-   "pictureDark": "desk_tray-dark.png",
-   "revision": 4,
+   "slug": "book_stack_pen_cup",
+   "name": "Book stack pen cup",
+   "picture": "book_stack_pen_cup.png",
+   "glb": "book_stack_pen_cup.glb",
+   "verdict": "pass",
+   "pictureDark": "book_stack_pen_cup-dark.png",
+   "id": "book_stack_pen_cup",
+   "checks": 0,
+   "builtAt": "2026-12-23T15:47:00.335817+00:00",
    "sizeMm": [
-    180,
-    100,
-    35
+    120,
+    94,
+    96
    ],
-   "slug": "desk_tray",
+   "state": "built",
    "project": {
-    "id": "desk_tray",
-    "name": "Cheeky Skirt",
+    "name": "Cozy Perimeter",
+    "id": "book_stack_pen_cup",
     "folder": false
    },
-   "name": "Desk tray",
-   "picture": "desk_tray.png",
-   "builtAt": "2026-12-03T19:53:52.773642+00:00",
-   "checks": 0,
-   "verdict": "pass"
+   "revision": 3
   }
  ]
 }

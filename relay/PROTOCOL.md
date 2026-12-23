@@ -150,7 +150,7 @@ A conversation is a project's, and both sides of it are in the project's transcr
  "trouble":null,"retry":false,"said":[{"id":"…","text":"…"}],"text":"…","notes":[]}
 ```
 
-`phase` is `idle`, `restoring`, `starting`, `working` or `stopping`. `text` is what the agent is saying now. `said` holds finished blocks, each one once for every `chat.open`, under the id its row in the transcript will have. A phone keeps showing a block until that row is in `chat.history`. A row with `from_library` was said in the desktop's library chat about this part, and is a copy of it. `chat.open` never waits for a build, and `chat.history` can.
+`phase` is `idle`, `restoring`, `starting`, `working` or `stopping`. `text` is what the agent is saying now. `said` holds finished blocks, each one once for every `chat.open`, under the id its row in the transcript will have. A phone keeps showing a block until that row is in `chat.history`. A row with `from_library` was said in the desktop's library chat about this part, and is a copy of it. A row with `mine` false and `You` for its `agent` is something the person did to the part on the computer, such as a hole added by hand: nobody said it, so a phone shows it with no name. `chat.open` never waits for a build, and `chat.history` can.
 
 A message the computer answered for is in its memory, and then in the transcript. Until the phone has seen the row, it names the message in `sent`, and the computer says in `lost` which of those it does not have and will not send: nurb was closed there, or somebody took the message off the line. The phone keeps a lost message for the person, and does not send it again by itself. A message with no answer yet is sent again under the same id.
 

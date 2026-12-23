@@ -76,7 +76,7 @@ git tag ios-vX.Y.Z origin/main && git push origin ios-vX.Y.Z
 
 `submit` waits for Apple to process the build (up to 45 minutes, so run it in the background with a long timeout), makes the version if App Store Connect has none, writes `ios/AppStore/listing.toml` and the pictures in `ios/AppStore/iphone` and `ipad`, carries the App Review contact over from the last version, attaches the build, sets when it goes on sale, and sends it to App Review. It sends nothing if anything it can see is missing, and says what. After a rejection, the same command resubmits the open submission with the new build.
 
-Change the words in the listing file, never in App Store Connect, or the next push undoes it. New pictures come from `ios/bin/e2e --pair` with `NURB_TEST_COMPUTER` set for the computer's name; leave the simulator's clock at 9:41 with `xcrun simctl status_bar <sim> override --time 9:41`. Retake them only when the release changes what the existing ones show.
+Change the words in the listing file, never in App Store Connect, or the next push undoes it. New pictures come from `ios/bin/e2e --pair` with `NURB_TEST_COMPUTER` set for the computer's name; leave the simulator's clock at 9:41 with `xcrun simctl status_bar <sim> override --time 9:41`. Put the captures in one folder as `iphone/<name>.png` and `ipad/<name>.png` and run `ios/bin/panels <folder>`, which adds the headlines and writes both picture folders at the sizes Apple takes. Capture an iPhone 17 Pro Max and an iPad Pro 13-inch in landscape. The parts in a picture are ones GPT-6.3 Astra designed at Medium. Retake them only when the release changes what the existing ones show.
 
 ## 6. Report
 

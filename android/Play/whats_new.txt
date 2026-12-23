@@ -1,0 +1,11 @@
+When your AI finishes a reply, buttons under it offer what to do next, like getting the print file or fixing a problem.
+
+While a new part is being planned, you see a rough sketch of it.
+
+A hole or rounded edge you add by hand on your computer now shows as a small note in the chat.
+
+What you said in the library chat shows with the part it made.
+
+The demo has three new parts.
+
+All but the demo needs nurb 1.43 or later on your computer.

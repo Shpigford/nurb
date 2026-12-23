@@ -5,6 +5,8 @@ import org.json.JSONObject
 import java.util.Locale
 
 fun JSONObject.stringOrNull(key: String): String? = if (isNull(key)) null else optString(key).takeIf { it.isNotEmpty() }
+/** A row for something the person did to the part on the computer, like a hole added by hand. The computer signs it "You", and nobody said it. */
+val JSONObject.did get() = !optBoolean("mine") && stringOrNull("agent") == "You"
 fun JSONArray.objects(): List<JSONObject> = (0 until length()).mapNotNull { optJSONObject(it) }
 fun JSONArray.strings(): List<String> = (0 until length()).mapNotNull { optString(it).takeIf(String::isNotEmpty) }
 fun json(vararg entries: Pair<String, Any?>): JSONObject = JSONObject().apply { entries.forEach { (key, value) -> put(key, value ?: JSONObject.NULL) } }

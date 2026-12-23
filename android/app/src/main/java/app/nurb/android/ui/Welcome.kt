@@ -24,12 +24,12 @@ import androidx.compose.ui.unit.dp
 fun WelcomeScreen(ui: Ui) {
     val palette = LocalPalette.current
     val context = LocalContext.current
-    val file = if (palette == Dark) "desk_headphone_hook-dark.png" else "desk_headphone_hook.png"
+    val file = if (palette == Dark) "book_stack_pen_cup-dark.png" else "book_stack_pen_cup.png"
     val picture = remember(file) { context.assets.open("demo/blobs/$file").use(BitmapFactory::decodeStream).asImageBitmap() }
     Column(Modifier.fillMaxSize().systemBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)) {
         Spacer(Modifier.weight(1f))
         // The part sits on the same blue stage the viewer uses, so the first thing seen is a real part.
-        Image(picture, "A desk headphone hook made with nurb", Modifier.fillMaxWidth().heightIn(max = 300.dp).aspectRatio(1.1f).align(Alignment.CenterHorizontally), contentScale = ContentScale.Fit)
+        Image(picture, "A pen cup shaped like a stack of books, made with nurb", Modifier.fillMaxWidth().heightIn(max = 300.dp).aspectRatio(1.1f).align(Alignment.CenterHorizontally), contentScale = ContentScale.Fit)
         Spacer(Modifier.weight(1f))
         Text("Your parts, wherever you are", Modifier.widthIn(max = 340.dp), style = MaterialTheme.typography.displaySmall)
         Text("Describe or photograph what you need. nurb on your computer designs it for your 3D printer, and you see it here.",

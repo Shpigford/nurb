@@ -94,6 +94,10 @@ struct ChatRow: Codable, Equatable, Identifiable, Sendable {
     var part: String?
     /// Said in the library on the computer, about this part.
     var fromLibrary: Bool?
+
+    /// Something the person did to the part on the computer, like a hole added by hand. The
+    /// computer signs it "You", and nobody said it.
+    var did: Bool { mine == false && agent == "You" }
 }
 
 /// A size the agent needs and only the person can get. Here while it is open, or answered
