@@ -64,7 +64,7 @@ import {
 } from "./chatItems";
 import { AttachmentDraft, foldDrafts, restoreDraftText, stashDraft, unstashDraft, type Draft } from "./chatDraft";
 import { useModelPicker, type ConfigRow } from "./useModelPicker";
-import { LIBRARY, librarySide, useTurn, type TurnMessage, type TurnStatus } from "./turns";
+import { LIBRARY, isWorking, librarySide, useTurn, type Turn as Runner, type TurnMessage, type TurnStatus } from "./turns";
 import { titleCase } from "./parts";
 import { pathName } from "./paths";
 import { submitForm } from "./submitForm";
@@ -410,6 +410,8 @@ function Chat({
   wholeProject,
   messages,
   chatId,
+  runner,
+  elsewhere,
   defaultAgent,
   agents,
   hidden,
@@ -423,7 +425,6 @@ function Chat({
   onStage,
   onOpenPart,
   newPart,
-  onPartStarted,
   library = false,
   fromLibrary = false,
   onClose,
@@ -438,6 +439,10 @@ function Chat({
   // Only the messages belonging to this chat.
   messages: Message[];
   chatId: string | null;
+  // The project's one turn, whichever of its chats it is in. The stage reads the same one.
+  runner: Runner | null;
+  // What that turn is about when it is in another chat, and the way there.
+  elsewhere?: { where: string; open: string; onOpen: () => void } | null;
   // Who answers a project with no conversation yet. One that has spoken keeps the
   // agent that ran it.
   defaultAgent: string;
@@ -462,27 +467,25 @@ function Chat({
   onOpenPart?: (name: string) => void;
   // The person asked for a new part in this project: the next send starts its row.
   newPart?: boolean;
-  onPartStarted?: (name: string) => void;
   library?: boolean;
   // The library's agent is making this part right now, so its turn shows here.
   fromLibrary?: boolean;
   // The library's column can be put away; a part's conversation is always there.
   onClose?: () => void;
 }) {
-  const runner = useTurn(projectId, chatId, onPartStarted);
   const own = (runner?.status.chatId ?? null) === chatId ? runner : null;
-  const libraryTurn = useTurn(fromLibrary ? LIBRARY : null, null);
-  const beside = libraryTurn && !["idle", "restoring"].includes(libraryTurn.status.phase) ? libraryTurn : null;
+  const libraryTurn = useTurn(fromLibrary ? LIBRARY : null);
+  const beside = libraryTurn && isWorking(libraryTurn.status.phase) ? libraryTurn : null;
   const turn = beside ?? own;
   // Whose turn Stop and the questions on screen are about.
   const running = beside ? LIBRARY : projectId;
-  const elsewhere = runner && !own && runner.status.phase !== "idle";
+  const waiting = !!runner && !own && isWorking(runner.status.phase);
   const status = turn?.status;
   // A part that was started in the library goes on with the agent that made it.
   const agent = status?.agent ?? messages.find((m) => m.from_library && m.agent)?.agent ?? defaultAgent;
   const phase = status?.phase ?? "idle";
   const restoring = phase === "restoring";
-  const busy = phase !== "idle" && !restoring;
+  const busy = isWorking(phase);
   const permissions = status?.permissions ?? [];
   const queued = runner?.status.queue.filter((message) => (message.chatId ?? null) === chatId) ?? [];
   // In a sentence, "Your own model will model it" reads badly; "your model" does not.
@@ -591,7 +594,7 @@ function Chat({
   const [, redraw] = useState(0);
   const lastSaid = [...ordered].reverse().find((m) => m.content && m.role !== "event") ?? null;
   const offering =
-    !library && !busy && !restoring && !elsewhere && !trouble && !current && !items.some((item) => item.kind === "agent") && queued.length === 0 &&
+    !library && !busy && !restoring && !waiting && !trouble && !current && !items.some((item) => item.kind === "agent") && queued.length === 0 &&
     empty && spots.length === 0 && attachments.length === 0 &&
     // A part that was imported or started from a finished one has no reply yet, and the same steps.
     (lastSaid ? lastSaid.role === "assistant" && !stepsGone.has(lastSaid.id) : !newPart) && !askedTools(messages) && !messages.some((m) => m.payload?.type === "ask" && m.payload.ask.state === "open");
@@ -1491,7 +1494,7 @@ function Chat({
               </div>
             ) : (
               <Button type="submit" variant="ink" trailingIcon="arrow-up">
-                {elsewhere ? "Queue" : "Send"}
+                {waiting ? "Queue" : "Send"}
               </Button>
             )}
           </div>
@@ -1618,6 +1621,15 @@ function Chat({
             {label} is {activity(items, Math.max(0, clock - quietSince))}…
           </p>
         )}
+        {waiting && elsewhere ? (
+          <p className="text-caption flex items-baseline gap-2 text-muted">
+            <span className="size-1.5 shrink-0 -translate-y-px animate-pulse rounded-full bg-accent" aria-hidden="true" />
+            <span>
+              {AGENT_LABEL[runner.status.agent ?? ""] ?? label} is working {elsewhere.where}. Anything you send here goes next.{" "}
+              <button type="button" className="font-medium text-accent-ink hover:underline" onClick={elsewhere.onOpen}>{elsewhere.open}</button>
+            </span>
+          </p>
+        ) : null}
         {[troubleNote, note].map((text) => text && <p key={text} className="text-chat text-muted select-text">{text}</p>)}
         {signInNeeded && (
           <div className="flex flex-col items-start gap-2 rounded-[6px] border border-panel-edge p-3">

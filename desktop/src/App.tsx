@@ -39,8 +39,8 @@ import OwnModel from "./OwnModel";
 import Chat, { AGENT_LABEL } from "./Chat";
 import { spokenName } from "@nurb/workbench/cards";
 import { aloneIn, besideProject } from "@nurb/workbench/partTree";
-import { projectChat } from "@nurb/workbench/projectChat";
-import type { TurnActivity } from "./turns";
+import { projectChat, turnChat } from "@nurb/workbench/projectChat";
+import { settledIn, useTurn, workingIn, type TurnActivity } from "./turns";
 import EngineStarting from "./EngineStarting";
 import { engineFailure, type EngineFailure } from "./engineFailure";
 import { setTextSize, stepTextSize } from "./textSize";
@@ -548,25 +548,57 @@ function App() {
   const pickedOf = `${projectId}:${stagePart ?? ""}`;
   const chatVisible = screen === "workspace" && (overview || !partChatHidden);
 
-  // Who is at work on the part on screen, for the stage of a part with no design yet.
-  const working = projectId && busyChats[projectId];
-  const fromLibrary = projectId !== null && making.has(projectId);
-  const library = fromLibrary ? busyChats[LIBRARY] : undefined;
-  const designer = library
-    ? AGENT_LABEL[library.agent] ?? null
-    : working && working.chatId === conversation?.id ? AGENT_LABEL[working.agent] ?? null : null;
+  // A project has one turn at a time, and every sign of it comes from here: the frame, the bar with Stop, the
+  // chat's own line and its Queue button.
+  const chatIs = conversation?.id ?? null;
+  const running = useTurn(projectId, (name, chatId) => {
+    if (startingPart && chatId === chatIs) setPartName(name);
+  });
+  const home = useCallback(
+    (chatId: string | null, message: string | null) => (project && project.id === projectId ? turnChat(project, chatId, message) : chatId),
+    [project, projectId],
+  );
+  const turn = useMemo(() => running && settledIn(running, home), [running, home]);
+  const libraryTurn = busyChats[LIBRARY];
+  const fromLibrary = projectId !== null && (making.has(projectId)
+    // A window that was loaded again has not heard what the library's turn made.
+    || Boolean(project && libraryTurn?.message && project.messages.some((m) => m.from_library === libraryTurn.message)));
+  const library = fromLibrary ? libraryTurn : undefined;
+  const working = projectId ? workingIn(library ? null : running, library ?? busyChats[projectId]) : null;
+  const workingAt = working && !library && conversation ? home(working.chatId, working.message) : chatIs;
+  const designer = working && (AGENT_LABEL[working.agent] ?? null);
+
+  // The turn goes on under the id its conversation has now, and an idle one gives way to the chat on screen.
+  const startedAs = running?.status.chatId ?? null;
+  const settledAs = turn?.status.chatId ?? null;
+  const resting = running?.status.phase === "idle";
+  const conversing = conversation !== null;
+  useEffect(() => {
+    if (!projectId || !conversing || !turn) return;
+    if (startedAs !== settledAs && settledAs && settledAs !== projectId) void invoke("turn_moved", { projectId, from: startedAs, to: settledAs }).catch(() => {});
+    else if (resting && startedAs !== chatIs) void invoke("turn_focus", { projectId, chatId: chatIs }).catch(() => {});
+  }, [projectId, conversing, !turn, startedAs, settledAs, resting, chatIs]);
+
+  // The same turn seen from another chat of the project.
+  const workingPart = project?.parts.find((p) => p.id === workingAt);
+  const elsewhere = !working || workingAt === chatIs ? null
+    : workingAt === projectId ? { where: "in the project chat", open: "Open project chat", onOpen: goOverview }
+    : workingPart ? { where: `on ${isDraft(workingPart) ? workingPart.title ?? "a new part" : spokenName(workingPart)}`, open: "Open it", onOpen: () => showPart(workingPart.name) }
+    : null;
 
   // How the last turn here ended, for the stage. A project's chats each have their own.
-  const [endedTurns, setEndedTurns] = useState<Record<string, { chatId: string | null; how: "finished" | "stopped" | "failed" }>>({});
+  const [endedTurns, setEndedTurns] = useState<Record<string, { chatId: string | null; message: string | null; how: "finished" | "stopped" | "failed" }>>({});
   const ended = projectId ? endedTurns[projectId] : undefined;
-  const turnEnded = ended && (ended.chatId === LIBRARY || ended.chatId === (conversation?.id ?? null)) ? ended.how : null;
+  const turnEnded = ended && (ended.chatId === LIBRARY || home(ended.chatId, ended.message) === chatIs) ? ended.how : null;
 
   // What a turn's end means for this window, read when it ends.
   const watchedChat = useRef<string | null>(null);
   watchedChat.current = chatVisible ? projectId : null;
   useEffect(() => {
+    const told = new Set<string>();
     const heard = listen<TurnActivity>("turn-activity", ({ payload }) => {
       const { projectId: id, busy, completed, stopped } = payload;
+      told.add(id);
       setBusyChats((map) => {
         const { [id]: _, ...rest } = map;
         return busy ? { ...rest, [id]: payload } : rest;
@@ -577,15 +609,18 @@ function App() {
       if (id === LIBRARY) setMaking(new Set());
       const how = completed ? "finished" : stopped ? "stopped" : "failed";
       const chatId = id === LIBRARY ? LIBRARY : payload.chatId;
-      setEndedTurns((was) => ({ ...was, ...Object.fromEntries(ended.map((project) => [project, { chatId, how }])) }));
+      const message = payload.message ?? null;
+      setEndedTurns((was) => ({ ...was, ...Object.fromEntries(ended.map((project) => [project, { chatId, message, how }])) }));
       const unwatched = ended.filter((project) => watchedChat.current !== project);
       if (unwatched.length > 0) setUnseenChats((seen) => new Set([...seen, ...unwatched]));
       // Every completed turn gets a cue: "ready" is for someone watching the part,
       // "arrival" carries to another window, where the reply is news.
       if (completed) cue(document.hasFocus() ? "ready" : "arrival");
     });
-    void invoke<TurnActivity[]>("turn_list")
-      .then((list) => setBusyChats((map) => ({ ...Object.fromEntries(list.map((a) => [a.projectId, a])), ...map })))
+    // Asked once this window can hear, and never over what it heard: a turn that ended in between would stay on.
+    void heard
+      .then(() => invoke<TurnActivity[]>("turn_list"))
+      .then((list) => setBusyChats((map) => ({ ...Object.fromEntries(list.filter((a) => !told.has(a.projectId)).map((a) => [a.projectId, a])), ...map })))
       .catch(() => {});
     return () => {
       heard.then((off) => off()).catch(() => {});
@@ -1268,6 +1303,8 @@ function App() {
           opening={Boolean(projectId) && !project}
           partName={partName}
           designer={designer}
+          elsewhere={elsewhere}
+          stopping={working?.stopping}
           onStopDesigner={() => void invoke("turn_stop", { projectId: library ? LIBRARY : projectId }).catch(() => {})}
           turnEnded={turnEnded}
           onSelectPart={showPart}
@@ -1327,6 +1364,8 @@ function App() {
               <Chat
                 key={conversation.id ?? `standalone-${projectId}`}
                 chatId={conversation.id}
+                runner={turn}
+                elsewhere={elsewhere}
                 projectId={projectId}
                 path={activeDir}
                 // The project name gives part chats a way to point back to Overview.
@@ -1352,7 +1391,6 @@ function App() {
                 onStage={stagePart}
                 onOpenPart={showPart}
                 newPart={startingPart}
-                onPartStarted={startingPart ? setPartName : undefined}
                 fromLibrary={fromLibrary}
               />
             ) : null

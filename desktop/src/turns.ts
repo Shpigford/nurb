@@ -45,7 +45,8 @@ export type TurnUpdate =
   | { type: "event"; entry: Entry }
   | { type: "part_started"; name: string; chat_id: string | null };
 
-export type TurnActivity = { projectId: string; chatId: string | null; agent: string; busy: boolean; completed: boolean; stopped: boolean };
+/** `message` is the one being answered, or the one that was. */
+export type TurnActivity = { projectId: string; chatId: string | null; message?: string | null; agent: string; busy: boolean; completed: boolean; stopped: boolean };
 
 /**
  * `heard` is when the agent last said anything, so a long silence shows its length. `kept`
@@ -73,6 +74,34 @@ export function applyUpdate(turn: Turn | null, update: TurnUpdate): Turn | null 
   }
 }
 
+export const isWorking = (phase: TurnStatus["phase"]) => phase !== "idle" && phase !== "restoring";
+
+/** Who is at work in a project, which every sign of it is drawn from. */
+export type Working = { agent: string; chatId: string | null; message: string | null; stopping: boolean };
+
+/** The runner's own word once this window has it. Until then, on the way into a project, what it told the whole app. */
+export function workingIn(turn: Turn | null, activity: TurnActivity | undefined): Working | null {
+  if (!turn) return activity ? { agent: activity.agent, chatId: activity.chatId, message: activity.message ?? null, stopping: false } : null;
+  const { phase, agent, chatId, current } = turn.status;
+  if (!isWorking(phase)) return null;
+  return { agent: agent ?? current?.agent ?? "", chatId: chatId ?? null, message: current?.id ?? null, stopping: phase === "stopping" };
+}
+
+/** The turn with its messages in the conversations they belong to now (see turnChat). */
+export function settledIn(turn: Turn, home: (chatId: string | null, message: string | null) => string | null): Turn {
+  const { status } = turn;
+  const moved = (message: TurnMessage) => ({ ...message, chatId: home(message.chatId ?? null, message.id) });
+  return {
+    ...turn,
+    status: {
+      ...status,
+      chatId: home(status.chatId ?? null, status.current?.id ?? null),
+      current: status.current && moved(status.current),
+      queue: status.queue.map(moved),
+    },
+  };
+}
+
 /**
  * What the library's running turn looks like in the chat of the part it is making. The
  * finished words come as copies in that chat, so only words with no copy yet are shown.
@@ -83,33 +112,25 @@ export function librarySide(turn: Turn, messages: { from_library?: string }[]): 
 }
 
 /** The project's conversation, live for as long as the caller is mounted. */
-export function useTurn(projectId: string | null, chatId: string | null, onPartStarted?: (name: string) => void): Turn | null {
-  const [turn, setTurn] = useState<Turn | null>(null);
+export function useTurn(projectId: string | null, onPartStarted?: (name: string, chatId: string | null) => void): Turn | null {
+  const [held, setHeld] = useState<{ projectId: string; turn: Turn | null } | null>(null);
   const started = useRef(onPartStarted);
   started.current = onPartStarted;
   useEffect(() => {
-    if (!projectId) return setTurn(null);
+    if (!projectId) return setHeld(null);
     let gone = false;
     const onUpdate = new Channel<TurnUpdate>();
     onUpdate.onmessage = (update) => {
       if (gone) return;
-      if (update.type === "part_started") {
-        if (update.chat_id === chatId) started.current?.(update.name);
-      } else setTurn((now) => applyUpdate(now, update));
+      if (update.type === "part_started") started.current?.(update.name, update.chat_id);
+      else setHeld((now) => ({ projectId, turn: applyUpdate(now?.projectId === projectId ? now.turn : null, update) }));
     };
     const watching = invoke<number>("turn_watch", { projectId, onUpdate });
     return () => {
       gone = true;
       watching.then((watcher) => invoke("turn_unwatch", { projectId, watcher })).catch(() => {});
     };
-  }, [projectId, chatId]);
-  // A chat can be opened while a sibling finishes. Never interrupt that turn.
-  const active = turn?.status.chatId ?? null;
-  const phase = turn?.status.phase;
-  useEffect(() => {
-    if (projectId && phase === "idle" && active !== chatId) {
-      void invoke("turn_focus", { projectId, chatId });
-    }
-  }, [projectId, chatId, phase, active]);
-  return turn;
+  }, [projectId]);
+  // Another project's turn is not this one's, not even for the moment before its own arrives.
+  return held?.projectId === projectId ? held.turn : null;
 }
