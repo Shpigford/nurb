@@ -117,6 +117,40 @@ it("works the steps out again when the engine lost its pictures, and only then s
   expect(screen.queryByRole("status", { name: "Drawing the picture" })).toBeNull()
 })
 
+/** Runs `then` the moment the steps are on the page, before React gets to its effects. */
+function atOnce(then: () => void) {
+  const seen = new MutationObserver(() => {
+    if (!screen.queryByAltText("Print these first.")) return
+    seen.disconnect()
+    then()
+  })
+  seen.observe(document.body, { childList: true, subtree: true })
+}
+
+it("remembers a picture that failed the moment the steps came", async () => {
+  let asked = 0
+  const rest = fetch
+  vi.stubGlobal("fetch", async (url: string) => (asked++, rest(url)))
+  atOnce(() => screen.getByAltText("Print these first.").dispatchEvent(new Event("error")))
+  render(view())
+  await waitFor(() => expect(asked).toBe(2))
+  await waitFor(() => expect(screen.getByRole("button", { name: "Download PDF" })).toBeEnabled())
+  fireEvent.error(screen.getByAltText("Print these first."))
+  expect(await screen.findByRole("alert")).toHaveTextContent("The pictures did not load.")
+  expect(asked).toBe(2)
+})
+
+it("has the keyboard on Next, and the arrows, the moment the steps come", async () => {
+  let focused: Element | null = null
+  atOnce(() => {
+    focused = document.activeElement
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight" }))
+  })
+  render(view())
+  await screen.findByText("Step 1 of 2")
+  expect(focused).toBe(screen.getByRole("button", { name: "Next" }))
+})
+
 const base = fixture("lid", "/lid.glb")
 const shown = (over: Partial<Part>, stats: object = {}) =>
   render(<PartView project={project("p1", "First", [{ ...base, ...over, build: { ...base.build!, ...over.build, stats: { ...base.build!.stats, ...stats } } }])} partName="lid" chat={<textarea aria-label="Chat" />} />)

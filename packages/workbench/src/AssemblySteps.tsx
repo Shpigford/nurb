@@ -1,5 +1,5 @@
 import clsx from "clsx"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { Button, useIsDark } from "@nurb/ui"
 import { absolute, type AssemblyStep } from "./api"
 import { stageOnTop } from "./stageOnTop"
@@ -55,7 +55,9 @@ export default function AssemblySteps({ steps, at, onStep, onRetry, className }:
   // An engine that restarted no longer has these pictures, so the steps are worked out again, once,
   // without a word. A picture that fails after that says so.
   const [lost, setLost] = useState<{ steps: AssemblyStep[]; failed: boolean } | null>(null)
-  useEffect(() => setLost(null), [at])
+  // This, the focus and the arrows below come with the steps. A moment later, a picture that had
+  // already failed would be forgotten and a key already pressed would be missed.
+  useLayoutEffect(() => setLost(null), [at])
   const version = useRef({ steps, n: 0 })
   if (version.current.steps !== steps) version.current = { steps, n: version.current.n + 1 }
   const failed = lost?.steps === steps && lost.failed
@@ -65,7 +67,7 @@ export default function AssemblySteps({ steps, at, onStep, onRetry, className }:
     if (!lost) onRetry()
   }
   // The keyboard comes along from the switch, so Enter goes on to the next step. Not from somebody who types.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!document.activeElement?.closest("input, textarea, [contenteditable='true']")) next.current?.focus({ preventScroll: true })
   }, [])
   const step = steps[Math.min(at, steps.length - 1)]
@@ -98,7 +100,7 @@ export default function AssemblySteps({ steps, at, onStep, onRetry, className }:
   const panel = useRef<HTMLElement>(null)
   const arrows = useRef(go)
   arrows.current = go
-  useEffect(() => {
+  useLayoutEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const by = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0
       if (!by || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
