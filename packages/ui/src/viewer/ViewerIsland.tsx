@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type JSX, type ReactNode, type RefObject } from "react"
 import clsx from "clsx"
 import {
+  Box2,
   Box3,
   Color,
   DoubleSide,
@@ -206,7 +207,10 @@ export interface ViewerIslandProps {
   anchors?: ViewerAnchor[]
   /** Drawn on the edges of the part's box, one per axis. */
   sizes?: ViewerSize[]
-  /** False hides the scenery: what a part is shown with and an assembly's obstacles. Default true. */
+  /** False hides the handles on the pieces that move. What moves them from elsewhere still does. Default true. */
+  motionHandles?: boolean
+  /** False hides the scenery: what a part is shown with and an assembly's obstacles. Default true. Never shown while
+   * the pieces are pulled apart, because it stands where they were. */
   scenery?: boolean
   /** False hides the hardware the part placed. Default true. */
   hardware?: boolean
@@ -375,7 +379,7 @@ interface Holder {
   chosen: { id: string; found: Found[] } | null
   /** The path of what moves, and where pieces meet. */
   trail: Group
-  paths: Map<MotionTrack, Vector3[]>
+  paths: Map<MotionTrack, ReturnType<typeof handlePath>>
   /** The motion and position the pieces were last put in. */
   posed: string
   part: Group | null
@@ -558,7 +562,7 @@ function drawTrail(h: Holder, playback: Playback | undefined, open: boolean | un
   const { track, frame } = playback
   const scale = Math.max(0.6, h.size / 90)
   h.trail.position.copy(h.part.position)
-  const path = pathOf(h, track)
+  const { path } = motionOf(h, track)
   if (path.length) h.trail.add(trailMark(path, track.states, scale))
   const state = track.states[frame]
   if (state === "overlap" || state === "catch") {
@@ -570,8 +574,8 @@ function drawTrail(h: Holder, playback: Playback | undefined, open: boolean | un
   h.render(true)
 }
 
-function pathOf(h: Holder, track: MotionTrack): Vector3[] {
-  if (!h.part) return []
+function motionOf(h: Holder, track: MotionTrack): ReturnType<typeof handlePath> {
+  if (!h.part) return { path: [], meshes: [] }
   if (!h.paths.has(track)) h.paths.set(track, handlePath(track, h.part))
   return h.paths.get(track)!
 }
@@ -580,7 +584,7 @@ function pathOf(h: Holder, track: MotionTrack): Vector3[] {
 function pathOnScreen(h: Holder, track: MotionTrack): { x: number; y: number }[] {
   if (!h.part) return []
   h.camera.updateMatrixWorld()
-  return pathOf(h, track).map((p) => {
+  return motionOf(h, track).path.map((p) => {
     const at = h.part!.localToWorld(p.clone()).project(h.camera)
     return { x: ((at.x + 1) / 2) * h.lastW, y: ((1 - at.y) / 2) * h.lastH }
   })
@@ -1246,7 +1250,33 @@ function placeHandle(h: Holder, el: HTMLElement | null): void {
   el.style.transform = `translate(${at[0]}px, ${at[1]}px) rotate(${Math.atan2(spot.dir[1], spot.dir[0])}rad)`
 }
 
-/** Put each motion's handle on the edge of what it moves, inside the free box and off the panels, with its number beside it. */
+/** Room between a motion's handle and the piece it moves, in px. */
+const HANDLE_GAP = 4
+
+/** Where a handle `size` wide stands on screen without hiding the piece: out from its middle through `at`, past its outline. */
+function besidePiece(h: Holder, meshes: Mesh[], at: { x: number; y: number }, size: number): { x: number; y: number } {
+  const outline: Vector2[] = []
+  const point = new Vector3()
+  const step = Math.ceil(meshes.reduce((n, mesh) => n + mesh.geometry.getAttribute("position").count, 0) / SAMPLES)
+  for (const mesh of meshes) {
+    const points = mesh.geometry.getAttribute("position")
+    for (let i = 0; i < points.count; i += step) {
+      mesh.localToWorld(point.fromBufferAttribute(points, i)).project(h.camera)
+      outline.push(new Vector2(((point.x + 1) / 2) * h.lastW, ((1 - point.y) / 2) * h.lastH))
+    }
+  }
+  if (!outline.length) return at
+  const middle = new Box2().setFromPoints(outline).getCenter(new Vector2())
+  const out = new Vector2(at.x, at.y).sub(middle)
+  const far = out.length()
+  // Seen end-on, a slide has no way out on screen, so the handle goes over the piece.
+  if (far < 1) out.set(0, -1)
+  else out.divideScalar(far)
+  const edge = Math.max(...outline.map((p) => p.sub(middle).dot(out)))
+  return middle.addScaledVector(out, Math.max(far, edge + size / 2 + HANDLE_GAP))
+}
+
+/** Put each motion's handle just off the edge of what it moves, inside the free box and off the panels, with its number beside it. */
 function placeMotion(h: Holder, playback: Playback | undefined, els: (HandleEls | null)[], cut: HTMLElement | null, marked: [number, number] | null): void {
   const taken: [number, number][] = []
   // The cut's own handle can stand on the same edge, and it was there first.
@@ -1264,11 +1294,13 @@ function placeMotion(h: Holder, playback: Playback | undefined, els: (HandleEls 
     const inside = (x: number, y: number, w: number, ht: number) =>
       offPanels(h.covers, Math.max(left, Math.min(x, left + width - w)), Math.max(top, Math.min(y, top + height - ht)), w, ht)
     const size = el.handle.offsetWidth
-    let [x, y] = inside(at.x - size / 2, at.y - size / 2, size, size)
+    const mark = (el.handle.firstElementChild as HTMLElement | null)?.offsetWidth ?? size
+    const spot = besidePiece(h, motionOf(h, track!).meshes, at, mark)
+    let [x, y] = inside(spot.x - size / 2, spot.y - size / 2, size, size)
     // What somebody points at stays in sight, and its words open to the right of it.
     if (marked && Math.hypot(x + size / 2 - marked[0], y + size / 2 - marked[1]) < size / 2 + 12) x = marked[0] - size - 14
     // Two on one spot: the second steps aside.
-    for (let tries = 0; tries < 6 && taken.some(([a, b]) => Math.hypot(a - x, b - y) < size + 4); tries++) x += 12
+    for (let tries = 0; tries < 6 && taken.some(([a, b]) => Math.hypot(a - x, b - y) < size); tries++) x += 12
     taken.push([x, y])
     const before = path[Math.max(0, frame - 1)]
     const after = path[Math.min(path.length - 1, frame + 1)]
@@ -1284,8 +1316,11 @@ function placeMotion(h: Holder, playback: Playback | undefined, els: (HandleEls 
   }
 }
 
+const sceneryShown = ({ scenery = true, explode }: ViewerIslandProps) => scenery && !explode
+
 export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
   const { glbUrl, targetUrl, targetOffset, findings, highlight, sharpEdges, bed, up, section, camera, settleKey, purge, explode, className } = props
+  const scenery = sceneryShown(props)
   const [asked, setAsked] = useState(false)
   const gridfinity = asked || !!props.gridfinity
   const cubeRef = useRef<HTMLDivElement>(null)
@@ -1755,7 +1790,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         const previous = h.part
         if (previous && h.ghost) previous.remove(h.ghost)
         if (h.ghost) part.add(h.ghost)
-        showScenery(part, latest.current.scenery ?? true)
+        showScenery(part, sceneryShown(latest.current))
         if (latest.current.comparison) showComparison(part, latest.current.comparison.layer)
         h.hardware = latest.current.hardware ?? true
         if (latest.current.seeThrough) seeThrough(part, true)
@@ -1949,9 +1984,9 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
   useEffect(() => {
     const h = holderRef.current
     if (!h) return
-    showScenery(h.part, props.scenery ?? true)
+    showScenery(h.part, scenery)
     h.render()
-  }, [props.scenery])
+  }, [scenery])
 
   useEffect(() => {
     const h = holderRef.current
@@ -2473,7 +2508,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
           {text}
         </div>
       ))}
-      {props.playback?.tracks.map((track, i) => (
+      {props.motionHandles === false ? null : props.playback?.tracks.map((track, i) => (
         <MotionHandle
           key={i}
           ref={(els) => {

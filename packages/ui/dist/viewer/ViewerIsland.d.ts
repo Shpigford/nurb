@@ -152,7 +152,10 @@ export interface ViewerIslandProps {
     anchors?: ViewerAnchor[];
     /** Drawn on the edges of the part's box, one per axis. */
     sizes?: ViewerSize[];
-    /** False hides the scenery: what a part is shown with and an assembly's obstacles. Default true. */
+    /** False hides the handles on the pieces that move. What moves them from elsewhere still does. Default true. */
+    motionHandles?: boolean;
+    /** False hides the scenery: what a part is shown with and an assembly's obstacles. Default true. Never shown while
+     * the pieces are pulled apart, because it stands where they were. */
     scenery?: boolean;
     /** False hides the hardware the part placed. Default true. */
     hardware?: boolean;

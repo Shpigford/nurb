@@ -164,10 +164,10 @@ const PINNED_SLACK_PX = 24;
 const GRIDFINITY_GAP_MS = 10_000;
 
 /** A way back to how every part stood at one message. */
-type GoBack = { label: string; onSelect: () => void };
+type GoBack = { label: string; short: string; onSelect: () => void };
 
 const GO_BACK_TITLE =
-  "Puts every part and shared file back the way it was at this message. Nothing is lost: each comes back as a new version, so you can go forward again the same way.";
+  "Puts every part and shared file back the way it was then. Nothing is lost: each comes back as a new version, so you can go forward again the same way.";
 
 /** One message. The person's sits in a tinted block set in from the left; a reply is plain
     text the width of the panel, with the agent's name over the first of a run. */
@@ -192,7 +192,23 @@ function Turn({ mine, who, named, n, text, goBack, fromLibrary, children }: { mi
       {context.menu}
       <span className="sr-only">{n ? `${who}, message ${n}` : who}</span>
       {/* The number is how a person and an agent name one message, so every message keeps its own. */}
-      {n ? <span aria-hidden="true" className={clsx("text-caption chrome float-right ml-2 leading-[18px]", mine ? "text-muted" : "text-faint")}>{n}</span> : null}
+      {/* On hover it turns into the way back to that message, in room kept for those words so no text moves. */}
+      {n ? (
+        <span className={clsx("text-caption chrome float-right ml-2 grid justify-items-end leading-[18px] whitespace-nowrap *:col-start-1 *:row-start-1", mine ? "min-w-[88px] text-muted" : "min-w-[62px] text-faint")}>
+          <span aria-hidden="true" className={goBack && "group-hover/turn:opacity-0 group-has-[button:focus-visible]/turn:opacity-0"}>{n}</span>
+          {goBack ? (
+            <button
+              type="button"
+              aria-label={goBack.label}
+              title={`${goBack.label}. ${GO_BACK_TITLE}`}
+              onClick={goBack.onSelect}
+              className="rounded-[3px] text-ink-soft opacity-0 underline-offset-2 group-hover/turn:opacity-100 hover:text-ink hover:underline focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+            >
+              {goBack.short}
+            </button>
+          ) : null}
+        </span>
+      ) : null}
       {named && !mine ? (
         <div className="mb-1.5 flex items-baseline gap-2">
           <span aria-hidden="true" className="text-label text-muted">{who}</span>
@@ -201,17 +217,6 @@ function Turn({ mine, who, named, n, text, goBack, fromLibrary, children }: { mi
       ) : null}
       {mine ? library : null}
       {children}
-      {/* In the gap above the message, so it never covers the words. */}
-      {goBack ? (
-        <button
-          type="button"
-          title={GO_BACK_TITLE}
-          onClick={goBack.onSelect}
-          className="text-caption absolute right-0 bottom-full text-muted opacity-0 transition-opacity group-hover/turn:opacity-100 hover:text-ink focus-visible:opacity-100 focus-visible:outline-none focus-visible:text-ink"
-        >
-          {goBack.label}
-        </button>
-      ) : null}
     </div>
   );
 }
@@ -1153,6 +1158,7 @@ function Chat({
     if (busy || !message.number || (message.role !== "user" && message.role !== "assistant")) return undefined;
     return {
       label: message.role === "user" ? `Go back to before message ${message.number}` : `Go back to message ${message.number}`,
+      short: message.role === "user" ? `Back before ${message.number}` : `Back to ${message.number}`,
       onSelect: () => {
         setNote(null);
         restoreToMessage(projectId, message.id).catch((e) => setNote(e instanceof Error ? e.message : String(e)));
