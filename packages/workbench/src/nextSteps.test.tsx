@@ -68,6 +68,25 @@ it("pulls apart only a model that has pieces, and leaves out a step it does not 
   expect(viewer.props.explode).toBe(1)
 })
 
+it("leaves the conversation alone while the page moves, and still does what the page would do now", async () => {
+  // Every render of the page once took all of the chat with it, so a slider beside a long
+  // conversation moved at 20 frames a second.
+  const drawn = vi.fn()
+  function Counted() {
+    drawn()
+    return <NextSteps steps={useNextSteps()} onPick={(step) => step.run?.()} />
+  }
+  render(<PartView project={project("p1", "First", [{ ...part("lid", "/lid.glb"), next_steps: [{ id: "pull_apart", label: "Pull it apart" }] }])} partName="lid" chat={<Counted />} />)
+  act(() => countPieces?.([{ part: "a", index: 0 }, { part: "b", index: 1 }]))
+  const before = drawn.mock.calls.length
+  const cut = viewer.props.onSection as ((s: unknown) => void) | undefined
+  for (const t of [0.2, 0.4, 0.6]) act(() => cut!({ axis: "z", t }))
+  expect((viewer.props.section as { t: number }).t).toBe(0.6)
+  expect(drawn).toHaveBeenCalledTimes(before)
+  await userEvent.click(screen.getByRole("button", { name: "Pull it apart" }))
+  expect(viewer.props.explode).toBe(1)
+})
+
 it("offers nothing while a size check is still running", () => {
   show([PRINT], { checking_sizes: true })
   expect(screen.queryByRole("group", { name: "Next steps" })).toBeNull()

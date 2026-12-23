@@ -2289,7 +2289,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
     if (part === h.lit || !h.part) return
     h.lit = part
     lightPiece(h.part, part)
-    h.render()
+    h.render(true) // a brighter piece leaves the same shadow
   }
 
   return (
