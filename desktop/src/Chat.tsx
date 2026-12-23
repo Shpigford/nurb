@@ -8,6 +8,7 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -62,6 +63,7 @@ import {
 import { AttachmentDraft, foldDrafts, restoreDraftText, stashDraft, unstashDraft, type Draft } from "./chatDraft";
 import { useModelPicker, type ConfigRow } from "./useModelPicker";
 import { LIBRARY, isWorking, librarySide, useTurn, type Turn as Runner, type TurnMessage, type TurnStatus } from "./turns";
+import { SPEAKER, entryOf, span, steps as stepCount, tell, type Entry } from "@nurb/workbench/notes";
 import { titleCase } from "./parts";
 import { pathName } from "./paths";
 import { submitForm } from "./submitForm";
@@ -169,17 +171,59 @@ type GoBack = { label: string; short: string; onSelect: () => void };
 const GO_BACK_TITLE =
   "Puts every part and shared file back the way it was then. Nothing is lost: each comes back as a new version, so you can go forward again the same way.";
 
+/** Which model wrote a reply, for someone who switches between them. */
+function writtenBy(agent?: string | null, model?: string): string | undefined {
+  if (!agent) return undefined;
+  const name = agent === "own" ? "your own model" : AGENT_LABEL[agent] ?? agent;
+  // "Default" is the service's own pick, which it doesn't name.
+  return `Written by ${[name, model !== "Default" && model].filter(Boolean).join(", ")}`;
+}
+
+/** The name over the first of a run of replies. */
+function Name({ by, children }: { by?: string; children?: ReactNode }) {
+  return (
+    <div className="mb-1.5 flex items-baseline gap-2">
+      <span aria-hidden="true" title={by} className="text-label text-muted">{SPEAKER}</span>
+      {children}
+    </div>
+  );
+}
+
+const FromLibrary = ({ className }: { className: string }) => <span className={clsx("text-[11px] leading-[14px]", className)}>From library chat</span>;
+
+/** What a finished turn's notes fold into. The numbers say which messages are in there. */
+function Steps({ count, numbers, open, by, named, fromLibrary, onToggle }: { count: number; numbers?: string; open: boolean; by?: string; named: boolean; fromLibrary: boolean; onToggle: () => void }) {
+  return (
+    <div>
+      {named ? <Name by={by}>{fromLibrary ? <FromLibrary className="text-faint" /> : null}</Name> : null}
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-label={numbers ? `${stepCount(count)}, ${numbers.includes("–") ? "messages" : "message"} ${numbers.replace("–", " to ")}` : stepCount(count)}
+        onClick={onToggle}
+        className="text-caption chrome -my-1 flex w-full items-center gap-1.5 rounded-[3px] py-1 text-left text-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+      >
+        <Icon name="chevron-down" className={clsx("size-2.5 shrink-0", !open && "-rotate-90")} />
+        {stepCount(count)}
+        {numbers && !open ? <span className="ml-auto text-faint">{numbers}</span> : null}
+      </button>
+    </div>
+  );
+}
+
 /** One message. The person's sits in a tinted block set in from the left; a reply is plain
-    text the width of the panel, with the agent's name over the first of a run. */
+    text the width of the panel, and a note on the way to one is smaller and muted. */
 // A right-click on a turn copies the whole of it, which a drag across a long
 // reply with tables and lists in it does badly.
-function Turn({ mine, who, named, n, text, goBack, fromLibrary, children }: { mine?: boolean; who: string; named?: boolean; n?: number; text?: string; goBack?: GoBack; fromLibrary?: boolean; children: ReactNode }) {
+function Turn({ mine, note, by, named, n, since, text, goBack, fromLibrary, children }: { mine?: boolean; note?: boolean; by?: string; named?: boolean; n?: number; /** The first of the same words said more than once. */ since?: number; text?: string; goBack?: GoBack; fromLibrary?: boolean; children: ReactNode }) {
   const context = useContextMenu();
   const items: MenuItem[] = [
     ...(text ? [{ label: "Copy message", onSelect: () => void writeText(text) }] : []),
     ...(goBack ? [goBack] : []),
   ];
-  const library = fromLibrary && (mine || named) ? <span className={clsx("text-[11px] leading-[14px]", mine ? "block text-muted" : "text-faint")}>From library chat</span> : null;
+  if (by && items.length) items[0].section = by;
+  const who = mine ? "You" : SPEAKER;
+  const number = span([since, n]);
   return (
     <div
       className={clsx("group/turn relative", mine && "ml-8 rounded-content bg-raised px-3 py-2")}
@@ -190,12 +234,12 @@ function Turn({ mine, who, named, n, text, goBack, fromLibrary, children }: { mi
       }}
     >
       {context.menu}
-      <span className="sr-only">{n ? `${who}, message ${n}` : who}</span>
+      <span className="sr-only">{[who, number && `message ${number}`, named && by].filter(Boolean).join(", ")}</span>
       {/* The number is how a person and an agent name one message, so every message keeps its own. */}
       {/* On hover it turns into the way back to that message, in room kept for those words so no text moves. */}
       {n ? (
         <span className={clsx("text-caption chrome float-right ml-2 grid justify-items-end leading-[18px] whitespace-nowrap *:col-start-1 *:row-start-1", mine ? "min-w-[88px] text-muted" : "min-w-[62px] text-faint")}>
-          <span aria-hidden="true" className={goBack && "group-hover/turn:opacity-0 group-has-[button:focus-visible]/turn:opacity-0"}>{n}</span>
+          <span aria-hidden="true" className={goBack && "group-hover/turn:opacity-0 group-has-[button:focus-visible]/turn:opacity-0"}>{number}</span>
           {goBack ? (
             <button
               type="button"
@@ -209,14 +253,11 @@ function Turn({ mine, who, named, n, text, goBack, fromLibrary, children }: { mi
           ) : null}
         </span>
       ) : null}
-      {named && !mine ? (
-        <div className="mb-1.5 flex items-baseline gap-2">
-          <span aria-hidden="true" className="text-label text-muted">{who}</span>
-          {library}
-        </div>
-      ) : null}
-      {mine ? library : null}
-      {children}
+      {named && !mine ? <Name by={by}>{fromLibrary ? <FromLibrary className="text-faint" /> : null}</Name> : null}
+      {mine && fromLibrary ? <FromLibrary className="block text-muted" /> : null}
+      {mine ? children : (
+        <div className={clsx("select-text", note ? "text-caption text-muted [&_strong]:font-medium [&_strong]:text-inherit" : "text-chat text-ink-soft")}>{children}</div>
+      )}
     </div>
   );
 }
@@ -371,12 +412,16 @@ function Said({ text }: { text: string }) {
   );
 }
 
-function Stored({ projectId, message, who, named, n, goBack, onChoose }: { projectId: string; message: Message; who: string; named: boolean; n?: number; goBack?: GoBack; onChoose?: (design: DesignOption) => void }) {
+const hasCard = ({ payload }: Message) => payload?.type === "spec" || payload?.type === "measurement" || payload?.type === "designs";
+
+function Stored({ projectId, message, silent, note, tight, named, n, since, goBack, onChoose }: { projectId: string; message: Message; /** Only its card: the words are folded away, or on the page already. */ silent: boolean; note: boolean; tight: boolean; named: boolean; n?: number; since?: number; goBack?: GoBack; onChoose?: (design: DesignOption) => void }) {
   const payload = message.payload;
+  const says = !silent && Boolean(message.content || message.files?.length);
+  if (!says && !hasCard(message)) return null;
   return (
-    <div className="flex flex-col gap-4">
-      {message.content || message.files?.length ? (
-        <Turn mine={message.role === "user"} who={who} named={named} n={n} text={message.content ?? undefined} goBack={goBack} fromLibrary={Boolean(message.from_library)}>
+    <div className={clsx("flex flex-col gap-4", tight && says && "-mt-2.5")}>
+      {says ? (
+        <Turn mine={message.role === "user"} note={note} by={writtenBy(message.role === "user" ? null : message.agent, message.model)} named={named} n={n} since={since} text={message.content ?? undefined} goBack={goBack} fromLibrary={Boolean(message.from_library)}>
           {message.role === "user" ? (
             <>
               {message.content && <Said text={message.content} />}
@@ -385,9 +430,7 @@ function Stored({ projectId, message, who, named, n, goBack, onChoose }: { proje
               ) : null}
             </>
           ) : (
-            <div className="text-chat text-ink-soft select-text">
-              <AssistantMarkdown content={message.content ?? ""} />
-            </div>
+            <AssistantMarkdown content={message.content ?? ""} />
           )}
         </Turn>
       ) : null}
@@ -399,6 +442,10 @@ function Stored({ projectId, message, who, named, n, goBack, onChoose }: { proje
     </div>
   );
 }
+
+const bySequence = (a: Message, b: Message) => (a.sequence_number ?? 0) - (b.sequence_number ?? 0);
+/** A finished block has its row's id before the row is here, so nothing about it changes when it lands. */
+const liveId = (item: Item, index: number) => (item.kind === "agent" && item.row) || `live-${index}`;
 
 function Chat({
   projectId,
@@ -485,7 +532,8 @@ function Chat({
   const busy = isWorking(phase);
   const permissions = status?.permissions ?? [];
   const queued = runner?.status.queue.filter((message) => (message.chatId ?? null) === chatId) ?? [];
-  // In a sentence, "Your own model will model it" reads badly; "your model" does not.
+  // The model by its own name, for what is about it: picking it, starting it, signing in, and what
+  // it asks leave to do. In a sentence, "Starting Your own model" reads badly; "your model" does not.
   const label = AGENT_LABEL[agent] ?? agent;
   const named = agent === "own" ? "your model" : label;
   // Known signed out, not merely unknown: an unknown status stays quiet.
@@ -563,7 +611,7 @@ function Chat({
   const gridfinityAt = useRef(0);
   // The project's transcript in the order it was written, then whatever this
   // turn has produced that has not reached the store yet.
-  const ordered = [...messages].sort((a, b) => (a.sequence_number ?? 0) - (b.sequence_number ?? 0));
+  const ordered = [...messages].sort(bySequence);
   const items = useMemo(
     () => (beside ? librarySide(beside, messages) : pruneLanded(own?.items ?? [], messages)),
     [beside, own?.items, messages],
@@ -572,6 +620,32 @@ function Chat({
   const asked = own?.status.current;
   const current = asked && (asked.chatId ?? null) === chatId && !messages.some((m) => m.id === asked.id) ? asked : null;
   const said = messages.length > 0 || items.length > 0 || current !== null;
+  // Which of the agent's messages are notes on the way to its reply. The same order the page has.
+  const [told, turnNow] = useMemo(() => {
+    const entries: Entry[] = [...messages].sort(bySequence).map(entryOf);
+    items.forEach((item, index) => {
+      const id = liveId(item, index);
+      if (item.kind === "agent") entries.push({ id, by: "agent", text: item.text });
+      else if (item.kind === "step") entries.push({ id, by: "work", text: "" });
+      else if (item.kind === "note") entries.push({ id, by: "app", text: item.text });
+    });
+    if (current) entries.push({ id: current.id, by: "person", text: current.text });
+    const start = [...entries].reverse().find((entry) => entry.by === "person") ?? entries[0];
+    return [tell(entries, busy), start?.id] as const;
+  }, [messages, items, current, busy]);
+  // The turns whose notes the person opened, by the message that started them.
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
+  const toggle = (turn: string) => setOpened((was) => {
+    const now = new Set(was);
+    if (!now.delete(turn)) now.add(turn);
+    return now;
+  });
+  // A turn that ends under someone reading further up leaves its notes where they are.
+  const wasBusy = useRef(busy);
+  useLayoutEffect(() => {
+    if (wasBusy.current && !busy && !pinnedRef.current && turnNow) setOpened((was) => new Set([...was, turnNow]));
+    wasBusy.current = busy;
+  }, [busy, turnNow]);
   const pieces = library || said || piecesClosed ? [] : piecesFor(canDo, draft);
   // When the agent last said anything, so a long silent think shows its length.
   // The clock only ticks while a turn runs.
@@ -804,6 +878,8 @@ function Chat({
 
   const activePicker = useModelPicker(turn ? agent : null, path, session);
   const config = activePicker.rows;
+  const modelRow = config.find((row) => row.category === "model");
+  const modelName = modelRow?.options.find((option) => option.value === modelRow.value)?.name;
 
   useEffect(() => {
     const unlisten = listen("agent-config", () => activePicker.load());
@@ -1153,11 +1229,7 @@ function Chat({
   let counted = 0;
   // The library chat has nothing to go back to, so its messages carry no numbers.
   const nextTurn = () => (library ? undefined : ++counted);
-  const storedTurn = (message: Message) => {
-    if (!message.number) return undefined;
-    counted = message.number;
-    return counted;
-  };
+  const numbers = new Map<string, number>();
 
   // Several messages from one speaker read as one reply, named once.
   let speaker = "";
@@ -1204,6 +1276,42 @@ function Chat({
     flow.push({ kind: "live", item, index });
   });
 
+  // Every message has its number, also one that is folded away or on the page once for two.
+  const folds = new Map<string, { count: number; numbers: number[] }>();
+  const sinceOf = new Map<string, number>();
+  for (const entry of flow) {
+    const id = entry.kind === "stored" ? entry.message.id : liveId(entry.item, entry.index);
+    const n = entry.kind === "stored" ? entry.message.number ?? undefined : entry.item.kind === "agent" ? nextTurn() : undefined;
+    if (n) numbers.set(id, (counted = n));
+    const shown = told.repeats.get(id) ?? id;
+    if (n && !sinceOf.has(shown)) sinceOf.set(shown, n);
+    const of = told.notes.get(shown);
+    if (!of) continue;
+    const fold = folds.get(of) ?? { count: 0, numbers: [] };
+    if (shown === id) fold.count += 1;
+    if (n) fold.numbers.push(n);
+    folds.set(of, fold);
+  }
+  const drawn = new Set<string>();
+  // Notes in a row sit close together, as one list.
+  let afterNote = false;
+  /** How one of the agent's messages shows, and the line its turn's notes fold into when it is the first of them. */
+  const place = (id: string, by: string | undefined, fromLibrary: boolean) => {
+    const of = told.notes.get(id);
+    const repeat = told.repeats.has(id);
+    const fold = of && !(busy && of === turnNow) ? folds.get(of) : undefined;
+    let line: ReactNode = null;
+    if (of && fold && !drawn.has(of)) {
+      drawn.add(of);
+      line = <Steps count={fold.count} numbers={span(fold.numbers)} open={opened.has(of)} by={by} named={startsRun(SPEAKER, fromLibrary)} fromLibrary={fromLibrary} onToggle={() => toggle(of)} />;
+      afterNote = true;
+    }
+    const silent = repeat || Boolean(of && fold && !opened.has(of));
+    const tight = Boolean(of) && afterNote;
+    if (!silent) afterNote = Boolean(of);
+    return { line, silent, note: Boolean(of), tight };
+  };
+
   // A tool write owns its card's place in the transcript. Prose can link parts
   // the agent referred to without writing.
   const assembly = parts?.find((part) => part.id === chatId && part.assembly);
@@ -1228,6 +1336,7 @@ function Chat({
   }
   const cardsAfter = (at: number) =>
     (cardsAt.get(at) ?? []).map((name) => {
+      afterNote = false;
       const shown = offered.find((p) => p.name === name);
       return (
         <PartLink
@@ -1246,36 +1355,56 @@ function Chat({
       if (message.role === "event" && message.content) {
         // What the person did on the part. Nobody said it, so nobody signs it, and whoever speaks next is named again.
         speaker = "";
+        afterNote = false;
         return <p key={message.id} className="text-caption text-muted select-text">{message.content}</p>;
       }
-      const who = message.role === "user" ? "You" : AGENT_LABEL[message.agent ?? ""] ?? label;
-      const spoke = Boolean(message.content || message.files?.length);
+      const mine = message.role === "user";
+      const fromLibrary = Boolean(message.from_library);
+      const { line, silent, note, tight } = mine
+        ? { line: null, silent: false, note: false, tight: false }
+        : place(message.id, writtenBy(message.agent, message.model), fromLibrary);
+      if (mine || hasCard(message)) afterNote = false;
+      const spoke = !silent && Boolean(message.content || message.files?.length);
       return (
-        <Stored
-          key={message.id}
-          projectId={projectId}
-          message={message}
-          who={who}
-          named={spoke && startsRun(who, Boolean(message.from_library))}
-          n={storedTurn(message)}
-          goBack={goBackTo(message)}
-          onChoose={message.id === openChoice ? (design) => send(`Use ${design.method}`, Promise.resolve([])) : undefined}
-        />
+        <Fragment key={message.id}>
+          {line}
+          <Stored
+            projectId={projectId}
+            message={message}
+            silent={silent}
+            note={note}
+            tight={tight}
+            named={spoke && startsRun(mine ? "You" : SPEAKER, fromLibrary)}
+            n={numbers.get(message.id)}
+            since={sinceOf.get(message.id)}
+            goBack={goBackTo(message)}
+            onChoose={message.id === openChoice ? (design) => send(`Use ${design.method}`, Promise.resolve([])) : undefined}
+          />
+        </Fragment>
       );
     }
     const { item, index } = entry;
     switch (item.kind) {
-      case "agent":
+      case "agent": {
+        const id = liveId(item, index);
+        const by = writtenBy(agent, modelName);
+        const { line, silent, note, tight } = place(id, by, false);
         return (
-          <Turn key={index} who={label} named={startsRun(label)} n={nextTurn()} text={item.text}>
-            <div className="text-chat text-ink-soft select-text">
-              <AssistantMarkdown
-                content={item.text}
-                streaming={busy && index === items.length - 1}
-              />
-            </div>
-          </Turn>
+          <Fragment key={id}>
+            {line}
+            {silent ? null : (
+              <div className={clsx(tight && "-mt-2.5")}>
+                <Turn note={note} by={by} named={startsRun(SPEAKER)} n={numbers.get(id)} since={sinceOf.get(id)} text={item.text}>
+                  <AssistantMarkdown
+                    content={item.text}
+                    streaming={busy && index === items.length - 1}
+                  />
+                </Turn>
+              </div>
+            )}
+          </Fragment>
         );
+      }
       case "thought":
         return (
           <details key={index} className="group">
@@ -1432,7 +1561,7 @@ function Chat({
                   : priming
                   ? ""
                   : busy
-                    ? `${label} is working. Anything you send now goes next.`
+                    ? `${SPEAKER} is working. Anything you send now goes next.`
                     : newPart
                       ? `Describe the new part for ${subject}…`
                       : wholeProject && onStage
@@ -1504,14 +1633,14 @@ function Chat({
         {!library && !said && !busy && (
           <p className="text-chat text-muted">
             {newPart
-              ? `Describe the new part. ${named} can use the other parts in ${subject} for reference.`
+              ? `Describe the new part. ${SPEAKER} can use the other parts in ${subject} for reference.`
               : assembly
               ? `This chat covers ${assembly.title ?? titleCase(assembly.name)} and its pieces. Open Overview for changes across ${subject}.`
               : wholeProject && onStage
-              ? `Ask ${named} about ${parts?.find((p) => p.name === onStage)?.title ?? titleCase(onStage)}. For changes across ${subject}, open Overview.`
+              ? `Ask ${SPEAKER} about ${parts?.find((p) => p.name === onStage)?.title ?? titleCase(onStage)}. For changes across ${subject}, open Overview.`
               : wholeProject
-              ? `Ask ${named} for a change across ${subject}, or ask why a part was designed that way. ${named} can look back through the part chats.`
-              : `You're chatting with ${subject}. Describe it or ask for changes, and ${named} will model it in the viewer.`}
+              ? `Ask ${SPEAKER} for a change across ${subject}, or ask why a part was designed that way. ${SPEAKER} can look back through the part chats.`
+              : `Describe ${subject} or ask for changes, and ${SPEAKER} will model it in the viewer.`}
           </p>
         )}
         {/* A blank box is the hardest start: an idea fills the composer, and the person adds their sizes before sending. A part that is built has next steps instead. */}
@@ -1589,13 +1718,13 @@ function Chat({
           </div>
         )}
         {flow.map((entry, at) => (
-          <Fragment key={entry.kind === "stored" ? entry.message.id : `live-${entry.index}`}>
+          <Fragment key={entry.kind === "stored" ? entry.message.id : liveId(entry.item, entry.index)}>
             {renderEntry(entry)}
             {cardsAfter(at)}
           </Fragment>
         ))}
         {current && (
-          <Turn mine who="You" n={nextTurn()} text={current.text}>
+          <Turn mine n={nextTurn()} text={current.text}>
             <Said text={current.text} />
             {current.files.length > 0 && <Attached names={current.files.map(basename)} />}
           </Turn>
@@ -1614,14 +1743,14 @@ function Chat({
               className="size-1.5 shrink-0 animate-pulse rounded-full bg-accent"
               aria-hidden="true"
             />
-            {label} is {activity(items, Math.max(0, clock - quietSince))}…
+            {SPEAKER} is {activity(items, Math.max(0, clock - quietSince))}…
           </p>
         )}
         {waiting && elsewhere ? (
           <p className="text-caption flex items-baseline gap-2 text-muted">
             <span className="size-1.5 shrink-0 -translate-y-px animate-pulse rounded-full bg-accent" aria-hidden="true" />
             <span>
-              {AGENT_LABEL[runner.status.agent ?? ""] ?? label} is working {elsewhere.where}. Anything you send here goes next.{" "}
+              {SPEAKER} is working {elsewhere.where}. Anything you send here goes next.{" "}
               <button type="button" className="font-medium text-accent-ink hover:underline" onClick={elsewhere.onOpen}>{elsewhere.open}</button>
             </span>
           </p>
@@ -1690,7 +1819,7 @@ function Chat({
             }}
           />
         )}
-        <SizeCard asks={sizes} onAnswer={answerSize} onPhoto={photoOfSize} wait={busy ? `You can answer when ${named} is done.` : null} />
+        <SizeCard asks={sizes} onAnswer={answerSize} onPhoto={photoOfSize} wait={busy ? `You can answer when ${SPEAKER} is done.` : null} />
         {/* The pill rides the end of the transcript, so a reply that lands while
             the user is reading further up is an offer rather than a jump. */}
         <div className="sticky bottom-2 z-10 h-0">

@@ -36,6 +36,7 @@ import PartView, { conversationHidden } from "@nurb/workbench/PartView";
 import AddAgent from "./AddAgent";
 import ConnectAI, { needsConnect } from "./ConnectAI";
 import OwnModel from "./OwnModel";
+import { SPEAKER } from "@nurb/workbench/notes";
 import Chat, { AGENT_LABEL } from "./Chat";
 import { spokenName } from "@nurb/workbench/cards";
 import { aloneIn, besideProject } from "@nurb/workbench/partTree";
@@ -566,7 +567,7 @@ function App() {
   const library = fromLibrary ? libraryTurn : undefined;
   const working = projectId ? workingIn(library ? null : running, library ?? busyChats[projectId]) : null;
   const workingAt = working && !library && conversation ? home(working.chatId, working.message) : chatIs;
-  const designer = working && (AGENT_LABEL[working.agent] ?? null);
+  const designer = working && SPEAKER;
 
   // The turn goes on under the id its conversation has now, and an idle one gives way to the chat on screen.
   const startedAs = running?.status.chatId ?? null;

@@ -342,6 +342,8 @@ async fn a_screen_that_opens_mid_turn_sees_what_it_missed() {
     let posts = fake.posts.lock().unwrap();
     assert_eq!(posts.last().unwrap().1["id"], prose["entry"]["row"]);
     assert_eq!(posts.last().unwrap().1["agent"], "codex");
+    // And which model said it, for someone who switches between them.
+    assert_eq!(posts.last().unwrap().1["model"], "codex/picked");
 }
 
 #[tokio::test]
