@@ -1,6 +1,6 @@
 # nurb for Makers Progress
 
-## Status: Phase 2 - In Progress
+## Status: Phase 3 - In Progress
 
 ## Quick Reference
 - Research: `docs/makers/RESEARCH.md`
@@ -82,6 +82,38 @@
 ### Phase 3: Plywood
 **Status:** In Progress
 **Verified:** No
+
+#### Tasks Completed
+- [x] `panels.py` reads each panel off its solid: outline, holes, openings, grooves and slanted edges. It then makes the piece again from what it read, and that has to be the same solid. What it can't describe it refuses, with why.
+- [x] `made(..., grain="long" | "short" | "any")`. MDF and the like have no grain.
+- [x] Letters, the longest panel first, without the ones that look like another (I, L, O, Q). The same in Make, Assemble, the findings and the printed page.
+- [x] `sheets.py` lays the panels out in cuts across the sheet, then along it, then to length. The first version that needs the fewest sheets wins, then the one with the biggest offcut and the fewest cuts.
+- [x] `sheets.check` cuts the sheet up again from the list of cuts alone and measures every panel on the model's triangles. More than 0.1 mm apart, and there is no plan.
+- [x] `cutlist.py` writes the page as real text, opens the finished file and holds every size in it against the plan.
+- [x] `wood.py`: overlaps, joints that don't meet (0.5 mm), screws that miss, come out, meet, split an edge or sit under a caster, a screw drawn another length than its name, holes near an edge, and tipping.
+- [x] The Sheet tab in Make, with the thickness, sheet size and blade width to change. A thickness goes into the design through the one size that sets it.
+- [x] Assemble says each panel's letter and what to pick up for the step. Its PDF starts with the cut list, which is how the phones get it.
+- [x] Settings, Tools and materials: inches, mm, or whatever the person writes in.
+- [x] Benches and low step stools are fine with one warning on the last step. What hangs or lifts a person, holds a vehicle or is a baby's bed is refused.
+
+#### Decisions Made
+- **The serve lays out, and the build doesn't.** A build says what each panel is (`stats._cut`, `stats._joined`), and never sees what somebody owns. A new blade width or sheet size builds nothing.
+- **A panel's size is only ever shown from the checked plan.** `stats.making` lists panels without sizes, so a phone or a shared page can't show one that nobody checked.
+- **Rounding is solved, not guessed.** The design is put together again from the rounded panels. Sixteenths are used when no joint opens by more than 0.4 mm, else thirty-seconds, then sixty-fourths. The same in mm with 1, 0.5 and 0.1.
+- **A groove's width is never rounded.** A groove for 0.72 in plywood cut at 3/4 in is loose.
+- **Several thicknesses in one project.** The plan had left it out, and a drawer needs it.
+- **The first cuts leave 1/4 in to square up**, unless that would take another sheet.
+- **Pilot holes aren't on the page.** They are drilled through the first piece as it goes together, and the page says so.
+- **Tipping is judged with one and a half times its own weight against the worst side**, and warned about under 12 degrees. That is a guess, and it says so.
+
+#### For the next phases
+- Phase 4: `panels.read` gives closed outlines with lines and arcs, and holes as circles, in mm: what a DXF needs. It is only called for "sheet" now. A steel plate has the same shape of description.
+- Phase 5: the same outlines work for a laser. `sheets.py` only makes straight cuts, so a laser needs its own layout, and can use `nest.py`.
+- Phase 5: `cutlist._wide` finds the grooves that something fits in. A finger joint needs the same care with rounding.
+- Free curves are refused, because no size describes them. A laser or CNC file has no such limit, so that refusal belongs to the cut list and not to `panels.read`.
+- `site/can-do.json` and the changelog say nothing yet.
+
+---
 
 ### Phase 4: Ordered flat parts
 **Status:** Not Started

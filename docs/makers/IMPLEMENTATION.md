@@ -195,17 +195,17 @@ The agent already writes a good cut list in the chat. Nothing checks it. On the 
 This phase ships without a shop test, so **every number a person cuts to is worked out twice, by two separate paths**: once from the solid, once from the finished layout read back. The plan is refused when they differ by more than 0.1 mm. That covers each panel's length, width and thickness, each hole's place, the count of each panel, and the sum of the panels, blade widths and offcuts along every cut against the sheet.
 
 ### Tasks
-- [ ] `sheets.py`: for each "sheet" piece, prove it is flat and one thickness, and read its outline. Refuse one that isn't, in words the agent can act on.
-- [ ] Grain: `made(..., grain="long")`, which defaults to the long side. Pieces with grain never turn on the sheet.
-- [ ] Layout with straight cuts from edge to edge only, and a real blade width. Our own small search: cutting in thirds first, then long cuts, then lengths. `nest.py` packs shapes and can't promise that a saw can make the cuts.
-- [ ] Letters for panels, the same ones in Make, Assemble and the printed sheet (`lettered.py` already does this for prints).
-- [ ] Thickness and blade width as number boxes in Make. A change to thickness goes through the design, so every joint moves with it.
-- [ ] Checks for wood, in place of print checks: fits the sheet, thickness matches the person's sheet, two pieces overlap, a screw misses its panel or comes through a face, two screws meet, a strip narrower than 2 in, a piece shorter than 6 in along the cut.
-- [ ] A tipping check for anything on wheels or taller than it is deep, as an estimate with its guessed weights shown.
-- [ ] Print becomes Make when a project has a piece that isn't printed. The sheet is a tab beside the plates.
-- [ ] Buy list with exact names, sizes and counts, and "Copy list".
-- [ ] The printed sheet: one page per sheet of plywood, black on white, US Letter and A4, then the steps (`document.py`).
-- [ ] Sizes in inches when the person writes in inches. Shop style, 31-1/2, never "31 1/2", which reads as 311/2 in our font. Keep fractions from breaking across lines.
+- [x] `sheets.py`: for each "sheet" piece, prove it is flat and one thickness, and read its outline. Refuse one that isn't, in words the agent can act on.
+- [x] Grain: `made(..., grain="long")`, which defaults to the long side. Pieces with grain never turn on the sheet.
+- [x] Layout with straight cuts from edge to edge only, and a real blade width. Our own small search: cutting in thirds first, then long cuts, then lengths. `nest.py` packs shapes and can't promise that a saw can make the cuts.
+- [x] Letters for panels, the same ones in Make, Assemble and the printed sheet (`lettered.py` already does this for prints).
+- [x] Thickness and blade width as number boxes in Make. A change to thickness goes through the design, so every joint moves with it.
+- [x] Checks for wood, in place of print checks: fits the sheet, thickness matches the person's sheet, two pieces overlap, a screw misses its panel or comes through a face, two screws meet, a strip narrower than 2 in, a piece shorter than 6 in along the cut.
+- [x] A tipping check for anything on wheels or taller than it is deep, as an estimate with its guessed weights shown.
+- [x] Print becomes Make when a project has a piece that isn't printed. The sheet is a tab beside the plates.
+- [x] Buy list with exact names, sizes and counts, and "Copy list".
+- [x] The printed sheet: one page per sheet of plywood, black on white, US Letter and A4, then the steps (`document.py`).
+- [x] Sizes in inches when the person writes in inches. Shop style, 31-1/2, never "31 1/2", which reads as 311/2 in our font. Keep fractions from breaking across lines.
 
 ### Success Criteria
 - The cart gives 13 panels on one sheet, and every cut runs edge to edge.
@@ -332,4 +332,4 @@ For the smaller open decisions the user took this plan's own recommendation:
 | Lifting, holding people, vehicles: refuse? | Refuse what hangs or lifts a person, vehicles and baby beds. Benches and step stools up to 20 in are fine, with one warning. Decided by the user on 23 December 2026 |
 | Engraving in the first laser version? | No |
 | Bent parts in the first ordering version? | No |
-| More than one plywood thickness in one project? | Not in Phase 3's first version |
+| More than one plywood thickness in one project? | Yes, in Phase 3. A drawer needs a thin bottom, and each thickness simply gets sheets of its own |

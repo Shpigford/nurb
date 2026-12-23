@@ -495,7 +495,55 @@ def _order(blocks, place, screws):
         else:
             steps.append({"ids": off, "ways": together(off, found, place + left), "tilt": easiest >= 2})
         left = [i for i in left if i not in off]
-    return steps[::-1]
+    steps = steps[::-1]
+    if any(leaf.get("mixed") for b in blocks.values() for leaf in b["leaves"].values()):
+        steps = _held(steps, blocks, place, lambda i, there: next(((ways[d], rank) for rank, *_, d in best(i, [i, *there]) if rank < 1), None))
+    return steps
+
+
+def _held(steps, blocks, place, way_to):
+    """The steps with nothing left in the air. Two alike go on together, and the upper of two rails has
+    nothing to be screwed to until the sides are up: it waits for the first piece it touches, when it
+    can still get in there."""
+    touch = {}
+    for a, b in itertools.combinations(blocks, 2):
+        touch[a, b] = touch[b, a] = _gap_between(blocks[a]["meshes"], blocks[b]["meshes"]) < TOUCH
+    out, there, waiting = [], list(place), []
+    for step in steps:
+        loose = [i for i in step["ids"] if there and len(step["ids"]) > 1 and not any(touch[i, q] for q in there)]
+        # Two sides that are both laid out first, or alike pieces that hold each other, stay as they are.
+        if loose and len(loose) < len(step["ids"]) and not any(touch[i, q] for i in loose for q in step["ids"] if q not in loose):
+            step = {**step, "ids": [i for i in step["ids"] if i not in loose], "ways": {i: w for i, w in step["ways"].items() if i not in loose}}
+            waiting += loose
+        out.append(step)
+        there = there + step["ids"]
+        ready = [i for i in waiting if any(touch[i, q] for q in there)]
+        for i in ready:
+            found = way_to(i, there)
+            if found is None and step is not steps[-1]:
+                continue
+            waiting.remove(i)
+            out.append({"ids": [i], "ways": {i: found[0] if found else UP}, "tilt": found is None})
+            there = there + [i]
+    for i in waiting:
+        out.append({"ids": [i], "ways": {i: UP}, "tilt": False})
+    return out
+
+
+def _gap_between(one, other):
+    """How far apart two sets of meshes are, or 0 when nobody can say. Never more than it takes to not touch."""
+    import manifold3d
+    import trimesh
+
+    (alow, ahigh), (blow, bhigh) = _span(one), _span(other)
+    if (alow > bhigh + TOUCH).any() or (blow > ahigh + TOUCH).any():
+        return TOUCH * 2
+    made = []
+    for meshes in (one, other):
+        whole = trimesh.util.concatenate([trimesh.Trimesh(m.vertices, m.faces, process=False) for _, m in meshes])
+        whole.merge_vertices(digits_vertex=3)
+        made.append(manifold3d.Manifold(manifold3d.Mesh(vert_properties=np.asarray(whole.vertices, dtype=np.float32), tri_verts=np.asarray(whole.faces, dtype=np.uint32))))
+    return 0.0 if made[0].is_empty() or made[1].is_empty() else made[0].min_gap(made[1], TOUCH * 2)
 
 
 def _place(blocks):
