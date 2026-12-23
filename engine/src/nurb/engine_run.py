@@ -16,6 +16,7 @@ import multiprocessing
 import os
 import pathlib
 import re
+import secrets
 import sqlite3
 import sys
 import tempfile
@@ -24,7 +25,7 @@ import time
 import traceback
 from dataclasses import replace
 
-from . import builder, checks, db, edit, failures, fit_tests, hand, materialize, orient, pieces, probe, progress, raster, registry, reports, requirements, sandbox
+from . import answers, builder, checks, db, edit, failures, fit_tests, hand, making, materialize, orient, pieces, probe, progress, raster, registry, reports, requirements, sandbox
 from .polish import stats as polish_stats
 
 BUILD_TIMEOUT_SECONDS = 240
@@ -275,6 +276,10 @@ def _build_in_process(
         # Pieces are what prints apart: a chain that prints joined is one, however many links move.
         scene = getattr(shape, "_nurb_scene", None)
         stats["assembles"] = bool(hardware or stats.get("joint") or (scene and len(set(scene.places)) > 1))
+        # Only a build that calls made() says anything here. Without it, everything is printed.
+        if ways := making.leaves(shape):
+            stats["making"] = making.summary(ways, making.told(ways))
+            stats["assembles"] = stats["assembles"] or len(ways) > 1
         if snaps:
             stats["snaps"] = snap_fits.rows(shape, ctx.material)
         if bending:
@@ -376,7 +381,8 @@ def _build_in_process(
                         found.extend(issues)
             from .color import near_findings
 
-            found.extend(near_findings(shape, part_name, root))
+            if making.of(shape) is None:
+                found.extend(near_findings(shape, part_name, root))
             rows = probe.finding_faces(shape, ctx, found) if found else []
             if any(row is not None for row in rows):
                 shape.mesh(tolerance)  # checks.run destroys the GLB's tessellation
@@ -613,6 +619,8 @@ def _export_in_process(
     plate = [shape]
     if fmt in ("3mf", "stl"):
         plate, ctx = builder.print_set(shape, ctx.bed), replace(ctx, up=orient.Z_UP)
+        if not plate:
+            raise ValueError(making.no_file(part_name, shape))
     if strict and any(a > b + 1e-6 for p in plate for a, b in zip(p.bounding_box().size, ctx.bed)):
         raise ValueError(f"{part_name} exceeds the selected build volume. Choose another printer or export geometry only.")
     laid_out = f"{len(plate)} parts laid out to print" if len(plate) > 1 else None
@@ -781,7 +789,7 @@ def _part_digest(root, part_name, part_names):
         if name in need or not path.is_file():
             continue
         need.add(name)
-        source = path.read_text()
+        source = path.read_text(encoding="utf-8")
         todo += [*shared.placed(source), *shared.cut(source)]
     digest = hashlib.blake2b(digest_size=16)
     # A pocket follows the saved hardware, which is outside the project.
@@ -979,6 +987,8 @@ def _copies_in_process(
     if key not in _copies:
         _, shape, ctx = _solid(root, part_name, overrides, None, None, None)
         whole = getattr(shape, "_nurb_pieces", None) or [shape]
+        if making.leaves(shape) and not builder.print_set(shape, ctx.bed):
+            raise ValueError(making.no_file(part_name, shape))
         pieces = []
         for solid in builder.print_set(shape, ctx.bed):
             box = solid.bounding_box()
@@ -1066,6 +1076,10 @@ def _beside(shape):
 
     scene = getattr(shape, "_nurb_scene", None)
     out, unnamed = {}, {}
+    ways = making.leaves(shape)
+    for row in making.summary(ways, making.told(ways))["rows"] if ways else ():
+        if row["how"] == "bought":
+            out[row["name"]] = row["count"]
     for item in (scene.obstacles if scene else getattr(shape, "_nurb_shown", None)) or []:
         name = (item.name if isinstance(item, Scan) else getattr(item, "label", "")) or ""
         name = " ".join(name.replace("_", " ").split())
@@ -1107,7 +1121,8 @@ def _print_in_process(
         scene = getattr(shape, "_nurb_scene", None)
         # The pieces as modeled, in the order `print_set` lays them out.
         split = getattr(shape, "_nurb_pieces", None)
-        modeled = [(i.solid, checks.card_or_default(i.path)) for i in scene.instances] if scene else [(s, ctx) for s in split or [shape]]
+        prints = builder.printing(scene) if scene else []
+        modeled = [(i.solid, checks.card_or_default(i.path)) for i, _ in prints] if scene else [(s, ctx) for s in split or [shape]]
         seen, rows = {}, []
         # Which of the pieces with its name each one is, counted the way the assembly steps count them.
         makes, made = {}, {}
@@ -1116,7 +1131,7 @@ def _print_in_process(
         # Pieces of one part are only numbered when there are steps that call them that. A set of bins never joins.
         joined = split and (getattr(shape, "_nurb_joint", None) or builder.placed_hardware(shape))
         for i, ((solid, its), flat) in enumerate(zip(modeled, builder.print_set(shape, ctx.bed)), 1):
-            progress.say("laying", pathlib.Path(scene.instances[i - 1].path).stem if scene else None, i, len(modeled))
+            progress.say("laying", pathlib.Path(prints[i - 1][0].path).stem if scene else None, i, len(modeled))
             name = part_name if scene is None else flat.label
             size = [round(v, 2) for v in flat.bounding_box().size]
             # The same part at the same sizes is one shape, placed again. Two that only measure
@@ -1137,7 +1152,7 @@ def _print_in_process(
             if split:
                 called = {"piece": f"Piece {i}" if joined else None}
             elif scene:
-                called = {"make": made.get(scene.places[i - 1], len(makes) + i)}
+                called = {"make": made.get(prints[i - 1][1], len(makes) + i)}
             else:
                 called = {"make": 0}
             rows.append((flat, {**seen[alike], **called}))
@@ -1158,6 +1173,7 @@ def _print_in_process(
         for placed in builder.plates([(i, solids[i]) for i in members], ctx.bed, split=True, front=front)
     ]
     if want == "glb":
+        laid = laid if rows else []
         return {
             "bed": [ctx.bed[0], ctx.bed[1]],
             # The slicer that writes print settings into the file, and arranges what is in it.
@@ -1254,7 +1270,9 @@ def _worker_main(connection, walls=None):
     their process-only isolation through the serve's health response.
     """
     global _say_early, _unwanted
-    _say_early = lambda shape: connection.send({"early": shape})  # noqa: E731
+    current = [None]  # the nonce of the request being served, stamped on every reply
+    reply = lambda value: connection.send_bytes(answers.write({**value, "n": current[0]}))  # noqa: E731
+    _say_early = lambda shape: reply({"early": shape})  # noqa: E731
     called_off = None
 
     def _unwanted():
@@ -1266,7 +1284,7 @@ def _worker_main(connection, walls=None):
     from . import built_parts, measurements
     from .assembly import _built
 
-    progress.listener = lambda what: connection.send({"progress": what})
+    progress.listener = lambda what: reply({"progress": what})
     refused = None
     reports.held = []
     measurements.watch_files(
@@ -1294,6 +1312,7 @@ def _worker_main(connection, walls=None):
         if "call_off" in request:
             continue  # the build it was about had already finished
         ticket = request.pop("ticket", None)
+        current[0] = request.pop("nonce", None)
         op = request.pop("op", "build")
         try:
             if refused:
@@ -1322,7 +1341,7 @@ def _worker_main(connection, walls=None):
             # A copy: a cached result would otherwise carry these into every later hit.
             result, reports.held = {**result, "reports": reports.held}, []
         try:
-            connection.send(result)
+            reply(result)
         except (BrokenPipeError, EOFError, OSError):
             return
         built_parts.keep(_built)
@@ -1394,9 +1413,10 @@ class _EngineWorker:
             self._stop()
             self._start()
         try:
+            nonce = secrets.token_hex(8)
             with self.talking:
                 self.trying = (attempt, self.trying[1] + 1)
-                self.connection.send({**request, "ticket": self.trying[1]})
+                self.connection.send({**request, "ticket": self.trying[1], "nonce": nonce})
             deadline = time.monotonic() + timeout
             while True:
                 if not self.connection.poll(max(0, deadline - time.monotonic())):
@@ -1405,18 +1425,27 @@ class _EngineWorker:
                         f"build exceeded the {timeout:g} second deadline; simplify the part and try again",
                         timed_out=True,
                     )
-                result = self.connection.recv()
-                if isinstance(result, dict) and "progress" in result:
+                result = answers.read(self.connection.recv_bytes())
+                if not isinstance(result, dict) or result.get("n") != nonce:
+                    # Not this request's reply: a build tried to slip an extra one onto the
+                    # pipe. Its nonce cannot match, so drop it and keep reading this one's.
+                    continue
+                if "progress" in result:
                     if on_progress:
                         on_progress(result["progress"])
                     continue
-                if not (isinstance(result, dict) and "early" in result):
-                    break
-                if on_shape:
-                    on_shape(result["early"])
+                if "early" in result:
+                    if on_shape:
+                        on_shape(result["early"])
+                    continue
+                break
+            result.pop("n", None)
             for line in result.pop("reports", []) if isinstance(result, dict) else []:
                 reports.say(line)
             return result
+        except answers.Garbled as exc:
+            self._stop()
+            return _empty_result(str(exc))
         except (BrokenPipeError, EOFError, OSError):
             process = self.process
             self._stop()

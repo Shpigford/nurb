@@ -160,6 +160,8 @@ def measure(shape):
     else:
         values["solids"] = len(shape.solids())
         values["rules"] = list(checks.RULES) if getattr(shape, "_nurb_scene", None) is None else []
+    if (held := checks.beyond_print(shape)) is not None:
+        values["rules"] = list(held)  # a rule that never ran has nothing to say
     return values
 
 

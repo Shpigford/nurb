@@ -107,6 +107,12 @@ h1 { font: 600 34px/38px var(--sans); letter-spacing: -.032em; text-wrap: balanc
 }
 `;
 
+// "From 3/4 in plywood, 800.1 × 603.2 × 17.9 mm": what a piece is made from and how big it is.
+function from(row) {
+  const size = [...(Array.isArray(row.size) ? row.size : []), row.thick].filter((n) => typeof n === "number");
+  return [typeof row.material === "string" ? `From ${row.material}` : "", size.length ? `${size.join(" × ")} mm` : ""].filter(Boolean).join(", ");
+}
+
 function head(title, description, image, url) {
   return `<!doctype html>
 <html lang="en">
@@ -150,14 +156,21 @@ function page(id, meta, sharedAt, origin) {
   const url = `${origin}/s/${id}`;
   const files = `/s/${id}`;
   const fixed = meta.fixed === true;
+  // Only a thing that is not all printed says how its pieces are made. Without it, they are prints.
+  const made = Array.isArray(meta.making?.rows) ? meta.making.rows.filter((row) => row && typeof row.name === "string") : [];
+  const printed = made.length ? Number(meta.making.printed) || 0 : null;
   const lede = fixed
     ? "This is a fixed-size copy. Download it to print at the size shown."
-    : "Print it as is, or open it in nurb and adjust it to fit.";
-  const description = `A 3D-printable part made with nurb. ${lede}`;
+    : printed === null
+      ? "Print it as is, or open it in nurb and adjust it to fit."
+      : printed
+        ? "Some pieces are printed. The rest you cut, buy or order. Open it in nurb for the steps, or to adjust it to fit."
+        : "None of this is printed. Open it in nurb to adjust it to fit.";
+  const description = `${printed === null ? "A 3D-printable part made with nurb." : "Made with nurb."} ${lede}`;
   // A build's bounding box is x, y, z: across, front to back, and up off the bed.
   const size = Array.isArray(meta.size_mm) && meta.size_mm.length === 3 ? meta.size_mm.map((n) => Math.round(n)) : null;
   // What to buy besides filament, named and counted by the engine.
-  const hardware = Array.isArray(meta.hardware) ? meta.hardware.filter((h) => h && typeof h.name === "string") : [];
+  const hardware = [...made.filter((row) => row.how === "bought"), ...(Array.isArray(meta.hardware) ? meta.hardware : [])].filter((h) => h && typeof h.name === "string");
   const settings = Array.isArray(meta.print_settings) ? meta.print_settings.filter((line) => typeof line === "string") : [];
   const when = sharedAt ? new Date(sharedAt).toLocaleDateString("en-US", { month: "short", year: "numeric", timeZone: "UTC" }).toUpperCase() : "";
   return `${head(title, description, `${origin}${files}/og.png`, url)}
@@ -187,6 +200,13 @@ function page(id, meta, sharedAt, origin) {
       <div><span class="cap">DEEP</span><b>${size[1]}<small> mm</small></b></div>
       <div><span class="cap">TALL</span><b>${size[2]}<small> mm</small></b></div>
     </div>` : ""}
+    ${[["sheet", "CUT THESE"], ["ordered", "ORDER THESE"], ["loose", "OTHER PIECES"]].map(([how, title]) => {
+      const rows = made.filter((row) => row.how === how);
+      return rows.length ? `<div class="can need">
+      <span class="cap">${title}</span>
+      <ul>${rows.map((row) => `<li><div><b>${esc(row.name)}</b><span>× ${Number(row.count) || 1}</span></div>${from(row) ? `<span>${esc(from(row))}</span>` : ""}</li>`).join("")}</ul>
+    </div>` : "";
+    }).join("")}
     ${hardware.length ? `<div class="can need">
       <span class="cap">YOU ALSO NEED</span>
       <ul>${hardware.map((h) => `<li><div><b>${esc(h.name)}</b><span>× ${Number(h.count) || 1}</span></div>${typeof h.note === "string" ? `<span>${esc(h.note)}</span>` : ""}</li>`).join("")}</ul>
@@ -200,7 +220,7 @@ function page(id, meta, sharedAt, origin) {
       <ul>
         ${fixed ? "" : `<li><i><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="#d6380e" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4H12M2 10H12"/><circle cx="5" cy="4" r="1.6" fill="#ffede8"/><circle cx="9" cy="10" r="1.6" fill="#ffede8"/></svg></i><div><b>Resize it</b><span>Change a number and it rebuilds in a second.</span></div></li>`}
         <li><i><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="#d6380e" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 3.5H11.5V9.5H6L3.5 11.5V9.5H2.5Z"/></svg></i><div><b>Ask for changes</b><span>Say what to change, and nurb redraws it.</span></div></li>
-        <li><i><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="#d6380e" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6V2.5H11V6M3 10.5H2V6H12V10.5H11M4 9H10V12H4Z"/></svg></i><div><b>Send it to your printer</b><span>It opens in your slicer, ready to print.</span></div></li>
+        ${printed === 0 ? "" : `<li><i><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="#d6380e" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6V2.5H11V6M3 10.5H2V6H12V10.5H11M4 9H10V12H4Z"/></svg></i><div><b>Send ${printed === null ? "it" : "the prints"} to your printer</b><span>${printed === null ? "It opens" : "They open"} in your slicer, ready to print.</span></div></li>`}
       </ul>
     </div>
     <div class="actions">
@@ -209,10 +229,10 @@ function page(id, meta, sharedAt, origin) {
         OPEN IN NURB
       </a>
       <p class="missing" id="missing" role="status">Nothing happened? <a href="${GET}">Get nurb</a>, then try again.</p>
-      <div class="row">
+      ${printed === 0 ? "" : `<div class="row">
         <a class="btn line" href="${files}/part.3mf" download>DOWNLOAD 3MF</a>
         <a class="btn line" href="${files}/part.stl" download>DOWNLOAD STL</a>
-      </div>
+      </div>`}
     </div>
   </section>
 </main>

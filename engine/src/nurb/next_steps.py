@@ -16,7 +16,7 @@ def _spoken(part):
     return words[:1].upper() + words[1:]
 
 
-def _fix(part, revision, build, problems):
+def _fix(part, revision, build, problems, making=None):
     """The request for a part that did not build, or that will not print as it is."""
     title = _spoken(part)
     if build["status"] != "ok":
@@ -32,7 +32,8 @@ def _fix(part, revision, build, problems):
         text = text[:1].upper() + text[1:] + ("" if text.endswith((".", "!", "?")) else ".")
         if text not in said:
             said.append(text)
-    return (f"{title} won't print as it is. {' '.join(said)} Read the findings from the latest build, fix them "
+    wrong = "isn't right yet" if making else "won't print as it is"
+    return (f"{title} {wrong}. {' '.join(said)} Read the findings from the latest build, fix them "
             "and rebuild.")
 
 
@@ -52,13 +53,13 @@ def _colors(colored, assembly):
                    "change, and tell me how many filaments it needs."}
 
 
-def offered(part, revision, build, uses, fit_test=False, colored=False):
-    """The steps for one part, the most useful first."""
+def offered(part, revision, build, uses, fit_test=False, colored=False, making=None):
+    """The steps for one part, the most useful first. `making` is what its build says is not printed."""
     if build is None or not build["finished_at"] or part["source"] is None or part["archived"]:
         return []
     problems = [f for f in build["findings"] if f.get("severity") == "fail"]
     if build["status"] != "ok" or problems:
-        steps = [{"id": "fix", "label": "Fix this", "say": _fix(part, revision, build, problems)}]
+        steps = [{"id": "fix", "label": "Fix this", "say": _fix(part, revision, build, problems, making)}]
         if any(f.get("where") for f in problems):
             steps.append({"id": "show_problem", "label": "Show the problem"})
         elif build["status"] != "ok" and revision > 1:
@@ -67,7 +68,8 @@ def offered(part, revision, build, uses, fit_test=False, colored=False):
     # The picture is of an older shape, so nothing about it is a step yet.
     if build["stale"]:
         return []
-    steps = [{"id": "print_file", "label": "Print this part"}]
+    # A client that only knows how to hand over a print file leaves "make" out.
+    steps = [{"id": "print_file", "label": "Make this" if making else "Print this part"} if not making or making["printed"] else {"id": "make", "label": "Make this"}]
     if uses:
         steps.append({"id": "pull_apart", "label": "Pull it apart"})
     if build.get("motion"):
@@ -79,6 +81,8 @@ def offered(part, revision, build, uses, fit_test=False, colored=False):
             "say": f"Make a small test print of just the hinge on {_spoken(part)}, so I can check that it turns "
                    "before I print the whole part.",
         })
+    if len(steps) == 1 and making and not making["printed"]:
+        return steps
     if len(steps) == 1 and not fit_test:
         steps.append({"id": "copies", "label": "Print several copies"})
     # Asked for in the chat, so it is offered there. A test print is one color on purpose.

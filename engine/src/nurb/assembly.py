@@ -49,7 +49,7 @@ import re
 import sys
 from dataclasses import dataclass, field, replace
 
-from . import progress
+from . import making, progress
 from .inplace import MOVING
 from .registry import PartDef, declared, param_docs, parameter_controls, parameter_layout
 
@@ -431,6 +431,8 @@ def obstacle(solid, name="an obstacle"):
     keeps the intent readable in the file.
     """
     rec = _recorder("obstacle()")
+    if making.of(solid) is not None:
+        raise ValueError(f"{making.of(solid).name!r} is marked with made(), so it is something to get. An obstacle() is already there: use only one of the two")
     rec.obstacles[id(solid)] = name
     solid.label = name
     return solid
@@ -517,6 +519,9 @@ def assembly(fn):
             _active.pop()
 
         solids = _flatten(result)
+        for s in solids:
+            if id(s) not in rec.obstacles:
+                making.settled(s)
         returned = {id(s) for s in solids}
         for h in rec.hinges.values():
             if id(h.solid) not in returned:
@@ -795,7 +800,7 @@ def _graze_finding(g, solids, names, unit, pose):
         WARN,
         f"{a} passes {gap:.2f}mm from {b} at {pose}{g.at:.1f}{unit}, under the {MOVING:g}mm "
         f"a moving pair needs from {pose}{g.lo:.1f} to {g.hi:.1f}{unit}",
-        plain=f"{a} brushes past {b} with only {gap:.1f}mm to spare, so once printed it will likely rub or catch there",
+        plain=f"{a} brushes past {b} with only {gap:.1f}mm to spare, so {'' if making.of(solids[i]) and making.of(solids[j]) else 'once printed '}it will likely rub or catch there",
         value=g.at,
         where=tuple(round(v, 2) for v in ((p.X + q.X) / 2, (p.Y + q.Y) / 2, (p.Z + q.Z) / 2)),
     )

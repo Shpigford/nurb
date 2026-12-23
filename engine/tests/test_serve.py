@@ -3068,7 +3068,7 @@ def test_a_shared_part_from_a_newer_nurb_or_with_a_strange_file_is_refused(home)
 
     conn = db.connect()
     with pytest.raises(share.ShareError, match="newer nurb"):
-        share.land(conn, {"format": 2, "name": "slab", "source": SLAB})
+        share.land(conn, {"format": 3, "name": "slab", "source": SLAB})
     with pytest.raises(share.ShareError, match="does not recognise"):
         share.land(conn, {"format": 1, "name": "slab", "source": SLAB, "modules": [{"name": "../evil", "kind": "module", "source": ""}]})
     hostile = [

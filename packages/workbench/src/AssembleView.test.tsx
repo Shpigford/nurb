@@ -184,3 +184,20 @@ it("takes the design's place with the switch as the way out", async () => {
   await userEvent.click(screen.getByRole("radio", { name: "Design" }))
   expect(screen.getByTestId("viewer")).toBeInTheDocument()
 })
+
+it("calls the middle view Make for every part of a project with a piece that is not printed", () => {
+  const base = fixture("lid", "/lid.glb")
+  const wood = { ...fixture("stool", "/stool.glb"), build: { ...base.build!, stats: { making: { printed: 1, rows: [] } } } }
+  const shown = (parts: Part[], open: string) => render(<PartView project={project("p1", "First", parts)} partName={open} chat={<textarea aria-label="Chat" />} />)
+  const first = shown([base, wood], "stool")
+  expect(offers()).toEqual(["Design", "Make"])
+  expect(screen.getByRole("button", { name: "Make this" })).toBeInTheDocument()
+  first.unmount()
+  // The lid itself is a print, and its button says so.
+  const second = shown([base, wood], "lid")
+  expect(offers()).toEqual(["Design", "Make"])
+  expect(screen.getByRole("button", { name: "Print this part" })).toBeInTheDocument()
+  second.unmount()
+  shown([base], "lid")
+  expect(offers()).toEqual(["Design", "Print"])
+})
