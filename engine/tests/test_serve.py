@@ -1794,6 +1794,25 @@ def test_a_new_part_in_a_folder_is_asked_for_and_files_its_turns(home):
         assert parts["new_part"]["title"] is None
 
 
+def test_a_reply_stays_with_its_question_when_a_second_part_makes_a_project(home):
+    """The agent's turn began on a part on its own, so nothing it says after that has a chat id."""
+    from nurb import db
+
+    conn = db.connect()
+    project = db.create_project(conn, "New part")
+    db.create_part(conn, project, "slab", SLAB)
+    with serving(home, free_port()) as url:
+        route = f"{url}/api/projects/{project}/messages"
+        post(route, {"role": "user", "content": "a clicker", "chat_id": None})
+        db.create_part(conn, project, "star", SLAB.replace("slab", "star"))
+        assert json.loads(post(route, {"role": "assistant", "content": "Made both.", "chat_id": None})[2])["part"] == "slab"
+        # A question to the whole project is answered there.
+        post(route, {"role": "user", "content": "same color", "chat_id": None})
+        said = json.loads(post(route, {"role": "assistant", "content": "Done.", "chat_id": None})[2])
+        assert said["project_chat"] and said["part"] is None
+    conn.close()
+
+
 def test_a_photo_from_the_chat_is_what_find_photos_sees(home):
     import base64
     import io

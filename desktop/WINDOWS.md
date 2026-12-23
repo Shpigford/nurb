@@ -57,7 +57,7 @@ The desktop uses native window controls and Ctrl keyboard shortcuts. Settings > 
 
 ## Model and agent permissions
 
-macOS keeps its existing Seatbelt restrictions. On Windows, a CAD worker is a separate process but has the signed-in account's access to files, programs and the network. A Job Object manages process lifetime; it does not restrict those permissions. The setup screen and Settings > General state this explicitly, and `/health` reports the actual build isolation. Build models from sources you trust.
+On macOS, Seatbelt blocks a part's code from the network, from starting programs and from writing outside its build folder, but not from reading the person's files. On Windows, a CAD worker is a separate process but has the signed-in account's access to files, programs and the network. A Job Object manages process lifetime; it does not restrict those permissions. The setup screen and Settings > General state this explicitly, and `/health` reports the actual build isolation. Build models from sources you trust.
 
 AI providers retain their own default permission checks on Windows. The port does not turn on a blanket permission bypass to replace Seatbelt. Any explicit permission request remains visible in the chat UI. Agent availability still depends on the vendor's CLI supporting native Windows and being installed and signed in.
 

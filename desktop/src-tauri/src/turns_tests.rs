@@ -1411,3 +1411,53 @@ mod photo_tests;
 
 #[path = "turns/review_tests.rs"]
 mod review_tests;
+
+#[tokio::test]
+async fn a_turn_goes_on_under_its_conversations_new_id() {
+    let (fake, turns) = bench();
+    let project = turns.project("p1");
+    project.send(said("a clicker", "codex"));
+    let turn = fake.next().await;
+    project.send(said("rounder", "codex"));
+    // The agent wrote a second part, so the part on its own is one of a project's now.
+    project.moved(None, "badge");
+    // Then an assembly took both in. A late word about the old id changes nothing.
+    project.moved(Some("badge"), "clicker");
+    project.moved(None, "badge");
+    let (status, _) = project.now();
+    assert_eq!((status.chat_id.as_deref(), status.phase), (Some("clicker"), Phase::Running));
+    fake.say(text("Done."));
+    turn.done.send(Ok("end_turn".into())).unwrap();
+    let next = fake.next().await;
+    assert_eq!(fake.started.lock().unwrap().len(), 1, "what waited goes to the same agent, which remembers");
+    project.flush().await;
+    {
+        let posts = fake.posts.lock().unwrap();
+        let filed: Vec<_> = posts.iter().map(|(_, body)| (body["content"].clone(), body["chat_id"].clone())).collect();
+        assert_eq!(filed[1..], [(json!("Done."), json!("clicker")), (json!("rounder"), json!("clicker"))]);
+    }
+    project.stop();
+    next.done.send(Ok("cancelled".into())).unwrap();
+    idle(&project).await;
+    let last = fake.activity.lock().unwrap().last().unwrap().clone();
+    assert_eq!((last.chat_id.as_deref(), last.busy, last.stopped), (Some("clicker"), false, true));
+    assert!(last.message.is_some());
+    assert!(turns.working().is_empty());
+}
+
+#[tokio::test]
+async fn an_idle_conversation_takes_its_agent_along_unless_the_new_id_has_one() {
+    let (fake, turns) = bench();
+    let project = turns.project("p1");
+    // One from before the app opened belongs to nobody in particular.
+    project.moved(None, "hook");
+    assert!(!fake.parts.lock().unwrap().contains_key("hook"));
+    for (from, to, agent) in [("badge", "clicker", "session-1"), ("star", "clicker", "session-1")] {
+        project.send(Message { chat_id: Some(from.into()), ..said("rounder", "codex") });
+        fake.next().await.done.send(Ok("end_turn".into())).unwrap();
+        idle(&project).await;
+        project.moved(Some(from), to);
+        assert_eq!(project.now().0.chat_id.as_deref(), Some(to));
+        assert_eq!(fake.parts.lock().unwrap()[to].0, agent);
+    }
+}

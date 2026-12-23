@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react"
 import { createPortal } from "react-dom"
 import {
   BuildFailedBanner,
@@ -258,7 +258,9 @@ export default function PartView({
   project,
   opening,
   partName,
-  designer,
+  designer: who,
+  elsewhere,
+  stopping,
   onStopDesigner,
   turnEnded,
   newPart = false,
@@ -295,9 +297,13 @@ export default function PartView({
   /** A project is chosen and its read has not landed, which a running build can hold up. */
   opening?: boolean
   partName: string | null
-  /** Who is at work on the part right now ("Claude"), while that turn runs. The stage
+  /** Who is at work in this project right now ("nurb"), while that turn runs. The stage
    * says so. Null is nobody, and a page that cannot know leaves it out. */
   designer?: string | null
+  /** Set when that turn belongs to another conversation than the one on screen: what it is about, and the way there. */
+  elsewhere?: ComponentProps<typeof StageWorking>["elsewhere"]
+  /** That turn was stopped and has not ended yet. */
+  stopping?: boolean
   onStopDesigner?: () => void
   /** How the last turn about this part ended, if it did since the app opened. */
   turnEnded?: "finished" | "stopped" | "failed" | null
@@ -573,6 +579,8 @@ export default function PartView({
   const checkingSizes = !!part?.checking_sizes
   // Described and not written yet: the person's words are all there is.
   const noDesign = part != null && part.source == null
+  // Who works on what is on screen. A turn in another chat of the project says nothing about this part.
+  const designer = elsewhere ? null : who
   // A turn that broke off takes its sketch along, without waiting for the engine to say
   // so. One that came after it is somebody else's.
   const brokeOff = !designer && (turnEnded === "stopped" || turnEnded === "failed")
@@ -592,7 +600,7 @@ export default function PartView({
   // A starter being opened has a part before it has a build, and the stage keeps its
   // card saying so rather than offering to build what is already building.
   const [startingFrom, setStartingFrom] = useState(false)
-  const offerStarters = (startingFrom || drafting || (!inFolder && !part && !opening)) && !viewing && Boolean(onStartFrom)
+  const offerStarters = (startingFrom || drafting || (!inFolder && !part && !opening)) && !viewing && !designer && Boolean(onStartFrom)
   const pickStarter = async (name: string) => {
     setStartingFrom(true)
     try {
@@ -1193,13 +1201,14 @@ export default function PartView({
   const { show, held: theirs, stop: endShowing, turned: onTurned } = useFollowing({
     partId: part?.id,
     runId: currentBuild && !checking && !away ? runId : null,
-    working: !!designer,
+    // Any turn in the project can point at this part.
+    working: !!who,
     busy: picking || !!draft || holding,
   })
   stopShowing.current = endShowing
   // Its last pointer can outlast the turn, so the name is kept with the turn.
   const shower = useRef<{ turn: string | null; who: string } | null>(null)
-  if (show && designer) shower.current = { turn: show.turn, who: designer }
+  if (show && who) shower.current = { turn: show.turn, who }
   const agent = show && shower.current?.turn === show.turn ? shower.current.who : null
   const shownFrame = useShownFrame(show, motion)
   const shownTrack = show?.motion && motion ? motion[show.motion.track] : undefined
@@ -1663,7 +1672,21 @@ export default function PartView({
     />
   )
 
+  const working = viewing ? null : (
+    <StageWorking
+      key={`working:${part?.id ?? project?.id}`}
+      who={who}
+      elsewhere={elsewhere}
+      doing={show && !theirs ? "Pointing at the part" : part ? doing : undefined}
+      // A turn that left no shape has asked something, and the chat has it.
+      finished={turnEnded === "finished" && !!(glbUrl || folderBoard)}
+      stopping={stopping}
+      onStop={onStopDesigner}
+    />
+  )
+
   return (
+    <>
     <Stage className={viewing && !history.comparing ? "max-md:[&>div:last-child]:flex-col max-md:[&_aside]:max-h-[35%] max-md:[&_aside]:w-full" : "max-md:[&>div:last-child]:overflow-x-auto"} header={headerEl} topInset={topInset} dragRegion={dragRegion}>
       {chat ? (
         <>
@@ -1705,7 +1728,7 @@ export default function PartView({
             slicer={slicer}
             onOpenInSlicer={onOpenInSlicer}
             onLayout={setPlateLaid}
-            strip={strip}
+            strip={<>{strip}{working}</>}
             fillable={activeParts.filter(canCopy)}
             onFill={(p) => {
               openPrint(p.id)
@@ -1714,6 +1737,7 @@ export default function PartView({
           />
         ) : (
           <StageColumn>
+            <div className="relative z-10 flex flex-col items-center px-6 *:mt-4 empty:hidden">{working}</div>
             <FolderOverview
               key={project.id}
               folder={project.name}
@@ -1751,7 +1775,7 @@ export default function PartView({
           hardware={hardware}
           savedHardware={savedHardware}
           onManageHardware={onManageHardware}
-          notices={stageError ? <StageNotice>{stageError}</StageNotice> : null}
+          notices={<>{working}{stageError ? <StageNotice>{stageError}</StageNotice> : null}</>}
           onInstructions={() => runInstructions(part.name)}
           onDesign={() => setOpen("design")}
         />
@@ -1776,7 +1800,7 @@ export default function PartView({
           notices={
             <>
               {strip}
-              <StageWorking who={designer} finished={turnEnded === "finished"} onStop={onStopDesigner} />
+              {working}
               {stageError ? <StageNotice>{stageError}</StageNotice> : null}
             </>
           }
@@ -1874,7 +1898,7 @@ export default function PartView({
           />
           </div>
         ) : (
-          <div ref={emptyStage} className={`flex min-h-0 flex-1 flex-col items-center justify-center-safe gap-4 overflow-y-auto ${strip ? "mt-[60px]" : ""}`}>
+          <div ref={emptyStage} className={`flex min-h-0 flex-1 flex-col items-center justify-center-safe gap-4 overflow-y-auto ${strip && who ? "mt-[112px]" : strip || who ? "mt-[60px]" : ""}`}>
             <EmptyProject
               compact={offerStarters}
               title={
@@ -2022,7 +2046,6 @@ export default function PartView({
             <span className={`flex-1 ${settingsShown ? "" : "min-w-[260px]"}`} />
           </div>
         ) : null}
-        <WorkingFrame on={!!designer && !!part && !viewing} />
         {/* Everything that says something at the top of the stage, one under the other, so none can cover another. */}
         <div className={`pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-col items-center gap-2 *:pointer-events-auto ${settingsShown || nothingToSet ? "" : settingsPending || currentPicked ? "pr-[260px]" : "pr-[148px]"}`}>
           {strip}
@@ -2051,16 +2074,7 @@ export default function PartView({
               onRestore={() => void history.restore()}
             />
           ) : null}
-          {part && !viewing ? (
-            <StageWorking
-              key={`working:${part.id}`}
-              who={designer}
-              doing={show && !theirs ? "Pointing at the part" : doing}
-              // A turn that left no shape has asked something, and the chat has it.
-              finished={turnEnded === "finished" && !!glbUrl}
-              onStop={onStopDesigner}
-            />
-          ) : null}
+          {working}
           <StageBuilding
             open={!viewing && !heldLabel && ((rebuilding && !!glbUrl) || checking || checkingSizes)}
             expected={rebuilding ? seconds : null}
@@ -2080,7 +2094,7 @@ export default function PartView({
           <p className="pointer-events-none absolute inset-x-6 bottom-8 z-10 text-center text-[14px] leading-[20px] text-balance text-on-stage-muted">
             {!sketch
               ? "A rough sketch shows up here first. The real part can take several minutes."
-              : designer === null
+              : who === null
                 ? "Rough sketch. Send a message in the chat to carry on."
                 : "Rough sketch. Sizes and details come with the real part."}
           </p>
@@ -2344,6 +2358,9 @@ export default function PartView({
           )
         : null}
     </Stage>
+    {/* Beside the stage, so every view has it and none loses it on the way to another. */}
+    <WorkingFrame on={!!who && !viewing} />
+    </>
   )
 }
 

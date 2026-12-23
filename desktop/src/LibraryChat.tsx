@@ -5,7 +5,7 @@ import { ApiError, fetchLibraryMessages } from "@nurb/workbench/api";
 import { useLive } from "@nurb/workbench/live";
 import Chat from "./Chat";
 import { createLatestRequestGate } from "./latestRequest";
-import { LIBRARY } from "./turns";
+import { LIBRARY, useTurn } from "./turns";
 
 export { LIBRARY };
 
@@ -18,6 +18,7 @@ export default function LibraryChat({ onLibraryPart, ...props }: Props) {
   const [chat, setChat] = useState<[string, string]>();
   const [messages, setMessages] = useState<Message[]>([]);
   const [failure, setFailure] = useState(false);
+  const runner = useTurn(LIBRARY);
   const latest = useRef(createLatestRequestGate());
 
   const reload = async () => {
@@ -49,7 +50,7 @@ export default function LibraryChat({ onLibraryPart, ...props }: Props) {
         </p>
       )}
       {chat && (
-        <Chat {...props} library projectId={LIBRARY} chatId={null} path={chat[0]} subject="your library" wholeProject={false} messages={messages} />
+        <Chat {...props} library runner={runner} projectId={LIBRARY} chatId={null} path={chat[0]} subject="your library" wholeProject={false} messages={messages} />
       )}
     </>
   );
