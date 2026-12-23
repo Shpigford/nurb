@@ -15,7 +15,8 @@ root = pathlib.Path(__file__).resolve().parents[2]
 fonts = root / "packages/ui/fonts"
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 
-# Name, headline, the line under it, and how much of the capture's top to leave out.
+# Name, headline, the line under it, and how much of the capture's top to leave out. The alert
+# has one more: where it is in the capture, to draw it over itself at the capture's full size.
 MAKE = "Say what you need. Your computer designs it, and you see it here."
 SIZES = ("2-sizes", "It asks when<br>a size matters.", "Answer in millimeters or inches, with the calipers still in your hand.")
 SEE = ("See it before<br>you print it.", "Turn it around and ask for a change from the couch.")
@@ -27,7 +28,7 @@ PHONE = [
 ]
 PANELS = {
     "iphone": (root / "ios/AppStore/iphone", 1320, 2868, 1126, PHONE + [
-        ("4-alert", "Put your<br>phone away.", "Your computer keeps working, and your phone tells you when it's ready.", 0),
+        ("4-alert", "Put your<br>phone away.", "Your computer keeps working, and your phone tells you when it's ready.", 165, (42, 2262, 1236, 198)),
         ("5-library", *LIBRARY, 0),
     ]),
     "ipad": (root / "ios/AppStore/ipad", 2752, 2064, 2412, [
@@ -54,11 +55,15 @@ for kind, (out, wide, tall, place, panels) in PANELS.items():
     out.mkdir(parents=True, exist_ok=True)
     u = wide / (2752 if kind == "ipad" else 1320)  # everything but the capture scales with the panel
     side = kind == "ipad"
-    for name, title, line, skip in panels:
+    for name, title, line, skip, *lift in panels:
         capture = shots / kind / f"{name}.png"
         pixels = struct.unpack(">I", capture.read_bytes()[16:20])[0]
         if pixels < place:
             sys.exit(f"{capture} is {pixels} pixels wide, and its place is {place}")
+        lifted = ""
+        for x, y, w, h in lift:
+            top = (530 if side else 720) * u + (y + h / 2 - skip) * place / pixels - h / 2
+            lifted = f"""<div style="left:{(wide - w) / 2}px;top:{top}px;width:{w}px;height:{h}px;border-radius:{h / 3}px;box-shadow:0 16px 50px #12182159"><img style="width:{pixels}px;margin:{-y}px 0 0 {-x}px" src="{capture.as_uri()}"></div>"""
         page = f"""<!doctype html><meta charset="utf-8"><style>
 @font-face {{ font-family: Satoshi; src: url("{(fonts / 'Satoshi-Variable.ttf').as_uri()}"); font-weight: 300 900 }}
 @font-face {{ font-family: Instrument; src: url("{(fonts / 'InstrumentSans-Variable.ttf').as_uri()}"); font-weight: 400 700 }}
@@ -71,7 +76,7 @@ p {{ position: absolute; font: 400 {54 * u}px/{72 * u}px Instrument; color: #384
 div {{ position: absolute; left: {(wide - place) / 2}px; top: {(530 if side else 720) * u}px; width: {place}px; height: {tall}px; overflow: hidden;
   border-radius: {(48 if side else 76) * u}px; box-shadow: 0 0 0 {max(1, 2 * u)}px #bdcee2, 0 {24 * u}px {70 * u}px #12182124 }}
 img {{ display: block; width: 100%; margin-top: {-skip * place / pixels}px }}
-</style><h1>{title}</h1><p>{line}</p><div><img src="{capture.as_uri()}"></div>"""
+</style><h1>{title}</h1><p>{line}</p><div><img src="{capture.as_uri()}"></div>{lifted}"""
         with tempfile.TemporaryDirectory() as folder:
             html, png = pathlib.Path(folder, "panel.html"), pathlib.Path(folder, "panel.png")
             html.write_text(page)

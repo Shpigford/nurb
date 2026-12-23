@@ -141,14 +141,18 @@ private fun Stage(model: NurbModel, part: Part?, onViewer: (PartViewer) -> Unit)
         note = runCatching { val bytes = model.loadBlob(blob).await(); withContext(Dispatchers.Default) { target.load(bytes) }; null }.getOrElse { NurbModel.errorText(it) + " Tap to try again." }
     }
     val rough = sketch
-    if (drawn != null && rough != null) {
-        Column(Modifier.fillMaxSize().statusBarsPadding().padding(start = 16.dp, end = 16.dp, top = 64.dp, bottom = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Image(rough, "Rough sketch of the part", Modifier.weight(1f).fillMaxWidth(), contentScale = ContentScale.Fit)
-            Text("Rough sketch", style = MaterialTheme.typography.bodyMedium.copy(color = palette.muted))
-        }
-    } else note?.let {
-        Box(Modifier.fillMaxSize().clickable(enabled = it.endsWith("try again.")) { attempt++ }.padding(32.dp).padding(bottom = 24.dp), contentAlignment = Alignment.Center) {
-            Text(it, style = MaterialTheme.typography.bodyLarge.copy(color = palette.muted))
+    BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().padding(start = 16.dp, end = 16.dp, top = 64.dp, bottom = 32.dp)) {
+        // With the sheet all the way up, only the top bar has room.
+        if (maxHeight < 80.dp) return@BoxWithConstraints
+        if (drawn != null && rough != null) {
+            Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Image(rough, "Rough sketch of the part", Modifier.weight(1f).fillMaxWidth(), contentScale = ContentScale.Fit)
+                Text("Rough sketch", style = MaterialTheme.typography.bodyMedium.copy(color = palette.muted))
+            }
+        } else note?.let {
+            Box(Modifier.fillMaxSize().clickable(enabled = it.endsWith("try again.")) { attempt++ }.padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+                Text(it, style = MaterialTheme.typography.bodyLarge.copy(color = palette.muted))
+            }
         }
     }
 }
