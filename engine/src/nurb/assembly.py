@@ -940,6 +940,8 @@ def _name_poses(scene):
 
     from .motion import _rigid
 
+    if scene.again is None:  # nothing to call, so nothing to learn
+        return
     for track in scene.tracks:
         if "axis" not in track:
             continue
