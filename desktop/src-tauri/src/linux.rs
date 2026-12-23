@@ -56,6 +56,8 @@ pub fn register_links(app: &AppHandle) {
 /// GStreamer paths stay: WebKitGTK loads from the image.
 pub fn forget_appimage_interpreters() {
     if std::env::var_os("APPIMAGE").is_some() {
+        // First, while the person's own entries are still there for a child to get back.
+        crate::process::outside_appimage();
         for name in ["PYTHONHOME", "PYTHONPATH", "PYTHONDONTWRITEBYTECODE", "PERLLIB"] {
             std::env::remove_var(name);
         }

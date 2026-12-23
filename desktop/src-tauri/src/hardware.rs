@@ -105,7 +105,7 @@ async fn claude(launcher: &Launcher, cwd: &Path, images: Vec<ImageContent>, ask:
         &launcher.engine_root(),
     );
     std::fs::create_dir_all(cwd).ok()?;
-    let mut command = tokio::process::Command::new(program);
+    let mut command = crate::process::async_command(program);
     #[cfg(unix)]
     command.process_group(0);
     let mut child = command

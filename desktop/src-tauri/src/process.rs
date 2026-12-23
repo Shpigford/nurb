@@ -10,6 +10,9 @@ pub const KILL: i32 = 9;
 pub const INTERRUPT: i32 = 2;
 #[cfg_attr(not(windows), allow(dead_code))]
 const CHILD_FLAG: &str = "--nurb-managed-child";
+/// How linux/outside-appimage.sh asks for a program that a plugin starts by name.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+const OUTSIDE_FLAG: &str = "--nurb-outside-appimage";
 
 #[cfg_attr(not(windows), allow(dead_code))]
 fn helper_executable() -> std::path::PathBuf {
@@ -42,16 +45,61 @@ pub fn command(program: impl AsRef<OsStr>) -> Command {
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
-        let mut command = Command::new(program);
+        let mut command = outside(program);
         command.process_group(0);
-        for (name, value) in outside_appimage() {
-            match value {
-                Some(value) => command.env(name, value),
-                None => command.env_remove(name),
-            };
-        }
         command
     }
+}
+
+/// The one place that says what a program the app starts inherits: the system's own
+/// environment, without the AppImage's. Everything below and `command` start here, and a
+/// test keeps the rest of the app from making a Command of its own.
+fn outside(program: impl AsRef<OsStr>) -> Command {
+    let mut command = Command::new(program);
+    for (name, value) in outside_appimage() {
+        match value {
+            Some(value) => command.env(name, value),
+            None => command.env_remove(name),
+        };
+    }
+    command
+}
+
+/// For a caller that reads a child as it runs. The program comes from `managed_args`.
+pub fn async_command(program: impl AsRef<OsStr>) -> tokio::process::Command {
+    outside(program).into()
+}
+
+/// An agent speaking ACP. The library's own `spawn_process` can add variables but not
+/// remove any, and env(1) can't do it for us: on Ubuntu 26.04 it loads libsystemd, finds
+/// the AppImage's older one and quits before it has removed anything.
+pub fn agent(
+    config: &agent_client_protocol::AcpAgentConfig,
+) -> Result<(async_process::ChildStdin, async_process::ChildStdout, async_process::ChildStderr, async_process::Child), agent_client_protocol::Error> {
+    let mut command = outside(config.command());
+    command.args(config.arguments()).envs(config.environment());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
+    }
+    let mut command = async_process::Command::from(command);
+    let mut child = command
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(agent_client_protocol::Error::into_internal_error)?;
+    let pipe = agent_client_protocol::Error::internal_error;
+    let stdin = child.stdin.take().ok_or_else(pipe)?;
+    let stdout = child.stdout.take().ok_or_else(pipe)?;
+    let stderr = child.stderr.take().ok_or_else(pipe)?;
+    Ok((stdin, stdout, stderr, child))
 }
 
 /// An AppImage's AppRun points the library, interpreter and GTK paths into the
@@ -142,6 +190,10 @@ pub(crate) fn relaunch_cwd_now() -> std::path::PathBuf {
     relaunch_cwd(appdir.as_deref(), owd.as_deref(), home.as_deref())
 }
 
+/// What the launcher sets with nothing of the image in the value. It overwrites them, so
+/// what the person had is gone, and unset is what nearly everyone has.
+const LAUNCHER_ONLY: [&str; 6] = ["APPDIR", "APPIMAGE", "ARGV0", "OWD", "GTK_THEME", "PYTHONDONTWRITEBYTECODE"];
+
 #[cfg_attr(windows, allow(dead_code))]
 fn restored(appdir: &str, vars: impl Iterator<Item = (String, String)>) -> Vec<(String, Option<String>)> {
     let appdir = appdir.trim_end_matches('/');
@@ -149,16 +201,26 @@ fn restored(appdir: &str, vars: impl Iterator<Item = (String, String)>) -> Vec<(
         return Vec::new();
     }
     let inside = |entry: &str| is_appimage_mount_path(appdir, entry);
-    vars.filter(|(name, value)| name != "APPDIR" && value.split(':').any(inside))
-        .map(|(name, value)| {
-            let kept: Vec<&str> = value.split(':').filter(|e| !e.is_empty() && !inside(e)).collect();
-            (name, (!kept.is_empty()).then(|| kept.join(":")))
-        })
-        .collect()
+    vars.filter_map(|(name, value)| {
+        if LAUNCHER_ONLY.contains(&name.as_str()) {
+            return Some((name, None));
+        }
+        if !value.split(':').any(inside) {
+            return None;
+        }
+        // The launcher's GTK script writes "<image>/usr/share:/usr/share:" before the
+        // person's own list, so that one /usr/share is its own too.
+        let value = match name.as_str() {
+            "XDG_DATA_DIRS" => value.replacen(&format!("{appdir}/usr/share:/usr/share:"), "", 1),
+            _ => value,
+        };
+        let kept: Vec<&str> = value.split(':').filter(|e| !e.is_empty() && !inside(e)).collect();
+        Some((name, (!kept.is_empty()).then(|| kept.join(":"))))
+    })
+    .collect()
 }
 
-
-/// ACP owns its command construction, so hand it the same helper as argv.
+/// The Windows helper as argv, for a caller that builds its own command from it.
 pub fn managed_args(program: String, args: Vec<String>) -> (String, Vec<String>) {
     #[cfg(windows)]
     {
@@ -173,26 +235,8 @@ pub fn managed_args(program: String, args: Vec<String>) -> (String, Vec<String>)
     }
     #[cfg(unix)]
     {
-        // ACP spawns the child itself and can only add variables, so env(1)
-        // strips the AppImage's. PATH is left out: the caller sets its own.
-        let restored = env_args(outside_appimage());
-        if restored.is_empty() {
-            return (program, args);
-        }
-        let mut wrapped = restored;
-        wrapped.push(program);
-        wrapped.extend(args);
-        ("/usr/bin/env".to_owned(), wrapped)
+        (program, args)
     }
-}
-
-#[cfg_attr(windows, allow(dead_code))]
-fn env_args(restored: &[(String, Option<String>)]) -> Vec<String> {
-    // env(1) stops reading options at the first NAME=value, so every -u goes first.
-    let restored = || restored.iter().filter(|(name, _)| name != "PATH");
-    let unset = restored().filter(|(_, value)| value.is_none()).flat_map(|(name, _)| ["-u".to_owned(), name.clone()]);
-    let set = restored().filter_map(|(name, value)| Some(format!("{name}={}", value.as_ref()?)));
-    unset.chain(set).collect()
 }
 
 pub fn signal_tree(pid: i32, signal: i32) {
@@ -296,9 +340,38 @@ pub fn managed_child() -> Option<i32> {
             }
         })
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::process::CommandExt;
+        let mut args = std::env::args_os().skip(1);
+        if args.next().as_deref() != Some(OsStr::new(OUTSIDE_FLAG)) {
+            return None;
+        }
+        let Some(program) = args.next() else {
+            return Some(2);
+        };
+        let args: Vec<_> = args.collect();
+        let path = outside_path();
+        // exec only comes back when it failed.
+        let mut error = outside(&program).env("PATH", &path).args(&args).exec();
+        if program == "xdg-open" && error.kind() == std::io::ErrorKind::NotFound {
+            error = outside("gio").env("PATH", &path).arg("open").args(&args).exec();
+        }
+        eprintln!("could not start {}: {error}", program.to_string_lossy());
+        Some(127)
+    }
+    #[cfg(target_os = "macos")]
     {
         None
+    }
+}
+
+/// The PATH without the image's folders, where linux/outside-appimage.sh is.
+#[cfg(target_os = "linux")]
+fn outside_path() -> String {
+    match outside_appimage().iter().find(|(name, _)| name == "PATH") {
+        Some((_, path)) => path.clone().unwrap_or_else(|| "/usr/local/bin:/usr/bin:/bin".into()),
+        None => std::env::var("PATH").unwrap_or_default(),
     }
 }
 
@@ -375,6 +448,9 @@ mod tests {
             ("PATH", "/tmp/.mount_nurbX/usr/bin/:/usr/local/bin:/usr/bin"),
             ("GDK_PIXBUF_MODULE_FILE", "/tmp/.mount_nurbX/usr/lib/gdk-pixbuf/loaders.cache"),
             ("XDG_DATA_DIRS", "/tmp/.mount_nurbX/usr/share/:/usr/local/share:/usr/share"),
+            ("PYTHONPATH", "/tmp/.mount_nurbX/usr/share/pyshared/:/home/ada/python"),
+            ("PYTHONDONTWRITEBYTECODE", "1"),
+            ("GTK_THEME", "Adwaita:light"),
             ("HOME", "/home/ada"),
             ("OTHER", "/tmp/nurbXY/usr/lib"),
         ]
@@ -382,9 +458,13 @@ mod tests {
         let mut restored = super::restored("/tmp/.mount_nurbX/", vars.into_iter());
         restored.sort();
         let expected = [
+            ("APPDIR", None),
             ("GDK_PIXBUF_MODULE_FILE", None),
+            ("GTK_THEME", None),
             ("LD_LIBRARY_PATH", None),
             ("PATH", Some("/usr/local/bin:/usr/bin")),
+            ("PYTHONDONTWRITEBYTECODE", None),
+            ("PYTHONPATH", Some("/home/ada/python")),
             ("XDG_DATA_DIRS", Some("/usr/local/share:/usr/share")),
         ]
         .map(|(k, v)| (k.to_string(), v.map(str::to_string)));
@@ -430,6 +510,7 @@ mod tests {
         let mut restored = super::restored("/tmp/.mount_nurb-lXXXXXX", vars.into_iter());
         restored.sort();
         let expected = [
+            ("APPDIR", None),
             ("LD_LIBRARY_PATH", None),
             ("PATH", Some("/usr/local/bin:/usr/bin")),
             ("QT_PLUGIN_PATH", None),
@@ -480,26 +561,41 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 
-    // #643: an unset after a NAME=value was run as the command.
-    #[cfg(unix)]
+    // As the launcher leaves it: AppRun's entry, then its GTK script's two, then the person's.
     #[test]
-    fn env_runs_the_agent_whatever_order_the_variables_came_in() {
-        let restored = [
-            ("GTK_PATH", None),
-            ("XDG_DATA_DIRS", Some("/usr/share")),
-            ("PATH", Some("/usr/bin")),
-            ("LD_LIBRARY_PATH", None),
-        ]
-        .map(|(k, v)| (k.to_string(), v.map(str::to_string)));
-        let mut args = super::env_args(&restored);
-        args.extend(["/bin/sh", "-c", "echo \"${LD_LIBRARY_PATH-unset} $XDG_DATA_DIRS\""].map(str::to_string));
-        let output = std::process::Command::new("/usr/bin/env")
-            .args(&args)
-            .env("LD_LIBRARY_PATH", "/tmp/.mount_nurbX/usr/lib")
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-        assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "unset /usr/share");
+    fn a_child_gets_the_persons_own_data_folders_back() {
+        let dirs = |own: &str| {
+            let value = format!("/tmp/.mount_nurbX/usr/share/:/tmp/.mount_nurbX/usr/share:/usr/share:{own}");
+            super::restored("/tmp/.mount_nurbX", [("XDG_DATA_DIRS".to_string(), value)].into_iter()).remove(0).1
+        };
+        assert_eq!(dirs("/usr/share/ubuntu:/usr/share").as_deref(), Some("/usr/share/ubuntu:/usr/share"));
+        assert_eq!(dirs(""), None);
+    }
+
+    /// A Command made anywhere else would hand its program the AppImage's libraries.
+    #[test]
+    fn only_this_file_makes_commands() {
+        fn walk(folder: &std::path::Path, found: &mut Vec<String>) {
+            for entry in std::fs::read_dir(folder).unwrap().map(|entry| entry.unwrap().path()) {
+                let name = entry.file_name().unwrap().to_string_lossy().into_owned();
+                if entry.is_dir() {
+                    walk(&entry, found);
+                } else if name.ends_with(".rs") && name != "process.rs" && !name.ends_with("tests.rs") {
+                    let source = std::fs::read_to_string(&entry).unwrap();
+                    let shipped = source.lines().take_while(|line| !(line.starts_with("mod ") && line.contains("tests {")));
+                    for (at, line) in shipped.enumerate() {
+                        // macOS's own tools, by their full path, never run beside an AppImage.
+                        let mac = ["/usr/bin/sips", "/usr/sbin/scutil"].iter().any(|tool| line.contains(tool));
+                        if !mac && (line.contains("Command::new(") || line.contains(".spawn_process()")) {
+                            found.push(format!("{name}:{}", at + 1));
+                        }
+                    }
+                }
+            }
+        }
+        let mut found = Vec::new();
+        walk(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut found);
+        assert!(found.is_empty(), "start these through process.rs: {found:?}");
     }
 }
 
