@@ -342,3 +342,45 @@ def test_box_filter_preserves_flat_blocks_and_weights_mixed_alpha():
     assert raster._halve(image).tolist() == [[[22, 33, 44, 255], [191, 64, 0, 85]]]
     image[..., 3] = 0
     assert not raster._halve(image).any()
+
+
+def alone(pts, depth, faces, w, h):
+    """Each triangle on every pixel of the picture, in order: what `_rasterize` has to match."""
+    zbuf, fbuf = np.full((h, w), -np.inf), np.full((h, w), -1, dtype=np.int64)
+    gx, gy = np.arange(w)[None, :] + 0.5, np.arange(h)[:, None] + 0.5
+    for fi, face in enumerate(faces):
+        (x, y), z = pts[face].T, depth[face]
+        w0 = (x[1] - x[0]) * (gy - y[0]) - (y[1] - y[0]) * (gx - x[0])
+        w1 = (x[2] - x[1]) * (gy - y[1]) - (y[2] - y[1]) * (gx - x[1])
+        w2 = (x[0] - x[2]) * (gy - y[2]) - (y[0] - y[2]) * (gx - x[2])
+        area = w0 + w1 + w2
+        if abs(area[0, 0]) < 1e-9:
+            continue
+        inside = (w0 >= 0) & (w1 >= 0) & (w2 >= 0) if area[0, 0] > 0 else (w0 <= 0) & (w1 <= 0) & (w2 <= 0)
+        gz = (w1 * z[0] + w2 * z[1] + w0 * z[2]) / area
+        nearer = inside & (gz > zbuf)
+        zbuf[nearer], fbuf[nearer] = gz[nearer], fi
+    return zbuf, fbuf
+
+
+@pytest.mark.parametrize("kind", ["any", "slivers", "specks", "on the middles", "past the edges"])
+def test_triangles_drawn_together_paint_what_each_would_alone(kind):
+    """Big ones are cut into blocks and ones that cover no pixel are dropped, and neither shows."""
+    rng = np.random.default_rng(7)
+    w, h, n = 150, 110, 120
+    pts = rng.uniform(0, (w, h), (n * 3, 2))
+    if kind == "slivers":
+        pts[1::3] = pts[0::3] + rng.uniform(-90, 90, (n, 2))
+        pts[2::3] = pts[1::3] + rng.uniform(-0.8, 0.8, (n, 2))
+    elif kind == "specks":
+        pts[1::3], pts[2::3] = pts[0::3] + rng.uniform(-1.5, 1.5, (n, 2)), pts[0::3] + rng.uniform(-1.5, 1.5, (n, 2))
+    elif kind == "on the middles":  # edges and corners exactly through the point a pixel is painted by
+        pts = np.floor(pts) + 0.5
+    elif kind == "past the edges":
+        pts = (pts - (w / 2, h / 2)) * 3
+    depth, faces = rng.uniform(-5, 5, n * 3), np.arange(n * 3).reshape(-1, 3)
+    faces = np.concatenate([faces, faces[:5]])  # the same triangle twice: the first keeps its pixels
+    zbuf, fbuf = raster._rasterize(pts, depth, faces, np.ones(len(faces), dtype=bool), w, h)
+    want, face = alone(pts, depth, faces, w, h)
+    assert (fbuf == face).all() and (fbuf >= 0).any()
+    np.testing.assert_allclose(zbuf, want, atol=1e-9)

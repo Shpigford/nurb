@@ -4,6 +4,24 @@ import { Button, Icon, useIsDark } from "@nurb/ui"
 import { absolute, type AssemblyStep } from "./api"
 import { stageOnTop } from "./stageOnTop"
 
+/** One picture, which says that it is being drawn until it is. A page of twenty parts takes a few seconds. */
+function Picture({ src, alt }: { src: string; alt: string }) {
+  const [drawn, setDrawn] = useState<string | null>(null)
+  return (
+    <>
+      {drawn === src ? null : <span aria-hidden className="absolute inset-0 m-auto size-4 rounded-full border-[1.5px] border-accent/25 border-t-accent motion-safe:animate-spin" />}
+      <img src={src} alt={alt} onLoad={() => setDrawn(src)} onError={() => setDrawn(src)} className="absolute inset-0 size-full object-contain" />
+    </>
+  )
+}
+
+const load = (src: string) =>
+  new Promise<void>((done) => {
+    const image = new Image()
+    image.onload = image.onerror = () => done()
+    image.src = src
+  })
+
 /** The steps for putting a part together, one at a time over the stage: the PDF's own pages. */
 export default function AssemblySteps({ steps, at, onStep, onClose, onDownload }: {
   steps: AssemblyStep[]
@@ -23,6 +41,22 @@ export default function AssemblySteps({ steps, at, onStep, onClose, onDownload }
     const to = at + by
     if (to >= 0 && to < steps.length) onStep(to)
   }
+  // The engine draws each picture when it is first asked for. The next steps' are asked for
+  // while this one is read, one at a time, so going on shows them at once.
+  useEffect(() => {
+    let live = true
+    void (async () => {
+      for (const step of steps.slice(at, at + 3)) {
+        for (const { url } of [...step.pictures, ...step.hardware]) {
+          if (!live) return
+          await load(picture(url))
+        }
+      }
+    })()
+    return () => {
+      live = false
+    }
+  }, [steps, at, dark])
   // The whole page's arrows, because a click anywhere takes the focus off these buttons.
   const panel = useRef<HTMLElement>(null)
   const arrows = useRef(go)
@@ -89,7 +123,7 @@ export default function AssemblySteps({ steps, at, onStep, onClose, onDownload }
           {step.pictures.map(({ url, label }) => (
             <figure key={url} className="flex min-h-[150px] min-w-0 flex-col items-center gap-1">
               <div className="relative min-h-0 w-full flex-1">
-                <img src={picture(url)} alt={label || step.text} className="absolute inset-0 size-full object-contain" />
+                <Picture src={picture(url)} alt={label || step.text} />
               </div>
               {label ? <figcaption className="text-label text-center font-normal text-ink-soft">{label}</figcaption> : null}
             </figure>

@@ -130,7 +130,7 @@ def page(heading, text, pictures, footer, hardware=(), compact=False):
     for i, ((glb, view, _), lines) in enumerate(zip(pictures, labels)):
         x = left + (i % columns) * (cell_w + GUTTER)
         y = area_top + (i // columns) * (cell_h + GUTTER)
-        draw_glb = raster.frame if isinstance(glb, bytes) else lambda pair, *rest: raster.pointed_out(*pair, *rest)
+        draw_glb = raster.frame if not isinstance(glb, tuple) else lambda pair, *rest: raster.pointed_out(*pair, *rest)
         picture = draw_glb(glb, view, cell_w, cell_h - label_h)
         canvas.paste(Image.fromarray(raster._flatten(picture)), (x, y))
         for n, line in enumerate(lines):
