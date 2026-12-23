@@ -541,15 +541,15 @@ pub(crate) fn spawn_args(
     args.push(session.to_string());
     args.push("--append-system-prompt".into());
     if project_id == crate::turns::LIBRARY {
-        args.push(format!("{}{}", crate::acp::LIBRARY_CONTEXT, crate::acp::FIRST_WORD));
+        args.push(format!("{}{}{}", crate::acp::LIBRARY_CONTEXT, crate::acp::FIRST_WORD, crate::acp::IN_CHAT));
         return args;
     }
     args.push(format!(
         "You are inside the nurb desktop app, working on nurb project_id \"{project_id}\". \
          Everything goes through the nurb tools; there are no files to edit. \
          Call read_guide once before writing a part. \
-         The user is a hobbyist with a 3D printer: plain words, no code and no file names unless asked.{}",
-        crate::acp::FIRST_WORD
+         The user is a hobbyist with a 3D printer: plain words, no code and no file names unless asked.{}{}",
+        crate::acp::FIRST_WORD, crate::acp::IN_CHAT
     ));
     args
 }

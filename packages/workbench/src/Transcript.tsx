@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState } from "react"
-import { AssistantMarkdown, DesignsCard, IconButton, MeasurementCard, SizeCard, SpecCard, ToolsCard, askedSizes, askedTools, changedSize, photoDescription, settledDesigns, type Message } from "@nurb/ui"
+import clsx from "clsx"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { AssistantMarkdown, DesignsCard, Icon, IconButton, MeasurementCard, SizeCard, SpecCard, ToolsCard, askedSizes, askedTools, changedSize, photoDescription, settledDesigns, type Message } from "@nurb/ui"
+import { SPEAKER, entryOf, steps, tell } from "./notes"
 
 // Tool calls, the builds they ran, and sizes first written down (the plan lists those)
 // are how the part got made; the page shows what was said and what changed.
@@ -23,8 +25,31 @@ function Payload({ message }: { message: Message }) {
   }
 }
 
+/** A note on the way to a reply. Folded away, the browser's own search still finds it and opens it. */
+function Note({ content, open, onFound }: { content: string; open: boolean; onFound: () => void }) {
+  const fold = useCallback((el: HTMLDivElement | null) => {
+    if (!el) return
+    // React only knows `hidden` as on or off.
+    if (open) el.removeAttribute("hidden")
+    else el.setAttribute("hidden", "until-found")
+    el.addEventListener("beforematch", onFound)
+    return () => el.removeEventListener("beforematch", onFound)
+  }, [open, onFound])
+  return (
+    <div ref={fold} className="text-caption pl-4 text-muted [&_strong]:font-medium [&_strong]:text-inherit">
+      <AssistantMarkdown content={content} />
+    </div>
+  )
+}
+
+const hasCard = ({ payload }: Message) => payload?.type === "spec" || payload?.type === "measurement" || payload?.type === "designs"
+
 export default function Transcript({ messages }: { messages: Message[] }) {
   const scroller = useRef<HTMLDivElement>(null)
+  const { notes, repeats } = useMemo(() => tell(messages.map(entryOf), false), [messages])
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set())
+  const turns = new Map<string, string[]>()
+  for (const [id, turn] of notes) turns.set(turn, [...(turns.get(turn) ?? []), id])
   const settled = settledDesigns(messages)
 
   useEffect(() => {
@@ -42,16 +67,35 @@ export default function Transcript({ messages }: { messages: Message[] }) {
       {messages.length === 0 ? (
         <p className="text-caption text-muted">Nothing here yet. Ask your agent to build a part.</p>
       ) : null}
-      {messages.filter((message) => shown(message) && !settled.has(message.id)).map((message) => (
-        <div key={message.id} className="flex flex-col gap-3">
-          {message.content ? (
+      {messages.filter((message) => shown(message) && !settled.has(message.id) && !(repeats.has(message.id) && !hasCard(message))).map((message) => {
+        const turn = notes.get(message.id)
+        const open = turn !== undefined && opened.has(turn)
+        const first = turn !== undefined && turns.get(turn)![0] === message.id
+        // A folded note is still in the page, and takes no room there.
+        const folded = turn !== undefined && !open && !first && !hasCard(message)
+        return (
+        <div key={message.id} className={clsx("flex flex-col gap-1.5", folded && "-mt-3")}>
+          {first ? (
+            <button
+              type="button"
+              aria-expanded={open}
+              onClick={() => setOpened((was) => new Set(open ? [...was].filter((id) => id !== turn) : [...was, turn]))}
+              className="text-caption -my-1 flex items-center gap-1.5 self-start rounded-[3px] py-1 text-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+            >
+              <Icon name="chevron-down" className={clsx("size-2.5", !open && "-rotate-90")} />
+              {steps(turns.get(turn)!.length)}
+            </button>
+          ) : null}
+          {message.content && !repeats.has(message.id) ? (
             message.role === "event" ? (
               <p className="text-caption text-muted">{message.content}</p>
             ) : message.role === "user" ? (
               <p className="text-chat relative ml-8 rounded-content bg-raised px-3 py-2 text-ink"><span className="sr-only">You: </span>{message.content}</p>
+            ) : turn !== undefined ? (
+              <Note content={message.content} open={open} onFound={() => setOpened((was) => new Set([...was, turn]))} />
             ) : (
               <div className="text-chat relative text-ink-soft">
-                <span className="sr-only">Agent: </span>
+                <span className="sr-only">{SPEAKER}: </span>
                 <AssistantMarkdown content={message.content} />
               </div>
             )
@@ -68,7 +112,8 @@ export default function Transcript({ messages }: { messages: Message[] }) {
           ) : null}
           <Payload message={message} />
         </div>
-      ))}
+        )
+      })}
       <SizeCard asks={askedSizes(messages)} />
       <ToolsCard ask={askedTools(messages)} />
     </div>

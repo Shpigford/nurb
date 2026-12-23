@@ -102,6 +102,10 @@ pub(crate) const PROJECT_CHAT: &str = "//project";
 /// the turn and a rough sketch are the only signs of life before the first build.
 pub(crate) const FIRST_WORD: &str = " When the part has no design yet, planning it takes minutes and the user looks at an empty stage meanwhile. So first send one short sentence saying what you are about to make, and call sketch_part with your first rough idea of it, before you read the guide. A guess is fine. Before a bigger change to a part that has a design, call sketch_part with its part_name and only the shapes you are about to add or change.";
 
+/// Who the agent is in the chat, and what becomes of what it says there: the reply is the last
+/// message of a turn, and the ones before it fold into a line (packages/workbench/src/notes.ts).
+pub(crate) const IN_CHAT: &str = " The chat signs your messages \"nurb\", the name of this app. So say \"I\" for what you do and for what the checks find, never \"nurb found\" as if it were somebody else, and leave your own product name out of ordinary replies. When the user asks which AI or model you are, answer plainly with your real name and who makes you, and never say or imply that nurb made the model. Only the last message of a turn stays open in the chat. Messages you send before it, while you work, are shown small and then folded away, so keep those to one short sentence and put the result, and every warning, question or choice the user needs, in that last message, even if you said it earlier.";
+
 /// How every hosted agent is spawned for a session: the provisioned PATH,
 /// your own model's isolated home and key, and OpenCode's per-session tool policy.
 fn agent_config(launcher: &crate::env::Launcher, kind: AgentKind, cwd: &Path) -> Result<AcpAgentConfig, String> {
@@ -859,7 +863,7 @@ pub(crate) const LIBRARY_CONTEXT: &str = "Context: nurb library. You are in the 
 /// part can always build in nurb and be continued by another agent.
 fn acp_context(project_name: &str, has_mcp_tools: bool, updated: Option<&str>) -> String {
     if project_name == crate::turns::LIBRARY {
-        return format!("{LIBRARY_CONTEXT}{FIRST_WORD} {}", updated.unwrap_or_default());
+        return format!("{LIBRARY_CONTEXT}{FIRST_WORD}{IN_CHAT} {}", updated.unwrap_or_default());
     }
     let tools_rule = if has_mcp_tools {
         " Everything goes through the nurb tools; do not run shell commands, edit files on disk, \
@@ -877,7 +881,7 @@ fn acp_context(project_name: &str, has_mcp_tools: bool, updated: Option<&str>) -
         tell the user to open one.{tools_rule} Parts build inside nurb's own sandboxed Python with \
         only the packages nurb ships (nurb/build123d, numpy, Pillow, trimesh, and the Python \
         standard library), so never depend on extra libraries or outside scripts that nurb and \
-        other agents cannot run.{FIRST_WORD}{}",
+        other agents cannot run.{FIRST_WORD}{IN_CHAT}{}",
         updated.map(|note| format!(" {note}")).unwrap_or_default()
     )
 }
@@ -1983,17 +1987,29 @@ async fn apply_choices(
 }
 
 pub(crate) fn session_model(app: &tauri::AppHandle, kind: AgentKind, id: &str) -> Option<String> {
+    Some(model_row(app, kind, id)?.value)
+}
+
+/// The same model by the name its menu gives it.
+pub(crate) fn session_model_name(app: &tauri::AppHandle, kind: AgentKind, id: &str) -> Option<String> {
+    let row = model_row(app, kind, id)?;
+    let named = row.options.into_iter().find(|option| option.value == row.value).map(|option| option.name);
+    Some(named.unwrap_or(row.value))
+}
+
+fn model_row(app: &tauri::AppHandle, kind: AgentKind, id: &str) -> Option<ConfigRow> {
     use tauri::Manager;
     if kind == AgentKind::Claude {
         let driver = app.state::<crate::claude::Drivers>().get(id)?;
         return crate::claude::session_rows(&app.state::<PrefStore>(), &driver)
-            .into_iter().find(|row| row.category == "model").map(|row| row.value);
+            .into_iter().find(|row| row.category == "model");
     }
     let chats = app.state::<Chats>();
     let sessions = chats.sessions.lock().unwrap();
     let chat = sessions.get(id).filter(|chat| chat.agent == kind)?;
     let config = chat.config.lock().unwrap();
-    Some(config.iter().find(|row| row.category == "model" && !row.value.is_empty())?.value.clone())
+    let row = config.iter().find(|row| row.category == "model" && !row.value.is_empty()).cloned();
+    row
 }
 
 /// What the picker draws. A part's chat has no adapter until its first message,
