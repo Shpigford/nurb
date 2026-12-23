@@ -687,7 +687,7 @@ Fixed:
 - [x] The project's print plate said Export where a part says Download, and a download said "Exporting".
 - [x] A picked edge said "pointing +X" in the chat box. It says "pointing right", and the agent still reads the axis.
 - [x] Somebody new saw examples of other parts in the chat box of the part they had just made from the library chat.
-- [x] Names in Settings were still in monospace. So were British spellings and "All 2 parts".
+- [x] Names in Settings were still in monospace. The app also had some British spellings, and said "All 2 parts".
 
 Left, with a recommendation:
 - **Point does what a click does.** A click on the part puts that feature in the chat box, and Point puts a spot there. Take Point off the bar, and keep the spot for a click on a curved or meshed surface.
