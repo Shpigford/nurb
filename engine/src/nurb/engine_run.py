@@ -1248,7 +1248,8 @@ def _worker_main(connection, walls=None):
             called_off = connection.recv()["call_off"]
         return called_off == ticket
 
-    from . import measurements
+    from . import built_parts, measurements
+    from .assembly import _built
 
     progress.listener = lambda what: connection.send({"progress": what})
     refused = None
@@ -1257,6 +1258,7 @@ def _worker_main(connection, walls=None):
         pathlib.Path(walls[0]) if walls else db.home() / "scratch", checks.global_file().parent,
         pathlib.Path(__file__).parent, sys.prefix, sys.base_prefix, "/dev",
     )
+    built_parts.folder = pathlib.Path(walls[0] if walls else db.home() / "scratch") / ".built"
     if walls is not None:
         # The serve already made and hardened the home these walls sit in. Naming it
         # keeps db.home() here from chmodding a folder the walls refuse (issue #631).
@@ -1294,8 +1296,6 @@ def _worker_main(connection, walls=None):
         finally:
             if request.get("check_mates"):
                 # A disposable family directory is never reused by a later edit.
-                from .assembly import _built
-
                 for key in list(_built):
                     if pathlib.Path(key[0]).is_relative_to(request["scratch_root"]):
                         del _built[key]
@@ -1306,6 +1306,7 @@ def _worker_main(connection, walls=None):
             connection.send(result)
         except (BrokenPipeError, EOFError, OSError):
             return
+        built_parts.keep(_built)
 
 
 class _EngineWorker:

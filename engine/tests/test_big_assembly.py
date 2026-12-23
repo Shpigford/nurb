@@ -10,7 +10,7 @@ import pathlib
 
 import pytest
 
-from nurb import builder, checks, db, engine_run, saved_beds
+from nurb import builder, built_parts, checks, db, engine_run, saved_beds
 
 assembly = importlib.import_module("nurb.assembly")  # `nurb.assembly` is the decorator
 
@@ -64,7 +64,8 @@ def rack(shelves=4, first="ONE", turned=0, lift=0.0):
 
 
 def forget():
-    for kept in (builder._facets, assembly._built, assembly._walked, checks._KEPT, engine_run._whole, engine_run._prints):
+    """What a new build worker knows: nothing."""
+    for kept in (builder._facets, assembly._built, assembly._walked, checks._KEPT, engine_run._whole, engine_run._prints, built_parts._written):
         kept.clear()
 
 
@@ -96,6 +97,91 @@ def test_what_is_kept_gives_the_same_answer_as_starting_over(rack):
     for change, was in zip(CHANGES, kept):
         forget()
         assert outcome(rack, change) == was, change
+
+
+@pytest.fixture
+def disk(tmp_path_factory, monkeypatch):
+    folder = tmp_path_factory.mktemp("scratch") / ".built"  # beside the projects, never in one
+    monkeypatch.setattr(built_parts, "folder", folder)
+    return folder
+
+
+def test_a_cold_engine_reads_the_parts_back_and_answers_the_same(rack, disk, monkeypatch):
+    first = outcome(rack)
+    built_parts.keep(assembly._built)
+    wrote = {f: f.stat().st_mtime_ns for f in disk.iterdir()}
+    assert len(wrote) == len(assembly._built) == 7  # a plate, four tags, a wheel and a pin
+    built_parts.keep(assembly._built)
+    assert {f: f.stat().st_mtime_ns for f in disk.iterdir()} == wrote  # nothing new, so nothing written
+    forget()
+    built = counted(monkeypatch)
+    assert outcome(rack) == first
+    assert built == ["rack"]
+    # And a change on top of what was read back is what a fresh start would give.
+    forget()
+    change = outcome(rack, {"first": "TWO"})
+    assert built == ["rack", "rack", "tag"]
+    forget()
+    monkeypatch.setattr(built_parts, "folder", None)
+    assert outcome(rack, {"first": "TWO"}) == change
+
+
+def test_a_kept_part_is_for_its_own_source_and_its_own_nurb(rack, disk, monkeypatch):
+    outcome(rack)
+    built_parts.keep(assembly._built)
+    path = rack / "parts/wheel.py"
+    path.write_text(path.read_text().replace("Cylinder(1, 10)", "Cylinder(1.2, 10)"))
+    forget()
+    built = counted(monkeypatch)
+    outcome(rack)
+    assert built == ["rack", "wheel"]
+    forget()
+    built.clear()
+    monkeypatch.setattr(engine_run, "_engine", lambda: "a newer nurb")
+    outcome(rack)
+    assert built.count("tag") == 4 and "plate" in built
+
+
+def test_a_damaged_file_is_built_over(rack, disk):
+    first = outcome(rack)
+    built_parts.keep(assembly._built)
+    for i, file in enumerate(sorted(disk.iterdir())):
+        file.write_bytes(file.read_bytes()[: 200 * i])
+    forget()
+    assert outcome(rack) == first
+    built_parts.keep(assembly._built)
+    forget()
+    assert outcome(rack) == first
+
+
+def test_a_kept_file_can_only_hold_parts(tmp_path):
+    """A part's own code can write in this folder. What it leaves there must not run."""
+    import io
+    import os
+    import pickle
+
+    class Bad:
+        def __reduce__(self):
+            return os.mkdir, (str(tmp_path / "ran"),)
+
+    with pytest.raises(pickle.UnpicklingError):
+        built_parts._Reader(io.BytesIO(pickle.dumps(Bad()))).load()
+    for name in (b"cnurb.engine_run\ntempfile\n.", b"cbuiltins\neval\n.", b"cnurb.engine_run\nbuild\n."):
+        with pytest.raises(pickle.UnpicklingError):
+            built_parts._Reader(io.BytesIO(name)).load()
+    assert not (tmp_path / "ran").exists()
+
+
+def test_a_part_that_cannot_be_written_down_is_built_again(rack, disk, monkeypatch):
+    """A gear's teeth are known by the kernel's own handles, which mean nothing in a file."""
+    wheel = rack / "parts/wheel.py"
+    wheel.write_text("from nurb import *\n\n@part\ndef wheel():\n    return gear(teeth=12, module=1.5, thickness=4, bore=4.4)\n")
+    first = outcome(rack)
+    built_parts.keep(assembly._built)
+    forget()
+    built = counted(monkeypatch)
+    assert outcome(rack) == first
+    assert built == ["rack", "wheel"]
 
 
 def test_an_edit_to_any_file_a_part_reads_shows(rack):
