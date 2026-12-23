@@ -3095,6 +3095,7 @@ dependencies = [
  "block2",
  "futures-lite",
  "futures-util",
+ "gtk",
  "image",
  "libc",
  "notify-rust",

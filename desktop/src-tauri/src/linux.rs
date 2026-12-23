@@ -1,6 +1,6 @@
 //! What only the Linux build does: open a slicer by command, register nurb:// links
 //! for an AppImage, and keep an AppImage's interpreter variables away from the
-//! engine's Python. Adapted from #499.
+//! engine's Python and its desktop settings behind the system's. Adapted from #499.
 
 use std::path::Path;
 use tauri::{AppHandle, Manager};
@@ -62,6 +62,70 @@ pub fn forget_appimage_interpreters() {
     }
 }
 
+/// The AppImage's launcher puts the image's copy of the desktop's settings first and
+/// forces the Adwaita theme. Ubuntu keeps its window buttons and theme in its own
+/// copy of those settings, so the title bar lost minimize and maximize. The system's
+/// copy goes first here and the image's stays last, for a desktop that has none.
+/// Call before any thread starts and before GTK reads any of this.
+pub fn use_system_look() {
+    if std::env::var_os("APPIMAGE").is_none() {
+        return;
+    }
+    let Ok(appdir) = std::env::var("APPDIR") else { return };
+    // What a child process gets is worked out once, from the environment as the
+    // launcher left it, and `gsettings` below is a child.
+    crate::process::outside_appimage();
+    if let Some(dirs) = system_data_first(&appdir, &std::env::var("XDG_DATA_DIRS").unwrap_or_default()) {
+        std::env::set_var("XDG_DATA_DIRS", dirs);
+        std::env::remove_var("GSETTINGS_SCHEMA_DIR");
+    }
+    // The launcher's own way for a person to pick a theme.
+    if std::env::var_os("APPIMAGE_GTK_THEME").is_some() {
+        return;
+    }
+    let theme = crate::process::command("gsettings")
+        .args(["get", "org.gnome.desktop.interface", "gtk-theme"])
+        .stdin(std::process::Stdio::null())
+        .output()
+        .ok()
+        .filter(|out| out.status.success())
+        .map(|out| String::from_utf8_lossy(&out.stdout).trim().trim_matches('\'').to_string());
+    if theme.is_some_and(|theme| system_theme_fits(&std::env::var("GTK_THEME").unwrap_or_default(), &theme)) {
+        std::env::remove_var("GTK_THEME");
+    }
+}
+
+/// XDG_DATA_DIRS with the image's folder after the system's. None when it names no
+/// system folder, so nothing changes.
+fn system_data_first(appdir: &str, dirs: &str) -> Option<String> {
+    let system: Vec<&str> =
+        dirs.split(':').filter(|dir| !dir.is_empty() && !crate::process::is_appimage_mount_path(appdir, dir)).collect();
+    (!system.is_empty()).then(|| format!("{}:{}/usr/share", system.join(":"), appdir.trim_end_matches('/')))
+}
+
+/// Plain GNOME in dark mode still names its light theme, and only the launcher's
+/// forced one ("Adwaita:dark") makes the app dark there, so that one stays.
+fn system_theme_fits(forced: &str, system: &str) -> bool {
+    !system.is_empty() && (!forced.ends_with(":dark") || system.to_lowercase().ends_with("-dark"))
+}
+
+/// A desktop without GNOME's settings leaves only the image's, which show a close
+/// button and nothing else.
+pub fn window_buttons_without_settings() {
+    use gtk::prelude::GtkSettingsExt;
+    let system = std::env::var("XDG_DATA_DIRS").unwrap_or_default();
+    let appdir = std::env::var("APPDIR").unwrap_or_default();
+    let known = system
+        .split(':')
+        .filter(|dir| !crate::process::is_appimage_mount_path(&appdir, dir))
+        .any(|dir| Path::new(dir).join("glib-2.0/schemas/org.gnome.desktop.wm.preferences.gschema.xml").exists());
+    if std::env::var_os("APPIMAGE").is_some() && !known {
+        if let Some(settings) = gtk::Settings::default() {
+            settings.set_gtk_decoration_layout(Some(":minimize,maximize,close"));
+        }
+    }
+}
+
 /// Starts the AppImage again without this mount's environment or working
 /// directory. Tauri's own `restart` inherits both, so the new AppImage's AppRun
 /// prepends onto the old mount's `LD_LIBRARY_PATH`/`PATH`, and its FUSE daemon
@@ -115,6 +179,27 @@ pub fn relaunch_appimage(app: &AppHandle) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_systems_settings_come_before_the_images() {
+        let appdir = "/tmp/.mount_nurbX";
+        // As the launcher leaves it: AppRun's entry, its GTK hook's, then the system's.
+        let dirs = "/tmp/.mount_nurbX/usr/share/:/tmp/.mount_nurbX/usr/share:/usr/share:/usr/share/ubuntu:/usr/local/share/:";
+        assert_eq!(
+            super::system_data_first(appdir, dirs).as_deref(),
+            Some("/usr/share:/usr/share/ubuntu:/usr/local/share/:/tmp/.mount_nurbX/usr/share")
+        );
+        assert_eq!(super::system_data_first(appdir, "/tmp/.mount_nurbX/usr/share/:"), None);
+    }
+
+    #[test]
+    fn the_systems_theme_is_used_unless_that_loses_dark_mode() {
+        assert!(super::system_theme_fits("Adwaita:light", "Yaru"));
+        assert!(super::system_theme_fits("Adwaita:dark", "Yaru-dark"));
+        assert!(super::system_theme_fits("Adwaita:light", "Breeze"));
+        assert!(!super::system_theme_fits("Adwaita:dark", "Adwaita"));
+        assert!(!super::system_theme_fits("Adwaita:light", ""));
+    }
+
     #[test]
     fn a_slicer_in_a_folder_with_run_in_its_name_is_still_one_path() {
         assert_eq!(
