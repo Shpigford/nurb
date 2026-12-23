@@ -311,3 +311,41 @@ def test_a_bad_side_in_a_card_is_said_in_words(conn, client):
         assert mcp_server.card_side(db.parts_of(conn, db.get_project(conn, conn.execute("SELECT project_id FROM parts").fetchone()[0])["id"])[0]["card_md"]) is None
         with pytest.raises(ValueError, match="up must be three numbers"):
             checks._apply(checks.Context(), checks.settings_of(f"```toml\n[part]\nup = {bad}\n```"), "tee.md")
+
+
+def test_another_nozzle_on_the_same_printer_lays_it_out_again(conn, client, tmp_path):
+    """The project names the machine and not its nozzle, so nothing in it changes."""
+    part = make(conn, tee=TEE)["tee"]
+    db.set_printer(conn, conn.execute("SELECT project_id FROM parts WHERE id = ?", (part,)).fetchone()[0], 'profile = "bambu_p1s"\n')
+    folder = tmp_path / "config" / "nurb"
+    folder.mkdir(parents=True, exist_ok=True)
+    grams = []
+    for nozzle in ("0.4", "0.8"):
+        (folder / "machines.toml").write_text(f'[mine]\nprofile = "bambu_p1s"\nname = "Mine"\nnozzle = "{nozzle}"\n')
+        grams.append(view(client, part)["pieces"][0]["grams"])
+    assert grams[0] != grams[1]
+
+
+CUT = """from nurb import *
+
+
+@part
+def cut(under=False):
+    # A post with a shelf at its foot, or the same shelf at its top, over nothing.
+    return Box(10, 40, 40) + Pos(15, 0, 18 if under else -18) * Box(20, 40, 4)
+"""
+
+PAIR = """from nurb import *
+
+
+@assembly
+def pair():
+    return use("cut"), Pos(60, 0, 0) * use("cut", under=True)
+"""
+
+
+def test_two_pieces_that_only_measure_the_same_get_their_own_answer(conn, client):
+    part = make(conn, cut=CUT, pair=PAIR)["pair"]
+    above, below = view(client, part)["pieces"]
+    assert above["size"] == below["size"] and above["grams"] == below["grams"]
+    assert above["supports"] is None and below["supports"] == "off"

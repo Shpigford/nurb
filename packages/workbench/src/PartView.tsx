@@ -98,6 +98,7 @@ import { RevisionCompare } from "./RevisionCompare"
 import { HistoryMenu, RevisionBanner, RevisionParams, useRevisionHistory } from "./History"
 import { ShareMenu } from "./Share"
 import { useLive } from "./live"
+import { progressLine, useProgress } from "./progress"
 import { ShowPointer, foundThere, useFollowing, useShownFrame } from "./following"
 import { activity } from "./activity"
 import { loadCamera, saveCamera } from "./camera"
@@ -792,6 +793,8 @@ export default function PartView({
     if (held.current && !pickedFeature) setSelected(null)
     held.current = !!pickedFeature
   }, [pickedFeature])
+  const progress = useProgress(projectId, part?.name ?? null)
+  const nameOf = (name: string) => spokenName(parts.find((p) => p.name === name) ?? { name })
   // An assembly's pieces, as the viewer finds them, how far they are pulled apart and which
   // are hidden. Kept for one part: another starts whole, and its viewer looks again.
   const [split, setSplit] = useState<Split>(WHOLE)
@@ -1759,7 +1762,7 @@ export default function PartView({
           ref={printStage}
           key={part.id}
           part={part}
-          named={(name) => spokenName(parts.find((p) => p.name === name) ?? { name })}
+          named={nameOf}
           values={values}
           building={building}
           printer={copiesPrinter}
@@ -1768,6 +1771,8 @@ export default function PartView({
           hardware={hardware}
           savedHardware={savedHardware}
           onManageHardware={onManageHardware}
+          progress={progress}
+          expected={pieces}
           assembled={hardware.length > 0 || !!stats?.joint || !!part.uses?.length}
           floorGrid={!gridHidden}
           fill={fillFor === part.id}
@@ -2069,7 +2074,7 @@ export default function PartView({
           <StageBuilding
             open={!viewing && !heldLabel && ((rebuilding && !!glbUrl) || checking || checkingSizes)}
             expected={rebuilding ? seconds : null}
-            label={checkingSizes ? "Still checking sizes" : checking && !rebuilding ? "Checking for problems" : undefined}
+            label={checkingSizes ? "Still checking sizes" : checking && !rebuilding ? progress && progress.doing !== "waiting" ? progressLine(progress, nameOf) : "Checking for problems" : progress ? progressLine(progress, nameOf) : undefined}
           />
           {heldLabel ? <StageSize hint={change ? undefined : "Let go to see the new shape"}>{heldLabel}</StageSize> : null}
           {stageError ? <StageNotice>{stageError}</StageNotice> : null}

@@ -1,10 +1,11 @@
 import { useEffect, useRef } from "react"
 import { apiBase, resolveBase, type EarlyShape, type PrinterStatus } from "./api"
 import type { Show } from "./following"
+import type { Progress } from "./progress"
 
 export interface LiveEvent {
   /** "workshop" is the bench itself: a printer added, removed or made the default. */
-  kind: "project" | "part" | "build" | "message" | "workshop" | "library_project" | "sketch" | "shape" | "show" | "show_over" | "show_stopped"
+  kind: "project" | "part" | "build" | "message" | "workshop" | "library_project" | "sketch" | "shape" | "show" | "show_over" | "show_stopped" | "progress"
   id: string
   status?: PrinterStatus | null
   project_id: string
@@ -12,6 +13,8 @@ export interface LiveEvent {
   shape?: EarlyShape | null
   /** With "show": what an agent points at. The turn it belongs to ends with "show_over", or "show_stopped" when it broke off, whose id is the turn's. */
   show?: Show | null
+  /** With "progress": what the engine is doing for the part whose code name is the id, or null once it is done. */
+  progress?: Progress | null
 }
 
 type Listener = (event: LiveEvent) => void
@@ -139,8 +142,9 @@ export function reconnect() {
 export function useLive(onEvent: (event: LiveEvent) => void) {
   const latest = useRef(onEvent)
   latest.current = onEvent
-  // Live readings go to usePrinters only. They never invalidate geometry or slicer settings.
+  // Live readings go to usePrinters only, and the engine's progress to useProgress. They
+  // never invalidate geometry or slicer settings, and progress comes many times a second.
   useEffect(() => subscribe((event) => {
-    if (!("status" in event)) latest.current(event)
+    if (!("status" in event) && event.kind !== "progress") latest.current(event)
   }), [])
 }

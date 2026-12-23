@@ -7,6 +7,7 @@ A rule takes the shape and a Context and yields Findings. Rules compose: they ne
 see each other, and `run` gathers them.
 """
 
+import atexit
 import contextlib
 import contextvars
 import pathlib
@@ -25,6 +26,8 @@ from nanocct.GeomAdaptor import GeomAdaptor_Curve
 from nanocct.Standard import Standard_ConstructionError
 from nanocct.TopAbs import TopAbs, TopAbs_IN
 from nanocct.gp import gp_Pnt, gp_Vec
+
+from . import progress
 
 FAIL = "fail"  # this will not print, or will not work
 WARN = "warn"  # this needs attention, most often support
@@ -399,20 +402,18 @@ def _pieces_print(scene, only):
     rules = [r for r in PRINTS if not only or r in only]
     if not rules:
         return []
-    found, seen = [], set()
-    for instance in scene.instances:
-        key = (instance.path, instance.overrides)
-        if key in seen:
-            continue
-        seen.add(key)
+    found = []
+    kinds = {(i.path, i.overrides): i for i in reversed(scene.instances)}
+    for n, instance in enumerate(reversed(kinds.values()), 1):
         name = pathlib.Path(instance.path).stem
+        progress.say("checking", name, n, len(kinds))
         ctx = card_or_default(instance.path)
-        kept = {}
-        for f in propped(_run(instance.solid, ctx, rules), ctx):
-            kept.setdefault(f.rule, f)
+        first = {}
+        for f in propped(once(instance.solid, (repr(ctx), *rules), lambda: _run(instance.solid, ctx, rules)), ctx):
+            first.setdefault(f.rule, f)
         found.extend(
             replace(f, message=f"{name}: {f.message}", plain=f"{name}: {f.said}", where=None)
-            for f in kept.values()
+            for f in first.values()
         )
     return found
 
@@ -1047,6 +1048,36 @@ def _remembered(shape, key, measure):
     value = measure()
     known.setdefault(key, []).append((shape, value))
     return value
+
+
+# What a check works out about a shape by itself, wherever it stands: OCCT makes a new shape
+# for every change, so an answer holds as long as the shape does. The pieces of an assembly
+# that a change did not touch keep theirs from build to build.
+_KEPT = {}
+KEPT_ANSWERS = 2048
+atexit.register(_KEPT.clear)
+
+
+def kept(shape, what, work):
+    """`work()`, once per OCCT shape. Only for what neither its place nor what the build
+    recorded on it can change; `once` is for the rest."""
+    key = (shape.wrapped.TShape(), shape.wrapped.Orientation(), what)
+    value = _KEPT.pop(key) if key in _KEPT else work()
+    _KEPT[key] = value  # the last one used is the last one dropped
+    while len(_KEPT) > KEPT_ANSWERS:
+        del _KEPT[next(iter(_KEPT))]
+    return value
+
+
+def once(shape, what, work):
+    """`work()`, once per built part as an assembly keeps it, with everything recorded on it.
+    A copy that somebody moved or added to is asked again."""
+    held = vars(shape).get("_nurb_asked")
+    if held is None or held[0] is not shape:
+        held = shape._nurb_asked = (shape, {})
+    if what not in held[1]:
+        held[1][what] = work()
+    return held[1][what]
 
 
 def _area(face):

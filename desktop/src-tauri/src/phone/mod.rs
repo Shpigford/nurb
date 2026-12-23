@@ -170,8 +170,16 @@ async fn watch(desk: Arc<AppDesk>, phones: Arc<Phones>) {
         while let Some(first) = events.recv().await {
             // Coalesce library refreshes, but never discard simultaneous print endings.
             tokio::time::sleep(Duration::from_millis(150)).await;
-            for text in std::iter::once(first).chain(std::iter::from_fn(|| events.try_recv().ok())).flatten() {
+            let mut moved = false;
+            for text in std::iter::once(first).chain(std::iter::from_fn(|| events.try_recv().ok())) {
+                // Nothing said is a socket that just opened, after changes nobody heard.
+                let Some(text) = text else {
+                    moved = true;
+                    continue;
+                };
                 let Ok(event) = serde_json::from_str::<Value>(&text) else { continue };
+                // How far a build has come changes nothing in the library, many times a second.
+                moved |= event["kind"] != "progress";
                 if let Some(name) = event["print_alert"].as_str() {
                     let finished = event["status"]["state"] == "finished";
                     if !using_remote(&desk.app) {
@@ -181,7 +189,9 @@ async fn watch(desk: Arc<AppDesk>, phones: Arc<Phones>) {
                     tauri::async_runtime::spawn(notify(printer, finished));
                 }
             }
-            phones.stir();
+            if moved {
+                phones.stir();
+            }
         }
         tokio::time::sleep(Duration::from_secs(2)).await;
     }

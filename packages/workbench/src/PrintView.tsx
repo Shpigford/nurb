@@ -1,11 +1,12 @@
 import clsx from "clsx"
 import { useEffect, useRef, useState, type ReactNode, type Ref } from "react"
-import { Button, EmptyProject, ExportMenu, HardwareList, Icon, StageColumn, ViewerIsland, type ExportFormat, type ExportStatus, type HardwareItem, type Params } from "@nurb/ui"
+import { Button, EmptyProject, ExportMenu, HardwareList, Icon, StageBuilding, StageColumn, StageWaiting, ViewerIsland, type ExportFormat, type ExportStatus, type HardwareItem, type Params } from "@nurb/ui"
 import { activity } from "./activity"
 import { absolute, exportColorPlate, exportCopies, fetchPrintBed, fetchSteps, setPrintSide, slicePrintBed, slicerName, type AssemblyStep, type Part, type PrintBed, type PrintPiece, type SliceResult } from "./api"
 import { printTime, spokenName } from "./cards"
 import { CopiesOptions, CopiesStepper, FillingBar, useCopies, type CopiesPrinter } from "./Copies"
 import AssemblySteps from "./AssemblySteps"
+import { progressLine, progressWords, type Progress } from "./progress"
 
 const message = (failure: unknown, fallback: string) => (failure instanceof Error ? failure.message : fallback)
 const Z_UP = [0, 0, 1]
@@ -101,7 +102,7 @@ const section = "flex flex-col gap-2.5 border-b border-line-soft px-4 py-3.5"
  * stage and the panel beside it, in place of the design's.
  */
 export default function PrintView({
-  ref, part, named, values, building, printer, slice, sliceStatus, hardware, savedHardware, onManageHardware, assembled,
+  ref, part, named, values, building, progress = null, expected = [], printer, slice, sliceStatus, hardware, savedHardware, onManageHardware, assembled,
   floorGrid, fill, notices, save, slicer, onOpenInSlicer, onExport, onInstructions, onDesign,
 }: {
   ref?: Ref<HTMLDivElement>
@@ -111,6 +112,10 @@ export default function PrintView({
   values: Params
   /** A change is on its way, so what is on the bed is the shape before it. */
   building: boolean
+  /** What the engine is doing for this part right now. */
+  progress?: Progress | null
+  /** The pieces of an assembly as its design shows them, for the list before the bed is laid out. */
+  expected?: { part: string }[]
   /** Null until the project has a printer, because the bed decides how many fit. */
   printer: CopiesPrinter | null
   /** The printer's row and what keeps a price from coming. */
@@ -199,8 +204,13 @@ export default function PrintView({
 
   const name = spokenName(part)
   const pieces = bed?.pieces ?? []
-  const rows = rowsOf(pieces)
+  const rows = rowsOf(pieces).map(({ piece, count }) => ({ name: piece.name, count }))
+  // What is on the bed is known from the design long before where each piece goes.
+  const coming = new Map<string, number>()
+  if (!pieces.length) for (const { part: of } of expected) if (of) coming.set(of, (coming.get(of) ?? 0) + 1)
+  const listed = pieces.length ? rows : [...coming].map(([name, count]) => ({ name, count }))
   const one = pieces.length ? pieces.length === 1 : !part.uses?.length
+  const doing = progress ? progressWords(progress, named) : null
   const count = copies.count
   // A file only carries settings to the slicer that wrote them.
   const inFile = !!bed?.arranger && (!slicer || slicerName(bed.arranger) === slicer.name)
@@ -377,12 +387,21 @@ export default function PrintView({
                 className={clsx("transition-opacity duration-300", (building || side.busy || (several ? copies.asking : busy)) && "opacity-45")}
               />
             </div>
+          ) : step === null && !failed && busy && !several ? (
+            <StageWaiting
+              title="Getting the plates ready"
+              doing={doing ?? "Laying it on the bed"}
+              done={progress?.done}
+              total={progress?.total}
+              longer="The first time takes the longest. You can go somewhere else and come back, it carries on."
+            />
           ) : step === null ? (
             <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4">
               <EmptyProject
                 title={failed ? "The last change did not build" : several && !printer ? "No printer yet" : (several ? copies.busy : busy) ? "Laying it on the bed" : "Nothing on the bed"}
                 caption={failed ? "It appears here once the design builds." : several && !printer ? "The size of its bed decides how many copies fit." : (several ? copies.error && "The copies could not be laid out." : error) ?? ((several ? copies.busy : busy) ? "It appears here in a moment." : "This part is bigger than the bed.")}
               />
+              {error && !several && !failed ? <Button size="md" onClick={refresh}>Try again</Button> : null}
             </div>
           ) : null}
           {step !== null && steps ? (
@@ -391,6 +410,7 @@ export default function PrintView({
             <>
               <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-col items-center gap-2 *:pointer-events-auto">
                 {notices}
+                <StageBuilding open={!!glbUrl && (building || (busy && !several))} label={(progress && progressLine(progress, named)) ?? (building ? undefined : "Laying it on the bed")} />
                 <PlateTabs plates={plates} shown={at} onShow={several ? copies.show : show} />
               </div>
               <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex flex-col items-center gap-2 pl-28">
@@ -426,12 +446,12 @@ export default function PrintView({
             </p>
           ) : null}
           <div className={section}>
-            <h2 className={heading}>{one || !pieces.length ? "Print this" : "Print these"}</h2>
+            <h2 className={heading}>{one || !listed.length ? "Print this" : "Print these"}</h2>
             {one ? null : (
               <ul className="flex flex-col gap-1.5">
-                {rows.map(({ piece, count: n }, i) => (
+                {listed.map(({ name: of, count: n }, i) => (
                   <li key={i} className="flex items-baseline gap-2">
-                    <span className="text-label min-w-0 flex-1 truncate font-normal text-ink-soft" title={named(piece.name)}>{part.name === piece.name ? `Piece ${i + 1}` : named(piece.name)}</span>
+                    <span className="text-label min-w-0 flex-1 truncate font-normal text-ink-soft" title={named(of)}>{part.name === of ? `Piece ${i + 1}` : named(of)}</span>
                     <span className="text-label shrink-0 text-ink">×{n * count}</span>
                   </li>
                 ))}

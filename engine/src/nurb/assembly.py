@@ -39,6 +39,8 @@ not the motion, and a stretch that runs into either end of the travel is the sto
 that ends it: a door resting on it, or the approach to a jam the sweep already reports.
 """
 
+import ast
+import atexit
 import copy
 import functools
 import hashlib
@@ -47,6 +49,7 @@ import re
 import sys
 from dataclasses import dataclass, field, replace
 
+from . import progress
 from .inplace import MOVING
 from .registry import PartDef, declared, param_docs, parameter_controls, parameter_layout
 
@@ -104,6 +107,7 @@ class Scene:
     values: dict = field(default_factory=dict, repr=False)  # what the assembly was called with
     solids: list = field(default_factory=list, repr=False)  # everything it returned, in order
     again: object = field(default=None, repr=False)  # calls it with one value changed: (hinges, solids)
+    steers: object = None  # the parameters a hinge's angle can come from, or None when the source does not say
 
 
 @dataclass(frozen=True)
@@ -164,8 +168,40 @@ def _digest(path, mtime, size):
     return hashlib.blake2b(pathlib.Path(path).read_bytes(), digest_size=16).digest()
 
 
-def _stamp(root):
-    """What every file a sibling can be built from says, whenever it was written.
+# Ways a file can be read whose name the source does not spell out.
+_UNSAID = re.compile(r"importlib|__import__|\bexec\(|\beval\(|glob\(|iterdir\(|listdir\(|['\"/]parts['\"/]")
+
+
+@functools.lru_cache(maxsize=1024)
+def _mentions(source, names):
+    """The parts, of `names`, this source can read, or None when it does not say which."""
+    from .shared import _called
+
+    if _UNSAID.search(source) or any(None in _called(source, call, include_dynamic=True) for call in ("use", "cut_from")):
+        return None
+    said = set(re.findall(r"\w+", source.replace("-", "_")))
+    return frozenset(names & said)
+
+
+def _unread(root, path):
+    """The other parts' files that building `path` cannot read. A name counts wherever it
+    turns up, in a comment too, so what is left out is never something the build asks for."""
+    parts = {f.stem: f for f in (root / "parts").glob("*.py")}
+    names = frozenset(parts)
+    todo = [path, *(f for f in root.rglob("*.py") if f.parent != root / "parts" and "__pycache__" not in f.parts)]
+    read = {path.stem}
+    while todo:
+        found = _mentions(todo.pop().read_text(encoding="utf-8", errors="replace"), names)
+        if found is None:
+            return set()
+        todo += [parts[name] for name in found - read]
+        read |= found
+    return {file.with_suffix(end) for name, file in parts.items() if name not in read for end in (".py", ".md")}
+
+
+def _stamp(root, path=None):
+    """What every file a sibling can be built from says, whenever it was written. With
+    `path`, that one part's build: a change to another part it never reads leaves it as it is.
 
     A build writes the project's folder out again each time, so times always look new.
     Geometry can come from outside the part file: measured() reads measurements.toml, any
@@ -177,7 +213,8 @@ def _stamp(root):
     from .checks import global_file
     from .grille import PLATE_WALL
 
-    files = [f for f in sorted(root.rglob("*")) if f.is_file() and "__pycache__" not in f.parts]
+    unread = _unread(root, path) if path is not None else ()
+    files = [f for f in sorted(root.rglob("*")) if f.is_file() and "__pycache__" not in f.parts and f not in unread]
     out = hashlib.blake2b(repr(PLATE_WALL.get()).encode(), digest_size=16)
     for file in [*files, *sorted(global_file().parent.glob("*.toml"))]:
         if file.is_file():
@@ -193,12 +230,14 @@ def _sibling(root, name):
     return path
 
 
-def _build(root, path, overrides, draft):
-    """A sibling part as built, cached on what the project's files say."""
+def _build(root, path, overrides, draft, count=(None, None)):
+    """A sibling part as built, cached on what the project's files say. `count` is which of
+    the assembly's parts it is, and of how many."""
     from . import builder, measurements
 
-    key = (str(path), _stamp(root), tuple(sorted(overrides.items())), draft)
+    key = (str(path), _stamp(root, path), tuple(sorted(overrides.items())), draft)
     if key not in _built:
+        progress.say("building", path.stem, *count)
         read = set()
         token = measurements.READ.set(read)
         try:
@@ -274,6 +313,17 @@ def _span(shape):
     return f"X {bb.min.X:.1f} to {bb.max.X:.1f}, Y {bb.min.Y:.1f} to {bb.max.Y:.1f}, Z {bb.min.Z:.1f} to {bb.max.Z:.1f}"
 
 
+def _counted(rec, source):
+    """Which of the parts this assembly names is being placed, and of how many. Unknown for
+    one that works its names out, and inside a smaller assembly, which is one of the count."""
+    from .shared import _called
+
+    names = _called(pathlib.Path(source).read_text(encoding="utf-8", errors="replace"), "use", include_dynamic=True)
+    if len(_active) != 1 or None in names or len(rec.uses) > len(names):
+        return None, None
+    return len(rec.uses), len(names)
+
+
 def use(name, **overrides):
     """Build a sibling part by name and return its solid, placed where it was modelled.
 
@@ -289,7 +339,7 @@ def use(name, **overrides):
     root = _caller_root()
     path = _sibling(root, name)
     rec.uses.add(str(path))
-    built = _build(root, path, overrides, rec.draft)
+    built = _build(root, path, overrides, rec.draft, _counted(rec, sys._getframe(1).f_code.co_filename))
     if isinstance(built, Mesh):
         raise ValueError(
             f"{name} is a mesh part, and an assembly places solids with joints and "
@@ -486,7 +536,7 @@ def assembly(fn):
                 finally:
                     _active.pop()
 
-            scene.again = again
+            scene.again, scene.steers = again, _steers(fn)
         if rec.drive is not None:
             scene.drive = _declare_drive(fn, kwargs, draft, rec.drive, len(solids))
             scene.drive.rest = solids
@@ -857,13 +907,13 @@ def sweep(scene, stop=None):
     `stop` is polled between poses; when it turns true the sweep raises Interrupted
     instead of finishing an answer nobody wants anymore.
     """
-    from .checks import FAIL, Finding
     from .motion import hinge_track
 
     scene.tracks.clear()
     found = drive_sweep(scene.drive, stop, scene) if scene.drive else []
     meshes = _Meshes()
     for index, h in enumerate(scene.hinges):
+        progress.say("turning", h.name, index + 1, len(scene.hinges))
         others = (
             scene.statics
             + scene.obstacles
@@ -877,56 +927,146 @@ def sweep(scene, stop=None):
             if h.step > 0 and (h.hi - h.lo) / h.step <= 4096:
                 scene.tracks.append(hinge_track(index, h, scene=scene, meshes=meshes))
             continue
-        vol, where = _hits(h.solid, others)
-        if vol:
-            found.append(
-                Finding(
-                    RULE,
-                    FAIL,
-                    f"{h.name} collides before it moves, posed at {h.at:.0f} deg "
-                    f"against {where[3]}",
-                    value=h.at,
-                    where=where[:3],
-                )
-            )
-            continue
-        # Solid 0 is the hinged one where angle t puts it, the rest stand still.
-        names = [h.name, *(getattr(o, "label", "") or "a fixed part" for o in others)]
-        pairs = [(0, k) for k in range(1, len(names))]
-
-        def placed(t, h=h, others=others):
-            return [h.solid.rotate(h.axis, t - h.at) if t != h.at else h.solid, *others]
-
-        def near_at(t, which, placed=placed):
-            return _nears(which, placed(t).__getitem__, meshes, MOVING)
-
-        walks, hits, marks = {}, [], []
-        for direction in (+1, -1):
-            reached, contact, walks[direction], hit = _limit(
-                h, others, direction, stop, lambda t, near_at=near_at, pairs=pairs: near_at(t, pairs), marks
-            )
-            if contact is None:
-                continue
-            hits.append(hit)
-            marks.append(dict(kind="jam", at=hit, where=[round(v, 2) for v in contact[:3]]))
-            found.append(
-                Finding(
-                    RULE,
-                    FAIL,
-                    f"{h.name} jams against {contact[3]}. Last clear sample at {reached:.10g} deg. "
-                    f"First sampled overlap at {hit:.10g} deg",
-                    value=reached,
-                    where=contact[:3],
-                )
-            )
-        walk = [*reversed(walks[-1]), (h.at, near_at(h.at, pairs)), *walks[+1]]
-        scene.tracks.append(hinge_track(index, h, walk, hits, marks, scene=scene, meshes=meshes))
-        for g in _grazes(walk, near_at, 0.1, stop):
-            graze = _graze_finding(g, placed(g.at), names, " deg", "")
-            if graze is not None:
-                found.append(graze)
+        words, walk, hits, marks = _hinge_walk(h, others, meshes, stop)
+        found += words
+        if walk is not None:
+            scene.tracks.append(hinge_track(index, h, walk, hits, marks, scene=scene, meshes=meshes))
     _name_poses(scene)
     return found
+
+
+# What each hinge met on its way round, kept while it and everything in its reach stay as
+# they were: a change somewhere else in the assembly cannot change it.
+_walked = {}
+_WALKED_KEPT = 64
+atexit.register(_walked.clear)
+
+
+def _hinge_walk(h, others, meshes, stop=None):
+    """One hinge against what it can reach: (findings, walk, hits, marks), the walk None
+    when it collides before it moves."""
+    from .snaps import placed_snaps
+
+    def stands(solid):
+        return solid.wrapped.TShape(), solid.wrapped.Orientation(), _matrix(solid).tobytes(), getattr(solid, "label", "")
+
+    key = (
+        h.name, h.lo, h.hi, h.at, h.step, tuple(h.axis.position), tuple(h.axis.direction),
+        stands(h.solid), *map(stands, others),
+    )
+    # A snap rides beside the shape rather than in it, so a hinge with one near is always walked.
+    snapped = any(placed_snaps(s) for s in [h.solid, *others])
+    if snapped or key not in _walked:
+        _walked[key] = _walk_hinge(h, others, meshes, stop)
+    found, walk, hits, marks = _walked[key] = _walked.pop(key)
+    while len(_walked) > _WALKED_KEPT:
+        del _walked[next(iter(_walked))]
+    return list(found), walk, hits, copy.deepcopy(marks)
+
+
+def _walk_hinge(h, others, meshes, stop):
+    from .checks import FAIL, Finding
+
+    vol, where = _hits(h.solid, others)
+    if vol:
+        said = f"{h.name} collides before it moves, posed at {h.at:.0f} deg against {where[3]}"
+        return [Finding(RULE, FAIL, said, value=h.at, where=where[:3])], None, [], []
+    # Solid 0 is the hinged one where angle t puts it, the rest stand still.
+    names = [h.name, *(getattr(o, "label", "") or "a fixed part" for o in others)]
+    pairs = [(0, k) for k in range(1, len(names))]
+
+    def placed(t):
+        return [h.solid.rotate(h.axis, t - h.at) if t != h.at else h.solid, *others]
+
+    def near_at(t, which):
+        return _nears(which, placed(t).__getitem__, meshes, MOVING)
+
+    found, walks, hits, marks = [], {}, [], []
+    for direction in (+1, -1):
+        reached, contact, walks[direction], hit = _limit(h, others, direction, stop, lambda t: near_at(t, pairs), marks)
+        if contact is None:
+            continue
+        hits.append(hit)
+        marks.append(dict(kind="jam", at=hit, where=[round(v, 2) for v in contact[:3]]))
+        found.append(
+            Finding(
+                RULE,
+                FAIL,
+                f"{h.name} jams against {contact[3]}. Last clear sample at {reached:.10g} deg. "
+                f"First sampled overlap at {hit:.10g} deg",
+                value=reached,
+                where=contact[:3],
+            )
+        )
+    walk = [*reversed(walks[-1]), (h.at, near_at(h.at, pairs)), *walks[+1]]
+    for g in _grazes(walk, near_at, 0.1, stop):
+        graze = _graze_finding(g, placed(g.at), names, " deg", "")
+        if graze is not None:
+            found.append(graze)
+    return found, walk, hits, marks
+
+
+def _steers(fn):
+    """The names a hinge's `at` can come from in this assembly's source, or None when that
+    cannot be read there: a helper declares the hinge, or its arguments are unpacked."""
+    try:
+        tree = ast.parse(pathlib.Path(fn.__code__.co_filename).read_text(encoding="utf-8"))
+    except (OSError, SyntaxError, ValueError):
+        return None
+    body = next((n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == fn.__name__), None)
+
+    def hinges(node):
+        return [n for n in ast.walk(node) if isinstance(n, ast.Call) and getattr(n.func, "id", getattr(n.func, "attr", None)) == "hinge"]
+
+    if body is None or not hinges(body) or len(hinges(body)) != len(hinges(tree)):
+        return None
+
+    above = {child: node for node in ast.walk(body) for child in ast.iter_child_nodes(node)}
+
+    def names(*nodes):
+        return [n for node in nodes if node is not None for n in ast.walk(node) if isinstance(n, ast.Name)]
+
+    # (what gets a value, what the value comes from) for everything that sets, fills or decides a name.
+    gives = []
+    for n in ast.walk(body):
+        if isinstance(n, ast.Assign):
+            gives.append((n.targets, [n.value, *n.targets]))
+        elif isinstance(n, (ast.AugAssign, ast.AnnAssign, ast.NamedExpr)):
+            gives.append(([n.target], [n.value, n.target]))
+        elif isinstance(n, (ast.For, ast.comprehension)):
+            gives.append(([n.target], [n.iter]))
+        elif isinstance(n, ast.withitem):
+            gives.append(([n.optional_vars], [n.context_expr]))
+        elif isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute):
+            gives.append(([n.func.value], [*n.args, *(k.value for k in n.keywords)]))
+        elif isinstance(n, (ast.If, ast.While)):
+            gives.append(([x for x in names(*n.body, *n.orelse) if isinstance(x.ctx, ast.Store)], [n.test]))
+        elif isinstance(n, ast.FunctionDef) and n is not body:
+            gives.append(([ast.Name(n.name)], n.body))
+
+    def sources(name):
+        """What this use of a name can hold. In a loop that counts with it, only what that
+        loop gives it: the same letter counts something else in the next one."""
+        node = name
+        while node in above:
+            inside, node = node, above[node]
+            if isinstance(node, ast.For) and inside is not node.iter and name.id in {n.id for n in names(node.target)}:
+                if not any(n.id == name.id and isinstance(n.ctx, ast.Store) for n in names(*node.body)):
+                    return names(node.iter)
+        return [n for targets, takes in gives if any(t.id == name.id for t in names(*targets)) for n in names(*takes)]
+
+    todo = []
+    for call in hinges(body):
+        if any(k.arg is None for k in call.keywords) or any(isinstance(a, ast.Starred) for a in call.args):
+            return None
+        todo += names(*call.args[3:4], *(k.value for k in call.keywords if k.arg == "at"))
+    seen = set()
+    while todo:
+        name = todo.pop()
+        if name not in seen:
+            seen.add(name)
+            todo += sources(name)
+    return {name.id for name in seen}
 
 
 def _name_poses(scene):
@@ -949,6 +1089,9 @@ def _name_poses(scene):
         spot = next(i for i, s in enumerate(scene.solids) if s is h.solid)
         for name, value in scene.values.items():
             if isinstance(value, bool) or not isinstance(value, (int, float)) or abs(value) != abs(h.at):
+                continue
+            # Each try runs the whole assembly, so only a value that can reach the angle gets one.
+            if scene.steers is not None and name not in scene.steers:
                 continue
             by = min(h.step, (h.hi - h.lo) / 2)
             for to in (value + by, value - by):
@@ -987,7 +1130,8 @@ def _matrix(solid):
 
 
 class _Meshes:
-    """Each solid as a manifold where it is placed, tessellated once per shape."""
+    """Each solid as a manifold where it is placed, made once per shape and kept with its
+    triangles (`builder._facets`), so the next build only makes the solids that changed."""
 
     def __init__(self):
         self.local = {}
@@ -997,19 +1141,23 @@ class _Meshes:
         import numpy as np
         from build123d import Location
 
-        from .meshpart import _from_solid
+        from . import builder
+        from .meshpart import SOLID_TOLERANCE, _from_solid
 
         key = (solid.wrapped.TShape(), solid.wrapped.Orientation())
         if key not in self.local:
-            at_origin = copy.copy(solid)
-            at_origin.location = Location()
-            tri = _from_solid(at_origin)
-            self.local[key] = manifold3d.Manifold(
-                manifold3d.Mesh(
-                    vert_properties=np.asarray(tri.vertices, dtype=np.float32),
-                    tri_verts=np.asarray(tri.faces, dtype=np.uint32),
+            held = builder._facets_of(solid, SOLID_TOLERANCE, 0.1)
+            if held.manifold is None:
+                at_origin = copy.copy(solid)
+                at_origin.location = Location()
+                tri = _from_solid(at_origin)
+                held.manifold = manifold3d.Manifold(
+                    manifold3d.Mesh(
+                        vert_properties=np.asarray(tri.vertices, dtype=np.float32),
+                        tri_verts=np.asarray(tri.faces, dtype=np.uint32),
+                    )
                 )
-            )
+            self.local[key] = held.manifold
         return self.local[key].transform(_matrix(solid)[:3])
 
 

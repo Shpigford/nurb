@@ -509,6 +509,37 @@ def test_a_hinge_names_the_parameter_that_only_sets_its_angle(project):
     assert poses(write(project, "rig", FLAP_ASM)) == {"open_deg"}
 
 
+def test_only_a_parameter_that_can_reach_the_angle_is_tried(project):
+    """Each try runs the whole assembly again, which on a big one is seconds. A size that
+    happens to say the same number as the angle is not worth one."""
+    path = write(project, "carrier", '''from nurb import *
+
+RUNS = []
+
+
+@assembly
+def carrier(turns=0, gap=0.0, slide=0.0, wide=True):
+    RUNS.append((turns, gap, slide))
+    steps = [turns * 10]
+    if wide:
+        steps.append(slide)
+    where = {}
+    where["deg"] = sum(steps)
+    for i in (gap, 0.0):
+        lift = i
+    for i in (1,):
+        flap = Pos(20, 0, 10 + lift) * Box(20, 10, 2)
+        flap = hinge(flap, axis=Axis.Y, through=(0, 90), at=where["deg"] * i, name="flap", step=30)
+    return Box(10, 10, 2), flap
+''')
+    shape, _, _ = builder.build(path)
+    assert {"turns", "slide"} <= shape._nurb_scene.steers and "gap" not in shape._nurb_scene.steers
+    runs = shape._nurb_scene.again.__closure__
+    checks.run(shape)
+    tried = next(c.cell_contents for c in runs if callable(c.cell_contents) and hasattr(c.cell_contents, "__globals__") and "RUNS" in c.cell_contents.__globals__).__globals__["RUNS"]
+    assert all(gap == 0.0 for _, gap, _ in tried) and len(tried) > 1
+
+
 @pytest.mark.parametrize("more", [
     "base = Pos(0, 0, -5) * Box(40, 40 + open_deg / 10, 2)",  # it is a size too
     "base = Pos(0, 0, -5 - open_deg / 10) * Box(40, 40, 2)",  # it moves something no hinge holds
