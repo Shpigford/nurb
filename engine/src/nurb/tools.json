@@ -1873,7 +1873,7 @@
  {
   "name": "save_tools",
   "title": "Save tools and materials the person has",
-  "description": "Keep tools and sheet materials the person said they have, for all projects. Send none when they say they only have a printer.",
+  "description": "Keep tools and sheet materials the person said they own, for all projects. Asking for a plywood stool is not owning plywood. Send none when they say they only have a printer.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
