@@ -493,7 +493,9 @@ def _meeting(here):
     swings = {p for p in ids if any(_boxes_near(here.boxes[p], here.boxes[q], 1.0) and here.solids[p].distance_to(here.solids[q]) < 1.0 for q in moving)}
     close = {}
     for (a, b), gap in gaps.items():
-        if a < b and MEET < gap < NEARLY and not swings & {a, b}:
+        # Nor does a drawer touch the case it runs in, when each was put together by itself.
+        apart = a.split(".")[0] != b.split(".")[0] and "." in a + b
+        if a < b and MEET < gap < NEARLY and not apart and not swings & {a, b}:
             close.setdefault((here.say(a), here.say(b)), gap)
     if close:
         (a, b), gap = min(close.items(), key=lambda row: row[1])

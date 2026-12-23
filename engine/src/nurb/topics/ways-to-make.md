@@ -24,7 +24,7 @@ def stool(plywood=18.0):
 
 Put panels, screws and casters in the assembly itself, each its own solid with its own mark. Give each printed piece a part file and place it with `use()`. `made()` goes last on a piece, after its holes, edges and color: a cut after it is refused. Pieces with one name are one row with a count, so give the same name only to the same piece.
 
-Draw each screw where it goes, head first through one piece and into the next, at the length in its name: Assemble works out the order from what touches, and adds a screw once every piece it holds is there. Cut its hole in the pieces, so nothing overlaps: a panel's in the assembly, a printed piece's in its own file.
+Draw each screw where it goes, head first through one piece and into the next, at the length in its name: Assemble works out the order from what touches, and adds a screw once every piece it holds is there. Think of who drives it: a screw from behind goes in before the thing hangs on the wall. Cut its hole in the pieces, so nothing overlaps: a panel's in the assembly, a printed piece's in its own file.
 
 ## Panels nurb can lay out
 
@@ -35,6 +35,8 @@ nurb reads each panel off its solid, lays them on the person's sheets and gives 
 - Write sizes the way they do. In inches, pick sizes on a sixteenth.
 - The grain runs along a panel's longest side. Pass `grain="short"` when it should run the other way, and `grain="any"` for a piece nobody sees.
 - A screw into plywood's edge goes in the middle of it, 25 mm or more from the end, with 25 mm or more in the second piece. Screws from two sides of a corner need different heights, or they meet.
+- A drawer, or anything else that goes together by itself first, is an assembly of its own, placed with `use()`. Assemble then builds it before the rest.
+- Say in your last message which joints are glued. nurb only shows screws.
 - Different thicknesses are different materials, each with a parameter.
 - On wheels, or taller than it is deep: a wide base, or fixed to the wall.
 

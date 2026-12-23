@@ -51,7 +51,7 @@ JOINTS = {
     "glue": "Put glue on the faces that meet and push {it} on.",
 }
 # What a thing is put on or hung from, which nobody goes and gets.
-PLACES = re.compile(r"\b(wall|pegboard|desk|table|floor|ceiling|door)$")
+PLACES = re.compile(r"\b(wall|pegboard|desk|table|floor|ceiling|door|(wall )?studs?|joists?)$")
 UP = np.array([0.0, 0.0, 1.0])
 # The four corners above, then the four below: the first that shows the most wins.
 CORNERS = [np.array([x, y, z]) for z in (0.6, -0.6) for x, y in ((0.7, -0.75), (-0.7, -0.75), (0.7, 0.75), (-0.7, 0.75))]
@@ -819,7 +819,11 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None):
     if len(leaves) < 2 and not items and not bought:
         raise ValueError("this part prints in one piece and needs no hardware, so there is nothing to put together")
 
-    inside, joins, last = {}, list(bought.values()), []
+    # What holds it to the wall goes in last, because screws from behind can't be reached once it hangs there.
+    hung = [item for item in bought.values() if item["fastens"] and (re.search(r"\bwall (screw|anchor|plug)", item["name"], re.I) or any(_reaches(item, blocks[i]["meshes"]) for i in wall))]
+    if len(hung) == sum(item["fastens"] for item in bought.values()) and len(leaves) < 2:
+        hung = []
+    inside, joins, last = {}, [item for item in bought.values() if not any(item is one for one in hung)], []
     boards = {place: [i for i in items if i["kind"] == "board" and i["piece"] == place] for place in leaves}
     for item in items:
         if item["kind"] in JOINS or (item["kind"] == "wall_screw" and item["seat"] == "countersink"):
@@ -864,7 +868,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None):
     if cut and joints & {"pins", "glue"}:
         for place, leaf in leaves.items():
             rows.setdefault(leaf["cell"][1], []).append(place)
-    if any(item["kind"] in ("wall_screw", "strip") for item in last):
+    if hung or any(item["kind"] in ("wall_screw", "strip") for item in last):
         # It hangs on the wall by these, so it goes there last and is built without it.
         blocks = {i: b for i, b in blocks.items() if i not in wall}
     if len(rows) > 1 and any(len(row) > 1 for row in rows.values()):
@@ -900,6 +904,9 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None):
             text = words.format(what=_many(mine), whole=title, lip=f"{mine[0].get('lip', 2) + 0.5:g}", they="it" if one else "they", them="it" if one else "them")
             plan.append((None, text, _labelled(_hardware_views(standing, mine, leaves, _size(standing))), _boxed(mine), _names(mine)))
             standing = standing + _of(mine)
+    if hung:
+        plan.append((None, f"Hold the {title} in its place and fasten it there with {_many(hung)}.", _labelled(_hardware_views(standing, hung, leaves, _size(standing))), _boxed(hung), _names(hung)))
+        standing = standing + _of(hung)
     plan.append(("Done", f"That is the whole {title}." + (_try_it(title, every) if mixed else ""), [(_scene(standing), _corners(blocks)[0], "")], (), ()))
 
     # A crowded page is one nobody can tell the parts on.
