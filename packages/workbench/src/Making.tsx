@@ -41,7 +41,7 @@ export function MadeSections({ making, count = 1, ways = ["sheet", "ordered", "l
             {how === "loose" ? <p className="text-xs leading-4 text-muted">nurb doesn’t know yet how these are made. Ask in the chat.</p> : null}
             {[...new Set(rows.map(stock))].map((from) => (
               <div key={from} className="flex flex-col gap-1.5">
-                {from ? <p className="text-[13px] leading-[18px] text-muted">{from}</p> : null}
+                {from ? <p className="text-[13px] leading-[18px] text-muted first-letter:uppercase">{from}</p> : null}
                 <Rows rows={rows.filter((row) => stock(row) === from)} count={count} />
               </div>
             ))}

@@ -532,7 +532,7 @@ export default function PrintView({
             />
           )}
           {!several && !split && plates.length > 1 && !failed ? (
-            <p className="text-xs leading-4 text-muted">{inFile && opener ? `${opener.name} lays these out on its own plates, often fewer.` : `One file with everything in it. It needs ${plates.length} plates.`}</p>
+            <p className="text-xs leading-4 text-muted">{inFile && opener ? `${opener.name} lays these out on its own plates, often fewer.` : `One file with ${making ? "all the prints" : "everything"} in it. It needs ${plates.length} plates.`}</p>
           ) : null}
           {guide ? (
             <section ref={guideRef} aria-label="How to print" className="flex flex-col gap-1 px-1 pt-1">

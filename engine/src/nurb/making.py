@@ -140,7 +140,7 @@ def _size(solid):
     # The same all the way through, but for rounded edges and pockets.
     if thick > across[1] or abs(solid.volume / (biggest.area * thick) - 1) > 0.15:
         return box
-    return {"size": [round(v, 1) for v in across], "thick": round(thick, 1)}
+    return {"size": [round(v, 1) for v in across], "thick": round(thick, 2)}
 
 
 def told(found):
