@@ -6,6 +6,7 @@ import json
 import math
 import random
 import re
+import threading
 
 import plywood
 import pytest
@@ -259,6 +260,15 @@ def two():
     {more}
     return job.all(){extra}
 """
+
+
+def two(**fields):
+    source = TWO
+    for key, value in fields.items():
+        source = source.replace("{%s}" % key, str(value))
+    return source
+
+
 SCREW = 'job.fix(Pos({}, 100, 0) * UP, "Base", "Side")'
 
 
@@ -276,7 +286,7 @@ SCREW = 'job.fix(Pos({}, 100, 0) * UP, "Base", "Side")'
 ])
 def test_what_is_wrong_with_the_wood_is_found(change, rule, severity, tmp_path_factory):
     fields = {"x": 0, "z": 18, "more": SCREW.format(9), "extra": "", **change}
-    found = build("two", tmp_path_factory, TWO.format(**fields))
+    found = build("two", tmp_path_factory, two(**fields))
     if rule is None:
         assert not rules(found) and plan_of(found)
         return
@@ -287,7 +297,7 @@ def test_what_is_wrong_with_the_wood_is_found(change, rule, severity, tmp_path_f
 
 
 def test_a_screw_that_comes_out_the_far_side_is_found(tmp_path_factory):
-    found = build("two", tmp_path_factory, TWO.format(x=0, z=18, more='job.panel("Lid", box(0, 0, 218, 400, 300, 18)); job.fix(Pos(200, 100, 236) * DOWN, "Lid"); job.panel("Cleat", box(180, 0, 200, 60, 300, 18)); job.fix(Pos(200, 200, 236) * DOWN, "Lid", "Cleat")', extra=""))
+    found = build("two", tmp_path_factory, two(x=0, z=18, more='job.panel("Lid", box(0, 0, 218, 400, 300, 18)); job.fix(Pos(200, 100, 236) * DOWN, "Lid"); job.panel("Cleat", box(180, 0, 200, 60, 300, 18)); job.fix(Pos(200, 200, 236) * DOWN, "Lid", "Cleat")', extra=""))
     assert rules(found)["screw_through"] == "fail"
 
 
@@ -341,6 +351,7 @@ def pair():
 def bench(tmp_path, monkeypatch):
     monkeypatch.setenv("NURB_HOME", str(tmp_path / "home"))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    from starlette.applications import Starlette
     from starlette.testclient import TestClient
 
     from nurb import serve
@@ -349,8 +360,8 @@ def bench(tmp_path, monkeypatch):
     project = db.create_project(conn, "Shop")
     db.create_part(conn, project, "bookcase", plywood.BOOKCASE)
     part = db.parts_of(conn, project)[0]["id"]
-    with TestClient(serve.create_app(conn, base_url="http://127.0.0.1:7373"), base_url="http://127.0.0.1:7373") as client:
-        yield client, part, conn
+    _, routes, _ = serve._routes(conn, threading.Lock(), None, "t", 0)
+    yield TestClient(Starlette(routes=[r for r in routes if "/api/" in getattr(r, "path", "")])), part, conn
     conn.close()
 
 

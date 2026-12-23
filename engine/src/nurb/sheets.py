@@ -544,6 +544,8 @@ def recut(sheet, wrong=Refused):
         if not 0 < c["at"] <= size + 1e-6:
             raise wrong("a cut is outside its board")
         rest = max(0.0, size - c["at"] - blade)
+        if abs((u if c["kind"] in ("across", "length") else v) + c["at"] - c["line"][0 if c["kind"] in ("across", "length") else 1]) > AGREE:
+            raise wrong(f"cut {c['n']} is drawn in one place and measured to another")
         if c["kind"] in ("across", "length"):
             off, boards[name] = [u, v, c["at"], w], [u + c["at"] + blade, v, rest, w]
         else:

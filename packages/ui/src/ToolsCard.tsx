@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react"
 import Button from "./Button"
+import Icon from "./Icon"
 import type { ToolsAnswer, ToolsAsk } from "./types"
 
 export type AskedTools = ToolsAsk & { id: string }
@@ -65,12 +66,16 @@ export default function ToolsCard({
             <div className="grid grid-cols-2 gap-x-2">
               {ask.offered.map((name) => (
                 <label key={name} className="flex min-h-[30px] items-center gap-2.5 text-[13px] leading-[18px] text-ink-soft has-checked:font-medium has-checked:text-ink">
-                  <input
-                    type="checkbox"
-                    className="size-4 shrink-0 accent-ink"
-                    checked={ticked.includes(name)}
-                    onChange={(e) => setTicked(e.target.checked ? [...ticked, name] : ticked.filter((had) => had !== name))}
-                  />
+                  {/* Drawn here, because macOS takes the box off a ticked one while the window is behind another. */}
+                  <span className="relative grid size-4 shrink-0 place-items-center text-ground">
+                    <input
+                      type="checkbox"
+                      className="absolute inset-0 appearance-none rounded-[3px] border-[1.5px] border-panel-edge bg-ground checked:border-ink checked:bg-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                      checked={ticked.includes(name)}
+                      onChange={(e) => setTicked(e.target.checked ? [...ticked, name] : ticked.filter((had) => had !== name))}
+                    />
+                    {ticked.includes(name) ? <Icon name="check" className="pointer-events-none relative size-3" /> : null}
+                  </span>
                   {name}
                 </label>
               ))}
