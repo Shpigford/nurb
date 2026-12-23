@@ -1564,6 +1564,12 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 (project_id, part),
             ).fetchone() is None:
                 raise _Refused(400, f"no part called {part} in this project")
+            # A part on its own has no chat id, and its turn goes on without one after a second
+            # part has made a project of it. What it says belongs where its question went.
+            if role == "assistant" and part is None and project and project["folder"]:
+                turn = db.asked(conn, project_id)
+                if turn and not turn["scoped"]:
+                    part = turn["part"]
             # A small picture per file, in the same order, so the transcript can show a
             # photo rather than its name. Null for a file that is not a photo.
             thumbnails = sent.get("thumbnails") or []

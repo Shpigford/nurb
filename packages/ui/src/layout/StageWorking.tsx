@@ -5,7 +5,7 @@ import { duration, ease } from "../motion/tokens"
 const OUT = ease.out as [number, number, number, number]
 const FINISHED_MS = 3_000
 
-/** A frame around the window while somebody works on the part. It goes beside the stage's own stacks, not inside one: WebKit paints none of it there. */
+/** A frame around the window while somebody works in the project on screen, on this part or beside it. It goes beside the stage's own stacks, not inside one: WebKit paints none of it there. */
 export function WorkingFrame({ on }: { on: boolean }) {
   const reduced = useReducedMotion()
   return (
@@ -26,19 +26,23 @@ export function WorkingFrame({ on }: { on: boolean }) {
 }
 
 /**
- * Who is at work on the part: a bar naming them, what they are doing and how to stop them. `finished` says a turn that just ended did what it was
- * asked, and the bar says so for a moment.
+ * Who is at work: a bar naming them, what they are doing and how to stop them. `elsewhere` is what they work on when it is not what this
+ * stage shows, with the way there. `finished` says a turn that just ended did what it was asked, and the bar says so for a moment.
  */
-export function StageWorking({ who, doing, finished = false, onStop }: {
+export function StageWorking({ who, elsewhere, doing, finished = false, stopping: ending = false, onStop }: {
   who?: string | null
+  elsewhere?: { where: string; open: string; onOpen: () => void } | null
   doing?: string
   finished?: boolean
+  /** Somebody already stopped it, here or on another screen, and it has not ended yet. */
+  stopping?: boolean
   onStop?: () => void
 }) {
   const reduced = useReducedMotion()
   const was = useRef(who)
   const [done, setDone] = useState(false)
-  const [stopping, setStopping] = useState(false)
+  const [stopped, setStopping] = useState(false)
+  const stopping = stopped || ending
   useEffect(() => {
     const before = was.current
     was.current = who
@@ -71,7 +75,18 @@ export function StageWorking({ who, doing, finished = false, onStop }: {
                   className="size-3 shrink-0 rounded-full border-[1.5px] border-accent/25 border-t-accent motion-safe:animate-spin"
                 />
                 <span className="shrink-0 font-semibold whitespace-nowrap text-ink">{who} is working</span>
-                {doing ? <span className="truncate text-muted max-sm:hidden">{doing}</span> : null}
+                {elsewhere ? (
+                  <>
+                    <span className="truncate text-muted">{elsewhere.where}</span>
+                    <button
+                      type="button"
+                      onClick={elsewhere.onOpen}
+                      className="shrink-0 rounded-[3px] font-medium whitespace-nowrap text-accent-ink hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                    >
+                      {elsewhere.open}
+                    </button>
+                  </>
+                ) : doing ? <span className="truncate text-muted max-sm:hidden">{doing}</span> : null}
                 {onStop ? (
                   <button
                     type="button"
