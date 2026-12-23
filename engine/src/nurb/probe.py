@@ -17,7 +17,7 @@ from math import asin, degrees
 
 from build123d import Pos, Vector
 
-from . import checks
+from . import checks, features
 
 AXES = {
     (1, 0, 0): "+X",
@@ -201,6 +201,25 @@ def _polish_lines(shape, limit):
     return lines + [""]
 
 
+# Finding holes tests points against the whole solid, which takes seconds on a vent.
+MAX_ROUND = 24
+
+
+def _hole_lines(shape, rows):
+    """Each round hole's width and center, which no face line gives: the center of a
+    hole's wall is a point on the wall. Three decimals, because a drawing can ask for 0.05."""
+    if _pieces(shape) or not 0 < sum(r["kind"] == "cylinder" for r in rows) <= MAX_ROUND:
+        return []
+    found = features.holes(shape)
+    if not found:
+        return []
+    lines = [f"  round holes and slot ends  {len(found)}, measured on this shape. The center is a point on the hole's axis"]
+    for *axis, radius, x, y, z, _, _ in found:
+        x, y, z = (round(v, 3) + 0.0 for v in (x, y, z))
+        lines.append(f"      {2 * radius:.3f}mm across  along {_label(Vector(*axis))}  center ({x:.3f}, {y:.3f}, {z:.3f})")
+    return lines + [""]
+
+
 def _concave(shape):
     """(length, middle) of every concave edge."""
     pieces = _pieces(shape)
@@ -277,6 +296,8 @@ def report(name, shape, ctx, findings, limit=12):
         kinds[row["kind"]] = kinds.get(row["kind"], 0) + 1
     lines.append("      " + ", ".join(f"{n} {k}" for k, n in sorted(kinds.items())))
     lines.append("")
+
+    lines += _hole_lines(shape, rows)
 
     lines.append(f"  concave edges  {len(concave)}, where polish is forbidden")
     for length, c in sorted(concave, key=lambda row: -row[0])[:limit]:
