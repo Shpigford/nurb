@@ -62,6 +62,7 @@ import {
 import { AttachmentDraft, foldDrafts, restoreDraftText, stashDraft, unstashDraft, type Draft } from "./chatDraft";
 import { useModelPicker, type ConfigRow } from "./useModelPicker";
 import { LIBRARY, librarySide, useTurn, type TurnMessage, type TurnStatus } from "./turns";
+import { SPEAKER } from "@nurb/workbench/notes";
 import { titleCase } from "./parts";
 import { pathName } from "./paths";
 import { submitForm } from "./submitForm";
@@ -169,16 +170,26 @@ type GoBack = { label: string; short: string; onSelect: () => void };
 const GO_BACK_TITLE =
   "Puts every part and shared file back the way it was then. Nothing is lost: each comes back as a new version, so you can go forward again the same way.";
 
+/** Which model wrote a reply, for someone who switches between them. */
+function writtenBy(agent?: string | null, model?: string): string | undefined {
+  if (!agent) return undefined;
+  const name = agent === "own" ? "your own model" : AGENT_LABEL[agent] ?? agent;
+  // "Default" is the service's own pick, which it doesn't name.
+  return `Written by ${[name, model !== "Default" && model].filter(Boolean).join(", ")}`;
+}
+
 /** One message. The person's sits in a tinted block set in from the left; a reply is plain
     text the width of the panel, with the agent's name over the first of a run. */
 // A right-click on a turn copies the whole of it, which a drag across a long
 // reply with tables and lists in it does badly.
-function Turn({ mine, who, named, n, text, goBack, fromLibrary, children }: { mine?: boolean; who: string; named?: boolean; n?: number; text?: string; goBack?: GoBack; fromLibrary?: boolean; children: ReactNode }) {
+function Turn({ mine, by, named, n, text, goBack, fromLibrary, children }: { mine?: boolean; by?: string; named?: boolean; n?: number; text?: string; goBack?: GoBack; fromLibrary?: boolean; children: ReactNode }) {
   const context = useContextMenu();
   const items: MenuItem[] = [
     ...(text ? [{ label: "Copy message", onSelect: () => void writeText(text) }] : []),
     ...(goBack ? [goBack] : []),
   ];
+  if (by && items.length) items[0].section = by;
+  const who = mine ? "You" : SPEAKER;
   const library = fromLibrary && (mine || named) ? <span className={clsx("text-[11px] leading-[14px]", mine ? "block text-muted" : "text-faint")}>From library chat</span> : null;
   return (
     <div
@@ -190,7 +201,7 @@ function Turn({ mine, who, named, n, text, goBack, fromLibrary, children }: { mi
       }}
     >
       {context.menu}
-      <span className="sr-only">{n ? `${who}, message ${n}` : who}</span>
+      <span className="sr-only">{[who, n && `message ${n}`, named && by].filter(Boolean).join(", ")}</span>
       {/* The number is how a person and an agent name one message, so every message keeps its own. */}
       {/* On hover it turns into the way back to that message, in room kept for those words so no text moves. */}
       {n ? (
@@ -211,7 +222,7 @@ function Turn({ mine, who, named, n, text, goBack, fromLibrary, children }: { mi
       ) : null}
       {named && !mine ? (
         <div className="mb-1.5 flex items-baseline gap-2">
-          <span aria-hidden="true" className="text-label text-muted">{who}</span>
+          <span aria-hidden="true" title={by} className="text-label text-muted">{who}</span>
           {library}
         </div>
       ) : null}
@@ -371,12 +382,12 @@ function Said({ text }: { text: string }) {
   );
 }
 
-function Stored({ projectId, message, who, named, n, goBack, onChoose }: { projectId: string; message: Message; who: string; named: boolean; n?: number; goBack?: GoBack; onChoose?: (design: DesignOption) => void }) {
+function Stored({ projectId, message, named, n, goBack, onChoose }: { projectId: string; message: Message; named: boolean; n?: number; goBack?: GoBack; onChoose?: (design: DesignOption) => void }) {
   const payload = message.payload;
   return (
     <div className="flex flex-col gap-4">
       {message.content || message.files?.length ? (
-        <Turn mine={message.role === "user"} who={who} named={named} n={n} text={message.content ?? undefined} goBack={goBack} fromLibrary={Boolean(message.from_library)}>
+        <Turn mine={message.role === "user"} by={writtenBy(message.role === "user" ? null : message.agent, message.model)} named={named} n={n} text={message.content ?? undefined} goBack={goBack} fromLibrary={Boolean(message.from_library)}>
           {message.role === "user" ? (
             <>
               {message.content && <Said text={message.content} />}
@@ -482,7 +493,8 @@ function Chat({
   const busy = phase !== "idle" && !restoring;
   const permissions = status?.permissions ?? [];
   const queued = runner?.status.queue.filter((message) => (message.chatId ?? null) === chatId) ?? [];
-  // In a sentence, "Your own model will model it" reads badly; "your model" does not.
+  // The model by its own name, for what is about it: picking it, starting it, signing in, and what
+  // it asks leave to do. In a sentence, "Starting Your own model" reads badly; "your model" does not.
   const label = AGENT_LABEL[agent] ?? agent;
   const named = agent === "own" ? "your model" : label;
   // Known signed out, not merely unknown: an unknown status stays quiet.
@@ -801,6 +813,8 @@ function Chat({
 
   const activePicker = useModelPicker(turn ? agent : null, path, session);
   const config = activePicker.rows;
+  const modelRow = config.find((row) => row.category === "model");
+  const modelName = modelRow?.options.find((option) => option.value === modelRow.value)?.name;
 
   useEffect(() => {
     const unlisten = listen("agent-config", () => activePicker.load());
@@ -1245,14 +1259,13 @@ function Chat({
         speaker = "";
         return <p key={message.id} className="text-caption text-muted select-text">{message.content}</p>;
       }
-      const who = message.role === "user" ? "You" : AGENT_LABEL[message.agent ?? ""] ?? label;
+      const who = message.role === "user" ? "You" : SPEAKER;
       const spoke = Boolean(message.content || message.files?.length);
       return (
         <Stored
           key={message.id}
           projectId={projectId}
           message={message}
-          who={who}
           named={spoke && startsRun(who, Boolean(message.from_library))}
           n={storedTurn(message)}
           goBack={goBackTo(message)}
@@ -1264,7 +1277,7 @@ function Chat({
     switch (item.kind) {
       case "agent":
         return (
-          <Turn key={index} who={label} named={startsRun(label)} n={nextTurn()} text={item.text}>
+          <Turn key={index} by={writtenBy(agent, modelName)} named={startsRun(SPEAKER)} n={nextTurn()} text={item.text}>
             <div className="text-chat text-ink-soft select-text">
               <AssistantMarkdown
                 content={item.text}
@@ -1429,7 +1442,7 @@ function Chat({
                   : priming
                   ? ""
                   : busy
-                    ? `${label} is working. Anything you send now goes next.`
+                    ? `${SPEAKER} is working. Anything you send now goes next.`
                     : newPart
                       ? `Describe the new part for ${subject}…`
                       : wholeProject && onStage
@@ -1501,14 +1514,14 @@ function Chat({
         {!library && !said && !busy && (
           <p className="text-chat text-muted">
             {newPart
-              ? `Describe the new part. ${named} can use the other parts in ${subject} for reference.`
+              ? `Describe the new part. ${SPEAKER} can use the other parts in ${subject} for reference.`
               : assembly
               ? `This chat covers ${assembly.title ?? titleCase(assembly.name)} and its pieces. Open Overview for changes across ${subject}.`
               : wholeProject && onStage
-              ? `Ask ${named} about ${parts?.find((p) => p.name === onStage)?.title ?? titleCase(onStage)}. For changes across ${subject}, open Overview.`
+              ? `Ask ${SPEAKER} about ${parts?.find((p) => p.name === onStage)?.title ?? titleCase(onStage)}. For changes across ${subject}, open Overview.`
               : wholeProject
-              ? `Ask ${named} for a change across ${subject}, or ask why a part was designed that way. ${named} can look back through the part chats.`
-              : `You're chatting with ${subject}. Describe it or ask for changes, and ${named} will model it in the viewer.`}
+              ? `Ask ${SPEAKER} for a change across ${subject}, or ask why a part was designed that way. ${SPEAKER} can look back through the part chats.`
+              : `Describe ${subject} or ask for changes, and ${SPEAKER} will model it in the viewer.`}
           </p>
         )}
         {/* A blank box is the hardest start: an idea fills the composer, and the person adds their sizes before sending. A part that is built has next steps instead. */}
@@ -1592,7 +1605,7 @@ function Chat({
           </Fragment>
         ))}
         {current && (
-          <Turn mine who="You" n={nextTurn()} text={current.text}>
+          <Turn mine n={nextTurn()} text={current.text}>
             <Said text={current.text} />
             {current.files.length > 0 && <Attached names={current.files.map(basename)} />}
           </Turn>
@@ -1611,7 +1624,7 @@ function Chat({
               className="size-1.5 shrink-0 animate-pulse rounded-full bg-accent"
               aria-hidden="true"
             />
-            {label} is {activity(items, Math.max(0, clock - quietSince))}…
+            {SPEAKER} is {activity(items, Math.max(0, clock - quietSince))}…
           </p>
         )}
         {[troubleNote, note].map((text) => text && <p key={text} className="text-chat text-muted select-text">{text}</p>)}
@@ -1678,7 +1691,7 @@ function Chat({
             }}
           />
         )}
-        <SizeCard asks={sizes} onAnswer={answerSize} onPhoto={photoOfSize} wait={busy ? `You can answer when ${named} is done.` : null} />
+        <SizeCard asks={sizes} onAnswer={answerSize} onPhoto={photoOfSize} wait={busy ? `You can answer when ${SPEAKER} is done.` : null} />
         {/* The pill rides the end of the transcript, so a reply that lands while
             the user is reading further up is an offer rather than a jump. */}
         <div className="sticky bottom-2 z-10 h-0">

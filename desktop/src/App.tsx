@@ -36,6 +36,7 @@ import PartView, { conversationHidden } from "@nurb/workbench/PartView";
 import AddAgent from "./AddAgent";
 import ConnectAI, { needsConnect } from "./ConnectAI";
 import OwnModel from "./OwnModel";
+import { SPEAKER } from "@nurb/workbench/notes";
 import Chat, { AGENT_LABEL } from "./Chat";
 import { spokenName } from "@nurb/workbench/cards";
 import { aloneIn, besideProject } from "@nurb/workbench/partTree";
@@ -552,9 +553,7 @@ function App() {
   const working = projectId && busyChats[projectId];
   const fromLibrary = projectId !== null && making.has(projectId);
   const library = fromLibrary ? busyChats[LIBRARY] : undefined;
-  const designer = library
-    ? AGENT_LABEL[library.agent] ?? null
-    : working && working.chatId === conversation?.id ? AGENT_LABEL[working.agent] ?? null : null;
+  const designer = library || (working && working.chatId === conversation?.id) ? SPEAKER : null;
 
   // How the last turn here ended, for the stage. A project's chats each have their own.
   const [endedTurns, setEndedTurns] = useState<Record<string, { chatId: string | null; how: "finished" | "stopped" | "failed" }>>({});

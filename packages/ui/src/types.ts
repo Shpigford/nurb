@@ -273,6 +273,10 @@ export interface Message {
   part?: string | null
   /** Who answered, or who was asked. Absent on rows from before this was kept. */
   agent?: string | null
+  /** The model that agent was set to, by the name its menu gives it. Absent on rows from before this was kept. */
+  model?: string
+  /** A line nurb itself wrote, about something no agent did. */
+  by_app?: boolean
   /** The library chat's row this one is a copy of: it was said there, about this part. */
   from_library?: string
 }

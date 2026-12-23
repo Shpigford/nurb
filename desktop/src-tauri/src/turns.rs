@@ -57,6 +57,10 @@ pub(crate) trait Host: Send + Sync + 'static {
     fn thumbnails(&self, files: Vec<String>) -> Later<Vec<Option<String>>>;
     fn scan(&self, agent: &str, session: Option<String>, files: Vec<String>, ask: &str) -> Later<Result<String, String>>;
     fn model(&self, agent: &str, session: &str) -> Option<String>;
+    /// That model by the name its menu gives it.
+    fn model_name(&self, agent: &str, session: &str) -> Option<String> {
+        self.model(agent, session)
+    }
     fn inspect(&self, agent: &str, model: String, image: crate::hardware::Image, ask: String) -> Later<Option<String>>;
     fn name(&self, agent: &str, text: String) -> Later<Option<String>>;
     fn post(&self, path: String, body: Value) -> Later<Result<Value, String>>;
@@ -228,6 +232,8 @@ struct Live {
     /// The part the agent was last told is on screen.
     told: Option<Option<String>>,
     turn_id: Option<String>,
+    /// The model answering this turn, so what it says can be traced to it later.
+    model: Option<String>,
     /// The folder part the current message started, by the name it has now.
     started: Option<String>,
     writes: HashMap<String, Option<PartWrite>>,
@@ -441,6 +447,7 @@ impl Project {
                 replay: None,
                 told: None,
                 turn_id: None,
+                model: None,
                 started: None,
                 writes: HashMap::new(),
                 linked: HashSet::new(),
@@ -652,10 +659,13 @@ impl Project {
         let row = new_id();
         live.settle_prose();
         live.log(ChatEvent::Prose { text: text.clone() }, Some(row.clone()));
-        let body = json!({
+        let mut body = json!({
             "id": row, "role": "assistant", "content": text,
             "agent": live.status.agent, "chat_id": self.part_chat(live.status.chat_id.as_deref()),
         });
+        if let Some(model) = &live.model {
+            body["model"] = json!(model);
+        }
         let _ = self.jobs.send(Job::Post { path: self.path("messages"), body });
     }
 
@@ -844,6 +854,7 @@ impl Project {
                 return;
             }
             live.epoch += 1;
+            live.model = None;
             live.resume = saved.as_ref().map(|(session, _)| session.clone());
             live.last_agent = saved.map(|(_, agent)| agent);
             live.status.agent = live.last_agent.clone().or_else(|| live.status.current.as_ref().map(|m| m.agent.clone()));
@@ -965,6 +976,8 @@ impl Project {
                 format!("{}\n\n{}", message.text, notes.join("\n\n"))
             }
         };
+        let model = self.host.model_name(&agent, &session);
+        self.live().model = model;
         let stopped = self.stop_scan.notified();
         if self.live().stopped {
             return End::Failed(None);
@@ -1609,6 +1622,10 @@ impl Host for AppHost {
 
     fn model(&self, agent: &str, session: &str) -> Option<String> {
         crate::acp::session_model(&self.0, crate::agents::AgentKind::parse(agent).ok()?, session)
+    }
+
+    fn model_name(&self, agent: &str, session: &str) -> Option<String> {
+        crate::acp::session_model_name(&self.0, crate::agents::AgentKind::parse(agent).ok()?, session)
     }
 
     fn inspect(&self, agent: &str, model: String, image: crate::hardware::Image, ask: String) -> Later<Option<String>> {

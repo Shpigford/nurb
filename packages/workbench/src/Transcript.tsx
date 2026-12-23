@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { AssistantMarkdown, DesignsCard, IconButton, MeasurementCard, SizeCard, SpecCard, askedSizes, changedSize, photoDescription, settledDesigns, type Message } from "@nurb/ui"
+import { SPEAKER } from "./notes"
 
 // Tool calls, the builds they ran, and sizes first written down (the plan lists those)
 // are how the part got made; the page shows what was said and what changed.
@@ -51,7 +52,7 @@ export default function Transcript({ messages }: { messages: Message[] }) {
               <p className="text-chat relative ml-8 rounded-content bg-raised px-3 py-2 text-ink"><span className="sr-only">You: </span>{message.content}</p>
             ) : (
               <div className="text-chat relative text-ink-soft">
-                <span className="sr-only">Agent: </span>
+                <span className="sr-only">{SPEAKER}: </span>
                 <AssistantMarkdown content={message.content} />
               </div>
             )

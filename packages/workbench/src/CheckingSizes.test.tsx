@@ -38,5 +38,5 @@ it("says who wrote each message to a screen reader", () => {
   const said = (id: string, role: string, content: string) => ({ id, role, content, created_at: "2026-12-22T00:00:00Z" }) as Message
   render(<Transcript messages={[said("a", "user", "Thinner"), said("b", "assistant", "Walls are now 2.4 mm.")]} />)
   expect(screen.getByText("You:").parentElement).toHaveTextContent("You: Thinner")
-  expect(screen.getByText("Agent:").parentElement).toHaveTextContent("Agent: Walls are now 2.4 mm.")
+  expect(screen.getByText("nurb:").parentElement).toHaveTextContent("nurb: Walls are now 2.4 mm.")
 })

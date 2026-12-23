@@ -488,6 +488,11 @@ def _start_part(conn, project, content, asked, chat_id=None):
     return True, name if project["folder"] else None
 
 
+def _by_app(row, payload):
+    said = row["role"] == "assistant" and row["content"]
+    return bool(said and payload.get("scoped") and not payload.get("agent") and not payload.get("tool"))
+
+
 def _message(conn, row, number=None):
     """A stored message in the shape @nurb/ui renders. `number` is the one the chat shows
     beside it, from db.message_numbers."""
@@ -502,6 +507,10 @@ def _message(conn, row, number=None):
         "part": row["part"],
         "project_chat": row["part"] is None and bool(payload.get("scoped")),
         "agent": payload.get("agent"),
+        **({"model": payload["model"]} if payload.get("model") else {}),
+        # The app has signed every agent's words since before a chat had a scope, so an
+        # unsigned line in one is nurb's own, about settings saved in a panel.
+        **({"by_app": True} if _by_app(row, payload) else {}),
         "files": payload.get("files") or [],
         "thumbnails": payload.get("thumbnails") or [],
         **({"photo_readings": payload["photo_readings"]} if payload.get("photo_readings") else {}),
@@ -1544,6 +1553,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                         raise _Refused(409, "that message belongs to another project")
                     return JSONResponse({**_message(conn, row), "drafted": False, "repeated": True})
             agent = word(sent, "agent", "agent must name who is answering", 64) or None
+            model = word(sent, "model", "model must name the agent's model", 120) or None
             part = word(sent, "part", "part must be the name of a part in this project") or None
             chat_id = word(sent, "chat_id", "chat_id must identify a part") or None
             if chat_id:
@@ -1582,6 +1592,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 payload["thumbnails"] = thumbnails
             if agent:
                 payload["agent"] = agent
+            if model:
+                payload["model"] = model
             if project and "chat_id" in sent and project["folder"]:
                 payload["scoped"] = True
             drafted = False
