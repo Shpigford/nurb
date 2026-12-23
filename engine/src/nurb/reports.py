@@ -8,7 +8,8 @@ parameters or geometry.
 
 A failure the person's own code caused is not a fault and is never reported. These
 are: the build worker dying, the kernel failing inside one of nurb's helpers, a
-plain bug in nurb, and how a library came through a kernel upgrade.
+plain bug in nurb, the computer refusing nurb a file, and how a library came
+through a kernel upgrade.
 """
 
 import json
@@ -63,13 +64,8 @@ def _ours(filename):
     return pathlib.Path(filename).resolve().is_relative_to(NURB)
 
 
-def build_failed(exc, part_path):
-    """Report a build failure that is nurb's fault, not the part's.
-
-    Two shapes count. A part called one of nurb's helpers, and the failure came from
-    below it, in build123d or the kernel: OCCT refusing geometry a helper made. Or
-    nurb's own code raised the kind of error that is a bug, not a refusal.
-    """
+def _stack(exc, part_path):
+    """(frames, their lines, the index of the person's own last one or None)."""
     part = pathlib.Path(part_path).resolve()
     # The person's code is every file in the project, not only this part: a sibling
     # that use() builds, and the shared modules any part imports, are theirs too.
@@ -85,9 +81,44 @@ def build_failed(exc, part_path):
         frames.append(tb.tb_frame)
         tb_lines.append(tb.tb_lineno)
         tb = tb.tb_next
+    return frames, tb_lines, max((i for i, f in enumerate(frames) if mine(f.f_code.co_filename)), default=None)
+
+
+def system_failed(exc, part_path):
+    """Whether the computer refused nurb a file of nurb's own, and if so report it.
+
+    With none of the person's code running, any such error is nurb's. Below a helper their
+    code called, only a refusal is: a file that is missing there is one the part named.
+    """
+    if not isinstance(exc, OSError):
+        return False
+    frames, tb_lines, last_part = _stack(exc, part_path)
+    if last_part is not None and not isinstance(exc, PermissionError):
+        return False
+    below = range(0 if last_part is None else last_part + 1, len(frames))
+    at = max((i for i in below if _ours(frames[i].f_code.co_filename)), default=None)
+    if at is None or linecache.getline(frames[at].f_code.co_filename, tb_lines[at]).strip().startswith("raise"):
+        return False
+    report(
+        "helper_failed",
+        reason="system",
+        helper=f"{_module(frames[at])}.{frames[at].f_code.co_name}",
+        failed_in=f"{_module(frames[-1])}.{frames[-1].f_code.co_name}",
+        error=type(exc).__name__,
+    )
+    return True
+
+
+def build_failed(exc, part_path):
+    """Report a build failure that is nurb's fault, not the part's.
+
+    Two shapes count. A part called one of nurb's helpers, and the failure came from
+    below it, in build123d or the kernel: OCCT refusing geometry a helper made. Or
+    nurb's own code raised the kind of error that is a bug, not a refusal.
+    """
     # Only what ran after the person's own last line: the helper it called, and below.
-    last_part = max((i for i, f in enumerate(frames) if mine(f.f_code.co_filename)), default=None)
-    if last_part is None:
+    frames, tb_lines, last_part = _stack(exc, part_path)
+    if last_part is None or isinstance(exc, PermissionError):  # `system_failed` has those
         return
     below = frames[last_part + 1 :]
     helper = next((f for f in below if _ours(f.f_code.co_filename)), None)

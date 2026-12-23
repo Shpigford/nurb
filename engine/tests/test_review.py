@@ -106,6 +106,11 @@ def test_another_writer_cannot_be_reviewed_as_this_turn(conn):
     assert check(conn, *key, {})["note"] == review.STALE
 
 
+def test_a_failed_build_is_not_said_to_have_changed_during_review(conn):
+    key = build(conn, source=SOURCE.replace("return Box", "return Bx"))
+    assert check(conn, *key, {})["note"] == ""
+
+
 def test_match_cannot_hide_a_miss_or_outlive_the_plan(conn):
     key = build(conn)
     stamp = check(conn, *key, {})["stamp"]

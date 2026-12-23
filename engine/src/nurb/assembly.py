@@ -210,16 +210,15 @@ def _stamp(root, path=None):
     the nozzle of the plate being laid out. Missing one of those would keep serving the
     old solid, silently, so any change to them rebuilds every sibling.
     """
-    from .checks import global_file
+    from .checks import settings_digest
     from .grille import PLATE_WALL
 
     unread = _unread(root, path) if path is not None else ()
     files = [f for f in sorted(root.rglob("*")) if f.is_file() and "__pycache__" not in f.parts and f not in unread]
-    out = hashlib.blake2b(repr(PLATE_WALL.get()).encode(), digest_size=16)
-    for file in [*files, *sorted(global_file().parent.glob("*.toml"))]:
-        if file.is_file():
-            stat = file.stat()
-            out.update(repr((str(file), _digest(str(file), stat.st_mtime_ns, stat.st_size))).encode())
+    out = hashlib.blake2b(repr((PLATE_WALL.get(), settings_digest())).encode(), digest_size=16)
+    for file in files:
+        stat = file.stat()
+        out.update(repr((str(file), _digest(str(file), stat.st_mtime_ns, stat.st_size))).encode())
     return out.hexdigest()
 
 
