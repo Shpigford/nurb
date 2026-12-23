@@ -22,7 +22,7 @@ import type { BufferGeometry, Material, Object3D } from "three"
 import { dragVector, handlePath, pose, type MotionTrack, type Playback } from "./assemblyMotion"
 import MotionHandle, { type HandleEls } from "./MotionHandle"
 import { handSpot, type HandSpot } from "./handEdit"
-import { alike, featureAt, holeAlong, measure, type Feature, type Found, type Measurement } from "./measure"
+import { alike, asSpot, featureAt, holeAlong, measure, type Feature, type Found, type Measurement } from "./measure"
 import { sideAt } from "./sides"
 import { bindTouch } from "./touch"
 import { PartControls } from "./PartControls"
@@ -143,8 +143,9 @@ export interface ViewerIslandProps {
   onMeasure?: (measurement: Measurement | null) => void
   /** The id of the picked feature, lit along with every one like it. */
   selected?: string | null
-  /** A click on a face reports what it is, and one on empty ground reports null. */
-  onSelect?: (feature: Selected | null) => void
+  /** A click on the part, or on the object shown beside it, reports what is there, and one on empty ground
+   * reports null. `add` is a click with Shift held, which keeps what was picked before. */
+  onSelect?: (feature: Selected | null, add: boolean) => void
   /** While set, a click says what can be done by hand at that spot, or null where nothing can. An edge that
    * can be rounded then counts as the thing clicked, before the face it is on. */
   onHand?: (spot: HandSpot | null, piece: Piece | null) => void
@@ -160,8 +161,9 @@ export interface ViewerIslandProps {
   /** While set, the flat side under the pointer is lit when its piece could stand on it, and a click reports
    * which way it faces and the piece's number. A click on anything else of the part reports null. */
   onSide?: ((side: { normal: Vec3; piece: number } | null) => void) | null
-  /** An assembly's piece is lit and named under the pointer. A click on it, with either button, reports it, and a click anywhere else reports null. */
-  onPiece?: ((piece: Piece | null) => void) | null
+  /** An assembly's piece is lit and named under the pointer. A click on it, with either button, reports it and what was clicked on it, and a click anywhere else reports null. With
+   * Shift held the click goes to `onSelect` instead. */
+  onPiece?: ((piece: Piece | null, at?: Selected | null) => void) | null
   /** The pieces of the model on screen, each time a model lands: none for a part. */
   onPieces?: (pieces: Piece[]) => void
   /** Pieces that are not drawn, by their number in the set. */
@@ -2204,12 +2206,12 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
   }
 
   /** The face, edge or hole under the pointer. An edge counts from 7 px away, twice that under a finger. */
-  function under(h: Holder, ray: Raycaster, edges: boolean, touch = false): Found | null {
+  function under(h: Holder, ray: Raycaster, edges: boolean, touch = false, beside = edges): Found | null {
     const meshes = (h.part?.children ?? []).filter((o) => (o as Mesh).isMesh && o.visible)
     const seen = (i: { point: Vector3 }) => !h.cut.on || h.plane.distanceToPoint(i.point) >= 0
     const onPart = ray.intersectObjects(meshes.filter((o) => !notPrinted(o.name)), false).find(seen)
     // What is measured is what is seen, so a battery in front of its cradle is the battery.
-    const shown = edges ? ray.intersectObjects(meshes.filter((o) => o.name === "context"), false).find(seen) : undefined
+    const shown = beside ? ray.intersectObjects(meshes.filter((o) => o.name === "context"), false).find(seen) : undefined
     const hit = shown && (!onPart || shown.distance < onPart.distance) ? shown : onPart
     const pixel = (far: number) => (2 * Math.tan(MathUtils.degToRad(h.camera.fov / 2)) * far) / (h.free.height || h.lastH || 1)
     // The middle of a hole is open, so a click there meets what is behind it or nothing. A wide one has a floor worth clicking.
@@ -2221,6 +2223,19 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
     if (!hit?.face || hit.faceIndex == null) return null
     const perPx = pixel(h.camera.position.distanceTo(hit.point))
     return featureAt(hit.object as Mesh, hit.faceIndex, hit.object.worldToLocal(hit.point.clone()), hit.face.normal, edges ? perPx * (touch ? 14 : 7) : 0, hit === onPart ? "part" : "object")
+  }
+
+  /** What a click means to the chat, lit along with the ones like it once it is the picked one. */
+  function pickUnder(h: Holder, ray: Raycaster, edge?: Found): Selected | null {
+    const hit = edge ?? under(h, ray, false, false, true)
+    if (!hit) return null
+    // A scan or a sculpted surface has no features, and the object beside the part is not measured here: only the spot counts.
+    const spot = hit.feature.on === "object" || ["spot", "curved"].includes(hit.feature.kind)
+    const found = spot ? asSpot(hit) : hit
+    const all = spot ? [found] : alike(found, (h.part!.children as Mesh[]).filter((o) => o.isMesh && !notPrinted(o.name)))
+    const id = `${found.mesh.uuid}:${found.shape.slice(0, 9).join()}`
+    h.chosen = { id, found: all }
+    return { ...found.feature, id, count: all.length }
   }
 
   /** What can be done by hand under the pointer. */
@@ -2409,29 +2424,24 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         const hit = h.marks.visible
           ? ray.intersectObjects(h.glows, false).find((i) => !h.cut.on || h.plane.distanceToPoint(i.point) >= 0)
           : undefined
-        if (hit) {
+        const add = e.shiftKey
+        if (hit && !add) {
           report?.(hit.object.userData.finding as number)
           return
         }
         const piece = open && h.part ? pieceUnder(h.part, ray, h.plane, h.cut.on) : null
         const hand = onHand && e.button === 0 && h.loaded === h.generation ? handUnder(h, ray, e.pointerType === "touch") : null
-        onHand?.(hand?.spot ?? null, piece)
-        if (piece && open) {
+        onHand?.((!add && hand?.spot) || null, piece)
+        const edge = hand?.spot.kind === "round" ? hand.found : undefined
+        if (piece && open && !add) {
           light(h, null)
-          if (hand) h.chosen = { id: hand.spot.id, found: [hand.found] }
-          open(piece)
+          open(piece, h.loaded === h.generation ? pickUnder(h, ray, edge) : null)
           return
         }
         open?.(null)
         if (select && e.button === 0 && h.loaded === h.generation) {
-          const found = hand?.spot.kind === "round" ? hand.found : under(h, ray, false)
-          // A scan or a sculpted surface has no features, only spots, and Point is for those.
-          const all = found && !["spot", "curved"].includes(found.feature.kind) ? alike(found, (h.part!.children as Mesh[]).filter((o) => o.isMesh && !notPrinted(o.name))) : null
-          if (found && all) {
-            const id = `${found.mesh.uuid}:${found.shape.slice(0, 9).join()}`
-            h.chosen = { id, found: all }
-            select({ ...found.feature, id, count: all.length })
-          } else select(null)
+          const picked = pickUnder(h, ray, edge)
+          if (picked || !add) select(picked, add)
         }
         if (onFeature && (holes?.length || faces?.length) && h.part && h.loadedUrl === glbUrl && h.loaded === h.generation && !h.explode && e.button === 0) {
           const meshes = h.part.children.filter((o) => (o as Mesh).isMesh && o.visible)

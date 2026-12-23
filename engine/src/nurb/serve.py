@@ -915,7 +915,8 @@ def _revision_view(conn, project_id, part, revision):
             "stale": False,
         }
         # The values on that build, read-only: the signature's default unless a drag
-        # moved it, which the page then says.
+        # moved it, which the page then says. One that only drives a motion says nothing at rest.
+        poses = _poses(run)
         params = [
             {
                 "name": p.get("name"),
@@ -924,6 +925,7 @@ def _revision_view(conn, project_id, part, revision):
                 "default": p.get("default"),
             }
             for p in json.loads(run["params"])
+            if p.get("name") not in poses or overrides.get(p["name"], p.get("default")) != p.get("default")
         ]
     return {
         "id": revision["id"],
@@ -984,6 +986,13 @@ def _newest_run(conn, part):
     return run
 
 
+def _poses(run):
+    """The parameters that only drive a motion, from the sweep that checked it. A drive names its
+    own, and has a track only when every solid kept its shape all the way."""
+    tracks = json.loads(run["stats"]).get("_motion") or [] if run is not None else []
+    return {t["name"] if "matrices" in t else t.get("param") for t in tracks}
+
+
 def _part_entry(conn, project_id, part, grouping=({}, {})):
     """One part as a page draws it: its source, its sliders, and its last build."""
     owner, placed = grouping
@@ -993,6 +1002,8 @@ def _part_entry(conn, project_id, part, grouping=({}, {})):
     build = _part_build(conn, project_id, part, run)
     revision = db.revision_ordinal(conn, part["current_revision_id"])
     uses = placed.get(part["name"], [])
+    shown = _shown(conn, part, run)
+    poses = _poses(shown)
     return {
         "id": part["id"],
         "name": part["name"],
@@ -1020,6 +1031,8 @@ def _part_entry(conn, project_id, part, grouping=({}, {})):
                 **{k: p[k] for k in ("group", "main", "font") if p.get(k)},
                 # A drive's slider spans exactly the range its sweep checks.
                 **{k: p[k] for k in ("min", "max") if p.get(k) is not None},
+                # It only says how far the thing has moved, which the page has a tool for.
+                **({"pose": True} if p.get("name") in poses else {}),
             }
             for p in params
         ],
@@ -1036,7 +1049,7 @@ def _part_entry(conn, project_id, part, grouping=({}, {})):
         # Saved before its size check finished. The background builder is on it.
         "checking_sizes": trials.owes(conn, part["id"]),
         # The agent's rough shape, on the stage until a build takes its place.
-        "sketch": sketch.of(part["id"], shown["revision_id"] if (shown := _shown(conn, part, run)) else None),
+        "sketch": sketch.of(part["id"], shown["revision_id"] if shown else None),
     }
 
 

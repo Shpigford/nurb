@@ -1,7 +1,7 @@
 import { useEffect, type ReactNode } from "react"
 import { fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
-import { ChatPanel } from "@nurb/ui"
+import { ChatPanel, type Selected } from "@nurb/ui"
 import PartView from "./PartView"
 import type { PegboardRow } from "./api"
 import { part, project } from "./fixtures"
@@ -21,7 +21,7 @@ vi.mock("@nurb/ui", async (importOriginal) => {
       hiddenPieces,
       piece,
     }: {
-      onPiece?: ((piece: { part: string; index: number } | null) => void) | null
+      onPiece?: ((piece: { part: string; index: number } | null, at?: Selected | null) => void) | null
       onPieces?: (pieces: { part: string; index: number }[]) => void
       explode?: number
       hiddenPieces?: readonly number[]
@@ -30,7 +30,7 @@ vi.mock("@nurb/ui", async (importOriginal) => {
       useEffect(() => onPieces?.(seen.pieces), [onPieces, seen.pieces])
       return (
         <div data-testid="viewer" data-explode={explode ?? 0} data-hidden={hiddenPieces?.join(",")}>
-          <button onClick={() => onPiece?.({ part: "peg", index: 2 })}>Click the peg</button>
+          <button onClick={() => onPiece?.({ part: "peg", index: 2 }, { kind: "face", at: [1, 2, 3], normal: [0, 0, 1], piece: 2, slack: 0, on: "part", id: "top", count: 1 })}>Click the peg</button>
           <button onClick={() => onPiece?.(null)}>Click the bed</button>
           {piece?.node}
         </div>
@@ -128,6 +128,30 @@ it("starts a message about the piece, with the chat open to finish it in", () =>
   expect(screen.getByText("Conversation text")).toBeVisible()
 })
 
+it("sends the clicked place along with a change to its piece", () => {
+  seen.pieces = three
+  const ask = vi.fn()
+  const pick = vi.fn()
+  render(<PartView project={home} partName="chore_chart" onSelectPart={() => {}} onPointAt={ask} onPickFeature={pick} />)
+  press("Click the peg")
+  press("Change")
+  expect(ask).toHaveBeenCalledWith("Change the peg: ")
+  expect(pick).toHaveBeenLastCalledWith("This feature on the part: flat face, pointing up, at 1, 2, 3 mm.")
+})
+
+it("leaves a size that only drives a motion to Move, until it stands somewhere else", () => {
+  const turn = { name: "turn", kind: "float" as const, default: 0, pose: true }
+  const show = (over: object) => render(<PartView project={project("p1", "Chores", [{ ...chart, params: [turn], ...over }])} partName="chore_chart" onPointAt={() => {}} />)
+  const { unmount } = show({})
+  expect(screen.queryByTitle("Show the sizes")).toBeNull()
+  unmount()
+  const moved = show({ overrides: { turn: 40 } })
+  expect(screen.getByTitle("Show the sizes")).toHaveTextContent("1 size")
+  moved.unmount()
+  show({ params: [turn, { name: "gap", kind: "float", default: 1 }] })
+  expect(screen.getByTitle("Show the sizes")).toHaveTextContent("1 size")
+})
+
 it("pulls the pieces apart, which only an assembly the viewer can split offers", () => {
   seen.pieces = three
   const { unmount } = render(<PartView project={home} partName="chore_chart" onSelectPart={() => {}} />)
@@ -149,7 +173,7 @@ it("swaps the bar for a tool's own controls, one tool at a time", () => {
   seen.pieces = three
   render(<PartView project={home} partName="chore_chart" onPointAt={() => {}} />)
   const names = () => Array.from(screen.getByRole("group", { name: "Part tools" }).querySelectorAll("button")).map((b) => b.textContent)
-  expect(names()).toEqual(["View", "Measure", "Section", "Pull apart", "Label", "Point"])
+  expect(names()).toEqual(["View", "Measure", "Section", "Pull apart", "Label"])
   press("Pull apart")
   expect(screen.queryByRole("group", { name: "Part tools" })).toBeNull()
   // A key starts another tool, and the pieces go back together first.

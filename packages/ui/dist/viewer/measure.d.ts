@@ -78,6 +78,8 @@ export declare function nearestOn([a, b]: Line, p: Vector3): Vector3;
  * where the click landed; 0 asks for faces only.
  */
 export declare function featureAt(mesh: Mesh, triangle: number, point: Vector3, normal: Vector3, reach: number, on?: Feature["on"]): Found;
+/** The clicked place alone, for a surface that says nothing as a whole. */
+export declare function asSpot({ feature, mesh }: Found): Found;
 /** The hole a ray goes into the mouth of, for a click on its middle, where there is no wall to hit: the
  * hole, how far along the ray its mouth is, and how wide it is there. `ray` is in the part's own mm. */
 export declare function holeAlong(ray: Ray, meshes: Mesh[]): {

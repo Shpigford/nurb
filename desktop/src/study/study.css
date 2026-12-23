@@ -72,7 +72,7 @@ button.study-plate:disabled { cursor: default; }
 button.study-plate:enabled:hover .study-letter {
   border-color: var(--color-accent);
   background: var(--color-accent);
-  color: white;
+  color: var(--color-on-accent);
 }
 
 .study-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }

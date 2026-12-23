@@ -10,7 +10,7 @@ enum Theme {
         "stage": (0xe5f0fb, 0x0e1218),
         "line": (0xdce3ed, 0x2a3340),
         "panel-edge": (0xbdcee2, 0x36414f),
-        "muted": (0x64707f, 0x8d98a8),
+        "muted": (0x606c7b, 0x8d98a8),
         "on-stage-muted": (0x556174, 0x8f9bad),
         "ink-soft": (0x38424f, 0xc2cad5),
         "ink": (0x121821, 0xedf1f6),

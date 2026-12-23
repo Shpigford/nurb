@@ -755,7 +755,7 @@ function Chat({
     // than over it; the user's own words outrank a nudge's.
     if (hidden || !seed) return;
     const box = inputRef.current;
-    if (spotPlace(seed)) {
+    if (spotPlace(seed) || featureChip(seed)) {
       addSpots([seed]);
       box?.focus();
     } else if (box) {
@@ -1362,6 +1362,9 @@ function Chat({
           {(attachments.length + spots.length > 0 || feature) && (
             <div className="flex flex-wrap items-start gap-1.5">
               {feature && <SpotChip sentence={feature} onRemove={onFeatureDone} />}
+              {feature && spots.length === 0 && (
+                <span className="text-caption self-center text-muted pointer-coarse:hidden">Shift-click the part to add another</span>
+              )}
               {spots.map((spot) => (
                 <SpotChip
                   key={spot}

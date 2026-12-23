@@ -17,7 +17,7 @@ type Props = {
   setBusy: (busy: boolean) => void;
 };
 
-const primary = "chrome text-label flex h-8 shrink-0 items-center gap-2 rounded bg-accent px-3 text-white hover:bg-accent-hover disabled:opacity-50";
+const primary = "chrome text-label flex h-8 shrink-0 items-center gap-2 rounded bg-accent px-3 text-on-accent hover:bg-accent-hover disabled:bg-raised disabled:text-muted";
 
 export default function HardwareScan({ agents, checking, onAgents, take, complete, busy, setBusy }: Props) {
   const agent = photoAgent(agents);

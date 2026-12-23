@@ -76,8 +76,9 @@ export interface ViewerIslandProps {
     onMeasure?: (measurement: Measurement | null) => void;
     /** The id of the picked feature, lit along with every one like it. */
     selected?: string | null;
-    /** A click on a face reports what it is, and one on empty ground reports null. */
-    onSelect?: (feature: Selected | null) => void;
+    /** A click on the part, or on the object shown beside it, reports what is there, and one on empty ground
+     * reports null. `add` is a click with Shift held, which keeps what was picked before. */
+    onSelect?: (feature: Selected | null, add: boolean) => void;
     /** While set, a click says what can be done by hand at that spot, or null where nothing can. An edge that
      * can be rounded then counts as the thing clicked, before the face it is on. */
     onHand?: (spot: HandSpot | null, piece: Piece | null) => void;
@@ -100,8 +101,9 @@ export interface ViewerIslandProps {
         normal: Vec3;
         piece: number;
     } | null) => void) | null;
-    /** An assembly's piece is lit and named under the pointer. A click on it, with either button, reports it, and a click anywhere else reports null. */
-    onPiece?: ((piece: Piece | null) => void) | null;
+    /** An assembly's piece is lit and named under the pointer. A click on it, with either button, reports it and what was clicked on it, and a click anywhere else reports null. With
+     * Shift held the click goes to `onSelect` instead. */
+    onPiece?: ((piece: Piece | null, at?: Selected | null) => void) | null;
     /** The pieces of the model on screen, each time a model lands: none for a part. */
     onPieces?: (pieces: Piece[]) => void;
     /** Pieces that are not drawn, by their number in the set. */
