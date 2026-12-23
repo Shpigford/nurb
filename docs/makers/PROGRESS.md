@@ -80,7 +80,8 @@
 - The list doesn't sync to a second computer. Hardware and printers don't either.
 
 ### Phase 3: Plywood
-**Status:** Not Started
+**Status:** In Progress
+**Verified:** No
 
 ### Phase 4: Ordered flat parts
 **Status:** Not Started
