@@ -2,6 +2,7 @@ import clsx from "clsx"
 import { useEffect, useRef, useState } from "react"
 import { Button, Icon, useIsDark } from "@nurb/ui"
 import { absolute, type AssemblyStep } from "./api"
+import { stageOnTop } from "./stageOnTop"
 
 /** The steps for putting a part together, one at a time over the stage: the PDF's own pages. */
 export default function AssemblySteps({ steps, at, onStep, onClose, onDownload }: {
@@ -14,7 +15,7 @@ export default function AssemblySteps({ steps, at, onStep, onClose, onDownload }
   const dark = useIsDark()
   const [drawing, setDrawing] = useState(false)
   const next = useRef<HTMLButtonElement>(null)
-  // The keyboard comes along, so Enter goes on to the next step and the arrows go either way.
+  // The keyboard comes along, so Enter goes on to the next step.
   useEffect(() => next.current?.focus({ preventScroll: true }), [])
   const step = steps[Math.min(at, steps.length - 1)]
   const picture = (url: string) => `${absolute(url)}?theme=${dark ? "dark" : "light"}`
@@ -22,6 +23,23 @@ export default function AssemblySteps({ steps, at, onStep, onClose, onDownload }
     const to = at + by
     if (to >= 0 && to < steps.length) onStep(to)
   }
+  // The whole page's arrows, because a click anywhere takes the focus off these buttons.
+  const panel = useRef<HTMLElement>(null)
+  const arrows = useRef(go)
+  arrows.current = go
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const by = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0
+      if (!by || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
+      // Typing moves the caret, and a menu or a dialog has its own use for them.
+      if (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable=''], [contenteditable='true'], [role='dialog'], [role='menu']")) return
+      if (!stageOnTop(panel.current)) return
+      event.preventDefault()
+      arrows.current(by)
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [])
   // Counted as the row that opens them counts: the pages of parts and hardware are not steps.
   const count = steps.filter((s) => /^\d+$/.test(s.heading)).length
   const numbered = /^\d+$/.test(step.heading)
@@ -29,12 +47,8 @@ export default function AssemblySteps({ steps, at, onStep, onClose, onDownload }
   const several = step.pictures.length > 1
   return (
     <section
+      ref={panel}
       aria-label="Put it together"
-      onKeyDown={(e) => {
-        if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return
-        e.preventDefault()
-        go(e.key === "ArrowRight" ? 1 : -1)
-      }}
       className="panel z-10 flex min-h-0 flex-1 flex-col overflow-hidden"
     >
       <header className="flex h-11 shrink-0 items-center gap-1 border-b border-line-soft pr-2 pl-4">

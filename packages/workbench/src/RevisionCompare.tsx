@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Button, PanelStrip, rev, ViewerIsland, type CameraState } from "@nurb/ui"
 import { compareRevisions, type RevisionComparison } from "./api"
 import type { useRevisionHistory } from "./History"
@@ -18,6 +18,7 @@ export function RevisionCompare({ partId, view, current, history, camera }: {
   history: History
   camera: CameraState | null
 }) {
+  const free = useRef<HTMLDivElement>(null)
   const [other, setOther] = useState(view.targets[0])
   const [data, setData] = useState<RevisionComparison>()
   const [error, setError] = useState("")
@@ -38,14 +39,17 @@ export function RevisionCompare({ partId, view, current, history, camera }: {
   const live = rev(current).toLowerCase()
   return (
     <div className="flex min-w-0 flex-1 gap-4 max-md:flex-col">
-      <div className="relative flex min-h-0 min-w-0 flex-1">
+      <div ref={free} className="relative flex min-h-0 min-w-0 flex-1">
         {data && !error ? (
-          <ViewerIsland glbUrl={null} camera={camera} viewCube
-            comparison={{ glb: data.glb, layer, failed: () => setError("Couldn’t draw these shapes. Choose another revision.") }} />
+          // The whole window, under the header and the panel, the same as the part's page.
+          <div className="fixed inset-0 z-0">
+            <ViewerIsland free={free} glbUrl={null} camera={camera} viewCube
+              comparison={{ glb: data.glb, layer, failed: () => setError("Couldn’t draw these shapes. Choose another revision.") }} />
+          </div>
         ) : null}
       </div>
       <aside ref={focusPanel} tabIndex={-1} aria-label="Compare revisions"
-        className="panel flex w-[320px] flex-col overflow-hidden outline-none max-md:h-[55%] max-md:w-full">
+        className="panel z-10 flex w-[320px] flex-col overflow-hidden outline-none max-md:h-[55%] max-md:w-full">
         <PanelStrip label="Compare" inset={14} />
         <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto p-4 text-[14px] text-ink">
           <label className="flex items-center justify-between gap-2">

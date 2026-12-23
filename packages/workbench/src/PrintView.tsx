@@ -524,8 +524,8 @@ export default function PrintView({
               }}
               className="chrome flex h-11 w-full items-center gap-2 px-4 text-left transition-colors hover:bg-raised focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent disabled:hover:bg-transparent"
             >
-              <span className={heading}>Put it together</span>
-              <span className="text-label ml-auto font-normal text-muted">{!steps ? "Working out the steps…" : `${pages} ${pages === 1 ? "step" : "steps"}`}</span>
+              <span className={`${heading} shrink-0 whitespace-nowrap`}>Put it together</span>
+              <span className="text-label ml-auto truncate font-normal text-muted">{!steps ? "Preparing steps…" : `${pages} ${pages === 1 ? "step" : "steps"}`}</span>
               <Icon name="chevron-right" className="text-muted" />
             </button>
           ) : null}

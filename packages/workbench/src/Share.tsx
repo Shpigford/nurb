@@ -122,15 +122,15 @@ export function ShareMenu({
         type="button"
         aria-haspopup="dialog"
         aria-expanded={open}
-        title={share ? "This part has a public link" : "Make a public link to this part"}
+        aria-label={share ? "Shared" : "Share"}
+        title={share ? "Shared. This part has a public link" : "Share this part with a public link"}
         onClick={() => setOpen((v) => !v)}
         className={clsx(
-          "chrome flex h-[50px] items-center gap-2 border-l border-line px-3.5 transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent",
+          "chrome flex h-[50px] items-center border-l border-line px-3.5 transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent",
           open ? "bg-raised text-ink" : "text-muted hover:text-ink"
         )}
       >
         <Icon name="share" className={share ? "text-accent" : undefined} />
-        <span className="text-label max-sm:sr-only">{share ? "Shared" : "Share"}</span>
       </button>
       {open
         ? createPortal(

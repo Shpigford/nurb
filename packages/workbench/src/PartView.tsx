@@ -64,6 +64,7 @@ import { MotionControls, usePlayback, useSweep } from "./MotionBar"
 import PieceMenu from "./PieceMenu"
 import { HandCard, HandMenu, handRequest, useHandEdit, type HandClick } from "./HandEdit"
 import StageTools, { type Tool } from "./StageTools"
+import { stageOnTop } from "./stageOnTop"
 import Starters from "./Starters"
 import {
   addArtwork,
@@ -160,6 +161,7 @@ function scannedNames(stats: unknown): string[] {
 const MARKERS_HIDDEN_KEY = "nurb.markers-hidden"
 const SCENERY_HIDDEN_KEY = "nurb.scenery-hidden"
 const HARDWARE_HIDDEN_KEY = "nurb.hardware-hidden"
+const HANDLES_HIDDEN_KEY = "nurb.move-handles-hidden"
 // A new key: every page wrote the last one, so it does not say who really turned them off.
 const SIZES_HIDDEN_KEY = "nurb.size-handles-hidden"
 
@@ -376,6 +378,7 @@ export default function PartView({
   const [markersHidden, setMarkersHidden] = useHidden(MARKERS_HIDDEN_KEY)
   const [sceneryHidden, setSceneryHidden] = useHidden(SCENERY_HIDDEN_KEY)
   const [hardwareHidden, setHardwareHidden] = useHidden(HARDWARE_HIDDEN_KEY)
+  const [handlesHidden, setHandlesHidden] = useHidden(HANDLES_HIDDEN_KEY)
   const [gridHidden, setGridHidden] = useHidden("nurb.grid-hidden")
   const [sizesHidden, setSizesHidden] = useHidden(SIZES_HIDDEN_KEY)
   // Kept for one part: another opens solid.
@@ -1694,12 +1697,13 @@ export default function PartView({
               aria-expanded={false}
               title={`Show the chat (${keyHint("⌘\\")})`}
               onClick={() => setChatHidden(false)}
-              className="panel chrome absolute top-0 left-0 z-20 flex h-10 items-center gap-2.5 px-3.5 text-ink transition-colors hover:bg-raised focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+              // A column of its own, so nothing on the stage can run under it.
+              className="panel chrome z-10 flex w-[62px] shrink-0 flex-col items-center gap-[5px] self-start py-[9px] text-[11px] leading-[14px] font-medium text-ink-soft transition-colors hover:bg-raised focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
             >
-              <Icon name="chat" className="text-ink-soft" />
-              <span className="text-label font-semibold">Chat</span>
-              {pickedFeature ? <span className="text-label font-normal text-ink-soft">1 thing picked</span> : null}
-              {unread ? <span className="text-label text-accent-ink">{unread} new</span> : null}
+              <Icon name="chat" className="size-4! text-ink" />
+              <span>Chat</span>
+              {pickedFeature ? <span>1 picked</span> : null}
+              {unread ? <span className="text-accent-ink">{unread} new</span> : null}
             </button>
           ) : null}
         </>
@@ -1849,6 +1853,7 @@ export default function PartView({
             onSaveView={part && !viewing ? (view) => saveView(part.id, view) : undefined}
             onRemoveView={part && !viewing ? (name) => deleteView(part.id, name).catch(stageFail) : undefined}
             playback={stagePlayback}
+            motionHandles={!handlesHidden}
             trail={show ? !!show.motion : tool === "move"}
             anchors={show ? shownAnchors : [...shownAnchors, ...handMenu]}
             // Nothing on the part takes a size while there is something to do by hand beside it.
@@ -1963,6 +1968,7 @@ export default function PartView({
               { label: "Stand-in objects", checkbox: true, checked: !sceneryHidden, keepOpen: true, onSelect: () => setSceneryHidden((v) => !v) },
               // They stand on the part while the sizes are open, so closed there is nothing to turn off.
               ...(sizesShown ? [{ label: "Size handles", checkbox: true, checked: !sizesHidden, keepOpen: true, onSelect: () => setSizesHidden((v) => !v) }] : []),
+              ...(motion ? [{ label: "Move handles", checkbox: true, checked: !handlesHidden, keepOpen: true, onSelect: () => setHandlesHidden((v) => !v) }] : []),
               { label: "Hardware", checkbox: true, checked: !hardwareHidden, keepOpen: true, onSelect: () => setHardwareHidden((v) => !v) },
             ]}
             tools={usable}
@@ -2017,7 +2023,7 @@ export default function PartView({
         ) : null}
         <WorkingFrame on={!!designer && !!part && !viewing} />
         {/* Everything that says something at the top of the stage, one under the other, so none can cover another. */}
-        <div className={`pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-col items-center gap-2 *:pointer-events-auto ${chat && chatHidden ? "pl-36" : ""} ${settingsShown || nothingToSet ? "" : settingsPending || currentPicked ? "pr-[260px]" : "pr-[148px]"}`}>
+        <div className={`pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-col items-center gap-2 *:pointer-events-auto ${settingsShown || nothingToSet ? "" : settingsPending || currentPicked ? "pr-[260px]" : "pr-[148px]"}`}>
           {onSelectPart && !part?.archived && !viewing ? (
             <AssemblyStrip
               group={assemblyOf(part, activeParts)}
@@ -2443,20 +2449,4 @@ function hiddenNote(pieces: Piece[], hidden: number[]): string {
   const left = pieces.filter((p) => !hidden.includes(p.index))
   if (left.length === 1 && hidden.length > 1) return `Showing only ${words(left[0].part).toLowerCase()}`
   return `${hidden.length} ${hidden.length === 1 ? "piece" : "pieces"} hidden`
-}
-
-/** Whether these stage tools are shown and nothing covers them. */
-function stageOnTop(tools: HTMLElement | null): boolean {
-  if (!tools || tools.closest("[hidden]")) return false
-  // jsdom has no layout, so a missing hit test counts as uncovered.
-  if (!document.elementFromPoint) return true
-  // A row that lets clicks through to the stage is mostly empty, and a hit test skips it,
-  // so ask about the controls in it instead.
-  const probes = getComputedStyle(tools).pointerEvents === "none" ? Array.from(tools.children) : [tools]
-  return probes.some((probe) => {
-    const box = probe.getBoundingClientRect()
-    if (!box.width || !box.height) return false
-    const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)
-    return !hit || tools.contains(hit)
-  })
 }
