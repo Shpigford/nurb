@@ -372,10 +372,14 @@ export function asSpot({ feature, mesh }: Found): Found {
 export function holeAlong(ray: Ray, meshes: Mesh[]): { found: Found; far: number } | null {
   let best: { mesh: Mesh; triangle: number; far: number } | null = null
   for (const mesh of meshes) {
-    const all = facesOf(mesh.geometry)
-    if (!all || all.faces.length > 4000) continue
     mesh.updateMatrix()
     const local = ray.clone().applyMatrix4(mesh.matrix.clone().invert())
+    // A ray into a hole goes through the box of what the hole is in. Sorting a mesh into its
+    // faces takes a moment the first time, so only the few the ray can meet are.
+    if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox()
+    if (!local.intersectsBox(mesh.geometry.boundingBox!)) continue
+    const all = facesOf(mesh.geometry)
+    if (!all || all.faces.length > 4000) continue
     all.faces.forEach((triangles, id) => {
       const round = roundAt(mesh.geometry, all, id)
       if (!round?.hollow) return

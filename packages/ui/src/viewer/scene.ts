@@ -32,6 +32,8 @@ import { LineSegments2 } from "three/addons/lines/LineSegments2.js"
 import { LineSegmentsGeometry } from "three/addons/lines/LineSegmentsGeometry.js"
 import type { OrbitControls } from "three/addons/controls/OrbitControls.js"
 import type { Severity } from "../types"
+import { edgesOf } from "./edges"
+import { raycastInChunks } from "./raycast"
 import { isDark } from "../theme"
 
 // The light palette. A material here is the color it is seen in: the light in light.ts is set
@@ -281,7 +283,7 @@ export function bodyTints(nodes: { paint: string; piece?: Piece }[]): (number | 
 
 /** Lines a hair over a pixel wide in CSS terms: WebGL's own are one device pixel, which a sharp screen all but loses. */
 const EDGE_WIDTH = 1.15
-const outlineOf = (geometry: BufferGeometry) => new LineSegmentsGeometry().fromEdgesGeometry(new EdgesGeometry(geometry, EDGE_ANGLE))
+const outlineOf = (geometry: BufferGeometry) => new LineSegmentsGeometry().setPositions(edgesOf(geometry, EDGE_ANGLE))
 
 /** Whether a color is so dark that a darker line on it would not be seen. */
 export const nearBlack = (color: Color) => color.getHSL({ h: 0, s: 0, l: 0 }, SRGBColorSpace).l < 0.2
@@ -328,6 +330,7 @@ export function buildPartGroup(gltfScene: Object3D, plane: Plane, pal: Palette):
     // The builder tints bridge surfaces via vertex colors, multipliers over the material color.
     if (geometry.attributes.color) material.vertexColors = true
     const mesh = new Mesh(geometry, material)
+    mesh.raycast = raycastInChunks
     for (const m of ([] as Material[]).concat(src.material)) m.dispose() // the GLB's own, never drawn
     mesh.name = paint
     src.updateWorldMatrix(true, false)

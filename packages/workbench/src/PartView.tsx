@@ -59,7 +59,7 @@ import {
 import { FitMeasurements } from "./FitMeasurements"
 import { EarlierChats } from "./Transcript"
 import ApproveBuild, { APPROVAL_CAPTION } from "./ApproveBuild"
-import { NextStepsContext, type OfferedStep } from "./nextSteps"
+import { NextStepsContext, useSteadySteps, type OfferedStep } from "./nextSteps"
 import { MotionControls, usePlayback, useSweep } from "./MotionBar"
 import PieceMenu from "./PieceMenu"
 import { HandCard, HandMenu, handRequest, useHandEdit, type HandClick } from "./HandEdit"
@@ -1317,7 +1317,7 @@ export default function PartView({
   const fix = part?.archived ? undefined : part?.next_steps?.find((step) => step.id === "fix")?.say
   const askForFix = ask && fix ? () => ask(fix) : undefined
   // How the page does each step the engine offers. One it cannot do right now is left out.
-  const nextSteps: OfferedStep[] = !part || viewing || building || checking || onPrint || checkingSizes ? [] : (part.next_steps ?? []).flatMap((step) => {
+  const offered: OfferedStep[] = !part || viewing || building || checking || onPrint || checkingSizes ? [] : (part.next_steps ?? []).flatMap((step) => {
     if (step.say) return [step]
     const at = problems.findIndex((p) => p.where)
     const run = {
@@ -1330,6 +1330,7 @@ export default function PartView({
     }[step.id]
     return run ? [{ ...step, run }] : []
   })
+  const nextSteps = useSteadySteps(offered)
   const holes = useMemo(() => {
     if (!ready) return
     return stats?.hole_controls?.filter((h) => draggable.some((p) =>

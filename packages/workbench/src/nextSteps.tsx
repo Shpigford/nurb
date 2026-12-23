@@ -1,4 +1,4 @@
-import { createContext, useContext } from "react"
+import { createContext, useContext, useMemo, useRef } from "react"
 import type { NextStep } from "./api"
 
 /** A step the chat can offer: words for the agent, or something the page does. */
@@ -10,6 +10,21 @@ export type OfferedStep = NextStep & { run?: () => void }
  */
 export const NextStepsContext = createContext<OfferedStep[]>([])
 export const useNextSteps = () => useContext(NextStepsContext)
+
+/**
+ * The same array for as long as the same steps are offered. The part page renders at every step
+ * of a slider, and a new array each time had the whole conversation render with it. What a step
+ * does is looked up when it is picked, so it is never what the page did before.
+ */
+export function useSteadySteps(steps: OfferedStep[]): OfferedStep[] {
+  const latest = useRef(steps)
+  latest.current = steps
+  const offered = JSON.stringify(steps.map(({ run, ...step }) => [step, !!run]))
+  return useMemo(
+    () => latest.current.map((step) => (step.run ? { ...step, run: () => latest.current.find((s) => s.id === step.id)?.run?.() } : step)),
+    [offered]
+  )
+}
 
 export function NextSteps({ steps, onPick }: { steps: OfferedStep[]; onPick: (step: OfferedStep) => void }) {
   if (steps.length === 0) return null

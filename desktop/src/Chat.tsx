@@ -662,6 +662,7 @@ function Chat({
   // The sizes the agent is waiting for. One answered on a phone closes here too, because
   // the answer is written into the same row.
   const sizes = useMemo(() => askedSizes(messages), [messages]);
+  const offered = useMemo(() => (parts ?? []).filter((p) => p.name !== onStage), [parts, onStage]);
   // The same answer keeps its id until it is in, so a repeat is not a second one.
   const answerIds = useRef(new Map<string, string>());
   const answerSize = async (ask: AskedSize, size: SizeAnswer) => {
@@ -1195,7 +1196,6 @@ function Chat({
   // the agent referred to without writing.
   const assembly = parts?.find((part) => part.id === chatId && part.assembly);
   const chatLabel = wholeProject && chatId === projectId ? "Project chat" : "Chat";
-  const offered = (parts ?? []).filter((p) => p.name !== onStage);
   const cardsAt = new Map<number, string[]>();
   if (onOpenPart && offered.length > 0) {
     const last = new Map<string, number>();

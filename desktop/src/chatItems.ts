@@ -325,11 +325,25 @@ export function mentionedParts(
   text: string,
   parts: { name: string; title?: string | null }[],
 ): string[] {
-  return parts
-    .filter((p) =>
-      [p.name, p.name.replace(/_+/g, " "), p.title ?? ""]
+  let of = finders.get(parts);
+  if (!of) {
+    const patterns = parts.map((p) => ({
+      name: p.name,
+      said: [p.name, p.name.replace(/_+/g, " "), p.title ?? ""]
         .filter((said) => said.trim().length > 0)
-        .some((said) => new RegExp(`(^|[^\\w])${escape(said)}(?![\\w])`, "i").test(text)),
-    )
-    .map((p) => p.name);
+        .map((said) => new RegExp(`(^|[^\\w])${escape(said)}(?![\\w])`, "i")),
+    }));
+    finders.set(parts, (of = { patterns, found: new Map() }));
+  }
+  let names = of.found.get(text);
+  if (!names) {
+    if (of.found.size > 2000) of.found.clear(); // a reply being written is new words each time
+    names = of.patterns.filter((p) => p.said.some((said) => said.test(text))).map((p) => p.name);
+    of.found.set(text, names);
+  }
+  return names;
 }
+
+// A long conversation asks about every message each time it renders, and neither what was
+// said nor the parts there are changes in between.
+const finders = new WeakMap<object, { patterns: { name: string; said: RegExp[] }[]; found: Map<string, string[]> }>();
