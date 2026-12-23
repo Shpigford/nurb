@@ -70,8 +70,13 @@ def test_a_panel_marked_out_from_its_page_is_the_panel_in_the_design(name, tmp_p
         drilled = []
         for a, b in re.findall(r"Drill (\d+)(?: (?:to|and) (\d+))?:", drawing["text"]):
             drilled += [at[n] for n in range(int(a), int(b or a) + 1)]
-        # The page shows the side to drill from, which can be the panel turned over.
-        ways = [[tuple(h["at"]) for h in holes], [(p["size"][0] - h["at"][0], h["at"][1]) for h in holes]]
+        # The page shows the side to drill from, and the panel can be turned half round. Turned over is only
+        # right when that side is its back: any other way is the mirror image.
+        length, width = p["size"]
+        turn = lambda way: [way, [(length - u, width - v) for u, v in way]]  # noqa: E731
+        straight, over = [tuple(h["at"]) for h in holes], [(length - h["at"][0], h["at"][1]) for h in holes]
+        faces = {h["face"] for h in holes}
+        ways = [*(turn(straight) if "back" not in faces or "front" in faces else []), *(turn(over) if faces != {"front"} else [])]
         assert any(len(way) == len(drilled) and all(min(math.dist(d, w) for d in drilled) <= off for w in way) for way in ways), (name, p["letter"])
         for wide in re.findall(r"groove (\S+) \w+ wide", drawing["text"]):
             assert any(abs(sheets.heard(wide, unit) if "/" not in wide else 0 - cutlist._wide(g["loop"])) < 0.02 or abs(float(wide) * (25.4 if unit == "in" else 1) - cutlist._wide(g["loop"])) < 0.02 for g in p["grooves"])

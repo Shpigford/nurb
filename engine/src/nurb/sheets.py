@@ -27,6 +27,8 @@ OPENS = 0.8
 # What a strip and a piece have to be before a person can hold them through a table saw's cut.
 NARROW = 2 * INCH
 SHORT = 6 * INCH
+# Less than this left across a section is worth a word before the first cut.
+SLIM = INCH / 4
 TRIES = 260
 
 
@@ -203,7 +205,7 @@ def _section(items, first, room, across, blade, rng, trim):
         must = None
         if left <= 0:
             break
-    return {"long": along, "strips": sorted(chosen, key=lambda s: -s["width"])}, rest
+    return {"long": along, "blade": blade, "strips": sorted(chosen, key=lambda s: -s["width"])}, rest
 
 
 def _try(items, sheet, blade, spare, rng, trim):
@@ -232,7 +234,15 @@ def _score(sheets, sheet):
     """Fewest sheets, then the most left in one piece on the last one, then the fewest cuts."""
     used = sum(s["cut"] for s in sheets[-1])
     cuts = sum(1 + len(section["strips"]) + sum(len(s["items"]) for s in section["strips"]) for sections in sheets for section in sections)
-    return len(sheets), round(used / sheet[0], 2) * 40 + cuts
+    # A section with next to nothing left over leaves no room for a rough edge or a thicker blade.
+    tight = sum(_spare(section, sheet[1]) < SLIM for sections in sheets for section in sections)
+    return len(sheets), tight, round(used / sheet[0], 2) * 40 + cuts
+
+
+def _spare(section, across):
+    """What is left across a section once its strips are cut, or a lot when there is nothing to cut off."""
+    left = across - sum(s["width"] for s in section["strips"]) - section["blade"] * (len(section["strips"]) - 1)
+    return left if left > 0.01 else math.inf if len(section["strips"]) == 1 else 0.0
 
 
 def _best(items, sheet, blade):
@@ -245,10 +255,10 @@ def _best(items, sheet, blade):
                 if sheets is None:
                     return None
                 score = _score(sheets, sheet)
-                if found is None or score[0] < found[0][0] or (score < found[0] and found[2:] == (spare, trim)):
+                if found is None or score[:1] < found[0][:1] or (score < found[0] and found[2:] == (spare, trim)):
                     found = score, sheets, spare, trim
             area = sum(math.prod(i["ways"][0]) for i in items)
-            if found[0][0] == max(1, math.ceil(area / math.prod(sheet))):
+            if found[0][:2] == (max(1, math.ceil(area / math.prod(sheet))), 0):
                 return found[1]  # no other way can use fewer
     return found[1]
 
@@ -437,6 +447,14 @@ def _hard(sheet, have, unit, step):
     table = next((t for name, t in tools.items() if "table saw" in name), None)
     widest = owned.sizes(table["takes"])[1][0] if table and table.get("takes") else None
     out = []
+    slim = {}
+    for c in sheet["cuts"]:
+        if c["kind"] == "rip":
+            slim[c["from"]] = c
+    slim = [(sheet["size"][1] - c["line"][1], c) for c in slim.values() if 0.01 < sheet["size"][1] - c["line"][1] < SLIM]
+    if slim:
+        left, c = min(slim, key=lambda row: row[0])
+        out.append({"cuts": [c["n"]], "text": f"{c['from'][0].upper()}{c['from'][1:]} uses almost the whole sheet, with {said(left, unit, INCH / 32 if unit == 'in' else 0.5)} {unit} to spare. Measure your sheet and your blade before you cut it."})
     narrow = [c for c in sheet["cuts"] if c["kind"] in ("rip", "trim") and c["at"] < NARROW - 1e-6]
     short = [c for c in sheet["cuts"] if c["kind"] == "length" and c["at"] < SHORT - 1e-6]
     size = lambda c: said(c["at"], unit, step)  # noqa: E731

@@ -207,8 +207,24 @@ def marked(p):
 def _front(p):
     """The panel seen from the side most of the work is on, with the corner to measure from at the bottom left."""
     votes = [h["face"] for h in p["holes"] if not h.get("pilot")] + [g["face"] for g in p["grooves"]]
-    if votes.count("back") <= votes.count("front"):
-        return p
+    seen = p if votes.count("back") <= votes.count("front") else _over(p)
+    # Turned half round it is the same panel. The way with its marks nearest the corner is the one to print,
+    # so two panels that are alike come out alike.
+    return min((seen, _round(seen)), key=lambda q: [[round(v, 1) for v in at] for at in sorted([h["at"] for h in q["holes"] if not h.get("pilot")] + [c[:2] for c in q["outline"]] + [c[:2] for g in q["grooves"] for c in g["loop"]])])
+
+
+def _round(p):
+    """The panel turned half round, still seen from the same side."""
+    length, width = p["size"]
+    turn = lambda c: [length - c[0], width - c[1], *([length - c[2], width - c[3], c[4], c[5]] if len(c) > 2 else [])]  # noqa: E731
+    return {
+        **p, "outline": [turn(c) for c in p["outline"]], "openings": [[turn(c) for c in o] for o in p["openings"]], "holes": [{**h, "at": turn(h["at"])} for h in p["holes"]],
+        "grooves": [{**g, "loop": [turn(c) for c in g["loop"]]} for g in p["grooves"]], "slants": [{**s, "line": [turn(c) for c in s["line"]]} for s in p["slants"]],
+    }
+
+
+def _over(p):
+    """The panel turned over, so its back is what is seen."""
     length = p["size"][0]
     over = lambda c: [length - c[0], c[1], *([length - c[2], c[3], c[4], -c[5]] if len(c) > 2 else [])]  # noqa: E731
     swap = {"front": "back", "back": "front"}
@@ -236,6 +252,11 @@ def bit(mm, unit):
     return sheets.said(math.ceil((mm - 0.05) / (sheets.INCH / 64)) * sheets.INCH / 64, "in", sheets.INCH / 64)
 
 
+def _small(mm, unit):
+    """A depth or a width too small for the plan's own rounding: to 1/32 in or half a mm."""
+    return sheets.said(mm, "in", sheets.INCH / 32) if unit == "in" else f"{round(mm * 2) / 2:g}"
+
+
 def points(plan, p):
     """Every place to mark on a panel, as ([(number, along, up)], [what to do at them])."""
     q, unit = _front(p), plan["unit"]
@@ -250,33 +271,35 @@ def points(plan, p):
     length, width = q["size"]
     corner = lambda c: min(c[0], length - c[0]) < 0.05 and min(c[1], width - c[1]) < 0.05  # noqa: E731
     if any(not corner(c) or len(c) > 2 for c in q["outline"]):
-        cut = [n for n, c in enumerate(q["outline"]) if not corner(c) or len(c) > 2 or len(q["outline"][n - 1]) > 2]
-        named = {n: len(rows) + k for k, n in enumerate(cut, 1)}
-        add([q["outline"][n][:2] for n in cut])
-        turns = [f"From {named[n]} to {named[(n + 1) % len(q['outline'])]} it is round, {said(q['outline'][n][4])} {unit} radius." for n in cut if len(q["outline"][n]) > 2]
-        does.append(f"Outline: mark {_run(cut, named)} and cut from one to the next. " + " ".join(turns))
+        # Every corner has a number, also those of the rectangle, or nobody can say where a long taper runs.
+        many = len(q["outline"])
+        first_ = len(rows) + 1
+        where = add([c[:2] for c in q["outline"]])
+        turns = [f"From {first_ + n} to {first_ + (n + 1) % many} it is round, {said(c[4])} {unit} radius." for n, c in enumerate(q["outline"]) if len(c) > 2]
+        does.append(f"Outline: mark {where}. Cut from each to the next, and from {first_ + many - 1} back to {first_}, wherever that isn't an edge already. " + " ".join(turns))
     kinds = {}
     for h in sorted((h for h in q["holes"] if not h.get("pilot")), key=lambda h: (round(h["at"][0]), h["at"][1])):
         low, high = h["from"]
-        sink = any(s[0] == "sink" for s in h["steps"])
-        bore = max((s[1] for s in h["steps"] if s[0] == "bore"), default=None)
+        sink = max((max(s[1:3]) for s in h["steps"] if s[0] == "sink"), default=None)
+        bore = max(((s[1], s[3] - s[2]) for s in h["steps"] if s[0] == "bore"), default=None)
         deep = None if h["through"] else high - low
-        kinds.setdefault((bit(h["d"], unit), sink, bore and bit(bore, unit), deep and said(deep), h["face"] if h["face"] != "either" else "front"), []).append(h["at"])
+        kinds.setdefault((bit(h["d"], unit), sink and _small(sink, unit), bore and (bit(bore[0], unit), _small(bore[1], unit)), deep and said(deep), h["face"] if h["face"] != "either" else "front"), []).append(h["at"])
     for (size, sink, bore, deep, face), places in kinds.items():
-        does.append(f"Drill {add(places)}: {size} {unit}, " + (f"{deep} {unit} deep" if deep else "right through") + (", with a countersink" if sink else "") + (f", then {bore} {unit} for the head" if bore else "") + (", from the other side" if face == "back" else "") + ".")
+        does.append(f"Drill {add(places)}: {size} {unit}, " + (f"{deep} {unit} deep" if deep else "right through") + (f", with a countersink {sink} {unit} wide" if sink else "") + (f", then {bore[0]} {unit} wide and only {bore[1]} {unit} deep for the head" if bore else "") + (", from the other side" if face == "back" else "") + ".")
     for loop in q["openings"]:
         turns = sorted({said(c[4]) for c in loop if len(c) > 2})
         does.append(f"Cut out the shape through {add([c[:2] for c in loop])}" + (f", with {sheets._and(turns)} {unit} radius rounds" if turns else "") + ".")
     for g in q["grooves"]:
         other = ", on the other side" if g["face"] == "back" else ""
-        where = add([c[:2] for c in g["loop"]])
         if (wide := _wide(g["loop"])) is not None:
-            # What goes in it has to fit, and a groove rounded to a sixteenth is loose. So its width is said as it is.
-            does.append(f"Cut a groove {sheets.measured(wide, unit)} {unit} wide and {said(g['deep'])} {unit} deep between {where}{other}. Set the width on a scrap, to what goes in it.")
+            # What goes in it has to fit, and a groove rounded to a sixteenth is loose. So one edge of it is
+            # marked, and its width is said as it is.
+            edge, way = _edge_of(g["loop"], q["size"])
+            does.append(f"Cut a groove {sheets.measured(wide, unit)} {unit} wide and {said(g['deep'])} {unit} deep{other}. One edge is the line through {add(edge)}, and the groove is on the side {way} 0. Set the width on a scrap, to what goes in it.")
         else:
-            does.append(f"Cut the area between {where} down {said(g['deep'])} {unit}{other}.")
+            does.append(f"Cut the area between {add([c[:2] for c in g['loop']])} down {said(g['deep'])} {unit}{other}.")
     for s in q["slants"]:
-        does.append(f"Cut the edge from {_place(said, s['line'][0])} to {_place(said, s['line'][1])} at {s['angle']:.1f}".removesuffix(".0") + f"°. The size is to the long point, on {'this' if s['long'] == 'front' else 'the other'} side.")
+        does.append(f"Cut the edge from {_place(said, s['line'][0])} to {_place(said, s['line'][1])} at {s['angle']:.1f}".removesuffix(".0") + f"°. The size is to its long side, which is {'the side shown' if s['long'] == 'front' else 'the back'}. The other side ends {_small(p['thick'] * math.tan(math.radians(s['angle'])), unit)} {unit} short of it.")
     if q["eased"]:
         does.append("Round over or bevel the edges the design shows soft.")
     return rows, does
@@ -291,13 +314,21 @@ def _wide(loop):
     return min(sides) if square and min(sides) < 60 else None
 
 
+def _edge_of(loop, size):
+    """(the two ends of the edge to work from, "away from" or "toward"): the edge nearest the corner marked 0, or
+    the panel's own edge when the groove runs along the far one."""
+    corners_ = [c[:2] for c in loop]
+    sides = [(corners_[k], corners_[(k + 1) % 4]) for k in range(4)]
+    long = sorted(sides, key=lambda s: -math.dist(*s))[:2]
+    axis = 0 if abs(long[0][0][0] - long[0][1][0]) < abs(long[0][0][1] - long[0][1][1]) else 1
+    near, far = sorted(long, key=lambda s: s[0][axis] + s[1][axis])
+    if min(far[0][axis], far[1][axis]) > size[axis] - 0.05:
+        return sorted(far), "toward"
+    return sorted(near), "away from"
+
+
 def _place(said, c):
     return f"({said(c[0])}, {said(c[1])})"
-
-
-def _run(cut, named):
-    first_, last = named[cut[0]], named[cut[-1]]
-    return f"{first_}" if first_ == last else f"{first_} {'and' if last == first_ + 1 else 'to'} {last}"
 
 
 # ---- the pages ----
@@ -410,7 +441,8 @@ def _table(ink, plan, here, x, y, wide, pages, high):
         base = y - 3.2
         ink.text(x + 15, base, p["letter"], size, True)
         sizes = _both(plan, *along_across(p))
-        many = f" ×{here[p['letter']]}" if here[p["letter"]] > 1 else ""
+        every = len(p["pieces"])
+        many = f" ×{here[p['letter']]}{f' of {every}' if every > here[p['letter']] else ''}" if every > 1 else ""
         ink.text(x + 34, base, _cut(ink, p["name"], wide - 34 - 34 - 10 - ink.width(sizes, size, True) - ink.width(many, size), size) + many, size)
         ink.text(x + wide - 30, base, sizes, size, True, align="right")
         if p["letter"] in pages:
@@ -484,9 +516,9 @@ def _panel_page(ink, plan, p, title, page, of):
     wide, high = ink.size
     unit, q = plan["unit"], _front(p)
     rows, does = points(plan, p)
-    many = f", cut {len(p['pieces'])}" if len(p["pieces"]) > 1 else ""
+    many = f", make {len(p['pieces'])}" if len(p["pieces"]) > 1 else ""
     _top(ink, f"{p['letter']} · {p['name']}{many}", title if len(title) < 40 else "")
-    ink.text(MARGIN, MARGIN + 32, f"{sheets.said(q['size'][0], unit, plan['step'])} × {sheets.said(q['size'][1], unit, plan['step'])} {unit}. Measure along and up from the corner marked 0, on the side shown.", 10, ink=SOFT)
+    ink.text(MARGIN, MARGIN + 32, f"{sheets.said(q['size'][0], unit, plan['step'])} × {sheets.said(q['size'][1], unit, plan['step'])} {unit}. {'The ' + sheets.said(q['size'][0], unit, plan['step']) + ' side runs along. ' if q['size'][1] > 0.85 * q['size'][0] else ''}Measure along and up from the corner marked 0, on the side shown.", 10, ink=SOFT)
     y = MARGIN + 54
     for line in does:
         y = ink.words(MARGIN, y, line, wide - 2 * MARGIN, 10) + 2
@@ -525,7 +557,7 @@ def _panel_page(ink, plan, p, title, page, of):
         px, py = at((u, v))
         # Beside its point, on whichever side no other number is.
         w = ink.width(str(n), 7.5)
-        spots = [(px + 4, py - 3), (px - 4 - w, py - 3), (px + 4, py + 8), (px - 4 - w, py + 8), (px - w / 2, py - 6), (px - w / 2, py + 11)]
+        spots = [(px + 4 * k, py - 3 * k) for k in (1, 1.8)] + [(px - 4 * k - w, py - 3 * k) for k in (1, 1.8)] + [(px + 4, py + 8), (px - 4 - w, py + 8), (px - w / 2, py - 6), (px - w / 2, py + 11), (px + 6, py + 2.5), (px - 6 - w, py + 2.5)]
         clash = lambda s: (  # noqa: E731
             4 * sum(abs(s[0] - a) < (w + b) / 2 + 2 and abs(s[1] - c) < 7 for a, b, c in taken)
             + 2 * sum(s[0] - 3 < a < s[0] + w + 3 and s[1] - 9 < b < s[1] + 3 for a, b in marks)
@@ -535,7 +567,7 @@ def _panel_page(ink, plan, p, title, page, of):
         taken.append((spot[0], w, spot[1]))
         ink.text(*spot, str(n), 7.5)
     g = base + 8
-    label = "Grain runs across" if p["grain"] == "short" else "Grain runs along" if p["grain"] == "long" else ""
+    label = {"short": "Grain runs up", "long": "Grain runs along", "any": "Grain can run either way"}[p["grain"]]
     if label:
         ink.text(x0 + length * scale, g + 3, label, 9, ink=SOFT, align="right")
     x = wide - MARGIN - columns * each
@@ -549,7 +581,7 @@ def _panel_page(ink, plan, p, title, page, of):
             ink.text(left, line, f"{n}", 9, True)
             ink.text(left + 18, line, said(u), 9)
             ink.text(x + (k + 1) * each, line, said(v), 9, align="right")
-    _foot(ink, "Try each bit on a scrap first. The smaller holes that the screws bite into are drilled as it goes together.", page, of)
+    _foot(ink, "Try each bit on a scrap first. The smaller holes that the screws bite into are drilled as it goes together." if any(h.get("pilot") is None for h in p["holes"]) else "", page, of)
 
 
 # ---- reading it back ----
@@ -573,7 +605,7 @@ def read(data):
                 # The table is everything from its own heading to the right, whatever the layout has on the same line.
                 edge = next(x for row in rows for x, word in row if word == "Panel")
                 for line in (" ".join(word for x, word in row if x > edge - 1) for row in rows):
-                    if row := re.fullmatch(rf"([A-Z]{{1,2}}) (\S.*?)(?: ×(\d+))? ({SIZE}) × ({SIZE})(?: \d+)?", line):
+                    if row := re.fullmatch(rf"([A-Z]{{1,2}}) (\S.*?)(?: ×(\d+)(?: of \d+)?)? ({SIZE}) × ({SIZE})(?: \d+)?", line):
                         table[row[1]] = (int(row[3] or 1), row[4], row[5])
                 for letter, (n, a, b) in table.items():
                     was = out["panels"].get(letter)
@@ -587,7 +619,7 @@ def read(data):
                     "pieces": {k: n for k, (n, *_) in table.items()}, "text": body,
                 })
             elif head := re.search(r"([A-Z]{1,2}) · ", text):
-                size = re.search(rf"({SIZE}) × ({SIZE}) (?:in|mm)\. Measure along", text)
+                size = re.search(rf"({SIZE}) × ({SIZE}) (?:in|mm)\. (?:The \S+ side runs along\. )?Measure along", text)
                 spots = {}
                 # The columns of places start left of the first "Along", and the drawing ends before them.
                 edge = min((x for row in rows for x, word in row if word == "Along"), default=math.inf) - 19
