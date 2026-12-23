@@ -549,7 +549,11 @@ pub fn ended(read: &Value, project: &str, since: &str, on_stage: Option<&str>) -
             active.first().copied().filter(|_| active.len() == 1)
         }
     };
-    let asks = rows.iter().any(|row| row["payload"]["type"] == "ask" && row["payload"]["ask"]["state"] == "open");
+    let asks = rows.iter().any(|row| match row["payload"]["type"].as_str() {
+        Some("ask") => row["payload"]["ask"]["state"] == "open",
+        Some("tools") => row["payload"]["state"] == "open",
+        _ => false,
+    });
     let ready = part.map(entry).is_some_and(|part| part["state"] == "built" && part["verdict"] != "fail");
     let kind = if asks { "question" } else if built.is_some() && ready { "ready" } else { "reply" };
     (kind, part.and_then(|part| part["id"].as_str()).unwrap_or(project).to_string())

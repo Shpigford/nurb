@@ -2,7 +2,7 @@
 
 A part is Python, and a part can arrive from a stranger's share link, so the process
 that runs it gets no network, can write only where a build writes, and can start no
-program at all. Reading stays open, all but the printers' logins: a part can read any
+program at all. Reading stays open, all but the printers' logins and the list of tools: a part can read any
 file the person can, and what it read can leave in the error text an agent gets back.
 The slicer needs all three, so it runs outside on the finished file: it reads geometry,
 never the part's code.
@@ -63,6 +63,8 @@ def profile(writable):
         "(deny file-write*)",
         # Parts have no reason to read the printer login, even during an atomic save.
         '(deny file-read* (regex #"/printer-connections[.]toml[^/]*$"))',
+        # Nor what tools the person owns. The serve reads that list, never a build.
+        '(deny file-read* (regex #"/nurb/workshop[.]json[^/]*$"))',
         f'(allow file-write* {allowed} (literal "/dev/null") (literal "/dev/tty") (regex #"^/dev/fd/"))',
         "(deny process-exec*)",
         f"(deny mach-lookup {services})",

@@ -210,6 +210,20 @@ export interface SizeAsk {
     /** The answer went to the agent, with the others. */
     told: boolean;
 }
+/** What the agent asked once: which tools the person has besides a printer. */
+export interface ToolsAsk {
+    state: "open" | "answered" | "skipped" | "dropped";
+    /** The common tools to tick, in the engine's order. */
+    offered: string[];
+    /** The printers already set up, by name. */
+    printers: string[];
+}
+/** The tools ticked and typed, or that the person would rather not say. */
+export type ToolsAnswer = {
+    tools: string[];
+    other?: string;
+    skip?: true;
+};
 /** What the person typed, or that they do not know, or that they will not say. */
 export type SizeAnswer = {
     size: string;
@@ -257,7 +271,10 @@ export type MessagePayload = {
     type: "ask";
     ask: SizeAsk;
     tool?: string;
-} | {
+} | ({
+    type: "tools";
+    tool?: string;
+} & ToolsAsk) | {
     type: "designs";
     designs: DesignOption[];
     part_name?: string | null;

@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react"
-import { AssistantMarkdown, DesignsCard, IconButton, MeasurementCard, SizeCard, SpecCard, askedSizes, changedSize, photoDescription, settledDesigns, type Message } from "@nurb/ui"
+import { AssistantMarkdown, DesignsCard, IconButton, MeasurementCard, SizeCard, SpecCard, ToolsCard, askedSizes, askedTools, changedSize, photoDescription, settledDesigns, type Message } from "@nurb/ui"
 
 // Tool calls, the builds they ran, and sizes first written down (the plan lists those)
 // are how the part got made; the page shows what was said and what changed.
 function shown(message: Message): boolean {
   const payload = message.payload
   if (message.content || !payload) return true
-  if (payload.type === "ask" || payload.type === "step" || payload.type === "build" || payload.type === "part_written") return false
+  if (payload.type === "ask" || payload.type === "tools" || payload.type === "step" || payload.type === "build" || payload.type === "part_written") return false
   return payload.type !== "measurement" || changedSize(payload.measurement)
 }
 
@@ -70,6 +70,7 @@ export default function Transcript({ messages }: { messages: Message[] }) {
         </div>
       ))}
       <SizeCard asks={askedSizes(messages)} />
+      <ToolsCard ask={askedTools(messages)} />
     </div>
   )
 }
@@ -78,7 +79,7 @@ export function EarlierChats({ messages }: { messages: Message[] }) {
   const [open, setOpen] = useState(false)
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => { if (open) dialog.current?.showModal() }, [open])
-  if (!messages.some(shown) && !askedSizes(messages).length) return null
+  if (!messages.some(shown) && !askedSizes(messages).length && !askedTools(messages)) return null
   return (
     <>
       <button

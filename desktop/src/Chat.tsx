@@ -35,8 +35,10 @@ import {
   Menu,
   NewItemsPill,
   SizeCard,
+  ToolsCard,
   SpecCard,
   askedSizes,
+  askedTools,
   photoDescription,
   cue,
   useIsDark,
@@ -46,6 +48,7 @@ import {
   type MenuItem,
   type Message,
   type SizeAnswer,
+  type ToolsAnswer,
   settledDesigns,
 } from "@nurb/ui";
 import { featureChip, joinSpots, splitSpots, spotPlace } from "@nurb/workbench/spot";
@@ -228,7 +231,7 @@ function Turn({ mine, who, named, n, text, goBack, fromLibrary, children }: { mi
 function isWork(message: Message): boolean {
   const payload = message.payload;
   // The card for a size stands at the end of the conversation, not where it was asked.
-  if (payload?.type === "step" || payload?.type === "build" || payload?.type === "ask") return true;
+  if (payload?.type === "step" || payload?.type === "build" || payload?.type === "ask" || payload?.type === "tools") return true;
   // A size first written down is already in the plan's table; only a change is news.
   return payload?.type === "measurement" && !changedSize(payload.measurement);
 }
@@ -591,7 +594,7 @@ function Chat({
     !library && !busy && !restoring && !elsewhere && !trouble && !current && !items.some((item) => item.kind === "agent") && queued.length === 0 &&
     empty && spots.length === 0 && attachments.length === 0 &&
     // A part that was imported or started from a finished one has no reply yet, and the same steps.
-    (lastSaid ? lastSaid.role === "assistant" && !stepsGone.has(lastSaid.id) : !newPart) && !messages.some((m) => m.payload?.type === "ask" && m.payload.ask.state === "open");
+    (lastSaid ? lastSaid.role === "assistant" && !stepsGone.has(lastSaid.id) : !newPart) && !askedTools(messages) && !messages.some((m) => m.payload?.type === "ask" && m.payload.ask.state === "open");
   const stepIds = offering ? steps.map((step) => step.id).join() : "";
   const dropSteps = () => {
     if (lastSaid?.role !== "assistant" || stepsGone.has(lastSaid.id)) return;
@@ -669,10 +672,11 @@ function Chat({
   // The sizes the agent is waiting for. One answered on a phone closes here too, because
   // the answer is written into the same row.
   const sizes = useMemo(() => askedSizes(messages), [messages]);
+  const toolsAsked = useMemo(() => askedTools(messages), [messages]);
   const offered = useMemo(() => (parts ?? []).filter((p) => p.name !== onStage), [parts, onStage]);
   // The same answer keeps its id until it is in, so a repeat is not a second one.
   const answerIds = useRef(new Map<string, string>());
-  const answerSize = async (ask: AskedSize, size: SizeAnswer) => {
+  const answerCard = async (ask: { id: string }, size: SizeAnswer | ToolsAnswer) => {
     const id = answerIds.current.get(ask.id) ?? crypto.randomUUID().replace(/-/g, "");
     answerIds.current.set(ask.id, id);
     const message = { id, text: "", files: [], agent, chatId, wholeProject, onStage: onStage ?? null };
@@ -1678,7 +1682,8 @@ function Chat({
             }}
           />
         )}
-        <SizeCard asks={sizes} onAnswer={answerSize} onPhoto={photoOfSize} wait={busy ? `You can answer when ${named} is done.` : null} />
+        <SizeCard asks={sizes} onAnswer={answerCard} onPhoto={photoOfSize} wait={busy ? `You can answer when ${named} is done.` : null} />
+        <ToolsCard ask={toolsAsked} onAnswer={answerCard} wait={busy ? `You can answer when ${named} is done.` : null} />
         {/* The pill rides the end of the transcript, so a reply that lands while
             the user is reading further up is an offer rather than a jump. */}
         <div className="sticky bottom-2 z-10 h-0">
