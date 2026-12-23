@@ -1,9 +1,9 @@
 """The tools and sheet materials a person has besides a printer, kept for every project.
 
 Only the serve reads this file. It hands the list to the agent when a job needs it, and to
-Settings. A build never opens it, so a part's code has no reason to see what somebody owns:
-sandbox.py closes it to the worker, and it is not a .toml because those are the settings a
-build is judged by.
+Settings. A build never opens it, sandbox.py closes this file to the worker on macOS, and it
+is not a .toml because those are the settings a build is judged by. That covers this file
+only: what somebody says about their tools in a chat is kept with the chat.
 """
 
 import datetime
