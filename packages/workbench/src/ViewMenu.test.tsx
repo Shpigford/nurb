@@ -183,13 +183,13 @@ describe("the View menu", () => {
     const first = render(view())
     fold()
     // Folded until somebody opens it.
-    fireEvent.click(screen.getByRole("button", { name: /sizes?$|^More$/, expanded: false }))
+    fireEvent.click(screen.getByRole("button", { name: "Part settings", expanded: false }))
     toggle("Problem markers")
     first.unmount()
 
     render(view())
     expect(screen.getByText("Conversation text")).not.toBeVisible()
-    expect(screen.getByRole("button", { name: /sizes?$|^More$/, expanded: true })).toBeVisible()
+    expect(screen.getByRole("button", { name: "Part settings", expanded: true })).toBeVisible()
     expect(viewer()).toHaveAttribute("data-findings", "0")
     expect(viewer()).toHaveAttribute("data-anchors", "1")
   })
@@ -262,12 +262,12 @@ describe("the View menu", () => {
     expect(screen.getByRole("button", { name: "Chat" })).toBeVisible()
   })
 
-  it("moves a problem to the print card while the sizes are folded, and back with Show", () => {
+  it("moves a problem to the print card while the settings are folded, and back with Show", () => {
     render(<PartView project={bracket} partName="bracket" />)
     expect(screen.getByText("1 problem to fix")).toBeVisible()
     fireEvent.click(screen.getByRole("button", { name: "Show" }))
     expect(screen.queryByText("1 problem to fix")).toBeNull()
-    expect(screen.getByRole("region", { name: "Settings" })).toContainElement(screen.getByText("Fix before printing"))
+    expect(screen.getByRole("region", { name: "Part settings" })).toContainElement(screen.getByText("Fix before printing"))
     expect(viewer()).toHaveAttribute("data-highlight", "0")
   })
 

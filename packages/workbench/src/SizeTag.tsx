@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react"
-import { Icon, cue, decimals, rangeFor, tidy, typedNumber, words, type Param } from "@nurb/ui"
+import { Icon, cue, decimals, rangeFor, tidy, typedNumber, paramWords, type Param } from "@nurb/ui"
 
 /** Travel before a press on the name counts as a drag rather than a click. */
 const DRAG_PX = 3
@@ -144,7 +144,7 @@ export function SizeTag({ param, value, onValue, onDrag }: {
           onPointerCancel={(e) => { if (drag.current?.id === e.pointerId) cancel() }}
           onLostPointerCapture={(e) => { if (drag.current?.id === e.pointerId) cancel() }}
         >
-          {words(param.name)}
+          {paramWords(param)}
         </button>
         <input
           ref={input}

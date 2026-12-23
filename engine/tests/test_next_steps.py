@@ -7,10 +7,10 @@ from nurb import edit, next_steps
 SOURCE = "from nurb import *\n\n@part\ndef aa_battery_box(wall=2.4, cells=8, lid=True, name='A'):\n    return Box(1, 1, 1)\n"
 
 
-def offered(status="ok", findings=(), uses=(), source=SOURCE, revision=2, fit_test=False, **build):
+def offered(status="ok", findings=(), uses=(), source=SOURCE, revision=2, fit_test=False, colored=False, **build):
     part = {"name": "aa_battery_box", "title": None, "source": source, "archived": 0}
     run = {"status": status, "findings": list(findings), "finished_at": "now", "stale": False, **build}
-    return next_steps.offered(part, revision, run, list(uses), fit_test)
+    return next_steps.offered(part, revision, run, list(uses), fit_test, colored)
 
 
 def ids(steps):
@@ -20,11 +20,11 @@ def ids(steps):
 @pytest.mark.parametrize(
     "build, expected",
     [
-        ({}, ["print_file", "copies"]),
-        ({"findings": [{"severity": "warn", "message": "thin"}]}, ["print_file", "copies"]),
-        ({"uses": ["lid", "base"]}, ["print_file", "pull_apart"]),
-        ({"uses": ["lid"], "motion": [{}]}, ["print_file", "pull_apart", "motion"]),
-        ({"source": SOURCE + "add_hinge(a, b)"}, ["print_file", "test_hinge"]),
+        ({}, ["print_file", "copies", "colors"]),
+        ({"findings": [{"severity": "warn", "message": "thin"}]}, ["print_file", "copies", "colors"]),
+        ({"uses": ["lid", "base"]}, ["print_file", "pull_apart", "colors"]),
+        ({"uses": ["lid"], "motion": [{}]}, ["print_file", "pull_apart", "motion", "colors"]),
+        ({"source": SOURCE + "add_hinge(a, b)"}, ["print_file", "test_hinge", "colors"]),
         ({"fit_test": True}, ["print_file"]),
         ({"status": "error"}, ["fix", "history"]),
         ({"status": "error", "revision": 1}, ["fix"]),
@@ -45,6 +45,14 @@ def test_a_fix_says_what_is_wrong_in_the_persons_words():
     assert fix["say"].startswith("Aa battery box won't print as it is. The lid is too thin. Read")
     moved = offered(status="error", undo={"changed": [{"name": "wall_gap", "from": 2, "to": 9}]})[0]
     assert "does not build with wall gap at 9 (2 builds)" in moved["say"]
+
+
+def test_a_part_with_colors_is_asked_for_other_ones():
+    plain, colored = offered()[-1], offered(colored=True)[-1]
+    assert (plain["label"], colored["label"]) == ("Suggest colors", "Suggest other colors")
+    assert "re-read the nurb guide" in plain["say"]
+    assert "three other color schemes" in colored["say"]
+    assert "the pieces of this assembly" in offered(uses=["lid"])[-1]["say"]
 
 
 def test_a_change_is_named_by_the_size_that_moved():

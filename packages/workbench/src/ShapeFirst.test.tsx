@@ -31,7 +31,7 @@ const slideTo = (field: HTMLElement, type: "pointerdown" | "pointermove" | "poin
   fireEvent(field, new MouseEvent(type, { bubbles: true, clientX: 100 + steps * 4 }))
 
 beforeEach(() => {
-  vi.stubGlobal("localStorage", { getItem: (key: string) => (key === "nurb.sizes-open" ? "true" : null), setItem: () => {} })
+  vi.stubGlobal("localStorage", { getItem: (key: string) => (["nurb.part-settings-open", "nurb.sizes-open"].includes(key) ? "true" : null), setItem: () => {} })
   viewer.change = undefined
   sent = []
   vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
