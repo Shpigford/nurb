@@ -567,7 +567,7 @@ pub(crate) fn spawn(
         project,
         engine_root,
     );
-    let mut command = tokio::process::Command::new(program);
+    let mut command = crate::process::async_command(program);
     #[cfg(unix)]
     command.process_group(0);
     #[cfg(windows)]

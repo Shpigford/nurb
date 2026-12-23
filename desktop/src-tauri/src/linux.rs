@@ -1,6 +1,6 @@
 //! What only the Linux build does: open a slicer by command, register nurb:// links
-//! for an AppImage, and keep an AppImage's interpreter variables away from the
-//! engine's Python and its desktop settings behind the system's. Adapted from #499.
+//! for an AppImage, and keep an AppImage's desktop settings behind the
+//! system's. Adapted from #499.
 
 use std::path::Path;
 use tauri::{AppHandle, Manager};
@@ -51,17 +51,6 @@ pub fn register_links(app: &AppHandle) {
     }
 }
 
-/// An AppImage's AppRun points PYTHONHOME into the mounted image for interpreters
-/// it would bundle, and the engine's own Python dies on it. Its library and
-/// GStreamer paths stay: WebKitGTK loads from the image.
-pub fn forget_appimage_interpreters() {
-    if std::env::var_os("APPIMAGE").is_some() {
-        for name in ["PYTHONHOME", "PYTHONPATH", "PYTHONDONTWRITEBYTECODE", "PERLLIB"] {
-            std::env::remove_var(name);
-        }
-    }
-}
-
 /// The AppImage's launcher puts the image's copy of the desktop's settings first and
 /// forces the Adwaita theme. Ubuntu keeps its window buttons and theme in its own
 /// copy of those settings, so the title bar lost minimize and maximize. The system's
@@ -73,10 +62,10 @@ pub fn use_system_look() {
     }
     let Ok(appdir) = std::env::var("APPDIR") else { return };
     // What a child process gets is worked out once, from the environment as the
-    // launcher left it, and `gsettings` below is a child.
-    crate::process::outside_appimage();
-    if let Some(dirs) = system_data_first(&appdir, &std::env::var("XDG_DATA_DIRS").unwrap_or_default()) {
-        std::env::set_var("XDG_DATA_DIRS", dirs);
+    // launcher left it, so this comes before any change to it.
+    let own = crate::process::outside_appimage().iter().find(|(name, _)| name == "XDG_DATA_DIRS");
+    if let Some((_, own)) = own {
+        std::env::set_var("XDG_DATA_DIRS", system_data_first(&appdir, own.as_deref()));
         std::env::remove_var("GSETTINGS_SCHEMA_DIR");
     }
     // The launcher's own way for a person to pick a theme.
@@ -95,12 +84,10 @@ pub fn use_system_look() {
     }
 }
 
-/// XDG_DATA_DIRS with the image's folder after the system's. None when it names no
-/// system folder, so nothing changes.
-fn system_data_first(appdir: &str, dirs: &str) -> Option<String> {
-    let system: Vec<&str> =
-        dirs.split(':').filter(|dir| !dir.is_empty() && !crate::process::is_appimage_mount_path(appdir, dir)).collect();
-    (!system.is_empty()).then(|| format!("{}:{}/usr/share", system.join(":"), appdir.trim_end_matches('/')))
+/// The person's own XDG_DATA_DIRS, or where the system looks when there is none, with
+/// the image's folder after it.
+fn system_data_first(appdir: &str, own: Option<&str>) -> String {
+    format!("{}:{}/usr/share", own.unwrap_or("/usr/local/share:/usr/share"), appdir.trim_end_matches('/'))
 }
 
 /// Plain GNOME in dark mode still names its light theme, and only the launcher's
@@ -181,14 +168,9 @@ pub fn relaunch_appimage(app: &AppHandle) {
 mod tests {
     #[test]
     fn the_systems_settings_come_before_the_images() {
-        let appdir = "/tmp/.mount_nurbX";
-        // As the launcher leaves it: AppRun's entry, its GTK hook's, then the system's.
-        let dirs = "/tmp/.mount_nurbX/usr/share/:/tmp/.mount_nurbX/usr/share:/usr/share:/usr/share/ubuntu:/usr/local/share/:";
-        assert_eq!(
-            super::system_data_first(appdir, dirs).as_deref(),
-            Some("/usr/share:/usr/share/ubuntu:/usr/local/share/:/tmp/.mount_nurbX/usr/share")
-        );
-        assert_eq!(super::system_data_first(appdir, "/tmp/.mount_nurbX/usr/share/:"), None);
+        let first = |own| super::system_data_first("/tmp/.mount_nurbX", own);
+        assert_eq!(first(Some("/usr/share/ubuntu:/usr/share")), "/usr/share/ubuntu:/usr/share:/tmp/.mount_nurbX/usr/share");
+        assert_eq!(first(None), "/usr/local/share:/usr/share:/tmp/.mount_nurbX/usr/share");
     }
 
     #[test]
