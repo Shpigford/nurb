@@ -212,3 +212,17 @@ def test_a_part_cannot_read_the_list_and_still_builds(conn, project):
     peek = CLIP.replace("    return Box", f"    open({str(owned._file())!r}).read()\n    return Box")
     said = mcp_server.dispatch(conn, "write_part_source", {"project_id": project, "part_name": "clip", "source": peek}, "").content[0].text
     assert "zebra" not in said.lower() and "error" in said
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="only macOS closes files to a build")
+def test_a_settings_folder_kept_elsewhere_is_closed_too(conn, project, tmp_path):
+    """macOS judges the real path, and people keep their settings folder in a dotfiles one."""
+    folder = owned._file().parent
+    kept = tmp_path / "dotfiles"
+    folder.rename(kept) if folder.exists() else kept.mkdir()
+    folder.parent.mkdir(parents=True, exist_ok=True)
+    folder.symlink_to(kept)
+    owned.add([{"name": "Zebra saw"}])
+    peek = CLIP.replace("    return Box", f"    raise ValueError(open({str(owned._file())!r}).read())\n    return Box")
+    said = mcp_server.dispatch(conn, "write_part_source", {"project_id": project, "part_name": "clip", "source": peek}, "").content[0].text
+    assert "zebra" not in said.lower() and "not permitted" in said.lower()
