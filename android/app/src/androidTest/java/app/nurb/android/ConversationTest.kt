@@ -92,7 +92,8 @@ class ConversationTest {
         rule.setContent { NurbTheme { App(ui) } }
         rule.onNodeWithText("You added a 4 mm hole on the top.").assertIsDisplayed()
         rule.onNodeWithText("You").assertDoesNotExist()
-        rule.onNodeWithText("Claude").assertIsDisplayed()
+        rule.onNodeWithText("nurb").assertIsDisplayed()
+        rule.onNodeWithText("Claude").assertDoesNotExist()
     }
 
     @Test fun aPartFromTheLibraryShowsItsRequest() {
@@ -103,6 +104,6 @@ class ConversationTest {
         rule.setContent { NurbTheme { App(ui) } }
         rule.onNodeWithText("Make a cable clip").assertIsDisplayed()
         rule.onNodeWithText("From library chat").assertIsDisplayed()
-        rule.onNodeWithText("Claude · From library chat").assertIsDisplayed()
+        rule.onNodeWithText("nurb · From library chat").assertIsDisplayed()
     }
 }

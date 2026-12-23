@@ -241,6 +241,9 @@ private fun StatusLine(model: NurbModel, part: Part?, drag: Modifier) {
     HorizontalDivider(color = palette.line)
 }
 
+/** Who speaks in a conversation, whichever model runs, as on the computer. The model's own name is for agreeing to send to it, and its sign-in, limits and errors. */
+private const val SPEAKER = "nurb"
+
 /** Everything the computer said and everything waiting on this phone, newest at the bottom. */
 @Composable
 private fun Conversation(ui: Ui, modifier: Modifier) {
@@ -248,7 +251,6 @@ private fun Conversation(ui: Ui, modifier: Modifier) {
     observe()
     val palette = LocalPalette.current
     val id = model.chat ?: return
-    val speaker = model.agent?.stringOrNull("label") ?: "nurb"
     val now = model.chatNow
     val rows = model.history.optJSONArray("rows")?.objects() ?: emptyList()
     val pending = model.outbox.forChat(id)
@@ -259,15 +261,15 @@ private fun Conversation(ui: Ui, modifier: Modifier) {
             val rowFiles = row.optJSONArray("files")?.objects()?.mapNotNull(::rowAttachment) ?: emptyList()
             if (row.did) add("t$key" to { SelectionContainer { Text(text, style = MaterialTheme.typography.bodySmall.copy(color = palette.muted)) } })
             else if (text.isNotEmpty() || rowFiles.isNotEmpty()) {
-                val who = if (row.optBoolean("mine")) null else (row.stringOrNull("agent") ?: speaker)
+                val who = if (row.optBoolean("mine")) null else SPEAKER
                 add("t$key" to { Message(who, text, rowFiles, fromLibrary = row.optBoolean("from_library")) })
             }
             row.optJSONObject("plan")?.stringOrNull("summary")?.let { add("p$key" to { Plan(it) }) }
             row.optJSONObject("size")?.let { size -> add("s$key" to { Text("${size.optString("name")}: ${size.optDouble("mm")} mm", style = MaterialTheme.typography.bodySmall) }) }
         }
         val known = rows.map { it.optString("id") }.toSet()
-        now?.optJSONArray("said")?.objects()?.filter { it.optString("id") !in known }?.forEach { block -> add("said" + block.optString("id") to { Message(speaker, block.optString("text")) }) }
-        now?.stringOrNull("text")?.let { add("now" to { Message(speaker, it) }) }
+        now?.optJSONArray("said")?.objects()?.filter { it.optString("id") !in known }?.forEach { block -> add("said" + block.optString("id") to { Message(SPEAKER, block.optString("text")) }) }
+        now?.stringOrNull("text")?.let { add("now" to { Message(SPEAKER, it) }) }
         now?.stringOrNull("trouble")?.let { trouble -> add("trouble" to {
             observe()
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -275,7 +277,7 @@ private fun Conversation(ui: Ui, modifier: Modifier) {
                 if (now.optBoolean("retry")) SmallButton("Try again", enabled = model.supports("chat.retry")) { model.command("chat.retry", json("chat" to id)) }
             }
         }) }
-        if (model.busy) add("busy" to { Working(speaker, now?.stringOrNull("doing")) })
+        if (model.busy) add("busy" to { Working(now?.stringOrNull("doing")) })
         now?.optJSONArray("questions")?.objects()?.forEach { question -> add("q" + question.optInt("id") to { Question(model, id, question) }) }
         model.history.optJSONArray("asks")?.objects()?.filter { it.optBoolean("open") }?.forEach { ask -> add("ask" + ask.optString("id") to { SizeCard(model, ask) }) }
         // Keep delivery status next to the composer even when questions fill the sheet.
@@ -387,11 +389,11 @@ private fun Waiting(model: NurbModel, item: PendingMessage) {
 }
 
 @Composable
-private fun Working(speaker: String, doing: String?) {
+private fun Working(doing: String?) {
     val palette = LocalPalette.current
     Row(verticalAlignment = Alignment.CenterVertically) {
         CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = palette.accent)
-        Text(doing ?: "$speaker is working", Modifier.padding(start = 10.dp), style = MaterialTheme.typography.bodyMedium.copy(color = palette.muted), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(doing ?: "$SPEAKER is working", Modifier.padding(start = 10.dp), style = MaterialTheme.typography.bodyMedium.copy(color = palette.muted), maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -433,7 +435,7 @@ private fun SizeCard(model: NurbModel, ask: JSONObject) {
             TextButton({ model.answerSize(ask, null, unit) }, enabled = enabled) { Text("I don’t know", color = palette.ink, style = MaterialTheme.typography.labelMedium) }
             TextButton({ model.answerSize(ask, null, unit, skip = true) }, enabled = enabled) { Text("Skip", color = palette.muted, style = MaterialTheme.typography.labelMedium) }
         }
-        if (!enabled) Text(if (model.busy) "You can answer when ${model.agent?.stringOrNull("label") ?: "your AI"} is done." else "Reconnect your computer to answer.", style = MaterialTheme.typography.bodySmall)
+        if (!enabled) Text(if (model.busy) "You can answer when $SPEAKER is done." else "Reconnect your computer to answer.", style = MaterialTheme.typography.bodySmall)
     }
 }
 

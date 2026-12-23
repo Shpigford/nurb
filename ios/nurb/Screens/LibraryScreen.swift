@@ -197,8 +197,9 @@ struct LibraryScreen: View {
         if let library = state.library {
             if library.cards.isEmpty, asked.isEmpty {
                 Text(
-                    state.agent.map { "No parts yet. Say what you need below, and \($0.label) makes it on \(state.computer?.name ?? "your computer")." }
-                        ?? "No parts yet. Make one in nurb on \(state.computer?.name ?? "your computer") and it shows up here.")
+                    state.agent != nil
+                        ? "No parts yet. Say what you need below, and \(Agent.speaker) makes it on \(state.computer?.name ?? "your computer")."
+                        : "No parts yet. Make one in nurb on \(state.computer?.name ?? "your computer") and it shows up here.")
                     .lineSpacing(4)
                     .foregroundStyle(Theme.onStageMuted)
                     .padding(.top, 8)
@@ -320,12 +321,10 @@ private struct AskedCard: View {
 
 /// Says who is at work, in place of what the card says otherwise.
 private struct AtWork: View {
-    let agent: String
-
     var body: some View {
         HStack(spacing: 5) {
             Circle().fill(Theme.accent).frame(width: 7, height: 7)
-            Text("\(agent) is working").font(Theme.text(14, .footnote))
+            Text("\(Agent.speaker) is working").font(Theme.text(14, .footnote))
         }
         .foregroundStyle(Theme.onStageMuted)
     }
@@ -343,8 +342,8 @@ private struct PartCard: View {
                     .font(Theme.text(16, .callout).weight(.semibold))
                     .foregroundStyle(Theme.ink)
                     .lineLimit(2)
-                if !part.project.folder, let agent = state.working[part.project.id] {
-                    AtWork(agent: agent)
+                if !part.project.folder, state.working[part.project.id] != nil {
+                    AtWork()
                 } else if let note = part.note {
                     HStack(spacing: 5) {
                         if let color = part.mark { Circle().fill(color).frame(width: 7, height: 7) }
@@ -384,8 +383,8 @@ private struct ProjectCard: View {
                     .font(Theme.text(16, .callout).weight(.semibold))
                     .foregroundStyle(Theme.ink)
                     .lineLimit(2)
-                if let agent = state.working[project.id] {
-                    AtWork(agent: agent)
+                if state.working[project.id] != nil {
+                    AtWork()
                 } else {
                     Text(parts.count == 1 ? "1 part" : "\(parts.count) parts")
                         .font(Theme.text(14, .footnote))

@@ -72,7 +72,6 @@ struct PartScreen: View {
     private var conversation: Conversation? { state.conversation.flatMap { $0.chat == chat ? $0 : nil } }
     private var busy: Bool { conversation?.busy ?? (state.working[chat] != nil) }
     private var agent: Agent? { state.agent == nil ? nil : conversation?.agent ?? state.agent }
-    private var agentName: String { agent?.label ?? "Your agent" }
     private var unsent: [Outgoing] { state.outbox.messages.filter { $0.chat == chat } }
     private var beside: Bool { width == .regular || height == .compact }
 
@@ -314,7 +313,7 @@ struct PartScreen: View {
                             .accessibilityIdentifier("out-of-reach")
                     }
                     Composer(
-                        placeholder: busy ? "Add something for \(agentName)" : part == nil || part?.state == .draft ? "Say more about it" : "Ask for a change",
+                        placeholder: busy ? "Add something for \(Agent.speaker)" : part == nil || part?.state == .draft ? "Say more about it" : "Ask for a change",
                         text: $text, photos: $photos, files: files, spots: $spots, scan: $scan, scanning: $scanning, focus: $writing,
                         stop: conversation?.busy == true ? { state.stop(chat) } : nil, taking: $taking, send: submit)
                 }
@@ -341,8 +340,8 @@ struct PartScreen: View {
     }
 
     private var headline: String {
-        if needed > 0 { return needed == 1 ? "\(agentName) needs a size" : "\(agentName) needs \(needed) sizes" }
-        if busy { return part?.glb == nil ? "\(agentName) is designing this" : "\(agentName) is working on this" }
+        if needed > 0 { return needed == 1 ? "\(Agent.speaker) needs a size" : "\(Agent.speaker) needs \(needed) sizes" }
+        if busy { return part?.glb == nil ? "\(Agent.speaker) is designing this" : "\(Agent.speaker) is working on this" }
         if let part { return part.headline }
         return unsent.isEmpty ? "Not made yet" : "Not sent yet"
     }
@@ -373,7 +372,7 @@ struct PartScreen: View {
                             .accessibilityIdentifier("headline")
                     }
                     if busy, part?.glb == nil {
-                        Text(state.alerting ? "You can close nurb. Your \(UIDevice.current.model) tells you when it's ready." : "It can take several minutes. You can close nurb.")
+                        Text(state.alerting ? "You can close the app. Your \(UIDevice.current.model) tells you when it's ready." : "It can take several minutes. You can close the app.")
                             .font(Theme.text(15, .subheadline))
                             .foregroundStyle(Theme.inkSoft)
                             .multilineTextAlignment(.leading)
@@ -381,7 +380,7 @@ struct PartScreen: View {
                         // The card needs the line more than this does.
                         EmptyView()
                     } else if needed > 0, part?.size == nil {
-                        Text(needed == 1 ? "Measure it, or let \(agentName) guess." : "Measure them, or let \(agentName) guess.")
+                        Text(needed == 1 ? "Measure it, or let \(Agent.speaker) guess." : "Measure them, or let \(Agent.speaker) guess.")
                             .font(Theme.text(15, .subheadline))
                             .foregroundStyle(Theme.inkSoft)
                             .multilineTextAlignment(.leading)
