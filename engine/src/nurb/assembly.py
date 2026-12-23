@@ -49,7 +49,7 @@ import re
 import sys
 from dataclasses import dataclass, field, replace
 
-from . import progress
+from . import making, progress
 from .inplace import MOVING
 from .registry import PartDef, declared, param_docs, parameter_controls, parameter_layout
 
@@ -431,6 +431,8 @@ def obstacle(solid, name="an obstacle"):
     keeps the intent readable in the file.
     """
     rec = _recorder("obstacle()")
+    if making.of(solid) is not None:
+        raise ValueError(f"{making.of(solid).name!r} is marked with made(), so it is something to get. An obstacle() is already there: use only one of the two")
     rec.obstacles[id(solid)] = name
     solid.label = name
     return solid
@@ -517,6 +519,8 @@ def assembly(fn):
             _active.pop()
 
         solids = _flatten(result)
+        for s in solids:
+            making.keep(s)
         returned = {id(s) for s in solids}
         for h in rec.hinges.values():
             if id(h.solid) not in returned:

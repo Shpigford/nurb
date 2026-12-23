@@ -1,0 +1,223 @@
+"""How each piece is made. Nothing said means printed. made() says what is not: cut from
+sheet, bought or ordered, so Print holds only prints and Assemble calls things what they are.
+
+The mark rides on the solid like the rest of what a build records, and everything that asks
+whether a piece is printed asks `of`.
+"""
+
+import contextvars
+import copy
+import re
+from dataclasses import dataclass
+
+WAYS = ("sheet", "bought", "ordered")
+# What a person does about each, in the order they do it. None is a print.
+ORDER = ("sheet", None, "ordered", "bought")
+# The color of a piece nobody gave one, when it is not a print: wood, then metal.
+WOOD = "#dcb582"
+METAL = "#8e9299"
+WOODS = ("ply", "wood", "mdf", "osb", "birch", "oak", "pine", "maple", "walnut", "cedar", "fir", "melamine", "particle")
+
+# Every mark the build running now has made, by name. builder.build opens it.
+MARKS = contextvars.ContextVar("nurb_making", default=None)
+
+
+@dataclass(frozen=True)
+class Made:
+    how: str
+    name: str
+    material: str | None = None
+
+
+def made(solid, how, name, material=None):
+    """Say that a piece is not printed, and how the person gets it. Returns the piece.
+
+    how: "sheet" for a flat piece cut from sheet, like plywood. "bought" for a finished thing
+        from a shop, like a screw or a caster. "ordered" for one a cutting service makes.
+    name: what the person calls it. For something bought, what to ask for in the shop, like
+        "#8 × 2 in wood screw".
+    material: for "sheet" and "ordered", like "3/4 in plywood". The thickness is the solid's own.
+
+    A piece is printed unless this says otherwise.
+    """
+    from .assembly import _active
+
+    if how not in WAYS:
+        if how == "printed":
+            raise ValueError("leave out made() for a printed piece: a piece is printed unless made() says otherwise")
+        raise ValueError(f'made() needs how="sheet", "bought" or "ordered", not {how!r}')
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError('made() needs the name the person will read, like made(panel, "sheet", "Left end", material="3/4 in plywood")')
+    if how == "bought" and material is not None:
+        raise ValueError("a bought piece has no material: put what to ask for in its name")
+    if how != "bought" and (not isinstance(material, str) or not material.strip()):
+        raise ValueError(f'made({name!r}) needs its material, like material="{"3/4 in plywood" if how == "sheet" else "3 mm mild steel"}"')
+    if getattr(solid, "volume", 0) <= 0:
+        raise ValueError(f"made({name!r}) needs a solid")
+    if getattr(solid, "_nurb_scene", None) is not None:
+        raise ValueError("made() is for one piece, not an assembly: mark each piece it returns")
+    if hasattr(solid, "_nurb_instances"):
+        raise ValueError(f"made({name!r}) marks a part that use() placed: call made() in that part's own file, on what it returns")
+    rec = _active[-1] if _active else None
+    if rec is not None and id(solid) in rec.obstacles:
+        raise ValueError(f"{name!r} is an obstacle(), which is already there. Use made() for what the person has to get, and only one of the two")
+    # A mark on the caller's own solid would also be on the printed piece they go on to make from it.
+    out = solid if rec is not None and id(solid) in rec.hinges else copy.copy(solid)
+    out._nurb_made = Made(how, " ".join(name.split()), " ".join(material.split()) if material else None)
+    out.label = out._nurb_made.name
+    marks = MARKS.get()
+    if marks is not None:
+        marks[out.label] = out._nurb_made
+    return out
+
+
+def of(solid):
+    """How this piece is made, or None for a print."""
+    return getattr(solid, "_nurb_made", None)
+
+
+def keep(solid):
+    """A piece cut or rounded after made() is a new shape without the mark, and still has the
+    label made() gave it."""
+    marks = MARKS.get()
+    if marks and solid is not None and of(solid) is None and not hasattr(solid, "_nurb_instances") and getattr(solid, "label", "") in marks:
+        solid._nurb_made = marks[solid.label]
+
+
+def leaves(shape):
+    """[{piece, name, solid, made}] for every piece of a build, as `builder.printed_parts` lists
+    them, or None when all of it is printed, which is every build that never calls made()."""
+    from . import builder
+
+    if getattr(shape, "_nurb_scene", None) is None:
+        return [{"piece": "", "name": None, "solid": shape, "made": of(shape)}] if of(shape) else None
+    found = [{"piece": piece, "name": name, "solid": solid, "made": of(solid)} for piece, name, solid in builder.printed_parts(shape)]
+    return found if any(one["made"] for one in found) else None
+
+
+def loose(one):
+    """A solid drawn in the assembly itself that nothing prints and nobody said how to get."""
+    return one["made"] is None and one["name"] == "" and not hasattr(one["solid"], "_nurb_instances")
+
+
+def size(solid):
+    """{size: [longest, across], thick} in mm for a flat piece, or {size: [x, y, z]} for any
+    other: across its biggest flat face, squared up to its own edges and not to the world."""
+    from . import checks
+
+    if not hasattr(solid, "wrapped"):  # a Mesh, which has no faces to read a sheet off
+        low, high = solid.trimesh.bounds
+        return {"size": sorted((round(float(v), 1) for v in high - low), reverse=True)}
+    return dict(checks.kept(solid, "made size", lambda: _size(solid)))
+
+
+def _size(solid):
+    import numpy as np
+    from build123d import GeomType
+    from scipy.spatial import ConvexHull
+
+    from . import builder
+
+    points = np.asarray(builder.to_mesh(solid, 0.05).vertices)
+    box = {"size": sorted((round(float(v), 1) for v in np.ptp(points, axis=0)), reverse=True)}
+    planes = [face for face in solid.faces() if face.geom_type == GeomType.PLANE]
+    if not planes:
+        return box
+    biggest = max(planes, key=lambda face: face.area)
+    out = np.array(tuple(biggest.normal_at(biggest.center())))
+    thick = float(np.ptp(points @ out))
+    side = np.cross(out, (1, 0, 0) if abs(out[0]) < 0.9 else (0, 1, 0))
+    side /= np.linalg.norm(side)
+    flat = np.stack([points @ side, points @ np.cross(out, side)], axis=1)
+    corners = flat[ConvexHull(flat).vertices]
+    edges = np.roll(corners, -1, axis=0) - corners
+    lengths = np.linalg.norm(edges, axis=1)
+    turns = np.arctan2(edges[:, 1], edges[:, 0]) % (np.pi / 2)
+    # The way most of its outline runs. The smallest box round a panel with a corner cut off is a tilted one.
+    best = max(turns, key=lambda t: round(float(lengths[np.abs((turns - t + np.pi / 4) % (np.pi / 2) - np.pi / 4) < 0.005].sum()), 2))
+    turn = np.array([[np.cos(best), -np.sin(best)], [np.sin(best), np.cos(best)]])
+    across = sorted((float(v) for v in np.ptp(flat @ turn, axis=0)), reverse=True)
+    # The same all the way through, but for rounded edges and pockets.
+    if thick > across[1] or abs(solid.volume / (biggest.area * thick) - 1) > 0.15:
+        return box
+    return {"size": [round(v, 1) for v in across], "thick": round(thick, 1)}
+
+
+def told(found):
+    """What the GLB says about each piece that is not a plain print: {piece: fields}."""
+    from .lettered import letter
+
+    out = {}
+    for one in found:
+        mark, solid = one["made"], one["solid"]
+        if mark is None:
+            if loose(one):
+                out[one["piece"]] = {"how": "loose", "called": getattr(solid, "label", "") or "Piece"}
+            continue
+        row = {"how": mark.how, "called": mark.name}
+        if mark.how != "bought":
+            row.update(material=mark.material, volume=round(solid.volume, 0), area=round(solid.area, 0), **size(solid))
+        out[one["piece"]] = row
+    rows = [{**row, "label": row["called"]} for row in out.values()]
+    # Two of one thing to buy are the same however they are drawn.
+    letter(rows, lambda a, b: a["how"] == "bought" == b["how"] or all(a.get(k) == b.get(k) for k in ("how", "material", "size", "thick", "volume", "area")))
+    for row, of_it in zip(out.values(), rows):
+        row["called"] = of_it["label"]
+        row.pop("volume", None)
+        row.pop("area", None)
+    return out
+
+
+def summary(found, rows):
+    """What the page needs before anything is laid out: how many prints there are, and a row
+    for everything else, the same ones in the same order as the steps list them."""
+    listed = {}
+    for row in rows.values():
+        listed.setdefault((row["how"], row["called"]), {**row, "name": row["called"], "count": 0})["count"] += 1
+    way = {how: n for n, how in enumerate(ORDER)}
+    return {
+        "printed": sum(one["made"] is None and not loose(one) for one in found),
+        "rows": [{k: v for k, v in row.items() if k != "called"} for row in sorted(listed.values(), key=lambda row: way.get(row["how"], 9))],
+    }
+
+
+def color(mark):
+    """What a piece that is not printed is drawn in when nobody chose."""
+    return WOOD if mark.how == "sheet" and any(wood in mark.material.lower() for wood in WOODS) else METAL
+
+
+def findings(shape):
+    """A piece drawn in a mixed assembly that nobody will print, cut or buy."""
+    from .checks import WARN, Finding
+
+    found = [one for one in leaves(shape) or () if loose(one)]
+    if not found:
+        return []
+    names = list(dict.fromkeys(getattr(one["solid"], "label", "") or "a piece without a name" for one in found))
+    said = ", ".join(names[:4]) + (f" and {len(names) - 4} more" if len(names) > 4 else "")
+    return [Finding(
+        "how_made", WARN,
+        f"nothing says how to get {said}. Mark each with made() if it is cut, bought or ordered, or give it a part file and place it with use() if it is printed",
+        plain=f"nurb doesn't know how these are made yet: {said}",
+        value=float(len(found)),
+    )]
+
+
+def says_so(source):
+    """Does this source call made()? Not a function of its own by that name."""
+    return bool(re.search(r"\bmade\s*\(", source or "")) and not re.search(r"\bdef\s+made\b", source)
+
+
+def nothing_printed(stats):
+    """Is none of what this build made a print? `stats` is the build's own."""
+    ways = (stats or {}).get("making")
+    return bool(ways) and not ways["printed"]
+
+
+def no_file(name, shape):
+    """Why there is no print file: none of it is printed."""
+    mark = of(shape)
+    ways = {"sheet": "cut from sheet", "bought": "bought", "ordered": "ordered"}
+    if mark is not None:
+        return f"{mark.name} is {ways[mark.how]}, not printed, so it has no print file."
+    return f"Nothing in {name.replace('_', ' ')} is printed, so it has no print file."

@@ -1,0 +1,374 @@
+"""made(): a piece that is cut, bought or ordered is never laid out, priced or judged as a print,
+and the steps call it what it is."""
+
+import importlib
+import json
+import re
+
+import pytest
+
+from nurb import built_parts, builder, checks, db, engine_run, instructions, next_steps, plate, share
+
+assembly = importlib.import_module("nurb.assembly")  # `nurb.assembly` is the decorator
+
+FOOT = """from nurb import *
+
+@part
+def foot(height=12.0):
+    return Pos(0, 0, height / 2) * Box(40, 18, height)
+"""
+
+# A ceiling out in the air, which a print cannot have and plywood can.
+LEDGE = """from nurb import *
+
+@part
+def ledge():
+    return Pos(0, 0, 5) * Box(10, 40, 10) + Pos(0, 0, 40) * Box(120, 40, 10) + Pos(0, 0, 22) * Box(10, 40, 30)
+"""
+
+PLATE = """from nurb import *
+
+@part
+def steel_plate(thickness=4.0):
+    plate = Box(80, 60, thickness)
+    for x in (-30, 30):
+        plate -= Pos(x, 0, 0) * Cylinder(3, 20)
+    return made(plate, "ordered", "Steel plate", material="mild steel")
+"""
+
+STOOL = """from nurb import *
+
+@assembly
+def stool(ply=18.0, material="18 mm plywood", caster=False, extra=False):
+    def screw():
+        return Pos(0, 0, -1) * Cylinder(4, 2) + Pos(0, 0, -21) * Cylinder(2, 40)
+
+    top = Pos(0, 0, 200 + ply / 2) * Box(400, 250, ply)
+    left = Pos(-180, 0, 100) * Box(ply, 250, 200)
+    right = Pos(180, 0, 100) * Box(ply, 250, 200)
+    rail = Pos(0, 0, 60) * Box(360 - ply, ply, 80)
+    screws = []
+    def fix(at, *pieces):
+        item = at * screw()
+        screws.append(made(item, "bought", "#8 × 1-5/8 in wood screw"))
+        return [piece - item for piece in pieces]
+    for y in (-80, 80):
+        top, left = fix(Pos(-180, y, 200 + ply), top, left)
+        top, right = fix(Pos(180, y, 200 + ply), top, right)
+    for z in (40, 80):
+        left, rail = fix(Pos(-180 - ply / 2, 0, z) * Rot(0, -90, 0), left, rail)
+        right, rail = fix(Pos(180 + ply / 2, 0, z) * Rot(0, 90, 0), right, rail)
+    pieces = [
+        made(top, "sheet", "Top", material=material),
+        made(left, "sheet", "Side", material=material),
+        made(right, "sheet", "Side", material=material),
+        made(rail, "sheet", "Rail", material=material),
+        *screws,
+        *(Pos(x, y, -12) * Rot(0, 0, 90) * use("foot") for x in (-180, 180) for y in (-90, 90)),
+    ]
+    if caster:
+        wheel = Pos(0, 0, 200) * (Pos(0, 0, -2) * Box(60, 60, 4) + Pos(0, 0, -30) * Box(20, 50, 56))
+        pieces.append(made(wheel, "bought", "2 in caster"))
+    if extra:
+        spare = Pos(0, 100, 230) * Box(30, 30, 24)
+        spare.label = "Spare block"
+        pieces.append(spare)
+    return pieces
+"""
+
+
+@pytest.fixture
+def root(tmp_path):
+    (tmp_path / "parts").mkdir()
+    for name, source in {"foot": FOOT, "ledge": LEDGE, "steel_plate": PLATE, "stool": STOOL}.items():
+        (tmp_path / "parts" / f"{name}.py").write_text(source, encoding="utf-8")
+    forget()
+    yield tmp_path
+    forget()
+
+
+def forget():
+    for kept in (builder._facets, assembly._built, assembly._walked, checks._KEPT, engine_run._whole, engine_run._prints, engine_run._plate_shapes, engine_run._copies, built_parts._written):
+        kept.clear()
+
+
+def build(root, name="stool", **values):
+    found = engine_run._build_in_process(root, name, overrides=values or None, defer_render=True)
+    assert found["error"] is None, found["traceback"]
+    return found
+
+
+def steps(found, title="Stool"):
+    return instructions.assembly_plan(found["glb_bytes"], title, lambda name: name.replace("_", " ").capitalize(), found["stats"].get("hardware") or ())
+
+
+def write(root, name, body, kind="part"):
+    (root / "parts" / f"{name}.py").write_text(f"from nurb import *\n\n@{kind}\ndef {name}():\n{body}", encoding="utf-8")
+
+
+# --- the mark ---
+
+
+@pytest.mark.parametrize("call, said", [
+    ('made(Box(9, 9, 9), "printed", "Lid")', "leave out made()"),
+    ('made(Box(9, 9, 9), "glued", "Lid")', '"sheet", "bought" or "ordered"'),
+    ('made(Box(9, 9, 9), "sheet", "Lid")', "needs its material"),
+    ('made(Box(9, 9, 9), "bought", "Lid", material="steel")', "has no material"),
+    ('made(Box(9, 9, 9), "bought", " ")', "needs the name"),
+    ('made(use("foot"), "bought", "Foot")', "in that part's own file"),
+    ('made(obstacle(Box(9, 9, 9), "a wall"), "bought", "Wall")', "only one of the two"),
+    ('obstacle(made(Box(9, 9, 9), "bought", "Wall"), "a wall")', "only one of the two"),
+])
+def test_a_wrong_mark_is_refused_with_the_fix(root, call, said):
+    write(root, "wrong", f"    return [use('foot'), {call}]\n", "assembly")
+    found = engine_run._build_in_process(root, "wrong")
+    assert said in found["error"]
+
+
+@pytest.mark.parametrize("after", [
+    "Pos(5, 0, 0) * panel", "Rot(0, 90, 0) * panel", "panel - Cylinder(3, 50)", "add_color(panel, '#aa7744')",
+    "hinge(panel, Axis.X, through=(0, 90))", "chamfer(panel.edges(), 1)",
+])
+def test_the_mark_stays_on_through_what_an_agent_does_next(root, after):
+    write(root, "wrong", f'    panel = made(Box(90, 60, 12), "sheet", "Panel", material="plywood")\n    return [use("foot"), Pos(0, 0, 90) * Box(1, 1, 1), {after}]\n', "assembly")
+    [row] = [r for r in build(root, "wrong")["stats"]["making"]["rows"] if r["how"] == "sheet"]
+    assert row["name"] == "Panel" and row["thick"] == 12
+
+
+def test_a_mark_never_reaches_the_solid_it_was_made_from(root):
+    """That solid can go on to be a print, whose overhang and wall checks have to run."""
+    write(root, "blank", '    blank = Box(60, 40, 12)\n    made(blank, "sheet", "Blank", material="plywood")\n    return blank\n')
+    assert "making" not in build(root, "blank")["stats"]
+    assert len(engine_run._print_in_process(root, "blank")["pieces"]) == 1
+
+
+# --- printing ---
+
+
+def test_only_prints_are_laid_out_and_exported(root):
+    bed = engine_run._print_in_process(root, "stool")
+    assert [p["name"] for p in bed["pieces"]] == ["foot"] * 4
+    assert bed["beside"] == [{"name": "#8 × 1-5/8 in wood screw", "count": 8}]
+    file = engine_run._export_in_process(root, "stool", "3mf")
+    assert file["piece_count"] == 4
+    whole = engine_run._export_in_process(root, "stool", "step")["bytes"]
+    assert whole.count(b"MANIFOLD_SOLID_BREP") == 13  # the whole design, four panels, eight screws and a foot placed four times
+
+
+def test_a_marked_part_among_prints_never_takes_a_print_s_place(root):
+    """The names and the shapes come from two lists, which have to leave out the same ones."""
+    write(root, "mix", '    return [Pos(0, 0, 90) * use("steel_plate"), use("foot"), Pos(0, 0, 40) * use("steel_plate"), Pos(90, 0, 0) * use("ledge")]\n', "assembly")
+    bed = engine_run._print_in_process(root, "mix")
+    assert [(p["name"], p["size"]) for p in bed["pieces"]] == [("foot", [40, 18, 12]), ("ledge", [120, 40, 45])]
+    names = [s.label for s in builder.print_set(builder.build(root / "parts" / "mix.py")[0])]
+    assert names == ["foot", "ledge"]
+
+
+def test_an_ordered_part_has_no_print_file_and_says_why(root):
+    assert build(root, "steel_plate")["stats"]["making"] == {
+        "printed": 0, "rows": [{"how": "ordered", "material": "mild steel", "size": [80, 60], "thick": 4, "name": "Steel plate", "count": 1}],
+    }
+    bed = engine_run._print_in_process(root, "steel_plate")
+    assert (bed["pieces"], bed["plates"]) == ([], [])
+    for fmt in ("3mf", "stl"):
+        with pytest.raises(ValueError, match="Steel plate is ordered, not printed"):
+            engine_run._export_in_process(root, "steel_plate", fmt)
+    with pytest.raises(ValueError, match="not printed"):
+        engine_run._copies_in_process(root, "steel_plate")
+    assert engine_run._export_in_process(root, "steel_plate", "step")["bytes"]
+
+
+def test_print_checks_judge_prints_and_nothing_else(root):
+    rules = {f["rule"] for f in build(root, "ledge")["findings"]}
+    assert "overhang" in rules
+    body = LEDGE.split("return ")[1].strip()
+    write(root, "shelf", f'    return made({body}, "sheet", "Shelf", material="plywood")\n')
+    assert build(root, "shelf")["findings"] == []
+    # Side by side, the print still answers for itself.
+    write(root, "both", '    return [use("ledge"), Pos(0, 0, 200) * use("shelf")]\n', "assembly")
+    found = build(root, "both")["findings"]
+    assert found and all(f["message"].startswith("ledge: ") for f in found)
+
+
+def test_a_drawn_piece_nobody_makes_is_a_finding(root):
+    assert not [f for f in build(root)["findings"] if f["rule"] == "how_made"]
+    [found] = [f for f in build(root, extra=True)["findings"] if f["rule"] == "how_made"]
+    assert "Spare block" in found["message"]
+
+
+# --- what the page is told ---
+
+
+def test_a_piece_s_size_is_its_own_whichever_way_it_stands(root):
+    write(root, "tilted", '''    clipped = extrude(Plane.XY * Polygon((0, 0), (300, 0), (300, 100), (120, 200), (0, 200), align=None), amount=12)
+    return [use("foot"), Rot(0, 30, 45) * Pos(9, 9, 9) * made(clipped, "sheet", "End", material="plywood"),
+            Pos(0, 0, 500) * made(Sphere(20), "ordered", "Ball", material="steel")]
+''', "assembly")
+    end, ball = build(root, "tilted")["stats"]["making"]["rows"]
+    assert (end["size"], end["thick"]) == ([300, 200], 12)
+    assert "thick" not in ball and ball["size"] == [40, 40, 40]
+
+
+def test_two_pieces_are_one_row_only_when_they_are_the_same(root):
+    write(root, "pair", '''    ply = dict(material="plywood")
+    return [use("foot"), made(Pos(0, 0, 50) * Box(90, 60, 12), "sheet", "Shelf", **ply), made(Pos(0, 0, 90) * Rot(0, 0, 90) * Box(90, 60, 12), "sheet", "Shelf", **ply),
+            made(Pos(0, 0, 130) * Box(80, 60, 12), "sheet", "Shelf", **ply)]
+''', "assembly")
+    found = build(root, "pair")
+    assert [(r["name"], r["count"]) for r in found["stats"]["making"]["rows"]] == [("Shelf A", 2), ("Shelf B", 1)]
+    assert [(r["name"], r["count"]) for r in steps(found)[0]["needs"]["pieces"][:2]] == [("Shelf A", 2), ("Shelf B", 1)]
+
+
+@pytest.mark.parametrize("changed, now", [
+    ({"ply": 15.0}, ("18 mm plywood", 15)), ({"material": "birch"}, ("birch", 18)),
+])
+def test_a_new_material_or_thickness_is_never_the_old_answer(root, tmp_path_factory, monkeypatch, changed, now):
+    monkeypatch.setattr(built_parts, "folder", tmp_path_factory.mktemp("scratch") / ".built")
+    build(root)
+    engine_run._print_in_process(root, "stool")
+    built_parts.keep(assembly._built)
+    warm = build(root, **changed)
+    row = warm["stats"]["making"]["rows"][0]
+    assert (row["material"], row["thick"]) == now
+    forget()
+    cold = build(root, **changed)
+    assert cold["glb_bytes"] == warm["glb_bytes"] and cold["stats"]["making"] == warm["stats"]["making"]
+
+
+def test_a_part_that_becomes_plywood_leaves_the_bed(root, tmp_path_factory, monkeypatch):
+    """Its solid is the same. Only what was said about it changed."""
+    monkeypatch.setattr(built_parts, "folder", tmp_path_factory.mktemp("scratch") / ".built")
+    write(root, "pair", '    return [use("foot"), Pos(90, 0, 0) * use("ledge")]\n', "assembly")
+    build(root, "pair")
+    assert len(engine_run._print_in_process(root, "pair")["pieces"]) == 2
+    built_parts.keep(assembly._built)
+    for how, material in (("sheet", "plywood"), ("ordered", "plywood"), ("ordered", "steel")):
+        (root / "parts" / "foot.py").write_text(FOOT.replace("return ", "return made(").rstrip() + f', "{how}", "Foot", material="{material}")\n')
+        [row] = build(root, "pair")["stats"]["making"]["rows"]
+        assert (row["how"], row["material"]) == (how, material)
+        assert [p["name"] for p in engine_run._print_in_process(root, "pair")["pieces"]] == ["ledge"]
+        built_parts.keep(assembly._built)
+        forget()  # and read back from the disk, the mark comes too
+        assert build(root, "pair")["stats"]["making"]["rows"] == [row]
+    (root / "parts" / "foot.py").write_text(FOOT)
+    assert "making" not in build(root, "pair")["stats"]
+
+
+# --- the steps ---
+
+
+@pytest.mark.parametrize("values", [{}, {"caster": True}])
+def test_every_screw_waits_for_both_its_pieces_and_the_steps_add_up(root, values):
+    found = build(root, **values)
+    plan = steps(found)
+    first, numbered = plan[0], [s for s in plan if s["heading"].isdigit()]
+    assert first["text"] == "Get these ready."
+    assert [g["title"] for g in first["groups"]] == ["Cut 4 panels", "Print 4 parts", "Buy these"]
+    assert first["groups"][0]["text"] == "From 18 mm plywood, 18 mm thick."
+    # None of the words that were wrong before anything could say how it is made.
+    assert not re.search(r"Print these first|Piece [A-Z]\b", " ".join(s["text"] for s in plan))
+
+    there, used = [], {}
+    for step in numbered:
+        for name in step["uses"]:
+            there.append(name)
+        for _, count, name in step["hardware"]:
+            used[name] = used.get(name, 0) + count
+    needs = first["needs"]
+    assert used == {instructions.plain(t["name"]): t["count"] for t in needs["things"]}
+    assert set(there) == {row["name"] for row in needs["pieces"] + needs["things"]}
+    # The first step has one piece of wood, so there is nothing to screw together yet.
+    assert not any("screw" in name for _, _, name in numbered[0]["hardware"])
+    assert sum("screw" in s["text"] for s in numbered) == 2, [s["text"] for s in numbered]
+    if values:
+        [on] = [s for s in numbered if any("caster" in name for *_, name in s["hardware"])]
+        assert "Top" in on["uses"]
+
+
+def test_a_nut_comes_off_the_end_of_its_bolt(root):
+    write(root, "bolted", '''    a, b = Pos(0, 0, 6) * Box(90, 60, 12), Pos(0, 0, 18) * Box(90, 60, 12)
+    bolt = Pos(20, 0, 26) * Cylinder(6, 4) + Pos(20, 0, 9) * Cylinder(3, 30)
+    nut = Pos(20, 0, -3) * (Cylinder(6, 5) - Cylinder(3, 5))
+    ply = dict(material="plywood")
+    return [use("foot").moved(Location((0, 0, 100))), made(a - bolt, "sheet", "Under", **ply), made(b - bolt, "sheet", "Over", **ply), made(bolt, "bought", "M6 bolt"), made(nut, "bought", "M6 nut")]
+''', "assembly")
+    glb = build(root, "bolted")["glb_bytes"]
+    leaves, _ = instructions._leaves(glb)
+    instructions._called(leaves.values(), str, "Bolted")
+    items = {item["name"]: item for item in instructions._in_reach(leaves).values()}
+    assert items["M6 bolt"]["way"].round(3).tolist() == [0, 0, -1] and items["M6 nut"]["way"].round(3).tolist() == [0, 0, 1]
+    assert all(len(item["through"]) == 2 for item in items.values())
+
+
+def test_the_pdf_has_every_piece_with_its_size(root):
+    plan = steps(build(root))
+    paper = [s for s in plan if s.get("paper")]
+    assert [s["heading"] for s in paper] == ["Cut", "Print", "Buy"]
+    assert "2 x Side, 250 x 200 mm" in [label for *_, label in paper[0]["pictures"]]
+    assert len(instructions.drawn(plan[:4], "Stool")) == 4
+
+
+def test_something_all_printed_says_what_it_always_did(root):
+    write(root, "pair", '    return [use("foot"), Pos(0, 0, 60) * use("ledge")]\n', "assembly")
+    found = build(root, "pair")
+    first = steps(found)[0]
+    assert "making" not in found["stats"] and "groups" not in first
+    assert first["text"] == "Print these first."
+    assert first["needs"] == {"pieces": [{"name": "Foot", "count": 1}, {"name": "Ledge", "count": 1}], "things": []}
+
+
+# --- the library ---
+
+
+@pytest.fixture
+def library(tmp_path, monkeypatch):
+    monkeypatch.setenv("NURB_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    conn = db.connect(tmp_path / "x.db", check_same_thread=False)
+    project = db.create_project(conn, "Shop")
+    for name, source in {"foot": FOOT, "steel_plate": PLATE, "stool": STOOL}.items():
+        db.create_part(conn, project, name, source)
+    yield conn, project
+    conn.close()
+
+
+def part_of(conn, project, name):
+    return next(r for r in db.parts_of(conn, project) if r["name"] == name)
+
+
+def test_a_steel_plate_is_not_on_the_print_plate(library):
+    conn, project = library
+    assert [r["name"] for r in plate.items(conn, project)[1]] == ["steel_plate", "stool"]
+    engine_run.run_build(conn, part_of(conn, project, "steel_plate")["id"])
+    assert [r["name"] for r in plate.items(conn, project)[1]] == ["stool"]
+
+
+def test_a_shared_mixed_part_tells_an_older_nurb_to_update(library, monkeypatch):
+    conn, project = library
+    row = part_of(conn, project, "stool")
+    run_id, _ = engine_run.run_build(conn, row["id"])
+    run = conn.execute("SELECT * FROM build_runs WHERE id = ?", (run_id,)).fetchone()
+    shared = json.loads(json.dumps(share.bundle(conn, row, run, {})))
+    assert shared["format"] == 2 and shared["making"]["printed"] == 4
+    opened, name = share.land(conn, shared)
+    assert engine_run.run_build(conn, part_of(conn, opened, name)["id"])[1]["error"] is None
+    # 1.43 opens format 1 alone, and this is what it says to any other.
+    monkeypatch.setattr(share, "MIXED", 1)
+    with pytest.raises(share.ShareError, match="Update nurb"):
+        share.land(conn, shared)
+
+    foot = part_of(conn, project, "foot")
+    run_id, _ = engine_run.run_build(conn, foot["id"])
+    run = conn.execute("SELECT * FROM build_runs WHERE id = ?", (run_id,)).fetchone()
+    alone = share.bundle(conn, foot, run, {})
+    assert alone["format"] == 1 and "making" not in alone
+
+
+def test_the_next_step_is_make_only_when_something_is_not_printed():
+    part = {"source": "x", "archived": 0, "title": None, "name": "stool"}
+    built = {"finished_at": "now", "status": "ok", "findings": [], "stale": False}
+    first = lambda making: next_steps.offered(part, 1, built, [], making=making)[0]  # noqa: E731
+    assert first(None) == {"id": "print_file", "label": "Print this part"}
+    assert first({"printed": 4, "rows": []}) == {"id": "print_file", "label": "Make this"}
+    # No print file, so not the step a phone turns into one.
+    assert first({"printed": 0, "rows": []}) == {"id": "make", "label": "Make this"}

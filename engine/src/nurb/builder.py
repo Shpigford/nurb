@@ -11,7 +11,7 @@ import time
 import numpy as np
 import trimesh
 
-from . import progress, sdf, text
+from . import making, progress, sdf, text
 
 
 class BuildError(Exception):
@@ -164,6 +164,7 @@ def build(path, overrides=None, draft=False):
     from .snaps import SNAPS
     from .threads import THREADS
     from .hand import DONE
+    from .making import MARKS
     from .springs import SPRINGS
     from .pegboards import PEGBOARDS
     from .measurements import STEPPED
@@ -179,6 +180,7 @@ def build(path, overrides=None, draft=False):
     token = ROOT.set(path.parent.parent if path.parent.name == "parts" else path.parent)
     log = LOG.set([])
     by_hand = DONE.set([])
+    marks = MARKS.set({})
     # Open before the module runs, so a `fit_steps` call at the top of the file counts too.
     stepped = STEPPED.set({})
     teeth = TEETH.set(set())
@@ -250,6 +252,7 @@ def build(path, overrides=None, draft=False):
         PRINT.reset(printing)
         LOG.reset(log)
         DONE.reset(by_hand)
+        MARKS.reset(marks)
         STEPPED.reset(stepped)
         TEETH.reset(teeth)
         ROOT.reset(token)
@@ -361,6 +364,13 @@ def printed_parts(shape):
         yield from _leaves(solid, str(i), _part_name(solid, parts))
 
 
+def printing(scene):
+    """[(instance, place)] for what an assembly prints. A part that says it is cut, bought or
+    ordered is placed like any other and never printed, so everything that lays out, prices or
+    judges prints asks here."""
+    return [(instance, place) for instance, place in zip(scene.instances, scene.places) if making.of(instance.solid) is None]
+
+
 def made_like(leaf, bodies):
     """The same for two placed parts only when they print the same: two calls of one part that
     came out different are two things to print. A hole that only moved shifts the center by microns."""
@@ -412,6 +422,7 @@ def _build(path, overrides, draft):
         shape = fn(**call)
         if isinstance(shape, sdf.Field):
             shape = shape.mesh()
+        making.keep(shape)
         # Letters put on pieces that were joined afterwards are still letters: found
         # again here, they keep their color and stay out of the geometry rules.
         if shape is not None and text.lettering(shape) is None and not hasattr(shape, "_nurb_pieces") and not hasattr(shape, "_nurb_scene"):
@@ -698,6 +709,8 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
         from .color import bodies
 
         split = bodies(shape)
+        if split is None and making.of(shape):
+            split = [(making.color(making.of(shape)), shape)]
         shown = getattr(shape, "_nurb_shown", None)
         metal = hardware_nodes(shape, tolerance, up)
         board = metal.pop("context", [])
@@ -745,6 +758,8 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
     nodes = {}
     placed = [h.solid for h in scene.hinges] + scene.statics
     parts = {pathlib.Path(path).stem for path in scene.uses}
+    pieces = making.leaves(shape)
+    marked = making.told(pieces) if pieces else {}
     for i, solid in enumerate(placed):
         piece = _part_name(solid, parts)
         progress.say("drawing", piece or None, i + 1, len(placed))
@@ -752,7 +767,7 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
             snaps = [[round(v, 3) for v in (at * Pos(*spec["mark"])).position] for spec, at in placed_snaps(leaf) if "mark" in spec]
             # The assembly a nested part belongs to, so instructions can build it on its own first.
             whole = {"within": piece} if place != str(i) else {}
-            bodies = placed_bodies(leaf) or [(None, leaf)]
+            bodies = placed_bodies(leaf) or [(making.color(making.of(leaf)) if making.of(leaf) else None, leaf)]
             made = made_like(leaf, bodies)
             stood = [[round(v, 5) for v in (leaf.location * Pos(*axis)).position - leaf.location.position] for axis in ((0, 0, 1), (1, 0, 0), (0, 1, 0))]
             for color, body in bodies:
@@ -760,7 +775,7 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
                 nodes.setdefault(key, []).append(_told(
                     to_mesh(body, tolerance, up), kind="part", name=name, piece=place,
                     snaps=snaps, threads=getattr(leaf, "_nurb_threads", []), made=made, axes=stood,
-                    teeth=bool(getattr(leaf, "_nurb_teeth", None)), split=hasattr(leaf, "_nurb_split"), **whole,
+                    teeth=bool(getattr(leaf, "_nurb_teeth", None)), split=hasattr(leaf, "_nurb_split"), **whole, **marked.get(place, {}),
                 ))
     if scene.obstacles:
         nodes["context"] = [_told(to_mesh(s, tolerance, up), kind="obstacle", name=getattr(s, "label", "")) for s in scene.obstacles]
@@ -873,6 +888,8 @@ def print_set(shape, bed=(256.0, 256.0, 256.0), gap=5.0):
     Laid out by `plates`, on one plate. A slicer that arranges on load will repack
     them, and one that does not still opens a plate with nothing overlapping.
     """
+    if making.of(shape):
+        return []
     split = getattr(shape, "_nurb_pieces", None)
     if split:
         (placed,) = plates([(f"piece {i + 1}", p) for i, p in enumerate(split)], bed, gap)
@@ -885,7 +902,7 @@ def print_set(shape, bed=(256.0, 256.0, 256.0), gap=5.0):
     if scene is None:
         ctx = getattr(shape, "_nurb_side", None)
         return [orient.laid(shape, ctx) if ctx else shape]
-    (placed,) = plates([(pathlib.Path(i.path).stem, orient.laid(i.solid, checks.card_or_default(i.path))) for i in scene.instances], bed, gap)
+    (placed,) = plates([(pathlib.Path(i.path).stem, orient.laid(i.solid, checks.card_or_default(i.path))) for i, _ in printing(scene)], bed, gap)
     for name, solid in placed:
         solid.label = name
     return [solid for _, solid in placed]

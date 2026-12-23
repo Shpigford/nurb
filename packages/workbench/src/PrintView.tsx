@@ -2,9 +2,10 @@ import clsx from "clsx"
 import { useEffect, useRef, useState, type ReactNode, type Ref } from "react"
 import { Button, EmptyProject, ExportMenu, HardwareList, Icon, StageBuilding, StageColumn, StageWaiting, ViewerIsland, type ExportFormat, type ExportStatus, type HardwareItem, type Params } from "@nurb/ui"
 import { activity } from "./activity"
-import { absolute, exportColorPlate, exportCopies, fetchPrintBed, setPrintSide, slicePrintBed, slicerName, type Part, type PrintBed, type PrintPiece, type SliceResult } from "./api"
+import { absolute, exportColorPlate, exportCopies, fetchPrintBed, makingOf, setPrintSide, slicePrintBed, slicerName, type Part, type PrintBed, type PrintPiece, type SliceResult } from "./api"
 import { printTime, spokenName } from "./cards"
 import { CopiesOptions, CopiesStepper, FillingBar, useCopies, type CopiesPrinter } from "./Copies"
+import { MadeSections } from "./Making"
 import { progressLine, progressWords, type Progress } from "./progress"
 
 const message = (failure: unknown, fallback: string) => (failure instanceof Error ? failure.message : fallback)
@@ -190,7 +191,9 @@ export default function PrintView({
   const coming = new Map<string, number>()
   if (!pieces.length) for (const { part: of } of expected) if (of) coming.set(of, (coming.get(of) ?? 0) + 1)
   const listed = pieces.length ? rows : [...coming].map(([name, count], i) => ({ name: called(name, i), count }))
-  const one = pieces.length ? pieces.length === 1 : !part.uses?.length
+  // Cut, ordered and bought pieces share this view with the prints. Without any, it is Print as ever.
+  const making = makingOf(part)
+  const one = making ? false : pieces.length ? pieces.length === 1 : !part.uses?.length
   const doing = progress ? progressWords(progress, named) : null
   const count = copies.count
   // A file only carries settings to the slicer that wrote them.
@@ -408,7 +411,7 @@ export default function PrintView({
         </div>
       </StageColumn>
 
-      <aside ref={panel} aria-label="Print" className="panel z-10 flex max-h-full w-[288px] shrink-0 flex-col self-start overflow-hidden">
+      <aside ref={panel} aria-label={making ? "Make" : "Print"} className="panel z-10 flex max-h-full w-[288px] shrink-0 flex-col self-start overflow-hidden">
         <div className="min-h-0 overflow-y-auto">
           {failed ? (
             <p role="alert" className="flex items-start gap-2 border-b border-line-soft bg-fail-wash px-4 py-3 text-[13px] leading-[18px] text-ink">
@@ -416,8 +419,9 @@ export default function PrintView({
               The last change did not build, so there is no file for it yet.
             </p>
           ) : null}
+          {making ? <MadeSections making={making} count={count} /> : null}
           <div className={section}>
-            <h2 className={heading}>{one || !listed.length ? "Print this" : "Print these"}</h2>
+            <h2 className={heading}>{one || !listed.length || (making && pieces.length === 1) ? "Print this" : "Print these"}</h2>
             {one ? null : (
               <ul className="flex flex-col gap-1.5">
                 {listed.map(({ name: of, count: n }, i) => (
