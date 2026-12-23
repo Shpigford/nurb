@@ -84,6 +84,17 @@ class ConversationTest {
         rule.onNodeWithText("Finished").assertIsNotDisplayed()
     }
 
+    @Test fun aHandEditIsNobodysWordsAndTheNextReplyIsNamed() {
+        rows.put(JSONObject().put("id", "a").put("text", "You added a 4 mm hole on the top.").put("mine", false).put("agent", "You"))
+        rows.put(JSONObject().put("id", "b").put("text", "The hole is clear of the edge.").put("mine", false).put("agent", "Claude"))
+        model.resumeMessage(message)
+        model.history.put("rows", rows)
+        rule.setContent { NurbTheme { App(ui) } }
+        rule.onNodeWithText("You added a 4 mm hole on the top.").assertIsDisplayed()
+        rule.onNodeWithText("You").assertDoesNotExist()
+        rule.onNodeWithText("Claude").assertIsDisplayed()
+    }
+
     @Test fun aPartFromTheLibraryShowsItsRequest() {
         rows.put(JSONObject().put("id", "a").put("text", "Make a cable clip").put("mine", true).put("from_library", true))
         rows.put(JSONObject().put("id", "b").put("text", "It is ready.").put("mine", false).put("agent", "Claude").put("from_library", true))

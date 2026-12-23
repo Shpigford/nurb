@@ -253,7 +253,8 @@ private fun Conversation(ui: Ui, modifier: Modifier) {
             val key = row.optString("id")
             val text = row.stringOrNull("text").orEmpty()
             val rowFiles = row.optJSONArray("files")?.objects()?.mapNotNull(::rowAttachment) ?: emptyList()
-            if (text.isNotEmpty() || rowFiles.isNotEmpty()) {
+            if (row.did) add("t$key" to { SelectionContainer { Text(text, style = MaterialTheme.typography.bodySmall.copy(color = palette.muted)) } })
+            else if (text.isNotEmpty() || rowFiles.isNotEmpty()) {
                 val who = if (row.optBoolean("mine")) null else (row.stringOrNull("agent") ?: speaker)
                 add("t$key" to { Message(who, text, rowFiles, fromLibrary = row.optBoolean("from_library")) })
             }

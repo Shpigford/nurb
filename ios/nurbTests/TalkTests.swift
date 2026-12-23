@@ -37,6 +37,16 @@ import simd
         #expect(new.nextSteps?.map(\.say) == ["It is thin.", nil])
     }
 
+    @Test func whatThePersonDidByHandIsNobodysWordsAndLeavesTheStepsAlone() throws {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let rows = try decoder.decode([ChatRow].self, from: Data(#"[{"id":"a","seq":1,"mine":false,"text":"The clip is ready.","agent":"Claude","files":[]},{"id":"b","seq":2,"mine":false,"text":"You added a 4 mm hole on the top.","agent":"You","files":[]}]"#.utf8))
+        #expect(rows.map(\.did) == [false, true])
+        let conversation = Conversation(chat: "c")
+        conversation.read(ChatHistory(rows: rows, last: 2, sizes: 0, planned: false), all: true)
+        #expect(conversation.lastSaid?.id == "a")
+    }
+
     @Test func aPhotoIsMadeSmallerAndUprightAndForgetsWhereItWasTaken() throws {
         let original = picture(3000, 1000)
         let read = { (data: Data) in

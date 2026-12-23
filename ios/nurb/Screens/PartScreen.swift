@@ -438,7 +438,7 @@ struct PartScreen: View {
 
     // MARK: Next steps
 
-    private var lastSaid: String? { conversation?.rows.last { $0.text != nil }?.id }
+    private var lastSaid: String? { conversation?.lastSaid?.id }
     /// The steps this phone can do now, until the person writes or picks one.
     private var offered: [NextStep] {
         guard state.reach == .connected, agent != nil, text.isEmpty, photos.isEmpty, spots.isEmpty, scan == nil,

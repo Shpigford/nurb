@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""Makes the store pictures from captures of the app: a line that says what it does, over the capture.
+
+    ios/bin/e2e --pair                         or any paired simulator, with NURB_TEST_COMPUTER set
+    xcrun simctl status_bar <sim> override --time 9:41
+    xcrun simctl io <sim> screenshot <folder>/iphone/1-make.png       one for every name in PANELS
+    ios/bin/panels <folder>
+
+It writes ios/AppStore and android/Play at the sizes the stores take. A capture is only ever
+made smaller: one with fewer pixels than its place is refused. It needs Google Chrome.
+"""
+import pathlib, struct, subprocess, sys, tempfile
+
+root = pathlib.Path(__file__).resolve().parents[2]
+fonts = root / "packages/ui/fonts"
+CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+
+# Name, headline, the line under it, and how much of the capture's top to leave out.
+MAKE = "Say what you need. Your computer designs it, and you see it here."
+SIZES = ("2-sizes", "It asks when<br>a size matters.", "Answer in millimeters or inches, with the calipers still in your hand.")
+SEE = ("See it before<br>you print it.", "Turn it around and ask for a change from the couch.")
+LIBRARY = ("Every part,<br>wherever you are.", "Your library on the computer, with the conversation behind each part.")
+PHONE = [
+    ("1-make", "Make a part<br>from your phone.", MAKE, 0),
+    (*SIZES, 330),
+    ("3-point", "Point at what<br>to change.", "Touch a spot on the part and say what should be different there.", 340),
+]
+PANELS = {
+    "iphone": (root / "ios/AppStore/iphone", 1320, 2868, 1126, PHONE + [
+        ("4-alert", "Put your<br>phone away.", "Your computer keeps working, and your phone tells you when it's ready.", 0),
+        ("5-library", *LIBRARY, 0),
+    ]),
+    "ipad": (root / "ios/AppStore/ipad", 2752, 2064, 2412, [
+        ("1-make", "Make a part<br>from your iPad.", MAKE, 0),
+        (*SIZES, 0),
+        ("3-planter", *SEE, 0),
+        ("4-library", *LIBRARY, 0),
+    ]),
+    # Google Play refuses a picture more than twice as tall as it is wide.
+    "android": (root / "android/Play", 1080, 1920, 860, [
+        PHONE[0],
+        (*SIZES, 330),
+        ("3-planter", *SEE, 0),
+        ("4-library", *LIBRARY, 0),
+    ]),
+}
+
+if len(sys.argv) != 2:
+    sys.exit(__doc__)
+shots = pathlib.Path(sys.argv[1]).resolve()
+for kind, (out, wide, tall, place, panels) in PANELS.items():
+    if not (shots / kind).is_dir():
+        continue
+    out.mkdir(parents=True, exist_ok=True)
+    u = wide / (2752 if kind == "ipad" else 1320)  # everything but the capture scales with the panel
+    side = kind == "ipad"
+    for name, title, line, skip in panels:
+        capture = shots / kind / f"{name}.png"
+        pixels = struct.unpack(">I", capture.read_bytes()[16:20])[0]
+        if pixels < place:
+            sys.exit(f"{capture} is {pixels} pixels wide, and its place is {place}")
+        page = f"""<!doctype html><meta charset="utf-8"><style>
+@font-face {{ font-family: Satoshi; src: url("{(fonts / 'Satoshi-Variable.ttf').as_uri()}"); font-weight: 300 900 }}
+@font-face {{ font-family: Instrument; src: url("{(fonts / 'InstrumentSans-Variable.ttf').as_uri()}"); font-weight: 400 700 }}
+* {{ margin: 0; box-sizing: border-box }}
+body {{ width: {wide}px; height: {tall}px; overflow: hidden; position: relative; background: #fff;
+  background-image: linear-gradient(#e8edf4 1px, transparent 1px), linear-gradient(90deg, #e8edf4 1px, transparent 1px); background-size: {96 * u}px {96 * u}px }}
+h1 {{ position: absolute; left: {(wide - place) / 2}px; top: {(180 if side else 184) * u}px; font: 700 {(126 if side else 118) * u}px/{(130 if side else 120) * u}px Satoshi; letter-spacing: -.03em; color: #121821 }}
+p {{ position: absolute; font: 400 {54 * u}px/{72 * u}px Instrument; color: #38424f; text-wrap: balance;
+  {f"left: {1600 * u}px; top: {276 * u}px; width: {1000 * u}px" if side else f"left: {(wide - place) / 2}px; top: {452 * u}px; width: {1050 * u}px"} }}
+div {{ position: absolute; left: {(wide - place) / 2}px; top: {(530 if side else 720) * u}px; width: {place}px; height: {tall}px; overflow: hidden;
+  border-radius: {(48 if side else 76) * u}px; box-shadow: 0 0 0 {max(1, 2 * u)}px #bdcee2, 0 {24 * u}px {70 * u}px #12182124 }}
+img {{ display: block; width: 100%; margin-top: {-skip * place / pixels}px }}
+</style><h1>{title}</h1><p>{line}</p><div><img src="{capture.as_uri()}"></div>"""
+        with tempfile.TemporaryDirectory() as folder:
+            html, png = pathlib.Path(folder, "panel.html"), pathlib.Path(folder, "panel.png")
+            html.write_text(page)
+            subprocess.run([CHROME, "--headless=new", "--hide-scrollbars", "--force-device-scale-factor=1", "--allow-file-access-from-files",
+                            f"--user-data-dir={folder}/chrome", f"--window-size={wide},{tall}", "--virtual-time-budget=3000", f"--screenshot={png}", html.as_uri()],
+                           check=True, capture_output=True)
+            subprocess.run(["sips", "-s", "format", "jpeg", "-s", "formatOptions", "90", png, "--out", out / f"{name}.jpg"], check=True, capture_output=True)
+        print(out / f"{name}.jpg")

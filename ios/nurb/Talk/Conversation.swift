@@ -27,6 +27,8 @@ final class Conversation {
     init(chat: String) { self.chat = chat }
 
     var busy: Bool { now?.busy ?? false }
+    /// The last thing anybody said, which something done by hand on the computer is not.
+    var lastSaid: ChatRow? { rows.last { $0.text != nil && !$0.did } }
     /// Sizes still to come from the person.
     var missing: Int { asks.count(where: \.open) }
 
