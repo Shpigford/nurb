@@ -1041,7 +1041,8 @@ def _part_entry(conn, project_id, part, grouping=({}, {})):
         # The named sets of slider values saved on the part, for the picker.
         "variants": variants.of(part["card_md"], params),
         "build": build,
-        "next_steps": next_steps.offered(part, revision, build, uses, fit_tests.is_coupon(part)),
+        "next_steps": next_steps.offered(part, revision, build, uses, fit_tests.is_coupon(part),
+                                         any(p.get("kind") == "color" for p in params)),
         # What the plate and the overview add up: the part as it prints, at its defaults.
         "default_slice": json.loads(priced) if (priced := db.default_slice(conn, part["current_revision_id"])) else None,
         "fixed_copy": part["source"] == share.fixed_source(part["name"]),

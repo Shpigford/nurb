@@ -61,7 +61,7 @@ function install(routes: Record<string, (body: Record<string, unknown> | null) =
 
 beforeEach(() => {
   calls = []
-  vi.stubGlobal("localStorage", { getItem: (key: string) => (key === "nurb.sizes-open" ? "true" : null), setItem: () => {} })
+  vi.stubGlobal("localStorage", { getItem: (key: string) => (["nurb.part-settings-open", "nurb.sizes-open"].includes(key) ? "true" : null), setItem: () => {} })
   heard.length = 0
   state = withPart({})
   installSocket()
@@ -1033,7 +1033,7 @@ it("shows size tags only while the sizes are open, and never from a click on the
   const tags = () => screen.queryAllByLabelText(/ in mm$/).map((tag) => tag.getAttribute("aria-label"))
   fireEvent.click(viewer)
   expect(tags()).toEqual([])
-  await userEvent.click(screen.getByRole("button", { name: "2 sizes" }))
+  await userEvent.click(screen.getByRole("button", { name: "Part settings" }))
   expect(tags()).toEqual(["width in mm"])
   // A click on the hole leads to its number box, and leaves the tags as they were.
   fireEvent.click(viewer)
@@ -1043,7 +1043,7 @@ it("shows size tags only while the sizes are open, and never from a click on the
   await userEvent.click(screen.getByRole("menuitemcheckbox", { name: "Size handles" }))
   expect(tags()).toEqual([])
   await userEvent.click(screen.getByRole("menuitemcheckbox", { name: "Size handles" }))
-  await userEvent.click(screen.getByRole("button", { name: "2 sizes" }))
+  await userEvent.click(screen.getByRole("button", { name: "Part settings" }))
   expect(tags()).toEqual([])
 })
 

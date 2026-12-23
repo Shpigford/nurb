@@ -16,7 +16,7 @@ export interface VariantPickerProps {
 }
 
 // Named sets of slider values on one part: a 0.4 and a 0.6 nozzle version, three
-// sizes of a stand. Most parts never get one, so the picker lives in the rail's title
+// sizes of a stand. Most parts never get one, so the picker leads the settings
 // and only once one is saved; saving lives in the changes bar, the only time there is
 // something to save.
 export default function VariantPicker({ variants, current, dirty, onPick, onDelete }: VariantPickerProps) {
@@ -138,7 +138,7 @@ export function VariantNamer({ variants, onSave, onDone }: VariantNamerProps) {
           {error ??
             (replacing
               ? `${trimmed} gets these values in place of the ones it has.`
-              : "Pick it at the top of this panel later. The part's defaults stay as they are.")}
+              : "Pick it at the top of Part settings later. The part's defaults stay as they are.")}
         </p>
         <button type="button" onClick={onDone} className="text-label shrink-0 text-ink-soft hover:text-ink">
           Cancel

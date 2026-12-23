@@ -585,7 +585,8 @@ function Chat({
   const offering =
     !library && !busy && !restoring && !elsewhere && !trouble && !current && !items.some((item) => item.kind === "agent") && queued.length === 0 &&
     empty && spots.length === 0 && attachments.length === 0 &&
-    lastSaid?.role === "assistant" && !stepsGone.has(lastSaid.id) && !messages.some((m) => m.payload?.type === "ask" && m.payload.ask.state === "open");
+    // A part that was imported or started from a finished one has no reply yet, and the same steps.
+    (lastSaid ? lastSaid.role === "assistant" && !stepsGone.has(lastSaid.id) : !newPart) && !messages.some((m) => m.payload?.type === "ask" && m.payload.ask.state === "open");
   const stepIds = offering ? steps.map((step) => step.id).join() : "";
   const dropSteps = () => {
     if (lastSaid?.role !== "assistant" || stepsGone.has(lastSaid.id)) return;
@@ -1496,7 +1497,7 @@ function Chat({
               : `You're chatting with ${subject}. Describe it or ask for changes, and ${named} will model it in the viewer.`}
           </p>
         )}
-        {/* A blank box is the hardest start: an idea fills the composer, and the person adds their sizes before sending. */}
+        {/* A blank box is the hardest start: an idea fills the composer, and the person adds their sizes before sending. A part that is built has next steps instead. */}
         {!said && !busy && !restoring && !signedOut && pieces.length > 0 && (
           <TestedPieces
             pieces={pieces}
@@ -1505,7 +1506,7 @@ function Chat({
             onClose={() => setPiecesClosed(true)}
           />
         )}
-        {!said && !busy && !restoring && !wholeProject && !signedOut && pieces.length === 0 && (
+        {!said && !busy && !restoring && !wholeProject && !signedOut && pieces.length === 0 && (library || steps.length === 0) && (
           <div className="flex flex-col items-start gap-2">
             <p className="text-caption text-faint">Try one</p>
             {(library ? LIBRARY_STARTERS : STARTERS).map((line) => (

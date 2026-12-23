@@ -1,6 +1,7 @@
 // Pure logic for the parameter panel: slider ranges inferred from defaults and
 // the dirty-value diff. Free of React and the DOM so a plain runner can drive it.
 
+import { words } from "../format"
 import type { Variant, Param, Params } from "../types"
 
 // No part annotates a range, so one is guessed the way the OSS viewer does:
@@ -124,7 +125,7 @@ export function paramLayout(rows: Param[]): { lead: Param[]; folds: Fold[] } {
 }
 
 // A whole number named like one of these is a dimension somebody wrote without its decimal.
-const DIMENSION = /(^|_)(width|height|depth|length|wall|floor|thick|thickness|diameter|radius|gap|clearance|size|hole|bore|pitch|spacing|offset|reach|angle)$/
+const DIMENSION = /(^|_)(width|height|depth|length|wall|floor|thick|thickness|diameter|radius|gap|clearance|size|hole|bore|pitch|spacing|offset|reach|angle|mm|deg|degrees)$/
 
 /** A whole number that counts something. */
 export const isCount = (p: Pick<Param, "name" | "kind">) => p.kind === "int" && !DIMENSION.test(p.name)
@@ -166,12 +167,61 @@ export function choiceRows(choices: Param[]): (Param | [Param, Param])[] {
   return rows
 }
 
+/** Settings the part numbers, such as tag_01 to tag_05, as one row with a small box for each. */
+export interface Numbered {
+  /** What they share: "Tag". */
+  label: string
+  /** Each with its number, written as the part writes it: "01". */
+  items: { number: string; param: Param }[]
+}
+
+const NUMBERED_KINDS = new Set(["str", "bool", "int", "float"])
+
+/**
+ * Puts a numbered run in one row, where its first setting stood. Only when it is plain: the
+ * same name but for one number at the end, the same kind of setting, and numbers that count
+ * up from 0 or 1 with none missing. So `m3` and `m4` stay apart, and so does a lone `tag_01`.
+ */
+export function numberedRows<T extends Param | [Param, Param]>(rows: T[]): (T | Numbered)[] {
+  const runs = new Map<string, Numbered>()
+  const runOf = new Map<T, Numbered>()
+  for (const row of rows) {
+    if (Array.isArray(row) || !NUMBERED_KINDS.has(row.kind)) continue
+    const [, stem, number] = /^(\D*[^\d_])_?(\d+)$/.exec(bareName(row)) ?? []
+    if (!stem) continue
+    const key = [stem, row.kind, isCount(row), unitOf(row)].join()
+    const run = runs.get(key) ?? { label: words(stem), items: [] }
+    runs.set(key, run)
+    run.items.push({ number, param: row })
+    runOf.set(row, run)
+  }
+  for (const run of runs.values()) run.items.sort((a, b) => Number(a.number) - Number(b.number))
+  const plain = ({ items }: Numbered) => {
+    const first = Number(items[0].number)
+    return items.length > 1 && first <= 1 && items.every((item, i) => Number(item.number) === first + i)
+  }
+  const placed = new Set<Numbered>()
+  return rows.flatMap((row): (T | Numbered)[] => {
+    const run = runOf.get(row)
+    if (!run || !plain(run)) return [row]
+    if (placed.has(run)) return []
+    placed.add(run)
+    return [run]
+  })
+}
+
 const ANGLE = /(^|_)(angle|deg|degrees|turn|tilt|twist|lean|rotation)(_|$)/
 const PLAIN = /(^|_)(ratio|factor|scale|percent|fraction|density|roughness|taper|curl)(_|$)/
 const LENGTH = /(^|_)(width|height|depth|length|wall|thick|thickness|diameter|radius|gap|clearance|spacing|offset)$/
 
 /** Every number in a part is in mm unless its name says otherwise. */
 export function unitOf(param: Param): string {
-  if (LENGTH.test(param.name)) return "mm"
+  if (LENGTH.test(param.name) || param.name.endsWith("_mm")) return "mm"
   return ANGLE.test(param.name) ? "°" : PLAIN.test(param.name) ? "" : "mm"
 }
+
+const bareName = (param: Pick<Param, "name" | "kind">) =>
+  param.kind === "int" || param.kind === "float" ? param.name.replace(/_(mm|deg|degrees)$/, "") : param.name
+
+/** A setting's name as a person reads it. The unit is left to the box beside it: shelf_01_mm is "Shelf 01". */
+export const paramWords = (param: Pick<Param, "name" | "kind">) => words(bareName(param))

@@ -164,6 +164,7 @@ describe("history", { timeout: 15000 }, () => {
     expect(within(banner()).queryByRole("button", { name: /Compare/ })).toBeNull()
     // The values it was built at, and nothing to drag, label or download.
     expect(screen.queryByLabelText("Wall")).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole("button", { name: "Part settings" }))
     expect(screen.getByText("1.5")).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Label" })).not.toBeInTheDocument()
 

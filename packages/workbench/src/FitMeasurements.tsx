@@ -42,9 +42,10 @@ export function FitMeasurements({ project, part, onError }: {
   const fits = project.measurements.filter((m) => m.fit_family && m.unit === "mm" && part.measures?.includes(m.name))
   if (!fits.length) return null
   return (
-    <RailDisclosure label="Measurements" open={open} onToggle={() => setOpen(!open)}>
+    <RailDisclosure label="Fit gaps" open={open} onToggle={() => setOpen(!open)}>
+      <p className="border-b border-line-soft px-3.5 py-2 text-xs leading-4 text-ink-soft">The room left between things that fit together. A change here goes to every part that uses the same gap.</p>
       {fits.map((m) => (
-        <div key={m.name} className="flex flex-col gap-1 border-b border-line-soft px-4 py-2 last:border-0">
+        <div key={m.name} className="flex flex-col gap-1 border-b border-line-soft px-3.5 py-2 last:border-0">
           <div className="flex items-center justify-between gap-2">
             <span className="min-w-0 text-[13px] leading-4 text-ink [overflow-wrap:anywhere]">
               {words(m.name)}
