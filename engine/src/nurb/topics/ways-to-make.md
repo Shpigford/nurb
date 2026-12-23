@@ -18,9 +18,9 @@ def stool(plywood=18.0):
     return [top, *legs, *screws, *(at * use("foot") for at in corners)]
 ```
 
-- `"sheet"`: flat and one thickness, cut from sheet. The thickness is the solid's own, so model the real one: 3/4 in plywood often measures under 18 mm. Make it a parameter, start from the thickness on the list, or ask them to measure theirs and keep it with `save_tools`.
+- `"sheet"`: flat and one thickness, cut from sheet with their tools or at the lumber yard. The thickness is the solid's own, so model the real one: 3/4 in plywood often measures under 18 mm. Make it a parameter, start from the thickness on the list, or ask them to measure theirs and keep it with `save_tools`.
 - `"bought"`: a finished thing from a shop. The name is what to ask for there. Screws, bolts, casters, hinges.
-- `"ordered"`: cut by a service, like a steel plate. The last resort, only when nothing they have can do it. Say why, and give the best way to do it at home.
+- `"ordered"`: cut by a service, like a steel plate their tools can't cut. The last resort, only when nothing they have can do it. Say why, and give the best way to do it at home.
 
 Put panels, screws and casters in the assembly itself, each its own solid with its own mark. Give each printed piece a part file and place it with `use()`. `made()` goes last on a piece, after its holes, edges and color: a cut after it is refused. Pieces with one name are one row with a count, so give the same name only to the same piece.
 

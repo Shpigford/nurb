@@ -1851,17 +1851,22 @@
  {
   "name": "ask_tools",
   "title": "Ask what the person can use",
-  "description": "Read the tools and sheet materials the person has besides a printer, such as a saw, a drill or plywood. Call it only when a job is better with more than a printer, before you plan. The first time, it interrupts them with a card, so if they already said what they have, or that they only have a printer, call save_tools instead.",
+  "description": "Read the tools and sheet materials the person has besides a printer, such as a saw, a drill or plywood. Call it only when a job is better with more than a printer, before you plan. The first time, it puts a card on their screen instead.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
    "required": [
-    "project_id"
+    "project_id",
+    "they_said"
    ],
    "properties": {
     "project_id": {
      "type": "string",
      "description": "From list_projects or create_project."
+    },
+    "they_said": {
+     "type": "string",
+     "description": "Their own words in this chat about the tools they have, like \"I only have a printer\". Empty when they said nothing about it."
     }
    }
   },

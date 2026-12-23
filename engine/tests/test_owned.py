@@ -66,8 +66,8 @@ def test_a_size_nurb_cannot_read_is_refused(text):
 
 
 def test_the_card_shows_once_and_the_next_project_gets_the_answer(conn, project):
-    assert call(conn, "ask_tools", project_id=project)["asked"]
-    assert call(conn, "ask_tools", project_id=project)["asked"], "still waiting for the same card"
+    assert call(conn, "ask_tools", project_id=project, they_said="")["asked"]
+    assert call(conn, "ask_tools", project_id=project, they_said="")["asked"], "still waiting for the same card"
     [(card, state)] = cards(conn, project)
     assert state == "open"
     said = mcp_server.answer_tools(conn, project, card, "a1", ["Drill"], "router, my printer and band saw")
@@ -76,28 +76,36 @@ def test_the_card_shows_once_and_the_next_project_gets_the_answer(conn, project)
     with pytest.raises(LookupError):
         mcp_server.answer_tools(conn, project, card, "a2", ["Jigsaw"])
     later = db.create_project(conn, "Shelf")
-    assert [row["name"] for row in call(conn, "ask_tools", project_id=later)["tools"]] == ["Drill", "Router", "Band saw"]
+    assert [row["name"] for row in call(conn, "ask_tools", project_id=later, they_said="")["tools"]] == ["Drill", "Router", "Band saw"]
     assert not cards(conn, later)
 
 
 @pytest.mark.parametrize("skip, says", [(True, "I skipped the question about my tools."), (False, "I only have a 3D printer.")])
 def test_nobody_is_asked_twice_whatever_they_said(conn, project, skip, says):
-    call(conn, "ask_tools", project_id=project)
+    call(conn, "ask_tools", project_id=project, they_said="")
     [(card, _)] = cards(conn, project)
     assert mcp_server.answer_tools(conn, project, card, "a1", skip=skip)["say"] == says
-    again = call(conn, "ask_tools", project_id=db.create_project(conn, "Shelf"))
+    again = call(conn, "ask_tools", project_id=db.create_project(conn, "Shelf"), they_said="")
     assert again["tools"] == [] and "Do not ask again" in again["note"]
 
 
+def test_somebody_who_already_said_it_gets_no_card(conn, project):
+    result = mcp_server.dispatch(conn, "ask_tools", {"project_id": project, "they_said": "I only have a printer"}, "")
+    assert result.is_error and "save_tools" in result.content[0].text
+    assert not cards(conn, project) and not owned.read()["asked"]
+    call(conn, "save_tools", project_id=project, tools=[{"name": "Drill"}])
+    assert call(conn, "ask_tools", project_id=project, they_said="I have a drill")["tools"] == [{"name": "Drill"}]
+
+
 def test_words_in_the_chat_answer_the_card_too(conn, project):
-    call(conn, "ask_tools", project_id=project)
+    call(conn, "ask_tools", project_id=project, they_said="")
     call(conn, "save_tools", project_id=project)
     assert [state for _, state in cards(conn, project)] == ["dropped"]
     assert owned.read()["asked"] and not owned.read()["tools"]
 
 
 def test_the_card_goes_when_the_person_said_something_and_the_part_was_written(conn, project):
-    call(conn, "ask_tools", project_id=project)
+    call(conn, "ask_tools", project_id=project, they_said="")
     call(conn, "write_part_source", project_id=project, part_name="clip", source=CLIP)
     assert [state for _, state in cards(conn, project)] == ["open"]
     db.add_message(conn, project, "user", "Just print it", None)
@@ -126,7 +134,7 @@ def test_a_damaged_list_is_not_written_over_and_asks_nobody(conn, project, text)
     file = owned._file()
     file.parent.mkdir(parents=True, exist_ok=True)
     file.write_text(text)
-    assert call(conn, "ask_tools", project_id=project)["tools"] == [] and not cards(conn, project)
+    assert call(conn, "ask_tools", project_id=project, they_said="")["tools"] == [] and not cards(conn, project)
     assert mcp_server.dispatch(conn, "save_tools", {"project_id": project, "tools": [{"name": "Drill"}]}, "").is_error
     assert file.read_text() == text
 
@@ -146,7 +154,7 @@ def test_settings_changes_one_row(conn, project):
         assert send(kind="nails", row={"name": "x"}).status_code == 400
         assert not owned.read()["asked"], "looking at Settings is not an answer"
 
-        call(conn, "ask_tools", project_id=project)
+        call(conn, "ask_tools", project_id=project, they_said="")
         [row] = page.get(f"/api/projects/{project}").json()["messages"]
         assert row["payload"]["state"] == "open" and row["payload"]["offered"][0] == "Drill"
         url = f"/api/projects/{project}/asks/{row['id']}"

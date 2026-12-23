@@ -2168,7 +2168,8 @@ TOOLS_NOTE = (
 )
 ONLY_PRINTER_NOTE = (
     "nurb asked once, and they named nothing besides the printer. Do not ask again. Design it for the printer, "
-    "with parts from a shop where it needs them, and say in one plain line what that way cannot do. "
+    "with parts from a shop where it needs them, say in one plain line what that way cannot do, and name any tool "
+    "it still takes, even a screwdriver. "
     "If they mention a tool, keep it with save_tools."
 )
 ASKED_TOOLS_NOTE = (
@@ -2211,6 +2212,12 @@ def ask_tools(conn, args, base_url):
         return _ok({"asked": True, "note": ASKED_TOOLS_NOTE})
     if have["asked"]:
         return _ok({**owned.for_agent(have), "note": ONLY_PRINTER_NOTE})
+    if args["they_said"].strip():
+        # Nobody should have to answer a card with what they just wrote.
+        raise Refused(
+            "They already told you, so there is no card. Keep it with save_tools, with no tools when they only have a "
+            "printer, and go on. If those words are not about the tools they have, call this again with they_said empty."
+        )
     try:
         owned.mark_asked()
     except (ValueError, OSError) as exc:
