@@ -12,7 +12,6 @@ import {
   HeaderStack,
   Icon,
   Lockup,
-  Menu,
   ParamRail,
   paramWords,
   splitParams,
@@ -107,10 +106,10 @@ import { LabelEditor, LabelTag } from "./Labels"
 import { SizeTag } from "./SizeTag"
 import { sizeHandles } from "./sizeHandles"
 import { changedParams, shows, sizeChange } from "./sizeChange"
-import AssemblyStrip, { assemblyOf, partTree } from "./AssemblyStrip"
+import { aloneIn, besideProject } from "./partTree"
 import FolderOverview from "./FolderOverview"
 import NameField from "./NameField"
-import ProjectNav, { type FolderView } from "./ProjectNav"
+import ProjectStrip, { type FolderView, type StripActions } from "./ProjectStrip"
 import PlateView, { type PlateCount } from "./PlateView"
 import AssemblyHint, { redrawnSiblings } from "./AssemblyHint"
 import Slice from "./Slice"
@@ -264,6 +263,7 @@ export default function PartView({
   turnEnded,
   newPart = false,
   onSelectPart,
+  overviewKey,
   onPartRenamed,
   onOpenProject,
   onNewPart,
@@ -303,14 +303,16 @@ export default function PartView({
   turnEnded?: "finished" | "stopped" | "failed" | null
   /** A new part was asked for in this project, and its first message has not been sent. */
   newPart?: boolean
-  /** The header's part switcher changes parts, and whoever owns the selection is told.
+  /** The strip changes parts, and whoever owns the selection is told.
    * Null is a folder's own view, with no one part chosen. */
   onSelectPart?: (name: string | null) => void
-  /** A rename from the header. The host moves its selection (and any conversation) along. */
+  /** Changes each time the host asks for a folder's overview, which also leaves the print plate. */
+  overviewKey?: number
+  /** A rename from the page. The host moves its selection (and any conversation) along. */
   onPartRenamed?: (was: string, name: string) => void
-  /** Opens the project panel; the switcher offers it when the host can show one. */
+  /** Opens the project panel, from the overview. Left out when the host has none. */
   onOpenProject?: () => void
-  /** Starts another part in this part's folder. The switcher offers it when the host can. */
+  /** Starts another part in this part's folder. All parts and the overview offer it when the host can. */
   onNewPart?: () => void
   onMovePart?: (part: Part) => void
   libraryOpen?: boolean
@@ -425,7 +427,7 @@ export default function PartView({
 
   const parts = project?.parts ?? []
   const activeParts = useMemo(() => parts.filter((p) => !p.archived), [parts])
-  // A part the agent adds lands in the project menu, so the menu says so until it is opened.
+  // A part the agent adds lands in the strip's All parts, so that says so until it is opened.
   const [seenParts, setSeenParts] = useState<{ id: string; ids: Set<string> } | null>(null)
   useEffect(() => {
     if (project && seenParts?.id !== project.id) {
@@ -467,16 +469,14 @@ export default function PartView({
   useEffect(() => {
     if (partName || libraryOpen || newPart) setPlateOpen(false)
   }, [partName, libraryOpen, newPart])
-  useEffect(() => setPlateOpen(false), [projectId])
+  useEffect(() => setPlateOpen(false), [projectId, overviewKey])
   const drafting = inFolder && !part && newPart
   const folderBoard = inFolder && !part && !opening && !drafting
-  const folderView: FolderView = part
-    ? { kind: "part", name: part.name }
-    : drafting
-    ? { kind: "new" }
-    : plateOpen
-    ? { kind: "plate" }
-    : { kind: "overview" }
+  const openName = part?.name
+  const folderView = useMemo<FolderView>(
+    () => (openName ? { kind: "part", name: openName } : { kind: drafting ? "new" : plateOpen ? "plate" : "overview" }),
+    [openName, drafting, plateOpen]
+  )
   const showFolderView = (view: FolderView) => {
     setPlateOpen(view.kind === "plate")
     onSelectPart?.(view.kind === "part" ? view.name : null)
@@ -489,15 +489,16 @@ export default function PartView({
   useEffect(() => setPlateLaid(null), [projectId, buildKey])
   // The slicer packs the set itself, so the rows' count is the most it takes.
   const mostPlates = plateLaid ? Math.max(plateLaid.plates, plateLaid.needed) : 0
-  const plateNote = !plateLaid
+  const plateText = !plateLaid
     ? null
     : plateLaid.arranges && plateLaid.plates > 0
-      ? { text: `up to ${mostPlates} ${mostPlates === 1 ? "plate" : "plates"}`, warn: false }
+      ? `up to ${mostPlates} ${mostPlates === 1 ? "plate" : "plates"}`
       : plateLaid.hanging > 0
-      ? { text: "Does not fit", warn: true }
+      ? "Does not fit"
       : plateLaid.plates === 0
-        ? { text: "Nothing on it", warn: false }
-        : { text: `${plateLaid.plates} ${plateLaid.plates === 1 ? "plate" : "plates"}`, warn: false }
+        ? "Nothing on it"
+        : `${plateLaid.plates} ${plateLaid.plates === 1 ? "plate" : "plates"}`
+  const plateNote = useMemo(() => (plateText ? { text: plateText, warn: plateText === "Does not fit" } : null), [plateText])
   const build = part?.build ?? null
   const hardware = build?.stats?.hardware ?? []
   const snaps = build?.stats?.snaps ?? []
@@ -1499,6 +1500,28 @@ export default function PartView({
     [show, anchors]
   )
 
+  // The strip needs somewhere to go: a part that is alone in its project has no use for it.
+  // The plate is the project's and not a part's, so it always says where the person is.
+  const stripShown = inFolder && !!onSelectPart && (part ? !aloneIn(parts, part.name) : plateOpen || (drafting && activeParts.length > 0))
+  const stripActions = useRef<StripActions>(null!)
+  stripActions.current = {
+    view: showFolderView,
+    rename: (of, name) => void renamePart(of.id, name).then((renamed) => onPartRenamed?.(renamed.was, renamed.name)).catch(stageFail),
+    archive: (of, next) =>
+      void archivePart(of.id, next)
+        .then(() => {
+          if (next) showFolderView({ kind: "overview" })
+        })
+        .catch(stageFail),
+    remove: (of) => void deletePart(of.id).then(() => showFolderView({ kind: "overview" })).catch(stageFail),
+    move: onMovePart,
+    newPart: onNewPart,
+    seen: () => project && setSeenParts({ id: project.id, ids: new Set(parts.map((p) => p.id)) }),
+  }
+  const strip = stripShown && project ? (
+    <ProjectStrip key={project.id} project={project.name} parts={parts} view={folderView} plate={plateNote} added={partAdded} actions={stripActions} />
+  ) : null
+
   const headerEl = (
     <FloatingHeader
       dragRegion={dragRegion}
@@ -1515,50 +1538,34 @@ export default function PartView({
         <>
           {/* The desktop's tabs come first and name what is open. */}
           {header?.nav}
-          {/* Inside a project the breadcrumb is how to move about it. */}
-          {inFolder && project && onSelectPart && (part || folderBoard || drafting) ? (
+          {/* Without tabs, the page names the project here, and the name goes to its overview. */}
+          {header?.nav ? null : inFolder && project && onSelectPart ? (
             <>
-              <ProjectNav
-                project={project.name}
-                parts={parts}
-                view={folderView}
-                onView={showFolderView}
-                onRename={
-                  part
-                    ? (name) =>
-                        renamePart(part.id, name)
-                          .then((renamed) => onPartRenamed?.(renamed.was, renamed.name))
-                          .catch(stageFail)
-                    : undefined
+              <HeaderStack
+                className="max-sm:px-2!"
+                label="Project"
+                value={
+                  <button
+                    type="button"
+                    title={folderView.kind === "overview" ? undefined : `Overview of ${project.name}`}
+                    aria-current={folderView.kind === "overview" ? "page" : undefined}
+                    onClick={() => showFolderView({ kind: "overview" })}
+                    className="chrome -mx-1 flex max-w-[220px] items-center gap-1.5 rounded-[2px] px-1 text-ink-soft transition-colors hover:bg-raised hover:text-ink focus-visible:outline-2 focus-visible:outline-accent max-sm:max-w-[22vw]"
+                  >
+                    <Icon name="folder" />
+                    <span className="truncate">{project.name}</span>
+                  </button>
                 }
-                onArchive={
-                  part
-                    ? (next) =>
-                        archivePart(part.id, next)
-                          .then(() => {
-                            if (next) showFolderView({ kind: "overview" })
-                          })
-                          .catch(stageFail)
-                    : undefined
-                }
-                onDelete={
-                  part
-                    ? () =>
-                        deletePart(part.id)
-                          .then(() => showFolderView({ kind: "overview" }))
-                          .catch(stageFail)
-                    : undefined
-                }
-                plate={plateNote}
-                onNewPart={onNewPart}
-                onSettings={onOpenProject}
-                added={partAdded}
-                onMenuOpen={() => setSeenParts({ id: project.id, ids: new Set(parts.map((p) => p.id)) })}
-                showProject={!header?.nav}
               />
+              {part && !stripShown && besideProject(part, project.name) ? (
+                <>
+                  <span aria-hidden="true" className="text-label text-faint max-sm:hidden">/</span>
+                  <HeaderStack className="max-sm:hidden!" label="Part" value={spokenName(part)} />
+                </>
+              ) : null}
               <HeaderDivider />
             </>
-          ) : header?.nav ? null : (
+          ) : (
             <>
               {/* The part is the unit, so it is what the header names. A part that has
                * no source yet wears its container's placeholder name until it has one. */}
@@ -1638,51 +1645,7 @@ export default function PartView({
               onView={history.open}
             />
           ) : null}
-          {/* One cell names the project and opens its parts, because a row of tabs
-           * runs off the header once a project holds a dozen. */}
-          {/* Inside a project its strip holds the parts, so the header keeps to the breadcrumb. */}
-          {project && !project.folder && parts.length > 1 ? (
-            <Menu
-              label={`Parts in ${project.name}`}
-              filter={parts.length > 8 ? "Find a part" : undefined}
-              menuClassName="w-[260px] max-h-[min(420px,70vh)]"
-              triggerClassName="h-[50px] rounded-none border-l border-line"
-              onOpenChange={(open) => {
-                if (open) setSeenParts({ id: project.id, ids: new Set(parts.map((p) => p.id)) })
-              }}
-              trigger={(open) => (
-                <span
-                  className={
-                    open
-                      ? "flex h-full items-center gap-2 bg-raised px-3.5 text-ink"
-                      : "flex h-full items-center gap-2 px-3.5 text-muted transition-colors hover:text-ink"
-                  }
-                >
-                  <Icon name="folder" />
-                  <span className="text-label max-sm:sr-only">In {project.name}</span>
-                  <span className="text-caption text-faint max-sm:hidden">
-                    · {parts.length} {parts.length === 1 ? "part" : "parts"}
-                  </span>
-                  {partAdded ? (
-                    <span className="size-1.5 rounded-full bg-accent" title="A part was added" aria-label="A part was added" />
-                  ) : null}
-                  <Icon name="chevron-down" />
-                </span>
-              )}
-              items={[
-                ...(onNewPart ? [{ label: `New part in ${project.name}`, onSelect: onNewPart }] : []),
-                ...partTree(parts).map(({ part: p, depth }, index) => ({
-                  separated: Boolean(onNewPart) && index === 0,
-                  label: spokenName(p),
-                  depth,
-                  checked: p.name === part?.name,
-                  onSelect: () => onSelectPart?.(p.name),
-                })),
-                ...(onOpenProject ? [{ label: "Project settings", separated: true, onSelect: onOpenProject }] : []),
-              ]}
-              footer={sharedLine(project.shared ?? [])}
-            />
-          ) : part && onAddToProject ? (
+          {part && onAddToProject ? (
             <button
               type="button"
               onClick={onAddToProject}
@@ -1728,7 +1691,7 @@ export default function PartView({
       ) : null}
 
       {part && viewing && history.comparing ? (
-        <RevisionCompare key={viewing.id} partId={part.id} view={viewing} current={part.revision ?? 0} history={history} camera={camera} />
+        <RevisionCompare key={viewing.id} partId={part.id} view={viewing} current={part.revision ?? 0} history={history} camera={camera} strip={strip} />
       ) : folderBoard && project ? (
         plateOpen ? (
           <PlateView
@@ -1742,6 +1705,7 @@ export default function PartView({
             slicer={slicer}
             onOpenInSlicer={onOpenInSlicer}
             onLayout={setPlateLaid}
+            strip={strip}
             fillable={activeParts.filter(canCopy)}
             onFill={(p) => {
               openPrint(p.id)
@@ -1769,6 +1733,8 @@ export default function PartView({
               onRenamed={onPartRenamed}
               saved={project.hardware ?? null}
               onManageHardware={onManageHardware}
+              onPlate={onSelectPart && (() => showFolderView({ kind: "plate" }))}
+              onSettings={onOpenProject}
             />
           </StageColumn>
         )
@@ -1809,7 +1775,7 @@ export default function PartView({
           fill={fillFor === part.id}
           notices={
             <>
-              {onSelectPart && !part.archived ? <AssemblyStrip group={assemblyOf(part, activeParts)} selected={part} onSelect={onSelectPart} /> : null}
+              {strip}
               <StageWorking who={designer} finished={turnEnded === "finished"} onStop={onStopDesigner} />
               {stageError ? <StageNotice>{stageError}</StageNotice> : null}
             </>
@@ -1908,7 +1874,7 @@ export default function PartView({
           />
           </div>
         ) : (
-          <div ref={emptyStage} className="flex min-h-0 flex-1 flex-col items-center justify-center-safe gap-4 overflow-y-auto">
+          <div ref={emptyStage} className={`flex min-h-0 flex-1 flex-col items-center justify-center-safe gap-4 overflow-y-auto ${strip ? "mt-[60px]" : ""}`}>
             <EmptyProject
               compact={offerStarters}
               title={
@@ -2059,13 +2025,7 @@ export default function PartView({
         <WorkingFrame on={!!designer && !!part && !viewing} />
         {/* Everything that says something at the top of the stage, one under the other, so none can cover another. */}
         <div className={`pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-col items-center gap-2 *:pointer-events-auto ${settingsShown || nothingToSet ? "" : settingsPending || currentPicked ? "pr-[260px]" : "pr-[148px]"}`}>
-          {onSelectPart && !part?.archived && !viewing ? (
-            <AssemblyStrip
-              group={assemblyOf(part, activeParts)}
-              selected={part}
-              onSelect={onSelectPart}
-            />
-          ) : null}
+          {strip}
           {part?.archived && !viewing ? (
             <div role="status" aria-label="Archived part" className="panel chrome flex max-w-full items-center gap-3 rounded-[8px] py-1.5 pr-1.5 pl-3.5">
               <span className="flex min-w-[140px] flex-col">
@@ -2467,15 +2427,6 @@ function PartName({ name, onRename }: { name: string; onRename: (name: string) =
 
 // "1 shared file · 29 parts use it": the line that says this project is a system, so
 // one change to it moves the set. Nothing when the project shares nothing.
-function sharedLine(shared: { name: string; used_by: string[] }[]): string | undefined {
-  if (shared.length === 0) return undefined
-  const users = new Set(shared.flatMap((file) => file.used_by)).size
-  const files = shared.length === 1 ? "1 shared file" : `${shared.length} shared files`
-  if (users === 0) return `${files} · no part uses ${shared.length === 1 ? "it" : "them"} yet`
-  const parts = users === 1 ? "1 part uses" : `${users} parts use`
-  return `${files} · ${parts} ${shared.length === 1 ? "it" : "them"}`
-}
-
 /** A shortcut as this computer writes it. */
 const keyHint = (keys: string) => (/Mac/i.test(navigator.platform) ? keys : keys.replace(/⌘/g, "Ctrl+"))
 

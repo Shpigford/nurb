@@ -7,7 +7,7 @@ import ApproveBuild from "./ApproveBuild"
 import AssembleHint from "./AssembleHint"
 import DeletePartDialog from "./DeletePartDialog"
 import { archivePart, deletePart, renamePart, type Part } from "./api"
-import { partTree } from "./AssemblyStrip"
+import { partTree } from "./partTree"
 import { partCard, priced, printTime, spokenName } from "./cards"
 import { verdictOf } from "./verdict"
 
@@ -55,6 +55,8 @@ export default function FolderOverview({
   onRenamed,
   saved,
   onManageHardware,
+  onPlate,
+  onSettings,
 }: {
   folder: string
   exportProps?: ExportActions
@@ -72,6 +74,10 @@ export default function FolderOverview({
   /** The hardware saved in Settings, so the list marks what the person has none of. */
   saved?: HardwareItem[] | null
   onManageHardware?: () => void
+  /** Opens the project's print plate. */
+  onPlate?: () => void
+  /** Opens the project's settings. Left out where the page has none. */
+  onSettings?: () => void
 }) {
   const [settings, setSettings] = useState(false)
   const [exporting, setExporting] = useState(false)
@@ -180,6 +186,8 @@ export default function FolderOverview({
             <Button size="md" onClick={() => setSettings(true)}>Shared settings</Button>
             {settings && <SettingsDialog projectId={projectId} close={() => setSettings(false)} />}
           </>}
+          {onSettings ? <Button size="md" onClick={onSettings}>Project settings</Button> : null}
+          {onPlate && active.length > 0 ? <Button size="md" icon="box" onClick={onPlate}>Print plate</Button> : null}
           {exportProps && projectId && !needsApproval && active.some(p => p.revision_id) ? (
             <>
               <Button size="md" icon="download" onClick={() => setExporting(true)}>Export</Button>

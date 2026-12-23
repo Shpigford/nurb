@@ -57,6 +57,7 @@ export default function Menu({
   menuClassName,
   trigger,
   footer,
+  pinned,
   disabled,
   triggerClassName,
   onOpenChange,
@@ -75,6 +76,8 @@ export default function Menu({
   trigger?: (open: boolean) => ReactNode
   /** A well under the items (the note about what a choice costs). */
   footer?: ReactNode
+  /** Rows that stay at the bottom while the items scroll, whatever is typed in the find field. */
+  pinned?: MenuItem[]
   disabled?: boolean
   /** Fires on every open and close, for an owner that commits a choice when the menu goes away. */
   onOpenChange?: (open: boolean) => void
@@ -101,6 +104,13 @@ export default function Menu({
     : items
 
   useBeside(menuRef, triggerRef, open, { align, above, gap })
+  // A list long enough to scroll opens at the choice it is on.
+  useLayoutEffect(() => {
+    const menu = menuRef.current
+    const row = open && filter ? menu?.querySelector<HTMLElement>("[aria-checked=true]") : null
+    // Only when that one is out of sight, or the first rows would be passed over for nothing.
+    if (menu && row && row.offsetTop + 3 * row.offsetHeight > menu.clientHeight) menu.scrollTop = row.offsetTop - (menu.clientHeight - row.offsetHeight) / 2
+  }, [open])
 
   useEffect(() => {
     if (!open) return
@@ -167,8 +177,13 @@ export default function Menu({
               id={id}
               ref={menuRef}
               onKeyDown={(e) => {
-                if (e.key !== "Tab") return
                 const stops = tabStops(menuRef.current)
+                if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                  e.preventDefault()
+                  const at = stops.indexOf(document.activeElement as HTMLElement)
+                  return stops[(at + (e.key === "ArrowDown" ? 1 : -1) + stops.length) % stops.length]?.focus()
+                }
+                if (e.key !== "Tab") return
                 if (document.activeElement !== (e.shiftKey ? stops[0] : stops[stops.length - 1])) return
                 // Back to the trigger, or from there on to what follows it.
                 triggerRef.current?.focus({ preventScroll: true })
@@ -178,7 +193,7 @@ export default function Menu({
               className={clsx(
                 "fixed z-30 min-w-[168px] overflow-x-hidden overflow-y-auto rounded-[6px] border border-panel-edge bg-ground shadow-[var(--shadow-panel)]",
                 // A sticky find field sits flush with the top, so nothing scrolls past above it.
-                filter ? (footer ? null : "pb-1") : footer ? "pt-1" : "py-1",
+                filter ? (footer || pinned ? null : "pb-1") : footer || pinned ? "pt-1" : "py-1",
                 menuClassName,
               )}
             >
@@ -214,6 +229,17 @@ export default function Menu({
                   if (!item.keepOpen) setOpen(false)
                 }}
               />
+              {pinned ? (
+                <div className="sticky bottom-0 mt-1 border-t border-line-soft bg-ground py-1">
+                  <MenuRows
+                    items={pinned}
+                    onPick={(item) => {
+                      item.onSelect()
+                      setOpen(false)
+                    }}
+                  />
+                </div>
+              ) : null}
               {footer ? (
                 <div className="sticky bottom-0 mt-1 border-t border-line-soft bg-raised px-3 py-2 text-caption text-muted">
                   {footer}

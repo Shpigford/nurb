@@ -25,7 +25,8 @@ export default function FloatingHeader({ start, cells, end, children, dragRegion
       {children}
       {end ? (
         <>
-          <div className="flex-1" />
+          {/* However many tabs are open, some of the bar is left to hold the window by. */}
+          <div className={dragRegion ? "min-w-12 flex-1" : "flex-1"} />
           {end}
         </>
       ) : null}

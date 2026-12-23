@@ -152,7 +152,7 @@ export default function AssembleView({ ref, part, named, values, building, progr
         <div className="min-h-0 overflow-y-auto">
           {pieces.length ? (
             <div className="border-line-soft pt-3.5 pb-2.5 not-first:border-t">
-              <h2 className={heading}>Pieces</h2>
+              <h2 className={heading}>Pieces of {named(part.name)}</h2>
               <Rows items={pieces} using={using} />
             </div>
           ) : null}
