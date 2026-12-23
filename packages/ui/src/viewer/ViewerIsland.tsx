@@ -16,9 +16,8 @@ import {
   Sphere,
   Vector2,
   Vector3,
-  WebGLRenderer,
 } from "three"
-import type { BufferGeometry, Material, Object3D } from "three"
+import type { BufferGeometry, Material, Object3D, WebGLRenderer } from "three"
 import { dragVector, handlePath, pose, type MotionTrack, type Playback } from "./assemblyMotion"
 import MotionHandle, { type HandleEls } from "./MotionHandle"
 import { handSpot, type HandSpot } from "./handEdit"
@@ -70,6 +69,7 @@ import {
 } from "./scene"
 import { PieceOutline } from "./outline"
 import { Studio } from "./light"
+import { leaveRenderer, takeRenderer } from "./renderer"
 import { SectionCut, type Section } from "./section"
 import CutHandle from "./CutHandle"
 import { cameraOf, viewOf, type NamedView } from "./views"
@@ -1450,20 +1450,8 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
     holderRef.current = h
     ;(container as HTMLDivElement & { __nurbViewer?: Holder }).__nurbViewer = h
 
-    // A fresh canvas per mount, listened on before three's own handler is added, so this
-    // listener runs first. WebKit can deliver a restore after the context was lost again,
-    // and three's handler then reads a null precision and throws (NURB-DESKTOP-9). Skip
-    // that restore; the next one rebuilds. A real restore needs a frame, because nothing
-    // else redraws an idle viewer.
-    const glCanvas = document.createElement("canvas")
-    glCanvas.addEventListener("webglcontextrestored", (event) => {
-      if (h.renderer?.getContext().isContextLost()) event.stopImmediatePropagation()
-      else h.render()
-    })
     try {
-      // stencil: the section cap is a stencil pass and the buffer is off by default since
-      // r163. Without it the cap silently never draws.
-      h.renderer = new WebGLRenderer({ canvas: glCanvas, antialias: true, stencil: true })
+      h.renderer = takeRenderer()
     } catch {
       // No GPU is not a crash: everything but the picture still works.
       container.setAttribute("data-nogl", "")
@@ -1471,22 +1459,22 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
 
     const canvas = h.renderer?.domElement ?? null
     let unbindTouch: (() => void) | undefined
+    // The room is a picture the graphics chip drew once, so a restored chip has to draw it again.
+    // A real restore needs a frame too, because nothing else redraws an idle viewer. This runs
+    // after three's own handler, which takeRenderer's can call off.
+    const onRestored = () => {
+      studio.furnish(h.renderer!)
+      h.render()
+    }
     if (h.renderer && canvas) {
       h.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
       h.renderer.localClippingEnabled = true // per material, never renderer.clippingPlanes
       // Sized by CSS, never inline: setSize(w, h, false) must stay the only thing that
-      // touches the drawing buffer. Each mount gets its own canvas because the
-      // cleanup below loses its context, and a lost context cannot be reacquired on the
-      // same element, which is what StrictMode's second mount would ask for.
+      // touches the drawing buffer.
       canvas.className = "block h-full w-full"
       const { renderer } = h
       studio.furnish(renderer)
-      // The room is a picture the graphics chip drew once, so a restored chip has to draw it again.
-      // This runs after three's own handler, which the listener above can call off.
-      canvas.addEventListener("webglcontextrestored", () => {
-        studio.furnish(renderer)
-        h.render()
-      })
+      canvas.addEventListener("webglcontextrestored", onRestored)
       container.appendChild(canvas)
       h.controls = new PartControls(view, canvas)
       unbindTouch = bindTouch(canvas, h.controls, () => { scrub.current = downRef.current = null })
@@ -1694,7 +1682,6 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
 
     return () => {
       themeWatch.disconnect()
-      // StrictMode mounts, unmounts and mounts again, so a leaked context here is two contexts.
       observer.disconnect()
       freeWatch?.disconnect()
       if (h.freeRaf) cancelAnimationFrame(h.freeRaf)
@@ -1727,10 +1714,8 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         ;(h.ghost.material as Material).dispose()
       }
       if (h.plate) disposeGroup(h.plate)
-      h.renderer?.setAnimationLoop(null)
-      h.renderer?.forceContextLoss()
-      h.renderer?.dispose()
-      canvas?.remove()
+      canvas?.removeEventListener("webglcontextrestored", onRestored)
+      if (h.renderer) leaveRenderer(h.renderer)
       delete (container as HTMLDivElement & { __nurbViewer?: Holder }).__nurbViewer
       holderRef.current = null
     }

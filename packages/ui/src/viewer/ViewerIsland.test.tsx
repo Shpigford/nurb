@@ -161,6 +161,7 @@ afterEach(() => {
 
 // The holder is hung off the container so a test can read the scene it built.
 type Holder = {
+  renderer: { setSize: (w: number, h: number, u?: boolean) => void }
   camera: {
     updateMatrixWorld: (f?: boolean) => void
     matrixWorld: { elements: number[] }
@@ -246,6 +247,57 @@ it("skips a context restore that arrives after the context was lost again", asyn
   expect(gl.reinits).toBe(1)
 })
 
+// WebKit holds a closed context until its canvas is collected, so opening parts must not make new ones.
+it("draws every part that is opened with one graphics context", async () => {
+  const first = render(<ViewerIsland key="a" glbUrl="/a.glb" />)
+  await settle()
+  const canvas = first.container.querySelector("canvas")!
+  const made = gl.instances.length
+  for (const part of ["b", "c", "d"]) {
+    first.rerender(<ViewerIsland key={part} glbUrl={`/b.glb?${part}`} />)
+    await settle()
+    expect(first.container.querySelectorAll("canvas")).toHaveLength(1)
+    expect(first.container.querySelector("canvas")).toBe(canvas)
+    expect(canvas.width).toBe(800)
+  }
+  expect(gl.instances).toHaveLength(made)
+  // Closed, it keeps nothing the size of the screen.
+  first.unmount()
+  expect(canvas.width * canvas.height).toBe(1)
+})
+
+// One listener left on the page keeps the canvas, and the canvas kept every model it ever drew.
+it("leaves nothing listening on the page once it closes", async () => {
+  const left = new Set<unknown>()
+  const add = vi.spyOn(document, "addEventListener").mockImplementation(function (this: Document, type, fn, options) {
+    left.add(fn)
+    EventTarget.prototype.addEventListener.call(this, type, fn, options)
+  })
+  const remove = vi.spyOn(document, "removeEventListener").mockImplementation(function (this: Document, type, fn, options) {
+    left.delete(fn)
+    EventTarget.prototype.removeEventListener.call(this, type, fn, options)
+  })
+  const view = render(<ViewerIsland glbUrl="/a.glb" />)
+  await settle()
+  expect(left.size).toBeGreaterThan(0)
+  view.unmount()
+  expect(left.size).toBe(0)
+  add.mockRestore()
+  remove.mockRestore()
+})
+
+it("never hands on a context that was lost while no part was open", async () => {
+  const first = render(<ViewerIsland glbUrl="/a.glb" />)
+  await settle()
+  const canvas = first.container.querySelector("canvas")!
+  first.unmount()
+  gl.lost = true
+  const next = render(<ViewerIsland glbUrl="/a.glb" />)
+  gl.lost = false
+  await settle()
+  expect(next.container.querySelector("canvas")).not.toBe(canvas)
+})
+
 it("reframes when the new shape leaves the camera inside it", async () => {
   const view = render(<ViewerIsland glbUrl="/a.glb" />)
   await settle()
@@ -276,7 +328,7 @@ it("resizes once per observation and never writes the canvas size back", async (
   // Negative control: the same call with the default updateStyle is the ratchet, and the
   // harness has to notice it.
   await act(async () => {
-    gl.instances[0].setSize(600, 600)
+    viewer(view.container).renderer.setSize(600, 600)
   })
   expect(canvas.style.width).toBe("600px")
   expect(ro.calls).toBeGreaterThan(2)

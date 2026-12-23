@@ -1087,11 +1087,11 @@ function App() {
     };
   });
 
-  // Three screens stand in front of the app, and each one hands over rather than
-  // cutting: the window dissolves from setup, to the engine starting, to the app.
+  // Three screens stand in front of the app: setup, connecting an AI, the engine starting.
   const connecting =
     ready === true && !connected && (agentStatusState === "ready" ? needsConnect(agentStatuses) : picked !== null);
   const gate = ready === false ? "setup" : connecting ? "connect" : !served ? "engine" : "app";
+  const firstGate = useRef(gate);
 
   const leaveOverlays = () => {
     setSettingsSection(null);
@@ -1449,39 +1449,38 @@ function App() {
     </>
   );
 
+  // The next screen is there at once and fades in. It never waits for the last one to fade
+  // out: a window nobody can see gets no animation frames, so that fade would never end.
   return (
     <StudyProvider agents={chatAgents} choose={chooseAgent}>
-      <AnimatePresence mode="wait" initial={false}>
-        <motion.div
-          key={gate}
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: reduced ? 0 : duration.arrive, ease: OUT }}
-        >
-          {gate === "setup" ? (
-            <Setup
-              onDone={() => setReady(true)}
-              picker={setupStatuses && needsConnect(setupStatuses) ? { picked, onPick: setPicked } : undefined}
-            />
-          ) : gate === "connect" ? (
-            <ConnectAI
-              statuses={agentStatuses}
-              pending={picked}
-              onSignIn={signInAgent}
-              onRefresh={refreshAgents}
-              onConnected={(id) => {
-                if (id) chooseAgent(id);
-                setConnected(true);
-              }}
-            />
-          ) : gate === "engine" ? (
-            <EngineStarting error={serveError} log={serveLog} onRetry={() => void startServe()} />
-          ) : (
-            app
-          )}
-        </motion.div>
-      </AnimatePresence>
+      <motion.div
+        key={gate}
+        initial={gate === firstGate.current || document.hidden ? false : { opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ duration: reduced ? 0 : duration.arrive, ease: OUT }}
+      >
+        {gate === "setup" ? (
+          <Setup
+            onDone={() => setReady(true)}
+            picker={setupStatuses && needsConnect(setupStatuses) ? { picked, onPick: setPicked } : undefined}
+          />
+        ) : gate === "connect" ? (
+          <ConnectAI
+            statuses={agentStatuses}
+            pending={picked}
+            onSignIn={signInAgent}
+            onRefresh={refreshAgents}
+            onConnected={(id) => {
+              if (id) chooseAgent(id);
+              setConnected(true);
+            }}
+          />
+        ) : gate === "engine" ? (
+          <EngineStarting error={serveError} log={serveLog} onRetry={() => void startServe()} />
+        ) : (
+          app
+        )}
+      </motion.div>
     </StudyProvider>
   );
 }
