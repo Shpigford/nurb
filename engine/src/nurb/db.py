@@ -300,7 +300,20 @@ MIGRATIONS = [
     """,
     # Named camera views saved with a part ("Latch").
     lambda conn: _add_views(conn),
+    # Keep trusting shared or imported projects the person already built and used, now
+    # that every platform asks before building someone else's code (not only the ones
+    # with no build sandbox). A part that has run here already has nothing left to gate.
+    lambda conn: _trust_built_projects(conn),
 ]
+
+
+def _trust_built_projects(conn):
+    conn.execute(
+        "UPDATE projects SET needs_approval = 0 WHERE needs_approval = 1 AND id IN ("
+        " SELECT p.project_id FROM parts p"
+        " JOIN part_revisions r ON r.part_id = p.id"
+        " JOIN build_runs b ON b.revision_id = r.id)"
+    )
 
 # The tables a library is made of, parents before children so a merged row finds its
 # parent already there, each with its key and the parent a change to it also changes.
