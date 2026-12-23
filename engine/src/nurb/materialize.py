@@ -11,6 +11,7 @@ import os
 import pathlib
 import re
 import shutil
+import tempfile
 
 from . import db
 from .platform_support import check_case_collisions, portable_component, relative_file
@@ -88,6 +89,13 @@ def digest(conn, project_id):
     project = db.get_project(conn, project_id)
     say(measurements_toml(db.measurements_of(conn, project_id)), project and project["printer_toml"])
     return out.hexdigest()
+
+
+def trial_folder(project_id):
+    """A throwaway folder for copies of one project, where that project's build worker can read them."""
+    trials = db.home() / "scratch" / f"{project_id}.trials"
+    trials.mkdir(parents=True, exist_ok=True, mode=0o700)
+    return tempfile.TemporaryDirectory(dir=trials)
 
 
 def materialize(conn, project_id, into=None, revision_id=None):

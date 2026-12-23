@@ -53,7 +53,7 @@ def _parent(conn, project, name):
 
 
 def _build(path, deadline):
-    worker = engine_run._EngineWorker(scratch=path.parent.parent)
+    worker = engine_run._EngineWorker()
     try:
         return worker.run(dict(scratch_root=str(path.parent.parent), part_name=path.stem,
                                measure=True, comparison=True), max(0, deadline - time.monotonic()))
@@ -162,9 +162,7 @@ def compare(conn, args, deadline):
         deadline = min(deadline if deadline is not None else math.inf, time.monotonic() + trials.SECONDS)
         if deadline <= time.monotonic():
             raise trials.Refused("The comparison timed out. Try again.")
-        scratch = db.home() / "scratch"
-        scratch.mkdir(parents=True, exist_ok=True, mode=0o700)
-        with tempfile.TemporaryDirectory(dir=scratch) as folder:
+        with materialize.trial_folder(project) as folder:
             paths = []
             for i, candidate in enumerate(candidates):
                 root = materialize.materialize(conn, project, into=Path(folder) / str(i))

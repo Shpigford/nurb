@@ -152,8 +152,7 @@ def test_a_newer_size_calls_off_the_motion_check_of_the_one_before(tmp_path, mon
         "    post = Pos(30, 0, 0) * Box(4, 4, 5)\n"
         "    return post, hinge(gear, Axis.Z, (0, 360), at=turn, step=0.05), Pos(0, 23, 0) * Box(4, 4, 5)\n"
     )
-    worker = engine_run._EngineWorker(tmp_path / "scratch")
-    (tmp_path / "scratch").mkdir()
+    worker = engine_run._EngineWorker()
     shapes, done = [], {}
 
     def request(turn, attempt):

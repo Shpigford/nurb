@@ -23,6 +23,7 @@ import sys
 import tempfile
 from dataclasses import dataclass
 
+UNPRINTABLE = "its letters don't make a solid that can print"
 LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
 WEIGHT = 700
 
@@ -96,12 +97,15 @@ def installed():
     return {family: best[family][1] for family in sorted(best, key=str.casefold)}
 
 
+# Where the build worker keeps them, which it is told. Every project's worker shares it.
+folder = None
+
+
 def cache_dir(root=None):
-    """Where the copied faces and their judgements live. The build worker can write only
-    its temp folder, so that is the place, and the serve finds it under `root`'s scratch."""
+    """Where the copied faces and their judgements live. The serve finds it under `root`'s scratch."""
     if root is not None:
-        return pathlib.Path(root) / "scratch" / ".tmp" / "nurb-fonts"
-    return pathlib.Path(tempfile.gettempdir()) / "nurb-fonts"
+        return pathlib.Path(root) / "scratch" / ".fonts"
+    return folder or pathlib.Path(tempfile.gettempdir()) / "nurb-fonts"
 
 
 def _key(name, font):
@@ -145,7 +149,7 @@ def judged(name):
         said = {"stroke": round(narrowest(path), 3)}
         _draws(name, path)
     except Exception as exc:
-        said = {"error": "its letters don't make a solid that can print"}
+        said = {"error": UNPRINTABLE}
     note.write_text(json.dumps(said))
     return said
 
@@ -157,9 +161,11 @@ def known(root):
     for name, font in installed().items():
         try:
             note = folder / f"{_key(name, font)}.json"
-            if note.exists():
-                said[name] = json.loads(note.read_text())
-        except OSError:
+            # Part code can write here, so a link is not followed and only a judgement is taken.
+            if note.is_file() and not note.is_symlink():
+                read = json.loads(note.read_text())
+                said[name] = {"stroke": float(read["stroke"])} if "stroke" in read else {"error": UNPRINTABLE}
+        except (OSError, ValueError, TypeError, KeyError):
             continue
     return said
 

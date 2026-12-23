@@ -16,7 +16,9 @@ import multiprocessing
 import os
 import pathlib
 import re
+import shutil
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import threading
@@ -28,8 +30,8 @@ from . import builder, checks, db, edit, failures, fit_tests, hand, materialize,
 from .polish import stats as polish_stats
 
 BUILD_TIMEOUT_SECONDS = 240
-# Where the build worker leaves its stack when the kernel crashes it, inside scratch.
-FAULTS = "worker-faults.txt"
+# Where the build worker leaves its stack when the kernel crashes it, inside its work folder.
+FAULTS = "worker-faults"
 
 
 def _empty_result(error, *, timed_out=False):
@@ -179,7 +181,8 @@ def _build_in_process(
             reports.build_failed(exc, path)
         except Exception:
             pass  # a report must never cost a build its result
-        hint = failures.OURS if reports.system_failed(exc, path) else _import_hint(exc)
+        ours = reports.system_failed(exc, path)
+        hint = failures.OURS if ours else sandbox.CLOSED if sandbox.named_closed(exc) else _import_hint(exc)
         if hint:
             # Above the exception line, not after it: the app shows a failed
             # build's last line to the person, and the hint is for the agent.
@@ -697,6 +700,36 @@ def _export_in_process(
 TREE_SUPPORT_NOTE = ", turn on tree supports from the build plate only in your slicer"
 
 
+# In the worker, the way to ask the serve about the slicer. The walls keep its profiles, and
+# the person's own presets, away from part code.
+_ask = None
+
+
+def _slicer(root, material=None, target=None, materials=None):
+    """What the project's slicer says about its printer, or (None, why not)."""
+    if _ask is not None:
+        return _ask({"material": material, "materials": materials})
+    return _slicer_here(root, material, target, materials)
+
+
+def _slicer_here(root, material=None, target=None, materials=None):
+    from . import slicing
+
+    kit, why = slicing.kit(root, material, target)
+    if kit is None:
+        return None, why
+    try:
+        if materials:
+            kit = (kit[0], kit[1], slicing.filaments(kit[0], materials), kit[3])
+        machine = slicing._flatten(kit[0])
+        said = {"kit": kit, "label": slicing.label(kit[3]), "front": slicing.front_band(kit[0])}
+    except slicing.Unavailable as exc:
+        return None, str(exc).splitlines()[0]
+    # What laying copies out reads of it, and nothing else.
+    said["machine"] = {k: machine[k] for k in slicing.BED if k in machine}
+    return said, None
+
+
 def _print_finish(root, plate, machine, colors, materials=None, pauses=(), target=None):
     """(finish, note): the print settings to embed in a 3MF of `plate`, or, when the
     project cannot have them, the note saying why the file is bare. `machine.material`
@@ -705,12 +738,7 @@ def _print_finish(root, plate, machine, colors, materials=None, pauses=(), targe
     from . import slicing
     from .printsettings import carried
 
-    kit, why = slicing.kit(root, machine.material, target)
-    if kit and materials:
-        try:
-            kit = (kit[0], kit[1], slicing.filaments(kit[0], materials), kit[3])
-        except slicing.Unavailable as exc:
-            kit, why = None, str(exc).splitlines()[0]
+    kit, why = _slicer(root, machine.material, target, materials)
     if kit:
         # The slicer runs outside the walls, on the file rather than the part's
         # code, so this hands over what it needs and `export_geometry` runs it.
@@ -719,7 +747,7 @@ def _print_finish(root, plate, machine, colors, materials=None, pauses=(), targe
             notes = [*notes, " and ".join(m.upper() for m in dict.fromkeys(materials)) + " on their own filaments"]
         if pauses:
             notes = [*notes, _paused(pauses)]
-        return {"kit": kit, "settings": settings, "colors": colors, "notes": notes, "pauses": list(pauses)}, None
+        return {"kit": kit["kit"], "settings": settings, "colors": colors, "notes": notes, "pauses": list(pauses)}, None
     if "printer.toml" in why:
         # The CLI's reason names a file; here the picker is on the page.
         why = "choose a printer to embed tuned settings"
@@ -883,8 +911,8 @@ def _plate_in_process(
     pieces = _by_filament(pieces, lambda row: _part_material(root, sources[row], machine))
     # The rows keep clear of where the printer draws its start lines, which only the
     # slicer's profile for it knows.
-    kit, _ = slicing.kit(root, None, target)
-    front = slicing.front_band(kit[0]) if kit else 0.0
+    kit, _ = _slicer(root, None, target)
+    front = kit["front"] if kit else 0.0
     # The whole set goes to the slicer unsplit, for it to arrange onto its own plates.
     laid = builder.plates(pieces, bed, split=split and plate != "all", front=front)
     if fmt == "glb":
@@ -892,7 +920,7 @@ def _plate_in_process(
             "bed": [bed[0], bed[1]],
             # The slicer that can take the whole set and arrange it onto its own plates,
             # which packs tighter than rows; None when the plates go out one file each.
-            "arranger": slicing.label(kit[3]) if kit else None,
+            "arranger": kit["label"] if kit else None,
             "oversize": oversize,
             "broken": broken,
             # How many plates splitting would take, which the overflow offer names.
@@ -988,9 +1016,9 @@ def _copies_in_process(
         _copies.clear()  # only ever one part is being filled
         _copies[key] = (pieces, replace(ctx, up=orient.Z_UP), pauses(whole))
     pieces, ctx, heights = _copies[key]
-    kit, _ = slicing.kit(root, ctx.material)
+    kit, _ = _slicer(root, ctx.material)
     filaments = builder.by_filament(pieces)[1] or [None]
-    bed = nest.bed_of(ctx.bed, slicing._flatten(kit[0]) if kit else None, len(filaments))
+    bed = nest.bed_of(ctx.bed, kit["machine"] if kit else None, len(filaments))
     # With arranging off, nothing else moves the tower clear of the copies.
     tower = {f"wipe_tower_{axis}": [f"{at:g}"] for axis, at in zip("xy", bed.tower)}
     if want == "outline":
@@ -1150,8 +1178,8 @@ def _print_in_process(
     groups = {}
     for i, colors in enumerate(found):
         groups.setdefault(frozenset(slot(palette, c) for c in colors), []).append(i)
-    kit, _ = slicing.kit(root, ctx.material)
-    front = slicing.front_band(kit[0]) if kit else 0.0
+    kit, _ = _slicer(root, ctx.material)
+    front = kit["front"] if kit else 0.0
     laid = [
         (sorted(used), placed)
         for used, members in (groups.items() if by_color else [(frozenset().union(*groups), range(len(solids)))])
@@ -1161,7 +1189,7 @@ def _print_in_process(
         return {
             "bed": [ctx.bed[0], ctx.bed[1]],
             # The slicer that writes print settings into the file, and arranges what is in it.
-            "arranger": slicing.label(kit[3]) if kit else None,
+            "arranger": kit["label"] if kit else None,
             "pieces": [row for _, row in rows],
             "beside": beside,
             # How many sets of plates one color each would give: 1 is nothing to split. A piece in
@@ -1247,15 +1275,16 @@ class Unwanted(ValueError):
     """The checks were called off because a newer size is waiting. Nothing was recorded."""
 
 
-def _worker_main(connection, walls=None):
+def _worker_main(connection):
     """Keep OCCT warm while containing user exits, hangs and kernel crashes.
 
-    On macOS, Seatbelt is applied before the first part runs. Other platforms report
-    their process-only isolation through the serve's health response.
+    The first message names the project this worker is for, and on macOS the walls go up
+    around it before any part runs. Other platforms report their process-only isolation
+    through the serve's health response.
     """
-    global _say_early, _unwanted
+    global _say_early, _unwanted, _ask
     _say_early = lambda shape: connection.send({"early": shape})  # noqa: E731
-    called_off = None
+    called_off = ticket = None
 
     def _unwanted():
         nonlocal called_off
@@ -1263,34 +1292,30 @@ def _worker_main(connection, walls=None):
             called_off = connection.recv()["call_off"]
         return called_off == ticket
 
-    from . import built_parts, measurements
+    def _ask(question):
+        nonlocal called_off
+        connection.send({"ask": question})
+        while "answer" not in (said := connection.recv()):
+            called_off = said["call_off"]
+        return said["answer"]
+
+    from . import built_parts
     from .assembly import _built
 
     progress.listener = lambda what: connection.send({"progress": what})
     refused = None
     reports.held = []
-    measurements.watch_files(
-        pathlib.Path(walls[0]) if walls else db.home() / "scratch", checks.global_file().parent,
-        pathlib.Path(__file__).parent, sys.prefix, sys.base_prefix, "/dev",
-    )
-    built_parts.folder = pathlib.Path(walls[0] if walls else db.home() / "scratch") / ".built"
-    if walls is not None:
-        # The serve already made and hardened the home these walls sit in. Naming it
-        # keeps db.home() here from chmodding a folder the walls refuse (issue #631).
-        os.environ["NURB_HOME"] = str(pathlib.Path(walls[0]).parent)
-        try:
-            sandbox.use_temp(walls[0])
-            # A kernel crash ends the worker with no traceback. This leaves its stack
-            # where the serve reads it after, to say which function it died in.
-            faulthandler.enable(open(pathlib.Path(walls[0]) / FAULTS, "w"))
-            sandbox.confine(walls)
-        except OSError as exc:
-            refused = str(exc)
     while True:
         try:
             request = connection.recv()
         except EOFError:
             return
+        if "room" in request:
+            try:
+                _move_in(**request["room"])
+            except OSError as exc:
+                refused = str(exc)
+            continue
         if "call_off" in request:
             continue  # the build it was about had already finished
         ticket = request.pop("ticket", None)
@@ -1328,11 +1353,124 @@ def _worker_main(connection, walls=None):
         built_parts.keep(_built)
 
 
+def _move_in(root, room, fonts):
+    """In the worker: settle in one project's folders, and put the walls up around them."""
+    from . import built_parts, installed_fonts, measurements
+
+    given = [root, room, f"{room}.trials", f"{room}.settings"]
+    work = pathlib.Path(f"{room}.work")
+    built_parts.folder = work / ".built"
+    installed_fonts.folder = pathlib.Path(fonts)
+    # Copies of nurb's settings, which the serve writes: see `_settings_for`.
+    os.environ["XDG_CONFIG_HOME"] = f"{room}.settings"
+    # The library itself is out of reach, so nothing here may take it for its home.
+    os.environ["NURB_HOME"] = str(work)
+    measurements.watch_files(*given, work, fonts, *sandbox.engine(), "/dev")
+    sandbox.use_temp(work / ".tmp" / str(os.getpid()))
+    os.chdir(work)
+    # A kernel crash ends the worker with no traceback. This leaves its stack
+    # where the serve reads it after, to say which function it died in.
+    faulthandler.enable(open(work / f"{FAULTS}-{os.getpid()}", "w"))
+    sandbox.confine(read=given, write=[work, fonts])
+
+
+def _room(root):
+    """The scratch path a project's folders are named after, from the folder it builds in.
+
+    Its files are at `<room>`, throwaway copies of them under `<room>.trials`, the settings
+    it reads in `<room>.settings`, and what its worker writes in `<room>.work`.
+    """
+    scratch = pathlib.Path(os.path.realpath(db.home() / "scratch"))
+    root = pathlib.Path(os.path.realpath(root))
+    if root != scratch and root.is_relative_to(scratch):
+        return scratch / root.relative_to(scratch).parts[0].partition(".")[0]
+    return scratch / f"folder-{hashlib.sha256(str(root).encode()).hexdigest()[:16]}"
+
+
+def _own_folder(path):
+    """A folder nurb made, and never a link that something put in its place."""
+    if path.is_symlink() or path.exists() and not path.is_dir():
+        path.unlink()
+    path.mkdir(parents=True, exist_ok=True, mode=0o700)
+
+
+def _settings_for(room):
+    """Copy the settings builds are judged by to where the worker may read them. The
+    printers' logins stay behind."""
+    folder = pathlib.Path(f"{room}.settings") / "nurb"
+    _own_folder(folder.parent)
+    _own_folder(folder)
+    have = {f.name: f for f in checks.global_file().parent.glob("*.toml") if f.name != checks.LOGINS}
+    for old in folder.iterdir():
+        if old.name not in have:
+            old.unlink()
+    for name, file in have.items():
+        copy_ = folder / name
+        try:
+            said = file.read_bytes()
+        except OSError:
+            continue  # what reads it for the person says so
+        if not copy_.is_file() or copy_.read_bytes() != said:
+            part = copy_.with_suffix(f".{threading.get_ident()}")
+            part.write_bytes(said)
+            part.replace(copy_)
+
+
+def _make_room(scratch):
+    """Drop the kept parts used longest ago, over every project, and what older versions kept."""
+    for old in (scratch / ".built", scratch / ".tmp"):
+        if old.is_dir() and not old.is_symlink():
+            shutil.rmtree(old, ignore_errors=True)
+    kept = []
+    for folder in scratch.glob("*.work/.built"):
+        if folder.is_symlink() or folder.parent.is_symlink():
+            continue
+        with contextlib.suppress(OSError):
+            kept += [(f.stat(follow_symlinks=False), f) for f in folder.iterdir()]
+    left = KEPT_PARTS
+    for info, file in sorted(kept, key=lambda k: -k[0].st_mtime):
+        left -= info.st_size
+        if left < 0:
+            with contextlib.suppress(OSError):
+                file.unlink()
+
+
+KEPT_PARTS = 600_000_000  # bytes in all; the biggest assembly measured takes about 80 MB
+
+# What a worker's environment may say. The rest can hold keys that are not a part's to read.
+ENVIRONMENT = re.compile(r"HOME|USER|LOGNAME|PATH|LANG|LC_\w+|TZ|TMPDIR|VIRTUAL_ENV|PYTHON(?:UTF8|UNBUFFERED|HASHSEED|IOENCODING)|\w+_NUM_THREADS|NURB_SLICER_APPLICATIONS|__CF_USER_TEXT_ENCODING")
+
+
+class _Alone:
+    """A worker started with a clean environment, with what a `multiprocessing` one answers to.
+    That module can only pass its own environment on."""
+
+    def __init__(self, child):
+        code = "import sys; from multiprocessing.connection import Connection; from nurb import engine_run; engine_run._worker_main(Connection(int(sys.argv[1])))"
+        self.ran = subprocess.Popen(
+            [sys.executable, "-P", "-c", code, str(child.fileno())], pass_fds=(child.fileno(),), stdin=subprocess.DEVNULL, cwd="/",
+            env={k: v for k, v in os.environ.items() if ENVIRONMENT.fullmatch(k)},
+        )
+        self.pid, self.terminate, self.kill = self.ran.pid, self.ran.terminate, self.ran.kill
+
+    exitcode = property(lambda self: self.ran.poll())
+
+    def is_alive(self):
+        return self.ran.poll() is None
+
+    def join(self, timeout=None):
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            self.ran.wait(timeout)
+
+
 class _EngineWorker:
-    def __init__(self, scratch=None):
-        self.scratch = scratch
+    """One process that builds one project. Another project gets another, because the walls go
+    up once and a part can leave anything behind in memory."""
+
+    def __init__(self):
         self.connection = None
         self.process = None
+        self.room = None
         # Which attempt at a size is on the worker, and the ticket that names that run.
         self.trying = (None, 0)
         self.talking = threading.Lock()
@@ -1351,16 +1489,18 @@ class _EngineWorker:
     def _start(self):
         context = multiprocessing.get_context("spawn")
         parent, child = context.Pipe()
-        walls = sandbox.walls(self.scratch or db.home() / "scratch")
-        process = context.Process(target=_worker_main, args=(child, walls), daemon=True)
-        process.start()
+        if sys.platform == "darwin":
+            process = _Alone(child)
+        else:
+            process = context.Process(target=_worker_main, args=(child,), daemon=True)
+            process.start()
         child.close()
         self.connection = parent
         self.process = process
 
     def _stop(self):
-        connection, process = self.connection, self.process
-        self.connection = self.process = None
+        connection, process, room = self.connection, self.process, self.room
+        self.connection = self.process = self.room = None
         if connection is not None:
             connection.close()
         if process is None:
@@ -1371,10 +1511,38 @@ class _EngineWorker:
         if process.is_alive():
             process.kill()
         process.join()
+        if room is not None:
+            shutil.rmtree(pathlib.Path(f"{room}.work") / ".tmp" / str(process.pid), ignore_errors=True)
+
+    def _settle(self, root):
+        """A worker for the project `root` belongs to, started if this one is another's."""
+        room = _room(root)
+        if self.process is None or not self.process.is_alive() or self.room not in (None, room):
+            self._stop()
+            self._start()
+        _settings_for(room)
+        if self.room is None:
+            fonts = room.parent / ".fonts"
+            for folder in (fonts, pathlib.Path(f"{room}.work"), pathlib.Path(f"{room}.trials")):
+                _own_folder(folder)
+            _make_room(room.parent)
+            self.connection.send({"room": {"root": str(root), "room": str(room), "fonts": str(fonts)}})
+            self.room = room
+
+    def _faults(self):
+        """The stack a crashed worker left, if it left one."""
+        try:
+            path = pathlib.Path(f"{self.room}.work") / f"{FAULTS}-{self.process.pid}"
+            with open(os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)), errors="replace") as said:
+                return said.read(1_000_000)
+        except (OSError, TypeError):
+            return ""
 
     def run(self, request, timeout):
         # The parent materializes the project so the worker does not need a database
         # connection. OS restrictions on part code are reported by sandbox.capabilities.
+        from . import answers
+
         revision_id = request.pop("revision_id", None)
         on_shape = request.pop("on_shape", None)
         on_progress = request.pop("on_progress", None)
@@ -1390,10 +1558,9 @@ class _EngineWorker:
                     (pathlib.Path(request["scratch_root"]) / "printer.toml").write_text(config, encoding="utf-8")
             except Exception as exc:
                 return _empty_result(str(exc) if isinstance(exc, ValueError) else f"{type(exc).__name__}: {exc}")
-        if self.process is None or not self.process.is_alive():
-            self._stop()
-            self._start()
+        root, kits = request["scratch_root"], []
         try:
+            self._settle(root)
             with self.talking:
                 self.trying = (attempt, self.trying[1] + 1)
                 self.connection.send({**request, "ticket": self.trying[1]})
@@ -1405,33 +1572,53 @@ class _EngineWorker:
                         f"build exceeded the {timeout:g} second deadline; simplify the part and try again",
                         timed_out=True,
                     )
-                result = self.connection.recv()
-                if isinstance(result, dict) and "progress" in result:
+                result = answers.read(self.connection.recv_bytes())
+                if "ask" in result:
+                    said = self._answer(root, request.get("target"), result["ask"], kits)
+                    with self.talking:
+                        self.connection.send({"answer": said})
+                    continue
+                if "progress" in result:
                     if on_progress:
                         on_progress(result["progress"])
                     continue
-                if not (isinstance(result, dict) and "early" in result):
+                if "early" not in result:
                     break
                 if on_shape:
                     on_shape(result["early"])
-            for line in result.pop("reports", []) if isinstance(result, dict) else []:
-                reports.say(line)
-            return result
+            answers.say_reports(result.pop("reports", []))
+            return answers.checked(result, kits)
+        except answers.Garbled as exc:
+            self._stop()
+            return _empty_result(str(exc))
         except (BrokenPipeError, EOFError, OSError):
-            process = self.process
+            process, dump = self.process, ""
+            if process is not None:
+                process.join(1)
+                dump = self._faults()
             self._stop()
             # Read after the join in `_stop`: a worker that just died may not have an exit code yet.
             exitcode = process.exitcode if process is not None else None
-            scratch = pathlib.Path(sandbox.walls(self.scratch or db.home() / "scratch")[0])
-            try:
-                dump = (scratch / FAULTS).read_text(errors="replace")
-            except OSError:
-                dump = ""
-            reports.worker_crashed(dump, exitcode, scratch)
+            reports.worker_crashed(dump, exitcode, _room(root).parent)
             return _empty_result(f"the CAD engine stopped during the build (exit code {exitcode})")
         finally:
             with self.talking:
                 self.trying = (None, self.trying[1])
+
+    def _answer(self, root, target, question, kits):
+        """What the worker asked about the slicer. The profiles themselves stay here, and it
+        gets a number to name them by."""
+        from . import answers
+
+        material, materials = question.get("material"), question.get("materials")
+        for name in (material, *(materials or ())):
+            if name is not None and not (isinstance(name, str) and answers.MATERIAL.fullmatch(name)):
+                return None, f"{name!r} is not a material"
+        said, why = _slicer_here(root, material, target, materials)
+        if said is None:
+            return None, why
+        kits.append(said["kit"])
+        return {**said, "kit": len(kits) - 1}, None
 
 
 _WORKER = _EngineWorker()
@@ -1628,9 +1815,7 @@ def by_hand(conn, part, step, seconds=HAND_SECONDS, attempt=None, **asked):
     """One step of a change made by hand on a part: see `hand_plan`. Its answer, or `refused` with why not."""
     if needs_approval(conn, part["project_id"]):
         raise NeedsApproval(NEEDS_APPROVAL)
-    scratch = db.home() / "scratch"
-    scratch.mkdir(parents=True, exist_ok=True, mode=0o700)
-    with tempfile.TemporaryDirectory(dir=scratch) as folder:
+    with materialize.trial_folder(part["project_id"]) as folder:
         root = materialize.materialize(conn, part["project_id"], into=folder)
         with _worker_for(dict(op="hand", scratch_root=str(root), step=step, seconds=seconds, attempt=attempt, **asked)) as run:
             # The worker keeps its own time. This only catches a kernel that hangs.
