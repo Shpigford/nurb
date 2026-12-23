@@ -210,7 +210,11 @@ export default function SheetView({ ref, part, making, values, building, sheets,
         .sort((a, b) => a.letter.length - b.letter.length || a.letter.localeCompare(b.letter))
   const several = new Set(panels.map((p) => p.material)).size > 1
 
+  // The box goes gray while a size is saved, which takes the focus off it, and that sends it too.
+  const sending = useRef(false)
   const setSize = async (sent: Parameters<typeof setSheetSize>[2]) => {
+    if (sending.current) return
+    sending.current = true
     setSaving(true)
     setSaid(null)
     try {
@@ -225,6 +229,7 @@ export default function SheetView({ ref, part, making, values, building, sheets,
     } catch (failure) {
       setSaid({ text: message(failure, "The size did not save."), bad: true })
     } finally {
+      sending.current = false
       setSaving(false)
     }
   }

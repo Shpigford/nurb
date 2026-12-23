@@ -157,3 +157,38 @@ def table(ply=18.0, length=2600.0):
 """
 
 DESIGNS = {"box_": BOX, "bookcase": BOOKCASE, "bench": BENCH, "cabinet": CABINET, "leaning": SAWHORSE, "wall": BIG}
+
+DRAWER = START + """
+@assembly
+def drawer(ply=12.0, width=361.0, depth=300.0):
+    job = Job("12 mm plywood")
+    job.panel("Drawer front", box(0, 0, 0, width, ply, 80))
+    job.panel("Drawer back", box(0, depth - ply, 0, width, ply, 80))
+    job.panel("Drawer side|1", box(0, ply, 0, ply, depth - 2 * ply, 80))
+    job.panel("Drawer side|2", box(width - ply, ply, 0, ply, depth - 2 * ply, 80))
+    how = dict(length=40.0, called="4 × 40 mm wood screw", r=2.0)
+    for x, side in ((ply / 2, "Drawer side|1"), (width - ply / 2, "Drawer side|2")):
+        job.fix(Pos(x, 0, 40) * NORTH, "Drawer front", side, **how)
+        job.fix(Pos(x, depth, 40) * SOUTH, "Drawer back", side, **how)
+    return job.all()
+"""
+
+# The case comes within a millimeter of the drawer's screws, at its sides and its back.
+UNIT = START + """
+@assembly
+def unit(ply=12.0):
+    job = Job("12 mm plywood")
+    job.panel("Case bottom", box(0, 0, 0, 387, 312.5, ply))
+    job.panel("Case top", box(0, 0, 112, 387, 312.5, ply))
+    job.panel("Case side|1", box(0, 0, ply, ply, 312.5, 100))
+    job.panel("Case side|2", box(375, 0, ply, ply, 312.5, 100))
+    job.panel("Case back", box(ply, 300.5, ply, 363, ply, 100))
+    how = dict(length=40.0, called="4 × 40 mm wood screw", r=2.0)
+    for x, side in ((6, "Case side|1"), (381, "Case side|2")):
+        for y in (60, 240):
+            job.fix(Pos(x, y, 0) * UP, "Case bottom", side, **how)
+            job.fix(Pos(x, y, 124) * DOWN, "Case top", side, **how)
+    for x in (100, 290):
+        job.fix(Pos(x, 306.5, 0) * UP, "Case bottom", "Case back", **how)
+    return [*job.all(), Pos(13, 0, 13) * use("drawer")]
+"""

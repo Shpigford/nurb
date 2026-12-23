@@ -160,7 +160,9 @@ def _touched(leaves, sizes):
     for n, place in enumerate(bought, 1):
         progress.say("ordering", None, n, len(bought))
         low, high = boxes[place]
-        by = [p for p in leaves if sizes[p] > sizes[place] * 1.05 and (boxes[p][0] < high + NEAR).all() and (boxes[p][1] > low - NEAR).all()]
+        # A screw drawn in a drawer holds the drawer together, however close the case it runs in comes.
+        inside = place.split(".")[0] + "." if "." in place else ""
+        by = [p for p in leaves if p.startswith(inside) and sizes[p] > sizes[place] * 1.05 and (boxes[p][0] < high + NEAR).all() and (boxes[p][1] > low - NEAR).all()]
         touched = [p for p in by if gap(place, p, TOUCH) < TOUCH]
         if not touched and by:
             gaps = {p: gap(place, p, NEAR) for p in by}
@@ -930,7 +932,8 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None):
 
 def _try_it(title, leaves):
     """What to know before somebody sits or stands on it. nurb never says that it is safe."""
-    if not re.search(r"\b(bench|stool|chair|seat|steps?|footstool|ottoman)\b", f"{title} {' '.join(leaf['label'] for leaf in leaves.values())}", re.I):
+    # "Hallway bench" is one, and "Bench drawers" aren't.
+    if not re.search(r"\b(bench|stool|chair|seat|steps?|footstool|ottoman)( (with|for)\b.*)?$", title, re.I) and not any(re.fullmatch(r"(bench )?(seat|tread)", leaf["label"], re.I) for leaf in leaves.values()):
         return ""
     low, high = _span([m for leaf in leaves.values() for m in leaf["meshes"]])
     # What stands on the ground, or on feet, and goes most of the way up.

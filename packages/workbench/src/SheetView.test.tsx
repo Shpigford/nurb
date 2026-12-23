@@ -68,6 +68,9 @@ it("asks for a measurement nobody made, and puts a new thickness in the design",
   const box = within(card()).getByLabelText("Plywood thickness")
   fireEvent.change(box, { target: { value: "0.75" } })
   fireEvent.blur(box)
+  // The box goes gray while it saves and loses the focus, which must not send it again.
+  fireEvent.blur(box)
   await vi.waitFor(() => expect(onApply).toHaveBeenCalledWith({ ply: 0.75 }))
+  expect(sent.filter((one) => one.url.endsWith("/size"))).toHaveLength(1)
   expect(sent.find((one) => one.url.endsWith("/size"))!.body).toMatchObject({ kind: "thickness", size: "0.75 in", material: "3/4 in plywood" })
 })

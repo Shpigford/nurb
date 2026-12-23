@@ -173,6 +173,9 @@ class Shop:
         low, high = line.min(axis=0) - 1, line.max(axis=0) + 1
         out = []
         for piece, solid in self.solids.items():
+            # One drawn in a drawer holds the drawer together, however close the case comes.
+            if "." in screw["piece"] and not piece.startswith(screw["piece"].split(".")[0] + "."):
+                continue
             if piece in self.held or piece in self.loose_metal or not _near(self.boxes[piece], low, high):
                 continue
             if piece in self.flat:

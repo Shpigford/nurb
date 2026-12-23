@@ -11,7 +11,7 @@ import threading
 import plywood
 import pytest
 
-from nurb import cutlist, db, engine_run, making, owned, sheets
+from nurb import cutlist, db, engine_run, instructions, making, owned, sheets
 from test_making import forget
 
 NOTHING = {"tools": [], "materials": []}
@@ -336,6 +336,26 @@ def test_the_page_says_which_edge_is_up(tmp_path_factory):
     assert side["up"] == ([1, 0] if min(along) > 450 else [-1, 0])
     page = cutlist.read(cutlist.pdf(plan, "Test"))
     assert "This edge is up" in page["drawings"]["B"]["text"]
+
+
+def test_a_drawer_s_screws_never_hold_it_to_its_case(tmp_path):
+    (tmp_path / "parts").mkdir()
+    for name, source in (("drawer", plywood.DRAWER), ("unit", plywood.UNIT)):
+        (tmp_path / "parts" / f"{name}.py").write_text(source, encoding="utf-8")
+    forget()
+    found = engine_run._build_in_process(tmp_path, "unit", defer_render=True)
+    assert found["error"] is None, found["traceback"]
+    assert not {"screw_through", "screw_hold"} & set(rules(found)), found["findings"]
+    steps = [s for s in instructions.assembly_plan(found["glb_bytes"], "Unit", str) if s["heading"].isdigit()]
+    [on] = [s for s in steps if re.match(r"Add the (D|d)rawer( from|\.|,)", s["text"])]
+    assert not on["hardware"], [s["text"] for s in steps]
+    assert sum(n for s in steps for _, n, _ in s["hardware"]) == 14
+
+
+@pytest.mark.parametrize("title, sits", [("Hallway bench", True), ("Kitchen step", True), ("Bench with a shelf", True), ("Bench drawers", False), ("Step drill rack", False)])
+def test_only_what_people_sit_or_stand_on_gets_the_warning(title, sits, tmp_path_factory):
+    plan = instructions.assembly_plan(build("box_", tmp_path_factory)["glb_bytes"], title, str)
+    assert ("Nobody has load tested it" in plan[-1]["text"]) is sits
 
 
 def test_a_screw_that_comes_out_the_far_side_is_found(tmp_path_factory):
