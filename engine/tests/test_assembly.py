@@ -492,3 +492,51 @@ def test_an_assembly_glb_keeps_the_colors_of_the_parts_it_moved(project):
     assert knob[0][2] == pytest.approx(12.0, abs=0.01)
     assert knob[1][2] == pytest.approx(14.0, abs=0.01)
     assert (knob[0][:2] + knob[1][:2]) / 2 == pytest.approx((5.0, 0.0), abs=0.01)
+
+
+def poses(path, overrides=None):
+    shape, _, _ = builder.build(path, overrides=overrides)
+    checks.run(shape)
+    return {t.get("param") for t in shape._nurb_scene.tracks}
+
+
+def test_a_hinge_names_the_parameter_that_only_sets_its_angle(project):
+    write(project, "plate", PLATE)
+    path = write(project, "carrier", USE_ASM)
+    assert poses(path) == {"open_deg"}
+    # At the far end of the travel the only way left to try is back.
+    assert poses(path, {"open_deg": 90.0}) == {"open_deg"}
+    assert poses(write(project, "rig", FLAP_ASM)) == {"open_deg"}
+
+
+@pytest.mark.parametrize("more", [
+    "base = Pos(0, 0, -5) * Box(40, 40 + open_deg / 10, 2)",  # it is a size too
+    "base = Pos(0, 0, -5 - open_deg / 10) * Box(40, 40, 2)",  # it moves something no hinge holds
+])
+def test_a_parameter_that_does_more_than_swing_stays_a_size(project, more):
+    write(project, "plate", PLATE)
+    path = write(project, "carrier", USE_ASM.replace("base = Pos(0, 0, -5) * Box(40, 40, 2)", more))
+    assert poses(path) == {None}
+
+
+def test_the_page_is_told_which_parameters_only_drive_a_motion(tmp_path, monkeypatch):
+    monkeypatch.setenv("NURB_HOME", str(tmp_path))
+    from nurb import db, engine_run, serve
+
+    source = """from nurb import *
+
+
+@assembly
+def slide(at=0.0, gap={gap}):
+    drive("at", through=(0, 20), step=5)
+    return Box(10, 10, 10), Pos(12 + gap + at, 0, 0) * Box(10{grows}, 10, 10)
+"""
+    conn = db.connect()
+    project_id = db.create_project(conn, "motions")
+    for name, grows in (("slide", ""), ("grow", " + at / 10")):
+        part_id = db.create_part(conn, project_id, name, source.replace("def slide", f"def {name}").format(gap=1.0, grows=grows))
+        engine_run.run_build(conn, part_id)
+        row = next(r for r in db.parts_of(conn, project_id) if r["id"] == part_id)
+        said = {p["name"]: p.get("pose", False) for p in serve._part_entry(conn, project_id, row)["params"]}
+        assert said == {"at": name == "slide", "gap": False}
+    conn.close()

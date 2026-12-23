@@ -91,6 +91,7 @@ export function measureText(measurement: Measurement, where?: string): string {
 
 /** The sentence a picked feature puts ahead of the next message. `param` is the setting that drives it, when the build knows. */
 export function featureText({ kind, across, length, count, at: spot, normal, on }: Selected, param?: string): string {
+  if (kind === "spot") return spotText(spot, normal, on)
   const round = across === undefined ? facing(normal).replace(/^a (?:side )?face |^a /, "") : `${fine(across)} mm across${length ? `, ${fine(length)} mm long` : ""}`
   const more = [round, count > 1 ? `${count} alike` : ""].filter(Boolean).join(", ")
   return `This feature on the ${on}: ${NAMES[kind]}, ${more}, at ${spot.map(mm).join(", ")} mm.${param ? ` The setting ${param} drives it.` : ""}`

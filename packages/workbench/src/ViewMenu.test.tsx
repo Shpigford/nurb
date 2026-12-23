@@ -37,7 +37,7 @@ vi.mock("@nurb/ui", async (importOriginal) => {
       measuring?: boolean
       measurement?: Measurement | null
       onMeasure?: (measurement: Measurement | null) => void
-      onSelect?: (feature: Selected | null) => void
+      onSelect?: (feature: Selected | null, add: boolean) => void
     }) => (
       <div
         data-testid="viewer"
@@ -53,11 +53,11 @@ vi.mock("@nurb/ui", async (importOriginal) => {
       >
         <button onClick={() => onMeasure?.({ first: wall([1, 2, 3]) })}>Measure a face</button>
         <button onClick={() => onMeasure?.({ first: wall([1, 2, 3]), second: wall([4, 6, 3]), spots: 5, gap: { mm: 3, from: [1, 2, 3], to: [4, 2, 3], about: false } })}>Measure to another</button>
-        <button onClick={() => onSelect?.({ ...wall([0, 0, 5]), id: "top", count: 1 })}>Click a feature</button>
-        <button onClick={() => onSelect?.(null)}>Click nothing</button>
+        <button onClick={() => onSelect?.({ ...wall([0, 0, 5]), id: "top", count: 1 }, false)}>Click a feature</button>
+        <button onClick={() => onSelect?.({ ...wall([4, 5, 6]), kind: "spot", normal: [1, 0, 0], on: "object", id: "spot", count: 1 }, true)}>Shift-click the object</button>
+        <button onClick={() => onSelect?.(null, false)}>Click nothing</button>
         <button onClick={() => onPick?.({ point: [1, 2, 3], normal: [0, 0, 1], on: "part" })}>Pick a spot</button>
         <button onClick={() => onPick?.({ point: [4, 6, 3], normal: [1, 0, 0], on: "part" })}>Pick second spot</button>
-        <button onClick={() => onPick?.({ point: [4, 5, 6], normal: [1, 0, 0], on: "object" })}>Pick the object</button>
         {anchors?.map((a) => (
           <div key={a.key}>{a.node}</div>
         ))}
@@ -234,22 +234,16 @@ describe("the View menu", () => {
     expect(localStorage.getItem("nurb.conversation-hidden")).toBe("false")
   })
 
-  it("reveals the conversation when a picked spot is sent to the composer", () => {
+  it("keeps what was clicked before when Shift is held, and brings the chat back to show it", () => {
     localStorage.setItem("nurb.conversation-hidden", "true")
     const onPointAt = vi.fn()
-    render(<PartView project={bracket} partName="bracket" chat={chat} onPointAt={onPointAt} />)
-    fireEvent.click(screen.getByRole("button", { name: "Point" }))
-    fireEvent.click(screen.getByRole("button", { name: "Pick a spot" }))
-    expect(onPointAt).toHaveBeenCalledOnce()
+    const onPickFeature = vi.fn()
+    const before = "This feature on the part: flat face, pointing up, at 0, 0, 5 mm."
+    render(<PartView project={bracket} partName="bracket" chat={chat} onPointAt={onPointAt} pickedFeature={before} onPickFeature={onPickFeature} />)
+    fireEvent.click(screen.getByRole("button", { name: "Shift-click the object" }))
+    expect(onPointAt).toHaveBeenCalledWith(before)
+    expect(onPickFeature).toHaveBeenLastCalledWith("This spot on the object: 4, 5, 6 mm, on a side face pointing +X.")
     expect(screen.getByText("Conversation text")).toBeVisible()
-  })
-
-  it("names a tap on the object shown beside the part as a spot on the object", () => {
-    const onPointAt = vi.fn()
-    render(<PartView project={bracket} partName="bracket" chat={chat} onPointAt={onPointAt} />)
-    fireEvent.click(screen.getByRole("button", { name: "Point" }))
-    fireEvent.click(screen.getByRole("button", { name: "Pick the object" }))
-    expect(onPointAt).toHaveBeenCalledWith("This spot on the object: 4, 5, 6 mm, on a side face pointing +X.")
   })
 
   it("offers no chat to fold or open when there is none", () => {
@@ -395,14 +389,6 @@ describe("the stage keys", () => {
     expect(viewer()).toHaveAttribute("data-anchors", "1") // the part's own label, and nothing new
     press("Escape")
     expect(onPickFeature).toHaveBeenLastCalledWith(null)
-  })
-
-  it("points at the part with P when the host can take the question", () => {
-    render(<PartView project={bracket} partName="bracket" onPointAt={() => {}} />)
-    press("p")
-    expect(screen.getByText("Click a spot on the part")).toBeInTheDocument()
-    press("p")
-    expect(screen.getByRole("button", { name: "Point" })).toBeInTheDocument()
   })
 
   it("hides the conversation with Cmd+Backslash", () => {

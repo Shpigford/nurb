@@ -86,3 +86,9 @@ describe("a picked feature", () => {
     expect(featureChip("make the flat face, at the top, taller")).toBeNull()
   })
 })
+
+it("names a click on a scan or a sculpted surface as a spot, which the chat shows as one", () => {
+  const said = featureText({ ...face([1, 2, 3]), kind: "spot", id: "d", count: 1 } as Selected)
+  expect(said).toBe("This spot on the part: 1, 2, 3 mm, on a face pointing up.")
+  expect(spotPlace(said)).toBe("1, 2, 3")
+})

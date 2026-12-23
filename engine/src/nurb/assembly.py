@@ -101,6 +101,9 @@ class Scene:
     uses: tuple = ()  # the part files use() built, so a watcher can rebuild dependents
     instances: tuple = ()  # each printable use(), including repeats and its overrides
     tracks: list = field(default_factory=list, repr=False)
+    values: dict = field(default_factory=dict, repr=False)  # what the assembly was called with
+    solids: list = field(default_factory=list, repr=False)  # everything it returned, in order
+    again: object = field(default=None, repr=False)  # calls it with one value changed: (hinges, solids)
 
 
 @dataclass(frozen=True)
@@ -472,6 +475,18 @@ def assembly(fn):
                 for n in getattr(s, "_nurb_instances", ())
             ),
         )
+        if rec.hinges:
+            scene.values, scene.solids = kwargs, solids
+
+            def again(name, value):
+                other = _Recorder(draft=draft)
+                _active.append(other)
+                try:
+                    return other.hinges, _flatten(fn(**{**kwargs, name: value}))
+                finally:
+                    _active.pop()
+
+            scene.again = again
         if rec.drive is not None:
             scene.drive = _declare_drive(fn, kwargs, draft, rec.drive, len(solids))
             scene.drive.rest = solids
@@ -910,7 +925,43 @@ def sweep(scene, stop=None):
             graze = _graze_finding(g, placed(g.at), names, " deg", "")
             if graze is not None:
                 found.append(graze)
+    _name_poses(scene)
     return found
+
+
+def _name_poses(scene):
+    """Give a hinge's track the parameter that only sets its angle, when there is one.
+
+    `hinge(..., at=open_deg)` says the angle and not where it came from, so the assembly is
+    called again with that parameter moved. It only poses when every solid keeps its shape
+    and nothing but hinged solids changed place.
+    """
+    import numpy as np
+
+    from .motion import _rigid
+
+    for track in scene.tracks:
+        if "axis" not in track:
+            continue
+        h = scene.hinges[track["pieces"][0]]
+        spot = next(i for i, s in enumerate(scene.solids) if s is h.solid)
+        for name, value in scene.values.items():
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or abs(value) != abs(h.at):
+                continue
+            by = min(h.step, (h.hi - h.lo) / 2)
+            for to in (value + by, value - by):
+                try:
+                    hinges, solids = scene.again(name, type(value)(to))
+                except Exception:  # past the end of the travel, so try the other way
+                    continue
+                turned = {i for i, s in enumerate(solids) if id(s) in hinges}
+                if len(solids) == len(scene.solids) and spot in turned and hinges[id(solids[spot])].at != h.at and all(
+                    _rigid(a, b, delta) and (i in turned or np.allclose(delta, np.eye(4), atol=1e-6))
+                    for i, (a, b) in enumerate(zip(scene.solids, solids))
+                    for delta in [_matrix(b) @ np.linalg.inv(_matrix(a))]
+                ):
+                    track["param"] = name
+                break
 
 
 # --- the drive sweep ----------------------------------------------------------

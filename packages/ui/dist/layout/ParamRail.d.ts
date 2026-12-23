@@ -4,8 +4,8 @@ export interface PinnedParam {
     value: string;
 }
 export interface ParamRailProps {
-    /** What the closed button calls what is behind it, such as "6 sizes". */
-    label: string;
+    /** What the closed button calls what is behind it, such as "6 sizes". Left out where there is nothing to open. */
+    label?: string;
     /** The part has settings to pick, so its card stays while the sizes in it are closed. */
     choices?: boolean;
     /** How many of them are changed and not saved. */

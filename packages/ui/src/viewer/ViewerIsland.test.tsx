@@ -1291,9 +1291,31 @@ it("reports a clicked face with the ones like it, and nothing for empty ground",
   expect(h.picks.children).toHaveLength(1)
   pointer(canvas, "pointerdown", 5, 5)
   pointer(canvas, "pointerup", 5, 5)
-  expect(onSelect).toHaveBeenLastCalledWith(null)
+  expect(onSelect).toHaveBeenLastCalledWith(null, false)
   view.rerender(<ViewerIsland glbUrl="/box.glb" onSelect={onSelect} selected={null} />)
   expect(h.picks.children).toHaveLength(0)
+})
+
+it("takes the spot itself on a surface with no features and on the object beside the part", async () => {
+  const onSelect = vi.fn()
+  const view = render(<ViewerIsland glbUrl="/box.glb" onSelect={onSelect} />)
+  await settle()
+  const canvas = laidOut(view)
+  const h = viewer(view.container) as Holder & { part: Group }
+  const mesh = h.part.children.find((o) => (o as Mesh).isMesh) as Mesh
+  const at = onScreen(h, -5, 2, 10)
+  const click = () => {
+    pointer(canvas, "pointerdown", ...at)
+    pointer(canvas, "pointerup", ...at)
+    return onSelect.mock.lastCall![0]
+  }
+  const name = mesh.name
+  mesh.name = "context"
+  const beside = click()
+  expect(beside).toMatchObject({ kind: "spot", on: "object", count: 1 })
+  beside.at.forEach((v: number, i: number) => expect(v).toBeCloseTo([-5, 2, 10][i], 1))
+  mesh.name = name
+  expect(click()).toMatchObject({ kind: "face", on: "part" })
 })
 
 const detail = { id: "s1", at: [5, 0, 0] as [number, number, number], from: [0, 1, 0.3] as [number, number, number], across: 30 }

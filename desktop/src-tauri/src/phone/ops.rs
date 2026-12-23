@@ -491,6 +491,13 @@ pub fn part(read: &Value, id: &str) -> Result<Value, Trouble> {
         .flatten()
         .filter(|step| step["say"].is_string() || step["id"] == "print_file")
         .cloned()
+        .map(|mut step| {
+            // The computer opens its Print view for this one. A phone has none and is handed the file.
+            if step["id"] == "print_file" {
+                step["label"] = json!("Get the print file");
+            }
+            step
+        })
         .collect();
     Ok(said)
 }
@@ -768,7 +775,7 @@ mod tests {
         );
         assert_eq!(said["print_settings"], json!(["Vase mode: one spiraling wall, no top, no infill"]));
         // Pulling a part apart takes the desktop's page, so a phone never hears of it.
-        raw["parts"][0]["next_steps"] = json!([{ "id": "fix", "label": "Fix this", "say": "It is thin." }, { "id": "print_file", "label": "Get the print file" }, { "id": "pull_apart", "label": "Pull it apart" }]);
+        raw["parts"][0]["next_steps"] = json!([{ "id": "fix", "label": "Fix this", "say": "It is thin." }, { "id": "print_file", "label": "Print this part" }, { "id": "pull_apart", "label": "Pull it apart" }]);
         assert_eq!(part(&raw, "p1").unwrap()["next_steps"], json!([{ "id": "fix", "label": "Fix this", "say": "It is thin." }, { "id": "print_file", "label": "Get the print file" }]));
         assert_eq!(said["next_steps"], json!([]));
         assert_eq!(part(&read(), "p3").unwrap()["hardware"], json!([]));

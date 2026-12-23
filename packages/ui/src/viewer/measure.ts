@@ -361,6 +361,12 @@ export function featureAt(mesh: Mesh, triangle: number, point: Vector3, normal: 
   return { feature: { ...base, kind: flat ? "face" : "curved", slack: flat ? 0 : 0.1 }, mesh, shape }
 }
 
+/** The clicked place alone, for a surface that says nothing as a whole. */
+export function asSpot({ feature, mesh }: Found): Found {
+  const local = new Vector3(...feature.at).applyMatrix4(mesh.matrix.clone().invert())
+  return { feature: { ...feature, kind: "spot" }, mesh, shape: thin([local]) }
+}
+
 /** The hole a ray goes into the mouth of, for a click on its middle, where there is no wall to hit: the
  * hole, how far along the ray its mouth is, and how wide it is there. `ray` is in the part's own mm. */
 export function holeAlong(ray: Ray, meshes: Mesh[]): { found: Found; far: number } | null {
