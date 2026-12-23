@@ -16,6 +16,7 @@ import multiprocessing
 import os
 import pathlib
 import re
+import secrets
 import sqlite3
 import sys
 import tempfile
@@ -1254,7 +1255,8 @@ def _worker_main(connection, walls=None):
     their process-only isolation through the serve's health response.
     """
     global _say_early, _unwanted
-    reply = lambda value: connection.send_bytes(answers.write(value))  # noqa: E731
+    current = [None]  # the nonce of the request being served, stamped on every reply
+    reply = lambda value: connection.send_bytes(answers.write({**value, "n": current[0]}))  # noqa: E731
     _say_early = lambda shape: reply({"early": shape})  # noqa: E731
     called_off = None
 
@@ -1295,6 +1297,7 @@ def _worker_main(connection, walls=None):
         if "call_off" in request:
             continue  # the build it was about had already finished
         ticket = request.pop("ticket", None)
+        current[0] = request.pop("nonce", None)
         op = request.pop("op", "build")
         try:
             if refused:
@@ -1395,9 +1398,10 @@ class _EngineWorker:
             self._stop()
             self._start()
         try:
+            nonce = secrets.token_hex(8)
             with self.talking:
                 self.trying = (attempt, self.trying[1] + 1)
-                self.connection.send({**request, "ticket": self.trying[1]})
+                self.connection.send({**request, "ticket": self.trying[1], "nonce": nonce})
             deadline = time.monotonic() + timeout
             while True:
                 if not self.connection.poll(max(0, deadline - time.monotonic())):
@@ -1407,14 +1411,20 @@ class _EngineWorker:
                         timed_out=True,
                     )
                 result = answers.read(self.connection.recv_bytes())
-                if isinstance(result, dict) and "progress" in result:
+                if not isinstance(result, dict) or result.get("n") != nonce:
+                    # Not this request's reply: a build tried to slip an extra one onto the
+                    # pipe. Its nonce cannot match, so drop it and keep reading this one's.
+                    continue
+                if "progress" in result:
                     if on_progress:
                         on_progress(result["progress"])
                     continue
-                if not (isinstance(result, dict) and "early" in result):
-                    break
-                if on_shape:
-                    on_shape(result["early"])
+                if "early" in result:
+                    if on_shape:
+                        on_shape(result["early"])
+                    continue
+                break
+            result.pop("n", None)
             for line in result.pop("reports", []) if isinstance(result, dict) else []:
                 reports.say(line)
             return result
