@@ -28,7 +28,7 @@ import urllib.parse
 import uuid
 from dataclasses import dataclass
 
-from . import bambu, callouts, photo_readings, printer_status, publication, requirements, revision_compare
+from . import bambu, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
 from . import __version__, db, edit, engine_run, failures, family, fit_tests, labels, library_story, machines, materialize, mcp_server, nest, next_steps, og, plate, print_compare, progress, reports, sandbox, saved_beds, share, shared, showing, sketch, spec, sync, trials, turntable, variants, workshop
 from .lettered import letter
 from .platform_support import migrate_windows_home, take_lock
@@ -1732,6 +1732,14 @@ def _routes(conn, lock, server, token, pid, lent=None):
             return {"ok": True}
 
         return await acted(work)
+
+    async def old_conversations(request):
+        """Which chats the app should give their agent's old session back to, and which not after all."""
+
+        def work(conn):
+            return {"lost": chat_repair.old_conversations(conn), "undone": chat_repair.old_conversations(conn, chat_repair.UNDONE)}
+
+        return JSONResponse(await query(work))
 
     async def project_review(request):
         from .review import review
@@ -4494,6 +4502,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/parts/{part_id}", endpoint=answering(changing_shares(part_delete)), methods=["DELETE"]),
         Route("/api/parts/{part_id}", endpoint=answering(part_rename), methods=["PATCH"]),
         Route("/api/library/messages", endpoint=library_messages),
+        Route("/api/old-conversations", endpoint=old_conversations),
         Route("/api/projects/{project_id}/turn-ended", endpoint=answering(project_turn_ended), methods=["POST"]),
         Route("/api/projects/{project_id}/review", endpoint=answering(project_review), methods=["POST"]),
         Route("/api/projects/{project_id}/drawing", endpoint=answering(project_drawing), methods=["POST"]),
@@ -4734,6 +4743,12 @@ def run(port=None):
     for project_id in fit_tests.reconcile(conn):
         mcp_server.rebuild_print_checks(conn, project_id)
     engine_run.rebuild_refused(conn)
+    try:
+        if moved := chat_repair.repair(conn):
+            print(f"chats: {moved} replies moved from a project's chat to their part's", file=sys.stderr, flush=True)
+    except Exception as exc:
+        # The library opens either way, and the replies are where they were.
+        print(f"chats: could not look for misplaced replies: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
     lock = threading.Lock()
     lent = {}
     server = mcp_server.make_server(conn, url, lock=lock, lent=lent)
