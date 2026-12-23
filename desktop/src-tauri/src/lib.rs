@@ -485,7 +485,10 @@ fn press_with_windows_key(letter: u8) {
 pub fn run() {
     // Before any thread starts, so no reader races the removal.
     #[cfg(target_os = "linux")]
-    linux::forget_appimage_interpreters();
+    {
+        linux::forget_appimage_interpreters();
+        linux::use_system_look();
+    }
     let builder = tauri::Builder::default();
     // Windows and Linux hand a custom URL to a new process. Forward it to the window
     // that already owns the library, including when it is hidden in the tray.
@@ -508,6 +511,8 @@ pub fn run() {
         .manage(provision::Provisioner::new())
         .manage(OpenedLinks::default())
         .setup(|app| {
+            #[cfg(target_os = "linux")]
+            linux::window_buttons_without_settings();
             // The login shell can take a second; ask it before the rail's
             // first agent check needs the answer.
             std::thread::spawn(|| {

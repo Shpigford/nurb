@@ -343,7 +343,7 @@ function eM(e) {
   ns();
 }
 function tM() {
-  ns(), ud?.addEventListener("change", ns);
+  ns(), /win/i.test(navigator.platform) && (document.documentElement.dataset.scrollbars = "nurb"), ud?.addEventListener("change", ns);
 }
 const Sn = () => document.documentElement.dataset.theme === "dark", Fm = (e) => {
   const t = new MutationObserver(e);
