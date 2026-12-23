@@ -263,6 +263,16 @@ def test_the_chat_says_who_did_it_and_the_next_turn_hears_of_it(conn, client):
     assert "by_person" not in client.post(f"/api/projects/{project}/messages", json={"role": "user", "content": "and taller", "part": "bracket"}).json()
 
 
+def test_each_one_has_its_own_history_row_and_credits_no_message(conn, client):
+    project, part = saved(conn)
+    client.post(f"/api/projects/{project}/messages", json={"role": "user", "content": "a bracket", "part": "bracket"})
+    by_hand(client, part)
+    assert by_hand(client, part, size=2.5, at=[-30, -20, 6])["problems"] == []
+    second, first, _ = db.list_revisions(conn, part)
+    assert [second["group_change"], first["group_change"]] == ["2.5 mm hole by hand", "4 mm hole by hand"]
+    assert second["group"] != first["group"] and second["message"] is None and first["message"] is None
+
+
 def test_another_size_for_one_leaves_the_sizes_being_tried_alone(conn, client):
     _, part = saved(conn)
     by_hand(client, part, values={"width": 90.0})

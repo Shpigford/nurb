@@ -154,7 +154,7 @@ export default function PlateView({
     const index = arrange ? "all" : p.index ?? plates.indexOf(p)
     const label = multi ? printerName(p.machine_id ?? "") : index !== "all" && plates.length > 1 ? `plate ${index + 1}` : "the plate"
     const id = `plate-${projectId}-${p.machine_id}-${index}-${Date.now()}`
-    const title = open && opener ? `Opening ${label} in ${opener.name}` : `Exporting ${label}`
+    const title = open && opener ? `Opening ${label} in ${opener.name}` : `Downloading ${label}`
     activity({ id, title, tone: "working" })
     try {
       const { blob, filename, note } = await exportPlate(projectId, index, p.machine_id)
@@ -167,7 +167,7 @@ export default function PlateView({
         activity({ id, title, detail: note ? `${saved}. ${note}` : saved, tone: "done" })
       }
     } catch (failure) {
-      activity({ id, title, detail: failure instanceof Error ? failure.message : "The plate did not export.", tone: "fail" })
+      activity({ id, title, detail: failure instanceof Error ? failure.message : "The download did not finish.", tone: "fail" })
     }
   }
 
@@ -362,11 +362,11 @@ export default function PlateView({
             <p className="text-caption text-muted">Totals include only parts with estimates for their assigned printer.</p>
           ) : null}
           {multi && excluded > 0 ? (
-            <p className="text-xs text-fail">{excluded === 1 ? "1 row left out of export." : `${excluded} rows left out of export.`}</p>
+            <p className="text-xs text-fail">{excluded === 1 ? "1 row left out of the download." : `${excluded} rows left out of the download.`}</p>
           ) : null}
           <div className="flex flex-col gap-2">
             <Button variant="accent" size="md" icon="download" disabled={blocked} onClick={() => void exportAll()}>
-              {plates.length > 1 ? `Export ${plates.length} plates` : "Export 3MF"}
+              {plates.length > 1 ? `Download ${plates.length} plates` : "Download 3MF"}
             </Button>
             {groups.size <= 1 && opener && onOpenInSlicer ? (
               // Arranged, the whole set goes, hanging pieces too: the slicer finds them room.

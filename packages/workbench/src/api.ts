@@ -811,7 +811,7 @@ export async function exportPlate(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ plate, machine_id }),
   })
-  if (!res.ok) throw await refusal(res, "The plate did not export.")
+  if (!res.ok) throw await refusal(res, "The download did not finish.")
   const named = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")
   return {
     blob: await res.blob(),

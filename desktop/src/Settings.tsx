@@ -402,7 +402,7 @@ export default function Settings({
                 <section className="flex flex-col gap-3.5 px-7 py-5.5">
                   <SectionHead
                     title="Agents"
-                    note="The agent does the modelling. Sign in once; it stays signed in until you sign out."
+                    note="The agent does the modeling. Sign in once; it stays signed in until you sign out."
                   />
                   {agentStatusState === "loading" && (
                     <p className="text-label text-muted" role="status">
@@ -446,7 +446,7 @@ export default function Settings({
                               }`}
                             >
                               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                                <span className="truncate font-mono text-[11px] leading-4 text-ink">
+                                <span className="truncate text-label text-ink">
                                   {AGENT_LABEL[agent.id] ?? agent.label}
                                 </span>
                                 {identity ? (
@@ -705,7 +705,7 @@ export default function Settings({
                         {workshop?.slicers.length ? (
                           workshop.slicers.map((found: Slicer) => (
                             <div key={found.name + found.path} className="flex items-center justify-between gap-3">
-                              <span className="flex min-w-0 items-center gap-1.5 font-mono text-[11px] leading-4 text-ink">
+                              <span className="flex min-w-0 items-center gap-1.5 text-label text-ink">
                                 <span className={found.missing ? "text-warn" : "text-pass"}>
                                   <Icon name={found.missing ? "warning" : "check"} />
                                 </span>
@@ -748,7 +748,7 @@ export default function Settings({
                             </div>
                           ))
                         ) : (
-                          <span className="flex items-center gap-1.5 font-mono text-[11px] leading-4 text-ink">
+                          <span className="flex items-center gap-1.5 text-label text-ink">
                             <span className="text-warn">
                               <Icon name="warning" />
                             </span>
@@ -877,7 +877,7 @@ export default function Settings({
                   <div className="flex flex-col gap-2.5 border-y border-line-soft py-2.5">
                     <div className="flex items-center justify-between gap-6 border-b border-line-soft pb-2.5">
                       <div className="flex min-w-0 flex-col gap-0.5">
-                        <span className="font-mono text-[11px] text-ink">Appearance</span>
+                        <span className="text-label text-ink">Appearance</span>
                         <span className="text-[13.5px] leading-[18px] text-muted">
                           System matches your computer's light or dark setting.
                         </span>
@@ -900,7 +900,7 @@ export default function Settings({
                     </div>
                     <div className="flex items-center justify-between gap-6 border-b border-line-soft pb-2.5">
                       <div className="flex min-w-0 flex-col gap-0.5">
-                        <span className="font-mono text-[11px] text-ink">Text size</span>
+                        <span className="text-label text-ink">Text size</span>
                         <span className="text-[13.5px] leading-[18px] text-muted">
                           Makes the chat, menus and labels bigger. Your part is not resized.
                         </span>
@@ -915,7 +915,7 @@ export default function Settings({
                     </div>
                     <div className="flex items-center justify-between gap-6">
                       <div className="flex min-w-0 flex-col gap-0.5">
-                        <span className="font-mono text-[11px] text-ink">Sounds</span>
+                        <span className="text-label text-ink">Sounds</span>
                         <span className="text-[13.5px] leading-[18px] text-muted">
                           Short cues when a build finishes, a link is copied, or something needs you.
                         </span>
@@ -952,7 +952,7 @@ export default function Settings({
                     {crashReports !== null ? (
                       <div className="flex items-center justify-between gap-6 border-t border-line-soft pt-2.5">
                         <div className="flex min-w-0 flex-col gap-0.5">
-                          <span className="font-mono text-[11px] text-ink">Crash reports</span>
+                          <span className="text-label text-ink">Crash reports</span>
                           <span className="text-[13.5px] leading-[18px] text-muted">
                             When nurb itself breaks, send the error to the nurb developers so it gets fixed. After an update to the CAD engine, also send a count of how many of your parts still build. Your parts and chats are not attached, though an error's own text can mention one by name.
                           </span>
@@ -990,7 +990,7 @@ export default function Settings({
                         <div className="flex items-end justify-between gap-4">
                           <div className="flex flex-col gap-[5px] overflow-hidden">
                             <div className="text-label text-muted">Address</div>
-                            <div className="truncate font-mono text-[12px] leading-4 text-ink">
+                            <div className="truncate text-label text-ink">
                               {connect.mcpUrl}
                             </div>
                           </div>
@@ -999,7 +999,7 @@ export default function Settings({
                         <div className="flex items-end justify-between gap-4">
                           <div className="flex flex-col gap-[5px] overflow-hidden">
                             <div className="text-label text-muted">Token</div>
-                            <div className="truncate font-mono text-[12px] leading-4 text-ink">
+                            <div className="truncate text-label text-ink">
                               {revealed ? connect.token : maskToken(connect.token)}
                             </div>
                           </div>

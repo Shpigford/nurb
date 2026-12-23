@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { Button, ParamSlider } from "@nurb/ui"
+import { Button, SizeRow } from "@nurb/ui"
 import { ApiError, applySettings, getSystem, type ProjectSystem } from "./api"
 import { useLive } from "./live"
 
@@ -47,18 +47,17 @@ const partsLabel = (n: number) => n === 1 ? "1 part" : `${n} parts`
 type Setting = ProjectSystem["files"][number]["settings"][number]
 type Saved = NonNullable<ProjectSystem["undo"]>
 
-// Counts and ratios have no length unit. A fit needs finer control than a large dimension.
+// Counts and ratios have no length unit.
 function unit(name: string) {
   if (/(^|_)(ANGLE|DEGREES)$/.test(name)) return "°"
   return /(^|_)(MM|WIDTH|HEIGHT|LENGTH|DEPTH|WALL|THICKNESS|RADIUS|DIAMETER|PITCH|GAP|MARGIN|CLEARANCE|OFFSET|SPACING|CHAMFER|FILLET)$/.test(name) ? "mm" : ""
 }
 
-function slider({ name, kind, value }: Setting) {
-  const param = { name, kind, default: value }
+// Dragging or stepping a fit moves it by hundredths, not by the tenths a long dimension takes.
+function box({ name, kind, value }: Setting) {
+  const param = { name: name.toLowerCase(), kind, default: value }
   if (kind !== "float" || unit(name) !== "mm" || Math.abs(value) > 1) return param
-  const step = Math.abs(value) < 0.1 && value !== 0 ? 0.001 : 0.01
-  const half = Math.max(step, Math.round(Math.abs(value || 0.2) / (2 * step)) * step)
-  return { ...param, min: +(value - half).toFixed(6), max: +(value + half).toFixed(6), step }
+  return { ...param, step: Math.abs(value) < 0.1 && value !== 0 ? 0.001 : 0.01 }
 }
 
 function dimension(name: string, value: number) {
@@ -122,7 +121,7 @@ export function SharedSettings({ projectId, system, settled }: {
     : !dirty && last ? summary(last, false)
     : !dirty && undone && undone.version === system.version ? summary(undone.group, true)
     : !files.length ? "Ask the agent to describe the shared sizes you want to adjust."
-    : `${common > 1 ? `All ${common} parts and their saved variants` : "Every affected part and saved variant"} must pass before saving.`
+    : `${common > 1 ? `${common === 2 ? "Both" : `All ${common}`} parts and their saved variants` : "Every affected part and saved variant"} must pass before saving.`
   return <section className="flex flex-col gap-3.5 px-7 py-5.5">
     <div className="flex flex-col gap-1">
       <h2 className="font-display text-[17px] leading-[22px] tracking-tight text-ink">Shared settings</h2>
@@ -138,8 +137,8 @@ export function SharedSettings({ projectId, system, settled }: {
           const key = `${file.name}.${setting.name}`
           const invalid = !!blocker && key in draft
           return <div key={key} className={`flex min-w-0 flex-col gap-1 ${invalid ? "rounded-content bg-fail-wash" : ""}`}>
-            <ParamSlider id={`setting-${key}`} param={slider(setting)} unit={unit(setting.name)} invalid={invalid}
-              value={draft[key] ?? setting.value} dirty={key in draft} restLabel=""
+            <SizeRow id={`setting-${key}`} param={box(setting)} unit={unit(setting.name)} invalid={invalid}
+              value={draft[key] ?? setting.value} dirty={key in draft}
               onValue={value => {
                 if (!dirty) setBase(system.version)
                 setError(undefined)
@@ -151,7 +150,7 @@ export function SharedSettings({ projectId, system, settled }: {
                 })
               }} />
             <p className="px-4 text-xs leading-4 text-muted">
-              {[setting.note, key in draft && `Saved ${dimension(setting.name, setting.value)}`].filter(Boolean).join(" · ")}
+              {setting.note}
             </p>
           </div>
         })}

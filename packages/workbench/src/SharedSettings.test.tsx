@@ -56,7 +56,7 @@ it("undo uses the accepted group and the current project version", async () => {
   }))
 })
 
-it("keeps fine drags near the saved fit, allows exact entry and identifies the refused control", async () => {
+it("steps a fit by hundredths, allows exact entry and identifies the refused control", async () => {
   const blocker = { part: "Small bin", reason: "Item depth 6.0 leaves no material." }
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: "Build failed", blocker }, { status: 409 })))
   const files: ProjectSystem["files"] = [{ ...system.files[0], settings: [
@@ -64,17 +64,16 @@ it("keeps fine drags near the saved fit, allows exact entry and identifies the r
     { name: "COUNT", kind: "int", value: 3, note: "Number of hooks" },
   ] }]
   render(<SharedSettings projectId="bins" system={{ ...system, files }} settled={vi.fn()} />)
-  const [fit, count] = screen.getAllByRole("slider")
-  expect(fit).toHaveAttribute("min", "0.1")
-  expect(fit).toHaveAttribute("max", "0.3")
-  expect(fit).toHaveAttribute("step", "0.01")
-  expect(fit).toHaveAttribute("aria-valuetext", "0.2 mm")
-  expect(count).toHaveAttribute("aria-valuetext", "3")
+  expect(screen.queryByRole("slider")).toBeNull()
+  const fit = screen.getByLabelText("clearance value")
+  const count = screen.getByLabelText("count value")
+  fireEvent.keyDown(fit, { key: "ArrowUp" })
+  expect(fit).toHaveValue("0.21")
+  fireEvent.keyDown(fit, { key: "ArrowDown" })
   expect(screen.queryByText(/^saved$/i)).toBeNull()
-  expect(screen.getAllByText(/2 parts/)).toHaveLength(1)
-  const input = screen.getByLabelText("CLEARANCE value")
-  fireEvent.change(input, { target: { value: "2" } })
-  fireEvent.blur(input)
+  expect(screen.getAllByText(/Both parts/)).toHaveLength(1)
+  fireEvent.change(fit, { target: { value: "2" } })
+  fireEvent.blur(fit)
   fireEvent.click(screen.getByText("Apply to 2 parts"))
   const alert = await screen.findByRole("alert")
   expect(alert).toHaveTextContent("Clearance 2 mm failed for Small bin. Nothing saved.")
@@ -83,5 +82,5 @@ it("keeps fine drags near the saved fit, allows exact entry and identifies the r
   expect(count).toBeValid()
   fireEvent.click(screen.getByText("Reset"))
   expect(fit).toBeValid()
-  expect(input).toHaveValue("0.2")
+  expect(fit).toHaveValue("0.2")
 })

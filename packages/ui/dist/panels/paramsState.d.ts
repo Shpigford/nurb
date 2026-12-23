@@ -1,4 +1,3 @@
-import { Detent } from '../motion/useSliderDetents';
 import { Variant, Param, Params } from '../types';
 export declare function sliderRange(defaultValue: number, int: boolean): {
     lo: number;
@@ -10,6 +9,8 @@ export declare function rangeFor(param: Param, int: boolean): {
     hi: number;
     step: number;
 };
+/** A typed size: "2.5", "2,5" or "2.5 mm". NaN for anything else. */
+export declare function typedNumber(text: string): number;
 export declare function decimals(value: number): number;
 export declare function tidy(value: number, step: number): number;
 export declare function adjustable(param: Param): boolean;
@@ -19,10 +20,6 @@ export declare function dirtyValues(params: Param[], values: Params): Params;
  * reads what that variant saved, or its default where the variant is silent. Two can
  * hold the same values, so `prefer` (the one last picked or saved) wins a tie. */
 export declare function currentVariant(params: Param[], values: Params, variants: Variant[], prefer?: string | null): Variant | null;
-export interface Measurement {
-    value_mm: number;
-}
-export declare function detentsFor(param: Param, measurements: Measurement[] | undefined, nozzle?: number, restLabel?: string): Detent[];
 export interface Fold {
     name: string;
     params: Param[];

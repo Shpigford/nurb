@@ -1,6 +1,6 @@
 # Show the Work Progress
 
-## Status: Phase 10 - Completed. Every phase that was planned is built. What is left is the list at the end of IMPLEMENTATION.md
+## Status: Completed. Every planned phase is built and the list at the end of IMPLEMENTATION.md is done, except the release itself. See The end list
 
 ## Quick Reference
 - Research: `docs/show-the-work/RESEARCH.md`
@@ -318,7 +318,7 @@ The trial scripts are not in the repo.
 - 2026-12-22: the user picked design A from the mockups on Paper page "79 · Chat-first part page", with size tags hidden until the sizes are opened. nurb records no usage data, so this rests on the user's own experience.
 - The rule is `splitParams` in `packages/ui/src/panels/paramsState.ts`. A setting in a `Group` stays in its group unless it is also `Main`, so a part that groups 12 settings does not put them all in the card.
 - Of 82 example and starter parts, 53 have at least one choice, and one wrote its dimensions as whole numbers.
-- Number boxes have no stops, so a wall no longer marks whole lines for the nozzle, and a size no longer marks the project's measurements. Shared project settings and print copies keep their sliders.
+- Number boxes have no stops, so a wall no longer marks whole lines for the nozzle, and a size no longer marks the project's measurements. Shared project settings and print copies kept their sliders then, and have number boxes now.
 - A size's unit is mm unless its name says angle, ratio or similar.
 - The agent's guide says choices, sizes and number boxes. The build result's `sliders` is now `settings`.
 - Seen in the app: a Gridfinity bin, a ten-size part, a part with no choices, an assembly, a part with groups, changing and saving a choice, changing a size, a build that fails, a click on a hole, an old revision, dark, and 1200 x 640. A reviewer with no context found nine problems. Eight are fixed, and the ninth is website wording that waits for a release.
@@ -633,10 +633,79 @@ Random clicks on all 74 example parts, 3 edges and 3 faces each, picked and judg
 - A curved edge that was rounded can't be clicked again for its size. The size is in the sizes row.
 - On phones the line about an edit is signed "You". There is no way to make one there.
 - An edit is picked with a pointer only.
-- The last round of small fixes was checked in a browser. The Mac's screen was locked, so the app's window could not draw.
+- The last round of small fixes was checked in a browser, and again on the app's real page in The end list. The Mac's screen was locked both times, so the app's own window has not shown them.
 
 #### Blockers
 - (none)
+
+---
+
+### The end list
+**Status:** Completed, except the release
+**Verified:** Yes, but not in the app's own window. The Mac's screen was locked for the whole session. See Not checked.
+
+#### The battery box, three times
+The baseline's own prompt, "Make a hinged box that holds 8 AA batteries, with a snap latch. I'll print it on a Bambu P1S in PLA without supports.", with the baseline's agent, model and effort: Claude, Opus 5.6, medium. Sent through the app's own turn runner from the library chat, to an empty scratch library each time.
+
+| | Baseline | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|---|
+| First sketch | none | 10.7 s | 10.7 s | 11.8 s |
+| First real shape | 6:23 | 2:31 | 2:13 | 2:42 |
+| Finished part, its last change built | not recorded | 2:46 | 3:11 | 3:48 |
+| The agent's turn ends | 7:23 | 3:29 | 3:57 | 4:29 |
+| Is it right? | a worse design than the one refused at 2:45 | yes | yes | yes |
+
+- "Right" was measured on the finished mesh with a script of its own, not with nurb's checks: two closed pieces that both stand on the bed, eight cells of 14.5 x 50.5 mm that cut into nothing by more than 0.24 mm³, and a lid that closes 180 degrees with no overlap with the box or the cells. All three close to about 19 mm and end with no findings. [The three boxes](screenshots/end-battery-boxes.jpg). Nobody has printed one.
+- The first shape in run 3 had parts that start in the air, and was fixed by 3:48. That is the plan working: it was on the page while it was being fixed.
+- The tool calls show that no run looked at an earlier one.
+- The times come from the engine, because the window could not draw. The baseline's come from screenshots of the window. The page shows a shape well under a second after the engine has it.
+
+#### The upgrade from schema 22 to 24
+On a copy of a real library, made with a read-only SQLite backup and deleted afterwards: 1.17 GB, 35 projects, 148 parts, 651 revisions, 1,644 messages.
+- Every row of every table that existed before is the same after, by a hash of each row. That is parts, chats, history, saved sizes, measurements, labels, attachments and shares. Two tables are new.
+- The migration takes 4 ms. From starting the app to the full library list takes 2.6 s.
+- All 148 parts were built again from the untouched copy. 146 built before and build now, with the same volume and the same size. The other two don't build in either version. One of them was built with 1.42's engine too, and it stops on the same missing file.
+- 12 parts gain the `near_color` note from #807, which only the agent sees.
+- A sample was looked at on the new page: colors, choices, variants, motion handles and the fit test card are as they should be.
+- An older nurb says "Your library was saved by a newer nurb. Update nurb to open it." Two computers that sync stop merging until both are updated, and say so.
+
+#### The UI audit
+A plain part, an assembly, a print-in-place part, a mesh, an empty part and one with problems; Design and Print; library, project overview, print plate, settings and chat; light and dark; 1440 x 900, 1280 x 800 and 1200 x 640. It ran on the app's real page in Chrome, with a stand-in for the desktop shell.
+
+| At 1280 x 800, battery box | Before the plan | Now |
+|---|---|---|
+| Window clear for the model, chat and sizes open | 36% | 50% |
+| The same, sizes folded as they start | | about 65% |
+| Labels in capitals | 48 of 80 | 6 of 84, all on the view cube |
+
+Fixed:
+- [x] Two changes made by hand shared one History row, "4 mm hole by hand · 2 edits · Message 1", so the second was hidden and a message got the credit. Each has its own row now.
+- [x] With several tabs open at 1200 px, the Design and Print switch was squeezed until its words overlapped.
+- [x] "2,5" worked in a hand edit but was ignored in the sizes, the size tags, Move and fit measurements. One reader, `typedNumber`, serves them all.
+- [x] Shared settings had the last sliders for plain sizes, and names in capitals. They are the same number boxes as on the part page ([screenshot](screenshots/end-shared-settings.jpg)). The slider's own code is gone.
+- [x] The plan card said "3 sliders to adjust".
+- [x] The project's print plate said Export where a part says Download, and a download said "Exporting".
+- [x] A picked edge said "pointing +X" in the chat box. It says "pointing right", and the agent still reads the axis.
+- [x] Somebody new saw examples of other parts in the chat box of the part they had just made from the library chat.
+- [x] Names in Settings were still in monospace. The app also had some British spellings, and said "All 2 parts".
+
+Left, with a recommendation:
+- **Point does what a click does.** A click on the part puts that feature in the chat box, and Point puts a spot there. Take Point off the bar, and keep the spot for a click on a curved or meshed surface.
+- **A mechanism's position is also a size.** The gearbox shows "1 size: Turn 0°" beside the Move tool and the handle. Leave out a size that only drives a motion.
+- **Four names for one road:** "Get the print file" after a reply, "Print this part" on the card, Print in the header, "Download 3MF" at the end. The first could say "Print this part". It is shared with the phones, where it does hand over a file.
+- **Pictures are still one orange** in the library, the pieces strip, the print plate and the assembly steps, while the stage gives each piece a color. It shows most in Print, where the steps open beside the colored pieces.
+- **The View menu lists things the part does not have,** such as Hardware and Spot labels.
+- **Muted text on a tinted block is 4.49:1,** a hair under the 4.5:1 limit. The same color is in the phone apps, the site and the share page, so it has to change in all of them at once.
+- **White on the orange button is 3.2:1.** The limit for text this size is 4.5:1. It is the brand color, so it is a choice.
+- **"Aa battery box".** A part's spoken name comes from its code name, so capitals are lost, also where the project says "AA battery box".
+- The project's own Export button and dialog still say Export.
+
+#### Phase 10's last fixes
+Seen on the app's real page in Chrome: a size being tried (thickness 7.5) stayed after a hole was saved, the size tags went while the card was open and came back after, "2,5" made a 2.5 mm hole, and the History rows read "2.5 mm hole by hand" and "4 mm hole by hand".
+
+#### Not checked
+- The app's own window, for anything in this block.
+- A press of Open in slicer, on purpose.
 
 ---
 
@@ -654,6 +723,10 @@ Random clicks on all 74 example parts, 3 edges and 3 faces each, picked and judg
 ---
 
 ## Session Log
+
+### 2026-12-22, the end list
+- Ran the battery box three times, tested the upgrade on a copy of a real library, repeated the UI audit and fixed what was small. The release wording is a draft outside the repo.
+- For the release: the lines on nurb.app that still say sliders, and `site/can-do.json`, which the app shows too, belong in the release PR.
 
 ### 2026-12-22, Phase 10
 - Built and verified Phase 10, the last planned phase.
@@ -773,6 +846,9 @@ Phase 10: `engine/src/nurb/` `hand.py`, `hand_plan.py`, `edit.py`, `color.py`, `
 - A timeout saves and says so. Only a real failure refuses.
 
 ## Lessons Learned
+- **A script that starts nurb's build worker is run again by it.** The worker imports the main script, so a copy step at the top of the file replaced the library while it was in use. Put everything in `main()`.
+- **Reset a flag before you wait for it.** The timer for run 2 read "no turn is running" left over from run 1.
+- **Open six tabs.** Every header was fine with two.
 - **Test a size going down as well as up.** The first version tried a larger size, stopped when it built, and missed every place that bends below the current one.
 - **An edit has to fit everywhere the part is used.** The page's sizes, the saved ones, the variants and each assembly are different parts to the kernel.
 - **Judge the judge.** Three "wrong" places were the trial ignoring which bracket the person had chosen.

@@ -938,7 +938,7 @@ describe("download", () => {
     click.mockRestore()
 
     expect(said.map((a) => a.tone)).toEqual(["working", "done"])
-    expect(said[0].title).toBe("Exporting lid.3mf")
+    expect(said[0].title).toBe("Downloading lid.3mf")
     expect(said[1]).toMatchObject({ id: said[0].id, detail: "Saved" })
   })
 })
@@ -1001,7 +1001,7 @@ it("reveals the grouped control and links it to the current holes without a buil
   fireEvent.click(viewer)
   const field = await screen.findByLabelText("hole_diameter value")
   expect(field).toHaveFocus()
-  expect(field).toHaveAccessibleDescription("Sizes 2 through holes.")
+  expect(field).toHaveAccessibleDescription("Sizes 2 through holes. mm")
   expect(viewer).toHaveAttribute("data-active", "hole_diameter")
   const pilot = screen.getByLabelText("pilot value")
   fireEvent.pointerOver(pilot)

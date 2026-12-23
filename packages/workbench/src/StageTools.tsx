@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from "react"
-import { Button, Icon, Menu, SegmentedControl, type IconName, type MenuItem, type Section } from "@nurb/ui"
+import { Button, Icon, Menu, SegmentedControl, typedNumber, type IconName, type MenuItem, type Section } from "@nurb/ui"
 
 /** What the pointer or the bar is doing to the part. One at a time, and none puts the part back as it was. */
 export type Tool = "measure" | "section" | "apart" | "move" | "hang" | "label" | "point"
@@ -46,8 +46,8 @@ export function Slider({ label, value, onChange }: { label: string; value: numbe
 function CutPosition({ section, setSection, size }: { section: Section; setSection: (section: Section) => void; size: number }) {
   const [draft, edit] = useState<string>()
   const commit = () => {
-    const mm = Number(draft?.replace(",", "."))
-    if (draft?.trim() && Number.isFinite(mm)) setSection({ ...section, t: Math.max(0, Math.min(1, mm / size)) })
+    const mm = typedNumber(draft ?? "")
+    if (Number.isFinite(mm)) setSection({ ...section, t: Math.max(0, Math.min(1, mm / size)) })
     edit(undefined)
   }
   return (

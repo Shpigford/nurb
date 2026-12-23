@@ -1120,8 +1120,9 @@ function Chat({
     return asked === title ? `${label} wants to use: ${title}` : `${label} wants to ${asked}`;
   };
 
-  // First run, an idle composer, nothing typed: the examples have the floor.
-  const priming = !library && !wholeProject && !primed && !busy && !restoring && empty;
+  // First run, an idle composer, nothing said or typed: the examples have the floor. A part
+  // made from the library chat already has its story, and examples of other parts read as noise.
+  const priming = !library && !wholeProject && !primed && !said && !busy && !restoring && empty;
 
   const answerPermission = (permission: Permission, option: string) => {
     invoke("turn_answer", { projectId: running, request: permission.id, option }).catch(() => {});

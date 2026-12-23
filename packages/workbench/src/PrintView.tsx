@@ -248,7 +248,7 @@ export default function PrintView({
     try {
       activity({ id, title, detail: await work(), tone: "done" })
     } catch (failure) {
-      activity({ id, title, detail: message(failure, "The plate did not export."), tone: "fail" })
+      activity({ id, title, detail: message(failure, "The download did not finish."), tone: "fail" })
       throw failure
     }
   }
@@ -268,7 +268,7 @@ export default function PrintView({
     }
   }
   const downloadPlates = () =>
-    run(`Exporting ${plates.length === 1 ? "a plate" : `${plates.length} plates`} of ${name}`, false, async () => {
+    run(`Downloading ${plates.length === 1 ? "a plate" : `${plates.length} plates`} of ${name}`, false, async () => {
       const done: string[] = []
       for (let i = 0; i < plates.length; i++) {
         const { blob, filename, note } = await plateFile(i)

@@ -1811,7 +1811,7 @@ def _name_changes(entries, sources):
 
 # What a person did by hand rather than asked for: each is one step of its own, never
 # folded into the agent's work on a message.
-_BY_HAND = re.compile(r"^(Applied .* (from the sliders|by hand)|Restored rev \d+|Renamed from .*|.* renamed to .*|Set .* from the project panel)$")
+_BY_HAND = re.compile(r"^(Applied .* (from the sliders|by hand)|[\d.]+ mm hole by hand|Rounded [\d.]+ mm by hand|Restored rev \d+|Renamed from .*|.* renamed to .*|Set .* from the project panel)$")
 # An agent outside the app stores no messages, so a long pause also ends a turn.
 _TURN_GAP = datetime.timedelta(minutes=30)
 

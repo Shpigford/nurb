@@ -30,7 +30,7 @@ function AgentRow({
   return (
     <div className="flex h-14 shrink-0 items-center justify-between rounded-[6px] bg-raised px-4">
       <div className="flex flex-col gap-[3px]">
-        <div className="font-mono text-[12px] leading-4 text-ink">{name}</div>
+        <div className="text-label text-ink">{name}</div>
         <div className="text-caption text-muted">{status}</div>
       </div>
       {action}

@@ -32,7 +32,7 @@ function UsingAnother({ engine }: { engine: EngineState }) {
       </div>
       <div className="flex h-12 items-center gap-3 border-y border-line-soft">
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="truncate font-mono text-[11px] leading-4 text-ink">{engine.name}</span>
+          <span className="truncate text-label text-ink">{engine.name}</span>
           <span className="flex items-center gap-1.5 text-caption text-muted" role="status">
             <span className={`size-1.5 shrink-0 rounded-full ${ok ? (engine.link === "online" ? "bg-pass" : "bg-line") : "bg-warn"}`} />
             {ENGINE_LINK[engine.link]}
@@ -205,7 +205,7 @@ function OwnDevices({ state }: { state: PhonesState }) {
           {phones.map((phone) => (
             <li key={phone.id} className="flex h-12 items-center gap-3 border-b border-line-soft last:border-b-0">
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span className="truncate font-mono text-[11px] leading-4 text-ink">{phone.name}</span>
+                <span className="truncate text-label text-ink">{phone.name}</span>
                 <span className="text-caption text-muted">{seen(phone)}</span>
               </div>
               <button
@@ -224,7 +224,7 @@ function OwnDevices({ state }: { state: PhonesState }) {
       {phones.length && atLogin !== null ? (
         <div className="flex items-center justify-between gap-6 border-t border-line-soft pt-3.5">
           <div className="flex min-w-0 flex-col gap-0.5">
-            <span className="font-mono text-[11px] text-ink">Open at login</span>
+            <span className="text-label text-ink">Open at login</span>
             <span className="text-[13.5px] leading-[18px] text-pretty text-muted">
               Opens nurb when you log in to this computer, so your phone can still reach it after a restart.
             </span>

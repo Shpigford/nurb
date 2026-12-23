@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { Button, Icon, words, type ExportStatus, type Param, type Params } from "@nurb/ui"
+import { Button, Icon, typedNumber, words, type ExportStatus, type Param, type Params } from "@nurb/ui"
 import { ApiError, askCopies, copiesGlbUrl, fetchCopies, sliceCopies, stopCopies, type Copies, type SliceResult } from "./api"
 
 type Ask = { copies: number | null; gap: number | null }
@@ -305,8 +305,8 @@ export function CopiesOptions({ copies }: { copies: Laid }) {
   const [gap, setGap] = useState<string | null>(null)
   const filled = !!laid?.full && count >= laid.fits
   const commit = () => {
-    const next = Number(gap?.replace(",", "."))
-    if (gap?.trim() && Number.isFinite(next) && laid && next !== laid.gap) copies.setGap(Math.max(0, Math.min(WIDEST_GAP, next)))
+    const next = typedNumber(gap ?? "")
+    if (Number.isFinite(next) && laid && next !== laid.gap) copies.setGap(Math.max(0, Math.min(WIDEST_GAP, next)))
     setGap(null)
   }
   return (

@@ -73,7 +73,7 @@ describe("SpecCard", () => {
 
   it("counts the sliders and names each param", () => {
     render(<SpecCard spec={spec} />)
-    expect(screen.getByText("3 sliders to adjust")).toBeInTheDocument()
+    expect(screen.getByText("3 settings to adjust")).toBeInTheDocument()
     expect(screen.getByText("Hook depth")).toBeInTheDocument()
   })
 })

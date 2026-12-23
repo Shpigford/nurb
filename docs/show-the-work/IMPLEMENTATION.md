@@ -515,10 +515,10 @@ Workbench and desktop: build. Phones: skip.
 ---
 
 ## Post-Implementation
-- [ ] Repeat the battery box prompt three times and compare with the baseline in RESEARCH.md.
-- [ ] Repeat the UI audit: model share at 1280 x 800, controls at rest, what appears when.
+- [x] Repeat the battery box prompt three times and compare with the baseline in RESEARCH.md.
+- [x] Repeat the UI audit: model share at 1280 x 800, controls at rest, what appears when.
 - [ ] Changelog entry with each release, and site updates after Phases 3 and 6.
-- [ ] Update CLAUDE.md where the tool list, the layout or the module list changed.
+- [x] Update CLAUDE.md where the tool list, the layout or the module list changed.
 
 ## Notes
 - Stress tests are left out for now. See Decisions Made in RESEARCH.md.

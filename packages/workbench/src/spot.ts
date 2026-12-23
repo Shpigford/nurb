@@ -98,8 +98,11 @@ export function featureText({ kind, across, length, count, at: spot, normal, on 
 
 const FEATURE_LINE = /^This feature on the (?:part|object): ([^,]+), (.+), at [-\d., ]+ mm\.(?: The setting \w+ drives it\.)?$/
 
+// The sides as the view cube names them. The agent gets the axis, a person gets the side.
+const SIDES: Record<string, string> = { "+X": "right", "-X": "left", "-Y": "to the front", "+Y": "to the back" }
+
 /** A picked feature as its chip shows it, or null for any other line. */
 export function featureChip(line: string): { name: string; detail: string } | null {
   const found = FEATURE_LINE.exec(line.trim())
-  return found ? { name: capital(found[1]), detail: found[2].replace(/, [\d.]+ mm long/, "").replace(" mm across", " mm") } : null
+  return found ? { name: capital(found[1]), detail: found[2].replace(/, [\d.]+ mm long/, "").replace(" mm across", " mm").replace(/[+-][XY]/, (axis) => SIDES[axis]) } : null
 }

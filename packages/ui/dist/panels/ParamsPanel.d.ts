@@ -1,6 +1,5 @@
 import { ReactNode } from 'react';
 import { BuildStats, Param, Params, FontChoice, Variant } from '../types';
-import { Measurement } from './paramsState';
 export interface ParamsPanelProps {
     holes?: BuildStats["hole_controls"];
     revealSize?: {
@@ -49,26 +48,23 @@ export interface ArtworkSource {
 }
 /** "holster.stl and truck_insert.stl", the names the person attached them under. */
 export declare function meshNames(paths: string[]): string;
+export declare function SizeRow({ id, param, value, dirty, unit, invalid, holeCount, onSizeHighlight, onValue }: {
+    id: string;
+    param: Param;
+    value: number;
+    dirty: boolean;
+    unit?: string;
+    /** The last try with this number was refused. */
+    invalid?: boolean;
+    holeCount?: number;
+    onSizeHighlight?: ParamsPanelProps["onSizeHighlight"];
+    onValue: (value: number) => void;
+}): import("react").JSX.Element;
 /** The row that opens and closes the sizes. */
 export declare function SizesToggle({ label, open, onOpen }: {
     label: string;
     open: boolean;
     onOpen: (open: boolean) => void;
-}): import("react").JSX.Element;
-export declare function NumberRow({ id, param, value, dirty, measurements, nozzle, restLabel, unit, invalid, holeCount, onSizeHighlight, onValue, }: {
-    id: string;
-    param: Param;
-    value: number;
-    dirty: boolean;
-    measurements?: Measurement[];
-    nozzle?: number;
-    /** What the stop at the starting value is called: a part's default, a project's saved number. */
-    restLabel?: string;
-    unit?: string;
-    invalid?: boolean;
-    holeCount?: number;
-    onSizeHighlight?: ParamsPanelProps["onSizeHighlight"];
-    onValue: (value: number) => void;
 }): import("react").JSX.Element;
 export declare const FILAMENTS: {
     name: string;

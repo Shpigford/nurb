@@ -132,7 +132,7 @@ export default function ExportMenu({ ref, partId, export: runExport, disabled, r
     } catch (failure) {
       if (requestId !== requestIdRef.current) return
       // The menu is where the failure can be read in full, so it opens to say it.
-      setError(failure instanceof Error ? failure.message : "The export did not finish.")
+      setError(failure instanceof Error ? failure.message : "The download did not finish.")
       setOpen(true)
     } finally {
       if (requestId === requestIdRef.current) setPreparing(null)

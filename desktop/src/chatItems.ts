@@ -108,7 +108,7 @@ const QUIET_VERBS = [
   "thinking",
   "measuring twice",
   "sketching on graph paper",
-  "counting millimetres",
+  "counting millimeters",
   "weighing the options",
   "doodling in the margins",
 ];
