@@ -78,7 +78,7 @@ def connection_file():
     parent = _config().parent
     if os.name == "nt":
         parent /= "private"
-    return parent / "printer-connections.toml"
+    return parent / checks.LOGINS
 
 
 def connections(*, editing=False):

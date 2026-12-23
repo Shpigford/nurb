@@ -7,7 +7,7 @@ import uuid
 
 import pytest
 
-from nurb import db, engine_run
+from nurb import checks, db, engine_run
 from test_serve import home
 
 pytestmark = pytest.mark.skipif(sys.platform != "darwin", reason="the walls are macOS Seatbelt")
@@ -85,6 +85,43 @@ def test_the_walled_worker_can_find_the_default_home(tmp_path, monkeypatch):
         part_id = db.create_part(conn, db.create_project(conn, "walled"), "asks", ASKS_FOR_HOME)
         _, result = engine_run.run_build(conn, part_id)
         assert result["error"] is None, result.get("traceback") or result["error"]
+    finally:
+        conn.close()
+        engine_run._WORKER._stop()
+
+
+HOOK = """from nurb import *
+
+@part
+def hook(length=40.0):
+    return Box(length, 10, 3)
+"""
+STAND = """from nurb import *
+
+@assembly
+def stand(gap=30.0):
+    return [use("hook"), Pos(0, gap, 0) * use("hook")]
+"""
+
+
+def test_a_connected_printer_never_stops_a_part(tmp_path, monkeypatch):
+    # 1.43.0: the walls refuse the printer's login, and a cache key read every settings file.
+    monkeypatch.delenv("NURB_HOME", raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    settings = tmp_path / "config" / "nurb"
+    settings.mkdir(parents=True)
+    (settings / checks.LOGINS).write_text('[a]\nkind = "bambu"\ncredential = "00000000"\n')
+    engine_run._WORKER._stop()
+    conn = db.connect()
+    try:
+        project = db.create_project(conn, "connected")
+        for name, source in (("hook", HOOK), ("stand", STAND)):
+            part_id = db.create_part(conn, project, name, source)
+            _, result = engine_run.run_build(conn, part_id)
+            assert result["error"] is None, result.get("traceback") or result["error"]
+            identity = engine_run.part_identity(conn, part_id)
+            assert engine_run.print_geometry(identity)["plates"]
+            assert engine_run.export_part(conn, part_id, "stl")
     finally:
         conn.close()
         engine_run._WORKER._stop()

@@ -4,7 +4,7 @@ import json
 import pathlib
 import sqlite3
 
-from nurb import db, reports
+from nurb import checks, db, engine_run, failures, reports
 
 
 def said(capfd):
@@ -154,3 +154,65 @@ def test_a_kernel_failure_under_a_helper_a_sibling_called_is_still_reported(tmp_
     [one] = said(capfd)
     assert one["tags"]["reason"] == "kernel"
     assert one["tags"]["helper"].endswith(".helper") and one["tags"]["failed_in"].endswith(".below_stand")
+
+
+def test_a_file_nurb_may_not_read_is_nurbs_fault_and_is_said_so(tmp_path, monkeypatch, capfd):
+    monkeypatch.setattr(reports, "_sent", set())
+    (tmp_path / "parts").mkdir()
+    (tmp_path / "parts" / "a.py").write_text("from nurb import *\n\n@part\ndef a(size=10.0):\n    return Box(size, 10, 3)\n")
+
+    def refused(*_):
+        return pathlib.Path(tmp_path / "gone" / "secret-name").stat()
+
+    monkeypatch.setattr(engine_run, "_keep", refused)
+    result = [engine_run._build_in_process(tmp_path, "a", defer_render=True) for _ in range(2)][0]
+    assert failures.said(result["traceback"]) == failures.FAULT
+    assert failures.OURS in result["traceback"], "the agent is told not to work around it"
+    [one] = said(capfd)
+    assert one["tags"]["reason"] == "system" and one["tags"]["error"] == "FileNotFoundError"
+    assert "secret-name" not in json.dumps(one) and str(tmp_path) not in json.dumps(one)
+
+
+def test_a_file_the_part_names_is_the_parts_own_mistake(tmp_path, capfd):
+    (tmp_path / "parts").mkdir()
+    (tmp_path / "parts" / "a.py").write_text("from nurb import *\n\n@part\ndef a(size=10.0):\n    open('/nowhere/at/all')\n")
+    result = engine_run._build_in_process(tmp_path, "a", defer_render=True)
+    assert failures.said(result["traceback"]) == failures.MISTAKE
+    assert said(capfd) == []
+
+
+def test_only_settings_a_shape_can_follow_are_in_the_digest(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    folder = tmp_path / "nurb"
+    folder.mkdir()
+    (folder / "hardware.toml").write_text("hardware = []\n")
+    before = checks.settings_digest()
+    (folder / checks.LOGINS).write_text("[a]\n")
+    assert checks.settings_digest() == before
+    (folder / "hardware.toml").write_text("hardware = [1]\n")
+    assert checks.settings_digest() != before
+    # One that can't be read matches nothing, so no kept shape is used and nothing fails.
+    (folder / "machines.toml").mkdir()
+    assert checks.settings_digest() != checks.settings_digest()
+
+
+def test_parts_1_43_0_refused_are_built_again(tmp_path, monkeypatch):
+    monkeypatch.setenv("NURB_HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(engine_run, "_REBUILD", [])
+    conn = db.connect(tmp_path / "x.db")
+    project = db.create_project(conn, "p")
+    errors = {
+        "refused": f"PermissionError: [Errno 1] Operation not permitted: '/home/{checks.LOGINS}'",
+        "wrong": "NameError: name 'Bx' is not defined",
+    }
+    ids = {}
+    for name, error in errors.items():
+        ids[name] = db.create_part(conn, project, name, "x")
+        conn.execute(
+            "INSERT INTO build_runs (id, revision_id, status, error, started_at)"
+            " SELECT ?, current_revision_id, 'error', ?, ? FROM parts WHERE id = ?",
+            (db.new_id(), error, db.now(), ids[name]),
+        )
+    engine_run.rebuild_refused(conn)
+    assert engine_run._REBUILD == [ids["refused"]]
+    conn.close()

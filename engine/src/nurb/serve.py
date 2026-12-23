@@ -4727,6 +4727,7 @@ def run(port=None):
     conn = db.connect(check_same_thread=False)
     for project_id in fit_tests.reconcile(conn):
         mcp_server.rebuild_print_checks(conn, project_id)
+    engine_run.rebuild_refused(conn)
     lock = threading.Lock()
     lent = {}
     server = mcp_server.make_server(conn, url, lock=lock, lent=lent)

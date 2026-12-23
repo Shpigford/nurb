@@ -39,7 +39,12 @@ def hermetic_global_config(monkeypatch, tmp_path_factory):
     """The developer's real ~/.config/nurb/config.toml must never leak into the
     suite: it names their printer, and every default-context assertion would
     quietly become an assertion about their workshop."""
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path_factory.mktemp("xdg")))
+    config = tmp_path_factory.mktemp("xdg")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(config))
+    # Every test is someone with a connected printer. The Mac's build worker may not read this
+    # file, and 1.43.0 shipped a build that tried, because no test had one.
+    (config / "nurb").mkdir()
+    (config / "nurb" / "printer-connections.toml").write_text("[test]\n", encoding="utf-8")
     # Same for the v2 database: NURB_HOME would point the suite at the developer's own.
     monkeypatch.delenv("NURB_HOME", raising=False)
 
