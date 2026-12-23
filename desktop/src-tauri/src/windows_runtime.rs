@@ -57,6 +57,8 @@ fn unpack(
         return Err("The CAD engine download did not match its checksum. Try again.".into());
     }
 
+    // Not again until this one is whole: a cut-short unpack must not pass for the last one.
+    stamp.unpacked.clear();
     clear_env(paths, stamp)?;
     fs::create_dir_all(paths.venv()).map_err(|e| e.to_string())?;
     let mut extract = crate::process::command(system_tool("tar"));
@@ -106,6 +108,20 @@ mod tests {
         assert!(error.contains("checksum"));
         assert_eq!(stamp.lock, "previous");
         assert!(paths.venv().exists());
+        fs::remove_dir_all(paths.data()).unwrap();
+    }
+
+    #[test]
+    fn a_failed_unpack_does_not_pass_for_the_one_before() {
+        let paths = Paths::new(std::env::temp_dir().join(uuid::Uuid::new_v4().to_string()));
+        fs::create_dir_all(paths.venv()).unwrap();
+        let archive = paths.data().join("broken.zip");
+        fs::write(&archive, "not a zip").unwrap();
+        let sha = format!("{:x}", Sha256::digest(b"not a zip"));
+        let mut stamp = Stamp { unpacked: sha.clone(), unpacked_at: unix_now(), ..Stamp::default() };
+        assert!(recently_unpacked(&stamp, &sha, unix_now()));
+        unpack(&Provisioner::new(), &paths, &mut stamp, &Channel::new(|_| Ok(())), &archive, &sha).unwrap_err();
+        assert!(!recently_unpacked(&read_stamp(&paths), &sha, unix_now()));
         fs::remove_dir_all(paths.data()).unwrap();
     }
 

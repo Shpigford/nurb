@@ -150,8 +150,10 @@ jobs:
           $signing = if ($env:NURB_SIGNING) { @("--config", $env:NURB_SIGNING) } else { @() }
           npm run tauri -- build --target x86_64-pc-windows-msvc --config src-tauri/tauri.windows.conf.json @signing --bundles nsis
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      # Without the signing secrets too: the reused files are signed already, so nothing
+      # before this step would stop an unsigned installer from reaching a release.
       - name: Check the installer is signed
-        if: github.event_name != 'pull_request' && env.NURB_SIGNING != ''
+        if: github.event_name != 'pull_request'
         shell: pwsh
         run: |
           $installer = Get-Item desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
