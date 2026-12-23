@@ -687,7 +687,7 @@ Fixed:
 - [x] The project's print plate said Export where a part says Download, and a download said "Exporting".
 - [x] A picked edge said "pointing +X" in the chat box. It says "pointing right", and the agent still reads the axis.
 - [x] Somebody new saw examples of other parts in the chat box of the part they had just made from the library chat.
-- [x] Names in Settings were still in monospace. British spellings, "All 2 parts", and muted text a hair under the contrast limit.
+- [x] Names in Settings were still in monospace. So were British spellings and "All 2 parts".
 
 Left, with a recommendation:
 - **Point does what a click does.** A click on the part puts that feature in the chat box, and Point puts a spot there. Take Point off the bar, and keep the spot for a click on a curved or meshed surface.
@@ -695,6 +695,7 @@ Left, with a recommendation:
 - **Four names for one road:** "Get the print file" after a reply, "Print this part" on the card, Print in the header, "Download 3MF" at the end. The first could say "Print this part". It is shared with the phones, where it does hand over a file.
 - **Pictures are still one orange** in the library, the pieces strip, the print plate and the assembly steps, while the stage gives each piece a color. It shows most in Print, where the steps open beside the colored pieces.
 - **The View menu lists things the part does not have,** such as Hardware and Spot labels.
+- **Muted text on a tinted block is 4.49:1,** a hair under the 4.5:1 limit. The same color is in the phone apps, the site and the share page, so it has to change in all of them at once.
 - **White on the orange button is 3.2:1.** The limit for text this size is 4.5:1. It is the brand color, so it is a choice.
 - **"Aa battery box".** A part's spoken name comes from its code name, so capitals are lost, also where the project says "AA battery box".
 - The project's own Export button and dialog still say Export.
