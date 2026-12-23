@@ -327,3 +327,26 @@ def test_the_serve_puts_back_the_slicer_it_looked_up():
 def test_a_report_with_more_than_names_in_it_goes_nowhere(capsys):
     answers.say_reports([json.dumps({"kind": "helper_failed", "tags": {"helper": "/Users/someone/file"}}), "junk", 4])
     assert capsys.readouterr().err == ""
+
+
+@walled
+def test_a_read_nurb_did_not_plan_is_nurbs_fault_and_one_report(shut, tmp_path, capfd):
+    # Stands in for the read that broke 1.43.0: nurb's own helper asks for a file the walls refuse.
+    file = tmp_path / "private-name.toml"
+    file.write_text("x = 1")
+    source = f"""from nurb import *
+from nurb import checks
+import pathlib
+
+@part
+def unlucky(width=10.0):
+    checks._read_toml(pathlib.Path({str(file)!r}), "settings")
+    return Box(width, 9, 2)
+"""
+    project = db.create_project(shut, "unlucky")
+    part_id, result = built(shut, project, "unlucky", source)
+    assert failures.OURS in result["error"] and failures.said(result["traceback"]) == failures.FAULT
+    engine_run._WORKER._stop()  # a new worker has not heard of the first report
+    engine_run.run_build(shut, part_id, overrides={"width": 12.0})
+    [line] = [line for line in capfd.readouterr().err.splitlines() if "nurb-report" in line]
+    assert "checks._read_toml" in line and "private-name" not in line and str(tmp_path) not in line
