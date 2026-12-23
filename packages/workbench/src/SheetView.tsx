@@ -129,12 +129,15 @@ function Layout({ plan, at, picked, onPick }: { plan: SheetPlan; at: number; pic
 }
 
 /** A size with its unit, sent when the person is done with it. */
-function SizeBox({ label, value, unit, wide, disabled, onSize }: { label: string; value: string; unit?: string; wide?: boolean; disabled: boolean; onSize: (size: string) => void }) {
+function SizeBox({ label, value, unit, wide, disabled, onSize }: { label: string; value: string; unit?: string; wide?: boolean; disabled: boolean; onSize: (size: string) => Promise<void> }) {
   const [typed, setTyped] = useState(value)
+  const latest = useRef(value)
+  latest.current = value
   useEffect(() => setTyped(value), [value])
   const done = () => {
     const now = typed.trim()
-    if (now && now !== value) onSize(unit && !/[a-z"″]\s*$/i.test(now) ? `${now} ${unit}` : now)
+    // A size the design did not take goes back to the one it has, or leaving the box would send it again.
+    if (now && now !== value) void onSize(unit && !/[a-z"″]\s*$/i.test(now) ? `${now} ${unit}` : now).then(() => setTyped(latest.current))
     else setTyped(value)
   }
   return (
@@ -317,7 +320,7 @@ export default function SheetView({ ref, part, making, values, building, sheets,
                 const of = sizes.stocks.length > 1 ? stock.material : /ply/i.test(stock.material) ? "Plywood" : "Sheet"
                 return (
                   <div key={stock.material + stock.thick}>
-                    <SizeBox label={`${of} thickness`} value={stock.said} unit={sizes.unit} disabled={saving || waiting} onSize={(size) => void setSize({ kind: "thickness", size, material: stock.material })} />
+                    <SizeBox label={`${of} thickness`} value={stock.said} unit={sizes.unit} disabled={saving || waiting} onSize={(size) => setSize({ kind: "thickness", size, material: stock.material })} />
                     {stock.differs && !waiting ? (
                       <p role="alert" className="flex items-start gap-2 pb-1.5 text-xs leading-4 text-ink">
                         <Icon name="warning" className="mt-px shrink-0 text-warn" />
@@ -330,12 +333,12 @@ export default function SheetView({ ref, part, making, values, building, sheets,
                         Nobody has measured it. Measure yours and type it here before you cut.
                       </p>
                     ) : null}
-                    <SizeBox wide label={sizes.stocks.length > 1 ? "Sheet size" : `${of === "Sheet" ? "Whole sheet" : "Sheet size"}`} value={stock.sheet} disabled={saving || waiting} onSize={(size) => void setSize({ kind: "sheet", size, material: stock.material })} />
+                    <SizeBox wide label={sizes.stocks.length > 1 ? "Sheet size" : `${of === "Sheet" ? "Whole sheet" : "Sheet size"}`} value={stock.sheet} disabled={saving || waiting} onSize={(size) => setSize({ kind: "sheet", size, material: stock.material })} />
                     {stock.sheet_guess ? <p className="pb-1.5 text-xs leading-4 text-muted">A guess. Change it if yours is another size.</p> : null}
                   </div>
                 )
               })}
-              <SizeBox label="Blade width" value={sizes.blade.said} unit={sizes.unit} disabled={saving || waiting} onSize={(size) => void setSize({ kind: "blade", size, saw: sizes.blade.saw })} />
+              <SizeBox label="Blade width" value={sizes.blade.said} unit={sizes.unit} disabled={saving || waiting} onSize={(size) => setSize({ kind: "blade", size, saw: sizes.blade.saw })} />
               {sizes.blade.guess ? <p className="pb-1 text-xs leading-4 text-muted">A guess. Cut into a scrap and measure the slot.</p> : null}
               {said ? (
                 <p role={said.bad ? "alert" : "status"} className={clsx("pt-1 text-xs leading-4", said.bad ? "text-fail" : "text-ink")}>

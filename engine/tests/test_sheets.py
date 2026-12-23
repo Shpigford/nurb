@@ -338,6 +338,18 @@ def cart(depth=600.0):
     assert "tipping" not in rules(build("cart", tmp_path_factory, cart.replace("depth=600.0", "depth=750.0")))
 
 
+def test_what_hangs_on_a_wall_does_not_tip(tmp_path_factory):
+    board = plywood.START + """
+@assembly
+def board():
+    job = Job("18 mm plywood")
+    job.panel("Board", box(0, 0, 0, 900, 18, 900))
+    return job.all(){wall}
+"""
+    assert "tipping" in rules(build("board", tmp_path_factory, board.replace("{wall}", "")))
+    assert "tipping" not in rules(build("board", tmp_path_factory, board.replace("{wall}", ' + [obstacle(box(0, 18, 0, 40, 90, 900), "Wall stud")]')))
+
+
 def test_a_mirrored_panel_is_not_the_same_panel(tmp_path_factory):
     found = build("pair", tmp_path_factory, """from nurb import *
 

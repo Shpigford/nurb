@@ -141,6 +141,9 @@ class Shop:
 
     def __init__(self, shape, found):
         self.found = found
+        scene = getattr(shape, "_nurb_scene", None)
+        # What it is drawn against, like the wall it hangs on.
+        self.against = [getattr(thing, "label", "") for thing in scene.obstacles] if scene else []
         self.cut = survey(found)
         self.solids = {one["piece"]: one["solid"] for one in found}
         self.made = {one["piece"]: one["made"] for one in found}
@@ -518,6 +521,8 @@ def _tipping(here):
 
     names = " ".join(m.name.lower() for m in here.made.values() if m)
     wheels = bool(re.search(r"\b(caster|castor|wheel)s?\b", names))
+    if any(re.search(r"\b(wall|studs?|pegboard|joists?)\b", thing, re.I) for thing in here.against):
+        return []
     if re.search(r"\b(wall (screw|anchor|bracket|strap)|french cleat|anti-tip|z-clip)s?\b", names):
         return []
     points, weight, middle = {}, 0.0, np.zeros(3)
