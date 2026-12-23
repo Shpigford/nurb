@@ -12,6 +12,11 @@ computer, into a throwaway home whose settings hold what a long-time user's do, 
 printer above all. Then it makes a part, changes it, opens Print and exports it. It opens no
 window and touches nothing outside its own folder. The printer's address is this computer, where
 nothing answers.
+
+The sandbox opens only the files a build needs, so it is checked from both sides: a mesh and a font
+the person brought in must still work, and a design must fail to read a file it has no business with.
+Any other file macOS refused a build is a read nobody planned for. It fails this check even when the
+part still built, because that is how 1.43.0 began.
 """
 
 import json
@@ -47,6 +52,44 @@ STAND = """from nurb import *
 def stand(gap=30.0):
     return [use("hook"), Pos(0, gap, 0) * use("hook")]
 """
+# A model the person attached, and lettering in a font of their own that is only a link in their font folder.
+BROUGHT = """from nurb import *
+
+@part
+def brought(depth=2.0):
+    return load_mesh("{mesh}") - Pos(0, 0, 10) * Box(4, 4, depth * 2)
+"""
+LETTERED = """from nurb import *
+
+@part
+def lettered(width=60.0):
+    return add_text(Box(width, 20, 4), "Hi", font="First Part")
+"""
+NOSY = """from nurb import *
+
+@part
+def nosy(width=10.0):
+    raise ValueError(open({secret!r}).read())
+"""
+SECRET = "planted-7f3a"
+BOX = "solid box\n" + "".join(
+    "facet normal 0 0 0\nouter loop\n" + "".join("vertex {} {} {}\n".format(*(c * 10 for c in corner)) for corner in face) + "endloop\nendfacet\n"
+    for a, b, c, d in (
+        ((0, 0, 0), (0, 1, 0), (1, 1, 0), (1, 0, 0)), ((0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)),
+        ((0, 0, 0), (1, 0, 0), (1, 0, 1), (0, 0, 1)), ((0, 1, 0), (0, 1, 1), (1, 1, 1), (1, 1, 0)),
+        ((0, 0, 0), (0, 0, 1), (0, 1, 1), (0, 1, 0)), ((1, 0, 0), (1, 1, 0), (1, 1, 1), (1, 0, 1)),
+    )
+    for face in ((a, b, c), (a, c, d))
+) + "endsolid box\n"
+# Gives a shipped font another name, so it can only come from the person's folder.
+RENAME = """import pathlib, sys, nurb
+from fontTools.ttLib import TTFont
+font = TTFont(next(p for p in sorted(pathlib.Path(nurb.__file__).parent.joinpath("fonts").rglob("*.ttf"))))
+for row in font["name"].names:
+    if row.nameID in (1, 16):
+        row.string = "First Part"
+font.save(sys.argv[1])
+"""
 
 
 def main(app):
@@ -55,7 +98,7 @@ def main(app):
     [wheel] = resources.glob("nurb-*.whl")
     version = re.search(r'PYTHON_VERSION: &str = "([^"]+)"', PROVISION.read_text(encoding="utf-8"))[1]
     root = pathlib.Path(tempfile.mkdtemp(prefix="nurb-first-part-")).resolve()
-    serve = None
+    serve = refusals = None
     try:
         home = root / "home"
         config = home / ".config" / "nurb"
@@ -77,6 +120,18 @@ def main(app):
         ):
             subprocess.run([uv, "--quiet", *step], env=env, check=True)
 
+        secret, model, font = home / "Documents" / "secret.txt", home / "Downloads" / "clip.stl", root / "elsewhere" / "font.ttf"
+        for file in (secret, model, font, home / "Library" / "Fonts" / "font.ttf"):
+            file.parent.mkdir(parents=True, exist_ok=True)
+        secret.write_text(SECRET)
+        model.write_text(BOX)
+        subprocess.run([python, "-c", RENAME, font], env=env, check=True)
+        (home / "Library" / "Fonts" / "font.ttf").symlink_to(font)
+        refused = (root / "refused.log").open("wb")
+        refusals = subprocess.Popen(
+            ["/usr/bin/log", "stream", "--style", "compact", "--predicate", 'eventMessage CONTAINS "Sandbox: python"'],
+            stdout=refused, stderr=refused,
+        )
         log = root / "serve.log"
         with log.open("wb") as sink:
             serve = subprocess.Popen([python, "-m", "nurb.serve"], env=env, stdout=sink, stderr=sink, cwd=home)
@@ -131,9 +186,30 @@ def main(app):
                 if len(ask(f"/api/parts/{part}/export", {"format": fmt})) < 500:
                     raise SystemExit(f"the {fmt} of {name} is empty")
                 print(f"  {fmt} of {name}: ok", flush=True)
+        kept = json.loads(ask("/api/mesh", {"path": str(model), "project": project}))["kept"]
+        write("brought", BROUGHT.format(mesh=kept), "a model the person attached")
+        write("lettered", LETTERED, "a font of the person's own")
+        said = ask(f"/api/projects/{project}/parts/nosy/source", {"source": NOSY.format(secret=str(secret)), "note": "nosy"}).decode()
+        everything = said + ask(f"/api/projects/{project}").decode() + log.read_text(errors="replace")
+        if SECRET in everything or "can only read files in its own project" not in everything:
+            raise SystemExit(f"a design read a file that is not its own, or was not told why it could not: {said[:3000]}")
+        print("  a design is kept out of the person's files: ok", flush=True)
+
+        time.sleep(3)  # the system log is a moment behind
+        workers = {f.name.rpartition("-")[2] for f in config.glob("scratch/*.work/worker-faults-*")}
+        found = re.findall(r"Sandbox: python[\d.]*\((\d+)\) deny\(\d+\) (file-\S+) (.*)", (root / "refused.log").read_text(errors="replace"))
+        mine = {f"{what} {path}" for pid, what, path in found if pid in workers}
+        if not any(str(secret) in line for line in mine):
+            raise SystemExit("the system log did not show the refusal it should have, so this check cannot see the others")
+        if surprises := sorted(line for line in mine if str(secret) not in line):
+            raise SystemExit("a build asked for files the sandbox keeps from it:\n" + "\n".join(surprises))
+        print("  no build asked for a file it may not read: ok", flush=True)
         if (faults := [line for line in log.read_text(errors="replace").splitlines() if "nurb-report: " in line]):
             raise SystemExit("the engine reported a fault of its own:\n" + "\n".join(faults))
     finally:
+        if refusals is not None:
+            refusals.kill()
+            refusals.wait()
         if serve is not None and serve.poll() is None:
             serve.terminate()
             try:

@@ -1,16 +1,20 @@
 """A part can arrive from a stranger's link, so the worker that builds it is walled in."""
 
+import io
+import json
 import pathlib
+import pickle
 import socket
 import sys
 import uuid
+import zipfile
 
 import pytest
 
-from nurb import checks, db, engine_run
+from nurb import answers, checks, db, engine_run, failures, objects
 from test_serve import home
 
-pytestmark = pytest.mark.skipif(sys.platform != "darwin", reason="the walls are macOS Seatbelt")
+walled = pytest.mark.skipif(sys.platform != "darwin", reason="the walls are macOS Seatbelt")
 
 HOSTILE = '''from nurb import *
 import pathlib, socket, subprocess, sqlite3
@@ -35,6 +39,7 @@ def hostile(width=10.0):
 '''
 
 
+@walled
 def test_a_part_cannot_write_reach_the_network_start_a_program_or_touch_the_library(home, tmp_path):
     outside = pathlib.Path.home() / f".nurb-sandbox-probe-{uuid.uuid4().hex}"
     touched = tmp_path / "touched"
@@ -74,6 +79,7 @@ def asks(width=10.0):
 '''
 
 
+@walled
 def test_the_walled_worker_can_find_the_default_home(tmp_path, monkeypatch):
     # Issue #631: with no NURB_HOME, as in the app, the 3MF export reads OrcaSlicer's
     # profile cache through db.home(), whose chmod of ~/.config/nurb the walls refuse.
@@ -104,6 +110,7 @@ def stand(gap=30.0):
 """
 
 
+@walled
 def test_a_connected_printer_never_stops_a_part(tmp_path, monkeypatch):
     # 1.43.0: the walls refuse the printer's login, and a cache key read every settings file.
     monkeypatch.delenv("NURB_HOME", raising=False)
@@ -125,3 +132,198 @@ def test_a_connected_printer_never_stops_a_part(tmp_path, monkeypatch):
     finally:
         conn.close()
         engine_run._WORKER._stop()
+
+
+READS = """from nurb import *
+import os, pathlib
+
+@part
+def reads(width=10.0):
+    got = {{}}
+    for name, path in {paths!r}.items():
+        try:
+            got[name] = open(path).read()
+        except OSError as exc:
+            got[name] = type(exc).__name__
+        got[name + " there"] = os.path.exists(path)
+    raise ValueError(repr(got))
+"""
+
+
+@pytest.fixture
+def shut(tmp_path, monkeypatch):
+    """A library whose worker stops with the test, as in the app: no NURB_HOME."""
+    monkeypatch.delenv("NURB_HOME", raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    engine_run._WORKER._stop()
+    conn = db.connect()
+    yield conn
+    conn.close()
+    engine_run._WORKER._stop()
+
+
+def built(conn, project, name, source):
+    part_id = db.create_part(conn, project, name, source)
+    return part_id, engine_run.run_build(conn, part_id)[1]
+
+
+@walled
+def test_a_part_reads_nothing_outside_its_project(shut, tmp_path):
+    secret = tmp_path / "secret.txt"
+    secret.write_text("PLANTED")
+    settings = tmp_path / "config" / "nurb"
+    (settings / checks.LOGINS).write_text("PLANTED")
+    (settings / "connect.json").write_text("PLANTED")
+    neighbor = db.create_project(shut, "neighbor")
+    built(shut, neighbor, "hook", HOOK + "# PLANTED\n")
+    paths = {
+        "file": str(secret), "login": str(settings / checks.LOGINS), "token": str(settings / "connect.json"),
+        "library": str(db.path()), "neighbor": str(settings / "scratch" / neighbor / "parts" / "hook.py"),
+        "passwd": "/etc/passwd",
+    }
+    assert all(pathlib.Path(p).is_file() for p in paths.values())
+    _, result = built(shut, db.create_project(shut, "nosy"), "reads", READS.format(paths=paths))
+    assert "PLANTED" not in str(result)
+    assert result["error"].count("PermissionError") == len(paths) and "True" not in result["error"]
+
+
+@walled
+def test_a_link_in_the_project_leads_nowhere(shut, tmp_path):
+    secret = tmp_path / "secret.txt"
+    secret.write_text("PLANTED")
+    project = db.create_project(shut, "linked")
+    root = db.home() / "scratch" / project
+    link = root.with_name(f"{project}.work") / "link"
+    source = f"""from nurb import *
+import os
+
+@part
+def links(width=10.0):
+    os.symlink({str(secret)!r}, {str(link)!r})
+    raise ValueError(open({str(link)!r}).read())
+"""
+    _, result = built(shut, project, "links", source)
+    assert link.is_symlink() and "PermissionError" in result["error"] and "PLANTED" not in str(result)
+
+
+@walled
+@pytest.mark.parametrize("line", ["open({0!r}).read()", "load_mesh({0!r})", "import_stl({0!r})", "import_step({0!r})", "import_svg({0!r})"])
+def test_a_file_elsewhere_is_refused_with_what_to_do(shut, tmp_path, line, capfd):
+    file = tmp_path / "part.stl"
+    file.write_bytes(b"solid x\nendsolid x\n")
+    source = f"from nurb import *\n\n@part\ndef cut(width=10.0):\n    {line.format(str(file))}\n    return Box(width, 9, 2)\n"
+    _, result = built(shut, db.create_project(shut, "elsewhere"), "cut", source)
+    assert "attach it to the chat" in result["error"] and failures.OURS not in result["error"]
+    assert "nurb-report" not in capfd.readouterr().err
+    assert ".stl" not in failures.said(result["traceback"])
+
+
+@walled
+def test_what_the_person_brought_in_still_opens(shut, tmp_path):
+    from build123d import Box, export_step, export_stl
+
+    project = db.create_project(shut, "brought")
+    for write, name in ((export_stl, "clip.stl"), (export_step, "clip.step")):
+        write(Box(20, 10, 5), str(tmp_path / name))
+        db.set_project_file(shut, project, f"meshes/{name}", (tmp_path / name).read_bytes())
+    name, mesh, _ = objects.read(tmp_path / "clip.stl", units="mm")
+    objects.keep(shut, project, name, mesh)
+    source = """from nurb import *
+import pathlib
+
+HERE = pathlib.Path(__file__).parent.parent
+
+@part
+def uses(gap=30.0):
+    kept = import_step(str(HERE / "meshes/clip.step")).solids()[0]
+    return pieces_of(import_stl("meshes/clip.stl"), Pos(0, gap, 0) * kept, scanned("clip"))
+
+def pieces_of(a, b, scan):
+    return a + Pos(0, 15, 0) * Box(4, 20, 5) + b
+"""
+    _, result = built(shut, project, "uses", source)
+    assert result["error"] is None, result.get("traceback")
+
+
+@walled
+def test_each_project_gets_a_worker_of_its_own(shut):
+    first, second = (db.create_project(shut, name) for name in ("one", "two"))
+    part, result = built(shut, first, "hook", HOOK)
+    pid = engine_run._WORKER.process.pid
+    engine_run.export_part(shut, part, "stl")
+    assert result["error"] is None and engine_run._WORKER.process.pid == pid
+    assert built(shut, second, "hook", HOOK)[1]["error"] is None
+    assert engine_run._WORKER.process.pid != pid
+
+
+@walled
+def test_the_worker_sees_no_key_from_the_environment(shut, monkeypatch):
+    monkeypatch.setenv("SOME_API_KEY", "PLANTED")
+    source = "from nurb import *\nimport os\n\n@part\ndef env(width=10.0):\n    raise ValueError(repr(dict(os.environ)))\n"
+    _, result = built(shut, db.create_project(shut, "env"), "env", source)
+    assert "XDG_CONFIG_HOME" in result["error"] and "PLANTED" not in result["error"]
+
+
+def test_the_worker_gets_nurbs_settings_and_never_the_logins(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    real = tmp_path / "config" / "nurb"
+    real.mkdir(parents=True)
+    for name in ("config.toml", "hardware.toml", checks.LOGINS):
+        (real / name).write_text(f"# {name}")
+    room = tmp_path / "scratch" / "p"
+    engine_run._settings_for(room)
+    given = tmp_path / "scratch" / "p.settings" / "nurb"
+    assert sorted(f.name for f in given.iterdir()) == ["config.toml", "hardware.toml"]
+    (real / "hardware.toml").unlink()
+    (real / "config.toml").write_text("# changed")
+    engine_run._settings_for(room)
+    assert {f.name: f.read_text() for f in given.iterdir()} == {"config.toml": "# changed"}
+
+
+class _Runs:
+    def __reduce__(self):
+        return eval, ("1/0",)
+
+
+def test_the_serve_reads_an_answer_as_values_only():
+    import numpy as np
+
+    said = {"a": np.float64(1.5), "b": [np.int64(2), np.bool_(True)], "c": np.zeros(2), "d": pathlib.PurePosixPath("x"), "e": (b"z", None, {1})}
+    assert answers.read(answers.write(said)) == {"a": 1.5, "b": [2, True], "c": [0.0, 0.0], "d": "x", "e": (b"z", None, {1})}
+    for bad in (pickle.dumps({"a": _Runs()}), b"junk", pickle.dumps([1])):
+        with pytest.raises(answers.Garbled):
+            answers.read(bad)
+
+
+def _printed(text):
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as held:
+        held.writestr("3D/3dmodel.model", "<model/>")
+        held.writestr("Metadata/Slic3r_PE.config", text)
+    return out.getvalue()
+
+
+@pytest.mark.parametrize("bad", [
+    {"filename": "/tmp/x.stl", "bytes": b""},
+    {"filename": "../x.stl", "bytes": b""},
+    {"filename": "x.3mf", "bytes": _printed("; post_process = /bin/sh")},
+    {"filename": "x.3mf", "bytes": b"not a zip"},
+    {"settings": {"post_process": "/bin/sh"}},
+    {"tuned": {"settings": {"wall_loops": 3}, "notes": []}},
+    {"finish": {"kit": ("a", "b", "c", "/bin/sh"), "settings": {}}},
+    {"finish": {"kit": 1, "settings": {}}},
+])
+def test_the_serve_takes_nothing_that_reaches_past_the_walls(bad):
+    with pytest.raises(answers.Garbled):
+        answers.checked(bad, [("machine", "process", "filament", "exe")])
+
+
+def test_the_serve_puts_back_the_slicer_it_looked_up():
+    kit = ("machine", "process", "filament", "exe")
+    good = {"filename": "x.3mf", "bytes": _printed("\n"), "finish": {"kit": 0, "settings": {"wall_loops": "3", "wipe_tower_x": ["1"]}}}
+    assert answers.checked(good, [kit])["finish"]["kit"] == kit
+
+
+def test_a_report_with_more_than_names_in_it_goes_nowhere(capsys):
+    answers.say_reports([json.dumps({"kind": "helper_failed", "tags": {"helper": "/Users/someone/file"}}), "junk", 4])
+    assert capsys.readouterr().err == ""

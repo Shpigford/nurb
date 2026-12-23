@@ -66,3 +66,26 @@ jobs:
         env:
           PYTHONUTF8: "1"
           NURB_TEST_SHARD: ${{ matrix.shard }}/${{ matrix.os == 'windows-2022' && 8 || 6 }}
+
+  # The build sandbox is macOS's own, and what a rule means can differ by version. So parts
+  # are built inside it on every version there is a runner for.
+  sandbox:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-14, macos-15, macos-26]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - run: uv sync --locked --all-extras --dev
+        working-directory: engine
+
+      - run: uv run pytest -q -n auto tests/test_sandbox.py tests/test_engine_run.py tests/test_print_view.py tests/test_project_export.py tests/test_installed_fonts.py tests/test_starters.py tests/test_objects.py
+        working-directory: engine
+        env:
+          PYTHONUTF8: "1"

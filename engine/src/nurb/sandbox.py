@@ -88,7 +88,7 @@ def profile(read, write):
     write = [os.path.realpath(p) for p in write]
     folders = [*engine_code, *SYSTEM, *read, *write]
     # Finding a file's real path asks about each folder above it. Their names, never their contents.
-    above = sorted({str(p) for folder in folders for p in pathlib.PurePath(folder).parents} | {"/etc", "/tmp", "/var"})
+    above = sorted({str(p) for folder in folders for p in pathlib.PurePath(folder).parents} | {"/dev", "/etc", "/tmp", "/var"})
     said = lambda kind, paths: " ".join(f"({kind} {_quoted(p)})" for p in paths)  # noqa: E731
     return "\n".join([
         "(version 1)",
@@ -100,7 +100,10 @@ def profile(read, write):
         # point the next worker's walls at whatever the link names.
         *(f"(allow file-write* (require-all (subpath {_quoted(p)}) (require-not (literal {_quoted(p)}))))" for p in write),
         '(allow file-write* (literal "/dev/null"))',
+        # Facts about the computer, but not about its other programs, whose command lines can hold keys.
         "(allow sysctl-read)",
+        '(deny sysctl-read (sysctl-name-regex #"^kern[.]proc"))',
+        "(deny process-info*)",
         "(allow process-info* (target self))",
         "(allow signal (target self))",
     ])
