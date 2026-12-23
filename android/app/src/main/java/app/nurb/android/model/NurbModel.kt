@@ -136,7 +136,7 @@ class NurbModel(private val context: Context) {
         if (demo || !ready || agent == null || busy || open || waiting || chatNow?.stringOrNull("trouble") != null || (chatNow?.optJSONArray("notes")?.length() ?: 0) > 0) return emptyList()
         return if (last.optBoolean("mine") || last.optString("id") in stepsGone) emptyList() else nextSteps
     }
-    private fun lastSaid() = history.optJSONArray("rows")?.objects()?.lastOrNull { it.stringOrNull("text") != null }
+    private fun lastSaid() = history.optJSONArray("rows")?.objects()?.lastOrNull { it.stringOrNull("text") != null && !it.did }
     fun dropSteps() { lastSaid()?.let { stepsGone.add(it.optString("id")) }; emit() }
     /** Sends the step's words. Before the person agreed to this AI they wait in the composer, whose Send asks. */
     fun say(words: String) {

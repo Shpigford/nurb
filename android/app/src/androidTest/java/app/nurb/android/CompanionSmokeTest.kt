@@ -31,7 +31,7 @@ class CompanionSmokeTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         rule.onNodeWithText("Your parts, wherever you are").assertExists()
         rule.onNodeWithText("Try a demo").performClick()
-        rule.onNodeWithText("Desk headphone hook").performClick()
+        rule.onNodeWithText("Book stack pen cup").performClick()
         rule.onNodeWithContentDescription("Part options").assertExists()
         var rendered: Bitmap? = null
         var red = 0
@@ -63,14 +63,14 @@ class CompanionSmokeTest {
         }
         val folder = File(instrumentation.targetContext.getExternalFilesDir(null), "screenshots").apply { mkdirs() }
         instrumentation.uiAutomation.takeScreenshot()?.let { bitmap -> File(folder, "part-screen.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }; bitmap.recycle() }
-        assertTrue("Expected orange model geometry, not an empty stage (pixels=$red, $seen)", red > 100)
-        rendered!!.let { bitmap -> File(folder, "hook-render.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }; bitmap.recycle() }
+        assertTrue("Expected the pen cup's red and mustard books, not an empty stage (pixels=$red, $seen)", red > 100)
+        rendered!!.let { bitmap -> File(folder, "part-render.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }; bitmap.recycle() }
         rule.activityRule.scenario.recreate()
-        rule.onNodeWithText("Desk headphone hook").assertExists()
+        rule.onNodeWithText("Book stack pen cup").assertExists()
         rule.onNodeWithContentDescription("Part options").performClick()
         rule.onNodeWithText("Reset view").performClick()
         rule.onNodeWithContentDescription("Back to parts").performClick()
-        rule.onNodeWithText("Dog name tag").performClick()
-        rule.onNodeWithText("45 × 18 × 3 mm").assertExists()
+        rule.onNodeWithText("Biscuit sign").performClick()
+        rule.onNodeWithText("210 × 82 × 8.8 mm").assertExists()
     }
 }

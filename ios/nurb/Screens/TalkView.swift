@@ -35,7 +35,7 @@ struct TalkView: View {
     /// Offered under the last answer, and only while nothing else is waiting for the person.
     private var offered: [NextStep] {
         guard let now, now.phase == .idle, now.trouble == nil, now.notes.isEmpty, conversation.missing == 0, unsent.isEmpty,
-            conversation.rows.last(where: { $0.text != nil })?.mine == false else { return [] }
+            conversation.lastSaid?.mine == false else { return [] }
         return steps
     }
 
@@ -114,6 +114,11 @@ struct TalkView: View {
                 }
                 .buttonStyle(.plain)
             }
+        } else if row.did {
+            Text(row.text ?? "")
+                .font(Theme.text(14, .footnote))
+                .foregroundStyle(Theme.muted)
+                .textSelection(.enabled)
         } else if row.mine == true {
             VStack(alignment: .trailing, spacing: 6) {
                 if row.fromLibrary == true { caption("From library chat") }

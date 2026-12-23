@@ -115,7 +115,7 @@ struct ScanScreen: View {
         guard !working else { return }
         guard let code = PairingCode(text) else {
             // The scanner keeps seeing the same wrong code, which is worth saying once.
-            if text != last { problem = "That is not a nurb code. Choose Connect a phone in nurb on your computer to get one." }
+            if text != last { problem = "That is not a nurb code. Choose Connect a phone or computer in nurb on your computer to get one." }
             last = text
             return
         }

@@ -141,14 +141,18 @@ private fun Stage(model: NurbModel, part: Part?, onViewer: (PartViewer) -> Unit)
         note = runCatching { val bytes = model.loadBlob(blob).await(); withContext(Dispatchers.Default) { target.load(bytes) }; null }.getOrElse { NurbModel.errorText(it) + " Tap to try again." }
     }
     val rough = sketch
-    if (drawn != null && rough != null) {
-        Column(Modifier.fillMaxSize().statusBarsPadding().padding(start = 16.dp, end = 16.dp, top = 64.dp, bottom = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Image(rough, "Rough sketch of the part", Modifier.weight(1f).fillMaxWidth(), contentScale = ContentScale.Fit)
-            Text("Rough sketch", style = MaterialTheme.typography.bodyMedium.copy(color = palette.muted))
-        }
-    } else note?.let {
-        Box(Modifier.fillMaxSize().clickable(enabled = it.endsWith("try again.")) { attempt++ }.padding(32.dp).padding(bottom = 24.dp), contentAlignment = Alignment.Center) {
-            Text(it, style = MaterialTheme.typography.bodyLarge.copy(color = palette.muted))
+    BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().padding(start = 16.dp, end = 16.dp, top = 64.dp, bottom = 32.dp)) {
+        // With the sheet all the way up, only the top bar has room.
+        if (maxHeight < 80.dp) return@BoxWithConstraints
+        if (drawn != null && rough != null) {
+            Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Image(rough, "Rough sketch of the part", Modifier.weight(1f).fillMaxWidth(), contentScale = ContentScale.Fit)
+                Text("Rough sketch", style = MaterialTheme.typography.bodyMedium.copy(color = palette.muted))
+            }
+        } else note?.let {
+            Box(Modifier.fillMaxSize().clickable(enabled = it.endsWith("try again.")) { attempt++ }.padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+                Text(it, style = MaterialTheme.typography.bodyLarge.copy(color = palette.muted))
+            }
         }
     }
 }
@@ -253,7 +257,8 @@ private fun Conversation(ui: Ui, modifier: Modifier) {
             val key = row.optString("id")
             val text = row.stringOrNull("text").orEmpty()
             val rowFiles = row.optJSONArray("files")?.objects()?.mapNotNull(::rowAttachment) ?: emptyList()
-            if (text.isNotEmpty() || rowFiles.isNotEmpty()) {
+            if (row.did) add("t$key" to { SelectionContainer { Text(text, style = MaterialTheme.typography.bodySmall.copy(color = palette.muted)) } })
+            else if (text.isNotEmpty() || rowFiles.isNotEmpty()) {
                 val who = if (row.optBoolean("mine")) null else (row.stringOrNull("agent") ?: speaker)
                 add("t$key" to { Message(who, text, rowFiles, fromLibrary = row.optBoolean("from_library")) })
             }

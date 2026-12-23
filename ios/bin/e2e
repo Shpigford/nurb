@@ -7,6 +7,7 @@
 #   ios/bin/e2e --keep          leave it all running, and say how to use it
 #   ios/bin/e2e --pair          pair them and leave it running, before any of the other checks
 #   NURB_E2E_HOME="$HOME" ios/bin/e2e --pair   the same with your own agents, which use your own plans, and your own slicer
+#   NURB_E2E_SIM="nurb x" ios/bin/e2e   use the simulator with that name, or make it
 #   NURB_E2E_EXPIRY=1 ios/bin/e2e   also wait out a code, which takes five minutes
 #
 # Never touches the real library: the desktop app gets its own NURB_DESKTOP_DATA. It gets
@@ -21,7 +22,7 @@ tap_port="$((relay_port + 1))"
 # Apple's push server and nurb.app, as far as anything here can tell.
 outside_port="$((relay_port + 2))"
 hook_port="${NURB_E2E_HOOK_PORT:-7417}"
-sim_name="nurb e2e $(basename "$root")"
+sim_name="${NURB_E2E_SIM:-nurb e2e $(basename "$root")}"
 sim_type="${NURB_E2E_DEVICE:-iPhone 17}"
 bundle=app.nurb.ios
 home="${NURB_E2E_HOME:-$out/home}"
@@ -160,8 +161,8 @@ tap try-demo
 until_ok 10 sees "Leave the demo" || fail "the demo did not open"
 [ "$(ui | grep -c '"AXUniqueId" : "part-')" = 3 ] || fail "the demo does not have its three parts"
 gone "What do you want to make" || fail "the demo has a composer, and nobody would answer it"
-tap part-desk_headphone_hook
-until_ok 10 sees "My headband is 40 mm wide" || fail "a part in the demo has no conversation"
+tap part-battery_case
+until_ok 10 sees "A hinged case for 8 AA batteries" || fail "a part in the demo has no conversation"
 sees "This is a demo" || fail "a part in the demo does not say it is one"
 shot demo
 tap demo-connect

@@ -52,7 +52,7 @@ cd android
 - A tablet layout with the conversation beside the model.
 
 ### Phase 3: Release
-**Status:** In progress. Version 0.1.0 (1) is a draft on the closed testing track
+**Status:** In progress. Version 0.1.3 (4) is on the closed testing track. Version 0.1.4 (5) is prepared and not uploaded
 
 #### Tasks completed
 - `android/bin/release` builds the signed bundle for Play and an APK from the same build. The upload key is `~/.android/nurb-upload.jks` on the release machine, never in the repo, and its password is the Keychain item `nurb-android-upload`. Play App Signing holds the key that signs what people install.
@@ -66,6 +66,16 @@ cd android
 - A release build paired with a real Mac, loaded the library and drew a part.
 
 #### Left
-- The Play Console listing, the data safety form, the content rating, and a closed testing track.
 - A feature graphic (1024 x 500).
 - A `/release-android` skill, like `/release-ios`, once there is a Play account to upload to.
+
+#### Releasing a version
+0.1.4 (5) goes out after nurb 1.43 for the computer. Its version is already in `app/build.gradle.kts`, its release notes are `android/Play/whats_new.txt` and its pictures are in `android/Play`. A later version starts by raising `versionCode` by one and `versionName` there, because Play refuses a code it has seen.
+
+1. On the merged main, with nothing uncommitted: `cd android && ./gradlew testDebugUnitTest lintDebug`, then `ANDROID_SERIAL=<device> ./gradlew connectedDebugAndroidTest -Pfresh`.
+2. To try the release build on a phone first: `bin/release -Pfresh`, then `adb install -r app/build/outputs/apk/release/app-release.apk`. It installs beside the copy from Play.
+3. `bin/release`, always after any `-Pfresh` build, which writes to the same file. It needs the upload key and its Keychain password, and writes `app/build/outputs/bundle/release/app-release.aab`.
+4. Check that the bundle is the real one: `unzip -p app/build/outputs/bundle/release/app-release.aab base/manifest/AndroidManifest.xml | strings | grep app.nurb.android` must not say `app.nurb.android.fresh`.
+5. In Play Console, open nurb, then Test and release, Testing, Closed testing, Manage track on the current track, Create new release. Upload the bundle. It has to read 5 (0.1.4).
+6. Paste `android/Play/whats_new.txt` between the `<en-US>` tags, then Next, and Save and publish. Google reviews it before testers get it.
+7. For new pictures, open Grow users, Store presence, Main store listing, and replace the phone screenshots with the four in `android/Play`, in the order of their names.

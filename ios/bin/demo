@@ -5,7 +5,8 @@
     ios/bin/demo <simulator> <part>  the parts by their slug, each opened there once, with the
                                      library seen in light and in dark
 
-Nothing here is written by hand. The parts get their slugs for ids, so the files have names
+Nothing here is written by hand. A picture of a part nurb shows people is of one GPT-6.3 Astra
+designed at Medium, so make the parts with that. The parts get their slugs for ids, so the files have names
 a person can read.
 """
 import hashlib, json, pathlib, shutil, subprocess, sys
@@ -30,8 +31,11 @@ for slug in slugs:
         if not file.exists():
             sys.exit(f"{part['name']}: {blob} was never opened on the phone")
         if blob == chat:
-            words = file.read_text().replace(part["id"], slug)
-            (demo / "blobs" / name).write_text(json.dumps(json.loads(words), indent=1, ensure_ascii=False) + "\n")
+            words = json.loads(file.read_text().replace(part["id"], slug))
+            # An agent that writes a part several times notes the same line each time. Once is enough to read.
+            said = set()
+            words["rows"] = [row for row in words["rows"] if not row.get("text") or not (row["text"] in said or said.add(row["text"]))]
+            (demo / "blobs" / name).write_text(json.dumps(words, indent=1, ensure_ascii=False) + "\n")
         else:
             shutil.copy(file, demo / "blobs" / name)
     kept.append({key: value for key, value in part.items() if key != "link"} | files | {"id": slug, "project": part["project"] | {"id": slug}})

@@ -22,7 +22,8 @@ import Testing
             let chat = try JSONDecoder().decode(ChatHistory.self, from: data)
             #expect(chat.rows.first?.mine == true)
             #expect(chat.rows.last?.text?.isEmpty == false)
-            #expect(chat.planned)
+            // The computer has no sliders for sizes any more, so a conversation that sends people to one is out of date.
+            #expect(!chat.rows.contains { $0.text?.localizedCaseInsensitiveContains("slider") == true })
             #expect(chat.asks?.isEmpty != false)
         }
     }

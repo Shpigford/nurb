@@ -1,0 +1,57 @@
+{
+ "rows": [
+  {
+   "agent": "ChatGPT",
+   "mine": true,
+   "files": [],
+   "id": "c584ad4c8ff748ac88d723f003f921f7",
+   "text": "A wall sign that says BISCUIT for my dog's corner, in chunky cream letters on a navy bone shape, with a little orange paw print. It hangs on two screws.",
+   "seq": 1
+  },
+  {
+   "agent": "ChatGPT",
+   "mine": false,
+   "files": [],
+   "id": "f42e34a588d0476ba07bafa93d6b5863",
+   "text": "I’ll sketch a navy bone with chunky cream BISCUIT lettering, an orange paw, and two screw holes.",
+   "seq": 3
+  },
+  {
+   "agent": "ChatGPT",
+   "mine": false,
+   "files": [],
+   "id": "ae6c29a43ead4bb7bb37d7cbd976d521",
+   "text": "I’ll hide the two screw slots on the back and tuck the paw into the upper-right curve so BISCUIT stays centered.",
+   "seq": 5
+  },
+  {
+   "mine": false,
+   "files": [],
+   "id": "c42bec10834b40dc82466d6b80b06caf",
+   "text": "Biscuit’s bone sign with hidden screw slots and a raised paw",
+   "seq": 6
+  },
+  {
+   "id": "fc9afbb793a5434e923e3c5dc87e1c10",
+   "part": "biscuit_sign",
+   "seq": 7
+  },
+  {
+   "agent": "ChatGPT",
+   "mine": false,
+   "files": [],
+   "id": "b6fb5010517942f59dbf8d1588d5232d",
+   "text": "**BISCUIT is ready to print!** A navy bone with chunky raised cream letters and a little orange paw.\n\n- **Size:** 210 × 82 × 8.8 mm\n- **Mounting:** Two hidden keyholes, 160 mm apart. Use #8 screws with heads protruding 2.5 mm.\n- **Printing:** Flat back down, three filament colors.\n\nAll printability checks passed. I saved a **Keyhole** close-up so you can inspect the mounting detail.",
+   "seq": 9
+  }
+ ],
+ "last": 9,
+ "sizes": 0,
+ "planned": false,
+ "asks": [],
+ "agent": {
+  "maker": "OpenAI",
+  "id": "codex",
+  "label": "ChatGPT"
+ }
+}
