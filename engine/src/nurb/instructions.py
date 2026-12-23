@@ -118,13 +118,10 @@ def plain(name):
 
 
 def _scene(meshes):
-    """(node name, mesh) pairs as a GLB. Numbered, so two of one name keep their paint."""
-    import trimesh
-
-    scene = trimesh.Scene()
-    for i, (name, mesh) in enumerate(meshes):
-        scene.add_geometry(mesh, geom_name=f"{name}@{i}")
-    return scene.export(file_type="glb")
+    """(node name, mesh) pairs as something to draw. The pictures of a plan share their
+    meshes: written out, each step's copy of everything before it came to hundreds of
+    megabytes for a big assembly."""
+    return raster.Shot(meshes)
 
 
 def _moved(meshes, by):
@@ -226,13 +223,24 @@ def _blocks(leaves, things, named):
 # ---- what comes off, and which way ----
 
 
+def _extent(there):
+    """(first row, last row + 1, first column, last column + 1) of what is true."""
+    rows, cols = np.flatnonzero(there.any(axis=1)), np.flatnonzero(there.any(axis=0))
+    return (rows[0], rows[-1] + 1, cols[0], cols[-1] + 1) if len(rows) else (0, 0, 0, 0)
+
+
 def _in_the_way(blocks, axes):
     """{(p, q): how much of the smaller one's outline catches} for each way out, +axis then
     -axis: along each, p meets q where, in one pixel, p starts below where q ends. A press
     fit and the facets of a curve only graze, a line of pixels with no middle to it, and
     that is nothing; a rod's wall is a small share of a long rod, and it does stop it."""
     def catch(p, q):
-        hit = bottoms[p] < tops[q] - 0.3
+        # Only where both of them are, with a pixel of room for the test below.
+        (a, b, c, d), (e, f, g, h) = where[p], where[q]
+        rows, cols = slice(max(a, e, 1) - 1, min(b, f) + 1), slice(max(c, g, 1) - 1, min(d, h) + 1)
+        if max(a, e) >= min(b, f) or max(c, g) >= min(d, h) or lowest[p] >= highest[q] - 0.3:
+            return 0.0
+        hit = bottoms[p][rows, cols] < tops[q][rows, cols] - 0.3
         core = hit[1:-1, 1:-1] & hit[:-2, 1:-1] & hit[2:, 1:-1] & hit[1:-1, :-2] & hit[1:-1, 2:]
         smaller = min(area[p], area[q])
         return float(hit.sum()) / smaller if core.sum() > 0.003 * smaller else 0.0
@@ -255,7 +263,10 @@ def _in_the_way(blocks, axes):
             depth, every = verts @ axis, np.ones(len(faces), dtype=bool)
             tops[i] = raster._rasterize(pts, depth, faces, every, GRID, GRID)[0]
             bottoms[i] = -raster._rasterize(pts, -depth, faces, every, GRID, GRID)[0]
-        area = {i: max(int(np.isfinite(tops[i]).sum()), 1) for i in ids}
+        there = {i: np.isfinite(tops[i]) for i in ids}
+        area = {i: max(int(there[i].sum()), 1) for i in ids}
+        where = {i: _extent(there[i]) for i in ids}
+        lowest, highest = {i: bottoms[i].min() for i in ids}, {i: tops[i].max() for i in ids}
         up = {(p, q): catch(p, q) for p in ids for q in ids if p != q}
         out += [up, {(q, p): share for (p, q), share in up.items()}]
     return out
@@ -326,7 +337,7 @@ def _order(blocks, place, screws):
     def best(i, left):
         """Every way out of `left` for this one, easiest first, as (how hard, ..., which way):
         0 is clear above or beside, 1 clear below, 2 and up catches on something."""
-        low, high = _span([b for j in left for b in blocks[j]["meshes"]])
+        low, high = np.min([spans[j][0] for j in left], axis=0), np.max([spans[j][1] for j in left], axis=0)
         found = []
         for d, way in enumerate(ways):
             others = [q for q in left if q != i]
@@ -553,7 +564,7 @@ def picture(step, n, width, height, dark=False):
     """The nth picture of a step by itself, for the app: its pictures, then its hardware."""
     shots = [(glb, view, raster.SHADOW_DARK if dark else raster.SHADOW) for glb, view, _ in step["pictures"]] + [(glb, None, None) for glb, *_ in step["hardware"]]
     glb, view, shadow = shots[n]
-    if isinstance(glb, bytes):
+    if not isinstance(glb, tuple):
         return raster.frame(glb, view, width, height, shadow=shadow)
     return raster.pointed_out(*glb, view, width, height, dark=dark)
 

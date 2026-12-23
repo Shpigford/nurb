@@ -80,6 +80,8 @@ MAX_FACES = 400_000
 # one per pass of a Python loop. A big part is mostly triangles a few pixels across,
 # and the loop's own overhead was most of the time its picture took.
 BATCHED = (4, 8, 16, 32)
+# What a bigger triangle is cut into.
+BLOCK = 16
 
 
 class Unrenderable(ValueError):
@@ -106,7 +108,9 @@ def frame(glb_bytes, view=None, width=WIDTH, height=HEIGHT, ghost=True, cut=None
     """The picture as an (h, w, 4) uint8 array, which is what both PNG paths render."""
     mesh, scenery = _split(glb_bytes)
     direction = _direction(view)
-    return _frame(*_sliced(mesh, cut, direction), scenery if ghost else None, width, height, direction, shadow)
+    out = _frame(*_sliced(mesh, cut, direction), scenery if ghost else None, width, height, direction, shadow)
+    _spent(mesh, scenery)
+    return out
 
 
 # How far towards white a picture goes behind what it points out.
@@ -123,7 +127,9 @@ def pointed_out(glb_bytes, over_bytes, view, width, height, dark=False):
     faded = _frame(under, None, None, width, height, direction, SHADOW_DARK if dark else SHADOW, bounds=bounds)
     ground = SHADOW_DARK if dark else PAPER
     faded[..., :3] = (faded[..., :3] + (np.array(ground, dtype=float) - faded[..., :3]) * FADE).astype(np.uint8)
-    return _over(_frame(over, None, None, width, height, direction, shadow=None, bounds=bounds), faded)
+    out = _over(_frame(over, None, None, width, height, direction, shadow=None, bounds=bounds), faded)
+    _spent(under, over)
+    return out
 
 
 def composite(glb_bytes, tile=TILE, cut=None):
@@ -509,8 +515,8 @@ def _ghost_over(color, ghost, project, view, part_depth, stroke_width, scale):
 def _rasterize(pts, depth, faces, visible, w, h):
     """Per pixel: depth towards the eye (-inf where nothing paints) and the face index (-1).
 
-    A z-buffer: big triangles one at a time, small ones in batches by size, to the
-    same pixels either way. Sorting whole triangles back to front
+    A z-buffer: small triangles in batches by size, big ones a block at a time, to the same
+    pixels as drawing each alone. Sorting whole triangles back to front
     paints a far wall's long sliver over a near top face whenever their
     centroids disagree with their pixels, and a pocket floor is exactly that.
     """
@@ -518,33 +524,24 @@ def _rasterize(pts, depth, faces, visible, w, h):
     fbuf = np.full((h, w), -1, dtype=np.int64)
     shown = np.nonzero(visible)[0]
     xs, ys = pts[faces[shown], 0], pts[faces[shown], 1]
+    # Only a pixel's middle is ever painted, and most triangles of a big model fall between
+    # two of them. A hair of room keeps one whose edge runs exactly through a middle.
+    covers = np.ones(len(shown), dtype=bool)
+    for side in (xs, ys):
+        covers &= np.ceil(side.min(axis=1) - 0.5 - 1e-6) <= np.floor(side.max(axis=1) - 0.5 + 1e-6)
+    shown, xs, ys = shown[covers], xs[covers], ys[covers]
     left = np.maximum(np.floor(xs.min(axis=1)).astype(np.int64), 0)
     right = np.minimum(np.ceil(xs.max(axis=1)).astype(np.int64), w - 1)
     top = np.maximum(np.floor(ys.min(axis=1)).astype(np.int64), 0)
     bottom = np.minimum(np.ceil(ys.max(axis=1)).astype(np.int64), h - 1)
     tile = np.maximum(right - left, bottom - top) + 1
     small = (left <= right) & (top <= bottom) & (tile <= BATCHED[-1])
-    centers = np.arange(max(w, h)) + 0.5
-    for row in np.flatnonzero(~small & (left <= right) & (top <= bottom)):
-        fi = shown[row]
-        x, y, z = xs[row], ys[row], depth[faces[fi]]
-        x0, x1, y0, y1 = left[row], right[row], top[row], bottom[row]
-        gx = centers[None, x0 : x1 + 1]
-        gy = centers[y0 : y1 + 1, None]
-        w0 = (x[1] - x[0]) * (gy - y[0]) - (y[1] - y[0]) * (gx - x[0])
-        w1 = (x[2] - x[1]) * (gy - y[1]) - (y[2] - y[1]) * (gx - x[1])
-        w2 = (x[0] - x[2]) * (gy - y[2]) - (y[0] - y[2]) * (gx - x[2])
-        area = w0 + w1 + w2
-        if abs(area[0, 0]) < 1e-9:
-            continue
-        inside = (w0 >= 0) & (w1 >= 0) & (w2 >= 0) if area[0, 0] > 0 else (w0 <= 0) & (w1 <= 0) & (w2 <= 0)
-        if not inside.any():
-            continue
-        gz = (w1 * z[0] + w2 * z[1] + w0 * z[2]) / area
-        ztile = zbuf[y0 : y1 + 1, x0 : x1 + 1]
-        nearer = inside & (gz > ztile)
-        ztile[nearer] = gz[nearer]
-        fbuf[y0 : y1 + 1, x0 : x1 + 1][nearer] = fi
+    big = np.flatnonzero(~small & (left <= right) & (top <= bottom))
+    for at in range(0, len(big), 256):
+        pick, x0, y0, x1, y1 = _blocks(xs, ys, big[at : at + 256], left, top, right, bottom)
+        for of in range(0, len(pick), (1 << 20) // (BLOCK * BLOCK)):
+            now = slice(of, of + (1 << 20) // (BLOCK * BLOCK))
+            _rasterize_batch(pts, depth, faces, shown[pick[now]], x0[now], y0[now], x1[now], y1[now], BLOCK, zbuf, fbuf)
     done = ~small
     for size in BATCHED:
         batch = ~done & (tile <= size)
@@ -560,11 +557,32 @@ def _rasterize(pts, depth, faces, visible, w, h):
     return zbuf, fbuf
 
 
+def _blocks(xs, ys, rows, left, top, right, bottom):
+    """The boxes of these triangles cut into BLOCK-pixel squares, without those a triangle
+    does not reach: (triangle, first x, first y, last x, last y). A long thin triangle leaves
+    nearly all of its box empty, and a big assembly's walls are thousands of them."""
+    across = (right[rows] - left[rows]) // BLOCK + 1
+    count = across * ((bottom[rows] - top[rows]) // BLOCK + 1)
+    of = np.repeat(np.arange(len(rows)), count)
+    n = np.arange(count.sum()) - np.repeat(np.cumsum(count) - count, count)
+    pick = rows[of]
+    x0, y0 = left[pick] + n % across[of] * BLOCK, top[pick] + n // across[of] * BLOCK
+    x1, y1 = np.minimum(x0 + BLOCK - 1, right[pick]), np.minimum(y0 + BLOCK - 1, bottom[pick])
+    x, y = xs[pick], ys[pick]
+    turn = np.sign((x[:, 1] - x[:, 0]) * (y[:, 2] - y[:, 0]) - (y[:, 1] - y[:, 0]) * (x[:, 2] - x[:, 0]))
+    reached = np.ones(len(pick), dtype=bool)
+    for a, b in ((0, 1), (1, 2), (2, 0)):
+        # How far inside this edge the block's best corner is, with a hair of room for rounding.
+        dx, dy = (x[:, b] - x[:, a]) * turn, (y[:, b] - y[:, a]) * turn
+        best = dx * (np.where(dx > 0, y1, y0) + 0.5 - y[:, a]) - dy * (np.where(dy > 0, x0, x1) + 0.5 - x[:, a])
+        reached &= best >= -1e-6 * (np.abs(dx) + np.abs(dy)) * BLOCK
+    return pick[reached], x0[reached], y0[reached], x1[reached], y1[reached]
+
+
 def _rasterize_batch(pts, depth, faces, fis, x0, y0, x1, y1, size, zbuf, fbuf):
     """Draw many triangles that each fit a `size`-pixel tile into the z-buffer at once.
 
-    The same arithmetic as the loop in `_rasterize`, per triangle, on every pixel of
-    its tile. Where two triangles cover a pixel the nearer one wins, and on an exact
+    The same arithmetic per triangle on every pixel of its tile, whatever its size. Where two triangles cover a pixel the nearer one wins, and on an exact
     tie the lower face index, which is what drawing them one at a time in order does.
     """
     w = zbuf.shape[1]
@@ -633,15 +651,30 @@ def _stroke_mask(pts, depth, edges, zbuf, width, scale):
     return mask
 
 
+class Shot:
+    """(node name, mesh) pairs to draw, in place of a GLB of them."""
+
+    def __init__(self, meshes):
+        self.meshes = list(meshes)
+
+
 def _mesh(glb_bytes):
     return _split(glb_bytes)[0]
 
 
 def _split(glb_bytes):
     """(the part, the `context` scenery or None), each welded for edge finding."""
-    loaded = trimesh.load(io.BytesIO(glb_bytes), file_type="glb", process=False)
     parts, context, paint, sculpted = [], [], [], []
-    if isinstance(loaded, trimesh.Scene):
+    loaded = None if isinstance(glb_bytes, Shot) else trimesh.load(io.BytesIO(glb_bytes), file_type="glb", process=False)
+    if loaded is None:
+        for name, mesh in glb_bytes.meshes:
+            if not len(mesh.faces):
+                continue
+            # As a GLB would hold them, so the picture is the same either way.
+            parts.append(trimesh.Trimesh(np.asarray(mesh.vertices, dtype=np.float32), mesh.faces, process=False))
+            paint.append(np.tile(_paint_of(name), (len(mesh.faces), 1)))
+            sculpted.append(np.full(len(mesh.faces), bool(mesh.metadata.get("sculpted"))))
+    elif isinstance(loaded, trimesh.Scene):
         for node in loaded.graph.nodes_geometry:
             transform, geom_name = loaded.graph[node]
             geom = loaded.geometry.get(geom_name)
@@ -658,6 +691,8 @@ def _split(glb_bytes):
     if not parts:
         raise Unrenderable("no geometry to draw")
     mesh = parts[0] if len(parts) == 1 else trimesh.util.concatenate(parts)
+    if len(parts) > 1:
+        _spent(*parts)
     if not len(mesh.faces):
         raise Unrenderable("no geometry to draw")
     ghost = None if not context else (context[0] if len(context) == 1 else trimesh.util.concatenate(context))
@@ -671,6 +706,15 @@ def _split(glb_bytes):
     if ghost is not None:
         ghost.merge_vertices()
     return mesh, ghost
+
+
+def _spent(*meshes):
+    """Give back what these hold. A mesh points at itself, so it otherwise waits for the
+    garbage collector, and the pages of a big assembly's instructions came to 5 GB of them."""
+    for mesh in meshes:
+        if mesh is not None:
+            mesh._cache.clear()
+            mesh._data.clear()
 
 
 def _paint_of(node):

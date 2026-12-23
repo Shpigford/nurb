@@ -1,8 +1,14 @@
-import { act, render, screen } from "@testing-library/react"
-import { afterEach, expect, it, vi } from "vitest"
+import { act, cleanup, render, screen } from "@testing-library/react"
+import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { StageWaiting } from "./StageWaiting"
 
-afterEach(() => vi.useRealTimers())
+// It counts the wait ten times a second. On the real clock one more tick could land after the
+// test was over and its window gone.
+beforeEach(() => void vi.useFakeTimers())
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+})
 
 it("draws a bar only for a count it was given", () => {
   const { rerender } = render(<StageWaiting title="Getting the plates ready" doing="Starting the engine" />)
@@ -14,7 +20,6 @@ it("draws a bar only for a count it was given", () => {
 })
 
 it("counts the wait, and says it can be left once it is long", () => {
-  vi.useFakeTimers()
   render(<StageWaiting title="Getting the plates ready" doing="Laying it on the bed" longer="You can go somewhere else." />)
   act(() => void vi.advanceTimersByTime(3000))
   expect(screen.getByText("3.0s")).toBeVisible()
