@@ -176,7 +176,10 @@ impl Paths {
         let mut command = crate::process::command(self.venv_python());
         // Standalone Python would otherwise import packages from the user's installation.
         if cfg!(windows) {
-            command.env("PYTHONNOUSERSITE", "1").env_remove("PYTHONHOME").env_remove("PYTHONPATH");
+            command.env("PYTHONNOUSERSITE", "1");
+        }
+        if !cfg!(target_os = "macos") {
+            command.env_remove("PYTHONHOME").env_remove("PYTHONPATH");
         }
         command
     }

@@ -23,6 +23,14 @@
         "depends": ["curl", "xz-utils"],
         "recommends": ["libsecret-tools"],
         "desktopTemplate": "linux/nurb.desktop"
+      },
+      "appimage": {
+        "files": {
+          "/usr/bin/xdg-open": "linux/outside-appimage.sh",
+          "/usr/bin/xdg-mime": "linux/outside-appimage.sh",
+          "/usr/bin/update-desktop-database": "linux/outside-appimage.sh",
+          "/usr/bin/zenity": "linux/outside-appimage.sh"
+        }
       }
     }
   }
