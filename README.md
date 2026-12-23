@@ -1,116 +1,116 @@
 # nurb
 
-Tell your AI what you need printed. Watch the part take shape live. Print it.
+Describe a part. Watch it build. Print it.
 
-nurb turns the AI you already pay for into a CAD partner for 3D printing. You describe the part in plain words, the AI models it, and every version is measured against print physics and shown to you in a live viewer. You judge, change a size if you like, click `3mf`, print.
+nurb is a free app for making 3D-printable parts by talking to the AI you already use. You say what you need in plain words. The part shows up in 3D, checked for your printer, and you change it by asking or by hand. Then you print it. You don't need to know any CAD.
 
-<img width="1600" height="1000" alt="The nurb app: a floppy drive phone stand built as an assembly of two parts, with SAVE added to the disk label from the conversation" src="https://raw.githubusercontent.com/Shpigford/nurb/main/.github/app.png" />
+<img width="2880" height="1768" alt="The nurb app: a birdhouse shaped like a cottage, beside the chat that asked for it" src="https://raw.githubusercontent.com/Shpigford/nurb/main/.github/app.png" />
 
-## Get it
+**[Download for Mac](https://github.com/Shpigford/nurb/releases/latest/download/nurb.dmg)** ([Intel Macs](https://github.com/Shpigford/nurb/releases/latest/download/nurb-intel.dmg)) · **[Download for Windows](https://github.com/Shpigford/nurb/releases/latest/download/nurb-windows-x64-setup.exe)** (beta) · **[Download for Linux](https://github.com/Shpigford/nurb/releases/latest/download/nurb-linux-x86_64.AppImage)** (beta) · [iPhone and iPad](https://apps.apple.com/app/id6842592369)
 
-[**Download for Mac**](https://github.com/Shpigford/nurb/releases/latest/download/nurb.dmg) on Apple silicon ([Intel Macs here](https://github.com/Shpigford/nurb/releases/latest/download/nurb-intel.dmg)), [**download for Windows**](https://github.com/Shpigford/nurb/releases/latest/download/nurb-windows-x64-setup.exe) on 64-bit Windows 10 and 11, or [**download for Linux**](https://github.com/Shpigford/nurb/releases/latest/download/nurb-linux-x86_64.AppImage) (an AppImage, for 64-bit Ubuntu 22.04 or newer and systems like it; there is also a [.deb](https://github.com/Shpigford/nurb/releases/latest/download/nurb-linux-amd64.deb)). Open it and describe what you want to print. Everything is in that one window: your projects, the conversation, and the live viewer. It sets itself up the first time you open it and updates itself after that.
+[What it can do](https://nurb.app/can-do) · [What's new](https://nurb.app/changelog) · [nurb.app](https://nurb.app) · [Working on nurb](CONTRIBUTING.md)
 
-Windows is in beta. Because nurb is new there, Windows may say it protected your PC the first time you run the installer: click **More info**, check that the publisher is Josh Pigford, then **Run anyway**. [nurb.app/windows](https://nurb.app/windows) has the rest, including what differs from the Mac. Linux is in beta too. [nurb.app/linux](https://nurb.app/linux) has the install steps: the AppImage updates itself, and the .deb is updated by installing the next one.
+## Make your first part
 
-Then say something like:
+1. **Open the app.** It sets itself up the first time.
+2. **Pick your AI.** nurb works with Claude, Codex, Antigravity, Cursor or Grok, on the plan you already pay for. The app shows which ones are ready and how to sign in.
+3. **Say what you need.** For example:
 
-> Make an adapter that connects my shop vac hose to the dust port on my table saw
+   > Make an adapter that connects my shop vac hose to the dust port on my table saw
 
-The part appears while you read the reply. When it looks right: change a size if you want, click `3mf`, print.
+4. **Change it until it's right, then click Print this part.** Download the 3MF, or open it in your slicer.
 
-## On your iPhone and iPad
+## How it works
 
-[nurb for iPhone and iPad](https://nurb.app/ios) puts the conversation in your pocket. Ask for a part by typing, dictating or sending a photo, turn it around in 3D, and open it in your slicer on the Mac. Your Mac does the designing, so connect the phone from **Settings > Phones** in the app. It's free on the [App Store](https://apps.apple.com/app/id6842592369).
+### Describe it
 
-## On Android
+Type it, or attach a photo, a PDF, a 3D scan or a file from your slicer. A see-through sketch shows up while your AI is still planning, so you can redirect it early. When a size matters and you haven't given it, your AI asks. A size it had to guess stays marked as a guess until somebody measures it.
 
-The [Android companion](android/README.md) brings the part library, an interactive 3D view, and the conversation to Android 9 and later. Build an installable APK with the included Gradle wrapper, then paste a pairing link from Settings > Phones on your computer. Your computer runs the CAD engine and your chosen AI. The bundled example parts work without pairing.
+<img width="2068" height="1376" alt="A see-through blue sketch of the birdhouse with its roof, entrance, walls and floor labeled" src="https://raw.githubusercontent.com/Shpigford/nurb/main/.github/sketch.webp" />
 
-## Bring your own AI
+### Change it
 
-The chat inside the app runs the agent you already have: Claude Code, Codex, Antigravity, Cursor or Grok, on your own subscription. Prefer your own terminal? **Settings > Connect** has one copyable command each for Claude Code, the Codex CLI, Antigravity, and Cursor. Paste it once and that tool designs parts in your projects through the same tools the app uses, with the same live viewer showing you what it does.
+- **By talking.** Click a face, an edge or a hole and it goes in your message, so "make this thicker" means that spot.
+- **By hand.** Click an outside edge to round it, or a flat face to add a hole. **Part settings** has the choices the part offers, such as words, counts and colors, with every size as a number you can type.
+- **By asking.** Ask "how does the roof stay on?" and your AI turns the part to the spot, points at it, and cuts the part open if the answer is inside.
 
-**Coming from nurb 0.x?** The update brings your projects across on its own the first time 1.0 opens, parts, notes, measurements and all. A folder that doesn't make it says so, and **Import folder** brings it over by hand.
+Measure, cut a section, pull an assembly apart or swing a hinge from the bar under the part. Every version is kept, and **History** brings any of them back.
 
-**Your parts stay on your computer.** Modeling, checking, the viewer, and export all run locally, with no nurb account. The AI you talk to runs in the cloud, so designing a part needs an internet connection.
+### Print it
 
-## What you get
+**Print** shows the part on your printer's bed, with how many to make and what else to have ready. Pick another side to print on, or fill the bed with copies. nurb knows 125 printers and sizes its checks to yours. The print time and filament come from the slicer you have: Bambu Studio, OrcaSlicer, Flash Studio or PrusaSlicer.
 
-**A live view of every change.** Every edit updates the viewer without moving your camera. Orbit it and watch it evolve as you talk, and a build that fails leaves the last good version on screen.
+<img width="2068" height="1376" alt="The birdhouse walls on a printer’s bed, with the print time, the filament and the screws they need" src="https://raw.githubusercontent.com/Shpigford/nurb/main/.github/print.webp" />
 
-**Every dimension is yours to change.** Set any count, option or size of the part by hand. Words on the part get a text box, and choices like a font get a picker. Change them until it looks right, click `Save as default`, and the change is saved where the AI sees it too.
+### Put it together
 
-**Point at it, name it.** Click the model, and the face, edge, hole or spot you clicked goes into your message, so "make this thicker" means exactly there. Shift-click to add more places. **Label a spot** gives a place a lasting name like "hinge pin" or "cable exit", and the label says so if a change moves the surface out from under it.
+**Assemble** walks through the steps one at a time, with the piece that goes on next and the screws that hold it. Save them as a PDF if you'd rather have paper.
 
-**Text on parts.** Name tags, bin labels, filament swatches, a part number on an enclosure. Change the words by typing, and the part rebuilds as you type. Letters can stand up, be engraved, or sit flush in a second color, and the 3MF puts them on their own filament so your slicer opens it two-color. Text is drawn in fonts nurb ships, so a part builds the same on every computer, and a check warns when letters are too small for your nozzle.
+<img width="2068" height="1422" alt="Step 3 of the birdhouse: the chimney above the hole it pushes into, beside the list of pieces and screws" src="https://raw.githubusercontent.com/Shpigford/nurb/main/.github/assemble.webp" />
 
-**Multi-color parts.** A dark screen inlay, red knobs, a white key on a black pad: each region of a part can have its own color. Pick from filament swatches or any color you like, or press **Suggest colors** in the chat and your AI picks a scheme. The 3MF gives each color its own filament, already loaded in the slicer project, and the print estimate includes the purge between colors.
+## What else it does
 
-**Fit tests before long prints.** Before your AI calls a part that takes over an hour to print ready, it makes a small test piece of just the spots that have to fit. The long part shows **Fit not tested** until you print the test and answer **Did it fit?**, and **Too loose** or **Too tight** tells your AI what to change. When the fit is a gap, the test can print it at a few sizes side by side, each labeled, so you answer **Which one fit?** and nurb keeps that number. The next project on the same printer and material is offered it as its starting point.
+- **Big assemblies.** Drawers, frames, hinges and hardware in one project. A change rebuilds only the pieces it touched, and the print plate spreads the set over as many beds as it needs.
+- **Moving parts.** Drag a lid through its swing. nurb marks where a latch catches or where the pieces hit.
+- **Fit tests.** Before a long print, make a small piece of just the spots that have to fit, print it, and say how it went.
+- **Text and colors.** Names, labels and logos, raised, engraved or flush. Each color gets its own filament in the 3MF.
+- **Parts bigger than the bed.** They print in pieces that line up again.
+- **Links.** **Share** makes a page anyone can open in a browser, with the part in 3D and its files.
+- **Your files.** 3MF, STL, STEP and GLB. Parts are real solids, so the STEP file opens in Fusion or FreeCAD.
 
-**Fill the plate with copies.** Set **Copies** in a part's Print view, or use **Fill with one part** on a project's print plate. nurb turns and nests as many as it can find room for on your printer's bed, or lays out the number you type. The count climbs as it searches, and you can stop at any point. Change the part and the plate fills again. The download keeps every copy where you see it, and your slicer gives the print time for the whole plate and for each copy.
-
-**Projects and the print plate.** Parts that belong together, like bins and the rail they hang on, live in one project with one tab. Each part has its own chat, and the pieces of an assembly share a chat. Use the project chat on Overview for changes across the set. The overview shows every part and what printing one of each takes. The print plate lays the set out in rows on your printer's bed: set how many of each, leave one off, or ask your AI to set it up. A set too big for one bed splits across plates, one 3MF each, and Bambu Studio or OrcaSlicer can take the whole set and pack it onto their own plates.
-
-<img width="1600" height="1000" alt="A project's print plate: thirteen parts laid out in rows across two plates, with a count for each part and the print time" src="https://raw.githubusercontent.com/Shpigford/nurb/main/.github/plate.png" />
-
-**Assemblies.** A part built from other parts shows them in place and moves between the assembled model and each piece you print. Downloading it gives each part in its print orientation, side by side on the bed. A moving joint is swung through its travel and checked for collisions, and a stand-in object shows the thing a part holds, like the phone on a phone stand, without ever printing.
-
-**Every version kept.** Each save of a part is kept, grouped by the chat message that asked for it. Open **History** to look at an earlier version and restore it. Nothing saved after it is lost, and your AI can do the same when you ask it to go back.
-
-**Share a link.** **Share** makes a public link anyone can open in a browser, no account needed: the part in 3D, its size, and 3MF and STL downloads. **Open in nurb** on a shared link adds a copy to the other person's library at the settings it was shared with. To post a part somewhere else, **Turntable GIF** in the download menu saves a short loop of it turning, in its colors. On macOS, model code builds in a locked-down space with no internet access and no access to the rest of the Mac. On Windows and Linux, model code runs with your account's access to files and the network, so build models from sources you trust.
-
-**Print problems caught before the printer.** Fifteen printability rules run against the exact solid, not an approximation: overhangs, thin walls, floating islands, warp-prone first layers, parts that tip over. Findings pin themselves to the exact faces they fired on, so a "wall too thin" warning points at the exact spot on the model.
-
-**Print time and filament cost up front.** The viewer's print time row drives the slicer you already have (Bambu Studio, OrcaSlicer, Flash Studio or PrusaSlicer) and answers with minutes and grams, so a design change that doubles the print time is caught while the design can still move.
-
-**A 3MF that opens ready to print.** Exports default to 3MF with the print settings the part justifies already embedded: infill, walls, and a brim when the checks say the corners will lift. Your slicer opens it tuned, or **Open in** sends it straight to Bambu Studio, OrcaSlicer, Flash Studio or PrusaSlicer. STL, STEP, and GLB are one click away.
-
-**Parts that fit the real world.** The dimensions that matter are recorded with how they were measured, and nurb refuses to let the AI guess them. A guess has to be marked as one, and stays marked until somebody picks up a caliper. Paste a photo into the chat and the AI can look at it to recognize the product or standard it has to fit. Attach a PDF, or a 3MF or STL from your slicer, and the AI sees that too.
-
-**Real CAD underneath.** Parts are true B-rep solids on the OCCT kernel, the same math as commercial CAD, not meshes. Chamfers and fillets are real operations, and STEP export means the part opens in Fusion or FreeCAD.
+[The full list is at nurb.app/can-do.](https://nurb.app/can-do)
 
 ## The checks
 
-The AI cannot see, so the checks are its eyes. Rules run against the exact solid and findings come back with coordinates:
+Every version is checked before you print it, and a problem shows up on the spot it's about. Nothing is blocked: the checks are there so your AI can fix a problem while it's still on the screen.
 
 ```
 solids            more than one body, or none: a part that came apart
+sealed_cavity     a hollow with no way out, and what's meant to be in it
+object            the part cutting into the thing it's built to hold
 text              letters too small for their strokes to print
-mesh              a valid solid whose triangles do not close, as the slicer would see it
-overhang          downward faces past 45 degrees, bridges told from cantilevers
+mesh              a surface that doesn't close, as the slicer would see it
+overhang          downward faces past 45 degrees, and gaps too wide to bridge
 floating          a region whose first layer would be laid on air
 hole_ceiling      a blind hole's flat ceiling, the counterbore case
-min_wall          thinnest section, ray cast corrected by an inscribed sphere
+min_wall          walls thinner than the nozzle can print
 sliver            faces too small to print as anything but a smear
-concave_cosmetic  polish laid into an inside corner
-bed_bevel         polish laid on the edges that meet the build plate
+concave_cosmetic  an edge finish laid into an inside corner
+bed_bevel         an edge finish on the edges that meet the bed
 warp_risk         large first layers with corners likely to lift as they cool
-pin               a free-standing pin too thin to be more than perimeters
-stability         center of mass outside the footprint
-projection_ratio  reach over height, for a part cantilevered off a wall
+pin               a free-standing pin too thin to be more than its outline
+stability         a part that tips over while it prints
+projection_ratio  how far a part reaches off a wall for its height
 build_volume      does it fit the printer at all
 ```
 
-Assemblies add one more: `motion` swings each joint through its declared range and names the angle where a part hits something.
+Assemblies add `motion`, which swings each joint through its range and names the position where something hits.
 
-Findings never block the work. They are there so the AI can fix a problem before you meet it on the bed.
+A clean result means no problem was found. `min_wall` checks sample points, so it can miss a pinch between them.
 
-## Your printer
+## Platforms
 
-nurb ships 27 printer profiles across Bambu Lab, Prusa, Voron, Creality and Anycubic. Name your machine once and every project on this computer knows the bed: the checks size themselves to it, the viewer labels the plate with it, and slicing and export use it. The first time the viewer needs to know which printer this is for, it asks, and that answer is remembered.
+| | Needs | Updates |
+| --- | --- | --- |
+| **Mac** | Apple silicon or Intel | Updates itself |
+| **[Windows](https://nurb.app/windows)** (beta) | 64-bit Windows 10 or 11 | Updates itself |
+| **[Linux](https://nurb.app/linux)** (beta) | 64-bit Ubuntu 22.04 or newer, or a system like it | The AppImage updates itself. Install each new [.deb](https://github.com/Shpigford/nurb/releases/latest/download/nurb-linux-amd64.deb) by hand |
+| **[iPhone and iPad](https://nurb.app/ios)** | iOS 18, and nurb on a computer | App Store |
+| **[Android](android/README.md)** | Android 9, and nurb on a computer | Build it from this repository |
 
-## Around the app
+**If Windows says it protected your PC,** click **More info**, check that the publisher is Josh Pigford, then **Run anyway**.
 
-Open several parts in tabs and keep working in each while your AI works in another. Queue your next message while your AI is still on the last one. The app follows your computer's light or dark setting, has keyboard shortcuts for the library and the part (⌘N, ⌘O, ⌘F on macOS; Ctrl+N, Ctrl+O, Ctrl+F on Windows and Linux; L and P everywhere), and plays a chime when a long job finishes. The app updates itself on Mac and Windows, and as an AppImage on Linux.
+**The phone apps** ask for parts, show them in 3D and send them to the slicer on your computer. The computer does the designing. Connect one in **Settings > Phones**.
 
-## Memory between sessions
+**Your parts stay on your computer,** and there's no nurb account. The AI you talk to runs in the cloud, so designing a part needs an internet connection.
 
-AIs forget everything between sessions, so each part keeps its own history: every revision of its source, every build, and the conversation that made it. Dimensions that came from the real world are recorded with how they were obtained, and asking for one that was never measured raises an error instead of letting the model guess. No geometry check can catch a wrong guess; that failure only shows up when the printed part meets the real object.
+**Where a part's code runs.** Your AI writes each part as a small program. On a Mac it builds in a closed-off space with no internet and no access to your files. Windows and Linux don't have that yet, so open parts from people you trust. A part someone shares with you asks before it builds the first time.
 
-## How parts are described
+## Use your own terminal
 
-You never have to read this, but for the curious: a part is a small Python function the AI writes, and its keyword defaults are the parameters. That one line is where the viewer's controls and the tests both come from.
+**Settings > Connect** has one command each for Claude Code, Codex, Antigravity and Cursor. Paste it once and that tool works on the same parts, with the app showing what it does.
+
+For the curious, a part is a small Python function, and its defaults are the sizes you see in Part settings:
 
 ```python
 from nurb import *
@@ -122,23 +122,25 @@ def hose_adapter(vac_end=57.6, tool_end=35.0, wall=2.4):
 
 ## Troubleshooting
 
-**The first build takes about 45 seconds.** That is the CAD kernel loading cold. It stays loaded, and every change after that lands in well under a second.
+**The first build takes about 45 seconds.** The CAD engine is loading. It stays loaded, and changes after that are much faster.
 
-**Print time says no slicer.** Install a slicer that has a profile for your printer and nozzle. For a Flashforge Creator 5 Pro, choose Flash Studio in Settings if you have several slicers. On Linux, put the unpacked app's `bin` folder on your `PATH` so nurb can find `flash studio` and its bundled profiles. Export still writes the 3MF either way.
+**There's no print time.** Install a slicer that has a profile for your printer and nozzle. If you have several, choose one in Settings. For a Flashforge Creator 5 Pro, choose Flash Studio. On Linux, put the unpacked app's `bin` folder on your `PATH` so nurb can find `flash studio`. You can download the 3MF either way.
 
-**A check passed but the print failed on a thin wall.** `min_wall` samples faces, so a pinch nothing lands near can be missed. A clean result means "no thin walls found", not "no thin walls".
+**You're coming from nurb 0.x.** Your projects come across the first time the new version opens, and **Import folder** brings over any that don't. Old chats stay behind. The `nurb` command line and the PyPI package are gone.
 
-## Coming from 0.x
+## Work on nurb
 
-1.0 is the app. The `nurb` command line, the skill file and the PyPI package are gone: a project now lives in a database on your computer instead of a folder of files, which is what gives every part its revision history and keeps the app and the agent from overwriting each other. Your old projects come across on their own the first time 1.0 opens (**Import folder** brings over any that don't), and an agent in your terminal reaches the same parts through **Settings > Connect**.
+Setup, tests and how the pieces fit together are in [CONTRIBUTING.md](CONTRIBUTING.md). In short, with [uv](https://docs.astral.sh/uv/) and Node 22 or newer:
 
-Two things don't carry over. Conversations from 0.x stay behind, so each part starts a fresh chat. And the app no longer brings its own copy of Claude Code: to chat with Claude, install Claude Code once (the app shows how) and sign in.
+```bash
+git clone https://github.com/Shpigford/nurb.git
+cd nurb
+npm ci
+npm run build --workspace packages/workbench
+npm run dev
+```
 
-Some 0.x tools are not in 1.0 yet: the stress button, reading phone scans and target meshes, card variants and the hinge slider for assemblies.
-
-## Contributing
-
-Architecture, dev setup, testing, and the release process live in [CONTRIBUTING.md](CONTRIBUTING.md).
+That serves the part page and the engine in your browser with an empty scratch library, away from your real one.
 
 ## License
 
