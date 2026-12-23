@@ -510,17 +510,20 @@ def _held(steps, blocks, place, way_to):
         touch[a, b] = touch[b, a] = _gap_between(blocks[a]["meshes"], blocks[b]["meshes"]) < TOUCH
     out, there, waiting = [], list(place), []
     for step in steps:
-        loose = [i for i in step["ids"] if there and len(step["ids"]) > 1 and not any(touch[i, q] for q in there)]
-        # Two sides that are both laid out first, or alike pieces that hold each other, stay as they are.
-        if loose and len(loose) < len(step["ids"]) and not any(touch[i, q] for i in loose for q in step["ids"] if q not in loose):
-            step = {**step, "ids": [i for i in step["ids"] if i not in loose], "ways": {i: w for i, w in step["ways"].items() if i not in loose}}
+        later = [i for other in steps[steps.index(step) + 1 :] for i in other["ids"]]
+        # One that touches nothing now or later, like a drawer on its slides, stays where it was.
+        loose = [i for i in step["ids"] if there and not any(touch[i, q] for q in there) and any(touch[i, q] for q in later)]
+        # Alike pieces that hold each other stay together.
+        if loose and not any(touch[i, q] for i in loose for q in step["ids"] if q not in loose and q != i):
             waiting += loose
-        out.append(step)
+            step = {**step, "ids": [i for i in step["ids"] if i not in loose], "ways": {i: w for i, w in step["ways"].items() if i not in loose}}
+        if step["ids"]:
+            out.append(step)
         there = there + step["ids"]
         ready = [i for i in waiting if any(touch[i, q] for q in there)]
         for i in ready:
             found = way_to(i, there)
-            if found is None and step is not steps[-1]:
+            if found is None and later:
                 continue
             waiting.remove(i)
             out.append({"ids": [i], "ways": {i: found[0] if found else UP}, "tilt": found is None})
@@ -682,6 +685,9 @@ def _noun(name):
 
 
 def _plural(noun):
+    if " with " in noun:  # "casters with brake"
+        thing, _, rest = noun.partition(" with ")
+        return f"{_plural(thing)} with {rest}"
     if noun.endswith("s"):
         return noun
     return noun[:-1] + "ies" if re.search(r"[^aeiou]y$", noun) else noun + "es" if re.search(r"(x|ch|sh)$", noun) else noun + "s"
