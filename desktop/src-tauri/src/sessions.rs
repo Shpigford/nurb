@@ -204,7 +204,7 @@ impl SessionStore {
             }
             let Some(session) = of(crate::acp::PROJECT_CHAT).and_then(|entry| entry.session_id.clone()) else { continue };
             // One an ACP agent kept for itself would bring its turns over again when it resumes.
-            if !sessions.get(&session).is_some_and(|meta| meta.agent == lost.agent && (meta.stored || meta.agent == "claude")) {
+            if !sessions.get(&session).is_some_and(|meta| meta.agent == lost.agent && meta.stored) {
                 continue;
             }
             part_chats.push(PartChat {
