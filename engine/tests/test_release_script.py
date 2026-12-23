@@ -339,7 +339,7 @@ def test_published_release_the_feed_missed_finishes_the_feed_without_rebuilding(
         tmp_path, feed=json.dumps({"version": "0.26.0"}), release="published"
     )
 
-    result = run(desktop, env)
+    result = run(desktop, env | {"NURB_FINISH_FEED": VERSION})
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert "Finishing the feed" in result.stdout
@@ -350,6 +350,21 @@ def test_published_release_the_feed_missed_finishes_the_feed_without_rebuilding(
     assert feed["platforms"]["darwin-aarch64"]["signature"] == "signature-aarch64"
     assert feed["platforms"]["darwin-x86_64"]["url"].endswith(f"/download/{TAG}/nurb-x86_64.app.tar.gz")
     assert feed["platforms"]["windows-x86_64"]["signature"] == "signature-windows"
+
+
+def test_a_published_version_goes_back_in_the_feed_only_when_a_person_says_so(tmp_path):
+    # 1.43.0 was paused by pointing the feed back, and this script would have undone that.
+    desktop, env, logs = release_fixture(
+        tmp_path, feed=json.dumps({"version": "0.26.0"}), release="published"
+    )
+
+    for said in ({}, {"NURB_FINISH_FEED": "0.25.0"}):
+        result = run(desktop, env | said)
+
+        assert result.returncode == 1
+        assert f"NURB_FINISH_FEED={VERSION}" in result.stdout and "paused" in result.stdout
+        assert not logs["npm"].exists()
+        assert not (tmp_path / "uploaded-latest.json").exists()
 
 
 def test_published_release_without_its_files_is_never_uploaded_twice(tmp_path):
