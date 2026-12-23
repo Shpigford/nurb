@@ -81,11 +81,15 @@ def main(app):
         with log.open("wb") as sink:
             serve = subprocess.Popen([python, "-m", "nurb.serve"], env=env, stdout=sink, stderr=sink, cwd=home)
         deadline = time.monotonic() + 180
-        while not (config / "serve.json").is_file():
-            if serve.poll() is not None or time.monotonic() > deadline:
-                raise SystemExit(f"the engine did not start:\n{log.read_text(errors='replace')[-3000:]}")
-            time.sleep(0.5)
-        url = json.loads((config / "serve.json").read_text())["url"]
+        while True:
+            try:  # serve.json is written a moment before the port answers
+                url = json.loads((config / "serve.json").read_text())["url"]
+                urllib.request.urlopen(url + "/api/projects", timeout=10).close()
+                break
+            except (OSError, ValueError):
+                if serve.poll() is not None or time.monotonic() > deadline:
+                    raise SystemExit(f"the engine did not start:\n{log.read_text(errors='replace')[-3000:]}")
+                time.sleep(0.5)
 
         def ask(path, sent=None):
             request = urllib.request.Request(
