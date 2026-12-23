@@ -132,7 +132,7 @@ export default function AssembleView({ ref, part, named, values, building, progr
     <>
       <StageColumn className="max-md:min-w-64">
         <div ref={ref} data-testid="assemble-stage" className="relative flex min-h-0 min-w-0 flex-1 flex-col gap-2">
-          <div className="flex flex-col items-center gap-2 empty:hidden">{notices}</div>
+          <div className="hidden flex-col items-center gap-2 has-[>:not(:empty)]:flex">{notices}</div>
           {failed ? (
             <EmptyProject title="The last change did not build" caption="The steps appear here once the design builds." />
           ) : plan ? (
