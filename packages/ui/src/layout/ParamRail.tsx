@@ -8,8 +8,8 @@ export interface PinnedParam {
 }
 
 export interface ParamRailProps {
-  /** What the closed button calls what is behind it, such as "6 sizes". */
-  label: string
+  /** What the closed button calls what is behind it, such as "6 sizes". Left out where there is nothing to open. */
+  label?: string
   /** The part has settings to pick, so its card stays while the sizes in it are closed. */
   choices?: boolean
   /** How many of them are changed and not saved. */
@@ -113,7 +113,7 @@ export default function ParamRail({
       {hand ? (
         <section ref={handRef} aria-label="Change by hand" className="panel flex w-full shrink-0 flex-col overflow-hidden">{hand}</section>
       ) : null}
-      {button && (!hand || handDone) ? (
+      {button && label && (!hand || handDone) ? (
         <button
           type="button"
           aria-expanded={false}

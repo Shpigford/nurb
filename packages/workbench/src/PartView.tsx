@@ -142,7 +142,7 @@ const LABELS_HIDDEN_KEY = "nurb.labels-hidden"
 // Folded until the person opens it: most changes are asked for in the chat.
 const SIZES_OPEN_KEY = "nurb.sizes-open"
 
-const TOOL_KEYS: Partial<Record<Tool, string>> = { measure: "m", section: "s", label: "l", point: "p" }
+const TOOL_KEYS: Partial<Record<Tool, string>> = { measure: "m", section: "s", label: "l" }
 
 interface Split {
   part: string
@@ -783,8 +783,6 @@ export default function PartView({
   const [over, setOver] = useState(false)
   const measuring = tool === "measure" || (over && (tool === "section" || tool === "apart" || tool === "move"))
   const labelling = tool === "label"
-  // One click on the part, then back to orbiting: pointing is a single question.
-  const pointing = tool === "point"
   // Hanging is one click too: the face that goes against the board, for the board chosen.
   const [board, setBoard] = useState<keyof typeof BOARDS>("skadis")
   const hanging = tool === "hang"
@@ -819,6 +817,8 @@ export default function PartView({
   )
   // The piece that was clicked, whose name and actions stand beside it.
   const [chosen, setChosen] = useState<number | null>(null)
+  // What was clicked on it, which goes with a change asked for from its menu.
+  const chosenAt = useRef<Selected | null>(null)
   // What can be done by hand where the part was clicked, and the change once it is asked for.
   const [clickedAt, setClickedAt] = useState<HandClick | null>(null)
   const revisions = useMemo(() => new Map(parts.map((p) => [p.id, p.revision_id])), [parts])
@@ -865,7 +865,7 @@ export default function PartView({
   }, [])
   const resetStageTools = useCallback(() => pickTool(null), [pickTool])
   useEffect(resetStageTools, [part?.id])
-  const picking = pointing || labelling || measuring || hanging
+  const picking = labelling || measuring || hanging
   // A measurement belongs to the geometry it was picked on, so clear it whenever a new build lands.
   useEffect(() => {
     setMeasurement(null)
@@ -899,28 +899,23 @@ export default function PartView({
         onPointAt?.(joinSpots([spotText(point, normal, on)], BOARDS[board].ask))
         return
       }
-      if (labelling) {
-        setTool(null)
-        if (moving && part) {
-          setMoving(null)
-          const role = part.labels?.find((label) => label.name === moving)?.role
-          void setLabel(part.id, moving, point, labelRun, role).catch((failure: unknown) =>
-            setStageError(failure instanceof Error ? failure.message : "The label did not move.")
+      if (!labelling) return
+      setTool(null)
+      if (moving && part) {
+        setMoving(null)
+        const role = part.labels?.find((label) => label.name === moving)?.role
+        void setLabel(part.id, moving, point, labelRun, role).catch((failure: unknown) =>
+          setStageError(failure instanceof Error ? failure.message : "The label did not move.")
+        )
+      } else {
+        setDraft({ point })
+        if (part && build?.label_features && labelRun) {
+          void labelFeature(part.id, labelRun, point).then(
+            (feature) => setDraft((d) => d?.point === point ? { ...d, feature } : d),
+            () => {} // A point can still be named without tracking.
           )
-        } else {
-          setDraft({ point })
-          if (part && build?.label_features && labelRun) {
-            void labelFeature(part.id, labelRun, point).then(
-              (feature) => setDraft((d) => d?.point === point ? { ...d, feature } : d),
-              () => {} // A point can still be named without tracking.
-            )
-          }
         }
-        return
       }
-      pickTool(null)
-      setChatHidden(false)
-      onPointAt?.(spotText(point, normal, on))
     },
     [labelling, hanging, board, pickTool, moving, part, build?.label_features, labelRun, onPointAt, setChatHidden]
   )
@@ -1104,25 +1099,36 @@ export default function PartView({
 
   // Instead of, not as well as: a pinned dimension listed above and offered as a
   // size below would be the same number twice, and only one of them locked.
-  const draggable = useMemo<Param[]>(
+  const unlocked = useMemo<Param[]>(
     () => (part?.params ?? []).filter((p) => !locked.has(p.name)),
     [part?.params, locked]
+  )
+  // One that only drives a motion is what Move is for. Standing anywhere else than it was
+  // written, it shows, because Move puts nothing back.
+  const draggable = useMemo<Param[]>(
+    () => unlocked.filter((p) => !p.pose || (values[p.name] ?? p.default) !== p.default),
+    [unlocked, values]
   )
 
   // What a person picks stands in the card, and the sizes wait behind its one row.
   const { choices, rest } = useMemo(() => splitParams(draggable), [draggable])
   const choosing = !viewing && (choices.length > 0 || !!part?.variants?.length)
   // With only a button on the right, the stage runs on under it and beside the print card.
-  const sizesFolded = !sizesOpen && !choosing
   const behind = viewing ? viewing.params : rest
+  // With its motion left to Move, an assembly can have nothing left to open. Asking for colors is not
+  // enough to open it for: its pieces are what take them. What went wrong still has its place in there.
+  const nothingBehind = !viewing && unlocked.some((p) => p.pose) && !behind.length && !pinned.length && !polished && !failedBuild && !problems.length && !buildError &&
+    !snaps.length && !springs.length && !pegboard.length && !channels.length && !project?.measurements.some((m) => part?.measures?.includes(m.name))
+  const sizesShown = sizesOpen && !nothingBehind
+  const sizesFolded = !sizesShown && !choosing
   const sizesLabel = behind.length > 0 ? restLabel(behind) : "More"
 
   // The variant last picked or saved, so of two that hold the same values the title names that one.
   const [preferred, setPreferred] = useState<{ part: string; name: string | null } | null>(null)
   const variants = part?.variants ?? []
   const currentPicked = useMemo(
-    () => currentVariant(draggable, values, variants, preferred?.part === part?.id ? preferred?.name : null),
-    [draggable, values, variants, preferred, part?.id]
+    () => currentVariant(unlocked, values, variants, preferred?.part === part?.id ? preferred?.name : null),
+    [unlocked, values, variants, preferred, part?.id]
   )
 
   const artwork = useMemo(
@@ -1211,7 +1217,6 @@ export default function PartView({
     ...(motion ? ["move" as const] : []),
     ...(onPointAt && pegboard.length > 0 ? ["hang" as const] : []),
     "label",
-    ...(onPointAt ? ["point" as const] : []),
   ]
   const startTool = (next: Tool | null) => {
     endShowing()
@@ -1269,7 +1274,7 @@ export default function PartView({
       if (event.key !== "Escape" || history.restoring) return
       history.back()
     } else if (viewing) {
-      // Labels and pointing are about the part as it is now, not the one on stage.
+      // Labels are about the part as it is now, not the one on stage.
       const wanted = usable.find((t) => TOOL_KEYS[t] === event.key.toLowerCase())
       if (wanted) pickTool(tool === wanted ? null : wanted)
       // The tool ends first, the same as on the current part; the next Escape leaves the revision.
@@ -1427,6 +1432,7 @@ export default function PartView({
               ask
                 ? () => {
                     setChosen(null)
+                    pickFeature(chosenAt.current)
                     ask(`Change the ${clicked.part.replace(/_/g, " ")}: `)
                   }
                 : undefined
@@ -1818,11 +1824,21 @@ export default function PartView({
             onMeasure={setMeasurement}
             selected={placing?.click.spot.id ?? (clickedAt?.spot.kind === "round" ? clickedAt.spot.id : null) ?? selected?.id ?? null}
             onHand={handy && !picking && !show && !draft ? onHand : undefined}
-            onSelect={viewing || picking || show || part?.archived ? undefined : (feature) => pickFeature(feature, feature ? drivenBy(feature, stats) : undefined)}
+            onSelect={viewing || picking || show || part?.archived ? undefined : (feature, add) => {
+              // The one before goes on in the chat, beside the new one.
+              if (add && pickedFeature && onPointAt) {
+                setChatHidden(false)
+                onPointAt(pickedFeature)
+              }
+              pickFeature(feature, feature ? drivenBy(feature, stats) : undefined)
+            }}
             // With one marker shown, its index in the viewer is 0, not its index in the rail.
             onHighlight={markersHidden ? (index) => index == null && setHighlight(null) : setHighlight}
-            onPick={pointing || labelling || hanging ? onPick : null}
-            onPiece={onSelectPart && !viewing && !picking && !show && (tool === null || tool === "apart") ? (piece) => setChosen(piece?.index ?? null) : null}
+            onPick={labelling || hanging ? onPick : null}
+            onPiece={onSelectPart && !viewing && !picking && !show && (tool === null || tool === "apart") ? (piece, at) => {
+              setChosen(piece?.index ?? null)
+              chosenAt.current = at ?? null
+            } : null}
             piece={show ? shownPiece : pieceMenu}
             hiddenPieces={viewing || show ? undefined : hidden}
             onPieces={onPieces}
@@ -2081,10 +2097,10 @@ export default function PartView({
        * part with no shape yet, which has nothing to adjust or download. */}
       {part && !noDesign && !drawing && !(checking && !part.params.length) && !history.comparing && !onPrint ? (
         <ParamRail
-          label={sizesLabel}
+          label={nothingBehind ? undefined : sizesLabel}
           choices={choosing}
           unsaved={viewing ? 0 : Object.keys(dirtyValues(draggable, values)).length}
-          folded={!sizesOpen}
+          folded={!sizesShown}
           printRef={printCard}
           cardRef={settingsCard}
           handRef={handCard}
@@ -2163,8 +2179,8 @@ export default function PartView({
                 // One panel per part: an answer that lands late (an artwork still
                 // tracing) must not set a value on the part someone switched to.
                 key={part.id}
-                open={sizesOpen}
-                onOpen={setSizesOpen}
+                open={sizesShown}
+                onOpen={nothingBehind ? undefined : setSizesOpen}
                 top={top}
                 details={details}
                 params={draggable}

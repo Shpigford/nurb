@@ -253,7 +253,7 @@ function OwnDevices({ state }: { state: PhonesState }) {
                 <path d={squaresPath(code.rows)} fill="#121821" />
               </svg>
             ) : (
-              <span className="text-label text-[#64707f]" role="status">
+              <span className="text-label text-[#606c7b]" role="status">
                 Getting a code
               </span>
             )}

@@ -51,7 +51,7 @@ def offered(part, revision, build, uses, fit_test=False):
     # The picture is of an older shape, so nothing about it is a step yet.
     if build["stale"]:
         return []
-    steps = [{"id": "print_file", "label": "Get the print file"}]
+    steps = [{"id": "print_file", "label": "Print this part"}]
     if uses:
         steps.append({"id": "pull_apart", "label": "Pull it apart"})
     if build.get("motion"):

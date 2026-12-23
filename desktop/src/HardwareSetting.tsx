@@ -280,7 +280,7 @@ export default function HardwareSetting({ items, take, ...scan }: Props) {
             <button
               type="submit"
               disabled={busy}
-              className="chrome text-label h-8 rounded-[3px] bg-accent px-3.5 text-white transition-colors hover:bg-accent-hover disabled:opacity-50"
+              className="chrome text-label h-8 rounded-[3px] bg-accent px-3.5 text-on-accent transition-colors hover:bg-accent-hover disabled:bg-raised disabled:text-muted"
             >
               Add
             </button>

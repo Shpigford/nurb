@@ -113,7 +113,7 @@ function SectionViewer() {
             onClick={() => setCut((c) => ({ ...c, axis }))}
             className={clsx(
               "text-caption rounded px-2 py-1",
-              axis === cut.axis ? "bg-accent text-white" : "text-ink-soft"
+              axis === cut.axis ? "bg-accent text-on-accent" : "text-ink-soft"
             )}
           >
             {axis}
