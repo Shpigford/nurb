@@ -483,12 +483,9 @@ fn press_with_windows_key(letter: u8) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    // Before any thread starts, so no reader races the removal.
+    // Before any thread starts, so no reader races the change.
     #[cfg(target_os = "linux")]
-    {
-        linux::forget_appimage_interpreters();
-        linux::use_system_look();
-    }
+    linux::use_system_look();
     let builder = tauri::Builder::default();
     // Windows and Linux hand a custom URL to a new process. Forward it to the window
     // that already owns the library, including when it is hidden in the tray.
