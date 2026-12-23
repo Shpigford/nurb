@@ -261,7 +261,7 @@ def summary(found, rows):
     way = {how: n for n, how in enumerate(ORDER)}
     return {
         "printed": sum(one["made"] is None and not loose(one) for one in found),
-        "rows": [{k: v for k, v in row.items() if k != "called"} for row in sorted(listed.values(), key=lambda row: way.get(row["how"], 9))],
+        "rows": [{k: v for k, v in row.items() if k != "called"} for row in sorted(listed.values(), key=lambda row: (way.get(row["how"], 9), len(row.get("letter", "")), row.get("letter", "")))],
     }
 
 

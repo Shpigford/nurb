@@ -96,6 +96,9 @@ def _described(solid):
     }
     for wire in print_.inner_wires():
         edges = wire.edges()
+        # The kernel can leave a seam from joining the sections, which goes nowhere. `_prove` finds it when it was more.
+        if len(edges) < 3 and all(e.geom_type == GeomType.LINE for e in edges):
+            continue
         if not _circle(edges):
             out["openings"].append(_loop(wire))
     _cylinders(laid, out)
@@ -173,14 +176,24 @@ def _loop(wire):
     next: [u, v, center u, center v, radius, way]. A curve that is no arc can't be marked out."""
     from build123d import GeomType, Wire
 
-    edges = list(wire.order_edges()) if isinstance(wire, Wire) else list(wire)
-    out = []
-    for n, e in enumerate(edges):
+    left = [e for e in (wire.edges() if isinstance(wire, Wire) else wire) if e.length > 1e-4]
+    edges, spot = [], None
+    while left:
+        # Each edge runs its own way, and they come in no order: the next is the one that starts where the last ended.
+        e = left[0] if spot is None else min(left, key=lambda e: min((spot - e @ 0).length, (spot - e @ 1).length))
         a, b = e @ 0, e @ 1
-        nxt = edges[(n + 1) % len(edges)]
-        # Each edge runs its own way; the one that leads to the next is the one wanted here.
-        if len(edges) > 1 and min((b - nxt @ 0).length, (b - nxt @ 1).length) > 1e-3:
-            a, b = b, a
+        if spot is not None:
+            if min((spot - a).length, (spot - b).length) > 1e-2:
+                raise _Cannot("its outline doesn't close")
+            if (spot - b).length < (spot - a).length:
+                a, b = b, a
+        edges.append((e, a, b))
+        spot = b
+        left = [other for other in left if other is not e]
+    if (spot - edges[0][1]).length > 1e-2:
+        raise _Cannot("its outline doesn't close")
+    out = []
+    for e, a, b in edges:
         if e.geom_type == GeomType.LINE:
             out.append([a.X, a.Y])
         elif e.geom_type == GeomType.CIRCLE:

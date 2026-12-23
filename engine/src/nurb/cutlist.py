@@ -130,9 +130,7 @@ def sections(sheet):
     """What to call the boards the first cuts leave."""
     n = sum(c["kind"] == "across" for c in sheet["cuts"])
     count = max([n, *(int(m[1]) for c in sheet["cuts"] if (m := re.match(r"section (\d+)", c["from"])))])
-    if count == 1:
-        return ["the sheet"]
-    return {2: ["left", "right"], 3: ["left", "middle", "right"]}.get(count) or [f"section {k + 1}" for k in range(count)]
+    return ["the sheet"] if count <= 1 else [f"section {k + 1}" for k in range(count)]
 
 
 def steps(plan, sheet, pages=()):
@@ -247,7 +245,7 @@ def points(plan, p):
     def add(places):
         start = len(rows) + 1
         rows.extend((start + n, u, v) for n, (u, v) in enumerate(places))
-        return f"{start}" if len(places) == 1 else f"{start} to {len(rows)}"
+        return f"{start}" if len(places) == 1 else f"{start} {'and' if len(places) == 2 else 'to'} {len(rows)}"
 
     length, width = q["size"]
     corner = lambda c: min(c[0], length - c[0]) < 0.05 and min(c[1], width - c[1]) < 0.05  # noqa: E731
@@ -270,12 +268,27 @@ def points(plan, p):
         turns = sorted({said(c[4]) for c in loop if len(c) > 2})
         does.append(f"Cut out the shape through {add([c[:2] for c in loop])}" + (f", with {sheets._and(turns)} {unit} radius rounds" if turns else "") + ".")
     for g in q["grooves"]:
-        does.append(f"Cut the area through {add([c[:2] for c in g['loop']])} down {said(g['deep'])} {unit}" + (", on the other side" if g["face"] == "back" else "") + ".")
+        other = ", on the other side" if g["face"] == "back" else ""
+        where = add([c[:2] for c in g["loop"]])
+        if (wide := _wide(g["loop"])) is not None:
+            # What goes in it has to fit, and a groove rounded to a sixteenth is loose. So its width is said as it is.
+            does.append(f"Cut a groove {sheets.measured(wide, unit)} {unit} wide and {said(g['deep'])} {unit} deep between {where}{other}. Set the width on a scrap, to what goes in it.")
+        else:
+            does.append(f"Cut the area between {where} down {said(g['deep'])} {unit}{other}.")
     for s in q["slants"]:
         does.append(f"Cut the edge from {_place(said, s['line'][0])} to {_place(said, s['line'][1])} at {s['angle']:.1f}".removesuffix(".0") + f"°. The size is to the long point, on {'this' if s['long'] == 'front' else 'the other'} side.")
     if q["eased"]:
         does.append("Round over or bevel the edges the design shows soft.")
     return rows, does
+
+
+def _wide(loop):
+    """The width of a groove with four square corners, or None for another shape."""
+    if len(loop) != 4 or any(len(c) > 2 for c in loop):
+        return None
+    sides = [math.dist(loop[k], loop[(k + 1) % 4]) for k in range(4)]
+    square = abs(math.dist(loop[0], loop[2]) - math.dist(loop[1], loop[3])) < 0.05 and abs(sides[0] - sides[2]) < 0.05
+    return min(sides) if square and min(sides) < 60 else None
 
 
 def _place(said, c):
@@ -284,7 +297,7 @@ def _place(said, c):
 
 def _run(cut, named):
     first_, last = named[cut[0]], named[cut[-1]]
-    return f"{first_}" if first_ == last else f"{first_} to {last}"
+    return f"{first_}" if first_ == last else f"{first_} {'and' if last == first_ + 1 else 'to'} {last}"
 
 
 # ---- the pages ----
@@ -359,7 +372,7 @@ def _sheet_page(ink, plan, sheet, title, pages, of):
     scale = min(left / length, (high - y - 210) / width)
     x0, y0 = MARGIN, y + 14
     _layout(ink, plan, sheet, x0, y0, scale)
-    under = y0 + width * scale + 16
+    under = y0 + width * scale + 24
     ink.text(x0, under + 3, "Grain runs this way", 9, ink=SOFT)
     a = x0 + ink.width("Grain runs this way", 9) + 8
     ink.path([(a, under), (a + 44, under)], line=0.9)
@@ -440,6 +453,10 @@ def _layout(ink, plan, sheet, x0, y0, scale):
         x = x0 + (c["line"][0] + sheet["blade"] / 2) * scale
         ink.path([(x, y0 - 6), (x, y0 + across * scale + 6)], line=1.1, dash=(3, 2))
         ink.text(x, y0 - 9, f"Cut {k}", 9, True, align="middle")
+    ends = [0.0, *(c["line"][0] + sheet["blade"] for c in sheet["cuts"] if c["kind"] == "across"), length]
+    names = sections(sheet)
+    for name, a, b in zip(names if len(names) > 1 else (), ends, ends[1:]):
+        ink.text(x0 + (a + b) / 2 * scale, y0 + across * scale + 11, f"{name[0].upper()}{name[1:]}", 8, ink=SOFT, align="middle")
 
 
 def _steps(ink, lines, x, top, room, bottom):
@@ -490,11 +507,15 @@ def _panel_page(ink, plan, p, title, page, of):
     ink.path([at(c) for c in ((0, 0), (length, 0), (length, width), (0, width))], close=True, line=0.4, ink=RULE, dash=(2, 2))
     for g in q["grooves"]:
         ink.path([at(c) for c in corners(g["loop"], 0.3)], close=True, line=0.6, fill=0xE4 if g["face"] == "front" else 0xF4, dash=None if g["face"] == "front" else (3, 2))
-    ink.path([at(c) for c in corners(q["outline"], 0.3)], close=True, line=1.3)
+    ink.path([at(c) for c in corners(q["outline"], 0.04)], close=True, line=1.3)
     for loop in q["openings"]:
-        ink.path([at(c) for c in corners(loop, 0.3)], close=True, line=1.0)
+        ink.path([at(c) for c in corners(loop, 0.04)], close=True, line=1.0)
     for s in q["slants"]:
         ink.path([at(c) for c in s["line"]], line=3.0)
+        (ax, ay), (bx, by) = map(at, s["line"])
+        mid = x0 + length * scale / 2
+        ink.text((ax + bx) / 2 + (8 if (ax + bx) / 2 < mid - 1 else -8 if (ax + bx) / 2 > mid + 1 else 0), (ay + by) / 2 + (13 if (ay + by) / 2 < base - width * scale / 2 else -6), f"{s['angle']:.1f}".removesuffix(".0") + "°", 9, True,
+                 align="left" if (ax + bx) / 2 < mid - 1 else "right" if (ax + bx) / 2 > mid + 1 else "middle")
     for h in q["holes"]:
         if not h.get("pilot"):
             ink.circle(*at(h["at"]), max(1.6, h["d"] / 2 * scale), line=0.8)
@@ -634,20 +655,11 @@ def _joined(text):
 
 def shown(plan):
     """The plan as Make draws it, with every size already in words: the same strings the PDF prints."""
-    unit, step = plan["unit"], plan["step"]
+    unit = plan["unit"]
     drawings = {p["letter"] for p in plan["panels"] if marked(p)}
-    said = lambda mm: f"{sheets.measured(mm, unit)} {unit}"  # noqa: E731
     return {
-        "unit": unit,
+        **sizes_shown(unit, plan["blade"], plan["blade_said"], plan["saw"], plan["stocks"]),
         "fine": fine(plan),
-        "blade": {"mm": plan["blade"], "said": sheets.measured(plan["blade"], unit), "guess": plan["blade_said"] is None, "saw": plan["saw"]},
-        "stocks": [
-            {
-                "material": s["material"], "thick": s["thick"], "said": sheets.measured(s["thick"], unit), "sheet": s["sheet_said"], "sheet_guess": not s["sheet_known"],
-                "measured": s["measured"] and said(s["measured"]), "measured_on": s.get("measured_on"), "differs": bool(s.get("differs")),
-            }
-            for s in plan["stocks"]
-        ],
         "panels": [
             {"letter": p["letter"], "name": p["name"], "count": len(p["pieces"]), "size": _both(plan, *along_across(p)), "drawing": p["letter"] in drawings,
              "material": p["material"], "thick": p["thick"]}
@@ -661,6 +673,22 @@ def shown(plan):
                 "caption": caption(plan, sheet), "notes": [n["text"] for n in sheet["notes"]],
             }
             for sheet in plan["sheets"]
+        ],
+    }
+
+
+def sizes_shown(unit, blade, blade_said, saw, stocks):
+    """The numbers a person can change beside the layout, which are there when there is no layout too."""
+    said = lambda mm: f"{sheets.measured(mm, unit)} {unit}"  # noqa: E731
+    return {
+        "unit": unit,
+        "blade": {"mm": blade, "said": sheets.measured(blade, unit), "guess": blade_said is None, "saw": saw},
+        "stocks": [
+            {
+                "material": s["material"], "thick": s["thick"], "said": sheets.measured(s["thick"], unit), "sheet": s["sheet_said"], "sheet_guess": not s["sheet_known"],
+                "measured": s["measured"] and said(s["measured"]), "measured_on": s.get("measured_on"), "differs": bool(s.get("differs")),
+            }
+            for s in stocks
         ],
     }
 

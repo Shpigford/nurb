@@ -3252,8 +3252,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
         sent = await body_of(request)
         kind = sent.get("kind")
         size = word(sent, "size", "size must be text, like 0.703 in", most=40)
-        if kind not in ("blade", "thickness") or not size:
-            raise _Refused(400, "Send blade or thickness, and its size.")
+        if kind not in ("blade", "thickness", "sheet") or not size:
+            raise _Refused(400, "Send blade, thickness or sheet, and its size.")
 
         def work(conn):
             part, values, run = cut_run(conn, request, sent)
@@ -3267,6 +3267,10 @@ def _routes(conn, lock, server, token, pid, lent=None):
                     return {"saved": True}
                 material = word(sent, "material", "material must be text")
                 row = sheets.owned_sheet(have, {"material": material})
+                if kind == "sheet":
+                    owned.add(materials=[{"name": row["name"] if row else material, "sheet": size}])
+                    db.changed("tools", "tools", None)
+                    return {"saved": True}
                 mm = owned.sizes(size)[1][0]
                 owned.add(materials=[{"name": row["name"] if row else material, "thickness": size}])
             except (ValueError, OSError) as exc:

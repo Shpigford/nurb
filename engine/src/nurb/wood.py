@@ -35,6 +35,7 @@ GAUGE = {4: 2.84, 5: 3.18, 6: 3.51, 7: 3.84, 8: 4.17, 9: 4.5, 10: 4.83, 12: 5.49
 WEIGHS = {"sheet": 0.6, None: 0.8, "bought": 7.8, "ordered": 7.8}
 LOAD = 1.5  # times its own weight, standing against the side it tips to
 TIPS = 12.0  # degrees
+TALL = 600.0  # mm; lower than this and without wheels, a bench or a box is not worth a warning
 
 
 def survey(found):
@@ -200,6 +201,10 @@ def _gap(solid, point):
     from build123d import Vector, Vertex
 
     return solid.distance_to(Vertex(Vector(*map(float, point))))
+
+
+def _boxes_near(a, b, by):
+    return _near(a, np.array(tuple(b.min)) - by, np.array(tuple(b.max)) + by)
 
 
 def shop(shape):
@@ -481,11 +486,17 @@ def _meeting(here):
                 out.append(_say("panels_meet", _fail(), f"a {screw['name']} joins {here.say(a)} and {here.say(b)}, and they are {gap:.2f} mm apart. Make them touch", f"{here.say(a)} and {here.say(b)} don't meet where a screw joins them", screw["head"], round(gap, 2)))
             for piece in (a, b):
                 touching.setdefault(piece, set()).add(b if piece == a else a)
+    # What turns on a hinge or runs on a slide has room beside it on purpose.
+    moving = [p for p, m in here.made.items() if m and m.how == "bought" and re.search(r"\b(hinge|slide|runner|glide|track)s?\b", m.name, re.I)]
+    swings = {p for p in ids if any(_boxes_near(here.boxes[p], here.boxes[q], 1.0) and here.solids[p].distance_to(here.solids[q]) < 1.0 for q in moving)}
+    close = {}
     for (a, b), gap in gaps.items():
-        key = frozenset((here.names[a], here.names[b]))
-        if a < b and MEET < gap < NEARLY and key not in said:
-            said.add(key)
-            out.append(_say("panels_meet", _warn(), f"{here.say(a)} and {here.say(b)} are {gap:.2f} mm apart. If they should touch, a size is wrong. If one slides past the other, leave it", f"{here.say(a)} and {here.say(b)} almost touch, with {gap:.1f} mm between them", value=round(gap, 2)))
+        if a < b and MEET < gap < NEARLY and not swings & {a, b}:
+            close.setdefault((here.say(a), here.say(b)), gap)
+    if close:
+        (a, b), gap = min(close.items(), key=lambda row: row[1])
+        more = f", and {len(close) - 1} more pairs like it" if len(close) > 1 else ""
+        out.append(_say("panels_meet", _warn(), f"{a} and {b} are {gap:.2f} mm apart{more}. If they should touch, a size is wrong. If one slides past the other, leave it", f"{a} and {b} almost touch, with {gap:.1f} mm between them{more}", value=round(gap, 2)))
     for piece, others in touching.items():
         if piece in here.flat and not others and len(here.solids) > 1:
             solid, box = here.solids[piece], here.boxes[piece]
@@ -515,7 +526,7 @@ def _tipping(here):
     every = np.concatenate(list(points.values()))
     low, high = every.min(axis=0), every.max(axis=0)
     size = high - low
-    if not weight or not (wheels or size[2] > min(size[:2])):
+    if not weight or not (wheels or size[2] > max(TALL, min(size[:2]))):
         return []
     middle /= weight
     feet = []

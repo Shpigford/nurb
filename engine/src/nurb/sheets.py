@@ -296,6 +296,27 @@ def _place(sections, sheet, blade, stock):
     return {**stock, "size": [length, across], "blade": blade, "pieces": pieces, "cuts": cuts + rips + lengths, "offcuts": offcuts}
 
 
+def stocks_of(cut, have):
+    """(unit, blade, the blade as they wrote it, its saw, [stock, ...]): what the panels are cut from and with,
+    each stock with what the person has said about it. The one that is most of the job comes first."""
+    unit = unit_of(have, [p["material"] for p in cut])
+    stocks = []
+    for p in cut:
+        if "thick" not in p:
+            continue
+        stock = next((s for s in stocks if s["material"].casefold() == p["material"].casefold() and abs(s["thick"] - p["thick"]) < AGREE), None)
+        if stock is None:
+            stocks.append(stock := {"material": p["material"], "thick": p["thick"], "panels": []})
+        stock["panels"].append(p)
+    stocks.sort(key=lambda s: -sum(math.prod(p["size"]) * len(p["pieces"]) for p in s["panels"]))
+    for stock in stocks:
+        row = owned_sheet(have, stock)
+        size = _sheet_size(row, unit)
+        stock.update(sheet=list(size["mm"]), sheet_said=size["said"], sheet_known=size["known"], owned=row and row["name"])
+        stock.update(_thickness(row, stock, unit))
+    return unit, *_blade(have, unit), stocks
+
+
 def plan(cut, joined, have):
     """The whole plan for a design, or Refused. `cut` and `joined` are what its build said, and
     `have` is what the person owns, from `owned.read`."""
@@ -304,23 +325,11 @@ def plan(cut, joined, have):
     for p in cut:
         if "problem" in p:
             raise Refused(f"{p['name']}: {p['problem']}.")
-    unit = unit_of(have, [p["material"] for p in cut])
+    unit, blade, said_blade, saw, stocks = stocks_of(cut, have)
     step, opens = _rounding(cut, joined or {}, unit)
-    blade, said_blade, saw = _blade(have, unit)
-    stocks = []
-    for p in cut:
-        stock = next((s for s in stocks if s["material"].casefold() == p["material"].casefold() and abs(s["thick"] - p["thick"]) < AGREE), None)
-        if stock is None:
-            stocks.append(stock := {"material": p["material"], "thick": p["thick"], "panels": []})
-        stock["panels"].append(p)
-    # The thickest first: it is most of the job.
-    stocks.sort(key=lambda s: -sum(math.prod(p["size"]) * len(p["pieces"]) for p in s["panels"]))
     sheets, notes = [], []
     for stock in stocks:
-        row = owned_sheet(have, stock)
-        size = _sheet_size(row, unit)
-        stock.update(sheet=list(size["mm"]), sheet_said=size["said"], sheet_known=size["known"], owned=row and row["name"])
-        stock.update(_thickness(row, stock, unit))
+        size = {"mm": tuple(stock["sheet"]), "said": stock["sheet_said"]}
         items = []
         for p in stock["panels"]:
             along, across = (rounded(v, step) for v in p["size"])

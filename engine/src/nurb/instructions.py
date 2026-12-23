@@ -846,7 +846,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None):
             text = words.format(what=_many(mine), whole=title, lip=f"{mine[0].get('lip', 2) + 0.5:g}", they="it" if one else "they", them="it" if one else "them")
             plan.append((None, text, _labelled(_hardware_views(standing, mine, leaves, _size(standing))), _boxed(mine), _names(mine)))
             standing = standing + _of(mine)
-    plan.append(("Done", f"That is the whole {title}.", [(_scene(standing), _corners(blocks)[0], "")], (), ()))
+    plan.append(("Done", f"That is the whole {title}." + (_try_it(title, every) if mixed else ""), [(_scene(standing), _corners(blocks)[0], "")], (), ()))
 
     # A crowded page is one nobody can tell the parts on.
     plan = [(heading, text, pictures[at:at + 12], boxed, uses) for heading, text, pictures, boxed, uses in plan for at in range(0, len(pictures), 12)]
@@ -867,6 +867,22 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None):
     return plan
 
 
+def _try_it(title, leaves):
+    """What to know before somebody sits or stands on it. nurb never says that it is safe."""
+    if not re.search(r"\b(bench|stool|chair|seat|steps?|footstool|ottoman)\b", f"{title} {' '.join(leaf['label'] for leaf in leaves.values())}", re.I):
+        return ""
+    low, high = _span([m for leaf in leaves.values() for m in leaf["meshes"]])
+    # What stands on the ground, or on feet, and goes most of the way up.
+    legs = {}
+    for leaf in leaves.values():
+        bottom, top = _span(leaf["meshes"])
+        if leaf.get("how") != "bought" and top[2] - bottom[2] > (high[2] - low[2]) * 0.5 and bottom[2] < low[2] + (high[2] - low[2]) * 0.25:
+            legs[leaf["label"]] = leaf.get("letter")
+    named = _listed([f"{label}{f' ({letter})' if letter and not label.endswith(f' {letter}') else ''}" for label, letter in legs.items()])
+    carry = f"{named} and the joints to {'it' if len(legs) == 1 else 'them'} carry the weight. " if legs else ""
+    return f" Nobody has load tested it. {carry}Before anyone uses it, hold on to something steady and put your weight on it a little at a time. Stop if it bends, creaks or rocks."
+
+
 def _grouped(leaves, cut=None):
     """[(how, rows, "Cut 13 panels", "From 3/4 in plywood, 17.9 mm thick.")]: what a mixed thing is made
     of, in the order a person gets it ready. A row is every piece with one name."""
@@ -878,6 +894,8 @@ def _grouped(leaves, cut=None):
                 rows.setdefault(leaf["label"], []).append(leaf)
         if not rows:
             continue
+        if how == "sheet":
+            rows = dict(sorted(rows.items(), key=lambda row: (len(row[1][0].get("letter", "")), row[1][0].get("letter", ""))))
         n = sum(map(len, rows.values()))
         each = _listed([f"{len(same)} × {label}" for label, same in rows.items()]) + "."
         if how == "sheet":
