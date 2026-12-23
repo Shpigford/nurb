@@ -40,6 +40,7 @@ mod sessions;
 mod supervisor;
 mod turns;
 mod v1;
+mod window_place;
 
 use std::path::PathBuf;
 
@@ -501,18 +502,6 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_fs::init())
-        // Size, position and maximized only: restoring visibility or
-        // decorations would fight the overlay title bar and the hidden-window
-        // startup path.
-        .plugin(
-            tauri_plugin_window_state::Builder::new()
-                .with_state_flags(
-                    tauri_plugin_window_state::StateFlags::SIZE
-                        | tauri_plugin_window_state::StateFlags::POSITION
-                        | tauri_plugin_window_state::StateFlags::MAXIMIZED,
-                )
-                .build(),
-        )
         .manage(acp::Chats::new())
         .manage(claude::Drivers::new())
         .manage(agents::Logins::new())
@@ -534,6 +523,9 @@ pub fn run() {
                 .map(PathBuf::from)
                 .unwrap_or(dir);
             std::fs::create_dir_all(&dir)?;
+            if let Some(window) = app.get_webview_window("main") {
+                window_place::restore(&window, &dir);
+            }
             app.manage(crash::init(&dir, &app.package_info().version.to_string()));
             let launcher = env::Launcher::resolve(dir.clone());
             app.manage(Supervisor::new(
@@ -586,7 +578,15 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+            use tauri::WindowEvent;
+            if let Some(window) = window.app_handle().get_webview_window(window.label()) {
+                match event {
+                    WindowEvent::Moved(_) | WindowEvent::Resized(_) => window_place::changed(&window),
+                    WindowEvent::CloseRequested { .. } => window_place::closing(&window),
+                    _ => {}
+                }
+            }
+            if let WindowEvent::CloseRequested { api, .. } = event {
                 background::closing(window, api);
             }
         })
@@ -667,6 +667,7 @@ pub fn run() {
                 background::show(app);
             }
             if let RunEvent::Exit = event {
+                window_place::save(app);
                 shut_down(app);
                 #[cfg(target_os = "linux")]
                 if app
