@@ -214,7 +214,7 @@ export default function StageTools({
               align="left"
               above
               trigger={() => <Face icon="eye" label="View" />}
-              menuClassName="mb-2!"
+              gap={8}
               triggerClassName={cell}
               items={viewItems}
             />
@@ -226,7 +226,7 @@ export default function StageTools({
                     label={t.title}
                     above
                     trigger={() => <Face icon={t.icon} label={t.label} />}
-                    menuClassName="mb-2!"
+                    gap={8}
                     triggerClassName={cell}
                     items={boards.map((board) => ({
                       ...board,

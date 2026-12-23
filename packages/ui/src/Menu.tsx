@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type KeyboardEvent,
   type MouseEvent,
   type ReactNode,
   type RefObject,
@@ -14,6 +15,7 @@ import { createPortal } from "react-dom"
 import { AnimatePresence, motion, useIsPresent } from "motion/react"
 import clsx from "clsx"
 import Icon, { type IconName } from "./Icon"
+import { useBeside } from "./layout/beside"
 import { duration, ease } from "./motion/tokens"
 
 // motion's types want a tuple; ease.out is a plain number[].
@@ -50,11 +52,11 @@ export default function Menu({
   items,
   align = "right",
   above,
+  gap,
   className,
   menuClassName,
   trigger,
   footer,
-  portal,
   disabled,
   triggerClassName,
   onOpenChange,
@@ -65,15 +67,14 @@ export default function Menu({
   align?: "left" | "right"
   /** Open upward, for a trigger near the bottom of the window. */
   above?: boolean
+  /** Clear space between the trigger and the menu. */
+  gap?: number
   className?: string
   menuClassName?: string
   /** Replaces the "…" glyph; the button chrome stays. */
   trigger?: (open: boolean) => ReactNode
   /** A well under the items (the note about what a choice costs). */
   footer?: ReactNode
-  /** Render the popover on document.body, fixed under the trigger, so a
-   * clipping ancestor (the header's overflow-hidden) cannot cut it off. */
-  portal?: boolean
   disabled?: boolean
   /** Fires on every open and close, for an owner that commits a choice when the menu goes away. */
   onOpenChange?: (open: boolean) => void
@@ -84,7 +85,6 @@ export default function Menu({
 }) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState("")
-  const [anchor, setAnchor] = useState<CSSProperties>()
   const rootRef = useRef<HTMLDivElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
@@ -100,16 +100,7 @@ export default function Menu({
     ? items.filter((item) => typeof item.label === "string" && item.label.toLowerCase().includes(needle))
     : items
 
-  useLayoutEffect(() => {
-    if (!open || !portal) return
-    const rect = triggerRef.current?.getBoundingClientRect()
-    if (!rect) return
-    setAnchor({
-      position: "fixed",
-      ...(above ? { bottom: window.innerHeight - rect.top + 4 } : { top: rect.bottom + 4 }),
-      ...(align === "right" ? { right: window.innerWidth - rect.right } : { left: rect.left }),
-    })
-  }, [open, portal, align, above])
+  useBeside(menuRef, triggerRef, open, { align, above, gap })
 
   useEffect(() => {
     if (!open) return
@@ -152,6 +143,13 @@ export default function Menu({
           // With nothing open, Escape is somebody else's: a tool on the stage, a view to leave.
           if (e.key !== "Escape" || open) e.stopPropagation()
           if (e.key === "Escape") setOpen(false)
+          // The menu is drawn at the end of the page, so Tab is led into it.
+          if (e.key === "Tab" && !e.shiftKey && open) {
+            const first = tabStops(menuRef.current)[0]
+            if (!first) return
+            e.preventDefault()
+            first.focus({ preventScroll: true })
+          }
         }}
         className={clsx(
           "chrome inline-flex items-center justify-center rounded-[3px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent",
@@ -161,23 +159,26 @@ export default function Menu({
       >
         {trigger ? trigger(open) : <Icon name="dots" />}
       </button>
-      {portalize(
-        portal,
+      {/* On the body, so an ancestor that clips cannot cut it off. */}
+      {onBody(
         <AnimatePresence>
           {open ? (
             <Popover
               id={id}
               ref={menuRef}
-              // Until it is measured, a portalled menu stays fixed and unseen. Left in
-              // the page's flow it would lengthen the page for a frame, and anything
-              // that scrolled meanwhile would anchor it off the top of the window.
-              style={portal ? (anchor ?? { position: "fixed", top: 0, left: 0, visibility: "hidden" }) : undefined}
+              onKeyDown={(e) => {
+                if (e.key !== "Tab") return
+                const stops = tabStops(menuRef.current)
+                if (document.activeElement !== (e.shiftKey ? stops[0] : stops[stops.length - 1])) return
+                // Back to the trigger, or from there on to what follows it.
+                triggerRef.current?.focus({ preventScroll: true })
+                if (e.shiftKey) e.preventDefault()
+                else setOpen(false)
+              }}
               className={clsx(
-                "z-30 min-w-[168px] overflow-hidden rounded-[6px] border border-panel-edge bg-ground shadow-[var(--shadow-panel)]",
+                "fixed z-30 min-w-[168px] overflow-x-hidden overflow-y-auto rounded-[6px] border border-panel-edge bg-ground shadow-[var(--shadow-panel)]",
                 // A sticky find field sits flush with the top, so nothing scrolls past above it.
                 filter ? (footer ? null : "pb-1") : footer ? "pt-1" : "py-1",
-                !portal && (above ? "absolute bottom-full mb-1" : "absolute top-full mt-1"),
-                !portal && (align === "right" ? "right-0" : "left-0"),
                 menuClassName,
               )}
             >
@@ -273,15 +274,14 @@ export function useContextMenu() {
     setAt({ x: e.clientX, y: e.clientY, items })
   }
 
-  const menu = portalize(
-    true,
+  const menu = onBody(
     <AnimatePresence>
       {at ? (
         <Popover
           id={id}
           ref={menuRef}
           style={style}
-          className="z-30 min-w-[168px] overflow-hidden rounded-[6px] border border-panel-edge bg-ground py-1 shadow-[var(--shadow-panel)]"
+          className="z-30 max-h-[calc(100vh-16px)] min-w-[168px] overflow-x-hidden overflow-y-auto rounded-[6px] border border-panel-edge bg-ground py-1 shadow-[var(--shadow-panel)]"
         >
           <MenuRows
             items={at.items}
@@ -360,12 +360,14 @@ function Popover({
   ref,
   style,
   className,
+  onKeyDown,
   children,
 }: {
   id: string
   ref: RefObject<HTMLDivElement | null>
   style?: CSSProperties
   className?: string
+  onKeyDown?: (e: KeyboardEvent) => void
   children: ReactNode
 }) {
   // useIsPresent, not usePresence: the latter holds the node until a safeToRemove
@@ -383,6 +385,7 @@ function Popover({
       transition={{ duration: duration.tick, ease: OUT }}
       style={style}
       className={className}
+      onKeyDown={onKeyDown}
     >
       {children}
     </motion.div>
@@ -394,6 +397,8 @@ function focusQuietly(el: HTMLInputElement | null) {
   el?.focus({ preventScroll: true })
 }
 
-function portalize(portal: boolean | undefined, node: ReactNode) {
-  return portal && typeof document !== "undefined" ? createPortal(node, document.body) : node
+const tabStops = (menu: HTMLElement | null) => Array.from(menu?.querySelectorAll<HTMLElement>("input, button:not(:disabled)") ?? [])
+
+function onBody(node: ReactNode) {
+  return typeof document !== "undefined" ? createPortal(node, document.body) : node
 }

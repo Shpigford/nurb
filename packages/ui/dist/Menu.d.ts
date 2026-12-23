@@ -23,21 +23,20 @@ export interface MenuItem {
     /** How far the row is nested under the ones above it, for a menu that is an outline. */
     depth?: number;
 }
-export default function Menu({ label, items, align, above, className, menuClassName, trigger, footer, portal, disabled, triggerClassName, onOpenChange, filter, }: {
+export default function Menu({ label, items, align, above, gap, className, menuClassName, trigger, footer, disabled, triggerClassName, onOpenChange, filter, }: {
     label: string;
     items: MenuItem[];
     align?: "left" | "right";
     /** Open upward, for a trigger near the bottom of the window. */
     above?: boolean;
+    /** Clear space between the trigger and the menu. */
+    gap?: number;
     className?: string;
     menuClassName?: string;
     /** Replaces the "…" glyph; the button chrome stays. */
     trigger?: (open: boolean) => ReactNode;
     /** A well under the items (the note about what a choice costs). */
     footer?: ReactNode;
-    /** Render the popover on document.body, fixed under the trigger, so a
-     * clipping ancestor (the header's overflow-hidden) cannot cut it off. */
-    portal?: boolean;
     disabled?: boolean;
     /** Fires on every open and close, for an owner that commits a choice when the menu goes away. */
     onOpenChange?: (open: boolean) => void;

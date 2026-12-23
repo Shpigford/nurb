@@ -524,7 +524,6 @@ export default function Library({
                         }}
                       />
                       <Menu
-                        portal
                         label={`Actions for ${summary.name}`}
                         items={projectMenu(summary)}
                       />
@@ -654,7 +653,6 @@ export default function Library({
                     : `${shown.length} ${shown.length === 1 ? "part" : "parts"}`}
               </span>
               <Menu
-                portal
                 label="Sort parts"
                 triggerClassName="h-6 rounded-control px-1.5"
                 trigger={() => (

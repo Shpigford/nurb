@@ -129,10 +129,9 @@ export default function ProjectNav({
         <HeaderCell className="p-0!">
           <Menu
             label={`Everything in ${project}`}
-            portal
             align="left"
             filter={activeParts.length > 8 ? "Find a part" : undefined}
-            menuClassName="w-[260px] max-h-[min(460px,70vh)] overflow-y-auto!"
+            menuClassName="w-[260px] max-h-[min(460px,70vh)]"
             className="h-full"
             triggerClassName="h-full rounded-none px-4 max-sm:px-2 hover:bg-raised"
             onOpenChange={(open) => open && onMenuOpen?.()}

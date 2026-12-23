@@ -161,7 +161,6 @@ export default function FolderOverview({
         <div className="ml-auto flex flex-wrap items-center justify-end gap-3 empty:hidden">
           {active.length > 1 || archived.length > 1 ? (
             <Menu
-              portal
               label="Sort parts"
               triggerClassName="h-6 rounded-control px-1.5"
               trigger={() => (

@@ -187,7 +187,7 @@ export default function ExportMenu({ ref, partId, export: runExport, disabled, r
           width={254}
           align="left"
           gap={8}
-          className="z-30 overflow-hidden rounded-content border border-panel-edge bg-ground shadow-[var(--shadow-panel)]"
+          className="z-30 rounded-content border border-panel-edge bg-ground shadow-[var(--shadow-panel)]"
         >
           <div className="chrome flex h-[30px] items-center justify-between border-b border-line-soft px-3">
             <span className="text-label text-muted">{openIn ? "Download instead" : "File type"}</span>

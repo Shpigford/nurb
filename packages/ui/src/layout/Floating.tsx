@@ -1,5 +1,7 @@
-import { forwardRef, useCallback, useEffect, useLayoutEffect, useState, type ReactNode, type RefObject } from "react"
+import { forwardRef, useImperativeHandle, useRef, type ReactNode, type RefObject } from "react"
 import { createPortal } from "react-dom"
+import clsx from "clsx"
+import { useBeside } from "./beside"
 
 export interface FloatingProps {
   /** The control the panel belongs to. Its box is where the panel is placed. */
@@ -23,38 +25,17 @@ const Floating = forwardRef<HTMLDivElement, FloatingProps>(function Floating(
   { anchor, width, align = "right", gap = 6, className, children, ...rest },
   ref
 ) {
-  const [box, setBox] = useState<{ left: number; bottom: number } | null>(null)
-
-  const place = useCallback(() => {
-    const rect = anchor.current?.getBoundingClientRect()
-    if (!rect) return
-    const edge = align === "right" ? rect.right - width : rect.left
-    setBox({
-      left: Math.max(8, Math.min(edge, window.innerWidth - width - 8)),
-      bottom: Math.max(8, window.innerHeight - rect.top + gap),
-    })
-  }, [anchor, width, align, gap])
-
-  useLayoutEffect(place, [place])
-
-  // The anchor moves when the rail scrolls or the window resizes, and a menu left
-  // behind would point at nothing. Capture, so a nested scroller is heard too.
-  useEffect(() => {
-    window.addEventListener("resize", place)
-    window.addEventListener("scroll", place, true)
-    return () => {
-      window.removeEventListener("resize", place)
-      window.removeEventListener("scroll", place, true)
-    }
-  }, [place])
+  const panel = useRef<HTMLDivElement>(null)
+  useImperativeHandle(ref, () => panel.current!)
+  useBeside(panel, anchor, true, { align, above: true, gap })
 
   if (typeof document === "undefined") return null
 
   return createPortal(
     <div
-      ref={ref}
-      style={{ position: "fixed", left: box?.left ?? 0, bottom: box?.bottom ?? 0, width }}
-      className={className}
+      ref={panel}
+      style={{ width }}
+      className={clsx("fixed overflow-y-auto", className)}
       {...rest}
     >
       {children}
