@@ -130,7 +130,7 @@ export default function HardwareScan({ agents, checking, onAgents, take, complet
       {status && <p role="status">{status}</p>}
       {review.length > 0 && <>
         <div ref={list} onScroll={measure} role="group" aria-label="Detected hardware" tabIndex={0}
-          className="max-h-[13.25rem] overflow-y-auto overscroll-contain [scrollbar-width:thin] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-faint/60"
+          className="max-h-[13.25rem] overflow-y-auto overscroll-contain [:root:not([data-scrollbars])_&]:[scrollbar-width:thin] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-faint/60"
           style={{ maskImage: `linear-gradient(to bottom, ${more.above ? "transparent, black 24px" : "black"}, ${more.below ? "black calc(100% - 28px), transparent" : "black"})` }}>
           <div>
             {review.map((item) => (

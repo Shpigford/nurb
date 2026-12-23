@@ -42,6 +42,7 @@ import { aloneIn, besideProject } from "@nurb/workbench/partTree";
 import { projectChat } from "@nurb/workbench/projectChat";
 import type { TurnActivity } from "./turns";
 import EngineStarting from "./EngineStarting";
+import { engineFailure, type EngineFailure } from "./engineFailure";
 import { setTextSize, stepTextSize } from "./textSize";
 import { createLatestRequestGate } from "./latestRequest";
 import Library from "./Library";
@@ -126,7 +127,14 @@ function App() {
   const [served, setServed] = useState(false);
   // Settings hands this endpoint to a coding assistant on the same Mac.
   const [serveInfo, setServeInfo] = useState<ServeInfo | null>(null);
-  const [serveError, setServeError] = useState<string | null>(null);
+  const [serveError, setServeError] = useState<EngineFailure | null>(null);
+  // The engine's file went away under the open app. The app stays mounted behind the
+  // screen that says so, so nothing half-written is lost if the file comes back.
+  const [engineLost, setEngineLost] = useState(false);
+  const engineLostRef = useRef(engineLost);
+  engineLostRef.current = engineLost;
+  // Try again could not bring the file back, so setup may download it again.
+  const [repair, setRepair] = useState(false);
   const [serveLog, setServeLog] = useState<string | null>(null);
 
   // The app is two screens: the library it opens on, and the workspace a part
@@ -238,25 +246,43 @@ function App() {
 
   // One serve per app. `resolve` runs before every socket reconnect, so a
   // crashed engine comes back on whatever port the new one took.
-  const startServe = useCallback(async () => {
+  // `clicked` is the person's Try again, which goes on to download what is missing.
+  const startServe = useCallback(async (clicked = false) => {
     setServeError(null);
     try {
-      const info = await invoke<ServeInfo>("serve_info");
+      const info = await invoke<ServeInfo>("serve_info", { asked: true });
       setServeInfo(info);
       configure({
         base: info.url,
         resolve: async () => {
           // A restarted engine can land on another port; Settings shows this.
-          const next = await invoke<ServeInfo>("serve_info");
-          setServeInfo(next);
-          return next.url;
+          try {
+            const next = await invoke<ServeInfo>("serve_info", { asked: false });
+            setServeInfo(next);
+            setEngineLost(false);
+            return next.url;
+          } catch (e) {
+            const failure = engineFailure(e);
+            if (failure.file) {
+              setServeError(failure);
+              setEngineLost(true);
+            }
+            throw e;
+          }
         },
       });
       // The live hooks subscribed on first render, against the page's own origin.
-      reconnect();
+      reconnect(engineLostRef.current);
+      setEngineLost(false);
       setServed(true);
     } catch (e) {
-      setServeError(String(e));
+      const failure = engineFailure(e);
+      setServeError(failure);
+      // Any other reason has its own screen, with the log.
+      if (!failure.file) {
+        setEngineLost(false);
+        setServed(false);
+      }
       // The log is what the failed-start screen shows behind "Show log".
       invoke<string>("serve_log")
         .then((text) => setServeLog(text || null))
@@ -265,7 +291,11 @@ function App() {
       // install first shows up here. Setup repairs it; Try again never could.
       invoke<boolean>("parts_import_ok")
         .then((ok) => {
-          if (!ok) setReady(false);
+          if (ok) return;
+          setRepair(clicked);
+          setEngineLost(false);
+          setServed(false);
+          setReady(false);
         })
         .catch(() => {});
     }
@@ -1121,7 +1151,7 @@ function App() {
   };
   const openFolder = screen === "workspace" && project?.folder ? project.id : undefined;
   shortcuts.current =
-    gate !== "app"
+    gate !== "app" || engineLost
       ? {}
       : {
           "new-part": () => {
@@ -1473,6 +1503,7 @@ function App() {
       >
         {gate === "setup" ? (
           <Setup
+            repair={repair}
             onDone={() => setReady(true)}
             picker={setupStatuses && needsConnect(setupStatuses) ? { picked, onPick: setPicked } : undefined}
           />
@@ -1488,9 +1519,16 @@ function App() {
             }}
           />
         ) : gate === "engine" ? (
-          <EngineStarting error={serveError} log={serveLog} onRetry={() => void startServe()} />
+          <EngineStarting error={serveError} log={serveLog} onRetry={() => void startServe(true)} />
         ) : (
-          app
+          <>
+            <div className="contents" inert={engineLost}>{app}</div>
+            {engineLost ? (
+              <div className="fixed inset-0 z-50">
+                <EngineStarting error={serveError} onRetry={() => void startServe(true)} />
+              </div>
+            ) : null}
+          </>
         )}
       </motion.div>
     </StudyProvider>

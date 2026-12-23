@@ -37,6 +37,8 @@ export function setThemeChoice(choice: ThemeChoice) {
 /** Call once at startup, before the first render, so the page never paints in the wrong theme. */
 export function startTheme() {
   apply()
+  // Only Windows draws wide scrollbars of its own. macOS and Linux lay thin ones over the content.
+  if (/win/i.test(navigator.platform)) document.documentElement.dataset.scrollbars = "nurb"
   media?.addEventListener("change", apply)
 }
 

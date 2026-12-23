@@ -26,7 +26,7 @@ use agent_client_protocol::schema::v1::{
 };
 use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::{
-    AcpAgent, AcpAgentConfig, Agent, ByteStreams, Client, ConnectionTo, JsonRpcMessage,
+    AcpAgentConfig, Agent, ByteStreams, Client, ConnectionTo, JsonRpcMessage,
     JsonRpcRequest, UntypedMessage,
 };
 use serde::{Deserialize, Serialize};
@@ -63,8 +63,7 @@ async fn authenticate_with(
     logins: &crate::agents::Logins,
     timeout: Duration,
 ) -> Result<(), String> {
-    let agent = AcpAgent::new(config);
-    let (stdin, stdout, stderr, child) = agent.spawn_process().map_err(|e| e.to_string())?;
+    let (stdin, stdout, stderr, child) = crate::process::agent(&config).map_err(|e| e.to_string())?;
     let pgid = child.id() as i32;
     drain_stderr(kind, stderr);
     logins.track(pgid);
@@ -368,7 +367,7 @@ async fn run_prompt(
         Purpose::Inventory(model) => model,
         Purpose::Probe => None,
     };
-    let (stdin, stdout, stderr, child) = AcpAgent::new(config).spawn_process().ok()?;
+    let (stdin, stdout, stderr, child) = crate::process::agent(&config).ok()?;
     let pgid = child.id() as i32;
     // A stopped photo scan drops this future before the usual reap below.
     struct PromptGroup(i32);
@@ -753,9 +752,7 @@ async fn agent_sessions(
     String,
 > {
     let config = agent_config(&launcher, kind, &project)?;
-    let agent = AcpAgent::new(config);
-    let (stdin, stdout, stderr, child) = agent
-        .spawn_process()
+    let (stdin, stdout, stderr, child) = crate::process::agent(&config)
         .map_err(|error| friendly(kind, error))?;
     let pgid = child.id() as i32;
     drain_stderr(kind, stderr);
@@ -2237,8 +2234,7 @@ async fn run_chat(
             return;
         }
     };
-    let agent = AcpAgent::new(config);
-    let (stdin, stdout, stderr, child) = match agent.spawn_process() {
+    let (stdin, stdout, stderr, child) = match crate::process::agent(&config) {
         Ok(spawned) => spawned,
         Err(error) => {
             let _ = ready_tx.send(Err(error));

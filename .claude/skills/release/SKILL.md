@@ -88,6 +88,8 @@ curl -sI https://github.com/Shpigford/nurb/releases/latest/download/nurb-linux-a
 curl -sL https://github.com/Shpigford/nurb/releases/download/desktop-latest/latest.json | python3 -c "import json,sys; print(json.load(sys.stdin)['version'])"
 ```
 
+Then check the pin for Windows' signed files. In the release commit's `windows` run, the "Assemble the portable CAD runtime" step says how many files it had to sign. If that is not 0, run `node desktop/scripts/signed-runtime.mjs pin X.Y.Z` and open a small PR with the changed JSON file, so the next release ships the same signed files. `desktop/WINDOWS.md` says why.
+
 Report with the release URL and what is now true: desktop users see the one-click update at next launch, new downloads from the site carry the new version, and the site's changelog names what changed. If any probe disagrees, say which channel is not live yet instead of calling the release done.
 
 ## Step 5: The launch video, for a minor release

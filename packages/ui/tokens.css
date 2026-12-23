@@ -268,6 +268,36 @@
   box-shadow: 0 0 0 3px var(--color-accent-wash);
 }
 
+/* Scrollbars on Windows, where the system's are wide and gray with arrows. theme.ts
+   sets data-scrollbars there and nowhere else. The bar is 12px to grab and its thumb
+   6px to look at, wider under the pointer. High contrast keeps the system's own.
+   scrollbar-width or scrollbar-color on an element would switch all of this off. */
+@media (forced-colors: none) {
+  [data-scrollbars] ::-webkit-scrollbar {
+    width: 12px;
+    height: 12px;
+  }
+  [data-scrollbars] ::-webkit-scrollbar-track,
+  [data-scrollbars] ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+  [data-scrollbars] ::-webkit-scrollbar-thumb {
+    min-width: 36px;
+    min-height: 36px;
+    border: 3px solid transparent;
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--color-faint) 50%, transparent) padding-box;
+  }
+  [data-scrollbars] ::-webkit-scrollbar-thumb:hover {
+    border-width: 2px;
+    background-color: var(--color-faint);
+  }
+  [data-scrollbars] ::-webkit-scrollbar-thumb:active {
+    border-width: 2px;
+    background-color: var(--color-muted);
+  }
+}
+
 /* Streaming caret for markdown replies: rides on the last rendered node so it
    follows the text instead of dropping below the closed paragraph or list. */
 .md-streaming > :last-child::after,
