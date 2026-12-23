@@ -3277,22 +3277,23 @@ def _routes(conn, lock, server, token, pid, lent=None):
             except (ValueError, OSError) as exc:
                 raise _Refused(400, str(exc)) from None
             db.changed("tools", "tools", None)
-            name, value = thicker(conn, part, values, json.loads(run["stats"]), material, mm)
+            name, value, tried = thicker(conn, part, values, json.loads(run["stats"]), material, mm)
             # The page puts it in the design the way it saves any size, once every panel is seen to follow it.
-            return {"saved": True, "param": name, "value": value}
+            return {"saved": True, "param": name, "value": value, **({"broke": True} if name is None and value is None and tried else {})}
 
         return await acted(work)
 
     def thicker(conn, part, values, stats, material, mm):
-        """(size, value): the size in the design that sets this sheet's thickness. (None, None) when no
-        one size does, and (None, mm) when it is that thick already."""
+        """(size, value, tried): the size in the design that sets this sheet's thickness. (None, None) when no
+        one size does, or none that still builds after it was `tried`, and (None, mm) when it is that thick already."""
         mine = lambda cut: {round(p["thick"], 3) for p in cut or () if p["material"].casefold() == material.casefold()}  # noqa: E731
-        now = mine(stats.get("_cut"))
-        if len(now) != 1:
-            return None, None
-        [thick] = now
-        if abs(thick - mm) < 0.005:
-            return None, mm
+        now = sorted(mine(stats.get("_cut")))
+        # Two drawn a hair apart are one sheet, as they are on the layout.
+        if not now or now[-1] - now[0] > sheets.AGREE:
+            return None, None, False
+        thick = now[0]
+        if abs(thick - mm) < 0.005 and len(now) == 1:
+            return None, mm, False
         found = []
         for p in _params_of(conn, part):
             at = values.get(p["name"], p.get("value", p.get("default")))
@@ -3302,11 +3303,16 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 if abs(at * scale - thick) < 0.02:
                     named = bool(re.search(r"ply|thick|sheet|board|panel|wood|stock|material", p["name"], re.I))
                     found.append((not named, p["name"], round(mm / scale, 4)))
+        broke = False
         for _, name, value in sorted(found):
             _, tried = engine_run.run_build(conn, part["id"], overrides={**values, name: value})
+            broke = broke or tried["error"] is not None
             if tried["error"] is None and all(abs(t - mm) < 0.02 for t in mine(tried["stats"].get("_cut"))):
-                return name, value
-        return None, None
+                return name, value, True
+        if found:
+            # What was only tried must not stay on screen.
+            engine_run.run_build(conn, part["id"], overrides=values or None)
+        return None, None, broke
 
     def reviewed_bundle(conn, part, values, run, digest=None, *, offer_fixed=False):
         row = next(r for r in db.parts_of(conn, part["project_id"]) if r["id"] == part["id"])

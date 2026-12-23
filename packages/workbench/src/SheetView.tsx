@@ -218,7 +218,7 @@ export default function SheetView({ ref, part, making, values, building, sheets,
       if (sent.kind === "thickness") {
         if (now.param && now.value != null) await onApply({ [now.param]: now.value })
         else if (now.value == null) {
-          setSaid({ text: `Saved. The design doesn’t have one size for this, so its panels are still for the old thickness.`, ask: `My ${sent.material} measures ${sent.size}. Change the design to that thickness, with every joint.` })
+          setSaid({ text: now.broke ? "Saved. The design doesn’t go together at that thickness, so its panels are still for the old one." : "Saved. The design doesn’t have one size for this, so its panels are still for the old thickness.", ask: `My ${sent.material} measures ${sent.size}. Change the design to that thickness, with every joint.` })
         }
       }
       refresh()

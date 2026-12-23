@@ -669,7 +669,7 @@ def refused_by(findings):
     """The findings that mean nobody should cut yet, in the words a person reads."""
     from . import checks
 
-    return [f["message"] for f in findings if f.get("severity") == checks.FAIL and f.get("rule") in (*checks.WOOD, "solids", "mesh", "check")]
+    return [f["message"].rstrip(".") + "." for f in findings if f.get("severity") == checks.FAIL and f.get("rule") in (*checks.WOOD, "solids", "mesh", "check")]
 
 
 def made(stats, findings, glb, have):

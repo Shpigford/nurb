@@ -404,6 +404,16 @@ def test_the_sheet_follows_the_thickness_and_the_blade(bench):
     assert got.status_code == 200 and cutlist.read(got.content)["panels"]["A"][1:] == ("36", "30")
 
 
+def test_a_thickness_the_design_can_not_take_leaves_it_as_it_was(bench):
+    client, part, conn = bench
+    stiff = plywood.BOOKCASE.replace('    job = Job("3/4 in plywood")', '    if ply > 0.73:\n        raise ValueError("too thick")\n    job = Job("3/4 in plywood")')
+    db.add_revision(conn, part, stiff)
+    now = client.post(f"/api/parts/{part}/sheets/size", json={"values": {}, "kind": "thickness", "size": "0.75 in", "material": "3/4 in plywood"}).json()
+    assert now["param"] is None and now["broke"]
+    assert db.latest_run(conn, part)["status"] == "ok"
+    assert client.post(f"/api/parts/{part}/sheets", json={"values": {}}).json()["plan"]["stocks"][0]["differs"]
+
+
 def test_a_sheet_that_is_too_small_says_so_and_keeps_its_size_to_change(bench):
     client, part, _ = bench
     client.post("/api/tools", json={"kind": "materials", "name": None, "row": {"name": "3/4 in plywood", "sheet": "2 × 2 ft"}})

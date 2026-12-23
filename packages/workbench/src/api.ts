@@ -702,7 +702,7 @@ export function fetchSheets(partId: string, values: Params, signal?: AbortSignal
 
 /** Keeps a thickness, blade width or sheet size on the person's list. For a thickness it also answers with
  * the size in the design to change, or none when no one size sets it. */
-export function setSheetSize(partId: string, values: Params, sent: { kind: "thickness" | "blade" | "sheet"; size: string; material?: string; saw?: string | null }): Promise<{ saved: true; param?: string | null; value?: number | null }> {
+export function setSheetSize(partId: string, values: Params, sent: { kind: "thickness" | "blade" | "sheet"; size: string; material?: string; saw?: string | null }): Promise<{ saved: true; param?: string | null; value?: number | null; /** The design stopped building at that thickness. */ broke?: boolean }> {
   return post(partUrl(partId, "sheets/size"), { values, ...sent })
 }
 
