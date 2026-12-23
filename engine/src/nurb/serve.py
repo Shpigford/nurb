@@ -3217,7 +3217,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
             try:
                 plan = sheets_of(run, say=True)
             except sheets.Refused as why:
-                return {"refused": str(why).split("\n")}
+                cut = json.loads(run["stats"] or "{}").get("_cut") or []
+                return {"refused": str(why).split("\n"), **cutlist.sizes_shown(*sheets.stocks_of(cut, owned.read()))}
             if plan is None:
                 raise _Refused(409, "Nothing in this design is cut from sheet.")
             return {"plan": cutlist.shown(plan)}
@@ -3300,7 +3301,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             for scale in (1.0, sheets.INCH):
                 if abs(at * scale - thick) < 0.02:
                     named = bool(re.search(r"ply|thick|sheet|board|panel|wood|stock|material", p["name"], re.I))
-                    found.append((not named, p["name"], round(mm / scale, 5)))
+                    found.append((not named, p["name"], round(mm / scale, 4)))
         for _, name, value in sorted(found):
             _, tried = engine_run.run_build(conn, part["id"], overrides={**values, name: value})
             if tried["error"] is None and all(abs(t - mm) < 0.02 for t in mine(tried["stats"].get("_cut"))):

@@ -182,7 +182,7 @@ class Shop:
                 if here.any():
                     out.append((piece, float(along[here][0]), float(along[here][-1])))
             elif piece not in self.cut:
-                spots = [t for t, point in zip(along[:: max(1, many // 24)], line[:: max(1, many // 24)]) if _gap(solid, point) < screw["r"] + 1.0]
+                spots = [t for t, point in zip(along[:: max(1, many // 24)], line[:: max(1, many // 24)]) if t > 1.5 and _beside(solid, point, (screw["tip"] - screw["head"]) / length, screw["r"] + 1.0)]
                 if spots:
                     out.append((piece, float(spots[0]), float(spots[-1])))
         return sorted(out, key=lambda row: (row[1], row[2]))
@@ -197,10 +197,12 @@ def _near(box, low, high):
     return box.min.X < high[0] and box.max.X > low[0] and box.min.Y < high[1] and box.max.Y > low[1] and box.min.Z < high[2] and box.max.Z > low[2]
 
 
-def _gap(solid, point):
+def _beside(solid, point, way, within):
+    """Is this piece around the screw here, and not only in front of its head or its tip?"""
     from build123d import Vector, Vertex
 
-    return solid.distance_to(Vertex(Vector(*map(float, point))))
+    gap, near, _ = solid.distance_to_with_closest_points(Vertex(Vector(*map(float, point))))
+    return gap < within and (gap < 1e-3 or abs((np.array(tuple(near)) - point) @ way) < 0.5 * gap)
 
 
 def _boxes_near(a, b, by):
