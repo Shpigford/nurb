@@ -7,6 +7,10 @@ export interface ParamsPanelProps {
     };
     onSizeHighlight?: (source: "focus" | "hover", name?: string) => void;
     params: Param[];
+    /** The card is folded away. Only changes that are not saved, and what saving them said, still show. */
+    folded?: boolean;
+    /** The saved variant the values are standing on, which is nothing unsaved. */
+    variant?: string | null;
     /** Whether the sizes are open under the choices. Without `onOpen` there is no row to close them with. */
     open?: boolean;
     onOpen?: (open: boolean) => void;
@@ -29,9 +33,7 @@ export interface ParamsPanelProps {
     note?: string | null;
     /** The project's logos and drawings, for an artwork parameter's tiles, and the way to add one. */
     artwork?: ArtworkSource;
-    /** Asks the agent for colors. Given only where there is a chat to ask in. */
-    onSuggestColors?: (hasColors: boolean) => void;
-    /** The part's saved variants, so naming one can say when it replaces another. Picking them is VariantPicker's, in the rail's title. */
+    /** The part's saved variants, so naming one can say when it replaces another. Picking them is VariantPicker's. */
     variants?: Variant[];
     onSaveVariant?: (name: string) => Promise<void>;
     /** The fonts a part can name, from GET /api/fonts. A font choice draws each one in its face. */
@@ -48,7 +50,7 @@ export interface ArtworkSource {
 }
 /** "holster.stl and truck_insert.stl", the names the person attached them under. */
 export declare function meshNames(paths: string[]): string;
-export declare function SizeRow({ id, param, value, dirty, unit, invalid, holeCount, onSizeHighlight, onValue }: {
+interface SizeProps {
     id: string;
     param: Param;
     value: number;
@@ -59,18 +61,13 @@ export declare function SizeRow({ id, param, value, dirty, unit, invalid, holeCo
     holeCount?: number;
     onSizeHighlight?: ParamsPanelProps["onSizeHighlight"];
     onValue: (value: number) => void;
-}): import("react").JSX.Element;
-/** The row that opens and closes the sizes. */
-export declare function SizesToggle({ label, open, onOpen }: {
-    label: string;
-    open: boolean;
-    onOpen: (open: boolean) => void;
-}): import("react").JSX.Element;
+}
+export declare function SizeRow(props: SizeProps): import("react").JSX.Element;
 export declare const FILAMENTS: {
     name: string;
     hex: string;
 }[];
-export default function ParamsPanel({ holes, revealSize, onSizeHighlight, params, open, onOpen, top, details, values, onChange, onHold, onApply, stats, error, note, artwork, onSuggestColors, variants, onSaveVariant, fonts, }: ParamsPanelProps): import("react").JSX.Element | null;
+export default function ParamsPanel({ holes, revealSize, onSizeHighlight, params, folded, variant, open, onOpen, top, details, values, onChange, onHold, onApply, stats, error, note, artwork, variants, onSaveVariant, fonts, }: ParamsPanelProps): import("react").JSX.Element | null;
 /** How big the part prints, and in how many pieces. */
 export declare function PartSize({ stats, building, now, room, onChooseJoint }: {
     stats?: BuildStats | null;
@@ -86,3 +83,4 @@ export declare function PartSize({ stats, building, now, room, onChooseJoint }: 
     /** Writes a request in the chat to offer the joint between a split part's pieces as a choice. */
     onChooseJoint?: () => void;
 }): import("react").JSX.Element | null;
+export {};

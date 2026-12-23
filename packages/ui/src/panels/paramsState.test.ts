@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { adjustable, decimals, typedNumber, dirtyValues, paramLayout, sliderRange, tidy } from "./paramsState"
+import { adjustable, decimals, typedNumber, dirtyValues, numberedRows, paramLayout, paramWords, sliderRange, tidy } from "./paramsState"
 import type { Param } from "../types"
 
 const width: Param = { name: "width", kind: "float", default: 40.0 }
@@ -8,6 +8,24 @@ const flag: Param = { name: "flag", kind: "bool", default: false }
 const name: Param = { name: "label", kind: "str", default: "x" }
 
 describe("paramsState", () => {
+  it("groups only a plain numbered run of one kind", () => {
+    const rows = (names: string[], kind: Param["kind"] = "bool") =>
+      numberedRows(names.map((name): Param => ({ name, kind, default: 1 }))).map((row) => ("items" in row ? `${row.label} ${row.items.map((i) => i.number).join(" ")}` : (row as Param).name))
+    expect(rows(["tag_01", "active_01", "tag_02", "active_02", "lid"])).toEqual(["Tag 01 02", "Active 01 02", "lid"])
+    expect(rows(["row2", "row0", "row1"])).toEqual(["Row 0 1 2"])
+    expect(rows(["shelf_1_mm", "shelf_2_mm"], "float")).toEqual(["Shelf 1 2"])
+    // A gap, a start that is no first one, one alone, a second number, or a kind with a tall row of its own.
+    for (const apart of [["leg_1", "leg_3"], ["m3", "m4"], ["tag_01"], ["cell_1_1", "cell_1_2"]]) expect(rows(apart)).toEqual(apart)
+    expect(rows(["ink_1", "ink_2"], "color")).toEqual(["ink_1", "ink_2"])
+    expect(numberedRows([{ name: "a_1", kind: "bool", default: true }, { name: "a_2", kind: "str", default: "" }] as Param[])).toHaveLength(2)
+  })
+
+  it("leaves a size's unit to its box", () => {
+    expect(paramWords({ name: "drawer_mm", kind: "float" })).toBe("Drawer")
+    expect(paramWords({ name: "lid_deg", kind: "int" })).toBe("Lid")
+    expect(paramWords({ name: "tag_mm", kind: "str" })).toBe("Tag mm")
+  })
+
   it("spans half to double and never starts a positive int at zero", () => {
     expect(sliderRange(40, false)).toEqual({ lo: 20, hi: 80, step: 1 })
     expect(sliderRange(4, true)).toEqual({ lo: 2, hi: 8, step: 1 })

@@ -143,13 +143,17 @@ it("leaves a size that only drives a motion to Move, until it stands somewhere e
   const turn = { name: "turn", kind: "float" as const, default: 0, pose: true }
   const show = (over: object) => render(<PartView project={project("p1", "Chores", [{ ...chart, params: [turn], ...over }])} partName="chore_chart" onPointAt={() => {}} />)
   const { unmount } = show({})
-  expect(screen.queryByTitle("Show the sizes")).toBeNull()
+  const settings = () => screen.queryByRole("button", { name: "Part settings" })
+  expect(settings()).toBeNull()
   unmount()
   const moved = show({ overrides: { turn: 40 } })
-  expect(screen.getByTitle("Show the sizes")).toHaveTextContent("1 size")
+  expect(settings()).toBeVisible()
+  // The way back is there without opening anything.
+  fireEvent.click(screen.getByRole("button", { name: "Undo" }))
+  expect(settings()).toBeNull()
   moved.unmount()
   show({ params: [turn, { name: "gap", kind: "float", default: 1 }] })
-  expect(screen.getByTitle("Show the sizes")).toHaveTextContent("1 size")
+  expect(settings()).toBeVisible()
 })
 
 it("pulls the pieces apart, which only an assembly the viewer can split offers", () => {

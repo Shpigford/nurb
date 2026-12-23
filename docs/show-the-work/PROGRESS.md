@@ -725,6 +725,9 @@ Seen on the app's real page in Chrome: a size being tried (thickness 7.5) stayed
 
 ## Session Log
 
+### 2026-12-22, part settings fold away
+The user never uses the settings, and found "Suggest colors" under "7 sizes". The whole card is now one button, "Part settings", until it is opened ([Krea](https://mobbin.com/screens/1afb1366-7b6c-4538-8d3e-ced25ade4b66) for one name over a row of small boxes; Paper page "86 · Part settings fold away"). "Suggest colors" is a next step in the chat, also in a chat that has no reply yet, so a part made from a starter or imported has it. A numbered run is one row only when the names differ in one number at the end, the settings are of one kind and the numbers count up from 0 or 1 with none missing. "Measurements" held the gaps that parts fit with, which are sizes, so it stayed under the sizes and is now "Fit gaps". Seen in the app's own window, in light and dark, at 1440 x 900 and 1200 x 640, on an assembly with 22 settings, a gearbox, a part with nothing to set, one with four variants and a Gridfinity bin that a real Claude turn colored ([before and after](screenshots/part-settings.jpg), on a made-up part).
+
 ### 2026-12-22, the end list
 - Ran the battery box three times, tested the upgrade on a copy of a real library, repeated the UI audit and fixed what was small. The release wording is a draft outside the repo.
 - For the release: the lines on nurb.app that still say sliders, and `site/can-do.json`, which the app shows too, belong in the release PR.
