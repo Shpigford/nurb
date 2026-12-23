@@ -435,98 +435,140 @@ def _build(path, overrides, draft):
     return shape, params, elapsed
 
 
-def _triangulate(shape, tolerance, up=(0, 0, 1), angular=0.1):
+class _Facets:
+    """One shape's triangles where it was modeled, before anything placed it."""
+
+    def __init__(self, points, faces, flats):
+        self.points = points  # (n, 3), split at every B-rep face
+        self.faces = faces  # (m, 3)
+        self.flats = flats  # (first node, how many, outward normal) per flat B-rep face
+        self.manifold = None  # the same as a closed solid, once the motion check asks
+
+
+# Meshing is most of what an assembly costs once its parts are built: 42 pieces were meshed
+# again, at two tolerances, for a change to the words on one tag. A placed part shares its
+# OCCT shape with every other placement of it and with the next build, and a changed part is
+# a new one, so the shape itself says whether its triangles still hold.
+_facets = {}  # (TShape, orientation, tolerance, angular) -> _Facets, the last used last
+FACETS_KEPT = 3_000_000  # points, which is about 200 MB
+
+
+def _facets_of(shape, tolerance, angular):
+    from build123d import Location
+
+    key = (shape.wrapped.TShape(), shape.wrapped.Orientation(), tolerance, angular)
+    held = _facets.pop(key, None)
+    if held is None:
+        still = copy.copy(shape)
+        still.location = Location()
+        held = _facet(still, tolerance, angular)
+        room = FACETS_KEPT - len(held.points)
+        kept = sum(len(f.points) for f in _facets.values())
+        while _facets and kept > room:
+            kept -= len(_facets.pop(next(iter(_facets))).points)
+    _facets[key] = held
+    return held
+
+
+def _facet(shape, tolerance, angular):
     """Vertices and triangles, read straight out of OCCT.
 
-    This is what `Shape.tessellate` does, and it exists because of one line in it.
-    build123d reads the triangles with `for t in poly.Triangles()`, and OCP's iterator
-    over that array is pathological: measured on the gridfinity shelf, the same 7790
-    triangles cost 536ms to iterate and 6.8ms to read by index. Meshing itself is 10ms.
-    So the loop's dominant cost was never geometry, it was an iterator, and Phase 1's
-    "tessellation is the loop" conclusion was measuring this.
-
-    Everything else here matches `tessellate` deliberately, including the winding flip
-    on a reversed face and the per-face vertex offset.
+    This is what `Shape.tessellate` does, without a Python call per node and per triangle:
+    OCCT's own arrays are read whole. The winding flip on a reversed face and the per-face
+    vertex offset match it deliberately.
     """
-    from build123d import GeomType, Vector
+    from build123d import GeomType
     from nanocct.BRep import BRep_Tool
+    from nanocct.BRepTools import BRepTools
     from nanocct.TopAbs import TopAbs_Orientation
     from nanocct.TopLoc import TopLoc_Location
 
-    # A part whose last cut removed everything has nothing to mesh, and build123d
-    # refuses to try. The `solids` rule has the words for it.
-    if shape.is_empty:
-        return [], [], []
+    # Triangles left by a finer request would answer this one, and then what a part looks
+    # like would depend on what had been asked about it before.
+    BRepTools.Clean_s(shape.wrapped)
     shape.mesh(tolerance, angular)
-    up = Vector(*up).normalized()
-    # Flat ceilings above the bed get tinted, the way a slicer previews bridges: these
-    # are the surfaces the printer lays on air, and they are otherwise invisible in a
-    # shaded render. This is how a stepped counterbore shows its work: the sacrificial
-    # shelves light up where a naive pocket shows one floating ceiling. The colors are
-    # multipliers over the viewer's material, so white is "no tint". Classified off the
-    # triangulation's own nodes in a second pass, never off bounding_box(): that call
-    # quietly destroys the cached triangulation, at shape and face level both, and the
-    # symptom is an empty mesh with no error anywhere.
-    points, faces, ceilings, offset = [], [], [], 0
+    points, faces, flats, offset = [], [], [], 0
+    # Never off bounding_box() in here: that call quietly destroys the cached triangulation,
+    # at shape and face level both, and the symptom is an empty mesh with no error anywhere.
     for face in shape.faces():
         loc = TopLoc_Location()
         poly = BRep_Tool.Triangulation_s(face.wrapped, loc)
         if poly is None:  # a face OCCT declined to triangulate takes no vertices with it
             continue
+        nodes = np.array(poly.MapNodeArray(), dtype=np.float64).reshape(-1, 3)
+        if not loc.IsIdentity():
+            at = loc.Transformation()
+            turn = np.array([[at.Value(r, c) for c in (1, 2, 3)] for r in (1, 2, 3)])
+            nodes = nodes @ turn.T + [at.Value(r, 4) for r in (1, 2, 3)]
+        triangles = np.array(poly.MapTriangleArray(), dtype=np.int64).reshape(-1, 3) - 1
+        if face.wrapped.Orientation() == TopAbs_Orientation.TopAbs_REVERSED:
+            triangles = triangles[:, [0, 2, 1]]
         try:
-            flat_ceiling = (
-                face.geom_type == GeomType.PLANE
-                and face.normal_at(face.center()).dot(up) < -0.97
-            )
+            if face.geom_type == GeomType.PLANE:
+                flats.append((offset, len(nodes), tuple(face.normal_at(face.center()))))
         except Exception:
-            flat_ceiling = False
-        trsf = loc.Transformation()
-        reverse = face.wrapped.Orientation() == TopAbs_Orientation.TopAbs_REVERSED
-        first, canon = {}, []
-        for i in range(1, poly.NbNodes() + 1):
-            node = poly.Node(i).Transformed(trsf)
-            xyz = (node.X(), node.Y(), node.Z())
-            points.append(xyz)
-            # OCCT duplicates a node where a face meets itself (a cylinder's seam), and
-            # which duplicate a triangle names differs between x86 and arm64. Naming the
-            # first one everywhere keeps the GLB bytes the same on every machine.
-            canon.append(first.setdefault(xyz, i))
-        triangles = poly.Triangles()
-        for i in range(1, poly.NbTriangles() + 1):
-            tri = triangles.Value(i)
-            a, b, c = canon[tri.Value(1) - 1], canon[tri.Value(2) - 1], canon[tri.Value(3) - 1]
-            if reverse:
-                b, c = c, b
-            # OCCT can emit a triangle whose nodes are distinct indices at the
-            # same xyz (a zero-area needle). Skip on the transformed points, not
-            # on a==b: the measured failures already have three different indices.
-            pa = points[offset + a - 1]
-            pb = points[offset + b - 1]
-            pc = points[offset + c - 1]
-            if pa == pb or pb == pc or pc == pa:
-                continue
-            faces.append((a + offset - 1, b + offset - 1, c + offset - 1))
-        if flat_ceiling:
-            ceilings.append((offset, poly.NbNodes()))
-        offset += poly.NbNodes()
-    colors = [(255, 255, 255, 255)] * len(points)
-    if points:
-        def height(p):
-            return p[0] * up.X + p[1] * up.Y + p[2] * up.Z
+            pass
+        points.append(nodes)
+        faces.append(triangles + offset)
+        offset += len(nodes)
+    if not points:
+        return _Facets(np.zeros((0, 3)), np.zeros((0, 3), dtype=np.int64), [])
+    owner = np.repeat(np.arange(len(points)), [len(n) for n in points])
+    points, faces = np.concatenate(points), np.concatenate(faces)
+    # OCCT duplicates a node where a face meets itself (a cylinder's seam), and which
+    # duplicate a triangle names differs between x86 and arm64. Naming the first one
+    # everywhere keeps the GLB bytes the same on every machine.
+    order = np.lexsort((points[:, 2], points[:, 1], points[:, 0], owner))
+    new = np.ones(len(order), dtype=bool)
+    new[1:] = (owner[order[1:]] != owner[order[:-1]]) | (points[order[1:]] != points[order[:-1]]).any(axis=1)
+    first = np.empty(len(order), dtype=np.int64)
+    first[order] = order[new][np.cumsum(new) - 1]  # lexsort is stable, so a run starts with its lowest index
+    faces = first[faces]
+    # OCCT can emit a triangle whose nodes are distinct indices at the same xyz (a zero-area
+    # needle). Named alike now, they show.
+    a, b, c = faces.T
+    return _Facets(points, faces[(a != b) & (b != c) & (c != a)], flats)
 
-        bed = min(height(p) for p in points)
-        for start, count in ceilings:
-            if min(height(points[i]) for i in range(start, start + count)) > bed + 1e-4:
-                colors[start : start + count] = [BRIDGE_TINT] * count
-    return points, faces, colors
+
+def _triangulate(shape, tolerance, up=(0, 0, 1), angular=0.1):
+    """Vertices, triangles and tints of a shape where it stands: see `_facet`."""
+    from build123d import Vector
+
+    # A part whose last cut removed everything has nothing to mesh, and build123d
+    # refuses to try. The `solids` rule has the words for it.
+    if shape.is_empty:
+        return [], [], []
+    held = _facets_of(shape, tolerance, angular)
+    points, at, turn = held.points, shape.location.wrapped, None
+    if not at.IsIdentity():
+        at = at.Transformation()
+        turn = np.array([[at.Value(r, c) for c in (1, 2, 3)] for r in (1, 2, 3)])
+        points = points @ turn.T + [at.Value(r, 4) for r in (1, 2, 3)]
+    # Flat ceilings above the bed get tinted, the way a slicer previews bridges: these
+    # are the surfaces the printer lays on air, and they are otherwise invisible in a
+    # shaded render. This is how a stepped counterbore shows its work: the sacrificial
+    # shelves light up where a naive pocket shows one floating ceiling. The colors are
+    # multipliers over the viewer's material, so white is "no tint".
+    up = np.array(tuple(Vector(*up).normalized()))
+    colors = np.full((len(points), 4), 255, dtype=np.uint8)
+    if len(points) and held.flats:
+        normals = np.array([normal for *_, normal in held.flats])
+        down = (normals if turn is None else normals @ turn.T) @ up < -0.97
+        height = points @ up
+        bed = height.min()
+        for i in np.flatnonzero(down):
+            start, count, _ = held.flats[i]
+            if height[start : start + count].min() > bed + 1e-4:
+                colors[start : start + count] = BRIDGE_TINT
+    return points, held.faces, colors
 
 
 def face_triangles(face):
     """One face's triangles, as a flat vertex list ready for a BufferGeometry.
 
-    Read the way `_triangulate` reads, from the triangulation OCCT already cached:
-    every shape this is asked about was tessellated whole on its way to the viewer, so
-    an empty answer means a face OCCT declined, not a missing meshing pass.
+    Read the way `_facet` reads, from the triangulation OCCT cached:
+    whoever asks has just meshed the whole shape, so an empty answer means a face OCCT
+    declined, not a missing meshing pass.
     """
     from nanocct.BRep import BRep_Tool
     from nanocct.TopAbs import TopAbs_Orientation
@@ -676,6 +718,7 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
         return out.export(file_type="glb"), None
     from build123d import Pos
 
+    from . import checks
     from .color import placed_bodies
     from .snaps import placed_snaps
 
@@ -692,7 +735,8 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
             bodies = placed_bodies(leaf) or [(None, leaf)]
             # Two calls of one part that came out different are two things to print. A hole
             # that only moved shifts the center by microns.
-            made = [round(leaf.volume, 1), *(round(v, 3) + 0.0 for v in leaf.moved(leaf.location.inverse()).center()), *(str(color) for color, _ in bodies)]
+            volume, center = checks.kept(leaf, "middle", lambda leaf=leaf: (leaf.volume, tuple(leaf.moved(leaf.location.inverse()).center())))
+            made = [round(volume, 1), *(round(v, 3) + 0.0 for v in center), *(str(color) for color, _ in bodies)]
             stood = [[round(v, 5) for v in (leaf.location * Pos(*axis)).position - leaf.location.position] for axis in ((0, 0, 1), (1, 0, 0), (0, 1, 0))]
             for color, body in bodies:
                 key = f"{node_name(color, i)}@{piece}@{i}"

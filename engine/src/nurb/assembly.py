@@ -842,7 +842,6 @@ def sweep(scene, stop=None):
     `stop` is polled between poses; when it turns true the sweep raises Interrupted
     instead of finishing an answer nobody wants anymore.
     """
-    from .checks import FAIL, Finding
     from .motion import hinge_track
 
     scene.tracks.clear()
@@ -862,55 +861,81 @@ def sweep(scene, stop=None):
             if h.step > 0 and (h.hi - h.lo) / h.step <= 4096:
                 scene.tracks.append(hinge_track(index, h, scene=scene, meshes=meshes))
             continue
-        vol, where = _hits(h.solid, others)
-        if vol:
-            found.append(
-                Finding(
-                    RULE,
-                    FAIL,
-                    f"{h.name} collides before it moves, posed at {h.at:.0f} deg "
-                    f"against {where[3]}",
-                    value=h.at,
-                    where=where[:3],
-                )
-            )
-            continue
-        # Solid 0 is the hinged one where angle t puts it, the rest stand still.
-        names = [h.name, *(getattr(o, "label", "") or "a fixed part" for o in others)]
-        pairs = [(0, k) for k in range(1, len(names))]
-
-        def placed(t, h=h, others=others):
-            return [h.solid.rotate(h.axis, t - h.at) if t != h.at else h.solid, *others]
-
-        def near_at(t, which, placed=placed):
-            return _nears(which, placed(t).__getitem__, meshes, MOVING)
-
-        walks, hits, marks = {}, [], []
-        for direction in (+1, -1):
-            reached, contact, walks[direction], hit = _limit(
-                h, others, direction, stop, lambda t, near_at=near_at, pairs=pairs: near_at(t, pairs), marks
-            )
-            if contact is None:
-                continue
-            hits.append(hit)
-            marks.append(dict(kind="jam", at=hit, where=[round(v, 2) for v in contact[:3]]))
-            found.append(
-                Finding(
-                    RULE,
-                    FAIL,
-                    f"{h.name} jams against {contact[3]}. Last clear sample at {reached:.10g} deg. "
-                    f"First sampled overlap at {hit:.10g} deg",
-                    value=reached,
-                    where=contact[:3],
-                )
-            )
-        walk = [*reversed(walks[-1]), (h.at, near_at(h.at, pairs)), *walks[+1]]
-        scene.tracks.append(hinge_track(index, h, walk, hits, marks, scene=scene, meshes=meshes))
-        for g in _grazes(walk, near_at, 0.1, stop):
-            graze = _graze_finding(g, placed(g.at), names, " deg", "")
-            if graze is not None:
-                found.append(graze)
+        words, walk, hits, marks = _hinge_walk(h, others, meshes, stop)
+        found += words
+        if walk is not None:
+            scene.tracks.append(hinge_track(index, h, walk, hits, marks, scene=scene, meshes=meshes))
     return found
+
+
+# What each hinge met on its way round, kept while it and everything in its reach stay as
+# they were: a change somewhere else in the assembly cannot change it.
+_walked = {}
+_WALKED_KEPT = 64
+
+
+def _hinge_walk(h, others, meshes, stop=None):
+    """One hinge against what it can reach: (findings, walk, hits, marks), the walk None
+    when it collides before it moves."""
+    from .snaps import placed_snaps
+
+    def stands(solid):
+        return solid.wrapped.TShape(), solid.wrapped.Orientation(), _matrix(solid).tobytes(), getattr(solid, "label", "")
+
+    key = (
+        h.name, h.lo, h.hi, h.at, h.step, tuple(h.axis.position), tuple(h.axis.direction),
+        stands(h.solid), *map(stands, others),
+    )
+    # A snap rides beside the shape rather than in it, so a hinge with one near is always walked.
+    snapped = any(placed_snaps(s) for s in [h.solid, *others])
+    if snapped or key not in _walked:
+        _walked[key] = _walk_hinge(h, others, meshes, stop)
+    found, walk, hits, marks = _walked[key] = _walked.pop(key)
+    while len(_walked) > _WALKED_KEPT:
+        del _walked[next(iter(_walked))]
+    return list(found), walk, hits, copy.deepcopy(marks)
+
+
+def _walk_hinge(h, others, meshes, stop):
+    from .checks import FAIL, Finding
+
+    vol, where = _hits(h.solid, others)
+    if vol:
+        said = f"{h.name} collides before it moves, posed at {h.at:.0f} deg against {where[3]}"
+        return [Finding(RULE, FAIL, said, value=h.at, where=where[:3])], None, [], []
+    # Solid 0 is the hinged one where angle t puts it, the rest stand still.
+    names = [h.name, *(getattr(o, "label", "") or "a fixed part" for o in others)]
+    pairs = [(0, k) for k in range(1, len(names))]
+
+    def placed(t):
+        return [h.solid.rotate(h.axis, t - h.at) if t != h.at else h.solid, *others]
+
+    def near_at(t, which):
+        return _nears(which, placed(t).__getitem__, meshes, MOVING)
+
+    found, walks, hits, marks = [], {}, [], []
+    for direction in (+1, -1):
+        reached, contact, walks[direction], hit = _limit(h, others, direction, stop, lambda t: near_at(t, pairs), marks)
+        if contact is None:
+            continue
+        hits.append(hit)
+        marks.append(dict(kind="jam", at=hit, where=[round(v, 2) for v in contact[:3]]))
+        found.append(
+            Finding(
+                RULE,
+                FAIL,
+                f"{h.name} jams against {contact[3]}. Last clear sample at {reached:.10g} deg. "
+                f"First sampled overlap at {hit:.10g} deg",
+                value=reached,
+                where=contact[:3],
+            )
+        )
+    walk = [*reversed(walks[-1]), (h.at, near_at(h.at, pairs)), *walks[+1]]
+    for g in _grazes(walk, near_at, 0.1, stop):
+        graze = _graze_finding(g, placed(g.at), names, " deg", "")
+        if graze is not None:
+            found.append(graze)
+    return found, walk, hits, marks
 
 
 # --- the drive sweep ----------------------------------------------------------
@@ -934,7 +959,8 @@ def _matrix(solid):
 
 
 class _Meshes:
-    """Each solid as a manifold where it is placed, tessellated once per shape."""
+    """Each solid as a manifold where it is placed, made once per shape and kept with its
+    triangles (`builder._facets`), so the next build only makes the solids that changed."""
 
     def __init__(self):
         self.local = {}
@@ -944,19 +970,23 @@ class _Meshes:
         import numpy as np
         from build123d import Location
 
-        from .meshpart import _from_solid
+        from . import builder
+        from .meshpart import SOLID_TOLERANCE, _from_solid
 
         key = (solid.wrapped.TShape(), solid.wrapped.Orientation())
         if key not in self.local:
-            at_origin = copy.copy(solid)
-            at_origin.location = Location()
-            tri = _from_solid(at_origin)
-            self.local[key] = manifold3d.Manifold(
-                manifold3d.Mesh(
-                    vert_properties=np.asarray(tri.vertices, dtype=np.float32),
-                    tri_verts=np.asarray(tri.faces, dtype=np.uint32),
+            held = builder._facets_of(solid, SOLID_TOLERANCE, 0.1)
+            if held.manifold is None:
+                at_origin = copy.copy(solid)
+                at_origin.location = Location()
+                tri = _from_solid(at_origin)
+                held.manifold = manifold3d.Manifold(
+                    manifold3d.Mesh(
+                        vert_properties=np.asarray(tri.vertices, dtype=np.float32),
+                        tri_verts=np.asarray(tri.faces, dtype=np.uint32),
+                    )
                 )
-            )
+            self.local[key] = held.manifold
         return self.local[key].transform(_matrix(solid)[:3])
 
 

@@ -15,7 +15,7 @@ one face, which is worse than not having it.
 
 from math import asin, degrees
 
-from build123d import Vector
+from build123d import Pos, Vector
 
 from . import checks
 
@@ -58,17 +58,36 @@ def faces(shape, ctx, limit=None):
     return checks._remembered(shape, key, lambda: _faces(shape, up, limit))
 
 
+def _pieces(shape):
+    """An assembly's placed solids, when they are all there is to it, or None. Everything
+    below is worked out for each by itself, because most of them were there last build."""
+    if getattr(shape, "_nurb_scene", None) is None:
+        return None
+    solids = shape.solids()
+    faces = checks.kept(shape, "faces", lambda: len(shape.faces()))
+    return solids if sum(checks.kept(s, "faces", lambda s=s: len(s.faces())) for s in solids) == faces else None
+
+
 def _faces(shape, up, limit):
     bed, _ = checks._span(shape, up)
-    rows = [
-        {
-            "face": face,
-            "area": checks._area(face),
-            "grounded": checks._span(face, up)[1] <= bed + 1e-4,
-            "kind": face.geom_type.name.lower(),
-        }
-        for face in shape.faces()
-    ]
+    rows = []
+    for solid in _pieces(shape) or [shape]:
+        faces = solid.faces()
+        if solid is shape:
+            alone, low = [(checks._area(face), face.geom_type.name.lower()) for face in faces], bed
+        else:
+            alone = checks.kept(solid, "areas", lambda: [(face.area, face.geom_type.name.lower()) for face in faces])
+            low = checks._span(solid, up)[0]
+        rows += [
+            {
+                "face": face,
+                "area": area,
+                # No face of a piece reaches lower than the piece does.
+                "grounded": low <= bed + 1e-4 and checks._span(face, up)[1] <= bed + 1e-4,
+                "kind": kind,
+            }
+            for face, (area, kind) in zip(faces, alone)
+        ]
     rows.sort(key=lambda r: -r["area"])
     for row in rows[:limit]:
         face = row["face"]
@@ -182,6 +201,21 @@ def _polish_lines(shape, limit):
     return lines + [""]
 
 
+def _concave(shape):
+    """(length, middle) of every concave edge."""
+    pieces = _pieces(shape)
+    if pieces is None:
+        return [(edge.length, edge.center()) for edge in checks.concave_edges(shape)]
+    out = []
+    for solid in pieces:
+        def alone(solid=solid):
+            still = solid.moved(solid.location.inverse())
+            return [(edge.length, edge.center()) for edge in checks.concave_edges(still)]
+
+        out += [(length, (solid.location * Pos(*middle)).position) for length, middle in checks.kept(solid, "concave", alone)]
+    return out
+
+
 def report(name, shape, ctx, findings, limit=12):
     from . import meshpart
 
@@ -189,7 +223,7 @@ def report(name, shape, ctx, findings, limit=12):
         return meshpart.report(name, shape, ctx, findings)
     rows, bed = faces(shape, ctx, None if findings else limit)
     box = checks._box(shape)
-    concave = checks.concave_edges(shape)
+    concave = _concave(shape)
     up = Vector(*ctx.up).normalized()
 
     lines = [
@@ -245,10 +279,9 @@ def report(name, shape, ctx, findings, limit=12):
     lines.append("")
 
     lines.append(f"  concave edges  {len(concave)}, where polish is forbidden")
-    for edge in sorted(concave, key=lambda e: -e.length)[:limit]:
-        c = edge.center()
+    for length, c in sorted(concave, key=lambda row: -row[0])[:limit]:
         lines.append(
-            f"      {edge.length:8.2f}mm  at ({c.X:7.2f},{c.Y:7.2f},{c.Z:7.2f})"
+            f"      {length:8.2f}mm  at ({c.X:7.2f},{c.Y:7.2f},{c.Z:7.2f})"
         )
     if len(concave) > limit:
         lines.append(f"      and {len(concave) - limit} more")

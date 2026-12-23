@@ -155,7 +155,7 @@ def needs_support(shape, ctx):
         if checks._span(lettered.blank, up)[0] > checks._span(shape, up)[0] + 0.05:
             return True
     # A mesh's overhangs are only ever warnings, because nothing tells its curves from its flats.
-    found = checks.run(shape, ctx, only=("overhang", "floating"))
+    found = checks.once(shape, ("support", repr(ctx)), lambda: checks.run(shape, ctx, only=("overhang", "floating")))
     return any(f.severity == FAIL or isinstance(shape, Mesh) for f in found)
 
 
