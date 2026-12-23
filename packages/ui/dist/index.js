@@ -16225,27 +16225,27 @@ function qM({ on: e }) {
     }
   ) : null });
 }
-function KM({ who: e, doing: t, finished: n = !1, onStop: i }) {
-  const r = ye(), s = I(e), [o, a] = O(!1), [l, c] = O(!1);
+function KM({ who: e, elsewhere: t, doing: n, finished: i = !1, stopping: r = !1, onStop: s }) {
+  const o = ye(), a = I(e), [l, c] = O(!1), [d, f] = O(!1), h = d || r;
   _(() => {
-    const h = s.current;
-    if (s.current = e, c(!1), e || !h || !n) return a(!1);
-    a(!0);
-    const m = setTimeout(() => a(!1), c4);
-    return () => clearTimeout(m);
+    const g = a.current;
+    if (a.current = e, f(!1), e || !g || !i) return c(!1);
+    c(!0);
+    const b = setTimeout(() => c(!1), c4);
+    return () => clearTimeout(b);
   }, [e]);
-  const d = e ? "working" : o ? "finished" : null, f = {
+  const m = e ? "working" : l ? "finished" : null, p = {
     initial: { opacity: 0 },
     animate: { opacity: 1 },
     exit: { opacity: 0 },
-    transition: { duration: r ? 0 : te.settle, ease: Fp }
+    transition: { duration: o ? 0 : te.settle, ease: Fp }
   };
-  return /* @__PURE__ */ u("div", { role: "status", className: "pointer-events-none flex max-w-full justify-center empty:hidden", children: /* @__PURE__ */ u(ze, { mode: "popLayout", initial: !1, children: d ? /* @__PURE__ */ u(
+  return /* @__PURE__ */ u("div", { role: "status", className: "pointer-events-none flex max-w-full justify-center empty:hidden", children: /* @__PURE__ */ u(ze, { mode: "popLayout", initial: !1, children: m ? /* @__PURE__ */ u(
     J.div,
     {
-      ...f,
+      ...p,
       className: "panel chrome pointer-events-auto flex h-10 max-w-full items-center gap-2.5 rounded-[8px] pr-[5px] pl-3.5 text-[13px] leading-[18px]",
-      children: d === "working" ? /* @__PURE__ */ w(X, { children: [
+      children: m === "working" ? /* @__PURE__ */ w(X, { children: [
         /* @__PURE__ */ u(
           "span",
           {
@@ -16257,19 +16257,30 @@ function KM({ who: e, doing: t, finished: n = !1, onStop: i }) {
           e,
           " is working"
         ] }),
-        t ? /* @__PURE__ */ u("span", { className: "truncate text-muted max-sm:hidden", children: t }) : null,
-        i ? /* @__PURE__ */ w(
+        t ? /* @__PURE__ */ w(X, { children: [
+          /* @__PURE__ */ u("span", { className: "truncate text-muted", children: t.where }),
+          /* @__PURE__ */ u(
+            "button",
+            {
+              type: "button",
+              onClick: t.onOpen,
+              className: "shrink-0 rounded-[3px] font-medium whitespace-nowrap text-accent-ink hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
+              children: t.open
+            }
+          )
+        ] }) : n ? /* @__PURE__ */ u("span", { className: "truncate text-muted max-sm:hidden", children: n }) : null,
+        s ? /* @__PURE__ */ w(
           "button",
           {
             type: "button",
-            disabled: l,
+            disabled: h,
             onClick: () => {
-              c(!0), i();
+              f(!0), s();
             },
             className: "ml-1 flex h-7 shrink-0 items-center gap-[7px] rounded-[3px] border border-line px-2.5 font-medium text-ink transition-colors hover:border-panel-edge hover:bg-raised focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent disabled:text-muted",
             children: [
               /* @__PURE__ */ u("span", { "aria-hidden": !0, className: "size-2 rounded-[1px] bg-current" }),
-              l ? "Stopping" : "Stop"
+              h ? "Stopping" : "Stop"
             ]
           }
         ) : /* @__PURE__ */ u("span", { className: "w-1.5" })
@@ -16278,7 +16289,7 @@ function KM({ who: e, doing: t, finished: n = !1, onStop: i }) {
         /* @__PURE__ */ u("span", { className: "pr-2 font-semibold text-ink", children: "Finished" })
       ] })
     },
-    d
+    m
   ) : null }) });
 }
 const u4 = he.out;

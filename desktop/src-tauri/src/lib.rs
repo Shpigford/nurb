@@ -630,6 +630,7 @@ pub fn run() {
             acp::list_sessions,
             acp::attachment_thumbnail,
             turns::turn_focus,
+            turns::turn_moved,
             turns::turn_watch,
             turns::turn_unwatch,
             turns::turn_send,
