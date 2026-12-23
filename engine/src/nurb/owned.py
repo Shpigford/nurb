@@ -44,7 +44,8 @@ def read(*, editing=False):
     try:
         kept = json.loads(_file().read_text(encoding="utf-8"))
         for kind in KINDS:
-            out[kind] = [dict(row) for row in kept.get(kind, []) if isinstance(row.get("name"), str)]
+            # A row edited by hand into something nurb can't read counts as damage too.
+            out[kind] = [row for row in kept.get(kind, []) if _clean(kind, row)]
         out["asked"] = bool(kept.get("asked"))
     except FileNotFoundError:
         pass

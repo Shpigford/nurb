@@ -1,6 +1,6 @@
 # nurb for Makers Progress
 
-## Status: Phase 1 - In Progress
+## Status: Phase 2 - In Progress
 
 ## Quick Reference
 - Research: `docs/makers/RESEARCH.md`
@@ -43,7 +43,30 @@
 ---
 
 ### Phase 2: Tools and materials
-**Status:** Not Started
+**Status:** In Progress
+**Verified:** No
+
+#### Tasks Completed
+- [x] `owned.py` keeps the list in `workshop.json`, beside `config.toml` and readable only by its owner. Sizes are kept as the person wrote them ("1/8 in") and handed out in mm too.
+- [x] `ask_tools` for the agent. It answers with the list, or puts the card on the screen the first time and never again. `save_tools` adds, changes and removes, from what people say in any chat.
+- [x] The card, `ToolsCard.tsx`: eight common tools, a text box, Skip, and one button that reads "Just my printer" until something is ticked. The answer goes to the agent the way a size does, through `turn_size`.
+- [x] Settings, Tools and materials, between Printers and Hardware (`ToolsSetting.tsx`).
+- [x] The topic `ways-to-make` says to use what the person has. The core guide grew by 30 characters.
+- [x] The phones show the question as words, and the answer is an ordinary message. The released apps need no update.
+
+#### Decisions Made
+- **The list is not in `get_project`.** Hardware is, but that goes to the AI in every chat. This list goes only when the agent calls `ask_tools`.
+- **Asked means shown.** Skip, an answer, words in the chat, or walking away all count, so nobody sees the card twice.
+- **A file, and not a `.toml`.** Builds get nurb's `.toml` settings to judge a part by, and this list isn't one. On macOS the sandbox refuses it to a part's code.
+- **A blade width over 10 mm is refused**, because people type the blade's diameter.
+- **Saving the list builds nothing.** Its event is `tools`, not `workshop`, which reprices plates.
+
+#### For the next phases
+- Phase 3: the list never reaches the build worker. A check that compares a design with somebody's sheet has to get the numbers from the serve with the job, the way `answers.py` on the sandbox branch does. `owned.sizes` gives the mm.
+- Phase 3: a material's `thickness` is only ever a measured one, with the day in `measured`. Missing means nobody measured it, so warn before the first cut. `blade` is the width of the cut for the layout.
+- Phase 3: put its number boxes for thickness and blade width through `owned.add`, so Make, Settings and the agent agree.
+- Phases 5 and 6: a laser, a Cricut and a CNC machine are already on the card, with their biggest sheet as `takes`.
+- The list doesn't sync to a second computer. Hardware and printers don't either.
 
 ### Phase 3: Plywood
 **Status:** Not Started

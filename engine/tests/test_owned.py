@@ -121,13 +121,14 @@ def test_a_bad_row_saves_nothing(conn, project):
     assert owned.read() == {"tools": [], "materials": [], "asked": False}
 
 
-def test_a_damaged_list_is_not_written_over_and_asks_nobody(conn, project):
+@pytest.mark.parametrize("text", ["{ not json", "[]", '{"tools": [{"name": "Saw", "blade": "wide"}]}'])
+def test_a_damaged_list_is_not_written_over_and_asks_nobody(conn, project, text):
     file = owned._file()
     file.parent.mkdir(parents=True, exist_ok=True)
-    file.write_text("{ not json")
+    file.write_text(text)
     assert call(conn, "ask_tools", project_id=project)["tools"] == [] and not cards(conn, project)
     assert mcp_server.dispatch(conn, "save_tools", {"project_id": project, "tools": [{"name": "Drill"}]}, "").is_error
-    assert file.read_text() == "{ not json"
+    assert file.read_text() == text
 
 
 def test_settings_changes_one_row(conn, project):
