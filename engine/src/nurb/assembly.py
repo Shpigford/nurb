@@ -233,23 +233,26 @@ def _sibling(root, name):
 def _build(root, path, overrides, draft, count=(None, None)):
     """A sibling part as built, cached on what the project's files say. `count` is which of
     the assembly's parts it is, and of how many."""
-    from . import builder, measurements
+    from . import builder, built_parts, measurements
 
     key = (str(path), _stamp(root, path), tuple(sorted(overrides.items())), draft)
     if key not in _built:
-        progress.say("building", path.stem, *count)
-        read = set()
-        token = measurements.READ.set(read)
-        try:
-            shape = builder.build(path, overrides=overrides or None, draft=draft)[0]
-        finally:
-            measurements.READ.reset(token)
+        held = built_parts.find(key)
+        if held is None:
+            progress.say("building", path.stem, *count)
+            read = set()
+            token = measurements.READ.set(read)
+            try:
+                shape = builder.build(path, overrides=overrides or None, draft=draft)[0]
+            finally:
+                measurements.READ.reset(token)
+            held = shape, read
         # One stamp per file: a save invalidates, history does not accumulate.
         for k in [k for k in _built if k[0] == key[0] and k[1] != key[1]]:
             del _built[k]
         while len(_built) >= _KEPT:
             del _built[next(iter(_built))]
-        _built[key] = shape, read
+        _built[key] = held
     shape, read = _built[key] = _built.pop(key)  # the last one used is the last one dropped
     # The assembly read these too, built just now or not, or its fit would never go stale.
     used = measurements.READ.get()
