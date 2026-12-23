@@ -1801,7 +1801,7 @@ export default function PartView({
           notices={
             <>
               {strip}
-              <StageWorking who={designer} finished={turnEnded === "finished"} onStop={onStopDesigner} />
+              {working}
               {stageError ? <StageNotice>{stageError}</StageNotice> : null}
             </>
           }

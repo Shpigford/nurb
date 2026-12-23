@@ -66,3 +66,12 @@ it("still says Stopping after a switch, until the turn has ended", () => {
   rerender(page({ stopping: true, partName: "badge" }))
   expect(screen.getByRole("button", { name: "Stopping" })).toBeDisabled()
 })
+
+it("keeps them in Make for a part with nothing to print", async () => {
+  const plate = part("plate", "/plate.glb?run=b3")
+  plate.build = { ...plate.build!, stats: { making: { printed: 0, rows: [{ how: "ordered", name: "Plate", count: 1, material: "steel" }] } } }
+  render(page({ project: project("p2", "Plate", [plate]), partName: "plate" }))
+  await act(async () => fireEvent.click(screen.getByRole("radio", { name: "Make" })))
+  expect(screen.getByRole("complementary", { name: "Make" })).toBeInTheDocument()
+  expect(signs()).toEqual(on)
+})
