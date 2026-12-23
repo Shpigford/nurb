@@ -38,6 +38,8 @@ def dispenser(width=80.0, height=120.0, wall=2.0, draft=False):
 
 `draft` is optional and injected by the runtime, never passed by callers. When true, skip the polish pass. Worth 20% on a real part, not the 18x a cube suggested: chamfers are 23% of the gridfinity shelf's build.
 
+A change to an assembly costs only what it changed. The worker keeps each piece's triangles, its print findings and what each hinge met, keyed by the OCCT shape itself, which a change replaces (`builder._facets`, `checks.kept`, `checks.once`, `assembly._walked`), and Print, estimates and files start from the build that was checked (`engine_run._whole`). `tests/test_big_assembly.py` holds that what is kept answers exactly as starting over does, so a new cache goes in that test's `forget`. Work that can take over a second says what it is on with `progress.say`, one piece at a time, and the page shows it.
+
 The build is nearly all of the loop. Tessellation used to look like the larger half at 620ms, and almost all of that was one pathological iterator in build123d rather than any geometry; `builder._triangulate` reads the same triangles by index in 30ms. Write a continuous dimension as a float (`chamfer_size=1.0`) and a count as an int (`bracket_count=4`): the viewer reads the type of the default to decide whether that parameter is a choice in Part settings or a size behind its one row (`splitParams` in `paramsState.ts`).
 
 ## Repo layout
@@ -119,6 +121,8 @@ engine/src/nurb/installed_fonts.py  the fonts installed on this computer: found 
 engine/src/nurb/drawings.py      add_artwork() and artwork(), a logo or drawing kept with the project: SVG read, PNG traced
 engine/src/nurb/render.py        headless PNG through the numpy rasterizer in raster.py
 engine/src/nurb/raster.py        GLB in, flat-shaded PNG out: the four views, the composite, and the PNG encoder
+engine/src/nurb/progress.py      what the engine is busy with, piece by piece, for a page that waits
+engine/src/nurb/saved_beds.py    a part's Print view kept on disk, so a second visit is instant after a restart too
 engine/src/nurb/slicing.py       the handoff to an installed slicer, and the two numbers back
 engine/src/nurb/nest.py          as many copies of one part as a bed holds: the outline, the bed's usable area, the search and its plates
 engine/src/nurb/nest_search.py   the nesting solver in a process of its own, because nothing else can stop it

@@ -29,7 +29,7 @@ import uuid
 from dataclasses import dataclass
 
 from . import bambu, callouts, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, db, edit, engine_run, failures, family, fit_tests, labels, library_story, machines, materialize, mcp_server, nest, next_steps, og, plate, print_compare, reports, sandbox, share, shared, showing, sketch, spec, sync, trials, turntable, variants, workshop
+from . import __version__, db, edit, engine_run, failures, family, fit_tests, labels, library_story, machines, materialize, mcp_server, nest, next_steps, og, plate, print_compare, reports, sandbox, saved_beds, share, shared, showing, sketch, spec, sync, trials, turntable, variants, workshop
 from .platform_support import migrate_windows_home, take_lock
 
 STATE = "serve.json"
@@ -2747,7 +2747,14 @@ def _routes(conn, lock, server, token, pid, lent=None):
             async with one_bed:
                 bed = next((b for b in beds.values() if b.key == key), None)
                 if bed is None:
-                    made = await anyio.to_thread.run_sync(lambda: engine_run.print_geometry(identity, overrides=now or None, by_color=by_color))
+                    def work():
+                        made = saved_beds.find(key)
+                        if made is None:
+                            made = engine_run.print_geometry(identity, overrides=now or None, by_color=by_color)
+                            saved_beds.keep(key, made)
+                        return made
+
+                    made = await anyio.to_thread.run_sync(work)
                     bed = _Bed(key, db.new_id(), made, identity, {"values": now})
                     beds[bed.version] = bed
                     for old in list(beds)[:-FILLS_KEPT]:
@@ -3540,9 +3547,11 @@ def _routes(conn, lock, server, token, pid, lent=None):
         run = db.latest_ok_run(conn, part["id"])
         printer = db.get_project(conn, part["project_id"])["printer_toml"]
         profile = mcp_server._printer_summary(printer).get("profile")
+        # The machine it names can be given another nozzle without a word of the project changing.
+        machine = machines.resolve(mcp_server.printer_block(printer))
         # An assembly's pieces each lie on the side, and weigh what the plastic does, that their own cards name.
         sides = [(mcp_server.card_side(p["card_md"]), mcp_server.card_material(p["card_md"])) for p in db.parts_of(conn, part["project_id"])]
-        return json.dumps([run and run["id"], values, printer, checks.profiles().get(profile), gap, sides], sort_keys=True, default=str)
+        return json.dumps([run and run["id"], values, printer, machine, checks.profiles().get(profile), gap, sides], sort_keys=True, default=str)
 
     async def fill_of(request):
         """The part's copies as they are laid out now, or None once anything they were
@@ -4333,6 +4342,10 @@ def _routes(conn, lock, server, token, pid, lent=None):
             # still happens, and gives the kernel a head start on the first edit.
             if payload and any(entry["params"] for entry in payload["parts"]):
                 engine_run.warm()
+                for row in db.parts_of(conn, project_id) if part else ():
+                    if part in (row["id"], row["name"]) and row["kind"] == "part" and not row["archived"]:
+                        shown = db.latest_ok_run(conn, row["id"])
+                        engine_run.ready_soon(conn, row, json.loads(shown["overrides"] or "{}") if shown else None)
             return payload
 
         payload = await query(detail)
@@ -4372,6 +4385,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
         event = {"kind": kind, "id": row_id, "project_id": project_id}
         if kind == "shape":
             event["shape"] = _early_shape(row_id)
+        if kind == "progress":
+            event["progress"] = engine_run.PROGRESS.get((project_id, row_id))
         if kind == "show":
             event["show"] = showing.SENT.get(row_id)
         loop.call_soon_threadsafe(deliver, event)
@@ -4670,6 +4685,7 @@ def run(port=None):
     if hasattr(signal, "SIGUSR1"):
         faulthandler.register(signal.SIGUSR1, all_threads=True)
     migrate_windows_home()
+    engine_run.READY_AFTER = 2
     home = db.home()
     home.mkdir(parents=True, exist_ok=True)
     fd, existing = _acquire_lock_or_url(home)

@@ -7,6 +7,7 @@ A rule takes the shape and a Context and yields Findings. Rules compose: they ne
 see each other, and `run` gathers them.
 """
 
+import atexit
 import contextlib
 import contextvars
 import pathlib
@@ -25,6 +26,8 @@ from nanocct.GeomAdaptor import GeomAdaptor_Curve
 from nanocct.Standard import Standard_ConstructionError
 from nanocct.TopAbs import TopAbs, TopAbs_IN
 from nanocct.gp import gp_Pnt, gp_Vec
+
+from . import progress
 
 FAIL = "fail"  # this will not print, or will not work
 WARN = "warn"  # this needs attention, most often support
@@ -399,13 +402,11 @@ def _pieces_print(scene, only):
     rules = [r for r in PRINTS if not only or r in only]
     if not rules:
         return []
-    found, seen = [], set()
-    for instance in scene.instances:
-        key = (instance.path, instance.overrides)
-        if key in seen:
-            continue
-        seen.add(key)
+    found = []
+    kinds = {(i.path, i.overrides): i for i in reversed(scene.instances)}
+    for n, instance in enumerate(reversed(kinds.values()), 1):
         name = pathlib.Path(instance.path).stem
+        progress.say("checking", name, n, len(kinds))
         ctx = card_or_default(instance.path)
         first = {}
         for f in propped(once(instance.solid, (repr(ctx), *rules), lambda: _run(instance.solid, ctx, rules)), ctx):
@@ -1054,6 +1055,7 @@ def _remembered(shape, key, measure):
 # that a change did not touch keep theirs from build to build.
 _KEPT = {}
 KEPT_ANSWERS = 2048
+atexit.register(_KEPT.clear)
 
 
 def kept(shape, what, work):

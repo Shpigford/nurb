@@ -1,0 +1,54 @@
+import { useEffect, useState } from "react"
+import { subscribe } from "./live"
+
+/** What the engine is busy with for one part: see `progress.py`. */
+export interface Progress {
+  doing: "waiting" | "starting" | "building" | "drawing" | "turning" | "checking" | "laying"
+  name: string | null
+  /** This one of how many, only when both are known. */
+  done: number | null
+  total: number | null
+}
+
+/** What the engine is doing for this part right now, or null when it is doing nothing. `part` is its code name. */
+export function useProgress(projectId: string | null, part: string | null): Progress | null {
+  const [at, setAt] = useState<{ of: string; progress: Progress } | null>(null)
+  const of = `${projectId}/${part}`
+  useEffect(
+    () =>
+      subscribe(
+        (event) => {
+          if (event.kind === "progress" && `${event.project_id}/${event.id}` === of) setAt(event.progress ? { of, progress: event.progress } : null)
+        },
+        // An engine that went away is doing nothing.
+        () => setAt(null)
+      ),
+    [of]
+  )
+  return at?.of === of ? at.progress : null
+}
+
+/** One line for it. `named` turns a part's code name into what the page calls it. */
+export function progressWords({ doing, name }: Progress, named: (name: string) => string): string {
+  const it = name ? named(name) : null
+  switch (doing) {
+    case "waiting":
+      return it ? `Waiting for ${it} to finish` : "Waiting for another part to finish"
+    case "starting":
+      return "Starting the engine"
+    case "building":
+      return `Building ${it ?? "the parts"}`
+    case "drawing":
+      return "Drawing the pieces"
+    case "turning":
+      return `Checking how ${it ?? "it"} turns`
+    case "checking":
+      return `Checking ${it ?? "each piece"}`
+    case "laying":
+      return "Laying out the pieces"
+  }
+}
+
+/** The same with its count, for where there is no bar beside it. */
+export const progressLine = (progress: Progress, named: (name: string) => string): string =>
+  progressWords(progress, named) + (progress.done && progress.total ? `, ${progress.done} of ${progress.total}` : "")

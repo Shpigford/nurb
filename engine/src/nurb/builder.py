@@ -1,5 +1,6 @@
 """Load a part file, build it, turn it into something a browser can show."""
 
+import atexit
 import copy
 import functools
 import importlib.util
@@ -10,7 +11,7 @@ import time
 import numpy as np
 import trimesh
 
-from . import sdf, text
+from . import progress, sdf, text
 
 
 class BuildError(Exception):
@@ -451,6 +452,7 @@ class _Facets:
 # a new one, so the shape itself says whether its triangles still hold.
 _facets = {}  # (TShape, orientation, tolerance, angular) -> _Facets, the last used last
 FACETS_KEPT = 3_000_000  # points, which is about 200 MB
+atexit.register(_facets.clear)  # before the kernel goes, or it reports every shape as a leak
 
 
 def _facets_of(shape, tolerance, angular):
@@ -728,6 +730,7 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
     parts = {pathlib.Path(path).stem for path in scene.uses}
     for i, solid in enumerate(placed):
         piece = _part_name(solid, parts)
+        progress.say("drawing", piece or None, i + 1, len(placed))
         for place, name, leaf in _leaves(solid, str(i), piece):
             snaps = [[round(v, 3) for v in (at * Pos(*spec["mark"])).position] for spec, at in placed_snaps(leaf) if "mark" in spec]
             # The assembly a nested part belongs to, so instructions can build it on its own first.

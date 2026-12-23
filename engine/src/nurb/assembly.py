@@ -40,6 +40,7 @@ that ends it: a door resting on it, or the approach to a jam the sweep already r
 """
 
 import ast
+import atexit
 import copy
 import functools
 import hashlib
@@ -48,6 +49,7 @@ import re
 import sys
 from dataclasses import dataclass, field, replace
 
+from . import progress
 from .inplace import MOVING
 from .registry import PartDef, declared, param_docs, parameter_controls, parameter_layout
 
@@ -166,8 +168,40 @@ def _digest(path, mtime, size):
     return hashlib.blake2b(pathlib.Path(path).read_bytes(), digest_size=16).digest()
 
 
-def _stamp(root):
-    """What every file a sibling can be built from says, whenever it was written.
+# Ways a file can be read whose name the source does not spell out.
+_UNSAID = re.compile(r"importlib|__import__|\bexec\(|\beval\(|glob\(|iterdir\(|listdir\(|['\"/]parts['\"/]")
+
+
+@functools.lru_cache(maxsize=1024)
+def _mentions(source, names):
+    """The parts, of `names`, this source can read, or None when it does not say which."""
+    from .shared import _called
+
+    if _UNSAID.search(source) or any(None in _called(source, call, include_dynamic=True) for call in ("use", "cut_from")):
+        return None
+    said = set(re.findall(r"\w+", source.replace("-", "_")))
+    return frozenset(names & said)
+
+
+def _unread(root, path):
+    """The other parts' files that building `path` cannot read. A name counts wherever it
+    turns up, in a comment too, so what is left out is never something the build asks for."""
+    parts = {f.stem: f for f in (root / "parts").glob("*.py")}
+    names = frozenset(parts)
+    todo = [path, *(f for f in root.rglob("*.py") if f.parent != root / "parts" and "__pycache__" not in f.parts)]
+    read = {path.stem}
+    while todo:
+        found = _mentions(todo.pop().read_text(encoding="utf-8", errors="replace"), names)
+        if found is None:
+            return set()
+        todo += [parts[name] for name in found - read]
+        read |= found
+    return {file.with_suffix(end) for name, file in parts.items() if name not in read for end in (".py", ".md")}
+
+
+def _stamp(root, path=None):
+    """What every file a sibling can be built from says, whenever it was written. With
+    `path`, that one part's build: a change to another part it never reads leaves it as it is.
 
     A build writes the project's folder out again each time, so times always look new.
     Geometry can come from outside the part file: measured() reads measurements.toml, any
@@ -179,7 +213,8 @@ def _stamp(root):
     from .checks import global_file
     from .grille import PLATE_WALL
 
-    files = [f for f in sorted(root.rglob("*")) if f.is_file() and "__pycache__" not in f.parts]
+    unread = _unread(root, path) if path is not None else ()
+    files = [f for f in sorted(root.rglob("*")) if f.is_file() and "__pycache__" not in f.parts and f not in unread]
     out = hashlib.blake2b(repr(PLATE_WALL.get()).encode(), digest_size=16)
     for file in [*files, *sorted(global_file().parent.glob("*.toml"))]:
         if file.is_file():
@@ -195,12 +230,14 @@ def _sibling(root, name):
     return path
 
 
-def _build(root, path, overrides, draft):
-    """A sibling part as built, cached on what the project's files say."""
+def _build(root, path, overrides, draft, count=(None, None)):
+    """A sibling part as built, cached on what the project's files say. `count` is which of
+    the assembly's parts it is, and of how many."""
     from . import builder, measurements
 
-    key = (str(path), _stamp(root), tuple(sorted(overrides.items())), draft)
+    key = (str(path), _stamp(root, path), tuple(sorted(overrides.items())), draft)
     if key not in _built:
+        progress.say("building", path.stem, *count)
         read = set()
         token = measurements.READ.set(read)
         try:
@@ -276,6 +313,17 @@ def _span(shape):
     return f"X {bb.min.X:.1f} to {bb.max.X:.1f}, Y {bb.min.Y:.1f} to {bb.max.Y:.1f}, Z {bb.min.Z:.1f} to {bb.max.Z:.1f}"
 
 
+def _counted(rec, source):
+    """Which of the parts this assembly names is being placed, and of how many. Unknown for
+    one that works its names out, and inside a smaller assembly, which is one of the count."""
+    from .shared import _called
+
+    names = _called(pathlib.Path(source).read_text(encoding="utf-8", errors="replace"), "use", include_dynamic=True)
+    if len(_active) != 1 or None in names or len(rec.uses) > len(names):
+        return None, None
+    return len(rec.uses), len(names)
+
+
 def use(name, **overrides):
     """Build a sibling part by name and return its solid, placed where it was modelled.
 
@@ -291,7 +339,7 @@ def use(name, **overrides):
     root = _caller_root()
     path = _sibling(root, name)
     rec.uses.add(str(path))
-    built = _build(root, path, overrides, rec.draft)
+    built = _build(root, path, overrides, rec.draft, _counted(rec, sys._getframe(1).f_code.co_filename))
     if isinstance(built, Mesh):
         raise ValueError(
             f"{name} is a mesh part, and an assembly places solids with joints and "
@@ -865,6 +913,7 @@ def sweep(scene, stop=None):
     found = drive_sweep(scene.drive, stop, scene) if scene.drive else []
     meshes = _Meshes()
     for index, h in enumerate(scene.hinges):
+        progress.say("turning", h.name, index + 1, len(scene.hinges))
         others = (
             scene.statics
             + scene.obstacles
@@ -890,6 +939,7 @@ def sweep(scene, stop=None):
 # they were: a change somewhere else in the assembly cannot change it.
 _walked = {}
 _WALKED_KEPT = 64
+atexit.register(_walked.clear)
 
 
 def _hinge_walk(h, others, meshes, stop=None):

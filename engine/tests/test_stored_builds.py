@@ -122,7 +122,7 @@ def test_the_shape_goes_out_before_its_checks(conn, tray, monkeypatch):
 
 def test_a_shape_whose_run_is_never_stored_is_taken_back(conn, tray, monkeypatch):
     seen = []
-    monkeypatch.setattr(db, "listeners", [lambda kind, row_id, _: seen.append((kind, serve._early_shape(row_id)))])
+    monkeypatch.setattr(db, "listeners", [lambda kind, row_id, _: kind == "shape" and seen.append((kind, serve._early_shape(row_id)))])
 
     def refuse(*_, **__):
         raise ValueError("deleted while it built")

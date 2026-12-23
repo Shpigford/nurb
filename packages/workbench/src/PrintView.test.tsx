@@ -72,6 +72,34 @@ const show = (over: Partial<ComponentProps<typeof PrintView>> = {}) =>
 const bambu = { slicer: { name: "Bambu Studio", app: "BambuStudio" }, onOpenInSlicer: openIn }
 
 describe("Print", () => {
+  it("lists the pieces and says what the engine is on while the plates are made", async () => {
+    let answer: (r: Response) => void = () => {}
+    const rest = fetch
+    vi.stubGlobal("fetch", (url: string, init?: RequestInit) => (url.endsWith("/print") ? new Promise<Response>((r) => (answer = r)) : rest(url, init)))
+    show({
+      part: { ...part, uses: ["tray", "foot"] },
+      expected: [{ part: "tray" }, { part: "foot" }, { part: "foot" }],
+      progress: { doing: "building", name: "foot", done: 2, total: 7 },
+      named: (n) => (n === "foot" ? "Rubber foot" : n),
+    })
+    expect(screen.getByText("Building Rubber foot")).toBeInTheDocument()
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuemax", "7")
+    expect(screen.getByRole("complementary", { name: "Print" })).toHaveTextContent("tray×1Rubber foot×2")
+    answer(new Response(JSON.stringify(laid())))
+    expect(await screen.findByTestId("viewer")).toHaveAttribute("data-glb", "/whole.glb")
+  })
+
+  it("says why the plates did not come, and tries again", async () => {
+    const rest = fetch
+    let times = 0
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) =>
+      url.endsWith("/print") && !times++ ? new Response(JSON.stringify({ error: "The part could not be laid out." }), { status: 409 }) : rest(url, init))
+    show()
+    expect(await screen.findByText("The part could not be laid out.")).toBeInTheDocument()
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }))
+    expect(await screen.findByTestId("viewer")).toBeInTheDocument()
+  })
+
   it("calls a weight rough until a slicer has said it, and then says which slicer", async () => {
     const { rerender } = show({ sliceStatus: { state: "queued" } })
     expect(await screen.findByText("about 6 g")).toBeInTheDocument()

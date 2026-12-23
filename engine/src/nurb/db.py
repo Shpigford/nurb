@@ -1669,11 +1669,15 @@ def latest_ok_run(conn, part_id):
 
     A picture outlives a failed edit: `look` shows the last build that worked and says
     it is stale, rather than going blank because the source is mid-repair.
+
+    The newest is found first and read after: sorting whole rows reads every model the
+    part ever had, which on a big one is half a second for each question.
     """
     return conn.execute(
-        "SELECT b.* FROM build_runs b JOIN part_revisions r ON r.id = b.revision_id"
+        "SELECT * FROM build_runs WHERE id = ("
+        "SELECT b.id FROM build_runs b JOIN part_revisions r ON r.id = b.revision_id"
         " WHERE r.part_id = ? AND b.status = 'ok' AND b.glb IS NOT NULL"
-        " ORDER BY b.started_at DESC LIMIT 1",
+        " ORDER BY b.started_at DESC LIMIT 1)",
         (part_id,),
     ).fetchone()
 
