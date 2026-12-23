@@ -264,7 +264,7 @@ def test_every_screw_waits_for_both_its_pieces_and_the_steps_add_up(root, values
     first, numbered = plan[0], [s for s in plan if s["heading"].isdigit()]
     assert first["text"] == "Get these ready."
     assert [g["title"] for g in first["groups"]] == ["Cut 4 panels", "Print 4 parts", "Buy these"]
-    assert first["groups"][0]["text"] == "From 18 mm plywood, 18 mm thick."
+    assert first["groups"][0]["text"] == "From 18 mm plywood."
     # None of the words that were wrong before anything could say how it is made.
     assert not re.search(r"Print these first|Piece [A-Z]\b", " ".join(s["text"] for s in plan))
 
@@ -283,6 +283,14 @@ def test_every_screw_waits_for_both_its_pieces_and_the_steps_add_up(root, values
     if values:
         [on] = [s for s in numbered if any("caster" in name for *_, name in s["hardware"])]
         assert "Top" in on["uses"]
+
+
+@pytest.mark.parametrize("material, thick, said", [
+    ("18 mm plywood", 18.0, "18 mm plywood"), ("3/4 in plywood", 17.9, "3/4 in plywood, 17.9 mm thick"),
+    ("Birch plywood", 8.0, "birch plywood, 8 mm thick"), ("18 mm plywood", 8.0, "18 mm plywood, 8 mm thick"), ("MDF", None, "MDF"),
+])
+def test_a_thickness_the_material_says_is_said_once(material, thick, said):
+    assert instructions._stock({"material": material, **({"thick": thick} if thick else {})}) == said
 
 
 def test_a_nut_comes_off_the_end_of_its_bolt(root):

@@ -857,7 +857,12 @@ def _listed(said):
 
 
 def _stock(leaf):
-    return leaf["material"] + (f", {leaf['thick']:g} mm thick" if "thick" in leaf else "")
+    material = leaf["material"]
+    if material[1:2].islower():  # "Birch plywood", inside a sentence
+        material = material[0].lower() + material[1:]
+    # "18 mm plywood" has said it.
+    said = "thick" not in leaf or re.search(rf"(?<![\d.]){leaf['thick']:g} ?mm\b", material)
+    return material if said else f"{material}, {leaf['thick']:g} mm thick"
 
 
 def _ways(leaves):
@@ -883,7 +888,7 @@ def _laid(things):
     spans = [_span(meshes) for meshes in things]
     order = sorted(range(len(things)), key=lambda i: -spans[i][1][2] + spans[i][0][2])
     across = max(sum(high[0] - low[0] for low, high in spans) / max(1, round(len(things) ** 0.5)), max(high[0] - low[0] for low, high in spans))
-    gap = across * 0.06
+    gap = across * 0.15
     out, x, y, deep = [], 0.0, 0.0, 0.0
     for i in order:
         low, high = spans[i]

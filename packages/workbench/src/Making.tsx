@@ -7,7 +7,9 @@ const heading = "text-label font-semibold text-ink"
 const section = "flex flex-col gap-2.5 border-b border-line-soft px-4 py-3.5 last:border-b-0"
 
 /** "3/4 in plywood, 17.9 mm thick": what the pieces under it are made from. */
-export const stock = (row: MadeRow) => [row.material, row.thick ? `${row.thick} mm thick` : null].filter(Boolean).join(", ")
+export const stock = ({ material = "", thick }: MadeRow) =>
+  // "18 mm plywood" has said it.
+  !thick || new RegExp(`(^|[^\\d.])${thick} ?mm\\b`).test(material) ? material : `${material}, ${thick} mm thick`
 
 function Rows({ rows, count }: { rows: MadeRow[]; count: number }) {
   return (

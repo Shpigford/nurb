@@ -2,7 +2,7 @@ import { render, screen, within } from "@testing-library/react"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import type { Making, Part } from "./api"
 import AssembleView from "./AssembleView"
-import MakeView from "./Making"
+import MakeView, { stock } from "./Making"
 import PrintView from "./PrintView"
 
 vi.mock("@nurb/ui", async (original) => ({ ...(await original<object>()), ViewerIsland: (props: { glbUrl: string }) => <div data-testid="viewer" data-glb={props.glbUrl} /> }))
@@ -65,4 +65,11 @@ it("starts Assemble with what to get ready, and lists each piece under what it i
   expect(await screen.findByRole("heading", { name: "Cut 3 panels" })).toBeInTheDocument()
   expect(screen.getByText("Before you start")).toBeInTheDocument()
   expect(screen.getByRole("complementary", { name: "What you need" })).toHaveTextContent("3/4 in plywoodTop×1Side×2PrintedFoot×4You’ll also need#8 × 2 in wood screw×8")
+})
+
+it("says a thickness once", () => {
+  const row = { how: "sheet" as const, name: "Top", count: 1 }
+  expect(stock({ ...row, material: "18 mm plywood", thick: 18 })).toBe("18 mm plywood")
+  expect(stock({ ...row, material: "18 mm plywood", thick: 8 })).toBe("18 mm plywood, 8 mm thick")
+  expect(stock({ ...row, material: "3/4 in plywood", thick: 17.9 })).toBe("3/4 in plywood, 17.9 mm thick")
 })
