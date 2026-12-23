@@ -56,8 +56,11 @@
 
 #### Decisions Made
 - **The list is not in `get_project`.** Hardware is, but that goes to the AI in every chat. This list goes only when the agent calls `ask_tools`.
-- **Asked means shown.** Skip, an answer, words in the chat, or walking away all count, so nobody sees the card twice.
-- **A file, and not a `.toml`.** Builds get nurb's `.toml` settings to judge a part by, and this list isn't one. On macOS the sandbox refuses it to a part's code.
+- **Asked means shown.** Skip, an answer, words in the chat, or walking away all count, so nobody sees the card twice. Naming a material alone doesn't count: nurb still doesn't know about a saw.
+- **The agent passes on what the person already said, and nurb refuses the card when there is anything.** Words in the guide weren't enough: Astra still showed it to somebody who had just written "I only have a printer".
+- **One kind of card at a time.** Tools first, because they change which sizes matter.
+- **What people say about their tools in a chat is in that chat.** Like the rest of the chat, it is in `nurb.db`, which a part's code on macOS can read until the sandbox branch lands.
+- **A file, and not a `.toml`.** Builds get nurb's `.toml` settings to judge a part by, and this list isn't one. On macOS the sandbox refuses the file to a part's code.
 - **A blade width over 10 mm is refused**, because people type the blade's diameter.
 - **Saving the list builds nothing.** Its event is `tools`, not `workshop`, which reprices plates.
 

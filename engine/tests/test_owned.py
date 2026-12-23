@@ -97,6 +97,33 @@ def test_somebody_who_already_said_it_gets_no_card(conn, project):
     assert call(conn, "ask_tools", project_id=project, they_said="I have a drill")["tools"] == [{"name": "Drill"}]
 
 
+def test_a_material_alone_still_leaves_the_question_about_tools(conn, project):
+    call(conn, "save_tools", project_id=project, materials=[{"name": "3/4 in plywood"}])
+    assert call(conn, "ask_tools", project_id=project, they_said="")["asked"] and len(cards(conn, project)) == 1
+
+
+def test_other_words_instead_of_an_answer_let_the_agent_go_on(conn, project):
+    call(conn, "ask_tools", project_id=project, they_said="")
+    db.add_message(conn, project, "user", "Whatever you think is best", None)
+    assert "Do not ask again" in call(conn, "ask_tools", project_id=project, they_said="Whatever you think is best")["note"]
+    assert [state for _, state in cards(conn, project)] == ["dropped"]
+
+
+def test_one_kind_of_card_at_a_time(conn, project):
+    size = {"project_id": project, "name": "rail_width", "measure": "Across it.", "why": "It slides on.", "unit": "mm", "guess_mm": 25}
+    call(conn, "ask_measurement", **size)
+    assert mcp_server.dispatch(conn, "ask_tools", {"project_id": project, "they_said": ""}, "").is_error
+    assert not owned.read()["asked"], "nobody saw a card yet"
+    mcp_server.answer_ask(conn, project, mcp_server._asks(conn, project)[0][0], "a1")
+    call(conn, "ask_tools", project_id=project, they_said="")
+    assert mcp_server.dispatch(conn, "ask_measurement", {**size, "name": "lip"}, "").is_error
+
+
+def test_nothing_else_is_not_a_tool(conn, project):
+    call(conn, "ask_tools", project_id=project, they_said="")
+    assert mcp_server.answer_tools(conn, project, cards(conn, project)[0][0], "a1", ["Drill"], "Nothing else")["say"].endswith("use: Drill.")
+
+
 def test_words_in_the_chat_answer_the_card_too(conn, project):
     call(conn, "ask_tools", project_id=project, they_said="")
     call(conn, "save_tools", project_id=project)

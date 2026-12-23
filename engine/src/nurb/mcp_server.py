@@ -2031,10 +2031,14 @@ def _retire_asks(conn, project_id, which, part=ALL_CHATS):
     return closed
 
 
-def _retire_old_asks(conn, project_id):
-    said = conn.execute(
+def _last_said(conn, project_id):
+    return conn.execute(
         "SELECT COALESCE(MAX(sequence_number), 0) FROM messages WHERE project_id = ? AND role = 'user'", (project_id,)
     ).fetchone()[0]
+
+
+def _retire_old_asks(conn, project_id):
+    said = _last_said(conn, project_id)
     # A size the source reads and nobody has given is still needed, whatever was said since.
     known = {row["name"] for row in db.measurements_of(conn, project_id)}
     needed = {
@@ -2121,6 +2125,8 @@ def _section_picture(conn, project, section):
 
 def ask_measurement(conn, args, base_url):
     project = _project(conn, args["project_id"])
+    if any(card["sequence_number"] > _last_said(conn, project["id"]) for card in _tool_cards(conn, project["id"], _ask_part(conn, project["id"]))):
+        raise Refused("The person has the card about their tools to answer first, and the answer can change which sizes you need. End your turn, and ask for sizes after it.")
     name = _measurement_name(conn, project["id"], args["name"])
     guess = float(args["guess_mm"])
     if not math.isfinite(guess):
@@ -2167,7 +2173,7 @@ TOOLS_NOTE = (
     "source, card and plan, which a shared link carries."
 )
 ONLY_PRINTER_NOTE = (
-    "nurb asked once, and they named nothing besides the printer. Do not ask again. Design it for the printer, "
+    "nurb asked once, and they named no tools besides the printer. Do not ask again. Design it for the printer, "
     "with parts from a shop where it needs them, say in one plain line what that way cannot do, and name any tool "
     "it still takes, even a screwdriver. "
     "If they mention a tool, keep it with save_tools."
@@ -2208,8 +2214,12 @@ def ask_tools(conn, args, base_url):
     have = owned.read()
     if have["tools"]:
         return _ok({**owned.for_agent(have), "note": TOOLS_NOTE})
-    if _tool_cards(conn, project["id"], _ask_part(conn, project["id"])):
-        return _ok({"asked": True, "note": ASKED_TOOLS_NOTE})
+    part = _ask_part(conn, project["id"])
+    if waiting := _tool_cards(conn, project["id"], part):
+        if waiting[-1]["sequence_number"] > _last_said(conn, project["id"]):
+            return _ok({"asked": True, "note": ASKED_TOOLS_NOTE})
+        # They wrote something else instead, which is an answer too. A phone has no card to tap.
+        _close_tool_cards(conn, project["id"], part)
     if have["asked"]:
         return _ok({**owned.for_agent(have), "note": ONLY_PRINTER_NOTE})
     if args["they_said"].strip():
@@ -2218,6 +2228,8 @@ def ask_tools(conn, args, base_url):
             "They already told you, so there is no card. Keep it with save_tools, with no tools when they only have a "
             "printer, and go on. If those words are not about the tools they have, call this again with they_said empty."
         )
+    if _open_asks(conn, project["id"]):
+        raise Refused("The person has a card for a size to answer first. Call this again when they have.")
     try:
         owned.mark_asked()
     except (ValueError, OSError) as exc:
@@ -2256,7 +2268,7 @@ def answer_tools(conn, project_id, card_id, answer_id, tools=(), other="", skip=
     if card["state"] != "open":
         raise LookupError("That question was already answered. Your tools are in Settings, Tools and materials.")
     typed = [name.strip(" .") for name in re.split(r",|;|\n|\band\b", other)]
-    names = list(dict.fromkeys([*tools, *(name for name in typed if name and not re.search(r"\bprinter\b", name, re.I))]))
+    names = list(dict.fromkeys([*tools, *(name for name in typed if name and not re.search(r"\bprinter\b|^(no|none|nope|nothing|nothing else|n/a)$", name, re.I))]))
     if skip:
         say = "I skipped the question about my tools."
     else:

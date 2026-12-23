@@ -64,7 +64,7 @@ def profile(writable):
         # Parts have no reason to read the printer login, even during an atomic save.
         '(deny file-read* (regex #"/printer-connections[.]toml[^/]*$"))',
         # Nor what tools the person owns. The serve reads that list, never a build.
-        '(deny file-read* (regex #"/nurb/workshop[.]json[^/]*$"))',
+        '(deny file-read* (regex #"/workshop[.]json[^/]*$"))',
         f'(allow file-write* {allowed} (literal "/dev/null") (literal "/dev/tty") (regex #"^/dev/fd/"))',
         "(deny process-exec*)",
         f"(deny mach-lookup {services})",

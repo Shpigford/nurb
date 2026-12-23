@@ -139,7 +139,8 @@ def _find(rows, name):
 
 def add(tools=(), materials=(), remove=()):
     """Add to the list, or say more about what is on it. Everything is checked before
-    anything is saved. Whoever told nurb about their tools is not asked again."""
+    anything is saved. Whoever names a tool, or sends nothing because a printer is all they
+    have, is not asked again."""
     have = read(editing=True)
     for kind, rows in (("tools", tools), ("materials", materials)):
         for new in [_clean(kind, raw) for raw in rows]:
@@ -153,7 +154,9 @@ def add(tools=(), materials=(), remove=()):
         if kind is None:
             raise ValueError(f"{name!r} is not on the list.")
         del have[kind][_find(have[kind], name)]
-    return _write({**have, "asked": True})
+    # Plywood in the garage says nothing about a saw, so a material alone leaves the question open.
+    told = bool(tools) or not (materials or remove)
+    return _write({**have, "asked": have["asked"] or told})
 
 
 def change(kind, name, raw):
