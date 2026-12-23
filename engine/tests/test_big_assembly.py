@@ -112,6 +112,32 @@ def test_an_edit_to_any_file_a_part_reads_shows(rack):
         assert outcome(rack) == kept, file
 
 
+@pytest.mark.parametrize("lay", [
+    lambda root: engine_run._plate_in_process(root, [("knob", 1)], ["knob"]),
+    lambda root: engine_run._print_in_process(root, "knob"),
+    lambda root: engine_run._copies_in_process(root, "knob"),
+], ids=["project plate", "print view", "copies"])
+def test_a_plate_follows_the_saved_hardware(tmp_path, monkeypatch, lay):
+    """An insert's pocket is cut for the size in Settings, which is outside the project."""
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    saved = tmp_path / "config" / "nurb" / "hardware.toml"
+    saved.parent.mkdir(parents=True)
+    root = tmp_path / "project"
+    (root / "parts").mkdir(parents=True)
+    (root / "parts" / "knob.py").write_text("""from nurb import *
+
+@part
+def knob():
+    return Box(20, 20, 12) - fasten(Pos(0, 0, 6) * Rot(180, 0, 0), "M4")
+""")
+    made = []
+    for hole in (5.6, 6.4, 5.6):
+        saved.write_text(f'hardware = [{{kind = "insert", size = "M4", length = 6, od = 6, hole = {hole}}}]\n')
+        out = lay(root)
+        made.append(out["template"] if "template" in out else out["plates"][0]["glb"])
+    assert made[0] != made[1] and made[0] == made[2]
+
+
 def counted(monkeypatch):
     built = []
     build = builder.build
