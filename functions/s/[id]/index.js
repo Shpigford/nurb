@@ -198,7 +198,7 @@ function page(id, meta, sharedAt, origin) {
     <div class="can">
       <span class="cap">IN NURB YOU CAN</span>
       <ul>
-        ${fixed ? "" : `<li><i><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="#d6380e" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4H12M2 10H12"/><circle cx="5" cy="4" r="1.6" fill="#ffede8"/><circle cx="9" cy="10" r="1.6" fill="#ffede8"/></svg></i><div><b>Resize it</b><span>Drag a slider and it rebuilds in a second.</span></div></li>`}
+        ${fixed ? "" : `<li><i><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="#d6380e" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4H12M2 10H12"/><circle cx="5" cy="4" r="1.6" fill="#ffede8"/><circle cx="9" cy="10" r="1.6" fill="#ffede8"/></svg></i><div><b>Resize it</b><span>Change a number and it rebuilds in a second.</span></div></li>`}
         <li><i><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="#d6380e" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 3.5H11.5V9.5H6L3.5 11.5V9.5H2.5Z"/></svg></i><div><b>Ask for changes</b><span>Say what to change, and nurb redraws it.</span></div></li>
         <li><i><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="#d6380e" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6V2.5H11V6M3 10.5H2V6H12V10.5H11M4 9H10V12H4Z"/></svg></i><div><b>Send it to your printer</b><span>It opens in your slicer, ready to print.</span></div></li>
       </ul>
