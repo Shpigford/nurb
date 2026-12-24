@@ -29,7 +29,7 @@ import uuid
 from dataclasses import dataclass
 
 from . import bambu, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, cnc, cutlist, cutter, db, edit, engine_run, failures, family, fit_tests, labels, laser, library_story, machines, making, materialize, mcp_server, nest, next_steps, og, ordered, owned, plate, print_compare, progress, reports, sandbox, saved_beds, share, share_dependencies, shared, sheets, showing, sketch, spec, sync, trials, true_size, turntable, variants, workshop
+from . import __version__, cnc, cutlist, cutter, db, edit, engine_run, failures, family, fit_tests, labels, laser, library_story, machines, making, materialize, mcp_server, nest, next_steps, og, ordered, owned, plate, print_compare, progress, reports, sandbox, saved_beds, share, share_dependencies, shared, sheets, showing, sketch, spec, sync, trials, true_size, turntable, units, variants, workshop
 from .lettered import letter
 from .platform_support import migrate_windows_home, take_lock
 
@@ -943,12 +943,14 @@ def _revision_view(conn, project_id, part, revision):
         # The values on that build, read-only: the signature's default unless a drag
         # moved it, which the page then says. One that only drives a motion says nothing at rest.
         poses = _poses(run)
+        sizes = _sizes_in(conn, part["id"], run, revision["source"])
         params = [
             {
                 "name": p.get("name"),
                 "kind": p.get("kind"),
                 "value": overrides.get(p.get("name"), p.get("default")),
                 "default": p.get("default"),
+                **sizes.get(p.get("name"), {}),
             }
             for p in json.loads(run["params"])
             if p.get("name") not in poses or overrides.get(p["name"], p.get("default")) != p.get("default")
@@ -1022,13 +1024,15 @@ def _poses(run):
 def _said_in(conn, part_id, run):
     """{"unit": "in"} for a design with nothing to print whose sizes Make says in inches, and nothing for any other."""
     stats = json.loads(run["stats"]) if run is not None and '"making"' in run["stats"] else {}
-    if not making.nothing_printed(stats):
+    unit = units.design(stats, lambda: db.said_by_person(conn, part_id))
+    return {"unit": unit} if unit else {}
+
+
+def _sizes_in(conn, part_id, run, source):
+    """{parameter: fields} for the page: the unit each size is said in, where the source settles it."""
+    if run is None or '"making"' not in run["stats"]:
         return {}
-    rows, have = stats["making"]["rows"], owned.read()
-    if any(row["how"] == "cutter" for row in rows):
-        have = cutter.writing(have, db.said_by_person(conn, part_id))
-    unit = ordered.unit_of(stats.get("_order") or [], [row["material"] for row in rows if row.get("material")], have)
-    return {"unit": "in"} if unit == "in" else {}
+    return units.shown(source, json.loads(run["stats"]), _said_in(conn, part_id, run).get("unit"))
 
 
 def _to_make(conn, part, build, shown):
@@ -1056,6 +1060,9 @@ def _part_entry(conn, project_id, part, grouping=({}, {})):
     uses = placed.get(part["name"], [])
     shown = _shown(conn, part, run)
     poses = _poses(shown)
+    said = _said_in(conn, part["id"], shown)
+    # The numbers are the last build's, so the source that says their unit has to be the one it built.
+    sizes = _sizes_in(conn, part["id"], shown, part["source"]) if run is not None and run["revision_id"] == part["current_revision_id"] else {}
     return {
         "id": part["id"],
         "name": part["name"],
@@ -1085,6 +1092,7 @@ def _part_entry(conn, project_id, part, grouping=({}, {})):
                 **{k: p[k] for k in ("min", "max") if p.get(k) is not None},
                 # It only says how far the thing has moved, which the page has a tool for.
                 **({"pose": True} if p.get("name") in poses else {}),
+                **sizes.get(p.get("name"), {}),
             }
             for p in params
         ],
@@ -1093,7 +1101,7 @@ def _part_entry(conn, project_id, part, grouping=({}, {})):
         # The named sets of slider values saved on the part, for the picker.
         "variants": variants.of(part["card_md"], params),
         "build": build,
-        **_said_in(conn, part["id"], shown),
+        **said,
         **_to_make(conn, part, build, shown),
         "next_steps": next_steps.offered(part, revision, build, uses, fit_tests.is_coupon(part),
                                          any(p.get("kind") == "color" for p in params),

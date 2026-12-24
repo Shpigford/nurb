@@ -112,7 +112,10 @@ def _said(value):
 def changed(before, after, most=3):
     """The defaults that moved between two sources, as a person reads them: "Wall 2.4 to 3".
     None when none did."""
+    from . import units
+
     old, new = _sizes(before), _sizes(after)
+    inches = [name for name, mm in units.written(before).items() if mm != 1.0 and units.written(after).get(name) == mm]
     moved = []
     for name, value in new.items():
         was = old.get(name)
@@ -122,7 +125,7 @@ def changed(before, after, most=3):
         if isinstance(value, bool):
             moved.append(f"{spoken} {'on' if value else 'off'}")
         else:
-            moved.append(f"{spoken} {_said(was)} to {_said(value)}")
+            moved.append(f"{spoken} {_said(was)} to {_said(value)}{' in' if name in inches else ''}")
     if not moved:
         return None
     said = ", ".join(moved[:most]) + (f" and {len(moved) - most} more" if len(moved) > most else "")
