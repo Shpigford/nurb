@@ -33,17 +33,14 @@ from . import __version__, callouts, db, designs, edit, engine_run, family, fit_
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
-# A project born without a name gets a quirky one from the shop floor instead of
-# "Untitled", and wears it until someone renames it.
-ADJECTIVES = """Brave Quirky Sleepy Plucky Dapper Wobbly Cheeky Jolly Nimble Snug Feisty
-Bashful Zesty Sturdy Peppy Curious Gentle Rowdy Tidy Hasty Lofty Chunky Breezy Mellow
-Jaunty Sassy Humble Giddy Cozy Bold""".split()
-TERMS = [
-    "Raft", "Skirt", "Brim", "Purge Line", "Benchy", "Nozzle", "Hotend", "Spool",
-    "Filament", "Infill", "Overhang", "Bridge", "Seam", "Perimeter", "Chamfer",
-    "Fillet", "Gantry", "Extruder", "Z-Hop", "Retraction", "First Layer", "Support",
-    "Elephant Foot", "Stringing", "Blob", "Ooze", "Toolhead", "Slicer",
-    "Calibration Cube", "Top Layer", "Wipe Tower", "Heatbed",
+# A project born without a name gets one from the workbench instead of "Untitled", and wears it until
+# somebody renames it. The things are ones nobody would ask nurb to make, and no pair may sound like something
+# is wrong with the part or with the person: "Wobbly", "Stringing", "Wing Nut" and "Spare Screw" stay out.
+ADJECTIVES = """Brave Sleepy Plucky Dapper Cheeky Jolly Nimble Snug Feisty Bashful Zesty Sturdy Peppy
+Curious Gentle Tidy Lofty Breezy Mellow Jaunty Humble Giddy Cozy Bold Quirky""".split()
+THINGS = [
+    "Mallet", "Offcut", "Dowel", "Chisel", "Sawhorse", "Washer", "Thumbtack", "Pencil", "Tape Measure", "Hex Key",
+    "Paint Can", "Glue Bottle", "Sandpaper", "Sawdust", "Spool", "Nozzle", "Apron", "Extension Cord", "Tool Belt", "Shop Broom",
 ]
 
 # Head and tail both matter in a build result: the first failure is at one end and the
@@ -1802,10 +1799,10 @@ def get_project(conn, args, base_url):
 def _placeholder_name(conn):
     taken = {row["name"] for row in conn.execute("SELECT name FROM projects")}
     for _ in range(10):
-        candidate = f"{random.choice(ADJECTIVES)} {random.choice(TERMS)}"
+        candidate = f"{random.choice(ADJECTIVES)} {random.choice(THINGS)}"
         if candidate not in taken:
             return candidate
-    return f"{random.choice(ADJECTIVES)} {random.choice(TERMS)} {len(taken) + 1}"
+    return f"{random.choice(ADJECTIVES)} {random.choice(THINGS)} {len(taken) + 1}"
 
 
 def create_project(conn, args, base_url):
