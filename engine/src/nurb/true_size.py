@@ -70,7 +70,7 @@ def _clipped(points, low, high):
 
 def pdf(row, outer, inner, title, said, paper, sunk=()):
     """The page or pages. `outer` and `inner` are the loops of the file, `said` the line under the name, and
-    `sunk` each countersink as (u, v, how wide, its size in words)."""
+    `sunk` each wider mouth of a hole as (u, v, how wide, what it says: "Countersink 11 mm")."""
     size = [max(p[axis] for p in outlines.corners(outer)) - min(p[axis] for p in outlines.corners(outer)) for axis in (0, 1)]
     sheet, columns, rows, room = pages(size, paper)
     if columns * rows > MOST:
@@ -105,7 +105,7 @@ def pdf(row, outer, inner, title, said, paper, sunk=()):
                     ink.path([at(p) for p in part], line=MARK, dash=(3, 2))
                 x, y = at((u, v + wide / 2))
                 if low[0] < u < high[0] and low[1] < v < high[1]:
-                    ink.text(x, y - 3, f"Countersink {words}", 7.5, align="middle")
+                    ink.text(x, y - 3, words, 7.5, align="middle")
             if not one:
                 _joins(ink, at, corner, room, across, down, columns, rows)
             _foot(ink, row, title, said, n, columns, rows, across, down)

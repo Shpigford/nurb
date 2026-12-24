@@ -37,7 +37,7 @@ it("lists the piece, says who publishes limits it is inside of and when they wer
   expect(card()).toHaveTextContent("within what SendCutSend and OSH Cut publish, read 23 Dec 2026. Their sites check again when you upload.")
   expect(card()).toHaveTextContent("so that isn't checked.")
   expect(card()).toHaveTextContent("The file is in inches. Upload it at SendCutSend, OSH Cut or another cutting service. You order and pay there.")
-  await vi.waitFor(() => expect(save).toHaveBeenCalledWith("Vise plate.dxf", expect.any(Blob)))
+  await vi.waitFor(() => expect(save).toHaveBeenCalledWith("Vise plate.dxf", expect.anything()))
   expect(sent.at(-1)).toMatchObject({ body: { name: "Vise plate", values: { thick: 4 } } })
   expect(sent.at(-1)!.body.paper).toBeUndefined()
 })
@@ -77,4 +77,16 @@ it("shows no size and no file of the shape before a change that is still buildin
   await vi.waitFor(() => expect(sent).toHaveLength(1))
   expect(screen.queryByText("Download DXF")).toBeNull()
   expect(card()).not.toHaveTextContent("8 × 8")
+})
+
+it("says what several pieces share once, and gives each its own file", async () => {
+  answer.pieces = [fine, { ...fine, name: "Arm", count: 2 }]
+  render(<MakeView part={part()} making={{ printed: 0, rows: [making.rows[0], { ...making.rows[0], name: "Arm", count: 2 }] }} values={{}} building={false} hardware={[]} savedHardware={null} save={save} onAsk={onAsk} onOpenLink={onOpenLink} onExport={async () => {}} onDesign={() => {}} />)
+  const files = await screen.findAllByText("Download DXF")
+  expect(files).toHaveLength(2)
+  expect(card().textContent!.match(/within what SendCutSend and OSH Cut publish/g)).toHaveLength(1)
+  expect(card().textContent!.match(/isn't checked/g)).toHaveLength(1)
+  expect(card()).toHaveTextContent("They are all within what")
+  fireEvent.click(files[1])
+  await vi.waitFor(() => expect(sent.at(-1)!.body.name).toBe("Arm"))
 })

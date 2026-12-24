@@ -25,6 +25,7 @@ import { alike, asSpot, featureAt, holeAlong, measure, type Feature, type Found,
 import { sideAt } from "./sides"
 import { bindTouch } from "./touch"
 import { PartControls } from "./PartControls"
+import { capMoves } from "./spaceMouse"
 import { ViewCube, orientCube, type CameraView } from "./ViewCube"
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js"
 import { holeRims, rimAt } from "./holeRims"
@@ -1459,6 +1460,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
 
     const canvas = h.renderer?.domElement ?? null
     let unbindTouch: (() => void) | undefined
+    let cap: ReturnType<typeof capMoves> | undefined
     // The room is a picture the graphics chip drew once, so a restored chip has to draw it again.
     // A real restore needs a frame too, because nothing else redraws an idle viewer. This runs
     // after three's own handler, which takeRenderer's can call off.
@@ -1478,6 +1480,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       container.appendChild(canvas)
       h.controls = new PartControls(view, canvas)
       unbindTouch = bindTouch(canvas, h.controls, () => { scrub.current = downRef.current = null })
+      cap = capMoves(container, h.controls, { wake: () => h.render(true), whole: showWhole })
     }
 
     // Render on demand. Damping needs frames, so the loop keeps going only while
@@ -1485,7 +1488,8 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
     const frame = () => {
       h.raf = 0
       if (!h.renderer || !h.controls) return
-      const moving = h.controls.update()
+      const pushed = cap!.push()
+      const moving = h.controls.update() || pushed
       if (!moving) h.controls.stopMotion() // the loop parks here, and a rebuild's render must not resume the orbit
       if (h.shade) {
         h.shade = false
@@ -1656,6 +1660,23 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       h.camTimer = setTimeout(reportCamera, 250)
     }
     h.controls?.addEventListener("change", onChange)
+    /** All of the part again, from the same side or the one it opened on. */
+    function showWhole(sameSide: boolean) {
+      if (!h.controls || !(h.part || h.sketch)) return
+      const from = standsAt(h)
+      const side = from.position.clone().sub(from.target)
+      h.controls.stopMotion()
+      h.quiet = true
+      unease(h)
+      if (sameSide && !h.keptClear) frameCamera(h.camera, h.controls, h.box, side)
+      else frameWhole(h)
+      keepInView(h)
+      h.quiet = false
+      h.touched = true
+      setAtView(null)
+      letGo()
+      glide(h, from, h.report)
+    }
     // A hand on the part ends any move the page was making, where it had got to.
     const onStart = () => {
       h.hand = true
@@ -1665,7 +1686,8 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       h.quiet = false
       letGo()
     }
-    const onEnd = () => { h.hand = false }
+    // One hand can let go while the other still holds the mouse or the cap.
+    const onEnd = () => { h.hand = !!h.controls?.hasPointer() || !!cap?.holds() }
     h.controls?.addEventListener("start", onStart)
     h.controls?.addEventListener("end", onEnd)
 
@@ -1700,6 +1722,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       h.controls?.removeEventListener("start", onStart)
       h.controls?.removeEventListener("end", onEnd)
       unbindTouch?.()
+      cap?.leave()
       h.controls?.dispose()
       cut.dispose()
       studio.dispose()

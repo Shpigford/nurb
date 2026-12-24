@@ -284,8 +284,8 @@ def widths(loop, inside=True, step=0.5):
         with np.errstate(divide="ignore", invalid="ignore"):
             far = (off[..., 0] * along[None, :, 1] - off[..., 1] * along[None, :, 0]) / cross
             part = (off[..., 0] * n[..., 1] - off[..., 1] * n[..., 0]) / cross
-        # Only a side that faces this one: across a corner is no width.
-        facing = (n[..., 0] * left[None, :, 0] + n[..., 1] * left[None, :, 1]) < -0.8
+        # Only a side that faces this one: a pointed corner gets as thin as anybody likes, and is no strip.
+        facing = (n[..., 0] * left[None, :, 0] + n[..., 1] * left[None, :, 1]) < -0.97
         far = np.where((part >= -1e-9) & (part <= 1 + 1e-9) & (far > 1e-6) & facing, far, np.inf)
         k = np.unravel_index(np.argmin(far), far.shape)
         if far[k] < best:

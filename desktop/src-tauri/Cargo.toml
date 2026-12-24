@@ -47,6 +47,8 @@ tokio-tungstenite = { version = "0.30", default-features = false, features = ["c
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs"] }
 futures-util = { version = "0.3", default-features = false, features = ["sink"] }
 qrcode = { version = "0.15", default-features = false }
+# Reads a 3D mouse on all three systems, and hears it plugged in and out without asking over and over.
+async-hid = { version = "0.5.3", default-features = false, features = ["tokio", "win32"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 security-framework = "3.7"

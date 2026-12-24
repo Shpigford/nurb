@@ -7,6 +7,10 @@ export class PartControls extends OrbitControls {
   private declare _panOffset: Vector3
   private declare _scale: number
   private declare _pointers: number[]
+  private declare _pan: (x: number, y: number) => void
+  private declare _rotateLeft: (angle: number) => void
+  private declare _rotateUp: (angle: number) => void
+  private declare _dollyOut: (ratio: number) => void
   private declare _updateZoomParameters: (x: number, y: number) => void
   private declare _interceptControlDown: (event: Event) => void
   private declare _interceptControlUp: (event: Event) => void
@@ -34,6 +38,19 @@ export class PartControls extends OrbitControls {
   pinchAt(x: number, y: number, ratio: number) {
     this._updateZoomParameters(x, y)
     this.dollyOut(ratio)
+  }
+
+  // A 3D mouse does all of it at once. Three's own calls for each settle the camera every time,
+  // which would run the coast down three times a frame, so this leaves that to the next update().
+  push(x: number, y: number, left: number, up: number, ratio: number) {
+    this._pan(x, y)
+    this._rotateLeft(left)
+    this._rotateUp(up)
+    this._dollyOut(ratio)
+  }
+
+  hasPointer() {
+    return this._pointers.length > 0
   }
 
   hasTouchPair() {

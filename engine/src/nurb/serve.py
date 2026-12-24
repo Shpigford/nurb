@@ -3367,12 +3367,13 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 return ordered.filename(row, unit), row["file"]
             title = part["title"] or part["name"].replace("_", " ").capitalize()
             try:
-                return f"{row['name']} on paper.pdf", true_size.pdf(row, row["outer"], row["inner"], title, ordered.line(row, unit), paper, [(*one, f"{sheets.exact(one[2], unit)} {unit}") for one in ordered.mouths(row)])
+                return f"{row['name']} on paper.pdf", true_size.pdf(row, row["outer"], row["inner"], title, ordered.line(row, unit), paper, [(u, v, wide, f"{kind} {sheets.exact(wide, unit)} {unit}") for u, v, wide, kind in ordered.mouths(row)])
             except sheets.Refused as why:
                 raise _Refused(409, str(why)) from None
 
         filename, body = await query(work)
-        headers = {"Content-Disposition": _named(filename), "Cache-Control": "no-store"}
+        # A name can have what no file name can.
+        headers = {"Content-Disposition": _named(re.sub(r'[/\\:]', "-", filename).replace('"', "'")), "Cache-Control": "no-store"}
         return Response(body, media_type="application/pdf" if paper else "image/vnd.dxf", headers=headers)
 
     async def part_sheet_size(request):

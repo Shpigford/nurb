@@ -1,5 +1,5 @@
 import clsx from "clsx"
-import { useEffect, useState } from "react"
+import { Fragment, useEffect, useState, type ReactNode } from "react"
 import { Button, Icon, type Params } from "@nurb/ui"
 import { activity } from "./activity"
 import { exportOrder, fetchOrder, type Making, type OrderPiece, type Part } from "./api"
@@ -56,7 +56,7 @@ function useOrder(part: Part, values: Params, on: boolean) {
   return { found, error, busy, refresh }
 }
 
-function Said({ icon, children }: { icon?: "check" | "warning"; children: React.ReactNode }) {
+function Said({ icon, children }: { icon?: "check" | "warning"; children: ReactNode }) {
   return (
     <li className={clsx("flex items-start gap-2", line, icon === "warning" ? "text-ink" : icon ? "text-ink-soft" : "text-muted")}>
       {icon ? <Icon name={icon} className={clsx("mt-[3px] shrink-0", icon === "check" ? "text-pass" : "text-warn")} /> : null}
@@ -100,6 +100,28 @@ export function OrderSections({ part, making, values, building, count = 1, alone
     }
   }
 
+  const checked = waiting ? [] : (found?.pieces ?? []).filter((piece) => piece.size)
+  const paperSizes = (
+    <>
+      {(["letter", "a4"] as const).map((size) => (
+        <button key={size} type="button" aria-pressed={page === size} onClick={() => setPaper(size)}
+          className={clsx("rounded-[3px] px-1.5 py-0.5 text-xs leading-4 focus-visible:outline-2 focus-visible:outline-accent", page === size ? "font-semibold text-ink" : "text-muted hover:text-ink")}>
+          {size === "letter" ? "US Letter" : "A4"}
+        </button>
+      ))}
+    </>
+  )
+  const onPaper = (piece: OrderPiece) => <Button size="md" disabled={saving !== null} onClick={() => void download(piece, page)}>Print on paper</Button>
+  // Several pieces inside the same limits say so once, under all of them.
+  const same = checked.length > 1 && checked.length === pieces.length && !!checked[0].fits?.length && checked.every((piece) => and(piece.fits ?? []) === and(checked[0].fits!))
+  const inside = ({ fits = [], read }: OrderPiece, whose: string) => (
+    <Said icon="check">
+      {whose} within what {and(fits)} publish{fits.length === 1 ? "es" : ""}, read {read}. {fits.length === 1 ? "Their site checks" : "Their sites check"} again when you upload.
+    </Said>
+  )
+  const quiet = (piece: OrderPiece) => [...(piece.notes ?? []), ...(piece.other ?? []), ...(one ? piece.unknown ?? [] : [])]
+  const unknown = one ? [] : [...new Set(checked.flatMap((piece) => piece.unknown ?? []))]
+
   return (
     <section aria-label="Order" className="border-b border-line-soft last:border-b-0">
       <h2 className={`${heading} px-4 pt-3 pb-1`}>{one && pieces[0].count * count === 1 ? "Order this" : "Order these"}</h2>
@@ -107,9 +129,15 @@ export function OrderSections({ part, making, values, building, count = 1, alone
         const fix = [piece.refused, ...(piece.wrong ?? [])].filter(Boolean).join(" ")
         const ready = !waiting && !!piece.size
         const accent = alone && one ? "accent" : undefined
+        const checks = ready ? [
+          ...(piece.wrong ?? []).map((why) => <Said key={why} icon="warning">{why}</Said>),
+          piece.wrong?.length && onAsk ? <li key="fix" className="pl-5"><button type="button" className={clsx(line, link)} onClick={() => onAsk(`Change ${piece.name} so a cutting service can make it. ${fix}`)}>Fix this in the chat</button></li> : null,
+          piece.fits?.length ? (same ? null : <Fragment key="fits">{inside(piece, "Its shape, size and thickness are")}</Fragment>) : piece.wrong?.length ? <Said key="read">Limits read {piece.read}. They may have changed.</Said> : null,
+          ...quiet(piece).map((why) => <Said key={why}>{why}</Said>),
+        ].filter(Boolean) : []
         return (
           <div key={piece.name} role="group" aria-label={piece.name} className="not-first-of-type:border-t border-line-soft">
-            <dl className={clsx("px-4 pb-3", !one && "pt-2")}>
+            <dl className={clsx("px-4", one ? "pb-3" : "pt-2 pb-2")}>
               {[
                 [piece.name, `×${piece.count * count}`, true],
                 [piece.material, piece.thick && `${piece.thick} thick`],
@@ -128,31 +156,23 @@ export function OrderSections({ part, making, values, building, count = 1, alone
               </div>
             ) : ready ? (
               <>
-                <ul aria-label="Checks" className="flex flex-col gap-2 border-t border-line-soft px-4 py-3">
-                  {piece.wrong?.map((why) => <Said key={why} icon="warning">{why}</Said>)}
-                  {piece.wrong?.length && onAsk ? <li className="pl-5"><button type="button" className={clsx(line, link)} onClick={() => onAsk(`Change ${piece.name} so a cutting service can make it. ${fix}`)}>Fix this in the chat</button></li> : null}
-                  {piece.fits?.length ? (
-                    <Said icon="check">
-                      Its shape, size and thickness are within what {and(piece.fits)} publish{piece.fits.length === 1 ? "es" : ""}, read {piece.read}. {piece.fits.length === 1 ? "Their site checks" : "Their sites check"} again when you upload.
-                    </Said>
-                  ) : piece.wrong?.length ? <Said>Limits read {piece.read}. They may have changed.</Said> : null}
-                  {[...(piece.notes ?? []), ...(piece.other ?? []), ...(piece.unknown ?? [])].map((why) => <Said key={why}>{why}</Said>)}
-                </ul>
-                <div className="flex flex-col gap-2 border-t border-line-soft px-4 py-3">
-                  <p className={clsx(line, "text-pretty text-ink-soft")}>Print it on paper first and lay it on the real thing.</p>
-                  <div className="flex items-center gap-1 text-xs leading-4">
-                    <Button size="md" className="mr-2" disabled={saving !== null} onClick={() => void download(piece, page)}>Print on paper</Button>
-                    {(["letter", "a4"] as const).map((size) => (
-                      <button key={size} type="button" aria-pressed={page === size} onClick={() => setPaper(size)}
-                        className={clsx("rounded-[3px] px-1.5 py-0.5 focus-visible:outline-2 focus-visible:outline-accent", page === size ? "font-semibold text-ink" : "text-muted hover:text-ink")}>
-                        {size === "letter" ? "US Letter" : "A4"}
-                      </button>
-                    ))}
+                {checks.length ? <ul aria-label="Checks" className={clsx("flex flex-col gap-2 px-4", one ? "border-t border-line-soft py-3" : "pb-2.5")}>{checks}</ul> : null}
+                {one ? (
+                  <>
+                    <div className="flex flex-col gap-2 border-t border-line-soft px-4 py-3">
+                      <p className={clsx(line, "text-pretty text-ink-soft")}>Print it on paper first and lay it on the real thing.</p>
+                      <div className="flex items-center gap-1"><span className="mr-2">{onPaper(piece)}</span>{paperSizes}</div>
+                    </div>
+                    <div className="flex flex-col border-t border-line-soft px-3 pt-3 pb-2">
+                      <Button variant={accent} size="md" disabled={saving !== null} onClick={() => void download(piece)}>Download DXF</Button>
+                    </div>
+                  </>
+                ) : (
+                  <div className="flex gap-2 px-4 pt-0.5 pb-3">
+                    <Button size="md" disabled={saving !== null} onClick={() => void download(piece)}>Download DXF</Button>
+                    {onPaper(piece)}
                   </div>
-                </div>
-                <div className="flex flex-col gap-2 border-t border-line-soft px-3 pt-3 pb-2">
-                  <Button variant={accent} size="md" disabled={saving !== null} onClick={() => void download(piece)}>Download DXF</Button>
-                </div>
+                )}
               </>
             ) : error ? (
               <div role="alert" className="flex flex-col gap-2 border-t border-line-soft px-4 py-3">
@@ -165,9 +185,21 @@ export function OrderSections({ part, making, values, building, count = 1, alone
           </div>
         )
       })}
-      {!waiting && found?.pieces.some((piece) => piece.size) ? (
-        <p className="px-3 pt-0.5 pb-3 text-xs leading-[17px] text-pretty text-muted">
-          {found.pieces.length === 1 ? "The file is" : "The files are"} in {found.unit === "in" ? "inches" : "millimeters"}. Upload {found.pieces.length === 1 ? "it" : "them"} at{" "}
+      {!one && checked.length ? (
+        <div className="flex flex-col gap-2 border-t border-line-soft px-4 py-3">
+          {same || unknown.length ? (
+            <ul aria-label="Checks" className="flex flex-col gap-2">
+              {same ? inside(checked[0], "They are all") : null}
+              {unknown.map((why) => <Said key={why}>{why}</Said>)}
+            </ul>
+          ) : null}
+          <p className={clsx(line, "text-pretty text-ink-soft")}>Print them on paper first and lay them on the real thing.</p>
+          <div className="-ml-1.5 flex items-center gap-1">{paperSizes}</div>
+        </div>
+      ) : null}
+      {checked.length ? (
+        <p className={clsx("pt-0.5 pb-3 text-xs leading-[17px] text-pretty text-muted", one ? "px-3" : "px-4")}>
+          {one ? "The file is" : "The files are"} in {found?.unit === "in" ? "inches" : "millimeters"}. Upload {one ? "it" : "them"} at{" "}
           {SERVICES.map(({ name, url }, i) => (
             <span key={name}>
               {i ? ", " : ""}

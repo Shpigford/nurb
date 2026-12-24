@@ -47,9 +47,11 @@ A hole or a rounded edge you add by hand on your computer now shows in the conve
 
 What you said about a part in the library chat now shows with the part, marked "From library chat".
 
+Replies are now signed nurb, whichever AI you use. The app still names the AI when it asks before sending your messages to it.
+
 The demo has three new parts to turn around, and small gray text is easier to read.
 
-Everything but the demo and the text needs nurb 1.43 or later on your computer.
+Everything but the demo, the name on replies and the text needs nurb 1.43 or later on your computer.
 """
 
 review_notes = """

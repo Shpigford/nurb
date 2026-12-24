@@ -83,13 +83,28 @@ struct Finding: Codable, Hashable, Sendable {
     let message: String
 }
 
-/// A screw, insert, nut, magnet, weight, bumper or zip tie the part needs, named and counted by the engine.
+/// A screw, insert, nut, magnet, weight, bumper or zip tie the part needs, or a piece that is
+/// cut, ordered or bought instead of printed. Named and counted by the engine.
 struct HardwareRow: Codable, Hashable, Sendable {
     let kind: String
     let name: String
     let count: Int
-    /// What to do while printing, like where to pause for an embedded magnet.
+    /// What to do while printing, like where to pause for an embedded magnet, or what a piece
+    /// is cut from and its size.
     let note: String?
+
+    /// How a person gets it, in the order they do it and the computer's words.
+    enum Way: String, CaseIterable { case cut = "Cut", order = "Order", buy = "Buy", other = "Other pieces" }
+    var way: Way {
+        switch kind {
+        case "sheet": .cut
+        case "ordered": .order
+        case "loose": .other
+        default: .buy
+        }
+    }
+    /// A piece of the design that is not printed, and not hardware for a print.
+    var made: Bool { ["sheet", "ordered", "bought", "loose"].contains(kind) }
 }
 
 /// One thing to do next with a part, picked by the computer from its build.
@@ -110,6 +125,12 @@ struct PartDetail: Codable, Sendable {
     let nextSteps: [NextStep]?
     /// The slicer this part opens in on the computer. Nil when there is none.
     let slicer: String?
+
+    /// Some of it is cut, ordered or bought.
+    var mixed: Bool { hardware?.contains(where: \.made) == true }
+    /// Nothing in it is printed, so there is no print file. The computer offers the file first
+    /// whenever there is one, unless something has to be fixed.
+    var unprinted: Bool { mixed && nextSteps?.contains { $0.id == "print_file" || $0.id == "fix" } == false }
 }
 
 /// The whole library, and what the first screen shows of it.

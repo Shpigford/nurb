@@ -49,8 +49,8 @@ struct TalkView: View {
                         text: current.text, photos: local?.photos ?? [], more: local == nil ? current.photos : 0,
                         names: local?.files?.map(\.name) ?? current.files ?? [])
                 }
-                ForEach(conversation.said) { Said(agent: conversation.agent?.label, text: $0.text) }
-                if let text = now?.text, !text.isEmpty { Said(agent: conversation.agent?.label, text: text) }
+                ForEach(conversation.said) { Said(text: $0.text) }
+                if let text = now?.text, !text.isEmpty { Said(text: text) }
                 ForEach(Array((now?.notes ?? []).enumerated()), id: \.offset) { Text($1).foregroundStyle(Theme.muted) }
                 if let now { working(now) }
                 if let trouble = now?.trouble, now?.busy == false { Trouble(text: trouble, retry: now?.retry == true ? { state.retry(conversation.chat) } : nil) }
@@ -67,7 +67,7 @@ struct TalkView: View {
                     }
                 }
                 if conversation.missing > 0 {
-                    SizeCard(asks: conversation.asks, busy: conversation.busy, agent: conversation.agent?.label ?? "your agent", sizing: sizing, focus: sizeFocus, answer: answer, photo: photo)
+                    SizeCard(asks: conversation.asks, busy: conversation.busy, sizing: sizing, focus: sizeFocus, answer: answer, photo: photo)
                 }
             }
             .font(Theme.text(16, .callout))
@@ -125,8 +125,7 @@ struct TalkView: View {
                 Mine(text: row.text ?? "", files: row.files ?? [])
             }
         } else {
-            let who = row.agent ?? conversation.agent?.label
-            Said(agent: row.fromLibrary == true ? [who, "From library chat"].compactMap { $0 }.joined(separator: " · ") : who, text: row.text ?? "")
+            Said(text: row.text ?? "", fromLibrary: row.fromLibrary == true)
         }
     }
 
@@ -135,27 +134,13 @@ struct TalkView: View {
             TimelineView(.periodic(from: conversation.heard, by: 10)) { time in
                 HStack(spacing: 8) {
                     Circle().fill(Theme.accent).frame(width: 8, height: 8)
-                    Text(doing(now, quiet: now.quietS + Int(time.date.timeIntervalSince(conversation.heard))))
+                    Text(now.words(quiet: now.quietS + Int(time.date.timeIntervalSince(conversation.heard))))
                         .font(Theme.text(15, .subheadline))
                         .foregroundStyle(Theme.muted)
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("working")
             }
-        }
-    }
-
-    private func doing(_ now: ChatNow, quiet: Int) -> String {
-        let name = now.agent.label
-        switch now.phase {
-        case .restoring: return "Reading the conversation"
-        case .starting: return "Starting \(name)"
-        case .stopping: return "Stopping"
-        case .idle, .working:
-            if let doing = now.doing { return "\(name) is \(doing)" }
-            if !now.text.isEmpty { return "\(name) is answering" }
-            // An agent plans in silence, and a line that never changes reads as a hang.
-            return quiet < 30 ? "\(name) is thinking" : "\(name) is thinking (\(quiet < 60 ? "\(quiet) s" : "\(quiet / 60) min"))"
         }
     }
 
@@ -320,12 +305,12 @@ private struct Thumb: View {
 
 /// Something the agent said.
 private struct Said: View {
-    let agent: String?
     let text: String
+    var fromLibrary = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            if let agent { Text(agent).font(Theme.text(14, .footnote)).foregroundStyle(Theme.muted) }
+            Text(fromLibrary ? "\(Agent.speaker) · From library chat" : Agent.speaker).font(Theme.text(14, .footnote)).foregroundStyle(Theme.muted)
             VStack(alignment: .leading, spacing: 10) {
                 ForEach(Array(Prose.read(text).enumerated()), id: \.offset) { _, block in
                     switch block {

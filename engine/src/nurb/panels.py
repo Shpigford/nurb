@@ -115,7 +115,8 @@ def _described(solid, prism=False):
     out["curved"], out["_free"] = bool(free), free
     if plain:  # its own face is the footprint, and nothing else is on it to describe
         out.pop("_edge"), out.pop("_free"), out.pop("_slopes", None)
-        if not prism and abs(plain.area * thick - laid.volume) > max(LEAST, SHARE * laid.volume):
+        # The kernel only estimates both for free curves. That its sides are upright is what proves it.
+        if not prism and abs(plain.area * thick - laid.volume) > 0.02 * laid.volume:
             raise _Cannot("it isn't flat and one thickness, so it can't be cut from sheet")
     else:
         _prove(laid, out)
@@ -145,7 +146,7 @@ def _straight_down(laid, level, thick):
     if all(f.geom_type in (GeomType.PLANE, GeomType.CYLINDER, GeomType.CONE) for f in faces):
         return None
     top = [f for f in level if abs(f.center().Z - thick) < 1e-3]
-    if len(level) != 2 or len(top) != 1 or abs(level[0].area - level[1].area) > 1e-3:
+    if len(level) != 2 or len(top) != 1 or abs(level[0].area - level[1].area) > 0.02 * level[0].area:
         return None
     for f in faces:
         if f.geom_type == GeomType.PLANE:
@@ -215,10 +216,13 @@ def _traced(wire, free):
 
     loop = _loop(wire)
     if any(e.geom_type not in (GeomType.LINE, GeomType.CIRCLE) for e in wire.edges()):
-        face = Face(Wire(wire.edges()))
-        if abs(abs(outlines.area(loop)) - _covers(wire)) > 2 * outlines.FIT * wire.length + 1e-3:
+        import numpy as np
+
+        # Point by point and not by area, which the kernel only estimates for a free curve.
+        points = np.array([tuple(e @ (k / 60))[:2] for e in wire.edges() for k in range(61)])
+        if outlines.between(points, loop, 0.1).max() > 4 * outlines.FIT:
             raise _Cannot("part of its outline is a curve nurb can't follow")
-        free.append((loop, face))
+        free.append((loop, Face(Wire(wire.edges()))))
     return loop
 
 
@@ -260,20 +264,6 @@ def _loop(wire):
             along = lambda t, e=e, back=back: tuple(-v if back else v for v in _heading(e, 1 - t if back else t))  # noqa: E731
             out += outlines.arcs(at, along)
     return _merged(out)
-
-
-def _covers(wire):
-    """The area inside a line, from points all along it: the kernel's own is out by a percent on a wavy one."""
-    points, left, spot = [], [e for e in wire.edges() if e.length > 1e-4], None
-    while left:
-        e = left[0] if spot is None else min(left, key=lambda e: min((spot - e @ 0).length, (spot - e @ 1).length))
-        back = spot is not None and (spot - e @ 1).length < (spot - e @ 0).length
-        # The last edge of two ends where both do, so a first one is turned to run into the second.
-        many = 1 if e.geom_type.name == "LINE" else max(400, min(4000, int(e.length * 10)))
-        points += [e @ (1 - k / many if back else k / many) for k in range(many)]
-        spot = e @ (0 if back else 1)
-        left = [other for other in left if other is not e]
-    return abs(sum(p.X * q.Y - q.X * p.Y for p, q in zip(points, points[1:] + points[:1]))) / 2
 
 
 def _heading(edge, t):
