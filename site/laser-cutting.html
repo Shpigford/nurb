@@ -1,0 +1,329 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Laser cut files from a sentence: joints, layers, engraving · nurb</title>
+<meta name="description" content="Describe a box, a lamp or a layered landscape. nurb and the AI you already use design it with joints that fit your laser, and write an SVG for each sheet. Free.">
+<meta property="og:title" content="Laser cut files from a sentence: joints, layers, engraving · nurb">
+<meta property="og:description" content="Describe a lamp, a tea chest or a mountain range. nurb and your AI design it in flat pieces that fit together, and write a file for each sheet.">
+<meta property="og:url" content="https://nurb.app/laser-cutting">
+<meta property="og:image" content="https://nurb.app/og-laser-cutting.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A layered mountain wall light, under the words Your laser can do more than signs.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://nurb.app/laser-cutting">
+<link rel="icon" href="vendor/brand/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="vendor/fonts/InstrumentSans-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="site.css">
+<script>
+  // Which download to name first. Without scripts it is the Mac's.
+  if (/Windows/.test(navigator.userAgent)) document.documentElement.classList.add('win');
+  else if (/Linux|X11/.test(navigator.userAgent)) document.documentElement.classList.add('linux');
+</script>
+<script src="site.js" defer></script>
+<style>
+  .stage-flat { background: var(--stage); }
+  .hero { --u: min(1px, 100vw / 1440); }
+  .act { display: flex; align-items: center; gap: 12px 20px; }
+  .act .price { font-size: 16px; line-height: 24px; font-weight: 500; }
+  .aloud { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .paper { display: block; width: 100%; height: auto; border: 1px solid var(--panel-edge); border-radius: 6px; background: #fff; }
+  .question { border: 1px solid var(--panel-edge); border-radius: 8px; background: var(--ground); box-shadow: var(--panel-shadow); padding: 18px; font-size: 14px; line-height: 20px; }
+  .question p { color: var(--ink-soft); }
+  .sizes { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 11px; }
+  .sec.start { padding-top: 96px; padding-bottom: 96px; }
+  .start .lead { padding-top: 12px; }
+  @media (min-width: 901px) and (max-width: 1080px) { .head { gap: 40px; } .head h2 { flex: none; font-size: 40px; line-height: 44px; } }
+  .scene { display: flex; flex-direction: column; align-items: center; max-width: var(--page); margin: 0 auto; padding: 52px var(--gutter) 72px; text-align: center; }
+  .scene h1 { font-size: calc(80 * var(--u)); line-height: 1.05; letter-spacing: -.038em; white-space: nowrap; }
+  .scene .lead { max-width: 720px; padding-top: 18px; font-size: 20px; line-height: 30px; color: var(--ink-soft); text-wrap: pretty; }
+  .scene .act { padding-top: 28px; }
+  .scene figure { width: 100%; }
+  .scene img { width: calc(1020 * var(--u)); height: auto; margin: 44px auto 0; }
+  .scene figcaption { max-width: 600px; margin: 26px auto 0; }
+  .scene figcaption b { margin-bottom: 2px; font-size: 16px; line-height: 24px; font-weight: 500; }
+
+  .ridge img { width: 1180px; height: auto; margin: 0 auto; }
+  .layers { list-style: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 28px 24px; font-size: 15px; line-height: 22px; font-weight: 500; }
+  .layers img { width: 100%; height: auto; margin-bottom: 8px; }
+
+  /* The real fit test: 703 of its own units wide, with a slot every 68.03. */
+  .test { position: relative; min-width: 0; border: 1px solid var(--panel-edge); border-radius: 8px; background: var(--ground); }
+  .slide { overflow-x: auto; }
+  .piece { --slot: 3; position: relative; min-width: 700px; max-width: 1240px; margin: 0 auto; padding: 24px 0 28px; }
+  .piece svg { display: block; width: 100%; height: auto; }
+  .piece path { fill: #dcb582; stroke: #6b5333; stroke-width: 1.4; stroke-linejoin: round; }
+  .piece .nums { fill: none; stroke: #1f5fd0; stroke-width: 1.5; stroke-linecap: round; }
+  .piece .arrow { fill: none; stroke: var(--accent); stroke-width: 1.2; stroke-linecap: round; }
+  .piece .tab { transform: translateX(calc(68.03px * var(--slot))); transition: transform .35s cubic-bezier(.3, .7, .2, 1); }
+  .piece label { position: absolute; top: 0; bottom: 0; left: calc((45.354% + 68.03% * var(--i) - 34%) / 7.03); width: calc(68% / 7.03); cursor: pointer; }
+  .piece input { position: absolute; inset: auto 12% 14% 12%; width: 76%; height: 26%; margin: 0; opacity: 0; cursor: pointer; }
+  .piece label::after { content: ""; position: absolute; inset: auto 8% calc(28px + 5%) 8%; height: 14%; border-radius: 4px; }
+  .piece label:hover::after { box-shadow: 0 0 0 2px #6b5333; }
+  .piece label:has(:checked)::after { box-shadow: 0 0 0 2px var(--accent); }
+  .piece label:has(:focus-visible)::after { outline: 2px solid var(--accent); outline-offset: 4px; }
+  .test:has(label:nth-of-type(1) :checked) .piece { --slot: 0; } .fits:has(.piece label:nth-of-type(1) :checked) .width { --width: 2; }
+  .test:has(label:nth-of-type(2) :checked) .piece { --slot: 1; } .fits:has(.piece label:nth-of-type(2) :checked) .width { --width: 4; }
+  .test:has(label:nth-of-type(3) :checked) .piece { --slot: 2; } .fits:has(.piece label:nth-of-type(3) :checked) .width { --width: 6; }
+  .test:has(label:nth-of-type(5) :checked) .piece { --slot: 4; } .fits:has(.piece label:nth-of-type(5) :checked) .width { --width: 10; }
+  .test:has(label:nth-of-type(6) :checked) .piece { --slot: 5; } .fits:has(.piece label:nth-of-type(6) :checked) .width { --width: 12; }
+  .test:has(label:nth-of-type(7) :checked) .piece { --slot: 6; } .fits:has(.piece label:nth-of-type(7) :checked) .width { --width: 14; }
+  .test:has(label:nth-of-type(8) :checked) .piece { --slot: 7; } .fits:has(.piece label:nth-of-type(8) :checked) .width { --width: 16; }
+  .test:has(label:nth-of-type(9) :checked) .piece { --slot: 8; } .fits:has(.piece label:nth-of-type(9) :checked) .width { --width: 18; }
+  .test:has(label:nth-of-type(10) :checked) .piece { --slot: 9; } .fits:has(.piece label:nth-of-type(10) :checked) .width { --width: 20; }
+  .fits { display: flex; flex-direction: column; gap: 28px; }
+  .answer { display: flex; align-items: center; gap: 48px; }
+  .answer .question { flex: 0 1 460px; }
+  .question h3 { font-size: 15px; line-height: 21px; }
+  .question p { padding-top: 3px; }
+  .get-test, .size { display: flex; align-items: center; height: 34px; border: 1px solid var(--panel-edge); border-radius: 4px; }
+  .get-test { padding: 0 12px; font-weight: 600; }
+  .get-test:hover { background: var(--raised); }
+  .size { justify-content: space-between; width: 104px; padding: 0 11px; font-size: 14px; color: var(--muted); }
+  .width { font-size: 15px; color: var(--ink); }
+  .width::before { counter-reset: width var(--width, 8); content: ".0" counter(width, decimal-leading-zero); }
+  .then { flex: 1; font-size: 20px; line-height: 30px; font-weight: 600; text-wrap: balance; }
+
+  .side { flex-direction: row; align-items: center; justify-content: space-between; gap: 32px; }
+  .side .copy { display: flex; flex-direction: column; gap: 18px; flex: 0 1 540px; }
+  .side .lead { max-width: 500px; }
+  .side .small { max-width: 460px; font-size: 16px; line-height: 25px; color: var(--muted); }
+  .side picture { flex: 0 1 640px; min-width: 0; }
+  .side img { width: 100%; height: auto; }
+  #engraving picture { flex-basis: 700px; }
+  #engraving .copy { gap: 16px; flex-basis: 420px; }
+  #engraving .lead { max-width: 400px; }
+  .cap { max-width: 400px; font-size: 15px; line-height: 23px; color: var(--ink-soft); }
+  .cap b { display: block; font-size: 17px; line-height: 24px; font-weight: 600; }
+
+  .file { display: flex; align-items: flex-start; justify-content: space-between; gap: 28px; }
+  .file .paper { flex: 0 1 860px; min-width: 0; padding: 20px; }
+  .file .paper img { width: 100%; height: auto; }
+  .colors { flex: 0 0 400px; font-size: 16px; line-height: 25px; color: var(--ink-soft); }
+  .colors dl > div { display: flex; gap: 12px; padding: 12px 0; border-top: 1px solid var(--panel-edge); line-height: 24px; }
+  .colors dt { display: flex; flex: 0 0 128px; align-items: center; gap: 12px; font-size: 17px; font-weight: 600; color: var(--ink); }
+  .colors i { width: 20px; height: 20px; border-radius: 3px; }
+  .colors p { margin-top: 18px; }
+  .colors b { font-weight: 600; color: var(--ink); }
+  .colors .go { font-size: inherit; line-height: inherit; color: var(--ink); }
+
+  /* The lantern stands in the dark in both themes. */
+  .night { background: #0e1218; color: #fff; }
+  .night .wrap { display: flex; align-items: center; justify-content: space-between; gap: 44px; padding-top: 110px; padding-bottom: 110px; }
+  .night h2 { font-size: 64px; line-height: 68px; letter-spacing: -.035em; color: #fff; }
+  .night p { max-width: 480px; margin-top: 18px; font-size: 19px; line-height: 29px; color: #c2cad5; text-wrap: pretty; }
+  .night picture { display: flex; flex: 0 1 660px; justify-content: center; background: radial-gradient(closest-side, rgba(240, 180, 80, .17), rgba(240, 180, 80, .06) 60%, transparent); }
+  .night img { width: 470px; height: auto; }
+
+  @media (max-width: 1180px) {
+    .file { flex-direction: column; align-items: stretch; }
+    .file .paper { flex: none; }
+    .colors { flex: none; }
+  }
+  @media (max-width: 900px) {
+    .scene { align-items: flex-start; padding-top: 28px; padding-bottom: 52px; text-align: left; }
+    .scene h1 { font-size: clamp(38px, 11.6vw, 64px); max-width: 9.5em; white-space: normal; text-wrap: wrap; }
+    .scene .lead { max-width: 560px; padding-top: 16px; font-size: 17px; line-height: 26px; }
+    .scene .act { padding-top: 24px; }
+    .scene img { width: 100%; margin-top: 40px; }
+    .scene figcaption { margin: 18px 0 0; }
+    .layers { gap: 22px 16px; }
+    .answer { flex-direction: column; align-items: stretch; gap: 28px; }
+    .answer .question { flex: none; }
+    .then { flex: none; font-size: 17px; line-height: 26px; }
+    .night .wrap { padding-top: 72px; padding-bottom: 72px; }
+    .night h2 { font-size: 38px; line-height: 42px; }
+    .night p { font-size: 17px; line-height: 26px; }
+    .sec.start { padding-top: 72px; padding-bottom: 72px; }
+  }
+  @media (max-width: 700px) {
+    .layers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .side, .night .wrap { flex-direction: column; align-items: flex-start; }
+    .side .copy, .side picture, #engraving .copy, #engraving picture { flex: none; }
+    .side picture, .night picture { width: 100%; }
+    .side .lead, #engraving .lead { max-width: none; }
+    .night img { width: 300px; }
+    .file .paper { padding: 8px; }
+  }
+  @media (max-width: 600px) { .scene .act { flex-direction: column; align-items: flex-start; align-self: stretch; } }
+  @media (prefers-color-scheme: dark) {
+    .night { background: #090c11; }
+    .test { background: var(--paper); }
+    .colors i { box-shadow: 0 0 0 1px var(--muted); }
+  }
+  @media (prefers-reduced-motion: reduce) { .piece .tab { transition: none; } }
+</style>
+</head>
+<body>
+<div class="stage-flat hero">
+  <header class="site-head">
+    <div class="wrap masthead">
+      <a class="logo" href="/" aria-label="nurb home"><picture><source media="(prefers-color-scheme: dark)" srcset="/vendor/brand/nurb-lockup-dark.svg"><img src="/vendor/brand/nurb-lockup.svg" width="94" height="26" alt="nurb"></picture></a>
+      <nav id="menu" popover aria-label="Main">
+        <a href="/#how">How it works</a>
+        <a href="/can-do">What you can make</a>
+        <a href="/changelog">What’s new</a>
+        <a href="https://github.com/Shpigford/nurb">GitHub</a>
+      </nav>
+      <a class="btn ink head-get" href="/#start"><span class="long">Download</span><span class="short">Get nurb</span></a>
+      <button class="menu-btn" type="button" popovertarget="menu" aria-label="Menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+    </div>
+  </header>
+  <section class="scene">
+    <h1>Your laser can do more than signs.</h1>
+    <p class="lead">Describe a lamp, a tea chest or a mountain range. nurb and your AI design it in flat pieces that fit together, and write a file for each sheet.</p>
+    <div class="act">
+      <a class="btn big-btn on-desk on-mac" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb.dmg">Download for Mac</a>
+      <a class="btn big-btn on-desk on-win" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-windows-x64-setup.exe">Download for Windows</a>
+      <a class="btn big-btn on-desk on-linux" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-linux-x86_64.AppImage">Download for Linux</a>
+      <a class="btn big-btn on-hand send" href="mailto:?subject=nurb&amp;body=https%3A%2F%2Fnurb.app%2Flaser-cutting">Send the link to my computer</a>
+      <p class="price">Free. The garage will smell a bit like a campfire.</p>
+    </div>
+    <figure>
+      <picture><source media="(prefers-color-scheme: dark)" srcset="pictures/mountain-light-dark-small.webp 1020w, pictures/mountain-light-dark.webp 2040w" sizes="(max-width: 700px) 85vw, min(71vw, 1020px)"><img src="pictures/mountain-light.webp" srcset="pictures/mountain-light-small.webp 1020w, pictures/mountain-light.webp 2040w" sizes="(max-width: 700px) 85vw, min(71vw, 1020px)" width="2040" height="1034" fetchpriority="high" alt="An arched wall light made of layers: a walnut frame, black pines, a cabin, teal and blue ridges, snowy peaks and an orange sky with a cratered moon"></picture>
+      <figcaption><b>“A layered mountain landscape that glows from behind each ridge at night.”</b>Eight laser-cut sheets of birch, stained. The moon and the spacers are 3D printed.</figcaption>
+    </figure>
+  </section>
+</div>
+
+<main>
+<section class="wrap sec" id="layers">
+  <div class="head">
+    <h2>Eight sheets,<br>one mountain range.</h2>
+    <p class="lead">Each ridge is one piece on one 24 × 12 in sheet. Tell nurb how much your laser cuts at once, and it draws to fit.</p>
+  </div>
+  <div class="ridge"><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/mountain-light-apart-dark-small.webp 1180w, pictures/mountain-light-apart-dark.webp 2360w" sizes="(max-width: 700px) 85vw, min(100vw - 128px, 1180px)"><img src="pictures/mountain-light-apart.webp" srcset="pictures/mountain-light-apart-small.webp 1180w, pictures/mountain-light-apart.webp 2360w" sizes="(max-width: 700px) 85vw, min(100vw - 128px, 1180px)" width="2360" height="1268" loading="lazy" alt="The mountain light pulled apart into its eight arched layers, from the walnut frame to the orange sky"></picture></div>
+  <ul class="layers">
+    <li><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/ridge-8-dark.webp"><img src="pictures/ridge-8.webp" width="620" height="311" loading="lazy" alt="The outer frame"></picture>Walnut arch</li>
+    <li><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/ridge-3-dark.webp"><img src="pictures/ridge-3.webp" width="620" height="311" loading="lazy" alt="A row of black pines"></picture>Midnight pines</li>
+    <li><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/ridge-2-dark.webp"><img src="pictures/ridge-2.webp" width="620" height="311" loading="lazy" alt="Dark green hills with a cabin"></picture>Fire lookout</li>
+    <li><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/ridge-5-dark.webp"><img src="pictures/ridge-5.webp" width="620" height="311" loading="lazy" alt="Teal hills"></picture>Peacock valley</li>
+    <li><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/ridge-1-dark.webp"><img src="pictures/ridge-1.webp" width="620" height="311" loading="lazy" alt="A blue ridge"></picture>Cobalt divide</li>
+    <li><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/ridge-7-dark.webp"><img src="pictures/ridge-7.webp" width="620" height="311" loading="lazy" alt="A pale blue ridge"></picture>Sawtooth pass</li>
+    <li><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/ridge-4-dark.webp"><img src="pictures/ridge-4.webp" width="620" height="311" loading="lazy" alt="Gray peaks with snow"></picture>Mist and snow</li>
+    <li><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/ridge-6-dark.webp"><img src="pictures/ridge-6.webp" width="620" height="311" loading="lazy" alt="An orange sky with stars and a hole for the moon"></picture>Persimmon sky</li>
+  </ul>
+</section>
+
+<section class="stage-flat" id="fit">
+  <div class="wrap sec">
+    <div class="head">
+      <h2>Try one joint.<br>Then cut the rest.</h2>
+      <p class="lead">This one small piece tells nurb how wide your laser cuts. Cut it from your own sheet and see which slot holds the tab.</p>
+    </div>
+    <div class="fits">
+      <fieldset class="test">
+        <legend class="aloud">Which slot holds the tab?</legend>
+        <div class="slide" tabindex="-1">
+          <div class="piece">
+            <svg viewBox="0 2 703 282" aria-hidden="true">
+              <path class="comb" d="M11.34 272.13L691.65 272.13L691.65 158.74L674.62 158.74L674.62 204.09L640.66 204.09L640.66 158.74L606.78 158.74L606.78 204.09L572.44 204.09L572.44 158.74L538.94 158.74L538.94 204.09L504.21 204.09L504.21 158.74L471.1 158.74L471.1 204.09L435.99 204.09L435.99 158.74L403.26 158.74L403.26 204.09L367.77 204.09L367.77 158.74L335.42 158.74L335.42 204.09L299.54 204.09L299.54 158.74L267.58 158.74L267.58 204.09L231.32 204.09L231.32 158.74L199.74 158.74L199.74 204.09L163.1 204.09L163.1 158.74L131.9 158.74L131.9 204.09L94.87 204.09L94.87 158.74L64.06 158.74L64.06 204.09L26.65 204.09L26.65 158.74L11.34 158.74Z"/><path class="nums" d="M29.37 249.45L30.52 249.45M34.06 235.84L38.96 235.84M39.91 236.79L39.91 241.69M39.91 243.6L39.91 248.5M34.06 249.45L38.96 249.45M33.11 248.5L33.11 243.6M33.11 241.69L33.11 236.79M44.61 235.84L49.5 235.84M50.46 236.79L50.46 241.69M50.46 243.6L50.46 248.5M44.61 249.45L49.5 249.45M43.65 248.5L43.65 243.6M43.65 241.69L43.65 236.79M55.15 235.84L60.05 235.84M61 236.79L61 241.69M55.15 242.65L60.05 242.65M54.2 248.5L54.2 243.6M55.15 249.45L60.05 249.45M97.4 249.45L98.56 249.45M102.09 235.84L106.99 235.84M107.94 236.79L107.94 241.69M107.94 243.6L107.94 248.5M102.09 249.45L106.99 249.45M101.14 248.5L101.14 243.6M101.14 241.69L101.14 236.79M112.64 235.84L117.54 235.84M118.49 236.79L118.49 241.69M118.49 243.6L118.49 248.5M112.64 249.45L117.54 249.45M111.69 248.5L111.69 243.6M111.69 241.69L111.69 236.79M122.23 241.69L122.23 236.79M123.18 242.65L128.08 242.65M129.03 236.79L129.03 241.69M129.03 243.6L129.03 248.5M165.43 249.45L166.59 249.45M170.12 235.84L175.02 235.84M175.97 236.79L175.97 241.69M175.97 243.6L175.97 248.5M170.12 249.45L175.02 249.45M169.17 248.5L169.17 243.6M169.17 241.69L169.17 236.79M180.67 235.84L185.57 235.84M186.52 236.79L186.52 241.69M186.52 243.6L186.52 248.5M180.67 249.45L185.57 249.45M179.72 248.5L179.72 243.6M179.72 241.69L179.72 236.79M191.21 235.84L196.11 235.84M190.26 241.69L190.26 236.79M191.21 242.65L196.11 242.65M190.26 248.5L190.26 243.6M191.21 249.45L196.11 249.45M197.06 243.6L197.06 248.5M233.46 249.45L234.62 249.45M238.16 235.84L243.05 235.84M244.01 236.79L244.01 241.69M244.01 243.6L244.01 248.5M238.16 249.45L243.05 249.45M237.2 248.5L237.2 243.6M237.2 241.69L237.2 236.79M248.7 235.84L253.6 235.84M254.55 236.79L254.55 241.69M254.55 243.6L254.55 248.5M248.7 249.45L253.6 249.45M247.75 248.5L247.75 243.6M247.75 241.69L247.75 236.79M259.25 235.84L264.14 235.84M265.1 236.79L265.1 241.69M265.1 243.6L265.1 248.5M259.25 249.45L264.14 249.45M258.29 248.5L258.29 243.6M258.29 241.69L258.29 236.79M259.25 242.65L264.14 242.65M301.49 249.45L302.65 249.45M306.19 235.84L311.09 235.84M312.04 236.79L312.04 241.69M312.04 243.6L312.04 248.5M306.19 249.45L311.09 249.45M305.23 248.5L305.23 243.6M305.23 241.69L305.23 236.79M322.58 236.79L322.58 241.69M322.58 243.6L322.58 248.5M327.28 235.84L332.18 235.84M333.13 236.79L333.13 241.69M333.13 243.6L333.13 248.5M327.28 249.45L332.18 249.45M326.32 248.5L326.32 243.6M326.32 241.69L326.32 236.79M369.52 249.45L370.68 249.45M374.22 235.84L379.12 235.84M380.07 236.79L380.07 241.69M380.07 243.6L380.07 248.5M374.22 249.45L379.12 249.45M373.27 248.5L373.27 243.6M373.27 241.69L373.27 236.79M390.61 236.79L390.61 241.69M390.61 243.6L390.61 248.5M395.31 235.84L400.21 235.84M401.16 236.79L401.16 241.69M395.31 242.65L400.21 242.65M394.36 248.5L394.36 243.6M395.31 249.45L400.21 249.45M437.56 249.45L438.71 249.45M442.25 235.84L447.15 235.84M448.1 236.79L448.1 241.69M448.1 243.6L448.1 248.5M442.25 249.45L447.15 249.45M441.3 248.5L441.3 243.6M441.3 241.69L441.3 236.79M458.65 236.79L458.65 241.69M458.65 243.6L458.65 248.5M462.39 241.69L462.39 236.79M463.34 242.65L468.24 242.65M469.19 236.79L469.19 241.69M469.19 243.6L469.19 248.5M505.59 249.45L506.74 249.45M510.28 235.84L515.18 235.84M516.13 236.79L516.13 241.69M516.13 243.6L516.13 248.5M510.28 249.45L515.18 249.45M509.33 248.5L509.33 243.6M509.33 241.69L509.33 236.79M526.68 236.79L526.68 241.69M526.68 243.6L526.68 248.5M531.37 235.84L536.27 235.84M530.42 241.69L530.42 236.79M531.37 242.65L536.27 242.65M530.42 248.5L530.42 243.6M531.37 249.45L536.27 249.45M537.22 243.6L537.22 248.5M573.62 249.45L574.78 249.45M578.31 235.84L583.21 235.84M584.16 236.79L584.16 241.69M584.16 243.6L584.16 248.5M578.31 249.45L583.21 249.45M577.36 248.5L577.36 243.6M577.36 241.69L577.36 236.79M594.71 236.79L594.71 241.69M594.71 243.6L594.71 248.5M599.4 235.84L604.3 235.84M605.25 236.79L605.25 241.69M605.25 243.6L605.25 248.5M599.4 249.45L604.3 249.45M598.45 248.5L598.45 243.6M598.45 241.69L598.45 236.79M599.4 242.65L604.3 242.65M641.65 249.45L642.81 249.45M646.34 235.84L651.24 235.84M652.2 236.79L652.2 241.69M652.2 243.6L652.2 248.5M646.34 249.45L651.24 249.45M645.39 248.5L645.39 243.6M645.39 241.69L645.39 236.79M656.89 235.84L661.79 235.84M662.74 236.79L662.74 241.69M656.89 242.65L661.79 242.65M655.94 248.5L655.94 243.6M656.89 249.45L661.79 249.45M667.43 235.84L672.33 235.84M673.28 236.79L673.28 241.69M673.28 243.6L673.28 248.5M667.43 249.45L672.33 249.45M666.48 248.5L666.48 243.6M666.48 241.69L666.48 236.79"/>
+              <g class="tab"><g transform="translate(94.49 150.74) rotate(180)"><path d="M11.34 147.4L86.93 147.4L86.93 71.81L68.03 71.81L68.03 11.34L30.24 11.34L30.24 71.81L11.34 71.81Z"/></g><path class="arrow" d="M45.35 143v11m-4.5-4.5l4.5 4.5 4.5-4.5" fill="none"/></g>
+            </svg>
+            <label style="--i:0"><input type="radio" name="slot"><span class="aloud">.002 in</span></label>
+            <label style="--i:1"><input type="radio" name="slot"><span class="aloud">.004 in</span></label>
+            <label style="--i:2"><input type="radio" name="slot"><span class="aloud">.006 in</span></label>
+            <label style="--i:3"><input type="radio" name="slot" checked><span class="aloud">.008 in</span></label>
+            <label style="--i:4"><input type="radio" name="slot"><span class="aloud">.010 in</span></label>
+            <label style="--i:5"><input type="radio" name="slot"><span class="aloud">.012 in</span></label>
+            <label style="--i:6"><input type="radio" name="slot"><span class="aloud">.014 in</span></label>
+            <label style="--i:7"><input type="radio" name="slot"><span class="aloud">.016 in</span></label>
+            <label style="--i:8"><input type="radio" name="slot"><span class="aloud">.018 in</span></label>
+            <label style="--i:9"><input type="radio" name="slot"><span class="aloud">.020 in</span></label>
+          </div>
+        </div>
+      </fieldset>
+      <div class="answer">
+        <div class="question">
+          <h3>How wide does your laser cut?</h3>
+          <p>Cut the fit test, with its blue numbers scored, then type the number under the tightest slot the tab still fits in.</p>
+          <div class="sizes"><a class="get-test" href="files/fit-test.svg" download="nurb-fit-test.svg">Download fit test</a><span class="size"><span class="width"></span><span>in</span></span></div>
+        </div>
+        <p class="then">From then on, every joint in that material is drawn for your laser.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="wrap sec side" id="joints">
+  <div class="copy">
+    <h2>38 pieces. No screws.</h2>
+    <p class="lead">Finger joints down every corner, tabs through the sides, a floor under every drawer. nurb deals the joints out between the pieces, so each finger has its gap.</p>
+    <p class="small">Tea chest, 9 × 6 × 9 in, from five sheets of 1/8 in birch. A laser and wood glue, and nothing else.</p>
+  </div>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="pictures/tea-chest-apart-dark-small.webp 640w, pictures/tea-chest-apart-dark.webp 1280w" sizes="(max-width: 700px) 85vw, min(44vw, 640px)"><img src="pictures/tea-chest-apart.webp" srcset="pictures/tea-chest-apart-small.webp 640w, pictures/tea-chest-apart.webp 1280w" sizes="(max-width: 700px) 85vw, min(44vw, 640px)" width="1280" height="1416" loading="lazy" alt="A tea chest pulled apart: top, bottom, sides and back with finger joints around six drawers with engraved names"></picture>
+</section>
+
+<section class="wrap sec on side" id="engraving">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="pictures/tea-chest-dark-small.webp 700w, pictures/tea-chest-dark.webp 1400w" sizes="(max-width: 700px) 85vw, min(48vw, 700px)"><img src="pictures/tea-chest.webp" srcset="pictures/tea-chest-small.webp 700w, pictures/tea-chest.webp 1400w" sizes="(max-width: 700px) 85vw, min(48vw, 700px)" width="1400" height="1445" loading="lazy" alt="The tea chest with the Mint and Green drawers open, and a flowering branch engraved across its top"></picture>
+  <div class="copy">
+    <h2>Then sign it.</h2>
+    <p class="lead">Names, leaves, a whole branch across the top. Say what you want engraved and nurb draws it into the piece.</p>
+    <p class="cap"><b>Any words</b>One name on every drawer, or one for every customer.</p>
+    <p class="cap"><b>No missing fonts</b>Letters are saved as shapes, so they open just as you saw them.</p>
+  </div>
+</section>
+
+<section class="stage-flat" id="file">
+  <div class="wrap sec">
+    <div class="head">
+      <h2>Open it in the program<br>you already use.</h2>
+      <p class="lead">One SVG for each sheet, at true size. LightBurn, Glowforge and xTool Studio all open SVG.</p>
+    </div>
+    <div class="file">
+      <div class="paper"><img src="pictures/laser-sheet.svg" width="1000" height="500" loading="lazy" alt="Sheet 4 of the tea chest: a side, a divider, three drawer floors and the fronts for Jasmine and Mint, in black, red and magenta"></div>
+      <div class="colors">
+        <dl>
+          <div><dt><i style="background:#000"></i>Black</dt><dd>Engrave</dd></div>
+          <div><dt><i style="background:#00f"></i>Blue</dt><dd>Score, like the fit test’s numbers</dd></div>
+          <div><dt><i style="background:#f00"></i>Red</dt><dd>Cut the holes</dd></div>
+          <div><dt><i style="background:#f0f"></i>Magenta</dt><dd>Cut the outlines, last</dd></div>
+        </dl>
+        <p>The number from your fit test is already in the lines, so leave the kerf setting in your program at 0.</p>
+        <p><b>Take the tea chest:</b> sheet <a class="go" href="files/tea-chest-sheet-1.svg" download>1</a>, <a class="go" href="files/tea-chest-sheet-2.svg" download>2</a>, <a class="go" href="files/tea-chest-sheet-3.svg" download>3</a>, <a class="go" href="files/tea-chest-sheet-4.svg" download>4</a> and <a class="go" href="files/tea-chest-sheet-5.svg" download>5</a>. These are drawn for a laser that cuts .008 in wide, in wood exactly 1/8 in thick. Try the fit test first.</p>
+      </div>
+    </div>
+    <div class="cols">
+      <div><h3>Checked before you get it</h3><p>nurb reads each finished file back and compares it with your design. If the two don’t match, you get the reason instead of the file.</p></div>
+      <div><h3>Your sheet, filled up</h3><p>Tell nurb what your sheets measure. It turns and packs the pieces to fit.</p></div>
+      <div><h3>What it won’t cut</h3><p>nurb makes no file for PVC, vinyl, ABS and other materials laser makers warn against, and says why.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="night" id="night">
+  <div class="wrap">
+    <div>
+      <h2>Now turn off<br>the lights.</h2>
+      <p>A lantern for the dinner table, with a forest on all four sides. Ten pieces from two sheets, held together by finger joints and tabs. The roof lifts off to change the battery light.</p>
+    </div>
+    <picture><img src="pictures/lantern.webp" width="940" height="1260" loading="lazy" alt="A square wooden lantern, lit from inside, with a stag, a cabin, tall pines and birds cut out of its sides"></picture>
+  </div>
+</section>
+
+<section class="wrap sec start" id="start">
+  <div class="ask">
+    <div><h2>Start with a sentence.</h2><p class="lead">One download, and it sets itself up. It’s free.</p></div>
+    <a class="btn big-btn on-desk on-mac" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb.dmg">Download for Mac</a>
+      <a class="btn big-btn on-desk on-win" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-windows-x64-setup.exe">Download for Windows</a>
+      <a class="btn big-btn on-desk on-linux" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-linux-x86_64.AppImage">Download for Linux</a>
+      <a class="btn big-btn on-hand send" href="mailto:?subject=nurb&amp;body=https%3A%2F%2Fnurb.app%2Flaser-cutting">Send the link to my computer</a>
+  </div>
+</section>
+</main>
+
+<footer class="site-foot">
+  <div class="wrap">
+    <a class="logo" href="/" aria-label="nurb home"><picture><source media="(prefers-color-scheme: dark)" srcset="/vendor/brand/nurb-lockup-dark.svg"><img src="/vendor/brand/nurb-lockup.svg" width="72" height="20" alt="nurb" loading="lazy"></picture></a>
+    <nav aria-label="More">
+      <a href="/changelog">What’s new</a>
+      <a href="https://github.com/Shpigford/nurb">GitHub</a>
+      <a href="/privacy">Privacy</a>
+    </nav>
+    <p class="left-over"><picture><source media="(prefers-color-scheme: dark)" srcset="/pictures/screw-dark.webp"><img src="/pictures/screw.webp" width="40" height="30" alt="One screw" loading="lazy"></picture>This one was left over.</p>
+  </div>
+</footer>
+</body>
+</html>

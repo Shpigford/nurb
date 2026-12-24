@@ -119,12 +119,13 @@
   .phones picture { display: contents; }
   .phones picture + picture img { margin-top: 56px; }
 
-  /* ---- one tool, one page ---- */
-  .card { display: grid; grid-template-columns: minmax(0, 760fr) minmax(0, 520fr); align-items: center; gap: 32px; border-radius: 6px; }
-  .card .pic { height: 340px; padding: 24px; }
-  .card .pic img { width: 480px; max-width: 100%; }
-  .card .copy { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding-left: 32px; font-size: 19px; line-height: 29px; color: var(--ink-soft); }
-  .card .go { font-size: 34px; line-height: 40px; letter-spacing: -.025em; text-decoration-thickness: 2px; text-underline-offset: 7px; color: var(--ink); }
+  /* ---- one page for each tool ---- */
+  .cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24.5px; }
+  .card { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; border-radius: 6px; font-size: 16px; line-height: 24px; color: var(--ink-soft); }
+  .card .pic { align-self: stretch; height: 280px; padding: 24px; }
+  .card .pic img { width: 340px; max-width: 100%; }
+  .card .wall img { width: 214px; }
+  .card .go { font-size: 20px; line-height: 30px; color: var(--ink); }
   .card:hover .go { text-decoration-color: var(--accent); }
 
   /* ---- get it ---- */
@@ -263,14 +264,10 @@
     .phones { flex: none; height: auto; gap: 14px; padding: 0; background: none; border-radius: 0; overflow: visible; }
     .phones img { flex: 0 1 256px; border-radius: 20px; }
     .phones picture + picture img { margin-top: 0; }
-    .card { grid-template-columns: minmax(0, 1fr); gap: 16px; }
-    .card .pic { height: 280px; }
-    .card .pic img { width: 340px; }
-    .card .copy { gap: 8px; padding-left: 0; font-size: 16px; line-height: 24px; }
-    .card .go { font-size: 20px; line-height: 30px; letter-spacing: 0; text-decoration-thickness: auto; text-underline-offset: 4px; }
     .sec.start h2 { font-size: 34px; line-height: 38px; letter-spacing: -.03em; }
     .platforms { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 18px; }
   }
+  @media (max-width: 700px) { .cards { grid-template-columns: minmax(0, 1fr); gap: 36px; } #tools h2 { max-width: 260px; } }
   @media (max-width: 600px) {
     .steps { grid-template-columns: minmax(0, 1fr); gap: 12px; padding-top: 0; border-top: 0; }
     .steps li { flex-direction: row; align-items: center; gap: 16px; }
@@ -446,11 +443,16 @@
   </div>
 </section>
 
-<section class="wrap sec on tool" aria-label="3D printing">
-  <a class="card" href="/3d-printing">
-    <span class="pic"><picture><img src="pictures/planters.webp" width="1442" height="732" loading="lazy" alt=""></picture></span>
-    <span class="copy"><b class="go">3D printing</b><span>Parts that fit and print, from a clip to a cabinet.</span></span>
-  </a>
+<section class="wrap sec on" id="tools">
+  <div class="head">
+    <h2>Start with the tool you know.</h2>
+    <p class="lead">Each page shows what nurb makes for it, with real files to look at.</p>
+  </div>
+  <div class="cards">
+    <a class="card" href="/3d-printing"><span class="pic"><picture><img src="pictures/planters.webp" width="1442" height="732" loading="lazy" alt=""></picture></span><b class="go">3D printing</b><span>Parts that fit and print, from a clip to a cabinet.</span></a>
+    <a class="card" href="/woodworking"><span class="pic wall"><picture><img src="pictures/tool-wall.webp" width="1190" height="1226" loading="lazy" alt=""></picture></span><b class="go">Woodworking</b><span>Cut lists you can follow at the saw.</span></a>
+    <a class="card" href="/laser-cutting"><span class="pic"><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/mountain-light-dark-small.webp 1020w, pictures/mountain-light-dark.webp 2040w" sizes="340px"><img src="pictures/mountain-light.webp" srcset="pictures/mountain-light-small.webp 1020w, pictures/mountain-light.webp 2040w" sizes="340px" width="2040" height="1034" loading="lazy" alt=""></picture></span><b class="go">Laser cutting</b><span>Layers, joints and engraving, one file for each sheet.</span></a>
+  </div>
 </section>
 
 <section class="stage-flat" id="start">

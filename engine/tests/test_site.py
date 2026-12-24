@@ -4,7 +4,7 @@ import pathlib
 import re
 
 SITE = pathlib.Path(__file__).parents[2] / "site"
-PAGES = ["index", "3d-printing", "can-do", "changelog", "ios", "windows", "linux", "privacy"]
+PAGES = ["index", "3d-printing", "woodworking", "laser-cutting", "can-do", "changelog", "ios", "windows", "linux", "privacy"]
 
 
 def _block(page, pattern):

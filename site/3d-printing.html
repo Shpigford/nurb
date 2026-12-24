@@ -37,14 +37,19 @@
 
   .found { display: flex; flex-direction: column; gap: 44px; padding-top: 112px; padding-bottom: 112px; }
   .found .list { display: flex; align-items: center; justify-content: space-between; gap: 26px; }
-  .found img { flex: 0 1 660px; min-width: 0; height: auto; border-radius: 8px; }
+  .found picture { flex: 0 1 660px; min-width: 0; }
+  .found img { width: 100%; height: auto; border: 1px solid var(--ink-line); border-radius: 8px; }
   .found dl { flex: 0 1 626px; display: grid; grid-template: repeat(4, auto) / repeat(2, minmax(0, 1fr)); grid-auto-flow: column; column-gap: 26px; }
   .found dl > div { padding: 12px 0; border-top: 1px solid var(--ink-line); }
   .found dt { font-size: 17px; line-height: 24px; font-weight: 600; }
   .found dd { font-size: 15px; line-height: 22px; color: var(--ink-text); }
 
-  .shot { display: block; width: 100%; height: auto; border: 1px solid var(--panel-edge); border-radius: 8px; background: var(--stage); }
+  .shot { display: block; }
+  .shot img, .clip video { width: 100%; height: auto; border: 1px solid var(--panel-edge); border-radius: 8px; }
+  /* The still is there first, in the visitor's theme. The clip has no picture of its own until it plays. */
+  .clip video { position: absolute; inset: 0; height: 100%; object-fit: cover; }
   .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 40px; }
+  .two .clip .play { right: auto; left: 16px; }
   .two h3 { margin-top: 14px; font-size: 20px; line-height: 28px; }
   .two p { margin-top: 8px; max-width: 616px; font-size: 16px; line-height: 25px; color: var(--ink-soft); }
 
@@ -73,7 +78,7 @@
     #plate h2 { max-width: 260px; }
     .found .head { gap: 16px; }
     .found .list { flex-direction: column; align-items: stretch; }
-    .found img { flex: none; width: 100%; }
+    .found picture { flex: none; }
     .found dl { flex: none; }
     .found dl > div { padding: 12px 0; }
     .two { grid-template-columns: minmax(0, 1fr); }
@@ -129,7 +134,7 @@
       <p class="lead">Every version is checked for the printer you own. A problem shows up on the spot it’s about, not on the bed.</p>
     </div>
     <div class="list">
-      <img src="shots/checks.webp" srcset="shots/checks-small.webp 872w, shots/checks.webp 1744w" sizes="(max-width: 900px) calc(100vw - 40px), 660px" width="1744" height="1272" loading="lazy" alt="A birdhouse partway through, with red marks on three spots and a card that says 3 problems to fix">
+      <picture><source media="(prefers-color-scheme: dark)" srcset="shots/checks-dark-small.webp 1044w, shots/checks-dark.webp 2088w" sizes="(max-width: 900px) calc(100vw - 40px), 660px"><img src="shots/checks.webp" srcset="shots/checks-small.webp 1044w, shots/checks.webp 2088w" sizes="(max-width: 900px) calc(100vw - 40px), 660px" width="2088" height="1648" loading="lazy" alt="A birdhouse partway through in nurb, with red marks on three spots. A red card says Fix before printing: an underside leaning 90 degrees out. Past 45 it droops as it prints"></picture>
       <dl>
         <div><dt>Steep slopes</dt><dd>Overhangs that sag or peel away.</dd></div>
         <div><dt>Thin walls</dt><dd>Finer than your nozzle can lay down.</dd></div>
@@ -149,7 +154,7 @@
     <h2>See it on your printer’s bed.</h2>
     <p class="lead">It lies the way it prints. Turn it to another side, and see which screws to have ready.</p>
   </div>
-  <img class="shot" src="shots/print.webp" srcset="shots/print-small.webp 1034w, shots/print.webp 2068w" sizes="(max-width: 1440px) calc(100vw - 40px), 1312px" width="2068" height="1376" loading="lazy" alt="Birdhouse walls on the bed of a Bambu Lab P1S. The card beside them says no supports needed, 7 h 9 min, 357 g from Bambu Studio, and four M4 screws">
+  <picture class="shot"><source media="(prefers-color-scheme: dark)" srcset="shots/print-dark-small.webp 1044w, shots/print-dark.webp 2088w" sizes="(max-width: 1440px) calc(100vw - 40px), 1312px"><img src="shots/print.webp" srcset="shots/print-small.webp 1044w, shots/print.webp 2088w" sizes="(max-width: 1440px) calc(100vw - 40px), 1312px" width="2088" height="1392" loading="lazy" alt="Birdhouse walls on the bed of a Bambu Lab P1S. The card beside them says no supports needed, 7 h 9 min, 357 g from Bambu Studio, and four M4 screws"></picture>
   <div class="cols">
     <div><h3>125 printers</h3><p>From Bambu Lab, Prusa and Creality to Voron, Elegoo and Anycubic. The bed and the checks follow yours.</p></div>
     <div><h3>Your slicer</h3><p>Open it in Bambu Studio, OrcaSlicer, Flash Studio or PrusaSlicer. The print time comes from there.</p></div>
@@ -164,12 +169,12 @@
   </div>
   <div class="two">
     <div>
-      <div class="clip"><video class="shot" src="shots/hinge.mp4" poster="shots/hinge.webp" width="1860" height="1394" muted playsinline preload="none" controls aria-label="The cream lid of a teal battery case swings shut on its hinge while the angle counts up to 180 degrees"></video></div>
+      <div class="clip"><picture class="shot"><source media="(prefers-color-scheme: dark)" srcset="shots/hinge-dark-small.webp 1044w, shots/hinge-dark.webp 2088w" sizes="(max-width: 600px) calc(100vw - 40px), (max-width: 1440px) 50vw, 636px"><img src="shots/hinge.webp" srcset="shots/hinge-small.webp 1044w, shots/hinge.webp 2088w" sizes="(max-width: 600px) calc(100vw - 40px), (max-width: 1440px) 50vw, 636px" width="2088" height="1648" loading="lazy" alt="A teal battery case in nurb, its cream lid partway open"></picture><video width="1860" height="1468" muted playsinline preload="none" controls aria-label="The cream lid of a teal battery case swings shut on its hinge while the angle counts up to 180 degrees"><source media="(prefers-color-scheme: dark)" src="shots/hinge-dark.mp4" type="video/mp4"><source src="shots/hinge.mp4" type="video/mp4"></video></div>
       <h3>Swing the lid first</h3>
       <p>Drag a hinge and watch it move. nurb marks where a latch catches or two pieces hit.</p>
     </div>
     <div id="colors">
-      <img class="shot" src="shots/colors.webp" srcset="shots/colors-small.webp 888w, shots/colors.webp 1776w" sizes="(max-width: 900px) calc(100vw - 40px), 636px" width="1776" height="1332" loading="lazy" alt="A navy bone-shaped sign that says BISCUIT with an orange paw print, beside its settings for text, font, style and three colors">
+      <picture class="shot"><source media="(prefers-color-scheme: dark)" srcset="shots/colors-dark-small.webp 900w, shots/colors-dark.webp 1800w" sizes="(max-width: 600px) calc(100vw - 40px), (max-width: 1440px) 50vw, 636px"><img src="shots/colors.webp" srcset="shots/colors-small.webp 900w, shots/colors.webp 1800w" sizes="(max-width: 600px) calc(100vw - 40px), (max-width: 1440px) 50vw, 636px" width="1800" height="1420" loading="lazy" alt="A navy bone-shaped sign that says BISCUIT with an orange paw print, beside its settings for text, font, style and three colors"></picture>
       <h3>Type a name, pick the colors</h3>
       <p>Words, fonts and colors are part settings. Each color gets its own filament in the file.</p>
     </div>
@@ -181,7 +186,7 @@
     <h2>Go as big as you like.</h2>
     <p class="lead">31 printed pieces: two cases, 24 drawers, four feet and a tray, held together by four long screws. It started as one message.</p>
   </div>
-  <div class="clip"><video class="shot" src="shots/cabinet.mp4" poster="shots/cabinet.webp" width="2816" height="1616" muted playsinline preload="none" controls aria-label="A cabinet with 24 rainbow-colored drawers pulls apart into its two cases, drawers, tray and feet"></video></div>
+  <div class="clip"><picture class="shot"><source media="(prefers-color-scheme: dark)" srcset="shots/cabinet-dark-small.webp 1440w, shots/cabinet-dark.webp 2880w" sizes="(max-width: 1440px) calc(100vw - 40px), 1312px"><img src="shots/cabinet.webp" srcset="shots/cabinet-small.webp 1440w, shots/cabinet.webp 2880w" sizes="(max-width: 1440px) calc(100vw - 40px), 1312px" width="2880" height="1648" loading="lazy" alt="A cabinet pulled apart in nurb: two cases, 24 rainbow-colored drawers, a tray and feet, beside the chat that made it"></picture><video width="2400" height="1374" muted playsinline preload="none" controls aria-label="A cabinet with 24 rainbow-colored drawers pulls apart into its two cases, drawers, tray and feet"><source media="(prefers-color-scheme: dark)" src="shots/cabinet-dark.mp4" type="video/mp4"><source src="shots/cabinet.mp4" type="video/mp4"></video></div>
 </section>
 
 <section class="stage-flat">
@@ -191,7 +196,7 @@
       <p class="lead">This lamp’s shade is printed and its arms are laser-cut. Tick your other tools, and nurb combines them when that makes a better thing. If you only print, everything stays printed.</p>
       <a class="go" href="/">See what else you can make</a>
     </div>
-    <picture><source media="(prefers-color-scheme: dark)" srcset="pictures/lamp-apart-dark.webp"><img src="pictures/lamp-apart.webp" width="1340" height="1658" loading="lazy" fetchpriority="high" alt="A desk lamp pulled apart: laser-cut arms and base, a printed orange shade, black knobs and bolts"></picture>
+    <picture><source media="(prefers-color-scheme: dark)" srcset="pictures/lamp-apart-dark.webp"><img src="pictures/lamp-apart.webp" width="1340" height="1658" loading="lazy" alt="A desk lamp pulled apart: laser-cut arms and base, a printed orange shade, black knobs and bolts"></picture>
   </div>
 </section>
 
