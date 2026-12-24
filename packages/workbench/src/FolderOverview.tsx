@@ -6,7 +6,7 @@ import ProjectExport, { type ExportActions } from "./ProjectExport"
 import ApproveBuild from "./ApproveBuild"
 import AssembleHint from "./AssembleHint"
 import DeletePartDialog from "./DeletePartDialog"
-import { archivePart, deletePart, renamePart, type Part, unprinted } from "./api"
+import { archivePart, deletePart, makingOf, renamePart, type Part, unprinted } from "./api"
 import { partTree } from "./partTree"
 import { partCard, priced, printTime, spokenName } from "./cards"
 import { verdictOf } from "./verdict"
@@ -133,7 +133,8 @@ export default function FolderOverview({
   const unpriced = prices.filter((p) => p === null).length
   // Counted like the print time: an assembly's list already covers every copy it places.
   const hardware = totalHardware(top.map((p) => p.build?.stats?.hardware))
-  const needs = cards.filter(({ part }) => verdictOf(part.build) === "fail").length
+  const broken = cards.filter(({ part }) => verdictOf(part.build) === "fail")
+  const needs = broken.length
   const summary = [
     nested ? null : `${active.length} ${active.length === 1 ? "part" : "parts"}`,
     seconds > 0 ? `${printTime(seconds)} to print one of each` : null,
@@ -161,7 +162,7 @@ export default function FolderOverview({
           {needs > 0 ? (
             <span className="text-caption flex items-center gap-1.5 text-ink-soft">
               <span className="size-1.5 rounded-full bg-fail" />
-              {needs} {needs === 1 ? "part needs" : "parts need"} a fix before printing
+              {needs} {needs === 1 ? "part needs" : "parts need"} a fix{broken.some(({ part }) => makingOf(part)) ? "" : " before printing"}
             </span>
           ) : null}
         </div>

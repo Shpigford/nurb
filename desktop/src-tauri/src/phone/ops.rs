@@ -599,6 +599,9 @@ fn entry(part: &Value) -> Value {
         "state": state,
         "verdict": verdict,
         "checks": found,
+        // Some of it is cut, ordered or bought, so a card says "Ready to make". A phone from
+        // before this reads past it.
+        "mixed": build["stats"]["making"].is_object(),
         "size_mm": build["stats"]["bbox"],
         "built_at": build["finished_at"],
         "revision": part["revision"],
@@ -817,6 +820,8 @@ mod tests {
         ] });
         raw["parts"][0]["next_steps"] = json!([{ "id": "make", "label": "Make this" }]);
         let said = part(&raw, "p1").unwrap();
+        // The library says it too, for the line on a card.
+        assert_eq!((&library(&raw)["parts"][0]["mixed"], &library(&read())["parts"][0]["mixed"]), (&json!(true), &json!(false)));
         assert_eq!(said["hardware"], json!([
             { "kind": "sheet", "name": "Left end", "count": 2, "note": "Cut from 3/4 in plywood" },
             { "kind": "ordered", "name": "Steel plate", "count": 1, "note": "Order it in mild steel, 80 × 60.5 mm" },

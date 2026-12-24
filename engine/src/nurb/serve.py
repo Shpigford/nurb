@@ -1112,12 +1112,14 @@ def _card_entry(conn, project_id, part, grouping):
     shown = _shown(conn, part, run)
     build = None
     if run:
+        stats = json.loads(run["stats"])
         build = {
             **{key: run[key] for key in ("id", "status", "started_at", "finished_at")},
             # So a card can say a part needs a fix, the same way the part's own build does.
             "passed": run["status"] == "ok"
             and not any(f.get("severity") == "fail" for f in json.loads(run["findings"] or "[]")),
-            "stats": {"bbox": json.loads(run["stats"]).get("bbox")},
+            # And whether what it needs is making, not only printing.
+            "stats": {"bbox": stats.get("bbox"), **({"making": stats["making"]} if stats.get("making") else {})},
             "thumbnail_url": _thumbnail_url(project_id, part["name"], shown["id"]) if shown else None,
         }
     return {
