@@ -905,6 +905,7 @@ export default function PartView({
   const onPrint = open === "print" && canPrint
   const canAssemble = canPrint && assembles(part)
   const making = makingOf(part)
+  const partUnprinted = unprinted(part)
   // The whole project's, so the header says one thing from piece to piece.
   const mixed = !!making || activeParts.some((p) => makingOf(p))
   const onAssemble = open === "assemble" && canAssemble
@@ -1674,7 +1675,7 @@ export default function PartView({
               key={part.id + ":" + part.revision_id + ":" + part.build?.id}
               ref={openHistory}
               partId={part.id}
-              canComparePrint={part.can_compare_print && !noPrints}
+              canComparePrint={part.can_compare_print && !partUnprinted}
               onAsk={part.archived || viewing ? undefined : ask}
               revision={part.revision ?? 0}
               viewing={viewing}
@@ -2261,7 +2262,7 @@ export default function PartView({
               />
               <ProblemsBanner
                 problems={failedBuild || !settingsShown ? [] : problems}
-                unprinted={noPrints}
+                unprinted={partUnprinted}
                 highlight={highlight}
                 onHighlight={setHighlight}
                 onAsk={askForFix}
@@ -2317,7 +2318,7 @@ export default function PartView({
                   kept={polished.kept}
                   placed={polished.sharp.length}
                   shown={sharpShown}
-                  unprinted={noPrints}
+                  unprinted={partUnprinted}
                   onToggle={() => setSharpShown((v) => !v)}
                 />
               ) : null}
@@ -2405,7 +2406,7 @@ export default function PartView({
                   {history.restoring ? "Restoring…" : `Restore ${rev(viewing.revision).toLowerCase()}`}
                 </Button>
               ) : (
-                <Button variant="accent" size="md" className="flex-1" disabled={!canPrint} title={making ? noPrints ? "See what to cut, order and buy" : "See what to cut, print and buy" : "Lay it on your printer’s bed and get the file"} onClick={() => openPrint()}>
+                <Button variant="accent" size="md" className="flex-1" disabled={!canPrint} title={making ? partUnprinted ? "See what to cut, order and buy" : "See what to cut, print and buy" : "Lay it on your printer’s bed and get the file"} onClick={() => openPrint()}>
                   {making ? "Make this" : "Print this part"}
                 </Button>
               )}

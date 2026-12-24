@@ -81,6 +81,21 @@ it("speaks of making and not of printing on the part's own page", () => {
   expect(screen.getByText("762 × 203.2 × 330.2 mm")).toBeVisible()
 })
 
+it("goes by the open part in a project that also has prints", () => {
+  // Folded, the settings say only that there is a problem.
+  vi.stubGlobal("localStorage", { getItem: (key: string) => (key === "nurb.part-settings-open" ? "true" : null), setItem: () => {} })
+  show([shelf, clip], "shelf")
+  expect(screen.getByText("Print plate")).toBeVisible()
+  expect(screen.getByText("Fix before you make it")).toBeInTheDocument()
+  fireEvent.click(screen.getByRole("button", { name: /History/ }))
+  expect(screen.queryByText("Compare a print")).toBeNull()
+  cleanup()
+  show([shelf, clip], "clip")
+  expect(screen.getByText("Fix before printing")).toBeInTheDocument()
+  fireEvent.click(screen.getByRole("button", { name: /History/ }))
+  expect(screen.getByText("Compare a print")).toBeVisible()
+})
+
 it("carries inches to a card only when the engine says so", () => {
   expect(partCard(shelf).unit).toBe("in")
   expect(partCard(clip).unit).toBeUndefined()
