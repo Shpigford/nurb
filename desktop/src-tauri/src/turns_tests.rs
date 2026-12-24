@@ -1037,7 +1037,9 @@ async fn a_message_already_in_the_transcript_is_not_asked_again() {
     assert!(fake.asked.lock().unwrap().is_empty());
     let (status, _) = project.now();
     assert!(status.queue.is_empty() && status.trouble.is_none());
-    assert_eq!(fake.activity.lock().unwrap().last().map(|a| (a.busy, a.completed)), Some((false, false)));
+    // The project is idle a moment before it says so.
+    let last = until("the end was told", || fake.activity.lock().unwrap().last().filter(|a| !a.busy).cloned()).await;
+    assert!(!last.completed);
 }
 
 #[tokio::test]
@@ -1459,7 +1461,8 @@ async fn a_turn_goes_on_under_its_conversations_new_id() {
     project.stop();
     next.done.send(Ok("cancelled".into())).unwrap();
     idle(&project).await;
-    let last = fake.activity.lock().unwrap().last().unwrap().clone();
+    // The project is idle a moment before it says so.
+    let last = until("the end was told", || fake.activity.lock().unwrap().last().filter(|a| !a.busy).cloned()).await;
     assert_eq!((last.chat_id.as_deref(), last.busy, last.stopped), (Some("clicker"), false, true));
     assert!(last.message.is_some());
     assert!(turns.working().is_empty());
