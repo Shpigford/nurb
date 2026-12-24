@@ -19,52 +19,52 @@ def step_stool(width=406.4, depth=279.4, height=228.6, plywood=18.25625, printed
     bumper_height = 3.6
     lift = bumper_height - 1.44
     base = lift + 4.7625 if printed_feet else bumper_height
-    pieces, panels = [], []
     def pin(at,r,a,b):
         return at * Pos(0,0,(a+b)/2) * Cylinder(r,b-a)
     def sheet(body,name):
-        panels.append(made(body,"sheet",name,material="3/4 in plywood"))
-        pieces.append(panels[-1])
-    def pan(at,length,size,seat):
-        screw = pin(at,4,-2.8,0) + pin(at,2,0,seat) + pin(at,1.5,seat,length)
-        pieces.append(made(screw,"bought","#8 × "+size+" in pan head wood screw"))
+        return made(body,"sheet",name,material="3/4 in plywood")
+    def joint(first,second,at,seat,group):
+        head = at*Pos(0,0,1.25)*Cone(4.5,2,2.5)
+        if first is not None:
+            first = first - pin(at,2.3,-1,seat+1) - head
+        second = second - pin(at,1.5,seat-1,50.8)
+        group.append(made(head+pin(at,2,2.5,seat)+pin(at,1.5,seat,50.8),"bought","#8 × 2 in flat head wood screw"))
+        return first,second
+    sides, supports, frame, up_screws, shoes = [], [], [], [], []
     top = Pos(0,0,height-t/2)*Box(width,depth,t)
     rails = [Pos(0,j*y,z-44.45)*Box(2*(end-t),t,88.9) for j in (-1,1)]
     half = y-t/2-3.175
+    # Thin plywood takes a third layer, so a 2 in screw never comes out of the top.
+    count = 3 if t < 17.8 else 2
+    seat = min(count*t, max(38.1,(count-1)*t+4))
     for i in (-1,1):
         side = Pos(i*x,0,(z+base)/2)*Box(t,2*edge,z-base)
-        strip = Pos(i*(end-t-38.1),0,z-t/2)*Box(76.2,2*half,t)
+        layers = [Pos(i*(end-t-38.1),0,z-(n+0.5)*t)*Box(76.2,2*half,t) for n in range(count)]
         for j in (-1,1):
             k = (j+1)//2
             for drop in (25.4,63.5):
                 at = Pos(i*end,j*y,z-drop)*Rot(0,-90*i,0)
-                head = at*Pos(0,0,1.25)*Cone(4.5,2,2.5)
-                side = side - pin(at,2.3,-1,t+1) - head
-                rails[k] = rails[k] - pin(at,1.5,t-1,50.8)
-                pieces.append(made(head+pin(at,2,2.5,t)+pin(at,1.5,t,50.8),"bought","#8 × 2 in flat head wood screw"))
-            at = Pos(i*end,j*(half-25.4),z-t/2)*Rot(0,-90*i,0)
-            head = at*Pos(0,0,0.75)*Cone(3.25,1.75,1.5)
-            side = side - pin(at,2.0,-1,t+1) - head
-            strip = strip - pin(at,1.25,t-1,50.8)
-            pieces.append(made(head+pin(at,1.75,1.5,t)+pin(at,1.25,t,50.8),"bought","#6 × 2 in trim head wood screw"))
-            up = Pos(i*(end-t-50.8),j*(half-44.45),z-12.7)
-            strip = strip - pin(up,5,-10,0) - pin(up,2.3,-1,13)
-            top = top - pin(up,1.5,12,25.4)
-            pan(up,25.4,"1",12.7)
+                side, rails[k] = joint(side,rails[k],at,t,frame)
+            at = Pos(i*end,j*(half-25.4),z-1.5*t)*Rot(0,-90*i,0)
+            side, layers[1] = joint(side,layers[1],at,t,frame)
+            up = Pos(i*(end-t-50.8),j*(half-44.45),z-seat)
+            layers[-1] = layers[-1] - pin(up,5,-t,0)
+            layers[-1], top = joint(layers[-1],top,up,seat,up_screws)
+            for n in range(count-1):
+                layers[n] = layers[n] - pin(up,2.3,-1,seat+1)
             if printed_feet:
                 try:
                     foot = use("step_stool_foot",plywood=t)
                 except FileNotFoundError:
                     reject("Ask in the chat to add the printed feet.", param="printed_feet")
-                pieces.append(Pos(i*x,j*edge,lift)*Rot(0,0,180 if j==1 else 0)*foot)
-                toe = Pos(i*x,j*(edge+3.2),lift+33.3375)*Rot(90*j,0,0)
-                side = side - pin(toe,1.5,3,31.75)
-                pan(toe,31.75,"1-1/4",3.2)
-        sheet(side,"Side")
-        sheet(strip,"Top support")
-    for rail in rails:
-        sheet(rail,"Rail")
-    sheet(top,"Top")
+                shoes.append(Pos(i*x,j*edge,lift)*Rot(0,0,180 if j==1 else 0)*foot)
+                toe = Pos(i*x,j*(edge+5),lift+33.3375)*Rot(90*j,0,0)
+                _,side = joint(None,side,toe,5,shoes)
+        sides.append(sheet(side,"Side"))
+        for layer,name in zip(layers,("Top support","Side cleat","Lower support")):
+            supports.append(sheet(layer,name))
+    panels = [sheet(top,"Top"), *supports, *(sheet(rail,"Rail") for rail in rails), *sides]
+    pieces = panels[:1+2*count] + up_screws + panels[1+2*count:] + frame + shoes
     for i in (-1,1):
         for j in (-1,1):
             pad = Pos(i*x,j*(edge-10),bumper_height/2)*Cylinder(6.35,bumper_height)
