@@ -26,6 +26,7 @@ STARTERS = {
 }
 
 SAW = ("Table saw", "Circular saw")
+ANY_SAW = (*SAW, "Jigsaw", "Hand saw")
 # Finished parts for other tools, offered only to a page that asks for all of them. `needs` is
 # every tool it takes, each as the ones that do the job, by their names in `owned.COMMON` or
 # "3D printer". `nice` makes it better and can be missing: `without` is what the design is then
@@ -43,6 +44,12 @@ MAKERS = {
     "planter": {"title": "Planter", "needs": (SAW, ("Drill",))},
     "catch_all_tray": {"title": "Catch-all tray", "needs": (("CNC machine",),)},
     "gift_box": {"title": "Gift box", "needs": (("Cricut",),)},
+    "tool_tote": {"title": "Tool tote", "needs": (ANY_SAW, ("Drill",))},
+    "birdhouse": {"title": "Birdhouse", "needs": (SAW, ("Drill",))},
+    "pencil_cup": {"title": "Pencil cup", "needs": (("Laser cutter",),)},
+    "slatted_crate": {"title": "Slatted crate", "needs": (SAW, ("Drill",))},
+    "jar_labels": {"title": "Jar labels", "needs": (("Cricut",),)},
+    "coasters": {"title": "Coasters", "needs": (("Laser cutter",),)},
 }
 TITLES = {**STARTERS, **{name: row["title"] for name, row in MAKERS.items()}}
 

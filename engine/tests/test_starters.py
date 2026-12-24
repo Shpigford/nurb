@@ -38,6 +38,12 @@ OTHERS = {
     "planter": [{"thickness": 18.0}, {"thickness": 15.0}, {"length": 914.4, "depth": 304.8, "height": 304.8}, {"length": 457.2, "depth": 228.6, "height": 203.2}],
     "catch_all_tray": [{"length": 355.6, "width": 228.6}, {"length": 203.2, "width": 127.0}, {"wood_thickness": 25.4, "pocket_depth": 19.05}],
     "gift_box": [{"width": 88.9, "depth": 88.9, "height": 38.1}, {"width": 63.5, "depth": 63.5, "height": 63.5}, {"width": 101.6, "depth": 63.5, "height": 38.1}],
+    "tool_tote": [{"plywood": 18.0}, {"plywood": 15.0}, {"length": 609.6, "width": 254.0, "height": 330.2}, {"length": 355.6, "width": 203.2, "height": 254.0}],
+    "birdhouse": [{"plywood": 18.0}, {"plywood": 15.0}, {"floor_size": 127.0, "entrance": 38.1}, {"floor_size": 88.9}],
+    "pencil_cup": [{"thickness": 3.2}, {"thickness": 5.0}, {"width": 76.2, "depth": 76.2, "height": 88.9}, {"width": 127.0, "depth": 88.9, "height": 114.3}],
+    "slatted_crate": [{"end_thickness": 18.0, "slat_thickness": 12.0}, {"inside_width": 254.0, "inside_length": 304.8, "inside_height": 203.2}, {"inside_width": 381.0, "inside_length": 508.0, "inside_height": 304.8}],
+    "jar_labels": [{"width": 63.5, "height": 31.75}, {"width": 101.6, "height": 50.8}, {"word_1": "BROWN SUGAR"}],
+    "coasters": [{"thickness": 3.2}, {"coaster_size": 101.6}, {"coaster_size": 88.9}],
 }
 
 
