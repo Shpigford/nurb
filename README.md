@@ -104,7 +104,7 @@ A clean result means no problem was found. `min_wall` checks sample points, so i
 
 **Your parts stay on your computer,** and there's no nurb account. The AI you talk to runs in the cloud, so designing a part needs an internet connection.
 
-**Where a part's code runs.** Your AI writes each part as a small program. Building the part runs that program on your computer. On a Mac, nurb blocks it from using the internet, changing your files and starting other programs, but it can still read the files you can read, and what it reads can reach your AI. On Windows and Linux nothing is blocked yet, so it can do anything you can. On every computer, only open parts from people you trust. On Windows and Linux, a part someone shares with you asks before it builds the first time.
+**Where a part's code runs.** Your AI writes each part as a small program. Building the part runs that program on your computer. On a Mac, a design can open only the files in its own project, along with nurb itself and your computer's shared fonts and libraries; it cannot reach the rest of your files, the internet or other programs, and it writes only inside the project. On Windows and Linux nothing is blocked yet, so a design there can do anything you can, and what it reads can reach your AI. On every computer, only open parts from people you trust. On Windows and Linux, a part someone shares with you asks before it builds the first time.
 
 ## Use your own terminal
 
