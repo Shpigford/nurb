@@ -173,6 +173,12 @@ def test_iron_on_is_shown_mirrored_and_its_file_reads_right(build):
         assert on_page.bounds[::2] == pytest.approx(shape.bounds[::2], abs=0.02)
 
 
+@pytest.mark.parametrize("tool, cricut", [("Cricut", True), ("Cricut Maker 3", True), ("Silhouette Cameo 5", False), ("Vinyl cutter", False), (None, False)])
+def test_who_mirrors_it_goes_by_the_machine(tool, cricut, build):
+    have = {"tools": [{"name": tool}] if tool else [], "materials": []}
+    assert {s["cricut"] for s in cutter.shown(plan(build("shirt"), have))["sheets"]} == {cricut}
+
+
 def test_a_label_reads_right_on_the_side_it_is_on(build):
     """On the back of a box the front of a label is the side away from the box, however it was drawn."""
     found = build("canister")

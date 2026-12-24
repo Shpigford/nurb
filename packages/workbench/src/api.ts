@@ -767,6 +767,8 @@ export interface CutterPlan extends CutterSizes {
   pieces: { letter: string; name: string; count: number; size: string; material: string }[]
   sheets: {
     number: number
+    /** Whether the person's machine is a Cricut, whose program turns iron-on over by the material picked in it. */
+    cricut: boolean
     material: string
     color: string
     /** Iron-on: the machine's program turns it over, so it is drawn here the way it lies on the mat. The file is not. */

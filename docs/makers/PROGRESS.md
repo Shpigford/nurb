@@ -262,7 +262,7 @@ Paper, the nurb product design file, page 89: "Phase 5 · Make, the laser". Refe
 Paper, the nurb product design file, page 89: "Phase 6 · Make, the cutting machine". It follows the laser's screen, with the mat's one inch grid as the sheet.
 
 #### Decisions Made
-- **The file is never mirrored.** The order was to mirror iron-on. Cricut's page of 31 March 2026 says Design Space turns Mirror on by itself for iron-on, so a mirrored file would come out backward. Make shows the mat mirrored and says Mirror is on.
+- **The file is never mirrored.** The order was to mirror iron-on. Cricut's page of 31 March 2026 says Design Space turns Mirror on by itself for iron-on, so a mirrored file would come out backward. Make shows the mat mirrored, says the file isn't, and asks the person to check Mirror. For another maker's cutter it says to turn Mirror on.
 - **72 to the inch, with the size in inches beside it.** Cricut doesn't publish how it reads a size. Make gives the size to check.
 - **One filled path for each piece.** Design Space moves separate shapes together to save material, so letters in paths of their own would lose their places.
 - **A color for each material**, never the same for two, since Design Space sorts mats by color.

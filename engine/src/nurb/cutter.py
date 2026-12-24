@@ -9,7 +9,8 @@ A drag blade follows its line and takes nothing away, so nothing here is moved b
 laser file, a piece is one filled shape and not lines: Design Space keeps the shapes of one path together, so
 the letters of a label stay where they are, and it gives each color a mat of its own. Iron-on is cut mirrored, and
 the file is not: Design Space turns its Mirror on for iron-on by itself, and a file already turned over would
-come out backward. So the page shows the mat mirrored and says Mirror is on. Where each rule comes from is in
+come out backward. That goes by the material the person picks there, so
+the page shows the mat mirrored and asks them to check Mirror. Another maker's program may never do it. Where each rule comes from is in
 docs/makers/CUTTERS.md.
 """
 
@@ -96,9 +97,9 @@ def machine_of(have):
     if row.get("takes"):
         text, mm = owned.sizes(row["takes"])
         mm = mm if len(mm) == 2 else [mm[0], mm[0]]
-        return {"name": row["name"], "mat": tuple(mm), "said": text, "guess": False, "model": model}
+        return {"name": row["name"], "mat": tuple(mm), "said": text, "guess": False, "model": model, "cricut": bool(model or re.search("cricut", row["name"], re.I))}
     mat = model["mat"] if model else known()["mat"]
-    return {"name": row["name"], "mat": tuple(v * sheets.INCH for v in mat), "said": None, "guess": True, "model": model}
+    return {"name": row["name"], "mat": tuple(v * sheets.INCH for v in mat), "said": None, "guess": True, "model": model, "cricut": bool(model or re.search("cricut", row["name"], re.I))}
 
 
 def writing(have, said):
@@ -116,7 +117,7 @@ def stocks_of(rows, have):
     from . import owned
 
     unit = sheets.unit_of(have, [row["material"] for row in rows])
-    machine = machine_of(have) or {"name": None, "mat": tuple(v * sheets.INCH for v in known()["mat"]), "said": None, "guess": True, "model": None}
+    machine = machine_of(have) or {"name": None, "mat": tuple(v * sheets.INCH for v in known()["mat"]), "said": None, "guess": True, "model": None, "cricut": False}
     # Mats are sold in inches everywhere.
     machine["said"] = machine["said"] or " × ".join(f"{v / sheets.INCH:g}" for v in machine["mat"]) + " in"
     margin = _margin(machine)
@@ -617,7 +618,7 @@ def shown(plan_):
             })
         wide, high = drawing(sheet)
         out["sheets"].append({
-            "number": sheet["number"], "material": sheet["material"], "color": sheet["color"], "mirrored": sheet["mirrored"], "pieces": pieces, "notes": notes_of(plan_, sheet), "places": places(plan_, sheet),
+            "number": sheet["number"], "cricut": machine["cricut"], "material": sheet["material"], "color": sheet["color"], "mirrored": sheet["mirrored"], "pieces": pieces, "notes": notes_of(plan_, sheet), "places": places(plan_, sheet),
             # The mat, the material in its corner, and where the pieces' own corner is on it, all in mm.
             "mat": [round(v, 2) for v in machine["mat"]], "lies": [round(v, 2) for v in sheet["stock"]["lies"]], "at": round(margin, 2),
             "folds": any(p["folds"] for p in pieces),

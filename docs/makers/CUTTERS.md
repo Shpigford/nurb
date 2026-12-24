@@ -112,6 +112,8 @@ Why: liner side goes down, so "you need to mirror your design in Design Space be
 
 Design Space does it by itself: "Auto Mirror will automatically turn on for materials that require mirroring, such as Iron-On or Infusible Ink." and turns off for cardstock or vinyl. https://help.cricut.com/hc/en-us/articles/27772323493655-How-Auto-Mirror-Works-in-Design-Space, page date March 31, 2026 [A 2026-12-11].
 
+When Auto Mirror applies, from the same page read in full [A 2026-12-11]: it goes by the material picked ("based on the material you select"), so vinyl or cardstock picked for iron-on leaves it off. The page shows it for Windows and Mac and for the phone app. The person can turn it off, and with Save Material Settings on that is kept for that one mat. On Explore Air 2 and older, the dial on the machine picks the material, and Mirror can go on and off as it turns. On a Joy Xtra with the Card Mat the message comes after the one about the star wheels. It is not used for Print Then Cut. No other machine is named. An older page (edited November 6, 2023, the link above) still tells people to turn Mirror on by hand for each mat, and says Design Space reminds them.
+
 Double mirror: [I] a file nurb already mirrored would be flipped back by Auto Mirror and press on backward. Never mirror an iron-on file. Mirror is per mat.
 
 Not mirrored: Printable Iron-On, "Do not mirror your design." https://help.cricut.com/hc/en-us/articles/8417504638871-Printable-Iron-On-Instructions, Edited April 14, 2026 [A 2026-10-09], and the kits, https://help.cricut.com/hc/en-us/articles/39808408050711-Printable-Iron-On-Kits, page date August 10, 2026 [A 2026-12-20]. Auto Mirror is not applied to Print Then Cut. Sublimation Printable Iron-On is also not mirrored [S].
@@ -210,7 +212,7 @@ Judgement [I]: do not ship the mm viewBox. Write the coordinates themselves at 7
 
 - The numbers in a file are 72 to the inch, and its page says its size in inches. The page in Make gives the size the machine's program should show, because Cricut doesn't say how it works one out.
 - One filled path for each piece, holes the other way round from their outline, no transform, text, group or metadata. One color for each material, and never the same color for two.
-- The file is never mirrored. Make shows iron-on the way it lies on the mat and says Mirror is on.
+- The file is never mirrored. Make shows iron-on the way it lies on the mat, says the file isn't mirrored, and asks the person to check Mirror on a Cricut, or to turn it on for another machine.
 - Fold lines are blue open lines. Make says to set them to Score and to attach everything.
 - What a blade reaches is the mat less 1/4 in on every side, or 1/8 in on the small mats of a Joy.
 - A sheet over 0.8 mm of chipboard or 0.7 mm of wood needs the Knife Blade: a Maker, nothing under 3/4 in, and 10.5 in wide at most.
