@@ -3,7 +3,7 @@ covers: flex or sag of a clamped rectangular arm under a known weight, bending l
 
 ## Will it bend?
 
-Never give a safe load, promise strength or use the print checks as a strength test. Decline critical or unknown uses. There are no physically validated profiles yet. Say that up front. Do not guess a displacement, failure point or fix. Do not change geometry or print settings to make a case qualify.
+Never give a safe load, promise strength or use the print checks as a strength test. Decline critical or unknown uses. nurb has no movement figures for the strip yet, so say how to try it: clamp the printed strip, hang the weight from its tip and measure how far it moves after 10 seconds. Do not guess a displacement, failure point or fix. Do not change geometry or print settings to make a case qualify.
 
 For an ordinary strip ask only what is missing. “How much does it weigh?” “Where does it sit?” Confirm that the weight stays still, centered on the free end, acting down through the thickness, and that a rigid clamp grips the first 20 mm across the full width. For a matching use, return the finished shape with the question attached. Leave unknown fields out. Read the answer from the new build’s `stats.bending`. Show the limitation in chat, including for a paired phone. The part panel has the same answer under Bending.
 

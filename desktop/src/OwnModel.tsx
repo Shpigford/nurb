@@ -65,7 +65,7 @@ function ModelRow({
 
 function tagFor(found: { tested: boolean; blocked?: string | null }) {
   if (found.blocked) return <span className="text-fail">{found.blocked}</span>;
-  return found.tested ? <span className="text-pass">Tested with nurb</span> : <span className="text-muted">Not tested</span>;
+  return found.tested ? <span className="text-pass">Tested with nurb</span> : null;
 }
 
 function Group({ label, children }: { label: string; children: ReactNode }) {
@@ -301,7 +301,7 @@ export default function OwnModel({ onClose }: { onClose: (saved: boolean) => voi
                   autoComplete="off"
                 />
                 {other.trim() && !isTested(other) ? (
-                  <span className="text-caption text-muted">Not tested with nurb. Small models often stop before the part is done.</span>
+                  <span className="text-caption text-muted">Small models often stop before the part is done.</span>
                 ) : null}
               </Group>
             </>

@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react"
 import { useIsDark } from "@nurb/ui"
-import { knownOf, type StarterPick } from "./starterPicks"
+import { knownOf, reachOf, type StarterPick } from "./starterPicks"
 import { useOwned } from "./useOwned"
 import { pictureOf, useStarters } from "./useStarters"
 
@@ -18,7 +18,7 @@ export function columnsFor(count: number, width: number): number {
 export default function Starters({ onPick }: { onPick: (pick: StarterPick) => Promise<void> }) {
   const dark = useIsDark()
   const [owned] = useOwned()
-  const picks = useStarters(knownOf(owned ?? null))
+  const picks = useStarters(knownOf(owned ?? null), owned ? reachOf(owned) : {})
   const [opening, setOpening] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const box = useRef<HTMLElement>(null)

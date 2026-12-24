@@ -1,4 +1,4 @@
-import { useRef, useState, type ComponentProps } from "react";
+import { useLayoutEffect, useRef, useState, type ComponentProps } from "react";
 import { Button, type HardwareItem } from "@nurb/ui";
 import { removeHardware, saveHardware, type HardwareQuestion } from "@nurb/workbench/api";
 import HardwareDrawer from "./HardwareDrawer";
@@ -75,10 +75,14 @@ export default function HardwareSetting({ items, take, ...scan }: Props) {
     setQuestion({ ...item, resolved });
     setAdding(true);
     requestAnimationFrame(() => {
-      form.current?.scrollIntoView({ block: "nearest" });
       form.current?.querySelector<HTMLElement>("input, select")?.focus();
     });
   }
+
+  // Its buttons are at the bottom, and each kind of hardware makes it another height.
+  useLayoutEffect(() => {
+    if (adding) form.current?.scrollIntoView({ block: "nearest" });
+  }, [adding, kind, question]);
 
   const act = async (run: () => Promise<{ hardware: HardwareItem[] }>, done?: () => void) => {
     setBusy(true);

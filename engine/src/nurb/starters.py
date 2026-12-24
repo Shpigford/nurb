@@ -31,7 +31,8 @@ ANY_SAW = (*SAW, "Jigsaw", "Hand saw")
 # every tool it takes, each as the ones that do the job, by their names in `owned.COMMON` or
 # "3D printer". `nice` makes it better and can be missing: `without` is what the design is then
 # opened with. `parts` are the prints it places, in `starter_parts/parts/` where its use() finds
-# them, left out along with the printer.
+# them, left out along with the printer. `area` is the smallest machine its pieces fit on as it opens, both
+# ways in mm, with the rim that machine leaves. `test_starters.py` holds it against every model nurb knows.
 MAKERS = {
     "step_stool": {
         "title": "Step stool",
@@ -40,16 +41,16 @@ MAKERS = {
         "without": {PRINTER: {"printed_feet": False}},
         "parts": {"step_stool_foot": "Step stool foot"},
     },
-    "bolt_box": {"title": "Bolt box", "needs": (("Laser cutter",),)},
+    "bolt_box": {"title": "Bolt box", "needs": (("Laser cutter",),), "area": {"Laser cutter": (159, 108)}},
     "planter": {"title": "Planter", "needs": (SAW, ("Drill",))},
-    "catch_all_tray": {"title": "Catch-all tray", "needs": (("CNC machine",),)},
-    "gift_box": {"title": "Gift box", "needs": (("Cricut",),)},
+    "catch_all_tray": {"title": "Catch-all tray", "needs": (("CNC machine",),), "area": {"CNC machine": (317, 215)}},
+    "gift_box": {"title": "Gift box", "needs": (("Cricut",),), "area": {"Cricut": (281, 185)}},
     "tool_tote": {"title": "Tool tote", "needs": (ANY_SAW, ("Drill",))},
     "birdhouse": {"title": "Birdhouse", "needs": (SAW, ("Drill",))},
-    "pencil_cup": {"title": "Pencil cup", "needs": (("Laser cutter",),)},
+    "pencil_cup": {"title": "Pencil cup", "needs": (("Laser cutter",),), "area": {"Laser cutter": (108, 89)}},
     "slatted_crate": {"title": "Slatted crate", "needs": (SAW, ("Drill",))},
-    "jar_labels": {"title": "Jar labels", "needs": (("Cricut",),)},
-    "coasters": {"title": "Coasters", "needs": (("Laser cutter",),)},
+    "jar_labels": {"title": "Jar labels", "needs": (("Cricut",),), "area": {"Cricut": (164, 88)}},
+    "coasters": {"title": "Coasters", "needs": (("Laser cutter",),), "area": {"Laser cutter": (110, 110)}},
 }
 TITLES = {**STARTERS, **{name: row["title"] for name, row in MAKERS.items()}}
 
@@ -93,7 +94,7 @@ def listed(everything=False):
         return [{"name": name, "title": title} for name, title in STARTERS.items()]
     printed = {"needs": ((PRINTER,),)}
     rows = {name: MAKERS.get(name, printed) for name in TITLES}
-    return [{"name": name, "title": TITLES[name], "needs": row["needs"], "nice": row.get("nice", ())} for name, row in rows.items()]
+    return [{"name": name, "title": TITLES[name], "needs": row["needs"], "nice": row.get("nice", ()), "area": row.get("area", {})} for name, row in rows.items()]
 
 
 def render_pictures(only=()):

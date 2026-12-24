@@ -14,7 +14,7 @@ export default function Bending({ report, onAsk }: { report?: BendingReport; onA
   if (!report) return null
   const { message, setup, question, deflection_mm } = report
   const range = deflection_mm?.map((value) => value.toFixed(2)).join("–")
-  const summary = range ? `${range} mm` : question ? "Needs input" : setup ? "Not tested" : "Unsupported"
+  const summary = range ? `${range} mm` : question ? "Needs input" : setup ? `${setup.grams} g at the tip` : "Unsupported"
   return (
     <RailDisclosure label="Bending" summary={summary} open={open} onToggle={() => setOpen((v) => !v)}>
       <div className="flex flex-col items-start gap-1.5 px-4 py-2 text-[13px] leading-[18px] text-pretty text-ink">

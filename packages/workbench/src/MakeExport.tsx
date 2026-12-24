@@ -8,7 +8,7 @@ import { PAPER, Warning, curly, focus, usePaper, type Paper } from "./MakeParts"
 import { builtNow, designsOf, useMade, type Plan, type Way } from "./made"
 import { printsSaid } from "./MakeProject"
 import { FileSettings, Suggest, useFocusBack, usePrintSetup, type Editing, type ExportProps } from "./ProjectExport"
-import { browserDestination, filesFor, fileStem, runWork, safeName, signature, type Work } from "./projectFiles"
+import { browserDestination, filesFor, fileStem, noSlicer, runWork, safeName, signature, type Work } from "./projectFiles"
 import ToolPicture from "./ToolPicture"
 
 type Kind = Way | "print" | "steps" | "solid"
@@ -82,12 +82,6 @@ export default function MakeExport(props: ExportProps) {
         : <p className={clsx("p-5", error ? "text-fail" : soft)} role={error ? "alert" : "status"}>{error || "Loading…"}</p>}
     </dialog>
   )
-}
-
-/** The engine says this one for an agent too. A person has to hear what to pick instead. */
-function noSlicer(failure: unknown): never {
-  if (failure instanceof Error && /no slicer found/i.test(failure.message)) throw new Error("No slicer on this computer can add the print settings. Pick STL, or “Geometry only” in Print settings.")
-  throw failure
 }
 
 /** One kind of file, with what would be saved and what can't be. */
@@ -195,7 +189,7 @@ function Files({ step, go, ...props }: Editing & { step: Step; go: (step: Step) 
   const prints: Row[] = printed.length ? [{
     kind: "print", name: "Print files", folder: "Print", picture: <ToolPicture tool="3d-printer" size={40} />,
     about: `${printsSaid(printed, parts) ?? "The parts"}${setups > 1 ? `, for ${setups} printers` : machine ? `, for ${machine.name} in ${x.settings.material.toUpperCase()}` : ""}`,
-    works: x.jobs.map((job): Work => ({ name: job.name, folder: job.printer ? `Print/${job.printer}` : "Print", history: job.history, make: async (signal) => ({ blob: await exportProjectFile(id, job.file, signal).catch(noSlicer), filename: job.name }) })),
+    works: x.jobs.map((job): Work => ({ name: job.name, folder: job.printer ? `Print/${job.printer}` : "Print", history: job.history, make: async (signal) => ({ blob: await exportProjectFile(id, job.file, signal).catch(noSlicer("in Print settings")), filename: job.name }) })),
     why: [],
     held: x.pending ? "Working out your print settings…"
       : x.is3mf && x.text.trim() ? "Your request in Print settings isn’t applied yet. Apply it or clear it."

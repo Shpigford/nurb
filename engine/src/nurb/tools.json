@@ -1303,7 +1303,7 @@
     "max_flex_mm": {
      "type": "number",
      "exclusiveMinimum": 0,
-     "description": "The most the part may bend, in mm, if the person gave one. Without a tested estimate nothing changes."
+     "description": "The most the part may bend, in mm, if the person gave one. Without an estimate to compare with, nothing changes."
     },
     "apply": {
      "type": "boolean",

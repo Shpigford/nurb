@@ -303,7 +303,7 @@ nurb never says a design is safe, strong enough or rated. The guide already says
 | nurb | When |
 |---|---|
 | **Refuses**, with why in one sentence and a tested one to buy instead | A laser file for PVC, vinyl or a plastic it can't name. Speeds and toolpaths for a CNC. Anything that hangs or lifts a person or lifts a load over people: swings, lofts, climbing gear, ladders, and platforms to stand on above 20 in (500 mm). Jack stands, brake parts and other things that hold or stop a vehicle. Lifting gear. Firearms and their parts. Cribs and other sleeping places for babies. |
-| **Allows, with one plain warning** | Furniture on the ground that people sit or stand on, like a bench or a low step stool. nurb says it hasn't been load tested, names what carries the weight, and says how to try it carefully first. The warning is on the last step in Assemble and in the agent's last message. It never says it's safe or how much it holds. |
+| **Allows, with one plain warning** | Furniture on the ground that people sit or stand on, like a bench or a low step stool. nurb names what carries the weight, and says how to try it carefully first. The warning is on the last step in Assemble and in the agent's last message. It never says it's safe or how much it holds. |
 | **Warns, once, where it matters** | A strip or short piece that is awkward to hold at the saw, on that cut. Something that can tip, with the load that tips it. A plywood thickness nobody measured, before the first cut. A size it guessed. |
 | **Stays silent** | General advice on goggles, dust and blade guards. Printed on every page, it teaches people to skip the warnings that matter. |
 

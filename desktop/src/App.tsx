@@ -57,7 +57,7 @@ import Setup from "./Setup";
 import HeaderTabs, { type TabView } from "./HeaderTabs";
 import WindowControls from "./WindowControls";
 import { addTab, closeTab, keepProjects, openTab, readTabs, renameInTabs, settleActive, stepTab, writeTabs, type Tab, type Tabs } from "./tabs";
-import Settings, { type AboutInfo, type SettingsLink } from "./Settings";
+import Settings, { lastSection, type AboutInfo, type SettingsLink } from "./Settings";
 import { broughtOver, importV1Folders, notBroughtOver } from "./v1Import";
 import { readEngine } from "./phones";
 
@@ -1216,7 +1216,7 @@ function App() {
           },
           "next-tab": () => stepTabs(1),
           "previous-tab": () => stepTabs(-1),
-          settings: () => setSettingsSection((section) => section ?? "agents"),
+          settings: () => setSettingsSection((section) => section ?? lastSection()),
         };
 
   const chatAgents = agentStatuses
@@ -1352,7 +1352,7 @@ function App() {
                   icon="gear"
                   label={syncStatus?.problems.length ? "Settings, sync needs attention" : "Settings"}
                   title={syncStatus?.problems.length ? `Sync needs attention (${shortcut(",")})` : `Settings (${shortcut(",")})`}
-                  onClick={() => setSettingsSection(syncStatus?.problems.length ? "general" : "agents")}
+                  onClick={() => setSettingsSection(syncStatus?.problems.length ? "general" : lastSection())}
                 />
                 {syncStatus?.problems.length ? (
                   <span className="pointer-events-none absolute top-1 right-1 size-1.5 rounded-full bg-fail" />
@@ -1450,7 +1450,7 @@ function App() {
             void loadProjects();
           }}
           syncProblem={Boolean(syncStatus?.problems.length)}
-          onSettings={() => setSettingsSection(syncStatus?.problems.length ? "general" : "agents")}
+          onSettings={() => setSettingsSection(syncStatus?.problems.length ? "general" : lastSection())}
           onPrinters={() => setSettingsSection("tools")}
           onOpenProject={(id, name) => setProjectPanel({ id, name })}
           tabs={headerTabs}

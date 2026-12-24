@@ -3,7 +3,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import clsx from "clsx";
 import { Button, duration, ease, Icon, useIsDark } from "@nurb/ui";
 import type { Owned, PrinterProfile } from "@nurb/workbench/api";
-import type { Have, StarterPick } from "@nurb/workbench/starterPicks";
+import type { Have, Reach, StarterPick } from "@nurb/workbench/starterPicks";
 import { link } from "@nurb/workbench/ToolFields";
 import { answered, type Draft } from "@nurb/workbench/toolsDraft";
 import { pictureOf, useStarters } from "@nurb/workbench/useStarters";
@@ -12,11 +12,13 @@ import { MachineRows, tilesOf, ToolTiles } from "./ToolWall";
 const OUT = ease.out as [number, number, number, number];
 
 /** The library before its first part: what somebody makes things with, while nurb doesn't know, and finished parts to start from. */
-export default function EmptyLibrary({ question, have, onPick, onDescribe }: {
+export default function EmptyLibrary({ question, have, reach, onPick, onDescribe }: {
   /** Absent once nurb knows a tool. */
   question?: QuestionProps;
   /** Null while nobody knows, for something of everything. */
   have: Have | null;
+  /** How far their machines reach, so nothing is offered that doesn't fit. */
+  reach: Reach;
   onPick: (pick: StarterPick) => Promise<void>;
   /** Puts the cursor in the chat. */
   onDescribe: () => void;
@@ -34,7 +36,7 @@ export default function EmptyLibrary({ question, have, onPick, onDescribe }: {
     return () => watch.disconnect();
   }, []);
   const width = Math.min(768, room);
-  const picks = useStarters(have, true);
+  const picks = useStarters(have, reach, true);
   return (
     <div ref={box} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto pb-4">
       <div style={{ width, marginLeft: (room - width) / 2 }} className="flex flex-col">

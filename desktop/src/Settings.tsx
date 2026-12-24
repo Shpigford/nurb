@@ -80,6 +80,18 @@ const SECTIONS: { id: SettingsSection; label: string }[][] = [
   ],
 ];
 
+const LAST = "nurb.settings.page";
+
+/** The page they were on last, or the first one. */
+export function lastSection(): SettingsSection {
+  try {
+    const last = localStorage.getItem(LAST);
+    return SECTIONS.flat().find((entry) => entry.id === last)?.id ?? "tools";
+  } catch {
+    return "tools";
+  }
+}
+
 const UNITS = [{ value: "as", label: "As I write them" }, { value: "in", label: "Inches" }, { value: "mm", label: "Millimeters" }];
 
 export type AboutInfo = {
@@ -108,7 +120,7 @@ type Props = {
   // False while this computer uses another one's engine, whose sync folder is its own.
   ownEngine: boolean;
   // What opens first, so the printer row in the rail lands on Tools.
-  initialSection?: SettingsLink;
+  initialSection: SettingsLink;
   onSignIn: (id: string) => Promise<boolean>;
   onGeminiKey: (key: string | null) => Promise<void>;
   onSignOut: (id: string) => Promise<void>;
@@ -127,7 +139,7 @@ export default function Settings({
   syncStatus,
   onSyncStatus,
   ownEngine,
-  initialSection = "agents",
+  initialSection,
   onSignIn,
   onSignOut,
   onGeminiKey,
@@ -136,6 +148,9 @@ export default function Settings({
   onClose,
 }: Props) {
   const [section, setSection] = useState<SettingsSection>(initialSection === "hardware" ? "materials" : initialSection);
+  useEffect(() => {
+    try { localStorage.setItem(LAST, section); } catch { /* Opens on the first page. */ }
+  }, [section]);
   const [soundPrefs, setSoundPrefs] = useState(readSoundPrefs);
   const [theme, setTheme] = useState(readThemeChoice);
   const textSize = useTextSize();

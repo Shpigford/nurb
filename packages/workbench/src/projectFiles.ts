@@ -93,8 +93,14 @@ export async function runExport(id: string, jobs: Job[], destination: Destinatio
   progress: (text: string) => void, remember: (history: Record<string, string>) => void, desktop: boolean) {
   return runWork(jobs.map(job => ({
     name: job.name, folder: job.printer, history: job.history,
-    make: async (signal: AbortSignal) => ({ blob: await exportProjectFile(id, job.file, signal), filename: job.name }),
+    make: async (signal: AbortSignal) => ({ blob: await exportProjectFile(id, job.file, signal).catch(noSlicer("under Printer")), filename: job.name }),
   })), destination, signal, progress, remember, desktop)
+}
+
+/** The engine says this one for an agent too. A person has to hear what to pick instead, and `where` that is. */
+export const noSlicer = (where: string) => (failure: unknown): never => {
+  if (failure instanceof Error && /no slicer found/i.test(failure.message)) throw new Error(`No slicer on this computer can add the print settings. Pick STL, or “Geometry only” ${where}.`)
+  throw failure
 }
 
 /** One file to save. The name is what it's called while it is worked on, and the file brings its own. */

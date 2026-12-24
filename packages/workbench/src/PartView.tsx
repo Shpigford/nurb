@@ -595,8 +595,8 @@ export default function PartView({
   useEffect(() => setHighlight(null), [shownBuild?.id])
   // What polish() kept, from the same run as the findings, so it goes when that run does.
   const polished = shownBuild?.stats?.polish as { asked: number; kept: number; sharp: SharpEdge[] } | undefined
-  // Another revision on the stage may be a print, and those are in mm.
-  const unit = shownBuild?.stats?.making?.printed === 0 ? part?.unit : undefined
+  // Another revision on the stage may be only a print, and those are in mm.
+  const unit = shownBuild?.stats?.making ? part?.unit : undefined
   const failedBuild = !viewing && build?.status === "error"
   const checkingSizes = !!part?.checking_sizes
   // Described and not written yet: the person's words are all there is.
