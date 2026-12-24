@@ -342,7 +342,7 @@ Paper, the nurb product design file, page 89: "Phase 6 · Make, the CNC router".
 ---
 
 ### After the phases: Tools in the library
-**Status:** Built (#885), waiting for the pick between three designs. Every surface follows the drawings on the Paper page "Tools, designed".
+**Status:** Completed (#885). Every surface follows the drawings on the Paper page "Tools, designed".
 
 - [x] One Tools section in the library's sidebar (`desktop/src/Tools.tsx`), where a 3D printer is a tool like the others: a row for each printer with what it is doing, then a row for each tool with its drawing.
 - [x] The setup, "What do you make things with?" (`ToolsSetup.tsx`): ten tools to tick, a row for the model of each machine, and a box for anything else.
