@@ -391,6 +391,44 @@ def says_so(source):
     return not own and any(isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "made" for n in tree)
 
 
+def would_make(source, helpers=()):
+    """Does this source mark a piece with made(), itself or through a function it calls from one of its shared files?
+    For a design that never built, so nothing but its text can say."""
+    if says_so(source):
+        return True
+    try:
+        called, *others = [_calls(ast.parse(text)) for text in (source, *helpers) if text is not None]
+    except SyntaxError:  # what stopped the build stops the reading too
+        return re.search(r"\bmade\(", source) is not None
+    if "nurb.made" in called[None]:
+        return True
+    known = {name: calls for other in others for name, calls in other.items() if name}
+    waiting, seen = set(called[None]), set()
+    while waiting:
+        name = waiting.pop()
+        if name in seen or name not in known:
+            continue
+        seen.add(name)
+        if known[name] & {"made", "nurb.made"}:
+            return True
+        waiting |= known[name]
+    return False
+
+
+def _calls(tree):
+    """{function: the names it calls}, and under None every name called anywhere."""
+    def names(node):
+        out = set()
+        for call in (n.func for n in ast.walk(node) if isinstance(n, ast.Call)):
+            if isinstance(call, ast.Name):
+                out.add(call.id)
+            elif isinstance(call, ast.Attribute):
+                out |= {call.attr, "nurb.made"} if ast.unparse(call) == "nurb.made" else {call.attr}
+        return out
+
+    return {None: names(tree), **{node.name: names(node) for node in tree.body if isinstance(node, ast.FunctionDef)}}
+
+
 def nothing_printed(stats):
     """Is none of what this build made a print? `stats` is the build's own."""
     ways = (stats or {}).get("making")

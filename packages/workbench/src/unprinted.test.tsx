@@ -81,6 +81,31 @@ it("speaks of making and not of printing on the part's own page", () => {
   expect(screen.getByText("762 × 203.2 × 330.2 mm")).toBeVisible()
 })
 
+it("goes by the open part in a project that also has prints", () => {
+  // Folded, the settings say only that there is a problem.
+  vi.stubGlobal("localStorage", { getItem: (key: string) => (key === "nurb.part-settings-open" ? "true" : null), setItem: () => {} })
+  show([shelf, clip], "shelf")
+  expect(screen.getByText("Print plate")).toBeVisible()
+  expect(screen.getByText("Fix before you make it")).toBeInTheDocument()
+  fireEvent.click(screen.getByRole("button", { name: /History/ }))
+  expect(screen.queryByText("Compare a print")).toBeNull()
+  cleanup()
+  show([shelf, clip], "clip")
+  expect(screen.getByText("Fix before printing")).toBeInTheDocument()
+  fireEvent.click(screen.getByRole("button", { name: /History/ }))
+  expect(screen.getByText("Compare a print")).toBeVisible()
+})
+
+it("doesn't offer to print a wooden part that has not built yet", () => {
+  const failed = (makes?: boolean): Part => ({ ...clip, makes, build: { ...clip.build!, status: "error", error: "A side is too short.", glb_url: null, shown_revision: null, findings: [], stats: {} } })
+  show([failed(true)], "clip")
+  expect(screen.getByRole("button", { name: "Make this" })).toBeDisabled()
+  expect(screen.queryByText("Print this part")).toBeNull()
+  cleanup()
+  show([failed()], "clip")
+  expect(screen.getByRole("button", { name: "Print this part" })).toBeDisabled()
+})
+
 it("carries inches to a card only when the engine says so", () => {
   expect(partCard(shelf).unit).toBe("in")
   expect(partCard(clip).unit).toBeUndefined()
