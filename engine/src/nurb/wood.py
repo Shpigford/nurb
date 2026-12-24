@@ -32,17 +32,23 @@ NOT_WOOD = re.compile(r"\b(machine|cap|set|thumb) screws?\b|^\s*M\d", re.I)
 # A wood screw's gauge as its shank, in mm.
 GAUGE = {4: 2.84, 5: 3.18, 6: 3.51, 7: 3.84, 8: 4.17, 9: 4.5, 10: 4.83, 12: 5.49, 14: 6.15}
 # Tipping. In g/cm3: plywood, a sparse print, steel. Rough, and said to be.
-WEIGHS = {"sheet": 0.6, None: 0.8, "bought": 7.8, "ordered": 7.8}
+WEIGHS = {"sheet": 0.6, "laser": 0.7, None: 0.8, "bought": 7.8, "ordered": 7.8}
 LOAD = 1.5  # times its own weight, standing against the side it tips to
 TIPS = 12.0  # degrees
 TALL = 600.0  # mm; lower than this and without wheels, a bench or a box is not worth a warning
 
 
 def survey(found):
-    """{piece: what to cut} for every sheet piece in `making.leaves`, with its pilot holes known:
-    the ones a screw ends in, which are drilled as it goes together."""
+    """{piece: what to cut} for every piece in `making.leaves` cut from sheet or on a laser, with its pilot
+    holes known: the ones a screw ends in, which are drilled as it goes together."""
+    from . import laser_read
+
     out = {}
     for one in found:
+        if one["made"] is not None and one["made"].how == "laser":
+            read = laser_read.read(one["solid"])
+            out[one["piece"]] = {**read, "holes": [dict(h) for h in read["holes"]]} if "at" in read else read
+            continue
         if one["made"] is not None and one["made"].how == "sheet":
             read = panels.read(one["solid"])
             if read.get("curved"):
@@ -223,7 +229,7 @@ def shop(shape):
     held = vars(shape).get("_nurb_shop")
     if held is None:
         found = making.leaves(shape)
-        held = Shop(shape, found) if found and any(one["made"] and one["made"].how == "sheet" for one in found) else False
+        held = Shop(shape, found) if found and any(one["made"] and one["made"].how in making.CUT for one in found) else False
         shape._nurb_shop = held
     return held or None
 
@@ -263,8 +269,8 @@ def _flat(here):
     said = {}
     for piece, p in here.cut.items():
         if "problem" in p:
-            said.setdefault((here.names[piece], p["problem"]), piece)
-    return [_say("panel_flat", _fail(), f"{name} can't go on a cut list: {why}", f"There is no cut list yet. {name}: {why}") for name, why in said]
+            said.setdefault((here.names[piece], p["problem"], here.made[piece].how == "laser"), piece)
+    return [_say("panel_flat", _fail(), f"{name} can't be cut on a laser: {why}", f"There is no laser file yet. {name}: {why}") if laser else _say("panel_flat", _fail(), f"{name} can't go on a cut list: {why}", f"There is no cut list yet. {name}: {why}") for name, why, laser in said]
 
 
 def _overlaps(here):
@@ -422,7 +428,8 @@ def _holes(here):
     """Holes that aren't for a screw nurb sees, too near an edge."""
     out, said = [], set()
     for piece, p in here.flat.items():
-        for hole in p["holes"]:
+        # A laser doesn't push on the wood beside a hole, and laser.py has its own least for that.
+        for hole in p["holes"] if here.made[piece].how == "sheet" else ():
             left = _edge_gap(np.array(hole["at"]), p["outline"]) - hole["d"] / 2
             spot = _to(p["at"], np.array([*hole["at"], p["thick"] / 2]))
             if left < AROUND and here.names[piece] not in said and not any(_on(s, spot) for s in here.screws):
@@ -538,7 +545,7 @@ def _loose(here, touching):
         if piece not in here.flat or piece in held or not others:
             continue
         box = here.boxes[piece]
-        if any(m and m.how != "sheet" and q not in here.held and _boxes_near(here.boxes[q], box, 1.0) and here.solids[q].distance_to(here.solids[piece]) < 1.0 for q, m in here.made.items()):
+        if any(m and m.how not in making.CUT and q not in here.held and _boxes_near(here.boxes[q], box, 1.0) and here.solids[q].distance_to(here.solids[piece]) < 1.0 for q, m in here.made.items()):
             continue
         names.append(here.say(piece))
     if not names:
@@ -623,6 +630,6 @@ def for_serve(shape):
     if here is None or not hasattr(here, "meets"):
         return None
     return {
-        "meets": here.meets,
+        "meets": [row for row in here.meets if all(here.made[row[side]].how == "sheet" for side in "ab")],
         "screws": [{"name": s["name"], "piece": s["piece"], "r": round(s["r"], 3), "through": [p for p, *_ in rows]} for s, rows in here.joins],
     }

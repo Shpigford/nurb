@@ -282,7 +282,10 @@ def _build_in_process(
             told = making.told(ways, cut)
             stats["making"] = making.summary(ways, told)
             if cut:
-                stats["_cut"] = making.to_cut(ways, cut, told)
+                if sawn := making.to_cut(ways, cut, told):
+                    stats["_cut"] = sawn
+                if beamed := making.to_cut(ways, cut, told, "laser"):
+                    stats["_laser"] = beamed
             if order := ordered.survey(ways):
                 stats["_order"] = ordered.rows(ways, order, told)
             stats["assembles"] = stats["assembles"] or len(ways) > 1

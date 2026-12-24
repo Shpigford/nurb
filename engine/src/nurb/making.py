@@ -10,9 +10,11 @@ import contextvars
 import copy
 from dataclasses import dataclass
 
-WAYS = ("sheet", "bought", "ordered")
+WAYS = ("sheet", "laser", "bought", "ordered")
+# The ones cut flat from sheet at home, which share one run of letters.
+CUT = ("sheet", "laser")
 # What a person does about each, in the order they do it. None is a print.
-ORDER = ("sheet", None, "ordered", "bought")
+ORDER = ("sheet", "laser", None, "ordered", "bought")
 # The color of a piece nobody gave one, when it is not a print: wood, then metal.
 WOOD = "#dcb582"
 METAL = "#8e9299"
@@ -40,11 +42,12 @@ LETTERS = "ABCDEFGHJKMNPRSTUVWXYZ"
 def made(solid, how, name, material=None, grain=None):
     """Say that a piece is not printed, and how the person gets it. Returns the piece.
 
-    how: "sheet" for a flat piece cut from sheet, like plywood. "bought" for a finished thing
-        from a shop, like a screw or a caster. "ordered" for one a cutting service makes.
+    how: "sheet" for a flat piece cut from sheet with a saw, like plywood. "laser" for one cut on
+        the person's own laser. "bought" for a finished thing from a shop, like a screw or a caster.
+        "ordered" for one a cutting service makes.
     name: what the person calls it. For something bought, what to ask for in the shop, like
         "#8 × 2 in wood screw".
-    material: for "sheet" and "ordered", like "3/4 in plywood". The thickness is the solid's own.
+    material: for all but "bought", like "3/4 in plywood". The thickness is the solid's own.
     grain: for "sheet", which way the wood's lines run: along its "long" side, which it is when you
         don't say, along its "short" side, or "any" when nobody will see it, which wastes less.
 
@@ -55,13 +58,14 @@ def made(solid, how, name, material=None, grain=None):
     if how not in WAYS:
         if how == "printed":
             raise ValueError("leave out made() for a printed piece: a piece is printed unless made() says otherwise")
-        raise ValueError(f'made() needs how="sheet", "bought" or "ordered", not {how!r}')
+        raise ValueError(f'made() needs how="sheet", "laser", "bought" or "ordered", not {how!r}')
     if not isinstance(name, str) or not name.strip():
         raise ValueError('made() needs the name the person will read, like made(panel, "sheet", "Left end", material="3/4 in plywood")')
     if how == "bought" and material is not None:
         raise ValueError("a bought piece has no material: put what to ask for in its name")
     if how != "bought" and (not isinstance(material, str) or not material.strip()):
-        raise ValueError(f'made({name!r}) needs its material, like material="{"3/4 in plywood" if how == "sheet" else "3 mm mild steel"}"')
+        like = {"sheet": "3/4 in plywood", "laser": "1/8 in birch plywood"}.get(how, "3 mm mild steel")
+        raise ValueError(f'made({name!r}) needs its material, like material="{like}"')
     if grain is not None and (how != "sheet" or grain not in GRAINS):
         raise ValueError(f'made({name!r}): grain is "long", "short" or "any", and only for a piece cut from sheet')
     if getattr(solid, "volume", 0) <= 0:
@@ -181,8 +185,8 @@ def _sheet_rows(found, cut):
         if (read := cut.get(one["piece"])) is None:
             continue
         mark = one["made"]
-        key = mark.name, mark.material, grain(mark)
-        same = next((kind for kind in kinds if kind["key"] == key and (panels.alike(kind["read"], read) if "at" in read else kind["read"].get("problem") == read["problem"] and size(kind["solid"]) == size(one["solid"]))), None)
+        key = mark.name, mark.material, grain(mark), mark.how
+        same = next((kind for kind in kinds if kind["key"] == key and (panels.alike(kind["read"], read) and _marked(kind["read"], read) if "at" in read else kind["read"].get("problem") == read["problem"] and size(kind["solid"]) == size(one["solid"]))), None)
         if same:
             same["pieces"].append(one["piece"])
         else:
@@ -197,12 +201,20 @@ def _sheet_rows(found, cut):
         letter = LETTERS[n] if n < len(LETTERS) else LETTERS[n // len(LETTERS) - 1] + LETTERS[n % len(LETTERS)]
         name = kind["key"][0]
         for piece in kind["pieces"]:
-            out[piece] = {"called": name if names.count(name) == 1 else f"{name} {letter}", "letter": letter, "grain": kind["key"][2]}
+            out[piece] = {"called": name if names.count(name) == 1 else f"{name} {letter}", "letter": letter, **({"grain": kind["key"][2]} if kind["key"][3] == "sheet" else {})}
             if "at" in kind["read"]:
                 out[piece].update(size=kind["size"], thick=round(kind["read"]["thick"], 2))
             else:
                 out[piece].update(size(kind["solid"]))
     return out
+
+
+def _marked(a, b):
+    """Has the laser the same to engrave on both, the same way round?"""
+    from . import panels
+
+    mine, its = a.get("engraved", []), b.get("engraved", [])
+    return not (mine or its) or (panels._close(mine, its) and panels._same(panels._turned(a, False, False), panels._turned(b, False, False)))
 
 
 def _flat_size(solid):
@@ -247,7 +259,7 @@ def told(found, cut=None):
                 out[one["piece"]] = {"how": "loose", "called": _spoken(solid) or "Piece"}
             continue
         row = {"how": mark.how, "called": mark.name}
-        if mark.how == "sheet":
+        if mark.how in CUT:
             row.update(material=mark.material, **lettered[one["piece"]])
         elif mark.how == "ordered":
             row.update(material=mark.material, volume=round(solid.volume, 0), area=round(solid.area if hasattr(solid, "area") else solid.trimesh.area, 0), shape=shapes[one["piece"]], **_flat_size(solid))
@@ -263,15 +275,15 @@ def told(found, cut=None):
     return out
 
 
-def to_cut(found, cut, rows):
-    """Everything `sheets.py` lays out: a row for each letter, with what to cut and which pieces it is."""
+def to_cut(found, cut, rows, how="sheet"):
+    """Everything `sheets.py` lays out, or `laser.py`: a row for each letter, with what to cut and which pieces it is."""
     out = {}
     for one in found:
         piece = one["piece"]
-        if piece not in cut:
+        if piece not in cut or one["made"].how != how:
             continue
         row = rows[piece]
-        kind = out.setdefault(row["letter"], {"letter": row["letter"], "name": row["called"], "material": row["material"], "grain": row["grain"], "pieces": []})
+        kind = out.setdefault(row["letter"], {"letter": row["letter"], "name": row["called"], "material": row["material"], **({"grain": row["grain"]} if "grain" in row else {}), "pieces": []})
         kind["pieces"].append(piece)
         if len(kind["pieces"]) == 1:
             kind.update({k: v for k, v in cut[piece].items() if k != "at"})
@@ -286,7 +298,7 @@ def summary(found, rows):
     without its size: that is a number somebody cuts to, and only the checked plan gives those."""
     listed = {}
     for row in rows.values():
-        if row["how"] == "sheet":
+        if row["how"] in CUT:
             row = {k: v for k, v in row.items() if k not in ("size", "thick")}
         listed.setdefault((row["how"], row["called"]), {**row, "name": row["called"], "count": 0})["count"] += 1
     way = {how: n for n, how in enumerate(ORDER)}
@@ -298,7 +310,7 @@ def summary(found, rows):
 
 def color(mark):
     """What a piece that is not printed is drawn in when nobody chose."""
-    return WOOD if mark.how == "sheet" and any(wood in mark.material.lower() for wood in WOODS) else METAL
+    return WOOD if mark.how in CUT and any(wood in mark.material.lower() for wood in WOODS) else METAL
 
 
 def findings(shape):
@@ -341,7 +353,7 @@ def nothing_printed(stats):
 def no_file(name, shape):
     """Why there is no print file: none of it is printed."""
     mark = of(shape)
-    ways = {"sheet": "cut from sheet", "bought": "bought", "ordered": "ordered"}
+    ways = {"sheet": "cut from sheet", "laser": "cut on a laser", "bought": "bought", "ordered": "ordered"}
     if mark is not None:
         return f"{mark.name} is {ways[mark.how]}, not printed, so it has no print file."
     return f"Nothing in {name.replace('_', ' ')} is printed, so it has no print file."
