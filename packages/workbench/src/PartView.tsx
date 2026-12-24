@@ -921,8 +921,11 @@ export default function PartView({
   const [sheet, showSheet] = useState<Cut | null>(FIRST_CUT)
   // The sheets by their tabs, once somebody has seen how many it takes, for beside the plates.
   const [sheets, setSheets] = useState<CutTab[] | null>(null)
+  // The tool somebody came for from the project's overview, until its design is open.
+  const cutFor = useRef<{ part: string; cut: Cut } | null>(null)
   useEffect(() => {
-    showSheet(FIRST_CUT)
+    showSheet(cutFor.current?.part === part?.name && cutFor.current ? cutFor.current.cut : FIRST_CUT)
+    cutFor.current = null
     setSheets(null)
   }, [part?.id])
   // The design is off the stage, with its tools and its keys.
@@ -1774,7 +1777,8 @@ export default function PartView({
             }}
           />
         ) : (
-          <StageColumn>
+          // The panel at its edge has a shadow, which needs the room beside it.
+          <StageColumn className="overflow-visible!">
             <div className="relative z-10 flex flex-col items-center px-6 *:mt-4 empty:hidden">{working}</div>
             <FolderOverview
               key={project.id}
@@ -1796,6 +1800,14 @@ export default function PartView({
               saved={project.hardware ?? null}
               onManageHardware={onManageHardware}
               onPlate={onSelectPart && (() => showFolderView({ kind: "plate" }))}
+              onMake={onSelectPart && ((name, way) => {
+                cutFor.current = { part: name, cut: { way: way === "ordered" ? "order" : way, n: 0 } }
+                openPrint()
+                onSelectPart(name)
+              })}
+              onCopy={onCopyText}
+              printer={!!bedOf(project)}
+              plateKey={JSON.stringify([buildKey, project.printer, project.plate ?? null])}
               onSettings={onOpenProject}
             />
           </StageColumn>
@@ -1976,6 +1988,7 @@ export default function PartView({
             hardware={!hardwareHidden}
             bed={bedOf(project) ?? (glbUrl || sketch ? null : [200, 200])}
             floorGrid={!gridHidden}
+            openFloor={!!shownBuild?.stats?.making}
             viewCube
             camera={camera}
             settleKey={settleKey}
@@ -2406,19 +2419,20 @@ export default function PartView({
               </div>
             </>
           }
-          actions={
+          // Nothing to press before there is a part to make.
+          actions={viewing || canPrint ? (
             <div className="flex w-full gap-2">
               {viewing ? (
                 <Button variant="accent" size="md" className="flex-1" disabled={history.restoring} onClick={() => void history.restore()}>
                   {history.restoring ? "Restoring…" : `Restore ${rev(viewing.revision).toLowerCase()}`}
                 </Button>
               ) : (
-                <Button variant="accent" size="md" className="flex-1" disabled={!canPrint} title={making || part.makes ? partUnprinted ? "See what to cut, order and buy" : "See what to cut, print and buy" : "Lay it on your printer’s bed and get the file"} onClick={() => openPrint()}>
-                  {making || part.makes ? "Make this" : "Print this part"}
+                <Button variant="accent" size="md" className="flex-1" title={making ? partUnprinted ? "See what to cut, order and buy" : "See what to cut, print and buy" : "Lay it on your printer’s bed and get the file"} onClick={() => openPrint()}>
+                  {making ? "Make this" : "Print this part"}
                 </Button>
               )}
             </div>
-          }
+          ) : null}
         />
       ) : null}
       {part && projectId && !noDesign && !drawing && !unprinted(part)

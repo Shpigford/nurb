@@ -52,7 +52,7 @@ import {
 import { featureChip, joinSpots, splitSpots, spotPlace } from "@nurb/workbench/spot";
 import ToolsCard, { askedTools, SettledTools, settledTools } from "@nurb/workbench/ToolsCard";
 import ToolsSetupHost from "./ToolsSetupHost";
-import { addFirstPrinter, fetchOwned, restoreToMessage, type Owned } from "@nurb/workbench/api";
+import { addFirstPrinter, restoreToMessage } from "@nurb/workbench/api";
 import { NextSteps, useNextSteps } from "@nurb/workbench/nextSteps";
 import {
   activity,
@@ -73,7 +73,9 @@ import { useDictation } from "./dictation";
 import { ScanPhotos } from "./ScanPhotos";
 import CanDoDialog from "./CanDoDialog";
 import { piecesFor, withPiece, type CanDoItem } from "./canDo";
-import type { LibraryIdeas } from "@nurb/workbench/libraryIdeas";
+import { libraryIdeas, type LibraryIdeas } from "@nurb/workbench/libraryIdeas";
+import { knownOf } from "@nurb/workbench/starterPicks";
+import { useOwned } from "@nurb/workbench/useOwned";
 import { canDo } from "./canDoList";
 
 type Permission = TurnStatus["permissions"][number];
@@ -88,9 +90,6 @@ export const AGENT_LABEL: Record<string, string> = {
   opencode: "OpenCode",
   own: "Your own model",
 };
-
-// Ideas for an empty part, the kind of thing a printer owner makes first.
-const STARTERS = ["A hook for the shop vac hose", "A tray for my hex keys", "A clip that holds the spool end"];
 
 // The agents name these rows differently (Codex says "Reasoning effort"); the
 // menu says one thing for one idea.
@@ -675,6 +674,9 @@ function Chat({
   const session = own?.status.session ?? null;
   // What to do next, once the reply is in: until the person writes something or picks one.
   const steps = useNextSteps();
+  // A part's chat has the library's ideas, for the tools they have. What is printing is the library's to answer.
+  const [owned] = useOwned();
+  const tries = ideas?.tries ?? (owned === undefined ? [] : libraryIdeas({ have: knownOf(owned), saved: true, printers: 0, connected: false }).tries);
   const [, redraw] = useState(0);
   const lastSaid = [...ordered].reverse().find((m) => m.content && m.role !== "event") ?? null;
   const offering =
@@ -760,12 +762,7 @@ function Chat({
   // the answer is written into the same row.
   const sizes = useMemo(() => askedSizes(messages), [messages]);
   const toolsAsked = useMemo(() => askedTools(messages), [messages]);
-  // The models to pick from, read only while the card is up. Without them the names can still be ticked.
-  const [owned, setOwned] = useState<Owned | null>(null);
   const [settingUp, setSettingUp] = useState(false);
-  useEffect(() => {
-    if (toolsAsked?.id) fetchOwned().then(setOwned, () => {});
-  }, [toolsAsked?.id]);
   const offered = useMemo(() => (parts ?? []).filter((p) => p.name !== onStage), [parts, onStage]);
   // The same answer keeps its id until it is in, so a repeat is not a second one.
   const answerIds = useRef(new Map<string, string>());
@@ -1662,10 +1659,10 @@ function Chat({
             onClose={() => setPiecesClosed(true)}
           />
         )}
-        {!said && !busy && !restoring && !wholeProject && !signedOut && pieces.length === 0 && (library || steps.length === 0) && (
+        {!said && !busy && !restoring && !wholeProject && !signedOut && pieces.length === 0 && (library || steps.length === 0) && tries.length > 0 && (
           <div className="flex flex-col items-start gap-2">
             <p className={library ? "text-[13px] leading-[18px] text-ink-soft" : "text-caption text-faint"}>Try one</p>
-            {(ideas?.tries ?? STARTERS).map((line) => (
+            {tries.map((line) => (
               <button
                 key={line}
                 type="button"
@@ -1830,7 +1827,7 @@ function Chat({
           />
         )}
         <SizeCard asks={sizes} onAnswer={answerCard} onPhoto={photoOfSize} wait={busy ? `You can answer when ${SPEAKER} is done.` : null} />
-        <ToolsCard ask={toolsAsked} owned={owned} onAnswer={answerCard} wait={busy} />
+        <ToolsCard ask={toolsAsked} owned={owned ?? null} onAnswer={answerCard} wait={busy} />
         {settingUp ? <ToolsSetupHost onPrinters={onPrinters} onClose={() => setSettingUp(false)} /> : null}
         {/* The pill rides the end of the transcript, so a reply that lands while
             the user is reading further up is an offer rather than a jump. */}
@@ -1875,7 +1872,7 @@ function TestedPieces({
     <div className="flex flex-col gap-1 rounded-[6px] border border-line p-2.5">
       <div className="flex items-start justify-between gap-2 pl-0.5">
         <div className="flex flex-col gap-0.5">
-          <p className="text-[13px] leading-[18px] font-semibold text-ink">nurb has tested these</p>
+          <p className="text-[13px] leading-[18px] font-semibold text-ink">nurb can add these</p>
           <p className="text-xs leading-4 text-muted">Press one to add it to your request.</p>
         </div>
         <IconButton icon="xmark" label="Hide these" className="size-6 shrink-0" onClick={onClose} />

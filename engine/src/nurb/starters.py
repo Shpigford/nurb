@@ -107,5 +107,5 @@ def render_pictures(only=()):
         glb = builder.to_glb(builder.build(path(name), values)[0])
         for dark, shadow, edge in ((False, raster.SHADOW, raster.GHOST_EDGE), (True, raster.SHADOW_DARK, raster.GHOST_EDGE_DARK)):
             # A flat card says what it is only with the folded box beside it.
-            png = raster.encode_png(raster.frame(glb, "iso", 480, 360, ghost=name in MAKERS, shadow=shadow, ghost_edge=edge))
+            png = raster.encode_png(raster.frame(glb, "iso", 480, 360, ghost=name == "gift_box", shadow=shadow, ghost_edge=edge))
             _picture_path(name, dark, without).write_bytes(png)

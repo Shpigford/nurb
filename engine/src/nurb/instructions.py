@@ -51,7 +51,7 @@ JOINTS = {
     "glue": "Put glue on the faces that meet and push {it} on.",
 }
 # What a thing is put on or hung from, which nobody goes and gets.
-PLACES = re.compile(r"\b(wall|pegboard|desk|table|floor|ceiling|door|(wall )?studs?|joists?)$")
+PLACES = re.compile(r"\b(wall|pegboard|desk|table|floor|ceiling|door|(wall )?studs?|joists?|(fence )?posts?)$")
 PRINTED_PLACES = re.compile(r"\b(wall|pegboard|desk|table|floor|ceiling|door)$")
 UP = np.array([0.0, 0.0, 1.0])
 # The four corners above, then the four below: the first that shows the most wins.
@@ -232,7 +232,7 @@ def _of(items):
 
 
 def plain(name):
-    """A hardware name in the page fonts, which have no multiplication sign. A count before
+    """A hardware name with a plain x in place of the multiplication sign. A count before
     one is written 2x, or a pair of magnets reads "2 x 6 x 2 mm"."""
     return name.replace("×", "x")
 
@@ -929,7 +929,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
         for step in plan:
             if step["heading"].isdigit() and (use := tools_for(name for *_, name in step["hardware"])):
                 step["use"] = use
-            # The page fonts have no multiplication sign, and these names come with one.
+            # These names come with a multiplication sign, and the counts beside them are written 2x.
             step["text"] = plain(step["text"])
             step["pictures"] = [(shot, view, plain(label)) for shot, view, label in step["pictures"]]
             # Each piece with its size, to take to the saw or the shop. The app has the same list beside every step.

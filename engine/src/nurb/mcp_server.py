@@ -1514,7 +1514,7 @@ def propose_export(conn, args, base_url):
     except ValueError as exc:
         raise Refused(str(exc)) from None
     _record(conn, project["id"], "propose_export", None, proposal["summary"], {"proposal": proposal})
-    return _ok({"review": "Open Export in the project overview and review the suggestion. No files written."})
+    return _ok({"review": "Open Export in the project overview and review the suggestion, under Print settings when the project also has pieces that aren't printed. No files written."})
 
 
 def export_plate(conn, args, base_url, lent):
@@ -2536,7 +2536,7 @@ def answer_tools(conn, project_id, card_id, answer_id, tools=(), other="", skip=
     if card.get("answer_id") == answer_id:
         return {"say": card["say"]}
     if card["state"] != "open":
-        raise LookupError("That question was already answered. Your tools are in Settings, Tools and materials.")
+        raise LookupError("That question was already answered. Your tools are in Settings, Tools.")
     kept = []
     if skip:
         say = "I skipped the question about my tools."

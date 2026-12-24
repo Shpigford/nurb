@@ -46,11 +46,11 @@ export default function SyncSetting({ status, onChange }: Props) {
   const problems = [...(error ? [error] : []), ...(status?.problems ?? [])];
 
   return (
-    <div className="flex flex-col gap-1.5 border-t border-line-soft pt-2.5">
+    <div className="flex flex-col gap-1.5 border-t border-line-soft py-3">
       <div className="flex items-center justify-between gap-6">
-        <div className="flex min-w-0 flex-col gap-0.5">
-          <span className="text-label text-ink">Sync</span>
-          <span className="text-[13.5px] leading-[18px] text-muted">
+        <div className="flex min-w-0 flex-col">
+          <span className="text-[14px] leading-5 font-medium text-ink">Sync</span>
+          <span className="text-[13px] leading-[18px] text-ink-soft">
             {folder
               ? lastSynced(status!)
               : "Keep your parts the same on all your computers. Choose a folder that iCloud Drive, Dropbox, OneDrive or Syncthing already syncs, then choose the same one on the others."}

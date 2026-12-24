@@ -49,11 +49,13 @@ it("offers no print plate or print file when nothing is printed", async () => {
   expect(screen.queryByRole("button", { name: "Print plate" })).toBeNull()
   expect(screen.queryByText(/still prints on its own/)).toBeNull()
   fireEvent.click(screen.getByRole("button", { name: "Export" }))
-  const format = await screen.findByLabelText("File format")
-  expect(format).toHaveValue("step")
-  expect(within(format).getAllByRole("option").map((o) => o.textContent)).toEqual(["STEP"])
-  expect(within(screen.getByRole("dialog")).queryByText(/print/i)).toBeNull()
-  fireEvent.click(screen.getByRole("button", { name: "Export 2 files" }))
+  const dialog = within(await screen.findByRole("dialog", { name: "Export project" }))
+  const solid = await dialog.findByRole("checkbox", { name: "3D files" })
+  expect(dialog.queryByText(/print/i)).toBeNull()
+  // The check that failed keeps the cut lists away, and says so.
+  expect(dialog.getByText("No cut list for Shelf. Side and Top don’t meet.")).toBeVisible()
+  fireEvent.click(solid)
+  fireEvent.click(dialog.getByRole("button", { name: "Save 2 files" }))
   await waitFor(() => expect(requests.map((r) => r.format)).toEqual(["step", "step"]))
 })
 
@@ -62,8 +64,8 @@ it.each([[[shelf, clip]], [[cart, rack]]])("keeps them in a project with a print
   expect(screen.getByRole("button", { name: "Print plate" })).toBeVisible()
   expect(screen.getByText(/still prints on its own/)).toBeVisible()
   fireEvent.click(screen.getByRole("button", { name: "Export" }))
-  expect(await screen.findByLabelText("File format")).toHaveValue("3mf")
-  expect(within(screen.getByRole("dialog")).getByRole("button", { name: "Print plate" })).toBeVisible()
+  expect(await screen.findByLabelText("Kind of print file")).toHaveValue("3mf")
+  expect(screen.getByRole("checkbox", { name: "Print files" })).toBeChecked()
 })
 
 it("speaks of making and not of printing on the part's own page", () => {
@@ -96,14 +98,18 @@ it("goes by the open part in a project that also has prints", () => {
   expect(screen.getByText("Compare a print")).toBeVisible()
 })
 
-it("doesn't offer to print a wooden part that has not built yet", () => {
-  const failed = (makes?: boolean): Part => ({ ...clip, makes, build: { ...clip.build!, status: "error", error: "A side is too short.", glb_url: null, shown_revision: null, findings: [], stats: {} } })
-  show([failed(true)], "clip")
-  expect(screen.getByRole("button", { name: "Make this" })).toBeDisabled()
-  expect(screen.queryByText("Print this part")).toBeNull()
+it("has nothing to press before there is a part to make, and then the right words", () => {
+  const failed: Part = { ...shelf, build: { ...shelf.build!, status: "error", error: "A side is too short.", glb_url: null, shown_revision: null, findings: [], stats: {} } }
+  for (const part of [failed, { ...shelf, build: null }]) {
+    show([part], "shelf")
+    expect(screen.queryByRole("button", { name: /^(Print this part|Make this)$/ })).toBeNull()
+    cleanup()
+  }
+  show([shelf], "shelf")
+  expect(screen.getByRole("button", { name: "Make this" })).toBeEnabled()
   cleanup()
-  show([failed()], "clip")
-  expect(screen.getByRole("button", { name: "Print this part" })).toBeDisabled()
+  show([clip], "clip")
+  expect(screen.getByRole("button", { name: "Print this part" })).toBeEnabled()
 })
 
 it("carries inches to a card only when the engine says so", () => {

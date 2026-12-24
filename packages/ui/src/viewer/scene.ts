@@ -15,6 +15,7 @@ import {
   IncrementWrapStencilOp,
   LineBasicMaterial,
   LineSegments,
+  MathUtils,
   Matrix4,
   Mesh,
   MeshBasicMaterial,
@@ -128,6 +129,38 @@ export function plate([w, d]: [number, number], pitch = 10): Group {
     segments(border, new LineBasicMaterial({ color: colors.gridBorder, toneMapped: false })),
     segments(cross, new LineBasicMaterial({ color: palette.accent, transparent: true, opacity: 0.35, toneMapped: false }))
   )
+  return group
+}
+
+/**
+ * The floor under something no printer makes: the same grid without a bed's edge or middle, which
+ * runs well past `reach`, the farthest corner of what stands on it, and fades out. The squares grow with it.
+ */
+export function floor(reach: number, pitch = 10): Group {
+  const from = reach * 1.2 + pitch * 2
+  const to = Math.max(reach * 2.6, from + pitch * 8)
+  const step = pitch * ([1, 2.5, 5, 10, 25, 50, 100].find((times) => to / (pitch * times) <= 30) ?? 250)
+  const piece = step / 2
+  const colors = stageColors()
+  const group = new Group()
+  const drawn = [new Color(colors.gridMinor), new Color(colors.gridMajor)].map((color) => ({ color, points: [] as number[], shades: [] as number[] }))
+  const lines = Math.floor(to / step)
+  for (let line = -lines; line <= lines; line++) {
+    const { color, points, shades } = drawn[line % 5 === 0 ? 1 : 0]
+    const at = line * step
+    for (let along = -Math.ceil(to / piece); along < to / piece; along++) {
+      const ends = [along * piece, (along + 1) * piece]
+      const seen = ends.map((end) => MathUtils.clamp((to - Math.hypot(at, end)) / (to - from), 0, 1))
+      if (!seen[0] && !seen[1]) continue
+      points.push(at, ends[0], 0, at, ends[1], 0, ends[0], at, 0, ends[1], at, 0)
+      for (const alpha of [...seen, ...seen]) shades.push(color.r, color.g, color.b, alpha)
+    }
+  }
+  for (const { points, shades } of drawn) {
+    const grid = segments(points, new LineBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, toneMapped: false }))
+    grid.geometry.setAttribute("color", new BufferAttribute(new Float32Array(shades), 4))
+    group.add(grid)
+  }
   return group
 }
 

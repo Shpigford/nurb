@@ -1718,7 +1718,7 @@
  {
   "name": "save_hardware",
   "title": "Save hardware the person owns",
-  "description": "Save one labeled size or model to Settings, Hardware for all projects. Check get_project first to avoid overwriting measurements. Only save what the person owns. Use printed sizes, never guesses. Inventory covers more types than the CAD helpers can place. A button head is not a socket head. Each entry represents one distinct size, not a quantity.",
+  "description": "Save one labeled size or model to Settings, Materials and hardware for all projects. Check get_project first to avoid overwriting measurements. Only save what the person owns. Use printed sizes, never guesses. Inventory covers more types than the CAD helpers can place. A button head is not a socket head. Each entry represents one distinct size, not a quantity.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -2345,7 +2345,7 @@
  {
   "name": "export_plate",
   "title": "Export the print plate",
-  "description": "Write the project's print plate to 3MF files on the person's computer, one file per occupied plate, named by printer when there are several. These are the same files the app's Export button gives them. Returns their paths and print settings. Set the plate up with set_plate first, and read_plate to check nothing sits past the bed's edge. Never overwrites: a second export of the same name gets a number, so if a call times out, look in the folder before exporting again. Export only when the person asks for the files, and tell them where they are.",
+  "description": "Write the project's print plate to 3MF files on the person's computer, one file per occupied plate, named by printer when there are several. These are the same print files the app's Export button gives them. Returns their paths and print settings. Set the plate up with set_plate first, and read_plate to check nothing sits past the bed's edge. Never overwrites: a second export of the same name gets a number, so if a call times out, look in the folder before exporting again. Export only when the person asks for the files, and tell them where they are.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,

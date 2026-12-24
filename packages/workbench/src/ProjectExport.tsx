@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react"
 import { Button } from "@nurb/ui"
-import { addPrinter, estimateProjectFile, exportOptions, fetchPrinters, nothingPrints, type ExportOptions, type ExportProposal, type ExportSettings, type Part, type ProjectFile, type Workshop } from "./api"
+import { addPrinter, estimateProjectFile, exportOptions, fetchPrinters, makingOf, nothingPrints, unprinted, type ExportOptions, type ExportProposal, type ExportSettings, type Part, type ProjectFile, type Workshop } from "./api"
 import { spokenName } from "./cards"
 import ExportPrompt, { outdated } from "./ExportPrompt"
 import ExportSetup, { control, forPrinter, readLocal, summary } from "./ExportSetup"
+import MakeExport from "./MakeExport"
 import { browserDestination, filesFor, fileStem, runExport, signature, type ChooseDestination } from "./projectFiles"
 
 export interface ExportActions {
@@ -17,7 +18,7 @@ export interface ExportActions {
 
 type SavedSetup = Omit<ExportProposal, "summary"> & { defaults: ExportSettings; combined: boolean }
 
-type Props = ExportActions & {
+export type ExportProps = ExportActions & {
   id: string
   folder: string
   parts: Part[]
@@ -25,7 +26,21 @@ type Props = ExportActions & {
   close: () => void
 }
 
-export default function ProjectExport(props: Props) {
+/** Only prints have the dialog below. Anything that is cut or ordered has files of its own. */
+export default function ProjectExport(props: ExportProps) {
+  return props.parts.some(makingOf) ? <MakeExport {...props} /> : <PrintExport {...props} />
+}
+
+/** Puts the focus back where it was once a dialog has gone. */
+export function useFocusBack() {
+  useEffect(() => {
+    const before = document.activeElement
+    return () => { if (before instanceof HTMLElement && before.isConnected) before.focus({ preventScroll: true }) }
+  }, [])
+}
+
+function PrintExport(props: ExportProps) {
+  useFocusBack()
   const dialog = useRef<HTMLDialogElement>(null)
   const [options, setOptions] = useState<ExportOptions>()
   const [error, setError] = useState("")
@@ -50,12 +65,13 @@ export default function ProjectExport(props: Props) {
   </dialog>
 }
 
-function Editor({ id, folder, parts, includePieces, options, refresh, suggest, manage, choose, save, close, busy, setBusy }: Props & {
-  options: ExportOptions; refresh: (o: ExportOptions) => void; busy: boolean; setBusy: (busy: boolean) => void
-}) {
+export type PrintSetup = ReturnType<typeof usePrintSetup>
+
+/** What is picked to export and how it prints. `mixed` is a project with more than prints, whose list is for every kind of file. */
+export function usePrintSetup({ id, folder, parts, includePieces, options, choose, save, busy, setBusy }: Editing, mixed = false) {
   // The engine has no print file for a design with nothing to print.
-  const unprinted = nothingPrints(parts)
-  const [format, setFormat] = useState<ProjectFile["format"]>(unprinted ? "step" : "3mf")
+  const noPrints = !mixed && nothingPrints(parts)
+  const [format, setFormat] = useState<ProjectFile["format"]>(noPrints ? "step" : "3mf")
   const written = parts.filter(p => p.revision_id)
   const settingsKey = "nurb.export.settings." + id
   const [previous] = useState(() => {
@@ -102,15 +118,17 @@ function Editor({ id, folder, parts, includePieces, options, refresh, suggest, m
     const stamp = signature(part, parts, effective)
     const names = [undefined, ...(variants ? (part.variants ?? []).map(v => v.name) : [])]
     return names.map(variant => ({
-      part, variant, settings: effective, stamp, key: JSON.stringify([part.id, variant, format]),
+      part, variant, settings: effective, stamp, key: JSON.stringify([part.id, variant, format]), pick: JSON.stringify([part.id, variant, mixed ? null : format]),
     }))
-  }).filter(row => combined || !changed || history[row.key] !== row.stamp)
-  const selected = rows.filter(row => !excluded.includes(row.key))
-  const jobs = filesFor(selected, format, combined, folder, options.printers)
+  }).filter(row => mixed || combined || !changed || history[row.key] !== row.stamp)
+  const selected = rows.filter(row => !excluded.includes(row.pick))
+  // In a mixed project the list is for every kind of file, and only some of it prints.
+  const prints = mixed ? selected.filter(row => !unprinted(row.part)) : selected
+  const jobs = filesFor(mixed && changed && !combined ? prints.filter(row => history[row.key] !== row.stamp) : prints, format, combined, folder, options.printers)
   const proposal = options.proposal
   const stale = applied && outdated(applied.proposal, written)
   const locked = busy || pending
-  const targets = [...new Set(selected.map(row => row.part))]
+  const targets = [...new Set(prints.map(row => row.part))]
   const apply = (plan: ExportProposal, fromChat = false) => {
     setApplied({ proposal: plan, undo: () => {
       setSettings(settings)
@@ -132,12 +150,24 @@ function Editor({ id, folder, parts, includePieces, options, refresh, suggest, m
     }
   }
   const edit = printing && !combined && visible.find(p => p.id === editing)
-  const invalid = (printing && stale) || selected.some(({ settings: s }) => s && !options.printers[s.printer]?.nozzles.includes(s.nozzle))
+  const invalid = (printing && stale) || prints.some(({ settings: s }) => s && !options.printers[s.printer]?.nozzles.includes(s.nozzle))
   const canExport = !locked && !(is3mf && text.trim()) && jobs.length > 0 && !invalid && (!combined || printing)
   const toggle = (key: string, checked: boolean) =>
     setExcluded(previous => checked ? previous.filter(k => k !== key) : [...previous, key])
 
-  const estimateKey = JSON.stringify([jobs, selected.map(row => row.part.build?.id)])
+  const estimateKey = JSON.stringify([jobs, prints.map(row => row.part.build?.id)])
+  const remember = (saved: Record<string, string>) => {
+    Object.assign(history, saved)
+    setHistory({ ...history })
+    try { localStorage.setItem(historyKey, JSON.stringify(history)) } catch { /* Session only. */ }
+  }
+  /** Opens with this setup the next time. */
+  const keepSetup = () => {
+    if (!printing) return
+    const revisions = Object.fromEntries(written.map(p => [p.name, p.revision_id]))
+    const setup = { defaults: options.defaults, settings, overrides: combined ? {} : overrides, combined, revisions }
+    try { localStorage.setItem(settingsKey, JSON.stringify(setup)) } catch { /* Session only. */ }
+  }
   const start = async (price = false) => {
     const abort = new AbortController()
     controller.current = abort
@@ -159,19 +189,12 @@ function Editor({ id, folder, parts, includePieces, options, refresh, suggest, m
       }
       const destination = choose ? await choose(fileStem(folder)) : browserDestination(folder, save)
       if (!destination) return
-      const next = { ...history }
       let savedFiles = 0
       setStatus(await runExport(id, jobs, destination, abort.signal, setStatus, saved => {
-        Object.assign(next, saved)
-        setHistory({ ...next })
+        remember(saved)
         savedFiles += combined ? 1 : Object.keys(saved).length
-        try { localStorage.setItem(historyKey, JSON.stringify(next)) } catch { /* Session only. */ }
       }, !!choose))
-      if (printing && savedFiles === jobs.length) {
-        const revisions = Object.fromEntries(written.map(p => [p.name, p.revision_id]))
-        const setup = { defaults: options.defaults, settings, overrides: combined ? {} : overrides, combined, revisions }
-        try { localStorage.setItem(settingsKey, JSON.stringify(setup)) } catch { /* Session only. */ }
-      }
+      if (savedFiles === jobs.length) keepSetup()
     } catch (e) {
       setStatus(abort.signal.aborted ? "Stopped." : String(e))
     } finally {
@@ -179,26 +202,25 @@ function Editor({ id, folder, parts, includePieces, options, refresh, suggest, m
       controller.current = null
     }
   }
+  return {
+    noPrints, format, setFormat, written, combine, setCombine, pieces, setPieces, variants, setVariants, changed, setChanged, history, remember, keepSetup,
+    settings, setSettings, overrides, setOverrides, text, setText, pending, setPending, applied, editing, setEditing, workshop, setWorkshop, status, setStatus,
+    estimate: estimate?.key === estimateKey ? estimate.text : "", controller, is3mf, combined, printing, setup, rows, selected, prints, setExcluded, jobs, proposal,
+    stale, locked, targets, apply, edit, invalid, canExport, toggle, start,
+  }
+}
 
+export type Editing = ExportProps & {
+  options: ExportOptions; refresh: (o: ExportOptions) => void; busy: boolean; setBusy: (busy: boolean) => void
+}
+
+/** What to export, and the way to the settings of one part. */
+function PartPicks({ parts, options, x }: Editing & { x: PrintSetup }) {
+  const { written, pieces, setPieces, variants, setVariants, changed, setChanged, combined, rows, selected, setExcluded, toggle, printing, overrides, setEditing } = x
   return <>
-    {is3mf && suggest && <ExportPrompt id={id} options={options} settings={settings} overrides={overrides}
-      text={text} setText={setText} combined={combined} parts={targets} busy={busy} pending={pending} setPending={setPending}
-      suggest={suggest} apply={apply} />}
-    {is3mf && applied && !pending ? <div className="flex items-center gap-3 px-5 pt-2 text-xs">
-      <span className={stale ? "text-warn" : "text-muted"} role="status">
-        {stale ? "Parts changed. Undo or describe the settings again." : applied.proposal.summary}
-      </span>
-      <button type="button" disabled={busy} className="shrink-0 text-accent" onClick={applied.undo}>Undo</button>
-    </div> : is3mf && !applied && proposal && !outdated(proposal, written) && !pending ?
-      <button type="button" disabled={busy} className="mx-5 mt-2 text-left text-xs text-accent"
-        onClick={() => apply(proposal, true)}>Use chat suggestion · {proposal.summary}</button> : null}
-    <form className="flex min-h-0 flex-col" onSubmit={e => { e.preventDefault(); if (canExport) void start() }}>
-    <div className="min-h-0 overflow-y-auto">
-    <fieldset disabled={locked} className="grid min-w-0 text-xs accent-accent sm:grid-cols-[1.1fr_1fr]">
-      <section className="flex min-w-0 flex-col gap-3 border-r border-line-soft p-5">
         <div className="flex items-center justify-between">
           <span className="text-label text-muted">Parts · {selected.length} of {rows.length}</span>
-          <button type="button" className="text-accent" onClick={() => setExcluded(selected.length ? rows.map(r => r.key) : [])}>
+          <button type="button" className="text-accent" onClick={() => setExcluded(selected.length ? rows.map(r => r.pick) : [])}>
             {selected.length ? "Clear selection" : "Select all"}
           </button>
         </div>
@@ -208,14 +230,16 @@ function Editor({ id, folder, parts, includePieces, options, refresh, suggest, m
         {written.length < parts.length && <p className="text-muted">{parts.length - written.length} drafts omitted</p>}
         <div className="max-h-[43vh] min-h-24 flex-1 overflow-auto border-y border-line-soft">
           {!rows.length && <p className="py-4 text-muted">No matching parts.</p>}
-          {rows.map(({ key, part, variant, settings: s }) => {
+          {rows.map((row) => {
+            const { key, pick, part, variant, settings: s } = row
+            const on = selected.includes(row)
             const machine = s && options.printers[s.printer]
             const box = !variant && !part.uses?.length && !Object.keys(part.overrides).length && !part.build?.stale && part.build?.stats.bbox
             const big = machine && box && box.some((n, i) => n > machine.bed[i] + 0.001)
             const override = printing && !combined && overrides[part.name]
             return <div key={key} className="flex items-center gap-2 border-b border-line-soft py-2 last:border-0">
               <label className="flex min-w-0 flex-1 items-center gap-2">
-                <input type="checkbox" checked={!excluded.includes(key)} onChange={e => toggle(key, e.target.checked)} />
+                <input type="checkbox" checked={on} onChange={e => toggle(pick, e.target.checked)} />
                 <span className="min-w-0 break-words">
                   {spokenName(part)}{variant && " · " + variant}
                   {override && <span className="block text-accent">{summary(override, options)}</span>}
@@ -229,15 +253,20 @@ function Editor({ id, folder, parts, includePieces, options, refresh, suggest, m
           })}
         </div>
         <p className="text-muted">Default dimensions for each part. Saved variants get their own files unless combined.</p>
-      </section>
-      <section className="flex min-w-0 flex-col gap-3 p-5">
+  </>
+}
+
+/** The printer, the material and the kind of file. */
+export function FileSettings({ id, options, refresh, manage, close, x, mixed }: Editing & { x: PrintSetup; mixed?: boolean }) {
+  const { noPrints, format, setFormat, edit, setEditing, is3mf, combined, setCombine, overrides, setOverrides, setup, settings, setSettings, prints, workshop, setWorkshop, setStatus, invalid, stale } = x
+  return <>
         <div className="flex items-center justify-between">
           <span className="text-label text-muted">{edit ? spokenName(edit) : "Files"}</span>
           {edit && <button type="button" className="text-accent" onClick={() => setEditing("")}>All parts</button>}
         </div>
         {!edit && <div className="flex gap-2">
           <select className={control} aria-label="File format" value={format} onChange={e => setFormat(e.target.value as ProjectFile["format"])}>
-            {!unprinted && <><option value="3mf">3MF</option><option value="stl">STL</option></>}<option value="step">STEP</option>
+            {!noPrints && <><option value="3mf">3MF</option><option value="stl">STL</option></>}{!mixed && <option value="step">STEP</option>}
           </select>
           {is3mf && <select className={control} aria-label="File grouping" value={combined ? "one" : "each"} onChange={e => setCombine(e.target.value === "one")}>
             <option value="each">One per part</option><option value="one">Combined</option>
@@ -258,7 +287,7 @@ function Editor({ id, folder, parts, includePieces, options, refresh, suggest, m
                 else setSettings(next)
               }} />
           </div>
-          {selected.some(row => row.settings?.brim === "none") && <p className="text-warn">
+          {prints.some(row => row.settings?.brim === "none") && <p className="text-warn">
             With no brim, corners may lift and tall parts may tip. Nurb won’t add one automatically.
           </p>}
           {!edit && <div className="flex justify-between">
@@ -278,13 +307,44 @@ function Editor({ id, folder, parts, includePieces, options, refresh, suggest, m
             {workshop.catalogue.filter(m => !options.printers[m.name]).map(m => <option key={m.name} value={m.name}>{m.label}</option>)}
           </select>}
           {invalid && !stale && <p role="alert" className="text-fail">Review the selected printers and nozzles.</p>}
-        </> : <p className="text-muted">{unprinted ? "3D models for a cutting service or another CAD program." : format === "step" ? "CAD solids only. Mesh parts need STL or 3MF." : "Each STL contains geometry only."}</p>}
-      </section>
+        </> : <p className="text-muted">{noPrints ? "3D models for a cutting service or another CAD program." : format === "step" ? "CAD solids only. Mesh parts need STL or 3MF." : "Each STL contains geometry only."}</p>}
+  </>
+}
+
+/** Print settings in the person's own words, and what the chat suggested. */
+export function Suggest({ id, options, suggest, busy, x }: Editing & { x: PrintSetup }) {
+  const { is3mf, settings, overrides, text, setText, combined, targets, pending, setPending, apply, applied, stale, proposal, written } = x
+  return <>
+    {is3mf && suggest && <ExportPrompt id={id} options={options} settings={settings} overrides={overrides}
+      text={text} setText={setText} combined={combined} parts={targets} busy={busy} pending={pending} setPending={setPending}
+      suggest={suggest} apply={apply} />}
+    {is3mf && applied && !pending ? <div className="flex items-center gap-3 px-5 pt-2 text-xs">
+      <span className={stale ? "text-warn" : "text-muted"} role="status">
+        {stale ? "Parts changed. Undo or describe the settings again." : applied.proposal.summary}
+      </span>
+      <button type="button" disabled={busy} className="shrink-0 text-accent" onClick={applied.undo}>Undo</button>
+    </div> : is3mf && !applied && proposal && !outdated(proposal, written) && !pending ?
+      <button type="button" disabled={busy} className="mx-5 mt-2 text-left text-xs text-accent"
+        onClick={() => apply(proposal, true)}>Use chat suggestion · {proposal.summary}</button> : null}
+  </>
+}
+
+function Editor(props: Editing) {
+  const { choose, busy } = props
+  const x = usePrintSetup(props)
+  const { locked, canExport, start, status, estimate, jobs, printing, controller } = x
+  return <>
+    <Suggest {...props} x={x} />
+    <form className="flex min-h-0 flex-col" onSubmit={e => { e.preventDefault(); if (canExport) void start() }}>
+    <div className="min-h-0 overflow-y-auto">
+    <fieldset disabled={locked} className="grid min-w-0 text-xs accent-accent sm:grid-cols-[1.1fr_1fr]">
+      <section className="flex min-w-0 flex-col gap-3 border-r border-line-soft p-5"><PartPicks {...props} x={x} /></section>
+      <section className="flex min-w-0 flex-col gap-3 p-5"><FileSettings {...props} x={x} /></section>
     </fieldset>
     </div>
     <footer className="flex shrink-0 items-center gap-3 border-t border-line-soft px-5 py-3">
       <p className="max-h-28 min-w-0 flex-1 overflow-auto whitespace-pre-line break-words text-xs text-muted" role="status">
-        {status || (estimate?.key === estimateKey && estimate.text) || (choose ? "Choose a destination next. Existing files stay intact." : jobs.length > 1 ? "One ZIP download with separate files." : "One file download.")}
+        {status || estimate || (choose ? "Choose a destination next. Existing files stay intact." : jobs.length > 1 ? "One ZIP download with separate files." : "One file download.")}
       </p>
       {printing && !busy && <Button size="md" disabled={!canExport} onClick={() => void start(true)}>Estimate</Button>}
       {busy ? <Button size="md" onClick={() => controller.current?.abort()}>Stop</Button> :

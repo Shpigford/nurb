@@ -8,7 +8,7 @@ body:
       label: Where did it happen?
       options:
         - Desktop app
-        - An agent connected through Settings > Connect
+        - An agent connected through Settings > Connect another agent
         - Other
     validations:
       required: true

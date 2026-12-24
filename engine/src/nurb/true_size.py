@@ -143,11 +143,12 @@ def _foot(ink, row, title, said, n, columns, rows, across, down):
     words = "Print at 100%, also called actual size. Hold a ruler against these lines first." + ("" if many == 1 else " Cut each page along its dashed lines and tape them edge to edge, so the diamonds with the same letter meet.")
     end = wide - BOTTOM * POINT
     ink.path([(left, top), (end, top)], line=0.4, ink=cutlist.RULE)
-    ink.text(left, top + 15, name if title.casefold() == name.casefold() else f"{name} · {title}", 11, True)
-    ink.text(end, top + 15, f"Page {n} of {many}" if many > 1 else "True size", 9, ink=cutlist.SOFT, align="right")
+    room = end - left - 16 - ink.text(end, top + 15, f"Page {n} of {many}" if many > 1 else "True size", 9, ink=cutlist.SOFT, align="right")
+    ink.text(left, top + 15, cutlist._cut(ink, name if title.casefold() == name.casefold() else f"{name} · {title}", room, 11, True), 11, True)
     ink.text(left, top + 28, said, 9, ink=cutlist.SOFT)
     ink.words(left, top + 41, words, end - left - (0 if many == 1 else 60), 9)
     base = high - BOTTOM * POINT - 6
+    ink.mark(end, base + 3)
     # One line with two scales, mm above it and inches below.
     for way, unit, step, count, label in ((-1, POINT * 10, 5, 10, "100 mm"), (1, 18.0, 4, 16, "4 in")):
         ink.path([(left, base), (left + unit * count, base)], line=0.7)

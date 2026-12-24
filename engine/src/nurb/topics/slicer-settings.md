@@ -9,7 +9,7 @@ covers: slicer settings carried in the 3MF: hardware pauses, stronger regions wi
 
 ## Export a project
 
-Use `propose_export` with only project_id to see the workshop's printers. For a project-wide request, use the same tool with a short summary, settings and any part overrides. Match the actual machine IDs and nozzle sizes. Respect each design's supports, material, pauses and local reinforcement. Give the person the reason for any exceptions. They can review the proposal in Overview under Export before choosing a destination. This leaves designs, printer defaults and print plates untouched.
+Use `propose_export` with only project_id to see the workshop's printers. For a project-wide request, use the same tool with a short summary, settings and any part overrides. Match the actual machine IDs and nozzle sizes. Respect each design's supports, material, pauses and local reinforcement. Give the person the reason for any exceptions. They can review the proposal in Overview under Export before choosing a destination. In a project that also has pieces that aren't printed, it is under Print settings there. This leaves designs, printer defaults and print plates untouched.
 
 Advanced export settings include `brim` (none, outer, inner, both), `seam` (nearest, aligned, back, random), `wall_generator` (classic, arachne) and `support_regions` (critical or all, with `supports: true`). Omit these to keep automatic brim checks and preset values. Use `"preset"` on one part to clear a shared choice. Choosing no brim overrides even a brim recommended for warping or stability.
 

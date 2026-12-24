@@ -19,18 +19,19 @@ def slatted_crate(inside_width=330.2, inside_length=406.4, inside_height=254.0,
     if h < 165 or w < 235 or l < 150:
         raise ValueError("Allow 9-5/16 in across, 6-1/2 in high and 6 in long for the grips and slats.")
     span = l + 2*e
-    # The floor opening is one of the side gaps. Keep it tall enough
-    # for the first side screw to clear the bottom screw tip.
+    # Leave room above the bottom screw tips for the first side screw.
     target = 69.85
-    floor_gap = max(9.525, 38.1-t+11.9-25.4)
+    length = 50.8
     choices = []
     for nb in range(2, int((w+9.525)/(target+9.525))+1):
-        for ns in range(2, int(h/(target+floor_gap))+1):
+        for ns in range(2, int(h/(target+9.525))+1):
             width = max(target, (w-(nb-1)*25.4)/nb, h/ns-25.4)
             bottom_gap = (w-nb*width)/(nb-1)
-            side_gap = h/ns-width
-            if bottom_gap >= 9.525-1e-6 and side_gap >= floor_gap-1e-6:
-                choices.append((width, nb, ns, side_gap))
+            inset = max(25.4, (width-25.4)/2)
+            floor_gap = max(h/ns-width, length-t+7.5-inset)
+            side_gap = (h-floor_gap-ns*width)/(ns-1)
+            if bottom_gap >= 9.525-1e-6 and side_gap >= 9.525-1e-6:
+                choices.append((width, nb, ns, floor_gap))
     if not choices:
         raise ValueError("Adjust the width or height to fit matching slats with room for the corner screws.")
     width, nb, ns, lift = min(choices)
@@ -44,14 +45,14 @@ def slatted_crate(inside_width=330.2, inside_length=406.4, inside_height=254.0,
         pilot = pin(1.5,length-stock,stock)
         screw = Pos(0,0,1.25)*Cone(4.5,2.25,2.5) + pin(2.1,stock-2.5,2.5) + pilot
         return clear, pilot, screw
-    face, bore, handle_screw = joint(e,50.8)
-    hole, drill, long = joint(t,38.1)
+    face, bore, handle_screw = joint(e,length)
+    hole, drill, long = joint(t,length)
     pieces = []
     def panel(body,name,heavy=False):
         pieces.append(made(body,"sheet",name,material="3/4 in plywood" if heavy else "1/2 in plywood"))
-    def fasten(places, screw, size):
+    def fasten(places, screw):
         for loc in places:
-            pieces.append(made(loc*screw,"bought","#8 × "+size+" in flat head wood screw"))
+            pieces.append(made(loc*screw,"bought","#8 × 2 in flat head wood screw"))
 
     ends = [Pos(0,d*(l+e)/2,h/2)*Box(w,e,h) for d in (-1,1)]
     rows = []
@@ -74,8 +75,6 @@ def slatted_crate(inside_width=330.2, inside_length=406.4, inside_height=254.0,
                     ends[j] -= loc*drill
             rows.append((board,places))
 
-    for board, _ in rows[:nb]:
-        panel(board,"Bottom slat")
     handles = []
     for j,d in enumerate((-1,1)):
         grips = [Pos(0,d*(span+k*e)/2,h-50.8)*Box(w-76.2,e,63.5) for k in (1,3)]
@@ -85,15 +84,16 @@ def slatted_crate(inside_width=330.2, inside_length=406.4, inside_height=254.0,
             ends[j] -= loc*face
             grips = [g - loc*bore for g in grips]
         handles.append((grips,places))
-        panel(ends[j],"End",True)
-    for _, places in rows[:nb]:
-        fasten(places,long,"1 1/2")
-    for grips, places in handles:
+    for end, (grips, places) in zip(ends, handles):
+        panel(end,"End",True)
         for grip,layer in zip(grips,("Inner","Outer")):
             panel(grip,layer+" handle",True)
-        fasten(places,handle_screw,"2")
+        fasten(places,handle_screw)
+    for board,places in rows[:nb]:
+        panel(board,"Bottom slat")
+        fasten(places,long)
     for board,places in rows[nb:]:
         panel(board,"Side slat")
-        fasten(places,long,"1 1/2")
+        fasten(places,long)
     glued(*(p for p in pieces if p.label in ("End","Inner handle","Outer handle")))
     return pieces

@@ -142,7 +142,8 @@ export default function ParamRail({
         <div className={small ? undefined : "flex min-h-0 scroll-pb-20 flex-col overflow-y-auto border-t border-line-soft"} style={small ? undefined : MORE_BELOW}>{params({ top, details })}</div>
       </section>
 
-      <section ref={printRef} aria-label="Print" className="panel mt-auto flex max-h-[70%] w-full shrink-0 flex-col overflow-hidden">
+      {/* Before the first build there is nothing to print and nothing to say about it. */}
+      <section ref={printRef} aria-label="Print" className={`panel mt-auto max-h-[70%] w-full shrink-0 flex-col overflow-hidden ${actions || (folded && problem) ? "flex" : "hidden"}`}>
         <div className="min-h-0 overflow-y-auto">
           {folded && problem ? (
             <div className="flex h-[38px] items-center gap-2 border-b border-line-soft px-3.5">
@@ -159,7 +160,7 @@ export default function ParamRail({
           ) : null}
           {print}
         </div>
-        <div className="flex shrink-0 gap-2 px-3 pt-1.5 pb-3">{actions}</div>
+        {actions ? <div className="flex shrink-0 gap-2 px-3 pt-1.5 pb-3">{actions}</div> : null}
       </section>
     </aside>
   )

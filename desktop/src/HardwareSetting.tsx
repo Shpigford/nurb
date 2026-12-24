@@ -1,9 +1,11 @@
 import { useRef, useState, type ComponentProps } from "react";
-import type { HardwareItem } from "@nurb/ui";
+import { Button, type HardwareItem } from "@nurb/ui";
 import { removeHardware, saveHardware, type HardwareQuestion } from "@nurb/workbench/api";
 import HardwareDrawer from "./HardwareDrawer";
 import HardwareScan from "./HardwareScan";
 import { catalog, hardwareTypes } from "./hardware";
+import { Group, Labelled, leaving, said, Select } from "./SettingRows";
+import { field as boxed } from "@nurb/workbench/ToolFields";
 
 type Kind = HardwareItem["kind"];
 
@@ -11,19 +13,13 @@ const SIZES = ["M1.6", "M2", "M2.5", "M3", "M4", "M5", "M6", "M8", "M10", "M12",
 const types = Object.entries(hardwareTypes).sort(([, a], [, b]) => a.localeCompare(b));
 const TIE_WIDTHS = ["2.5", "3.6", "4.8", "7.6"];
 
-const field = "h-8 w-full rounded-[3px] border border-line bg-ground px-2 text-[13px] text-ink outline-none focus:border-accent";
-const caption = "text-caption text-muted";
+const field = `${boxed} w-full`;
 
 function Field({ label, children, width = "w-24" }: { label: string; children: React.ReactNode; width?: string }) {
-  return (
-    <label className={`flex shrink-0 flex-col gap-1 ${width}`}>
-      <span className={caption}>{label}</span>
-      {children}
-    </label>
-  );
+  return <label className="contents"><Labelled label={label} className={`shrink-0 ${width}`}>{children}</Labelled></label>;
 }
 
-/** Settings, Hardware: what is in the person's drawer, for every project. */
+/** Hardware, in Settings, Materials and hardware: what is in the person's drawer, for every project. */
 type Props = Pick<ComponentProps<typeof HardwareScan>, "agents" | "checking" | "onAgents"> & {
   items: HardwareItem[] | null;
   take: (items: HardwareItem[]) => void;
@@ -31,6 +27,8 @@ type Props = Pick<ComponentProps<typeof HardwareScan>, "agents" | "checking" | "
 
 export default function HardwareSetting({ items, take, ...scan }: Props) {
   const [adding, setAdding] = useState(false);
+  const scanner = useRef<() => void>(null);
+  const byHand = useRef<HTMLButtonElement>(null);
   const [question, setQuestion] = useState<HardwareQuestion & { resolved: () => void }>();
   const form = useRef<HTMLFormElement>(null);
   const [busy, setBusy] = useState(false);
@@ -89,7 +87,7 @@ export default function HardwareSetting({ items, take, ...scan }: Props) {
       take((await run()).hardware);
       done?.();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(said(e));
     } finally {
       setBusy(false);
     }
@@ -140,35 +138,46 @@ export default function HardwareSetting({ items, take, ...scan }: Props) {
         ? `${size} × ${length || "?"} mm ${catalog.heads[head].toLowerCase().replace(" head", "-head")} screw`
         : `${size} × ${length || "?"} mm heat-set insert`;
 
+  const openForm = () => {
+    setQuestion(undefined);
+    setError(null);
+    setAdding(true);
+    requestAnimationFrame(() => form.current?.querySelector<HTMLElement>("select")?.focus());
+  };
+  const leave = () => {
+    setAdding(false);
+    setQuestion(undefined);
+    setError(null);
+    requestAnimationFrame(() => byHand.current?.focus());
+  };
+
   return (
-    <>
-      <div className="flex items-center justify-between">
-        <h2 className="font-display text-[17px] leading-[22px] tracking-tight text-ink">Hardware</h2>
-        {!adding && <button type="button" disabled={busy || !items}
-          className="chrome text-label text-accent-ink hover:text-accent disabled:opacity-50"
-          onClick={() => { setQuestion(undefined); setAdding(true); }}>+ Add manually</button>}
-      </div>
-      <p className="-mt-2.5 text-[13.5px] leading-[18px] text-muted">Nurb saves labeled hardware from chat photos here so you can use it across your projects.</p>
-      {items && <HardwareScan {...scan} complete={complete} take={take} busy={busy} setBusy={setBusy} />}
+    <Group title="Hardware" action={
+      <span className="flex gap-2">
+        <Button ref={byHand} disabled={busy || !items || adding} onClick={openForm}>Add by hand</Button>
+        <Button icon="image" title="Choose photos that show the size labels" disabled={busy || !items || scan.checking} onClick={() => scanner.current?.()}>Scan photos</Button>
+      </span>
+    }>
+      {items && <HardwareScan {...scan} start={scanner} complete={complete} take={take} busy={busy} setBusy={setBusy} />}
       {adding ? (
-        <form ref={form}
-          className="flex flex-col gap-2.5 rounded-[4px] border border-line p-3.5"
+        <form ref={form} aria-label="Add hardware by hand" onKeyDown={leaving(leave)}
+          className="mt-2 mb-1 flex flex-col gap-3 rounded-[6px] border border-line p-3.5"
           onSubmit={(e) => {
             e.preventDefault();
             if (!busy) void add();
           }}
         >
-          {question && <p className="text-[13px] text-muted"><strong className="text-ink">{question.label}</strong> {question.reason}</p>}
-          <div className="flex flex-wrap items-end gap-2">
+          {question && <p className="text-[13px] leading-[18px] text-ink-soft"><strong className="font-medium text-ink">{question.label}</strong> {question.reason}</p>}
+          <div className="flex flex-wrap items-end gap-2.5">
             <Field label="Hardware type" width="w-44">
-              <select className={field} value={kind} onChange={(e) => {
+              <Select value={kind} onChange={(e) => {
                 setKind(e.target.value as Kind);
                 setStyle(e.target.value === "washer" ? "flat" : "hex");
                 setModel("");
                 setError(null);
               }}>
                 {types.map(([key, name]) => <option key={key} value={key}>{name}</option>)}
-              </select>
+              </Select>
             </Field>
             {component ? (
               <Field label={kind === "other" ? "Part name and size" : "Size or model"} width="min-w-48 flex-1">
@@ -176,11 +185,11 @@ export default function HardwareSetting({ items, take, ...scan }: Props) {
               </Field>
             ) : kind === "zip_tie" ? (
               <Field label="Width mm" width="w-24">
-                <select className={field} value={tie} onChange={(e) => setTie(e.target.value)}>
+                <Select value={tie} onChange={(e) => setTie(e.target.value)}>
                   {TIE_WIDTHS.map((w) => (
                     <option key={w}>{w}</option>
                   ))}
-                </select>
+                </Select>
               </Field>
             ) : kind === "oring" ? (
               <Field label="Size" width="w-32">
@@ -189,10 +198,10 @@ export default function HardwareSetting({ items, take, ...scan }: Props) {
             ) : kind === "magnet" ? (
               <>
                 <Field label="Shape" width="w-24">
-                  <select className={field} value={shape} onChange={(e) => setShape(e.target.value as "round" | "block")}>
+                  <Select value={shape} onChange={(e) => setShape(e.target.value as "round" | "block")}>
                     <option value="round">Round</option>
                     <option value="block">Block</option>
-                  </select>
+                  </Select>
                 </Field>
                 <Field label={shape === "round" ? "Across mm" : "Length mm"}>
                   <input className={field} inputMode="decimal" value={across} onChange={(e) => setAcross(e.target.value)} />
@@ -233,9 +242,9 @@ export default function HardwareSetting({ items, take, ...scan }: Props) {
             )}
             {styles && (
               <Field label="Style" width="w-32">
-                <select className={field} value={style} onChange={(e) => setStyle(e.target.value)}>
+                <Select value={style} onChange={(e) => setStyle(e.target.value)}>
                   {Object.entries(styles).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
-                </select>
+                </Select>
               </Field>
             )}
             {kind === "screw" || kind === "insert" || kind === "pin" ? (
@@ -261,29 +270,11 @@ export default function HardwareSetting({ items, take, ...scan }: Props) {
             ) : null}
             {kind === "screw" ? (
               <Field label="Head" width="w-28">
-                <select className={field} value={head} onChange={(e) => setHead(e.target.value as typeof head)}>
+                <Select value={head} onChange={(e) => setHead(e.target.value as typeof head)}>
                   {Object.entries(catalog.heads).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
-                </select>
+                </Select>
               </Field>
             ) : null}
-            <div className="flex-1" />
-            <button
-              type="button"
-              className="chrome text-label h-8 px-2 text-muted transition-colors hover:text-ink"
-              onClick={() => {
-                setAdding(false);
-                setError(null);
-              }}
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={busy}
-              className="chrome text-label h-8 rounded-[3px] bg-accent px-3.5 text-on-accent transition-colors hover:bg-accent-hover disabled:bg-raised disabled:text-muted"
-            >
-              Add
-            </button>
           </div>
           <p className="text-[13px] leading-[18px] text-muted">
             {component && !model ? `Include a size or model number, like ${component[2]}.` : `Saves as ${preview}.`}
@@ -295,14 +286,15 @@ export default function HardwareSetting({ items, take, ...scan }: Props) {
             {kind === "bearing" ? " The number on the box, like 608 or LM8UU. Shields and seals like 2RS or ZZ don't matter." : ""}
             {kind === "pin" ? " A dowel pin or a length of smooth rod." : ""}
           </p>
+          {error ? <p className="text-[13px] leading-[18px] text-fail" role="alert">{error}</p> : null}
+          <div className="flex justify-end gap-2">
+            <Button disabled={busy} onClick={leave}>Cancel</Button>
+            <Button type="submit" variant="ink" disabled={busy}>Add</Button>
+          </div>
         </form>
       ) : null}
-      {error ? (
-        <p className="text-label text-fail" role="alert">
-          {error}
-        </p>
-      ) : null}
+      {error && !adding ? <p className="py-1 text-[13px] leading-[18px] text-fail" role="alert">{error}</p> : null}
       {items && <HardwareDrawer items={items} busy={busy} remove={(name) => void act(() => removeHardware(name))} />}
-    </>
+    </Group>
   );
 }

@@ -40,9 +40,11 @@ nurb reads each panel off its solid, lays them on the person's sheets and gives 
 - A panel is a straight or round outline, round holes, flat-bottomed grooves and straight slanted edges. No free curves or bent pieces. Only draw a groove if they have a router or a table saw.
 - In the chat, sizes are in the person's own units, on a sixteenth for inches. In the code, every size is in mm, like `width=762.0` for 30 in, and Design shows it in inches.
 - The grain runs along a panel's longest side. Pass `grain="short"` when it should run the other way, and `grain="any"` for a piece nobody sees.
+- Whatever hangs, carries weight or gets carried is held by screws in every joint. One length does them all: where it would come through, send it through two layers instead of adding a shorter one.
+- What goes on a wall has the wall drawn behind it, `obstacle(..., "Wall")`, and the screws into it, the same kind when it reaches 1 in into the stud, so they are on the list to buy.
 - A screw into plywood's edge goes in the middle of it, 25 mm or more from the end, with 25 mm or more in the second piece. Screws from two sides of a corner need different heights, or they meet.
 - A drawer, or anything else that goes together by itself first, is an assembly of its own, placed with `use()`. Assemble then builds it before the rest.
-- When a joint needs glue, call `glued(left, right, bottom)` last in the assembly, with the pieces exactly as you return them. Pieces that touch are glued to each other: Assemble says it in the step where they meet, and Make lists the glue. Name the glue only when the kind matters: `glue="waterproof wood glue"`. Glue and screws together are fine. Never say a glued joint is strong.
+- When a joint needs glue, call `glued(left, right, bottom)` last in the assembly, with the pieces exactly as you return them. Pieces that touch are glued to each other: Assemble says it in the step where they meet, and Make lists the glue. Name the glue only when the kind matters: `glue="waterproof wood glue"`. Glue helps the screws there and never replaces them. Never say a glued joint is strong.
 - Different thicknesses are different materials, each with a parameter.
 - On wheels, or taller than it is deep: a wide base, or fixed to the wall.
 

@@ -349,6 +349,7 @@ Eleven finished parts for people who own other tools. First a step stool, a bolt
 - **Where they show:** in the empty library and in New part (#885), to somebody who has every tool a starter needs. With only a printer, or an app that doesn't ask for them, it's the ten printed starters.
 - **[STARTERS.md](STARTERS.md)** has the data the library goes by: which tools each one needs, and how the step stool differs for somebody without a printer.
 - **The foot is a part of its own**, in `starter_parts/parts/`, because only a part placed with `use()` is printed.
+- **One kind of screw in each**, in a size every hardware store has, and `test_starters.py` holds that. The stool had four and the planter, the crate and the birdhouse two. The top of the stool is now held through two layers of plywood, so its 2 in screws do that job too, and the birdhouse is drawn on a post its 2 in screws reach into.
 - **Glue** is in each design with `glued()`, waterproof for the planter. The birdhouse is all screws, and its door must not be glued.
 - **Their sizes read in inches** in Design, because each one goes straight into a shape somewhere, which is what `units.py` can follow. The step stool with printed feet reads in mm, like every design with a print.
 - **The gift box's picture** shows the folded box beside the flat card, which alone doesn't say what it is.
@@ -365,6 +366,16 @@ Not covered:
 
 ---
 
+### Fewer different things to buy
+**Status:** Completed. The starters in #900, the guide after it.
+
+- **The core guide** asks for one kind of screw wherever it can, the person's saved hardware first, wood screws too, and a count of the different things to buy before the end. `ways-to-make` says that screws hold whatever hangs, carries weight or gets carried, and that the wall is drawn with the screws into it.
+- **Real turns** by GPT-6.3 Astra at Medium and Claude Opus 5.6, a shelf, a cart, a toolbox and a printed box with a screwed lid: 27 different things to buy with the old guide, 23 with the new one. A cable clip and a coat hook came out as before.
+- **A shorter list isn't the goal by itself.** The first two wordings made Astra hang a shelf by glue alone, both times. With the old guide its shelf had no wall screws on the list in 4 runs of 4, and in 2 of those it was a bare board. With the wording that stayed, 3 of 3 had them.
+- **Saved wood screws** were used by both for a toolbox. Before, Claude put two other sizes on a shelf's list.
+
+---
+
 ### After the phases: Tools in the library
 **Status:** Completed (#885). Every surface follows the drawings on the Paper page "Tools, designed".
 
@@ -372,6 +383,7 @@ Not covered:
 - [x] The setup, "What do you make things with?" (`ToolsSetup.tsx`): ten tools to tick, a row for the model of each machine, and a box for anything else.
 - [x] The chat card (`ToolsCard.tsx`) with the same drawings. What was answered stays in the chat, with a way to change it.
 - [x] Settings, Tools and materials (`ToolsSetting.tsx`): a drawing and the size for each row, and a row opens in place.
+- [x] Settings has two pages for what somebody owns: Tools (`ToolsSetting.tsx`, with `PrinterRows.tsx` for the printers and slicers) and Materials and hardware (`MaterialsSetting.tsx`). They replace Printers, Tools and materials, and Hardware. Sizes moved to General.
 - [x] The empty library (`EmptyLibrary.tsx`) asks until nurb knows a tool or a printer. The finished parts (`starterPicks.ts`) and the chat's ideas (`libraryIdeas.ts`) follow what is ticked.
 - [x] New part offers every finished part their tools can make, best matches first, from the same code (`useStarters.ts`). The empty library shows up to ten of them.
 - [x] The library chat reads the list and keeps a tool named there, without a project. It never shows the card.

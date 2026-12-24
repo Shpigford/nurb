@@ -56,12 +56,11 @@ def birdhouse(floor_size=101.6, entrance: Annotated[float, Main]=28.575, entranc
     screw = cone + bore(2.25,sink,t) + bore(1.5,t,length)
     screws = []
     pivot = side-40
-    mounts = []
-    wall_screw = cone + bore(2.25,sink,t) + bore(1.5,t,60.5) + Pos(0,0,62)*Cone(1.5,0,3)
     for z in (-44.45,-107.95):
         at = Pos(0,a,z)*Rot(-90,0,0)
         back -= at*hole
-        mounts.append(at*wall_screw)
+        screws.append(at*screw)
+    post = obstacle(Pos(0,b+44.45,-66.675)*Box(88.9,88.9,133.35), "Fence post")
     for sign in (1,-1):
         face = back if sign==1 else front
         def drill(x,z):
@@ -108,5 +107,4 @@ def birdhouse(floor_size=101.6, entrance: Annotated[float, Main]=28.575, entranc
         roofs.append(frame*roof)
     boards = [("Back",back),("Floor",floor),("Left side",left),("Cleaning door",door),("Front",front),("Right roof",roofs[0]),("Left roof",roofs[1])]
     return [made(p,"sheet",name,material="3/4 in exterior plywood") for name,p in boards] + [
-        made(s,"bought","#8 × 2 in exterior flat-head screw") for s in screws] + [
-        made(s,"bought","#8 × 2-1/2 in exterior wall screw") for s in mounts]
+        made(s,"bought","#8 × 2 in exterior flat-head screw") for s in screws] + [post]

@@ -65,6 +65,13 @@ NO_BUNDLE = "the workbench is not built; run: npm install && npm run build --wor
 # the web must stay unable to read this.
 DESKTOP_ORIGINS = ["tauri://localhost", "http://tauri.localhost", "https://tauri.localhost", "http://localhost:1420"]
 
+# How long a connection nobody uses stays open, in seconds. The page has to be the one that hangs up:
+# a click that lands as the engine closes a connection goes out on it and is lost, and WebKit never
+# sends a POST twice. uvicorn's own 5 seconds made that "Load failed" in Make, about as long as it
+# takes to look at a part and click. Everything that connects is on this computer, so what a program
+# leaves behind closes when it ends.
+IDLE_CONNECTION = 24 * 60 * 60
+
 # The methods a page may send cross-origin without asking first.
 READ_METHODS = {"GET", "HEAD", "OPTIONS"}
 
@@ -3978,7 +3985,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             if not wanted:
                 return {
                     "kind": "profile",
-                    "error": "No slicer profile is set for this printer. Checks use its bed size; add a slicer profile in Settings → Printers for print time and weight.",
+                    "error": "No slicer profile is set for this printer. Checks use its bed size; add a slicer profile in Settings → Tools for print time and weight.",
                     "profiles": _printers(),
                 }
             # A Prusa slices in PrusaSlicer when it is here, the same slicer it opens in,
@@ -4878,8 +4885,9 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
     async def health(request):
         # The version lets the app recognise a serve left over from an older install, and it
-        # does not replace one that is busy.
-        return JSONResponse({"ok": True, "pid": pid, "version": __version__, "buildIsolation": sandbox.capabilities(), "busy": engine_run.building() or tools.used_lately()})
+        # does not replace one that is busy or has a page open. An open page always has its
+        # socket, while a connection may only be kept for later (see IDLE_CONNECTION).
+        return JSONResponse({"ok": True, "pid": pid, "version": __version__, "buildIsolation": sandbox.capabilities(), "busy": engine_run.building() or tools.used_lately(), "pages": len(sockets)})
 
     async def glb(request):
         name = request.path_params["part"]
@@ -5409,7 +5417,7 @@ def run(port=None):
     _publish(home, {"port": port, "pid": os.getpid(), "token": token, "url": url, "app": app_pid})
     print(f"  serving {url}", flush=True)
     try:
-        server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
+        server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", timeout_keep_alive=IDLE_CONNECTION))
         app.state.quitting = lambda: server.should_exit
         server.run()
     except KeyboardInterrupt:
