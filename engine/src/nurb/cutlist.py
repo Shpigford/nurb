@@ -15,6 +15,8 @@ from . import sheets
 PAPERS = {"letter": (792.0, 612.0), "a4": (841.89, 595.28)}
 MARGIN = 40.0
 INK, SOFT, RULE = 0x10, 0x55, 0xC4
+# Past this nobody has a bit or a hole saw for it, in mm.
+BIGGEST_BIT = 80
 # Letters the page fonts lack that no accent comes off of.
 TWINS = {"ł": "l", "Ł": "L", "đ": "d", "Đ": "D", "ı": "i", "œ": "oe", "Œ": "OE"}
 WORDS = {1: "one", 2: "two", 3: "three", 4: "four", 5: "five", 6: "six"}
@@ -274,6 +276,11 @@ def _small(mm, unit, up=False):
     return sheets.said(mm, "in", step) if unit == "in" else f"{round(mm * 2) / 2:g}"
 
 
+def _circle(loop):
+    """Is it two halves of one circle? Then its middle is what a compass or a trammel needs."""
+    return len(loop) == 2 and all(len(c) > 2 for c in loop) and math.dist(loop[0][2:4], loop[1][2:4]) < 0.05 and math.dist(loop[0][:2], loop[1][:2]) > 2 * loop[0][4] - 0.05
+
+
 def points(plan, p):
     """Every place to mark on a panel, as ([(number, along, up)], [what to do at them])."""
     q, unit = _front(p), plan["unit"]
@@ -287,7 +294,9 @@ def points(plan, p):
 
     length, width = q["size"]
     corner = lambda c: min(c[0], length - c[0]) < 0.05 and min(c[1], width - c[1]) < 0.05  # noqa: E731
-    if any(not corner(c) or len(c) > 2 for c in q["outline"]):
+    if _circle(q["outline"]):
+        does.append(f"Outline: a circle, {said(q['outline'][0][4])} {unit} radius. Its middle is at {add([q['outline'][0][2:4]])}.")
+    elif any(not corner(c) or len(c) > 2 for c in q["outline"]):
         # Every corner has a number, also those of the rectangle, or nobody can say where a long taper runs.
         many = len(q["outline"])
         first_ = len(rows) + 1
@@ -300,10 +309,13 @@ def points(plan, p):
         sink = max((max(s[1:3]) for s in h["steps"] if s[0] == "sink"), default=None)
         bore = max(((s[1], s[3] - s[2]) for s in h["steps"] if s[0] == "bore"), default=None)
         deep = None if h["through"] else high - low
-        kinds.setdefault((bit(h["d"], unit), sink and _small(sink, unit, up=True), bore and (bit(bore[0], unit), _small(bore[1], unit)), deep and said(deep), h["face"] if h["face"] != "either" else "front"), []).append(h["at"])
-    for (size, sink, bore, deep, face), places in kinds.items():
-        does.append(f"Drill {add(places)}: {size} {unit}, " + (f"{deep} {unit} deep" if deep else "right through") + (f", with a countersink {sink} {unit} wide" if sink else "") + (f", then {bore[0]} {unit} wide and only {bore[1]} {unit} deep for the head" if bore else "") + (", from the other side" if face == "back" else "") + ".")
+        kinds.setdefault((bit(h["d"], unit), h["d"] > BIGGEST_BIT, sink and _small(sink, unit, up=True), bore and (bit(bore[0], unit), _small(bore[1], unit)), deep and said(deep), h["face"] if h["face"] != "either" else "front"), []).append(h["at"])
+    for (size, sawn, sink, bore, deep, face), places in kinds.items():
+        does.append(f"{'Cut a round hole at' if sawn else 'Drill'} {add(places)}: {size} {unit}{' wide' if sawn else ''}, " + (f"{deep} {unit} deep" if deep else "right through") + (f", with a countersink {sink} {unit} wide" if sink else "") + (f", then {bore[0]} {unit} wide and only {bore[1]} {unit} deep for the head" if bore else "") + (", from the other side" if face == "back" else "") + ".")
     for loop in q["openings"]:
+        if _circle(loop):
+            does.append(f"Cut out a circle, {said(loop[0][4])} {unit} radius. Its middle is at {add([loop[0][2:4]])}.")
+            continue
         turns = sorted({said(c[4]) for c in loop if len(c) > 2})
         does.append(f"Cut out the shape through {add([c[:2] for c in loop])}" + (f", with {sheets._and(turns)} {unit} radius rounds" if turns else "") + ".")
     for g in q["grooves"]:
@@ -597,7 +609,11 @@ def _panel_page(ink, plan, p, title, page, of):
         ink.path([at(c) for c in corners(g["loop"], 0.3)], close=True, line=0.6, fill=0xE4 if g["face"] == "front" else 0xF4, dash=None if g["face"] == "front" else (3, 2))
     ink.path([at(c) for c in corners(q["outline"], 0.04)], close=True, line=1.3)
     for loop in q["openings"]:
-        ink.path([at(c) for c in corners(loop, 0.04)], close=True, line=1.0)
+        ink.path([at(c) for c in corners(loop, 0.04)], close=True, line=1.0, fill=0xFF)
+    for loop in filter(_circle, (q["outline"], *q["openings"])):
+        cx, cy = at(loop[0][2:4])
+        ink.path([(cx - 4, cy), (cx + 4, cy)])
+        ink.path([(cx, cy - 4), (cx, cy + 4)])
     for s in q["slants"]:
         ink.path([at(c) for c in s["line"]], line=3.0)
         (ax, ay), (bx, by) = map(at, s["line"])

@@ -569,3 +569,13 @@ def test_a_download_can_be_named_in_any_script():
 
     assert serve._named("Shop cart cut list.pdf") == 'attachment; filename="Shop cart cut list.pdf"'
     serve._named("本棚 cut list.pdf").encode("latin-1")
+
+
+def test_a_circle_is_called_one_and_its_middle_is_marked(tmp_path_factory):
+    found = build("one", tmp_path_factory, ONE.replace("BODY", 'job.panel("Top", Pos(300, 300, 9) * (Cylinder(300, 18) - Pos(100, 0, 0) * Cylinder(80, 30)))'))
+    plan = plan_of(found)
+    rows, does = cutlist.points(plan, plan["panels"][0])
+    assert does[0] == "Outline: a circle, 300 mm radius. Its middle is at 1."
+    assert does[1] == "Cut a round hole at 2: 160 mm wide, right through."
+    assert rows[0][1:] == pytest.approx((300, 300))
+    assert cutlist.pdf(plan, "Top")

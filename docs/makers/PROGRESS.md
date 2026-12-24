@@ -108,10 +108,12 @@ Paper, the nurb product design file, page 89: "Phase 2 · What can you use? (as 
 
 #### Evidence
 - **Recounted by somebody who never saw the code**, from the STEP files and PDFs alone: 21 designs, 29 sheets, 434 holes. No wrong size, cut or mark, and no mirrored panel. What it did find were ways a page could mislead (a recess with no depth, a sheet with 1/16 in to spare, sides that can go in upside down), and those are fixed.
+- **A code review by somebody new** ran the code against odd shapes. It found no wrong size. It found a long list of drawn panels that took minutes to read back, a lid with four mitered edges that crashed, and round tops, stepped pockets, panels in a part file of their own and names in other scripts that were refused for nothing. All fixed, each with a test.
+- **A shared plywood design** waits for the person's yes before it builds or gives a cut list, and then gives the same one the sharer had.
 - **300 random sets of panels** were cut up again from their cuts, with nothing short and nothing overlapping. `test_sheets.py` keeps 60 of them.
-- **Seventeen numbers put in wrong on purpose**, in the plan, the layout and the printed page, each stop it.
+- **Twenty numbers put in wrong on purpose**, in the plan, the layout and the printed page, each stop it.
 - **Print-only work is unchanged.** 74 example designs were built on main and here: findings, stats, geometry, bed, STL, steps and 3MF, with only the 3MF's random ids left out. All the same.
-- **Real turns** by GPT-6.3 Astra at Medium and Claude: a tool wall, a bookcase, a rolling cart, a printer table and drawers, for people with different saws. Every one came out with a cut list that passes. Both made a step stool and a bench with the load warning, and refused a loft bed, a crib and car stands.
+- **Real turns** by GPT-6.3 Astra at Medium and Claude: a tool wall, a bookcase, a rolling cart, a printer table and drawers, for people with different saws. Every one came out with a cut list that passes. Both made a step stool and a bench with the load warning, and refused a loft bed, a crib and car stands. Told to sketch before it read anything, Astra drew the crib first and refused after, so the refusal now comes before every line that asks for a sketch.
 - **The signed app**, on a library made by 1.43.0 with a connected printer (made-up address and code).
 
 #### Decisions Made
@@ -121,6 +123,7 @@ Paper, the nurb product design file, page 89: "Phase 2 · What can you use? (as 
 - **A groove's width is never rounded.** A groove for 0.72 in plywood cut at 3/4 in is loose.
 - **Several thicknesses in one project.** The plan had left it out, and a drawer needs it.
 - **The first cuts leave 1/4 in to square up**, unless that would take another sheet.
+- **A round side may fall short in the model.** The model is flat facets, up to 1 mm inside a big circle. The facets' points have to lie on the arc the list names, all along it, before that much is allowed.
 - **Pilot holes aren't on the page.** They are drilled through the first piece as it goes together, and the page says so.
 - **Tipping is judged with one and a half times its own weight against the worst side**, and warned about under 12 degrees. That is a guess, and it says so.
 
