@@ -156,3 +156,23 @@ def test_only_a_print_is_outlined_in_the_print_s_red():
     assert red("step_stool") and red("slide_lid_box")
     assert not red("step_stool", without=[starters.PRINTER])
     assert not any(red(name) for name in starters.MAKERS if name != "step_stool")
+
+
+@pytest.mark.parametrize("name", list(starters.MAKERS))
+def test_every_size_of_a_starter_for_other_tools_can_be_said_in_inches(name):
+    from nurb import units
+
+    sizes = [p["name"] for p in builder.build(starters.path(name))[1] if type(p["default"]) is float]
+    assert sizes and set(units.written(starters.source(name))) == set(sizes)
+
+
+GLUED = {"step_stool": "Wood glue", "bolt_box": "Wood glue", "planter": "Waterproof wood glue", "gift_box": "Glue", "tool_tote": "Wood glue", "pencil_cup": "Wood glue", "slatted_crate": "Wood glue", "coasters": "Wood glue"}
+
+
+@pytest.mark.parametrize("name", list(starters.MAKERS))
+def test_a_starter_lists_the_glue_it_needs(name, tmp_path):
+    (tmp_path / "parts").mkdir()
+    for part, source in [(name, starters.source(name)), *((part, source) for part, _, source in starters.placed(name))]:
+        (tmp_path / "parts" / f"{part}.py").write_text(source, encoding="utf-8")
+    rows = engine_run._build_in_process(tmp_path, name, {}, defer_render=True)["stats"]["making"]["rows"]
+    assert [row["name"] for row in rows if "glue" in row["name"].lower()] == [GLUED[name]] * (name in GLUED)

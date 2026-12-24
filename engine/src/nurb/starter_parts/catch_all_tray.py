@@ -1,5 +1,10 @@
 from nurb import *
 
+def rounded(x, y, z, r):
+    block = Box(x, y, z)
+    return fillet(block.edges().filter_by(Axis.Z), r)
+
+
 @part
 def catch_all_tray(
     length: Annotated[float, Main] = 279.4,
@@ -35,10 +40,6 @@ def catch_all_tray(
     main = span - wall - coins
     radius = 12.7
 
-    def rounded(x, y, z, r):
-        block = Box(x, y, z)
-        return fillet(block.edges().filter_by(Axis.Z), r)
-
     tray = Pos(0, 0, wood_thickness / 2) * rounded(length, width, wood_thickness, radius + wall)
     front_y = -width / 2 + wall + front / 2
     for x, y, dx, dy in [
@@ -46,5 +47,5 @@ def catch_all_tray(
         ((main - span) / 2, front_y, main, front),
         ((span - coins) / 2, front_y, coins, front),
     ]:
-        tray -= Pos(x, y, wood_thickness) * rounded(dx, dy, 2 * pocket_depth, radius)
+        tray -= Pos(x, y, wood_thickness - pocket_depth / 2) * rounded(dx, dy, pocket_depth, radius)
     return made(tray, "cnc", "Catch-all tray", material="hardwood")

@@ -75,6 +75,7 @@ def coasters(coaster_size=95.25, thickness=3.0, clearance=1.0):
     pieces = [birch(base, "Base", "#D1A572")] + walls
     u = s/95.25
     blank = rounded(s, s, t, 14*u)
+    glued(*pieces)
     border = rounded(s-10*u, s-10*u, 1, 9*u) - rounded(s-14*u, s-14*u, 2, 7*u)
     gap = 19.05
     for i, (name, marks) in enumerate(motifs):

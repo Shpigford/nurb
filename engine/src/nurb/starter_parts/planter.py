@@ -46,7 +46,7 @@ def planter(
         hardware["base" if first=="base" else first[0]].append(made(screw,"bought","#8 x "+size+" flat head stainless exterior screw"))
     for s in (-1,1):
         board(('side',s),"Long wall",(0,s*(y+t/2),foot+h/2),(2*(a-t),t,h))
-        board(('end',s),"End wall",(s*(x+t/2),0,foot+h/2),(t,2*y,h))
+        panels['end',s]=["End wall",Pos(s*(x+t/2),0,foot+h/2)*Box(t,2*y,h)]
         panels['rail',s]=["Bottom cleat",Pos(0,s*(y-t/2),foot+rail/2)*Rot(90,0,0)*Box(2*x,rail,t)]
         for j in (-1,1):
             wing=trim-t
@@ -78,6 +78,7 @@ def planter(
         for i in (-1,1):
             put(('face',i,j))
             put(('wrap',i,j))
+            glued(*pieces[-2:], glue="waterproof wood glue")
     pieces.extend(hardware["wrap"])
     for stage in ("side","rail","end"):
         for s in (-1,1):

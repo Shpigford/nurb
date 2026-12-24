@@ -39,4 +39,6 @@ def bolt_box(length=152.4, depth=101.6, height=76.2, thickness=3.0, text="BOLTS"
     if text.strip():
         face = walls[0].faces().filter_by(Axis.Y).sort_by(Axis.Y)[0]
         walls[0] = add_text(walls[0],text.strip(),face,style="engraved",font="Heavy",depth=0.3,margin=min(L*0.145,H*0.29))
-    return [made(panel,"laser",name,material="1/8 in birch plywood") for panel,name in zip([base,*walls,*ends],["Bottom","Front","Back","Left","Right"])]
+    pieces = [made(panel,"laser",name,material="1/8 in birch plywood") for panel,name in zip([base,*walls,*ends],["Bottom","Front","Back","Left","Right"])]
+    glued(*pieces)
+    return pieces

@@ -40,6 +40,7 @@ def jar_labels(width=76.2, height=38.1, word_1="FLOUR", word_2="SUGAR", word_3="
                  min((width-13-gap*(len(row)-1))/span(row) for row in rows))
     if factor*cap < 8:
         reject("Increase the label size or shorten the longest name for easier peeling.", param="width")
+    sized = {c: letters(c, 15*factor, "Lilita One") for c in font}
     labels = []
     for i, group in enumerate(lines):
         face = blank
@@ -52,7 +53,7 @@ def jar_labels(width=76.2, height=38.1, word_1="FLOUR", word_2="SUGAR", word_3="
                     continue
                 glyph = font[c]
                 b = glyph.bounding_box()
-                cut = (Pos(-b.center().X,-b.center().Y)*glyph).scale(factor)
+                cut = Pos(-b.center().X*factor,-b.center().Y*factor)*sized[c]
                 x += b.size.X*factor/2
                 face = face - Pos(x,y)*cut
                 x += b.size.X*factor/2+gap

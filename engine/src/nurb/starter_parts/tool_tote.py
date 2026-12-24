@@ -78,5 +78,7 @@ def tool_tote(length=457.2, width=228.6, height=279.4, plywood=18.25625):
     inches = str(whole) + (f"-{n}/{den}" if n else "")
     rod = made(add_color(handle,"#EAC28B"),"bought",
                f"1-1/4 in wood closet rod, cut {inches} in long")
-    return [panel(bottom,"Bottom"), *(panel(p,"Side") for p in sides),
-            *(panel(p,"End") for p in ends), *screws, rod, *locks]
+    panels = [panel(bottom,"Bottom"), *(panel(p,"Side") for p in sides),
+              *(panel(p,"End") for p in ends)]
+    glued(*panels, rod)
+    return [*panels, *screws, rod, *locks]

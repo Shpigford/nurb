@@ -78,4 +78,6 @@ def pencil_cup(width=82.55, depth=82.55, height=101.60, thickness=3.0):
             divider += foot
             floor -= turn * foot
         dividers.append(panel(turn * divider, "Front to back divider" if angle else "Cross divider", tone))
-    return [panel(floor,"Base",honey), *dividers, *walls]
+    pieces = [panel(floor,"Base",honey), *dividers, *walls]
+    glued(*pieces)
+    return pieces

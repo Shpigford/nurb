@@ -349,6 +349,8 @@ Eleven finished parts for people who own other tools. First a step stool, a bolt
 - **Nobody sees them yet.** `GET /api/starters` still gives today's ten.
 - **[STARTERS.md](STARTERS.md)** has the data for the library screen: which tools each one needs, and how the step stool differs for somebody without a printer.
 - **The foot is a part of its own**, in `starter_parts/parts/`, because only a part placed with `use()` is printed.
+- **Glue** is in each design with `glued()`, waterproof for the planter. The birdhouse is all screws, and its door must not be glued.
+- **Their sizes read in inches** in Design, because each one goes straight into a shape somewhere, which is what `units.py` can follow. The step stool with printed feet reads in mm, like every design with a print.
 - **The gift box's picture** shows the folded box beside the flat card, which alone doesn't say what it is.
 
 - **Checked by somebody who never saw the reasoning**, from the files alone: every piece measured, joints and folds put together in code. What they found went back to Astra, like a birdhouse that couldn't hang flat and a stool with nothing that grips the floor.
@@ -357,7 +359,7 @@ Found on the way, and fixed: a panel with many countersinks got no cut list, car
 
 Not covered:
 - Nobody has built one.
-- nurb never mentions glue. The bolt box, pencil cup, coasters' holder and gift box can't do without it, and the stool, planter, tote and crate are better with it. The planter and the birdhouse also want their cut edges sealed.
+- The planter and the birdhouse want their cut edges sealed, and nothing says so.
 - A sheet is a whole 4 × 8 ft one until somebody changes it, and most of these need a quarter of that.
 - A panel's page doesn't say which edge is up when its two copies were read from opposite ends, like the sides of the stool and the walls of the planter. The pictures in Assemble do show it.
 ---

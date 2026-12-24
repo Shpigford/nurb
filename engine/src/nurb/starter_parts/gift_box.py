@@ -58,7 +58,7 @@ def gift_box(
     top = sheet(symmetric(lid)).cut(*cutters)
     bounds = net.bounding_box()
     # Folded sample, with the outside of the sheet facing up on the lid.
-    sample = [Pos(0,0,-c)*sheet(symmetric([(x,-y),(x,y)])),
+    sample = [Pos(0,0,-c/2)*Box(width,depth,c),
               Pos(0,-y,0)*Rot(-90,0,0)*Pos(0,y,-c)*sheet(symmetric([(a,-front),(a,hi),(x,-y)])),
               Pos(0,y,0)*Rot(90,0,0)*Pos(0,-y,-c)*sheet(symmetric([(x,y),(a,start),(a,back)])),
               Pos(0,y,h+.55)*Rot(180,0,0)*Pos(0,-back,-c)*top,
@@ -68,4 +68,6 @@ def gift_box(
         for pts,sign in [(ftab,-1),(btab,1)]:
             sample.append(Pos(s*a,sign*y,0)*Rot(0,0,-sign*90)*Rot(sign*90,0,0)*Pos(-a,-sign*y,0 if s==-1 else -c)*sheet(pts))
     preview = obstacle(Pos(bounds.max.X+x+45,bounds.center().Y,c)*Compound(children=sample),"Folded gift box")
-    return [made(score(net,*folds),"cutter","Gift box",material="teal 65 lb cardstock"),preview]
+    card = made(score(net,*folds),"cutter","Gift box",material="teal 65 lb cardstock")
+    glued(card)
+    return [card,preview]

@@ -89,10 +89,11 @@ def slatted_crate(inside_width=330.2, inside_length=406.4, inside_height=254.0,
     for _, places in rows[:nb]:
         fasten(places,long,"1 1/2")
     for grips, places in handles:
-        for grip in grips:
-            panel(grip,"Handle",True)
+        for grip,layer in zip(grips,("Inner","Outer")):
+            panel(grip,layer+" handle",True)
         fasten(places,handle_screw,"2")
     for board,places in rows[nb:]:
         panel(board,"Side slat")
         fasten(places,long,"1 1/2")
+    glued(*(p for p in pieces if p.label in ("End","Inner handle","Outer handle")))
     return pieces
