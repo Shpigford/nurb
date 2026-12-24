@@ -10,7 +10,7 @@ const panels = [
   { how: "sheet" as const, name: "Top", letter: "A", count: 1, material: ply },
   { how: "sheet" as const, name: "Side", letter: "B", count: 2, material: ply },
 ]
-const making: Making = { printed: 0, rows: [...panels, { how: "bought", name: "#8 × 2 in wood screw", count: 8 }] }
+const making: Making = { printed: 0, rows: [...panels, { how: "bought", name: "#8 × 2 in wood screw", count: 8 }, { how: "bought", name: "Wood glue", count: 0 }] }
 const stock = { material: ply, thick: 17.856, said: "0.703", sheet: "4 × 8 ft", sheet_guess: false, measured: "0.703 in" as string | null, differs: false }
 const sizes = { unit: "in", blade: { said: "1/8", guess: false, saw: "Table saw" as string | null }, saw: { name: "Table saw" as string | null, kind: "table-saw", takes: "24 in" as string | null }, stocks: [stock] }
 const sheet = { number: 1, material: ply, thick: 17.856, size: [2438.4, 1219.2], cuts: [406], across: ["16-1/4"], rips: true, lengths: true, trims: [] as string[], wide: true, left: { at: 415, size: "79-5/8 × 48 in" }, notes: ["B is too short to hold by hand."], pieces: [{ letter: "A", u: 0, v: 0, along: 400, across: 250, size: "15-3/4 × 9-7/8" }, { letter: "B", u: 0, v: 260, along: 20, across: 20, size: "9-7/8 × 7-7/8" }] }
@@ -55,7 +55,7 @@ it("lists each piece with the engine's own size, warns under the list, and says 
   expect(within(card()).getByRole("region", { name: "Pieces" })).toHaveTextContent("Cut 3 piecesinATop15-3/4 × 9-7/8BSide ×29-7/8 × 7-7/8B is too short to hold by hand.")
   expect(card()).toHaveTextContent("3/4 in plywoodThickness, measured0.703 inSheet4 × 8 ftBlade width1/8 in")
   expect(card()).toHaveTextContent("At the sawCut across16-1/4 in from the left endRip to widthalong the grainCut to lengtheach piece, last")
-  expect(card()).toHaveTextContent("BuyCopy list#8 × 2 in wood screw×8")
+  expect(card()).toHaveTextContent(/BuyCopy list#8 × 2 in wood screw×8Wood glueDownload/)
   expect(card()).toHaveTextContent("US LetterUse A4")
 })
 

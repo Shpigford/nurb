@@ -129,7 +129,7 @@ Paper, the nurb product design file, page 89: "Phase 2 · What can you use? (as 
 - **Tipping is judged with one and a half times its own weight against the worst side**, and warned about under 12 degrees. That is a guess, and it says so.
 
 #### Not covered
-- Glue. nurb shows screws and grooves, and the agent says what is glued. A panel that nothing holds gets a warning.
+- How strong a joint is, glued or not. A panel that nothing holds gets a warning.
 - Dovetails, finger joints, pocket holes and dowels have no words of their own on the page. Round holes and grooves are described wherever they are.
 - Holes for one bolt through two panels are rounded one by one, up to 1/16 in apart. Clamp the two and drill them together.
 - Nobody has built from a page yet. The shop test is still worth doing.
@@ -413,6 +413,15 @@ Paper, the nurb product design file, page 89: "Phase 6 · Make, the CNC router".
 - **A cut list that is refused keeps the sheet's sizes to change**, because another sheet size can be what brings it back.
 - **A blade width typed before anybody said which saw it is** is kept as "Saw", and goes to the saw they pick.
 - **Sets on the plates don't multiply the order**, the same as they never multiplied the cut list.
+
+### After the phases: glue
+**Status:** Completed
+
+- `glued(left, right, bottom)` says which pieces are glued to each other wherever they touch, with the glue's name when it matters.
+- Assemble says it in the step where they meet. Make lists each kind of glue to buy, without an amount: a count of 0 is "some". The phones say 1.
+- A named piece that touches none of the others over an area is a failed check. nurb says nothing about strength.
+- A design that is all prints can't use it, and the glue for a part cut for the bed is as it was.
+- GPT-6.3 Astra at Medium and Claude Opus 5.6 each used it right in the first design of a small plywood box.
 
 ---
 

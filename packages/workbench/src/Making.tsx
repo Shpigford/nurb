@@ -19,7 +19,7 @@ function Rows({ rows, count }: { rows: MadeRow[]; count: number }) {
           <span className="text-label min-w-0 flex-1 truncate font-normal text-ink-soft" title={row.name}>
             {row.name}{row.size && row.count * count > 1 ? <span className="text-ink"> ×{row.count * count}</span> : null}
           </span>
-          <span className="text-label shrink-0 text-ink tabular-nums">{row.size ? `${row.size.join(" × ")} mm` : `×${row.count * count}`}</span>
+          <span className="text-label shrink-0 text-ink tabular-nums">{row.size ? `${row.size.join(" × ")} mm` : row.count ? `×${row.count * count}` : null}</span>
         </li>
       ))}
     </ul>

@@ -760,6 +760,7 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
     parts = {pathlib.Path(path).stem for path in scene.uses}
     pieces = making.leaves(shape)
     marked = making.told(pieces) if pieces else {}
+    glued = making.glue_told(shape, pieces) if pieces else {}
     for i, solid in enumerate(placed):
         piece = _part_name(solid, parts)
         progress.say("drawing", piece or None, i + 1, len(placed))
@@ -775,7 +776,7 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
                 nodes.setdefault(key, []).append(_told(
                     to_mesh(body, tolerance, up), kind="part", name=name, piece=place,
                     snaps=snaps, threads=getattr(leaf, "_nurb_threads", []), made=made, axes=stood,
-                    teeth=bool(getattr(leaf, "_nurb_teeth", None)), split=hasattr(leaf, "_nurb_split"), **whole, **marked.get(place, {}),
+                    teeth=bool(getattr(leaf, "_nurb_teeth", None)), split=hasattr(leaf, "_nurb_split"), **whole, **marked.get(place, {}), **({"glued": glued[place]} if place in glued else {}),
                 ))
     moving = scene.stand_ins()
     for k, s in enumerate(scene.obstacles):

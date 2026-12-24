@@ -69,6 +69,7 @@ export interface MadeRow {
   /** "loose" is drawn in the design, and nothing says how to get it. */
   how: "sheet" | "cnc" | "laser" | "cutter" | "ordered" | "bought" | "loose"
   name: string
+  /** 0 is "some", like glue. */
   count: number
   material?: string
   /** In mm: longest side and the one across it, or all three for a piece that is not flat. */
