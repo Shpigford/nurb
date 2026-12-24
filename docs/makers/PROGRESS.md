@@ -261,6 +261,7 @@ Paper, the nurb product design file, page 89: "Phase 5 · Make, the laser". Refe
 - **Files broken on purpose**, such as a letter moved 0.2 mm, a hole that would fill in, a doubled line, a mirrored piece, mm for inches and a fold moved 0.5 mm, are each refused. The tests read every file with `svgelements` too, and hold it against the triangles on screen.
 - **Print-only work is unchanged.** 74 example designs built on main and here are the same in findings, stats, geometry, bed, STL, steps and 3MF.
 - **Real turns** by GPT-6.3 Astra at Medium and Claude Opus 5.6, seven requests each. The label, the shirt, the gift box and the felt organizer went to the Cricut, the shelf to the saw, and the sticker for somebody without a cutter was printed, with a plain word on what it isn't. Both printed the stencil at first, though the person had a Cricut. The guide now says to look at the list first, and a printed stencil gets a hint with its build. Both then cut it from stencil vinyl.
+- **The signed app**, with the closed build worker of #861, opened a library made by 1.43.1 with a connected printer (made-up address and code). A two-color shirt and a printed tea box with a vinyl label built there. Both shirt files were saved from it and measured what the page says. An old printed part still says Print, with no Mat.
 
 #### Design
 Paper, the nurb product design file, page 89: "Phase 6 · Make, the cutting machine". It follows the laser's screen, with the mat's one inch grid as the sheet.
@@ -284,6 +285,7 @@ Paper, the nurb product design file, page 89: "Phase 6 · Make, the cutting mach
 
 #### For the CNC half
 - Every place a way to make something touches: `making.WAYS`, `CUT` and `ORDER`, `wood.survey`, `sheets.FLAT` and `checks.WOOD` for its `*_flat` rule, `engine_run` (a `stats._name`), `serve.cut_run` and its two routes, `part_sheet_size`, `mcp_server`, `instructions.WAYS` and `_grouped`, `sheetTabs` in `PartView.tsx`, `Making.tsx`, `AssembleView.tsx`, `ops.rs`, `functions/s/[id]/index.js`.
+- A build reads no data file: `cutters.json` is the serve's, and `test_a_build_never_reads_the_materials_table` holds that. A build on a Mac runs in a closed worker, and the serve takes only plain values from it.
 - `sheets.refused_by(findings, own)` takes the rule of the tool that asks. CNC panels in wood should keep the wood checks, as the laser does. A cutter leaves them out.
 - `laser.runs_of` reads the path of any SVG of M, L, C and Z, and `laser._d(loop, tall, px)` writes one at any scale.
 - `laser_read._described` already finds pockets: `floors` has each one with its depth, and refuses over 1 mm. CNC needs several depths, each with its own color or layer, and a round bit leaves its radius in inside corners. `laser._grown(laser._grown(shape, -r), r)` shows what a bit of radius r can't reach.
