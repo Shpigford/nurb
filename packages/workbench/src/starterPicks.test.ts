@@ -79,7 +79,7 @@ test("the chat speaks of a printer only to somebody who has one", () => {
 
 test("only somebody with a router is offered a stand for it", () => {
   const saw = { "Table saw": "Table saw" }
-  expect(say(saw).tries).toEqual(["A workbench that fits a 6 ft wall", "A shelf from one sheet of plywood", "A planter box for the porch"])
+  expect(say(saw).tries).toEqual(["A workbench that fits a 6 ft wall", "A shelf from one sheet of plywood", "A bench for the hallway"])
   expect(say({ ...saw, Router: "Router" }).tries[2]).toBe("A stand for my router")
 })
 

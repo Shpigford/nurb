@@ -7,7 +7,7 @@ export type LibraryIdeas = { sentence: string; tries: string[]; placeholder: str
 
 const PRINTING = "What’s printing right now?";
 const TRIES: Record<string, string[]> = {
-  wood: ["A workbench that fits a 6 ft wall", "A shelf from one sheet of plywood", "A planter box for the porch"],
+  wood: ["A workbench that fits a 6 ft wall", "A shelf from one sheet of plywood", "A bench for the hallway"],
   "Laser cutter": ["A box for index cards, 3 × 5 in", "Coasters with our initials", "A stand for my headphones"],
   Cricut: ["Labels for my spice jars", "A sticker of our dog for the car", "A box for a mug, from cardstock"],
   "CNC machine": ["A tray with a pocket for my keys", "A house number sign", "Stool legs that slot together"],

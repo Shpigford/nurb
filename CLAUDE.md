@@ -188,7 +188,7 @@ Linux and Windows have test machines: `ssh linux-dev` (Ubuntu with a logged-in G
 
 Models are compared in the blind design vote in `study/` ([study.nurb.app](https://study.nurb.app)), and `study/README.md` is the guide to it. A new version of a model gets its own key and replaces the version it supersedes on the ballot, whose designs are retired rather than deleted. The older leaderboard repo, Shpigford/nurb-benchmarks, is no longer updated.
 
-The desktop app shows nothing from the study for now, because nurb makes more than prints and the vote only covers prints. Commit `ed602311` is the last one with the study in the app, in `desktop/src/study/`.
+The desktop app shows nothing from the study for now, because nurb makes more than prints and the vote only covers prints. Commit `89291d40` is the last one with the study in the app, in `desktop/src/study/`.
 
 ## Rules
 
