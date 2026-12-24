@@ -232,13 +232,24 @@ def proved(data, row, glb, unit):
     return outer, inner
 
 
+def _unit(kept, materials, have):
+    """What the sheet beside it is said in too: one project has one unit. When nobody said one, it is
+    inches for a design that comes out even in inches and not in mm."""
+    unit = sheets.unit_of(have, materials)
+    sizes = [v for row in kept for v in row.get("size", ())]
+    if unit == "mm" and sizes and sheets.unit_of(have, [*materials, "1 in"]) == "in":
+        off = lambda step: max(abs(v / step - round(v / step)) * step for v in sizes)  # noqa: E731
+        if off(sheets.INCH / 16) < 0.01 < off(0.5):
+            return "in"
+    return unit
+
+
 def made(stats, findings, glb, have):
     """(unit, [each row with its file and what it holds, or with why there is none])."""
     from . import checks
 
     kept = stats.get("_order") or []
-    # What the sheet beside it is said in too: one project has one unit.
-    unit = sheets.unit_of(have, [row["material"] for row in (stats.get("making") or {}).get("rows", ()) if row.get("material")])
+    unit = _unit(kept, [row["material"] for row in (stats.get("making") or {}).get("rows", ()) if row.get("material")], have)
     broken = [f["message"].rstrip(".") + "." for f in findings if f.get("severity") == checks.FAIL and f.get("rule") in ("solids", "mesh", "check")]
     out = []
     for row in kept:

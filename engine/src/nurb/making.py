@@ -205,6 +205,16 @@ def _sheet_rows(found, cut):
     return out
 
 
+def _flat_size(solid):
+    """The size of an ordered piece, the one in its file when it has one."""
+    from . import panels
+
+    read = panels.read(solid)
+    if "problem" in read:
+        return size(solid)
+    return {"size": [round(v, 1) for v in read["size"]], "thick": round(read["thick"], 2)}
+
+
 def _shapes(found):
     """{piece: a number for its outline} for what is ordered: two plates can weigh the same with holes in other places."""
     from . import panels
@@ -240,7 +250,7 @@ def told(found, cut=None):
         if mark.how == "sheet":
             row.update(material=mark.material, **lettered[one["piece"]])
         elif mark.how == "ordered":
-            row.update(material=mark.material, volume=round(solid.volume, 0), area=round(solid.area if hasattr(solid, "area") else solid.trimesh.area, 0), shape=shapes[one["piece"]], **size(solid))
+            row.update(material=mark.material, volume=round(solid.volume, 0), area=round(solid.area if hasattr(solid, "area") else solid.trimesh.area, 0), shape=shapes[one["piece"]], **_flat_size(solid))
         out[one["piece"]] = row
     rows = [{**row, "label": row["called"]} for row in out.values()]
     # Two of one thing to buy are the same however they are drawn.

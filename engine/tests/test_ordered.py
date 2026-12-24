@@ -348,6 +348,15 @@ def test_one_project_has_one_unit():
     beside = {"how": "sheet", "name": "Top", "material": "3/4 in plywood"}
     assert ordered.made({"making": {"rows": [row, beside]}}, [], b"", NOTHING)[0] == "in"
     assert ordered.made({"making": {"rows": [row]}}, [], b"", NOTHING)[0] == "mm"
+    # Nobody said which, and 228.6 × 114.3 mm is 9 × 4-1/2 in.
+    assert ordered._unit([{"size": [228.6, 114.3]}], ["brass"], NOTHING) == "in"
+    assert ordered._unit([{"size": [228.6, 114.3]}], ["3 mm brass"], NOTHING) == "mm"
+    assert ordered._unit([{"size": [203.0, 101.5]}], ["brass"], NOTHING) == "mm"
+
+
+def test_the_size_on_every_client_is_the_one_in_the_file(build):
+    [row] = build("sign")["stats"]["making"]["rows"]
+    assert (row["size"], row["thick"]) == ([220.0, 90.0], 1.6)
 
 
 def test_nurb_never_promises_that_a_service_takes_it(build):
