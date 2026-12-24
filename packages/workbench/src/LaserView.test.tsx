@@ -153,3 +153,24 @@ it("keeps only the machine and the pieces when the last change failed", async ()
   expect(card()).not.toHaveTextContent("Thickness")
   expect(screen.queryByText("Download laser file")).toBeNull()
 })
+
+it("says on one sheet that another needs a look", async () => {
+  const acrylic = { ...stock, material: "3 mm acrylic", measured: "3.4", differs: true }
+  answers["/laser"] = { plan: { ...plan, stocks: [{ ...stock, kerf_guess: false }, acrylic], sheets: [plan.sheets[0], { ...plan.sheets[0], number: 2, material: "3 mm acrylic" }] } }
+  render(<Laser />)
+  expect(await screen.findByText("Look at sheet 2 before you cut. Your 3 mm acrylic isn’t as thick as the design.")).toBeInTheDocument()
+  expect(screen.queryByText("Yours is 3.4 mm thick")).toBeNull()
+})
+
+it("asks for the thickness of a refused design too, and shows why a size was not taken", async () => {
+  answers["/laser"] = { refused: ["Side has a slot no wider than the laser’s own cut."], ...sizes, stocks: [{ ...stock, measured: null }] }
+  const { unmount } = render(<Laser />)
+  expect(await screen.findByRole("group", { name: "How thick is it really?" })).toBeInTheDocument()
+  unmount()
+  answers["/laser"] = { refused: ["No."], ...sizes, stocks: [] }
+  render(<Laser />)
+  await screen.findByText("No.")
+  vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ error: "Add the unit." }), { status: 400 }))
+  await change("Cutting area", "400")
+  expect(await within(card()).findByRole("alert")).toBeInTheDocument()
+})

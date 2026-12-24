@@ -19,16 +19,16 @@ const TOOL: Tool = {
 
 /** What to set once the file is open in the person's own CAM program, in the order to cut. By what each line is and not
     by a color: no program promises to keep one. */
-function steps(sheet: CncPlan["sheets"][number], stock?: Stock): Step[] {
+function steps(sheet: CncPlan["sheets"][number], stock: Stock | undefined, unit: string): Step[] {
   const has = (kind: string) => sheet.kinds.some((one) => one === kind)
-  // Only a measured sheet gets a number. Typed in for a thicker one, it would leave the pieces uncut.
-  const through = stock?.measured != null && !stock.differs
+  // Only what somebody measured, and never the size in the design: a hair too shallow leaves the pieces uncut.
+  const measured = stock?.differs ? null : stock?.measured
   return [
     ...(has("pocket") ? [["Clear", `the gray pockets, ${sheet.deep} deep`] as Step] : []),
     ...(has("drill") ? [["Drill", "the small holes"] as Step] : []),
     ...(has("inside") ? [["Cut inside", "the slots and holes"] as Step] : []),
     ["Cut outside", has("inside") || has("pocket") || has("drill") ? "the outlines, last" : "the outlines"],
-    ["Cut depth", through ? `All the way through, ${sheet.through}` : "All the way through"],
+    ["Cut depth", measured ? `All the way through, ${measured} ${unit}` : "All the way through"],
     ["Check the size", `${sheet.selected}\nwith all of it selected`],
   ]
 }

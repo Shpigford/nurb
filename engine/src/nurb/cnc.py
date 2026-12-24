@@ -79,7 +79,7 @@ def machine_of(have):
     rows = [t for t in have.get("tools", ()) if _model(t["name"]) or MACHINE.search(t["name"]) and not laser.LASER.search(t["name"])]
     if not rows:
         return None
-    return _machine(max(rows, key=lambda t: (bool(t.get("takes")), bool(t.get("bit")))))
+    return _machine(max(rows, key=lambda t: (bool(t.get("takes")), bool(_model(t["name"])), bool(t.get("bit")))))
 
 
 def _machine(row):
@@ -355,8 +355,8 @@ def _things(glb):
     return out
 
 
-def _filled(row, shape, low, things, bought=True):
-    """Is something else in the design where this much of the sheet is, from `low` up to its top?"""
+def _filled(row, shape, low, things, bought=True, least=None):
+    """Is something else in the design where this much of the sheet is, from `low` up to its top? By a fiftieth of it, or `least` mm³."""
     import numpy as np
 
     if shape.is_empty() or shape.area() < 1e-4:
@@ -369,7 +369,7 @@ def _filled(row, shape, low, things, bought=True):
         for other, (solid, its, shop) in things.items():
             if other == place or (shop and not bought) or (its[0] > box[1] - 1e-3).any() or (its[1] < box[0] + 1e-3).any():
                 continue
-            if solid is None or (solid ^ stands).volume() > 0.02 * much:
+            if solid is None or (solid ^ stands).volume() > (0.02 * much if least is None else least):
                 return True
     return False
 

@@ -91,4 +91,4 @@ A blue diode laser doesn't cut clear, white or blue acrylic ([xTool, 20 Nov 2024
 
 ## The one warning
 
-"Stay with the laser the whole time it runs, with its venting on." LightBurn: "Never run your laser unsupervised. A camera feed does not count as supervision" ([fire safety](https://docs.lightburnsoftware.com/latest/Safety/FireSafety/)). Glowforge: "Only operate your Glowforge when it is exhausted to the outdoors or through the Glowforge Air Filter" ([safety](https://support.glowforge.com/hc/en-us/articles/360033633314-safety-glowforge-performance-series)).
+"Stay with the laser while it runs, with its venting on." LightBurn: "Never run your laser unsupervised. A camera feed does not count as supervision" ([fire safety](https://docs.lightburnsoftware.com/latest/Safety/FireSafety/)). Glowforge: "Only operate your Glowforge when it is exhausted to the outdoors or through the Glowforge Air Filter" ([safety](https://support.glowforge.com/hc/en-us/articles/360033633314-safety-glowforge-performance-series)).

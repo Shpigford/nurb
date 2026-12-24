@@ -796,8 +796,6 @@ export interface CncPlan extends CncSizes {
     /** The kinds of line in the file, in the order to cut them. */
     kinds: ("pocket" | "drill" | "inside" | "outside")[]
     deep: string | null
-    /** How thick the sheet is in the design. */
-    through: string
     /** What the CAM program says it all measures. */
     selected: string
     notes: string[]

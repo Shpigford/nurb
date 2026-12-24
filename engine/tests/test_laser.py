@@ -713,6 +713,30 @@ def test_a_model_picked_in_make_is_the_laser_from_then_on(bench):
     assert [t["name"] for t in owned.read()["tools"]] == ["Glowforge"]
 
 
+def test_a_model_never_costs_somebody_what_they_said(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    owned.add(tools=[{"name": "Shapeoko 4 XL"}, {"name": "CNC machine", "bit": "1/8 in", "room": "0.02 in"}])
+    owned.pick_model("CNC machine", "Shapeoko 4 XL")
+    assert owned.read()["tools"] == [{"name": "Shapeoko 4 XL", "bit": "1/8 in", "room": "0.02 in"}]
+    # A name of their own says more than the model does, and both stay. Make then goes by the model.
+    owned.add(tools=[{"name": "Garage laser and CNC"}])
+    owned.pick_model("Garage laser and CNC", "Glowforge")
+    assert [t["name"] for t in owned.read()["tools"]] == ["Shapeoko 4 XL", "Garage laser and CNC", "Glowforge"]
+    assert laser.machine_of(owned.read())["name"] == "Glowforge" and cnc.machine_of(owned.read())["name"] == "Shapeoko 4 XL"
+
+
+def test_a_notch_in_a_curved_edge_is_a_joint(build):
+    found = build("bent", '''
+@assembly
+def bent():
+    side = extrude(Rectangle(300, 200) - Pos(0, -150) * Circle(140), 3)
+    side -= Pos(0, -10, 0) * Box(3, 8, 60)
+    bar = Pos(0, -16, 0) * Box(3, 20, 60)
+    return [made(side, "laser", "Side", material="3 mm birch plywood"), made(bar, "laser", "Bar", material="3 mm birch plywood")]
+''')
+    assert laser.shown(plan(found))["joined"]
+
+
 def test_only_a_design_that_goes_together_asks_for_the_thickness(build):
     assert laser.shown(plan(build("box")))["joined"] and laser.shown(plan(build("crate")))["joined"]
     assert not laser.shown(plan(build("sign")))["joined"] and not laser.shown(plan(build("gear")))["joined"]

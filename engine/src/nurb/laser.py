@@ -101,13 +101,14 @@ def machine_of(have):
     rows = [t for t in have.get("tools", ()) if LASER.search(t["name"]) or t["name"].lower() == "laser"]
     if not rows:
         return None
-    row = max(rows, key=lambda t: bool(t.get("takes")))
-    model = next((m for m in known()["machines"] if re.search(m["words"], row["name"], re.I)), None)
+    of = lambda t: next((m for m in known()["machines"] if re.search(m["words"], t["name"], re.I)), None)  # noqa: E731
+    row = max(rows, key=lambda t: (bool(t.get("takes")), bool(of(t))))
+    model = of(row)
     light = model["light"] if model else "diode" if re.search(r"diode", row["name"], re.I) else "co2" if re.search(r"co2", row["name"], re.I) else None
     if row.get("takes"):
         text, mm = owned.sizes(row["takes"])
         mm = mm if len(mm) == 2 else [mm[0], mm[0]]
-        return {"name": row["name"], "area": (max(mm), min(mm)), "said": text, "guess": False, "light": light}
+        return {"name": row["name"], "area": (max(mm), min(mm)), "said": text, "guess": False, "light": light, "model": model and model["name"]}
     return {"name": row["name"], "area": tuple(map(float, model["area"])) if model else AREA, "said": None, "guess": not model, "light": light, "model": model and model["name"]}
 
 
@@ -608,7 +609,8 @@ def _joined(rows, glb):
         around = outlines.corners(outline, 0.01)
         hull = _solid([[around[k] for k in ConvexHull(around).vertices]], "NonZero")
         gaps = (hull - _solid([around], "NonZero")).decompose() + [_solid([outlines.corners(hole, 0.01)], "NonZero") for hole in holes]
-        if any(cnc._filled(row, gap, 0.0, things, bought=False) for gap in gaps):
+        # By its volume and not its share: a notch in a curved edge is a small part of what the curve leaves.
+        if any(cnc._filled(row, gap, 0.0, things, bought=False, least=5.0) for gap in gaps):
             return True
     return False
 

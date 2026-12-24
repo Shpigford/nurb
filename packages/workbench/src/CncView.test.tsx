@@ -13,14 +13,14 @@ const making: Making = {
   ],
 }
 const part = { id: "p", name: "stool", title: null, params: [], overrides: {}, build: { id: "r", status: "ok", stats: { making } } } as unknown as Part
-const stock = { material: "3/4 in plywood", thick: 18, said: "0.703", sheet: "24 × 30 in", sheet_guess: false, measured: "0.703" as string | null, differs: false }
+const stock = { material: "3/4 in plywood", thick: 18, said: "0.7", sheet: "24 × 30 in", sheet_guess: false, measured: "0.703" as string | null, differs: false }
 const machine = { name: "X-Carve", area: "29-1/2 × 29-1/2 in", guess: false, program: null as string | null, models: null as string[] | null, bit: "1/4", bit_guess: true, room: "0.01" }
 const sizes = { unit: "in", machine, stocks: [stock] }
 const plan = {
   ...sizes,
   joined: true,
   pieces: [{ letter: "A", name: "Top", count: 1, size: "14 × 10", about: "14 × 10", material: stock.material }, { letter: "B", name: "Leg", count: 2, size: "10 × 8-7/16", about: "10 × 8-7/16", material: stock.material }],
-  sheets: [{ number: 1, thick: 18, through: "0.703 in", material: stock.material, size: [750, 609], selected: "26.128 × 20.99 in", notes: ["Leg has a strip less than 0.197 in wide, which breaks easily."], kinds: ["pocket", "drill", "inside", "outside"], deep: "0.25 in", pieces: [{ letter: "A", path: "M0 0L10 0L10 10Z", pocket: "M1 1L2 1L2 2Z", box: [0, 0, 120, 80], label: [60, 40, 30] }] }],
+  sheets: [{ number: 1, thick: 18, material: stock.material, size: [750, 609], selected: "26.128 × 20.99 in", notes: ["Leg has a strip less than 0.197 in wide, which breaks easily."], kinds: ["pocket", "drill", "inside", "outside"], deep: "0.25 in", pieces: [{ letter: "A", path: "M0 0L10 0L10 10Z", pocket: "M1 1L2 1L2 2Z", box: [0, 0, 120, 80], label: [60, 40, 30] }] }],
 }
 let answers: Record<string, unknown>
 let sent: { url: string; body: Record<string, unknown> }[]
@@ -100,4 +100,13 @@ it("gives no file and no size when a check fails", async () => {
   expect(within(card()).getByText("1/8 in")).toBeEnabled()
   fireEvent.click(screen.getByText("Sort it out in the chat"))
   expect(onAsk).toHaveBeenCalledWith(expect.stringContaining("What can I do instead?"))
+})
+
+it("says a bit is a guess and lets it be typed when a refusal turns on it, though the router is unknown", async () => {
+  answers["/cnc"] = { refused: ["Top has a slot 0.2 in wide, and a 1/4 in bit needs 0.275 in or more."], ...sizes, machine: { ...machine, name: null, guess: true, models: ["Shapeoko 4 XL"] } }
+  render(<Cnc />)
+  expect(await screen.findByRole("group", { name: "How much can it cut at once?" })).toBeInTheDocument()
+  expect(within(card()).getAllByRole("group")).toHaveLength(1)
+  expect(card()).toHaveTextContent("Bit, a guess")
+  expect(within(card()).getByRole("button", { name: /^Bit: 1\/4 in/ })).toHaveAttribute("aria-disabled", "false")
 })

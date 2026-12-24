@@ -340,19 +340,20 @@ function Pieces({ tool, known, pieces, at, waiting, picked, onPick }: { tool: To
 }
 
 /** What the sheet is, as nurb knows it, and one question for what it doesn't. */
-function Material({ known, stock, busy, stale, writing, said, onSize, onTest }: { known: Known<Sheet>; stock: Stock; busy: boolean; stale: boolean; writing: boolean; said: ReactNode; onSize: (sent: Size) => Promise<void>; onTest: () => void }) {
+function Material({ known, stock, silent, warning, busy, stale, writing, said, onSize, onTest }: { known: Known<Sheet>; stock: Stock; /** Something else is being asked. */ silent: boolean; warning: string | null; busy: boolean; stale: boolean; writing: boolean; said: ReactNode; onSize: (sent: Size) => Promise<void>; onTest: () => void }) {
   const [again, measureAgain] = useState(false)
   const { unit, bit, plan } = known
   const { material } = stock
-  const joined = !!plan?.joined
+  // Without a plan nobody has looked. A laser cuts joints more often than not, so it asks.
+  const joined = plan ? !!plan.joined : stock.kerf !== undefined
   const thickness = (size: string) => onSize({ kind: "thickness", size, material }).then(() => measureAgain(false))
-  const question = stock.differs && !stale ? "differs" : stock.measured === null && joined ? "thickness" : stock.kerf_guess ? "kerf" : bit?.guess ? "bit" : null
+  const question = silent ? null : again ? "thickness" : stock.differs && !stale ? "differs" : stock.measured === null && joined ? "thickness" : stock.kerf_guess ? "kerf" : bit?.guess ? "bit" : null
   const rows: ReactNode[] = []
   const ask = (key: string, box: ReactNode, last: boolean) => rows.push(<div key={key} className={clsx(rows.length ? "pt-2" : "pt-1", !last && "pb-2")}>{box}</div>)
   const fitTest = <button type="button" disabled={writing} className={link} onMouseDown={(e) => e.preventDefault()} onClick={onTest}>Download fit test</button>
 
   if (stock.said !== undefined) {
-    if (question === "differs" && !again) {
+    if (question === "differs") {
       ask("thickness", (
         <Ask title={`Yours is ${stock.measured} ${unit} thick`} controls={
           <div className="flex gap-2">
@@ -363,7 +364,7 @@ function Material({ known, stock, busy, stale, writing, said, onSize, onTest }: 
           {joined ? `These joints are drawn for ${stock.said} ${unit}, so they won’t go together.` : `The design is drawn for ${stock.said} ${unit}.`}
         </Ask>
       ), false)
-    } else if (question === "differs" || question === "thickness") {
+    } else if (question === "thickness") {
       ask("thickness", (
         <Ask title="How thick is it really?" controls={<Answer label="Thickness" unit={unit} busy={busy} autoFocus={again} className="w-[98px]" onSize={thickness} onEscape={() => measureAgain(false)} />}>
           {joined ? "Joints fit only at the real thickness. Measure yours with calipers." : "Measure yours with calipers."}
@@ -413,6 +414,7 @@ function Material({ known, stock, busy, stale, writing, said, onSize, onTest }: 
     <section aria-label={material} className={section}>
       <h2 className={clsx(heading, "pb-[5px]")}>{upper(material)}</h2>
       {rows}
+      {warning ? <Warning className="pt-[9px]">{warning}</Warning> : null}
       {said}
     </section>
   )
@@ -442,7 +444,7 @@ export default function MachineMake<S extends Sheet>({ tool, known, listed, erro
   busy: boolean
   refresh: () => void
   drawing: (at: number, picked: string | null, onPick: (letter: string | null) => void) => ReactNode
-  steps: (sheet: S, stock: Stock | undefined) => Step[]
+  steps: (sheet: S, stock: Stock | undefined, unit: string) => Step[]
   safety: (sheet: S, program: string) => string | null
   /** The file of a sheet, or a fit test for a material. */
   write: (what: { sheet: number } | { test: string }) => Promise<{ blob: Blob; filename: string }>
@@ -467,10 +469,16 @@ export default function MachineMake<S extends Sheet>({ tool, known, listed, erro
         .sort((a, b) => a.letter.length - b.letter.length || a.letter.localeCompare(b.letter))
   // The material on the sheet that is showing. With no sheet to show, all of them.
   const stocks = (known?.stocks ?? []).filter((stock) => !sheet || (stock.material === sheet.material && (stock.thick === undefined || sheet.thick === undefined || Math.abs(stock.thick - sheet.thick) < 0.001)))
+  // The sheet of a stock, for what has to be put right on one that isn't showing.
+  const sheetOf = (stock: Stock) => plan?.sheets.find((one) => one.material === stock.material && (stock.thick === undefined || one.thick === undefined || Math.abs(stock.thick - one.thick) < 0.001))
+  const others = plan ? known!.stocks.filter((stock) => !stocks.includes(stock) && sheetOf(stock) && (stock.differs || (stock.measured === null && plan.joined))) : []
+  const elsewhere = others.length ? `Look at ${tool.sheet} ${sheetOf(others[0])!.number} before you cut. ${others[0].differs ? `Your ${others[0].material} isn’t as thick as the design.` : `Nobody has measured the ${others[0].material}.`}` : null
   const program = machine?.program ?? null
   const place = program ? `In ${program}` : `In ${tool.elsewhere}`
   const caution = sheet ? safety(sheet, program ?? tool.elsewhere) : null
   const answer = <Said said={said} onAsk={onAsk} />
+  // The question and the material each have a place for it.
+  const answered = !failed && !!known && (!!unknown || stocks.length > 0)
   const scroller = useRef<HTMLDivElement>(null)
   const [below, setBelow] = useState(false)
   // An answered question goes away with the focus in it. The panel keeps it, so the next Tab goes on from here.
@@ -580,17 +588,18 @@ export default function MachineMake<S extends Sheet>({ tool, known, listed, erro
               {answer}
             </section>
           ) : null}
+          {said && !answered ? <section className={section}>{answer}</section> : null}
           <Pieces tool={tool} known={known} pieces={pieces} at={at} waiting={waiting} picked={picked} onPick={pick} />
-          {known && !unknown && !failed ? (
+          {known && (!unknown || refused) && !failed ? (
             <>
               {stocks.map((stock) => (
-                <Material key={`${stock.material}${stock.thick}`} known={known} stock={stock} busy={busy} stale={waiting} writing={writing !== null} onSize={setSize} onTest={() => void download({ test: stock.material })} said={stock === stocks.at(-1) ? answer : null} />
+                <Material key={stock.material} known={known} stock={stock} silent={!!unknown} warning={stock === stocks.at(-1) ? elsewhere : null} busy={busy} stale={waiting} writing={writing !== null} onSize={setSize} onTest={() => void download({ test: stock.material })} said={stock === stocks.at(-1) && !unknown ? answer : null} />
               ))}
               {sheet ? (
                 <section aria-label={place} className={section}>
                   <h2 className={clsx(heading, "pb-[5px]")}>{place}{many ? `, for ${tool.sheet} ${sheet.number}` : ""}</h2>
                   <dl>
-                    {steps(sheet, stocks[0]).map(([what, set]) => (
+                    {steps(sheet, stocks[0], known.unit).map(([what, set]) => (
                       <div key={what} className="flex min-h-[26px] py-1 text-[13px] leading-[18px]">
                         <dt className="w-[104px] shrink-0 font-medium text-ink">{what}</dt>
                         <dd className="min-w-0 whitespace-pre-line text-ink-soft">{set}</dd>

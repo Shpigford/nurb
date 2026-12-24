@@ -3522,14 +3522,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                     way = {"laser": laser, "cnc": cnc, "cutter": cutter}.get(sent.get("way"))
                     if not way or size not in [m["name"] for m in way.known()["machines"]]:
                         raise _Refused(400, "Choose a model from the list.")
-                    mine = (way.machine_of(have) or {}).get("name")
-                    if mine and mine.casefold() != size.casefold() and any(t["name"].casefold() == size.casefold() for t in have["tools"]):
-                        # They have that one by its name already, so the plain row was the same machine.
-                        owned.add(remove=[mine])
-                    elif mine:
-                        owned.change("tools", mine, {"name": size})
-                    else:
-                        owned.add(tools=[{"name": size}])
+                    owned.pick_model((way.machine_of(have) or {}).get("name"), size)
                     db.changed("tools", "tools", None)
                     return {"saved": True}
                 if kind == "area":
@@ -3541,7 +3534,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
                     db.changed("tools", "tools", None)
                     return {"saved": True}
                 if kind == "mat":
-                    owned.add(tools=[{"name": (cutter.machine_of(have) or {}).get("name") or "Cricut", "takes": size}])
+                    # Not "Cricut": a Cricut turns iron-on over by itself, and on another machine the person has to.
+                    owned.add(tools=[{"name": (cutter.machine_of(have) or {}).get("name") or "Cutting machine", "takes": size}])
                     db.changed("tools", "tools", None)
                     return {"saved": True}
                 material = word(sent, "material", "material must be text")

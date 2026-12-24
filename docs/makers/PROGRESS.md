@@ -364,6 +364,8 @@ Paper, the nurb product design file, page 89: "Phase 6 · Make, the CNC router".
 - **Pieces show sixteenths or whole mm**, because that is to tell them apart. The exact size is on hover, and the size to check keeps its decimals.
 - **A depth in numbers only for a measured sheet.** Otherwise the CNC says "All the way through" and nothing more, because a nominal number can leave the pieces uncut.
 - **A laser asks for the thickness only when something goes into something.** `laser._joined` looks in every slot, hole and notch.
+- **A failed build shows the machine and the pieces only.** The sizes come back once the design builds. Settings has them all the time.
+- **A model picked by mistake is changed in Settings**, Tools and materials. Make asks only while it doesn't know.
 - **Warnings stay in the list and fade at the edge** when there is more below, so a small window doesn't hide one without a sign.
 
 ---
