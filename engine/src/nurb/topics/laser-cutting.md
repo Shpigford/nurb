@@ -4,7 +4,7 @@ covers: flat pieces cut or engraved on the person's own laser, like a Glowforge 
 
 ## Pieces for a laser
 
-Use `made(piece, "laser", name, material=...)` only when a laser is on their list and flat pieces suit the job: thin sheet, a flat pattern, lettering. Small, thick or curved parts still print better, and a printed part can hold a laser-cut one.
+Use `made(piece, "laser", name, material=...)` only when a laser is on their list and flat pieces suit the job: thin sheet, a flat pattern, lettering. With a printer, small, thick or curved parts still print better, and a printed part can hold a laser-cut one.
 
 - **The material decides first.** nurb makes no file for PVC, vinyl, ABS, polycarbonate, fiberglass, carbon fiber and other things that give off toxic gas or burn. Refuse those before you design, say why, and offer another way. When they say only "plastic" or "leather", ask what it is. Never guess, never rename a material to get a file, and never call one safe.
 - A piece is flat, one thickness, cut straight through. Most home lasers cut up to about 1/4 in (6 mm). The thickness is one parameter, from their list or measured.
