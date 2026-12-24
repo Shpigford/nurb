@@ -495,6 +495,109 @@ class Fill:
                 run.stop()
 
 
+TURNS = (0.0, 90.0, 180.0, 270.0)
+SETTLE = 6  # seconds the solver gets for one sheet of different pieces
+
+
+def on_sheets(outlines, counts, size, gap):
+    """Different flat pieces on as few sheets as it finds: [[[piece, degrees, x, y], ...], ...], each turned
+    about its own (0, 0) and moved, with the sheet's corner at 0, 0. None when one fits no sheet.
+
+    Boxes round the pieces are packed first, which is instant and always the same. The solver, which sees the
+    real outlines, only gets a turn when the pieces are small enough together for fewer sheets than that took."""
+    from manifold3d import CrossSection, JoinType
+
+    outlines = [np.asarray(o, dtype=np.float64) for o in outlines]
+    best = _boxed(outlines, counts, size, gap)
+    if best is None:
+        return None
+    room = (size[0] + gap) * (size[1] + gap)
+    area = sum(n * CrossSection([o]).offset(gap / 2, JoinType.Round, 2.0, 32).area() for o, n in zip(outlines, counts))
+    if len(best) <= max(1, math.ceil(area / room)):
+        return best
+    nested, left = [], list(counts)
+    while any(left) and len(nested) + 1 < len(best):
+        sheet = _one_sheet(outlines, left, size, gap)
+        if not sheet:
+            return best
+        nested.append(sheet)
+        for piece, *_ in sheet:
+            left[piece] -= 1
+    return best if any(left) else nested
+
+
+def _one_sheet(outlines, left, size, gap):
+    """As much of what is left as the solver gets on one sheet."""
+    kinds = [k for k, n in enumerate(left) if n]
+    heard = queue.Queue()
+    run = _Run({"outlines": [outlines[k].tolist() for k in kinds], "counts": [left[k] for k in kinds], "turns": TURNS, "height": size[1], "gap": gap,
+                "seconds": SETTLE, "workers": max(1, (os.cpu_count() or 4) // 4), "seed": 1}, heard, True)
+    best = []
+    try:
+        end = time.monotonic() + SETTLE + 10
+        while (wait := end - time.monotonic()) > 0:
+            try:
+                _, layout = heard.get(timeout=wait)
+            except queue.Empty:
+                break
+            if layout is None:
+                break
+            placed = [[kinds[p], d % 360, x, y] for p, d, x, y in layout["placed"]]
+            spots = [_turned(outlines[p], d) + (x, y) for p, d, x, y in placed]
+            on = [one for one, spot in zip(placed, spots) if spot[:, 0].max() <= size[0] + 1e-6]
+            much = lambda ones: sum(abs(_area(outlines[p])) for p, *_ in ones)  # noqa: E731
+            if much(on) > much(best) + 1e-6 and apart([on], outlines, gap):
+                best = on
+            if len(on) == len(placed):
+                break
+    finally:
+        run.stop()
+    return best
+
+
+def _boxed(outlines, counts, size, gap):
+    """Each piece in its box, the biggest first, in the corner of the free space it fits closest."""
+    def lies(o, degrees):
+        points = _turned(o, degrees)
+        low = points.min(axis=0)
+        return degrees, low, points.max(axis=0) - low
+
+    ways = [[lies(o, d) for d in TURNS[:2]] for o in outlines]
+    todo = sorted((k for k, n in enumerate(counts) for _ in range(n)), key=lambda k: (-max(ways[k][0][2]), -min(ways[k][0][2]), k))
+    sheets = []
+    for k in todo:
+        spot = next((found for sheet in sheets if (found := _spot(sheet[1], ways[k], gap))), None)
+        if spot is None:
+            sheets.append(([], [(0.0, 0.0, size[0] + gap, size[1] + gap)]))
+            spot = _spot(sheets[-1][1], ways[k], gap)
+            if spot is None:
+                return None
+        free, (degrees, low, (w, h)), x, y = spot
+        placed = next(sheet[0] for sheet in sheets if sheet[1] is free)
+        placed.append([k, degrees, x - float(low[0]), y - float(low[1])])
+        taken = (x, y, x + w + gap, y + h + gap)
+        rest = []
+        for a, b, c, d in free:
+            if taken[0] >= c or taken[2] <= a or taken[1] >= d or taken[3] <= b:
+                rest.append((a, b, c, d))
+                continue
+            rest += [r for r in ((a, b, taken[0], d), (taken[2], b, c, d), (a, b, c, taken[1]), (a, taken[3], c, d)) if r[2] - r[0] > gap and r[3] - r[1] > gap]
+        free[:] = [r for n, r in enumerate(rest) if not any(m != n and o[0] <= r[0] and o[1] <= r[1] and o[2] >= r[2] and o[3] >= r[3] and (o != r or m < n) for m, o in enumerate(rest))]
+    return [sheet[0] for sheet in sheets]
+
+
+def _spot(free, ways, gap):
+    best = None
+    for a, b, c, d in free:
+        for way in ways:
+            w, h = way[2] + gap
+            if w <= c - a + 1e-6 and h <= d - b + 1e-6:
+                score = (min(c - a - w, d - b - h), max(c - a - w, d - b - h), b, a)
+                if best is None or score < best[0]:
+                    best = score, way, a, b
+    return best and (free, *best[1:])
+
+
 def plate_glb(template, copies):
     """One plate as a GLB that holds one copy's mesh and draws it at every position, so a
     plate of two hundred is as light as a plate of one and needs no kernel."""

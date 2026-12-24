@@ -521,6 +521,7 @@ fn made_row(row: &Value) -> Option<Value> {
     let mut said = json!({ "kind": how, "name": row["name"], "count": row["count"] });
     let from = match how {
         "sheet" => format!("Cut from {}", row["material"].as_str()?),
+        "laser" => format!("Cut on your laser from {}", row["material"].as_str()?),
         "ordered" => format!("Order it in {}", row["material"].as_str()?),
         _ => return Some(said),
     };
@@ -811,6 +812,7 @@ mod tests {
         raw["parts"][0]["build"]["stats"]["hardware"] = Value::Null;
         raw["parts"][0]["build"]["stats"]["making"] = json!({ "printed": 0, "rows": [
             { "how": "sheet", "name": "Left end", "count": 2, "material": "3/4 in plywood", "letter": "B" },
+            { "how": "laser", "name": "Lid", "count": 1, "material": "1/8 in acrylic", "letter": "C" },
             { "how": "ordered", "name": "Steel plate", "count": 1, "material": "mild steel", "size": [80.0, 60.5], "thick": 4.0 },
             { "how": "bought", "name": "3 in swivel caster", "count": 4 },
             { "how": "loose", "name": "Piece", "count": 1 },
@@ -819,6 +821,7 @@ mod tests {
         let said = part(&raw, "p1").unwrap();
         assert_eq!(said["hardware"], json!([
             { "kind": "sheet", "name": "Left end", "count": 2, "note": "Cut from 3/4 in plywood" },
+            { "kind": "laser", "name": "Lid", "count": 1, "note": "Cut on your laser from 1/8 in acrylic" },
             { "kind": "ordered", "name": "Steel plate", "count": 1, "note": "Order it in mild steel, 80 × 60.5 mm" },
             { "kind": "bought", "name": "3 in swivel caster", "count": 4 },
             { "kind": "loose", "name": "Piece", "count": 1 },

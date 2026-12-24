@@ -256,9 +256,18 @@ def _loop(wire):
         else:
             back = (e @ 0 - a).length > (e @ 1 - a).length
             at = lambda t, e=e, back=back: tuple(e @ (1 - t if back else t))[:2]  # noqa: E731
-            along = lambda t, e=e, back=back: tuple(-v if back else v for v in tuple(e % (1 - t if back else t))[:2])  # noqa: E731
+            along = lambda t, e=e, back=back: tuple(-v if back else v for v in _heading(e, 1 - t if back else t))  # noqa: E731
             out += outlines.arcs(at, along)
     return _merged(out)
+
+
+def _heading(edge, t):
+    """Which way a curve runs at a place from 0 to 1. A letter's curve can stand still right at its end, and
+    has no way there, so it is read a hair further in."""
+    try:
+        return tuple(edge % t)[:2]
+    except Exception:
+        return tuple(edge % (t + (1e-3 if t < 0.5 else -1e-3)))[:2]
 
 
 def _merged(loop):

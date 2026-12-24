@@ -19,6 +19,7 @@ def stool(plywood=18.0):
 ```
 
 - `"sheet"`: flat and one thickness, cut from sheet with their tools or at the lumber yard. The thickness is the solid's own, so model the real one: 3/4 in plywood often measures under 18 mm. Make it a parameter, start from the thickness on the list, or ask them to measure theirs and keep it with `save_tools`.
+- `"laser"`: thin, flat and cut on their own laser. Only when one is on their list and it suits the job. Read the topic `laser-cutting` first.
 - `"bought"`: a finished thing from a shop. The name is what to ask for there. Screws, bolts, casters, hinges.
 - `"ordered"`: cut from flat metal or plastic by a service they pay. The last resort: never because it is easier or nicer, and never for what a print, their tools or a bought part can do. See below.
 

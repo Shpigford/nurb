@@ -410,7 +410,7 @@ def owned_sheet(have, stock):
         found = re.search(r"(\d+/\d+|\d+(?:\.\d+)?)[\s-]*(in|inch|mm|\"|″)", text.lower())
         return (found[1], "mm" if found[2] == "mm" else "in") if found else None
 
-    kinds = ("plywood", "mdf", "osb", "melamine", "particle", "hardboard")
+    kinds = ("plywood", "mdf", "osb", "melamine", "particle", "hardboard", "acrylic", "cardboard", "leather", "cork", "felt")
 
     def kind(text):
         text = text.lower()

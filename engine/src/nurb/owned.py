@@ -15,18 +15,19 @@ import tempfile
 from . import checks
 
 # What the card in the chat offers, in its order, and the facts worth keeping about each.
-# `blade` is the width of the cut, `takes` what the biggest piece is called for that tool.
+# `blade` is the width of the cut, `takes` what the biggest piece is called for that tool. A laser's cut
+# depends on what it cuts, so that width is a material's `kerf`.
 COMMON = (
     {"name": "Drill"},
     {"name": "Hand saw"},
     {"name": "Jigsaw"},
     {"name": "Circular saw", "blade": True},
     {"name": "Table saw", "blade": True, "takes": "Widest cut"},
-    {"name": "Laser cutter", "takes": "Biggest sheet"},
+    {"name": "Laser cutter", "takes": "Cutting area"},
     {"name": "Cricut", "takes": "Biggest sheet"},
     {"name": "CNC machine", "takes": "Biggest sheet"},
 )
-KINDS = {"tools": ("blade", "takes"), "materials": ("thickness", "sheet")}
+KINDS = {"tools": ("blade", "takes"), "materials": ("thickness", "sheet", "kerf")}
 UNITS = {"mm": 1.0, "cm": 10.0, "m": 1000.0, "in": 25.4, "ft": 304.8}
 SAID = {'"': "in", "″": "in", "”": "in", "inch": "in", "inches": "in", "'": "ft", "′": "ft", "’": "ft", "foot": "ft", "feet": "ft"}
 SIZE = re.compile(r"(?:(\d+)[\s-]+)?(\d+)\s*/\s*(\d+)|(\d+[.,]?\d*|[.,]\d+)")
@@ -121,6 +122,8 @@ def _clean(kind, raw):
             raise ValueError("The blade width is the width of the cut it leaves, often 1/8 in or 3 mm. It is not the blade’s diameter.")
         if key == "thickness" and (len(mm) > 1 or mm[0] > 100):
             raise ValueError("The thickness is one size, up to 100 mm.")
+        if key == "kerf" and (len(mm) > 1 or mm[0] > 1):
+            raise ValueError("The width of a laser’s cut is one small size, often 0.1 to 0.5 mm or 0.004 to 0.02 in. Cut nurb’s fit test and type the number under the slot that fits.")
         if key == "sheet" and len(mm) != 2:
             raise ValueError("A sheet needs two sizes, like 4 x 8 ft.")
     return out
