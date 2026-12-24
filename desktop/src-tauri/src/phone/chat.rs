@@ -65,6 +65,7 @@ fn doing(entries: &[Entry]) -> Option<&'static str> {
         "record_measurement" => "noting the sizes",
         "profile_object" => "checking the scan",
         "ask_measurement" => "asking for a size",
+        "ask_tools" | "save_tools" => "checking what you can use",
         "find_photos" => "looking at the photos",
         "set_label" | "delete_label" => "labeling the part",
         "show" => "pointing at the part",
@@ -333,6 +334,15 @@ fn shown(row: &Value, room: &mut usize) -> Option<Value> {
             out["part"] = payload["part_id"].clone();
             return Some(out);
         }
+        // The phones have no card for this one, so it reads as a question to answer in words.
+        Some("tools") => {
+            let offered: Vec<_> = payload["offered"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+            out["mine"] = json!(false);
+            out["text"] = json!(format!("What can you use for this, besides a printer? For example: {}. Answer in your own words, or say you only have a printer. nurb asks this once.", offered.join(", ").to_lowercase().replace("cnc", "CNC").replace("cricut", "Cricut")));
+            out["agent"] = row["agent"].as_str().map_or(Value::Null, |agent| json!(label(agent)));
+            out["files"] = json!([]);
+            return Some(out);
+        }
         Some(_) if row["content"].as_str().is_none_or(str::is_empty) => return None,
         _ => {}
     }
@@ -437,6 +447,14 @@ mod tests {
         assert_eq!(all["lost"], json!(["x"]));
         assert!(!all.to_string().contains("secret"));
         assert_eq!(history(&read, 5, &[])["rows"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_question_about_tools_is_one_to_answer_in_words() {
+        let row = json!({ "id": "1", "sequence_number": 1, "role": "assistant", "content": null, "agent": "claude", "payload": { "type": "tools", "state": "open", "offered": ["Hand saw", "CNC machine"] } });
+        let said = history(&json!({ "messages": [row] }), 0, &[]);
+        assert!(said["rows"][0]["text"].as_str().unwrap().contains("For example: hand saw, CNC machine."));
+        assert_eq!((&said["rows"][0]["mine"], &said["rows"][0]["agent"], &said["asks"]), (&json!(false), &json!("Claude"), &json!([])));
     }
 
     #[test]

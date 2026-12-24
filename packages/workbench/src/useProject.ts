@@ -91,6 +91,8 @@ export function useProject(projectId: string | null): {
     }
     // What an agent points at changes nothing about the project.
     if (event.kind.startsWith("show")) return
+    // Nor does the list of tools somebody has: a finished design stays as it is.
+    if (event.kind === "tools") return
     // An engine that came back has forgotten what it was checking. A bench change has no project either.
     if (!event.project_id && event.kind !== "workshop") setEarly({})
     // A reconnect arrives with no project, so it refetches too. So does a bench

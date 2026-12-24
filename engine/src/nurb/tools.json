@@ -1849,6 +1849,114 @@
   }
  },
  {
+  "name": "ask_tools",
+  "title": "Ask what the person can use",
+  "description": "Read the tools and sheet materials the person has besides a printer, such as a saw, a drill or plywood. Call it only when a job is better with more than a printer, before you plan. The first time, it puts a card on their screen instead.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id",
+    "they_said"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "From list_projects or create_project."
+    },
+    "they_said": {
+     "type": "string",
+     "description": "Their own words in this chat about the tools they have, like \"I only have a printer\". Empty when they named no tool, also when they named plywood or another material."
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false
+  }
+ },
+ {
+  "name": "save_tools",
+  "title": "Save tools and materials the person has",
+  "description": "Keep tools and sheet materials the person said they own, for all projects. Asking for a plywood stool is not owning plywood. Send none when they say they only have a printer.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "From list_projects or create_project."
+    },
+    "tools": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "name"
+      ],
+      "properties": {
+       "name": {
+        "type": "string",
+        "description": "Like Table saw."
+       },
+       "blade": {
+        "type": "string",
+        "description": "The width of its cut with the unit: 1/8 in. Only if they said it."
+       },
+       "takes": {
+        "type": "string",
+        "description": "The biggest piece it takes: 24 in, or 300 x 500 mm. Only if they said it."
+       }
+      }
+     }
+    },
+    "materials": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "name"
+      ],
+      "properties": {
+       "name": {
+        "type": "string",
+        "description": "As sold: 3/4 in plywood."
+       },
+       "thickness": {
+        "type": "string",
+        "description": "What they measured, with the unit: 0.703 in. Never the size it is sold as."
+       },
+       "sheet": {
+        "type": "string",
+        "description": "The size of the piece they have: 4 x 8 ft."
+       }
+      }
+     }
+    },
+    "remove": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "Names of tools or materials they no longer have."
+    },
+    "note": {
+     "type": "string",
+     "description": "Plain words for the transcript."
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false
+  }
+ },
+ {
   "name": "read_plate",
   "title": "Read the print plate",
   "description": "Read a project's print plates grouped by printer, including counts, variants, each bed size, and any pieces past the edge. For an oversized row, fits names the printers with room. The person sets the plate up in the app too, so read it before changing it. A part bigger than the bed, or one that does not build, is named with the reason. Laying out builds each part the first time, so on a large project the layout can still be working when this answers; read it again shortly.",

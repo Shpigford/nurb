@@ -29,7 +29,7 @@ import uuid
 from dataclasses import dataclass
 
 from . import bambu, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, db, edit, engine_run, failures, family, fit_tests, labels, library_story, machines, making, materialize, mcp_server, nest, next_steps, og, plate, print_compare, progress, reports, sandbox, saved_beds, share, shared, showing, sketch, spec, sync, trials, turntable, variants, workshop
+from . import __version__, db, edit, engine_run, failures, family, fit_tests, labels, library_story, machines, making, materialize, mcp_server, nest, next_steps, og, owned, plate, print_compare, progress, reports, sandbox, saved_beds, share, shared, showing, sketch, spec, sync, trials, turntable, variants, workshop
 from .lettered import letter
 from .platform_support import migrate_windows_home, take_lock
 
@@ -429,6 +429,8 @@ def _message_payload(conn, row, payload):
         return {"type": "spec", "spec": plan}
     if payload.get("type") == "designs":
         return {"type": "designs", "designs": payload["designs"], "part_name": payload.get("part_name")}
+    if payload.get("type") == "tools":
+        return {key: payload.get(key) for key in ("type", "state", "offered", "printers")}
     if payload.get("type") == "ask":
         ask = payload["ask"]
         kept = ("name", "measure", "why", "unit", "guess_mm", "state", "value_mm")
@@ -2150,9 +2152,11 @@ def _routes(conn, lock, server, token, pid, lent=None):
         return await acted(work)
 
     async def project_answer(request):
-        """The person's answer to a card that asked for a size."""
+        """The person's answer to a card that asked for a size, or for their tools."""
         sent = await body_of(request)
         answer_id = word(sent, "id", "id must name this answer", 64)
+        if "tools" in sent:
+            return await tools_answered(request, sent, answer_id)
         size = word(sent, "size", "size must be what was typed", 40) or None
         unit = word(sent, "unit", "unit must be mm or in") or "mm"
         how = word(sent, "how", "how must be calipers, ruler, camera or lookup") or None
@@ -2171,6 +2175,22 @@ def _routes(conn, lock, server, token, pid, lent=None):
             except LookupError as exc:
                 raise _Refused(409, str(exc.args[0])) from None
             except ValueError as exc:
+                raise _Refused(400, str(exc)) from None
+
+        return await acted(work)
+
+    async def tools_answered(request, sent, answer_id):
+        ticked, other = sent["tools"], word(sent, "other", "other must be what was typed", 200)
+        if not answer_id or not isinstance(ticked, list) or not all(isinstance(name, str) for name in ticked):
+            raise _Refused(400, "an answer needs its id and the tools that were ticked")
+
+        def work(conn):
+            ids = request.path_params["project_id"], request.path_params["ask_id"]
+            try:
+                return mcp_server.answer_tools(conn, *ids, answer_id, ticked, other, sent.get("skip") is True)
+            except LookupError as exc:
+                raise _Refused(409, str(exc.args[0])) from None
+            except (ValueError, OSError) as exc:
                 raise _Refused(400, str(exc)) from None
 
         return await acted(work)
@@ -2198,6 +2218,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                         return {"closed": []}
                     if project["folder"]:
                         part = row["name"]
+            mcp_server._close_tool_cards(conn, project_id, part)
             return {"closed": mcp_server._retire_asks(conn, project_id, lambda ask, at: True, part)}
 
         return await acted(work)
@@ -4083,6 +4104,30 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         return await acted(work)
 
+    def owned_list(have):
+        return {"tools": have["tools"], "materials": have["materials"], "common": owned.COMMON}
+
+    async def tools_read(request):
+        """The tools and sheet materials the person saved, and the common ones to pick from."""
+        return JSONResponse(owned_list(owned.read()))
+
+    async def tools_change(request):
+        """Settings adds, changes or removes one row. No design is built again for it."""
+        sent = await body_of(request)
+        row = sent.get("row")
+        if row is not None and not isinstance(row, dict):
+            raise _Refused(400, "row must be the tool or material")
+
+        def work(conn):
+            try:
+                have = owned.change(sent.get("kind"), word(sent, "name", "name must be the row to change"), row)
+            except (ValueError, OSError) as exc:
+                raise _Refused(400, str(exc)) from None
+            db.changed("tools", "tools", None)
+            return owned_list(have)
+
+        return await acted(work)
+
     async def project_printer(request):
         """Name the machine this project prints on, or clear it for the workshop's."""
         sent = await body_of(request)
@@ -4576,6 +4621,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/slicers/{slicer_id}", endpoint=answering(slicers_remove), methods=["DELETE"]),
         Route("/api/fonts", endpoint=answering(fonts_read)),
         Route("/api/fonts/{name}/file", endpoint=font_file),
+        Route("/api/tools", endpoint=answering(tools_read)),
+        Route("/api/tools", endpoint=answering(tools_change), methods=["POST"]),
         Route("/api/hardware", endpoint=answering(hardware_read)),
         Route("/api/hardware", endpoint=answering(hardware_add), methods=["POST"]),
         Route("/api/hardware/import", endpoint=answering(hardware_import), methods=["POST"]),

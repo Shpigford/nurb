@@ -1143,6 +1143,40 @@ export interface SpringRow {
   often: boolean
 }
 
+/** A tool the person has, with its sizes as they wrote them. */
+export interface OwnedTool {
+  name: string
+  /** The width of the cut it leaves. */
+  blade?: string
+  /** The biggest piece it takes. */
+  takes?: string
+}
+
+/** Sheet material on hand: its measured thickness, the day somebody measured it, and the size of a sheet. */
+export interface OwnedMaterial {
+  name: string
+  thickness?: string
+  measured?: string
+  sheet?: string
+}
+
+export interface Owned {
+  tools: OwnedTool[]
+  materials: OwnedMaterial[]
+  /** The tools to pick from, and which sizes are worth keeping about each. `takes` is what its biggest piece is called. */
+  common: { name: string; blade?: boolean; takes?: string }[]
+}
+
+/** The tools and materials saved for every project on this computer. */
+export function fetchOwned(): Promise<Owned> {
+  return get("/api/tools")
+}
+
+/** Add a row (no `name`), change the row called `name`, or remove it (a null `row`). */
+export function changeOwned(kind: "tools" | "materials", name: string | null, row: OwnedTool | OwnedMaterial | null): Promise<Owned> {
+  return post("/api/tools", { kind, name, row })
+}
+
 /** The hardware saved for this computer, each named by the engine. */
 export function fetchHardware(): Promise<{ hardware: HardwareItem[] }> {
   return get("/api/hardware")

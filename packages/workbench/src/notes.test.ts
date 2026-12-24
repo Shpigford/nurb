@@ -67,6 +67,7 @@ it("reads a stored row", () => {
   expect(entryOf(row({ by_app: true }))).toMatchObject({ by: "app" })
   expect(entryOf(row({ role: "event", content: null, payload: { type: "step", tool: "run_build" } as never }))).toMatchObject({ by: "work" })
   expect(entryOf(row({ content: null, payload: { type: "ask", ask: { state: "open" } } as never }))).toMatchObject({ by: "work", asks: true })
+  expect(entryOf(row({ content: null, payload: { type: "tools", state: "open" } as never }))).toMatchObject({ by: "work", asks: true })
 })
 
 it("says which numbers a line stands for", () => {

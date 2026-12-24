@@ -160,6 +160,8 @@ A stop or a failure sends nothing that waited behind it. This phone's own are in
 
 The first answer wins, from the phone or the computer, and a later one is refused with `size`, which also says when what was typed is not a size. `msg` names the answer, so the same one sent again gets the same reply. The last answer sends every one of them to the agent as a message under that id, which the phone then treats as one it sent.
 
+The desktop also asks once which tools the person has. On a phone that is a row of words in the history, with no card, and any message answers it.
+
 Nothing is recorded while a turn runs, because the agent may be about to ask for another size and the answers go back together.
 
 A photo is a JPEG of at most 10 MB, and a message has at most three. Its last piece is refused with `photo_bad` when the whole does not match its hash. The computer keeps the last 12.
