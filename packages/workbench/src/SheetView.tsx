@@ -4,7 +4,7 @@ import { Button, StageBuilding, StageColumn, StageWaiting, type Params } from "@
 import { activity } from "./activity"
 import { exportCutList, fetchSheets, type Making, type Part, type SheetPlan, type SheetSizes } from "./api"
 import { lowered } from "./LaserView"
-import { AlsoNeeded, Answer, Ask, MakeAside, Named, PaperPick, PieceList, Row, Said, StageSays, Steps, Value, Warning, heading, many as counted, section, upper, usePaper, type MakeProps } from "./MakeParts"
+import { AlsoNeeded, Answer, Ask, MakeAside, Named, PaperPick, PieceList, Row, Said, StageSays, Steps, Value, Warning, curly, heading, many as counted, section, upper, usePaper, type MakeProps } from "./MakeParts"
 import { useChecked, useSizes } from "./sizes"
 import ToolPicture from "./ToolPicture"
 
@@ -292,7 +292,7 @@ export default function SheetView({ ref, part, making, values, building, sheets,
             ) : refused ? (
               <StageSays title="No cut list yet">
                 <div className="flex flex-col gap-2">
-                  {refused.slice(0, 4).map((why) => <p key={why} className="text-[14px] leading-5 text-pretty text-ink-soft">{why}</p>)}
+                  {refused.slice(0, 4).map((why) => <p key={why} className="text-[14px] leading-5 text-pretty text-ink-soft">{curly(why)}</p>)}
                   {refused.length > 4 ? <p className="text-[14px] leading-5 text-ink-soft">And {refused.length - 4} more.</p> : null}
                 </div>
               </StageSays>
@@ -338,12 +338,12 @@ export default function SheetView({ ref, part, making, values, building, sheets,
             // With a plan, each sheet is one material, and the pieces that aren't on this one say where they are.
             from: !plan && materials > 1 ? p.material : undefined,
           }))}>
-          {sheet?.notes.map((why) => <Warning key={why} className="pt-[9px]">{why}</Warning>)}
+          {sheet?.notes.map((why) => <Warning key={why} className="pt-[9px]">{curly(why)}</Warning>)}
         </PieceList>
         {refused && !failed ? (
           <section aria-label="No cut list yet" className={section}>
             <h2 className={clsx(heading, "pb-[5px]")}>No cut list yet</h2>
-            {refused.map((why) => <Warning key={why} className="pt-[9px]">{why}</Warning>)}
+            {refused.map((why) => <Warning key={why} className="pt-[9px]">{curly(why)}</Warning>)}
           </section>
         ) : null}
         {sizes && !failed ? stocks.map((stock) => (

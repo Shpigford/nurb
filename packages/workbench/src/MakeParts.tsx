@@ -14,6 +14,8 @@ export const focus = "focus-visible:outline-2 focus-visible:outline-offset-2 foc
 export const link = `text-[13px] leading-[18px] font-medium rounded-[3px] text-accent-ink hover:text-accent ${focus}`
 export const field = "h-8 rounded-[4px] border border-line bg-ground text-[13px] leading-[18px] text-ink placeholder:text-muted focus-within:border-accent focus:border-accent focus:outline-none"
 export const upper = (text: string) => text.replace(/^./, (c) => c.toUpperCase())
+/** The engine writes for an agent too, with plain apostrophes. "56 × 44 in" stays on one line. */
+export const curly = (text: string) => text.replace(/'/g, "’").replace(/(\d) × (\S+) (in|mm)\b/g, "$1\u00a0×\u00a0$2\u00a0$3")
 /** A size the way it goes to the engine, which wants a unit on it. */
 export const united = (typed: string, unit: string) => (/[a-z"″'′]\s*$/i.test(typed) ? typed : `${typed} ${unit}`)
 

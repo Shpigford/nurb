@@ -3,7 +3,7 @@ import { useRef, useState, type ReactNode } from "react"
 import { Button, Icon, StageBuilding, StageColumn, StageWaiting, ViewerIsland, type Params } from "@nurb/ui"
 import { activity } from "./activity"
 import { absolute, exportOrder, fetchOrder, type Making, type OrderPiece, type Part } from "./api"
-import { AlsoNeeded, MakeAside, Named, PaperPick, PieceList, StageSays, Steps, Warning, focus, heading, many, section, soft, usePaper, type MakeProps } from "./MakeParts"
+import { AlsoNeeded, MakeAside, Named, PaperPick, PieceList, StageSays, Steps, Warning, curly, focus, heading, many, section, soft, usePaper, type MakeProps } from "./MakeParts"
 import { useChecked } from "./sizes"
 
 const message = (failure: unknown, fallback: string) => (failure instanceof Error ? failure.message : fallback)
@@ -34,8 +34,6 @@ const day = (read: string) => {
   const [year, month, on] = read.split("-").map(Number)
   return new Date(year, month - 1, on).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })
 }
-/** The engine writes for an agent too, with plain apostrophes. "56 × 44 in" stays on one line. */
-const curly = (text: string) => text.replace(/'/g, "’").replace(/(\d) × (\S+) (in|mm)\b/g, "$1\u00a0×\u00a0$2\u00a0$3")
 const small = (text: string) => text.replace(/^[A-Z](?![A-Z\d])/, (c) => c.toLowerCase())
 
 /** What the checks came to for every piece together. A line that isn't about all of them names the ones it is about. */
