@@ -26,12 +26,11 @@ def pytest_collection_modifyitems(config, items):
 
 @pytest.fixture(autouse=True)
 def nothing_asks_before_building(monkeypatch):
-    """Off macOS an imported or shared part waits for the person before it builds, and
-    the suite imports and lands parts everywhere. test_approval.py turns the question
-    back on to test it."""
+    """An imported or shared part waits for the person before it builds, and the suite
+    imports and lands parts everywhere. test_approval.py turns the question back on to test it."""
     from nurb import engine_run
 
-    monkeypatch.setattr(engine_run, "asks", lambda: False)
+    monkeypatch.setattr(engine_run, "needs_approval", lambda conn, project_id: False)
 
 
 @pytest.fixture(autouse=True)

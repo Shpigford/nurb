@@ -161,7 +161,8 @@ def test_approval_and_queue_deadline(conn, part, monkeypatch):  # noqa: F811
 
     with engine_run._WORKER_LOCK, pytest.raises(trials.Refused, match="time"):
         trials.check(conn, part, {}, deadline=time.monotonic() + 0.02)
-    monkeypatch.setattr(engine_run, "asks", lambda: True)
+    monkeypatch.setattr(engine_run, "needs_approval",
+        lambda conn, pid: bool((conn.execute("SELECT needs_approval FROM projects WHERE id=?", (pid,)).fetchone() or [0])[0]))
     with conn:
         conn.execute("UPDATE projects SET needs_approval=1")
     with pytest.raises(engine_run.NeedsApproval):
