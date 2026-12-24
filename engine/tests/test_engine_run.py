@@ -206,6 +206,7 @@ def test_materialization_runs_inside_the_timed_worker(conn, monkeypatch, tmp_pat
         captured["timeout"] = timeout
         return engine_run._empty_result("build exceeded the deadline", timed_out=True)
 
+    engine_run._stop_all()  # so the worker in hand is this one, not a project left warm by another test
     monkeypatch.setattr(engine_run._WORKER, "run", timed_worker)
     run_id, result = engine_run.run_build(conn, cube, timeout=1)
 
@@ -215,6 +216,60 @@ def test_materialization_runs_inside_the_timed_worker(conn, monkeypatch, tmp_pat
     assert captured["database_path"] == str(tmp_path / "x.db")
     assert captured["project_id"] == project_id
     assert 0 < captured["timeout"] <= 1
+
+
+def _alive_worker_pids():
+    workers = [engine_run._WORKER, *engine_run._PARKED.values()]
+    return {w.process.pid for w in workers if w.process is not None and w.process.is_alive()}
+
+
+SIZED = "from nurb import *\n\n\n@part\ndef cube(width=10.0):\n    return Box(width, width, width)\n"
+
+
+def _sized(conn, name):
+    return db.create_part(conn, db.create_project(conn, name), "cube", SIZED)
+
+
+def _change(conn, part, w):
+    # A new size each time, so the build really runs rather than being served from the cache.
+    engine_run.run_build(conn, part, {"width": w})
+    return engine_run._WORKER.process.pid
+
+
+def test_going_back_to_a_project_keeps_its_worker_warm(conn, monkeypatch, tmp_path):
+    monkeypatch.setenv("NURB_HOME", str(tmp_path / "home"))
+    engine_run._stop_all()
+    a, b = _sized(conn, "A"), _sized(conn, "B")
+    pa = _change(conn, a, 11)
+    pb = _change(conn, b, 12)
+    assert pb != pa  # each project builds in its own worker
+    # Going back and forth reuses the warm workers rather than starting them again.
+    assert _change(conn, a, 13) == pa
+    assert _change(conn, b, 14) == pb
+    engine_run._stop_all()
+
+
+def test_only_a_few_workers_stay_warm_and_the_oldest_stops(conn, monkeypatch, tmp_path):
+    monkeypatch.setenv("NURB_HOME", str(tmp_path / "home"))
+    engine_run._stop_all()
+    pids = [_change(conn, _sized(conn, name), 11) for name in ("one", "two", "three", "four")]
+    assert len(set(pids)) == 4  # four projects, four workers
+    live = _alive_worker_pids()
+    assert len(live) == engine_run.WARM_WORKERS  # only a few stay warm
+    assert pids[0] not in live  # the oldest stopped
+    assert pids[-1] in live  # the one in hand is alive
+    engine_run._stop_all()
+
+
+def test_a_big_idle_worker_stops_before_the_oldest(conn, monkeypatch, tmp_path):
+    monkeypatch.setenv("NURB_HOME", str(tmp_path / "home"))
+    engine_run._stop_all()
+    a, b = _sized(conn, "big"), _sized(conn, "small")
+    big = _change(conn, a, 11)
+    monkeypatch.setattr(engine_run, "_rss_bytes", lambda pid: 2_000_000_000 if pid == big else 40_000_000)
+    _change(conn, b, 12)  # the big worker is parked, then stopped for holding too much
+    assert big not in _alive_worker_pids()
+    engine_run._stop_all()
 
 
 def test_exports_carry_the_bytes_of_the_format_they_name(conn, monkeypatch, tmp_path):

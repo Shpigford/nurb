@@ -132,7 +132,7 @@ def test_sandbox_keeps_access_code_private(tmp_path):
     result = subprocess.run([sys.executable, "-c", """
 import sys
 from nurb import sandbox
-sandbox.confine([sys.argv[1]])
+sandbox.confine([], [])
 open(sys.argv[2]).read()
 """, str(tmp_path), str(file)], capture_output=True, text=True)
     assert result.returncode and "PermissionError" in result.stderr and str(file) in result.stderr

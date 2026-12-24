@@ -186,6 +186,7 @@ def keep(built):
 
 
 def _make_room():
+    """This project's share. The serve keeps all of them together under the same limit."""
     left = ROOM
     with contextlib.suppress(OSError):
         for file in sorted(pathlib.Path(folder).iterdir(), key=lambda f: -f.stat().st_mtime):

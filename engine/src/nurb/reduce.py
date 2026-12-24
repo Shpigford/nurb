@@ -322,9 +322,7 @@ def reduce(conn, part, args, deadline=None):
     if not designs._busy.acquire(blocking=False):
         raise trials.Refused("Another comparison is running. Wait for it to finish.")
     try:
-        scratch = db.home() / "scratch"
-        scratch.mkdir(parents=True, exist_ok=True, mode=0o700)
-        with tempfile.TemporaryDirectory(dir=scratch) as folder:
+        with materialize.trial_folder(project) as folder:
             search = _Search(materialize.materialize(conn, project, into=folder), part, until, source)
             try:
                 outcome, details, chosen = _search(

@@ -1,7 +1,6 @@
 """Full-quality size checks. Only the caller can promote a result to a revision."""
 
 import math
-import tempfile
 import time
 
 from . import db, engine_run, failures, materialize, requirements, spec, variants
@@ -79,9 +78,7 @@ def _neighbors(params, values, locked):
 def _sample(conn, part, values, plan, deadline, cancelled, source, variant, *, files=None, verify=None):
     # Materialize under the store lock so an edit cannot change the inputs
     # while this sample waits for the kernel. Never lend the worker the store.
-    scratch = db.home() / "scratch"
-    scratch.mkdir(parents=True, exist_ok=True, mode=0o700)
-    with tempfile.TemporaryDirectory(dir=scratch) as folder:
+    with materialize.trial_folder(part["project_id"]) as folder:
         root = materialize.materialize(conn, part["project_id"], into=folder)
         if files:
             for (kind, name), text in files.items():
