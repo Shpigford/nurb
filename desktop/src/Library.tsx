@@ -81,6 +81,8 @@ const CHAT_KEY = "nurb-library-chat";
 type Removal = { project: ProjectSummary } | { part: LibraryPart };
 
 type Props = {
+  /** Another screen is over the library, which stays mounted. */
+  hidden: boolean;
   /** The library's conversation, handed the way to put its column away and what it says before anybody wrote in it. */
   chat: (onClose: () => void, ideas: LibraryIdeas, onSend: () => void) => ReactNode;
   projects: ProjectSummary[];
@@ -131,6 +133,7 @@ type Props = {
 };
 
 export default function Library({
+  hidden,
   chat,
   projects,
   allParts,
@@ -242,7 +245,7 @@ export default function Library({
   // Somebody who starts a part without Done has still said what they have, however it started. A chat reads the
   // tools as it begins, so those are saved with the message.
   const keepTicks = () => void saveTicks().catch(() => {});
-  useEffect(() => { if (!bare) keepTicks(); }, [bare]);
+  useEffect(() => { if (hidden || !bare) keepTicks(); }, [hidden, bare]);
   const chatColumn = useRef<HTMLDivElement>(null);
   const describe = () => {
     showChat(true);

@@ -1402,6 +1402,7 @@ function App() {
 
       <div data-screen="library" hidden={screen !== "library"}>
         <Library
+          hidden={screen !== "library"}
           chat={(onClose, ideas, onSend) => served && (
             <LibraryChat
               ideas={ideas}
