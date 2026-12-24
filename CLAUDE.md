@@ -156,6 +156,7 @@ engine/src/nurb/opc.py           OrcaSlicer 2.5's packed vendor profiles, unpack
 engine/src/nurb/share.py         a part as a public link on nurb.app (NURB_SHARE_HOST overrides it), and a shared link back into the library
 engine/src/nurb/og.py            the link card a shared part shows when its link is pasted somewhere
 engine/src/nurb/starters.py      the finished parts New part offers, from starter_parts/, each with its picture, and the ones for other tools with what each needs
+engine/src/nurb/letterhead.py    what every printed page has in common: its type, and nurb's mark with a link to nurb.app; a new kind of page takes both from here
 engine/src/nurb/document.py      pages with pictures of parts as a PDF, for export_document and for instructions.py
 engine/src/nurb/lettered.py      "Shelf A" and "Shelf B" for two prints with one name, the same in Print and Assemble
 engine/src/nurb/instructions.py  assembly steps from a build alone, for the Assemble view and its PDF: the order, the way each part goes on, what holds it
