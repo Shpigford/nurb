@@ -524,6 +524,13 @@ def box(open_deg=0.0):
     assert track["sizes"][0] == [60, 60, 4] and track["room"][2] == pytest.approx(62, abs=0.1)
 
 
+def test_a_screw_returned_twice_is_built_and_counted_as_it_is_drawn(tmp_path_factory):
+    wall = f'[obstacle(s, "1/4 × 3 in lag screw") for s in wall] * 2 + {STUDS}'
+    found = build("shelf", tmp_path_factory, SHELF.replace("{wall}", wall))
+    # Each one is on the list as often as the design returns it.
+    assert bought(found) == {"#8 × 2 in wood screw": 2, "1/4 × 3 in lag screw": 4}
+
+
 def test_a_mirrored_panel_is_not_the_same_panel(tmp_path_factory):
     found = build("pair", tmp_path_factory, """from nurb import *
 
