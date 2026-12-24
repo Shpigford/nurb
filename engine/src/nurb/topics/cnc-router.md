@@ -8,7 +8,7 @@ Use `made(piece, "cnc", name, material=...)` only when a CNC router is on their 
 
 - A piece is flat, one thickness, with square edges, cut from above. The thickness is one parameter, from their list or measured.
 - Pockets go into one face, all to one depth: `panel -= Pos(0, 0, sheet) * Box(80, 40, 2 * 6.0)`. That covers grooves and recesses. No bevels, countersinks or 3D carving.
-- Every slot, hole and pocket is at least 1.1 times as wide as the bit, 1/4 in (6.35 mm) unless their list says another. A groove for 1/4 in plywood needs a 1/8 in bit.
+- Every slot, hole and pocket is at least 1.1 times as wide as the bit, 1/4 in (6.35 mm) unless their list says another. So with a 1/4 in bit, a groove for 1/4 in plywood is 7 mm wide and a little loose. Say so, and that a 1/8 in bit cuts it snug.
 - Draw pieces at their real size, touching with no gap, and inside corners square. nurb clears the corners something fits into and leaves the joints a little room. Never draw dogbones or move a line for the bit.
 - Keep 5 mm or more between cuts. A cut-out O needs a bridge to its middle.
 - Screw holes narrower than the bit are fine: the page says to drill them.
