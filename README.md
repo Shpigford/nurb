@@ -50,6 +50,7 @@ Measure, cut a section, pull an assembly apart or swing a hinge from the bar und
 
 ## What else it does
 
+- **Your other tools.** nurb also designs for a saw, a laser, a Cricut and a CNC router, and makes the cut list or the file. Flat metal parts come as a DXF to order. These files are new, so check the size in your machine's program and try scrap first.
 - **Big assemblies.** Drawers, frames, hinges and hardware in one project. A change rebuilds only the pieces it touched, and the print plate spreads the set over as many beds as it needs.
 - **Moving parts.** Drag a lid through its swing. nurb marks where a latch catches or where the pieces hit.
 - **Fit tests.** Before a long print, make a small piece of just the spots that have to fit, print it, and say how it went.
@@ -104,7 +105,7 @@ A clean result means no problem was found. `min_wall` checks sample points, so i
 
 **Your parts stay on your computer,** and there's no nurb account. The AI you talk to runs in the cloud, so designing a part needs an internet connection.
 
-**Where a part's code runs.** Your AI writes each part as a small program. Building the part runs that program on your computer. On a Mac, nurb blocks it from using the internet, changing your files and starting other programs, but it can still read the files you can read, and what it reads can reach your AI. On Windows and Linux nothing is blocked yet, so it can do anything you can. On every computer, only open parts from people you trust. On Windows and Linux, a part someone shares with you asks before it builds the first time.
+**Where a part's code runs.** Your AI writes each part as a small program. Building the part runs that program on your computer. On a Mac, it can open only its own project, nurb itself, and your computer's fonts and system files. It can't use the internet, change your files or start other programs. On Windows and Linux nothing is blocked yet, so it can do anything you can, and what it reads can reach your AI. On every computer, a part someone shares with you asks before it builds the first time. Only open parts from people you trust.
 
 ## Use your own terminal
 

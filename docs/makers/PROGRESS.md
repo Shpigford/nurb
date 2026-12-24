@@ -483,10 +483,8 @@ One list feeds all of them, `owned.common`, made from `lasers.json`, `cutters.js
 
 ---
 
-## Before makers can be announced
+## Still to do after the announcement in 1.44.0
 - **The shop test:** somebody builds one plywood project from a cut list, and cuts one jointed box on a laser and one on a CNC router.
 - **Open a file in each program:** Glowforge, LightBurn, xTool Studio, Design Space, Easel, Carbide Create and VCarve. Everything nurb knows about them is from their documents.
 - **Upload one steel plate** to SendCutSend and OSH Cut.
-- **Ship every phase in one release.** An older nurb can't build a shared design that uses a later way.
-- **The words:** the site, the changelog and `site/can-do.json`. `UNANNOUNCED` in `test_can_do.py` lists the topics to take off.
 - Somebody reads the makers' pages again now and then: `LIMITS.md`, `LASERS.md`, `CUTTERS.md` and `CNC.md`.
