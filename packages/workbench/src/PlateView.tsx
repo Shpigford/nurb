@@ -191,7 +191,7 @@ export default function PlateView({
       <StageColumn>
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col gap-2">
           {/* Over the 3D view, which fills the window behind it. */}
-          <div className="relative z-10 flex flex-col empty:hidden">{strip}</div>
+          <div className="relative z-10 flex flex-col gap-2 empty:hidden">{strip}</div>
           {plates.length ? (
             <div className={clsx("min-h-0 flex-1", side ? "grid auto-rows-[minmax(240px,1fr)] grid-cols-[repeat(auto-fit,minmax(min(100%,320px),1fr))] gap-4 overflow-auto" : "flex flex-col")}>
               {Array.from(groups, ([mid, group]) => {

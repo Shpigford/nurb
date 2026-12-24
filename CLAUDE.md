@@ -17,6 +17,10 @@ Built on build123d (OCCT), so parts are real B-rep solids.
 
 An iPhone and iPad companion is being built in phases. The plan, the decisions already made and where it stands are in `docs/ios-app/`; start with `PROGRESS.md`. A phase's PR updates that file, so a new worktree always starts from the current state.
 
+## Work in progress: nurb for makers
+
+nurb is growing from 3D printing to making things with every tool a person owns, in six phases. The plan and where it stands are in `docs/makers/`; start with `PROGRESS.md`. Nothing on the site, in the changelog or in `can-do.json` announces it yet.
+
 ## The part contract
 
 One convention carries the whole system:
@@ -98,6 +102,7 @@ engine/src/nurb/checks.py        printability rules, convexity, Finding/Context,
 engine/src/nurb/compare.py       deviation from a target mesh, the ghost's numbers
 engine/src/nurb/polish.py        the bisecting polish pass, and chamfer with real errors
 engine/src/nurb/springs.py       serpentine, leaf, spiral and centering springs, laid out from their travel and judged by strain
+engine/src/nurb/making.py        made(), which marks a piece as cut from sheet, bought or ordered, and what the page and the steps are told about it
 engine/src/nurb/motion.py        what moves and what it meets on the way: the positions checked, the marks, the size at each and the room it needs
 engine/src/nurb/orient.py        stand(), the diagonal print stance with its bed facet, and laid(), a part turned to the side its card names
 engine/src/nurb/sides.py         that side as plain vectors, for the serve, which never loads the kernel
@@ -144,6 +149,7 @@ engine/src/nurb/db.py            the SQLite store: projects, parts, revisions, b
 engine/src/nurb/sync.py          the library kept the same across a person's computers, through a folder they already sync
 engine/src/nurb/materialize.py   rows written back out as the folder the engine can build
 engine/src/nurb/folder.py        import_folder and checkout, the two doors between a folder and the store
+engine/src/nurb/chat_repair.py   chats that 1.34 to 1.43.1 split in two: the reply moved back to its part, and which old session the app gives back
 engine/src/nurb/library_story.py  the library chat's words about a part, copied into that part's own chat
 engine/src/nurb/sketch.py        the rough shape an agent draws while it plans: checked, held in memory, and a still picture for the phones
 engine/src/nurb/showing.py       what an agent points at on the stage: held against the build on screen, sent to the open pages, never stored
@@ -183,7 +189,7 @@ The recurring failure mode in this repo: a change lands in the Python engine or 
 
 The shell renders the part surface in-process from `packages/workbench` (`PartView`, `useProject`, `api.ts`, `live.ts`) and reads projects and parts straight from the serve over `fetch` and the `/ws` change bus; there is no iframe, no `postMessage`, and no polling. Geometry comes before its checks: a `shape` event carries it, `useProject` merges it into the part as `build.checking`, and the stored build that follows has the same id. Selection is local state in `desktop/src/App.tsx`. So check each seam: a new server field reaches the app only through the workbench's `api.ts` types and whichever of `ProjectsRail.tsx` or `PartView` shows it; anything the rail summarises (part counts, last built) comes from `GET /api/projects`, so a new summary field needs that route; a change to a `packages/workbench` module is a change to the app, so run the desktop checks after it too. The page origin is `tauri://localhost` in the bundle and `http://localhost:1420` under `tauri dev`: the serve's CORS allowlist and its same-origin write guard name both, and a secure context refuses `ws://localhost` (loopback by IP is exempt), so verify transport changes in a `tauri build --debug` bundle, never only in dev. Labels: embed mode no longer exists, and the app speaks to hobbyists, so no user-facing string names a `.py` or `.md` file.
 
-A chat turn belongs to `desktop/src-tauri/src/turns.rs`, not to the chat column. The runner owns the session, the queue, and writing both sides into the project's transcript, for every agent; `desktop/src/turns.ts` and `Chat.tsx` only subscribe and draw. Anything a turn has to do goes in the runner, because the column can close mid-turn and the turn must not notice. Its rules are tested against a fake agent in `turns_tests.rs`.
+A chat turn belongs to `desktop/src-tauri/src/turns.rs`, not to the chat column. The runner owns the session, the queue, and writing both sides into the project's transcript, for every agent; `desktop/src/turns.ts` and `Chat.tsx` only subscribe and draw. Anything a turn has to do goes in the runner, because the column can close mid-turn and the turn must not notice. Its rules are tested against a fake agent in `turns_tests.rs`. A project has one turn at a time, and `App.tsx` reads who is working from it once: the frame, the bar with Stop, the line in the chat and the Queue button all come from there. A turn keeps the chat id it started under while its own work moves the conversation (a second part makes a project, an assembly takes parts in), so compare chats through `turnChat`, never by the raw id.
 
 The check is cheap: grep `desktop/src` for the concept you touched, and run `npm run typecheck` plus `npm test` in `desktop/` whenever it or `packages/workbench` changed. Debug builds listen on `127.0.0.1:7399` for `create:`, `open:`, `import:`, `part:`, `param:`, `send:`, `eval:` and plain composer text, so a WKWebView can be driven and probed without touching the keyboard; `eval:` results land on the app's stderr. Point a debug bundle at a scratch data home with `NURB_DESKTOP_DATA=<dir>` (provisioning happens once per home, so reuse it); and activate the window before `screencapture -l<id>`, because an occluded WKWebView paints blank. The composer hooks (`send:` and plain text) work only under `tauri dev`, because their page side is gated on `import.meta.env.DEV`, which a `tauri build --debug` bundle does not set; in a debug bundle, fill the visible textarea and call its form's `requestSubmit()` through `eval:`. Either way only the visible chat sends, so enter the workspace with `part:` first.
 
@@ -205,11 +211,17 @@ The part's page is the model with panels over it. The viewer fills the window an
 
 A click on an outside edge or a flat face offers one thing to do by hand, beside the click: round it, or add a hole. The size goes in the card on the right, never beside the click. It becomes a named step at the end of the part's source (`hand.py`), built and checked before it is saved. An agent's write that drops a step is refused. Where nurb is not sure of the place it says why and offers the chat, because an edit in a wrong place is worse than none.
 
+The agent speaks as nurb. Its messages, and every line about its work, say "nurb" (`SPEAKER` in `packages/workbench/src/notes.ts`), whichever model runs. The model's own name stays where it matters: picking and starting it, signing in, plan limits and errors of that service, approvals, the design study and where data goes. Who wrote a reply is on hover over the name and in a right-click on the message. So a sentence must never use "nurb" for the app and the speaker at once.
+
+The last thing the agent says in a turn is its reply. What it says on the way is a note: small while it works, then folded into one line. `tell` in `notes.ts` decides that from the order of a turn's rows and from the tool call that wrote a line. An earlier message that is long, laid out or asks something stays open too. The agents are told the same in `IN_CHAT` (`acp.rs`), so a warning or a question belongs in the last message.
+
 What a person does on the part is a chat message with the role `event`. Nobody signs it, and the agent hears of it with the next message.
 
 Every part has a Print view beside its design (`PrintView.tsx`), and what it takes to make the part is there and nowhere else: the bed, copies, the printer and what a slicer says it costs, what else to have ready and the file. It stays quiet: a new print setting goes behind the printer's one row. A number nurb worked out itself is called rough, and one from a slicer names the slicer. Which side goes on the bed is `up` in the part's card, the direction the checks already judge along, and `orient.laid` turns the part to it in every print file. The design never turns, and STEP keeps it as drawn.
 
 A part with something to put together also has an Assemble view (`AssembleView.tsx`): the steps one at a time, beside the pieces and hardware the job takes. The switch in the header reads Design, Print, Assemble, and it decides on the third from `stats.assembles`, which comes with the shape and never from the steps, so the header never shifts. That stat has to answer what `assembly_plan` would: several pieces, a joint, or hardware. The person's place is kept per part on this computer, and holds only while that step still says the same. Use the name Assemble for it everywhere.
+
+A piece is printed unless its solid went through `made()`. A project with a piece that isn't printed calls the middle view Make, and that view lists what to cut, order and buy beside the prints (`Making.tsx`, from `stats.making`). A print-only project keeps Print and never sees any of it: `stats.making` is missing there, and its files, findings and steps are byte for byte what they were. Whatever lays out, prices or judges prints asks `builder.printing` or `making.of`, never `scene.instances`.
 
 The light in `packages/ui/src/viewer/light.ts` is set by measurement so a face that looks up shows its material's own color. A material's color is therefore the color it is seen in, and nothing is dimmed to suit the light. A material that is not lit takes `toneMapped: false`. The share page repeats the light and the body colors, so change both together.
 

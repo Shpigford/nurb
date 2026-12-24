@@ -63,7 +63,7 @@ def apply(shape, bed):
     from build123d import Compound
 
     asked = getattr(shape, "_nurb_split", None)
-    if asked is None:
+    if asked is None or getattr(shape, "_nurb_made", None) is not None:
         return shape
     from .color import bodies
     from .meshpart import Mesh

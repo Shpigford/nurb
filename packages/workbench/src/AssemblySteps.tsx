@@ -152,6 +152,21 @@ export default function AssemblySteps({ steps, at, onStep, onRetry, className }:
             ))}
           </ul>
         ) : null}
+        {step.groups ? (
+          <ul className="flex min-h-0 flex-1 flex-col divide-y divide-line-soft">
+            {step.groups.map(({ title, text }, i) => (
+              <li key={title} className="flex min-h-[150px] flex-1 items-center gap-8 py-4 max-[1100px]:gap-4">
+                <div className="relative h-full min-h-[118px] w-2/5 shrink-0">
+                  <Picture key={`${version.current.n}:${step.pictures[i].url}`} src={picture(step.pictures[i].url)} alt={title} failed={failed} onError={onLost} />
+                </div>
+                <div className="flex min-w-0 flex-1 flex-col gap-1">
+                  <h3 className="text-[16px] leading-[22px] font-semibold text-ink">{title}</h3>
+                  <p className="text-[14px] leading-5 text-pretty text-ink-soft">{text}</p>
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : (
         <div className={clsx("grid min-h-[200px] flex-1 gap-4", several && "grid-cols-[repeat(auto-fit,minmax(min(100%,200px),1fr))]")}>
           {step.pictures.map(({ url, label }) => (
             // New steps can have new pictures at the same address.
@@ -163,10 +178,11 @@ export default function AssemblySteps({ steps, at, onStep, onRetry, className }:
             </figure>
           ))}
         </div>
+        )}
       </div>
       <footer className="flex h-14 shrink-0 items-center justify-between border-t border-line-soft px-3">
         <Button size="md" className="min-w-20" disabled={at === 0} onClick={() => go(-1)}>Back</Button>
-        <span className="text-label font-normal text-muted tabular-nums">{numbered ? `Step ${step.heading} of ${count}` : step.heading}</span>
+        <span className="text-label font-normal text-muted tabular-nums">{numbered ? `Step ${step.heading} of ${count}` : step.groups ? "Before you start" : step.heading}</span>
         <Button ref={next} variant="ink" size="md" className="min-w-20" onClick={() => (last ? onStep(0) : go(1))}>{last ? "Start over" : "Next"}</Button>
       </footer>
     </section>

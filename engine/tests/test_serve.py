@@ -1662,6 +1662,45 @@ def test_a_message_sent_twice_is_said_once(home):
         assert elsewhere.value.code == 409
 
 
+def test_a_reply_says_which_model_wrote_it_and_a_line_of_nurbs_own_says_that(home):
+    from nurb import db
+
+    conn = db.connect()
+    project_id = db.create_project(conn, "turns")
+    db.add_message(conn, project_id, "assistant", "Checked 2 parts.", {"scoped": True})
+    db.add_message(conn, project_id, "assistant", "Raise the gables", {"scoped": True, "tool": "edit_part_source"})
+    conn.close()
+    with serving(home, free_port()) as url:
+        post(f"{url}/api/projects/{project_id}/messages",
+             {"role": "assistant", "content": "It's ready.", "agent": "codex", "model": "6.3 Astra"})
+        own, note, reply = json.loads(get(f"{url}/api/projects/{project_id}")[2])["messages"]
+        assert own["by_app"] and "model" not in own
+        assert "by_app" not in note and note["payload"]["tool"] == "edit_part_source"
+        assert (reply["agent"], reply["model"], "by_app" in reply) == ("codex", "6.3 Astra", False)
+
+
+def test_a_reply_stays_with_its_question_when_the_part_grows_into_a_project(home):
+    from nurb import db
+
+    conn = db.connect()
+    project_id = db.create_project(conn, "birdhouse")
+    with serving(home, free_port()) as url:
+        route = f"{url}/api/projects/{project_id}/messages"
+
+        def say(role, content):
+            return json.loads(post(route, {"role": role, "content": content, "agent": "codex", "chat_id": None})[2])
+
+        say("user", "a birdhouse")
+        db.create_part(conn, project_id, "roof", "x = 1")
+        asked = db.asked(conn, project_id)
+        assert db.get_project(conn, project_id)["folder"] and asked["part"]
+        assert say("assistant", "It's ready.")["part"] == asked["part"]
+        # The Overview's own conversation is still the Overview's.
+        assert say("user", "make them all thicker")["project_chat"]
+        assert say("assistant", "Done.")["project_chat"]
+    conn.close()
+
+
 def test_a_project_asked_for_twice_is_made_once(home):
     """A phone names the part it starts, and resends when the answer was lost."""
     with serving(home, free_port()) as url:
@@ -1753,6 +1792,25 @@ def test_a_new_part_in_a_folder_is_asked_for_and_files_its_turns(home):
         parts = {p["name"]: p for p in json.loads(get(f"{url}/api/projects/{shelves}")[2])["parts"]}
         assert parts[bin_]["title"] == "Storage Bin"
         assert parts["new_part"]["title"] is None
+
+
+def test_a_reply_stays_with_its_question_when_a_second_part_makes_a_project(home):
+    """The agent's turn began on a part on its own, so nothing it says after that has a chat id."""
+    from nurb import db
+
+    conn = db.connect()
+    project = db.create_project(conn, "New part")
+    db.create_part(conn, project, "slab", SLAB)
+    with serving(home, free_port()) as url:
+        route = f"{url}/api/projects/{project}/messages"
+        post(route, {"role": "user", "content": "a clicker", "chat_id": None})
+        db.create_part(conn, project, "star", SLAB.replace("slab", "star"))
+        assert json.loads(post(route, {"role": "assistant", "content": "Made both.", "chat_id": None})[2])["part"] == "slab"
+        # A question to the whole project is answered there.
+        post(route, {"role": "user", "content": "same color", "chat_id": None})
+        said = json.loads(post(route, {"role": "assistant", "content": "Done.", "chat_id": None})[2])
+        assert said["project_chat"] and said["part"] is None
+    conn.close()
 
 
 def test_a_photo_from_the_chat_is_what_find_photos_sees(home):
@@ -2384,6 +2442,10 @@ def test_unbuilt_parts_build_in_the_background_after_an_import(tmp_path, monkeyp
     # A shared module is source the parts import, never something to build on its own.
     (project / "system.py").write_text("WALL = 2.0\n", encoding="utf-8")
     project_id, count = folder.import_folder(conn, project)
+    # An import carries someone else's code, so it waits for the person; once trusted,
+    # the background builder fills it without anyone opening a part.
+    assert serve.next_unbuilt(conn) is None
+    db.approve_project(conn, project_id)
     first = serve.next_unbuilt(conn)
     assert first is not None
     assert serve.next_unbuilt(conn, skip=[first[1]]) != first
@@ -3010,7 +3072,7 @@ def test_a_shared_part_from_a_newer_nurb_or_with_a_strange_file_is_refused(home)
 
     conn = db.connect()
     with pytest.raises(share.ShareError, match="newer nurb"):
-        share.land(conn, {"format": 2, "name": "slab", "source": SLAB})
+        share.land(conn, {"format": 3, "name": "slab", "source": SLAB})
     with pytest.raises(share.ShareError, match="does not recognise"):
         share.land(conn, {"format": 1, "name": "slab", "source": SLAB, "modules": [{"name": "../evil", "kind": "module", "source": ""}]})
     hostile = [

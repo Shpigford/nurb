@@ -1,9 +1,11 @@
-"""What the serve takes from the build worker.
+"""What the serve reads back from the build worker.
 
-The worker runs part code, so by the time it answers it may be saying whatever a part made
-it say. The serve runs outside the walls, with the person's own access, so it reads an
-answer as plain values, never as objects that run code when they are read, and takes no
-file name, program or slicer setting from it that nurb does not itself send.
+The worker runs a part's code, which an AI wrote or a stranger shared, so by the time it
+answers it may be saying whatever that code made it say. The serve runs with the person's
+own access, outside the worker's isolation, so it reads an answer as plain values only:
+strings, numbers, bytes, the usual containers, and the one small record a layout returns.
+It also takes no file name, program or slicer setting from the answer that nurb does not
+itself send. Anything else is refused, and the build is reported as failed instead.
 """
 
 import io
@@ -13,9 +15,8 @@ import pickle
 import re
 import zipfile
 
-import numpy as np
-
 from . import reports, slicing
+from .nest import Bed
 from .printsettings import SUPPORTS, VASE
 
 # Everything `slicing.tuned` and a plate of copies set. A slicer's own settings can name a
@@ -25,55 +26,60 @@ MATERIAL = re.compile(r"[A-Za-z0-9 +-]{1,24}")
 
 
 class Garbled(ValueError):
-    """The worker sent something nurb's own code never does."""
+    """The worker sent something the engine never sends. Treated as a failed build."""
 
 
-class _Plainly(pickle.Pickler):
-    """In the worker: what a check measured with numpy or a kind of list of its own, said as
-    the plain value it is."""
+def _bed(*fields):
+    return Bed(*fields)
+
+
+class _Writer(pickle.Pickler):
+    """In the worker: say the layout record as the plain thing it is."""
 
     def reducer_override(self, value):
-        if isinstance(value, np.generic):
-            return type(value.item()), (value.item(),)
-        if isinstance(value, np.ndarray):
-            return list, (value.tolist(),)
-        if isinstance(value, pathlib.PurePath):
-            return str, (str(value),)
-        for plain in (list, tuple, str, float, int):
-            if isinstance(value, plain):
-                return plain, (plain(value) if plain in (str, float, int) else list(value),)
+        if isinstance(value, Bed):
+            return _bed, tuple(getattr(value, f) for f in Bed.__dataclass_fields__)
         return NotImplemented
 
 
-def write(said):
+def write(value):
     out = io.BytesIO()
-    _Plainly(out, 5).dump(said)
+    _Writer(out, protocol=5).dump(value)
     return out.getvalue()
 
 
-class _Plain(pickle.Unpickler):
-    """Plain values, and the one record a build hands back."""
+# Builtins a plain answer is allowed to name, besides the containers pickle builds itself.
+_SAFE = {
+    ("builtins", "set"), ("builtins", "frozenset"), ("builtins", "list"), ("builtins", "tuple"),
+    ("builtins", "dict"), ("builtins", "str"), ("builtins", "bytes"), ("builtins", "bytearray"),
+    ("builtins", "int"), ("builtins", "float"), ("builtins", "bool"), ("builtins", "complex"),
+    ("nurb.answers", "_bed"),
+    # numpy's own data reconstructors: they build arrays and scalars from a dtype and a
+    # buffer, never run code, and any object held inside still comes back through this
+    # same reader. Both the numpy 2.x and the older module names, so a lock bump is safe.
+    ("numpy", "dtype"), ("numpy", "ndarray"),
+    ("numpy._core.multiarray", "scalar"), ("numpy._core.multiarray", "_reconstruct"),
+    ("numpy._core.numeric", "_frombuffer"),
+    ("numpy.core.multiarray", "scalar"), ("numpy.core.multiarray", "_reconstruct"),
+    ("numpy.core.numeric", "_frombuffer"),
+}
 
+
+class _Reader(pickle.Unpickler):
     def find_class(self, module, name):
-        if (module, name) == ("nurb.nest", "Bed"):
-            from .nest import Bed
-
-            return Bed
-        if module == "builtins" and name in ("set", "frozenset", "list", "tuple", "str", "float", "int", "bool", "complex"):
+        if (module, name) in _SAFE:
             return super().find_class(module, name)
-        raise Garbled(f"the build worker sent a {module}.{name}")
+        raise Garbled(f"the build worker sent a {module}.{name}, which the engine never sends")
 
 
 def read(data):
+    """A worker answer, as plain values. Raises Garbled for anything that is not."""
     try:
-        said = _Plain(io.BytesIO(data)).load()
+        return _Reader(io.BytesIO(data)).load()
     except Garbled:
         raise
     except Exception as exc:
         raise Garbled(f"the build worker's answer could not be read ({type(exc).__name__})") from None
-    if not isinstance(said, dict):
-        raise Garbled("the build worker's answer was not one nurb gives")
-    return said
 
 
 def _settings(said):
@@ -97,6 +103,8 @@ def _print_file(data):
 def checked(result, kits):
     """`result`, once nothing in it can reach past the walls. `kits` are the slicer
     profiles the serve looked up for this request, which the worker names by number."""
+    if not isinstance(result, dict):
+        raise Garbled("the build worker's answer was not one nurb gives")
     if "filename" in result:
         name = result["filename"]
         if not isinstance(name, str) or not name or pathlib.PurePath(name).name != name or "\\" in name:

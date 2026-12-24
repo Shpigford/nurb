@@ -57,6 +57,10 @@ pub(crate) trait Host: Send + Sync + 'static {
     fn thumbnails(&self, files: Vec<String>) -> Later<Vec<Option<String>>>;
     fn scan(&self, agent: &str, session: Option<String>, files: Vec<String>, ask: &str) -> Later<Result<String, String>>;
     fn model(&self, agent: &str, session: &str) -> Option<String>;
+    /// That model by the name its menu gives it.
+    fn model_name(&self, agent: &str, session: &str) -> Option<String> {
+        self.model(agent, session)
+    }
     fn inspect(&self, agent: &str, model: String, image: crate::hardware::Image, ask: String) -> Later<Option<String>>;
     fn name(&self, agent: &str, text: String) -> Later<Option<String>>;
     fn post(&self, path: String, body: Value) -> Later<Result<Value, String>>;
@@ -170,6 +174,9 @@ pub(crate) enum Update {
 pub(crate) struct Activity {
     pub(crate) project_id: String,
     pub(crate) chat_id: Option<String>,
+    /// The message being answered, or the one that was. Its row says which part this is about,
+    /// after the conversation has moved.
+    pub(crate) message: Option<String>,
     pub(crate) agent: String,
     pub(crate) busy: bool,
     pub(crate) completed: bool,
@@ -228,10 +235,14 @@ struct Live {
     /// The part the agent was last told is on screen.
     told: Option<Option<String>>,
     turn_id: Option<String>,
+    /// The model answering this turn, so what it says can be traced to it later.
+    model: Option<String>,
     /// The folder part the current message started, by the name it has now.
     started: Option<String>,
     writes: HashMap<String, Option<PartWrite>>,
     linked: HashSet<String>,
+    /// The message the last turn answered.
+    answered: Option<String>,
     /// The message that ended the last quiet moment.
     first: String,
     last: Option<Message>,
@@ -441,9 +452,11 @@ impl Project {
                 replay: None,
                 told: None,
                 turn_id: None,
+                model: None,
                 started: None,
                 writes: HashMap::new(),
                 linked: HashSet::new(),
+                answered: None,
                 first: String::new(),
                 last: None,
                 extras: photos::Extras::default(),
@@ -516,11 +529,12 @@ impl Project {
     }
 
     fn report(&self, busy: bool, completed: bool) {
-        let (agent, chat_id, stopped) = {
+        let (agent, chat_id, message, stopped) = {
             let live = self.live();
-            (live.status.agent.clone().unwrap_or_default(), live.status.chat_id.clone(), live.stopped)
+            let message = live.status.current.as_ref().map(|message| message.id.clone()).or_else(|| live.answered.clone());
+            (live.status.agent.clone().unwrap_or_default(), live.status.chat_id.clone(), message, live.stopped)
         };
-        self.host.activity(Activity { project_id: self.id.clone(), chat_id, agent, busy, completed, stopped: !busy && stopped });
+        self.host.activity(Activity { project_id: self.id.clone(), chat_id, message, agent, busy, completed, stopped: !busy && stopped });
     }
 
     /// Every write queued so far has landed, or failed and said so.
@@ -652,10 +666,13 @@ impl Project {
         let row = new_id();
         live.settle_prose();
         live.log(ChatEvent::Prose { text: text.clone() }, Some(row.clone()));
-        let body = json!({
+        let mut body = json!({
             "id": row, "role": "assistant", "content": text,
             "agent": live.status.agent, "chat_id": self.part_chat(live.status.chat_id.as_deref()),
         });
+        if let Some(model) = &live.model {
+            body["model"] = json!(model);
+        }
         let _ = self.jobs.send(Job::Post { path: self.path("messages"), body });
     }
 
@@ -747,6 +764,8 @@ impl Project {
             self.leave().await;
             let mut live = self.live();
             self.settle(&mut live);
+            // Its conversation may have moved while it ran.
+            message.chat_id = live.status.chat_id.clone();
             live.status.permissions.clear();
             live.writes.clear();
             let completed = matches!(end, End::Done);
@@ -797,6 +816,7 @@ impl Project {
             }
             live.set_aside();
             live.status.current = None;
+            live.answered = Some(message.id.clone());
             live.enter(Phase::Idle);
             let (since, part) = (live.first.clone(), message.on_stage);
             drop(live);
@@ -844,6 +864,7 @@ impl Project {
                 return;
             }
             live.epoch += 1;
+            live.model = None;
             live.resume = saved.as_ref().map(|(session, _)| session.clone());
             live.last_agent = saved.map(|(_, agent)| agent);
             live.status.agent = live.last_agent.clone().or_else(|| live.status.current.as_ref().map(|m| m.agent.clone()));
@@ -862,6 +883,39 @@ impl Project {
         };
         if let Some(previous) = previous {
             self.host.close(&previous);
+        }
+    }
+
+    /// The conversation is filed under another id now: its part became one of a project's, or went into an
+    /// assembly. The turn, what waits behind it and the agent's session go on under the new one. With no turn
+    /// running, the new id keeps a session of its own, and one from before the app opened stays where it was.
+    pub(crate) fn moved(&self, from: Option<&str>, to: &str) {
+        let new = to.to_string();
+        let taken = self.host.saved(&self.id, to).is_some();
+        let session = {
+            let mut live = self.live();
+            let stays = live.status.phase == Phase::Idle && (taken || live.answered.is_none());
+            if self.id == LIBRARY || from == Some(to) || live.status.chat_id.as_deref() != from || live.status.phase == Phase::Restoring {
+                return;
+            }
+            let Live { status, returned, last, .. } = &mut *live;
+            for message in status.queue.iter_mut().chain(returned).chain(&mut status.current).chain(last) {
+                if message.chat_id.as_deref() == from {
+                    message.chat_id = Some(new.clone());
+                }
+            }
+            if stays {
+                None
+            } else {
+                live.status.chat_id = Some(new);
+                live.tell_status();
+                Some(live.status.session.clone().or_else(|| live.resume.clone()))
+            }
+        };
+        match session {
+            None => self.focus(Some(to), false),
+            Some(None) => {}
+            Some(session) => self.host.select(&self.id, to, session),
         }
     }
 
@@ -965,6 +1019,8 @@ impl Project {
                 format!("{}\n\n{}", message.text, notes.join("\n\n"))
             }
         };
+        let model = self.host.model_name(&agent, &session);
+        self.live().model = model;
         let stopped = self.stop_scan.notified();
         if self.live().stopped {
             return End::Failed(None);
@@ -1013,10 +1069,11 @@ impl Project {
     async fn store(self: &Arc<Self>, message: &Message, agent: &str) -> Result<bool, String> {
         // The last turn's words come first, however long they waited on a build.
         self.flush().await;
+        let chat = self.live().status.chat_id.clone();
         let mut body = json!({
             "id": message.id,
             "role": "user",
-            "chat_id": self.part_chat(message.chat_id.as_deref()),
+            "chat_id": self.part_chat(chat.as_deref()),
             "content": message.text,
             "agent": agent,
         });
@@ -1498,6 +1555,7 @@ impl Turns {
                 busy.then(|| Activity {
                     project_id: project.id.clone(),
                     chat_id: live.status.chat_id.clone(),
+                    message: live.status.current.as_ref().map(|message| message.id.clone()),
                     agent: live.status.agent.clone().unwrap_or_default(),
                     busy,
                     completed: false,
@@ -1611,6 +1669,10 @@ impl Host for AppHost {
         crate::acp::session_model(&self.0, crate::agents::AgentKind::parse(agent).ok()?, session)
     }
 
+    fn model_name(&self, agent: &str, session: &str) -> Option<String> {
+        crate::acp::session_model_name(&self.0, crate::agents::AgentKind::parse(agent).ok()?, session)
+    }
+
     fn inspect(&self, agent: &str, model: String, image: crate::hardware::Image, ask: String) -> Later<Option<String>> {
         let launcher = self.0.state::<crate::env::Launcher>().inner().clone();
         let kind = crate::agents::AgentKind::parse(agent).ok();
@@ -1681,6 +1743,11 @@ impl Host for AppHost {
 #[tauri::command]
 pub fn turn_focus(turns: State<Turns>, project_id: String, chat_id: Option<String>) {
     turns.project(&project_id).focus(chat_id.as_deref(), false);
+}
+
+#[tauri::command]
+pub fn turn_moved(turns: State<Turns>, project_id: String, from: Option<String>, to: String) {
+    turns.project(&project_id).moved(from.as_deref(), &to);
 }
 
 #[tauri::command]

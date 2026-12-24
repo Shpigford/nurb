@@ -69,6 +69,17 @@ function Rows({ items, using }: { items: Needed[]; using: string[] }) {
   )
 }
 
+/** The pieces under what each is made of. All of them are prints when none says how it is made. */
+function grouped(pieces: Needed[], title: string): { title: string; items: Needed[] }[] {
+  if (!pieces.some((piece) => piece.how)) return [{ title, items: pieces }]
+  const groups = new Map<string, Needed[]>()
+  for (const piece of pieces) {
+    const under = { printed: "Printed", ordered: "Ordered", loose: "Other pieces", sheet: piece.material ?? "Cut from sheet", bought: "" }[piece.how ?? "printed"]
+    groups.set(under, [...(groups.get(under) ?? []), piece])
+  }
+  return [...groups].map(([title, items]) => ({ title: title[0].toUpperCase() + title.slice(1), items }))
+}
+
 const heading = "text-label px-4 pb-1.5 font-semibold text-ink"
 
 /** How do I put it together? One step at a time in place of the design, beside what the job takes. */
@@ -121,7 +132,7 @@ export default function AssembleView({ ref, part, named, values, building, progr
     <>
       <StageColumn className="max-md:min-w-64">
         <div ref={ref} data-testid="assemble-stage" className="relative flex min-h-0 min-w-0 flex-1 flex-col gap-2">
-          <div className="flex flex-col items-center gap-2 empty:hidden">{notices}</div>
+          <div className="hidden flex-col items-center gap-2 has-[>:not(:empty)]:flex">{notices}</div>
           {failed ? (
             <EmptyProject title="The last change did not build" caption="The steps appear here once the design builds." />
           ) : plan ? (
@@ -150,12 +161,12 @@ export default function AssembleView({ ref, part, named, values, building, progr
 
       <aside ref={card} aria-label="What you need" className="panel z-10 flex max-h-full w-[288px] shrink-0 flex-col self-start overflow-hidden">
         <div className="min-h-0 overflow-y-auto">
-          {pieces.length ? (
-            <div className="border-line-soft pt-3.5 pb-2.5 not-first:border-t">
-              <h2 className={heading}>Pieces of {named(part.name)}</h2>
-              <Rows items={pieces} using={using} />
+          {pieces.length ? grouped(pieces, `Pieces of ${named(part.name)}`).map(({ title, items }) => (
+            <div key={title} className="border-line-soft pt-3.5 pb-2.5 not-first:border-t">
+              <h2 className={heading}>{title}</h2>
+              <Rows items={items} using={using} />
             </div>
-          ) : null}
+          )) : null}
           {things.length || hardware.length ? (
             <div className="border-line-soft pt-3.5 pb-2.5 not-first:border-t">
               <h2 className={heading}>You’ll also need</h2>

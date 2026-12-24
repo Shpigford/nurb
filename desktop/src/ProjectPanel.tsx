@@ -120,7 +120,7 @@ export default function ProjectPanel({
               <section className="flex flex-col gap-3.5 bg-accent-wash px-7 py-5.5">
                 <SectionHead
                   title="Repeated in your parts"
-                  note="These parts build the same thing twice. If they should change together, the agent can lift it into one shared piece."
+                  note="These parts build the same thing twice. If they should change together, nurb can lift it into one shared piece."
                 />
                 <div className="flex flex-col">
                   {repeats.map((repeat, index) => (
@@ -133,7 +133,7 @@ export default function ProjectPanel({
                         {repeat.statements} lines
                       </span>
                       <Button size="md" className="px-3" onClick={() => onAsk(repeat.parts[0], askText(repeat))}>
-                        Ask the agent
+                        Ask nurb
                       </Button>
                     </div>
                   ))}
@@ -151,7 +151,7 @@ export default function ProjectPanel({
                 note={
                   measurements.length > 0
                     ? "Measured sizes and clearances. Edit one to rebuild the parts that use it."
-                    : `${name} has no measurements yet. The agent records them as it learns the real thing's sizes.`
+                    : `${name} has no measurements yet. nurb records them as it learns the real thing's sizes.`
                 }
               />
               {measurements.length > 0 ? (
@@ -182,7 +182,7 @@ export default function ProjectPanel({
                 <section className="flex flex-col gap-3.5 px-7 py-5.5">
                   <SectionHead
                     title="Shared pieces"
-                    note="Shapes the parts are built from. Ask the agent to change one and every part that uses it follows."
+                    note="Shapes the parts are built from. Ask nurb to change one and every part that uses it follows."
                   />
                   <div className="flex flex-col">
                     {pieces.map((piece, index) => (

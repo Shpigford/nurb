@@ -17,12 +17,16 @@ import urllib.error
 import urllib.request
 import uuid
 
-from . import db, fit_tests, share_dependencies
+from . import db, fit_tests, making, share_dependencies
 from .platform_support import portable_component, relative_file
 
 # Overridable so a test, or a local copy of the site, can stand in for nurb.app.
 HOST = os.environ.get("NURB_SHARE_HOST", "https://nurb.app").rstrip("/")
 FORMAT = 1
+# A part that calls made(). A nurb from before made() refuses it and says to update, where
+# format 1 would land a part that fails every build.
+MIXED = 2
+NEWER = "this link was shared from a newer nurb. Update nurb, then open it again."
 # The files a share carries, and nothing else: the site refuses any other name.
 FILES = ("part.json", "part.glb", "part.stl", "part.3mf", "part.png", "og.png")
 # A link as a person pastes it, the app's own scheme, or the bare id.
@@ -57,6 +61,9 @@ def fixed_source(name):
 
 
 def fixed_copy(part, run):
+    if json.loads(run["stats"]).get("making"):
+        # A fixed copy is the prints alone, and the rest of it would be gone without a word.
+        raise ValueError("This one has pieces that aren't printed, so it can only be shared whole, and something it needs can't be included.")
     # A version-one reader already knows how to open a mesh. The STL is filled
     # from the reviewed export, never from a project file with the same name.
     return {
@@ -98,10 +105,13 @@ def bundle(conn, part, run, values):
     modules, parts, files, reads, issues = share_dependencies.collect(conn, part, source)
     if issues:
         raise Incomplete(f"Cannot include {issues[0]}.")
+    ways = stats.get("making")
+    mixed = ways or any(making.says_so(one) for one in (source, *(m["source"] for m in modules), *(p["source"] for p in parts)))
     return {
-        "format": FORMAT,
+        "format": MIXED if mixed else FORMAT,
         "name": part["name"],
         "title": part["title"],
+        **({"making": ways} if ways else {}),
         "params": params,
         "size_mm": stats.get("finished_bbox", stats.get("bbox")),
         "hardware": [{k: row[k] for k in ("name", "count", "note") if k in row} for row in stats.get("hardware") or []],
@@ -212,6 +222,8 @@ def peek(link):
     """What the app shows before opening a link: the part's name, its picture, and how
     many numbers come with it. Nothing is copied or built yet."""
     shared = fetch(link)
+    if shared.get("format") not in (FORMAT, MIXED):
+        raise ShareError(NEWER)
     png = _request("GET", f"{HOST}/s/{share_id(link)}/part.png", raw=True)
     return {
         "name": shared.get("name"),
@@ -225,8 +237,8 @@ def peek(link):
 
 def land(conn, shared):
     """A shared bundle as a new part in this library. Returns (project id, part name)."""
-    if not isinstance(shared, dict) or shared.get("format") != FORMAT:
-        raise ShareError("this link was shared from a newer nurb. Update nurb, then open it again.")
+    if not isinstance(shared, dict) or shared.get("format") not in (FORMAT, MIXED):
+        raise ShareError(NEWER)
     name, source = shared.get("name"), shared.get("source")
     if not isinstance(name, str) or not db.PART_NAME.match(name) or not portable_component(name) or not isinstance(source, str):
         raise ShareError("this shared part is missing its source, so there is nothing to open.")

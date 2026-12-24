@@ -6,7 +6,7 @@ import ProjectExport, { type ExportActions } from "./ProjectExport"
 import ApproveBuild from "./ApproveBuild"
 import AssembleHint from "./AssembleHint"
 import DeletePartDialog from "./DeletePartDialog"
-import { archivePart, deletePart, renamePart, type Part } from "./api"
+import { archivePart, deletePart, renamePart, type Part, unprinted } from "./api"
 import { partTree } from "./partTree"
 import { partCard, priced, printTime, spokenName } from "./cards"
 import { verdictOf } from "./verdict"
@@ -126,7 +126,8 @@ export default function FolderOverview({
   const sorted = sortParts(active, sort)
   const sortedArchived = sortParts(archived, sort)
   const cards = all ? partTree(sorted) : sorted.filter((p) => !p.assembly).map((part) => ({ part, parent: null }))
-  const prices = top.map(priced)
+  // Plywood and casters have no print time to wait for.
+  const prices = top.filter((p) => !unprinted(p)).map(priced)
   const seconds = prices.reduce((sum, p) => sum + (p?.seconds ?? 0), 0)
   const grams = prices.reduce((sum, p) => sum + (p?.grams ?? 0), 0)
   const unpriced = prices.filter((p) => p === null).length
