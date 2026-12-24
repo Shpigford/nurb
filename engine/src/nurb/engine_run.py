@@ -1524,17 +1524,10 @@ NEEDS_APPROVAL = (
 )
 
 
-def asks():
-    """Whether someone else's code waits for the person. Only where no sandbox walls in
-    the worker: on macOS the walls are the answer, so nothing asks."""
-    return not sandbox.capabilities()["filesystem"]
-
-
 def needs_approval(conn, project_id):
     """True while a project that arrived with someone else's code waits for the person
-    to say yes."""
-    if not asks():
-        return False
+    to say yes. A part the person made, and anything their own agent writes, never waits:
+    the flag is set only where someone else's code comes in (a shared link, an import)."""
     row = conn.execute("SELECT needs_approval FROM projects WHERE id = ?", (project_id,)).fetchone()
     return bool(row and row[0])
 

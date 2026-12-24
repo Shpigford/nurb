@@ -124,7 +124,8 @@ def test_estimates_share_one_preset(conn, project, monkeypatch):
 def test_stale_choice_and_approval(conn, project, monkeypatch):
     part = db.create_part(conn, project, "bracket", SCREW["source"])
     clip, = compare(conn, project, no_drilling=True)["options"]
-    monkeypatch.setattr(engine_run, "asks", lambda: True)
+    monkeypatch.setattr(engine_run, "needs_approval",
+        lambda conn, pid: bool((conn.execute("SELECT needs_approval FROM projects WHERE id=?", (pid,)).fetchone() or [0])[0]))
     conn.execute("UPDATE projects SET needs_approval=1")
     assert "Build it" in save(conn, project, clip)[1]
     conn.execute("UPDATE projects SET needs_approval=0")

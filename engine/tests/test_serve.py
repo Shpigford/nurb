@@ -2442,6 +2442,10 @@ def test_unbuilt_parts_build_in_the_background_after_an_import(tmp_path, monkeyp
     # A shared module is source the parts import, never something to build on its own.
     (project / "system.py").write_text("WALL = 2.0\n", encoding="utf-8")
     project_id, count = folder.import_folder(conn, project)
+    # An import carries someone else's code, so it waits for the person; once trusted,
+    # the background builder fills it without anyone opening a part.
+    assert serve.next_unbuilt(conn) is None
+    db.approve_project(conn, project_id)
     first = serve.next_unbuilt(conn)
     assert first is not None
     assert serve.next_unbuilt(conn, skip=[first[1]]) != first
