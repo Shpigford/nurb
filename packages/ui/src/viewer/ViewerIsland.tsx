@@ -46,6 +46,7 @@ import {
   glowMesh,
   glowOutline,
   isHardware,
+  floor,
   keptClear,
   notPrinted,
   lightPiece,
@@ -183,6 +184,8 @@ export interface ViewerIslandProps {
   trail?: boolean
   /** Printer bed [width, depth] in mm; otherwise sized to the part. */
   bed?: [number, number] | null
+  /** Not something a printer makes, so it stands on a floor that runs past it instead of on a bed. */
+  openFloor?: boolean
   /** The geometry is already where it prints on the bed, and these areas of it, [x0, y0, x1, y1]
    * from its middle, are the printer's own. Undefined centres the part, as for one copy. */
   keptClear?: [number, number, number, number][]
@@ -395,6 +398,7 @@ interface Holder {
   changeBox: Box3 | null
   plate: Group | null
   floorGrid: boolean
+  openFloor: boolean
   keptClear?: [number, number, number, number][]
   plateSize: [number, number] | null
   /** The plate's minor spacing in mm, normally MM and GRIDFINITY_PITCH while the app asks. */
@@ -505,12 +509,32 @@ function syncPlate(h: Holder, bed: [number, number] | null | undefined): void {
     disposeGroup(h.plate)
     h.plate = null
   }
-  const size = h.floorGrid ? bed ?? fittedBed(h) : null
+  const open = h.floorGrid && h.openFloor && (h.part || h.sketch) ? floorReach(h) : null
+  const size = h.floorGrid && open === null ? bed ?? fittedBed(h) : null
   h.plateSize = size
+  if (open !== null) {
+    h.plate = floor(open, h.pitch)
+    // What it stands on may be bought: a cart is on its casters, under the lowest piece that is made.
+    h.plate.position.z = h.part ? lowest(h.part) : 0
+    h.scene.add(h.plate)
+  }
   if (!size) return
   h.plate = plate(size, h.pitch)
   if (h.keptClear) h.plate.add(keptClear(h.keptClear))
   h.scene.add(h.plate)
+}
+
+/** The bottom of the thing itself, without what it is only shown with. */
+function lowest(part: Group): number {
+  const box = new Box3()
+  for (const child of part.children) if (child.name !== "context" && child.name !== "target") box.expandByObject(child)
+  return box.isEmpty() ? 0 : box.min.z
+}
+
+/** How far what stands on the floor reaches from its middle, at its farthest corner. */
+function floorReach(h: Holder): number {
+  const { min, max } = h.part ? new Box3().setFromObject(h.part) : sketchBox(h.sketch!)
+  return Math.hypot(Math.max(-min.x, max.x), Math.max(-min.y, max.y))
 }
 
 function fittedBed(h: Holder): [number, number] | null {
@@ -1409,6 +1433,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       changeBox: null,
       plate: null,
       floorGrid: props.floorGrid ?? true,
+      openFloor: !!props.openFloor,
       keptClear: props.keptClear,
       plateSize: null,
       pitch: MM,
@@ -1694,7 +1719,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
     // A theme switch repaints the stage and redraws the bed in place; the part keeps its colour.
     const themeWatch = new MutationObserver(() => {
       scene.background = new Color(stageColors().stage)
-      if (h.plateSize) syncPlate(h, h.plateSize)
+      if (h.plate) syncPlate(h, h.plateSize)
       if (h.sketch) tintSketch(h.sketch)
       drawTrail(h, h.previewing || latest.current.trail ? latest.current.playback : undefined, latest.current.trail)
       studio.tint()
@@ -2013,12 +2038,13 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
     const h = holderRef.current
     if (!h) return
     h.floorGrid = props.floorGrid ?? true
+    h.openFloor = !!props.openFloor
     h.keptClear = props.keptClear
     if (!h.floorGrid) dropPurge(h)
     syncPlate(h, bed)
     frameEmpty(h)
     h.render()
-  }, [bed?.[0], bed?.[1], !bed, props.floorGrid, JSON.stringify(props.keptClear)])
+  }, [bed?.[0], bed?.[1], !bed, props.floorGrid, props.openFloor, JSON.stringify(props.keptClear)])
 
   const through = !!props.seeThrough
   useEffect(() => {

@@ -1,8 +1,17 @@
-import { useState } from "react"
+import { useLayoutEffect, useRef, useState } from "react"
 import { useIsDark } from "@nurb/ui"
 import { knownOf, type StarterPick } from "./starterPicks"
 import { useOwned } from "./useOwned"
 import { pictureOf, useStarters } from "./useStarters"
+
+const CARD = 204
+const GAP = 12
+
+/** How many cards go in a row: as few rows as fit in the width, up to seven cards each, and those as full as they get. */
+export function columnsFor(count: number, width: number): number {
+  const most = Math.max(2, Math.min(7, Math.floor((width + GAP) / (CARD + GAP))))
+  return Math.ceil(count / Math.ceil(count / most))
+}
 
 /** The finished parts New part offers, every one their tools can make, each a card that opens as the person's own part.
  * `onPick` does the opening and settles when the part is up, or throws to say why not. */
@@ -12,8 +21,19 @@ export default function Starters({ onPick }: { onPick: (pick: StarterPick) => Pr
   const picks = useStarters(knownOf(owned ?? null))
   const [opening, setOpening] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const box = useRef<HTMLElement>(null)
+  const [width, setWidth] = useState(3 * CARD + 2 * GAP)
+  const ready = owned !== undefined && !!picks?.length
+  useLayoutEffect(() => {
+    if (!box.current) return
+    const measure = () => { if (box.current?.offsetWidth) setWidth(box.current.offsetWidth) }
+    measure()
+    const watch = new ResizeObserver(measure)
+    watch.observe(box.current)
+    return () => watch.disconnect()
+  }, [ready])
 
-  if (owned === undefined || !picks?.length) return null
+  if (!ready) return null
 
   const open = async (pick: StarterPick) => {
     setOpening(pick.starter.name)
@@ -28,9 +48,9 @@ export default function Starters({ onPick }: { onPick: (pick: StarterPick) => Pr
   }
 
   return (
-    <section aria-label="Start from a finished part" className="flex w-full max-w-[636px] flex-col items-center gap-3">
+    <section ref={box} aria-label="Start from a finished part" className="flex w-full flex-col items-center gap-3">
       <p className="text-label text-on-stage-muted">Or start from a finished part</p>
-      <ul className={picks.length < 3 ? "flex w-full justify-center gap-3 *:w-[calc((100%-24px)/3)]" : "grid w-full grid-cols-2 gap-3 sm:grid-cols-3"}>
+      <ul className="grid w-full justify-center" style={{ gap: GAP, gridTemplateColumns: `repeat(${columnsFor(picks.length, width)}, minmax(0, ${CARD}px))` }}>
         {picks.map((pick) => {
           const { starter, line } = pick
           return (

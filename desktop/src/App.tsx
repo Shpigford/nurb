@@ -57,7 +57,7 @@ import Setup from "./Setup";
 import HeaderTabs, { type TabView } from "./HeaderTabs";
 import WindowControls from "./WindowControls";
 import { addTab, closeTab, keepProjects, openTab, readTabs, renameInTabs, settleActive, stepTab, writeTabs, type Tab, type Tabs } from "./tabs";
-import Settings, { type AboutInfo, type SettingsSection } from "./Settings";
+import Settings, { type AboutInfo, type SettingsLink } from "./Settings";
 import { broughtOver, importV1Folders, notBroughtOver } from "./v1Import";
 import { readEngine } from "./phones";
 
@@ -143,6 +143,8 @@ function App() {
 
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [allParts, setAllParts] = useState<LibraryPart[]>([]);
+  // Until the engine has said what there is, an empty list says nothing about somebody's parts.
+  const [libraryKnown, setLibraryKnown] = useState(false);
   const [libraryQuery, setLibraryQuery] = useState("");
   const [showArchived, setShowArchived] = useState(false);
   // Bumped by Find Parts, which focuses the library's search.
@@ -197,7 +199,7 @@ function App() {
   }, [defaultAgent]);
 
   const [about, setAbout] = useState<AboutInfo | null>(null);
-  const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(null);
+  const [settingsSection, setSettingsSection] = useState<SettingsLink | null>(null);
   const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null);
   // The project panel (sheet 31), opened over whatever screen asked for it.
   const [projectPanel, setProjectPanel] = useState<{ id: string; name: string } | null>(null);
@@ -315,6 +317,7 @@ function App() {
     if (library) setAllParts(library.parts);
     if (!data) return;
     setProjects(data.projects);
+    if (library) setLibraryKnown(true);
     const alive = (id: string) => data.projects.some((p) => p.id === id);
     setTabs((open) => keepProjects(open, alive));
     // A deleted project's turn has nowhere to put what it makes. Asked again first: a
@@ -1151,7 +1154,7 @@ function App() {
       folder: Boolean(folder?.folder),
       label:
         // The same name the header has always shown, so a tab reads as the part.
-        folder?.folder ? folder.name : part && !isDraft(part) ? spokenName(part) : part?.title ?? "New part",
+        folder?.folder ? folder.name : part && !isDraft(part) ? spokenName(part) : part?.title ?? (libraryKnown ? "New part" : "Loading…"),
       only:
         folder?.folder && tab.part && part && aloneIn(allParts.filter((p) => p.project_id === tab.projectId), tab.part)
           ? besideProject(part, folder.name)
@@ -1325,7 +1328,7 @@ function App() {
           pickedFeature={feature?.of === pickedOf ? feature.text : null}
           onPickFeature={(text) => setFeature(text === null ? null : { of: pickedOf, text })}
           onPartRenamed={(was, name) => projectId && partRenamed(projectId, was, name)}
-          onManagePrinters={() => setSettingsSection("printers")}
+          onManagePrinters={() => setSettingsSection("tools")}
           onManageHardware={() => setSettingsSection("hardware")}
           onSaveFile={saveToDownloads}
           onChooseExportFolder={chooseExportFolder}
@@ -1386,7 +1389,7 @@ function App() {
                 feature={feature?.of === pickedOf ? feature.text : null}
                 onFeatureDone={() => setFeature(null)}
                 onAgent={chooseAgent}
-                onPrinters={() => setSettingsSection("printers")}
+                onPrinters={() => setSettingsSection("tools")}
               onSignIn={signInAgent}
                 parts={chatParts}
                 onStage={stagePart}
@@ -1411,13 +1414,14 @@ function App() {
               defaultAgent={defaultAgent}
               agents={chatAgents}
               onAgent={chooseAgent}
-              onPrinters={() => setSettingsSection("printers")}
+              onPrinters={() => setSettingsSection("tools")}
               onSignIn={signInAgent}
               onLibraryPart={(id) => void libraryStarted(id)}
             />
           )}
           projects={projects}
           allParts={allParts}
+          loading={!libraryKnown}
           designing={designing}
           onHome={goHome}
           query={libraryQuery}
@@ -1447,7 +1451,7 @@ function App() {
           }}
           syncProblem={Boolean(syncStatus?.problems.length)}
           onSettings={() => setSettingsSection(syncStatus?.problems.length ? "general" : "agents")}
-          onPrinters={() => setSettingsSection("printers")}
+          onPrinters={() => setSettingsSection("tools")}
           onOpenProject={(id, name) => setProjectPanel({ id, name })}
           tabs={headerTabs}
         />

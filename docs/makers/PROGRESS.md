@@ -373,6 +373,7 @@ Not covered:
 - [x] The setup, "What do you make things with?" (`ToolsSetup.tsx`): ten tools to tick, a row for the model of each machine, and a box for anything else.
 - [x] The chat card (`ToolsCard.tsx`) with the same drawings. What was answered stays in the chat, with a way to change it.
 - [x] Settings, Tools and materials (`ToolsSetting.tsx`): a drawing and the size for each row, and a row opens in place.
+- [x] Settings has two pages for what somebody owns: Tools (`ToolsSetting.tsx`, with `PrinterRows.tsx` for the printers and slicers) and Materials and hardware (`MaterialsSetting.tsx`). They replace Printers, Tools and materials, and Hardware. Sizes moved to General.
 - [x] The empty library (`EmptyLibrary.tsx`) asks until nurb knows a tool or a printer. The finished parts (`starterPicks.ts`) and the chat's ideas (`libraryIdeas.ts`) follow what is ticked.
 - [x] New part offers every finished part their tools can make, best matches first, from the same code (`useStarters.ts`). The empty library shows up to ten of them.
 - [x] The library chat reads the list and keeps a tool named there, without a project. It never shows the card.

@@ -1718,7 +1718,7 @@
  {
   "name": "save_hardware",
   "title": "Save hardware the person owns",
-  "description": "Save one labeled size or model to Settings, Hardware for all projects. Check get_project first to avoid overwriting measurements. Only save what the person owns. Use printed sizes, never guesses. Inventory covers more types than the CAD helpers can place. A button head is not a socket head. Each entry represents one distinct size, not a quantity.",
+  "description": "Save one labeled size or model to Settings, Materials and hardware for all projects. Check get_project first to avoid overwriting measurements. Only save what the person owns. Use printed sizes, never guesses. Inventory covers more types than the CAD helpers can place. A button head is not a socket head. Each entry represents one distinct size, not a quantity.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,

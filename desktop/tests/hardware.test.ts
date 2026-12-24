@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import test from "node:test";
 import type { HardwareItem } from "@nurb/ui";
-import { groupHardware, hardwareTypes, photoAgent, scanPhotos } from "../src/hardware.ts";
+import { groupHardware, hardwareTypes, photoAgent, scanPhotos, sizesLine } from "../src/hardware.ts";
 
 const screw = (length: number): HardwareItem => ({
   kind: "screw", size: "M3", length, head: "socket", count: 0, name: `M3 × ${length} mm socket-head screw`,
@@ -75,4 +75,10 @@ test("a failed batch preserves other results and a total failure surfaces the er
   });
   assert.deepEqual(result, { rows: ["0", "1", "2", "3", "8"], failed: ["4", "5", "6", "7"] });
   await assert.rejects(scanPhotos(paths, async () => { throw new Error("Offline"); }), /Offline/);
+});
+
+test("a kind's sizes read as they are sold, with mm said once", () => {
+  assert.equal(sizesLine("magnet", ["6x3", "10x5x2"]), "6 × 3 · 10 × 5 × 2 mm");
+  assert.equal(sizesLine("zip_tie", ["3.6"]), "3.6 mm");
+  assert.equal(sizesLine("screw", ["M3", "#8"]), "M3 · #8");
 });

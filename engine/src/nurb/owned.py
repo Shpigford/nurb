@@ -119,7 +119,7 @@ def _clean(kind, raw):
     """One row with its sizes read. A size sent empty comes back as None, to take it off."""
     out = {"name": _name(raw.get("name"))}
     if kind == "tools" and re.search(r"\b3d[- ]?printer\b", out["name"], re.I):
-        raise ValueError("Printers have their own list, in Settings, Printers. Leave this one out.")
+        raise ValueError("Printers have their own list in Settings, Tools. Leave this one out.")
     for key in KINDS[kind]:
         if key not in raw:
             continue
@@ -335,7 +335,7 @@ def models_of(name):
 
 @functools.lru_cache(maxsize=1)
 def printer():
-    """The 3D printer as a tool to tick, with the models nurb ships. Its bed is in Settings, Printers."""
+    """The 3D printer as a tool to tick, with the models nurb ships. Its bed is in Settings, Tools."""
     from . import checks
 
     order = lambda model: model["label"].casefold()  # noqa: E731
