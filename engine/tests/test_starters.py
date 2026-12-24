@@ -36,7 +36,7 @@ def test_the_tools_a_starter_takes_go_by_the_names_a_person_ticks():
 OTHERS = {
     "step_stool": [{"printed_feet": False}, {"plywood": 18.0}, {"plywood": 15.0, "printed_feet": False}, {"width": 500.0, "depth": 300.0, "height": 300.0}],
     "bolt_box": [{"thickness": 3.2}, {"thickness": 5.0}, {"length": 254.0, "depth": 152.4, "height": 101.6}, {"text": "WOOD SCREWS"}],
-    "planter": [{"thickness": 18.0}, {"thickness": 15.0}, {"length": 914.4, "depth": 304.8, "height": 304.8}, {"length": 457.2, "depth": 228.6, "height": 203.2}],
+    "planter": [{"thickness": 18.0}, {"thickness": 17.5}, {"length": 914.4, "depth": 304.8, "height": 304.8}, {"length": 457.2, "depth": 228.6, "height": 203.2}],
     "catch_all_tray": [{"length": 355.6, "width": 228.6}, {"length": 203.2, "width": 127.0}, {"wood_thickness": 25.4, "pocket_depth": 19.05}],
     "gift_box": [{"width": 88.9, "depth": 88.9, "height": 38.1}, {"width": 63.5, "depth": 63.5, "height": 63.5}, {"width": 101.6, "depth": 63.5, "height": 38.1}],
     "tool_tote": [{"plywood": 18.0}, {"plywood": 15.0}, {"length": 609.6, "width": 254.0, "height": 330.2}, {"length": 355.6, "width": 203.2, "height": 254.0}],
@@ -171,12 +171,13 @@ GLUED = {"step_stool": "Wood glue", "bolt_box": "Wood glue", "planter": "Waterpr
 
 
 @pytest.mark.parametrize("name", list(starters.MAKERS))
-def test_a_starter_lists_the_glue_it_needs(name, tmp_path):
+def test_a_starter_lists_the_glue_it_needs_and_one_kind_of_screw_at_most(name, tmp_path):
     (tmp_path / "parts").mkdir()
     for part, source in [(name, starters.source(name)), *((part, source) for part, _, source in starters.placed(name))]:
         (tmp_path / "parts" / f"{part}.py").write_text(source, encoding="utf-8")
     rows = engine_run._build_in_process(tmp_path, name, {}, defer_render=True)["stats"]["making"]["rows"]
     assert [row["name"] for row in rows if "glue" in row["name"].lower()] == ([GLUED[name]] if name in GLUED else [])
+    assert len([row for row in rows if row["how"] == "bought" and "screw" in row["name"]]) <= 1
 
 
 @pytest.mark.parametrize("name", list(starters.MAKERS))

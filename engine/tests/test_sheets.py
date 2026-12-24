@@ -448,6 +448,7 @@ def bought(found):
 
 @pytest.mark.parametrize("wall, called", [
     ('[made(s, "bought", "1/4 × 3 in lag screw") for s in wall] + ' + STUDS, "1/4 × 3 in lag screw"),
+    ('[made(s, "bought", "1/4 × 3 in lag screw") for s in wall] + ' + STUDS.replace("Wall stud", "Fence post"), "1/4 × 3 in lag screw"),
     # Its name is enough when no wall is drawn.
     ('[made(s, "bought", "1/4 × 3 in wall screw") for s in wall]', "1/4 × 3 in wall screw"),
     # Drawn with the wall, and still something to go and buy.

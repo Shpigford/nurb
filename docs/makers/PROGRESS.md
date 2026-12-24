@@ -349,6 +349,7 @@ Eleven finished parts for people who own other tools. First a step stool, a bolt
 - **Where they show:** in the empty library and in New part (#885), to somebody who has every tool a starter needs. With only a printer, or an app that doesn't ask for them, it's the ten printed starters.
 - **[STARTERS.md](STARTERS.md)** has the data the library goes by: which tools each one needs, and how the step stool differs for somebody without a printer.
 - **The foot is a part of its own**, in `starter_parts/parts/`, because only a part placed with `use()` is printed.
+- **One kind of screw in each**, in a size every hardware store has, and `test_starters.py` holds that. The stool had four and the planter, the crate and the birdhouse two. The top of the stool is now held through two layers of plywood, so its 2 in screws do that job too, and the birdhouse is drawn on a post its 2 in screws reach into.
 - **Glue** is in each design with `glued()`, waterproof for the planter. The birdhouse is all screws, and its door must not be glued.
 - **Their sizes read in inches** in Design, because each one goes straight into a shape somewhere, which is what `units.py` can follow. The step stool with printed feet reads in mm, like every design with a print.
 - **The gift box's picture** shows the folded box beside the flat card, which alone doesn't say what it is.
