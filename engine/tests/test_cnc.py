@@ -207,7 +207,7 @@ def test_square_corners_would_clash(build, monkeypatch):
     found = build("stool")
     monkeypatch.setattr(cnc, "cleared", lambda loop, corners, bit, inside: loop)
     monkeypatch.setattr(cnc, "_made", {})
-    with pytest.raises(sheets.Refused, match="round corner in .* right where another piece goes|corner"):
+    with pytest.raises(sheets.Refused, match="corner"):
         plan(found, router(6.35, room=0.21))
 
 
@@ -371,6 +371,83 @@ def test_a_round_piece_measures_the_same_both_ways(build):
     assert cnc.shown(plan(found))["sheets"][0]["selected"] == "6 × 6 in"
 
 
+SHELF = """
+@assembly
+def one(ply=18.0, deep=6.0):
+    sides = [Pos(x, 0, 200) * Box(ply, 200, 400) for x in (-150, 150)]
+    board = Pos(0, 0, 200) * Box(300 - ply + 2 * deep, 200, ply)
+    return [*(made(s - board, "cnc", "Side", material="3/4 in plywood") for s in sides), made(board, "cnc", "Shelf", material="3/4 in plywood")]
+"""
+
+
+def test_a_shelf_in_a_full_dado_gets_its_room(build):
+    """Nothing in it has a corner to clear, and it still has to go in."""
+    found = build("one", SHELF)
+    shown = cnc.shown(plan(found, router(6.35, room=0.3)))
+    assert shown["joined"]
+    side = next(r for r in plan(found, router(6.35, room=0.3))["rows"] if r["name"] == "Side")
+    xs = [p[0] for p in outlines.corners(side["lines"]["pocket"][0][0])]
+    assert max(xs) - min(xs) == pytest.approx(18.3, abs=1e-3)
+    peg = build("peg", '\n@assembly\ndef peg():\n    return [made(Box(120, 120, 18) - Cylinder(10, 60), "cnc", "Plate", material="18 mm MDF"), Cylinder(10, 60)]\n')
+    assert plan(peg)["joined"]
+    screw = build("bolt", '\n@assembly\ndef bolt():\n    return [made(Box(120, 120, 18) - Cylinder(5, 60), "cnc", "Plate", material="18 mm MDF"), made(Cylinder(5, 60), "bought", "M10 bolt")]\n')
+    assert not plan({**screw, "findings": []})["joined"]
+
+
+@pytest.mark.parametrize("body", [
+    "extrude(RectangleRounded(300, 200, 10), 18) - Pos(0, 95, 18) * Box(300, 20, 12)",
+    "extrude(make_face(Polyline((0, 0), (300, 0), (240, 200), (60, 200), (0, 0))), 18) - Pos(150, 100, 18) * Box(400, 20, 12)",
+    "extrude(Circle(120), 18) - Pos(0, 0, 18) * Box(400, 20, 12)",
+    "extrude(RectangleRounded(300, 200, 30), 18) - Pos(150, 100, 18) * Box(100, 100, 12)",
+    "Box(300, 200, 18) - Pos(0, 100, 9) * Rot(0, 0, 25) * Box(60, 60, 12)",
+    "Box(300, 200, 18) + Pos(0, 110) * Box(20, 20, 18) - Pos(0, 80, 9) * Box(100, 40, 12)",
+    "Box(300, 200, 18) + Pos(0, 110) * Box(40, 20, 18) - Pos(0, 80, 9) * Box(200, 40, 12)",
+])
+@pytest.mark.parametrize("bit", [3.175, 6.35])
+def test_pockets_that_meet_the_edge_any_way_get_a_file(body, bit, build):
+    import shapely
+
+    plan_ = plan(build("one", one(body)), router(bit))
+    for piece, left, pockets in cut(plan_["sheets"][0], bit):
+        lie = lambda loop: shapely.Polygon(outlines.corners(laser.placed(loop, piece["turned"], piece["x"], piece["y"]), 0.01))  # noqa: B023
+        want = lie(piece["row"]["engraved"][0]["loops"][0])
+        assert want.intersection(left).difference(pockets[0].buffer(0.03)).area < 6 * 0.22 * (bit / 2) ** 2
+        piece_is = lie(piece["row"]["outline"]).buffer(-0.02)
+        assert pockets[0].intersection(piece_is).difference(want.buffer(0.03)).area < 1e-3
+
+
+@pytest.mark.parametrize("body", [
+    "Box(300, 200, 18) - Pos(0, 79.5, 9) * Box(100, 40, 12)",
+    "Box(300, 200, 18) - Pos(-30.2, 0, 9) * Box(60, 60, 12) - Pos(30.2, 0, 9) * Box(60, 60, 12)",
+    "Box(300, 200, 18) - Pos(0, 0, 9) * Box(60, 60, 12) - Pos(45.3, 0) * Cylinder(15, 60)",
+])
+def test_a_wall_too_thin_to_stand_beside_a_pocket_is_refused(body, build):
+    with pytest.raises(sheets.Refused, match="breaks off"):
+        plan(build("one", one(body)))
+
+
+def test_a_corner_no_bit_can_clear_says_what_helps(build):
+    """A circle through a sharp corner doesn't clear it, however narrow the bit."""
+    found = build("star", """
+@assembly
+def star():
+    tip = make_face(Polyline((0, 0), (90, 0), (45, 45 * 3 ** 0.5), (0, 0)))
+    return [made(Pos(45, 26) * Box(200, 160, 18) - extrude(tip, 60, both=True), "cnc", "Plate", material="18 mm MDF"), made(Pos(0, 0, -9) * extrude(tip, 18), "cnc", "Insert", material="18 mm oak")]
+""")
+    for bit in (3.175, 6.35):
+        with pytest.raises(sheets.Refused, match="Round off that corner"):
+            plan(found, router(bit))
+
+
+def test_many_holes_do_not_take_long(build):
+    import time
+
+    found = build("one", one("Box(700, 700, 6) - [Pos(30 * i, 30 * j) * Cylinder(5, 20) for i in range(-10, 10) for j in range(-10, 10)]", "6 mm plywood"))
+    start = time.monotonic()
+    assert len(plan(found, router(6.35))["rows"][0]["rounds"]) == 400
+    assert time.monotonic() - start < 30  # 4 s on a Mac, and CI is slow
+
+
 def test_the_page_says_when_a_square_pocket_comes_out_round(build):
     notes = lambda body: " ".join(cnc.shown(plan(build("one", one(body))))["sheets"][0]["notes"])  # noqa: E731
     assert "come out round" in notes("Box(120, 120, 18) - Pos(0, 0, 9) * Box(40, 40, 10)")
@@ -391,6 +468,11 @@ def test_sizes_the_person_keeps(monkeypatch, tmp_path):
     for bad in ({"bit": "2 in"}, {"bit": "0.1 mm"}, {"room": "3 mm"}):
         with pytest.raises(ValueError):
             owned.add(tools=[{"name": "CNC machine", **bad}])
+    owned.add(tools=[{"name": "CNC machine", "room": "0 in"}])
+    assert cnc.machine_of(owned.read())["room"] == 0 and owned.for_agent(owned.read())["tools"][0]["room_mm"] == 0
+    owned.add(remove=["CNC machine"])
+    with pytest.raises(ValueError):
+        owned.add(tools=[{"name": "Saw", "blade": "0 in"}])
     owned.add(tools=[{"name": "Shapeoko", "bit": "1/8 in", "room": "0.1 mm", "takes": "16 x 16 in"}])
     machine = cnc.machine_of(owned.read())
     assert machine["bit"] == pytest.approx(3.175) and machine["room"] == 0.1 and not machine["guess"] and not machine["bit_guess"]
@@ -489,8 +571,11 @@ def test_machines_are_known_by_name():
     # Known, but from no page of the maker's own.
     assert of("X-Carve 750")["area"] == (550, 550) and of("X-Carve 750")["guess"]
     assert of("Homemade CNC")["guess"]
+    # One of several sizes with that name.
+    assert of("X-Carve Pro")["guess"] and of("Shapeoko 4")["guess"] and not of("Shapeoko 4 Standard")["guess"]
+    assert of("Genmitsu 3018 with laser")["area"][0] <= 300
 
 
-@pytest.mark.parametrize("material, verdict", [("3 mm mild steel", "cant"), ("tempered glass", "cant"), ("slate tile", "cant"), ("3/4 in plywood", "ok"), ("aluminum", "ok"), ("fiberglass sheet", "ok"), ("cast acrylic glass", "ok"), ("ironwood", "ok"), ("carbon fiber plate", "ok")])
+@pytest.mark.parametrize("material, verdict", [("3 mm mild steel", "cant"), ("tempered glass", "cant"), ("slate tile", "cant"), ("3/4 in plywood", "ok"), ("aluminum", "ok"), ("fiberglass sheet", "ok"), ("cast acrylic glass", "ok"), ("ironwood", "ok"), ("slate gray acrylic", "ok"), ("steel gray HDPE", "ok"), ("cork tile", "ok"), ("marble look MDF", "ok"), ("carbon fiber plate", "ok")])
 def test_what_a_hobby_router_cuts(material, verdict):
     assert cnc.judge(material)["verdict"] == verdict

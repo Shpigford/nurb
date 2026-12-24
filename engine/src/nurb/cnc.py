@@ -53,8 +53,10 @@ def known():
 def judge(material):
     """{verdict, say} for a material by its name: "cant" for what a hobby router doesn't cut, or else "ok"."""
     text = material.lower()
+    # "Slate gray acrylic" is acrylic.
+    sheet = re.search(r"acrylic|plexiglas|hdpe|mdf|plywood|\bwood|\bcork|foam|plastic|pvc|polycarbonate|laminate|melamine|corian|aluminum|aluminium|brass", text)
     for row in known()["cant"]:
-        if re.search(row["words"], text):
+        if not sheet and re.search(row["words"], text):
             return {"verdict": "cant", "say": f"nurb makes no CNC file for {row['name']}. {row['why']} Use plywood, MDF or acrylic, or make it another way."}
     return {"verdict": "ok", "say": next((row["say"] for row in known()["notes"] if re.search(row["words"], text)), None)}
 
@@ -62,13 +64,19 @@ def judge(material):
 def _model(name):
     """The row of cnc.json for a router by the name somebody gave it, the longest that matches."""
     plain = lambda text: re.sub(r"[^a-z0-9]", "", text.lower())  # noqa: E731
-    fits = [(len(plain(a)), n, m) for n, m in enumerate(known()["machines"]) for a in (m["name"], *m["also"]) if plain(a) in plain(name or "")]
-    return max(fits, key=lambda one: one[:2])[2] if fits else None
+    rows = known()["machines"]
+    fits = [(len(plain(a)), n, plain(a), m) for n, m in enumerate(rows) for a in (m["name"], *m["also"]) if plain(a) in plain(name or "")]
+    if not fits:
+        return None
+    *_, said, model = max(fits, key=lambda one: one[:2])
+    # "Shapeoko 4" can be any of three sizes.
+    several = any(said in plain(m["name"]) for m in rows if m is not model)
+    return {**model, "sure": model["sure"] and not several}
 
 
 def machine_of(have):
     """The person's router: {name, area, said, guess, bit, bit_guess, room}, or None when none is on their list."""
-    rows = [t for t in have.get("tools", ()) if (MACHINE.search(t["name"]) or _model(t["name"])) and not laser.LASER.search(t["name"])]
+    rows = [t for t in have.get("tools", ()) if _model(t["name"]) or MACHINE.search(t["name"]) and not laser.LASER.search(t["name"])]
     if not rows:
         return None
     return _machine(max(rows, key=lambda t: (bool(t.get("takes")), bool(t.get("bit")))))
@@ -82,7 +90,7 @@ def _machine(row):
     if row.get("takes"):
         text, mm = owned.sizes(row["takes"])
         area = (max(mm), min(mm)) if len(mm) == 2 else (mm[0], mm[0])
-    size = lambda key, other: owned.sizes(row[key])[1][0] if row.get(key) else other  # noqa: E731
+    size = lambda key, other: owned.sizes(row[key], key == "room")[1][0] if row.get(key) else other  # noqa: E731
     return {"name": row["name"], "area": area, "said": text, "guess": not (text or model and model["sure"]),
             "bit": size("bit", said["bit"]), "bit_guess": not row.get("bit"), "room": size("room", said["room"])}
 
@@ -261,15 +269,18 @@ def _out_past(loop, outline, bit):
     far = bit / 2 + 0.5
     many, side = len(loop), 1 if outlines.area(loop) > 0 else -1
     ends = [(np.array(c[:2]), np.array(loop[(n + 1) % many][:2])) for n, c in enumerate(loop)]
-    opens = []
+    opens, partly = [], []
     for c, (a, b) in zip(loop, ends):
         if len(c) > 2:
             start, sweep = outlines.turn(c, b)
-            spots = [(c[2] + c[4] * math.cos(start + c[5] * sweep * t), c[3] + c[4] * math.sin(start + c[5] * sweep * t)) for t in (0.02, 0.35, 0.65, 0.98)]
+            long, at = sweep * c[4], lambda t: (c[2] + c[4] * math.cos(start + c[5] * sweep * t), c[3] + c[4] * math.sin(start + c[5] * sweep * t))  # noqa: B023
         else:
-            spots = [a + (b - a) * t for t in (0.02, 0.35, 0.65, 0.98)]
-        opens.append(bool((outlines.between(np.array(spots), outline) < 0.02).all()))
-    if not any(opens):
+            long, at = float(np.linalg.norm(b - a)), lambda t: a + (b - a) * t  # noqa: B023
+        on = outlines.between(np.array([at(t) for t in np.linspace(0.02, 0.98, max(5, math.ceil(2 * long)))]), outline) < 0.02
+        opens.append(bool(on.all()))
+        # A tab beside the pocket: some of this side is the edge and some isn't.
+        partly.append(not on.all() and bool((on[1:] & on[:-1]).any()))
+    if not any(opens) and not any(partly):
         return loop
     away = [side * np.array([b[1] - a[1], a[0] - b[0]]) / max(np.linalg.norm(b - a), 1e-12) for a, b in ends]
     # A wall that runs straight on out needs no point where it leaves the piece.
@@ -278,10 +289,10 @@ def _out_past(loop, outline, bit):
     for n, c in enumerate(loop):
         at, before = np.array(c[:2]), n - 1
         square = abs(float(away[n] @ away[before])) < 0.02
-        if any(len(loop[k]) > 2 and opens[k] for k in (n, before)) or (opens[n] or opens[before]) and not square:
+        if any(partly) or any(len(loop[k]) > 2 and opens[k] for k in (n, before)) or (opens[n] or opens[before]) and not square:
             # Curved, or a wall that meets the edge at a slant: all round it, less the piece itself.
             whole = _area([loop], "NonZero")
-            for part in (laser._grown(whole, 1.1 * bit) - _area([outline], "NonZero")).decompose():
+            for part in (laser._grown(whole, 1.5 * bit) - _area([outline], "NonZero")).decompose():
                 if (laser._grown(part, 0.02) ^ _area([loop], "NonZero")).area() > 0.02:
                     whole = whole + laser._grown(part, 0.002)
             return [[float(x), float(y)] for x, y in max(whole.simplify(0.003).to_polygons(), key=lambda run: abs(outlines.area(run.tolist())))]
@@ -327,7 +338,7 @@ def finish(row, things, bit, room):
 
 
 def _things(glb):
-    """{place: (solid, its box)} for everything in the design where it stands. A solid nurb can't close is None."""
+    """{place: (solid, its box, is it from a shop?)} for everything in the design where it stands. A solid nurb can't close is None."""
     import manifold3d
     import numpy as np
     import trimesh
@@ -340,12 +351,12 @@ def _things(glb):
         whole = trimesh.util.concatenate([trimesh.Trimesh(m.vertices, m.faces, process=False) for _, m in leaf["meshes"]])
         whole.merge_vertices(digits_vertex=4)
         solid = manifold3d.Manifold(manifold3d.Mesh(np.asarray(whole.vertices, dtype=np.float32), np.asarray(whole.faces, dtype=np.uint32)))
-        out[place] = (solid if solid.status() == manifold3d.Error.NoError and not solid.is_empty() else None), np.asarray(whole.bounds)
+        out[place] = (solid if solid.status() == manifold3d.Error.NoError and not solid.is_empty() else None), np.asarray(whole.bounds), leaf.get("how") == "bought"
     return out
 
 
-def _filled(row, shape, low, things):
-    """Is something else in the design where this much of the sheet stays, from `low` up to its top?"""
+def _filled(row, shape, low, things, bought=True):
+    """Is something else in the design where this much of the sheet is, from `low` up to its top?"""
     import numpy as np
 
     if shape.is_empty() or shape.area() < 1e-4:
@@ -355,11 +366,21 @@ def _filled(row, shape, low, things):
     for place, at in zip(row["pieces"], row["at"]):
         stands = prism.transform(np.array(at)[:3])
         box = np.array(stands.bounding_box()).reshape(2, 3)
-        for other, (solid, its) in things.items():
-            if other == place or (its[0] > box[1] - 1e-3).any() or (its[1] < box[0] + 1e-3).any():
+        for other, (solid, its, shop) in things.items():
+            if other == place or (shop and not bought) or (its[0] > box[1] - 1e-3).any() or (its[1] < box[0] + 1e-3).any():
                 continue
             if solid is None or (solid ^ stands).volume() > 0.02 * much:
                 return True
+    return False
+
+
+def _holds(row, things):
+    """Does something go tightly into one of this piece's holes or pockets? Not a screw, which has its own room."""
+    _, holes, _ = _loops(row)
+    for loops, low in [*(([hole], 0.0) for hole in holes), *((e["loops"], row["thick"] - e["deep"]) for e in row["engraved"])]:
+        shape = _area(loops)
+        if _filled(row, shape - laser._grown(shape, -0.1), low, things, bought=False):
+            return True
     return False
 
 
@@ -383,6 +404,14 @@ def _strong(row, unit):
     if laser._thin(key, THIN):
         raise Refused(f"{row['name']} has less than {sheets.exact(THIN, unit)} {unit} left between two cuts, which breaks. Leave at least {sheets.exact(SLIM, unit)} {unit}.")
     row["slim"] = laser._thin(key, SLIM)
+    if row["engraved"]:
+        # What stands between two pockets, or a pocket and an edge, as the bit leaves it.
+        top = _area(row["lines"]["outside"][0])
+        for loops in (loops for kind in ("inside", "drill", "pocket") for loops in row["lines"][kind]):
+            top = top - _area(loops)
+        if laser._narrow(top, THIN, 6 * THIN):
+            raise Refused(f"{row['name']} has a wall beside a pocket less than {sheets.exact(THIN, unit)} {unit} thick, which breaks off. Leave at least {sheets.exact(SLIM, unit)} {unit}.")
+        row["slim"] = row["slim"] or laser._narrow(top, SLIM, 6 * SLIM)
 
 
 # ---- the layout ----
@@ -424,7 +453,7 @@ def plan(rows, have, things):
     for row in rows:
         finish(row, things, bit, 0.0)
     # Room is for what fits together. A sign on its own stays the size it is drawn.
-    joined = any(row["cleared"] for row in rows)
+    joined = any(row["cleared"] or _holds(row, things) for row in rows)
     if joined and machine["room"]:
         for row in rows:
             finish(row, things, bit, machine["room"])
@@ -546,6 +575,16 @@ def swept(shape, bit):
     return laser._grown(laser._grown(shape, -bit / 2), bit / 2)
 
 
+_SHARP = "{} has a corner too sharp for a round bit to clear, and something goes into it. Round off that corner, and the one of the piece that goes in."
+
+
+def _goes_round(shape, row):
+    """Raises Refused unless the middle of the bit gets everywhere it has to in one go, without being lifted."""
+    parts = [p for p in laser._grown(shape, -row["bit"] / 2).decompose() if p.area() > 1e-5]
+    if len(parts) != 1:
+        raise Refused(_SHARP.format(row["name"]) if parts and any(c["half"] < math.radians(44) for c in row["cleared"]) else f"{row['name']} has a narrow place the bit doesn’t fit through. Make it wider, or use a narrower bit.")
+
+
 def proved(data, sheet):
     """Raises Refused unless this finished file, cut with a bit as wide as the sheet's, leaves the pieces of the
     design: each at its size, nothing needed cut away, no line the bit can't follow, and none through another piece.
@@ -596,6 +635,8 @@ def proved(data, sheet):
         k = min(range(len(outers)), key=lambda k: float(np.abs(np.subtract(outers[k].bounds(), whole.bounds())).sum()))
         line = outers.pop(k)
         same(line, whole, 0.0, False, "the outline")
+        if laser._grown(line, bit / 2).num_contour() != 1:
+            raise Refused(_SHARP.format(name))
         path = laser._grown(line, bit)  # everything the bit touches on its way round
         # Going round the outside fills nothing in but the corners it can't reach.
         stays = [(laser._grown(laser._grown(line, bit / 2), -bit / 2) - line, 0.0)]
@@ -605,16 +646,14 @@ def proved(data, sheet):
         for kind, shapes in (("inside", holes), ("drill", small)):
             for hole in shapes:
                 drawn = _roomier(lie([hole]), half if kind == "inside" else 0.0)
-                spot = next((n for n, one in enumerate(left[kind]) if laser._same(laser._grown(drawn, bit), laser._grown(one + drawn, bit), bit)), None)
-                if spot is None:
-                    raise wrong(f"a hole of {name} isn’t where the design has it")
+                box = drawn.bounds()
+                spot = min(range(len(left[kind])), key=lambda n: sum(abs(a - b) for a, b in zip(left[kind][n].bounds(), box)))  # noqa: B023
                 one = left[kind].pop(spot)
                 same(one, drawn, 0.0, True, "a hole")
                 if kind == "drill":
                     continue
+                _goes_round(one, row)
                 gone = swept(one, bit)
-                if gone.is_empty() or len(gone.decompose()) != 1:
-                    raise wrong(f"the bit doesn’t fit all the way round a hole of {name}")
                 stays.append((one - gone, 0.0))
         cut = whole - functools.reduce(lambda a, b: a + b, [laser._grown(lie([hole]), 0.01) for hole in (*holes, *small)], laser._solid([]))
         floor = round(row["thick"] - row["engraved"][0]["deep"], 3) if row["engraved"] else 0.0
@@ -626,10 +665,9 @@ def proved(data, sheet):
             one = left["pocket"].pop(spot)
             # Past the piece's edge and over its holes there is nothing to spoil.
             low = next((low for low in discs if low > 0), floor)
-            same(one ^ cut, drawn, low, True, "a pocket")
+            same(one ^ laser._grown(cut, -0.01), drawn, low, True, "a pocket")
+            _goes_round(one, row)
             gone = swept(one, bit)
-            if gone.is_empty() or len(gone.decompose()) != 1:
-                raise wrong(f"the bit doesn’t fit all the way round a pocket of {name}")
             for other in outers + [o for o in left["outside"] if o is not line]:
                 if (one ^ other).area() > 1e-3:
                     raise wrong("a pocket runs into another piece")
@@ -649,7 +687,7 @@ def _goes_together(sheet, things):
                     continue
                 back = part.translate((-piece["x"], -piece["y"])).rotate(-piece["turned"])
                 if _filled(piece["row"], laser._grown(back, -0.03), low, things):
-                    raise Refused(f"The bit leaves a round corner in {piece['row']['name']} right where another piece goes. Draw that corner square, and nurb clears it, or use a narrower bit.")
+                    raise Refused(_SHARP.format(piece["row"]["name"]))
 
 
 def made(stats, findings, glb, have):

@@ -35,7 +35,7 @@
   {"name": "Onefinity Gen 1 Journeyman", "also": ["Onefinity Journeyman", "Onefinity Journeyman X-50", "Onefinity Elite Journeyman"], "area": [1219, 812], "sure": true, "source": "https://www.onefinitycnc.com/post/introducing-the-elite-foreman-a-48x48-cutting-machine"},
   {"name": "Onefinity Gen 1 Woodworker", "also": ["Onefinity Woodworker", "Onefinity Original Woodworker", "Onefinity PRO Woodworker", "Onefinity Elite Woodworker", "Onefinity Woodworker X-35", "Onefinity Woodworker X-50"], "area": [812, 812], "sure": true, "source": "https://www.onefinitycnc.com/post/introducing-the-elite-foreman-a-48x48-cutting-machine"},
   {"name": "Onefinity Machinist", "also": ["Onefinity Original Machinist"], "area": [406, 406], "sure": false, "source": "https://www.onefinitycnc.com/product-page/machinistoriginal"},
-  {"name": "Genmitsu 3018-PRO", "also": ["SainSmart 3018-PRO", "3018 PRO", "CNC 3018"], "area": [300, 180], "sure": true, "source": "https://genmitsu.com/collections/all"},
+  {"name": "Genmitsu 3018-PRO", "also": ["SainSmart 3018-PRO", "3018 PRO", "CNC 3018", "3018"], "area": [300, 180], "sure": true, "source": "https://genmitsu.com/collections/all"},
   {"name": "Genmitsu 3018-PROVer V2", "also": ["3018-PROVer V2"], "area": [290, 180], "sure": true, "source": "https://genmitsu.com/collections/all"},
   {"name": "Genmitsu 3020-PRO MAX V2", "also": ["Genmitsu 3020", "3020-PRO MAX", "3020-PRO Ultra"], "area": [300, 205], "sure": true, "source": "https://genmitsu.com/collections/all"},
   {"name": "Genmitsu 4040-PRO", "also": ["SainSmart 4040-PRO", "4040-PRO MAX", "4040 Reno"], "area": [400, 400], "sure": true, "source": "https://genmitsu.com/collections/all"},
