@@ -1,25 +1,28 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Icon, type HardwareItem } from "@nurb/ui";
+import { Button, Icon, type HardwareItem } from "@nurb/ui";
 import { importHardware, type HardwareQuestion } from "@nurb/workbench/api";
 import PixelStatus from "@nurb/workbench/PixelStatus";
 import { openFileDialog } from "./dialogs";
+import { Tick } from "@nurb/workbench/ToolFields";
 import { HardwareName } from "./HardwareDrawer";
 import { photoAgent, scanPhotos } from "./hardware";
 
 type Props = {
   agents: { id: string; loggedIn: boolean | null }[];
+  /** The agents are still being looked for. */
   checking: boolean;
   onAgents: () => void;
   take: (items: HardwareItem[]) => void;
   complete: (item: HardwareQuestion, resolved: () => void) => void;
   busy: boolean;
   setBusy: (busy: boolean) => void;
+  /** What "Scan photos" starts. */
+  start: Ref<() => void>;
 };
 
-const primary = "chrome text-label flex h-8 shrink-0 items-center gap-2 rounded bg-accent px-3 text-on-accent hover:bg-accent-hover disabled:bg-raised disabled:text-muted";
-
-export default function HardwareScan({ agents, checking, onAgents, take, complete, busy, setBusy }: Props) {
+/** What came of reading photos: how far it is, the sizes to check, and what nurb couldn't tell. Nothing until there is something to say. */
+export default function HardwareScan({ agents, onAgents, take, complete, busy, setBusy, start }: Props) {
   const agent = photoAgent(agents);
   const [reading, setReading] = useState("");
   const [review, setReview] = useState<HardwareItem[]>([]);
@@ -28,6 +31,9 @@ export default function HardwareScan({ agents, checking, onAgents, take, complet
   const [unsupported, setUnsupported] = useState<HardwareQuestion[]>([]);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
+
+  const [unable, setUnable] = useState(false);
+  useImperativeHandle(start, () => () => void scan());
 
   const active = useRef(false);
   useLayoutEffect(() => {
@@ -55,7 +61,7 @@ export default function HardwareScan({ agents, checking, onAgents, take, complet
   }, [review]);
 
   async function scan() {
-    if (!agent || checking) return;
+    if (!agent) return setUnable(true);
     setBusy(true);
     setError("");
     setStatus("");
@@ -105,28 +111,21 @@ export default function HardwareScan({ agents, checking, onAgents, take, complet
     }
   }
 
+  const connect = unable && !agent;
+  if (!(connect || reading || status || error || review.length || questions.length || unsupported.length)) return null;
   return (
-    <div className="flex flex-col gap-2.5 rounded-md border border-line bg-raised/40 p-3.5 text-[13px] leading-[18px] text-muted">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        {review.length ? <>
-          <h3 className="font-display text-[15px] text-ink">Check the sizes before adding</h3>
-          <span className="text-label">{review.length} {review.length === 1 ? "size" : "sizes"} found</span>
-        </> : <>
-          <div className="min-w-48 flex-1">
-            <h3 className="font-display text-[15px] text-ink">Add from photos</h3>
-            <p className="mt-1">
-              {reading || checking ? (
-                <PixelStatus>{reading || "Preparing scanner…"}</PixelStatus>
-              ) : agent ? "Where possible, include size labels." : "Connect an agent to read the size labels in your photos."}
-            </p>
-          </div>
-          {agent || checking || reading ? (
-            <button type="button" className={primary} disabled={busy || checking} onClick={scan}><Icon name="image" />Scan photos</button>
-          ) : (
-            <button type="button" onClick={onAgents} className={primary}>Set up an agent</button>
-          )}
-        </>}
-      </div>
+    <div className="mt-2 mb-1 flex flex-col gap-2.5 rounded-[6px] border border-line bg-raised/40 p-3.5 text-[13px] leading-[18px] text-ink-soft">
+      {review.length ? (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h4 className="text-[14px] leading-5 font-semibold text-ink">Check the sizes before adding</h4>
+          <span>{review.length} {review.length === 1 ? "size" : "sizes"} found</span>
+        </div>
+      ) : reading ? <PixelStatus>{reading}</PixelStatus> : connect ? (
+        <div className="flex items-center justify-between gap-3">
+          <p>Connect an agent to read the size labels in your photos.</p>
+          <Button variant="ink" onClick={onAgents}>Set up an agent</Button>
+        </div>
+      ) : null}
       {status && <p role="status">{status}</p>}
       {review.length > 0 && <>
         <div ref={list} onScroll={measure} role="group" aria-label="Detected hardware" tabIndex={0}
@@ -134,22 +133,21 @@ export default function HardwareScan({ agents, checking, onAgents, take, complet
           style={{ maskImage: `linear-gradient(to bottom, ${more.above ? "transparent, black 24px" : "black"}, ${more.below ? "black calc(100% - 28px), transparent" : "black"})` }}>
           <div>
             {review.map((item) => (
-              <label key={item.name} className="flex min-h-8 items-center gap-2 border-t border-line-soft py-1">
-                <input type="checkbox" className="accent-accent" disabled={busy} checked={selected.includes(item)}
-                  onChange={(e) => setSelected(e.target.checked ? [...selected, item] : selected.filter((i) => i !== item))} />
+              <label key={item.name} className="flex min-h-9 items-center gap-2.5 border-t border-line-soft py-1 pl-0.5 has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-accent">
+                <Tick checked={selected.includes(item)} onChange={(on) => !busy && setSelected(on ? [...selected, item] : selected.filter((i) => i !== item))} />
                 <HardwareName item={item} />
               </label>
             ))}
           </div>
         </div>
-        <div className="flex items-center justify-end gap-4">
+        <div className="flex items-center justify-end gap-2">
           {(more.above || more.below) && (
             <span className="mr-auto flex items-center gap-1.5 text-xs">
               <Icon name={more.below ? "chevron-down" : "chevron-up"} /> Scroll for more
             </span>
           )}
-          <button className="chrome text-label hover:text-ink" disabled={busy} onClick={() => { setReview([]); setQuestions([]); setUnsupported([]); setStatus(""); setError(""); }}>Cancel</button>
-          <button className={primary} disabled={!selected.length || busy} onClick={save}>Add selected ({selected.length})</button>
+          <Button disabled={busy} onClick={() => { setReview([]); setQuestions([]); setUnsupported([]); setStatus(""); setError(""); }}>Cancel</Button>
+          <Button variant="ink" disabled={!selected.length || busy} onClick={save}>Add selected ({selected.length})</Button>
         </div>
       </>}
       {([["Needs clarification", questions, setQuestions], ["Unsupported", unsupported, setUnsupported]] as const).map(([title, items, update]) =>
@@ -164,7 +162,7 @@ export default function HardwareScan({ agents, checking, onAgents, take, complet
                     <p>{item.reason}</p>
                   </div>
                   <button type="button" className="chrome text-label text-accent-ink hover:text-accent" disabled={busy}
-                    onClick={() => complete(item, () => update((rows) => rows.filter((row) => row !== item)))}>{items === questions ? "Add details" : "Add manually"}</button>
+                    onClick={() => complete(item, () => update((rows) => rows.filter((row) => row !== item)))}>{items === questions ? "Add details" : "Add by hand"}</button>
                   <button type="button" className="text-muted hover:text-ink" aria-label={`Dismiss ${item.label}`} disabled={busy}
                     onClick={() => update(items.filter((q) => q !== item))}><Icon name="xmark" /></button>
                 </li>

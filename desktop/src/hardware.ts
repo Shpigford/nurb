@@ -17,6 +17,15 @@ export const hardwareTypes = {
   ...Object.fromEntries(Object.entries(catalog.parts).map(([key, [title]]) => [key, title])),
 };
 
+// A magnet is saved as 6x3 and a zip tie as 3.6, so what they are sold in is said once, at the end.
+const IN_MM = new Set(["magnet", "bumper", "zip_tie", "pin"]);
+
+/** The sizes of one kind, for its row. */
+export function sizesLine(kind: string, sizes: string[]) {
+  const mm = IN_MM.has(kind);
+  return sizes.map((size) => (mm ? size.replace(/x/gi, " × ") : size)).join(" · ") + (mm && sizes.length ? " mm" : "");
+}
+
 const normalize = (s: string) => s.toLowerCase().replace(/×/g, "x").replace(/[\s-]/g, "");
 const bySize = new Intl.Collator("en", { numeric: true });
 
