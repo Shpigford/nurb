@@ -1,4 +1,4 @@
-functions: score
+functions: score, letters
 rules: cutter_flat
 covers: flat pieces cut on the person's own cutting machine, like a Cricut: vinyl labels and stickers, iron-on for shirts, card and boxes to fold, stencils, felt and craft foam
 
@@ -9,8 +9,8 @@ Use `made(piece, "cutter", name, material=...)` only when a cutting machine such
 - Name the material the way they do, with its color and kind: "red iron-on vinyl", "white permanent vinyl", "65 lb cardstock". "Vinyl" for a shirt is iron-on. Iron-on is cut mirrored: the machine's program does that and Make says so, so always draw things the way they should read.
 - A piece is flat, one thickness, cut straight through. Draw vinyl, iron-on and paper 0.2 mm thick, on the face it sticks to, and thicker sheet at its real thickness.
 - One color is one piece. Several colors are several pieces drawn where they go, each with its own `made()`. Put the biggest one at the bottom and let the next one lie on top of it. Glitter, foil and holographic iron-on only go on top.
-- Words in vinyl or iron-on are one piece: `made(extrude(plane * Text("FLOUR", 24), 0.2), "cutter", ...)`. In card, felt or a stencil, everything has to hang together, so the middle of O, A, B, D, P, Q and R needs a bridge 2 mm wide or more, or it falls out.
-- Letters 12 mm high or more peel well. Keep strokes over 1 mm.
+- Words are `letters(text, size, font)`, in any font nurb has. In vinyl or iron-on they are one piece: `made(extrude(plane * letters("FLOUR", 32, "Pacifico"), 0.2), "cutter", ...)`. In card, felt or a stencil sheet, everything has to hang together, or the middle of an O falls out: cut stencils with a stencil font, like "Saira Stencil One" or "Allerta Stencil".
+- Letters 12 mm high or more peel well. Keep strokes over 1 mm. A bold or script face looks better than a plain one.
 - Thick chipboard, basswood and balsa need a Cricut Maker with a Knife Blade, and shapes and holes over 19 mm.
 - Folded card is drawn flat, as its net, with glue tabs. `score(net, ((x1, y1), (x2, y2)), ...)` marks the folds, on the net lying on the ground. Work out every panel from the finished size, and say how it folds up.
 - No stencils for food: Cricut says its machines aren't food safe. Never call vinyl safe for food. Keep it off the inside of cups, off rims and off anything food touches, and say so once when the thing is for food or drink.

@@ -288,6 +288,13 @@ def _build_in_process(
                     stats["_laser"] = beamed
                 if bladed := making.to_cut(ways, cut, told, "cutter"):
                     stats["_cutter"] = bladed
+                    # What the design draws it in, for a material whose name has no color.
+                    from .color import placed_bodies
+
+                    drawn = {one["piece"]: placed_bodies(one["solid"]) for one in ways if one["made"] and one["made"].how == "cutter"}
+                    for row in bladed:
+                        if (bodies := drawn[row["pieces"][0]]) and bodies[0][0]:
+                            row["drawn"] = str(bodies[0][0])
             if order := ordered.survey(ways):
                 stats["_order"] = ordered.rows(ways, order, told)
             stats["assembles"] = stats["assembles"] or len(ways) > 1

@@ -65,11 +65,16 @@ def color_of(material):
     return next((color for words, color in known()["colors"].items() if re.search(rf"\b({words})\b", text)), None)
 
 
+def drawn_in(material):
+    return color_of(material) or judge(material).get("kind", {}).get("color") or "#8E9AAB"
+
+
 def _colors(stocks):
     """A color for every stock, no two the same, because the machine's program gives each color its own mat."""
     taken, spare = [], list(known()["spare"])
     for stock in stocks:
-        color = color_of(stock["material"]) or (stock["kind"] or {}).get("color") or "#8E9AAB"
+        own = next((row["drawn"].upper() for row in stock["rows"] if re.fullmatch(r"#[0-9a-fA-F]{6}", row.get("drawn", ""))), None)
+        color = color_of(stock["material"]) or own or drawn_in(stock["material"])
         while color in taken:
             color = spare.pop(0) if spare else f"#{int(hashlib.sha256((stock['material'] + color).encode()).hexdigest()[:6], 16):06X}"
         taken.append(color)
@@ -94,6 +99,16 @@ def machine_of(have):
         return {"name": row["name"], "mat": tuple(mm), "said": text, "guess": False, "model": model}
     mat = model["mat"] if model else known()["mat"]
     return {"name": row["name"], "mat": tuple(v * sheets.INCH for v in mat), "said": None, "guess": True, "model": model}
+
+
+def writing(have, said):
+    """What the person has, with the units they write in when they never chose any: `said` is their messages."""
+    if have.get("units"):
+        return have
+    text = " ".join(said)
+    inches = len(re.findall(r"\d[\s-]*(?:in|inch|inches|ft|feet)\b|\d[\"″]", text, re.I))
+    metric = len(re.findall(r"\d[\s-]*(?:mm|cm)\b", text, re.I))
+    return {**have, "units": "in" if inches > metric else "mm"} if inches != metric else have
 
 
 def stocks_of(rows, have):

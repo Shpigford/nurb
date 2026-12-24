@@ -38,7 +38,7 @@
   {"name": "cork", "words": "\\bcork\\b", "mirror": false, "film": false, "thin": [2.0, 4.0], "color": "#C19A6B", "no_joy": true}
  ],
  "colors": {
-  "rose gold": "#C98B7A", "navy": "#1F2A52", "teal|turquoise|aqua": "#1E8C8C", "maroon|burgundy|wine": "#6D1F2E", "light blue|sky blue|baby blue": "#7DB4E0", "black": "#1B1D21", "white": "#F7F8F9", "cream|ivory": "#F1E8D2", "silver": "#A9B0B8", "gray|grey|charcoal": "#6F7680", "gold": "#D09A1E", "yellow": "#F2C230", "orange": "#E8792B", "red": "#C62F2F", "pink": "#E58AA8", "magenta": "#C2307F", "purple|violet|lavender|lilac": "#7A4FA3", "blue": "#2B62C4", "mint": "#9AD3B9", "lime": "#93C13D", "olive": "#6E7434", "green": "#2F8A4C", "brown|kraft": "#8D6240", "tan|beige": "#CDB08A"
+  "rose gold": "#C98B7A", "charcoal": "#3C4148", "ochre|mustard": "#C8902B", "rust|terracotta|brick": "#A84A2C", "coral|salmon": "#EE7F6B", "moss|sage|forest": "#5F7A4A", "cyan": "#28A9C9", "copper|bronze": "#A9673D", "navy": "#1F2A52", "teal|turquoise|aqua": "#1E8C8C", "maroon|burgundy|wine": "#6D1F2E", "light blue|sky blue|baby blue": "#7DB4E0", "black": "#1B1D21", "white": "#F7F8F9", "cream|ivory": "#F1E8D2", "silver": "#A9B0B8", "gray|grey": "#6F7680", "gold": "#D09A1E", "yellow": "#F2C230", "orange": "#E8792B", "red": "#C62F2F", "pink": "#E58AA8", "magenta": "#C2307F", "purple|violet|lavender|lilac": "#7A4FA3", "blue": "#2B62C4", "mint": "#9AD3B9", "lime": "#93C13D", "olive": "#6E7434", "green": "#2F8A4C", "brown|kraft": "#8D6240", "tan|beige": "#CDB08A"
  },
  "spare": ["#2B7A78", "#C2577A", "#5B6CB8", "#B8862B", "#5E8F3A", "#8C4A9E"]
 }

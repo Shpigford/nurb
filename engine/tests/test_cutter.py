@@ -383,6 +383,63 @@ def test_seven_alike_are_one_row(build):
     assert [(r["letter"], len(r["pieces"])) for r in rows] == [("A", 7)]
 
 
+def test_copies_turned_in_the_design_are_one_row(build):
+    found = build("ring", """
+@assembly
+def ring():
+    leaf = extrude(Pos(40, 0) * (Rectangle(40, 12) - Pos(12, 2) * Circle(2)), 1)
+    return [made(Rot(0, 0, 37 * n) * leaf, "cutter", "Leaf", material="green felt") for n in range(6)]
+""")
+    (row,) = found["stats"]["_cutter"]
+    assert len(row["pieces"]) == 6 and sorted(row["size"]) == pytest.approx([12, 40], abs=1e-3)
+    assert sum(len(s["pieces"]) for s in plan(found)["sheets"]) == 6
+
+
+def test_a_star_is_not_turned_for_nothing(build):
+    found = build("one", one("extrude(Circle(30) + [Rot(0, 0, 30 * n) * Pos(35, 0) * Rectangle(30, 6) for n in range(12)], 0.2)"))
+    assert found["stats"]["_cutter"][0]["size"] == pytest.approx([100, 100], abs=0.2)
+
+
+def test_script_letters_are_joined(build):
+    """Two letters that overlap would be cut one inside the other."""
+    found = build("one", one('extrude(letters("Biscuit", 40, "Pacifico"), 0.2)'))
+    row = found["stats"]["_cutter"][0]
+    assert len(row["bodies"]) < 7 and plan(found)["sheets"]
+    with pytest.raises(ValueError, match="something to write"):
+        __import__("nurb").letters(" ", 10)
+
+
+@pytest.mark.parametrize("said, unit", [("a box 4 x 3 in", "in"), ('6" wide', "in"), ("90 mm wide", "mm"), ("make it blue", "mm"), ("put it in 3 boxes", "mm")])
+def test_sizes_come_in_the_units_they_write(said, unit):
+    assert sheets.unit_of(cutter.writing(NOTHING, [said])) == unit
+    assert sheets.unit_of(cutter.writing({**NOTHING, "units": "mm"}, [said])) == "mm"
+
+
+def test_each_material_has_a_color_of_its_own(build):
+    found = build("three", """
+@assembly
+def three():
+    square = extrude(Rectangle(20, 20), 0.2)
+    return [made(square, "cutter", "A", material="red vinyl"), made(add_color(Pos(30, 0) * square, "#12ab34"), "cutter", "B", material="Oracal 651"),
+            made(Pos(60, 0) * square, "cutter", "C", material="matte red permanent vinyl")]
+""")
+    colors = {s["material"]: s["color"] for s in plan(found)["sheets"]}
+    assert colors["red vinyl"] == "#C62F2F" and colors["Oracal 651"] == "#12AB34" and len(set(colors.values())) == 3
+
+
+def test_looking_at_the_tools_never_asks(bench):
+    from nurb import db, mcp_server, owned
+
+    _, part, conn = bench
+    project = conn.execute("SELECT project_id FROM parts WHERE id = ?", (part,)).fetchone()[0]
+    count = lambda: conn.execute("SELECT count(*) FROM messages").fetchone()[0]  # noqa: E731
+    before = count()
+    said = mcp_server.ask_tools(conn, {"project_id": project, "they_said": "", "only_look": True}, "")
+    assert "Nothing but a printer" in str(said) and count() == before and not owned.read()["asked"]
+    owned.add(tools=[{"name": "Cricut Joy"}])
+    assert "Cricut Joy" in str(mcp_server.ask_tools(conn, {"project_id": project, "they_said": "", "only_look": True}, ""))
+
+
 def test_the_guide_is_short():
     assert len((guide.TOPICS / "cutting-machine.md").read_text(encoding="utf-8")) < 4000
 
@@ -423,6 +480,9 @@ def test_the_page_gets_the_mat_and_the_file(bench):
     wide, tall = (float(v) for v in shown["sheets"][0]["selected"].removesuffix(" mm").split(" × "))
     assert (x1 - x0, y1 - y0) == pytest.approx((wide, tall), abs=0.03)
     assert ask("cutter/file", sheet=9).status_code == 409 and ask("cutter/file").status_code == 400
+    # Somebody who writes in inches reads inches.
+    db.add_message(conn, conn.execute("SELECT project_id FROM parts WHERE id = ?", (part,)).fetchone()[0], "user", "Make the canister 5 in wide", None)
+    assert ask("cutter").json()["plan"]["unit"] == "in"
     # A smaller mat moves the pieces onto it, and stays on their list.
     assert ask("sheets/size", kind="mat", size="4.5 x 6.5 in").json()["saved"]
     now = ask("cutter").json()["plan"]
