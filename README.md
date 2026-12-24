@@ -109,7 +109,7 @@ A clean result means no problem was found. `min_wall` checks sample points, so i
 
 ## Use your own terminal
 
-**Settings > Connect** has one command each for Claude Code, Codex, Antigravity and Cursor. Paste it once and that tool works on the same parts, with the app showing what it does.
+**Settings > Connect another agent** has one command each for Claude Code, Codex, Antigravity and Cursor. Paste it once and that tool works on the same parts, with the app showing what it does.
 
 For the curious, a part is a small Python function, and its defaults are the sizes you see in Part settings:
 
