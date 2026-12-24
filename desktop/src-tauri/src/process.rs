@@ -254,6 +254,7 @@ pub fn signal_tree(pid: i32, signal: i32) {
     }
 }
 
+#[cfg_attr(windows, allow(dead_code))]
 pub fn signal_pid(pid: i32, signal: i32) {
     if pid <= 0 {
         return;
@@ -269,6 +270,7 @@ pub fn signal_pid(pid: i32, signal: i32) {
     }
 }
 
+#[cfg_attr(windows, allow(dead_code))]
 pub fn alive(pid: i32) -> bool {
     if pid <= 0 {
         return false;

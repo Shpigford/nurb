@@ -47,6 +47,11 @@ pub struct ServeInfo {
     pub token: String,
     #[serde(default)]
     pub remote: bool,
+    /// The app that started this engine, by process id, as the engine says it. 0 for one
+    /// a person started, and nothing for an engine from before this was said.
+    #[serde(default, skip_serializing)]
+    #[cfg_attr(windows, allow(dead_code))]
+    pub app: Option<u32>,
 }
 
 pub struct Supervisor {
@@ -282,16 +287,23 @@ impl Supervisor {
 
     fn start(&self) -> Result<Running, NotReady> {
         // Whatever already holds this home's lock wins, including a serve
-        // another process started against the same home. The exception is one
-        // a crashed app left behind on another version: nothing else will ever
-        // stop it, and an update would keep talking to the old engine.
+        // another process started against the same home. The exception is one a
+        // crashed app left behind: nothing else will ever stop it, so it makes way
+        // for one of our own, which quitting stops. When somebody still uses it, or
+        // it cannot be told, it stays.
         if let Some(info) = self.published().filter(alive) {
-            if !stale_orphan(&info, &self.version) {
+            #[cfg(unix)]
+            let replace = self.left_behind(&info) && unused(&info);
+            // An engine ends with its app there (process.rs), so none is left behind.
+            #[cfg(windows)]
+            let replace = false;
+            if !replace {
                 return Ok(Running {
                     info,
                     child: None,
                 });
             }
+            #[cfg(unix)]
             stop_serve(info.pid);
         }
         let first = match self.attempt() {
@@ -392,6 +404,8 @@ impl Supervisor {
         let mut command = self.launcher.serve();
         command
             .args(["--port", &port.to_string()])
+            // The engine writes it into serve.json, for `left_behind`.
+            .env("NURB_APP_PID", std::process::id().to_string())
             .stdin(Stdio::null())
             // Python's first print aborts startup if it inherits a broken pipe.
             .stdout(Stdio::piped())
@@ -447,14 +461,24 @@ impl Supervisor {
     /// callers that want the tools when they are there and must not pay a
     /// cold start when they are not.
     pub fn published_live(&self) -> Option<ServeInfo> {
+        self.running().or_else(|| self.published()).filter(alive)
+    }
+
+    /// The same once this app has settled on a serve, and not one it only found. Whoever
+    /// stays connected asks here, or the app would take its own connection for somebody
+    /// else's when it looks at an engine that a crash left behind.
+    pub fn running_live(&self) -> Option<ServeInfo> {
+        self.running().filter(alive)
+    }
+
+    fn running(&self) -> Option<ServeInfo> {
         if let Some(info) = self.remote.lock().unwrap().clone() {
             return Some(info);
         }
-        let running = match &self.state.lock().unwrap().phase {
+        match &self.state.lock().unwrap().phase {
             Phase::Running(running) => Some(running.info.clone()),
             _ => None,
-        };
-        running.or_else(|| self.published()).filter(alive)
+        }
     }
 
     /// The serve.json this home currently advertises, live or stale.
@@ -473,6 +497,31 @@ impl Supervisor {
             return home.clone();
         }
         default_home()
+    }
+
+    /// Whether a nurb app started this engine and has ended since.
+    #[cfg(unix)]
+    fn left_behind(&self, info: &ServeInfo) -> bool {
+        match info.app {
+            Some(0) => false,
+            // What the app started leads the engine's process group (the engine itself, or
+            // uv in a checkout), and its parent is the app for exactly as long as the app
+            // runs, so another parent is proof. Looking for a process with the app's id
+            // would not be: the system gives ids out again.
+            Some(app) => {
+                let started = unsafe { libc::getpgid(info.pid as i32) };
+                started > 0 && parent_pid(started as u32).is_some_and(|parent| parent != app)
+            }
+            // An engine from before they said who started them. The app's own Python runs it,
+            // and no app or terminal is its parent. One on this version is a developer's.
+            None => {
+                let version = health(info.port, HEALTH_TIMEOUT).and_then(|health| Some(health.get("version")?.as_str()?.to_string()));
+                let python = self.launcher.paths().map(|paths| format!("{} ", paths.venv_python().display()));
+                version.as_ref() != Some(&self.version)
+                    && orphaned(info.pid)
+                    && python.is_some_and(|python| ps(info.pid, "args=").is_some_and(|args| args.starts_with(&python)))
+            }
+        }
     }
 
     pub fn shutdown(&self) {
@@ -679,19 +728,54 @@ fn health_pid(port: u16, timeout: Duration) -> Option<u32> {
     health(port, timeout)?.get("pid")?.as_u64().map(|pid| pid as u32)
 }
 
-/// A serve on another version with launchd as its parent, so no app or terminal
-/// owns it. Older engines report no version, which counts as another one. A
-/// mismatch alone is not enough: a serve with a living parent belongs to someone,
-/// such as a terminal or a dev build sharing this home.
-fn stale_orphan(info: &ServeInfo, version: &str) -> bool {
-    let reported = health(info.port, HEALTH_TIMEOUT);
-    let reported = reported
-        .as_ref()
-        .and_then(|health| health.get("version")?.as_str());
-    reported != Some(version) && orphaned(info.pid)
+/// Whether nothing is connected to the engine, and it says that it neither builds nor had
+/// an AI use its tools lately (an AI has no connection between two calls). Every nurb window
+/// holds a connection for as long as it is open, of any version, and so does a browser tab.
+/// Nothing has to be there for a second on end, because a window can be between two
+/// connections, and a moment is allowed for those of a window that just crashed.
+#[cfg(unix)]
+fn unused(info: &ServeInfo) -> bool {
+    let mut quiet = 0;
+    for _ in 0..15 {
+        thread::sleep(Duration::from_millis(200));
+        quiet = if connected(info) == Some(false) { quiet + 1 } else { 0 };
+        if quiet == 5 {
+            return health(info.port, HEALTH_TIMEOUT).is_some_and(|health| {
+                health.get("pid").and_then(|pid| pid.as_u64()) == Some(info.pid.into())
+                    && health.get("busy").and_then(|busy| busy.as_bool()) != Some(true)
+            });
+        }
+    }
+    false
 }
 
-#[cfg(not(target_os = "linux"))]
+/// Nothing when the system does not show the engine's own port, so the answer is unknown.
+#[cfg(target_os = "macos")]
+fn connected(info: &ServeInfo) -> Option<bool> {
+    // Not netstat, which on macOS 27 shows nothing to an app that is only signed ad hoc.
+    let out = crate::process::command("/usr/sbin/lsof")
+        .args(["-nP", "-a", "-p", &info.pid.to_string(), &format!("-iTCP:{}", info.port)])
+        .output()
+        .ok()?;
+    let sockets = String::from_utf8_lossy(&out.stdout);
+    sockets.contains("(LISTEN)").then(|| sockets.contains("->"))
+}
+
+#[cfg(target_os = "linux")]
+fn connected(info: &ServeInfo) -> Option<bool> {
+    let table = std::fs::read_to_string("/proc/net/tcp").ok()?;
+    let own = format!("0100007F:{:04X}", info.port);
+    // "0: 0100007F:1CCD 00000000:0000 0A ...": 0A is listening, and 06 is over and only remembered.
+    let states: Vec<&str> = table
+        .lines()
+        .map(|line| line.split_whitespace().collect::<Vec<_>>())
+        .filter(|fields| fields.get(1) == Some(&own.as_str()))
+        .filter_map(|fields| fields.get(3).copied())
+        .collect();
+    states.contains(&"0A").then(|| states.iter().any(|state| !["0A", "06"].contains(state)))
+}
+
+#[cfg(target_os = "macos")]
 fn orphaned(pid: u32) -> bool {
     parent_pid(pid) == Some(1)
 }
@@ -719,19 +803,19 @@ fn parent_pid(pid: u32) -> Option<u32> {
 
 #[cfg(target_os = "macos")]
 fn parent_pid(pid: u32) -> Option<u32> {
-    let out = crate::process::command("/bin/ps")
-        .args(["-o", "ppid=", "-p", &pid.to_string()])
-        .output()
-        .ok()?;
-    String::from_utf8(out.stdout).ok()?.trim().parse().ok()
+    ps(pid, "ppid=")?.parse().ok()
 }
 
-#[cfg(windows)]
-fn parent_pid(_pid: u32) -> Option<u32> { None }
+#[cfg(unix)]
+fn ps(pid: u32, what: &str) -> Option<String> {
+    let out = crate::process::command("ps").args(["-ww", "-o", what, "-p", &pid.to_string()]).output().ok()?;
+    Some(String::from_utf8(out.stdout).ok()?.trim().to_string())
+}
 
 /// Waits for the exit, not just a closed port, because the file lock is what a
 /// replacement needs and it goes with the process. If this somehow fails, the
 /// replacement exits at the lock and the old serve is adopted, as before.
+#[cfg(unix)]
 fn stop_serve(pid: u32) {
     let pid = pid as i32;
     let gone_within = |tries: u32| {
@@ -1110,6 +1194,7 @@ mod tests {
             pid: 1,
             token: "t".into(),
             remote: false,
+            app: None,
         };
 
         assert!(!alive(&info));
@@ -1118,6 +1203,10 @@ mod tests {
     /// A stand-in serve answering /health, its port returned once it is listening.
     /// `orphan` leaves it with launchd as its parent, as a crashed app does.
     fn fake_serve(version: Option<&str>, orphan: bool, ignores_term: bool) -> (u32, u16) {
+        fake_serve_on("python3", version, orphan, ignores_term, false)
+    }
+
+    fn fake_serve_on(python: &str, version: Option<&str>, orphan: bool, ignores_term: bool, busy: bool) -> (u32, u16) {
         let dir = std::env::temp_dir().join(format!(
             "nurb-fake-serve-{}-{}",
             std::process::id(),
@@ -1131,7 +1220,8 @@ mod tests {
                 r#"
 import http.server, json, os, signal, sys
 if {ignores_term}: signal.signal(signal.SIGTERM, signal.SIG_IGN)
-health = {{"ok": True, "pid": os.getpid()}}
+if {orphan}: os.setpgrp()  # as the app starts an engine, whose group it then leads
+health = {{"ok": True, "pid": os.getpid(), "busy": {busy}}}
 if {version} is not None: health["version"] = {version}
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
@@ -1141,16 +1231,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
     def log_message(self, *args): pass
-server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
 with open("port.tmp", "w") as f: f.write(str(server.server_port))
 os.rename("port.tmp", "port")
 server.serve_forever()
 "#,
                 ignores_term = if ignores_term { "True" } else { "False" },
+                orphan = if orphan { "True" } else { "False" },
+                busy = if busy { "True" } else { "False" },
             ),
         )
         .unwrap();
-        let line = "python3 serve.py >/dev/null 2>&1 </dev/null";
+        let line = format!("'{python}' serve.py >/dev/null 2>&1 </dev/null");
         if orphan {
             let status = crate::process::command("sh")
                 .args(["-c", &format!("{line} &")])
@@ -1187,6 +1279,7 @@ server.serve_forever()
             pid,
             token: "t".into(),
             remote: false,
+            app: None,
         }
     }
 
@@ -1194,32 +1287,85 @@ server.serve_forever()
         crate::process::alive(pid as i32)
     }
 
-    // Only a leftover from a dead app on the wrong version is replaced. A serve
-    // with a living parent belongs to someone: a terminal, or another build of
-    // the app sharing this home.
+    /// The process id of an app that has ended.
+    fn ended_app() -> u32 {
+        let mut app = crate::process::command("true").spawn().unwrap();
+        app.wait().unwrap();
+        app.id()
+    }
+
+    /// An app with its own Python, which only notes that it was started.
+    fn app_with_python() -> (PathBuf, Supervisor) {
+        let data = std::env::temp_dir().join(format!("nurb-leftover-{}", uuid::Uuid::new_v4()));
+        let paths = crate::env::Paths::new(data.clone());
+        std::fs::create_dir_all(paths.venv_python().parent().unwrap()).unwrap();
+        std::fs::create_dir_all(data.join("home")).unwrap();
+        let launcher = crate::env::Launcher::Provisioned { paths };
+        let supervisor = Supervisor { home: Some(data.join("home")), launcher, ..supervisor() };
+        (data, supervisor)
+    }
+
+    // Only one that a nurb app started and lost makes way. Any other belongs to someone: a
+    // terminal, or another nurb app sharing this home.
     #[test]
-    fn only_an_orphan_on_another_version_is_stale() {
+    fn only_an_engine_whose_app_ended_is_left_behind() {
+        let (data, nurb) = app_with_python();
+        let own = nurb.launcher.paths().unwrap().venv_python().display().to_string();
+        let out = Command::new("python3").args(["-c", "import sys; print(sys.executable)"]).output().unwrap();
+        std::os::unix::fs::symlink(String::from_utf8(out.stdout).unwrap().trim(), &own).unwrap();
+        let this = Some(std::process::id());
         let serves = [
-            (Some("1.1.0"), true, true),
-            (None, true, true),
-            (Some("1.2.0"), true, false),
-            (Some("1.1.0"), false, false),
+            ("python3", Some("1.2.0"), true, Some(ended_app()), true),
+            ("python3", Some("1.1.0"), true, Some(ended_app()), true),
+            ("python3", Some("1.2.0"), false, this, false),
+            // A person's own, also when its terminal is gone.
+            ("python3", Some("1.1.0"), true, Some(0), false),
+            ("python3", Some("1.1.0"), false, Some(0), false),
+            // From before engines said who started them.
+            // Homebrew's Python hides the path it was started by, so only Linux can stand in here.
+            #[cfg(target_os = "linux")]
+            (&own, Some("1.1.0"), true, None, true),
+            #[cfg(target_os = "linux")]
+            (&own, None, true, None, true),
+            (&own, Some("1.2.0"), true, None, false),
+            (&own, Some("1.1.0"), false, None, false),
+            ("python3", Some("1.1.0"), true, None, false),
         ];
-        for (version, orphan, stale) in serves {
-            let (pid, port) = fake_serve(version, orphan, false);
+        for (python, version, orphan, app, left) in serves {
+            let (pid, port) = fake_serve_on(python, version, orphan, false, false);
             // Reparenting to launchd is not instant once the shell exits.
             if orphan {
                 let deadline = Instant::now() + Duration::from_secs(5);
-                while parent_pid(pid) != Some(1) && Instant::now() < deadline {
+                while !orphaned(pid) && Instant::now() < deadline {
                     thread::sleep(Duration::from_millis(25));
                 }
             }
-            assert_eq!(
-                stale_orphan(&info(pid, port), "1.2.0"),
-                stale,
-                "{version:?} orphan={orphan}"
-            );
+            let found = nurb.left_behind(&ServeInfo { app, ..info(pid, port) });
             crate::process::signal_pid(pid as i32, crate::process::KILL);
+            assert_eq!(found, left, "{python} {version:?} orphan={orphan} app={app:?}");
+        }
+        std::fs::remove_dir_all(data).unwrap();
+    }
+
+    #[test]
+    fn a_left_behind_engine_is_replaced_only_when_nobody_uses_it() {
+        let app = ended_app();
+        for (which, connect, busy) in [("a window", true, false), ("a build or an AI", false, true), ("nobody", false, false)] {
+            let (data, nurb) = app_with_python();
+            let python = nurb.launcher.paths().unwrap().venv_python();
+            crate::process::write_script(&python, format!("#!/bin/sh\necho >> '{}/started'\nexit 1\n", data.display()));
+            let (pid, port) = fake_serve_on("python3", Some("1.2.0"), true, false, busy);
+            let state = serde_json::json!({"url": "", "port": port, "pid": pid, "token": "t", "app": app});
+            std::fs::write(data.join("home/serve.json"), state.to_string()).unwrap();
+            let _window = connect.then(|| TcpStream::connect(("127.0.0.1", port)).unwrap());
+
+            let used = nurb.ensure().is_ok_and(|info| info.pid == pid);
+            nurb.shutdown();
+
+            let stays = connect || busy;
+            assert_eq!((used, running(pid), data.join("started").exists()), (stays, stays, !stays), "{which}");
+            crate::process::signal_pid(pid as i32, crate::process::KILL);
+            std::fs::remove_dir_all(data).unwrap();
         }
     }
 
@@ -1527,6 +1673,7 @@ mod windows_termination_tests {
                 pid,
                 token: "t".into(),
                 remote: false,
+                app: None,
             },
             child: Some(Arc::clone(&child)),
         });
@@ -1592,6 +1739,7 @@ mod windows_termination_tests {
             pid: recovered_pid,
             token: "recovered-token".into(),
             remote: false,
+            app: None,
         };
         std::fs::write(
             home.join("serve.json"),
@@ -1642,6 +1790,7 @@ mod windows_termination_tests {
                 pid,
                 token: "t".into(),
                 remote: false,
+                app: None,
             },
             child: Some(Arc::clone(&child)),
         });
