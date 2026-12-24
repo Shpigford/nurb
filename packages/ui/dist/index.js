@@ -1,6 +1,6 @@
 import * as Zr from "react";
 import { useSyncExternalStore as um, useState as F, useRef as O, useEffect as _, useCallback as Me, createContext as En, useLayoutEffect as qe, useId as ft, useContext as Ve, useInsertionEffect as na, useMemo as Ee, Children as dm, isValidElement as fm, Fragment as ia, createElement as hm, forwardRef as ra, Component as pm, useImperativeHandle as bd } from "react";
-import { jsx as u, jsxs as y, Fragment as X } from "react/jsx-runtime";
+import { jsx as u, jsxs as y, Fragment as K } from "react/jsx-runtime";
 import $ from "clsx";
 import mm from "react-markdown";
 import { MathUtils as Yn, Mesh as Se, Ray as gm, Matrix4 as ei, Vector3 as R, Group as Pe, MeshStandardMaterial as wd, MeshBasicMaterial as We, GreaterDepth as xm, DoubleSide as Dn, IncrementWrapStencilOp as go, BackSide as ym, AlwaysStencilFunc as bm, DecrementWrapStencilOp as xo, FrontSide as wm, LineBasicMaterial as en, PlaneGeometry as Qr, SphereGeometry as $i, BufferGeometry as Ln, BufferAttribute as Rn, LineSegments as Mi, EdgesGeometry as oa, Box3 as jt, Color as Mn, Quaternion as Pr, Frustum as vm, SRGBColorSpace as km, BoxGeometry as vd, Vector2 as Nt, Triangle as kd, Euler as rs, RingGeometry as Nm, CylinderGeometry as Mm, LatheGeometry as Sm, WebGLRenderTarget as Tm, Scene as os, OrthographicCamera as Cm, ShaderMaterial as Nd, DirectionalLight as Am, ShadowMaterial as Pm, NeutralToneMapping as Em, PCFShadowMap as Dm, PMREMGenerator as Lm, WebGLRenderer as Rm, Plane as Md, ReplaceStencilOp as yo, NotEqualStencilFunc as Vm, PerspectiveCamera as Im, Raycaster as Fm, Box2 as Om, Sphere as $m } from "three";
@@ -391,55 +391,60 @@ function rg(e) {
   }
 }
 const og = {
-  section: /* @__PURE__ */ y(X, { children: [
+  section: /* @__PURE__ */ y(K, { children: [
     /* @__PURE__ */ u("line", { x1: "6", y1: ".75", x2: "6", y2: "11.25" }),
     /* @__PURE__ */ u("circle", { cx: "6", cy: "6", r: "5.25" })
   ] }),
-  layers: /* @__PURE__ */ y(X, { children: [
+  layers: /* @__PURE__ */ y(K, { children: [
     /* @__PURE__ */ u("path", { d: "m6.405,1.362l4.087,2.437c.343.205.343.699,0,.904l-4.087,2.437c-.249.149-.561.149-.81,0L1.507,4.702c-.343-.205-.343-.699,0-.904L5.595,1.362c.249-.149.561-.149.81,0Z" }),
     /* @__PURE__ */ u("path", { d: "m10.493,7.298c.343.205.343.699,0,.904l-4.087,2.437c-.249.149-.561.149-.81,0l-4.087-2.437c-.343-.205-.343-.699,0-.904" })
   ] }),
-  turn: /* @__PURE__ */ y(X, { children: [
+  turn: /* @__PURE__ */ y(K, { children: [
     /* @__PURE__ */ u("path", { d: "m10.718,3.694c-.854-1.743-2.646-2.944-4.718-2.944-2.899,0-5.25,2.351-5.25,5.25,0,2.899,2.351,5.25,5.25,5.25,2.34,0,4.322-1.531,5-3.646" }),
     /* @__PURE__ */ u("polyline", { points: "7.75 3.75 10.75 3.75 10.75 .75" })
   ] }),
+  // The set has no circle with a line in it at 12px, so this is its circle with one.
+  "not-checked": /* @__PURE__ */ y(K, { children: [
+    /* @__PURE__ */ u("circle", { cx: "6", cy: "6", r: "5.25" }),
+    /* @__PURE__ */ u("line", { x1: "3.75", y1: "6", x2: "8.25", y2: "6" })
+  ] }),
   // The set has no struck-out eye at 12px, so this is its eye with a line through it.
-  "eye-slash": /* @__PURE__ */ y(X, { children: [
+  "eye-slash": /* @__PURE__ */ y(K, { children: [
     /* @__PURE__ */ u("path", { d: "M5.99997 10.25C8.64947 10.25 10.2021 8.38538 10.9485 7.12628C11.3599 6.43238 11.3599 5.56762 10.9485 4.87372C10.2021 3.61462 8.64937 1.75 5.99997 1.75C3.42267 1.75 1.87667 3.53288 1.10727 4.78918C0.649466 5.53658 0.649466 6.46338 1.10727 7.21088C1.87667 8.46718 3.42267 10.25 5.99997 10.25Z" }),
     /* @__PURE__ */ u("line", { x1: "1.5", y1: "10.5", x2: "10.5", y2: "1.5" })
   ] }),
-  focus: /* @__PURE__ */ y(X, { children: [
+  focus: /* @__PURE__ */ y(K, { children: [
     /* @__PURE__ */ u("circle", { cx: "6", cy: "6", r: "1.75" }),
     /* @__PURE__ */ u("path", { d: "m1.25,4.25v-1c0-1.105.895-2,2-2h1" }),
     /* @__PURE__ */ u("path", { d: "m7.75,1.25h1c1.105,0,2,.895,2,2v1" }),
     /* @__PURE__ */ u("path", { d: "m10.75,7.75v1c0,1.105-.895,2-2,2h-1" }),
     /* @__PURE__ */ u("path", { d: "m4.25,10.75h-1c-1.105,0-2-.895-2-2v-1" })
   ] }),
-  sidebar: /* @__PURE__ */ y(X, { children: [
+  sidebar: /* @__PURE__ */ y(K, { children: [
     /* @__PURE__ */ u("line", { x1: "4.75", y1: "1.75", x2: "4.75", y2: "10.25" }),
     /* @__PURE__ */ u("rect", { x: ".75", y: "1.75", width: "10.5", height: "8.5", rx: "2", ry: "2" })
   ] }),
   "chevron-right": /* @__PURE__ */ u("polyline", { points: "4.25 10.25 8.5 6 4.25 1.75" }),
-  grid: /* @__PURE__ */ y(X, { children: [
+  grid: /* @__PURE__ */ y(K, { children: [
     /* @__PURE__ */ u("rect", { x: "1.25", y: "1.25", width: "3.5", height: "3.5", rx: "1", ry: "1" }),
     /* @__PURE__ */ u("rect", { x: "7.25", y: "1.25", width: "3.5", height: "3.5", rx: "1", ry: "1" }),
     /* @__PURE__ */ u("rect", { x: "1.25", y: "7.25", width: "3.5", height: "3.5", rx: "1", ry: "1" }),
     /* @__PURE__ */ u("rect", { x: "7.25", y: "7.25", width: "3.5", height: "3.5", rx: "1", ry: "1" })
   ] }),
-  microphone: /* @__PURE__ */ y(X, { children: [
+  microphone: /* @__PURE__ */ y(K, { children: [
     /* @__PURE__ */ u("path", { d: "m10.75,5c0,2.619-2.131,4.75-4.75,4.75S1.25,7.619,1.25,5" }),
     /* @__PURE__ */ u("rect", { x: "3.75", y: ".75", width: "4.5", height: "6.5", rx: "2.25", ry: "2.25" }),
     /* @__PURE__ */ u("line", { x1: "6", y1: "9.75", x2: "6", y2: "11.25" })
   ] }),
   // Drawn here, not from the Nucleo set: a board with four holes.
-  pegboard: /* @__PURE__ */ y(X, { children: [
+  pegboard: /* @__PURE__ */ y(K, { children: [
     /* @__PURE__ */ u("rect", { x: ".75", y: ".75", width: "10.5", height: "10.5", rx: "2", ry: "2" }),
     /* @__PURE__ */ u("line", { x1: "4", y1: "3.5", x2: "4", y2: "4.5" }),
     /* @__PURE__ */ u("line", { x1: "8", y1: "3.5", x2: "8", y2: "4.5" }),
     /* @__PURE__ */ u("line", { x1: "4", y1: "7.5", x2: "4", y2: "8.5" }),
     /* @__PURE__ */ u("line", { x1: "8", y1: "7.5", x2: "8", y2: "8.5" })
   ] }),
-  share: /* @__PURE__ */ y(X, { children: [
+  share: /* @__PURE__ */ y(K, { children: [
     /* @__PURE__ */ u("path", { d: "M6 1V8.75" }),
     /* @__PURE__ */ u("path", { d: "M8.25 3L6 0.75L3.75 3" }),
     /* @__PURE__ */ u("path", { d: "M3 5.25H2.75C1.645 5.25 0.75 6.145 0.75 7.25V9.25C0.75 10.355 1.645 11.25 2.75 11.25H9.25C10.355 11.25 11.25 10.355 11.25 9.25V7.25C11.25 6.145 10.355 5.25 9.25 5.25H9" })
@@ -448,60 +453,60 @@ const og = {
   "chevron-down": /* @__PURE__ */ u("polyline", { points: "1.75 4.25 6 8.5 10.25 4.25" }),
   "chevron-up": /* @__PURE__ */ u("polyline", { points: "10.25 7.75 6 3.5 1.75 7.75" }),
   check: /* @__PURE__ */ u("path", { d: "m1.76,7.004l2.25,3L10.24,1.746" }),
-  warning: /* @__PURE__ */ y(X, { children: [
+  warning: /* @__PURE__ */ y(K, { children: [
     /* @__PURE__ */ u("circle", { cx: "6", cy: "10.125", r: ".875", fill: "currentColor", stroke: "none" }),
     /* @__PURE__ */ u("line", { x1: "6", y1: "4.75", x2: "6", y2: "7.75" }),
     /* @__PURE__ */ u("path", { d: "m8.625,10.25h1.164c1.123,0,1.826-1.216,1.265-2.189L7.265,1.484c-.562-.975-1.969-.975-2.53,0L.946,8.061c-.561.973.142,2.189,1.265,2.189h1.164" })
   ] }),
-  lock: /* @__PURE__ */ y(X, { children: [
+  lock: /* @__PURE__ */ y(K, { children: [
     /* @__PURE__ */ u("line", { x1: "6", y1: "7.5", x2: "6", y2: "8.5" }),
     /* @__PURE__ */ u("path", { d: "m3.75,4.75v-1.75c0-1.243,1.007-2.25,2.25-2.25h0c1.243,0,2.25,1.007,2.25,2.25v1.75" }),
     /* @__PURE__ */ u("rect", { x: "1.25", y: "4.75", width: "9.5", height: "6.5", rx: "1.5", ry: "1.5" })
   ] }),
-  plus: /* @__PURE__ */ y(X, { children: [
+  plus: /* @__PURE__ */ y(K, { children: [
     /* @__PURE__ */ u("line", { x1: "10.75", y1: "6", x2: "1.25", y2: "6" }),
     /* @__PURE__ */ u("line", { x1: "6", y1: "10.75", x2: "6", y2: "1.25" })
   ] }),
   minus: /* @__PURE__ */ u("line", { x1: "10.75", y1: "6", x2: "1.25", y2: "6" }),
-  camera: /* @__PURE__ */ y(X, { children: [
+  camera: /* @__PURE__ */ y(K, { children: [
     /* @__PURE__ */ u("circle", { cx: "3.25", cy: "5.75", r: ".75", fill: "currentColor", stroke: "none" }),
     /* @__PURE__ */ u("rect", { x: ".75", y: "3.25", width: "10.5", height: "8", rx: "2", ry: "2" }),
     /* @__PURE__ */ u("line", { x1: "2.75", y1: ".75", x2: "4.75", y2: ".75" }),
     /* @__PURE__ */ u("circle", { cx: "7.25", cy: "7.25", r: "1", fill: "currentColor" })
   ] }),
-  search: /* @__PURE__ */ y(X, { children: [
+  search: /* @__PURE__ */ y(K, { children: [
     /* @__PURE__ */ u("line", { x1: "7.652", y1: "7.652", x2: "10.75", y2: "10.75" }),
     /* @__PURE__ */ u("circle", { cx: "5", cy: "5", r: "3.75" })
   ] }),
-  xmark: /* @__PURE__ */ y(X, { children: [
+  xmark: /* @__PURE__ */ y(K, { children: [
     /* @__PURE__ */ u("line", { x1: "2.25", y1: "9.75", x2: "9.75", y2: "2.25" }),
     /* @__PURE__ */ u("line", { x1: "9.75", y1: "9.75", x2: "2.25", y2: "2.25" })
   ] }),
-  image: /* @__PURE__ */ y(X, { children: [
+  image: /* @__PURE__ */ y(K, { children: [
     /* @__PURE__ */ u("path", { d: "m2.32,10.516l4.723-4.723c.391-.391,1.024-.391,1.414,0l2.293,2.293" }),
     /* @__PURE__ */ u("circle", { cx: "4", cy: "4", r: "1", fill: "currentColor", stroke: "none" }),
     /* @__PURE__ */ u("rect", { x: "1.25", y: "1.25", width: "9.5", height: "9.5", rx: "2", ry: "2" })
   ] }),
-  download: /* @__PURE__ */ y(X, { children: [
+  download: /* @__PURE__ */ y(K, { children: [
     /* @__PURE__ */ u("line", { x1: "6", y1: "7.75", x2: "6", y2: ".75" }),
     /* @__PURE__ */ u("polyline", { points: "3.75 5.75 6 8 8.25 5.75" }),
     /* @__PURE__ */ u("path", { d: "m8.69,2.75c1.028,0,1.888.779,1.99,1.801l.35,3.5c.118,1.177-.807,2.199-1.99,2.199H2.96c-1.183,0-2.108-1.022-1.99-2.199l.35-3.5c.102-1.022.963-1.801,1.99-1.801" })
   ] }),
-  expand: /* @__PURE__ */ y(X, { children: [
+  expand: /* @__PURE__ */ y(K, { children: [
     /* @__PURE__ */ u("path", { d: "m1.25,4.25v-1c0-1.105.895-2,2-2h1" }),
     /* @__PURE__ */ u("path", { d: "m7.75,1.25h1c1.105,0,2,.895,2,2v1" }),
     /* @__PURE__ */ u("path", { d: "m10.75,7.75v1c0,1.105-.895,2-2,2h-1" }),
     /* @__PURE__ */ u("path", { d: "m4.25,10.75h-1c-1.105,0-2-.895-2-2v-1" })
   ] }),
-  eye: /* @__PURE__ */ y(X, { children: [
+  eye: /* @__PURE__ */ y(K, { children: [
     /* @__PURE__ */ u("path", { d: "M5.99997 10.25C8.64947 10.25 10.2021 8.38538 10.9485 7.12628C11.3599 6.43238 11.3599 5.56762 10.9485 4.87372C10.2021 3.61462 8.64937 1.75 5.99997 1.75C3.42267 1.75 1.87667 3.53288 1.10727 4.78918C0.649466 5.53658 0.649466 6.46338 1.10727 7.21088C1.87667 8.46718 3.42267 10.25 5.99997 10.25Z" }),
     /* @__PURE__ */ u("circle", { cx: "6", cy: "6", r: "1.25", fill: "currentColor" })
   ] }),
-  "arrow-up": /* @__PURE__ */ y(X, { children: [
+  "arrow-up": /* @__PURE__ */ y(K, { children: [
     /* @__PURE__ */ u("line", { x1: "6", y1: "11", x2: "6", y2: "1.25" }),
     /* @__PURE__ */ u("polyline", { points: "9.25 4.25 6 1 2.75 4.25" })
   ] }),
-  link: /* @__PURE__ */ y(X, { children: [
+  link: /* @__PURE__ */ y(K, { children: [
     /* @__PURE__ */ u("path", { d: "M7 7C7.97631 6.02369 7.97631 4.44078 7 3.46447L5.55292 2.01788C4.57661 1.04157 2.9937 1.04157 2.01739 2.01788C1.05869 2.97658 1.0414 4.5202 1.96552 5.5" }),
     /* @__PURE__ */ u("path", { d: "M5 5C4.02369 5.97631 4.02369 7.55922 5 8.53553L6.44197 9.97758C7.41828 10.9539 9.00119 10.9539 9.9775 9.97758C10.9347 9.02036 10.9534 7.48002 10.0336 6.5" })
   ] }),
@@ -514,7 +519,7 @@ const og = {
     }
   ),
   chat: /* @__PURE__ */ u("path", { d: "m8.75,8.75h-4.75l-2.75,2.5V3.25c0-1.105.895-2,2-2h5.5c1.105,0,2,.895,2,2v3.5c0,1.105-.895,2-2,2Z" }),
-  loader: /* @__PURE__ */ y(X, { children: [
+  loader: /* @__PURE__ */ y(K, { children: [
     /* @__PURE__ */ u("path", { d: "M6 2.25V0.75" }),
     /* @__PURE__ */ u("path", { opacity: "0.5", d: "M6 11.25V9.75" }),
     /* @__PURE__ */ u("path", { opacity: "0.75", d: "M9.75488 5.995L11.2549 5.995" }),
@@ -524,23 +529,23 @@ const og = {
     /* @__PURE__ */ u("path", { opacity: "0.63", d: "M8.66004 8.64811L9.7207 9.70877" }),
     /* @__PURE__ */ u("path", { opacity: "0.13", d: "M2.29627 2.28416L3.35693 3.34482" })
   ] }),
-  dots: /* @__PURE__ */ y(X, { children: [
+  dots: /* @__PURE__ */ y(K, { children: [
     /* @__PURE__ */ u("circle", { cx: "6", cy: "6", r: "1", fill: "currentColor", stroke: "none" }),
     /* @__PURE__ */ u("circle", { cx: "2", cy: "6", r: "1", fill: "currentColor", stroke: "none" }),
     /* @__PURE__ */ u("circle", { cx: "10", cy: "6", r: "1", fill: "currentColor", stroke: "none" })
   ] }),
-  trash: /* @__PURE__ */ y(X, { children: [
+  trash: /* @__PURE__ */ y(K, { children: [
     /* @__PURE__ */ u("line", { x1: "1", y1: "2.25", x2: "11", y2: "2.25" }),
     /* @__PURE__ */ u("path", { d: "m4.75,2.25v-1c0-.276.224-.5.5-.5h1.5c.276,0,.5.224.5.5v1" }),
     /* @__PURE__ */ u("path", { d: "m9.5,4.75l-.195,5.058c-.031.805-.693,1.442-1.499,1.442h-3.613c-.806,0-1.468-.637-1.499-1.442l-.195-5.058" })
   ] }),
-  ruler: /* @__PURE__ */ y(X, { children: [
+  ruler: /* @__PURE__ */ y(K, { children: [
     /* @__PURE__ */ u("line", { x1: "6.623", y1: "6.623", x2: "7.754", y2: "7.754" }),
     /* @__PURE__ */ u("line", { x1: "7.873", y1: "4.373", x2: "9.504", y2: "6.004" }),
     /* @__PURE__ */ u("line", { x1: "4.373", y1: "7.873", x2: "6.004", y2: "9.504" }),
     /* @__PURE__ */ u("rect", { x: ".42", y: "3.52", width: "11.161", height: "4.96", rx: "1.086", ry: "1.086", transform: "translate(-2.485 6) rotate(-45)" })
   ] }),
-  gear: /* @__PURE__ */ y(X, { children: [
+  gear: /* @__PURE__ */ y(K, { children: [
     /* @__PURE__ */ u("circle", { cx: "6", cy: "6", r: ".75", fill: "currentColor" }),
     /* @__PURE__ */ u("circle", { cx: "6", cy: "6", r: "4" }),
     /* @__PURE__ */ u("line", { x1: "6", y1: ".75", x2: "6", y2: "2" }),
@@ -554,34 +559,34 @@ const og = {
     /* @__PURE__ */ u("line", { x1: "1.007", y1: "4.378", x2: "2.196", y2: "4.764" }),
     /* @__PURE__ */ u("line", { x1: "2.914", y1: "1.753", x2: "3.649", y2: "2.764" })
   ] }),
-  user: /* @__PURE__ */ y(X, { children: [
+  user: /* @__PURE__ */ y(K, { children: [
     /* @__PURE__ */ u("circle", { cx: "6", cy: "2.491", r: "1.75" }),
     /* @__PURE__ */ u("path", { d: "m9.425,10.458c.551-.255.759-.92.458-1.446-.773-1.349-2.215-2.262-3.882-2.262s-3.11.912-3.882,2.262c-.301.526-.093,1.192.458,1.446,2.283,1.056,4.566,1.056,6.849,0Z" })
   ] }),
-  logout: /* @__PURE__ */ y(X, { children: [
+  logout: /* @__PURE__ */ y(K, { children: [
     /* @__PURE__ */ u("path", { d: "M5.75 3.25V2.25c0-.828.672-1.5 1.5-1.5h2.5c.828 0 1.5.672 1.5 1.5v7.5c0 .828-.672 1.5-1.5 1.5h-2.5c-.828 0-1.5-.672-1.5-1.5v-1" }),
     /* @__PURE__ */ u("line", { x1: "8.25", y1: "6", x2: "1", y2: "6" }),
     /* @__PURE__ */ u("polyline", { points: "3 3.75 .75 6 3 8.25" })
   ] }),
-  box: /* @__PURE__ */ y(X, { children: [
+  box: /* @__PURE__ */ y(K, { children: [
     /* @__PURE__ */ u("line", { x1: "1.25", y1: "3.75", x2: "10.75", y2: "3.75" }),
     /* @__PURE__ */ u("line", { x1: "6", y1: ".75", x2: "6", y2: "3.75" }),
     /* @__PURE__ */ u("line", { x1: "3.75", y1: "8.25", x2: "5.25", y2: "8.25" }),
     /* @__PURE__ */ u("path", { d: "m1.25,3.75l1.461-2.504c.179-.307.508-.496.864-.496h4.851c.356,0,.685.189.864.496l1.461,2.504v5c0,1.105-.895,2-2,2H3.25c-1.105,0-2-.895-2-2V3.75Z" })
   ] }),
-  copy: /* @__PURE__ */ y(X, { children: [
+  copy: /* @__PURE__ */ y(K, { children: [
     /* @__PURE__ */ u("rect", { x: "3.25", y: ".75", width: "8", height: "8", rx: "1.5", ry: "1.5" }),
     /* @__PURE__ */ u("path", { d: "m8.25,11.25H2.25c-.828,0-1.5-.672-1.5-1.5V3.75" })
   ] }),
-  folder: /* @__PURE__ */ y(X, { children: [
+  folder: /* @__PURE__ */ y(K, { children: [
     /* @__PURE__ */ u("path", { d: "m.75,7.25V3.25c0-1.105.895-2,2-2h1.701c.607,0,1.18.275,1.56.748l.603.752h2.636c1.105,0,2,.895,2,2v2.5" }),
     /* @__PURE__ */ u("path", { d: "m2.75,5.25h6.5c1.105,0,2,.895,2,2v1.5c0,1.105-.895,2-2,2H2.75c-1.105,0-2-.895-2-2v-1.5c0-1.105.895-2,2-2Z" })
   ] }),
-  tag: /* @__PURE__ */ y(X, { children: [
+  tag: /* @__PURE__ */ y(K, { children: [
     /* @__PURE__ */ u("circle", { cx: "4", cy: "4", r: "1", fill: "currentColor", stroke: "none" }),
     /* @__PURE__ */ u("path", { d: "m1.25,2.25v3.086c0,.265.105.52.293.707l4.105,4.105c.781.781,2.047.781,2.828,0l1.672-1.672c.781-.781.781-2.047,0-2.828L6.043,1.543c-.188-.188-.442-.293-.707-.293h-3.086c-.552,0-1,.448-1,1Z" })
   ] }),
-  file: /* @__PURE__ */ y(X, { children: [
+  file: /* @__PURE__ */ y(K, { children: [
     /* @__PURE__ */ u("path", { d: "m6.75,4.25h3.5c0-.321-.127-.627-.353-.853l-2.295-2.295c-.226-.226-.532-.353-.851-.353v3.5Z", fill: "currentColor", stroke: "none" }),
     /* @__PURE__ */ u("polyline", { points: "6.75 .75 6.75 4.25 10.25 4.25" }),
     /* @__PURE__ */ u("path", { d: "m7.603,1.103l2.294,2.294c.226.226.353.532.353.852v5.001c0,1.105-.895,2-2,2H3.75c-1.105,0-2-.895-2-2V2.75C1.75,1.645,2.645.75,3.75.75h3.001c.32,0,.626.127.852.353Z" })
@@ -5121,7 +5126,7 @@ const ze = ({ children: e, custom: t, initial: n = !0, onExitComplete: i, presen
   }
   process.env.NODE_ENV !== "production" && s === "wait" && M.length > 1 && console.warn(`You're attempting to animate multiple children within AnimatePresence, but its mode is set to "wait". This will lead to odd visual behaviour.`);
   const { forceRender: C } = Ve(da);
-  return u(X, { children: M.map((S) => {
+  return u(K, { children: M.map((S) => {
     const E = ar(S), k = o && !d ? !1 : h === M || m.includes(E), z = () => {
       if (v.current.has(E))
         return;
@@ -6791,7 +6796,7 @@ function Gb({ startedAt: e }) {
   return _(() => {
     const i = setInterval(() => n(Date.now()), 100);
     return () => clearInterval(i);
-  }, []), /* @__PURE__ */ u(X, { children: si(Math.max(0, (t - new Date(e).getTime()) / 1e3)) });
+  }, []), /* @__PURE__ */ u(K, { children: si(Math.max(0, (t - new Date(e).getTime()) / 1e3)) });
 }
 function RM({ build: e, collapsed: t }) {
   const n = e.status === "running", i = e.status === "passed", r = n ? "Building" : i ? "Built" : "Failed", s = e.status === "error" ? e.error || "Something broke on my end." : null, o = [
@@ -9569,7 +9574,7 @@ function BM({
           /* @__PURE__ */ u("p", { className: "text-chat text-ink", children: g.measure }),
           /* @__PURE__ */ u("p", { className: "text-xs leading-[17px] text-muted", children: g.why })
         ] }),
-        t ? /* @__PURE__ */ y(X, { children: [
+        t ? /* @__PURE__ */ y(K, { children: [
           /* @__PURE__ */ y("div", { className: "flex flex-col gap-1.5", children: [
             /* @__PURE__ */ y("div", { className: "flex items-stretch gap-2", children: [
               /* @__PURE__ */ u(
@@ -9653,7 +9658,7 @@ function _M({
           "nurb asks this once."
         ] })
       ] }),
-      t ? /* @__PURE__ */ y(X, { children: [
+      t ? /* @__PURE__ */ y(K, { children: [
         /* @__PURE__ */ u("div", { className: "grid grid-cols-2 gap-x-2", children: e.offered.map((p) => /* @__PURE__ */ y("label", { className: "flex min-h-[30px] items-center gap-2.5 text-[13px] leading-[18px] text-ink-soft has-checked:font-medium has-checked:text-ink", children: [
           /* @__PURE__ */ y("span", { className: "relative grid size-4 shrink-0 place-items-center text-ground", children: [
             /* @__PURE__ */ u(
@@ -10282,7 +10287,7 @@ function Tk({ ref: e, track: t, frame: n, path: i, onSeek: r }) {
   }, f = (b) => (v) => {
     s.current[b] = v, typeof e == "function" ? e(s.current) : e && (e.current = s.current);
   }, h = Sk(t), m = vk(t), p = t.positions[n] !== t.at, g = Number(t.positions[n].toFixed(m === "mm" ? 1 : 0));
-  return /* @__PURE__ */ y(X, { children: [
+  return /* @__PURE__ */ y(K, { children: [
     /* @__PURE__ */ u(
       "button",
       {
@@ -11107,8 +11112,8 @@ function xp() {
 }
 function Hs({ items: e, onPick: t }) {
   const n = e.some((i) => i.checked !== void 0);
-  return /* @__PURE__ */ u(X, { children: e.map((i, r) => /* @__PURE__ */ y(ia, { children: [
-    i.section && i.section !== e[r - 1]?.section ? /* @__PURE__ */ y(X, { children: [
+  return /* @__PURE__ */ u(K, { children: e.map((i, r) => /* @__PURE__ */ y(ia, { children: [
+    i.section && i.section !== e[r - 1]?.section ? /* @__PURE__ */ y(K, { children: [
       r > 0 ? /* @__PURE__ */ u("div", { className: "my-1 border-t border-line-soft", role: "separator" }) : null,
       /* @__PURE__ */ u("div", { className: "flex h-6 items-center px-3 text-caption font-medium text-faint", children: i.section })
     ] }) : null,
@@ -12197,8 +12202,8 @@ function GM(e) {
     D.background = new Mn(Ur().stage);
     const L = new Im(45, 1, 0.1, 1e4);
     L.up.set(0, 0, 1);
-    const K = new Pe(), ee = new Pe(), [U, ne, ae, fe] = [new Pe(), new Pe(), new Pe(), new Pe()];
-    K.add(ee, U, ne, ae, fe), D.add(K);
+    const X = new Pe(), ee = new Pe(), [U, ne, ae, fe] = [new Pe(), new Pe(), new Pe(), new Pe()];
+    X.add(ee, U, ne, ae, fe), D.add(X);
     const xe = new Md(new R(0, 0, -1), Cp), He = new A5(xe);
     D.add(He.group);
     const Qe = new k5(D), A = {
@@ -12210,7 +12215,7 @@ function GM(e) {
       studio: Qe,
       cut: He,
       shade: !0,
-      root: K,
+      root: X,
       rims: new Pe(),
       marks: ee,
       ruler: U,
@@ -12404,8 +12409,8 @@ function GM(e) {
       Uu(x), L(), hi(x, null), Yt(x, null), x.pieces = 0, k.current.onPieces?.([]), hn(x, k.current.bed), Gu(x), x.cut.detach(), pi(x, [], null, null), xn(x, k.current.section);
       return;
     }
-    const K = new Nl();
-    (e.comparison ? K.parseAsync(Uint8Array.from(atob(e.comparison.glb), (U) => U.charCodeAt(0)).buffer, "") : K.loadAsync(t)).then((U) => {
+    const X = new Nl();
+    (e.comparison ? X.parseAsync(Uint8Array.from(atob(e.comparison.glb), (U) => U.charCodeAt(0)).buffer, "") : X.loadAsync(t)).then((U) => {
       if (D !== x.generation) {
         Ne(U.scene);
         return;
@@ -12461,11 +12466,11 @@ function GM(e) {
         Ne(L.scene);
         return;
       }
-      const K = $5(L.scene);
-      if (!K) return;
-      K.attributes.normal || K.computeVertexNormals();
+      const X = $5(L.scene);
+      if (!X) return;
+      X.attributes.normal || X.computeVertexNormals();
       const ee = new Se(
-        K,
+        X,
         new wd({
           color: Oe.ghost,
           metalness: 0,
@@ -12600,8 +12605,8 @@ function GM(e) {
     if (!D?.controls || !D.part) return;
     const L = { position: D.camera.position.clone(), target: D.controls.target.clone() };
     D.controls.stopMotion(), Ni(D);
-    const { position: K, target: ee } = Tp(x, D.part, D.camera);
-    D.quiet = !0, D.camera.position.copy(K), D.controls.target.copy(ee), D.controls.update(), D.quiet = !1, D.touched = !0, D.before && (D.before = null, k.current.onTurned?.()), Kr(D, L, () => {
+    const { position: X, target: ee } = Tp(x, D.part, D.camera);
+    D.quiet = !0, D.camera.position.copy(X), D.controls.target.copy(ee), D.controls.update(), D.quiet = !1, D.touched = !0, D.before && (D.before = null, k.current.onTurned?.()), Kr(D, L, () => {
       V(x.name), D.report();
     }), D.render(!0);
   }
@@ -12612,13 +12617,13 @@ function GM(e) {
   const ge = (x, D) => {
     const L = M.current?.getBoundingClientRect();
     if (!L?.width || !L.height) return null;
-    const K = new Fm();
-    return K.setFromCamera(
+    const X = new Fm();
+    return X.setFromCamera(
       new Nt((x.clientX - L.left) / L.width * 2 - 1, -((x.clientY - L.top) / L.height) * 2 + 1),
       D.camera
-    ), K;
+    ), X;
   };
-  function ht(x, D, L, K = !1, ee = L) {
+  function ht(x, D, L, X = !1, ee = L) {
     const U = (x.part?.children ?? []).filter((A) => A.isMesh && A.visible), ne = (A) => !x.cut.on || x.plane.distanceToPoint(A.point) >= 0, ae = D.intersectObjects(U.filter((A) => !Ke(A.name)), !1).find(ne), fe = ee ? D.intersectObjects(U.filter((A) => A.name === "context"), !1).find(ne) : void 0, xe = fe && (!ae || fe.distance < ae.distance) ? fe : ae, He = (A) => 2 * Math.tan(Yn.degToRad(x.camera.fov / 2)) * A / (x.free.height || x.lastH || 1);
     if (x.part && !x.cut.on) {
       const A = Ek(D.ray.clone().applyMatrix4(x.part.matrixWorld.clone().invert()), U.filter((Be) => !Ke(Be.name)));
@@ -12626,43 +12631,43 @@ function GM(e) {
     }
     if (!xe?.face || xe.faceIndex == null) return null;
     const Qe = He(x.camera.position.distanceTo(xe.point));
-    return Fi(xe.object, xe.faceIndex, xe.object.worldToLocal(xe.point.clone()), xe.face.normal, L ? Qe * (K ? 14 : 7) : 0, xe === ae ? "part" : "object");
+    return Fi(xe.object, xe.faceIndex, xe.object.worldToLocal(xe.point.clone()), xe.face.normal, L ? Qe * (X ? 14 : 7) : 0, xe === ae ? "part" : "object");
   }
   function bl(x, D, L) {
-    const K = L ?? ht(x, D, !1, !1, !0);
-    if (!K) return null;
-    const ee = K.feature.on === "object" || ["spot", "curved"].includes(K.feature.kind), U = ee ? Pk(K) : K, ne = ee ? [U] : Dk(U, x.part.children.filter((fe) => fe.isMesh && !Ke(fe.name))), ae = `${U.mesh.uuid}:${U.shape.slice(0, 9).join()}`;
+    const X = L ?? ht(x, D, !1, !1, !0);
+    if (!X) return null;
+    const ee = X.feature.on === "object" || ["spot", "curved"].includes(X.feature.kind), U = ee ? Pk(X) : X, ne = ee ? [U] : Dk(U, x.part.children.filter((fe) => fe.isMesh && !Ke(fe.name))), ae = `${U.mesh.uuid}:${U.shape.slice(0, 9).join()}`;
     return x.chosen = { id: ae, found: ne }, { ...U.feature, id: ae, count: ne.length };
   }
   function cm(x, D, L) {
     if (ht(x, D, !1)?.feature.kind === "hole") return null;
-    const K = (x.part?.children ?? []).filter((ae) => ae.isMesh && ae.visible && !Ke(ae.name)), ee = (x.part?.children ?? []).filter((ae) => ae.isMesh && ae.visible && ae.name === "context"), U = D.intersectObjects([...K, ...ee], !1).find((ae) => !x.cut.on || x.plane.distanceToPoint(ae.point) >= 0);
+    const X = (x.part?.children ?? []).filter((ae) => ae.isMesh && ae.visible && !Ke(ae.name)), ee = (x.part?.children ?? []).filter((ae) => ae.isMesh && ae.visible && ae.name === "context"), U = D.intersectObjects([...X, ...ee], !1).find((ae) => !x.cut.on || x.plane.distanceToPoint(ae.point) >= 0);
     if (!U?.face || U.faceIndex == null || U.object.name === "context") return null;
     const ne = 2 * Math.tan(Yn.degToRad(x.camera.fov / 2)) * x.camera.position.distanceTo(U.point) / (x.free.height || x.lastH || 1);
-    return _k(K, U.object, U.faceIndex, U.object.worldToLocal(U.point.clone()), U.face.normal, ne * (L ? 14 : 7));
+    return _k(X, U.object, U.faceIndex, U.object.worldToLocal(U.point.clone()), U.face.normal, ne * (L ? 14 : 7));
   }
   function wl(x, D) {
-    const L = (x.part?.children ?? []).filter((U) => U.isMesh && U.visible && !Ke(U.name)), K = D.intersectObjects(L, !1)[0];
-    if (!K?.face) return;
-    const ee = K.object.userData.piece?.index;
+    const L = (x.part?.children ?? []).filter((U) => U.isMesh && U.visible && !Ke(U.name)), X = D.intersectObjects(L, !1)[0];
+    if (!X?.face) return;
+    const ee = X.object.userData.piece?.index;
     return Uk(L.filter((U) => U.userData.piece?.index === ee), {
-      mesh: K.object,
-      point: K.object.worldToLocal(K.point.clone()),
-      normal: K.face.normal
+      mesh: X.object,
+      point: X.object.worldToLocal(X.point.clone()),
+      normal: X.face.normal
     });
   }
   function vl(x, D) {
     const L = k.current.playback;
     if (!L || !D || !x.part || x.loadedUrl !== t || x.loaded !== x.generation) return;
-    const K = D.intersectObjects(x.part.children.filter((ne) => ne.visible && ne.isMesh), !1).find((ne) => !x.cut.on || x.plane.distanceToPoint(ne.point) >= 0), ee = K?.object.userData.piece;
-    if (!K || !ee) return;
+    const X = D.intersectObjects(x.part.children.filter((ne) => ne.visible && ne.isMesh), !1).find((ne) => !x.cut.on || x.plane.distanceToPoint(ne.point) >= 0), ee = X?.object.userData.piece;
+    if (!X || !ee) return;
     const U = L.tracks.findIndex((ne) => ne.pieces.includes(ee.index));
-    if (U >= 0) return { index: U, piece: ee, point: K.point };
+    if (U >= 0) return { index: U, piece: ee, point: X.point };
   }
-  const Yt = (x, D, L, K = "") => {
+  const Yt = (x, D, L, X = "") => {
     const ee = oe.current, U = M.current?.getBoundingClientRect();
     if (ee && U && D && L) {
-      ee.textContent = re(D) + K;
+      ee.textContent = re(D) + X;
       const ne = Math.min(L.clientX - U.left + 14, U.width - ee.offsetWidth - 8), ae = Math.min(L.clientY - U.top + 14, U.height - ee.offsetHeight - 8);
       ee.style.transform = `translate(${ne}px, ${ae}px)`, ee.style.visibility = "visible";
     } else ee && (ee.style.visibility = "hidden");
@@ -12680,17 +12685,17 @@ function GM(e) {
         P.current = !1;
         const D = T.current, L = k.current.playback;
         if (C.current = null, S.current = x.isPrimary === !1 || D?.controls?.enabled === !1 ? null : [x.clientX, x.clientY], !S.current || !L || !D?.part || x.target !== D.renderer?.domElement || x.button !== 0 || x.shiftKey || x.ctrlKey || x.metaKey) return;
-        const K = vl(D, ge(x, D));
-        if (!K) return;
+        const X = vl(D, ge(x, D));
+        if (!X) return;
         D.controls?.stopMotion();
-        const ee = L.tracks[K.index], { width: U, height: ne } = x.currentTarget.getBoundingClientRect();
+        const ee = L.tracks[X.index], { width: U, height: ne } = x.currentTarget.getBoundingClientRect();
         C.current = {
           id: x.pointerId,
           origin: new Nt(x.clientX, x.clientY),
-          index: K.index,
+          index: X.index,
           active: !1,
           start: ee === L.track ? L.frame : ee.positions.indexOf(ee.at),
-          path: kk(ee, K.piece.index, K.point, D.part, D.camera, U, ne)
+          path: kk(ee, X.piece.index, X.point, D.part, D.camera, U, ne)
         };
       },
       onLostPointerCapture: () => {
@@ -12700,7 +12705,7 @@ function GM(e) {
         C.current = S.current = null;
       },
       onPointerMove: (x) => {
-        const D = T.current, L = C.current, { onPiece: K, onPick: ee, playback: U } = k.current;
+        const D = T.current, L = C.current, { onPiece: X, onPick: ee, playback: U } = k.current;
         if (L && U && L.id === x.pointerId) {
           const fe = new Nt(x.clientX, x.clientY).sub(L.origin);
           if (!L.active) {
@@ -12726,9 +12731,9 @@ function GM(e) {
           const fe = ge(x, D);
           return gn(D, fe && ht(D, fe, !0));
         }
-        if (!D?.part || !D.pieces || !K && !U || ee || x.buttons) return;
+        if (!D?.part || !D.pieces || !X && !U || ee || x.buttons) return;
         const ne = ge(x, D), ae = vl(D, ne);
-        ae ? (Yt(D, ae.piece.part || null, x, " · Drag to move"), x.currentTarget.style.cursor = "grab") : Yt(D, ne && K && xu(D.part, ne, D.plane, D.cut.on)?.part || null, x);
+        ae ? (Yt(D, ae.piece.part || null, x, " · Drag to move"), x.currentTarget.style.cursor = "grab") : Yt(D, ne && X && xu(D.part, ne, D.plane, D.cut.on)?.part || null, x);
       },
       onPointerLeave: () => {
         const x = T.current;
@@ -12738,8 +12743,8 @@ function GM(e) {
         C.current && (x.currentTarget.style.cursor = ""), C.current = null;
         const D = S.current;
         S.current = null;
-        const L = T.current, { onHighlight: K, onPick: ee, onPiece: U, holes: ne, faces: ae, onFeature: fe, measuring: xe, onMeasure: He, onSelect: Qe, onSide: A, onHand: yt } = k.current;
-        if (!D || !L || !K && !ee && !U && !fe && !xe && !Qe && !A || Math.hypot(x.clientX - D[0], x.clientY - D[1]) > 5) return;
+        const L = T.current, { onHighlight: X, onPick: ee, onPiece: U, holes: ne, faces: ae, onFeature: fe, measuring: xe, onMeasure: He, onSelect: Qe, onSide: A, onHand: yt } = k.current;
+        if (!D || !L || !X && !ee && !U && !fe && !xe && !Qe && !A || Math.hypot(x.clientX - D[0], x.clientY - D[1]) > 5) return;
         const Be = ge(x, L);
         if (!Be) return;
         if (A) {
@@ -12765,7 +12770,7 @@ function GM(e) {
         }
         const sn = L.marks.visible ? Be.intersectObjects(L.glows, !1).find((Ce) => !L.cut.on || L.plane.distanceToPoint(Ce.point) >= 0) : void 0, Zt = x.shiftKey;
         if (sn && !Zt) {
-          K?.(sn.object.userData.finding);
+          X?.(sn.object.userData.finding);
           return;
         }
         const ui = U && L.part ? xu(L.part, Be, L.plane, L.cut.on) : null, In = yt && x.button === 0 && L.loaded === L.generation ? cm(L, Be, x.pointerType === "touch") : null;
@@ -12789,7 +12794,7 @@ function GM(e) {
             }
           }
         }
-        fe?.(null), K?.(null);
+        fe?.(null), X?.(null);
       },
       children: [
         ot.map((x, D) => /* @__PURE__ */ u(
@@ -13016,7 +13021,7 @@ function s3({
       icon: /* @__PURE__ */ u(ed, { d: "M6 2.9v3.5", extra: "M6 9.05h.01" })
     }
   ], g = p.find((b) => b.key === d) ?? p[0];
-  return /* @__PURE__ */ y(X, { children: [
+  return /* @__PURE__ */ y(K, { children: [
     /* @__PURE__ */ u(
       he,
       {
@@ -13653,7 +13658,7 @@ function qM({ variants: e, current: t, dirty: n, onPick: i, onDelete: r }) {
     })),
     ...t ? [{ label: `Delete ${t.name}`, tone: "danger", separated: !0, onSelect: () => o(t.name) }] : []
   ];
-  return /* @__PURE__ */ y(X, { children: [
+  return /* @__PURE__ */ y(K, { children: [
     s ? /* @__PURE__ */ u(
       T3,
       {
@@ -13674,7 +13679,7 @@ function qM({ variants: e, current: t, dirty: n, onPick: i, onDelete: r }) {
         className: "-mr-1.5 max-w-[170px]",
         menuClassName: "min-w-[200px]",
         triggerClassName: "flex h-[22px] max-w-full items-center gap-1 rounded-[3px] px-1.5 transition-colors hover:bg-raised focus-visible:outline-2 focus-visible:outline-accent",
-        trigger: (c) => /* @__PURE__ */ y(X, { children: [
+        trigger: (c) => /* @__PURE__ */ y(K, { children: [
           /* @__PURE__ */ u("span", { className: $("min-w-0 truncate font-sans text-[12px] font-medium normal-case tracking-normal", t ? "text-ink" : "text-ink-soft"), children: a }),
           /* @__PURE__ */ u(q, { name: c ? "chevron-up" : "chevron-down", className: "shrink-0 text-muted" })
         ] })
@@ -14669,7 +14674,7 @@ function XM({
           /* @__PURE__ */ y("div", { className: "flex flex-col not-first:border-t not-first:border-line-soft has-[>[data-rest]:empty]:hidden", children: [
             a ? /* @__PURE__ */ u(Y3, { label: E.length > 0 ? I3(E) : "More", open: o, onOpen: a }) : null,
             /* @__PURE__ */ y("div", { "data-rest": !0, hidden: !o, className: o ? "flex flex-col empty:hidden" : void 0, children: [
-              C.length > 0 ? /* @__PURE__ */ y(X, { children: [
+              C.length > 0 ? /* @__PURE__ */ y(K, { children: [
                 /* @__PURE__ */ u(G3, { children: "Set by the plan" }),
                 /* @__PURE__ */ u("dl", { className: "flex flex-col", children: C.map((I) => /* @__PURE__ */ y("div", { className: "flex items-center gap-[9px] px-3.5 py-1.5", title: I.description, children: [
                   /* @__PURE__ */ u("span", { className: "text-muted", children: /* @__PURE__ */ u(q, { name: "lock" }) }),
@@ -15188,7 +15193,7 @@ function JM({
                 )
               ] }) : null
             ] }),
-            a === "catalog" ? /* @__PURE__ */ y(X, { children: [
+            a === "catalog" ? /* @__PURE__ */ y(K, { children: [
               /* @__PURE__ */ u("div", { className: "mt-3 min-h-0 flex-1 overflow-y-auto border-t border-line-soft", children: z.length === 0 ? /* @__PURE__ */ y("div", { className: "flex flex-col gap-2 px-5 py-4", children: [
                 /* @__PURE__ */ u("p", { className: "text-[13px] leading-[18px] text-muted", children: "No printer matches that." }),
                 s ? /* @__PURE__ */ y(
@@ -16010,7 +16015,7 @@ function u4({ start: e, cells: t, end: n, children: i, dragRegion: r }) {
         e,
         t,
         i,
-        n ? /* @__PURE__ */ y(X, { children: [
+        n ? /* @__PURE__ */ y(K, { children: [
           /* @__PURE__ */ u("div", { className: r ? "min-w-12 flex-1" : "flex-1" }),
           n
         ] }) : null
@@ -16060,7 +16065,7 @@ function AN({ children: e }) {
   ] });
 }
 function PN({ rows: e }) {
-  return /* @__PURE__ */ y(X, { children: [
+  return /* @__PURE__ */ y(K, { children: [
     /* @__PURE__ */ u(AN, { children: "Set by the plan" }),
     /* @__PURE__ */ u("ul", { className: "flex flex-col gap-1.5 px-3.5 pb-3", children: e.map((t) => /* @__PURE__ */ y("li", { className: "flex items-center gap-2", children: [
       /* @__PURE__ */ u("span", { className: "shrink-0 text-faint", children: /* @__PURE__ */ u(q, { name: "lock" }) }),
@@ -16095,7 +16100,7 @@ function m4({
   const v = !!a && !l, N = g && !t, w = i ? /* @__PURE__ */ y("div", { className: "flex h-10 items-center gap-2 border-b border-line-soft px-3.5", children: [
     /* @__PURE__ */ u("span", { className: "text-label flex-1 font-normal text-ink-soft", children: "Variant" }),
     i
-  ] }) : null, M = /* @__PURE__ */ y(X, { children: [
+  ] }) : null, M = /* @__PURE__ */ y(K, { children: [
     r?.length ? /* @__PURE__ */ u(PN, { rows: r }) : null,
     s
   ] });
@@ -16448,7 +16453,7 @@ function S4({ who: e, elsewhere: t, doing: n, finished: i = !1, stopping: r = !1
     {
       ...p,
       className: "panel chrome pointer-events-auto flex h-10 max-w-full items-center gap-2.5 rounded-[8px] pr-[5px] pl-3.5 text-[13px] leading-[18px]",
-      children: m === "working" ? /* @__PURE__ */ y(X, { children: [
+      children: m === "working" ? /* @__PURE__ */ y(K, { children: [
         /* @__PURE__ */ u(
           "span",
           {
@@ -16460,7 +16465,7 @@ function S4({ who: e, elsewhere: t, doing: n, finished: i = !1, stopping: r = !1
           e,
           " is working"
         ] }),
-        t ? /* @__PURE__ */ y(X, { children: [
+        t ? /* @__PURE__ */ y(K, { children: [
           /* @__PURE__ */ u("span", { className: "truncate text-muted", children: t.where }),
           /* @__PURE__ */ u(
             "button",
@@ -16487,7 +16492,7 @@ function S4({ who: e, elsewhere: t, doing: n, finished: i = !1, stopping: r = !1
             ]
           }
         ) : /* @__PURE__ */ u("span", { className: "w-1.5" })
-      ] }) : /* @__PURE__ */ y(X, { children: [
+      ] }) : /* @__PURE__ */ y(K, { children: [
         /* @__PURE__ */ u("svg", { "aria-hidden": !0, width: "14", height: "14", viewBox: "0 0 14 14", fill: "none", className: "text-pass", children: /* @__PURE__ */ u("path", { d: "M2 7.5L5.5 11L12 3.5", stroke: "currentColor", strokeWidth: "1.75", strokeLinecap: "round", strokeLinejoin: "round" }) }),
         /* @__PURE__ */ u("span", { className: "pr-2 font-semibold text-ink", children: "Finished" })
       ] })
@@ -16818,7 +16823,7 @@ function E4({
     onStateChange: l,
     onDismiss: c
   }), P = !!(t || n || i), C = { duration: h ? 0 : te.settle, ease: is };
-  return /* @__PURE__ */ y(X, { children: [
+  return /* @__PURE__ */ y(K, { children: [
     /* @__PURE__ */ u(
       J.div,
       {

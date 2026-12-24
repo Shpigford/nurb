@@ -393,6 +393,26 @@ Paper, the nurb product design file, page 89: "Phase 6 · Make, the CNC router".
 - **A model picked by mistake is changed in Settings**, Tools and materials. Make asks only while it doesn't know.
 - **Warnings stay in the list and fade at the edge** when there is more below, so a small window doesn't hide one without a sign.
 
+### The saw and ordered parts, in the same design
+**Status:** Waiting for the maintainer's yes on the design
+
+#### What changed
+- [x] The saw's panel starts with the saw, then the pieces, the sheet, what to do at the saw, what to buy and the cut list. It asks which saw it is, the real thickness and the blade, one at a time, and never keeps the page back.
+- [x] The cuts across say how far they are in the words of the printed page (`cutlist._at_the_saw`), so the two can't differ.
+- [x] The sheet's warnings are under the pieces, where they show without scrolling. A piece too small for its name shows it when somebody points at it or goes to its row with the keyboard.
+- [x] What is ordered has a tab of its own, with the pieces lying flat (`ordered.laid`), and no longer sits in the panels of the sheet and the plates. One click saves every DXF, and one PDF has every piece at true size.
+- [x] The checks come from the engine in parts (`answers` in `services.judge`), so the page never cuts a sentence up.
+- [x] The STEP file is in the Share menu for every design with nothing to print that is cut or ordered.
+- [x] On the printed cut list the line of a wide hole no longer runs through its number.
+
+#### Decisions Made
+- **"Not on OSH Cut's list", never "won't cut it".** nurb knows what a page listed on one day, and nothing more.
+- **A line that isn't true for every ordered piece names the ones it is about.**
+- **The hole-to-hole distance is not checked either** where a service has no hole-to-edge limit, so the page says both.
+- **A cut list that is refused keeps the sheet's sizes to change**, because another sheet size can be what brings it back.
+- **A blade width typed before anybody said which saw it is** is kept as "Saw", and goes to the saw they pick.
+- **Sets on the plates don't multiply the order**, the same as they never multiplied the cut list.
+
 ---
 
 ## Before makers can be announced

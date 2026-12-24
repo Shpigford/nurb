@@ -7,7 +7,6 @@ import { printTime, spokenName } from "./cards"
 import { CopiesOptions, CopiesStepper, FillingBar, useCopies, type CopiesPrinter } from "./Copies"
 import MakeTabs from "./MakeTabs"
 import { MadeSections } from "./Making"
-import { OrderSections, type OrderActions } from "./Order"
 import { progressLine, progressWords, type Progress } from "./progress"
 
 const message = (failure: unknown, fallback: string) => (failure instanceof Error ? failure.message : fallback)
@@ -106,9 +105,10 @@ const section = "flex flex-col gap-2.5 border-b border-line-soft px-4 py-3.5"
  */
 export default function PrintView({
   ref, part, named, values, building, progress = null, expected = [], printer, slice, sliceStatus, hardware, savedHardware, onManageHardware,
-  floorGrid, fill, beforePlates, notices, save, onAsk, onOpenLink, slicer, onOpenInSlicer, onExport, onDesign,
-}: OrderActions & {
+  floorGrid, fill, beforePlates, notices, save, slicer, onOpenInSlicer, onExport, onDesign,
+}: {
   ref?: Ref<HTMLDivElement>
+  save: (filename: string, blob: Blob) => Promise<string | void>
   part: Part
   /** What the page calls a part, from its name. */
   named: (name: string) => string
@@ -131,8 +131,8 @@ export default function PrintView({
   floorGrid?: boolean
   /** Open with as many copies as the plate holds. */
   fill?: boolean
-  /** The sheets that pieces are cut from, by saw, by router, by laser and on a mat, as tabs in front of the plates. */
-  beforePlates?: { sheets: { label: string; tool: string }[]; /** Some are cut from a file, so each tab has its tool's drawing. */ drawn: boolean; onShow: (sheet: number) => void }
+  /** The sheets that pieces are cut from and what is ordered, as tabs in front of the plates. */
+  beforePlates?: { sheets: { label: string; tool: string }[]; onShow: (sheet: number) => void }
   /** What the page says at the top of the stage: the assembly's strip, an agent at work. */
   notices?: ReactNode
   slicer: Slicer | null
@@ -343,7 +343,7 @@ export default function PrintView({
   useEffect(() => {
     if (sent) guideRef.current?.scrollIntoView?.({ block: "nearest" })
   }, [sent])
-  // The sheet's own tab has the list of what to buy.
+  // The first tab has the list of what to buy.
   const beside = beforePlates ? [] : bed?.beside ?? []
   const beforeTabs = beforePlates ? [...beforePlates.sheets, ...(plates.length ? plates : [{ label: "Plate 1" }])] : []
   const beforeShown = (beforePlates?.sheets.length ?? 0) + Math.max(0, at)
@@ -394,10 +394,8 @@ export default function PrintView({
           <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-col items-center gap-2 *:pointer-events-auto">
             {notices}
             <StageBuilding open={!!glbUrl && (building || (busy && !several))} label={(progress && progressLine(progress, named)) ?? (building ? undefined : "Laying it on the bed")} />
-            {beforePlates?.drawn ? (
+            {beforePlates ? (
               <MakeTabs tabs={beforeTabs.map(({ label }, i) => ({ label, tool: beforePlates.sheets[i]?.tool ?? "3d-printer" }))} shown={beforeShown} onShow={showBefore} />
-            ) : beforePlates ? (
-              <PlateTabs plates={beforeTabs} shown={beforeShown} onShow={showBefore} />
             ) : (
               <PlateTabs plates={plates} shown={at} onShow={several ? copies.show : show} />
             )}
@@ -432,12 +430,7 @@ export default function PrintView({
               The last change did not build, so there is no file for it yet.
             </p>
           ) : null}
-          {making ? (
-            <>
-              {beforePlates ? null : <MadeSections making={making} count={count} ways={["sheet", "cnc", "laser", "cutter"]} />}
-              <MadeSections making={making} count={count} ways={["loose"]} />
-            </>
-          ) : null}
+          {making ? <MadeSections making={making} count={count} ways={["loose"]} /> : null}
           <div className={section}>
             <h2 className={heading}>{one || !listed.length || (making && pieces.length === 1) ? "Print this" : "Print these"}</h2>
             {one ? null : (
@@ -506,7 +499,6 @@ export default function PrintView({
           </div>
           <div className="border-b border-line-soft">{slice}</div>
 
-          {making ? <OrderSections part={part} making={making} values={values} building={building} count={count} save={save} onAsk={onAsk} onOpenLink={onOpenLink} /> : null}
           {hardware.length || beside.length ? (
             <div className="border-b border-line-soft pt-3.5 pb-2.5">
               <h2 className={`${heading} px-4 pb-1.5`}>You’ll also need</h2>

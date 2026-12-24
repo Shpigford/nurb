@@ -1,219 +1,267 @@
 import clsx from "clsx"
-import { Fragment, useEffect, useState, type ReactNode } from "react"
-import { Button, Icon, type Params } from "@nurb/ui"
+import { useRef, useState, type ReactNode } from "react"
+import { Button, Icon, StageBuilding, StageColumn, StageWaiting, ViewerIsland, type Params } from "@nurb/ui"
 import { activity } from "./activity"
-import { exportOrder, fetchOrder, type Making, type OrderPiece, type Part } from "./api"
-import { useLive } from "./live"
+import { absolute, exportOrder, fetchOrder, type Making, type OrderPiece, type Part } from "./api"
+import { AlsoNeeded, MakeAside, Named, PaperPick, PieceList, StageSays, Steps, Warning, focus, heading, many, section, soft, usePaper, type MakeProps } from "./MakeParts"
+import { useChecked } from "./sizes"
 
 const message = (failure: unknown, fallback: string) => (failure instanceof Error ? failure.message : fallback)
-const heading = "text-label font-semibold text-ink"
-const line = "text-[13px] leading-[18px]"
-const link = "rounded-[3px] text-accent-ink hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
 const SERVICES = [{ name: "SendCutSend", url: "https://sendcutsend.com" }, { name: "OSH Cut", url: "https://www.oshcut.com" }]
+type Answer = NonNullable<OrderPiece["answers"]>[number]
 
 export const orderRows = (making: Making | null) => making?.rows.filter((one) => one.how === "ordered") ?? []
 
-/** What the panels of Make need to hand over an ordered piece. */
-export interface OrderActions {
-  save: (filename: string, blob: Blob) => Promise<string | void>
-  /** Starts a message in the chat. */
-  onAsk?: (text: string) => void
-  onOpenLink?: (url: string) => void
-}
+/** The checks on each ordered piece. */
+export const useOrder = (part: Part, values: Params, on: boolean) => useChecked(part, values, on, fetchOrder, "The checks did not load.")
 
-/** The checks on each ordered piece, asked for again whenever the build or the person's units change. */
-function useOrder(part: Part, values: Params, on: boolean) {
-  const [found, setFound] = useState<{ unit: "in" | "mm"; pieces: OrderPiece[] } | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(true)
-  const [again, setAgain] = useState(0)
-  const refresh = () => setAgain((n) => n + 1)
-  useLive((event) => {
-    if (event.kind === "tools") refresh()
-  })
-  useEffect(() => {
-    if (!on) return
-    const controller = new AbortController()
-    setBusy(true)
-    fetchOrder(part.id, values, controller.signal)
-      .then(
-        (now) => {
-          if (controller.signal.aborted) return
-          setFound(now)
-          setError(null)
-        },
-        (failure) => {
-          if (controller.signal.aborted) return
-          setFound(null)
-          setError(message(failure, "The checks did not load."))
-        }
-      )
-      .finally(() => {
-        if (!controller.signal.aborted) setBusy(false)
-      })
-    return () => controller.abort()
-  }, [part.id, part.build?.id, part.build?.checking, JSON.stringify(values), on, again])
-  return { found, error, busy, refresh }
-}
-
-function Said({ icon, children }: { icon?: "check" | "warning"; children: ReactNode }) {
+/** One answer: what is so in a few words, and what goes with it. What nobody checked is said as loudly as a check. */
+function Told({ icon, title, children }: { icon: "check" | "warning" | "not-checked"; title: string; children?: ReactNode }) {
   return (
-    <li className={clsx("flex items-start gap-2", line, icon === "warning" ? "text-ink" : icon ? "text-ink-soft" : "text-muted")}>
-      {icon ? <Icon name={icon} className={clsx("mt-[3px] shrink-0", icon === "check" ? "text-pass" : "text-warn")} /> : null}
-      <span className="min-w-0 flex-1 text-pretty">{children}</span>
+    <li className="flex items-start gap-2 text-[13px] leading-[18px]">
+      <Icon name={icon} className={clsx("mt-[3px] shrink-0", { check: "text-pass", warning: "text-warn", "not-checked": "text-muted" }[icon])} />
+      <div className="min-w-0 flex-1">
+        <h3 className="font-medium text-ink">{title}</h3>
+        {children ? <p className="text-ink-soft">{children}</p> : null}
+      </div>
     </li>
   )
 }
 
-const and = (names: string[]) => names.join(" and ")
+const list = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0])
+/** "2026-12-23" the way the person writes a day. */
+const day = (read: string) => {
+  const [year, month, on] = read.split("-").map(Number)
+  return new Date(year, month - 1, on).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })
+}
+/** The engine writes for an agent too, with plain apostrophes. "56 × 44 in" stays on one line. */
+const curly = (text: string) => text.replace(/'/g, "’").replace(/(\d) × (\S+) (in|mm)\b/g, "$1\u00a0×\u00a0$2\u00a0$3")
+const small = (text: string) => text.replace(/^[A-Z](?![A-Z\d])/, (c) => c.toLowerCase())
 
-/**
- * What a cutting service makes: each piece with its checks, a page to try it on paper, and the file to
- * upload. `alone` is a design with nothing to cut or print, where the file is the one thing to take away.
- */
-export function OrderSections({ part, making, values, building, count = 1, alone, save, onAsk, onOpenLink }: OrderActions & { part: Part; making: Making; values: Params; building: boolean; count?: number; alone?: boolean }) {
-  const rows = orderRows(making)
-  const { found, error, busy, refresh } = useOrder(part, values, rows.length > 0)
-  const [paper, setPaper] = useState<"letter" | "a4" | null>(null)
-  const [saving, setSaving] = useState<string | null>(null)
-  if (!rows.length) return null
+/** What the checks came to for every piece together. A line that isn't about all of them names the ones it is about. */
+function answers(pieces: OrderPiece[], one: boolean) {
+  const all = pieces.flatMap((piece) => (piece.answers ?? []).map((answer) => ({ ...answer, text: curly(answer.text), piece: piece.name })))
+  const groups = new Map<string, Answer & { pieces: string[] }>()
+  for (const { piece, ...answer } of all) {
+    const key = `${answer.is} ${answer.service} ${answer.text}`
+    const group = groups.get(key)
+    if (group) group.pieces.push(piece)
+    else groups.set(key, { ...answer, pieces: [piece] })
+  }
+  const of = (kind: Answer["is"]) => [...groups.values()].filter((group) => group.is === kind)
+  const named = (title: string, { pieces: about }: { pieces: string[] }, joint = ": ") => (one || about.length === pieces.length ? title : `${title}${joint}${list(about)}`)
+  // Nobody else has it either, so this is something to put right and not a matter of picking a service.
+  const nowhere = (group: { pieces: string[] }) => group.pieces.some((name) => !all.some((answer) => answer.piece === name && answer.is === "fits"))
+  return {
+    fix: [
+      ...of("thickness").map((group) => ({ title: named("Check the thickness", group), text: group.text })),
+      ...of("wrong").map((group) => ({ title: named(`Outside ${group.service}’s limits`, group), text: group.text })),
+      ...of("unlisted").filter(nowhere).map((group) => ({ title: named(`Not on ${group.service}’s list`, group), text: group.text })),
+    ],
+    fits: of("fits").map((group) => named(`Inside ${group.service}’s limits`, group)),
+    unlisted: of("unlisted").filter((group) => !nowhere(group)).map((group) => ({ title: named(`Not on ${group.service}’s list`, group), text: group.text })),
+    unknown: of("unknown").map((group) => ({ title: named("Not checked", group, ", on "), text: `${group.text} ${group.service} doesn’t publish a limit.` })),
+    noLimits: of("no_limits").map((group) => ({ title: `nurb has no limits for ${group.text}` })),
+    /** Is there any service with limits for any of it? */
+    some: all.some((answer) => answer.is !== "no_limits" && answer.is !== "thickness"),
+    /** The services that at least one piece is inside the limits of. */
+    services: SERVICES.filter(({ name }) => all.some((answer) => answer.is === "fits" && answer.service === name)),
+  }
+}
+
+/** Make, for what a cutting service makes: the pieces lying flat, beside what was checked, a page to try them on
+ *  paper, what to do on the service's site, and the files. nurb places no order and says no price. */
+export default function OrderView({ ref, part, making, values, building, order, alone, tabs, floorGrid, hardware, savedHardware, onManageHardware, notices, save, onAsk, onOpenLink, onCopy, onDesign }: Omit<MakeProps, "shown" | "onApply"> & {
+  order: ReturnType<typeof useOrder>
+  /** No sheet has the list of what else the job takes, so it is here. */
+  alone: boolean
+  floorGrid?: boolean
+}) {
+  const { found, error, busy, refresh } = order
+  const free = useRef<HTMLDivElement>(null)
+  const covers = useRef([])
+  const [picked, pick] = useState<string | null>(null)
+  const [writing, setWriting] = useState(false)
+  const [drawing, setDrawing] = useState(false)
+  const [paper, setPaper] = usePaper(found?.unit)
+  const failed = part.build?.status === "error"
   // Checks for the shape before this one are not checks of this one.
   const waiting = busy || building || !!part.build?.checking
-  const pieces: OrderPiece[] = !waiting && found ? found.pieces : rows.map((row) => ({ name: row.name, count: row.count, material: row.material ?? "" }))
-  const page = paper ?? (found?.unit === "mm" ? "a4" : "letter")
+  const now = !waiting && found ? found : null
+  const pieces: OrderPiece[] = now?.pieces ?? orderRows(making).map((row) => ({ name: row.name, count: row.count, material: row.material ?? "" }))
+  const ready = now?.pieces.filter((piece) => piece.size) ?? []
+  const refused = now?.pieces.filter((piece) => piece.refused) ?? []
   const one = pieces.length === 1
+  const told = answers(ready, one)
+  const unit = now?.unit === "in" ? "inches" : "mm"
+  const from = (piece: OrderPiece) => (piece.thick ? `${piece.material}, ${piece.thick}` : piece.material)
+  const materials = new Set(ready.map(from)).size
+  const glb = found?.glb_url ?? null
+  const read = ready[0]?.read_on
 
-  const download = async (piece: OrderPiece, on?: "letter" | "a4") => {
+  const run = async (setBusy: (busy: boolean) => void, title: string, work: () => Promise<string>) => {
     const id = `order-${part.id}-${Date.now()}`
-    const title = on ? `Drawing ${piece.name} at true size` : `Writing the file for ${piece.name}`
-    setSaving(piece.name)
+    setBusy(true)
     activity({ id, title, tone: "working" })
     try {
-      const { blob, filename } = await exportOrder(part.id, values, piece.name, on)
-      const where = await save(filename, blob)
-      activity({ id, title, detail: where ? `Saved to ${where}` : `Saved ${filename}`, tone: "done" })
+      activity({ id, title, detail: await work(), tone: "done" })
     } catch (failure) {
       activity({ id, title, detail: message(failure, "The file did not finish."), tone: "fail" })
       refresh()
     } finally {
-      setSaving(null)
+      setBusy(false)
     }
   }
+  const files = ready.length > 1 ? `${ready.length} DXF files` : "DXF"
+  const download = () => run(setWriting, ready.length > 1 ? `Writing ${files}` : `Writing the file for ${ready[0].name}`, async () => {
+    // All of them first, so nobody is left with some of a design that changed meanwhile.
+    const written = await Promise.all(ready.map((piece) => exportOrder(part.id, values, { name: piece.name })))
+    const where: string[] = []
+    for (const { blob, filename } of written) where.push(((await save(filename, blob)) as string | undefined) ?? "")
+    if (written.length === 1) return where[0] ? `Saved to ${where[0]}` : `Saved ${written[0].filename}`
+    return `Saved ${written.map(({ filename }) => filename).join(", ")}`
+  })
+  const onPaper = () => run(setDrawing, ready.length > 1 ? "Drawing the pieces at true size" : `Drawing ${ready[0].name} at true size`, async () => {
+    const { blob, filename, left } = await exportOrder(part.id, values, { name: ready.length > 1 ? undefined : ready[0].name, paper })
+    const where = await save(filename, blob)
+    return `${where ? `Saved to ${where}` : `Saved ${filename}`}${left ? `. ${left}` : ""}`
+  })
 
-  const checked = waiting ? [] : (found?.pieces ?? []).filter((piece) => piece.size)
-  const paperSizes = (
+  const goTo = (
     <>
-      {(["letter", "a4"] as const).map((size) => (
-        <button key={size} type="button" aria-pressed={page === size} onClick={() => setPaper(size)}
-          className={clsx("rounded-[3px] px-1.5 py-0.5 text-xs leading-4 focus-visible:outline-2 focus-visible:outline-accent", page === size ? "font-semibold text-ink" : "text-muted hover:text-ink")}>
-          {size === "letter" ? "US Letter" : "A4"}
-        </button>
+      {told.services.map(({ name, url }, i) => (
+        <span key={name}>
+          {i ? ", " : ""}
+          <a href={url} target="_blank" rel="noreferrer" className={clsx("rounded-[2px] whitespace-nowrap font-medium text-ink underline decoration-1 underline-offset-4 hover:decoration-2", focus)}
+            onClick={(e) => {
+              if (!onOpenLink) return
+              e.preventDefault()
+              onOpenLink(url)
+            }}>{name}</a>
+        </span>
       ))}
+      {told.services.length ? " or another service" : "a service that can cut it"}
     </>
   )
-  const onPaper = (piece: OrderPiece) => <Button size="md" disabled={saving !== null} onClick={() => void download(piece, page)}>Print on paper</Button>
-  // Several pieces inside the same limits say so once, under all of them.
-  const same = checked.length > 1 && checked.length === pieces.length && !!checked[0].fits?.length && checked.every((piece) => and(piece.fits ?? []) === and(checked[0].fits!))
-  const inside = ({ fits = [], read }: OrderPiece, whose: string) => (
-    <Said icon="check">
-      {whose} within what {and(fits)} publish{fits.length === 1 ? "es" : ""}, read {read}. {fits.length === 1 ? "Their site checks" : "Their sites check"} again when you upload.
-    </Said>
-  )
-  const quiet = (piece: OrderPiece) => [...(piece.notes ?? []), ...(piece.other ?? []), ...(one ? piece.unknown ?? [] : [])]
-  const unknown = one ? [] : [...new Set(checked.flatMap((piece) => piece.unknown ?? []))]
+  const all = ready.length === 2 ? "both DXF files" : `all ${ready.length} DXF files`
+  const steps: [string, ReactNode][] = ready.length ? [
+    ...(told.some ? [["Go to", goTo] as [string, ReactNode]] : []),
+    ["Upload", `${ready.length > 1 ? all : "the DXF"}, in ${unit}`],
+    ...(materials > 1 ? ready.map((piece): [string, ReactNode] => [piece.name, `${from(piece)}, ×${piece.count}`]) : [["Pick", from(ready[0])] as [string, ReactNode]]),
+    ...(ready.length === 1 ? [["Check the size", ready[0].size] as [string, ReactNode]] : []),
+    ...(materials < 2 && (ready.length > 1 || ready[0].count > 1) ? [["How many", ready.length > 1 ? ready.map((piece) => `${piece.name} ×${piece.count}`).join(", ") : ready[0].count] as [string, ReactNode]] : []),
+  ] : []
+  const fix = (about: OrderPiece[]) => onAsk?.(about.map((piece) => `Fix ${piece.name} so I can order it. ${piece.refused}`).join(" "))
 
   return (
-    <section aria-label="Order" className="border-b border-line-soft last:border-b-0">
-      <h2 className={`${heading} px-4 pt-3 pb-1`}>{one && pieces[0].count * count === 1 ? "Order this" : "Order these"}</h2>
-      {pieces.map((piece) => {
-        const fix = [piece.refused, ...(piece.wrong ?? [])].filter(Boolean).join(" ")
-        const ready = !waiting && !!piece.size
-        const accent = alone && one ? "accent" : undefined
-        const checks = ready ? [
-          ...(piece.wrong ?? []).map((why) => <Said key={why} icon="warning">{why}</Said>),
-          piece.wrong?.length && onAsk ? <li key="fix" className="pl-5"><button type="button" className={clsx(line, link)} onClick={() => onAsk(`Change ${piece.name} so a cutting service can make it. ${fix}`)}>Fix this in the chat</button></li> : null,
-          piece.fits?.length ? (same ? null : <Fragment key="fits">{inside(piece, "Its shape, size and thickness are")}</Fragment>) : piece.wrong?.length ? <Said key="read">Limits read {piece.read}. They may have changed.</Said> : null,
-          ...quiet(piece).map((why) => <Said key={why}>{why}</Said>),
-        ].filter(Boolean) : []
-        return (
-          <div key={piece.name} role="group" aria-label={piece.name} className="not-first-of-type:border-t border-line-soft">
-            <dl className={clsx("px-4", one ? "pb-3" : "pt-2 pb-2")}>
-              {[
-                [piece.name, `×${piece.count * count}`, true],
-                [piece.material, piece.thick && `${piece.thick} thick`],
-                ...(piece.size ? [["Size", piece.size]] : []),
-              ].map(([what, value, strong]) => (
-                <div key={String(what)} className="flex min-h-6 items-center gap-3">
-                  <dt className="text-label min-w-0 flex-1 truncate font-normal text-ink-soft first-letter:uppercase" title={String(what)}>{what}</dt>
-                  <dd className={clsx("text-label shrink-0 font-medium", strong ? "text-ink" : "text-muted")}>{value}</dd>
-                </div>
-              ))}
-            </dl>
-            {piece.refused ? (
-              <div role="alert" className="flex flex-col gap-3 border-t border-line-soft px-4 py-3">
-                <ul><Said icon="warning">No file yet: {piece.refused}</Said></ul>
-                {onAsk ? <Button variant={accent} size="md" onClick={() => onAsk(`Fix ${piece.name} so I can order it. ${fix}`)}>Fix this in the chat</Button> : null}
-              </div>
-            ) : ready ? (
-              <>
-                {checks.length ? <ul aria-label="Checks" className={clsx("flex flex-col gap-2 px-4", one ? "border-t border-line-soft py-3" : "pb-2.5")}>{checks}</ul> : null}
-                {one ? (
+    <>
+      <StageColumn className="max-md:min-w-64">
+        <div ref={(el) => {
+          free.current = el
+          if (typeof ref === "function") ref(el)
+          else if (ref) ref.current = el
+        }} data-testid="order-stage" className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+          {glb ? (
+            <div className="fixed inset-0 z-0">
+              <ViewerIsland key={part.id} free={free} covers={covers.current} glbUrl={absolute(glb)} floorGrid={floorGrid} viewCube onPiece={(piece) => pick(piece?.part ?? null)}
+                className={clsx("transition-opacity duration-300", waiting && "opacity-45")} />
+            </div>
+          ) : error ? (
+            <StageSays title="The checks did not load"><p className="text-[14px] leading-5 text-ink-soft">{error}</p></StageSays>
+          ) : (
+            <StageWaiting title="Getting the pieces ready" doing="Checking them" />
+          )}
+          <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-col items-center gap-2 *:pointer-events-auto">
+            {notices}
+            {tabs}
+          </div>
+          <div className="pointer-events-none absolute inset-x-0 top-1/2 z-20 flex justify-center"><StageBuilding open={!!glb && waiting} label={building ? undefined : "Checking the pieces"} /></div>
+        </div>
+      </StageColumn>
+
+      <MakeAside failed={failed} picture="cutting-service"
+        header={<Named name="A cutting service">You order and pay on their site</Named>}
+        footer={failed ? (
+          <Button variant="accent" size="md" onClick={onDesign}>Fix it in Design</Button>
+        ) : refused.length && !ready.length ? (
+          onAsk ? <Button variant="accent" size="md" onClick={() => fix(refused)}>Fix this in the chat</Button> : null
+        ) : (
+          <Button variant="accent" size="md" disabled={!ready.length || writing} onClick={() => void download()}>{writing ? (ready.length > 1 ? "Writing the files…" : "Writing the file…") : `Download ${ready.length ? files : one ? "DXF" : "DXF files"}`}</Button>
+        )}>
+        <PieceList title={`Order ${many(pieces.reduce((sum, piece) => sum + piece.count, 0))}`} unit={ready.length ? now!.unit : null} picked={picked} onPick={pick}
+          rows={pieces.map((piece) => ({ key: piece.name, name: piece.name, count: piece.count, about: piece.about ?? "", exact: piece.size, from: from(piece) }))}>
+          {ready.flatMap((piece) => (piece.notes ?? []).map((note) => <Warning key={piece.name + note} className="pt-[9px]">{one ? curly(note) : `${piece.name}: ${curly(note)}`}</Warning>))}
+        </PieceList>
+        {failed ? null : (
+          <>
+            {refused.length ? (
+              <section aria-label="No file yet" className={section}>
+                <h2 className={clsx(heading, "pb-[5px]")}>No file yet</h2>
+                <ul className="flex flex-col gap-2 pt-1">
+                  {refused.map((piece) => {
+                    const why = piece.short ? (one ? piece.short : `${piece.name}: ${small(piece.short)}`) : one ? "nurb can’t make one" : piece.name
+                    return <Told key={piece.name} icon="warning" title={why}>{curly(piece.refused!)}</Told>
+                  })}
+                </ul>
+                {ready.length && onAsk ? <Button className="mt-[9px] h-8 px-[13px]" onClick={() => fix(refused)}>Fix this in the chat</Button> : null}
+              </section>
+            ) : null}
+            {ready.length || !refused.length ? (
+              <section aria-label="Checks" className={section}>
+                <h2 className={clsx(heading, "pb-[5px]")}>{ready.length ? (told.some ? "Checked for you" : "Nothing is checked") : error && !waiting ? "Not checked" : "Checked for you"}</h2>
+                {ready.length ? (
                   <>
-                    <div className="flex flex-col gap-2 border-t border-line-soft px-4 py-3">
-                      <p className={clsx(line, "text-pretty text-ink-soft")}>Print it on paper first and lay it on the real thing.</p>
-                      <div className="flex items-center gap-1"><span className="mr-2">{onPaper(piece)}</span>{paperSizes}</div>
-                    </div>
-                    <div className="flex flex-col border-t border-line-soft px-3 pt-3 pb-2">
-                      <Button variant={accent} size="md" disabled={saving !== null} onClick={() => void download(piece)}>Download DXF</Button>
-                    </div>
+                    {told.some && read ? <p className={soft}>Shape, size and thickness, against the limits nurb read on {day(read)}. Their sites check again.</p> : null}
+                    {told.fix.length ? (
+                      <div className="pt-[9px] pb-1">
+                        <div className="-mx-2 flex flex-col gap-2.5 rounded-[6px] bg-raised p-3">
+                          {told.fix.map(({ title, text }) => (
+                            <div key={title + text} className="flex flex-col gap-0.5">
+                              <h3 className={heading}>{title}</h3>
+                              <p className={soft}>{text}</p>
+                            </div>
+                          ))}
+                          {onAsk ? <Button className="h-8 self-start px-[13px]" onClick={() => onAsk(`Change ${list([...new Set(ready.filter((piece) => piece.wrong?.length).map((piece) => piece.name))])} so a cutting service can make it. ${told.fix.map(({ text }) => text).join(" ")}`)}>Fix this in the chat</Button> : null}
+                        </div>
+                      </div>
+                    ) : null}
+                    <ul className={clsx("flex flex-col gap-2 empty:hidden", told.some ? "pt-2" : "pt-1")}>
+                      {told.fits.map((title) => <Told key={title} icon="check" title={title} />)}
+                      {told.unlisted.map(({ title, text }) => <Told key={title + text} icon="warning" title={title}>{text}</Told>)}
+                      {told.noLimits.map(({ title }) => <Told key={title} icon="warning" title={title}>Ask the service you choose if it can cut this before you order.</Told>)}
+                      {told.unknown.map(({ title, text }) => <Told key={title} icon="not-checked" title={title}>{text}</Told>)}
+                    </ul>
+                  </>
+                ) : error && !waiting ? (
+                  <>
+                    <ul className="pt-1"><Told icon="warning" title="The checks did not load">Load them before you order.</Told></ul>
+                    <Button className="mt-3 h-8 px-[13px]" onClick={refresh}>Try again</Button>
                   </>
                 ) : (
-                  <div className="flex gap-2 px-4 pt-0.5 pb-3">
-                    <Button size="md" disabled={saving !== null} onClick={() => void download(piece)}>Download DXF</Button>
-                    {onPaper(piece)}
-                  </div>
+                  <p role="status" className="pt-1 text-[13px] leading-[18px] text-muted">Checking {one ? "it" : "them"}…</p>
                 )}
+              </section>
+            ) : null}
+            {ready.length ? (
+              <>
+                <section aria-label="Try on paper" className={section}>
+                  <h2 className={clsx(heading, "pb-[5px]")}>Try {ready.length > 1 ? "them" : "it"} on paper first</h2>
+                  <p className={soft}>Lay {ready.length > 1 ? "true-size prints" : "a true-size print"} on the real thing.</p>
+                  <div className="flex items-center gap-3 pt-[9px]">
+                    <Button className="h-8 px-[11px]" disabled={drawing} onClick={() => void onPaper()}>{drawing ? "Drawing…" : "Print on paper"}</Button>
+                    <PaperPick paper={paper} onPaper={setPaper} />
+                  </div>
+                </section>
+                <section aria-label="On their site" className={section}>
+                  <h2 className={clsx(heading, "pb-[5px]")}>On their site</h2>
+                  <Steps rows={steps} />
+                </section>
               </>
-            ) : error ? (
-              <div role="alert" className="flex flex-col gap-2 border-t border-line-soft px-4 py-3">
-                <p className={clsx(line, "text-ink")}>{error}</p>
-                <Button size="md" onClick={refresh}>Try again</Button>
-              </div>
-            ) : (
-              <p role="status" className={clsx(line, "border-t border-line-soft px-4 py-3 text-muted")}>Checking it…</p>
-            )}
-          </div>
-        )
-      })}
-      {!one && checked.length ? (
-        <div className="flex flex-col gap-2 border-t border-line-soft px-4 py-3">
-          {same || unknown.length ? (
-            <ul aria-label="Checks" className="flex flex-col gap-2">
-              {same ? inside(checked[0], "They are all") : null}
-              {unknown.map((why) => <Said key={why}>{why}</Said>)}
-            </ul>
-          ) : null}
-          <p className={clsx(line, "text-pretty text-ink-soft")}>Print them on paper first and lay them on the real thing.</p>
-          <div className="-ml-1.5 flex items-center gap-1">{paperSizes}</div>
-        </div>
-      ) : null}
-      {checked.length ? (
-        <p className={clsx("pt-0.5 pb-3 text-xs leading-[17px] text-pretty text-muted", one ? "px-3" : "px-4")}>
-          {one ? "The file is" : "The files are"} in {found?.unit === "in" ? "inches" : "millimeters"}. Upload {one ? "it" : "them"} at{" "}
-          {SERVICES.map(({ name, url }, i) => (
-            <span key={name}>
-              {i ? ", " : ""}
-              <a href={url} target="_blank" rel="noreferrer" className="underline decoration-1 underline-offset-2 hover:text-ink"
-                onClick={(e) => {
-                  if (!onOpenLink) return
-                  e.preventDefault()
-                  onOpenLink(url)
-                }}>{name}</a>
-            </span>
-          ))}{" "}
-          or another cutting service. You order and pay there.
-        </p>
-      ) : null}
-    </section>
+            ) : null}
+          </>
+        )}
+        {alone ? <AlsoNeeded making={making} onCopy={onCopy} hardware={hardware} savedHardware={savedHardware} onManageHardware={onManageHardware} /> : null}
+      </MakeAside>
+    </>
   )
 }

@@ -1,9 +1,10 @@
-import { useLayoutEffect, useRef, useState, type ComponentProps } from "react"
+import { useLayoutEffect, useRef, useState } from "react"
 import { useIsDark, type Params } from "@nurb/ui"
 import { exportCutter, fetchCutter, type CutterPlan, type CutterSizes, type Making, type Part } from "./api"
 import { lowered } from "./LaserView"
 import MachineMake, { type Known, type Step, type Tool } from "./MakePanel"
-import SheetView, { useChecked } from "./SheetView"
+import type { MakeProps } from "./MakeParts"
+import { useChecked } from "./sizes"
 
 type Cutter = { plan: CutterPlan } | ({ refused: string[] } & CutterSizes)
 const INCH = 25.4
@@ -126,7 +127,7 @@ const knownOf = (found: Cutter | null): Known<Sheet> | null => {
 }
 
 /** Make, at the cutting machine. */
-export default function CutterView({ cutter, ...rest }: Omit<ComponentProps<typeof SheetView>, "sheets"> & { cutter: ReturnType<typeof useCutter> }) {
+export default function CutterView({ cutter, ...rest }: MakeProps & { cutter: ReturnType<typeof useCutter> }) {
   const plan = cutter.found && "plan" in cutter.found ? cutter.found.plan : null
   return (
     <MachineMake {...rest} {...cutter} tool={TOOL} known={knownOf(cutter.found)} listed={cutterRows(rest.making)}

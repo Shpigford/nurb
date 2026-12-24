@@ -789,10 +789,10 @@ def shown(plan):
         ],
         "sheets": [
             {
-                "number": sheet["number"], "material": sheet["material"], "size": sheet["size"],
+                "number": sheet["number"], "material": sheet["material"], "thick": sheet["thick"], "size": sheet["size"],
                 "pieces": [{**{k: round(piece[k], 2) for k in ("u", "v", "along", "across")}, "letter": piece["letter"], "size": _both(plan, piece["along"], piece["across"])} for piece in sheet["pieces"]],
                 "cuts": [round(c["line"][0] + sheet["blade"] / 2, 2) for c in sheet["cuts"] if c["kind"] == "across"],
-                "caption": caption(plan, sheet), "notes": [n["text"] for n in sheet["notes"]], **_at_the_saw(plan, sheet),
+                "notes": [n["text"] for n in sheet["notes"]], **_at_the_saw(plan, sheet),
             }
             for sheet in plan["sheets"]
         ],
@@ -831,9 +831,3 @@ def sizes_shown(unit, blade, blade_said, saw, stocks, mine=None):
             for s in stocks
         ],
     }
-
-
-def caption(plan, sheet):
-    n = sum(c["kind"] == "across" for c in sheet["cuts"])
-    first_ = f"Make {'cut 1' if n == 1 else f'cuts 1 to {n}' if n > 2 else 'cuts 1 and 2'} first, then the long cuts." if n else "Make the long cuts first."
-    return f"{stock_words(plan, sheet)['sheet_said']} sheet. The grain runs left to right. {first_}"

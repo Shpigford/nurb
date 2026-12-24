@@ -1,8 +1,9 @@
-import { useLayoutEffect, useRef, useState, type ComponentProps } from "react"
+import { useLayoutEffect, useRef, useState } from "react"
 import type { Params } from "@nurb/ui"
 import { exportLaser, fetchLaser, type LaserPlan, type LaserSizes, type Making, type Part } from "./api"
 import MachineMake, { type Known, type Step, type Tool } from "./MakePanel"
-import SheetView, { useChecked } from "./SheetView"
+import type { MakeProps } from "./MakeParts"
+import { useChecked } from "./sizes"
 
 type Laser = { plan: LaserPlan } | ({ refused: string[] } & LaserSizes)
 // Wood and card keep their color in the dark, as the model beside them does. Acrylic and the rest are gray.
@@ -111,7 +112,7 @@ const knownOf = (found: Laser | null): Known<LaserPlan["sheets"][number]> | null
 }
 
 /** Make, at the laser. */
-export default function LaserView({ laser, ...rest }: Omit<ComponentProps<typeof SheetView>, "sheets"> & { laser: ReturnType<typeof useLaser> }) {
+export default function LaserView({ laser, ...rest }: MakeProps & { laser: ReturnType<typeof useLaser> }) {
   const plan = laser.found && "plan" in laser.found ? laser.found.plan : null
   return (
     <MachineMake {...rest} {...laser} tool={TOOL} known={knownOf(laser.found)} listed={laserRows(rest.making)}

@@ -1,10 +1,10 @@
 import clsx from "clsx"
-import { useEffect, useId, useRef, useState, type ComponentProps, type KeyboardEvent, type ReactNode } from "react"
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
 import { Button, Icon, StageBuilding, StageColumn, StageWaiting, useBeside } from "@nurb/ui"
 import { activity } from "./activity"
 import type { setSheetSize } from "./api"
-import SheetView, { AlsoNeeded, useSizes } from "./SheetView"
-import ToolPicture from "./ToolPicture"
+import { AlsoNeeded, Answer, Ask, MakeAside, Named, PieceList, Row, Said, StageSays, Steps, Value, Warning, field, heading, link, many as counted, section, soft, united, upper, useWhenFree, type MakeProps } from "./MakeParts"
+import { useSizes } from "./sizes"
 
 /** The person's machine, as the engine knows it. */
 export interface Machine {
@@ -63,132 +63,6 @@ export type Step = [what: string, set: string]
 
 type Size = Parameters<typeof setSheetSize>[2]
 const message = (failure: unknown, fallback: string) => (failure instanceof Error ? failure.message : fallback)
-const heading = "text-[13px] leading-[18px] font-semibold text-ink"
-const soft = "text-[13px] leading-[18px] text-ink-soft"
-const section = "shrink-0 border-b border-line-soft px-4 py-[13px] last:border-b-0"
-const focus = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-const link = `text-[13px] leading-[18px] font-medium rounded-[3px] text-accent-ink hover:text-accent ${focus}`
-const field = "h-8 rounded-[4px] border border-line bg-ground text-[13px] leading-[18px] text-ink placeholder:text-muted focus-within:border-accent focus:border-accent focus:outline-none"
-const upper = (text: string) => text.replace(/^./, (c) => c.toUpperCase())
-/** A size the way it goes to the engine, which wants a unit on it. */
-const united = (typed: string, unit: string) => (/[a-z"″'′]\s*$/i.test(typed) ? typed : `${typed} ${unit}`)
-
-function Warning({ children, className }: { children: ReactNode; className?: string }) {
-  return (
-    <p className={clsx(soft, "flex items-start gap-2", className)}>
-      <Icon name="warning" className="mt-[3px] shrink-0 text-warn" />
-      <span className="min-w-0">{children}</span>
-    </p>
-  )
-}
-
-/** A known size: text to read, which turns into a field in the same place when it is clicked. `more` shows while it is open. */
-function Value({ label, value, unit, busy, quiet, more, onSize }: { label: string; value: string; unit?: string; busy: boolean; quiet?: boolean; more?: ReactNode; onSize: (size: string) => Promise<void> }) {
-  const whole = unit ? `${value} ${unit}` : value
-  const [typed, setTyped] = useState<string | null>(null)
-  // What was sent stays in sight until the answer to it is, so the old size doesn't come back for a moment.
-  const [sent, setSent] = useState<string | null>(null)
-  const box = useRef<HTMLSpanElement>(null)
-  const button = useRef<HTMLButtonElement>(null)
-  const back = useRef(false)
-  useEffect(() => {
-    if (busy || sent === null) return
-    const wait = setTimeout(() => setSent(null), 60)
-    return () => clearTimeout(wait)
-  }, [busy, sent, whole])
-  useEffect(() => {
-    if (typed === null && back.current) button.current?.focus()
-    back.current = false
-  }, [typed])
-  const close = (save: boolean) => {
-    const now = typed?.trim()
-    setTyped(null)
-    if (!save || !now || now === whole) return
-    const size = unit ? united(now, unit) : now
-    setSent(size)
-    void onSize(size)
-  }
-  if (typed === null) {
-    return (
-      <button ref={button} type="button" aria-label={`${label}: ${whole}. Change it`} aria-disabled={busy} onClick={() => !busy && setTyped(whole)}
-        className={clsx("cursor-pointer rounded-[2px] text-[13px] leading-[18px] underline-offset-4 aria-disabled:cursor-default", focus,
-          quiet ? "text-ink-soft hover:underline hover:decoration-muted" : "shrink-0 font-medium text-ink underline decoration-panel-edge decoration-1 hover:decoration-ink", sent !== null && "opacity-60")}>
-        {sent ?? whole}
-      </button>
-    )
-  }
-  return (
-    <span ref={box} className="contents"
-      onBlur={(e) => { if (!box.current?.contains(e.relatedTarget)) close(true) }}
-      onKeyDown={(e) => {
-        if (e.key !== "Escape" && !(e.key === "Enter" && e.target instanceof HTMLInputElement)) return
-        e.preventDefault()
-        e.stopPropagation()
-        back.current = true
-        close(e.key === "Enter")
-      }}>
-      <input autoFocus aria-label={label} value={typed} onFocus={(e) => e.currentTarget.select()} onChange={(e) => setTyped(e.target.value)}
-        style={{ width: `calc(${Math.max(7, typed.length + 1)}ch + 18px)` }}
-        className={clsx("h-[26px] rounded-[4px] border border-accent bg-ground px-2 text-[13px] leading-[18px] font-medium text-ink outline-none", !quiet && "-mr-[9px] text-right")} />
-      {more ? <span className="flex h-[26px] basis-full items-center justify-end">{more}</span> : null}
-    </span>
-  )
-}
-
-const Row = ({ label, children }: { label: string; children: ReactNode }) => (
-  <div className="flex min-h-[26px] flex-wrap items-center justify-between gap-x-3">
-    <span className={clsx(soft, "min-w-0 flex-1 truncate")} title={label}>{label}</span>
-    {children}
-  </div>
-)
-
-/** The one thing nurb needs to know next. */
-function Ask({ title, children, controls }: { title: string; children: ReactNode; controls: ReactNode }) {
-  const id = useId()
-  return (
-    <div role="group" aria-labelledby={id} className="-mx-2 flex flex-col gap-2.5 rounded-[6px] bg-raised p-3">
-      <div className="flex flex-col gap-0.5">
-        <h3 id={id} className={heading}>{title}</h3>
-        <p className={soft}>{children}</p>
-      </div>
-      {controls}
-    </div>
-  )
-}
-
-/** Runs something as soon as nothing else is going on, so an answer typed while the last one is worked in isn't lost. */
-function useWhenFree(busy: boolean, run: () => void) {
-  const [due, setDue] = useState(false)
-  useEffect(() => {
-    if (!due || busy) return
-    setDue(false)
-    run()
-  }, [due, busy])
-  return () => setDue(true)
-}
-
-/** Where the answer is typed. Enter sends it, and so does leaving the field. */
-function Answer({ label, unit, placeholder, busy, autoFocus, className, onSize, onEscape }: { label: string; unit: string; placeholder?: string; busy: boolean; autoFocus?: boolean; className?: string; onSize: (size: string) => Promise<void>; onEscape?: () => void }) {
-  const [typed, setTyped] = useState("")
-  const send = useWhenFree(busy, () => {
-    if (typed.trim()) void onSize(united(typed.trim(), unit)).then(() => setTyped(""))
-  })
-  return (
-    <label className={clsx(field, "flex items-center gap-[5px] px-[11px]", className)}>
-      <input autoFocus={autoFocus} aria-label={label} value={typed} inputMode="decimal" placeholder={placeholder}
-        onChange={(e) => setTyped(e.target.value)} onBlur={send}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") send()
-          if (e.key === "Escape") {
-            setTyped("")
-            onEscape?.()
-          }
-        }}
-        className={clsx("w-0 min-w-0 flex-1 border-0 bg-transparent p-0 outline-none placeholder:text-muted", !placeholder && "text-right")} />
-      {placeholder && !typed ? null : <span aria-hidden className="shrink-0 text-muted">{unit}</span>}
-    </label>
-  )
-}
 
 /** A model to pick from the ones nurb knows, by its name or by typing the start of it. */
 function Models({ label, models, busy, onPick }: { label: string; models: string[]; busy: boolean; onPick: (model: string) => void }) {
@@ -303,39 +177,24 @@ function Pieces({ tool, known, pieces, at, waiting, picked, onPick }: { tool: To
   const materials = [...new Set(pieces.map((p) => p.material))]
   // On a cutting machine the color is what tells two pieces apart. A sheet of plywood gets a line of its own.
   const colors = materials.length > 1 && !lettered ? colorsOf(materials) : null
-  const count = pieces.reduce((sum, p) => sum + p.count, 0)
-  const title = `${known?.refused ? "" : "Cut "}${count} ${count === 1 ? "piece" : "pieces"}`
   const elsewhere = (letter: string) => {
     if (!plan || !lettered || plan.sheets.length < 2 || plan.sheets[at].pieces.some((p) => p.letter === letter)) return null
     return plan.sheets.find((sheet) => sheet.pieces.some((p) => p.letter === letter))?.number ?? null
   }
   return (
-    <section aria-label="Pieces" className={section}>
-      <div className="flex justify-between pb-[5px]">
-        <h2 className={heading}>{title}</h2>
-        {plan && !waiting ? <span className="text-[13px] leading-[18px] text-muted">{known.unit}</span> : null}
-      </div>
-      <ul onPointerLeave={() => onPick(null)}>
-        {pieces.map((p, i) => {
-          const color = colors?.get(p.material)
-          const name = color && !p.name.toLowerCase().includes(color) ? `${p.name}, ${color}` : p.name
-          const other = elsewhere(p.letter)
-          const on = picked === p.letter
-          return (
-            <li key={p.letter} onPointerEnter={() => onPick(p.letter)}>
-              {materials.length > 1 && !colors && p.material !== pieces[i - 1]?.material ? <p className={clsx("truncate pb-0.5 text-[13px] leading-[18px] text-muted", i > 0 && "pt-1.5")} title={p.material}>{upper(p.material)}</p> : null}
-              <div title={p.size ? `${p.name}, ${p.size}${known ? ` ${known.unit}` : ""}` : p.name} className={clsx("-mx-2 flex h-[26px] items-center rounded-[3px] px-2 text-[13px] leading-[18px]", on && "bg-raised")}>
-                {lettered ? <span className="w-[22px] shrink-0 font-semibold text-ink">{p.letter}</span> : null}
-                <span className={clsx("min-w-0 truncate", on ? "text-ink" : "text-ink-soft")}>{name}{p.count > 1 ? ` ×${p.count}` : ""}</span>
-                {other ? <span className="shrink-0 pl-2 text-muted">{tool.sheet} {other}</span> : null}
-                <span className="ml-auto shrink-0 pl-3 font-medium text-ink">{waiting ? "" : p.about}</span>
-              </div>
-            </li>
-          )
-        })}
-      </ul>
+    <PieceList title={`${known?.refused ? "" : "Cut "}${counted(pieces.reduce((sum, p) => sum + p.count, 0))}`} unit={plan && !waiting ? known.unit : null} picked={picked} onPick={onPick}
+      rows={pieces.map((p) => {
+        const color = colors?.get(p.material)
+        const other = elsewhere(p.letter)
+        return {
+          key: p.letter, letter: lettered ? p.letter : undefined, count: p.count, about: waiting ? "" : p.about,
+          name: color && !p.name.toLowerCase().includes(color) ? `${p.name}, ${color}` : p.name,
+          exact: p.size ? `${p.size}${known ? ` ${known.unit}` : ""}` : undefined,
+          elsewhere: other === null ? null : `${tool.sheet} ${other}`, from: materials.length > 1 && !colors ? p.material : undefined,
+        }
+      })}>
       {plan?.sheets[at].notes.map((why) => <Warning key={why} className="pt-[9px]">{why}</Warning>)}
-    </section>
+    </PieceList>
   )
 }
 
@@ -420,22 +279,9 @@ function Material({ known, stock, silent, warning, busy, stale, writing, said, o
   )
 }
 
-/** What came of a size that was typed, when there is something to say. */
-function Said({ said, onAsk }: { said: ReturnType<typeof useSizes>["said"]; onAsk?: (text: string) => void }) {
-  if (!said) return null
-  return (
-    <p role={said.bad ? "alert" : "status"} className={clsx("pt-2 text-[13px] leading-[18px]", said.bad ? "text-fail" : "text-ink-soft")}>
-      {said.text}{" "}
-      {said.ask && onAsk ? <button type="button" className={link} onClick={() => onAsk(said.ask!)}>Change it in the chat</button> : null}
-    </p>
-  )
-}
-
-type Shared = Omit<ComponentProps<typeof SheetView>, "sheets">
-
 /** Make, at a machine that cuts from a file: the pieces where they are cut, beside the machine, the pieces, the
  *  material and what to set in the other program. One pattern for the laser, the CNC router and the cutting machine. */
-export default function MachineMake<S extends Sheet>({ tool, known, listed, error, busy: loading, refresh, drawing, steps, safety, write, ref, part, making, values, building, shown, tabs, hardware, savedHardware, onManageHardware, notices, save, onApply, onAsk, onOpenLink, onCopy, onDesign }: Shared & {
+export default function MachineMake<S extends Sheet>({ tool, known, listed, error, busy: loading, refresh, drawing, steps, safety, write, ref, part, making, values, building, shown, tabs, hardware, savedHardware, onManageHardware, notices, save, onApply, onAsk, onCopy, onDesign }: MakeProps & {
   tool: Tool
   known: Known<S> | null
   /** The pieces as the build lists them, for while there is no plan. */
@@ -479,32 +325,6 @@ export default function MachineMake<S extends Sheet>({ tool, known, listed, erro
   const answer = <Said said={said} onAsk={onAsk} />
   // The question and the material each have a place for it.
   const answered = !failed && !!known && (!!unknown || stocks.length > 0)
-  const scroller = useRef<HTMLDivElement>(null)
-  const [below, setBelow] = useState(false)
-  // An answered question goes away with the focus in it. The panel keeps it, so the next Tab goes on from here.
-  const panel = useRef<HTMLElement>(null)
-  const inside = useRef(false)
-  useEffect(() => {
-    if (inside.current && (document.activeElement === document.body || !document.activeElement)) panel.current?.focus({ preventScroll: true })
-  })
-  useEffect(() => {
-    const at = (event: Event) => { inside.current = !!panel.current?.contains(event.target as Node) }
-    document.addEventListener("focusin", at)
-    document.addEventListener("pointerdown", at)
-    return () => {
-      document.removeEventListener("focusin", at)
-      document.removeEventListener("pointerdown", at)
-    }
-  }, [])
-  const look = () => {
-    const el = scroller.current
-    if (el) setBelow(el.scrollHeight - el.scrollTop - el.clientHeight > 4)
-  }
-  useEffect(look)
-  useEffect(() => {
-    window.addEventListener("resize", look)
-    return () => window.removeEventListener("resize", look)
-  }, [])
 
   const download = async (what: { sheet: number } | { test: string }) => {
     const id = `${tool.way}-${part.id}-${Date.now()}`
@@ -536,20 +356,18 @@ export default function MachineMake<S extends Sheet>({ tool, known, listed, erro
             {plan ? (
               drawing(at, picked, pick)
             ) : refused ? (
-              <div role="alert" className="m-auto flex max-w-[480px] flex-col items-center gap-3.5 px-4 pb-16 text-center">
-                <h2 className="text-[16px] leading-[22px] font-semibold text-ink">No {tool.file}</h2>
+              <StageSays title={`No ${tool.file}`}>
                 <div className="flex flex-col gap-2">
                   {refused.slice(0, 4).map((why) => <p key={why} className="text-[14px] leading-5 text-pretty text-ink-soft">{why}</p>)}
                   {refused.length > 4 ? <p className="text-[14px] leading-5 text-ink-soft">And {refused.length - 4} more.</p> : null}
                 </div>
                 {onAsk ? <Button variant="accent" size="md" onClick={() => onAsk(`There is no ${tool.file} for this: ${refused.join(" ")} What can I do instead?`)}>Sort it out in the chat</Button> : null}
-              </div>
+              </StageSays>
             ) : error ? (
-              <div role="alert" className="m-auto flex max-w-[480px] flex-col items-center gap-3.5 pb-16 text-center">
-                <h2 className="text-[16px] leading-[22px] font-semibold text-ink">The {tool.file} did not load</h2>
+              <StageSays title={`The ${tool.file} did not load`}>
                 <p className="text-[14px] leading-5 text-ink-soft">{error}</p>
                 <Button size="md" onClick={refresh}>Try again</Button>
-              </div>
+              </StageSays>
             ) : (
               <StageWaiting title={`Getting the ${tool.file} ready`} doing="Laying the pieces out" />
             )}
@@ -557,26 +375,19 @@ export default function MachineMake<S extends Sheet>({ tool, known, listed, erro
         </div>
       </StageColumn>
 
-      <aside ref={panel} tabIndex={-1} aria-label="Make" className="panel outline-none z-10 flex max-h-full w-[288px] shrink-0 flex-col self-start overflow-hidden">
-        {failed ? (
-          <p role="alert" className="flex shrink-0 items-start gap-2 bg-fail-wash px-4 py-3 text-[13px] leading-[18px] text-ink">
-            <Icon name="warning" className="mt-[3px] shrink-0 text-fail" />
-            The last change didn’t build. This list is for the design before it.
-          </p>
+      <MakeAside failed={failed} picture={tool.picture}
+        header={machine ? (
+          <Named name={machine.name ?? tool.called}>
+            {unknown ? "Model not known" : <>{tool.area.words} <Value quiet={!machine.guess} label={tool.area.name} value={machine.area} busy={busy} onSize={(size) => setSize({ kind: tool.area.kind, size })} />{machine.guess ? ", a guess" : ""}</>}
+          </Named>
         ) : null}
-        <header className="flex min-h-[65px] shrink-0 items-center gap-2 border-b border-line-soft py-3 pr-4 pl-2.5">
-          <ToolPicture tool={tool.picture} size={40} />
-          {machine ? (
-            <div className="min-w-0 flex-1">
-              <h2 className="truncate text-[14px] leading-5 font-semibold text-ink" title={machine.name ?? undefined}>{machine.name ?? tool.called}</h2>
-              <div className={soft}>
-                {unknown ? "Model not known" : <>{tool.area.words} <Value quiet={!machine.guess} label={tool.area.name} value={machine.area} busy={busy} onSize={(size) => setSize({ kind: tool.area.kind, size })} />{machine.guess ? ", a guess" : ""}</>}
-              </div>
-            </div>
-          ) : null}
-        </header>
-        <div className="relative flex min-h-0 flex-col">
-        <div ref={scroller} onScroll={look} className="min-h-0 overflow-y-auto">
+        footer={failed ? (
+          <Button variant="accent" size="md" onClick={onDesign}>Fix it in Design</Button>
+        ) : sheet ? (
+          <Button variant="accent" size="md" disabled={!!unknown || busy || writing !== null} onClick={() => void download({ sheet: sheet.number })}>
+            {writing === "file" ? "Writing the file…" : many ? `Download ${tool.sheet} ${sheet.number}` : `Download ${tool.file}`}
+          </Button>
+        ) : null}>
           {known && unknown && !failed ? (
             <section aria-label={tool.called} className={section}>
               <Ask title={tool.area.title} controls={
@@ -598,36 +409,14 @@ export default function MachineMake<S extends Sheet>({ tool, known, listed, erro
               {sheet ? (
                 <section aria-label={place} className={section}>
                   <h2 className={clsx(heading, "pb-[5px]")}>{place}{many ? `, for ${tool.sheet} ${sheet.number}` : ""}</h2>
-                  <dl>
-                    {steps(sheet, stocks[0], known.unit).map(([what, set]) => (
-                      <div key={what} className="flex min-h-[26px] py-1 text-[13px] leading-[18px]">
-                        <dt className="w-[104px] shrink-0 font-medium text-ink">{what}</dt>
-                        <dd className="min-w-0 whitespace-pre-line text-ink-soft">{set}</dd>
-                      </div>
-                    ))}
-                  </dl>
+                  <Steps rows={steps(sheet, stocks[0], known.unit)} />
                   {caution ? <Warning className="pt-[9px]">{caution}</Warning> : null}
                 </section>
               ) : null}
             </>
           ) : null}
-          <AlsoNeeded part={part} making={making} values={values} building={building} save={save} onAsk={onAsk} onOpenLink={onOpenLink} onCopy={onCopy} hardware={hardware} savedHardware={savedHardware} onManageHardware={onManageHardware} />
-        </div>
-        {/* A row can end exactly where the list is cut off, and a warning below it would go unseen. */}
-        {below ? <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-linear-to-t from-ground to-transparent" /> : null}
-        </div>
-        {failed || sheet ? (
-          <div className="flex shrink-0 flex-col border-t border-line-soft p-3">
-            {failed ? (
-              <Button variant="accent" size="md" onClick={onDesign}>Fix it in Design</Button>
-            ) : (
-              <Button variant="accent" size="md" disabled={!!unknown || busy || writing !== null} onClick={() => void download({ sheet: sheet!.number })}>
-                {writing === "file" ? "Writing the file…" : many ? `Download ${tool.sheet} ${sheet!.number}` : `Download ${tool.file}`}
-              </Button>
-            )}
-          </div>
-        ) : null}
-      </aside>
+          <AlsoNeeded making={making} onCopy={onCopy} hardware={hardware} savedHardware={savedHardware} onManageHardware={onManageHardware} />
+      </MakeAside>
     </>
   )
 }

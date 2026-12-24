@@ -689,7 +689,10 @@ export interface SheetStock {
 
 export interface SheetSizes {
   unit: "in" | "mm"
+  /** The width of the cut, and whose it is. */
   blade: { said: string; guess: boolean; saw: string | null }
+  /** The saw to show, by its drawing. No name while nobody has said which one they have. */
+  saw: { name: string | null; kind: string; takes: string | null }
   stocks: SheetStock[]
 }
 
@@ -699,12 +702,20 @@ export interface SheetPlan extends SheetSizes {
   sheets: {
     number: number
     material: string
+    thick: number
     /** In mm: along the grain, and across it. */
     size: [number, number]
     pieces: { letter: string; u: number; v: number; along: number; across: number; size: string }[]
     /** Where the cuts across the whole sheet go, in mm from its left end. */
     cuts: number[]
-    caption: string
+    /** How far each of them is from the left end, or from the cut before it, as the printed page says it. */
+    across: string[]
+    /** Which other cuts there are. `trims` is by letter. */
+    rips: boolean
+    lengths: boolean
+    trims: string[]
+    /** The board that the last cut across leaves whole, from `at` mm to the end. */
+    left: { at: number; size: string } | null
     notes: string[]
   }[]
 }
@@ -714,9 +725,9 @@ export function fetchSheets(partId: string, values: Params, signal?: AbortSignal
   return post(partUrl(partId, "sheets"), { values }, signal)
 }
 
-/** Keeps a thickness, blade width, sheet size, width of a laser’s cut, its cutting area a cutting machine's mat, or a CNC router's bit, room in joints or reach on the person's list. For a thickness it also answers with
+/** Keeps a thickness, a saw, its blade width and widest cut, sheet size, width of a laser’s cut, its cutting area a cutting machine's mat, or a CNC router's bit, room in joints or reach on the person's list. For a thickness it also answers with
  * the size in the design to change, or none when no one size sets it. */
-export function setSheetSize(partId: string, values: Params, sent: { kind: "thickness" | "blade" | "sheet" | "kerf" | "area" | "mat" | "bit" | "room" | "reach" | "model"; size: string; material?: string; saw?: string | null; /** Whose model it is, with its name as the size. */ way?: "laser" | "cnc" | "cutter" }): Promise<{ saved: true; param?: string | null; value?: number | null; /** The design stopped building at that thickness. */ broke?: boolean }> {
+export function setSheetSize(partId: string, values: Params, sent: { kind: "thickness" | "blade" | "saw" | "rip" | "sheet" | "kerf" | "area" | "mat" | "bit" | "room" | "reach" | "model"; size: string; material?: string; saw?: string | null; /** Whose model it is, with its name as the size. */ way?: "laser" | "cnc" | "cutter" }): Promise<{ saved: true; param?: string | null; value?: number | null; /** The design stopped building at that thickness. */ broke?: boolean }> {
   return post(partUrl(partId, "sheets/size"), { values, ...sent })
 }
 
@@ -893,7 +904,11 @@ export interface OrderPiece {
   material: string
   /** Why there is no file for it. The rest is missing then. */
   refused?: string
+  /** The same in a few words, when there are some. */
+  short?: string
   size?: string
+  /** The size to tell it by, rounded and without its unit. */
+  about?: string
   thick?: string
   /** What the file can't say, like a countersink to ask for. */
   notes?: string[]
@@ -905,16 +920,21 @@ export interface OrderPiece {
   other?: string[]
   /** What nobody publishes, so nobody checked it. */
   unknown?: string[]
-  /** The day somebody read those limits: "23 Dec 2026". */
+  /** The day somebody read those limits: "23 Dec 2026", and as "2026-12-23". */
   read?: string
+  read_on?: string
+  /** All of that in parts. "unlisted" is a material or a thickness a service doesn't have, "no_limits" one nobody
+   * has limits for, with its name as the text, and "thickness" a piece whose material says another one. */
+  answers?: { is: "fits" | "wrong" | "unlisted" | "unknown" | "no_limits" | "thickness"; service: string | null; text: string }[]
 }
 
-export function fetchOrder(partId: string, values: Params, signal?: AbortSignal): Promise<{ unit: "in" | "mm"; pieces: OrderPiece[] }> {
+export function fetchOrder(partId: string, values: Params, signal?: AbortSignal): Promise<{ unit: "in" | "mm"; pieces: OrderPiece[]; /** All of them lying flat, for the stage. */ glb_url?: string }> {
   return post(partUrl(partId, "order"), { values }, signal)
 }
 
-/** One ordered piece as the DXF to upload, or with `paper` as a PDF at true size. */
-export async function exportOrder(partId: string, values: Params, name: string, paper?: "letter" | "a4"): Promise<{ blob: Blob; filename: string }> {
+/** One ordered piece as the DXF to upload, or with `paper` as a PDF at true size. Paper without a name is every piece in
+ * one PDF, and `left` says why one is not in it. */
+export async function exportOrder(partId: string, values: Params, { name, paper }: { name?: string; paper?: "letter" | "a4" }): Promise<{ blob: Blob; filename: string; left: string | null }> {
   const res = await fetch(base + partUrl(partId, "order/file"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -925,7 +945,8 @@ export async function exportOrder(partId: string, values: Params, name: string, 
   // A name in other letters comes beside a plain one that has lost them.
   const full = /filename\*=UTF-8''([^;]+)/.exec(header)?.[1]
   const filename = full ? decodeURIComponent(full) : /filename="([^"]+)"/.exec(header)?.[1]
-  return { blob: await res.blob(), filename: filename ?? (paper ? "on paper.pdf" : "piece.dxf") }
+  const left = res.headers.get("X-Nurb-Left-Out")
+  return { blob: await res.blob(), filename: filename ?? (paper ? "on paper.pdf" : "piece.dxf"), left: left && decodeURIComponent(left) }
 }
 
 /** One thing a part prints as, and how it lies on the bed. */

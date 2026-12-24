@@ -1,9 +1,9 @@
-import type { ComponentProps } from "react"
 import type { Params } from "@nurb/ui"
 import { exportCnc, fetchCnc, type CncPlan, type CncSizes, type Making, type Part } from "./api"
 import { Layout } from "./LaserView"
 import MachineMake, { type Known, type Step, type Stock, type Tool } from "./MakePanel"
-import SheetView, { useChecked } from "./SheetView"
+import type { MakeProps } from "./MakeParts"
+import { useChecked } from "./sizes"
 
 type Cnc = { plan: CncPlan } | ({ refused: string[] } & CncSizes)
 
@@ -39,7 +39,7 @@ const knownOf = (found: Cnc | null): Known<CncPlan["sheets"][number]> | null => 
 }
 
 /** Make, at the CNC router. */
-export default function CncView({ cnc, ...rest }: Omit<ComponentProps<typeof SheetView>, "sheets"> & { cnc: ReturnType<typeof useCnc> }) {
+export default function CncView({ cnc, ...rest }: MakeProps & { cnc: ReturnType<typeof useCnc> }) {
   const plan = cnc.found && "plan" in cnc.found ? cnc.found.plan : null
   const drawn = plan && { ...plan, sheets: plan.sheets.map((sheet) => ({ ...sheet, pieces: sheet.pieces.map((p) => ({ ...p, engraved: p.pocket })) })) }
   return (

@@ -130,7 +130,7 @@ def judge(row, unit):
         tell("fits", name, "")
         if size["edge"] is not None and all(r[3] is None for r in near):
             out["unknown"].append(f"{name} doesn't publish how close a hole may be to an edge, so that isn't checked.")
-            tell("unknown", name, "How close a hole is to an edge or another hole.")
+            tell("unknown", name, "How close holes sit to edges and each other.")
     # A size to change says more than a service that doesn't have the material at all.
     for missing, name, whys in sorted(outside, key=lambda one: one[0]):
         out["other" if missing and out["fits"] else "wrong"] += whys
