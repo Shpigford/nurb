@@ -125,6 +125,92 @@ def turned_over(loop, along):
     return out
 
 
+def offset(loop, by):
+    """A closed loop moved out by `by` mm all along, or in when that is less than 0: where the middle of a cut
+    that wide on both sides runs. A corner that opens stays sharp, because the cut goes past it, and an arc
+    keeps its middle. What this can't do shows when the cut is taken off again, so whoever uses it checks that."""
+    side = 1 if area(loop) > 0 else -1
+    runs = []
+    for n, c in enumerate(loop):
+        after = loop[(n + 1) % len(loop)]
+        if len(c) == 2:
+            far = math.dist(c, after[:2])
+            if far < 1e-9:
+                continue
+            way = (after[0] - c[0]) / far, (after[1] - c[1]) / far
+            nx, ny = way[1] * side * by, -way[0] * side * by
+            runs.append({"p": (c[0] + nx, c[1] + ny), "q": (after[0] + nx, after[1] + ny), "in": way, "out": way, "at": c[:2]})
+            continue
+        start, sweep = turn(c, after)
+        r = c[4] + by * side * c[5]
+        if r < 1e-4:
+            continue  # rounder than the cut is wide: the runs beside it meet instead
+        ends = [(math.cos(a), math.sin(a)) for a in (start, start + c[5] * sweep)]
+        runs.append({
+            "p": (c[2] + r * ends[0][0], c[3] + r * ends[0][1]), "q": (c[2] + r * ends[1][0], c[3] + r * ends[1][1]),
+            "in": (-ends[0][1] * c[5], ends[0][0] * c[5]), "out": (-ends[1][1] * c[5], ends[1][0] * c[5]),
+            "at": c[:2], "arc": (c[2], c[3], r, c[5]), "whole": sweep > 2 * math.pi - 1e-9,
+        })
+    out = []
+    if len(runs) == 1:
+        return ring([*runs[0]["arc"][:3]]) if runs[0].get("whole") else []
+    starts = []  # for each run, the corners before it and the point it starts at
+    for n, b in enumerate(runs):
+        a = runs[n - 1]
+        cross = a["out"][0] * b["in"][1] - a["out"][1] * b["in"][0]
+        ahead = a["out"][0] * b["in"][0] + a["out"][1] * b["in"][1]
+        if math.dist(a["q"], b["p"]) < 1e-6 or (abs(cross) < 0.02 and ahead > 0):
+            starts.append(([], ((a["q"][0] + b["p"][0]) / 2, (a["q"][1] + b["p"][1]) / 2)))
+        elif cross * side * by > 0:  # it opens
+            if ahead < -0.97:  # nearly back on itself: round it, or the tip runs away
+                x, y = b["at"]
+                starts.append(([[*a["q"], x, y, abs(by), 1 if cross > 0 else -1]], b["p"]))
+                continue
+            t = ((b["p"][0] - a["q"][0]) * b["in"][1] - (b["p"][1] - a["q"][1]) * b["in"][0]) / cross
+            tip = (a["q"][0] + a["out"][0] * t, a["q"][1] + a["out"][1] * t)
+            if "arc" not in b:
+                starts.append(([[*a["q"]]] if "arc" in a else [], tip))
+            else:
+                starts.append(([[*a["q"]], [*tip]] if "arc" in a else [[*tip]], b["p"]))
+        else:  # it closes: they meet before their ends
+            meet = _crossing(a, b)
+            starts.append(([], meet or ((a["q"][0] + b["p"][0]) / 2, (a["q"][1] + b["p"][1]) / 2)))
+    for run, (extra, at) in zip(runs, starts):
+        out += extra
+        out.append([*at, *run["arc"]] if "arc" in run else [*at])
+    return out
+
+
+def _crossing(a, b):
+    """Where two runs of an offset cross, nearest the corner between them."""
+    (x, y), way = a["q"], a["out"]
+    if "arc" in a and "arc" not in b:
+        a, b = b, a
+        (x, y), way = a["p"], a["in"]
+    if "arc" not in b:
+        cross = way[0] * b["in"][1] - way[1] * b["in"][0]
+        t = ((b["p"][0] - x) * b["in"][1] - (b["p"][1] - y) * b["in"][0]) / cross
+        return x + way[0] * t, y + way[1] * t
+    cu, cv, r, _ = b["arc"]
+    found = []
+    if "arc" not in a:
+        along = (cu - x) * way[0] + (cv - y) * way[1]
+        foot = (x + way[0] * along, y + way[1] * along)
+        half = r * r - (foot[0] - cu) ** 2 - (foot[1] - cv) ** 2
+        if half >= 0:
+            found = [(foot[0] + way[0] * k * math.sqrt(half), foot[1] + way[1] * k * math.sqrt(half)) for k in (1, -1)]
+    else:
+        pu, pv, q, _ = a["arc"]
+        d = math.dist((pu, pv), (cu, cv))
+        if d > 1e-9:
+            m = (q * q - r * r + d * d) / (2 * d)
+            half = q * q - m * m
+            if half >= 0:
+                ux, uy = (cu - pu) / d, (cv - pv) / d
+                found = [(pu + ux * m - uy * k * math.sqrt(half), pv + uy * m + ux * k * math.sqrt(half)) for k in (1, -1)]
+    return min(found, key=lambda p: math.dist(p, (x, y)), default=None)
+
+
 def corners(loop, step=0.05):
     """A loop as plain points, its arcs stepped so none is off by more than `step`."""
     out = []

@@ -28,14 +28,14 @@ function Rows({ rows, count }: { rows: MadeRow[]; count: number }) {
 }
 
 /** What is not printed and not from a shop: what to cut, what to order and what nobody has said how to make. */
-export function MadeSections({ making, count = 1, ways = ["sheet", "ordered", "loose"] }: { making: Making; count?: number; ways?: MadeRow["how"][] }) {
+export function MadeSections({ making, count = 1, ways = ["sheet", "laser", "ordered", "loose"] }: { making: Making; count?: number; ways?: MadeRow["how"][] }) {
   return (
     <>
       {ways.map((how) => {
         const rows = making.rows.filter((row) => row.how === how)
         if (!rows.length) return null
         const one = rows.length === 1 && rows[0].count * count === 1
-        const title = { sheet: "Cut", ordered: "Order", bought: "Buy", loose: "" }[how]
+        const title = { sheet: "Cut", laser: "Laser-cut", ordered: "Order", bought: "Buy", loose: "" }[how]
         return (
           <section key={how} aria-label={title || "Other pieces"} className={section}>
             <h2 className={heading}>{title ? `${title} ${one ? "this" : "these"}` : "Other pieces"}</h2>

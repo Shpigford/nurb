@@ -42,9 +42,9 @@ def _matrix(location):
     return np.array([[at.Value(r, c) for c in range(1, 5)] for r in range(1, 4)] + [[0, 0, 0, 1]])
 
 
-def _read(solid):
+def _read(solid, prism=False):
     try:
-        return _described(solid)
+        return _described(solid, prism)
     except _Cannot as why:
         return {"problem": str(why)}
     except Exception as exc:  # the kernel gave up on it, and a guess is worse than no list
@@ -55,7 +55,8 @@ class _Cannot(ValueError):
     pass
 
 
-def _described(solid):
+def _described(solid, prism=False):
+    """`prism` is for a piece already seen to be one face straight through, so its own face is what it covers."""
     import numpy as np
     from build123d import GeomType, Location, Plane
 
@@ -78,7 +79,7 @@ def _described(solid):
     if min(top, back) < 0.2 * max(top, back) or not back:
         raise _Cannot("it isn't flat and one thickness, so it can't be cut from sheet")
 
-    plain = _straight_down(laid, level, thick)
+    plain = next(f for f in level if abs(f.center().Z - thick) < 1e-3).moved(Location((0, 0, -thick))) if prism else _straight_down(laid, level, thick)
     print_ = plain or _footprint(laid, level, thick)
     turn = _square(print_)
     laid, print_ = laid.rotate(_axis(), math.degrees(-turn)), print_.rotate(_axis(), math.degrees(-turn))
@@ -115,7 +116,7 @@ def _described(solid):
     if plain:  # its own face is the footprint, and nothing else is on it to describe
         out.pop("_edge"), out.pop("_free"), out.pop("_slopes", None)
         # The kernel only estimates both for free curves. That its sides are upright is what proves it.
-        if abs(plain.area * thick - laid.volume) > 0.02 * laid.volume:
+        if not prism and abs(plain.area * thick - laid.volume) > 0.02 * laid.volume:
             raise _Cannot("it isn't flat and one thickness, so it can't be cut from sheet")
     else:
         _prove(laid, out)
@@ -260,9 +261,18 @@ def _loop(wire):
         else:
             back = (e @ 0 - a).length > (e @ 1 - a).length
             at = lambda t, e=e, back=back: tuple(e @ (1 - t if back else t))[:2]  # noqa: E731
-            along = lambda t, e=e, back=back: tuple(-v if back else v for v in tuple(e % (1 - t if back else t))[:2])  # noqa: E731
+            along = lambda t, e=e, back=back: tuple(-v if back else v for v in _heading(e, 1 - t if back else t))  # noqa: E731
             out += outlines.arcs(at, along)
     return _merged(out)
+
+
+def _heading(edge, t):
+    """Which way a curve runs at a place from 0 to 1. A letter's curve can stand still right at its end, and
+    has no way there, so it is read a hair further in."""
+    try:
+        return tuple(edge % t)[:2]
+    except Exception:
+        return tuple(edge % (t + (1e-3 if t < 0.5 else -1e-3)))[:2]
 
 
 def _merged(loop):

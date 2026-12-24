@@ -67,7 +67,7 @@ export interface BendingReport {
 /** One kind of piece that is not printed, and how many of it. */
 export interface MadeRow {
   /** "loose" is drawn in the design, and nothing says how to get it. */
-  how: "sheet" | "ordered" | "bought" | "loose"
+  how: "sheet" | "laser" | "ordered" | "bought" | "loose"
   name: string
   count: number
   material?: string
@@ -700,10 +700,58 @@ export function fetchSheets(partId: string, values: Params, signal?: AbortSignal
   return post(partUrl(partId, "sheets"), { values }, signal)
 }
 
-/** Keeps a thickness, blade width or sheet size on the person's list. For a thickness it also answers with
+/** Keeps a thickness, blade width, sheet size, width of a laser’s cut or its cutting area on the person's list. For a thickness it also answers with
  * the size in the design to change, or none when no one size sets it. */
-export function setSheetSize(partId: string, values: Params, sent: { kind: "thickness" | "blade" | "sheet"; size: string; material?: string; saw?: string | null }): Promise<{ saved: true; param?: string | null; value?: number | null; /** The design stopped building at that thickness. */ broke?: boolean }> {
+export function setSheetSize(partId: string, values: Params, sent: { kind: "thickness" | "blade" | "sheet" | "kerf" | "area"; size: string; material?: string; saw?: string | null }): Promise<{ saved: true; param?: string | null; value?: number | null; /** The design stopped building at that thickness. */ broke?: boolean }> {
   return post(partUrl(partId, "sheets/size"), { values, ...sent })
+}
+
+/** One material the laser cuts, and what the person has said about theirs. */
+export interface LaserStock extends SheetStock {
+  /** How wide the laser's cut is in it, and whether nobody has measured that. */
+  kerf: string
+  kerf_guess: boolean
+}
+
+export interface LaserSizes {
+  unit: "in" | "mm"
+  /** What it reaches, and whether nurb guessed it. */
+  laser: { name: string | null; area: string; guess: boolean }
+  /** The materials nurb makes a file for. One it refuses is left out. */
+  stocks: LaserStock[]
+}
+
+/** The pieces laid out for the laser. Paths are in mm, seen from above, with y down. */
+export interface LaserPlan extends LaserSizes {
+  pieces: { letter: string; name: string; count: number; size: string; material: string; engraved: boolean }[]
+  sheets: {
+    number: number
+    material: string
+    size: [number, number]
+    pieces: { letter: string; path: string; engraved: string; /** x, y, wide, tall. */ box: [number, number, number, number]; /** The middle of its biggest clear place, and how far that is from any line. */ label: [number, number, number] }[]
+    /** What each color in the file is for, in the order to burn them. */
+    colors: { kind: "engrave" | "score" | "inside" | "outside"; color: string }[]
+    /** What the laser's program says it measures, with all of it selected. */
+    selected: string
+    notes: string[]
+  }[]
+}
+
+/** The checked laser files, or why there are none, with the sizes to change either way. */
+export function fetchLaser(partId: string, values: Params, signal?: AbortSignal): Promise<{ plan: LaserPlan } | ({ refused: string[] } & LaserSizes)> {
+  return post(partUrl(partId, "laser"), { values }, signal)
+}
+
+/** One sheet as an SVG for the laser's program, or the fit test for a material. */
+export async function exportLaser(partId: string, values: Params, what: { sheet: number } | { test: string }): Promise<{ blob: Blob; filename: string }> {
+  const res = await fetch(base + partUrl(partId, "laser/file"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ values, ...what }),
+  })
+  if (!res.ok) throw await refusal(res, "The laser file did not finish.")
+  const named = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")
+  return { blob: await res.blob(), filename: named?.[1] ?? "laser.svg" }
 }
 
 /** The cut list as a PDF. */
@@ -1264,6 +1312,8 @@ export interface OwnedMaterial {
   thickness?: string
   measured?: string
   sheet?: string
+  /** How wide a laser cuts in it. */
+  kerf?: string
 }
 
 export interface Owned {

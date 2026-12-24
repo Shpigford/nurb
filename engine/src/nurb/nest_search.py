@@ -23,7 +23,8 @@ def main():
         "plate",
         strip_height=ask["height"],
         items=[
-            spyrrow.Item(str(i), [tuple(p) for p in outline], demand=ask["copies"], allowed_orientations=None)
+            # One count for every outline and any angle, or a count for each and the angles it may lie at.
+            spyrrow.Item(str(i), [tuple(p) for p in outline], demand=ask["counts"][i] if "counts" in ask else ask["copies"], allowed_orientations=ask.get("turns"))
             for i, outline in enumerate(ask["outlines"])
         ],
     )

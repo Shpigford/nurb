@@ -30,6 +30,8 @@ dev = [
     "dxfgrabber>=1.0.1",
     "pytest>=8.0",
     "pytest-xdist>=3.8.0",
+    "shapely>=2.2.0",
+    "svgelements>=1.9.6",
     "zxing-cpp>=3.2.1",
 ]
 
@@ -61,5 +63,6 @@ source-include = [
     "src/nurb/tools.json",
     "src/nurb/hardware.json",
     "src/nurb/services.json",
+    "src/nurb/lasers.json",
     "src/nurb/workbench/**/*",
 ]
