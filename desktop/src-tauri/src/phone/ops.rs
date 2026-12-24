@@ -518,7 +518,9 @@ fn parts(read: &Value) -> &[Value] {
 /// One piece that is not printed, as a row of the phone's hardware list, with how to get it as its note.
 fn made_row(row: &Value) -> Option<Value> {
     let how = row["how"].as_str()?;
-    let mut said = json!({ "kind": how, "name": row["name"], "count": row["count"] });
+    // A phone lists what a laser cuts with the rest of what is cut, and the note says how.
+    let kind = if how == "laser" { "sheet" } else { how };
+    let mut said = json!({ "kind": kind, "name": row["name"], "count": row["count"] });
     let from = match how {
         "sheet" => format!("Cut from {}", row["material"].as_str()?),
         "laser" => format!("Cut on your laser from {}", row["material"].as_str()?),
@@ -821,7 +823,7 @@ mod tests {
         let said = part(&raw, "p1").unwrap();
         assert_eq!(said["hardware"], json!([
             { "kind": "sheet", "name": "Left end", "count": 2, "note": "Cut from 3/4 in plywood" },
-            { "kind": "laser", "name": "Lid", "count": 1, "note": "Cut on your laser from 1/8 in acrylic" },
+            { "kind": "sheet", "name": "Lid", "count": 1, "note": "Cut on your laser from 1/8 in acrylic" },
             { "kind": "ordered", "name": "Steel plate", "count": 1, "note": "Order it in mild steel, 80 × 60.5 mm" },
             { "kind": "bought", "name": "3 in swivel caster", "count": 4 },
             { "kind": "loose", "name": "Piece", "count": 1 },

@@ -99,6 +99,12 @@ def machine_of(have):
     return {"name": row["name"], "area": tuple(map(float, model["area"])) if model else AREA, "said": None, "guess": not model, "light": light, "model": model and model["name"]}
 
 
+def mine(have, material, thick):
+    """The row on the person's list for this sheet. A design can leave the size out of the name, and the list
+    has it: "Basswood plywood" drawn 3 mm thick is their "3 mm basswood plywood"."""
+    return sheets.owned_sheet(have, {"material": material}) or (None if re.search(r"\d", material) else sheets.owned_sheet(have, {"material": f"{thick:g} mm {material}"}))
+
+
 def _area_said(mm, unit):
     if unit == "mm":
         return f"{mm[0]:g} × {mm[1]:g} mm"
@@ -122,11 +128,11 @@ def stocks_of(rows, have):
             stocks.append(stock := {"material": row["material"], "thick": row["thick"], "rows": []})
         stock["rows"].append(row)
     for stock in stocks:
-        mine = sheets.owned_sheet(have, stock)
-        stock.update(sheets._thickness(mine, stock, unit), owned=mine and mine["name"])
-        kerf = mine and mine.get("kerf")
+        row = mine(have, stock["material"], round(stock["thick"], 2))
+        stock.update(sheets._thickness(row, stock, unit), owned=row and row["name"])
+        kerf = row and row.get("kerf")
         stock["kerf"], stock["kerf_guess"] = (owned.sizes(kerf)[1][0], False) if kerf else (KERF, True)
-        size = mine and mine.get("sheet") and owned.sizes(mine["sheet"])
+        size = row and row.get("sheet") and owned.sizes(row["sheet"])
         stock["sheet"], stock["sheet_said"], stock["sheet_guess"] = (tuple(size[1]), size[0], False) if size else (laser["area"], laser["said"], True)
         # Turned the way that puts most of it under the laser.
         both = [(min(a, laser["area"][0]), min(b, laser["area"][1])) for a, b in (stock["sheet"], stock["sheet"][::-1])]

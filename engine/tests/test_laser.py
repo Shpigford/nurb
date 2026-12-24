@@ -530,6 +530,13 @@ def test_a_measured_cut_goes_in_the_file_and_stops_being_a_guess(build):
     assert not known["kerf_guess"] and known["kerf"] in ("0.25", "0.01")
 
 
+def test_a_sheet_on_the_list_is_found_without_its_size_in_the_design(build):
+    found = build("one", one("Box(40, 40, 3)", "Basswood plywood"))
+    stock = laser.shown(plan(found, {"tools": [], "materials": [{"name": "3 mm basswood plywood", "kerf": "0.15 mm", "thickness": "2.95 mm"}]}))["stocks"][0]
+    assert (stock["kerf"], stock["kerf_guess"], stock["measured"], stock["differs"]) == ("0.15", False, "2.95", False)
+    assert laser.shown(plan(found, {"tools": [], "materials": [{"name": "6 mm basswood plywood", "kerf": "0.15 mm"}]}))["stocks"][0]["kerf_guess"]
+
+
 def test_a_cut_width_is_small(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     owned.add(materials=[{"name": "3 mm acrylic", "kerf": "0.15 mm"}])

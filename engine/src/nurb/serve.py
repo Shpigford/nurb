@@ -3397,7 +3397,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
                     db.changed("tools", "tools", None)
                     return {"saved": True}
                 material = word(sent, "material", "material must be text")
-                row = sheets.owned_sheet(have, {"material": material})
+                beamed = next((p for p in json.loads(run["stats"])["_laser"] if p["material"] == material and "thick" in p), None) if "_laser" in json.loads(run["stats"]) else None
+                row = laser.mine(have, material, round(beamed["thick"], 2)) if beamed else sheets.owned_sheet(have, {"material": material})
                 if kind in ("sheet", "kerf"):
                     owned.add(materials=[{"name": row["name"] if row else material, kind: size}])
                     db.changed("tools", "tools", None)
