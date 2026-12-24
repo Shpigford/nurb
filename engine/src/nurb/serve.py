@@ -1019,6 +1019,18 @@ def _poses(run):
     return {t["name"] if "matrices" in t else t.get("param") for t in tracks if not t.get("reshapes")}
 
 
+def _said_in(conn, part_id, run):
+    """{"unit": "in"} for a design with nothing to print whose sizes Make says in inches, and nothing for any other."""
+    stats = json.loads(run["stats"]) if run is not None and '"making"' in run["stats"] else {}
+    if not making.nothing_printed(stats):
+        return {}
+    rows, have = stats["making"]["rows"], owned.read()
+    if any(row["how"] == "cutter" for row in rows):
+        have = cutter.writing(have, db.said_by_person(conn, part_id))
+    unit = ordered.unit_of(stats.get("_order") or [], [row["material"] for row in rows if row.get("material")], have)
+    return {"unit": "in"} if unit == "in" else {}
+
+
 def _part_entry(conn, project_id, part, grouping=({}, {})):
     """One part as a page draws it: its source, its sliders, and its last build."""
     owner, placed = grouping
@@ -1067,6 +1079,7 @@ def _part_entry(conn, project_id, part, grouping=({}, {})):
         # The named sets of slider values saved on the part, for the picker.
         "variants": variants.of(part["card_md"], params),
         "build": build,
+        **_said_in(conn, part["id"], shown),
         "next_steps": next_steps.offered(part, revision, build, uses, fit_tests.is_coupon(part),
                                          any(p.get("kind") == "color" for p in params),
                                          making=(build or {}).get("stats", {}).get("making")),
@@ -1131,6 +1144,7 @@ def _card_entry(conn, project_id, part, grouping):
         "assembly": grouping[0].get(part["name"]),
         # Preserve the draft marker while omitting the actual source.
         **({"source": None} if part["source"] is None else {}),
+        **_said_in(conn, part["id"], shown),
         "build": build,
     }
 

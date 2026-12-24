@@ -125,11 +125,14 @@ export function BuildFailedBanner({
 // act on. Picking a line marks its spot on the part, and picking it again lets it go.
 export function ProblemsBanner({
   problems,
+  unprinted,
   highlight,
   onHighlight,
   onAsk,
 }: {
   problems: Finding[]
+  /** Nothing in the project is printed, so there is no print to fix it before. */
+  unprinted?: boolean
   highlight?: number | null
   onHighlight?: (index: number | null) => void
   /** Drafts a request for a fix in the chat. */
@@ -152,7 +155,7 @@ export function ProblemsBanner({
             <Icon name="warning" />
           </span>
           <div className="flex min-w-0 flex-1 flex-col gap-1">
-            <span className="text-label text-fail">Fix before printing</span>
+            <span className="text-label text-fail">{unprinted ? "Fix before you make it" : "Fix before printing"}</span>
             <ul className="-mx-1.5 flex flex-col">
               {problems.map((problem, index) =>
                 // Two regions can fail in the same words. One line says it, and both keep their marker.

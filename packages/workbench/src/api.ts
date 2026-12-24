@@ -146,6 +146,8 @@ export interface Part {
   /** Named sets of slider values saved on the part. */
   variants?: Variant[]
   build: PartBuild | null
+  /** Inches, for a design with nothing to print that Make gives in inches. Left out for mm. */
+  unit?: "in"
   /** What to do next, picked by the engine from the build. Older engines send none. */
   next_steps?: NextStep[]
   /** Saved before its size check finished; the engine is finishing it now. */
@@ -351,7 +353,7 @@ export interface Project {
 }
 
 /** One part anywhere in the library, carrying the project it sits in. */
-export interface CardPart extends Pick<Part, "id" | "name" | "title" | "assembly" | "revision" | "archived"> {
+export interface CardPart extends Pick<Part, "id" | "name" | "title" | "assembly" | "revision" | "archived" | "unit"> {
   /** Only drafts need this field. Older engines send the full source. */
   source?: string | null
   build: (Pick<PartBuild, "id" | "status" | "started_at" | "finished_at" | "thumbnail_url" | "stats"> &
@@ -638,6 +640,13 @@ export const makingOf = (part: Part | null | undefined): Making | null => part?.
 
 /** Is there nothing to print here? */
 export const unprinted = (part: Part | null | undefined): boolean => makingOf(part)?.printed === 0
+
+/** Is there nothing to print in the whole project? Only once every design in it has said so. */
+export function nothingPrints(parts: Part[]): boolean {
+  const active = parts.filter((p) => !p.archived)
+  const designs = (active.length ? active : parts).filter((p) => p.source !== null)
+  return designs.length > 0 && designs.every(unprinted)
+}
 
 /** Whether there is anything to put together: several pieces, or one with hardware to put in.
  * The build says so with its shape. One from before it did is judged by what it lists. */

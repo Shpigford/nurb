@@ -68,6 +68,8 @@ class Made:
     grain: str | None = None
 
 
+# A screw that holds the thing to the wall, by its own name.
+WALL_SCREW = re.compile(r"\bwall (screw|anchor|plug)s?\b|\binto (the |a )?(wall|studs?|joists?)\b", re.I)
 GRAINS = ("long", "short", "any")
 # Sheets that look the same every way round.
 NO_GRAIN = ("mdf", "hdf", "particle", "chipboard", "osb", "melamine", "hardboard", "acrylic")
