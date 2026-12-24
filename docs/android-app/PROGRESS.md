@@ -78,4 +78,4 @@ cd android
 4. Check that the bundle is the real one: `unzip -p app/build/outputs/bundle/release/app-release.aab base/manifest/AndroidManifest.xml | strings | grep app.nurb.android` must not say `app.nurb.android.fresh`.
 5. In Play Console, open nurb, then Test and release, Testing, Closed testing, Manage track on the current track, Create new release. Upload the bundle. It has to read 5 (0.1.4).
 6. Paste `android/Play/whats_new.txt` between the `<en-US>` tags, then Next, and Save and publish. Google reviews it before testers get it.
-7. For new pictures, open Grow users, Store presence, Main store listing, and replace the phone screenshots with the four in `android/Play`, in the order of their names.
+7. For new pictures, open Grow users, Store presence, Main store listing, and replace the phone screenshots with the four in `android/Play`, in the order of their names. The title and both descriptions on that page are kept in `android/Play/listing.toml`.
