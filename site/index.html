@@ -3,480 +3,477 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AI CAD for 3D printing: describe a part, print it · nurb</title>
-<meta name="description" content="Tell the AI you already use what you need. nurb models the 3D-printable part in front of you, checks it will print, and hands you the file. No CAD software.">
-<meta property="og:title" content="AI CAD for 3D printing: describe a part, print it · nurb">
-<meta property="og:description" content="You talk to your AI. It designs the 3D-printable part while you watch. Change what you want, download, print. No CAD software.">
-<meta property="og:url" content="https://nurb.app">
+<title>nurb: describe it, make it with the tools you have</title>
+<meta name="description" content="Say what you want to make. nurb and the AI you already use design it for the tools you own, then give you the cut list, the files and the steps. Free for Mac, Windows and Linux.">
+<meta property="og:title" content="nurb: describe it, make it with the tools you have">
+<meta property="og:description" content="Say what you want to make. nurb and your AI design it for the tools you own, then give you the cut list, the files and the steps.">
+<meta property="og:url" content="https://nurb.app/">
 <meta property="og:image" content="https://nurb.app/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A desk lamp pulled apart, beside the tools that make each piece">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="canonical" href="https://nurb.app/">
 <link rel="icon" href="vendor/brand/favicon.svg" type="image/svg+xml">
-<link rel="preconnect" href="https://api.fontshare.com" crossorigin>
-<link rel="preconnect" href="https://cdn.fontshare.com" crossorigin>
+<link rel="preload" href="vendor/fonts/InstrumentSans-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="site.css">
-<script type="application/ld+json">
-{"@context":"https://schema.org","@type":"SoftwareApplication","name":"nurb","url":"https://nurb.app/","description":"Describe a part to the AI you already use. nurb models it for 3D printing, checks that it will print, and hands you the file.","applicationCategory":"DesignApplication","operatingSystem":"macOS, Windows 10, Windows 11, Linux","image":"https://nurb.app/app.jpg","downloadUrl":"https://nurb.app/#start","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"publisher":{"@type":"Organization","name":"Ordinary Systems LLC"}}
-</script>
 <script>
-  // Windows visitors get the Windows download first; everyone else sees the Mac one.
+  // Which download to name first. Without scripts it is the Mac's.
   if (/Windows/.test(navigator.userAgent)) document.documentElement.classList.add('win');
+  else if (/Linux|X11/.test(navigator.userAgent)) document.documentElement.classList.add('linux');
+</script>
+<script src="site.js" defer></script>
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"nurb","url":"https://nurb.app/","description":"Say what you want to make. nurb and the AI you already use design it for the tools you own, then give you the cut list, the files and the steps.","applicationCategory":"DesignApplication","operatingSystem":"macOS, Windows 10, Windows 11, Linux","image":"https://nurb.app/og.png","downloadUrl":"https://nurb.app/#start","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"publisher":{"@type":"Organization","name":"Ordinary Systems LLC"}}
 </script>
 <style>
-  html:not(.win) .on-win, html.win .on-mac { display: none !important; }
-  .btn svg.win { width: 16px; height: 16px; }
-  .btn.sm svg.win { width: 13px; height: 13px; }
+  /* Every length in the two drawings is a pixel of the 1440 design, and shrinks with the window. */
+  .hero, .room { --u: min(1px, 100vw / 1440); }
 
-  /* ---- hero ---- */
-  .hero .copy { display: flex; align-items: flex-end; justify-content: space-between; gap: 64px; padding: 80px 0 56px; }
-  .hero .side { display: flex; flex-direction: column; gap: 24px; width: 400px; flex: none; padding-bottom: 4px; }
-  .hero .side .lede { font-size: 19px; }
-  .hero .side .btn { align-self: flex-start; }
-  .hero .elsewhere { margin-top: -4px; font-size: 15px; line-height: 24px; color: var(--on-stage-muted); text-wrap: pretty; }
-  .hero .elsewhere .link { color: var(--ink-soft); white-space: nowrap; }
-  .window {
-    position: relative; aspect-ratio: 1440 / 884; overflow: hidden;
-    border: 1px solid var(--panel-edge); border-radius: 16px;
-    box-shadow: 0 24px 64px rgba(24, 42, 74, .15), 0 2px 6px rgba(24, 42, 74, .08);
-    background: var(--stage);
+  /* ---- the lamp, pulled apart ---- */
+  .hero { background-size: 32px 32px; background-position: calc(50vw - 721px) -1px; }
+  .scene { position: relative; max-width: var(--page); height: calc(828 * var(--u)); margin: 0 auto; }
+  .scene .ask { position: absolute; top: 22px; left: 64px; right: calc(750 * var(--u)); display: flex; align-items: center; }
+  .scene .said { flex: none; width: 366px; height: 80px; padding: 13px 18px; }
+  .scene .line { flex: 1; height: 2px; margin-right: -1px; background: var(--accent); }
+  .scene .words { position: absolute; left: 64px; top: calc(150 * var(--u)); width: 580px; }
+  .scene h1 { font-size: calc(72 * var(--u)); line-height: calc(74 * var(--u)); white-space: nowrap; }
+  .scene .lead { width: calc(490 * var(--u)); min-width: 380px; padding-top: 26px; font-size: 20px; line-height: 30px; }
+  .scene .big-btn { margin-top: 32px; }
+  .apart { position: absolute; left: calc(706 * var(--u)); top: calc(78 * var(--u)); width: calc(560 * var(--u)); aspect-ratio: 1340 / 1658; }
+  .apart img, .apart canvas { display: block; width: 100%; height: 100%; }
+  .lines { position: absolute; left: 0; top: 0; width: 100%; height: calc(828 * var(--u)); pointer-events: none; }
+  .from { list-style: none; font-size: 15px; line-height: 21px; color: var(--muted); }
+  .from b { display: block; font-size: 16px; line-height: 22px; font-weight: 600; color: var(--ink); }
+  .from img { height: auto; }
+  .from .tool img { width: 72px; }
+
+  /* ---- the room ---- */
+  .room { position: relative; padding-top: 84px; }
+  .room .top { text-align: center; }
+  .room h2 { font-size: 56px; line-height: 60px; letter-spacing: -.035em; }
+  .room .lead { padding-top: 14px; font-size: 19px; line-height: 29px; color: var(--ink-soft); }
+  .room > input { position: absolute; opacity: 0; pointer-events: none; }
+  .switch { position: relative; display: flex; width: fit-content; margin: 26px auto 0; padding: 3px; border-radius: 5px; background: var(--raised); }
+  .switch label { display: flex; align-items: center; justify-content: center; height: 36px; padding: 0 16px; border-radius: 3px; font-size: 15px; line-height: 20px; font-weight: 500; color: var(--muted); cursor: pointer; }
+  .switch label:hover { color: var(--ink); }
+  .switch .short { display: none; }
+  /* The bold word is as wide as the plain one, so the switch keeps its size. */
+  #room-all:checked ~ .switch [for="room-all"], #room-saw:checked ~ .switch [for="room-saw"], #room-print:checked ~ .switch [for="room-print"] { background: var(--ground); box-shadow: var(--panel-shadow); font-weight: 600; color: var(--ink); }
+  #room-all:focus-visible ~ .switch [for="room-all"], #room-saw:focus-visible ~ .switch [for="room-saw"], #room-print:focus-visible ~ .switch [for="room-print"] { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .things { display: none; }
+  #room-all:checked ~ .all, #room-saw:checked ~ .saw, #room-print:checked ~ .print { display: block; }
+  .things img { display: block; height: auto; }
+  .things figcaption { line-height: 21px; }
+  .things figcaption b { font-size: 16px; line-height: 22px; }
+  #whale { position: relative; }
+
+  /* ---- yours to change ---- */
+  .app img { display: block; width: 100%; height: auto; border-radius: 14px; }
+  .app { border-radius: 14px; box-shadow: 0 2px 4px rgba(24, 42, 74, .08), 0 18px 48px rgba(24, 42, 74, .14); }
+  .yours .lamp, .yours .chat { display: none; }
+  .chat { flex-direction: column; gap: 16px; padding: 16px; border: 1px solid var(--panel-edge); border-radius: 12px; background: var(--ground); box-shadow: var(--panel-shadow); }
+  .chat p { color: var(--ink-soft); line-height: 24px; }
+  .chat b { display: block; margin-bottom: 2px; font-size: 14px; line-height: 20px; font-weight: 400; color: var(--muted); }
+  .chat .me { align-self: flex-end; max-width: 300px; padding: 10px 13px; border-radius: 6px; background: var(--raised); color: var(--ink); line-height: 23px; }
+
+  /* ---- to the bench ---- */
+  .files { display: grid; grid-template-columns: minmax(0, 760fr) minmax(0, 520fr); gap: 28px 32px; }
+  .files figure { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  .files .cut { grid-row: span 2; }
+  .cut img { display: block; width: 100%; height: auto; border: 1px solid var(--panel-edge); border-radius: 6px; background: #fff; }
+  .laser .pic { padding: 22px 24px; }
+  .laser img { width: 100%; }
+  .bed .pic { padding: 12px; }
+  .bed img { width: 349px; max-width: 100%; }
+  .steps { list-style: none; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 20.5px; padding-top: 36px; border-top: 1px solid var(--line); }
+  .steps li { display: flex; flex-direction: column; gap: 8px; }
+  .steps li > div { display: flex; align-items: center; justify-content: center; height: 196px; }
+  .steps picture { display: flex; justify-content: center; max-width: 100%; }
+  .steps img { width: auto; height: auto; max-width: min(190px, 100%); max-height: 176px; }
+  .cap { font-size: 15px; line-height: 22px; color: var(--muted); }
+  .cap b { display: block; font-size: 17px; line-height: 24px; font-weight: 600; }
+
+  /* ---- what it caught ---- */
+  .found { display: flex; align-items: center; justify-content: space-between; gap: 36px; padding-top: 112px; padding-bottom: 112px; }
+  .found > div { flex: 0 1 600px; }
+  .found .lead { max-width: 560px; margin: 20px 0; }
+  .found .list > div { padding: 20px 0; border-top: 1px solid var(--ink-line); }
+  .found .list p { margin-top: 4px; font-size: 17px; line-height: 26px; text-wrap: pretty; }
+  .found .files-too { max-width: 560px; margin-top: 20px; line-height: 25px; }
+  .found img { flex: 0 1 600px; min-width: 0; width: 600px; height: auto; }
+
+  /* ---- your AI, your parts, your phone ---- */
+  .sec.facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 64px; padding-bottom: 0; }
+  .facts > div { display: flex; flex-direction: column; gap: 14px; }
+  .sec.facts h2 { font-size: 34px; line-height: 40px; letter-spacing: -.025em; }
+  .facts p { max-width: 520px; font-size: 17px; line-height: 26px; color: var(--ink-soft); }
+  .ais { list-style: none; display: flex; flex-wrap: wrap; gap: 4px 24px; padding-top: 2px; font-size: 18px; line-height: 26px; font-weight: 600; }
+  .sec.phone { flex-direction: row; align-items: center; justify-content: space-between; }
+  .phone .copy { display: flex; flex-direction: column; align-items: flex-start; gap: 20px; }
+  .phone .lead { max-width: 500px; }
+  .phones { display: flex; justify-content: center; gap: 32px; flex: 0 1 640px; min-width: 0; height: 520px; padding: 56px 16px 0; overflow: hidden; border-radius: 12px; background: var(--stage); }
+  .phones img { box-sizing: content-box; width: 256px; min-width: 0; height: auto; align-self: flex-start; border: 6px solid #121821; border-radius: 33px; }
+  .phones img + img { margin-top: 56px; }
+
+  /* ---- one tool, one page ---- */
+  .card { display: grid; grid-template-columns: minmax(0, 760fr) minmax(0, 520fr); align-items: center; gap: 32px; border-radius: 6px; }
+  .card .pic { height: 340px; padding: 24px; }
+  .card .pic img { width: 480px; max-width: 100%; }
+  .card .copy { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding-left: 32px; font-size: 19px; line-height: 29px; color: var(--ink-soft); }
+  .card .go { font-size: 34px; line-height: 40px; letter-spacing: -.025em; text-decoration-thickness: 2px; text-underline-offset: 7px; color: var(--ink); }
+  .card:hover .go { text-decoration-color: var(--accent); }
+
+  /* ---- get it ---- */
+  .stage-flat { background: var(--stage); }
+  .sec.start h2 { font-size: 72px; line-height: 76px; letter-spacing: -.035em; }
+  .start .lead { padding-top: 14px; }
+  .platforms { list-style: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 40px; padding-top: 28px; border-top: 1px solid var(--panel-edge); }
+  .platforms .go { font-size: 17px; line-height: 26px; }
+  .platforms p { margin-top: 2px; font-size: 15px; line-height: 22px; color: var(--muted); }
+  .platforms p a { text-decoration: underline; text-decoration-color: var(--panel-edge); text-underline-offset: 3px; }
+  .platforms p a:hover { color: var(--ink); }
+
+  @media (min-width: 1061px) {
+    .from .bit { display: none; }
+    .from li { position: absolute; }
+    .from .store { left: calc(652 * var(--u)); top: calc(288 * var(--u)); width: 112px; }
+    .from .laser { left: calc(1264 * var(--u)); top: calc(140 * var(--u)); width: 112px; }
+    .from .printer, .from .order { left: calc(1052 * var(--u)); display: flex; align-items: center; gap: 12px; white-space: nowrap; }
+    .from .printer { top: calc(592 * var(--u)); }
+    .from .order { top: calc(696 * var(--u)); }
+    .from .store b, .from .laser b { white-space: nowrap; padding-top: 4px; }
+
+    /* The floor runs the whole width; what stands on it is placed like the drawing. */
+    .room { padding-bottom: 0; background: linear-gradient(to top, var(--stage) calc(270 * var(--u)), var(--paper) 0); }
+    .things { position: relative; max-width: var(--page); height: calc(665 * var(--u)); margin: 0 auto; }
+    .things picture, .things figcaption, #whale { position: absolute; left: calc(var(--x) * var(--u)); top: calc((var(--y) - 255) * var(--u)); }
+    .things picture, #whale { width: calc(var(--w) * var(--u)); }
+    .things picture img, #whale picture { position: static; width: 100%; }
+    .things figcaption { --y: 826; white-space: nowrap; }
+    .all .planters { --x: 62; --y: 362; --w: 352; }
+    .all .planters figcaption { --x: 64; --y: 304; }
+    .all .bench { --x: 52; --y: 552; --w: 372; }
+    .all .bench figcaption, .saw .bench figcaption, .print .planters figcaption { --x: 64; }
+    .all .desk picture { --x: 446; --y: 596; --w: 600; }
+    .all .desk picture:first-child { --x: 500; --y: 388; --w: 290; z-index: 1; }
+    .all .desk figcaption { --x: 446; }
+    .all .whale { --x: 790; --y: 540; --w: 190; }
+    .all .whale figcaption { --x: 760; }
+    #whale { z-index: 1; }
+    .all .arcade { --x: 1076; --y: 438; --w: 310; }
+    .all .arcade figcaption { --x: 1084; }
+    .saw .bench { --x: 44; --y: 430; --w: 560; }
+    .saw .planter { --x: 640; --y: 618; --w: 262; }
+    .saw .tote { --x: 922; --y: 618; --w: 222; }
+    .saw .stool { --x: 1166; --y: 628; --w: 218; }
+    .print .planters { --x: 44; --y: 400; --w: 600; }
+    .print .sign { --x: 690; --y: 698; --w: 300; }
+    .print .stand { --x: 1010; --y: 605; --w: 190; }
+    .print .chain { --x: 1222; --y: 726; --w: 160; }
+    .things figure figcaption { --y: 826; }
+    .all .planters figcaption { --y: 304; }
   }
-  .hero > .wrap:last-child { padding-bottom: 72px; }
-  .window img { display: block; width: 100%; height: auto; }
+  @media (min-width: 1061px) and (prefers-color-scheme: dark) {
+    .room { background: linear-gradient(to top, var(--stage) calc(270 * var(--u)), var(--ground) 0); }
+  }
 
-  /* ---- pictures ---- */
-  /* Every picture is a capture of the app, cropped to the thing beside it. */
-  .shot { min-width: 0; }
-  .shot img, .shot video { display: block; width: 100%; height: auto; border-radius: 10px; background: var(--stage); outline: 1px solid rgba(18, 24, 33, .09); outline-offset: -1px; }
+  @media (max-width: 1060px) {
+    .hero { background-image: none; }
+    .scene { height: auto; padding: 16px var(--gutter) 56px; }
+    .scene .ask { position: static; }
+    .scene .line, .lines { display: none; }
+    .scene .said { width: 262px; height: auto; padding: 12px 15px; }
+    .scene .words { position: static; width: auto; padding-top: 24px; }
+    .scene h1 { font-size: 43px; line-height: 45px; }
+    .scene .lead { width: auto; min-width: 0; max-width: 490px; padding-top: 16px; font-size: 17px; line-height: 26px; }
+    .scene .big-btn { margin-top: 24px; }
+    .apart { position: relative; left: auto; top: auto; width: min(330px, 100%); margin: 36px auto 28px; }
+    .from { padding: 8px 16px; border: 1px solid var(--panel-edge); border-radius: 12px; background: var(--ground); box-shadow: var(--panel-shadow); }
+    .from .tool { display: none; }
+    .from li { display: flex; align-items: center; gap: 16px; padding: 8px 0; }
+    .from li + li { border-top: 1px solid var(--line); }
+    .from .bit { display: flex; flex: none; align-items: center; justify-content: center; width: 64px; height: 60px; }
+    .from .laser img { width: 48px; } .from .printer img { width: 30px; } .from .order img { width: 60px; } .from .store img { width: 56px; }
 
-  /* ---- one part, start to finish ---- */
-  .story .wrap { display: flex; flex-direction: column; gap: 128px; padding-top: 128px; padding-bottom: 128px; }
-  .intro { display: flex; justify-content: space-between; align-items: flex-end; gap: 64px; }
-  .intro .lede { width: 440px; flex: none; }
-  .story .intro { margin-bottom: -56px; }
-  .step { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: 72px; align-items: center; }
-  .step.flip { grid-template-columns: minmax(0, 8fr) minmax(0, 4fr); }
-  .step .copy, .duo .copy { display: flex; flex-direction: column; gap: 16px; }
-  .step p, .duo p, .big p { font-size: 17px; line-height: 27px; color: var(--ink-soft); text-wrap: pretty; }
-  .step p + p { font-size: 15px; line-height: 24px; }
-  .duo { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 32px; }
-  /* Two pictures side by side start on the same line, however long the words above them run. */
-  .duo > div { display: grid; grid-template-rows: subgrid; grid-row: span 2; gap: 28px; }
-  .duo .copy { max-width: 540px; }
-
-  /* ---- checks ---- */
-  .checks { background: var(--ink); color: #fff; }
-  .checks .wrap { display: flex; flex-direction: column; gap: 64px; padding-top: 120px; padding-bottom: 120px; }
-  .checks h2 { color: #fff; }
-  .checks .intro .lede { color: var(--ink-text); }
-  .found { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 72px; align-items: center; }
-  .found dl > div { padding: 14px 0; border-top: 1px solid var(--ink-line); }
-  .found dl > div:last-child { border-bottom: 1px solid var(--ink-line); }
-  .found dt { font: 700 17px/24px var(--display); letter-spacing: -.01em; }
-  .found dd { font-size: 15px; line-height: 22px; color: var(--ink-text); }
-
-  /* ---- bigger builds ---- */
-  .big { display: flex; flex-direction: column; gap: 48px; padding-top: 128px; padding-bottom: 128px; }
-  .three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 40px 48px; }
-  .three dt { font: 700 20px/26px var(--display); letter-spacing: -.015em; }
-  .three dd { margin-top: 6px; font-size: 16px; line-height: 25px; color: var(--ink-soft); text-wrap: pretty; }
-  .big .duo { margin-top: 80px; }
-
-  /* ---- the phone app ---- */
-  .facts { margin-top: 20px; border-top: 1px solid var(--line); }
-  .facts > div { display: flex; gap: 24px; padding: 16px 0; border-bottom: 1px solid var(--line); }
-  .facts b { width: 180px; flex: none; font: 700 16px/24px var(--display); }
-  .facts span { font-size: 15px; line-height: 24px; color: var(--ink-soft); }
-  .phone .wrap { display: flex; gap: 96px; align-items: center; padding-bottom: 128px; }
-  .phone .copy { display: flex; flex-direction: column; gap: 20px; width: 520px; flex: none; }
-  .phone .cta { display: flex; align-items: center; gap: 20px; margin-top: 12px; }
-  .phone .cta .link { font-size: 15px; color: var(--ink-soft); }
-  .phone .fine { font-size: 14px; line-height: 20px; color: var(--muted); }
-  .phones { flex: 1; display: flex; justify-content: center; align-items: flex-start; gap: 28px; padding: 56px 32px; border-radius: 10px; background-size: 32px 32px; }
-  .phones .device { flex: none; padding: 7px; border-radius: 42px; background: var(--ink); box-shadow: 0 12px 32px rgba(24, 42, 74, .18); }
-  .phones .device img { display: block; width: 236px; height: auto; border-radius: 35px; }
-  .phones .device + .device { margin-top: 64px; }
-
-  /* ---- the details ---- */
-  .details .wrap { display: flex; flex-direction: column; gap: 56px; padding-bottom: 64px; }
-  .details .three { padding-top: 40px; border-top: 1px solid var(--line); }
-  .details .more { font-size: 16px; line-height: 25px; color: var(--ink-soft); }
-
-  /* ---- get started ---- */
-  .start { display: flex; gap: 24px; padding-top: 64px; }
-  .download .btn { align-self: flex-start; }
-  .platforms { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 24px 0 128px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
-  .platforms > div { display: flex; flex-direction: column; gap: 6px; padding: 24px; border-right: 1px solid var(--line); }
-  .platforms > div:first-child { padding-left: 0; }
-  .platforms > div:last-child { padding-right: 0; border-right: 0; }
-  .platforms h4 { font: 700 20px/26px var(--display); letter-spacing: -.015em; }
-  .platforms h4 small { font: 500 14px var(--sans); letter-spacing: 0; color: var(--muted); }
-  .platforms p { flex: 1; margin-bottom: 6px; font-size: 15px; line-height: 22px; color: var(--ink-soft); }
-  .platforms .link { font-size: 15px; line-height: 22px; }
-  .download { flex: 1.4; display: flex; flex-direction: column; justify-content: space-between; gap: 56px; padding: 48px; border-radius: 10px; background: var(--accent); color: #fff; }
-  .download h2 { color: #fff; }
-  .download p { margin-top: 16px; max-width: 480px; font-size: 18px; line-height: 28px; }
-  .bring { flex: 1; display: flex; flex-direction: column; justify-content: space-between; gap: 40px; padding: 48px; border: 1px solid var(--line); border-radius: 10px; }
-  .bring > div { display: flex; flex-direction: column; gap: 16px; }
-  .bring h3 { font-size: 28px; line-height: 32px; letter-spacing: -.022em; }
-  .bring p { font-size: 16px; line-height: 25px; color: var(--ink-soft); }
-
-  @media (max-width: 1100px) {
-    .step, .step.flip { gap: 40px; }
-    .step h3 { font-size: 28px; line-height: 32px; }
-    .found { gap: 40px; }
-    .intro .lede { width: 360px; }
-    .phone .wrap { gap: 48px; }
-    .phone .copy { width: 420px; }
-    .phones { padding: 40px 20px; gap: 16px; }
-    .phones .device img { width: 170px; border-radius: 27px; }
-    .phones .device { border-radius: 34px; }
-    .platforms { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .platforms > div:nth-child(n) { padding: 24px; }
-    .platforms > div:nth-child(2n+1) { padding-left: 0; }
-    .platforms > div:nth-child(2n) { padding-right: 0; border-right: 0; }
-    .platforms > div:nth-child(-n+2) { border-bottom: 1px solid var(--line); }
+    .room { padding: 72px 0; background: var(--stage); }
+    .room .top { text-align: left; }
+    .room h2 { font-size: 34px; line-height: 38px; letter-spacing: -.03em; }
+    .room .lead { font-size: 17px; line-height: 26px; }
+    .switch { width: auto; margin: 40px var(--gutter) 0; }
+    .switch label { flex: 1 1 auto; height: 40px; padding: 0 8px; }
+    .switch .long { display: none; } .switch .short { display: inline; }
+    #room-all:checked ~ .all, #room-saw:checked ~ .saw, #room-print:checked ~ .print { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 40px 24px; padding: 40px var(--gutter) 0; }
+    .things figure { display: flex; flex-direction: column; justify-content: flex-end; gap: 14px; }
+    .things picture { align-self: center; max-width: 100%; }
+    .things figcaption { font-size: 16px; line-height: 23px; }
+    .things figcaption b { font-size: 17px; line-height: 24px; }
+    .things img { width: var(--w); max-width: 100%; }
+    .things .desk { order: 1; } .things .desk > div { align-self: center; }
+    .all .desk { --w: 300px; } .all .desk picture:first-child { --w: 150px; display: block; position: relative; z-index: 1; margin-bottom: -26px; }
+    .all .bench { order: 2; --w: 300px; } .all .planters { order: 3; --w: 320px; } .all .whale { order: 4; --w: 210px; }
+    #whale { align-self: center; }
+    .all .arcade { display: none; }
+    .saw .bench { --w: 320px; } .saw .planter { --w: 200px; } .saw .tote { --w: 190px; } .saw .stool { --w: 180px; }
+    .print .planters { --w: 330px; } .print .sign { --w: 230px; } .print .stand { --w: 150px; } .print .chain { --w: 140px; }
+  }
+  /* A tablet has room for the lamp beside the words, and for the arcade. */
+  @media (min-width: 700px) and (max-width: 1060px) {
+    .scene { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 40px; padding-top: 24px; }
+    .scene .ask { grid-column: 1; }
+    .scene .words { grid-column: 1; }
+    .scene h1 { font-size: clamp(43px, 5.6vw, 56px); line-height: 1.04; }
+    .apart { grid-column: 2; grid-row: 1 / span 2; align-self: center; width: min(100%, 420px); margin: 0 auto; }
+    .from { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; column-gap: 40px; margin-top: 36px; }
+    .from li:nth-child(2) { border-top: 0; }
+    .switch { width: fit-content; } .switch label { padding: 0 20px; }
+    .things figure { align-items: flex-start; }
+    .things picture, .things .desk > div, #whale { align-self: flex-start; }
+    .all .arcade { display: flex; order: 5; --w: 230px; }
+  }
+  @media (min-width: 901px) and (max-width: 1240px) {
+    .sec.phone { gap: 40px; }
+    .phones { gap: 20px; }
+    .phones img { flex: 0 1 256px; }
+    .sec.start h2 { font-size: 60px; line-height: 64px; }
   }
   @media (max-width: 900px) {
-    .hero .copy { flex-direction: column; align-items: stretch; gap: 20px; padding: 48px 0 40px; }
-    .hero .side { width: auto; gap: 20px; }
-    .hero .side .lede { font-size: 17px; }
-    .hero .side .btn { align-self: stretch; justify-content: center; }
-    .story .wrap { gap: 72px; padding-top: 72px; padding-bottom: 72px; }
-    .intro { flex-direction: column; align-items: stretch; gap: 16px; }
-    .intro .lede { width: auto; }
-    .story .intro { margin-bottom: -32px; }
-    .step, .step.flip { grid-template-columns: minmax(0, 1fr); gap: 24px; }
-    /* On one column the words always come before their picture. */
-    .step.flip .copy { order: -1; }
-    .step .copy, .duo .copy { gap: 12px; }
-    .step p, .duo p, .big p { font-size: 16px; line-height: 25px; }
-    .duo { gap: 24px; }
-    .duo > div { gap: 24px; }
-    .duo h3 { font-size: 24px; line-height: 28px; }
-    .checks .wrap { gap: 32px; padding-top: 72px; padding-bottom: 72px; }
-    .found { grid-template-columns: minmax(0, 1fr); gap: 28px; }
-    .big { gap: 32px; padding-top: 72px; padding-bottom: 72px; }
-    .big .duo { margin-top: 40px; }
-    .three { grid-template-columns: minmax(0, 1fr); gap: 24px; }
-    .phone .wrap { flex-direction: column; align-items: stretch; gap: 28px; padding-bottom: 72px; }
-    .phone .copy { width: auto; gap: 16px; }
-    .details .wrap { gap: 32px; padding-bottom: 40px; }
-    .details .three { padding-top: 28px; }
-    .start { flex-direction: column; gap: 16px; padding-top: 16px; }
-    .download, .bring { padding: 28px; gap: 28px; }
-    .download p { font-size: 16px; line-height: 25px; }
-    .download .btn { align-self: stretch; justify-content: center; }
-    .platforms { margin: 16px 0 56px; }
+    .app { display: none; }
+    .yours { display: grid; gap: 12px; }
+    .yours .lamp { display: flex; height: 330px; border-radius: 12px; }
+    .yours .lamp img { width: 300px; }
+    .yours .chat { display: flex; }
+    .sec#files h2 { max-width: 210px; }
+    .files { grid-template-columns: minmax(0, 1fr); }
+    .files .cut { grid-row: auto; }
+    .bed img { width: 302px; }
+    .steps { grid-template-columns: minmax(0, 1fr); gap: 12px; padding-top: 0; border-top: 0; }
+    .steps li { flex-direction: row; align-items: center; gap: 16px; }
+    .steps li > div { flex: none; width: 120px; height: 120px; }
+    .steps picture { display: flex; justify-content: center; max-width: 100%; }
+  .steps img { max-width: 120px; max-height: 120px; }
+    .found { flex-direction: column; align-items: flex-start; padding-top: 72px; padding-bottom: 72px; }
+    .found > div, .found img { flex: none; max-width: 100%; }
+    .found > img, .found > picture { align-self: center; }
+    .sec.facts { grid-template-columns: minmax(0, 1fr); gap: 48px; }
+    .sec.facts h2 { max-width: 290px; font-size: 30px; line-height: 34px; }
+    .ais { gap: 4px 11px; font-size: 16px; }
+    .sec.phone { flex-direction: column; align-items: stretch; gap: 28px; }
+    .phones { flex: none; height: auto; gap: 14px; padding: 0; background: none; border-radius: 0; overflow: visible; }
+    .phones img { flex: 0 1 256px; border-radius: 20px; }
+    .phones img + img { margin-top: 0; }
+    .card { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+    .card .pic { height: 280px; }
+    .card .pic img { width: 340px; }
+    .card .copy { gap: 8px; padding-left: 0; font-size: 16px; line-height: 24px; }
+    .card .go { font-size: 20px; line-height: 30px; letter-spacing: 0; text-decoration-thickness: auto; text-underline-offset: 4px; }
+    .sec.start h2 { font-size: 34px; line-height: 38px; letter-spacing: -.03em; }
+    .platforms { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 18px; }
   }
-  @media (max-width: 600px) {
-    /* On a phone the whole window is too small to read; show the part. */
-    .window { aspect-ratio: 350 / 300; border-radius: 12px; }
-    .hero > .wrap:last-child { padding-bottom: 40px; }
-    .window img { position: absolute; width: 215%; max-width: none; left: -84%; top: -25%; }
-    .facts { margin-top: 8px; }
-    .facts > div { flex-direction: column; gap: 2px; }
-    .phone .cta { flex-direction: column; align-items: stretch; gap: 14px; }
-    .phone .cta .btn { justify-content: center; }
-    .phone .cta .link { text-align: center; }
-    .phones { padding: 32px 12px; gap: 12px; }
-    .phones .device { padding: 5px; border-radius: 30px; }
-    .phones .device img { width: min(150px, 38vw); border-radius: 25px; }
-    .phones .device + .device { margin-top: 40px; }
-    .platforms { grid-template-columns: minmax(0, 1fr); }
-    .platforms > div:nth-child(n) { padding: 20px 0; border-right: 0; border-bottom: 1px solid var(--line); }
-    .platforms > div:last-child { border-bottom: 0; }
-  }
-  @media (max-width: 700px) {
-    .duo { grid-template-columns: minmax(0, 1fr); }
-    .duo > div + div { margin-top: 48px; }
-    .duo h3 { font-size: 28px; line-height: 32px; }
+  @media (prefers-color-scheme: dark) {
+    .app { box-shadow: none; }
+    .phones img { border-color: #36414f; }
+    .switch label { box-shadow: none !important; }
+    #room-all:checked ~ .switch [for="room-all"], #room-saw:checked ~ .switch [for="room-saw"], #room-print:checked ~ .switch [for="room-print"] { background: var(--line); }
   }
 </style>
 </head>
 <body>
-<svg xmlns="http://www.w3.org/2000/svg" style="display:none">
-  <symbol id="i-apple" viewBox="0 0 17 20"><path d="M14.1 10.6c0-2.6 2.1-3.8 2.2-3.9-1.2-1.8-3.1-2-3.7-2-1.6-.2-3.1.9-3.9.9-.8 0-2-.9-3.4-.9C3.6 4.8 2 5.8 1 7.4c-1.9 3.3-.5 8.2 1.4 10.9.9 1.3 2 2.8 3.4 2.7 1.4-.1 1.9-.9 3.5-.9s2.1.9 3.5.9c1.5 0 2.4-1.3 3.3-2.7 1-1.5 1.5-3 1.5-3.1-.1 0-2.9-1.1-3-4.6zM11.5 2.9c.7-.9 1.2-2.1 1.1-3.3-1 0-2.3.7-3 1.6-.7.8-1.2 2-1.1 3.2 1.2.1 2.3-.6 3-1.5z"/></symbol>
-  <symbol id="i-windows" viewBox="0 0 16 16"><path d="M0 0h7.6v7.6H0zM8.4 0H16v7.6H8.4zM0 8.4h7.6V16H0zM8.4 8.4H16V16H8.4z"/></symbol>
-  <symbol id="i-check" viewBox="0 0 14 14"><path d="M2.5 7.5 5.5 10.5 11.5 3.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
-</svg>
-
-<div class="hero stage">
+<div class="stage hero">
   <header class="site-head">
     <div class="wrap masthead">
-      <a class="logo" href="/" aria-label="nurb home"><img src="vendor/brand/nurb-lockup.svg" alt="nurb"></a>
-      <button class="menu-btn" aria-label="Menu" aria-expanded="false">
-        <svg class="bars" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3 7h16M3 15h16"/></svg>
-        <svg class="x" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M5 5l12 12M17 5 5 17"/></svg>
-      </button>
-      <nav>
+      <a class="logo" href="/" aria-label="nurb home"><picture><source media="(prefers-color-scheme: dark)" srcset="/vendor/brand/nurb-lockup-dark.svg"><img src="/vendor/brand/nurb-lockup.svg" width="94" height="26" alt="nurb"></picture></a>
+      <nav id="menu" popover aria-label="Main">
         <a href="/#how">How it works</a>
-        <a href="/can-do">What it can do</a>
-        <a href="/changelog">What's new</a>
+        <a href="/can-do">What you can make</a>
+        <a href="/changelog">What’s new</a>
         <a href="https://github.com/Shpigford/nurb">GitHub</a>
-        <a class="btn ink sm" href="/#start">Download</a>
       </nav>
+      <a class="btn ink head-get" href="/#start"><span class="long">Download</span><span class="short">Get nurb</span></a>
+      <button class="menu-btn" type="button" popovertarget="menu" aria-label="Menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
     </div>
   </header>
-
-  <section class="wrap">
-    <div class="copy">
-      <h1>Describe a part.<br>Watch it build.<br>Print it.</h1>
-      <div class="side">
-        <p class="lede">Tell the AI you already use what you need. nurb models it in front of you, checks it will print, and hands you the file.</p>
-        <a class="btn on-mac" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb.dmg"><svg><use href="#i-apple"/></svg>Download for Mac</a>
-        <a class="btn on-win" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-windows-x64-setup.exe"><svg class="win"><use href="#i-windows"/></svg>Download for Windows</a>
-        <p class="elsewhere on-mac">Free. Also for <a class="link" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-intel.dmg">Intel Macs</a>, <a class="link" href="/windows">Windows</a>, <a class="link" href="/linux">Linux</a>, and <a class="link" href="/ios">iPhone and iPad</a>.</p>
-        <p class="elsewhere on-win">Free. Also for <a class="link" href="#start">Mac</a>, <a class="link" href="/linux">Linux</a>, and <a class="link" href="/ios">iPhone and iPad</a>. Windows is in beta: <a class="link" href="/windows">what that means</a>.</p>
-      </div>
+  <section class="scene">
+    <div class="ask"><p class="said">An adjustable lamp I’d be proud to have on my desk.</p><span class="line" aria-hidden="true"></span></div>
+    <div class="words">
+      <h1>Describe it.<br>Make it with the<br>tools you have.</h1>
+      <p class="lead">Say what you want to make. nurb and your AI design it for the tools you own, then give you the cut list, the files and the steps.</p>
+      <a class="btn big-btn on-desk on-mac" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb.dmg">Download for Mac</a>
+      <a class="btn big-btn on-desk on-win" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-windows-x64-setup.exe">Download for Windows</a>
+      <a class="btn big-btn on-desk on-linux" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-linux-x86_64.AppImage">Download for Linux</a>
+      <a class="btn big-btn on-hand send" href="mailto:?subject=nurb&amp;body=https%3A%2F%2Fnurb.app%2F">Send the link to my computer</a>
+      <p class="price">Free. The screws are on you.</p>
+      <p class="also on-desk on-mac">Also for <a href="/windows">Windows</a>, <a href="/linux">Linux</a>, and <a href="/ios">iPhone and iPad</a>.</p>
+      <p class="also on-desk on-win">Also for <a href="#start">Mac</a>, <a href="/linux">Linux</a>, and <a href="/ios">iPhone and iPad</a>.</p>
+      <p class="also on-desk on-linux">Also for <a href="#start">Mac</a>, <a href="/windows">Windows</a>, and <a href="/ios">iPhone and iPad</a>.</p>
+      <p class="also on-hand"><span>For <a href="#start">Mac</a>, <a href="/windows">Windows</a> and <a href="/linux">Linux</a>. Then on <a href="/ios">iPhone</a>.</span></p>
     </div>
-    <div class="window">
-      <img src="app.jpg" srcset="app-small.jpg 1440w, app.jpg 2880w" sizes="(max-width: 600px) 200vw, (max-width: 900px) calc(100vw - 40px), (max-width: 1440px) calc(100vw - 128px), 1312px" width="2880" height="1768" fetchpriority="high" alt="The nurb app: a birdhouse on the stage, beside the chat that asked for it">
+    <div class="apart" id="lamp">
+      <picture><source media="(prefers-color-scheme: dark)" srcset="pictures/lamp-apart-dark.webp"><img src="pictures/lamp-apart.webp" width="1340" height="1658" fetchpriority="high" alt="A desk lamp pulled apart: birch arms and a round birch base, an orange cone for a shade, black knobs and bolts, and a steel disc"></picture>
     </div>
+    <svg class="lines" viewBox="0 0 1440 828" fill="none" aria-hidden="true"><g stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M690 62C742 62 776 84 800 124M789 120l12 6 4-13"/></g><g stroke="var(--muted)" stroke-width="1.25"><path d="M712 284l14-68M1284 132l-30-26M1110 586l20-58M1044 684l-32 4"/></g><g fill="var(--ink)"><circle cx="726" cy="216" r="3.5"/><circle cx="1254" cy="106" r="3.5"/><circle cx="1130" cy="528" r="3.5"/><circle cx="1012" cy="688" r="3.5"/></g></svg>
+    <ul class="from" aria-label="Where each piece comes from">
+      <li class="laser"><picture class="tool"><source media="(prefers-color-scheme: dark)" srcset="pictures/tool-laser-cutter-dark.webp"><img src="pictures/tool-laser-cutter.webp" width="192" height="144" alt=""></picture><picture class="bit"><source media="(prefers-color-scheme: dark)" srcset="pictures/bit-arms-dark.webp"><img src="pictures/bit-arms.webp" width="454" height="506" loading="lazy" alt=""></picture><div><b>Laser cutter</b>Four arms and the base</div></li>
+      <li class="printer"><picture class="tool"><source media="(prefers-color-scheme: dark)" srcset="pictures/tool-3d-printer-dark.webp"><img src="pictures/tool-3d-printer.webp" width="192" height="144" alt=""></picture><picture class="bit"><source media="(prefers-color-scheme: dark)" srcset="pictures/bit-prints-dark.webp"><img src="pictures/bit-prints.webp" width="268" height="506" loading="lazy" alt=""></picture><div><b>3D printer</b>The shade and six small parts</div></li>
+      <li class="order"><picture class="tool"><source media="(prefers-color-scheme: dark)" srcset="pictures/tool-cutting-service-dark.webp"><img src="pictures/tool-cutting-service.webp" width="192" height="144" alt=""></picture><picture class="bit"><source media="(prefers-color-scheme: dark)" srcset="pictures/bit-steel-dark.webp"><img src="pictures/bit-steel.webp" width="506" height="200" loading="lazy" alt=""></picture><div><b>Cut to order</b>One steel disc</div></li>
+      <li class="store"><picture class="tool"><source media="(prefers-color-scheme: dark)" srcset="pictures/screw-dark.webp"><img src="pictures/screw.webp" width="192" height="144" alt=""></picture><picture class="bit"><source media="(prefers-color-scheme: dark)" srcset="pictures/bit-knobs-dark.webp"><img src="pictures/bit-knobs.webp" width="506" height="350" loading="lazy" alt=""></picture><div><b>Hardware store</b>Knobs, bolts, a&nbsp;socket</div></li>
+    </ul>
   </section>
 </div>
 
-<main>
-<section class="story" id="how">
-  <div class="wrap">
-    <div class="intro">
-      <h2>One birdhouse,<br class="wide"> start to finish.</h2>
-      <p class="lede">It started as two sentences in the chat. These are the steps in between, as they looked in the app.</p>
-    </div>
-
-    <div class="step">
-      <div class="copy">
-        <h3>You see a sketch before the real thing.</h3>
-        <p>Say what you need, with a photo or a measurement if you have one. While your AI is still planning, a see-through sketch of the part shows up with its pieces named. Turn it around, and if it's heading the wrong way, say so.</p>
-        <p>When a size matters and you haven't given it, your AI asks for it. It doesn't make one up.</p>
-      </div>
-      <div class="shot"><img src="shots/sketch.webp" srcset="shots/sketch-small.webp 1034w, shots/sketch.webp 2068w" sizes="(max-width: 900px) calc(100vw - 40px), 827px" width="2068" height="1376" loading="lazy" alt="A blue see-through sketch of a birdhouse, with labels on the lift-off roof, the wren entrance, the front wall and the fence screw tabs"></div>
-    </div>
-
-    <div class="step flip">
-      <div class="shot"><img src="shots/change.webp" srcset="shots/change-small.webp 1172w, shots/change.webp 2344w" sizes="(max-width: 900px) calc(100vw - 40px), 827px" width="2344" height="1368" loading="lazy" alt="The chat asks for a steeper roof and a chimney. On the birdhouse, blue outlines labeled Steeper roof and Chimney mark what's about to change"></div>
-      <div class="copy">
-        <h3>Change it by talking.</h3>
-        <p>Look at the part and say what's wrong with it. An outline marks what's about to change, then the part catches up.</p>
-        <p>Click a hole, an edge or a face first and it goes in your message, so "make this bigger" means that one.</p>
-      </div>
-    </div>
-
-    <div class="duo">
-      <div>
-        <div class="copy">
-          <h3>Ask, and it shows you.</h3>
-          <p>Ask how the roof stays on, or where the water goes. Your AI turns the part to the right spot and points at it, and it can cut the part open when the answer is inside.</p>
-        </div>
-        <div class="shot"><img src="shots/point.webp" srcset="shots/point-small.webp 784w, shots/point.webp 1568w" sizes="(max-width: 700px) calc(100vw - 40px), (max-width: 1440px) 50vw, 640px" width="1568" height="1176" loading="lazy" alt="The roof cut open where the chimney goes in. A mark on it says: The square peg slides through the roof. Its flat sides resist twisting, and the sloped base stops it"></div>
-      </div>
-      <div>
-        <div class="copy">
-          <h3>Make small changes yourself.</h3>
-          <p>Click an outside edge to round it, or a flat face to add a hole. Your change stays when your AI works on the part again.</p>
-        </div>
-        <div class="shot"><img src="shots/edge.webp" srcset="shots/edge-small.webp 696w, shots/edge.webp 1392w" sizes="(max-width: 700px) calc(100vw - 40px), (max-width: 1440px) 50vw, 640px" width="1392" height="1044" loading="lazy" alt="The front corner of the birdhouse marked in blue, with a button beside it that says Round this edge"></div>
-      </div>
-    </div>
-
-    <div class="step" id="plate">
-      <div class="copy">
-        <h3>See it on your printer's bed.</h3>
-        <p>Print shows the part lying the way it prints, on the bed of the printer you own. Set how many to make, pick another side to print on, and see which screws to have ready.</p>
-        <p>Then download a 3MF or open it in Bambu Studio, OrcaSlicer, Flash Studio or PrusaSlicer. The print time comes from your slicer.</p>
-      </div>
-      <div class="shot"><img src="shots/print.webp" srcset="shots/print-small.webp 1034w, shots/print.webp 2068w" sizes="(max-width: 900px) calc(100vw - 40px), 827px" width="2068" height="1376" loading="lazy" alt="The birdhouse walls on the bed of a Bambu Lab P1S. The card beside them says no supports needed, 7 h 9 min, 357 g from Bambu Studio, and four M4 screws"></div>
-    </div>
-
-    <div class="step flip">
-      <div class="shot"><img src="shots/assemble.webp" srcset="shots/assemble-small.webp 1034w, shots/assemble.webp 2068w" sizes="(max-width: 900px) calc(100vw - 40px), 827px" width="2068" height="1422" loading="lazy" alt="Step 3, Add the Chimney: the chimney above the hole in the roof, beside a list of the three pieces and six screws"></div>
-      <div class="copy">
-        <h3>Put it together, one step at a time.</h3>
-        <p>Assemble shows which piece goes on next, where it goes, and the screws that hold it. The list beside it has every piece to print and everything to buy.</p>
-        <p>Save the steps as a PDF when you'd rather have paper on the bench.</p>
-      </div>
-    </div>
+<main class="flush">
+<section class="room" aria-labelledby="room-title">
+  <div class="wrap top">
+    <h2 id="room-title">Make the thing you’ve been picturing.</h2>
+    <p class="lead">Tick the tools you own, and nurb designs for exactly those.</p>
+  </div>
+  <input type="radio" name="room" id="room-all" checked>
+  <input type="radio" name="room" id="room-saw">
+  <input type="radio" name="room" id="room-print">
+  <div class="switch" role="group" aria-label="Show what I can make with">
+    <label for="room-all">Every tool</label>
+    <label for="room-saw"><span class="long">Just a saw and a drill</span><span class="short">Saw and drill</span></label>
+    <label for="room-print"><span class="long">Just a 3D printer</span><span class="short">3D printer</span></label>
+  </div>
+  <div class="things all">
+    <figure class="planters"><picture><img src="pictures/planters.webp" width="1442" height="732" loading="lazy" alt="Seven faceted planters in teal, yellow, white and orange, each with a green herb"></picture><figcaption><b>Herb planters</b>A 3D printer and nothing else.</figcaption></figure>
+    <figure class="bench"><picture><img src="pictures/bench.webp" width="1370" height="890" loading="lazy" alt="A slatted plywood bench with two shelves for shoes"></picture><figcaption><b>Hall bench</b>A circular saw and a drill. Nothing printed.</figcaption></figure>
+    <figure class="desk"><div><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/lamp-dark.webp"><img src="pictures/lamp.webp" width="1370" height="1286" loading="lazy" alt="The desk lamp, put together"></picture><picture><img src="pictures/desk-shelf.webp" width="1658" height="516" loading="lazy" alt="A long birch desk shelf with two small drawers and an orange hook"></picture></div><figcaption><b>Desk shelf and lamp</b>Table saw, laser, 3D printer</figcaption></figure>
+    <figure class="whale"><div id="whale"><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/whale-dark.webp"><img src="pictures/whale.webp" width="1226" height="1070" loading="lazy" alt="A whale swimming over three wooden waves, on a box of gears with a crank"></picture></div><figcaption><b>Whale</b>Laser, 3D printer. No practical use.</figcaption></figure>
+    <figure class="arcade"><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/arcade-dark.webp"><img src="pictures/arcade.webp" width="1132" height="1226" loading="lazy" alt="A two-player arcade cabinet called Night Shift"></picture><figcaption><b>Two-player arcade</b>CNC, laser, Cricut, 3D printer</figcaption></figure>
+  </div>
+  <div class="things saw">
+    <figure class="bench"><picture><img src="pictures/bench.webp" width="1370" height="890" loading="lazy" alt="A slatted plywood bench with two shelves for shoes"></picture><figcaption><b>Hall bench</b>A sheet of plywood and 58 screws</figcaption></figure>
+    <figure class="planter"><picture><img src="pictures/starter-planter.webp" width="794" height="522" loading="lazy" alt="A long wooden planter box"></picture><figcaption><b>Planter</b>For the side of the house</figcaption></figure>
+    <figure class="tote"><picture><img src="pictures/starter-tool-tote.webp" width="794" height="614" loading="lazy" alt="A wooden tool tote with a round handle"></picture><figcaption><b>Tool tote</b>Carries what you came for</figcaption></figure>
+    <figure class="stool"><picture><img src="pictures/starter-step-stool.webp" width="794" height="590" loading="lazy" alt="A low wooden step stool"></picture><figcaption><b>Step stool</b>Reaches the top shelf</figcaption></figure>
+  </div>
+  <div class="things print">
+    <figure class="planters"><picture><img src="pictures/planters.webp" width="1442" height="732" loading="lazy" alt="Seven faceted planters in teal, yellow, white and orange, each with a green herb"></picture><figcaption><b>Herb planters</b>14 pieces, no screws in sight</figcaption></figure>
+    <figure class="sign"><picture><img src="pictures/starter-name-sign.webp" width="794" height="244" loading="lazy" alt="An orange name sign that says Biscuit"></picture><figcaption><b>Name sign</b>Any name, any colors</figcaption></figure>
+    <figure class="stand"><picture><img src="pictures/starter-phone-stand.webp" width="666" height="650" loading="lazy" alt="An orange phone stand shaped like a tent"></picture><figcaption><b>Phone stand</b>Made to your phone’s size</figcaption></figure>
+    <figure class="chain"><picture><img src="pictures/starter-cable-chain.webp" width="794" height="320" loading="lazy" alt="A chain of orange links that holds a cable"></picture><figcaption><b>Cable chain</b>Prints already linked</figcaption></figure>
   </div>
 </section>
 
-<section class="checks" id="checks">
-  <div class="wrap">
-    <div class="intro">
-      <h2>Nine hours of printing.<br class="wide"> Checked before it starts.</h2>
-      <p class="lede">Every version is checked against print physics, calibrated on parts that really printed, for the printer you own. Problems show up in the app, not on the bed.</p>
+<section class="wrap sec" id="how">
+  <div class="head">
+    <h2>It’s yours to change.</h2>
+    <p class="lead">Say what’s wrong with it and watch it change. Nobody has to learn CAD first.</p>
+  </div>
+  <div class="yours">
+    <div class="app"><picture><source media="(max-width: 900px)" srcset="data:image/gif;base64,R0lGODlhAQABAAAAACw="><source media="(prefers-color-scheme: dark)" srcset="pictures/app-window-dark-small.webp 1312w, pictures/app-window-dark.webp 2624w" sizes="(max-width: 1440px) calc(100vw - 128px), 1312px"><img src="pictures/app-window.webp" srcset="pictures/app-window-small.webp 1312w, pictures/app-window.webp 2624w" sizes="(max-width: 1440px) calc(100vw - 128px), 1312px" width="2624" height="1520" loading="lazy" alt="The nurb app: the desk lamp on the stage, beside the chat that asked for it and then asked for it a bit lower"></picture></div>
+    <div class="pic lamp"><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/lamp-dark.webp"><img src="pictures/lamp.webp" width="1370" height="1286" loading="lazy" alt="The desk lamp"></picture></div>
+    <div class="chat">
+      <p class="me">An adjustable desk lamp I’d be proud to have on my desk.</p>
+      <p><b>nurb</b>It’s finished: pale birch arms, a hot orange cone, black wing knobs and a steel-weighted base.</p>
+      <p class="me">A bit lower. It’s staring at me.</p>
+      <p><b>nurb</b>Lowered. The shade now sits below eye level.</p>
     </div>
-    <div class="found">
-      <div class="shot"><img src="shots/checks.webp" srcset="shots/checks-small.webp 872w, shots/checks.webp 1744w" sizes="(max-width: 900px) calc(100vw - 40px), 723px" width="1744" height="1272" loading="lazy" alt="The birdhouse walls partway through, with red marks on three spots and a card that says 3 problems to fix"></div>
-      <dl>
-        <div><dt>Steep slopes</dt><dd>Overhangs that sag or peel away as they print.</dd></div>
-        <div><dt>Thin walls</dt><dd>Sections finer than your nozzle can lay down.</dd></div>
-        <div><dt>Tiny details</dt><dd>Features that smear instead of printing.</dd></div>
-        <div><dt>Mid-air starts</dt><dd>Material with nothing underneath to land on.</dd></div>
-        <div><dt>Top-heavy shapes</dt><dd>Tall parts that tip over before they finish.</dd></div>
-        <div><dt>Long reaches</dt><dd>Arms that sag under their own weight, or snap in use.</dd></div>
-        <div><dt>Loose pieces</dt><dd>A part that quietly came apart into two.</dd></div>
-        <div><dt>The wrong size</dt><dd>Too big for the printer you actually own.</dd></div>
-      </dl>
-    </div>
+  </div>
+  <div class="cols">
+    <div><h3>Point at it</h3><p>Click a hole, an edge or a face and it goes in your message. “Make this thicker” means that spot.</p></div>
+    <div><h3>Type the size</h3><p>Every size is a number you can change yourself, in inches or millimeters.</p></div>
+    <div><h3>Go back</h3><p>Every version is kept. Bring any of them back when the first idea was the good one.</p></div>
   </div>
 </section>
 
-<section class="wrap big" id="big">
-  <div class="intro">
-    <h2>Go as big<br class="wide"> as you like.</h2>
-    <p class="lede">This bench cabinet is 31 printed pieces: two cases, 24 drawers, four feet and a tray, held together by four long screws. It started as one message.</p>
+<section class="wrap sec on" id="files">
+  <div class="head">
+    <h2>Then take it to the bench.</h2>
+    <p class="lead">A cut list for the saw, a file for the laser, parts on your printer’s bed, and the steps to put it together.</p>
   </div>
-  <div class="shot"><video src="shots/cabinet.mp4" poster="shots/cabinet.webp" width="2816" height="1616" muted playsinline preload="none" aria-label="A cabinet with 24 rainbow-colored drawers pulls apart into its two cases, drawers, tray and feet"></video></div>
-  <dl class="three">
-    <div><dt>Change one piece, keep the rest</dt><dd>Only the piece you changed is built again, so a big project stays quick to work on.</dd></div>
-    <div><dt>Lay it out for your printer</dt><dd>The print plate spreads a whole set over as many beds as it needs, with one file for each.</dd></div>
-    <div><dt>Split what won't fit</dt><dd>A part longer than your bed prints in pieces that line up again. Change printers and the pieces change with it.</dd></div>
-  </dl>
-  <div class="duo">
+  <div class="files">
+    <figure class="cut"><picture><img src="pictures/cut-list.webp" width="1980" height="1530" loading="lazy" alt="The first page of the desk shelf’s cut list: eight panels laid out on one sheet of birch plywood, a table of their sizes, and the cuts in four steps"></picture><figcaption><b>Cut list</b>The desk shelf from one sheet of plywood, with every cut in order.</figcaption></figure>
+    <figure class="laser"><div class="pic"><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/laser-file-dark.webp"><img src="pictures/laser-file.webp" width="1500" height="750" loading="lazy" alt="The outlines of four arms and a round base, side by side on a sheet"></picture></div><figcaption><b>Laser file</b>The lamp’s birch pieces, on one 24 × 12 in sheet.</figcaption></figure>
+    <figure class="bed" id="plate"><div class="pic"><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/print-bed-dark.webp"><img src="pictures/print-bed.webp" width="942" height="643" loading="lazy" alt="The orange lampshade standing on a printer’s bed, wide end up"></picture></div><figcaption><b>Print file</b>The shade, the way it prints.</figcaption></figure>
+  </div>
+  <ol class="steps">
+    <li><div><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/step-1-dark.webp"><img src="pictures/step-1.webp" width="650" height="492" loading="lazy" alt="The black foot above the round base"></picture></div><p class="cap"><b>Add the foot</b>Two screws, two nuts.</p></li>
+    <li><div><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/step-2-dark.webp"><img src="pictures/step-2.webp" width="386" height="650" loading="lazy" alt="Two upright arms on either side of the foot"></picture></div><p class="cap"><b>Add the uprights</b>One on each side.</p></li>
+    <li><div><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/step-3-dark.webp"><img src="pictures/step-3.webp" width="374" height="650" loading="lazy" alt="The orange shade below the socket"></picture></div><p class="cap"><b>Add the shade</b>It hangs from the socket.</p></li>
+    <li><div><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/step-4-dark.webp"><img src="pictures/step-4.webp" width="612" height="650" loading="lazy" alt="The upper arms, with the shade, above the uprights"></picture></div><p class="cap"><b>Add the arms</b>The knobs hold them.</p></li>
+    <li><div><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/step-5-dark.webp"><img src="pictures/step-5.webp" width="650" height="610" loading="lazy" alt="The finished lamp"></picture></div><p class="cap"><b>Done</b>Now stand back and look at it.</p></li>
+  </ol>
+</section>
+
+<section class="band" id="checks">
+  <div class="wrap found">
     <div>
-      <div class="copy">
-        <h3>Swing the lid before you print it.</h3>
-        <p>Drag a hinge and watch it move. nurb marks where a latch catches or where two pieces hit, and tells you how much room it needs to open.</p>
+      <h2>It finds the mistake while it’s still on the screen.</h2>
+      <p class="lead">nurb checks every version, moves what moves, and says where pieces meet that shouldn’t. These three are real.</p>
+      <div class="list">
+        <div><h3>Tool wall</h3><p>Lifting the bin shelf off, it touched two screw heads. All nine wall screws now sit deeper.</p></div>
+        <div><h3>Arcade cabinet</h3><p>Both speakers hit a support behind the controls. The support got shorter.</p></div>
+        <div><h3>Desk lamp</h3><p>Tilted back past 21°, the cord caught on the base. The cord now loops higher.</p></div>
       </div>
-      <div class="shot"><video src="shots/hinge.mp4" poster="shots/hinge.webp" width="1860" height="1394" muted playsinline preload="none" aria-label="The cream lid of a teal battery case swings shut on its hinge while the angle counts up to 180 degrees"></video></div>
+      <p class="files-too">Cutting files are compared with your design too. If the two don’t match, you get the reason instead of the file.</p>
     </div>
-    <div id="text">
-      <div class="copy" id="colors">
-        <h3>Type a name, pick the colors.</h3>
-        <p>Part settings has the choices a part offers: words, fonts, colors, and each size as a number in millimeters. Each color gets its own filament in the file, ready for a multi-color print.</p>
-      </div>
-      <div class="shot"><img src="shots/colors.webp" srcset="shots/colors-small.webp 888w, shots/colors.webp 1776w" sizes="(max-width: 700px) calc(100vw - 40px), (max-width: 1440px) 50vw, 640px" width="1776" height="1332" loading="lazy" alt="A navy bone-shaped sign that says BISCUIT with an orange paw print, beside its settings for text, font, style and three colors"></div>
-    </div>
+    <picture><img src="pictures/tool-wall.webp" width="1190" height="1226" loading="lazy" alt="A plywood tool wall with a shelf, orange drill holders and a row of orange and yellow bins"></picture>
   </div>
 </section>
 
-<section class="phone" id="phone">
-  <div class="wrap">
-    <div class="copy">
-      <h2>Make a part<br>from your phone.</h2>
-      <p class="lede">Say what you need or photograph what it has to fit. nurb on your computer designs it, and your phone tells you when it's ready.</p>
-      <div class="facts">
-        <div><b>Ask from anywhere</b><span>Type, dictate or send a photo. Your phone tells you when the part is ready.</span></div>
-        <div><b>Turn it around</b><span>See the real part in 3D. Touch a spot and say what should change there.</span></div>
-        <div><b>Measure when it asks</b><span>Answer in millimeters or inches, or measure with the camera on an iPhone with LiDAR.</span></div>
-        <div><b>Send it to the slicer</b><span>Open it in Bambu Studio, OrcaSlicer or PrusaSlicer on your computer, from anywhere.</span></div>
-      </div>
-      <div class="cta">
-        <a class="btn ink" href="https://apps.apple.com/app/id6842592369"><svg><use href="#i-apple"/></svg>Get it on the App Store</a>
-        <a class="link" href="/ios">How it works with your computer</a>
-      </div>
-      <span class="fine">Free · iOS 18 or later · works with nurb on Mac, Windows or Linux</span>
-    </div>
-    <div class="phones stage">
-      <div class="device"><img src="ios-app/ask.jpg" width="720" height="1564" loading="lazy" alt="The nurb library on an iPhone, with a box that asks what you want to make"></div>
-      <div class="device"><img src="ios-app/sign.jpg" width="720" height="1564" loading="lazy" alt="A bone-shaped sign that says BISCUIT in the nurb app on an iPhone, marked ready to print, with a button that opens it in Bambu Studio on the computer"></div>
-    </div>
+<section class="wrap sec facts" id="details">
+  <div>
+    <h2>Bring the AI you already use.</h2>
+    <p>nurb works with your own account and plan. A free ChatGPT account is enough to start.</p>
+    <ul class="ais"><li>ChatGPT</li><li>Claude</li><li>Antigravity</li><li>Cursor</li><li>Grok</li></ul>
+  </div>
+  <div>
+    <h2>Your parts stay yours.</h2>
+    <p>They live on your computer, and there’s no nurb account. What you type goes to the AI you picked.</p>
+    <p>Take them with you as PDF, SVG, DXF, 3MF, STL or STEP.</p>
   </div>
 </section>
 
-<section class="details" id="details">
-  <div class="wrap">
-    <div class="intro">
-      <h2>Everything you make<br class="wide"> stays in your library.</h2>
-      <p class="lede">Parts and projects live on your computer, each with its chat and every version you've saved. Start the next part from there.</p>
+<section class="wrap sec phone" id="phone">
+  <div class="copy">
+    <h2>Ask from your phone.</h2>
+    <p class="lead">Ideas turn up in the garden. Say yours on your phone, or photograph what it has to fit. nurb on your computer designs it, and your phone tells you when it’s ready.</p>
+    <a class="go" href="/ios">nurb for iPhone and iPad</a>
+  </div>
+  <div class="phones">
+    <img src="pictures/phone-ask.webp" width="536" height="1164" loading="lazy" alt="The list of parts in nurb on an iPhone">
+    <img src="pictures/phone-sign.webp" width="536" height="1164" loading="lazy" alt="A bone-shaped sign that says BISCUIT on an iPhone, ready to print">
+  </div>
+</section>
+
+<section class="wrap sec on tool" aria-label="3D printing">
+  <a class="card" href="/3d-printing">
+    <span class="pic"><picture><img src="pictures/planters.webp" width="1442" height="732" loading="lazy" alt=""></picture></span>
+    <span class="copy"><b class="go">3D printing</b><span>Parts that fit and print, from a clip to a cabinet.</span></span>
+  </a>
+</section>
+
+<section class="stage-flat" id="start">
+  <div class="wrap sec start">
+    <div class="ask">
+      <div><h2>Start with a sentence.</h2><p class="lead">One download, and it sets itself up. It’s free.</p></div>
+      <a class="btn big-btn on-desk on-mac" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb.dmg">Download for Mac</a>
+      <a class="btn big-btn on-desk on-win" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-windows-x64-setup.exe">Download for Windows</a>
+      <a class="btn big-btn on-desk on-linux" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-linux-x86_64.AppImage">Download for Linux</a>
+      <a class="btn big-btn on-hand send" href="mailto:?subject=nurb&amp;body=https%3A%2F%2Fnurb.app%2F">Send the link to my computer</a>
     </div>
-    <div class="shot"><img src="shots/library.webp" srcset="shots/library-small.webp 1440w, shots/library.webp 2880w" sizes="(max-width: 900px) calc(100vw - 40px), (max-width: 1440px) calc(100vw - 128px), 1312px" width="2880" height="1800" loading="lazy" alt="The nurb library, with a birdhouse, a drawer cabinet, a deck chair phone stand, a planter and other parts as cards"></div>
-    <dl class="three">
-      <div><dt>Go back to any version</dt><dd>History names each change by what it did. Look at an old one and bring it back. Nothing after it is lost.</dd></div>
-      <div><dt>Share a link</dt><dd>Anyone can open it in a browser with no account: the part in 3D, its size, and 3MF and STL downloads.</dd></div>
-      <div><dt>Test the fit first</dt><dd>Before a long print, make a small test piece of just the spots that have to fit. Say how it went, and the long print starts with a fit you know.</dd></div>
-      <div><dt>Build around a scan</dt><dd>Drop in a 3D scan of the thing you own, or the STEP file its maker publishes. Your AI shapes the holder around it.</dd></div>
-      <div><dt>Measure anything</dt><dd>Click a hole for its diameter, or two faces for the gap between them. Give a spot a name and your AI knows it too.</dd></div>
-      <div><dt>Know your printer</dt><dd>125 printer profiles, from Bambu Lab, Prusa and Creality to Voron, Elegoo and Anycubic. The bed and the checks follow yours.</dd></div>
-    </dl>
-    <p class="more">Own a saw, a laser, a Cricut or a CNC router? nurb designs for those too.</p>
-    <p class="more">Hinges, springs, threads, Gridfinity bins, QR codes: <a class="link" href="/can-do">see what else nurb can make</a>.</p>
+    <ul class="platforms">
+      <li><a class="go" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb.dmg">Mac</a><p>Apple silicon and <a href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-intel.dmg">Intel</a></p></li>
+      <li><a class="go" href="/windows">Windows</a><p>Beta. 64-bit Windows 10 and 11</p></li>
+      <li><a class="go" href="/linux">Linux</a><p>Beta. Ubuntu 22.04 or newer</p></li>
+      <li><a class="go" href="/ios">iPhone and iPad</a><p>Works with nurb on your computer</p></li>
+    </ul>
   </div>
 </section>
 </main>
 
-<section class="wrap" id="start">
-  <div class="start">
-    <div class="download">
-      <div>
-        <h2>One download<br class="wide"> and a sentence.</h2>
-        <p>The app is the whole thing in one window. It sets itself up the first time you open it and keeps itself up to date.</p>
-      </div>
-      <a class="btn ink on-mac" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb.dmg"><svg><use href="#i-apple"/></svg>Download for Mac</a>
-      <a class="btn ink on-win" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-windows-x64-setup.exe"><svg class="win"><use href="#i-windows"/></svg>Download for Windows</a>
-    </div>
-    <div class="bring">
-      <div>
-        <h3>Use the AI you already pay for.</h3>
-        <p>The chat runs Claude, Codex, Antigravity, Cursor or Grok on your own subscription. Prefer your own terminal? Settings has one command to connect Claude Code, Codex, Antigravity or Cursor to the same parts.</p>
-      </div>
-    </div>
-  </div>
-  <div class="platforms">
-    <div>
-      <h4>Mac</h4>
-      <p>Apple silicon and Intel.</p>
-      <a class="link" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb.dmg">Download for Mac</a>
-      <a class="link" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-intel.dmg">Intel version</a>
-    </div>
-    <div>
-      <h4><a href="/windows">Windows</a> <small>beta</small></h4>
-      <p>64-bit Windows 10 and 11.</p>
-      <a class="link" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-windows-x64-setup.exe">Download for Windows</a>
-      <a class="link" href="/windows">About the beta</a>
-    </div>
-    <div>
-      <h4><a href="/linux">Linux</a> <small>beta</small></h4>
-      <p>Ubuntu 22.04 or newer.</p>
-      <a class="link" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-linux-x86_64.AppImage">Download for Linux</a>
-      <a class="link" href="/linux">About the beta</a>
-    </div>
-    <div>
-      <h4><a href="/ios">iPhone and iPad</a></h4>
-      <p>iOS 18 or later. Works with nurb on Mac, Windows or Linux.</p>
-      <a class="link" href="https://apps.apple.com/app/id6842592369">Get it on the App Store</a>
-      <a class="link" href="/ios">How it works</a>
-    </div>
-  </div>
-</section>
-
 <footer class="site-foot">
   <div class="wrap">
-    <div class="left"><img src="vendor/brand/nurb-lockup.svg" alt="nurb"><span>© 2026 Ordinary Systems LLC</span></div>
-    <nav>
-      <a href="/can-do">What it can do</a>
-      <a href="/changelog">What's new</a>
-      <a href="/ios">iPhone and iPad</a>
-      <a href="/windows">Windows</a>
-      <a href="/linux">Linux</a>
-      <a href="/privacy">Privacy</a>
+    <a class="logo" href="/" aria-label="nurb home"><picture><source media="(prefers-color-scheme: dark)" srcset="/vendor/brand/nurb-lockup-dark.svg"><img src="/vendor/brand/nurb-lockup.svg" width="72" height="20" alt="nurb" loading="lazy"></picture></a>
+    <nav aria-label="More">
+      <a href="/changelog">What’s new</a>
       <a href="https://github.com/Shpigford/nurb">GitHub</a>
-      <a href="https://x.com/Shpigford">@shpigford</a>
+      <a href="/privacy">Privacy</a>
     </nav>
+    <p class="left-over"><picture><source media="(prefers-color-scheme: dark)" srcset="/pictures/screw-dark.webp"><img src="/pictures/screw.webp" width="40" height="30" alt="One screw" loading="lazy"></picture>This one was left over.</p>
   </div>
 </footer>
-
-<script>
-  const hdr = document.querySelector('.site-head');
-  const menuBtn = hdr.querySelector('.menu-btn');
-  menuBtn.addEventListener('click', () =>
-    menuBtn.setAttribute('aria-expanded', hdr.classList.toggle('open')));
-  hdr.querySelector('nav').addEventListener('click', () => {
-    hdr.classList.remove('open');
-    menuBtn.setAttribute('aria-expanded', 'false');
-  });
-
-  // Each clip plays once when it comes into view and stops on its last frame. With reduced
-  // motion it stays a still until someone presses play.
-  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  for (const clip of document.querySelectorAll('.shot video')) {
-    clip.addEventListener('ended', () => { clip.controls = true; });
-    if (still) { clip.controls = true; continue; }
-    new IntersectionObserver(([seen], watch) => {
-      if (!seen.isIntersecting) return;
-      watch.disconnect();
-      clip.play().catch(() => { clip.controls = true; });
-    }, { threshold: .6 }).observe(clip);
-  }
-</script>
 </body>
 </html>
