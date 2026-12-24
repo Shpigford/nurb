@@ -3206,6 +3206,7 @@ exec sleep 60"#,
             pid: 0,
             token: "t".into(),
             remote: false,
+            app: None,
         };
         for (kind, agent) in [(AgentKind::Codex, "codex"), (AgentKind::Grok, "grok"), (AgentKind::Antigravity, "antigravity")] {
             let config = AcpAgentConfig::new("node").args([concat!(env!("CARGO_MANIFEST_DIR"), "/tests/probe.mjs"), agent]);

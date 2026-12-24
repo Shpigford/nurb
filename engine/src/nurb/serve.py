@@ -277,6 +277,11 @@ class _Bearer:
     def __init__(self, app, token):
         self.app = app
         self.token = token
+        self.used = None
+
+    def used_lately(self):
+        """An AI holds no connection while it thinks, so a half hour counts as still using them."""
+        return self.used is not None and time.monotonic() - self.used < 1800
 
     async def __call__(self, scope, receive, send):
         from starlette.responses import PlainTextResponse
@@ -288,6 +293,7 @@ class _Bearer:
         if not secrets.compare_digest(offered, self.token.encode()):
             await PlainTextResponse("bad token", status_code=401)(scope, receive, send)
             return
+        self.used = time.monotonic()
         await self.app(scope, receive, send)
 
 
@@ -4781,9 +4787,12 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         return await acted(work)
 
+    tools = _Bearer(StreamableHTTPASGIApp(manager), token)
+
     async def health(request):
-        # The version lets the app recognise a serve left over from an older install.
-        return JSONResponse({"ok": True, "pid": pid, "version": __version__, "buildIsolation": sandbox.capabilities()})
+        # The version lets the app recognise a serve left over from an older install, and it
+        # does not replace one that is busy.
+        return JSONResponse({"ok": True, "pid": pid, "version": __version__, "buildIsolation": sandbox.capabilities(), "busy": engine_run.building() or tools.used_lately()})
 
     async def glb(request):
         name = request.path_params["part"]
@@ -4980,7 +4989,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
     routes = [
         # A Route, not a Mount: /mcp is one endpoint, and /mcp/ redirects to it.
-        Route("/mcp", endpoint=_Bearer(StreamableHTTPASGIApp(manager), token)),
+        Route("/mcp", endpoint=tools),
         Route("/health", endpoint=health),
         Route("/api/projects", endpoint=projects),
         Route("/api/projects", endpoint=answering(project_create), methods=["POST"]),
@@ -5231,6 +5240,9 @@ def run(port=None):
     # thread holding the GIL inside OCCT cannot keep it quiet.
     if hasattr(signal, "SIGUSR1"):
         faulthandler.register(signal.SIGUSR1, all_threads=True)
+    # Which app started this engine, 0 for none, so the next one knows an engine that a crash
+    # left behind from one that a person started. Taken out, so nothing started here inherits it.
+    app_pid = int(os.environ.pop("NURB_APP_PID", 0))
     migrate_windows_home()
     home = db.home()
     home.mkdir(parents=True, exist_ok=True)
@@ -5306,7 +5318,7 @@ def run(port=None):
     # uvicorn restores this handler after its shutdown and re-raises the signal, so
     # SIGTERM has to become an exception here or the finally below never runs.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
-    _publish(home, {"port": port, "pid": os.getpid(), "token": token, "url": url})
+    _publish(home, {"port": port, "pid": os.getpid(), "token": token, "url": url, "app": app_pid})
     print(f"  serving {url}", flush=True)
     try:
         server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
