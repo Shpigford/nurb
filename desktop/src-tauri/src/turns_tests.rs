@@ -423,6 +423,7 @@ async fn a_limit_said_as_a_reply_is_kept_only_as_the_named_failure() {
         idle(&project).await;
         assert_eq!(project.live().status.trouble, Some(format!("ChatGPT error: {why}")));
         assert!(!project.now().1.iter().any(|entry| matches!(&entry.event, ChatEvent::AgentText { .. })));
+        project.flush().await;
         let said: Vec<_> = fake.rows().into_iter().filter(|row| row.0 == "assistant").map(|row| row.1.trim().to_string()).collect();
         assert_eq!(said, kept.into_iter().collect::<Vec<_>>());
     }
