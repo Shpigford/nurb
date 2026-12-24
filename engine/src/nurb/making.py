@@ -10,11 +10,11 @@ import contextvars
 import copy
 from dataclasses import dataclass
 
-WAYS = ("sheet", "laser", "cutter", "bought", "ordered")
+WAYS = ("sheet", "cnc", "laser", "cutter", "bought", "ordered")
 # The ones cut flat at home, which share one run of letters.
-CUT = ("sheet", "laser", "cutter")
+CUT = ("sheet", "cnc", "laser", "cutter")
 # What a person does about each, in the order they do it. None is a print.
-ORDER = ("sheet", "laser", "cutter", None, "ordered", "bought")
+ORDER = ("sheet", "cnc", "laser", "cutter", None, "ordered", "bought")
 # The color of a piece nobody gave one, when it is not a print: wood, then metal.
 WOOD = "#dcb582"
 METAL = "#8e9299"
@@ -42,8 +42,8 @@ LETTERS = "ABCDEFGHJKMNPRSTUVWXYZ"
 def made(solid, how, name, material=None, grain=None):
     """Say that a piece is not printed, and how the person gets it. Returns the piece.
 
-    how: "sheet" for a flat piece cut from sheet with a saw, like plywood. "laser" for one cut on
-        the person's own laser. "cutter" for vinyl, iron-on, card, felt and the like, cut on their own
+    how: "sheet" for a flat piece cut from sheet with a saw, like plywood. "cnc" for one cut on
+        the person's own CNC router. "laser" for one cut on their own laser. "cutter" for vinyl, iron-on, card, felt and the like, cut on their own
         cutting machine, such as a Cricut. "bought" for a finished thing from a shop, like a screw or a caster.
         "ordered" for one a cutting service makes.
     name: what the person calls it. For something bought, what to ask for in the shop, like
@@ -59,13 +59,13 @@ def made(solid, how, name, material=None, grain=None):
     if how not in WAYS:
         if how == "printed":
             raise ValueError("leave out made() for a printed piece: a piece is printed unless made() says otherwise")
-        raise ValueError(f'made() needs how="sheet", "laser", "cutter", "bought" or "ordered", not {how!r}')
+        raise ValueError(f'made() needs how="sheet", "cnc", "laser", "cutter", "bought" or "ordered", not {how!r}')
     if not isinstance(name, str) or not name.strip():
         raise ValueError('made() needs the name the person will read, like made(panel, "sheet", "Left end", material="3/4 in plywood")')
     if how == "bought" and material is not None:
         raise ValueError("a bought piece has no material: put what to ask for in its name")
     if how != "bought" and (not isinstance(material, str) or not material.strip()):
-        like = {"sheet": "3/4 in plywood", "laser": "1/8 in birch plywood", "cutter": "red iron-on vinyl"}.get(how, "3 mm mild steel")
+        like = {"sheet": "3/4 in plywood", "cnc": "3/4 in plywood", "laser": "1/8 in birch plywood", "cutter": "red iron-on vinyl"}.get(how, "3 mm mild steel")
         raise ValueError(f'made({name!r}) needs its material, like material="{like}"')
     if grain is not None and (how != "sheet" or grain not in GRAINS):
         raise ValueError(f'made({name!r}): grain is "long", "short" or "any", and only for a piece cut from sheet')
@@ -211,7 +211,7 @@ def _sheet_rows(found, cut):
 
 
 def _marked(a, b):
-    """Has the laser the same to engrave on both, the same way round?"""
+    """Has a laser the same to engrave on both, or a router the same pockets, the same way round?"""
     from . import panels
 
     mine, its = a.get("engraved", []), b.get("engraved", [])
@@ -354,7 +354,7 @@ def nothing_printed(stats):
 def no_file(name, shape):
     """Why there is no print file: none of it is printed."""
     mark = of(shape)
-    ways = {"sheet": "cut from sheet", "laser": "cut on a laser", "cutter": "cut on a cutting machine", "bought": "bought", "ordered": "ordered"}
+    ways = {"sheet": "cut from sheet", "cnc": "cut on a CNC router", "laser": "cut on a laser", "cutter": "cut on a cutting machine", "bought": "bought", "ordered": "ordered"}
     if mark is not None:
         return f"{mark.name} is {ways[mark.how]}, not printed, so it has no print file."
     return f"Nothing in {name.replace('_', ' ')} is printed, so it has no print file."

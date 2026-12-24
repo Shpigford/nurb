@@ -284,6 +284,8 @@ def _build_in_process(
             if cut:
                 if sawn := making.to_cut(ways, cut, told):
                     stats["_cut"] = sawn
+                if routed := making.to_cut(ways, cut, told, "cnc"):
+                    stats["_cnc"] = routed
                 if beamed := making.to_cut(ways, cut, told, "laser"):
                     stats["_laser"] = beamed
                 if bladed := making.to_cut(ways, cut, told, "cutter"):

@@ -32,21 +32,21 @@ NOT_WOOD = re.compile(r"\b(machine|cap|set|thumb) screws?\b|^\s*M\d", re.I)
 # A wood screw's gauge as its shank, in mm.
 GAUGE = {4: 2.84, 5: 3.18, 6: 3.51, 7: 3.84, 8: 4.17, 9: 4.5, 10: 4.83, 12: 5.49, 14: 6.15}
 # Tipping. In g/cm3: plywood, a sparse print, steel. Rough, and said to be.
-WEIGHS = {"sheet": 0.6, "laser": 0.7, None: 0.8, "bought": 7.8, "ordered": 7.8}
+WEIGHS = {"sheet": 0.6, "cnc": 0.6, "laser": 0.7, None: 0.8, "bought": 7.8, "ordered": 7.8}
 LOAD = 1.5  # times its own weight, standing against the side it tips to
 TIPS = 12.0  # degrees
 TALL = 600.0  # mm; lower than this and without wheels, a bench or a box is not worth a warning
 
 
 def survey(found, obstacles=()):
-    """{piece: what to cut} for every piece in `making.leaves` cut from sheet, on a laser or on a cutting machine,
+    """{piece: what to cut} for every piece in `making.leaves` cut from sheet, on a router, a laser or a cutting machine,
     with its pilot holes known: the ones a screw ends in, which are drilled as it goes together."""
     from . import cutter_read, laser_read
 
     out = cutter_read.survey(found, obstacles)
     for one in found:
-        if one["made"] is not None and one["made"].how == "laser":
-            read = laser_read.read(one["solid"])
+        if one["made"] is not None and one["made"].how in ("laser", "cnc"):
+            read = laser_read.read(one["solid"], one["made"].how)
             out[one["piece"]] = {**read, "holes": [dict(h) for h in read["holes"]]} if "at" in read else read
             continue
         if one["made"] is not None and one["made"].how == "sheet":
@@ -231,7 +231,7 @@ def shop(shape):
     held = vars(shape).get("_nurb_shop")
     if held is None:
         found = making.leaves(shape)
-        held = Shop(shape, found) if found and any(one["made"] and one["made"].how in ("sheet", "laser") for one in found) else False
+        held = Shop(shape, found) if found and any(one["made"] and one["made"].how in ("sheet", "cnc", "laser") for one in found) else False
         shape._nurb_shop = held
     return held or None
 
@@ -271,8 +271,9 @@ def _flat(here):
     said = {}
     for piece, p in here.cut.items():
         if "problem" in p:
-            said.setdefault((here.names[piece], p["problem"], here.made[piece].how == "laser"), piece)
-    return [_say("laser_flat", _fail(), f"{name} can't be cut on a laser: {why}", f"There is no laser file yet. {name}: {why}") if laser else _say("panel_flat", _fail(), f"{name} can't go on a cut list: {why}", f"There is no cut list yet. {name}: {why}") for name, why, laser in said]
+            said.setdefault((here.names[piece], p["problem"], here.made[piece].how), piece)
+    rules = {"sheet": ("panel_flat", "go on a cut list", "cut list"), "cnc": ("cnc_flat", "be cut on a router", "CNC file"), "laser": ("laser_flat", "be cut on a laser", "laser file")}
+    return [_say(rule, _fail(), f"{name} can't {do}: {why}", f"There is no {what} yet. {name}: {why}") for name, why, how in said for rule, do, what in [rules[how]]]
 
 
 def _overlaps(here):

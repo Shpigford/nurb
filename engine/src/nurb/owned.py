@@ -16,7 +16,8 @@ from . import checks
 
 # What the card in the chat offers, in its order, and the facts worth keeping about each.
 # `blade` is the width of the cut, `takes` what the biggest piece is called for that tool. A laser's cut
-# depends on what it cuts, so that width is a material's `kerf`.
+# depends on what it cuts, so that width is a material's `kerf`. A CNC router has the width of its `bit`, and the
+# `room` its joints need to go together.
 COMMON = (
     {"name": "Drill"},
     {"name": "Hand saw"},
@@ -25,9 +26,9 @@ COMMON = (
     {"name": "Table saw", "blade": True, "takes": "Widest cut"},
     {"name": "Laser cutter", "takes": "Cutting area"},
     {"name": "Cricut", "takes": "Mat size"},
-    {"name": "CNC machine", "takes": "Biggest sheet"},
+    {"name": "CNC machine", "takes": "Cutting area", "bit": True},
 )
-KINDS = {"tools": ("blade", "takes"), "materials": ("thickness", "sheet", "kerf")}
+KINDS = {"tools": ("blade", "takes", "bit", "room"), "materials": ("thickness", "sheet", "kerf")}
 UNITS = {"mm": 1.0, "cm": 10.0, "m": 1000.0, "in": 25.4, "ft": 304.8}
 SAID = {'"': "in", "″": "in", "”": "in", "inch": "in", "inches": "in", "'": "ft", "′": "ft", "’": "ft", "foot": "ft", "feet": "ft"}
 SIZE = re.compile(r"(?:(\d+)[\s-]+)?(\d+)\s*/\s*(\d+)|(\d+[.,]?\d*|[.,]\d+)")
@@ -120,6 +121,10 @@ def _clean(kind, raw):
         out[key], mm = sizes(text)
         if key == "blade" and (len(mm) > 1 or mm[0] > 10):
             raise ValueError("The blade width is the width of the cut it leaves, often 1/8 in or 3 mm. It is not the blade’s diameter.")
+        if key == "bit" and (len(mm) > 1 or not 0.5 <= mm[0] <= 26):
+            raise ValueError("The bit is one size, how wide it cuts: often 1/4 in, 1/8 in or 6 mm.")
+        if key == "room" and (len(mm) > 1 or mm[0] > 1):
+            raise ValueError("The room in a joint is one small size, up to 1 mm or 0.04 in.")
         if key == "thickness" and (len(mm) > 1 or mm[0] > 100):
             raise ValueError("The thickness is one size, up to 100 mm.")
         if key == "kerf" and (len(mm) > 1 or mm[0] > 1):

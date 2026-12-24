@@ -412,12 +412,9 @@ def runs_of(text, scale, tall, many=False):
     return runs, closed and points is None
 
 
-def read(data):
-    """What a file from `write` holds, in mm with y up: {size, marks: [(kind, closed?, [points, ...])]}. It
-    knows nothing about how the file was made, and anything it doesn't expect raises Wrong."""
-    root = ET.fromstring(data)
-    svg = "{http://www.w3.org/2000/svg}"
-    if root.tag != f"{svg}svg":
+def page_of(root):
+    """([wide, tall], mm to a unit) of an SVG that says its size in mm."""
+    if root.tag != "{http://www.w3.org/2000/svg}svg":
         raise Wrong("it isn't an SVG")
     size = []
     for key in ("width", "height"):
@@ -432,6 +429,15 @@ def read(data):
     # Two programs read the units and one may not: both have to come to the same size.
     if abs(scale * box[3] - size[1]) > 1e-3 or abs(scale * PX - 1) > 1e-5:
         raise Wrong("its scale is off")
+    return size, scale
+
+
+def read(data):
+    """What a file from `write` holds, in mm with y up: {size, marks: [(kind, closed?, [points, ...])]}. It
+    knows nothing about how the file was made, and anything it doesn't expect raises Wrong."""
+    root = ET.fromstring(data)
+    svg = "{http://www.w3.org/2000/svg}"
+    size, scale = page_of(root)
     marks = []
     for child in root:
         if child.tag != f"{svg}path" or len(child) or set(child.attrib) - {"id", "fill", "fill-rule", "stroke", "stroke-width", "d"}:
@@ -563,7 +569,7 @@ def _apart(points, line):
     return best
 
 
-def _of_the_model(rows, glb):
+def _of_the_model(rows, glb, burned="engraving"):
     """Raises Refused unless what the build read off each solid is what the model on screen is made of."""
     import numpy as np
 
@@ -587,7 +593,7 @@ def _of_the_model(rows, glb):
             for e in row["engraved"]:
                 want = want + _solid([outlines.corners(loop, 0.01) for loop in e["loops"]])
             if not _same(seen, want, BURNED):
-                raise _wrong(f"the engraving on {row['name']} isn’t where the design has it")
+                raise _wrong(f"the {burned} on {row['name']} isn’t where the design has it")
 
 
 def made(stats, findings, glb, have):

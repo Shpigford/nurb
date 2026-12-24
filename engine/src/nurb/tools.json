@@ -1910,6 +1910,10 @@
        "takes": {
         "type": "string",
         "description": "The biggest piece it takes, or a cutting machine's mat: 24 in, or 12 x 12 in. Only if they said it."
+       },
+       "bit": {
+        "type": "string",
+        "description": "How wide a CNC router's bit cuts: 1/4 in. Only if they said it."
        }
       }
      }
