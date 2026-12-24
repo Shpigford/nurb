@@ -175,4 +175,4 @@ def test_a_starter_lists_the_glue_it_needs(name, tmp_path):
     for part, source in [(name, starters.source(name)), *((part, source) for part, _, source in starters.placed(name))]:
         (tmp_path / "parts" / f"{part}.py").write_text(source, encoding="utf-8")
     rows = engine_run._build_in_process(tmp_path, name, {}, defer_render=True)["stats"]["making"]["rows"]
-    assert [row["name"] for row in rows if "glue" in row["name"].lower()] == [GLUED[name]] * (name in GLUED)
+    assert [row["name"] for row in rows if "glue" in row["name"].lower()] == ([GLUED[name]] if name in GLUED else [])
