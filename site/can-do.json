@@ -5,7 +5,7 @@
     { "id": "words", "name": "Words and pictures", "line": "A name, a logo or a code on anything." },
     { "id": "real", "name": "Starting from something real", "line": "A photo, a measurement, a scan or a file you downloaded." },
     { "id": "print", "name": "Getting it printed", "line": "Parts that come off the bed working the first time." },
-    { "id": "make", "name": "Made with your other tools", "line": "For a saw, a laser, a Cricut or a CNC router. Cutting files are new, so check the size in your machine's program and try scrap first." },
+    { "id": "make", "name": "Made with your other tools", "line": "For a saw, a laser, a Cricut or a CNC router. Cutting files are new and we haven't cut from one yet, so check the size in your machine's program and try scrap first." },
     { "id": "share", "name": "Sets and sharing", "line": "Parts that belong together, and getting them to other people." }
   ],
   "featured": [
