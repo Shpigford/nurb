@@ -1817,6 +1817,7 @@ export default function PartView({
           save={save}
           onApply={onApply}
           onAsk={ask}
+          onOpenLink={onOpenLink}
           onCopy={onCopyText}
           onStep={making?.printed === 0 ? () => runExport("step") : undefined}
           onDesign={() => setOpen("design")}
@@ -1840,6 +1841,9 @@ export default function PartView({
               {stageError ? <StageNotice>{stageError}</StageNotice> : null}
             </>
           }
+          save={save}
+          onAsk={ask}
+          onOpenLink={onOpenLink}
           onExport={() => runExport("step")}
           onDesign={() => setOpen("design")}
         />
@@ -1870,6 +1874,8 @@ export default function PartView({
             </>
           }
           save={save}
+          onAsk={ask}
+          onOpenLink={onOpenLink}
           slicer={slicer}
           onOpenInSlicer={onOpenInSlicer}
           onExport={(format) => (format ? runExport(format) : openInSlicer())}

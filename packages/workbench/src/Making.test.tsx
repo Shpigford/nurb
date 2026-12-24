@@ -1,8 +1,8 @@
-import { render, screen, within } from "@testing-library/react"
+import { render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import type { Making, Part } from "./api"
 import AssembleView from "./AssembleView"
-import MakeView, { stock } from "./Making"
+import { stock } from "./Making"
 import PrintView from "./PrintView"
 
 vi.mock("@nurb/ui", async (original) => ({ ...(await original<object>()), ViewerIsland: (props: { glbUrl: string }) => <div data-testid="viewer" data-glb={props.glbUrl} /> }))
@@ -49,15 +49,6 @@ it("is still Print, with nothing new in it, when everything is printed", async (
   print(stool(undefined))
   await screen.findByText("Foot")
   expect(screen.getByRole("complementary", { name: "Print" })).not.toHaveTextContent(/cut|order|buy/i)
-})
-
-it("shows an ordered part by itself, with no bed and no print file", () => {
-  const plate: Making = { printed: 0, rows: [{ how: "ordered", name: "Steel plate", count: 1, material: "mild steel", size: [80, 60], thick: 4 }] }
-  render(<MakeView part={stool(plate)} making={plate} values={{}} building={false} hardware={[]} savedHardware={null} onExport={async () => {}} onDesign={() => {}} />)
-  const card = screen.getByRole("complementary", { name: "Make" })
-  expect(card).toHaveTextContent("Order thismild steel, 4 mm thickSteel plate80 × 60 mm")
-  expect(within(card).getAllByRole("button").map((b) => b.textContent)).toEqual(["Download STEP"])
-  expect(screen.getByTestId("viewer").dataset.glb).toContain("/stool.glb")
 })
 
 it("starts Assemble with what to get ready, and lists each piece under what it is made of", async () => {

@@ -27,6 +27,7 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "dxfgrabber>=1.0.1",
     "pytest>=8.0",
     "pytest-xdist>=3.8.0",
     "zxing-cpp>=3.2.1",
@@ -59,5 +60,6 @@ source-include = [
     "src/nurb/printers.toml",
     "src/nurb/tools.json",
     "src/nurb/hardware.json",
+    "src/nurb/services.json",
     "src/nurb/workbench/**/*",
 ]

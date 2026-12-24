@@ -25,7 +25,7 @@ import time
 import traceback
 from dataclasses import replace
 
-from . import answers, builder, checks, db, edit, failures, fit_tests, hand, making, materialize, orient, pieces, probe, progress, raster, registry, reports, requirements, sandbox, wood
+from . import answers, builder, checks, db, edit, failures, fit_tests, hand, making, materialize, ordered, orient, pieces, probe, progress, raster, registry, reports, requirements, sandbox, wood
 from .polish import stats as polish_stats
 
 BUILD_TIMEOUT_SECONDS = 240
@@ -283,6 +283,8 @@ def _build_in_process(
             stats["making"] = making.summary(ways, told)
             if cut:
                 stats["_cut"] = making.to_cut(ways, cut, told)
+            if order := ordered.survey(ways):
+                stats["_order"] = ordered.rows(ways, order, told)
             stats["assembles"] = stats["assembles"] or len(ways) > 1
         if snaps:
             stats["snaps"] = snap_fits.rows(shape, ctx.material)

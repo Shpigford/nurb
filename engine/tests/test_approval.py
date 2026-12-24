@@ -136,6 +136,20 @@ def test_a_shared_plywood_design_is_not_cut_from_until_the_person_says_yes(conn,
     assert client.post(f"/api/parts/{part_id}/sheets/pdf", json={"values": {}}).content.startswith(b"%PDF")
 
 
+def test_a_shared_design_gives_no_order_file_until_the_person_says_yes(conn, client):
+    own = db.create_project(conn, "mine")
+    db.create_part(conn, own, "plate", 'from nurb import *\n\n@part\ndef plate():\n    return made(Box(60, 40, 3), "ordered", "Plate", material="mild steel")\n')
+    made = db.parts_of(conn, own)[0]["id"]
+    assert client.post(f"/api/parts/{made}/order", json={"values": {}}).status_code == 200
+    shared, _ = share.land(conn, share.bundle(conn, db.parts_of(conn, own)[0], db.latest_ok_run(conn, made), {}))
+    part_id = db.parts_of(conn, shared)[0]["id"]
+    for path, sent in (("order", {}), ("order/file", {"name": "Plate"}), ("order/file", {"name": "Plate", "paper": "a4"})):
+        asked = client.post(f"/api/parts/{part_id}/{path}", json={"values": {}, **sent})
+        assert (asked.status_code, asked.json().get("needs_approval")) == (409, True), path
+    client.post(f"/api/projects/{shared}/approve")
+    assert client.post(f"/api/parts/{part_id}/order/file", json={"values": {}, "name": "Plate"}).status_code == 200
+
+
 def test_no_tool_or_phone_op_can_give_the_approval(conn):
     import json
 

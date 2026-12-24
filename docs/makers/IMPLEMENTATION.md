@@ -240,11 +240,11 @@ When a job truly needs metal, nurb hands over the right file and a plain reason.
 Only when none of the person's tools or materials can do the job. It says why in one sentence. It gives the best way to do it at home when there is one. It never suggests ordering because it's easier, and has no ads or paid links.
 
 ### Tasks
-- [ ] Flat outline to DXF, in inches or mm, true size, closed lines, holes as circles. build123d 0.15 has `ExportDXF`, so this is mostly the outline from Phase 3 plus tests.
-- [ ] "Order this" in Make: name, count, material, thickness, size, Download DXF.
-- [ ] "Print on paper", at true size with a line to measure, so a person can lay it on the real thing before they pay.
-- [ ] A check against published limits. Start with one rule and one date: SendCutSend asks for laser-cut holes of at least 50% of the thickness. Keep limits in one small file with the source and the day it was read. The page always says the service checks again.
-- [ ] One plain link to each service's front page. No prices, no order, no account.
+- [x] Flat outline to DXF, in inches or mm, true size, closed lines, holes as circles. build123d 0.15 has `ExportDXF`, so this is mostly the outline from Phase 3 plus tests.
+- [x] "Order this" in Make: name, count, material, thickness, size, Download DXF.
+- [x] "Print on paper", at true size with a line to measure, so a person can lay it on the real thing before they pay.
+- [x] A check against published limits. Start with one rule and one date: SendCutSend asks for laser-cut holes of at least 50% of the thickness. Keep limits in one small file with the source and the day it was read. The page always says the service checks again.
+- [x] One plain link to each service's front page. No prices, no order, no account.
 - [ ] Later, if asked for: bent parts as STEP. SendCutSend bends 0.030 to 0.250 in and wants one solid per file. Leave bends out of the first version.
 
 ### Success Criteria
@@ -302,7 +302,7 @@ nurb never says a design is safe, strong enough or rated. The guide already says
 
 | nurb | When |
 |---|---|
-| **Refuses**, with why in one sentence and a tested one to buy instead | A laser file for PVC, vinyl or a plastic it can't name. Speeds and toolpaths for a CNC. Anything that hangs or lifts a person or lifts a load over people: swings, lofts, climbing gear, ladders, and platforms to stand on above 20 in (500 mm). Jack stands and other things that hold a vehicle. Cribs and other sleeping places for babies. |
+| **Refuses**, with why in one sentence and a tested one to buy instead | A laser file for PVC, vinyl or a plastic it can't name. Speeds and toolpaths for a CNC. Anything that hangs or lifts a person or lifts a load over people: swings, lofts, climbing gear, ladders, and platforms to stand on above 20 in (500 mm). Jack stands, brake parts and other things that hold or stop a vehicle. Lifting gear. Firearms and their parts. Cribs and other sleeping places for babies. |
 | **Allows, with one plain warning** | Furniture on the ground that people sit or stand on, like a bench or a low step stool. nurb says it hasn't been load tested, names what carries the weight, and says how to try it carefully first. The warning is on the last step in Assemble and in the agent's last message. It never says it's safe or how much it holds. |
 | **Warns, once, where it matters** | A strip or short piece that is awkward to hold at the saw, on that cut. Something that can tip, with the load that tips it. A plywood thickness nobody measured, before the first cut. A size it guessed. |
 | **Stays silent** | General advice on goggles, dust and blade guards. Printed on every page, it teaches people to skip the warnings that matter. |
