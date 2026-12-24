@@ -6,41 +6,69 @@ agent's; the layout is fixed, so every page of a set reads the same. Pillow lays
 page out and writes the PDF itself, so this adds no dependency.
 """
 
-import functools
 import io
 import math
 
 from PIL import Image, ImageDraw, ImageFont
 
-from . import raster
-from .og import BRAND
-from .text import FONTS_DIR
+from . import letterhead, raster
 
 # US Letter, landscape, at 150 dpi: big enough to print, small enough to send.
 DPI = 150
 PAGE = (1650, 1275)
 MARGIN = 90
 GUTTER = 36
-INK = (0x1F, 0x23, 0x2B)
-MUTED = (0x6B, 0x72, 0x80)
+# The same black and gray as the cut list, for a printer that has only black.
+INK = (0, 0, 0)
+MUTED = (0x55, 0x55, 0x55)
 RULE = (0xE3, 0xE6, 0xEB)
 PAPER = raster.PAPER
 
 
 def _bold(size):
-    return ImageFont.truetype(str(FONTS_DIR / "LiberationSans-Bold.ttf"), size)
+    return ImageFont.truetype(str(letterhead.BOLD), size)
 
 
 def _regular(size):
-    # Pillow's own scalable face. nurb ships only bold faces, cut for printing letters.
-    return ImageFont.load_default(size=size)
+    return ImageFont.truetype(str(letterhead.REGULAR), size)
 
 
-@functools.cache
-def _lockup():
-    """nurb's lockup at footer size, the same file the share link's card shows."""
-    lockup = Image.open(BRAND / "lockup.png").convert("RGBA")
-    return lockup.resize((round(26 * lockup.width / lockup.height), 26), Image.LANCZOS)
+def _runs(text, font):
+    """The text as [(font, a stretch of it)]: `font` wherever it has the letters."""
+    main = letterhead.BOLD if font.path == str(letterhead.BOLD) else letterhead.REGULAR
+    return [(font if path in (main, None) else ImageFont.truetype(str(path), font.size), part) for path, part in letterhead.runs(text, main)]
+
+
+def _long(draw, text, font):
+    return sum(draw.textlength(part, font=face) for face, part in _runs(text, font))
+
+
+def _put(draw, x, base, text, font, fill=INK):
+    """Text from `x` on, standing on the baseline `base`."""
+    for face, part in _runs(text, font):
+        draw.text((x, base), part, font=face, fill=fill, anchor="ls")
+        x += draw.textlength(part, font=face)
+
+
+# Where the corner with nurb's mark is: the end of its words, on their baseline.
+CORNER = PAGE[0] - MARGIN, PAGE[1] - MARGIN + 40
+
+
+def _mark(canvas, draw):
+    """The mark every page of nurb's has, at the same size in the same corner. Returns where it starts."""
+    dot, fine = DPI / 72, 8
+    font = _bold(letterhead.SIZE * dot)
+    words = draw.textlength(letterhead.WORDS, font=font)
+    x, faces = letterhead.mark(*CORNER, words, dot)
+    _put(draw, CORNER[0] - words, CORNER[1], letterhead.WORDS, font)
+    # Drawn big and made small, which is what gives it smooth edges.
+    left, top = int(x) - 1, int(min(v for ring in faces for _, v in ring)) - 1
+    side = round(letterhead.MARK * dot) + 4
+    big = Image.new("L", (side * fine, side * fine), 0)
+    for ring in faces:
+        ImageDraw.Draw(big).polygon([((u - left) * fine, (v - top) * fine) for u, v in ring], fill=255)
+    canvas.paste(INK, (left, top), big.resize((side, side), Image.LANCZOS))
+    return x
 
 
 def _wrap(draw, text, font, width):
@@ -50,7 +78,7 @@ def _wrap(draw, text, font, width):
         line = ""
         for word in paragraph.split():
             trial = f"{line} {word}".strip()
-            if line and draw.textlength(trial, font=font) > width:
+            if line and _long(draw, trial, font) > width:
                 lines.append(line)
                 line = word
             else:
@@ -86,12 +114,12 @@ def page(heading, text, pictures, footer, hardware=(), compact=False):
     big = _bold(110)
     body = _regular(34)
     left, top = MARGIN, MARGIN
-    heading_w = draw.textlength(heading, font=big) if heading else 0
+    heading_w = _long(draw, heading, big) if heading else 0
     # Leave the words beside it a column worth reading.
     if heading_w > width - 2 * MARGIN - 600:
         raise ValueError(f"the heading {heading!r} is too wide for the page; shorten it to a number or a word or two")
     if heading:
-        draw.text((left, top - 18), heading, font=big, fill=INK)
+        _put(draw, left, top - 18 + big.getmetrics()[0], heading, big)
     text_x = left + (heading_w + 48 if heading else 0)
     # As many across as still leave the words a column worth reading.
     box = _hardware_box(hardware, max(1, min(3, int(width - MARGIN - text_x - 450) // 250))) if hardware else None
@@ -100,22 +128,17 @@ def page(heading, text, pictures, footer, hardware=(), compact=False):
     lines = _wrap(draw, text or "", body, width - MARGIN - text_x - (box.width + 48 if box else 0))
     step = 46
     for i, line in enumerate(lines):
-        draw.text((text_x, top + 10 + i * step), line, font=body, fill=INK)
+        _put(draw, text_x, top + 10 + i * step + body.getmetrics()[0], line, body)
     band = max(110 if heading else 0, 10 + len(lines) * step if text else 0, box.height if box else 0)
 
-    small = _regular(24)
+    small = _regular(letterhead.SIZE * DPI / 72)
     foot_y = height - MARGIN + 20
     draw.line((left, foot_y - 18, width - MARGIN, foot_y - 18), fill=RULE, width=2)
     title, number = footer
-    draw.text((left, foot_y), title, font=small, fill=MUTED)
-    draw.text((width - MARGIN - draw.textlength(number, font=small), foot_y), number, font=small, fill=MUTED)
     # Pages leave the app: printed, taped to a shelf, handed to whoever builds the thing.
-    made = "Made with"
-    mark = _lockup()
-    made_w = draw.textlength(made, font=small)
-    x = round((width - made_w - 10 - mark.width) / 2)
-    draw.text((x, foot_y), made, font=small, fill=MUTED)
-    canvas.paste(mark, (x + round(made_w) + 10, foot_y + 1), mark)
+    x = _mark(canvas, draw) - 33 - draw.textlength(number, font=small)
+    _put(draw, x, CORNER[1], number, small, MUTED)
+    _put(draw, left, CORNER[1], _cut(draw, title, small, x - left - 33), small, MUTED)
 
     area_top = top + band + GUTTER
     area_bottom = foot_y - 18 - GUTTER
@@ -135,7 +158,7 @@ def page(heading, text, pictures, footer, hardware=(), compact=False):
         canvas.paste(Image.fromarray(raster._flatten(picture)), (x, y))
         for n, line in enumerate(lines):
             line_y = y + cell_h - label_h + 4 + n * step
-            draw.text((x + (cell_w - draw.textlength(line, font=font)) / 2, line_y), line, font=font, fill=INK)
+            _put(draw, x + (cell_w - _long(draw, line, font)) / 2, line_y + font.getmetrics()[0], line, font)
     return canvas
 
 
@@ -156,7 +179,7 @@ def _hardware_box(items, across):
         picture = raster.frame(glb, None, cell_w - 2 * pad, picture_h, shadow=None)
         box.paste(Image.fromarray(raster._flatten(picture)), (x + pad, y))
         for n, line in enumerate(lines):
-            draw.text((x + (cell_w - draw.textlength(line, font=font)) / 2, y + picture_h + 8 + n * step), line, font=font, fill=INK)
+            _put(draw, x + (cell_w - _long(draw, line, font)) / 2, y + picture_h + 8 + n * step + font.getmetrics()[0], line, font)
     return box
 
 
@@ -169,7 +192,7 @@ def _fit_labels(draw, labels, width):
         for size in sizes:
             font = _bold(size)
             wrapped = [_wrap(draw, label, font, width) if label else [] for label in labels]
-            if all(len(lines) <= count and all(draw.textlength(line, font=font) <= width for line in lines) for lines in wrapped):
+            if all(len(lines) <= count and all(_long(draw, line, font) <= width for line in lines) for lines in wrapped):
                 return font, wrapped
     cut = []
     for lines in wrapped:
@@ -181,18 +204,18 @@ def _fit_labels(draw, labels, width):
 
 def _cut(draw, text, font, width):
     """`text`, ended with an ellipsis as early as it takes to fit `width`."""
-    if draw.textlength(text, font=font) <= width:
+    if _long(draw, text, font) <= width:
         return text
-    while text and draw.textlength(text + "…", font=font) > width:
+    while text and _long(draw, text + "…", font) > width:
         text = text[:-1]
     return text.rstrip() + "…"
 
 
 def pdf(images):
-    """The pages as one PDF."""
+    """The pages as one PDF, with the mark on each a link."""
     out = io.BytesIO()
     images[0].save(out, "PDF", resolution=DPI, save_all=True, append_images=images[1:])
-    return out.getvalue()
+    return letterhead.linked(out.getvalue(), *(at * 72 / DPI for at in CORNER))
 
 
 def png(image):

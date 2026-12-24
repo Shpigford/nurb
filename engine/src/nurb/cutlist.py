@@ -10,15 +10,14 @@ import math
 import re
 import unicodedata
 
-from . import outlines, sheets
+from . import letterhead, outlines, sheets
 
 PAPERS = {"letter": (792.0, 612.0), "a4": (841.89, 595.28)}
 MARGIN = 40.0
-INK, SOFT, RULE = 0x10, 0x55, 0xC4
+# Ink is true black: a black-and-white printer makes anything lighter out of dots, and the mark comes out speckled.
+INK, SOFT, RULE = 0x00, 0x55, 0xC4
 # Past this nobody has a bit or a hole saw for it, in mm.
 BIGGEST_BIT = 80
-# Letters the page fonts lack that no accent comes off of.
-TWINS = {"ł": "l", "Ł": "L", "đ": "d", "Đ": "D", "ı": "i", "œ": "oe", "Œ": "OE"}
 WORDS = {1: "one", 2: "two", 3: "three", 4: "four", 5: "five", 6: "six"}
 
 
@@ -31,35 +30,48 @@ class _Paper:
 
         self.raw, self.size = raw, size
         self.doc = pypdfium2.PdfDocument.new()
-        self.fonts = {bold: raw.FPDFText_LoadStandardFont(self.doc, name) for bold, name in ((False, b"Helvetica"), (True, b"Helvetica-Bold"))}
-        self.pages = []
+        self.fonts, self.pages = {}, []
+
+    def font(self, path):
+        """A font by its file, put in the document the first time a page needs it."""
+        if path not in self.fonts:
+            data = path.read_bytes()
+            self.fonts[path] = self.raw.FPDFText_LoadFont(self.doc, (ctypes.c_uint8 * len(data)).from_buffer_copy(data), len(data), self.raw.FPDF_FONT_TRUETYPE, True)
+        return self.fonts[path]
+
+    def runs(self, text, bold):
+        """A character that none of the fonts have is left out rather than printed as a box."""
+        return [run for run in letterhead.runs(text, letterhead.BOLD if bold else letterhead.REGULAR) if run[0]]
 
     def page(self):
         self.now = self.doc.new_page(*self.size)
         self.pages.append(self.now)
 
     def width(self, text, size, bold=False):
-        total, one = 0.0, ctypes.c_float()
+        return sum(self._wide(path, part, size) for path, part in self.runs(text, bold))
+
+    def _wide(self, path, text, size):
+        total, one, font = 0.0, ctypes.c_float(), self.font(path)
         for ch in text:
-            self.raw.FPDFFont_GetGlyphWidth(self.fonts[bold], ord(ch), size, ctypes.byref(one))
+            self.raw.FPDFFont_GetGlyphWidth(font, ord(ch), size, ctypes.byref(one))
             total += one.value
         return total
 
     def text(self, x, y, text, size=10, bold=False, ink=INK, align="left", turn=False):
-        """`y` is the baseline. A character the page fonts lack is left out rather than printed as a box."""
-        text = "".join(ch for ch in text.replace("−", "-") if ord(ch) < 256 or ch in "’–·")
-        wide = self.width(text, size, bold)
-        shift = {"left": 0, "right": -wide, "middle": -wide / 2}[align]
-        raw = self.raw
-        obj = raw.FPDFPageObj_CreateTextObj(self.doc, self.fonts[bold], size)
-        data = (text + "\0").encode("utf-16-le")
-        raw.FPDFText_SetText(obj, ctypes.cast(ctypes.create_string_buffer(data, len(data)), raw.FPDF_WIDESTRING))
-        raw.FPDFPageObj_SetFillColor(obj, ink, ink, ink, 255)
-        if turn:  # reads from the bottom up
-            raw.FPDFPageObj_Transform(obj, 0, 1, -1, 0, x, self.size[1] - y + shift)
-        else:
-            raw.FPDFPageObj_Transform(obj, 1, 0, 0, 1, x + shift, self.size[1] - y)
-        raw.FPDFPage_InsertObject(self.now, obj)
+        """`y` is the baseline."""
+        raw, wide = self.raw, self.width(text, size, bold)
+        along = {"left": 0, "right": -wide, "middle": -wide / 2}[align]
+        for path, part in self.runs(text, bold):
+            obj = raw.FPDFPageObj_CreateTextObj(self.doc, self.font(path), size)
+            data = (part + "\0").encode("utf-16-le")
+            raw.FPDFText_SetText(obj, ctypes.cast(ctypes.create_string_buffer(data, len(data)), raw.FPDF_WIDESTRING))
+            raw.FPDFPageObj_SetFillColor(obj, ink, ink, ink, 255)
+            if turn:  # reads from the bottom up
+                raw.FPDFPageObj_Transform(obj, 0, 1, -1, 0, x, self.size[1] - y + along)
+            else:
+                raw.FPDFPageObj_Transform(obj, 1, 0, 0, 1, x + along, self.size[1] - y)
+            raw.FPDFPage_InsertObject(self.now, obj)
+            along += self._wide(path, part, size)
         return wide
 
     def path(self, points, line=0.8, ink=INK, close=False, dash=None, fill=None):
@@ -101,6 +113,15 @@ class _Paper:
             self.text(x, y, line, size, bold, ink)
             y += size * step
         return y
+
+    def mark(self, right, base):
+        """nurb's mark in one ink and nurb.app, ending at `right`, as a link. Returns where it starts."""
+        x, faces = letterhead.mark(right, base, self.width(letterhead.WORDS, letterhead.SIZE, True))
+        for ring in faces:
+            self.path(ring, line=0, fill=INK, close=True)
+        self.text(right, base, letterhead.WORDS, letterhead.SIZE, True, align="right")
+        letterhead.link(self.now, right, base)
+        return x
 
     def bytes(self):
         import io
@@ -389,17 +410,17 @@ def before(data, pages):
 
 def _top(ink, heading, right):
     wide, _ = ink.size
-    size = 20
-    while ink.width(heading, size, True) > wide - 2 * MARGIN - 110 and size > 11:
+    size, room = 22, wide - 2 * MARGIN - max(110, ink.width(right, 10) + 20)
+    while ink.width(heading, size, True) > room and size > 11:
         size -= 1
-    ink.text(MARGIN, MARGIN + 14, heading, size, True)
-    ink.text(wide - MARGIN, MARGIN + 12, right, 10, align="right")
+    ink.text(MARGIN, MARGIN + 12, _cut(ink, heading, room, size, True), size, True)
+    ink.text(wide - MARGIN, MARGIN + 10, right, 10, align="right")
 
 
 def _foot(ink, text, page, of):
     wide, high = ink.size
     ink.text(MARGIN, high - 24, text, 9, ink=SOFT)
-    ink.text(wide - MARGIN, high - 24, f"Page {page} of {of}", 9, ink=SOFT, align="right")
+    ink.text(ink.mark(wide - MARGIN, high - 24) - 16, high - 24, f"Page {page} of {of}", 9, ink=SOFT, align="right")
 
 
 def _sheet_page(ink, plan, sheet, title, pages, of):
@@ -407,7 +428,7 @@ def _sheet_page(ink, plan, sheet, title, pages, of):
     unit, stock = plan["unit"], stock_words(plan, sheet)
     many = len(plan["sheets"])
     _top(ink, f"{title}: cut list" if title else "Cut list", f"Sheet {sheet['number']} of {many}")
-    ink.text(MARGIN, MARGIN + 32, f"{sheet['material'][:1].upper()}{sheet['material'][1:]}. Sizes in {'inches' if unit == 'in' else 'mm'}, to the nearest {fine(plan)}. Write each letter on its panel as you cut it.", 10, ink=SOFT)
+    ink.text(MARGIN, MARGIN + 28, f"{sheet['material'][:1].upper()}{sheet['material'][1:]}. Sizes in {'inches' if unit == 'in' else 'mm'}, to the nearest {fine(plan)}. Write each letter on its panel as you cut it.", 10, ink=SOFT)
     y = MARGIN + 52
     ink.text(MARGIN, y, "Measure first", 11, True)
     column = (wide - 2 * MARGIN) / 3
@@ -439,7 +460,7 @@ def _sheet_page(ink, plan, sheet, title, pages, of):
     lines = steps(plan, sheet, pages)
     top = max(under + 24, end + 14) if len(here) < 12 else under + 24
     room = wide - 2 * MARGIN if top > end else left
-    _steps(ink, lines, MARGIN, top, room, high - 44)
+    _steps(ink, lines, MARGIN, top, room, high - 50)
     _foot(ink, "If your thickness, blade or sheet is different, don't cut from this page. Change it in nurb and print it again.", sheet["number"], of)
 
 
@@ -474,10 +495,10 @@ def _table(ink, plan, here, x, y, wide, pages, high):
     return y
 
 
-def _cut(ink, text, width, size):
-    if ink.width(text, size) <= width:
+def _cut(ink, text, width, size, bold=False):
+    if ink.width(text, size, bold) <= width:
         return text
-    while text and ink.width(text + "...", size) > width:
+    while text and ink.width(text + "...", size, bold) > width:
         text = text[:-1]
     return text.rstrip() + "..."
 
@@ -493,14 +514,16 @@ def _layout(ink, plan, sheet, x0, y0, scale):
         size = _both(plan, piece["along"], piece["across"])
         both = f"{piece['letter']} · {name}"
         mid = x + w / 2
-        if h > 27 and ink.width(both, 9.5, True) < w - 6 and ink.width(size, 9) < w - 6:
-            ink.text(mid, y + h / 2 - 2, both, 9.5, True, align="middle")
-            ink.text(mid, y + h / 2 + 10, size, 9, align="middle")
-        elif h > 27 and ink.width(size, 7) < w - 3:
+        # A little smaller before it says less.
+        fits = lambda text, sizes, room, bold=False: next((k for k in sizes if ink.width(text, k, bold) < room), None)  # noqa: E731
+        if h > 27 and (big := fits(both, (9.5, 9, 8.5, 8, 7.5), w - 6, True)) and (small := fits(size, (9, 8.5, 8, 7.5), w - 6)):
+            ink.text(mid, y + h / 2 - 2, both, big, True, align="middle")
+            ink.text(mid, y + h / 2 + 10, size, small, align="middle")
+        elif h > 27 and (small := fits(size, (7, 6.5, 6), w - 3)):
             ink.text(mid, y + h / 2 - 1, piece["letter"], 9.5, True, align="middle")
-            ink.text(mid, y + h / 2 + 9, size, 7, align="middle")
-        elif h > 9 and ink.width(f"{piece['letter']}  {size}", 7.5, True) < w - 4:
-            ink.text(mid, y + h / 2 + 2.7, f"{piece['letter']}  {size}", 7.5, True, align="middle")
+            ink.text(mid, y + h / 2 + 9, size, small, align="middle")
+        elif h > 9 and (small := fits(f"{piece['letter']}  {size}", (7.5, 7, 6.5, 6), w - 4, True)):
+            ink.text(mid, y + h / 2 + 2.7, f"{piece['letter']}  {size}", small, True, align="middle")
         else:
             tall = min(9.0, max(4.5, h - 1.5), max(4.5, (w - 1) * 1.2))
             ink.text(mid, y + h / 2 + tall * 0.36, piece["letter"], tall, True, align="middle")
@@ -548,10 +571,24 @@ def _crosses(spot, w, ring):
     return _away(spot, w, (a, b)) < r + 1 and far > r - 1
 
 
-def _beside(marks, widths, edges, rings=()):
+def _on(spot, w, line):
+    """Does a straight line run through a number printed at `spot`, or touch it?"""
+    (x, y), (a, b) = spot, line
+    t0, t1 = 0.0, 1.0
+    for at, to, low, high in ((a[0], b[0], x - 1, x + w + 1), (a[1], b[1], y - 6.5, y + 1)):
+        if abs(to - at) < 1e-9:
+            if not low < at < high:
+                return False
+            continue
+        enter, leave = sorted(((low - at) / (to - at), (high - at) / (to - at)))
+        t0, t1 = max(t0, enter), min(t1, leave)
+    return t0 < t1
+
+
+def _beside(marks, widths, edges, rings=(), slopes=()):
     """Where each point's number goes: clear of the others, and never nearer another point than its own.
     `rings` are the circles drawn there, (x, y, radius): a number their line runs through can't be read, so it
-    goes inside a wide one or past its edge."""
+    goes inside a wide one or past its edge. `slopes` are the slanted lines there, (start, end), to stay off of too."""
     x0, y0, x1, y1 = edges
     taken, spots = [], []
     for (px, py), w in zip(marks, widths):
@@ -565,6 +602,7 @@ def _beside(marks, widths, edges, rings=()):
                 + 4 * sum(abs(s[0] + w / 2 - a - b / 2) < (w + b) / 2 + 2 and abs(s[1] - c) < 7 for a, b, c in taken)
                 + 2 * sum(s[0] - 3 < a < s[0] + w + 3 and s[1] - 9 < b < s[1] + 3 for a, b in marks)
                 + (s[0] < x0 + 2) + (s[0] + w > x1 - 2) + (s[1] > y1 - 2) + (s[1] - 6 < y0 + 1)
+                + 3 * any(_on(s, w, line) for line in slopes)
             )
 
         spot = min(tries, key=clash)
@@ -579,10 +617,10 @@ def _beside(marks, widths, edges, rings=()):
 
 
 def printable(name, instead):
-    """A name in the characters the page fonts have, or `instead` when letters of it would be lost.
+    """A name the page can print, or `instead` when letters of it would be lost or stand in the wrong order.
     A count at its end would read as how many to cut."""
-    plain = "".join(ch if ord(ch) < 256 or ch in "’–" else (unicodedata.normalize("NFKD", ch)[0] if unicodedata.combining(unicodedata.normalize("NFKD", ch)[-1]) else TWINS.get(ch, ch)) for ch in name)
-    if any(ord(ch) > 255 and ch.isalpha() for ch in plain):
+    plain = unicodedata.normalize("NFC", name)
+    if any(ch.isalpha() and (not letterhead.has(ch) or unicodedata.bidirectional(ch) in ("R", "AL")) for ch in plain):
         return instead
     return re.sub(r"(\s*[×x]\s*\d+)+$", "", plain).strip() or instead
 
@@ -593,7 +631,7 @@ def _panel_page(ink, plan, p, title, page, of):
     rows, does = points(plan, p)
     many = f", make {len(p['pieces'])}" if len(p["pieces"]) > 1 else ""
     _top(ink, f"{p['letter']} · {printable(p['name'], 'Panel')}{many}", title if len(title) < 40 else "")
-    ink.text(MARGIN, MARGIN + 32, f"{sheets.said(q['size'][0], unit, plan['step'])} × {sheets.said(q['size'][1], unit, plan['step'])} {unit}. {'The ' + sheets.said(q['size'][0], unit, plan['step']) + ' side runs along. ' if q['size'][1] > 0.85 * q['size'][0] else ''}Measure along and up from the corner marked 0, on the side shown.", 10, ink=SOFT)
+    ink.text(MARGIN, MARGIN + 28, f"{sheets.said(q['size'][0], unit, plan['step'])} × {sheets.said(q['size'][1], unit, plan['step'])} {unit}. {'The ' + sheets.said(q['size'][0], unit, plan['step']) + ' side runs along. ' if q['size'][1] > 0.85 * q['size'][0] else ''}Measure along and up from the corner marked 0, on the side shown.", 10, ink=SOFT)
     y = MARGIN + 54
     for line in does:
         y = ink.words(MARGIN, y, line, wide - 2 * MARGIN, 10) + 2
@@ -641,7 +679,9 @@ def _panel_page(ink, plan, p, title, page, of):
     ink.text(x0 - 4, base + 9, "0", 10, True, align="right")
     marks = [at((u, v)) for _, u, v in rows]
     rings = [(*at(h["at"]), max(1.6, h["d"] / 2 * scale)) for h in q["holes"] if not h.get("pilot")] + [(*at(loop[0][2:4]), loop[0][4] * scale) for loop in q["openings"] if _circle(loop)]
-    for (n, *_), spot in zip(rows, _beside(marks, [ink.width(str(n), 7.5) for n, *_ in rows], (x0, base - width * scale, x0 + length * scale, base), rings)):
+    # Only a side at a slant: beside a square one there is always room, and the edges above keep a number inside.
+    slopes = [(a, b) for loop in (q["outline"], *q["openings"]) if not _circle(loop) for ring in [[at(c) for c in corners(loop, 0.04)]] for a, b in zip(ring, [*ring[1:], ring[0]]) if min(abs(a[0] - b[0]), abs(a[1] - b[1])) > 0.5]
+    for (n, *_), spot in zip(rows, _beside(marks, [ink.width(str(n), 7.5) for n, *_ in rows], (x0, base - width * scale, x0 + length * scale, base), rings, slopes)):
         ink.text(*spot, str(n), 7.5)
     g = base + 8
     label = {"short": "Grain runs up", "long": "Grain runs along", "any": "Grain can run either way"}[p["grain"]]
