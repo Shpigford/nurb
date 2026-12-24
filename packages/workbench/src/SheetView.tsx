@@ -36,6 +36,8 @@ function wide(text: string, size: number, weight = 400) {
   return pen.measureText(text).width
 }
 
+const COUNTS = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"]
+
 type Shows = "name" | "line" | "size" | "letter" | "small" | "nothing"
 /** The most a piece can say in the room it has. */
 function saying(w: number, h: number, letter: string, name: string, size: string): Shows {
@@ -51,7 +53,7 @@ const ABOVE = 34
 const BELOW = 33
 
 /** One sheet, drawn to scale in the room there is. */
-function Layout({ plan, at, picked, onPick }: { plan: SheetPlan; at: number; picked: string | null; onPick: (letter: string | null) => void }) {
+function Layout({ plan, at, plain, picked, onPick }: { plan: SheetPlan; at: number; /** Something beside the sheet is a warning or a guess, so only the sheet is shown. */ plain: boolean; picked: string | null; onPick: (letter: string | null) => void }) {
   const sheet = plan.sheets[at]
   const names = new Map(plan.panels.map((p) => [p.letter, p.name]))
   const room = useRef<HTMLDivElement>(null)
@@ -81,11 +83,14 @@ function Layout({ plan, at, picked, onPick }: { plan: SheetPlan; at: number; pic
   const first = drawn.find((p) => p.letter === picked)
   const said = first && first.shows !== "name" ? `${first.letter} · ${first.name}, ${first.size}` : null
   const tag = said ? Math.min(width, wide(said, 12, 500) + 20) : 0
+  const strip = plain ? null : sheet.strip
+  const left = strip && `Left over: ${strip.size}.`
+  const stirs = strip && `${COUNTS[strip.stirrers] ?? strip.stirrers} paint stirrer${strip.stirrers === 1 ? "" : "s"}.`
   return (
     <div ref={room} className="flex min-h-0 w-full flex-1 flex-col items-center">
       <div className="shrink-0" style={{ marginTop: down }}>
         {width ? (
-          <div role="img" aria-label={`Sheet ${sheet.number}: ${sheet.pieces.map((p) => `${p.letter}, ${names.get(p.letter)}, ${p.size}`).join("; ")}`}
+          <div role="img" aria-label={`Sheet ${sheet.number}: ${sheet.pieces.map((p) => `${p.letter}, ${names.get(p.letter)}, ${p.size}`).join("; ")}${left ? `. ${left}` : ""}`}
             className="relative box-content bg-ground" style={{ width, height: across * scale, border: `1px solid ${WOOD.rim}` }} onPointerLeave={() => onPick(null)}>
             {drawn.map((p, i) => {
               const on = picked === p.letter
@@ -124,6 +129,12 @@ function Layout({ plan, at, picked, onPick }: { plan: SheetPlan; at: number; pic
             {said && first ? (
               <div className="pointer-events-none absolute z-10 h-[26px] truncate rounded-[4px] bg-ink px-2.5 text-center text-[12px] leading-[26px] font-medium text-ground"
                 style={{ width: Math.ceil(tag), top: first.y - 33, left: Math.max(0, Math.min(width - tag, first.x + first.w / 2 - tag / 2)) }}>{said}</div>
+            ) : null}
+            {left && width > wide(`${left}  ${stirs}`, 12) + 110 ? (
+              <div className="absolute top-full right-0 mt-[14px] flex gap-[5px] text-[12px] leading-[17px] whitespace-nowrap text-ink-soft">
+                <p>{left}</p>
+                <p aria-hidden>{stirs}</p>
+              </div>
             ) : null}
             <div className="absolute top-full left-0 mt-[14px] flex items-center gap-2 text-[12px] leading-[17px] text-ink-soft">
               <span>Grain</span>
@@ -265,6 +276,8 @@ export default function SheetView({ ref, part, making, values, building, sheets,
   const order = sheet ? steps(sheet, plan!.unit) : []
   // Last of the questions, when everything else is known.
   const widest = !!saw?.name && saw.kind === "table-saw" && !saw.takes && !!plan?.sheets.some((one) => one.wide) && !plan.blade.guess && plan.stocks.every((stock) => stock.measured !== null && !stock.differs) && !failed
+  // Everything about this sheet is measured, and nothing in the list beside it is a warning.
+  const unsure = !!elsewhere?.length || !!sizes?.blade.guess || stocks.some((stock) => stock.differs || stock.measured === null || stock.sheet_guess)
   const answer = <Said said={said} onAsk={onAsk} />
   const elsewhereOf = (letter: string) => {
     if (!several || sheet!.pieces.some((p) => p.letter === letter)) return null
@@ -299,7 +312,7 @@ export default function SheetView({ ref, part, making, values, building, sheets,
           <div className="pointer-events-none absolute inset-x-0 top-1/2 z-20 flex justify-center"><StageBuilding open={!!found && waiting} label={building ? undefined : "Laying the pieces out"} /></div>
           <div className={clsx("flex min-h-0 flex-1 flex-col transition-opacity duration-300", !!found && waiting && "opacity-45")}>
             {plan ? (
-              <Layout plan={plan} at={at} picked={picked} onPick={pick} />
+              <Layout plan={plan} at={at} plain={unsure} picked={picked} onPick={pick} />
             ) : refused ? (
               <StageSays title="No cut list yet">
                 <div className="flex flex-col gap-2">

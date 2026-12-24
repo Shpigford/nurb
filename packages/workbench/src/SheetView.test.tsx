@@ -172,3 +172,26 @@ it("keeps the list to buy when the last change failed, and offers the design", a
   expect(card()).toHaveTextContent("Buy")
   expect(card()).not.toHaveTextContent(/At the saw|Thickness/)
 })
+
+it("says what the last strip is good for, and never beside a warning or a guess", async () => {
+  const full = { ...sheet, left: null, notes: [], strip: { size: "36-1/4 × 1-5/8 in", stirrers: 3 } }
+  const line = async (over: object, more: object = {}) => {
+    answers["/sheets"] = { plan: { ...plan, ...more, sheets: [{ ...full, ...over }] } }
+    const { unmount } = render(<Sheet />)
+    await screen.findByText("Download cut list")
+    const said = screen.queryByText(/paint stirrer/)
+    if (said) {
+      expect(said).toHaveAttribute("aria-hidden", "true")
+      expect(screen.getByRole("img", { name: /^Sheet 1/ })).toHaveAccessibleName(/\. Left over: 36-1\/4 × 1-5\/8 in\.$/)
+    }
+    const text = said?.parentElement?.textContent ?? null
+    unmount()
+    return text
+  }
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ width: 900, height: 700, top: 0, left: 0, right: 900, bottom: 700, x: 0, y: 0 } as DOMRect)
+  expect(await line({})).toBe("Left over: 36-1/4 × 1-5/8 in.Three paint stirrers.")
+  expect(await line({ strip: { size: "36-1/4 × 1-5/8 in", stirrers: 1 } })).toMatch(/One paint stirrer\.$/)
+  expect(await line({ strip: null })).toBeNull()
+  expect(await line({}, { blade: { said: "1/8", guess: true, saw: null } })).toBeNull()
+  for (const wrong of [{ measured: null }, { differs: true, measured: "0.7 in" }, { sheet_guess: true }]) expect(await line({}, { stocks: [{ ...stock, ...wrong }] })).toBeNull()
+})
