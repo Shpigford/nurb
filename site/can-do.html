@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>What you can design for 3D printing · nurb</title>
-<meta name="description" content="Hinges, springs, printed threads, magnets, Gridfinity bins, QR codes and more: the things nurb has been tested on. Describe any part and it can make it.">
+<meta name="description" content="Hinges, springs, printed threads, magnets, Gridfinity bins, QR codes and more, and pieces for a saw, a laser, a Cricut or a CNC router. Describe what you need and nurb designs it.">
 <meta property="og:title" content="What you can design for 3D printing · nurb">
-<meta property="og:description" content="Hinges, springs, printed threads, magnets, Gridfinity bins, QR codes and more: the things nurb has been tested on. Describe any part and it can make it.">
+<meta property="og:description" content="Hinges, springs, printed threads, magnets, Gridfinity bins, QR codes and more, and pieces for a saw, a laser, a Cricut or a CNC router. Describe what you need and nurb designs it.">
 <meta property="og:url" content="https://nurb.app/can-do">
 <meta property="og:image" content="https://nurb.app/og.png">
 <meta name="twitter:card" content="summary_large_image">
@@ -115,7 +115,7 @@
   <div class="wrap">
     <div class="copy">
       <h1>What nurb can do</h1>
-      <p class="lede">A long list, and it is still not everything. These are the things nurb has been tested on. If you can describe the part, ask for it.</p>
+      <p class="lede">A long list, and it is still not everything. If you can describe the part, ask for it.</p>
     </div>
     <div class="find">
       <label class="field">
@@ -151,7 +151,7 @@
   <section class="band">
     <div>
       <h2>Not on the list? Ask anyway.</h2>
-      <p>This page is the things we have tested. nurb makes plenty that isn't here: describe the part, and it works it out.</p>
+      <p>nurb makes plenty that isn't here: describe the part, and it works it out.</p>
     </div>
     <a class="btn" href="/#start">Download nurb</a>
   </section>
@@ -235,7 +235,7 @@
       const telling = words.filter((q) => q.length > 2 && list.items.filter((item) => hit(item, q)).length <= 4);
       const score = (item) => telling.filter((q) => hit(item, q)).length;
       const close = list.items.filter((item) => score(item) > 0).sort((a, b) => score(b) - score(a)).slice(0, 6);
-      $('list').replaceChildren(...(close.length ? [section('close', 'Close to it', 'Tested pieces that might be part of it.', close)] : []));
+      $('list').replaceChildren(...(close.length ? [section('close', 'Close to it', 'Pieces that might be part of it.', close)] : []));
       $('said').textContent = `“${typed.charAt(0).toUpperCase()}${typed.slice(1)}”`;
       $('ask-link').href = `nurb://ask?text=${encodeURIComponent(typed)}`;
       $('count').textContent = 'Not listed';
