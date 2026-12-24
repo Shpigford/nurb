@@ -28,7 +28,7 @@ import urllib.parse
 import uuid
 from dataclasses import dataclass
 
-from . import bambu, callouts, photo_readings, printer_status, publication, requirements, revision_compare
+from . import bambu, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
 from . import __version__, cutlist, db, edit, engine_run, failures, family, fit_tests, labels, library_story, machines, making, materialize, mcp_server, nest, next_steps, og, owned, plate, print_compare, progress, reports, sandbox, saved_beds, share, shared, sheets, showing, sketch, spec, sync, trials, turntable, variants, workshop
 from .lettered import letter
 from .platform_support import migrate_windows_home, take_lock
@@ -1765,6 +1765,14 @@ def _routes(conn, lock, server, token, pid, lent=None):
             return {"ok": True}
 
         return await acted(work)
+
+    async def old_conversations(request):
+        """Which chats the app should give their agent's old session back to, and which not after all."""
+
+        def work(conn):
+            return {"lost": chat_repair.old_conversations(conn), "undone": chat_repair.old_conversations(conn, chat_repair.UNDONE)}
+
+        return JSONResponse(await query(work))
 
     async def project_review(request):
         from .review import review
@@ -4714,6 +4722,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/parts/{part_id}", endpoint=answering(changing_shares(part_delete)), methods=["DELETE"]),
         Route("/api/parts/{part_id}", endpoint=answering(part_rename), methods=["PATCH"]),
         Route("/api/library/messages", endpoint=library_messages),
+        Route("/api/old-conversations", endpoint=old_conversations),
         Route("/api/projects/{project_id}/turn-ended", endpoint=answering(project_turn_ended), methods=["POST"]),
         Route("/api/projects/{project_id}/review", endpoint=answering(project_review), methods=["POST"]),
         Route("/api/projects/{project_id}/drawing", endpoint=answering(project_drawing), methods=["POST"]),
@@ -4855,10 +4864,10 @@ def next_unbuilt(conn, skip=()):
         " WHERE parts.kind = 'part' AND parts.archived = 0 AND parts.current_revision_id IS NOT NULL"
         " AND NOT EXISTS (SELECT 1 FROM build_runs WHERE build_runs.revision_id = parts.current_revision_id)"
         f" AND parts.current_revision_id NOT IN ({','.join('?' * len(skip))})"
-        # Someone else's code waits for the person, unless a sandbox makes asking moot.
-        " AND (projects.needs_approval = 0 OR NOT ?)"
+        # Someone else's code waits for the person: never build it before they say yes.
+        " AND projects.needs_approval = 0"
         " ORDER BY projects.created_at, parts.name LIMIT 1",
-        [*skip, engine_run.asks()],
+        [*skip],
     ).fetchone()
     return (row["id"], row["current_revision_id"]) if row else None
 
@@ -4959,6 +4968,12 @@ def run(port=None):
     for project_id in fit_tests.reconcile(conn):
         mcp_server.rebuild_print_checks(conn, project_id)
     engine_run.rebuild_refused(conn)
+    try:
+        if moved := chat_repair.repair(conn):
+            print(f"chats: {moved} replies moved from a project's chat to their part's", file=sys.stderr, flush=True)
+    except Exception as exc:
+        # The library opens either way, and the replies are where they were.
+        print(f"chats: could not look for misplaced replies: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
     lock = threading.Lock()
     lent = {}
     server = mcp_server.make_server(conn, url, lock=lock, lent=lent)

@@ -839,7 +839,8 @@ def test_builds_from_the_old_kernel_are_dropped_so_the_library_rebuilds(tmp_path
         conn.execute("DROP TABLE kernel_rebuild")
         conn.execute("DROP TABLE unfinished_checks")
         conn.execute("DROP TABLE views")
-        conn.execute(f"PRAGMA user_version = {len(db.MIGRATIONS) - 3}")
+        # One data-only migration now trails the three table migrations, so roll back past all four.
+        conn.execute(f"PRAGMA user_version = {len(db.MIGRATIONS) - 4}")
         conn.commit()
     finally:
         conn.close()

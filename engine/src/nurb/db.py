@@ -252,8 +252,7 @@ MIGRATIONS = [
     # restamps every row it touches, which makes those rows win the next merge.
     lambda conn: _stamp_tables(conn),
     # Set on a project that arrived with someone else's code in it, a shared link or an
-    # imported folder, until the person says to build it. Only a build worker with no
-    # sandbox around it asks (see engine_run.needs_approval).
+    # imported folder, until the person says to build it (see engine_run.needs_approval).
     lambda conn: _add_needs_approval(conn),
     # A part the person hid without deleting it: kept in the database and materialized so
     # assemblies that place it still build, while hidden from active lists and the plate.
@@ -300,7 +299,20 @@ MIGRATIONS = [
     """,
     # Named camera views saved with a part ("Latch").
     lambda conn: _add_views(conn),
+    # Keep trusting shared or imported projects the person already built and used, now
+    # that every platform asks before building someone else's code (not only the ones
+    # with no build sandbox). A part that has run here already has nothing left to gate.
+    lambda conn: _trust_built_projects(conn),
 ]
+
+
+def _trust_built_projects(conn):
+    conn.execute(
+        "UPDATE projects SET needs_approval = 0 WHERE needs_approval = 1 AND id IN ("
+        " SELECT p.project_id FROM parts p"
+        " JOIN part_revisions r ON r.part_id = p.id"
+        " JOIN build_runs b ON b.revision_id = r.id)"
+    )
 
 # The tables a library is made of, parents before children so a merged row finds its
 # parent already there, each with its key and the parent a change to it also changes.

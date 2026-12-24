@@ -153,6 +153,7 @@ engine/src/nurb/db.py            the SQLite store: projects, parts, revisions, b
 engine/src/nurb/sync.py          the library kept the same across a person's computers, through a folder they already sync
 engine/src/nurb/materialize.py   rows written back out as the folder the engine can build
 engine/src/nurb/folder.py        import_folder and checkout, the two doors between a folder and the store
+engine/src/nurb/chat_repair.py   chats that 1.34 to 1.43.1 split in two: the reply moved back to its part, and which old session the app gives back
 engine/src/nurb/library_story.py  the library chat's words about a part, copied into that part's own chat
 engine/src/nurb/sketch.py        the rough shape an agent draws while it plans: checked, held in memory, and a still picture for the phones
 engine/src/nurb/showing.py       what an agent points at on the stage: held against the build on screen, sent to the open pages, never stored
