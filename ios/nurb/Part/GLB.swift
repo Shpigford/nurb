@@ -11,6 +11,12 @@ struct Body: Equatable, Sendable {
     var indices: [UInt32]
 }
 
+/// Whether a node is only drawn beside the part and never printed: a stand-in, or hardware. A stand-in
+/// that moves with the assembly has a number after its name, as in `context@@3`.
+func isBesideThePart(_ node: String) -> Bool {
+    node.prefix { $0 != "@" } == "context" || node.hasPrefix("hardware-")
+}
+
 struct GLBError: Error, Equatable {
     let what: String
 }

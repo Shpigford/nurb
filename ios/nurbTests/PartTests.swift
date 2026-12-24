@@ -43,6 +43,31 @@ struct GLBTests {
         #expect(entity.children.count == 7)
         #expect(entity.visualBounds(relativeTo: nil).extents.x > 39)
     }
+
+    /// The golden file with its scenery under another name.
+    private func golden(sceneryAs name: String) throws -> Data {
+        let whole = try golden()
+        let long = Int(whole[12..<16].enumerated().reduce(UInt32(0)) { $0 | UInt32($1.element) << (8 * $1.offset) })
+        var json = String(decoding: whole[20..<20 + long], as: UTF8.self).replacingOccurrences(of: "\"context\"", with: "\"\(name)\"")
+        while json.utf8.count % 4 != 0 { json += " " }
+        func word(_ value: Int) -> Data { withUnsafeBytes(of: UInt32(value).littleEndian) { Data($0) } }
+        let rest = whole[(20 + long)...]
+        return whole[0..<8] + word(20 + json.utf8.count + rest.count) + word(json.utf8.count) + whole[16..<20] + Data(json.utf8) + rest
+    }
+
+    @Test @MainActor func aStandInThatMovesIsStillBesideThePart() throws {
+        let still = try Solid(golden())
+        let moving = try Solid(golden(sceneryAs: "context@@4"))
+        #expect(moving.pieces.last?.name == "context@@4")
+        #expect(moving.box == still.box)
+        #expect(moving.pieces.map(\.outline.count) == still.pieces.map(\.outline.count) && moving.pieces.last?.outline.isEmpty == true)
+        // Straight down onto the middle of it, where a printed piece would answer.
+        let points = try #require(moving.pieces.last).positions
+        let from = SIMD3((points.map(\.x).min()! + points.map(\.x).max()!) / 2 + 0.1, (points.map(\.y).min()! + points.map(\.y).max()!) / 2 + 0.2, 500)
+        let down = Ray(from: from, along: [0, 0, -1])
+        #expect(try Solid(golden(sceneryAs: "part@tray@4")).hit(down) != nil)
+        #expect(moving.hit(down)?.point == still.hit(down)?.point)
+    }
 }
 
 struct OrbitTests {
