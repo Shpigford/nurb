@@ -1976,6 +1976,7 @@ export default function PartView({
             hardware={!hardwareHidden}
             bed={bedOf(project) ?? (glbUrl || sketch ? null : [200, 200])}
             floorGrid={!gridHidden}
+            openFloor={!!shownBuild?.stats?.making}
             viewCube
             camera={camera}
             settleKey={settleKey}
