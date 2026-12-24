@@ -158,10 +158,12 @@ Paper, the nurb product design file, page 89: "Phase 2 · What can you use? (as 
 
 #### Evidence
 - **Recounted by somebody who never saw the code**, from the DXF, STEP and PDF files of 13 designs: no wrong area, outline or hole, and nothing mirrored. It found blank extents in some headers, a countersink the page didn't show, and vague words about joining pages. All fixed.
-- **Sixteen files broken on purpose**, such as a hole 0.15 mm off, a mirrored outline, a doubled line, a stray word and the wrong unit, are each refused. The tests read every file with `dxfgrabber` too, which nurb doesn't ship.
+- **Seventeen files broken on purpose**, such as a hole 0.15 mm off, a mirrored outline, a side that bows out, a doubled line, a stray word and the wrong unit, are each refused. The tests read every file with `dxfgrabber` too, which nurb doesn't ship.
+- **A code review by somebody new** ran the code against odd shapes and found ten problems: a bowed side that passed the check, curved plates refused for nothing, a counterbore called a countersink, a sharp corner called a thin strip, and names that broke the file or the letters. All fixed, each with a test.
 - **The limits were compared by script** with both services' own data: 289 rows, all the same but one where OSH Cut disagrees with itself, and the smaller size is used.
 - **Print-only work is unchanged.** 74 example designs built on main and here are the same in findings, stats, geometry, bed, STL, steps and 3MF.
-- **Real turns** by GPT-6.3 Astra at Medium and Claude Opus 5.6: an aluminum bracket for a jigsaw and a drill was cut at home by both, a router bracket was printed, a 0.5 mm shim and a brass door sign were ordered with the way to do each at home, and a brake bracket and an engine lifting plate were refused by both before any sketch. The first vise plate came out as a piece to saw from a 4 × 8 ft sheet, for somebody with a hand saw and a drill. One sentence in the topic fixed that.
+- **Real turns** by GPT-6.3 Astra at Medium and Claude Opus 5.6: an aluminum bracket for a jigsaw and a drill was cut at home by both, a router bracket was printed, a 0.5 mm shim and a brass door sign were ordered with the way to do each at home, and a brake bracket and an engine lifting plate were refused by both before any sketch. The first vise plate came out as a piece to saw from a 4 × 8 ft sheet, for somebody with a hand saw and a drill. One sentence in the topic fixed that, and both then ordered it.
+- **The signed app** opened a library made by 1.43.0 with a connected printer (made-up address and code). A steel plate built by the version before this one got its checks, and both files were saved from the app. The screen was locked, so the pictures are from the page in a browser.
 
 #### Decisions Made
 - **A limit warns and doesn't block.** Services differ, and there are more of them than two. What blocks is a piece that isn't flat, or a file that isn't the design.
