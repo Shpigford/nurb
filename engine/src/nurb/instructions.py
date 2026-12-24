@@ -798,6 +798,8 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
     turns a part's name into what the page calls it, and `hardware` is the build's
     counted screws and inserts.
 
+    The last one is `careful` when it also says what to try before somebody uses the thing.
+
     Each step also has `uses`, the names of what goes on in it, and the first has `needs`:
     {"pieces", "things"}, each [{name, count}], every one of which some `uses` can name. A
     count of 0 is "some".
@@ -917,13 +919,16 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
     if hung:
         plan.append((None, f"Hold the {title} in its place and fasten it there with {_many(hung)}.", _labelled(_hardware_views(standing, hung, leaves, _size(standing))), _boxed(hung), _names(hung)))
         standing = standing + _of(hung)
-    plan.append(("Done", f"That is the whole {title}." + (_try_it(title, every) if mixed else ""), [(_scene(standing), _corners(blocks)[0], "")], (), ()))
+    careful = _try_it(title, every) if mixed else ""
+    plan.append(("Done", f"That is the whole {title}." + careful, [(_scene(standing), _corners(blocks)[0], "")], (), ()))
 
     # A crowded page is one nobody can tell the parts on.
     plan = [(heading, text, pictures[at:at + 12], boxed, uses) for heading, text, pictures, boxed, uses in plan for at in range(0, len(pictures), 12)]
     numbers = itertools.count(1)
     plan = [{"heading": heading or str(next(numbers)), "text": text, "pictures": pictures, "hardware": boxed, "uses": list(uses)} for heading, text, pictures, boxed, uses in plan]
     plan[0]["needs"] = needs
+    if careful:
+        plan[-1]["careful"] = True
     if mixed:
         plan[0]["groups"] = [{"title": label, "text": words} for _, _, label, words in _grouped(every, sawn, beamed, bladed, routed)]
         for step in plan:

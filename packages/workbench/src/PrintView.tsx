@@ -345,6 +345,7 @@ export default function PrintView({
   useEffect(() => {
     if (sent) guideRef.current?.scrollIntoView?.({ block: "nearest" })
   }, [sent])
+  const waiting = !glbUrl && !failed && busy && !several
   // The first tab has the list of what to buy.
   const beside = beforePlates ? [] : bed?.beside ?? []
   const beforeTabs = beforePlates ? [...beforePlates.sheets, ...(plates.length ? plates : [{ label: "Plate 1" }])] : []
@@ -376,15 +377,7 @@ export default function PrintView({
                 className={clsx("transition-opacity duration-300", (building || side.busy || (several ? copies.asking : busy)) && "opacity-45")}
               />
             </div>
-          ) : !failed && busy && !several ? (
-            <StageWaiting
-              title="Getting the plates ready"
-              doing={doing ?? "Laying it on the bed"}
-              done={progress?.done}
-              total={progress?.total}
-              longer="The first time takes the longest. You can go somewhere else and come back, it carries on."
-            />
-          ) : (
+          ) : waiting ? null : (
             <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4">
               <EmptyProject
                 title={failed ? "The last change did not build" : several && !printer ? "No printer yet" : (several ? copies.busy : busy) ? "Laying it on the bed" : "Nothing on the bed"}
@@ -393,6 +386,14 @@ export default function PrintView({
               {error && !several && !failed ? <Button size="md" onClick={refresh}>Try again</Button> : null}
             </div>
           )}
+          <StageWaiting
+            open={waiting}
+            title="Getting the plates ready"
+            doing={doing ?? "Laying it on the bed"}
+            done={progress?.done}
+            total={progress?.total}
+            longer="The first time takes the longest. You can go somewhere else and come back, it carries on."
+          />
           <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-col items-center gap-2 *:pointer-events-auto">
             {notices}
             <StageBuilding open={!!glbUrl && (building || (busy && !several))} label={(progress && progressLine(progress, named)) ?? (building ? undefined : "Laying it on the bed")} />
