@@ -639,14 +639,15 @@ def _declare_drive(fn, kwargs, draft, declared_drive, count):
 
 def _stand_ins(scene):
     """Which obstacles move. It is asked before the checks run, because the shape goes to the page
-    first, so a drive is looked at in a few places along its travel and not at every step."""
+    first, so a drive is looked at in two places along its travel and not at every step."""
     from .motion import samples, shift
 
     moved = {id(o) for h in scene.hinges for o in _posed_by(scene, h)[1]}
     if d := scene.drive:
         at = {id(s): i for i, s in enumerate(d.rest)}
         values = [v for v in samples(d) if v != d.at]
-        for v in dict.fromkeys(values[k * (len(values) - 1) // 4] for k in range(4, -1, -1)):
+        # The far end, and a third of the way for what comes full circle.
+        for v in dict.fromkeys(values[k] for k in (-1, len(values) // 3)):
             left = [o for o in scene.obstacles if id(o) not in moved]
             if not left:
                 break

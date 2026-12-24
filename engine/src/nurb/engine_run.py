@@ -412,8 +412,6 @@ def _build_in_process(
                     from .motion import said
 
                     result["inspect"] += ["", *(line for track in tracks for line in said(track))]
-                if still:
-                    result["inspect"] += ["", *(f"  motion  left out of Move: {words}" for words in still)]
             except Exception as exc:  # a measuring failure must not hide the build
                 result["inspect"] = [f"  inspect failed: {type(exc).__name__}: {exc}"]
         except Interrupted:

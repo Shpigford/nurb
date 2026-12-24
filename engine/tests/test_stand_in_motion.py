@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from nurb import db, engine_run, serve, showing
+from nurb import db, engine_run, mcp_server, serve, showing
 from nurb.engine_run import _build_in_process
 
 PARTS = {
@@ -83,7 +83,7 @@ def test_what_changes_shape_is_left_out_by_name_and_the_rest_still_moves(make):
     assert track["pieces"] == [0] and "reshapes" not in track
     words, = result["stats"]["_still"]
     assert words.startswith("stem is not the same shape")
-    assert any("left out of Move: stem" in line for line in result["inspect"])
+    assert mcp_server._motion_note(result["stats"], "", []).startswith("Left out of Move: stem")
 
 
 def test_a_growing_round_thing_is_not_taken_for_one_that_moves(make):
@@ -121,6 +121,15 @@ def test_what_a_hinge_holds_is_checked_against_the_rest(make):
 def test_a_motion_that_cannot_be_shown_says_why(make, body, said):
     result = make("moves", f"from nurb import *\n\n\n@assembly\ndef moves(at=0.0):\n    {body}\n")
     assert any(said in words for words in result["stats"]["_still"])
+
+
+@pytest.mark.parametrize(("name", "source", "told"), [
+    ("press", "@assembly", True), ("open_deg", "@assembly", True), ("door_travel_mm", "@assembly", True),
+    ("press", "@assembly drive(", False), ("press", "@part", False), ("press_fit", "@assembly", False), ("opening", "@assembly", False),
+])
+def test_a_pose_nobody_declared_as_a_motion_is_asked_about(name, source, told):
+    note = mcp_server._motion_note({}, source, [{"name": name, "default": 0.0}])
+    assert (note is not None and f'drive("{name}"' in note) is told
 
 
 def test_only_what_moves_counts_toward_what_move_can_hold(make):
