@@ -445,32 +445,38 @@ def _on(screw, spot):
     return np.linalg.norm(screw["head"] + way * t - spot) < 1.5
 
 
-def facing(a, b, within=ROOM):
-    """[(way from a to b, gap)] for the flat sides of two pieces that look at each other this close, over some area."""
+def _flats(solid, held):
+    """(ways, middles, [corners, ...]) of a piece's flat faces, asked of the kernel once: a box of finger
+    joints has forty faces a side, and every pair of them is compared."""
     from build123d import GeomType
 
+    if id(solid) not in held:
+        rows = [(tuple(f.normal_at(f.center())), tuple(f.center()), np.array([tuple(v) for v in f.vertices()])) for f in solid.faces() if f.geom_type == GeomType.PLANE]
+        held[id(solid)] = np.array([r[0] for r in rows]).reshape(-1, 3), np.array([r[1] for r in rows]).reshape(-1, 3), [r[2] for r in rows]
+    return held[id(solid)]
+
+
+def facing(a, b, within=ROOM, held=None):
+    """[(way from a to b, gap)] for the flat sides of two pieces that look at each other this close, over some area.
+    `held` keeps what was read off each while somebody compares many."""
+    held = {} if held is None else held
+    (ways, middles, corners), (others, theirs, its) = _flats(a, held), _flats(b, held)
     out = []
-    for f in a.faces():
-        if f.geom_type != GeomType.PLANE:
+    for way, middle, mine in zip(ways, middles, corners):
+        gaps = (theirs - middle) @ way
+        near = np.nonzero((others @ way <= -0.99999) & (gaps > -MEET) & (gaps <= within))[0]
+        if not len(near) or not len(mine):
             continue
-        n, c = f.normal_at(f.center()), f.center()
-        way = np.array(tuple(n))
         side = np.cross(way, (1, 0, 0) if abs(way[0]) < 0.9 else (0, 1, 0))
         side /= np.linalg.norm(side)
         frame = np.stack([side, np.cross(way, side)])
-        mine = np.array([tuple(v) for v in f.vertices()])
-        for g in b.faces():
-            if g.geom_type != GeomType.PLANE or n.dot(g.normal_at(g.center())) > -0.99999:
+        p = mine @ frame.T
+        for k in near:
+            if not len(its[k]):
                 continue
-            gap = (g.center() - c).dot(n)
-            if not -MEET < gap <= within:
-                continue
-            its = np.array([tuple(v) for v in g.vertices()])
-            if not len(mine) or not len(its):
-                continue
-            p, q = mine @ frame.T, its @ frame.T
+            q = its[k] @ frame.T
             if (np.minimum(p.max(axis=0), q.max(axis=0)) - np.maximum(p.min(axis=0), q.min(axis=0)) > 0.5).all():
-                out.append((way, float(gap)))
+                out.append((way, float(gaps[k])))
     return out
 
 
@@ -480,13 +486,13 @@ def _meeting(here):
     ids = list(here.flat)
     here.meets = []
     touching = {p: set() for p in here.cut}
-    gaps = {}
+    gaps, flats = {}, {}
     for n, a in enumerate(ids):
         for b in ids[n + 1 :]:
             one, other = here.boxes[a], here.boxes[b]
             if any(max(lo, lj) - min(hi, hj) > ROOM for lo, hi, lj, hj in zip(tuple(one.min), tuple(one.max), tuple(other.min), tuple(other.max))):
                 continue
-            rows = facing(here.solids[a], here.solids[b])
+            rows = facing(here.solids[a], here.solids[b], held=flats)
             here.meets += [{"a": a, "b": b, "way": [round(float(v), 6) for v in way], "gap": round(max(gap, 0.0), 4)} for way, gap in rows]
             gap = min((g for _, g in rows), default=None)
             if gap is None or gap > MEET:
