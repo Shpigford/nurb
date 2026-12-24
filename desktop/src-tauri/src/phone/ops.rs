@@ -515,12 +515,40 @@ fn parts(read: &Value) -> &[Value] {
     read["parts"].as_array().map(Vec::as_slice).unwrap_or_default()
 }
 
+/// The path that lays a part's panels out, and the values it was built at. None when there is
+/// nothing to cut, or when what is on screen is not the part as it is now.
+pub fn cut_plan(read: &Value, id: &str) -> Option<(String, Value)> {
+    let part = row(read, id).ok()?;
+    let build = &part["build"];
+    let cut = build["stats"]["making"]["rows"].as_array()?.iter().any(|row| row["how"] == "sheet");
+    (cut && build["status"] == "ok" && build["stale"] != true).then(|| (format!("/api/parts/{id}/sheets"), json!({ "values": part["overrides"] })))
+}
+
+/// Puts each panel's size from the checked plan on its row of the read, by its letter.
+pub fn sized(read: &mut Value, id: &str, laid: &Value) {
+    let panels = laid["plan"]["panels"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let Some(unit) = laid["plan"]["unit"].as_str() else { return };
+    let Some(part) = read["parts"].as_array_mut().and_then(|parts| parts.iter_mut().find(|part| part["id"] == id)) else { return };
+    let Some(rows) = part.pointer_mut("/build/stats/making/rows").and_then(Value::as_array_mut) else { return };
+    for row in rows.iter_mut().filter(|row| row["how"] == "sheet") {
+        if let Some(panel) = panels.iter().find(|panel| ["letter", "name", "count"].iter().all(|key| panel[key] == row[key])) {
+            row["checked_size"] = json!(panel["size"].as_str().map(|size| format!("{size} {unit}")));
+        }
+    }
+}
+
 /// One piece that is not printed, as a row of the phone's hardware list, with how to get it as its note.
 fn made_row(row: &Value) -> Option<Value> {
     let how = row["how"].as_str()?;
     let mut said = json!({ "kind": how, "name": row["name"], "count": row["count"] });
     let from = match how {
-        "sheet" => format!("Cut from {}", row["material"].as_str()?),
+        // Somebody cuts to this one, so it is the plan's or none. A build from before the plan
+        // was checked still has a `size` of its own, which nobody held against anything.
+        "sheet" => {
+            let from = format!("Cut from {}", row["material"].as_str()?);
+            said["note"] = json!(row["checked_size"].as_str().map_or(from.clone(), |size| format!("{from}, {size}")));
+            return Some(said);
+        }
         "ordered" => format!("Order it in {}", row["material"].as_str()?),
         _ => return Some(said),
     };
@@ -599,6 +627,9 @@ fn entry(part: &Value) -> Value {
         "state": state,
         "verdict": verdict,
         "checks": found,
+        // Some of it is cut, ordered or bought, so a card says "Ready to make". A phone from
+        // before this reads past it.
+        "mixed": build["stats"]["making"].is_object(),
         "size_mm": build["stats"]["bbox"],
         "built_at": build["finished_at"],
         "revision": part["revision"],
@@ -810,19 +841,34 @@ mod tests {
         let mut raw = read();
         raw["parts"][0]["build"]["stats"]["hardware"] = Value::Null;
         raw["parts"][0]["build"]["stats"]["making"] = json!({ "printed": 0, "rows": [
-            { "how": "sheet", "name": "Left end", "count": 2, "material": "3/4 in plywood", "letter": "B" },
+            { "how": "sheet", "name": "Left end", "count": 2, "material": "3/4 in plywood", "letter": "B", "size": [762.0, 304.8], "thick": 18.0 },
             { "how": "ordered", "name": "Steel plate", "count": 1, "material": "mild steel", "size": [80.0, 60.5], "thick": 4.0 },
             { "how": "bought", "name": "3 in swivel caster", "count": 4 },
             { "how": "loose", "name": "Piece", "count": 1 },
         ] });
         raw["parts"][0]["next_steps"] = json!([{ "id": "make", "label": "Make this" }]);
         let said = part(&raw, "p1").unwrap();
+        // The library says it too, for the line on a card.
+        assert_eq!((&library(&raw)["parts"][0]["mixed"], &library(&read())["parts"][0]["mixed"]), (&json!(true), &json!(false)));
         assert_eq!(said["hardware"], json!([
             { "kind": "sheet", "name": "Left end", "count": 2, "note": "Cut from 3/4 in plywood" },
             { "kind": "ordered", "name": "Steel plate", "count": 1, "note": "Order it in mild steel, 80 × 60.5 mm" },
             { "kind": "bought", "name": "3 in swivel caster", "count": 4 },
             { "kind": "loose", "name": "Piece", "count": 1 },
         ]));
+        // Only the checked plan says what to cut a panel to, and only for that same panel.
+        let note = |raw: &Value| part(raw, "p1").unwrap()["hardware"][0]["note"].clone();
+        let plan = |count: u32| json!({ "plan": { "unit": "in", "panels": [{ "letter": "B", "name": "Left end", "count": count, "size": "30 × 12" }] } });
+        for laid in [json!({ "refused": ["Two panels overlap."] }), plan(3)] {
+            sized(&mut raw, "p1", &laid);
+            assert_eq!(note(&raw), "Cut from 3/4 in plywood");
+        }
+        sized(&mut raw, "p1", &plan(2));
+        assert_eq!(note(&raw), "Cut from 3/4 in plywood, 30 × 12 in");
+        // What is on screen is not what the plan would be of.
+        assert!(cut_plan(&raw, "p1").is_some() && cut_plan(&read(), "p1").is_none());
+        raw["parts"][0]["build"]["stale"] = json!(true);
+        assert!(cut_plan(&raw, "p1").is_none());
         // There is no print file to hand over.
         assert_eq!(said["next_steps"], json!([]));
     }

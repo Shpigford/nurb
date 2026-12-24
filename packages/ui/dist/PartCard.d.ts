@@ -17,6 +17,8 @@ export interface PartCardPart {
     buildingSince?: string | null;
     /** How many parts an assembly places; the card stands for all of them. */
     pieces?: number;
+    /** Some of it is cut, ordered or bought instead of printed. */
+    mixed?: boolean;
 }
 export default function PartCard({ part, onOpen, menu, renaming, onRename, }: {
     part: PartCardPart;

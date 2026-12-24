@@ -134,7 +134,7 @@ def test_a_hinged_part_in_one_color_still_says_which_body_is_which():
 
 def test_the_build_carries_the_motion_and_tells_the_agent(tmp_path):
     (tmp_path / "parts").mkdir()
-    (tmp_path / "parts/clamshell.py").write_text((EXAMPLES / "clamshell.py").read_text())
+    (tmp_path / "parts/clamshell.py").write_text((EXAMPLES / "clamshell.py").read_text(encoding="utf-8"), encoding="utf-8")
     result = _build_in_process(tmp_path, "clamshell")
     track, = result["stats"]["_motion"]
     json.dumps(track)

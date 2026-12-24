@@ -57,5 +57,6 @@ export function partCard(
     folder,
     designing,
     pieces: pieces || undefined,
+    mixed: !!build?.stats?.making,
   }
 }
