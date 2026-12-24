@@ -52,6 +52,7 @@ JOINTS = {
 }
 # What a thing is put on or hung from, which nobody goes and gets.
 PLACES = re.compile(r"\b(wall|pegboard|desk|table|floor|ceiling|door|(wall )?studs?|joists?)$")
+PRINTED_PLACES = re.compile(r"\b(wall|pegboard|desk|table|floor|ceiling|door)$")
 UP = np.array([0.0, 0.0, 1.0])
 # The four corners above, then the four below: the first that shows the most wins.
 CORNERS = [np.array([x, y, z]) for z in (0.6, -0.6) for x, y in ((0.7, -0.75), (-0.7, -0.75), (0.7, 0.75), (-0.7, 0.75))]
@@ -555,10 +556,12 @@ def _place(blocks):
     """The wall, desk or pegboard the thing is put on, never something put on it: called
     one or bigger than any printed part, and under them all or a flat thing beside them."""
     printed = [b["meshes"] for b in blocks.values() if not b["thing"]]
+    # A design that is all prints reads as it always did.
+    places = PLACES if any("how" in leaf for b in blocks.values() for leaf in b["leaves"].values()) else PRINTED_PLACES
     low, high = _span([m for meshes in printed for m in meshes])
     out = []
     for i, block in blocks.items():
-        called = PLACES.search(block["label"].lower())
+        called = places.search(block["label"].lower())
         if not block["thing"] or not (called or _size(block["meshes"]) > max(map(_size, printed))):
             continue
         ends = _span(block["meshes"])

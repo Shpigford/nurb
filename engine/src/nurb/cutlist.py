@@ -8,12 +8,15 @@ can open the finished file and hold every size printed in it against the plan.
 import ctypes
 import math
 import re
+import unicodedata
 
 from . import sheets
 
 PAPERS = {"letter": (792.0, 612.0), "a4": (841.89, 595.28)}
 MARGIN = 40.0
 INK, SOFT, RULE = 0x10, 0x55, 0xC4
+# Letters the page fonts lack that no accent comes off of.
+TWINS = {"ł": "l", "Ł": "L", "đ": "d", "Đ": "D", "ı": "i", "œ": "oe", "Œ": "OE"}
 WORDS = {1: "one", 2: "two", 3: "three", 4: "four", 5: "five", 6: "six"}
 
 
@@ -351,6 +354,7 @@ def _place(said, c):
 def pdf(plan, title, paper="letter"):
     """The whole thing as a PDF, opened again and checked before anybody gets it."""
     ink = _Paper(PAPERS[paper])
+    title = printable(title, "")
     drawings = [p for p in plan["panels"] if marked(p)]
     pages = {p["letter"]: len(plan["sheets"]) + n for n, p in enumerate(drawings, 1)}
     of = len(plan["sheets"]) + len(drawings)
@@ -397,7 +401,7 @@ def _sheet_page(ink, plan, sheet, title, pages, of):
     wide, high = ink.size
     unit, stock = plan["unit"], stock_words(plan, sheet)
     many = len(plan["sheets"])
-    _top(ink, f"{title}: cut list", f"Sheet {sheet['number']} of {many}")
+    _top(ink, f"{title}: cut list" if title else "Cut list", f"Sheet {sheet['number']} of {many}")
     ink.text(MARGIN, MARGIN + 32, f"{sheet['material'][:1].upper()}{sheet['material'][1:]}. Sizes in {'inches' if unit == 'in' else 'mm'}, to the nearest {fine(plan)}. Write each letter on its panel as you cut it.", 10, ink=SOFT)
     y = MARGIN + 52
     ink.text(MARGIN, y, "Measure first", 11, True)
@@ -435,7 +439,7 @@ def _sheet_page(ink, plan, sheet, title, pages, of):
 
 
 def _table_width(ink, plan):
-    names = max((ink.width(p["name"], 10) for p in plan["panels"]), default=0)
+    names = max((ink.width(printable(p["name"], "Panel"), 10) for p in plan["panels"]), default=0)
     sizes = max(ink.width(_both(plan, *along_across(p)), 10, True) for p in plan["panels"])
     return min(300.0, max(205.0, 40 + min(names, 120) + 24 + sizes + 34))
 
@@ -457,7 +461,7 @@ def _table(ink, plan, here, x, y, wide, pages, high):
         sizes = _both(plan, *along_across(p))
         every = len(p["pieces"])
         many = f" ×{here[p['letter']]}{f' of {every}' if every > here[p['letter']] else ''}" if every > 1 else ""
-        ink.text(x + 34, base, _cut(ink, p["name"], wide - 34 - 34 - 10 - ink.width(sizes, size, True) - ink.width(many, size), size) + many, size)
+        ink.text(x + 34, base, _cut(ink, printable(p["name"], "Panel"), wide - 34 - 34 - 10 - ink.width(sizes, size, True) - ink.width(many, size), size) + many, size)
         ink.text(x + wide - 30, base, sizes, size, True, align="right")
         if p["letter"] in pages:
             ink.text(x + wide, base, str(pages[p["letter"]]), size, ink=SOFT, align="right")
@@ -480,7 +484,7 @@ def _layout(ink, plan, sheet, x0, y0, scale):
     for piece in sheet["pieces"]:
         x, y, w, h = x0 + piece["u"] * scale, y0 + piece["v"] * scale, piece["along"] * scale, piece["across"] * scale
         ink.box(x, y, w, h, line=0.8)
-        name = names[piece["letter"]]["name"]
+        name = printable(names[piece["letter"]]["name"], "Panel")
         size = _both(plan, piece["along"], piece["across"])
         both = f"{piece['letter']} · {name}"
         mid = x + w / 2
@@ -555,12 +559,21 @@ def _beside(marks, widths, edges):
     return spots
 
 
+def printable(name, instead):
+    """A name in the characters the page fonts have, or `instead` when letters of it would be lost.
+    A count at its end would read as how many to cut."""
+    plain = "".join(ch if ord(ch) < 256 or ch in "’–" else (unicodedata.normalize("NFKD", ch)[0] if unicodedata.combining(unicodedata.normalize("NFKD", ch)[-1]) else TWINS.get(ch, ch)) for ch in name)
+    if any(ord(ch) > 255 and ch.isalpha() for ch in plain):
+        return instead
+    return re.sub(r"(\s*[×x]\s*\d+)+$", "", plain).strip() or instead
+
+
 def _panel_page(ink, plan, p, title, page, of):
     wide, high = ink.size
     unit, q = plan["unit"], _front(p)
     rows, does = points(plan, p)
     many = f", make {len(p['pieces'])}" if len(p["pieces"]) > 1 else ""
-    _top(ink, f"{p['letter']} · {p['name']}{many}", title if len(title) < 40 else "")
+    _top(ink, f"{p['letter']} · {printable(p['name'], 'Panel')}{many}", title if len(title) < 40 else "")
     ink.text(MARGIN, MARGIN + 32, f"{sheets.said(q['size'][0], unit, plan['step'])} × {sheets.said(q['size'][1], unit, plan['step'])} {unit}. {'The ' + sheets.said(q['size'][0], unit, plan['step']) + ' side runs along. ' if q['size'][1] > 0.85 * q['size'][0] else ''}Measure along and up from the corner marked 0, on the side shown.", 10, ink=SOFT)
     y = MARGIN + 54
     for line in does:
@@ -627,6 +640,8 @@ def _panel_page(ink, plan, p, title, page, of):
 # ---- reading it back ----
 
 SIZE = r"\d+(?:-\d+/\d+|/\d+|\.\d+)?"
+# "A, B and AC to 30-1/16.", with one way to read each letter: two ways took minutes on a long list.
+ENDS = rf"\b([A-Z]{{1,2}}(?:(?:, | and )[A-Z]{{1,2}})*) to ({SIZE})\."
 
 
 def read(data):
@@ -663,7 +678,7 @@ def read(data):
                 body = " ".join(" ".join(words) for _, words in columns)
                 out["sheets"].append({
                     "across": re.findall(rf"Cut \d+: ({SIZE}) from", body),
-                    "to": {letter: size for some, size in re.findall(rf"((?:[A-Z]{{1,2}}(?:, | and )?)+) to ({SIZE})\.", body) for letter in re.findall(r"[A-Z]{1,2}", some)},
+                    "to": [(letter, size) for some, size in re.findall(ENDS, body) for letter in re.findall(r"[A-Z]{1,2}", some)],
                     "pieces": {k: n for k, (n, *_) in table.items()}, "text": body,
                 })
             elif head := re.search(r"([A-Z]{1,2}) · ", text):
@@ -723,6 +738,9 @@ def verify(data, plan):
             lead = "" if len(names) == 1 else f"{name[0].upper()}{name[1:]}: "
             if rips and f"{lead}{', '.join(rips)}." not in _joined(said["text"]):
                 raise wrong("a width to rip is wrong")
+        ends = {(c["gives"], sheets.said(c["at"], unit, step)) for c in sheet["cuts"] if c["kind"] in ("length", "trim")}
+        if ends != set(said["to"]):
+            raise wrong("a length to cut to is wrong")
     return page
 
 

@@ -7,6 +7,7 @@ import math
 import random
 import re
 import threading
+import time
 
 import plywood
 import pytest
@@ -501,3 +502,70 @@ def test_a_number_is_nearest_its_own_hole():
     for points in sets:
         for own, spot in zip(points, cutlist._beside(points, [8.4] * len(points), (0, 0, 2000, 2000))):
             assert min(points, key=lambda m: cutlist._away(spot, 8.4, m)) == own
+
+
+ONE = plywood.START + """
+@assembly
+def one():
+    job = Job("18 mm plywood")
+    BODY
+    return job.all()
+"""
+
+
+@pytest.mark.parametrize("body", [
+    # Four slanted edges and no square one.
+    'b = box(0, 0, 0, 600, 400, 18)\n    for at, r in ((Pos(0, 200, 18), (0, 45, 0)), (Pos(600, 200, 18), (0, 45, 0)), (Pos(300, 0, 18), (45, 0, 0)), (Pos(300, 400, 18), (45, 0, 0))):\n        b -= at * Rot(*r) * Box(*((25.456, 900, 25.456) if r[1] else (900, 25.456, 25.456)))\n    job.panel("Lid", b)',
+    # Round sides, which the model draws in flat facets that fall short of them.
+    'job.panel("Top", Pos(550, 550, 9) * Cylinder(550, 18))',
+    'job.panel("Top", extrude(Plane.XY * SlotOverall(1000, 500), amount=18))',
+    # A ledge around an opening, a pocket in a pocket, and two that cross.
+    'job.panel("Top", box(0, 0, 0, 800, 500, 18) - box(250, 125, -1, 300, 250, 30) - box(230, 105, 12, 340, 290, 10))',
+    'job.panel("Top", box(0, 0, 0, 800, 500, 18) - box(200, 100, 12, 400, 300, 10) - box(300, 150, 6, 100, 100, 20))',
+    'job.panel("Top", box(0, 0, 0, 800, 500, 18) - box(200, -1, 12, 20, 502, 10) - box(-1, 200, 9, 802, 20, 10))',
+    # Names the page has no letters for, or that read as a count.
+    'job.panel("棚板", box(0, 0, 0, 600, 300, 18))',
+    'job.panel("Shelf ×2", box(0, 0, 0, 600, 300, 18))',
+])
+def test_a_good_panel_is_not_refused(tmp_path_factory, body):
+    found = build("one", tmp_path_factory, ONE.replace("BODY", body))
+    plan = sheets.made(found["stats"], found["findings"], found["glb_bytes"], {"tools": [], "materials": []})
+    assert cutlist.pdf(plan, "本棚").startswith(b"%PDF")
+
+
+def test_a_round_top_that_is_the_wrong_size_is_still_caught(tmp_path_factory):
+    found = build("one", tmp_path_factory, ONE.replace("BODY", 'job.panel("Top", Pos(550, 550, 9) * Cylinder(550, 18))'))
+    for off in (0.3, -0.3, 5.0):
+        cut = copy.deepcopy(found["stats"]["_cut"])
+        cut[0]["size"] = [side + off for side in cut[0]["size"]]
+        cut[0]["outline"] = [[c[0] + off, c[1] + off / 2, c[2] + off / 2, c[3] + off / 2, c[4] + off / 2, c[5]] for c in cut[0]["outline"]]
+        with pytest.raises(sheets.Refused, match="the length of Top is"):
+            sheets.check(sheets.plan(cut, {}, {"tools": [], "materials": []}), found["glb_bytes"])
+
+
+def test_a_panel_in_a_part_file_of_its_own_gets_a_cut_list(tmp_path_factory):
+    found = build("shelf", tmp_path_factory, 'from nurb import *\n\n\n@part\ndef shelf(ply=18.0):\n    return made(Box(400, 300, ply), "sheet", "Shelf", "18 mm plywood")\n')
+    plan = sheets.made(found["stats"], found["findings"], found["glb_bytes"], {"tools": [], "materials": []})
+    assert list(plan["panels"][0]["size"]) == pytest.approx([400, 300])
+
+
+def test_a_page_with_many_drawn_panels_is_read_back_at_once():
+    letters = ", ".join(f"{a}{b}" for a in "ABCD" for b in "ABCDEFGHJK")
+    began = time.monotonic()
+    assert not re.findall(cutlist.ENDS, f"{letters} and Z have their own drawing on the next pages.")
+    assert time.monotonic() - began < 1
+    assert re.findall(cutlist.ENDS, "A, B and AC to 30-1/16. D to 7.") == [("A, B and AC", "30-1/16"), ("D", "7")]
+
+
+def test_one_measured_sheet_is_not_two_thicknesses():
+    cut = [{"material": "plywood", "thick": thick, "size": [600, 500], "pieces": [str(n)]} for n, thick in enumerate((18.0, 6.0))]
+    stocks = sheets.stocks_of(cut, {"tools": [], "materials": [{"name": "Plywood", "thickness": "18.4 mm"}]})[-1]
+    assert [(s["thick"], s["measured"]) for s in stocks] == [(18.0, 18.4), (6.0, None)]
+    assert sheets.owned_sheet({"materials": [{"name": "3/4 in plywood"}]}, {"material": "3/4-inch plywood"})
+
+
+def test_a_download_can_be_named_in_any_script():
+    from nurb import serve
+
+    assert serve._named("Shop cart cut list.pdf") == 'attachment; filename="Shop cart cut list.pdf"'
+    serve._named("本棚 cut list.pdf").encode("latin-1")

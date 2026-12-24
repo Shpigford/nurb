@@ -83,6 +83,16 @@ def _may_write(origin, host):
     )
 
 
+def _named(filename):
+    """The header that names a download. A header holds only Latin letters, so other names go beside a plain one."""
+    try:
+        filename.encode("latin-1")
+        return f'attachment; filename="{filename}"'
+    except UnicodeEncodeError:
+        plain = " ".join(filename.encode("ascii", "ignore").decode().split())
+        return f"attachment; filename=\"{plain}\"; filename*=UTF-8''{urllib.parse.quote(filename)}"
+
+
 def _header(scope, wanted):
     return next(
         (value.decode("latin-1") for name, value in scope["headers"] if name == wanted),
@@ -3191,8 +3201,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 body = await anyio.to_thread.run_sync(lambda: cutlist.before(cutlist.pdf(cut, title, "letter"), body))
         except (ValueError, raster.Unrenderable) as exc:
             raise _Refused(409, str(exc)) from None
-        filename = f"{title} instructions.pdf"
-        headers = {"Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "no-store"}
+        headers = {"Content-Disposition": _named(f"{title} instructions.pdf"), "Cache-Control": "no-store"}
         return Response(body, media_type="application/pdf", headers=headers)
 
     def cut_run(conn, request, sent):
@@ -3244,7 +3253,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 raise _Refused(409, str(why).replace("\n", " ")) from None
 
         title, body = await query(work)
-        headers = {"Content-Disposition": f'attachment; filename="{title} cut list.pdf"', "Cache-Control": "no-store"}
+        headers = {"Content-Disposition": _named(f"{title} cut list.pdf"), "Cache-Control": "no-store"}
         return Response(body, media_type="application/pdf", headers=headers)
 
     async def part_sheet_size(request):

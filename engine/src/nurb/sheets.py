@@ -22,6 +22,8 @@ BLADE = {"in": INCH / 8, "mm": 3.0}
 SPARE = INCH / 4
 # The two ways of working out a size may differ by this.
 AGREE = 0.1
+# The most a round side of the model may be out for being drawn in flat facets.
+SAG = 1.0
 # A joint may open by this much, in mm, because sizes are rounded.
 OPENS = 0.8
 # What a strip and a piece have to be before a person can hold them through a table saw's cut.
@@ -45,8 +47,8 @@ def unit_of(have, materials=()):
         return have["units"]
     said = [row[key] for kind in ("tools", "materials") for row in have.get(kind, ()) for key in ("blade", "takes", "thickness", "sheet") if row.get(key)]
     for words in (said, [row["name"] for row in have.get("materials", ())], materials):
-        inches = sum(bool(re.search(r"\d\s*(in|ft|inch|\"|″)\b|\d[\"″]", text)) for text in words)
-        metric = sum(bool(re.search(r"\d\s*(mm|cm|m)\b", text)) for text in words)
+        inches = sum(bool(re.search(r"\d[\s-]*(in|ft|inch|\"|″)\b|\d[\"″]", text)) for text in words)
+        metric = sum(bool(re.search(r"\d[\s-]*(mm|cm|m)\b", text)) for text in words)
         if inches != metric:
             return "in" if inches > metric else "mm"
     return "mm"
@@ -319,11 +321,14 @@ def stocks_of(cut, have):
             stocks.append(stock := {"material": p["material"], "thick": p["thick"], "panels": []})
         stock["panels"].append(p)
     stocks.sort(key=lambda s: -sum(math.prod(p["size"]) * len(p["pieces"]) for p in s["panels"]))
-    for stock in stocks:
-        row = owned_sheet(have, stock)
+    rows = [owned_sheet(have, stock) for stock in stocks]
+    for stock, row in zip(stocks, rows):
         size = _sheet_size(row, unit)
         stock.update(sheet=list(size["mm"]), sheet_said=size["said"], sheet_known=size["known"], owned=row and row["name"])
-        stock.update(_thickness(row, stock, unit))
+        # One row can't have measured two thicknesses: it is the one it is closest to.
+        off = lambda s: abs((_thickness(row, s, unit)["measured"] or 0) - s["thick"])  # noqa: B023, E731
+        mine = row is None or stock is min((s for s, r in zip(stocks, rows) if r is row), key=off)
+        stock.update(_thickness(row if mine else None, stock, unit))
     return unit, *_blade(have, unit), stocks
 
 
@@ -394,7 +399,7 @@ def owned_sheet(have, stock):
         return row
 
     def nominal(text):
-        found = re.search(r"(\d+/\d+|\d+(?:\.\d+)?)\s*(in|inch|mm|\"|″)", text.lower())
+        found = re.search(r"(\d+/\d+|\d+(?:\.\d+)?)[\s-]*(in|inch|mm|\"|″)", text.lower())
         return (found[1], "mm" if found[2] == "mm" else "in") if found else None
 
     kinds = ("plywood", "mdf", "osb", "melamine", "particle", "hardboard")
@@ -484,7 +489,7 @@ def check(plan, glb):
 
     Nothing here asks the code that made the plan. The sheet is cut up from the list of cuts
     alone, and each panel is measured on the model's triangles, not on the solid it was read from."""
-    model = _model(glb)
+    model = _model(glb, plan["panels"])
     unit, step = plan["unit"], plan["step"]
     wrong = lambda why: Refused(f"nurb works every size out twice, and two of them don't agree: {why}. So there is nothing to cut to yet. Ask for a change in the chat, and nurb tries again.")  # noqa: E731
 
@@ -494,8 +499,9 @@ def check(plan, glb):
         raise wrong("the list doesn't have the same panels as the design")
     for p in plan["panels"]:
         for solid in model[p["letter"]]:
-            for what, mine, its in zip(("length", "width", "thickness"), (*p["size"], p["thick"]), solid["size"]):
-                if not abs(mine - its) <= AGREE:
+            solid["sag"] = _sag(p, solid)
+            for what, mine, its, sag in zip(("length", "width", "thickness"), (*p["size"], p["thick"]), solid["size"], (solid["sag"], solid["sag"], 0)):
+                if not -AGREE <= mine - its <= AGREE + 2 * sag:
                     raise wrong(f"the {what} of {p['name']} is {mine:.2f} mm on the list and {its:.2f} mm in the design")
             _described(p, solid, wrong)
     count = dict.fromkeys(listed, 0)
@@ -515,7 +521,7 @@ def check(plan, glb):
             want = sorted(heard(said(v, unit, step), unit) for v in p["size"])
             if any(abs(a - b) > AGREE for a, b in zip(sorted((piece["along"], piece["across"])), want)):
                 raise wrong(f"panel {letter} is one size on the list and another on sheet {sheet['number']}")
-            if any(abs(a - b) > step / 2 + 1e-6 for a, b in zip(want, sorted(model[letter][0]["size"][:2]))):
+            if any(not -step / 2 - 1e-6 <= a - b <= step / 2 + 2 * model[letter][0]["sag"] + 1e-6 for a, b in zip(want, sorted(model[letter][0]["size"][:2]))):
                 raise wrong(f"the size to cut {letter} to is not the size it is in the design")
             long = p["size"][0] >= p["size"][1] and abs(piece["along"] - max(want)) <= AGREE
             if p["grain"] != "any" and abs(want[0] - want[1]) > AGREE and long != (p["grain"] == "long"):
@@ -591,13 +597,15 @@ def _clear(sheet, wrong):
                 raise wrong(f"there is no room for the blade between {p['letter']} and {q['letter']}")
 
 
-def _model(glb):
+def _model(glb, listed=()):
     """{letter: [{size: (length, width, thickness), ...}]} measured on the model's triangles."""
     import numpy as np
 
     from . import instructions
 
     leaves, _ = instructions._leaves(glb)
+    if set(leaves) == {""} and len(listed) == 1:  # a panel in a part file of its own, which places nothing
+        leaves = {listed[0]["pieces"][0]: {**leaves[""], "how": "sheet", "letter": listed[0]["letter"]}}
     out = {}
     for piece, leaf in leaves.items():
         if leaf.get("how") != "sheet":
@@ -609,9 +617,10 @@ def _model(glb):
         keep = area > 1e-9
         normal, area = normal[keep] / area[keep, None], area[keep] / 2
         face = normal[np.argmax((np.abs(normal @ normal.T) > 0.99999) @ area if len(area) < 4000 else area)]
-        # Of its sides, the way most of their area looks.
-        side = np.abs(normal @ face) < 1e-4
-        ways, much = normal[side], area[side]
+        # Of its sides, the way most of their area looks. A slanted one counts by where it leans.
+        side = np.abs(normal @ face) < 0.99
+        ways, much = normal[side] - np.outer(normal[side] @ face, face), area[side]
+        ways /= np.linalg.norm(ways, axis=1)[:, None]
         flat = np.abs(ways @ ways.T) if len(ways) < 4000 else None
         way = ways[np.argmax((flat > 0.99999) @ much + (flat < 1e-4) @ much if flat is not None else much)]
         other = np.cross(face, way)
@@ -621,27 +630,56 @@ def _model(glb):
     return out
 
 
-def _described(p, solid, wrong):
-    """Is each corner and each hole on the list where the model has one, and does it all weigh the same?"""
+def _views(p, solid):
+    """The model's points in the panel's own frame. Another piece of the same letter can lie the other way round."""
     import numpy as np
 
-    from . import panels
-
-    at = np.array(dict(zip(p["pieces"], p["_at"]))[solid["piece"]]) if "_at" in p else None
-    if at is None:
-        return
+    at = np.array(dict(zip(p["pieces"], p["_at"]))[solid["piece"]])
     local = (np.linalg.inv(at) @ np.c_[solid["points"], np.ones(len(solid["points"]))].T).T[:, :3]
-    turned = None
-    if solid["piece"] != p["pieces"][0]:
-        # Another of the same letter can lie the other way round. Its own frame is still a corner of it.
-        turned = [(a, b) for a in (False, True) for b in (False, True)]
-    fits = False
-    for flip_u, flip_v in turned or [(False, False)]:
+    for flip_u, flip_v in [(False, False)] if solid["piece"] == p["pieces"][0] else [(a, b) for a in (False, True) for b in (False, True)]:
         q = local.copy()
         if flip_u:
             q[:, 0] = p["size"][0] - q[:, 0]
         if flip_v:
             q[:, 1] = p["size"][1] - q[:, 1]
+        yield q
+
+
+def _sag(p, solid):
+    """How far the model's flat facets can fall short of the round sides on the list. The points of the
+    facets have to lie on every one of those arcs, all along it, or this is 0 and the sizes have to agree as they are."""
+    import numpy as np
+
+    outline = p["outline"]
+    arcs = [(c, outline[(n + 1) % len(outline)]) for n, c in enumerate(outline) if len(c) > 2]
+    if not arcs or "_at" not in p:
+        return 0.0
+    best = None
+    for q in _views(p, solid):
+        worst = 0.0
+        for (u, v, cu, cv, r, way), after in arcs:
+            off = q[:, :2] - (cu, cv)
+            on = off[np.abs(np.linalg.norm(off, axis=1) - r) <= AGREE / 5]
+            start = math.atan2(v - cv, u - cu)
+            sweep = (math.atan2(after[1] - cv, after[0] - cu) - start) * way % (2 * math.pi) or 2 * math.pi
+            along = (np.arctan2(on[:, 1], on[:, 0]) - start) * way % (2 * math.pi)
+            gap = float(np.diff(np.sort(np.r_[0.0, along[along < sweep], sweep])).max())
+            worst = max(worst, r * (1 - math.cos(min(gap, math.pi) / 2)))
+        best = worst if best is None else min(best, worst)
+    return best if best <= SAG else 0.0
+
+
+def _described(p, solid, wrong):
+    """Is each corner and each hole on the list where the model has one, and does it all weigh the same?"""
+    import manifold3d
+    import numpy as np
+
+    from . import panels
+
+    if "_at" not in p:
+        return
+    fits = False
+    for q in _views(p, solid):
         near = lambda u, v: float(np.linalg.norm(q[:, :2] - (u, v), axis=1).min())  # noqa: B023, E731
         good = all(near(*c[:2]) <= AGREE for loop in (p["outline"], *p["openings"], *(g["loop"] for g in p["grooves"])) for c in loop)
         for hole in p["holes"]:
@@ -658,9 +696,20 @@ def _described(p, solid, wrong):
         ring = np.array(panels.corners(loop, 0.02))
         return abs(float((ring[:, 0] * np.roll(ring[:, 1], -1) - np.roll(ring[:, 0], -1) * ring[:, 1]).sum())) / 2
 
-    whole = (area(p["outline"]) - sum(map(area, p["openings"]))) * p["thick"] - sum(area(g["loop"]) * g["deep"] for g in p["grooves"])
+    ring = lambda loop: manifold3d.CrossSection([np.array(panels.corners(loop, 0.02))], manifold3d.FillRule.NonZero)  # noqa: E731
+    gone = manifold3d.CrossSection()
+    for loop in p["openings"]:
+        gone += ring(loop)
+    whole = (area(p["outline"]) - gone.area()) * p["thick"]
+    for side in ("front", "back"):
+        # The deepest first, so what a shallower one shares with it, or with an opening, comes off once.
+        cut = gone
+        for g in sorted((g for g in p["grooves"] if g["face"] == side), key=lambda g: -g["deep"]):
+            whole -= (ring(g["loop"]) - cut).area() * g["deep"]
+            cut = cut + ring(g["loop"])
     # A hole through a groove, a countersink and what screws take from the edges are small beside this.
-    small = sum(math.pi * (h.get("wide", h["d"]) / 2) ** 2 * p["thick"] for h in p["holes"]) + p["edge_holes"] * 60 * 30
+    round_ = sum(2 * math.pi * c[4] for c in p["outline"] if len(c) > 2) * solid.get("sag", 0.0) * p["thick"]
+    small = round_ + sum(math.pi * (h.get("wide", h["d"]) / 2) ** 2 * p["thick"] for h in p["holes"]) + p["edge_holes"] * 60 * 30
     if not whole - small - 0.002 * whole <= solid["volume"] <= whole * 1.002:
         raise wrong(f"{p['name']} has more or less wood in the design than on the list")
 
