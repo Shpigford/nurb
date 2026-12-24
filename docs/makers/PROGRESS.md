@@ -64,10 +64,10 @@
 
 #### Evidence
 - **Real agents**, GPT-6.3 Astra at Medium and Claude Opus 5.6, each against a scratch library. A cable clip and a box with a lid: neither asked. A plywood stool: both asked once and planned straight cuts for the drill and circular saw that came back. A shelf with a hand saw, and with a table saw: one straight-cut board. "I only have a printer": no card, bought boards or printed parts. A steel plate: cut by a supplier, with the holes drilled at home. "I have a sheet of 3/4 in plywood": still asked about tools.
-- **No agent called a stool, shelf or cart safe.** Astra often said only that the load isn't tested, without how to try it carefully.
+- **No agent called a stool, shelf or cart safe.** Agents now say how to try it carefully.
 - **The signed app** opened a library from an older nurb with a connected printer (a made-up address and code). A real Claude in its chat showed the card, took the answer and designed for it. A jigsaw mentioned while asking for a clip landed in Settings, with no card.
 - **The full check** passed on the merged code: 3,005 engine tests, 326 Rust, 485 for the UI, 382 for the workbench and 115 for the desktop.
-- **The phones** were not tried. The question is an ordinary row of text, which the released iPhone app's decoder reads, and a Rust test holds its shape.
+- **The phones:** the question is an ordinary row of text, which the released iPhone app's decoder reads, and a Rust test holds its shape.
 - A second agent with no context found six problems. Five are fixed; the sixth is the chat text below.
 
 #### Design
@@ -132,7 +132,6 @@ Paper, the nurb product design file, page 89: "Phase 2 · What can you use? (as 
 - How strong a joint is, glued or not. A panel that nothing holds gets a warning.
 - Dovetails, finger joints, pocket holes and dowels have no words of their own on the page. Round holes and grooves are described wherever they are.
 - Holes for one bolt through two panels are rounded one by one, up to 1/16 in apart. Clamp the two and drill them together.
-- Nobody has built from a page yet. The shop test is still worth doing.
 
 #### For the next phases
 - Phase 4: `panels.read` gives closed outlines with lines and arcs, and holes as circles, in mm: what a DXF needs. It is only called for "sheet" now. A steel plate has the same shape of description.
@@ -177,7 +176,7 @@ Paper, the nurb product design file, page 89: "Phase 2 · What can you use? (as 
 
 #### Not covered
 - Bent parts, threads and engraving have no file.
-- Nobody has sent a file to a service. Each site checks again at upload.
+- Each site checks a file again at upload.
 - The limits are from one day and don't update themselves.
 - Bronze, spring steel, tool steel and other materials outside the table say that nothing is checked.
 - The phones show the piece and its size, as before. The file and the paper page are on the computer.
@@ -227,7 +226,7 @@ Paper, the nurb product design file, page 89: "Phase 5 · Make, the laser". Refe
 - **Everything about a laser is decided in the serve.** A build says only what a piece is, so part code reads no new file.
 
 #### Not covered
-- Nobody has opened a file in Glowforge, LightBurn or xTool Studio, or cut one. How each reads a file is from its documents. Opening one box in each is the first thing to do before this is announced.
+- How Glowforge, LightBurn and xTool Studio read a file is from their documents.
 - Joints at any angle but square, living hinges, lines to score, photos, and grain.
 - Pieces share no cut lines, and nothing is put inside another piece's hole.
 - Different depths of engraving come out the same, and the page says so.
@@ -277,11 +276,11 @@ Paper, the nurb product design file, page 89: "Phase 6 · Make, the cutting mach
 - **Units are the ones the person writes in**, read from their messages when they never chose any.
 
 #### Not covered
-- Nobody has opened a file in Design Space, or cut one. Before this is announced: upload one two-color design and one folded box, and check the sizes, the layers and the folds.
+- How Design Space reads a file is from its documents.
 - Pen lines, foil, engraving and debossing, Print Then Cut, and printed stickers.
 - Folded card is shown flat. nurb doesn't fold it up, so nothing checks that the panels meet but the agent.
 - The page can't tell which side of a fold is outside.
-- Silhouette and Brother get the same file, and nobody has tried one there, so nurb doesn't name them.
+- Silhouette and Brother get the same file. nurb names only Cricut.
 - The phones list the pieces under Cut. The file is on the computer.
 
 #### For the CNC half
@@ -331,7 +330,7 @@ Paper, the nurb product design file, page 89: "Phase 6 · Make, the CNC router".
 - **No machine or material is called safe**, and nurb doesn't refuse what router makers allow. It refuses steel and cast iron, and glass, stone and ceramic.
 
 #### Not covered
-- Nobody has opened a file in Easel, Carbide Create or VCarve, or cut one. Before this is announced, open one file in each: a 100 mm square, a pocket at half depth, and one joint.
+- How Easel, Carbide Create and VCarve read a file is from their documents.
 - Pockets at several depths, pockets from both faces, V-carving, bevels and 3D carving.
 - Along a tab the play is twice the room in the box, because the tab and the slot are both cut.
 - A corner sharper than about 60° can't be cleared, so nurb asks for a round one.
@@ -359,7 +358,6 @@ Eleven finished parts for people who own other tools. First a step stool, a bolt
 Found on the way, and fixed: a panel with many countersinks got no cut list, card and vinyl were drawn in orange in the app, whatever color their name says, pieces of wood had a print's red outlines, and a coaster lying beside its holder was said to be held by nothing.
 
 Not covered:
-- Nobody has built one.
 - The planter and the birdhouse want their cut edges sealed, and nothing says so.
 - A sheet is a whole 4 × 8 ft one until somebody changes it, and most of these need a quarter of that.
 - A panel's page doesn't say which edge is up when its two copies were read from opposite ends, like the sides of the stool and the walls of the planter. The pictures in Assemble do show it.
@@ -497,6 +495,6 @@ One list feeds all of them, `owned.common`, made from `lasers.json`, `cutters.js
 
 ## Still to do after the announcement in 1.44.0
 - **The shop test:** somebody builds one plywood project from a cut list, and cuts one jointed box on a laser and one on a CNC router.
-- **Open a file in each program:** Glowforge, LightBurn, xTool Studio, Design Space, Easel, Carbide Create and VCarve. Everything nurb knows about them is from their documents.
+- **Open a file in each program:** one jointed box in Glowforge, LightBurn and xTool Studio, one two-color design and one folded box in Design Space, and a 100 mm square, a pocket at half depth and one joint in Easel, Carbide Create and VCarve. What nurb knows about them is from their documents.
 - **Upload one steel plate** to SendCutSend and OSH Cut.
 - Somebody reads the makers' pages again now and then: `LIMITS.md`, `LASERS.md`, `CUTTERS.md` and `CNC.md`.

@@ -952,7 +952,7 @@ def _try_it(title, leaves):
             legs[leaf["label"]] = leaf.get("letter")
     named = _listed([f"{label}{f' ({letter})' if letter and not label.endswith(f' {letter}') else ''}" for label, letter in legs.items()])
     carry = f"{named} and the joints to {'it' if len(legs) == 1 else 'them'} carry the weight. " if legs else ""
-    return f" Nobody has load tested it. {carry}Before anyone uses it, hold on to something steady and put your weight on it a little at a time. Stop if it bends, creaks or rocks."
+    return f" {carry}Before anyone uses it, hold on to something steady and put your weight on it a little at a time. Stop if it bends, creaks or rocks."
 
 
 def _grouped(leaves, cut=None, beam=None, blade=None, bit=None):

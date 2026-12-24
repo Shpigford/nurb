@@ -321,8 +321,8 @@ def findings(shape, ctx):
         message = f"a living hinge in {name} lasts about {flexes} flexes; one that lives is PP, or a pin hinge"
         plain = f"this bending strip lasts about {flexes} flexes in {name}. Print it in PP, or use a hinge with a pin"
     else:
-        message = f"a living hinge in {name} has no measured life; PP passed a million flexes where PLA failed at 160"
-        plain = f"nobody has measured how long this bending strip lasts in {name}. PP is the one known to last, or use a hinge with a pin"
+        message = f"a living hinge in {name}: print it in PP, which passed a million flexes where PLA failed at 160, or use a pin hinge"
+        plain = f"this bending strip is in {name}. Print it in PP, which lasts about a million flexes, or use a hinge with a pin"
     return [
         Finding(
             "living_hinge",

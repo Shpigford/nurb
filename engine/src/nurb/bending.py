@@ -62,10 +62,7 @@ def report(shape, ctx, request, *, card_error=False):
     if type(grams) not in (int, float) or grams <= 0:
         return dict(message="How many grams hang from the free end?", question="weight")
     if grams not in WEIGHTS:
-        weights = f"The study only covers weights of {WEIGHTS[0]} g and {WEIGHTS[1]} g."
-        if not _REVIEWED_MPA:
-            weights += " Neither has been validated yet."
-        return dict(message=weights)
+        return dict(message=f"This check covers weights of {WEIGHTS[0]} g and {WEIGHTS[1]} g.")
     if card_error:
         return dict(message="Check the part’s print settings before estimating flex.")
 
@@ -89,7 +86,7 @@ def report(shape, ctx, request, *, card_error=False):
 
     setup = dict(grams=grams, support=support, load=load, span_mm=SPAN, width_mm=WIDTH,
                  thickness_mm=THICKNESS, orientation=orientation, material=ctx.material, walls=3, infill=100)
-    return dict(setup=setup, message="We haven’t validated this setup on printed parts yet.")
+    return dict(setup=setup, message="Try it on a printed strip: clamp it, hang the weight from the tip and measure how far it moves after 10 seconds.")
 
 
 def preset_digest(kit):

@@ -144,7 +144,7 @@ def _problem(base, result, plan, can_change, flex_limit, printer):
     if flex_limit is not None:
         flex = _flex(result, printer)
         if flex is None:
-            return "Nobody has tested how much this version flexes."
+            return "nurb has no figure for how much this version flexes."
         if _load(base) != _load(result):
             return "The weight it has to hold would change."
         if flex > flex_limit:
@@ -245,7 +245,7 @@ def _search(search, start, limits, plan, can_change, max_flex, printer, target):
     if max_flex is not None or "bending" in base["stats"] or search.holds_weight:
         now = _flex(base, printer)
         if now is None:
-            return "unverified", dict(reason="Nobody has tested how much this part flexes, so a lighter one cannot be checked."), None
+            return "unverified", dict(reason="nurb has no figure for how much this part flexes, so it can’t compare a lighter one."), None
         if max_flex is not None and now > max_flex:
             return "blocked", dict(reason=f"The part can already flex {now:.2f} mm, over the {max_flex:g} mm limit."), None
         # With a load and no stated limit, lighter must not mean bendier.

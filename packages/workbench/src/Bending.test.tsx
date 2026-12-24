@@ -7,9 +7,9 @@ const setup = {
   orientation: "edge" as const, walls: 3, infill: 100,
 }
 
-it("summarizes the outcome, keeping the requested load inside the disclosure", () => {
+it("summarizes the outcome, with the load to try until there is a figure", () => {
   const view = render(<Bending report={{ message: "Awaiting validation.", setup }} />)
-  const row = screen.getByRole("button", { name: "Bending Not tested" })
+  const row = screen.getByRole("button", { name: "Bending 500 g at the tip" })
   expect(row).toHaveAttribute("aria-expanded", "false")
   fireEvent.click(row)
   expect(screen.getByText("Test setup")).toBeVisible()

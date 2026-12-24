@@ -15,4 +15,4 @@ For an existing part with adjustable thickness, call `reduce_filament`. It tries
 
 **Say what the slicer said.** Give both weights in grams and the sizes that changed. The original stays in History. If the goal was out of reach, say how much was possible and name the limit in `blocked_by`, and do not save a smaller cut without asking. If the outcome is `unverified`, say the saving could not be checked and why. Repeat every line of `not_checked` that matters to this part.
 
-**Strength is not checked.** If the part holds weight, say so before the person prints it. If they gave a limit for how far it may bend, send `max_flex_mm`. Only a setup with a tested estimate can pass, and there are none yet, so expect nothing to change and say why. Never treat a lighter part as strong enough.
+**A lighter part can be weaker.** If the part holds weight, say so before the person prints it. If they gave a limit for how far it may bend, send `max_flex_mm`. nurb has no bending figures to compare with yet, so expect nothing to change and say why. Never treat a lighter part as strong enough.

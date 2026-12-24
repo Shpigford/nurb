@@ -373,7 +373,7 @@ def test_a_drawer_s_screws_never_hold_it_to_its_case(tmp_path):
 @pytest.mark.parametrize("title, sits", [("Hallway bench", True), ("Kitchen step", True), ("Bench with a shelf", True), ("Bench drawers", False), ("Step drill rack", False)])
 def test_only_what_people_sit_or_stand_on_gets_the_warning(title, sits, tmp_path_factory):
     plan = instructions.assembly_plan(build("box_", tmp_path_factory)["glb_bytes"], title, str)
-    assert ("Nobody has load tested it" in plan[-1]["text"]) is sits
+    assert ("put your weight on it a little at a time" in plan[-1]["text"]) is sits
 
 
 def test_a_screw_that_comes_out_the_far_side_is_found(tmp_path_factory):
