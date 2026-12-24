@@ -508,9 +508,13 @@ def on_sheets(outlines, counts, size, gap):
     from manifold3d import CrossSection, JoinType
 
     outlines = [np.asarray(o, dtype=np.float64) for o in outlines]
-    best = _boxed(outlines, counts, size, gap)
+    best = _boxed(outlines, counts, size, gap, TURNS[:2])
     if best is None:
         return None
+    # The right way up when that takes no more sheets, because it is easier to recognize.
+    upright = _boxed(outlines, counts, size, gap, TURNS[:1])
+    if upright and len(upright) <= len(best):
+        best = upright
     room = (size[0] + gap) * (size[1] + gap)
     area = sum(n * CrossSection([o]).offset(gap / 2, JoinType.Round, 2.0, 32).area() for o, n in zip(outlines, counts))
     if len(best) <= max(1, math.ceil(area / room)):
@@ -555,14 +559,14 @@ def _one_sheet(outlines, left, size, gap):
     return best
 
 
-def _boxed(outlines, counts, size, gap):
+def _boxed(outlines, counts, size, gap, turns):
     """Each piece in its box, the biggest first, in the corner of the free space it fits closest."""
     def lies(o, degrees):
         points = _turned(o, degrees)
         low = points.min(axis=0)
         return degrees, low, points.max(axis=0) - low
 
-    ways = [[lies(o, d) for d in TURNS[:2]] for o in outlines]
+    ways = [[lies(o, d) for d in turns] for o in outlines]
     todo = sorted((k for k, n in enumerate(counts) for _ in range(n)), key=lambda k: (-max(ways[k][0][2]), -min(ways[k][0][2]), k))
     sheets = []
     for k in todo:
@@ -574,7 +578,8 @@ def _boxed(outlines, counts, size, gap):
                 return None
         free, (degrees, low, (w, h)), x, y = spot
         placed = next(sheet[0] for sheet in sheets if sheet[1] is free)
-        placed.append([k, degrees, x - float(low[0]), y - float(low[1])])
+        # From the top left, where a laser starts.
+        placed.append([k, degrees, x - float(low[0]), size[1] - y - float(h) - float(low[1])])
         taken = (x, y, x + w + gap, y + h + gap)
         rest = []
         for a, b, c, d in free:

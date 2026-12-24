@@ -666,6 +666,25 @@ def _svg(loops, tall):
     return "".join("M" + "L".join(f"{x:.2f} {tall - y:.2f}" for x, y in outlines.corners(loop, 0.05)) + "Z" for loop in loops)
 
 
+def _clear(inside, holes):
+    """[x, y, room]: the middle of the biggest clear place on a piece, for its letter."""
+    import numpy as np
+
+    x0, y0, x1, y1 = _box(inside)
+    many = 30
+    grid = np.stack(np.meshgrid(np.linspace(x0, x1, many), np.linspace(y0, y1, many)), axis=-1).reshape(-1, 2)
+    lines = [np.asarray(outlines.sampled(loop, max(x1 - x0, y1 - y0) / 60)[0]) for loop in (inside, *holes)]
+    from . import dxf
+
+    on = dxf._within(grid, inside)
+    for hole in holes:
+        on &= ~dxf._within(grid, hole)
+    far = np.min([np.linalg.norm(grid[:, None] - line[None], axis=-1).min(axis=1) for line in lines], axis=0)
+    middle = np.linalg.norm(grid - ((x0 + x1) / 2, (y0 + y1) / 2), axis=1)
+    k = int(np.argmax(np.where(on, far - 0.05 * middle, -np.inf)))
+    return float(grid[k][0]), float(grid[k][1]), float(far[k])
+
+
 def sizes_shown(unit, laser, stocks):
     return {
         "unit": unit,
@@ -674,7 +693,7 @@ def sizes_shown(unit, laser, stocks):
             "material": s["material"], "thick": s["thick"], "said": sheets.measured(s["thick"], unit),
             "measured": s.get("measured_said") and sheets.measured(s["measured"], unit), "differs": bool(s.get("differs")),
             "kerf": sheets.measured(s["kerf"], unit), "kerf_guess": s["kerf_guess"], "sheet": s["sheet_said"], "sheet_guess": s["sheet_guess"],
-        } for s in stocks],
+        } for s in stocks if judge(s["material"], laser["light"])["verdict"] == "ok"],
     }
 
 
@@ -706,10 +725,11 @@ def shown(plan_):
             outline, holes = cuts(row)
             whole = lie(outline)
             box = _box(whole)
+            x, y, room = _clear(whole, [*map(lie, holes), *(lie(e["loops"][0]) for e in row["engraved"])])
             pieces.append({
                 "letter": row["letter"], "path": _svg([whole, *map(lie, holes)], tall),
                 "engraved": _svg([lie(loop) for e in row["engraved"] for loop in e["loops"]], tall),
-                "box": [round(box[0], 2), round(tall - box[3], 2), round(box[2] - box[0], 2), round(box[3] - box[1], 2)],
+                "box": [round(box[0], 2), round(tall - box[3], 2), round(box[2] - box[0], 2), round(box[3] - box[1], 2)], "label": [round(x, 2), round(tall - y, 2), round(room, 2)],
             })
         kinds = {kind for kind, *_ in lines(sheet)}
         wide, high = drawing(sheet)

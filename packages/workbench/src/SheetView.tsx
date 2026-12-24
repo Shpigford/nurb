@@ -17,9 +17,9 @@ const WOOD = { plain: "#DDB984", picked: "#C99C5C", edge: "#8A6A3C", ink: "#2E22
 
 export const sheetRows = (making: Making | null) => making?.rows.filter((one) => one.how === "sheet") ?? []
 
-/** The checked layout, asked for again whenever the build or what the person owns changes. */
-export function useSheets(part: Part, values: Params, on: boolean) {
-  const [found, setFound] = useState<Sheets | null>(null)
+/** A checked answer about the build, asked for again whenever the build or what the person owns changes. */
+export function useChecked<T>(part: Part, values: Params, on: boolean, ask: (id: string, values: Params, signal: AbortSignal) => Promise<T>, failed: string) {
+  const [found, setFound] = useState<T | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(true)
   const [again, setAgain] = useState(0)
@@ -32,7 +32,7 @@ export function useSheets(part: Part, values: Params, on: boolean) {
     if (!on) return
     const controller = new AbortController()
     setBusy(true)
-    fetchSheets(part.id, values, controller.signal)
+    ask(part.id, values, controller.signal)
       .then(
         (now) => {
           if (controller.signal.aborted) return
@@ -43,13 +43,46 @@ export function useSheets(part: Part, values: Params, on: boolean) {
           if (controller.signal.aborted) return
           // Sizes from before are not sizes to cut to.
           setFound(null)
-          setError(message(failure, "The cut list did not load."))
+          setError(message(failure, failed))
         }
       )
       .finally(() => !controller.signal.aborted && setBusy(false))
     return () => controller.abort()
   }, [part.id, part.build?.id, part.build?.checking, at, on, again])
   return { found, error, busy, refresh }
+}
+
+/** The checked layout for the saw. */
+export const useSheets = (part: Part, values: Params, on: boolean) => useChecked<Sheets>(part, values, on, fetchSheets, "The cut list did not load.")
+
+/** Keeps a size from a box on the person's list, and puts a thickness into the design too. */
+export function useSizes(part: Part, values: Params, onApply: (values: Params) => Promise<void>, refresh: () => void) {
+  const [saving, setSaving] = useState(false)
+  const [said, setSaid] = useState<{ text: string; ask?: string; bad?: boolean } | null>(null)
+  // The box goes gray while a size is saved, which takes the focus off it, and that sends it too.
+  const sending = useRef(false)
+  const setSize = async (sent: Parameters<typeof setSheetSize>[2]) => {
+    if (sending.current) return
+    sending.current = true
+    setSaving(true)
+    setSaid(null)
+    try {
+      const now = await setSheetSize(part.id, values, sent)
+      if (sent.kind === "thickness") {
+        if (now.param && now.value != null) await onApply({ [now.param]: now.value })
+        else if (now.value == null) {
+          setSaid({ text: now.broke ? "Saved. The design doesn’t go together at that thickness, so its panels are still for the old one." : "Saved. The design doesn’t have one size for this, so its panels are still for the old thickness.", ask: `My ${sent.material} measures ${sent.size}. Change the design to that thickness, with every joint.` })
+        }
+      }
+      refresh()
+    } catch (failure) {
+      setSaid({ text: message(failure, "The size did not save."), bad: true })
+    } finally {
+      sending.current = false
+      setSaving(false)
+    }
+  }
+  return { saving, said, setSize }
 }
 
 /** One sheet, drawn to scale in the room there is. */
@@ -130,7 +163,7 @@ function Layout({ plan, at, picked, onPick }: { plan: SheetPlan; at: number; pic
 }
 
 /** A size with its unit, sent when the person is done with it. */
-function SizeBox({ label, value, unit, wide, disabled, onSize }: { label: string; value: string; unit?: string; wide?: boolean; disabled: boolean; onSize: (size: string) => Promise<void> }) {
+export function SizeBox({ label, value, unit, wide, disabled, onSize }: { label: string; value: string; unit?: string; wide?: boolean; disabled: boolean; onSize: (size: string) => Promise<void> }) {
   const [typed, setTyped] = useState(value)
   const latest = useRef(value)
   latest.current = value
@@ -164,6 +197,70 @@ function SizeBox({ label, value, unit, wide, disabled, onSize }: { label: string
   )
 }
 
+/** What came of a size that was typed, when there is something to say. */
+export function SizeSaid({ said, onAsk }: { said: ReturnType<typeof useSizes>["said"]; onAsk?: (text: string) => void }) {
+  if (!said) return null
+  return (
+    <p role={said.bad ? "alert" : "status"} className={clsx("pt-1 text-xs leading-4", said.bad ? "text-fail" : "text-ink")}>
+      {said.text}{" "}
+      {said.ask && onAsk ? <button type="button" className={clsx(link, "text-xs!")} onClick={() => onAsk(said.ask!)}>Change it in the chat</button> : null}
+    </p>
+  )
+}
+
+/** Everything the job takes besides what is on the stage: to order, to buy, and hardware. */
+export function AlsoNeeded({ part, making, values, building, save, onAsk, onOpenLink, onCopy, hardware, savedHardware, onManageHardware }: OrderActions & {
+  part: Part
+  making: Making
+  values: Params
+  building: boolean
+  onCopy?: (text: string) => Promise<unknown> | void
+  hardware: HardwareItem[]
+  savedHardware: HardwareItem[] | null
+  onManageHardware?: () => void
+}) {
+  const [copied, setCopied] = useState<"yes" | "no" | null>(null)
+  const buy = making.rows.filter((one) => one.how === "bought")
+  const copy = async () => {
+    const text = buy.map((one) => `${one.count} × ${one.name}`).join("\n")
+    try {
+      await (onCopy ? onCopy(text) : navigator.clipboard.writeText(text))
+      setCopied("yes")
+    } catch {
+      setCopied("no")
+    }
+    setTimeout(() => setCopied(null), 2000)
+  }
+  return (
+    <>
+      <OrderSections part={part} making={making} values={values} building={building} save={save} onAsk={onAsk} onOpenLink={onOpenLink} />
+      <MadeSections making={making} ways={["loose"]} />
+      {buy.length ? (
+        <section className="border-b border-line-soft px-4 py-3 last:border-b-0">
+          <div className="flex items-baseline justify-between pb-1">
+            <h2 className={heading}>Buy</h2>
+            <button type="button" className={link} onClick={() => void copy()}>{copied === "yes" ? "Copied" : copied === "no" ? "Could not copy" : "Copy list"}</button>
+          </div>
+          <ul>
+            {buy.map((one) => (
+              <li key={one.name} className="flex min-h-6 items-center gap-3">
+                <span className={clsx(row, "min-w-0 flex-1 text-ink-soft")}>{one.name}</span>
+                <span className="text-label shrink-0 font-medium text-ink">×{one.count}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      {hardware.length ? (
+        <div className="pt-3 pb-2.5">
+          <h2 className={`${heading} px-4 pb-1.5`}>Hardware</h2>
+          <HardwareList plain items={hardware} saved={savedHardware} onManage={onManageHardware} />
+        </div>
+      ) : null}
+    </>
+  )
+}
+
 /** Make, on the sheet: the panels where they are cut from, beside the list, the plywood and the page to print. */
 export default function SheetView({ ref, part, making, values, building, sheets, shown, tabs, hardware, savedHardware, onManageHardware, notices, save, onApply, onAsk, onOpenLink, onCopy, onStep, onDesign }: OrderActions & {
   ref?: Ref<HTMLDivElement>
@@ -188,11 +285,9 @@ export default function SheetView({ ref, part, making, values, building, sheets,
 }) {
   const { found, error, busy, refresh } = sheets
   const [picked, pick] = useState<string | null>(null)
-  const [saving, setSaving] = useState(false)
-  const [said, setSaid] = useState<{ text: string; ask?: string; bad?: boolean } | null>(null)
+  const { saving, said, setSize } = useSizes(part, values, onApply, refresh)
   const [paper, setPaper] = useState<"letter" | "a4" | null>(null)
   const [drawing, setDrawing] = useState(false)
-  const [copied, setCopied] = useState(false)
   const failed = part.build?.status === "error"
   const plan = found && "plan" in found ? found.plan : null
   const refused = found && "refused" in found ? found.refused : null
@@ -201,36 +296,12 @@ export default function SheetView({ ref, part, making, values, building, sheets,
   const waiting = busy || building || !!part.build?.checking
   const page = paper ?? (sizes?.unit === "mm" ? "a4" : "letter")
   const at = Math.min(shown, (plan?.sheets.length ?? 1) - 1)
-  const buy = making.rows.filter((one) => one.how === "bought")
   const panels = plan
     ? plan.panels
     : sheetRows(making).map((one) => ({ letter: one.letter ?? "", name: one.name, count: one.count, size: "", material: one.material ?? "", drawing: false }))
         .sort((a, b) => a.letter.length - b.letter.length || a.letter.localeCompare(b.letter))
   const several = new Set(panels.map((p) => p.material)).size > 1
 
-  // The box goes gray while a size is saved, which takes the focus off it, and that sends it too.
-  const sending = useRef(false)
-  const setSize = async (sent: Parameters<typeof setSheetSize>[2]) => {
-    if (sending.current) return
-    sending.current = true
-    setSaving(true)
-    setSaid(null)
-    try {
-      const now = await setSheetSize(part.id, values, sent)
-      if (sent.kind === "thickness") {
-        if (now.param && now.value != null) await onApply({ [now.param]: now.value })
-        else if (now.value == null) {
-          setSaid({ text: now.broke ? "Saved. The design doesn’t go together at that thickness, so its panels are still for the old one." : "Saved. The design doesn’t have one size for this, so its panels are still for the old thickness.", ask: `My ${sent.material} measures ${sent.size}. Change the design to that thickness, with every joint.` })
-        }
-      }
-      refresh()
-    } catch (failure) {
-      setSaid({ text: message(failure, "The size did not save."), bad: true })
-    } finally {
-      sending.current = false
-      setSaving(false)
-    }
-  }
   const download = async () => {
     const id = `cut-list-${part.id}-${Date.now()}`
     const title = "Drawing the cut list"
@@ -247,17 +318,6 @@ export default function SheetView({ ref, part, making, values, building, sheets,
       setDrawing(false)
     }
   }
-  const copy = async () => {
-    const text = buy.map((one) => `${one.count} × ${one.name}`).join("\n")
-    try {
-      await (onCopy ? onCopy(text) : navigator.clipboard.writeText(text))
-      setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
-    } catch {
-      setSaid({ text: "The list did not copy.", bad: true })
-    }
-  }
-
   return (
     <>
       <StageColumn className="max-md:min-w-64">
@@ -343,38 +403,10 @@ export default function SheetView({ ref, part, making, values, building, sheets,
               })}
               <SizeBox label="Blade width" value={sizes.blade.said} unit={sizes.unit} disabled={saving || waiting} onSize={(size) => setSize({ kind: "blade", size, saw: sizes.blade.saw })} />
               {sizes.blade.guess ? <p className="pb-1 text-xs leading-4 text-muted">A guess. Cut into a scrap and measure the slot.</p> : null}
-              {said ? (
-                <p role={said.bad ? "alert" : "status"} className={clsx("pt-1 text-xs leading-4", said.bad ? "text-fail" : "text-ink")}>
-                  {said.text}{" "}
-                  {said.ask && onAsk ? <button type="button" className={clsx(link, "text-xs!")} onClick={() => onAsk(said.ask!)}>Change it in the chat</button> : null}
-                </p>
-              ) : null}
+              <SizeSaid said={said} onAsk={onAsk} />
             </section>
           ) : null}
-          <OrderSections part={part} making={making} values={values} building={building} save={save} onAsk={onAsk} onOpenLink={onOpenLink} />
-          <MadeSections making={making} ways={["loose"]} />
-          {buy.length ? (
-            <section className="border-b border-line-soft px-4 py-3 last:border-b-0">
-              <div className="flex items-baseline justify-between pb-1">
-                <h2 className={heading}>Buy</h2>
-                <button type="button" className={link} onClick={() => void copy()}>{copied ? "Copied" : "Copy list"}</button>
-              </div>
-              <ul>
-                {buy.map((one) => (
-                  <li key={one.name} className="flex min-h-6 items-center gap-3">
-                    <span className={clsx(row, "min-w-0 flex-1 text-ink-soft")}>{one.name}</span>
-                    <span className="text-label shrink-0 font-medium text-ink">×{one.count}</span>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ) : null}
-          {hardware.length ? (
-            <div className="pt-3 pb-2.5">
-              <h2 className={`${heading} px-4 pb-1.5`}>Hardware</h2>
-              <HardwareList plain items={hardware} saved={savedHardware} onManage={onManageHardware} />
-            </div>
-          ) : null}
+          <AlsoNeeded part={part} making={making} values={values} building={building} save={save} onAsk={onAsk} onOpenLink={onOpenLink} onCopy={onCopy} hardware={hardware} savedHardware={savedHardware} onManageHardware={onManageHardware} />
         </div>
         {failed ? (
           <div className="flex shrink-0 flex-col border-t border-line-soft p-3">

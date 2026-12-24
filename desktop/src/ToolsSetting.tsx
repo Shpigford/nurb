@@ -6,11 +6,13 @@ type Kind = "tools" | "materials";
 type Row = OwnedTool & OwnedMaterial;
 type Field = { key: keyof Row; label: string; placeholder: string; width: string };
 
+const LASER = /laser|glowforge|xtool/i;
+
 // Which sizes are worth keeping about a tool. One nurb doesn't know may have either.
 function facts(name: string, common: Owned["common"], row?: Row): Field[] {
   const known = common.find((tool) => tool.name.toLowerCase() === name.trim().toLowerCase());
   const blade = known ? known.blade : /saw/i.test(name);
-  const takes = known ? known.takes : "Biggest piece";
+  const takes = known ? known.takes : LASER.test(name) ? "Cutting area" : "Biggest piece";
   return [
     ...(blade || row?.blade ? [{ key: "blade" as const, label: "Blade width", placeholder: "1/8 in", width: "w-32" }] : []),
     ...(takes || row?.takes ? [{ key: "takes" as const, label: takes ?? "Biggest piece", placeholder: takes === "Widest cut" ? "24 in" : "12 x 24 in", width: "w-40" }] : []),
@@ -22,22 +24,25 @@ const SHEET: Field[] = [
   { key: "sheet", label: "Sheet size", placeholder: "4 x 8 ft", width: "w-32" },
 ];
 
+// Only worth asking for beside a laser, or where somebody already said it.
+const CUT: Field = { key: "kerf", label: "Width of the laser’s cut", placeholder: "0.2 mm", width: "w-44" };
+
 function detail(kind: Kind, row: Row, common: Owned["common"]): string {
   if (kind === "tools") {
     return [row.blade && `Blade ${row.blade}`, row.takes && `${facts(row.name, common, row).find((f) => f.key === "takes")!.label} ${row.takes}`].filter(Boolean).join(" · ");
   }
   const day = row.measured && new Date(`${row.measured}T12:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-  return [row.thickness ? `${row.thickness}${day ? `, measured ${day}` : ""}` : "Not measured yet", row.sheet && `${row.sheet} sheets`].filter(Boolean).join(" · ");
+  return [row.thickness ? `${row.thickness}${day ? `, measured ${day}` : ""}` : "Not measured yet", row.sheet && `${row.sheet} sheets`, row.kerf && `Laser cuts ${row.kerf} wide`].filter(Boolean).join(" · ");
 }
 
 const input = "h-8 w-full rounded-[4px] border border-line bg-ground px-2.5 text-[13px] text-ink outline-none placeholder:text-faint focus:border-accent";
 
-function RowForm({ kind, row, common, onDone, take }: { kind: Kind; row?: Row; common: Owned["common"]; onDone: () => void; take: (owned: Owned) => void }) {
+function RowForm({ kind, row, laser, common, onDone, take }: { kind: Kind; row?: Row; laser: boolean; common: Owned["common"]; onDone: () => void; take: (owned: Owned) => void }) {
   const [values, setValues] = useState<Partial<Record<keyof Row, string>>>(row ?? {});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const name = values.name ?? "";
-  const fields = kind === "tools" ? (name.trim() ? facts(name, common, row) : []) : SHEET;
+  const fields = kind === "tools" ? (name.trim() ? facts(name, common, row) : []) : laser || row?.kerf ? [...SHEET, CUT] : SHEET;
 
   const send = async (next: Row | null) => {
     if (busy) return;
@@ -96,6 +101,7 @@ function List({ kind, owned, take }: { kind: Kind; owned: Owned; take: (owned: O
   // The row being changed, or "" for a new one.
   const [open, setOpen] = useState<string | null>(null);
   const rows: Row[] = owned[kind];
+  const laser = owned.tools.some((tool) => LASER.test(tool.name));
   const close = () => setOpen(null);
   return (
     <div className="flex flex-col">
@@ -107,7 +113,7 @@ function List({ kind, owned, take }: { kind: Kind; owned: Owned; take: (owned: O
       ) : null}
       {rows.map((row) =>
         open === row.name ? (
-          <RowForm key={row.name} kind={kind} row={row} common={owned.common} onDone={close} take={take} />
+          <RowForm key={row.name} kind={kind} row={row} laser={laser} common={owned.common} onDone={close} take={take} />
         ) : (
           <div key={row.name} className="flex min-h-11 items-center gap-3 border-b border-line-soft py-1.5">
             <span className="w-52 shrink-0 text-[13.5px] leading-[18px] font-medium break-words text-ink">{row.name}</span>
@@ -119,7 +125,7 @@ function List({ kind, owned, take }: { kind: Kind; owned: Owned; take: (owned: O
         ),
       )}
       {open === "" ? (
-        <RowForm kind={kind} common={owned.common} onDone={close} take={take} />
+        <RowForm kind={kind} laser={laser} common={owned.common} onDone={close} take={take} />
       ) : (
         <Button className="mt-3 self-start" onClick={() => setOpen("")}>{kind === "tools" ? "Add a tool" : "Add a material"}</Button>
       )}

@@ -130,8 +130,8 @@ export default function PrintView({
   floorGrid?: boolean
   /** Open with as many copies as the plate holds. */
   fill?: boolean
-  /** The sheets that panels are cut from, as tabs in front of the plates. */
-  beforePlates?: { sheets: number; onShow: (sheet: number) => void }
+  /** The sheets that pieces are cut from, by saw and by laser, as tabs in front of the plates. */
+  beforePlates?: { sheets: string[]; onShow: (sheet: number) => void }
   /** What the page says at the top of the stage: the assembly's strip, an agent at work. */
   notices?: ReactNode
   slicer: Slicer | null
@@ -392,9 +392,9 @@ export default function PrintView({
             <StageBuilding open={!!glbUrl && (building || (busy && !several))} label={(progress && progressLine(progress, named)) ?? (building ? undefined : "Laying it on the bed")} />
             {beforePlates ? (
               <PlateTabs
-                plates={[...Array.from({ length: beforePlates.sheets }, (_, i) => ({ label: `Sheet ${i + 1}` })), ...(plates.length ? plates : [{ label: "Plate 1" }])]}
-                shown={beforePlates.sheets + Math.max(0, at)}
-                onShow={(i) => (i < beforePlates.sheets ? beforePlates.onShow(i) : (several ? copies.show : show)(i - beforePlates.sheets))}
+                plates={[...beforePlates.sheets.map((label) => ({ label })), ...(plates.length ? plates : [{ label: "Plate 1" }])]}
+                shown={beforePlates.sheets.length + Math.max(0, at)}
+                onShow={(i) => (i < beforePlates.sheets.length ? beforePlates.onShow(i) : (several ? copies.show : show)(i - beforePlates.sheets.length))}
               />
             ) : (
               <PlateTabs plates={plates} shown={at} onShow={several ? copies.show : show} />
@@ -432,7 +432,7 @@ export default function PrintView({
           ) : null}
           {making ? (
             <>
-              {beforePlates ? null : <MadeSections making={making} count={count} ways={["sheet"]} />}
+              {beforePlates ? null : <MadeSections making={making} count={count} ways={["sheet", "laser"]} />}
               <OrderSections part={part} making={making} values={values} building={building} count={count} save={save} onAsk={onAsk} onOpenLink={onOpenLink} />
               <MadeSections making={making} count={count} ways={["loose"]} />
             </>

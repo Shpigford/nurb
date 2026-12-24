@@ -443,11 +443,11 @@ def test_engraving_is_seen_from_its_own_side(build):
 
 def test_pieces_stay_inside_the_sheet_and_the_laser(build):
     found = build("box")
-    small = {"tools": [{"name": "Glowforge Aura"}], "materials": [{"name": "1/8 in birch plywood", "sheet": "6 x 12 in"}]}
+    small = {"tools": [{"name": "Glowforge Aura"}], "materials": [{"name": "1/8 in birch plywood", "sheet": "4 x 12 in"}]}
     plan_ = plan(found, small)
     assert plan_["laser"]["area"] == (304, 304) and len(plan_["sheets"]) > 1
     for sheet in plan_["sheets"]:
-        assert sheet["size"] == pytest.approx([304, 152.4])
+        assert sheet["size"] == pytest.approx([304, 101.6])
         assert all(0 <= v for line in seen(sheet["file"])[1] for v in line[1].bounds[:2])
     with pytest.raises(sheets.Refused, match="there is room for"):
         plan(found, {"tools": [{"name": "Laser", "takes": "100 x 100 mm"}], "materials": []})

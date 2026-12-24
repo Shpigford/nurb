@@ -77,6 +77,7 @@ import {
   deleteView,
   assembles,
   makingOf,
+  type Making,
   unprinted,
   exportInstructions,
   exportPart,
@@ -130,6 +131,7 @@ import type { CopiesPrinter } from "./Copies"
 import AssembleView from "./AssembleView"
 import MakeView from "./Making"
 import PrintView, { PlateTabs } from "./PrintView"
+import LaserView, { laserRows, useLaser } from "./LaserView"
 import SheetView, { sheetRows, useSheets } from "./SheetView"
 
 // The boards "Hang on a board" offers, and what the chat is asked once the face is picked.
@@ -898,11 +900,14 @@ export default function PartView({
   const mixed = !!making || activeParts.some((p) => makingOf(p))
   const onAssemble = open === "assemble" && canAssemble
   // Make opens on the sheet, because the cutting comes first. Null is the plates.
-  const cuts = onPrint && sheetRows(making).length > 0
+  const cuts = onPrint && sheetRows(making).length + laserRows(making).length > 0
   const [sheet, showSheet] = useState<number | null>(0)
-  // How many sheets it takes, once somebody has seen them, for the tabs beside the plates.
-  const [sheets, setSheets] = useState(1)
-  useEffect(() => showSheet(0), [part?.id])
+  // The sheets by their tabs, once somebody has seen how many it takes, for beside the plates.
+  const [sheets, setSheets] = useState<string[] | null>(null)
+  useEffect(() => {
+    showSheet(0)
+    setSheets(null)
+  }, [part?.id])
   // The design is off the stage, with its tools and its keys.
   const away = onPrint || onAssemble
   // Asked for once: coming back to the part later keeps the count it was left at.
@@ -1865,7 +1870,7 @@ export default function PartView({
           expected={pieces.filter((piece) => !unprinted(parts.find((p) => p.name === piece.part)))}
           floorGrid={!gridHidden}
           fill={fillFor === part.id}
-          beforePlates={cuts ? { sheets: sheets, onShow: showSheet } : undefined}
+          beforePlates={cuts ? { sheets: sheets ?? sheetTabs(making!), onShow: showSheet } : undefined}
           notices={
             <>
               {strip}
@@ -2525,11 +2530,22 @@ function hiddenNote(pieces: Piece[], hidden: number[]): string {
   return `${hidden.length} ${hidden.length === 1 ? "piece" : "pieces"} hidden`
 }
 
+/** "Sheet 1", "Sheet 2", "Laser": what is cut by saw and then by laser, each sheet by its tab. */
+const sheetTabs = (making: Making, sawn = 1, burned = 1): string[] => [
+  ...(sheetRows(making).length ? Array.from({ length: sawn }, (_, i) => `Sheet ${i + 1}`) : []),
+  ...(laserRows(making).length ? Array.from({ length: burned }, (_, i) => (burned > 1 ? `Laser ${i + 1}` : "Laser")) : []),
+]
+
 /** The sheets with their tabs. The print plates have one tab here, and count themselves once they are open. */
-function SheetMake({ shown, onShow, onSheets, ...rest }: Omit<ComponentProps<typeof SheetView>, "sheets" | "tabs"> & { onShow: (sheet: number | null) => void; onSheets: (count: number) => void }) {
-  const sheets = useSheets(rest.part, rest.values, true)
-  const count = sheets.found && "plan" in sheets.found ? sheets.found.plan.sheets.length : 1
-  useEffect(() => onSheets(count), [count])
-  const tabs = [...Array.from({ length: count }, (_, i) => ({ label: `Sheet ${i + 1}` })), ...(rest.making.printed ? [{ label: "Plates" }] : [])]
-  return <SheetView {...rest} sheets={sheets} shown={shown} tabs={<PlateTabs plates={tabs} shown={Math.min(shown, count - 1)} onShow={(i) => onShow(i < count ? i : null)} />} />
+function SheetMake({ shown, onShow, onSheets, ...rest }: Omit<ComponentProps<typeof SheetView>, "sheets" | "tabs"> & { onShow: (sheet: number | null) => void; onSheets: (tabs: string[]) => void }) {
+  const saw = sheetRows(rest.making).length > 0
+  const sheets = useSheets(rest.part, rest.values, saw)
+  const laser = useLaser(rest.part, rest.values, laserRows(rest.making).length > 0)
+  const count = (found: { plan: { sheets: unknown[] } } | object | null) => (found && "plan" in found ? found.plan.sheets.length : 1)
+  const sawn = saw ? count(sheets.found) : 0
+  const labels = sheetTabs(rest.making, sawn, count(laser.found))
+  useEffect(() => onSheets(labels), [labels.join()])
+  const at = Math.min(shown, labels.length - 1)
+  const tabs = <PlateTabs plates={[...labels, ...(rest.making.printed ? ["Plates"] : [])].map((label) => ({ label }))} shown={at} onShow={(i) => onShow(i < labels.length ? i : null)} />
+  return at < sawn ? <SheetView {...rest} sheets={sheets} shown={at} tabs={tabs} /> : <LaserView {...rest} laser={laser} shown={at - sawn} tabs={tabs} />
 }
