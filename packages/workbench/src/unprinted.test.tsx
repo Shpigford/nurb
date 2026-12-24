@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { makingOf, nothingPrints, type Part } from "./api"
+import { partCard } from "./cards"
 import { part, project } from "./fixtures"
 import PartView from "./PartView"
 
@@ -9,8 +10,8 @@ const made = (name: string, printed: number | null, more: Partial<Part> = {}): P
   const making = printed === null ? undefined : { printed, rows: [{ how: "sheet" as const, name: "Side", letter: "A", count: 2, material: "3/4 in plywood" }] }
   return { ...plain, can_compare_print: true, ...more, build: { ...plain.build!, passed: false, findings: [{ rule: "panels_meet", severity: "fail", message: "Side and Top don't meet", where: null }], stats: { bbox: [762, 203.2, 330.2], making } } as Part["build"] }
 }
-const shelf = made("shelf", 0)
-const rack = made("rack", 0)
+const shelf = made("shelf", 0, { unit: "in" })
+const rack = made("rack", 0, { unit: "in" })
 const clip = made("clip", null)
 const cart = made("cart", 2)
 
@@ -71,9 +72,16 @@ it("speaks of making and not of printing on the part's own page", () => {
   fireEvent.click(screen.getByRole("button", { name: /History/ }))
   expect(screen.getByRole("dialog", { name: "Part history" })).toBeVisible()
   expect(screen.queryByText("Compare a print")).toBeNull()
+  expect(screen.getByText("30 × 8 × 13 in")).toBeVisible()
   cleanup()
   show([cart, rack], "cart")
   expect(screen.getByText("Print plate")).toBeVisible()
   fireEvent.click(screen.getByRole("button", { name: /History/ }))
   expect(screen.getByText("Compare a print")).toBeVisible()
+  expect(screen.getByText("762 × 203.2 × 330.2 mm")).toBeVisible()
+})
+
+it("carries inches to a card only when the engine says so", () => {
+  expect(partCard(shelf).unit).toBe("in")
+  expect(partCard(clip).unit).toBeUndefined()
 })

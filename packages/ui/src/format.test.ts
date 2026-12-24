@@ -65,6 +65,16 @@ describe("formatBbox", () => {
     expect(formatBbox([80.04, 40, 19.96])).toBe("80 × 40 × 20")
   })
 
+  it.each([
+    [[762, 203.2, 330.2], "30 × 8 × 13"],
+    [[726, 25.4, 12.7], "28-9/16 × 1 × 1/2"],
+    [[546, 18, 0.2], "21-1/2 × 0.709 × 0.0079"],
+    [[58.42, 3.96875, 304.7], "2.3 × 5/32 × 12"],
+    [[0, 25.39, 1000], "0 × 1 × 39-3/8"],
+  ])("says %j in inches the way a tape does", (size, said) => {
+    expect(formatBbox(size, "in")).toBe(said)
+  })
+
   it("refuses anything that is not three axes", () => {
     expect(formatBbox([80, 40])).toBe(null)
     expect(formatBbox(null)).toBe(null)

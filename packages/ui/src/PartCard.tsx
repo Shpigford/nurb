@@ -31,6 +31,8 @@ export interface PartCardPart {
   id: string
   name: string
   bbox?: number[] | null
+  /** What its size is said in: mm unless it says inches. */
+  unit?: "in"
   /** A draft is described and not written yet, so there is nothing to build. */
   /** "fix" built, but fails a check, so it is not ready to print. */
   status: "built" | "fix" | "failed" | "building" | "unbuilt" | "draft"
@@ -65,7 +67,7 @@ export default function PartCard({
   renaming?: boolean
   onRename?: (name: string | null) => void
 }) {
-  const dims = formatBbox(part.bbox)
+  const dims = formatBbox(part.bbox, part.unit)
   // A project named after its first part would repeat the title, so the revision shows instead.
   const folder = part.folder && part.folder.toLowerCase() !== part.name.toLowerCase() ? part.folder : null
   const built = relativeTime(part.builtAt)
@@ -143,7 +145,7 @@ export default function PartCard({
         </div>
         {/* The name is the title above, so this line is the size alone. A space keeps the height when there is none. */}
         <p className="text-caption truncate text-muted normal-case">
-          {[dims ? `${dims} mm` : null, part.pieces ? `${part.pieces} ${part.pieces === 1 ? "part" : "parts"}` : null]
+          {[dims ? `${dims} ${part.unit ?? "mm"}` : null, part.pieces ? `${part.pieces} ${part.pieces === 1 ? "part" : "parts"}` : null]
             .filter(Boolean)
             .join(" · ") || "\u00a0"}
         </p>

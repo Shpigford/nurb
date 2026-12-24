@@ -509,6 +509,27 @@ ONE = plywood.START + """
 def one():
     job = Job("18 mm plywood")
     BODY
+def test_the_card_says_its_size_in_what_make_says_it_in(bench):
+    client, part, conn = bench
+    project = conn.execute("SELECT project_id FROM parts WHERE id = ?", (part,)).fetchone()[0]
+    db.create_part(conn, project, "clip", "from nurb import *\n\n@part\ndef clip():\n    return Box(20, 10, 5)\n")
+
+    def units():
+        whole = {p["name"]: p.get("unit") for p in client.get(f"/api/projects/{project}").json()["parts"]}
+        cards = {p["name"]: p.get("unit") for p in client.get("/api/parts?view=cards").json()["parts"]}
+        assert whole == cards
+        return whole
+
+    assert units() == {"bookcase": None, "clip": None}
+    for row in db.parts_of(conn, project):
+        engine_run.run_build(conn, row["id"])
+    assert units() == {"bookcase": "in", "clip": None}
+    assert client.post(f"/api/parts/{part}/sheets", json={"values": {}}).json()["plan"]["unit"] == "in"
+    # What the person chose in Settings counts here as it does in Make.
+    owned.set_units("mm")
+    assert units() == {"bookcase": None, "clip": None}
+
+
     return job.all()
 """
 

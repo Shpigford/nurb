@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react"
-import { Button, PanelStrip, rev, ViewerIsland, type CameraState } from "@nurb/ui"
+import { Button, formatBbox, PanelStrip, rev, ViewerIsland, type CameraState } from "@nurb/ui"
 import { compareRevisions, type RevisionComparison } from "./api"
 import type { useRevisionHistory } from "./History"
 
@@ -11,10 +11,12 @@ function focusPanel(panel: HTMLElement | null) {
   panel?.focus()
 }
 
-export function RevisionCompare({ partId, view, current, history, camera, strip }: {
+export function RevisionCompare({ partId, view, current, unit, history, camera, strip }: {
   partId: string
   view: NonNullable<History["viewing"]>
   current: number
+  /** What the sizes are said in: mm unless it says inches. */
+  unit?: "in"
   history: History
   camera: CameraState | null
   /** The project's strip, at the top of the stage. */
@@ -77,7 +79,7 @@ export function RevisionCompare({ partId, view, current, history, camera, strip 
                     </button>
                   ))}
               </div>
-              <Differences data={data} history={history} from={from} to={to} current={other.current} />
+              <Differences data={data} unit={unit} history={history} from={from} to={to} current={other.current} />
             </>
           )}
           {history.error ? <p role="alert" className="text-fail">{history.error}</p> : null}
@@ -101,10 +103,11 @@ export function RevisionCompare({ partId, view, current, history, camera, strip 
 }
 
 const mm = (n: number) => Number(n.toFixed(2))
-const size = (v: number[]) => v.map(mm).join(" × ")
+const size = (v: number[], unit?: "in") => (unit ? formatBbox(v, unit) : v.map(mm).join(" × "))
 
-function Differences({ data, history, from, to, current }: {
+function Differences({ data, unit, history, from, to, current }: {
   data: RevisionComparison
+  unit?: "in"
   history: History
   from: string
   to: string
@@ -165,7 +168,7 @@ function Differences({ data, history, from, to, current }: {
         </>
       ) : <p>These shapes can be viewed separately. Material changes couldn’t be measured.</p>}
       {before.size_mm && after.size_mm && size(before.size_mm) !== size(after.size_mm) ? (
-        <p>Size in mm<br /><span className="mono-value">{size(before.size_mm)} → {size(after.size_mm)}</span></p>
+        <p>Size in {unit ? "inches" : "mm"}<br /><span className="mono-value">{size(before.size_mm, unit)} → {size(after.size_mm, unit)}</span></p>
       ) : null}
     </div>
   )

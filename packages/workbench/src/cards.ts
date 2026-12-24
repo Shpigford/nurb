@@ -48,6 +48,7 @@ export function partCard(
               : "built"
   return {
     ...cardPicture(part),
+    unit: part.unit,
     id: part.id,
     name: spokenName(part),
     status,

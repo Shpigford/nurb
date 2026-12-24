@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { ApiError, fetchProject, type EarlyShape, type Part, type Project } from "./api"
+import { ApiError, fetchProject, unprinted, type EarlyShape, type Part, type Project } from "./api"
 import { useLive } from "./live"
 
 /** The part with geometry the engine sent ahead of its checks, until a read brings that
@@ -91,8 +91,8 @@ export function useProject(projectId: string | null): {
     }
     // What an agent points at changes nothing about the project.
     if (event.kind.startsWith("show")) return
-    // Nor does the list of tools somebody has: a finished design stays as it is.
-    if (event.kind === "tools") return
+    // The list of tools somebody has changes no design, only the unit the size of an unprinted one is said in.
+    if (event.kind === "tools" && !project?.parts.some(unprinted)) return
     // An engine that came back has forgotten what it was checking. A bench change has no project either.
     if (!event.project_id && event.kind !== "workshop") setEarly({})
     // A reconnect arrives with no project, so it refetches too. So does a bench
