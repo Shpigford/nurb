@@ -169,6 +169,38 @@ def test_a_home_keeps_its_token_and_port_across_serves(home):
         assert stat.S_IMODE((home / "connect.json").stat().st_mode) == 0o600
 
 
+def test_an_engine_says_which_app_started_it(home, monkeypatch):
+    """The app stops an engine that a crash left behind, and never one a person started."""
+    with serving(home, free_port()):
+        assert state_of(home)["app"] == 0
+    monkeypatch.setenv("NURB_APP_PID", "4242")
+    with serving(home, free_port()):
+        assert state_of(home)["app"] == 4242
+
+
+def test_health_says_when_the_engine_is_busy(home):
+    """The app never replaces an engine that builds, or whose tools an AI used lately."""
+    from nurb import db
+
+    conn = db.connect()
+    project = db.create_project(conn, "slow")
+    db.create_part(conn, project, "slow", "from nurb import *\nimport time\n\n@part\ndef slow():\n    time.sleep(3)\n    return Box(9, 9, 9)\n")
+    conn.close()
+    with serving(home, free_port()) as url:
+        def busy():
+            return json.loads(get(f"{url}/health")[2])["busy"]
+        deadline = time.monotonic() + 60
+        for wanted in (True, False):
+            while busy() != wanted:
+                assert time.monotonic() < deadline, wanted
+                time.sleep(0.1)
+        for token, wanted in (("wrong", False), (state_of(home)["token"], True)):
+            call = urllib.request.Request(f"{url}/mcp", data=b"{}", headers={"Authorization": f"Bearer {token}"})
+            with pytest.raises(urllib.error.HTTPError):
+                urllib.request.urlopen(call)
+            assert busy() == wanted
+
+
 def test_checkout_writes_the_project_out_as_a_folder(home, tmp_path):
     """The way a user gets their parts as files, and the refusal that keeps a
     checkout from writing over a folder that already holds something."""
