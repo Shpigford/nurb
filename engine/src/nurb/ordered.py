@@ -213,11 +213,18 @@ def _facing(row):
 
 
 def drawn(row, glb, unit):
-    """(the DXF, its outline, its openings), read back from the finished file and seen to be the design. Raises Refused."""
+    """(the DXF, its outline, its openings), or Refused with why there is none."""
     if "problem" in row:
         raise sheets.Refused(f"{row['problem']}.")
-    loops, rounds, over = _facing(row)
+    loops, rounds, _ = _facing(row)
     data = dxf.write(loops, rounds, unit)
+    return data, *proved(data, row, glb, unit)
+
+
+def proved(data, row, glb, unit):
+    """The (outline, openings) of a finished file, once they are seen to be the design's. Nothing here
+    knows how the file was made: it is read, and held against the triangles of every piece it is for."""
+    loops, rounds, over = _facing(row)
     try:
         found = dxf.read(data)
         outer, inner = dxf.checked(found)
@@ -227,7 +234,7 @@ def drawn(row, glb, unit):
         raise _wrong(f"the file of {row['name']} came out wrong")
     for n, corners in enumerate(_model(glb, row)):
         against({**row, "_alike": n > 0}, corners, [outer, *inner], over)
-    return data, outer, inner
+    return outer, inner
 
 
 def unit_of(rows_, have):

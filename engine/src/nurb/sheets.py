@@ -674,7 +674,7 @@ def _described(p, solid, wrong):
     import manifold3d
     import numpy as np
 
-    from . import panels
+    from . import outlines
 
     if "_at" not in p:
         return

@@ -11,7 +11,7 @@ import re
 
 import numpy as np
 
-from . import making, panels, progress
+from . import making, outlines, panels, progress
 
 # Two pieces this close, in mm, meet. The cut list says the same number.
 MEET = 0.5
