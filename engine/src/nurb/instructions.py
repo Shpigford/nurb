@@ -94,7 +94,7 @@ def _rows(glb_bytes):
             start += row["faces"]
             mesh.remove_unreferenced_vertices()
             mesh.apply_transform(transform)
-            mesh.metadata.update({k: v for k, v in geom.metadata.items() if k == "sculpted"})
+            mesh.metadata.update({k: v for k, v in geom.metadata.items() if k == "sculpted"} | {k: v for k, v in row.items() if k == "how"})
             yield name, {k: v for k, v in row.items() if k != "faces"}, mesh
 
 

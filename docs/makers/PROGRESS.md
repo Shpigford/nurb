@@ -341,6 +341,30 @@ Paper, the nurb product design file, page 89: "Phase 6 · Make, the CNC router".
 
 ---
 
+### Starters for every maker
+**Status:** Completed (#890)
+
+Eleven finished parts for people who own other tools. First a step stool, a bolt box, a planter, a catch-all tray and a gift box, then a tool tote, a birdhouse, a pencil cup, a slatted crate, jar labels and coasters. GPT-6.3 Astra designed them through nurb from a brief and several rounds of changes. They are stored like the ten printed ones, in `engine/src/nurb/starter_parts/`, and `test_starters.py` builds each at several sizes and thicknesses.
+
+- **Where they show:** in the empty library and in New part (#885), to somebody who has every tool a starter needs. With only a printer, or an app that doesn't ask for them, it's the ten printed starters.
+- **[STARTERS.md](STARTERS.md)** has the data the library goes by: which tools each one needs, and how the step stool differs for somebody without a printer.
+- **The foot is a part of its own**, in `starter_parts/parts/`, because only a part placed with `use()` is printed.
+- **Glue** is in each design with `glued()`, waterproof for the planter. The birdhouse is all screws, and its door must not be glued.
+- **Their sizes read in inches** in Design, because each one goes straight into a shape somewhere, which is what `units.py` can follow. The step stool with printed feet reads in mm, like every design with a print.
+- **The gift box's picture** shows the folded box beside the flat card, which alone doesn't say what it is.
+
+- **Checked by somebody who never saw the reasoning**, from the files alone: every piece measured, joints and folds put together in code. What they found went back to Astra, like a birdhouse that couldn't hang flat and a stool with nothing that grips the floor.
+
+Found on the way, and fixed: a panel with many countersinks got no cut list, card and vinyl were drawn in orange in the app, whatever color their name says, pieces of wood had a print's red outlines, and a coaster lying beside its holder was said to be held by nothing.
+
+Not covered:
+- Nobody has built one.
+- The planter and the birdhouse want their cut edges sealed, and nothing says so.
+- A sheet is a whole 4 × 8 ft one until somebody changes it, and most of these need a quarter of that.
+- A panel's page doesn't say which edge is up when its two copies were read from opposite ends, like the sides of the stool and the walls of the planter. The pictures in Assemble do show it.
+
+---
+
 ### After the phases: Tools in the library
 **Status:** Completed (#885). Every surface follows the drawings on the Paper page "Tools, designed".
 
