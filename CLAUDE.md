@@ -19,7 +19,7 @@ An iPhone and iPad companion is being built in phases. The plan, the decisions a
 
 ## Work in progress: nurb for makers
 
-nurb is growing from 3D printing to making things with every tool a person owns, in six phases. The plan and where it stands are in `docs/makers/`; start with `PROGRESS.md`. Nothing on the site, in the changelog or in `can-do.json` announces it yet.
+nurb is growing from 3D printing to making things with every tool a person owns, in six phases. The plan and where it stands are in `docs/makers/`; start with `PROGRESS.md`. It was announced with 1.44.0.
 
 ## The part contract
 
