@@ -15,7 +15,8 @@ FLAT = "nurb makes order files for flat pieces only, and this one"
 
 
 def survey(found):
-    """{piece: its outline, or {"problem": why there is no file}} for every ordered piece of a build."""
+    """{piece: its outline, or {"problem": why there is no file, "short": that in a few words, when it has some}}
+    for every ordered piece of a build."""
     return {one["piece"]: _read(one["solid"]) for one in found if one["made"] is not None and one["made"].how == "ordered"}
 
 
@@ -26,16 +27,16 @@ def _read(solid):
     if "problem" in read:
         why = read["problem"]
         if "separate pieces" in why:
-            return {"problem": f"{why}. The middle of a cut-out letter like O falls out too, so leave a bridge to it"}
+            return {"short": "It’s in separate pieces", "problem": f"{why}. The middle of a cut-out letter like O falls out too, so leave a bridge to it"}
         if "flat" in why or "curved from face to face" in why or "mesh" in why:
-            return {"problem": f"{FLAT} isn't. A bent or solid shape needs another way, like a flat design, a shop that takes 3D files, or something bought"}
+            return {"short": "It isn’t a flat piece", "problem": f"{FLAT} isn't. A bent or solid shape needs another way, like a flat design, a shop that takes 3D files, or something bought"}
         return {"problem": why.replace("flat-bottomed grooves and straight slanted edges", "nothing else")}
     if read["grooves"] or any(not h["through"] for h in read["holes"]):
-        return {"problem": f"{FLAT} has something cut or drilled only partway through. Take it right through or leave it out. Engraving and raised letters can't go in the file either"}
+        return {"short": "It has a cut that doesn’t go through", "problem": f"{FLAT} has something cut or drilled only partway through. Take it right through or leave it out. Engraving and raised letters can't go in the file either"}
     if read["edge_holes"]:
-        return {"problem": f"{FLAT} has a hole in its edge. Leave it out and drill it at home"}
+        return {"short": "It has a hole in its edge", "problem": f"{FLAT} has a hole in its edge. Leave it out and drill it at home"}
     if read["slants"] or read["eased"]:
-        return {"problem": f"{FLAT} has a slanted, beveled or rounded edge. The cut goes straight down, so leave the edges square and file them at home"}
+        return {"short": "Its edges aren’t square", "problem": f"{FLAT} has a slanted, beveled or rounded edge. The cut goes straight down, so leave the edges square and file them at home"}
     sunk = [[*h["at"], h["d"], h["wide"], _side(h, read["thick"]), "counterbore" if any(s[0] == "bore" for s in h["steps"]) else "countersink"] for h in read["holes"] if h["steps"]]
     return {k: read[k] for k in ("size", "thick", "outline", "openings", "rounds", "at")} | {"sunk": sunk}
 
@@ -286,8 +287,52 @@ def made(stats, findings, glb, have):
             data, outer, inner = drawn(row, glb, unit)
             out.append({**row, "file": data, "outer": outer, "inner": inner})
         except sheets.Refused as why:
-            out.append({**row, "refused": str(why)})
+            # The few words are about the piece's own problem, and other reasons have none.
+            out.append({**{k: v for k, v in row.items() if k != "short" or str(why) == f"{row.get('problem')}."}, "refused": str(why)})
     return unit, out
+
+
+# ---- the pieces on the stage ----
+
+
+def laid(rows_, glb):
+    """Every ordered piece of a build lying flat beside the others, as a GLB in the design's own colors, the way
+    each file shows it. The biggest first, in rows about as wide as they are deep."""
+    import numpy as np
+    from . import builder, instructions
+
+    leaves, _ = instructions._leaves(glb)
+    if set(leaves) == {""}:  # a part file of its own, which places nothing
+        leaves = {rows_[0]["pieces"][0]: leaves[""]}
+    flat = []
+    for row in rows_:
+        # A piece without a file has no frame of its own that a build could find, and stands as it is designed.
+        over = "at" in row and row["at"] and "sunk" in row and _facing(row)[2]
+        for n, piece in enumerate(row["pieces"]):
+            if piece not in leaves:
+                continue
+            back = np.linalg.inv(np.array(row["at"][n])) if row.get("at") else np.eye(4)
+            if over:
+                back = np.diag([-1.0, 1.0, -1.0, 1.0]) @ back
+            meshes = [(name, mesh.copy()) for name, mesh in leaves[piece]["meshes"]]
+            for _, mesh in meshes:
+                mesh.apply_transform(back)
+            low, high = instructions._span(meshes)
+            flat.append((high - low, low, meshes, row["name"]))
+    flat.sort(key=lambda one: -one[0][0] * one[0][1])
+    if not flat:
+        raise sheets.Refused("Nothing in this design is ordered.")
+    gap = 0.06 * max(float(max(size[:2])) for size, *_ in flat)
+    wide = max(max(float(size[0]) for size, *_ in flat), 1.2 * math.sqrt(sum(float((size[0] + gap) * (size[1] + gap)) for size, *_ in flat)))
+    nodes, x, y, deep = {}, 0.0, 0.0, 0.0
+    for n, (size, low, meshes, name) in enumerate(flat):
+        if x and x + size[0] > wide + 1e-6:
+            x, y, deep = 0.0, y - deep - gap, 0.0
+        for node, mesh in meshes:
+            mesh.apply_translation((x - low[0], y - size[1] - low[1], -low[2]))
+            nodes.setdefault(node if len(flat) == 1 else f"{node.split('@')[0]}@{name}@{n}", []).append(mesh)
+        x, deep = x + float(size[0]) + gap, max(deep, float(size[1]))
+    return builder._nodes_glb(nodes)
 
 
 # ---- what the page and the agent are told ----
@@ -371,11 +416,12 @@ def shown(unit, rows_):
     for row in rows_:
         piece = {"name": row["name"], "count": len(row["pieces"])}
         if "refused" in row:
-            pieces.append({**piece, "material": row["material"][:1].upper() + row["material"][1:], "refused": row["refused"]})
+            pieces.append({**piece, "material": row["material"][:1].upper() + row["material"][1:], "refused": row["refused"], **({"short": row["short"]} if "short" in row else {})})
             continue
-        piece |= {"material": _plain(row["material"], row["thick"]), "size": _across(row, unit), "thick": f"{sheets.exact(row['thick'], unit)} {unit}"}
+        piece |= {"material": _plain(row["material"], row["thick"]), "size": _across(row, unit), "about": " × ".join(sheets.about(v, unit) for v in row["size"]), "thick": f"{sheets.exact(row['thick'], unit)} {unit}"}
         judged = services.judge(row, unit)
         if differs := _apart_from_its_name(row["material"], row["thick"], unit):
             judged["wrong"].insert(0, differs)
+            judged["answers"].insert(0, {"is": "thickness", "service": None, "text": differs})
         pieces.append({**piece, "notes": _notes(row, unit), **judged})
     return {"unit": unit, "pieces": pieces}

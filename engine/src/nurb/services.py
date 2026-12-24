@@ -97,37 +97,44 @@ def _say(mm, unit, up=None):
 
 def judge(row, unit):
     """{fits, wrong, other, unknown, read}: the services this piece is inside the limits of, what to change
-    or to know before sending it to one, who doesn't sell it when another does, and what nobody published."""
-    out = {"fits": [], "wrong": [], "other": [], "unknown": [], "read": day()}
+    or to know before sending it to one, who doesn't sell it when another does, and what nobody published.
+    `answers` has the same in parts, for the page: {is, service, text}. A material a service doesn't list
+    is `unlisted`, which says less than being outside a limit."""
+    out = {"fits": [], "wrong": [], "other": [], "unknown": [], "read": day(), "read_on": table()["read"], "answers": []}
+    tell = lambda is_, service, text, **more: out["answers"].append({"is": is_, "service": service, "text": text, **more})  # noqa: E731
     kind = _listed(row["material"])
     names = {key: service["name"] for key, service in table()["services"].items()}
     entries = [e for e in table()["materials"] if kind and e["kind"] == kind[0] and (kind[1] is None or e["grade"] in (kind[1], None))]
     if not entries:
         out["unknown"].append(f"nurb has no published limits for {row['material']}, so nothing here is checked against a cutting service. Ask the one you choose.")
+        tell("no_limits", None, _called(row["material"]))
         return out
     size, outside = measured(row), []
     for key, name in names.items():
         mine = [e for e in entries if e["service"] == key]
         rows_ = [r for e in mine for r in e["rows"]]
         if not rows_:
-            outside.append((1, [f"{name} doesn't list {_called(row['material'])}."]))
+            outside.append((1, name, [f"{name} doesn't list {_called(row['material'])}."]))
             continue
         near = [r for r in rows_ if abs(r[0] * INCH - row["thick"]) <= max(0.1, 0.03 * row["thick"])]
         if not near:
             low = max((r[0] for r in rows_ if r[0] * INCH < row["thick"]), default=None)
             high = min((r[0] for r in rows_ if r[0] * INCH > row["thick"]), default=None)
-            outside.append((1, [f"{name} doesn't list it {_say(row['thick'], unit)} thick. The nearest {'are' if low and high else 'is'} {' and '.join(_say(t * INCH, unit, True) for t in (low, high) if t)}.{_instead(key, kind[0], row['thick'])}"]))
+            outside.append((1, name, [f"{name} doesn't list it {_say(row['thick'], unit)} thick. The nearest {'are' if low and high else 'is'} {' and '.join(_say(t * INCH, unit, True) for t in (low, high) if t)}.{_instead(key, kind[0], row['thick'])}"]))
             continue
         faults = min((_outside(r, row, size, name, unit) for r in near), key=len)
         if faults:
-            outside.append((0, faults))
+            outside.append((0, name, faults))
             continue
         out["fits"].append(name)
+        tell("fits", name, "")
         if size["edge"] is not None and all(r[3] is None for r in near):
             out["unknown"].append(f"{name} doesn't publish how close a hole may be to an edge, so that isn't checked.")
+            tell("unknown", name, "How close a hole is to an edge or another hole.")
     # A size to change says more than a service that doesn't have the material at all.
-    for missing, whys in sorted(outside, key=lambda one: one[0]):
+    for missing, name, whys in sorted(outside, key=lambda one: one[0]):
         out["other" if missing and out["fits"] else "wrong"] += whys
+        tell("unlisted" if missing else "wrong", name, " ".join(whys))
     return out
 
 
@@ -149,8 +156,8 @@ def _outside(limits, row, size, name, unit):
     _, hole, slot, edge, bridge, small, big = limits
     out = []
     for key, limit, words in (
-        ("hole", hole, "The smallest hole is {} wide, and {} asks for at least {} in this thickness."),
-        ("slot", slot, "The narrowest slot is {} wide, and {} asks for at least {} in this thickness."),
+        ("hole", hole, "The smallest hole is {} wide, and {} asks for at least {} at this thickness."),
+        ("slot", slot, "The narrowest slot is {} wide, and {} asks for at least {} at this thickness."),
         ("edge", edge, "A hole is {} from an edge or another hole, and {} asks for at least {}."),
         ("bridge", bridge, "The narrowest strip of material is {} wide, and {} asks for at least {}."),
     ):

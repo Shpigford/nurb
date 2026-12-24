@@ -51,6 +51,10 @@ def test_every_design_lays_out_and_prints(name, have, tmp_path_factory):
         page = cutlist.read(cutlist.pdf(plan, "Test", paper))
         assert sum(n for n, *_ in page["panels"].values()) == sum(len(p["pieces"]) for p in plan["panels"])
     shown = cutlist.shown(plan)
+    for unit in ("in", "mm"):
+        same = plan_of(build(name, tmp_path_factory), {**have, "units": unit})
+        told = cutlist.read(cutlist.pdf(same, "Test"))
+        assert [s["across"] for s in cutlist.shown(same)["sheets"]] == [s["across"] for s in told["sheets"]]
     # The page on screen and the printed one say the same words.
     assert {p["letter"]: p["size"] for p in shown["panels"]} == {k: f"{a} × {b}" for k, (_, a, b) in page["panels"].items()}
 
@@ -598,6 +602,20 @@ def test_the_sheet_follows_the_thickness_and_the_blade(bench):
     assert got.status_code == 200 and cutlist.read(got.content)["panels"]["A"][1:] == ("36", "30")
 
 
+def test_the_saw_somebody_picks_keeps_the_blade_they_typed_first(bench):
+    client, part, _ = bench
+    ask = lambda tail, **sent: client.post(f"/api/parts/{part}/{tail}", json={"values": {}, **sent})  # noqa: E731
+    assert ask("sheets").json()["plan"]["saw"] == {"name": None, "kind": "other", "takes": None}
+    ask("sheets/size", kind="blade", size="0.09 in")
+    assert ask("sheets").json()["plan"]["saw"]["name"] is None
+    assert ask("sheets/size", kind="saw", size="Chainsaw").status_code == 400
+    ask("sheets/size", kind="saw", size="Table saw")
+    ask("sheets/size", kind="rip", size="24 in")
+    plan = ask("sheets").json()["plan"]
+    assert plan["saw"] == {"name": "Table saw", "kind": "table-saw", "takes": "24 in"} and plan["blade"]["said"] == "0.09"
+    assert owned.read()["tools"] == [{"name": "Table saw", "blade": "0.09 in", "takes": "24 in"}]
+
+
 def test_the_card_says_its_size_in_what_make_says_it_in(bench):
     client, part, conn = bench
     project = conn.execute("SELECT project_id FROM parts WHERE id = ?", (part,)).fetchone()[0]
@@ -698,6 +716,28 @@ def test_the_steps_use_the_letters_and_the_right_drill(bench):
     assert any(re.search(r"the (left|right) side, [A-Z]\b", step["text"]) for step in told["steps"])
     assert any(step.get("use") == "Drill, 7/64 in bit, screwdriver" for step in told["steps"])
     assert [row["letter"] for row in told["needs"]["pieces"]] == list("ABCDEF")
+
+
+def test_a_wide_hole_s_line_never_runs_through_its_number():
+    for r in (2, 4, 6, 7, 9, 14, 30):
+        for x, y in ((100, 100), (r + 1, r + 1), (199 - r, 100), (100, 199 - r)):
+            [spot] = cutlist._beside([(x, y)], [4.2], (0, 0, 200, 200), [(x, y, r)])
+            assert not cutlist._crosses(spot, 4.2, (x, y, r)), (r, x, y)
+    # Where no circle is in the way, a number stays where it always was.
+    marks = [(20, 20), (60, 24), (61, 80)]
+    assert cutlist._beside(marks, [4.2] * 3, (0, 0, 200, 200), [(*m, 1.6) for m in marks]) == cutlist._beside(marks, [4.2] * 3, (0, 0, 200, 200))
+
+
+@pytest.mark.parametrize("tools, name, kind, takes", [
+    ([], None, "other", None),
+    (["Saw"], None, "other", None),
+    (["Hand saw", "Jigsaw", "Circular saw"], "Circular saw", "circular-saw", None),
+    (["Circular saw", "DeWalt table saw"], "DeWalt table saw", "table-saw", "24 in"),
+    (["Miter saw"], "Miter saw", "other", None),
+])
+def test_the_saw_in_make_is_the_one_that_does_the_most(tools, name, kind, takes):
+    mine = sheets.saw_of({"tools": [{"name": t, "takes": "24 in"} for t in tools]})
+    assert (mine or {"name": None, "kind": "other", "takes": None}) == {"name": name, "kind": kind, "takes": takes}
 
 
 def test_a_number_is_nearest_its_own_hole():
