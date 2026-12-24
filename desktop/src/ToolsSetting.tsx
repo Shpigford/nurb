@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import clsx from "clsx";
 import { Button, SegmentedControl, toolUnits } from "@nurb/ui";
 import { changeOwned, setUnits, type Owned, type OwnedMaterial, type OwnedTool } from "@nurb/workbench/api";
@@ -85,6 +85,11 @@ function Labelled({ label, width, children }: { label: string; width?: string; c
 }
 
 function RowForm({ kind, row, owned, onDone, take }: { kind: "tools" | "materials"; /** Absent for a new material. */ row?: Row; owned: Owned; onDone: () => void; take: (owned: Owned) => void }) {
+  const form = useRef<HTMLFormElement>(null);
+  // The button that opened it is gone, so the keyboard goes on in the row.
+  useEffect(() => {
+    if (!form.current?.contains(document.activeElement)) form.current?.querySelector<HTMLElement>("button, input, select")?.focus();
+  }, []);
   const units = toolUnits(owned.units);
   const machine = kind === "tools" && row ? owned.common.find((tool) => tool.models && tool.name === tileOf(row, owned.common)) : undefined;
   const [values, setValues] = useState<Partial<Record<Key, string>>>(row ?? {});
@@ -135,7 +140,7 @@ function RowForm({ kind, row, owned, onDone, take }: { kind: "tools" | "material
   );
 
   return (
-    <form onSubmit={save} aria-label={row ? `Change ${row.name}` : "Add a material"} className={clsx("flex flex-col gap-3.5 py-3.5", line)}>
+    <form ref={form} onSubmit={save} aria-label={row ? `Change ${row.name}` : "Add a material"} className={clsx("flex flex-col gap-3.5 py-3.5", line)}>
       <div className="flex items-start gap-3">
         <ToolPicture tool={kind === "tools" ? drawingOf(row!.name) : materialOf(name)} size={40} />
         <div className="flex min-w-0 flex-1 flex-wrap items-start gap-2.5">

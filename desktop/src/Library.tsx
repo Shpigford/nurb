@@ -1,9 +1,15 @@
 import { StudyCard } from "./study/Vote";
 import { useStudy } from "./study/context";
+import EmptyLibrary from "./EmptyLibrary";
+import { libraryIdeas, type LibraryIdeas } from "@nurb/workbench/libraryIdeas";
+import { ConnectDialog } from "./Printers";
 import Tools from "./Tools";
+import { useOwned } from "./useOwned";
 import { isMac, shortcut } from "./platform";
 import WindowControls from "./WindowControls";
-import Starters from "@nurb/workbench/Starters";
+import { haveOf, tickedOf } from "@nurb/workbench/starterPicks";
+import { usePrinters } from "@nurb/workbench/printerStatus";
+import { NOTHING, saveTools, unsaved } from "@nurb/workbench/toolsDraft";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
@@ -31,6 +37,7 @@ import {
   StageColumn,
   type MenuItem,
   Lockup,
+  PRINTER,
 } from "@nurb/ui";
 import {
   archivePart,
@@ -74,8 +81,8 @@ const CHAT_KEY = "nurb-library-chat";
 type Removal = { project: ProjectSummary } | { part: LibraryPart };
 
 type Props = {
-  /** The library's conversation, handed the way to put its column away. */
-  chat: (onClose: () => void) => ReactNode;
+  /** The library's conversation, handed the way to put its column away and what it says before anybody wrote in it. */
+  chat: (onClose: () => void, ideas: LibraryIdeas, onSend: () => void) => ReactNode;
   projects: ProjectSummary[];
   /** Every part in the library. Everything shows the loose ones and a card per project. */
   allParts: LibraryPart[];
@@ -101,8 +108,8 @@ type Props = {
   onOpenPart: (projectId: string, name: string | null) => void;
   /** Starts a part, inside the folder when one is named. */
   onNewPart: (folderId?: string) => void;
-  /** Opens a starter as a new part of its own. */
-  onStartFrom: (name: string) => Promise<void>;
+  /** Opens a starter as a new part of its own, set up for somebody without some of its tools. */
+  onStartFrom: (name: string, without: string[]) => Promise<void>;
   /** Makes an empty folder with this name and opens it. */
   onCreateProject: (name: string) => Promise<void>;
   /** Opens the picker that puts this part in a folder. */
@@ -204,6 +211,43 @@ export default function Library({
   const activeAll = useMemo(() => activeParts(allParts), [allParts]);
   const archivedAll = useMemo(() => archivedParts(allParts), [allParts]);
   const parts = showArchived ? archivedAll : activeAll;
+
+  const bare = activeAll.length === 0 && archivedAll.length === 0 && rail.length === 0;
+  const blank = bare && !showArchived;
+  const [owned, setOwned] = useOwned();
+  const { printers } = usePrinters();
+  const [ticks, setTicks] = useState(NOTHING);
+  const [finding, setFinding] = useState(false);
+  const printer = Boolean(owned?.has_printer || owned?.printers.length);
+  // A printer found from the question doesn't close it. Tools saved somewhere else do, because those are the answer.
+  const asking = blank && Boolean(owned) && !owned!.tools.length && (!printer || ticks.ticked.length > 0);
+  // An engine from before the tools has starters to print.
+  const saved = owned ? haveOf(owned) : { [PRINTER]: PRINTER };
+  const ticked = ticks.ticked.length ? tickedOf(ticks, [owned!.printer, ...owned!.common]) : null;
+  const have = asking ? ticked : saved;
+  const connected = printers.some((one) => one.id && one.status);
+  const savingTicks = useRef(false);
+  const saveTicks = async () => {
+    if (!owned || owned.tools.length || !ticks.ticked.length || savingTicks.current) return;
+    savingTicks.current = true;
+    try {
+      setOwned(await saveTools(ticks, owned));
+      setTicks(NOTHING);
+    } catch (e) {
+      throw new Error(unsaved(e));
+    } finally {
+      savingTicks.current = false;
+    }
+  };
+  // Somebody who starts a part without Done has still said what they have, however it started. A chat reads the
+  // tools as it begins, so those are saved with the message.
+  const keepTicks = () => void saveTicks().catch(() => {});
+  useEffect(() => { if (!bare) keepTicks(); }, [bare]);
+  const chatColumn = useRef<HTMLDivElement>(null);
+  const describe = () => {
+    showChat(true);
+    requestAnimationFrame(() => chatColumn.current?.querySelector("textarea")?.focus());
+  };
 
   const [sort, setSort] = useState<LibrarySort>(readSort);
   const chooseSort = (next: LibrarySort) => {
@@ -587,7 +631,7 @@ export default function Library({
             {note}
           </div>
         ) : null}
-        <Tools onPrinters={onPrinters} />
+        {asking || (blank && owned === undefined) ? null : <Tools onPrinters={onPrinters} />}
         {updateReady ? (
           <div className="flex h-10 shrink-0 items-center border-t border-line-soft px-4">
             <button
@@ -608,7 +652,7 @@ export default function Library({
       {context.menu}
       {/* A right-click on the shelf itself, between the cards, offers what its buttons do. */}
       <StageColumn
-        className={chatOpen ? "-mb-4" : "-mr-4 -mb-4"}
+        className={chatOpen && !blank ? "-mb-4" : "-mr-4 -mb-4"}
         onContextMenu={(e) =>
           context.open(e, [
             { label: "New part", onSelect: () => onNewPart() },
@@ -630,16 +674,18 @@ export default function Library({
               primary={{ label: "Everything", onClick: onSelectAll }}
             />
           </div>
+        ) : blank ? (
+          owned === undefined ? null : (
+            <EmptyLibrary
+              question={asking ? { owned: owned!, printers, draft: ticks, setDraft: setTicks, onDone: saveTicks, onFind: () => setFinding(true), onManage: onPrinters } : undefined}
+              have={have}
+              onPick={({ starter, without }) => onStartFrom(starter.name, without)}
+              onDescribe={describe}
+            />
+          )
         ) : !showArchived && parts.length === 0 && rail.length === 0 ? (
           <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pr-4 pb-4">
-            {/* New part and Import folder are in the header, and the chat takes a
-                description, so the shelf itself only adds the finished parts. */}
-            <EmptyShelf
-              caption={archivedAll.length > 0 ? "All of your parts are archived." : "Describe a part in the chat."}
-              secondary={archivedAll.length > 0 ? { label: `Archived (${archivedAll.length})`, onClick: onSelectArchived } : undefined}
-            >
-              {archivedAll.length === 0 ? <Starters onPick={onStartFrom} /> : null}
-            </EmptyShelf>
+            <EmptyShelf caption="All of your parts are archived." secondary={{ label: `Archived (${archivedAll.length})`, onClick: onSelectArchived }} />
           </div>
         ) : (
           <>
@@ -736,9 +782,10 @@ export default function Library({
         )}
       </StageColumn>
       {/* Hidden rather than unmounted: a turn that is making a part still opens it. */}
-      <div className={chatOpen ? "flex" : "hidden"} onContextMenu={(event) => event.stopPropagation()}>
-        {chat(() => showChat(false))}
+      <div ref={chatColumn} className={chatOpen ? "flex" : "hidden"} onContextMenu={(event) => event.stopPropagation()}>
+        {chat(() => showChat(false), libraryIdeas({ have, saved: !asking, printers: printers.length, connected }), keepTicks)}
       </div>
+      {finding ? <ConnectDialog printers={printers.filter((p) => p.id && p.status !== undefined)} close={() => setFinding(false)} /> : null}
 
       {updateCard}
 

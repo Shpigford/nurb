@@ -1,0 +1,68 @@
+import { expect, test } from "vitest"
+import { PRINTER } from "@nurb/ui"
+import { libraryIdeas } from "./libraryIdeas"
+import { haveOf, pickStarters } from "./starterPicks"
+
+const SAW = ["Table saw", "Circular saw"]
+const row = (name: string, needs?: string[][], nice?: string[]) => ({ name, title: name, picture_url: "", needs, nice })
+const prints = ["tag", "sign", "bin", "tray"].map((name) => row(name, [[PRINTER]]))
+const all = [...prints, row("stool", [SAW, ["Drill"]], [PRINTER]), row("box", [["Laser cutter"]]), row("planter", [SAW, ["Drill"]]), row("catch", [["CNC machine"]]), row("gift", [["Cricut"]])]
+const shown = (have: Record<string, string> | null) => pickStarters(all, have).map(({ starter, line }) => `${starter.name}: ${line}`)
+
+test("somebody who only prints sees today's starters in today's order, with nothing under them", () => {
+  expect(shown({ [PRINTER]: "X1C" })).toEqual(["tag: ", "sign: ", "bin: ", "tray: "])
+  // An engine that doesn't say what a starter takes only has prints.
+  expect(pickStarters([row("tag"), row("sign")], { [PRINTER]: "X1C" }).map((one) => one.starter.name)).toEqual(["tag", "sign"])
+})
+
+test("nobody sees a starter they have no tool for, and each names their own tools", () => {
+  expect(shown({ "Laser cutter": "xTool P2" })).toEqual(["box: xTool P2"])
+  expect(shown({ "Circular saw": "Circular saw", Drill: "Drill" })).toEqual(["stool: Circular saw, drill", "planter: Circular saw, drill"])
+  expect(shown({ "Table saw": "Table saw" })).toEqual([])
+  expect(shown({})).toEqual([])
+})
+
+test("what combines their tools comes first, then a turn for each way of making", () => {
+  expect(shown({ [PRINTER]: "X1C", "Table saw": "Table saw", Drill: "Drill", "Laser cutter": "xTool P2" })).toEqual([
+    "stool: Table saw, drill, X1C", "tag: X1C", "box: xTool P2", "planter: Table saw, drill", "sign: X1C", "bin: X1C", "tray: X1C",
+  ])
+})
+
+test("with nothing known there is something for everybody", () => {
+  expect(shown(null)).toEqual(["stool: Saw, drill and 3D printer", "tag: 3D printer", "box: Laser cutter", "planter: Saw and drill", "gift: Cricut", "catch: CNC machine", "sign: 3D printer"])
+  // Only prints: all ten, as today.
+  expect(pickStarters([...prints, ...prints], null)).toHaveLength(8)
+})
+
+test("a starter is opened without the nice-to-have tool they lack", () => {
+  const stool = (have: Record<string, string> | null) => pickStarters(all, have).find((one) => one.starter.name === "stool")!.without
+  expect(stool({ "Table saw": "Table saw", Drill: "Drill" })).toEqual([PRINTER])
+  expect(stool({ "Table saw": "Table saw", Drill: "Drill", [PRINTER]: "X1C" })).toEqual([])
+  expect(stool(null)).toEqual([])
+})
+
+test("the tools somebody has go by their own names", () => {
+  const common = [{ name: "Cricut", models: [] }, { name: "Drill" }]
+  expect(haveOf({ common, tools: [{ name: "Cricut Maker 4", is: "Cricut" }, { name: "Drill" }, { name: "Band saw" }], printers: [], has_printer: true })).toEqual({ [PRINTER]: PRINTER, Cricut: "Maker 4", Drill: "Drill" })
+})
+
+const say = (have: Record<string, string> | null, more = {}) => libraryIdeas({ have, saved: true, printers: 0, connected: false, ...more })
+
+test("the chat speaks of a printer only to somebody who has one", () => {
+  for (const have of <(Record<string, string> | null)[]>[null, {}, { Cricut: "Maker 4" }, { "Table saw": "Table saw" }]) {
+    const { sentence, tries, placeholder } = say(have, { saved: have !== null })
+    expect([sentence, ...tries, placeholder].join(" ")).not.toMatch(/print|spool/i)
+  }
+  expect(say({ [PRINTER]: "X1C" }, { printers: 1 }).tries.join()).not.toMatch(/printing/)
+  const connected = say({ [PRINTER]: "X1C" }, { printers: 1, connected: true })
+  expect(connected.tries).toEqual(["What’s printing right now?", "A clip that holds the spool end", "A tray for my hex keys"])
+  expect(connected.placeholder).toBe("Ask about your printer, or describe a part")
+})
+
+test("the chat names what it plans for", () => {
+  expect(say({ "Table saw": "Table saw", "Circular saw": "Circular saw", Jigsaw: "Jigsaw", Drill: "Drill" }).sentence).toBe("Say what you want to make, and it opens as a new part, planned for your saws and drill.")
+  expect(say({ "Laser cutter": "xTool P2" }).sentence).toMatch(/planned for your xTool P2\.$/)
+  expect(say({ "CNC machine": "Shapeoko 4 XL", Drill: "Drill" }).sentence).toMatch(/planned for your Shapeoko 4 XL\.$/)
+  expect(say({}).sentence).toBe("Say what you want to make, and it opens as a new part.")
+  expect(say({ [PRINTER]: "X1C", "Laser cutter": "xTool P2" }, { connected: true }).tries).toEqual(["What can I make from scrap plywood?", "A drawer cabinet for screws", "What’s printing right now?"])
+})

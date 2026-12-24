@@ -1,46 +1,10 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import clsx from "clsx";
-import { Button, ConfirmDialog, duration, ease, Icon, PRINTER, toolUnits, type CommonTool } from "@nurb/ui";
-import { addFirstPrinter, dismissTools, removePrinter, setUpTools, type Owned, type PrinterProfile } from "@nurb/workbench/api";
-import ModelPicker from "@nurb/workbench/ModelPicker";
-import { field, link, Reach, Tick } from "@nurb/workbench/ToolFields";
-import ToolPicture from "@nurb/workbench/ToolPicture";
-import { drawingOf } from "@nurb/workbench/toolKinds";
-import { NOT_LISTED, NONE, parts, rowsOf, saved, type Choice, type Draft } from "@nurb/workbench/toolsDraft";
-
-const OUT = ease.out as [number, number, number, number];
-
-const both = (names: string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
-
-function Tile({ name, at, ticked, onChange }: { name: string; at: number; ticked: boolean; onChange: (ticked: boolean) => void }) {
-  return (
-    <label
-      className={clsx(
-        "flex flex-col justify-between border-line px-3 pt-2.5 pb-[11px] has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-accent",
-        // The lines between the tiles, which the box around them completes.
-        at < 5 ? "h-[122px] border-b" : "h-[121px]",
-        at % 5 < 4 && "border-r",
-        ticked ? "bg-picked" : "bg-ground hover:bg-raised",
-      )}
-    >
-      <ToolPicture tool={drawingOf(name)} size={96} className="self-center" />
-      <span className="flex items-center justify-between gap-1">
-        <span className="text-[13px] leading-[18px] font-medium whitespace-nowrap text-ink">{name}</span>
-        <Tick checked={ticked} onChange={onChange} />
-      </span>
-    </label>
-  );
-}
-
-function Row({ label, first, children }: { label: string; first: boolean; children: ReactNode }) {
-  return (
-    <div role="group" aria-label={label} className={clsx("flex items-center gap-3.5", "h-12", !first && "border-t border-line-soft")}>
-      <span className="w-[118px] shrink-0 text-[13px] leading-[18px] font-medium text-ink">{label}</span>
-      {children}
-    </div>
-  );
-}
+import { Button, ConfirmDialog, Icon, PRINTER } from "@nurb/ui";
+import { dismissTools, removePrinter, type Owned, type PrinterProfile } from "@nurb/workbench/api";
+import { parts, saveTools, unsaved, type Draft } from "@nurb/workbench/toolsDraft";
+import { both } from "@nurb/workbench/toolKinds";
+import { MachineRows, ToolTiles } from "./ToolWall";
 
 /** What somebody makes things with: every tool on one wall, and the model of a machine once it is ticked. */
 export default function ToolsSetup({ owned, printers, draft, setDraft, atPrinter, onFind, onManage, take, close }: {
@@ -50,8 +14,8 @@ export default function ToolsSetup({ owned, printers, draft, setDraft, atPrinter
   setDraft: (draft: Draft) => void;
   /** Open with the printer's model in focus. */
   atPrinter: boolean;
-  /** Looks for a Bambu printer. Absent where the engine can't. */
-  onFind?: () => void;
+  /** Looks for a Bambu printer. */
+  onFind: () => void;
   onManage: () => void;
   take: (owned: Owned) => void;
   /** `saved` is false when they left without saving. */
@@ -63,15 +27,11 @@ export default function ToolsSetup({ owned, printers, draft, setDraft, atPrinter
   const [width, setWidth] = useState<number>();
   const [removing, setRemoving] = useState(false);
   const [error, setError] = useState("");
-  const still = useReducedMotion() === true;
   const busy = width !== undefined;
   // What it was opened on. A printer found from here doesn't turn it into another dialog.
   const [again] = useState(() => owned.tools.length > 0 || printers.length > 0 || owned.has_printer === true);
-  const units = toolUnits(owned.units);
-  const tiles: CommonTool[] = [owned.printer, ...owned.common];
   const ticked = (name: string) => draft.ticked.includes(name);
   const count = draft.ticked.length + parts(draft.other).length;
-  const { kept } = saved(owned);
 
   useEffect(() => {
     const node = dialog.current!;
@@ -84,7 +44,6 @@ export default function ToolsSetup({ owned, printers, draft, setDraft, atPrinter
     setDraft({ ...draft, ...next });
     setError("");
   };
-  const choose = (tool: string, choice: Choice) => change({ choices: { ...draft.choices, [tool]: choice } });
   const leave = () => {
     // The question about a printer is on top, and Escape answers that one.
     if (busy || removing) return;
@@ -96,15 +55,10 @@ export default function ToolsSetup({ owned, printers, draft, setDraft, atPrinter
     setError("");
     try {
       if (!ticked(PRINTER)) for (const printer of printers) await removePrinter(printer.id ?? printer.name);
-      const model = draft.choices[PRINTER]?.model;
-      // The model alone. Its row in the rail offers the connection.
-      if (ticked(PRINTER) && model && model !== NOT_LISTED) await addFirstPrinter(model);
-      const { rows, other } = rowsOf(draft, owned);
-      take(await setUpTools(rows, other));
+      take(await saveTools(draft, owned));
       close(true);
     } catch (e) {
-      // A lost connection has only the browser's words, which help nobody.
-      setError(e instanceof Error && e.name === "ApiError" && !e.message.startsWith("/api/") ? e.message : "nurb couldn’t save your tools. Try again.");
+      setError(unsaved(e));
       setWidth(undefined);
     }
   };
@@ -114,35 +68,6 @@ export default function ToolsSetup({ owned, printers, draft, setDraft, atPrinter
     if (printers.length && !ticked(PRINTER)) setRemoving(true);
     else void store();
   };
-
-  const detail = (tool: CommonTool): ReactNode => {
-    if (tool.name === PRINTER && printers.length) {
-      return (
-        <>
-          <span className="min-w-0 truncate text-[13px] leading-[18px] text-ink-soft">
-            {both(printers.map((printer) => printer.name))}
-            {printers.length === 1 && owned.printers[0] ? `, prints up to ${owned.printers[0].reach[units]}` : ""}
-          </span>
-          <button type="button" className={link} onClick={onManage}>Manage printers</button>
-        </>
-      );
-    }
-    const choice = draft.choices[tool.name] ?? NONE;
-    return (
-      <>
-        <ModelPicker
-          label={tool.name}
-          models={tool.models ?? []}
-          value={choice.model}
-          onChange={(next) => choose(tool.name, { model: next, size: choice.typing ? ["", ""] : choice.size })}
-          buttonRef={tool.name === PRINTER ? (button) => { printerPicker.current = button; } : undefined}
-        />
-        <Reach tool={tool} choice={choice} own={kept[tool.name]} units={units} onChange={(next) => choose(tool.name, next)} />
-        {tool.name === PRINTER && (!choice.model || choice.model === NOT_LISTED) && onFind ? <button type="button" className={link} onClick={onFind}>Find a Bambu on your network</button> : null}
-      </>
-    );
-  };
-  const rows = tiles.filter((tool) => tool.models && ticked(tool.name));
 
   return (
     <dialog
@@ -163,37 +88,9 @@ export default function ToolsSetup({ owned, printers, draft, setDraft, atPrinter
         {/* The content keeps its own width, so a scrollbar beside it moves nothing. */}
         <div className="tools-scroll min-h-0 overflow-y-auto pb-2 pl-[27px]">
           <fieldset disabled={busy} className="w-[664px] min-w-0">
-            <div className="grid grid-cols-5 overflow-hidden rounded-[6px] border border-line">
-              {tiles.map(({ name }, at) => (
-                <Tile key={name} at={at} name={name} ticked={ticked(name)} onChange={(on) => change({ ticked: on ? [...draft.ticked, name] : draft.ticked.filter((had) => had !== name) })} />
-              ))}
-            </div>
+            <ToolTiles owned={owned} draft={draft} change={change} />
             <div className="pt-2">
-              <AnimatePresence initial={false}>
-                {rows.map((tool, index) => (
-                  <motion.div
-                    key={tool.name}
-                    initial={still ? false : { height: 0 }}
-                    animate={{ height: "auto" }}
-                    exit={still ? undefined : { height: 0 }}
-                    transition={{ duration: still ? 0 : duration.settle, ease: OUT }}
-                    className="overflow-hidden"
-                  >
-                    <Row label={tool.name} first={index === 0}>{detail(tool)}</Row>
-                  </motion.div>
-                ))}
-              </AnimatePresence>
-              <Row label="Something else" first={rows.length === 0}>
-                <input
-                  aria-label="Something else"
-                  autoComplete="off"
-                  maxLength={200}
-                  placeholder="Band saw, sander, heat gun…"
-                  value={draft.other}
-                  onChange={(event) => change({ other: event.target.value })}
-                  className={clsx(field, "min-w-0 flex-1")}
-                />
-              </Row>
+              <MachineRows owned={owned} printers={printers} draft={draft} change={change} onFind={onFind} onManage={onManage} printerPicker={(button) => { printerPicker.current = button; }} />
             </div>
           </fieldset>
         </div>

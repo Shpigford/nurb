@@ -59,3 +59,6 @@ export function materialOf(name: string): string {
   if (/card|paper/i.test(name)) return "card";
   return "board";
 }
+
+/** Names as somebody says them: "a, b and c". */
+export const both = (names: string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);

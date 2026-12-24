@@ -1,12 +1,11 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import clsx from "clsx";
 import { Button, Icon, IconButton } from "@nurb/ui";
-import { fetchOwned, type Owned } from "@nurb/workbench/api";
-import { useLive } from "@nurb/workbench/live";
 import { usePrinters } from "@nurb/workbench/printerStatus";
 import Printers, { ConnectDialog, PrinterRow } from "./Printers";
 import ToolPicture from "@nurb/workbench/ToolPicture";
 import ToolsSetupHost from "./ToolsSetupHost";
+import { useOwned } from "./useOwned";
 import { drawingOf, inOrder, shortName } from "@nurb/workbench/toolKinds";
 
 const FEW = 6;
@@ -17,17 +16,11 @@ const SHOWN = 4;
 export default function Tools({ onPrinters }: { /** Opens the printers in Settings. */ onPrinters: () => void }) {
   const { printers } = usePrinters();
   const [connecting, setConnecting] = useState<string | null>(null);
-  const [owned, setOwned] = useState<Owned | null>(null);
+  const [owned] = useOwned();
   const [opened, setOpened] = useState<"grid" | "printer" | null>(null);
   const [all, setAll] = useState(false);
   const section = useRef<HTMLElement>(null);
   const plus = useRef<HTMLButtonElement>(null);
-  const load = useCallback(() => {
-    fetchOwned().then(setOwned, () => {});
-  }, []);
-  useEffect(load, [load]);
-  // A tool saved from a chat or Settings, a printer added or named, and an engine that came back.
-  useLive((event) => { if (event.kind === "tools" || event.kind === "workshop" || !event.id) load(); });
 
   const tools = owned ? inOrder(owned.tools, owned.common) : [];
   const unnamed = Boolean(owned?.has_printer) && !printers.length;
@@ -50,7 +43,7 @@ export default function Tools({ onPrinters }: { /** Opens the printers in Settin
     <section ref={section} aria-label="Tools" style={{ maxHeight: limit }} className="flex min-h-0 shrink-0 flex-col border-t border-line">
       <div className="flex h-[35px] shrink-0 items-center justify-between pr-2 pl-4">
         <h2 className="text-[13px] leading-[18px] font-semibold text-ink">Tools</h2>
-        {nothing ? null : <IconButton ref={plus} icon="plus" label="Add or change tools" aria-haspopup="dialog" className="size-6 text-muted" onClick={open} />}
+        {nothing ? null : <IconButton ref={plus} icon="plus" label="Add or change tools" aria-haspopup="dialog" className="size-6 text-muted" onClick={owned ? open : onPrinters} />}
       </div>
       {nothing ? (
         <div className="flex flex-col gap-2.5 px-4 pb-6">

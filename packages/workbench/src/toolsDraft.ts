@@ -1,5 +1,5 @@
 import { PRINTER, toolUnits } from "@nurb/ui";
-import type { Owned, OwnedTool, PrinterProfile } from "./api";
+import { addFirstPrinter, setUpTools, type Owned, type OwnedTool, type PrinterProfile } from "./api";
 import { tileOf } from "./toolKinds";
 
 /** What a picker holds for a model that isn't in the list. */
@@ -10,6 +10,8 @@ export type Choice = { model: string; size: [string, string]; typing?: boolean }
 export const NONE: Choice = { model: "", size: ["", ""] };
 
 export type Draft = { ticked: string[]; choices: Record<string, Choice>; other: string };
+
+export const NOTHING: Draft = { ticked: [], choices: {}, other: "" };
 
 export const parts = (text: string) => text.split(",").map((name) => name.trim()).filter(Boolean);
 
@@ -46,6 +48,17 @@ export function draftOf(owned: Owned, printers: PrinterProfile[]): Draft {
   };
 }
 
+/** An open draft after the list changed somewhere else: what this person changed since `was` stays, and the rest follows `now`. */
+export function rebase(draft: Draft, was: Draft, now: Draft): Draft {
+  const differs = (a: unknown, b: unknown) => JSON.stringify(a) !== JSON.stringify(b);
+  const names = (key: (one: Draft) => string[]) => [...new Set([draft, now].flatMap(key))];
+  const ticked = names((one) => one.ticked).filter((tile) => (draft.ticked.includes(tile) !== was.ticked.includes(tile) ? draft : now).ticked.includes(tile));
+  const choices = Object.fromEntries(names((one) => Object.keys(one.choices)).map((tile) => [tile, (differs(draft.choices[tile], was.choices[tile]) ? draft : now).choices[tile] ?? NONE]));
+  const had = parts(was.other);
+  const other = draft.other === was.other ? now.other : [...parts(draft.other), ...parts(now.other).filter((name) => !had.includes(name))].join(", ");
+  return { ticked, choices, other };
+}
+
 /** What the engine gets: names, and what changed about a machine. A tool nobody touched keeps its name and its sizes. */
 export function rowsOf(draft: Draft, owned: Pick<Owned, "tools" | "common" | "units">) {
   const { kept, typed } = saved(owned);
@@ -60,9 +73,10 @@ export function rowsOf(draft: Draft, owned: Pick<Owned, "tools" | "common" | "un
     // A size somebody looked at and left alone is still nurb's, and never saved as theirs.
     const theirs = choice.typing && `${a} ${b}` !== sides(tool.models.find((one) => one.name === choice.model)?.reach?.[units]).join(" ");
     return {
-      name: listed ? choice.model : tool.name,
+      // A name they typed for a machine nurb doesn't know stays.
+      name: listed ? choice.model : was && !was.model ? was.name : tool.name,
       ...(was ? { was: was.name } : {}),
-      ...(choice.model === NOT_LISTED || theirs ? { takes: a || b ? `${a} x ${b} ${units}` : "" } : {}),
+      ...(choice.model === NOT_LISTED || theirs ? { takes: a || b ? `${a} x ${b} ${units}` : "" } : choice.typing && was?.takes ? { takes: "" } : {}),
     };
   });
   // A saved name can have a comma or an "and" in it, so it is taken out whole before the rest is split.
@@ -75,3 +89,15 @@ export function rowsOf(draft: Draft, owned: Pick<Owned, "tools" | "common" | "un
   }
   return { rows: [...(draft.ticked.includes(PRINTER) ? [PRINTER] : []), ...rows], other: parts(other).join(", ") };
 }
+
+/** Saves the whole list, and a new printer by its model alone. Its row in the rail offers the connection. */
+export async function saveTools(draft: Draft, owned: Owned): Promise<Owned> {
+  const model = draft.choices[PRINTER]?.model;
+  if (draft.ticked.includes(PRINTER) && model && model !== NOT_LISTED) await addFirstPrinter(model);
+  const { rows, other } = rowsOf(draft, owned);
+  return setUpTools(rows, other);
+}
+
+/** What to say when that failed. A lost connection has only the browser's words, which help nobody. */
+export const unsaved = (e: unknown) =>
+  e instanceof Error && e.name === "ApiError" && !e.message.startsWith("/api/") ? e.message : "nurb couldn’t save your tools. Try again.";

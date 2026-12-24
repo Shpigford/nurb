@@ -62,7 +62,7 @@ export function Reach({ tool, choice = NONE, own, units, onChange, words = true 
   return (
     <>
       <span className={clsx("min-w-0 truncate", text)}>{words ? `${tool.name === PRINTER ? "Prints" : "Cuts"} up to ${reach}` : reach}</span>
-      {tool.name !== PRINTER && known?.sure === false ? (
+      {tool.name !== PRINTER && (known?.sure === false || (known === own && own?.takes)) ? (
         <button type="button" aria-label={`Change how much the ${tool.name} cuts`} className={link} onClick={() => onChange({ ...choice, size: sides(reach), typing: true })}>Change</button>
       ) : null}
     </>

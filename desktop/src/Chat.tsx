@@ -74,6 +74,7 @@ import { useDictation } from "./dictation";
 import { ScanPhotos } from "./ScanPhotos";
 import CanDoDialog from "./CanDoDialog";
 import { piecesFor, withPiece, type CanDoItem } from "./canDo";
+import type { LibraryIdeas } from "@nurb/workbench/libraryIdeas";
 import { canDo } from "./canDoList";
 
 type Permission = TurnStatus["permissions"][number];
@@ -91,7 +92,6 @@ export const AGENT_LABEL: Record<string, string> = {
 
 // Ideas for an empty part, the kind of thing a printer owner makes first.
 const STARTERS = ["A hook for the shop vac hose", "A tray for my hex keys", "A clip that holds the spool end"];
-const LIBRARY_STARTERS = ["What's printing right now?", "What have I made?", "Make a cable clip"];
 
 // The agents name these rows differently (Codex says "Reasoning effort"); the
 // menu says one thing for one idea.
@@ -476,6 +476,8 @@ function Chat({
   onOpenPart,
   newPart,
   library = false,
+  ideas,
+  onSend,
   fromLibrary = false,
   onClose,
 }: {
@@ -520,6 +522,10 @@ function Chat({
   // The person asked for a new part in this project: the next send starts its row.
   newPart?: boolean;
   library?: boolean;
+  // What the library's chat says first, which follows the tools somebody has.
+  ideas?: LibraryIdeas;
+  // A message goes out.
+  onSend?: () => void;
   // The library's agent is making this part right now, so its turn shows here.
   fromLibrary?: boolean;
   // The library's column can be put away; a part's conversation is always there.
@@ -922,6 +928,7 @@ function Chat({
     // A photo alone is a legitimate message ("model this"), so attachments count. A picked
     // feature is only what the words are about.
     if (!said && !attachmentDraft.hasContent) return;
+    onSend?.();
     const text = feature ? joinSpots([feature], said) : said;
     if (feature) onFeatureDone?.();
     dictation.drop();
@@ -1574,7 +1581,7 @@ function Chat({
               aria-label={library ? "Library message" : undefined}
               placeholder={
                 library && !busy
-                  ? "Ask about your printers and parts"
+                  ? ideas?.placeholder
                   : priming
                   ? ""
                   : busy
@@ -1644,9 +1651,7 @@ function Chat({
   );
   const transcript = (
       <div ref={scrollRef} className="flex flex-col gap-4 px-4 pt-4 pb-3">
-        {library && !said && !busy && (
-          <p className="text-chat text-muted">Ask what's printing or what you've made, or describe a part and it opens as a new one.</p>
-        )}
+        {library && !said && !busy && <p className="text-chat text-ink-soft">{ideas?.sentence}</p>}
         {!library && !said && !busy && (
           <p className="text-chat text-muted">
             {newPart
@@ -1671,12 +1676,12 @@ function Chat({
         )}
         {!said && !busy && !restoring && !wholeProject && !signedOut && pieces.length === 0 && (library || steps.length === 0) && (
           <div className="flex flex-col items-start gap-2">
-            <p className="text-caption text-faint">Try one</p>
-            {(library ? LIBRARY_STARTERS : STARTERS).map((line) => (
+            <p className={library ? "text-[13px] leading-[18px] text-ink-soft" : "text-caption text-faint"}>Try one</p>
+            {(ideas?.tries ?? STARTERS).map((line) => (
               <button
                 key={line}
                 type="button"
-                className="text-chat rounded-[6px] border border-line px-3 py-1.5 text-left text-ink-soft transition-colors hover:border-panel-edge hover:text-ink"
+                className={clsx("text-chat rounded-[6px] border border-line px-3 py-1.5 text-left transition-colors hover:border-panel-edge hover:text-ink", library ? "text-ink" : "text-ink-soft")}
                 onClick={() => {
                   const box = inputRef.current;
                   if (!box) return;
