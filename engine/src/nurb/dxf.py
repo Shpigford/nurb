@@ -48,9 +48,12 @@ def write(loops, rounds, unit, layer="0"):
         space.add_lwpolyline(points, format="xyb", close=True, dxfattribs=how)
     for u, v, r in rounds:
         space.add_circle((u / mm, v / mm), r / mm, dxfattribs=how)
-    points = [p for loop in loops for p in outlines.corners(loop)] + [p for u, v, r in rounds for p in ((u - r, v - r), (u + r, v + r))]
+    points = [p for loop in loops for p in outlines.corners(loop, 0.001)] + [p for u, v, r in rounds for p in ((u - r, v - r), (u + r, v + r))]
     # Some programs zoom to these, and without them they say nothing.
-    space.reset_extents(*((*(pick(axis) / mm for axis in zip(*points)), 0.0) for pick in (min, max)))
+    low, high = ((*(pick(axis) / mm for axis in zip(*points)), 0.0) for pick in (min, max))
+    space.reset_extents(low, high)
+    # ezdxf takes a corner at (0, 0) for none at all and leaves the header saying nothing.
+    doc.header["$EXTMIN"], doc.header["$EXTMAX"] = low, high
     out = io.StringIO()
     doc.write(out)
     return out.getvalue().encode("ascii")

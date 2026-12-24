@@ -81,7 +81,7 @@ def exact(mm, unit):
     """A size as it is and never rounded to a step: "3/16" when it is that, else "0.188"."""
     if unit == "in":
         step = INCH / 64
-        return said(mm, "in", step) if abs(mm / step - round(mm / step)) * step < 0.006 else f"{mm / INCH:.3f}".rstrip("0").rstrip(".")
+        return said(mm, "in", step) if abs(mm / step - round(mm / step)) * step < 0.006 else f"{mm / INCH:.{4 if mm < 1.6 else 3}f}".rstrip("0").rstrip(".")
     return measured(mm, unit)
 
 

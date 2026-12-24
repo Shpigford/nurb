@@ -3304,7 +3304,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 return ordered.filename(row, unit), row["file"]
             title = part["title"] or part["name"].replace("_", " ").capitalize()
             try:
-                return f"{row['name']} on paper.pdf", true_size.pdf(row, row["outer"], row["inner"], title, ordered.line(row, unit), paper)
+                return f"{row['name']} on paper.pdf", true_size.pdf(row, row["outer"], row["inner"], title, ordered.line(row, unit), paper, [(*one, f"{sheets.exact(one[2], unit)} {unit}") for one in ordered.mouths(row)])
             except sheets.Refused as why:
                 raise _Refused(409, str(why)) from None
 

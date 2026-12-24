@@ -201,6 +201,12 @@ def _facing(row):
     return [outlines.turned_over(loop, length) for loop in loops], [[length - u, v, r] for u, v, r in rounds], True
 
 
+def mouths(row):
+    """[(u, v, how wide)] of the countersinks on the side the file and the page show."""
+    over = _facing(row)[2]
+    return [(row["size"][0] - u if over else u, v, wide) for u, v, _, wide, face in row["sunk"] if (face == "back") == over]
+
+
 def drawn(row, glb, unit):
     """(the DXF, its outline, its openings), or Refused with why there is none."""
     if "problem" in row:
@@ -288,13 +294,14 @@ def filename(row, unit):
     return f"{row['name']}, {material}, {thick} {unit} thick.dxf".replace("/", "-")
 
 
-def _notes(row):
+def _notes(row, unit):
     out = []
     if row["sunk"]:
         n = len(row["sunk"])
         faces = {s[4] for s in row["sunk"]}
-        out.append(f"{n} hole{'s have' if n > 1 else ' has'} a wider mouth for a screw head. The file has the plain hole{'s' if n > 1 else ''}, so ask the service for a countersink or cut it at home"
-                   + (", from both sides." if len(faces) > 1 else "."))
+        wide = " and ".join(f"{one} {unit}" for one in sorted({sheets.exact(s[3], unit) for s in row["sunk"]}))
+        out.append(f"{n} hole{'s open' if n > 1 else ' opens'} out to {wide} for a screw head. The file has only the plain hole{'s' if n > 1 else ''}, so ask for a countersink when you order or cut it at home"
+                   + (", from both sides." if len(faces) > 1 else ". The page to print shows where."))
     return out
 
 
@@ -309,5 +316,5 @@ def shown(unit, rows_):
             pieces.append({**piece, "material": row["material"][:1].upper() + row["material"][1:], "refused": row["refused"]})
             continue
         piece |= {"material": _plain(row["material"], row["thick"]), "size": _across(row, unit), "thick": f"{sheets.exact(row['thick'], unit)} {unit}"}
-        pieces.append({**piece, "notes": _notes(row), **services.judge(row, unit)})
+        pieces.append({**piece, "notes": _notes(row, unit), **services.judge(row, unit)})
     return {"unit": unit, "pieces": pieces}

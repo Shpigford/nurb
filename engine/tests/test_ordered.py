@@ -133,6 +133,16 @@ def test_another_library_reads_the_same_piece_out_of_the_file(name, have, build)
             assert true_size.pdf(row, row["outer"], row["inner"], "Test", ordered.line(row, unit), paper).startswith(b"%PDF")
 
 
+@pytest.mark.parametrize("name", DESIGNS)
+def test_the_header_says_how_big_the_drawing_is(name, build):
+    import ezdxf
+
+    for row in rows(build(name), {**NOTHING, "units": "mm"})[1]:
+        header = ezdxf.read(io.StringIO(row["file"].decode("ascii"))).header
+        low, high = header["$EXTMIN"], header["$EXTMAX"]
+        assert low[:2] == pytest.approx((0, 0), abs=0.02) and high[:2] == pytest.approx(row["size"], abs=0.02)
+
+
 def test_arcs_are_arcs_and_one_piece_is_one_file(build):
     _, [vise] = rows(build("vise"), INCHES)
     text = vise["file"].decode()
@@ -149,7 +159,12 @@ def test_letters_read_right_and_the_countersunk_side_is_up(build):
     [(u, _, _)] = dxf.read(sign["file"])["rounds"]
     assert u == pytest.approx(205, abs=0.01)
     shown = ordered.shown(*rows(build("sunk")))["pieces"][0]
-    assert "The file has the plain hole" in shown["notes"][0]
+    assert shown["notes"][0].startswith("1 hole opens out to 11 mm for a screw head. The file has only the plain hole")
+    _, [sunk] = rows(build("sunk"))
+    [(u, v, wide)] = ordered.mouths(sunk)
+    # The ring on the page is round the hole it belongs to.
+    assert wide == pytest.approx(11) and min(math.dist((u, v), hole[:2]) for hole in dxf.read(sunk["file"])["rounds"] if hole[2] < 3) < 1e-3
+    assert true_size.pdf(sunk, sunk["outer"], sunk["inner"], "Test", "", "a4", [(u, v, wide, "11 mm")]).startswith(b"%PDF")
     assert sorted(2 * r for *_, r in dxf.read(rows(build("sunk"))[1][0]["file"])["rounds"]) == pytest.approx([5, 8])
 
 

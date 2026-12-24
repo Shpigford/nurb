@@ -68,8 +68,9 @@ def _clipped(points, low, high):
     return [*out, now] if now else out
 
 
-def pdf(row, outer, inner, title, said, paper):
-    """The page or pages. `outer` and `inner` are the loops of the file, `said` the line under the name."""
+def pdf(row, outer, inner, title, said, paper, sunk=()):
+    """The page or pages. `outer` and `inner` are the loops of the file, `said` the line under the name, and
+    `sunk` each countersink as (u, v, how wide, its size in words)."""
     size = [max(p[axis] for p in outlines.corners(outer)) - min(p[axis] for p in outlines.corners(outer)) for axis in (0, 1)]
     sheet, columns, rows, room = pages(size, paper)
     if columns * rows > MOST:
@@ -98,6 +99,13 @@ def pdf(row, outer, inner, title, said, paper):
                 for a, b in (((u - arm, v), (u + arm, v)), ((u, v - arm), (u, v + arm))):
                     for part in _clipped([a, b], low, high):
                         ink.path([at(p) for p in part], line=MARK)
+            for u, v, wide, words in sunk:
+                ring = outlines.corners(outlines.ring([u, v, wide / 2]), 0.05)
+                for part in _clipped([*ring, ring[0]], low, high):
+                    ink.path([at(p) for p in part], line=MARK, dash=(3, 2))
+                x, y = at((u, v + wide / 2))
+                if low[0] < u < high[0] and low[1] < v < high[1]:
+                    ink.text(x, y - 3, f"Countersink {words}", 7.5, align="middle")
             if not one:
                 _joins(ink, at, corner, room, across, down, columns, rows)
             _foot(ink, row, title, said, n, columns, rows, across, down)
@@ -132,7 +140,7 @@ def _foot(ink, row, title, said, n, columns, rows, across, down):
     left, top = BOTTOM * POINT, high - (EDGE + FOOT) * POINT + 8
     name = cutlist.printable(row["name"], "Piece")
     many = columns * rows
-    words = "Print at 100%, also called actual size. Hold a ruler against these lines first." + ("" if many == 1 else " Lay each page over the next so the diamonds with the same letter meet.")
+    words = "Print at 100%, also called actual size. Hold a ruler against these lines first." + ("" if many == 1 else " Cut each page along its dashed lines and tape them edge to edge, so the diamonds with the same letter meet.")
     end = wide - BOTTOM * POINT
     ink.path([(left, top), (end, top)], line=0.4, ink=cutlist.RULE)
     ink.text(left, top + 15, name if title.casefold() == name.casefold() else f"{name} · {title}", 11, True)
