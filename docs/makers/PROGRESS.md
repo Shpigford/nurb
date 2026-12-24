@@ -341,7 +341,7 @@ Paper, the nurb product design file, page 89: "Phase 6 · Make, the CNC router".
 ---
 
 ### After the phases: Tools in the library
-**Status:** Built
+**Status:** In progress (#885). The engine side is done. The sidebar, the setup, the chat card and the Settings page are being designed again, so don't build on how they look now.
 
 - [x] One Tools section in the library's sidebar (`desktop/src/Tools.tsx`), where a 3D printer is a tool like the others: a row for each printer with what it is doing, then the other tools in one line. It says "Set up" until somebody saves tools, says they only have a printer, or closes the setup.
 - [x] The setup, "What do you make things with?": a 3D printer first, the common tools in two groups, a box for anything else, and "Which one?" for a printer, a laser, a Cricut or a CNC.
@@ -355,7 +355,10 @@ Paper, the nurb product design file, page 89: "Phase 6 · Make, the CNC router".
 - **Materials stay out of the setup.** They are in Settings, one click behind the row.
 - **The agent gets a known model's size too**, with where it comes from (`takes_from`), so it can design inside it.
 
-Paper, page 89: "Tools · Library, setting them up".
+#### Evidence
+- **The signed app**, from main with every phase in it, opened a library made by 1.43.1 with a connected printer (made-up address and code). An xTool P2 and a Shapeoko 4 XL were set up from the sidebar with no size typed.
+- **Real designs on that app's engine:** a slotted stool by GPT-6.3 Astra and a tea box with dividers by Claude Opus 5.6. Make used 32 × 16 in and 23-5/8 × 12 in and called neither a guess. The CNC file and both laser files were saved from the app and measure what Make says.
+- **Without a printer:** a coat rack came out as a pine board with bought hooks and nothing printed. "I'll print it at the library" got a print.
 
 ---
 
