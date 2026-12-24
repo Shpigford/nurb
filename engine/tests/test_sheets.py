@@ -632,6 +632,37 @@ def test_the_card_says_its_size_in_what_make_says_it_in(bench):
     assert units() == {"bookcase": None, "clip": None}
 
 
+def test_each_size_comes_with_the_unit_it_is_said_in(bench):
+    from nurb import mcp_server
+
+    client, part, conn = bench
+    project = conn.execute("SELECT project_id FROM parts WHERE id = ?", (part,)).fetchone()[0]
+    shelf = db.create_part(conn, project, "shelf", "from nurb import *\n\n@part\ndef shelf(width=762.0, ply=18.0, holes=2):\n    return made(Box(width, 200, ply), 'sheet', 'Shelf', material='3/4 in plywood')\n")
+    clip = db.create_part(conn, project, "clip", "from nurb import *\n\n@part\ndef clip(width=20.0, reach_in=2.0):\n    return Box(width, reach_in * IN, 5)\n")
+    for one in (part, shelf, clip):
+        engine_run.run_build(conn, one)
+
+    def sizes(name):
+        entry = next(p for p in client.get(f"/api/projects/{project}").json()["parts"] if p["name"] == name)
+        return {p["name"]: (p["default"], p.get("unit"), p.get("mm")) for p in entry["params"]}
+
+    assert sizes("bookcase")["width"] == (30.0, "in", 25.4) and sizes("bookcase")["shelves"] == (2, None, None)
+    assert sizes("shelf") == {"width": (762.0, "in", 1.0), "ply": (18.0, "in", 1.0), "holes": (2, None, None)}
+    # A print stays as it was, whatever its source is in.
+    assert sizes("clip") == {"width": (20.0, None, None), "reach_in": (2.0, None, None)}
+    row = next(p for p in db.parts_of(conn, project) if p["id"] == shelf)
+    run = engine_run._result_of(db.latest_run(conn, shelf))
+    assert mcp_server._controls(conn, project, row, run["params"], run["stats"])["person_sees"] == {"width": "30 in", "ply": "0.709 in"}
+    old = client.get(f"/api/parts/{shelf}/revisions/{row['current_revision_id']}").json()
+    # A revision that waits for its build, or doesn't parse, leaves the sizes on screen as they were said.
+    db.add_revision(conn, part, "def broken(")
+    assert sizes("bookcase")["width"] == (30.0, "in", 25.4)
+    assert {p["name"]: p.get("unit") for p in old["params"]} == {"width": "in", "ply": "in", "holes": None}
+    # For somebody who works in mm, the source's inches are said in mm and its mm as they are.
+    owned.set_units("mm")
+    assert sizes("bookcase")["width"] == (30.0, "mm", 25.4) and sizes("shelf")["width"] == (762.0, None, None)
+
+
 def test_a_first_build_that_fails_still_says_some_of_it_is_not_printed(bench):
     client, part, conn = bench
     project = conn.execute("SELECT project_id FROM parts WHERE id = ?", (part,)).fetchone()[0]

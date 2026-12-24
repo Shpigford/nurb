@@ -40,6 +40,8 @@ import {
   unitOf,
   TEXT_MAX,
   tidy,
+  saidIn,
+  sizeSaid,
   typedNumber,
   type Fold,
   type Numbered,
@@ -207,22 +209,26 @@ function useNumberField({ value, int, step, param, floor = -Infinity, onValue }:
   floor?: number
   onValue: (value: number) => void
 }) {
-  const [text, setText] = useState(() => formatValue(value, int, step))
+  const said = param ? saidIn(param) : null
+  const show = () => (said ? said.text(value) : formatValue(value, int, step))
+  const [text, setText] = useState(show)
   const editing = useRef(false)
   if (!editing.current) {
-    const shown = formatValue(value, int, step)
+    const shown = show()
     if (shown !== text) setText(shown)
   }
 
   const within = (n: number) => Math.min(param?.max ?? Infinity, Math.max(param?.min ?? -Infinity, n))
   const commitText = () => {
     editing.current = false
-    const parsed = typedNumber(text)
+    // The box can say less than the size holds, like 0.705 for 17.9 mm, so what it said is no change.
+    if (said?.same(text, value)) return setText(show())
+    const parsed = said ? said.read(text) : typedNumber(text)
     const next = within(int ? Math.round(parsed) : parsed)
     // Blur is a commit, so clicking in and out would rebuild the part, and slice it,
     // at the number it already had.
     if (!Number.isFinite(parsed) || next === value) {
-      setText(formatValue(value, int, step))
+      setText(show())
       return
     }
     onValue(next)
@@ -232,7 +238,7 @@ function useNumberField({ value, int, step, param, floor = -Infinity, onValue }:
   // crosses a decimal boundary would otherwise finish on a step ten times the one
   // it started with, and jump.
   const stepFrom = (from: number, steps: number, grid: number) => {
-    const next = within(Math.max(Math.min(floor, value), int ? Math.round(from + steps * grid) : tidy(from + steps * grid, grid)))
+    const next = within(Math.max(Math.min(floor, value), int ? Math.round(from + steps * grid) : said ? said.snap(from + steps * grid) : tidy(from + steps * grid, grid)))
     if (next !== value) onValue(next)
     return next
   }
@@ -257,7 +263,13 @@ function useNumberField({ value, int, step, param, floor = -Infinity, onValue }:
       event.currentTarget.setPointerCapture?.(event.pointerId)
     }
     const before = value
-    const next = stepFrom(held.from, Math.round(dx / SCRUB_PX), held.step)
+    const steps = Math.round(dx / SCRUB_PX)
+    // Back where it began is what it was, and not the sixteenth beside it.
+    if (said && steps === 0) {
+      if (before !== held.from) onValue(held.from)
+      return
+    }
+    const next = stepFrom(held.from, steps, held.step)
     if (next === before) return
     const now = Date.now()
     if (now - ticked.current >= TICK_MS) {
@@ -293,7 +305,7 @@ function useNumberField({ value, int, step, param, floor = -Infinity, onValue }:
         drag.current = null
         editing.current = false
         if (held?.scrubbing) onValue(held.from)
-        else setText(formatValue(value, int, step))
+        else setText(show())
       }
       // Up and down step the value. Left and right stay with the caret,
       // because this is still a field someone types into.
@@ -309,12 +321,12 @@ function WasButton({ param, onValue }: { param: Param; onValue: (value: number) 
   return (
     <button
       type="button"
-      title={`Back to ${param.default}`}
+      title={`Back to ${sizeSaid(param, param.default) ?? param.default}`}
       aria-label={`Reset ${param.name} to default`}
       onClick={() => onValue(param.default as number)}
       className="text-caption shrink-0 rounded-[2px] text-muted decoration-line underline-offset-2 hover:text-ink hover:underline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
     >
-      was {param.default}
+      was {saidIn(param)?.text(param.default as number) ?? param.default}
     </button>
   )
 }
@@ -354,7 +366,7 @@ interface SizeProps {
 function SizeBox({ id, param, value, dirty, unit = unitOf(param), invalid, holeCount, number, className, onValue }: SizeProps & { number?: string; className: string }) {
   const int = param.kind === "int"
   // A typed 9.25 keeps its own decimals when it is stepped.
-  const step = int ? 1 : Math.min(rangeFor(param, int).step, 10 ** -decimals(value))
+  const step = int ? 1 : saidIn(param)?.step ?? Math.min(rangeFor(param, int).step, 10 ** -decimals(value))
   const field = useNumberField({ value, int, step, param, floor: (param.default as number) > 0 ? 0 : undefined, onValue })
   const describe = holeCount ? `${id}-holes` : undefined
   return (
@@ -1174,7 +1186,7 @@ export default function ParamsPanel({
                       <dt className="text-caption min-w-0 flex-1 truncate text-muted">
                         {words(param.name)}
                       </dt>
-                      <dd className="mono-value text-muted">{String(values[param.name] ?? param.default)}</dd>
+                      <dd className="mono-value text-muted">{sizeSaid(param, values[param.name] ?? param.default) ?? String(values[param.name] ?? param.default)}</dd>
                     </div>
                   ))}
                 </dl>

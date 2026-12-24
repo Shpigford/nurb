@@ -1,14 +1,17 @@
-functions: made
-rules: how_made, panel_flat, panel_overlap, panels_meet, panel_loose, screw_hold, screw_through, screw_bite, screw_side, screw_split, screw_hidden, screw_size, screws_meet, hole_edge, tipping
-covers: pieces that are not printed: cut from plywood or another sheet, bought in a shop, or ordered from a cutting service
+functions: made, glued
+rules: how_made, panel_flat, panel_overlap, panels_meet, panel_loose, screw_hold, screw_through, screw_bite, screw_side, screw_split, screw_hidden, screw_size, screws_meet, hole_edge, tipping, glue
+covers: choosing and combining ways to make a thing: printed, cut from plywood or another sheet, bought in a shop, or ordered from a cutting service
 
-## Pieces that are not printed
+## Choosing how to make it
 
-A piece is printed unless `made()` says otherwise. When a print does the job, print it and leave this out. When the thing is too big, too heavily loaded or too plain a shape to be worth printing, or the person asked for wood or metal, use what they have:
+What the person says wins. "All wood", "no printed parts", "just print it", or a no to something you suggested holds for the whole project.
 
-1. Tools or materials they just named, or "I only have a printer", go in `save_tools`. Otherwise call `ask_tools`, which asks them once, ever.
-2. Pick the way for each piece from that list. Never assume a tool: a drill and a hand saw make straight cuts and round holes, so design for those. Lumber yards also cut sheet to size, which is a way to do it, not a tool they have.
-3. Say the way and the reason in one sentence, like "The sides are plywood on your table saw, because printing them would take twelve glued pieces."
+- **Tools on their list,** with or without a printer: that list is an invitation. Before you design, think it over once: would a second tool on it make this easier to build, stronger or nicer to use? For a cart, a stool, a planter or a box the answer is often yes: printed corners that hold the panels square, so every cut is straight, printed feet, handles or a drilling guide for plywood, a laser-cut front on a printed box. On a yes, design it that way. On a no, make it one way. No printer on the list means nothing is printed. Sheet and boards can be bought, so an empty materials list is no reason to print.
+- **"Use whatever I've got"** asks you to combine. A small printed tray is the wrong answer: design something worth their tools.
+- **One idea at the end.** When you used one way and a second tool on the list would really add something, end your last message with it: the tool, the piece, and what it does for them, like "Your printer could make feet that keep the plywood off a wet floor. Want them?" Never a general "I could also use your laser", and none for a small print like a hook. One idea per project, unless they take it up. On a yes, change the design.
+- **No list yet:** make what they asked for the ordinary way. A small thing is a print. A wooden thing is wood, with screws, hinges and casters from a shop and nothing printed. For wood, or anything else a printer can't do well, call `ask_tools` without `only_look` before you plan how to cut it. It asks once, ever.
+- Tools or materials they name, or "I only have a printer", go in `save_tools`. Never assume a tool: a drill and a hand saw make straight cuts and round holes, so design for those. Lumber yards also cut sheet to size, which is a way to do it, not a tool they have.
+- Your last message says in one plain sentence what each way does for this design, like "The printed corners hold the panels square, so you only make straight cuts."
 
 ```python
 @assembly
@@ -35,11 +38,11 @@ nurb reads each panel off its solid, lays them on the person's sheets and gives 
 
 - Every size that depends on the plywood comes from its one parameter: a shelf between two sides is `width - 2 * plywood`. Panels that join touch exactly.
 - A panel is a straight or round outline, round holes, flat-bottomed grooves and straight slanted edges. No free curves or bent pieces. Only draw a groove if they have a router or a table saw.
-- Write sizes the way they do. In inches, pick sizes on a sixteenth.
+- In the chat, sizes are in the person's own units, on a sixteenth for inches. In the code, every size is in mm, like `width=762.0` for 30 in, and Design shows it in inches.
 - The grain runs along a panel's longest side. Pass `grain="short"` when it should run the other way, and `grain="any"` for a piece nobody sees.
 - A screw into plywood's edge goes in the middle of it, 25 mm or more from the end, with 25 mm or more in the second piece. Screws from two sides of a corner need different heights, or they meet.
 - A drawer, or anything else that goes together by itself first, is an assembly of its own, placed with `use()`. Assemble then builds it before the rest.
-- Say in your last message which joints are glued. nurb only shows screws.
+- When a joint needs glue, call `glued(left, right, bottom)` last in the assembly, with the pieces exactly as you return them. Pieces that touch are glued to each other: Assemble says it in the step where they meet, and Make lists the glue. Name the glue only when the kind matters: `glue="waterproof wood glue"`. Glue and screws together are fine. Never say a glued joint is strong.
 - Different thicknesses are different materials, each with a parameter.
 - On wheels, or taller than it is deep: a wide base, or fixed to the wall.
 

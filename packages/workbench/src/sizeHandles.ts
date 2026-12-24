@@ -52,7 +52,7 @@ export function sizeHandles(
     const value = built[p.name] ?? p.default
     return p.kind === "float" && typeof value === "number" && value > 0 && !locked.has(p.name) && SIZE_NAME.test(name) && !DETAIL_NAME.test(name)
   })
-  const fits = (p: Param, axis: Axis) => Math.abs((built[p.name] ?? p.default) as number - box[AXES.indexOf(axis)]) <= SAME_MM
+  const fits = (p: Param, axis: Axis) => Math.abs((built[p.name] ?? p.default) as number * (p.mm ?? 1) - box[AXES.indexOf(axis)]) <= SAME_MM
   const named = (p: Param, axis: Axis) => PREFERS.some(([re, a]) => a === axis && re.test(p.name.toLowerCase()))
   const taken = new Set<string>()
   const out: SizeHandle[] = []

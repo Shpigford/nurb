@@ -227,7 +227,7 @@ class Shop:
     """One design's pieces, each with what the checks ask about it."""
 
     def __init__(self, shape, found):
-        every = survey(found)
+        every, whole = survey(found), found
         # Vinyl on a panel, or card in a box, is not wood that has to meet, hold a screw or stand.
         rows, found = making.told(found, every), [one for one in found if one["made"] is None or one["made"].how != "cutter"]
         self.found = found
@@ -246,6 +246,9 @@ class Shop:
         self.held = held
         # Nuts and washers are around a bolt on purpose.
         self.loose_metal = {p for p, m in self.made.items() if m and m.how == "bought" and p not in held and re.search(r"\b(nut|washer)s?\b", m.name, re.I)}
+        # What glue holds, where it really touches. Vinyl and felt feet hold nothing.
+        holds = {one["piece"] for one in found if one["made"] is None or one["made"].how != "bought" or FASTENS.search(one["made"].name)}
+        self.glued = {place for group in making.glue(shape, whole) for place, others in group["joints"].items() if holds & set(others)}
         self.names = {piece: rows[piece]["called"] if piece in rows else _name(one) for one in found for piece in [one["piece"]]}
         self.letters = {piece: rows[piece].get("letter") for piece in self.cut}
 
@@ -640,8 +643,8 @@ def _meeting(here):
 
 
 def _loose(here, touching):
-    """Panels that only stand against others, with no screw, no groove and nothing bought to hold them."""
-    held = {piece for s in here.screws for piece in s.get("through", ())}
+    """Panels that only stand against others, with no screw, no groove, no glue and nothing bought to hold them."""
+    held = {piece for s in here.screws for piece in s.get("through", ())} | here.glued
     sides = {}
     for row in here.meets:
         if row["gap"] <= MEET:
@@ -662,7 +665,7 @@ def _loose(here, touching):
         return []
     names = list(dict.fromkeys(names))
     said = ", ".join(names[:4]) + (f" and {len(names) - 4} more" if len(names) > 4 else "")
-    return [_say("panel_loose", _warn(), f"nothing holds {said}: no screw, no groove. Add screws, or a groove if they have the tool for it. If it is only glued or stays loose, tell the person", f"No screw or groove holds {said}")]
+    return [_say("panel_loose", _warn(), f"nothing holds {said}: no screw, no groove. Add screws, or a groove if they have the tool for it. If it is glued, say so with glued(). If it stays loose, tell the person", f"No screw or groove holds {said}")]
 
 
 def _tipping(here):

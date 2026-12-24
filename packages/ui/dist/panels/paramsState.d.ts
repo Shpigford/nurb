@@ -11,6 +11,21 @@ export declare function rangeFor(param: Param, int: boolean): {
 };
 /** A typed size: "2.5", "2,5" or "2.5 mm". NaN for anything else. */
 export declare function typedNumber(text: string): number;
+/** A size whose number isn't in the unit its design is said in: how to say it, and how to take what is typed. */
+export interface Said {
+    unit: "in" | "mm";
+    text: (value: number) => string;
+    read: (text: string) => number;
+    /** Is this what the size already reads, with its unit or without? A box can say less than it holds. */
+    same: (text: string, value: number) => boolean;
+    /** A sixteenth, or a sixty-fourth of something under an inch, in the size's own numbers. */
+    step: number;
+    snap: (value: number) => number;
+}
+/** Null for a size that is said as it is written, which is every size of a printed design. */
+export declare function saidIn(param: Pick<Param, "kind" | "default" | "unit" | "mm">): Said | null;
+/** "28-9/16 in", or null for a size that is said as it is written. */
+export declare function sizeSaid(param: Pick<Param, "kind" | "default" | "unit" | "mm"> | undefined, value: unknown): string | null;
 export declare function decimals(value: number): number;
 export declare function tidy(value: number, step: number): number;
 export declare function adjustable(param: Param): boolean;

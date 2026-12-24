@@ -39,7 +39,7 @@ from .snaps import snap_arm, snap_ring  # noqa: E402
 from .springs import centering_spring, leaf_spring, serpentine_spring, spiral_spring  # noqa: E402
 from .inplace import print_in_place  # noqa: E402
 from .joints import dovetail, puzzle, sliding_lid  # noqa: E402
-from .making import made  # noqa: E402
+from .making import glued, made  # noqa: E402
 from .cutter_read import score  # noqa: E402
 from .fingers import interlock  # noqa: E402
 from .lamps import lamp_bulb, lamp_puck, lamp_shade, lamp_socket  # noqa: E402
@@ -288,6 +288,7 @@ __all__ = [
     "sliding_lid",
     "obstacle",
     "made",
+    "glued",
     "interlock",
     "score",
     "letters",

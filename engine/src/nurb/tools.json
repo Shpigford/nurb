@@ -1851,7 +1851,7 @@
  {
   "name": "ask_tools",
   "title": "Ask what the person can use",
-  "description": "Read the tools and sheet materials the person has besides a printer, such as a saw, a drill or plywood. Call it only when a job is better with more than a printer, before you plan. The first time, it puts a card on their screen instead.",
+  "description": "Read what the person can make things with: printers, tools such as a saw or a drill, and sheet materials. Call it with only_look before you plan anything new. Without only_look, the first time puts a card on their screen instead: only when their answer changes the design.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -1870,7 +1870,7 @@
     },
     "only_look": {
      "type": "boolean",
-     "description": "True to read the list without ever asking them, for a job a printer can do too."
+     "description": "True to read the list without ever asking them."
     }
    }
   },

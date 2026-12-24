@@ -44,6 +44,7 @@ describe("progress", () => {
     const named = (n: string) => `The ${n}`
     expect(progressWords(at() as never, named)).toBe("Building The lid")
     expect(progressLine(at() as never, named)).toBe("Building The lid, 1 of 3")
+    expect(progressLine(at({ doing: "checking wood", name: null, done: 2, total: 5 }) as never, named)).toBe("Checking how the pieces fit together, 2 of 5")
     expect(progressLine(at({ doing: "waiting", done: null, total: null }) as never, named)).toBe("Waiting for The lid to finish")
   })
 })
