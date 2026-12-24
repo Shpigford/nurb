@@ -2406,8 +2406,8 @@ export default function PartView({
                   {history.restoring ? "Restoring…" : `Restore ${rev(viewing.revision).toLowerCase()}`}
                 </Button>
               ) : (
-                <Button variant="accent" size="md" className="flex-1" disabled={!canPrint} title={making ? partUnprinted ? "See what to cut, order and buy" : "See what to cut, print and buy" : "Lay it on your printer’s bed and get the file"} onClick={() => openPrint()}>
-                  {making ? "Make this" : "Print this part"}
+                <Button variant="accent" size="md" className="flex-1" disabled={!canPrint} title={making || part.makes ? partUnprinted ? "See what to cut, order and buy" : "See what to cut, print and buy" : "Lay it on your printer’s bed and get the file"} onClick={() => openPrint()}>
+                  {making || part.makes ? "Make this" : "Print this part"}
                 </Button>
               )}
             </div>

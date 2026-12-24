@@ -599,6 +599,27 @@ def test_the_card_says_its_size_in_what_make_says_it_in(bench):
     assert units() == {"bookcase": None, "clip": None}
 
 
+def test_a_first_build_that_fails_still_says_some_of_it_is_not_printed(bench):
+    client, part, conn = bench
+    project = conn.execute("SELECT project_id FROM parts WHERE id = ?", (part,)).fetchone()[0]
+    wood = 'from nurb import *\n{}\n@part\ndef {}():\n    raise ValueError("no")\n'
+    db.create_part(conn, project, "helper", "from nurb import made\n\ndef board(solid):\n    return made(solid, 'sheet', 'Board', material='plywood')\n", kind="module")
+    for name, source in {
+        "clip": wood.format("", "clip"),
+        "seat": wood.format("", "seat").replace("raise", "made(Box(9, 9, 9), 'sheet', 'Seat', material='plywood'); raise"),
+        "bench": wood.format("from helper import board", "bench"),
+        "typo": "from nurb import *\n\n@part\ndef typo(:\n    return made(Box(9, 9, 9), 'sheet', 'Seat', material='plywood')\n",
+    }.items():
+        engine_run.run_build(conn, db.create_part(conn, project, name, source))
+    makes = lambda: {p["name"]: p.get("makes") for p in client.get(f"/api/projects/{project}").json()["parts"]}  # noqa: E731
+    assert makes() == {"bookcase": None, "clip": None, "seat": True, "bench": True, "typo": True}
+    # Once it has built, the build says it.
+    seat = next(p for p in db.parts_of(conn, project) if p["name"] == "seat")
+    db.add_revision(conn, seat["id"], "from nurb import *\n\n@part\ndef seat():\n    return made(Box(90, 90, 9), 'sheet', 'Seat', material='plywood')\n")
+    engine_run.run_build(conn, seat["id"])
+    assert makes()["seat"] is None
+
+
 def test_a_thickness_the_design_can_not_take_leaves_it_as_it_was(bench):
     client, part, conn = bench
     stiff = plywood.BOOKCASE.replace('    job = Job("3/4 in plywood")', '    if ply > 0.73:\n        raise ValueError("too thick")\n    job = Job("3/4 in plywood")')

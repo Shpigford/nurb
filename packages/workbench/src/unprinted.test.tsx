@@ -96,6 +96,16 @@ it("goes by the open part in a project that also has prints", () => {
   expect(screen.getByText("Compare a print")).toBeVisible()
 })
 
+it("doesn't offer to print a wooden part that has not built yet", () => {
+  const failed = (makes?: boolean): Part => ({ ...clip, makes, build: { ...clip.build!, status: "error", error: "A side is too short.", glb_url: null, shown_revision: null, findings: [], stats: {} } })
+  show([failed(true)], "clip")
+  expect(screen.getByRole("button", { name: "Make this" })).toBeDisabled()
+  expect(screen.queryByText("Print this part")).toBeNull()
+  cleanup()
+  show([failed()], "clip")
+  expect(screen.getByRole("button", { name: "Print this part" })).toBeDisabled()
+})
+
 it("carries inches to a card only when the engine says so", () => {
   expect(partCard(shelf).unit).toBe("in")
   expect(partCard(clip).unit).toBeUndefined()
