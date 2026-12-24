@@ -13,17 +13,21 @@
   {"name": "Cricut Maker", "words": "\\bmaker\\b", "mat": [12, 12], "thick": 2.4, "knife": true},
   {"name": "Cricut Explore", "words": "explore", "mat": [12, 12], "thick": 2.0}
  ],
- "cant": [
-  {"name": "acrylic or metal sheet", "words": "acrylic sheet|plexi|perspex|\\bacrylic\\b(?! (felt|paint))|alumin|steel|brass|copper sheet|sheet metal|\\bmetal\\b(?!lic)", "why": "Some can engrave those, not cut them. Use another material, or make it another way."},
-  {"name": "boards", "words": "\\bmdf\\b|\\bosb\\b|\\bpine\\b|\\boak\\b|melamine|\\b(1/4|3/8|1/2|5/8|3/4)[ -]*(in|inch|\")?[ -]*(ply|birch|board)", "why": "Use a saw or a laser, or make it another way."},
-  {"name": "flooring, siding or pipe", "words": "floor|siding|fenc|pipe|glass sheet|ceramic|\\btile\\b", "why": "Use another material, or make it another way."},
-  {"name": "food", "words": "fondant|icing|frosting|chocolate|gum ?paste", "why": "Cricut says its machines aren’t food safe."},
+ "never": [
+  {"name": "flooring or siding", "words": "(plank|floor(ing)?|siding|fence)( tiles?)?$|vinyl (plank|flooring|siding|fence)", "why": "Use another material, or make it another way."},
+  {"name": "food", "words": "fondant|gum ?paste|edible|wafer paper|(icing|frosting|chocolate) (sheet|paper|transfer)", "why": "Cricut says its machines aren’t food safe."},
   {"name": "printed designs from nurb", "words": "printable|print then cut|sublimation", "why": "nurb’s files only cut, and a printed picture has to be lined up with its print in the machine’s own program."}
+ ],
+ "cant": [
+  {"name": "pipe, glass or tile", "words": "\\bpipes?\\b|\\bglass\\b|ceramic|\\btiles?\\b", "why": "Use another material, or make it another way."},
+  {"name": "acrylic or metal sheet", "words": "acrylic sheet|plexi|perspex|\\bacrylic\\b(?! (felt|paint))|alumin|steel|brass|copper sheet|sheet metal|\\bmetal\\b(?!lic)", "why": "Some can engrave those, not cut them. Use another material, or make it another way."},
+  {"name": "boards", "words": "\\bmdf\\b|\\bosb\\b|\\bpine\\b|\\boak\\b|melamine|\\b(1/4|3/8|1/2|5/8|3/4)[ -]*(in|inch|\")?[ -]*(ply|birch|board)", "why": "Use a saw or a laser, or make it another way."}
  ],
  "kinds": [
   {"name": "infusible ink", "words": "infusible", "mirror": true, "film": true, "thin": [0.4, 1.0], "color": "#B34B7D"},
   {"name": "iron-on for the top", "words": "(glitter|foil|holo|glow|reflect|sportflex|sport flex).*(iron.?on|\\bhtv\\b|heat.?transfer|heat.?press)|(iron.?on|\\bhtv\\b|heat.?transfer).*(glitter|foil|holo|glow|reflect|sportflex)", "mirror": true, "film": true, "thin": [0.5, 1.2], "color": "#C9A227", "top": true},
-  {"name": "iron-on", "words": "iron.?on|\\bhtv\\b|heat.?transfer|heat.?press|easyweed|easy weed|everyday iron", "mirror": true, "film": true, "thin": [0.4, 1.0], "color": "#B3452F"},
+  {"name": "iron-on", "words": "iron.?on|\\bhtv\\b|heat.?transfer|heat.?press|heat vinyl|easy.?weed|strip.?flock|(shirt|\\btees?\\b|\\btote|apparel|garment|hoodie|onesie|jersey).*vinyl|vinyl.*(shirt|\\btees?\\b|\\btote|apparel|garment|hoodie|onesie|jersey|fabric)", "mirror": true, "film": true, "thin": [0.4, 1.0], "color": "#B3452F"},
+  {"name": "magnet sheet", "words": "magnet", "mirror": false, "film": false, "thin": [1.0, 2.5], "color": "#4B5563"},
   {"name": "window cling", "words": "cling", "mirror": false, "film": true, "thin": [0.5, 1.2], "color": "#8FB8CC", "note": "To read it from outside a window it’s stuck inside of, turn Mirror on."},
   {"name": "sticky vinyl", "words": "vinyl|sticker|decal|oracal|\\b(651|631)\\b", "mirror": false, "film": true, "thin": [0.4, 1.0], "color": "#3E5C8A"},
   {"name": "sticky stencil", "words": "adhesive.*stencil|stencil.*adhesive", "mirror": false, "film": true, "thin": [0.4, 1.0], "color": "#7FA7C9"},
@@ -34,8 +38,7 @@
   {"name": "felt", "words": "\\bfelt\\b", "mirror": false, "film": false, "thin": [2.0, 4.0], "color": "#8C6BAE", "no_joy": true},
   {"name": "fabric", "words": "fabric|cotton|canvas|denim|linen|burlap|fleece", "mirror": false, "film": false, "thin": [2.0, 4.0], "color": "#7C8FB5", "no_joy": true, "note": "Fabric needs its backing or a Rotary Blade, and shapes at least 3/4 in across."},
   {"name": "leather", "words": "leather|suede", "mirror": false, "film": false, "thin": [1.0, 2.5], "color": "#8A5A3B"},
-  {"name": "magnet sheet", "words": "magnet", "mirror": false, "film": false, "thin": [1.0, 2.5], "color": "#4B5563"},
-  {"name": "card or paper", "words": "card|paper|kraft|vellum|poster.?board|bristol|corrugated|\\b\\d+ ?(lb|gsm)\\b", "mirror": false, "film": false, "thin": [0.8, 1.5], "color": "#C8A878"},
+  {"name": "card or paper", "words": "card|paper|kraft|vellum|poster.?board|bristol|corrugated(?! (metal|steel|plastic))|\\b\\d+ ?(lb|gsm)\\b", "mirror": false, "film": false, "thin": [0.8, 1.5], "color": "#C8A878"},
   {"name": "cork", "words": "\\bcork\\b", "mirror": false, "film": false, "thin": [2.0, 4.0], "color": "#C19A6B", "no_joy": true}
  ],
  "colors": {

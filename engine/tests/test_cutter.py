@@ -188,6 +188,75 @@ def test_a_label_reads_right_on_the_side_it_is_on(build):
         assert np.array(row["at"][0])[:3, 1] == pytest.approx([0, 0, 1], abs=1e-6)
 
 
+BUBBLE = "Polyline((0, 10), (0, 40), (90, 40), (90, 10), (25, 10), (8, 0), (12, 10), (0, 10))"
+
+
+@pytest.mark.parametrize("stand", ["Plane.XY", "Plane.XZ", "Plane((0, 0, 0), x_dir=(-1, 0, 0), z_dir=(0, 1, 0))", "Plane((0, 0, 0), x_dir=(0, 1, 0), z_dir=(1, 0, 0))", "Plane((3, 4, 5), x_dir=(1, 0, 0), z_dir=(0, -1, 2))"])
+def test_every_layer_of_a_stack_reads_the_same_way(stand, build):
+    """With nothing drawn under them, the side they are seen from is the one that shows them all."""
+    found = build("bubble", f"""
+@assembly
+def bubble():
+    p = {stand}
+    under = extrude(p * make_face({BUBBLE}), 0.2)
+    middle = extrude(p.offset(0.2) * Pos(45, 25) * Rectangle(70, 20), 0.2)
+    top = extrude(p.offset(0.4) * Pos(30, 25) * Rectangle(20, 8), 0.2)
+    return [made(under, "cutter", "Bubble", material="white vinyl"), made(middle, "cutter", "Bar", material="black vinyl"), made(top, "cutter", "Dash", material="red vinyl")]
+""")
+    want = eval(stand, vars(__import__("nurb"))).z_dir
+    rows = {r["name"]: r for r in found["stats"]["_cutter"]}
+    for row in rows.values():
+        assert np.array(row["at"][0])[:3, 2] == pytest.approx(tuple(want), abs=1e-6), row["name"]
+    # The tail of the bubble is on its left.
+    points = [p for p in rows["Bubble"]["bodies"][0]["outline"]]
+    low = min(points, key=lambda p: p[1]) if abs(want.Z) > 0.5 or rows["Bubble"]["size"][0] > 60 else min(points, key=lambda p: p[1])
+    assert low[0] < 0.3 * rows["Bubble"]["size"][0]
+
+
+@pytest.mark.parametrize("side", [(0, -1, 0), (0, 1, 0), (1, 0, 0), (-1, 0, 0)])
+@pytest.mark.parametrize("words, size", [("SUGAR", 16), ("FLOUR", 20), ("TEA", 12), ("OIL", 30)])
+def test_a_flat_label_on_a_jar_reads_right_all_round(side, words, size, build):
+    x = (-side[1], side[0], 0)
+    found = build("jar", f"""
+@assembly
+def jar():
+    p = Plane(({side[0] * 40}, {side[1] * 40}, 50), x_dir={x}, z_dir={side})
+    return [Cylinder(40, 100, align=(Align.CENTER, Align.CENTER, Align.MIN)), made(extrude(p * letters("{words}", {size}), 0.2), "cutter", "Label", material="permanent vinyl")]
+""")
+    assert np.array(found["stats"]["_cutter"][0]["at"][0])[:3, 2] == pytest.approx(side, abs=1e-6)
+
+
+def test_the_middle_layer_on_the_back_of_a_shirt(build):
+    found = build("back", """
+@assembly
+def back():
+    cloth = obstacle(Pos(0, -1, 0) * Box(300, 2, 300), "Shirt")
+    p = Plane((0, 0, 0), x_dir=(-1, 0, 0), z_dir=(0, 1, 0))
+    return [cloth, *(made(extrude(p.offset(0.2 * n) * Rectangle(100 - 20 * n, 50 - 10 * n), 0.2), "cutter", f"Layer {n}", material=f"{c} HTV") for n, c in enumerate(("red", "white", "blue")))]
+""")
+    for row in found["stats"]["_cutter"]:
+        assert np.array(row["at"][0])[:3, 2] == pytest.approx([0, 1, 0], abs=1e-6)
+
+
+@pytest.mark.parametrize("name, kind", [
+    ("black T-shirt vinyl", "iron-on"), ("vinyl for shirts", "iron-on"), ("white vinyl for a tote bag", "iron-on"), ("StripFlock vinyl", "iron-on"), ("heat vinyl", "iron-on"),
+    ("Siser EasyWeed", "iron-on"), ("Cricut Everyday Iron-On", "iron-on"), ("steel gray HTV", "iron-on"), ("glitter HTV", "iron-on for the top"), ("Oracal 651", "sticky vinyl"),
+    ("steel blue vinyl", "sticky vinyl"), ("brushed metal vinyl", "sticky vinyl"), ("chocolate brown vinyl", "sticky vinyl"), ("tile decal vinyl", "sticky vinyl"), ("floor decal vinyl", "sticky vinyl"),
+    ("ceramic mug vinyl", "sticky vinyl"), ("wood grain vinyl", "sticky vinyl"), ("glitter vinyl", "sticky vinyl"), ("pine green felt", "felt"), ("acrylic felt", "felt"), ("oak leaf green paper", "card or paper"),
+    ("oak veneer", "thin wood"), ("magnetic vinyl", "magnet sheet"), ("110 lb index card", "card or paper"), ("faux leather", "leather"), ("metallic cardstock", "card or paper"),
+    ("vinyl plank", None), ("vinyl flooring", None), ("sheet steel", None), ("3/4 in plywood", None), ("printable vinyl", None), ("wafer paper", None), ("ceramic tile", None), ("cast acrylic sheet", None),
+])
+def test_materials_by_the_names_people_write(name, kind):
+    said = cutter.judge(name)
+    assert (said["kind"]["name"] if said["verdict"] == "ok" else None) == kind, said
+
+
+def test_only_a_cutting_machine_is_one():
+    of = lambda *names: cutter.machine_of({"tools": [{"name": n, **({"takes": "24 in"} if "Tile" in n else {})} for n in names]})  # noqa: E731
+    assert of("Tile cutter") is None and of("Pipe cutter", "Cookie cutter", "Laser cutter") is None
+    assert of("Cricut Joy", "Tile cutter")["model"]["joy"] and of("Vinyl cutter") and of("Silhouette Cameo 5")
+
+
 def test_layers_of_two_colors_line_up(build):
     """Both files put back where their pieces are drawn: the words are in the middle of the sun, to a hundredth."""
     rows = {row["name"]: row for row in build("shirt")["stats"]["_cutter"]}
@@ -250,6 +319,31 @@ def test_score_and_back(lines, count, build):
     found = build("net", one("net", "cardstock", f"net = score(extrude(Rectangle(80, 60), 0.3), {lines})"))
     assert len(found["stats"]["_cutter"][0]["scores"]) == count
     assert plan(found)["sheets"]
+
+
+@pytest.mark.parametrize("cut, count", [
+    ("score(card, *(((-75 + 7 * n, -50), (-75 + 7 * n, 50)) for n in range(1, 21)))", 20),
+    ("score(card, *(((-75 + 7 * n, -50), (-75 + 7 * n, 50)) for n in range(1, 21))) - Pos(74.5, 40, 0.6) * Box(2.4, 2.4, 0.48)", None),
+    ("score(card, *(((-75 + 7 * n, -50), (-75 + 7 * n, 50)) for n in range(1, 21))) - Pos(73, 40, 0.36) * extrude(letters('hi', 5), 1)", None),
+    ("score(card, ((-10, -50), (-10, 50)), ((-9, -50), (-9, 50)))", 2),  # a spine
+    ("score(card, *(((x, 0), (x + 3, 0)) for x in range(-40, 40, 4)))", 20),  # dashes stay dashes
+    ("score(card, *(((x, 0), (x + 3, 0)) for x in range(-8, 8, 4)))", 4),
+    ("score(card, ((-75, 0), (75, 0)), ((-60, -50), (60, 50)))", 2),
+], ids=range(7))
+def test_only_folds_are_folds_however_many(cut, count, build):
+    found = build("card", one("card", "110 lb cardstock", f"card = extrude(Rectangle(150, 100), 0.6); card = {cut}"))
+    if count is None:
+        with pytest.raises(sheets.Refused, match="isn't a fold"):
+            plan(found)
+        return
+    assert len(found["stats"]["_cutter"][0]["scores"]) == count and plan(found)["sheets"]
+
+
+def test_shapes_that_all_but_touch(build):
+    for gap in (0.0, 0.0007):
+        found = build("one", one(f"extrude(Rectangle(20, 20), 0.2) + Pos({20 + gap}, {20 + gap}) * extrude(Rectangle(20, 20), 0.2)"))
+        with pytest.raises(sheets.Refused, match="all but touch"):
+            plan(found)
 
 
 @pytest.mark.parametrize("body, lead, why", [
@@ -444,7 +538,7 @@ def test_script_letters_are_joined(build):
         __import__("nurb").letters(" ", 10)
 
 
-@pytest.mark.parametrize("said, unit", [("a box 4 x 3 in", "in"), ('6" wide', "in"), ("90 mm wide", "mm"), ("make it blue", "mm"), ("put it in 3 boxes", "mm")])
+@pytest.mark.parametrize("said, unit", [("a box 4 x 3 in", "in"), ('6" wide', "in"), ("90 mm wide", "mm"), ("make it blue", "mm"), ("put it in 3 boxes", "mm"), ("make 2 in white and 5 in black", "mm"), ("about 8 in wide", "in"), ("4 x 3 x 3 in, please", "in")])
 def test_sizes_come_in_the_units_they_write(said, unit):
     assert sheets.unit_of(cutter.writing(NOTHING, [said])) == unit
     assert sheets.unit_of(cutter.writing({**NOTHING, "units": "mm"}, [said])) == "mm"
