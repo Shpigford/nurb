@@ -1379,7 +1379,10 @@ def _move_in(root, room, fonts):
     given = [root, room, f"{room}.trials", f"{room}.settings"]
     work = pathlib.Path(f"{room}.work")
     built_parts.folder = work / ".built"
+    # The judgements are shared so the picker reads one per font; the faces drawn with are
+    # kept in this worker's own folder, so no other project can plant one for it to draw from.
     installed_fonts.folder = pathlib.Path(fonts)
+    installed_fonts.private = work / ".fonts"
     # Copies of nurb's settings, which the serve writes: see `_settings_for`.
     os.environ["XDG_CONFIG_HOME"] = f"{room}.settings"
     # The library itself is out of reach, so nothing here may take it for its home.

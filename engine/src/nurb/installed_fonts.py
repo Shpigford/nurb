@@ -97,15 +97,26 @@ def installed():
     return {family: best[family][1] for family in sorted(best, key=str.casefold)}
 
 
-# Where the build worker keeps them, which it is told. Every project's worker shares it.
+# Where the judgements live, which the worker is told. Every project's worker shares them,
+# so the picker reads one note per font however many projects have drawn with it.
 folder = None
+
+# The worker's own copy of the faces it draws with, set per project. A copied face is only
+# ever read back here, so one project cannot leave a face behind for another to draw with.
+private = None
 
 
 def cache_dir(root=None):
-    """Where the copied faces and their judgements live. The serve finds it under `root`'s scratch."""
+    """Where the judgements live, and the shared cache a face falls back to off a worker. The
+    serve finds it under `root`'s scratch."""
     if root is not None:
         return pathlib.Path(root) / "scratch" / ".fonts"
     return folder or pathlib.Path(tempfile.gettempdir()) / "nurb-fonts"
+
+
+def _faces_dir():
+    """Where a copied face is written and read, kept to the worker that drew it."""
+    return private if private is not None else cache_dir()
 
 
 def _key(name, font):
@@ -114,12 +125,13 @@ def _key(name, font):
     return hashlib.sha1(said.encode()).hexdigest()[:16]
 
 
-def prepared(name, root=None):
-    """The chosen face of an installed family as a file of its own, made once."""
+def prepared(name):
+    """The chosen face of an installed family as a file of its own, made once. Kept to this
+    worker (see `private`), so a face left in the shared cache is never drawn from."""
     from fontTools.ttLib import TTCollection, TTFont
 
     font = installed()[name]
-    folder = cache_dir(root)
+    folder = _faces_dir()
     target = folder / f"{_key(name, font)}.ttf"
     if target.exists():
         return target
@@ -140,17 +152,29 @@ def prepared(name, root=None):
 
 
 def judged(name):
-    """{"stroke": narrowest stroke per em} for a font that draws, {"error": why} for one that does not."""
+    """{"stroke": narrowest stroke per em} for a font that draws, {"error": why} for one that
+    does not. The note is kept in the shared cache, so the picker reads it once judged."""
+    font = installed()[name]
+    note = cache_dir() / f"{_key(name, font)}.json"
+    # Another project's worker can write the shared cache, so a link is not followed and a
+    # note that is not a plain judgement is ignored and made again.
+    if note.is_file() and not note.is_symlink():
+        try:
+            read = json.loads(note.read_text())
+        except (OSError, ValueError):
+            read = None
+        if isinstance(read, dict) and ("stroke" in read or "error" in read):
+            return read
     path = prepared(name)
-    note = path.with_suffix(".json")
-    if note.exists():
-        return json.loads(note.read_text())
     try:
         said = {"stroke": round(narrowest(path), 3)}
         _draws(name, path)
-    except Exception as exc:
+    except Exception:
         said = {"error": UNPRINTABLE}
-    note.write_text(json.dumps(said))
+    note.parent.mkdir(parents=True, exist_ok=True)
+    partial = note.with_suffix(f".json.{os.getpid()}")
+    partial.write_text(json.dumps(said))
+    partial.replace(note)
     return said
 
 

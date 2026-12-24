@@ -252,6 +252,9 @@ def test_plate_layout_and_failed_project_write_preserve_support_instructions(mon
         raise slicing.Unavailable("slicer failed")
 
     monkeypatch.setattr(slicing, "kit", lambda *a: (("machine", "process", "filament", "exe"), None))
+    # The serve resolves the printer's profile before handing the kit to the worker.
+    monkeypatch.setattr(slicing, "front_band", lambda machine: 0.0)
+    monkeypatch.setattr(slicing, "_flatten", lambda path, *a, **k: {})
     monkeypatch.setattr(slicing, "write_project", refuse)
     finish, _ = engine_run._print_finish(tmp_path, [placed], machine, None)
     data, note = engine_run._with_settings(b"bare", "cap.3mf", finish, 1)
@@ -318,6 +321,8 @@ def test_slicer_arrangement_cannot_silently_drop_pauses(tmp_path, monkeypatch):
     )
     monkeypatch.setattr(slicing, "kit", lambda *a: (("machine", "process", "filament", "exe"), None))
     monkeypatch.setattr(slicing, "front_band", lambda machine: 0.0)
+    # The serve resolves the printer's profile before handing the kit to the worker.
+    monkeypatch.setattr(slicing, "_flatten", lambda path, *a, **k: {})
     result = engine_run._plate_in_process(tmp_path, [("ring", 2)], fmt="3mf", plate="all")
     assert result["finish"]["pauses"] == [7.45]
 
@@ -328,7 +333,6 @@ def test_slicer_arrangement_cannot_silently_drop_pauses(tmp_path, monkeypatch):
         return subprocess.CompletedProcess(args, 0)
 
     monkeypatch.setattr(slicing, "_preset_args", lambda *args, **kwargs: [])
-    monkeypatch.setattr(slicing, "_flatten", lambda path: {})
     monkeypatch.setattr(subprocess, "run", arrange)
     target = tmp_path / "ring.3mf"
     plates = 1

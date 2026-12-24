@@ -59,6 +59,22 @@ def test_a_collection_draws_the_face_it_was_chosen_for(fonts_here):
     assert copy["name"].getBestFamilyName() == "Liberation Sans"
 
 
+def test_a_copied_face_is_kept_to_its_own_worker(fonts_here, tmp_path, monkeypatch):
+    """A project draws with a face written and read in its own folder, so a file left under
+    the same name in the shared cache is never the one drawn from."""
+    (fonts_here / "Liberation.ttf").write_bytes(font_file("Standard").read_bytes())
+    mine = tmp_path / "mine"
+    monkeypatch.setattr(installed_fonts, "private", mine)
+    made = installed_fonts.prepared("Liberation Sans")
+    assert made.parent == mine
+    shared = installed_fonts.cache_dir()
+    shared.mkdir(parents=True, exist_ok=True)
+    (shared / made.name).write_bytes(b"not a font")
+    again = installed_fonts.prepared("Liberation Sans")
+    assert again == made
+    assert TTFont(str(again))["name"].getBestFamilyName() == "Liberation Sans"
+
+
 def test_an_installed_font_draws_and_is_judged_like_a_shipped_one(fonts_here):
     (fonts_here / "Liberation.ttf").write_bytes(font_file("Standard").read_bytes())
     plain = add_text(Box(93, 34, 2), "PLA Silk", font="Standard")
