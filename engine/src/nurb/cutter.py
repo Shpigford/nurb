@@ -29,6 +29,7 @@ GAP = 3.0
 EDGE = 3.0
 # The file and the design may differ by this.
 AGREE = 0.02
+HAIR = 0.01
 SCORE = "#0000FF"
 CUTTER = re.compile(r"cricut|silhouette|cameo|portrait [234]|scan ?n ?cut|cutting machine|vinyl cutter|craft cutter|\bdie[- ]?cutter|siser (juliet|romeo)|\bcutter\b", re.I)
 
@@ -139,7 +140,7 @@ def drawn(row, mirrored):
 
 def _around(bodies):
     """The line round a whole piece: its own outline, or what a rubber band would do round several shapes."""
-    points = [p for b in bodies for p in outlines.corners(b["outline"])]
+    points = [p for b in bodies for p in outlines.corners(b["outline"], HAIR)]
     if len(bodies) == 1:
         return points
     import numpy as np
@@ -155,7 +156,8 @@ def _laid(stock):
 
     rows = stock["rows"]
     around = [_around(drawn(row, stock["kind"]["mirror"])[0]) for row in rows]
-    counts, size = [len(row["pieces"]) for row in rows], stock["room"]
+    # The corners of a round piece lie a hair inside it.
+    counts, size = [len(row["pieces"]) for row in rows], [v - 2 * HAIR for v in stock["room"]]
     key = hashlib.sha256(json.dumps([around, counts, size, GAP]).encode()).hexdigest()
     with _lock:
         found = _kept.get(key)
@@ -168,7 +170,7 @@ def _laid(stock):
             found = _kept.setdefault(key, found)
             for old in list(_kept)[:-40]:
                 del _kept[old]
-    return [[(rows[k], d, x, y) for k, d, x, y in mat] for mat in found]
+    return [[(rows[k], d, x + HAIR, y + HAIR) for k, d, x, y in mat] for mat in found]
 
 
 def plan(rows, have):

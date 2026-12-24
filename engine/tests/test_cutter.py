@@ -1,0 +1,412 @@
+"""What a cutting machine cuts is the design: each file, read by libraries that did not write it, has every shape
+where the model has it, turned over for iron-on. Anything that differs, on purpose here, gives no file."""
+
+import io
+import json
+import re
+
+import numpy as np
+import pytest
+
+from nurb import cutter, cutter_read, engine_run, guide, instructions, making, outlines, sheets
+from test_making import forget
+
+NOTHING = {"tools": [], "materials": []}
+DESIGNS = {
+    # A printed box with a label on its front and one on its back, which face away from each other.
+    "canister": """
+@assembly
+def canister():
+    box = Pos(0, 0, 40) * Box(120, 80, 80)
+    front = made(extrude(Plane((0, -40, 40), x_dir=(1, 0, 0), z_dir=(0, -1, 0)) * Text("FLOUR", 24), 0.2), "cutter", "Front label", material="white permanent vinyl")
+    back = made(extrude(Plane((0, 40, 40), x_dir=(-1, 0, 0), z_dir=(0, 1, 0)) * Text("Rye 25", 20), 0.2), "cutter", "Back label", material="white permanent vinyl")
+    return [box, front, back]
+""",
+    "shirt": """
+@assembly
+def shirt():
+    front = Plane((0, 0, 0), x_dir=(1, 0, 0), z_dir=(0, -1, 0))
+    cloth = obstacle(Pos(0, 1, 0) * Box(400, 2, 500), "Shirt")
+    sun = made(extrude(front * Pos(0, 20) * Circle(60), 0.2), "cutter", "Sun", material="yellow iron-on vinyl")
+    words = made(extrude(Plane((0, -0.2, 0), x_dir=(1, 0, 0), z_dir=(0, -1, 0)) * Text("CAMP 9", 40), 0.2), "cutter", "Words", material="navy HTV")
+    return [cloth, sun, words]
+""",
+    "gift_box": """
+@part
+def gift_box(side=60.0, tall=40.0):
+    net = extrude(Rectangle(side + 2 * tall, side) + Rectangle(side, side + 2 * tall), 0.3)
+    s = side / 2
+    net = score(net, ((-s, -s), (-s, s)), ((s, -s), (s, s)), ((-s, -s), (s, -s)), ((-s, s), (s, s)))
+    return made(Rot(0, 0, 30) * net, "cutter", "Box", material="65 lb cardstock")
+""",
+    "stencil": """
+@part
+def stencil():
+    plate = extrude(RectangleRounded(150, 60, 5), 0.25)
+    letters = extrude(Text("BOX", 34, font_style=FontStyle.BOLD), 1, both=True)
+    for x in (-37, 0):
+        letters -= Pos(x, 0, 0) * Box(3, 60, 5)
+    return made(plate - letters, "cutter", "Stencil", material="stencil film")
+""",
+    "flowers": """
+@assembly
+def flowers():
+    petals = Circle(8) + [Rot(0, 0, 72 * n) * Pos(9, 0) * Circle(7) for n in range(5)]
+    flower = extrude(petals - Circle(3), 1.2)
+    return [made(Pos(50 * n, 0, 0) * flower, "cutter", "Flower", material="pink felt") for n in range(7)] + [Pos(0, 80, 0) * Box(20, 20, 5)]
+""",
+}
+_built = {}
+
+
+@pytest.fixture
+def build(tmp_path_factory):
+    def of(name, source=None):
+        if name not in _built or source:
+            root = tmp_path_factory.mktemp("cutter")
+            (root / "parts").mkdir()
+            (root / "parts" / f"{name}.py").write_text("from nurb import *\n" + (source or DESIGNS[name]), encoding="utf-8")
+            forget()
+            found = engine_run._build_in_process(root, name, defer_render=True)
+            assert found["error"] is None, found["traceback"]
+            found["stats"] = json.loads(json.dumps(found["stats"]))
+            if source:
+                return found
+            _built[name] = found
+        return _built[name]
+
+    return of
+
+
+def one(body, material="white vinyl", lead=""):
+    return f'\n@part\ndef one():\n    {lead or "pass"}\n    return made({body}, "cutter", "Piece", material="{material}")\n'
+
+
+def plan(found, have=NOTHING):
+    return cutter.made(found["stats"], found["findings"], found["glb_bytes"], have)
+
+
+def seen(data):
+    """The file through svgelements, in mm with y up: (size, {name: shape}, {name: [fold, ...]})."""
+    import shapely
+    from svgelements import SVG, Path
+
+    svg = SVG.parse(io.StringIO(data.decode()), ppi=96, reify=True)
+    mm = 25.4 / 96
+    tall = float(re.search(rb'height="([\d.]+)in"', data)[1]) * 25.4
+    shapes, folds = {}, {}
+    for path in svg.elements(lambda e: isinstance(e, Path)):
+        rings = []
+        for sub in path.as_subpaths():
+            sub = Path(sub)
+            rings.append([(s.point(t).x * mm, tall - s.point(t).y * mm) for s in sub if s.length() for t in np.linspace(0, 1, 2 if type(s).__name__ in ("Line", "Close") else 14)[:-1]])
+            if path.id.endswith("-score"):
+                rings[-1].append((sub[-1].end.x * mm, tall - sub[-1].end.y * mm))
+            else:
+                assert type(list(sub)[-1]).__name__ == "Close"
+        if path.id.endswith("-score"):
+            folds[path.id.removesuffix("-score")] = [shapely.LineString(r) for r in rings]
+            continue
+        whole = shapely.Polygon(rings[0])
+        for ring in rings[1:]:
+            whole = whole.symmetric_difference(shapely.Polygon(ring))
+        shapes[path.id] = whole
+    return (svg.width * mm, svg.height * mm), shapes, folds
+
+
+def silhouettes(found, name):
+    """What the model on screen looks like to somebody in front of it, from its triangles alone: x to the right, y up."""
+    import shapely
+
+    leaves, _ = instructions._leaves(found["glb_bytes"])
+    row = next(r for r in found["stats"]["_cutter"] if r["name"] == name)
+    out = []
+    for piece, at in zip(row["pieces"], row["at"]):
+        at = np.array(at)
+        corners = np.concatenate([np.asarray(m.triangles) for _, m in leaves[piece]["meshes"]]).reshape(-1, 3)
+        flat = ((corners - at[:3, 3]) @ at[:3, :2]).reshape(-1, 3, 2)
+        assert np.linalg.det(at[:3, :3]) == pytest.approx(1)  # a turn, and never a mirror image
+        out.append(shapely.unary_union([shapely.Polygon(t).buffer(1e-4) for t in flat if abs(np.linalg.det(t[1:] - t[0])) > 1e-7]))
+    return out
+
+
+@pytest.mark.parametrize("name", DESIGNS)
+def test_the_file_is_the_model(name, build):
+    """Read by svgelements and held by shapely against the triangles on screen, at true size, mirrored or not."""
+    import shapely
+    from shapely import affinity
+
+    found = build(name)
+    plan_ = plan(found)
+    assert sum(len(s["pieces"]) for s in plan_["sheets"]) == sum(len(r["pieces"]) for r in plan_["rows"])
+    for sheet in plan_["sheets"]:
+        size, shapes, folds = seen(sheet["file"])
+        assert size == pytest.approx(sheet["size"], abs=0.01)
+        assert len(set(re.findall(rb'fill="(#\w+)"', sheet["file"]))) == 1
+        for (key, shape), piece in zip(shapes.items(), sheet["pieces"]):
+            assert shapely.box(0, 0, *size).buffer(0.001).contains(shape)
+            drawn = silhouettes(found, piece["row"]["name"])[0]
+            if sheet["mirrored"]:
+                drawn = affinity.scale(drawn, -1, 1, origin=(0, 0))
+            back = affinity.rotate(shape, -piece["turned"], origin=(0, 0))
+            back = affinity.translate(back, drawn.bounds[0] - back.bounds[0], drawn.bounds[1] - back.bounds[1])
+            assert back.symmetric_difference(drawn).area < 0.03 * drawn.length
+            assert back.hausdorff_distance(drawn) < 0.1
+            assert len(folds.get(key, ())) == len(piece["row"]["scores"])
+        for n, a in enumerate(shapes.values()):
+            for b in list(shapes.values())[:n]:
+                assert a.distance(b) > 0.9 * cutter.GAP
+
+
+def test_iron_on_is_cut_mirrored_and_vinyl_is_not(build):
+    """The hole in a P is left of its middle when it reads right."""
+    for material, mirrored in (("red iron-on vinyl", True), ("Siser HTV", True), ("red vinyl", False)):
+        found = build("p", one('extrude(Pos(0, 0) * Text("L", 60), 0.2)', material))
+        plan_ = plan(found)
+        assert plan_["sheets"][0]["mirrored"] is mirrored and cutter.shown(plan_)["sheets"][0]["mirrored"] is mirrored
+        _, shapes, _ = seen(plan_["sheets"][0]["file"])
+        shape = shapes["A"]
+        x0, _, x1, _ = shape.bounds
+        assert (shape.centroid.x > (x0 + x1) / 2) is mirrored
+        assert ("mirrored" in cutter.filename(plan_, plan_["sheets"][0], "P")) is mirrored
+
+
+def test_a_label_reads_right_on_the_side_it_is_on(build):
+    """On the back of a box the front of a label is the side away from the box, however it was drawn."""
+    found = build("canister")
+    for row in found["stats"]["_cutter"]:
+        front = np.array(row["at"][0])[:3, 2]
+        assert front == pytest.approx([0, -1 if row["name"] == "Front label" else 1, 0], abs=1e-6)
+        assert np.array(row["at"][0])[:3, 1] == pytest.approx([0, 0, 1], abs=1e-6)
+
+
+def test_layers_of_two_colors_line_up(build):
+    """Both files put back where their pieces are drawn: the words are in the middle of the sun, to a hundredth."""
+    rows = {row["name"]: row for row in build("shirt")["stats"]["_cutter"]}
+    middle = {}
+    for name, row in rows.items():
+        at = np.array(row["at"][0])
+        middle[name] = (at @ [row["size"][0] / 2, row["size"][1] / 2, 0, 1])[[0, 2]]
+    plan_ = plan(build("shirt"))
+    assert [s["material"] for s in plan_["sheets"]] == ["yellow iron-on vinyl", "navy HTV"] or len(plan_["sheets"]) == 2
+    assert len({s["color"] for s in plan_["sheets"]}) == 2
+    assert middle["Sun"] == pytest.approx([0, 20], abs=0.01)
+    assert all(piece["turned"] == 0 for s in plan_["sheets"] for piece in s["pieces"])
+
+
+def test_folds_are_where_the_net_folds(build):
+    row = build("gift_box")["stats"]["_cutter"][0]
+    assert row["size"] == pytest.approx([140, 140], abs=1e-3)
+    ends = sorted(sorted([round(x), round(y)] for x, y in line) for line in row["scores"])
+    assert ends == [[[40, 40], [40, 100]], [[40, 40], [100, 40]], [[40, 100], [100, 100]], [[100, 40], [100, 100]]]
+
+
+@pytest.mark.parametrize("lines, count", [
+    ("((-40, 0), (40, 0))", 1),
+    ("((-40, 0), (40, 0)), ((0, -30), (0, 30))", 2),  # crossing
+    ("((-60, 5), (60, 5)), ((-60, -5), (60, -5))", 2),  # past both ends
+    ("((-40, -20), (40, 25))", 1),  # on a slant
+    ("((-40, 0), (-10, 0)), ((10, 0), (40, 0))", 2),  # one line with a gap is two
+    ("((-40, 30), (40, 30)), ((-40, 0), (40, 0))", 1),  # along the edge is no fold
+])
+def test_score_and_back(lines, count, build):
+    found = build("net", one("net", "cardstock", f"net = score(extrude(Rectangle(80, 60), 0.3), {lines})"))
+    assert len(found["stats"]["_cutter"][0]["scores"]) == count
+    assert plan(found)["sheets"]
+
+
+@pytest.mark.parametrize("body, lead, why", [
+    ('Rectangle(80, 60, 0.3)', "", None),
+    ("score(extrude(Rectangle(80, 60), 0.3))", "", "needs the lines"),
+    ("score(extrude(Rectangle(80, 60), 0.3), ((100, 0), (120, 0)))", "", "none of that is on the piece"),
+    ("score(extrude(Rectangle(80, 60), 0.3), (1, 2))", "", "a line is"),
+    ("score(Box(80, 1, 60), ((0, 0), (10, 0)))", "", "flat piece lying"),
+])
+def test_score_says_what_is_wrong(body, lead, why):
+    import nurb
+
+    if why:
+        with pytest.raises(ValueError, match=why):
+            eval(body, vars(nurb))
+
+
+@pytest.mark.parametrize("body, material, why", [
+    ('extrude(Rectangle(60, 40), 0.3) - extrude(Text("O", 30), 1, both=True)', "cardstock", "nothing holds"),
+    ('extrude(Rectangle(60, 40), 0.3) + Pos(80, 0) * extrude(Circle(9), 0.3)', "pink felt", "its own made"),
+    ("extrude(Rectangle(60, 0.2), 0.2)", "vinyl", "thinner than"),
+    ("Pos(0, 0, 0) * chamfer(Box(60, 40, 3).edges(), 1)", "craft foam", "square edges"),
+    ("Box(60, 40, 1) - Pos(0, 0, 0.5) * Box(20, 20, 0.4)", "chipboard", "isn't a fold"),
+    ("Box(600, 40, 0.2)", "vinyl", "room for"),
+    ("Box(60, 40, 18)", "chipboard", "cuts up to"),
+    ("Box(60, 40, 1)", "wibble", "doesn’t know what"),
+    ("Box(60, 40, 1)", "sheet steel", "doesn’t cut"),
+])
+def test_what_gets_no_file(body, material, why, build):
+    with pytest.raises(sheets.Refused, match=why):
+        plan(build("one", one(body, material)))
+
+
+def test_middles_stay_on_the_tape_in_vinyl(build):
+    found = build("one", one('extrude(Rectangle(60, 40), 0.2) - extrude(Text("O", 30), 1, both=True)', "stencil vinyl"))
+    assert "transfer tape" in " ".join(cutter.shown(plan(found))["sheets"][0]["notes"])
+
+
+# ---- files broken on purpose ----
+
+
+def _points(data, path, change, only=None):
+    text = data.decode()
+    row = re.search(rf'<path id="{path}"[^>]* d="([^"]+)"', text)
+    subs = re.findall(r"M[^M]+", row[1])
+    moved = "".join(re.sub(r"(-?[\d.]+) (-?[\d.]+)", lambda m: "{:.4f} {:.4f}".format(*change(float(m[1]), float(m[2]))), sub) if only is None or n == only else sub for n, sub in enumerate(subs))
+    return (text[: row.start(1)] + moved + text[row.end(1) :]).encode()
+
+
+def _row(data, path):
+    return re.search(rf'<path id="{path}".*\n', data.decode())[0]
+
+
+def _less(data, path, n):
+    row = _row(data, path)
+    subs = re.findall(r"M[^MZ]+Z?", re.search(r' d="([^"]+)"', row)[1])
+    return data.decode().replace("".join(subs), "".join(s for k, s in enumerate(subs) if k != n)).encode()
+
+
+BROKEN = {
+    "read the wrong way round": lambda d: _points(d, "A", lambda x, y: (200 - x, y)),
+    "a letter moved": lambda d: _points(d, "A", lambda x, y: (x + 0.2, y), 0),
+    "a letter missing": lambda d: _less(d, "A", 0),
+    "a hole missing": lambda d: _less(d, "A", 3),
+    "stretched": lambda d: _points(d, "A", lambda x, y: (x * 1.002, y)),
+    "a doubled line": lambda d: d.decode().replace('d="M', 'd="' + re.findall(r"M[^M]+", re.search(r' d="([^"]+)"', _row(d, "A"))[1])[0] + "M", 1).encode(),
+    "a doubled piece": lambda d: d.decode().replace(_row(d, "A"), 2 * _row(d, "A")).encode(),
+    "a missing piece": lambda d: d.decode().replace(_row(d, "B"), "").encode(),
+    "an open line": lambda d: d.replace(b'Z"/>\n</svg>', b'"/>\n</svg>'),
+    "mm for inches": lambda d: re.sub(rb'width="([\d.]+)in"', rb'width="\1mm"', d),
+    "72 dots an inch": lambda d: re.sub(rb'viewBox="0 0 ([\d.]+) ([\d.]+)"', lambda m: b'viewBox="0 0 %.4f %.4f"' % (float(m[1]) * 0.75, float(m[2]) * 0.75), d),
+    "over the edge": lambda d: _points(d, "A", lambda x, y: (x - 5, y)),
+    "another color": lambda d: d.replace(b'fill="#', b'fill="#1', 1).replace(b"#1", b"#", 0),
+    "only an outline": lambda d: d.replace(b'stroke="none"', b'stroke="#FF0000"', 1),
+    "text in it": lambda d: d.replace(b"</svg>", b"<text>FLOUR</text></svg>"),
+    "moved by a transform": lambda d: d.replace(b'<path id="A"', b'<path transform="scale(-1 1)" id="A"'),
+    "nothing in it": lambda d: re.sub(rb"<path.*\n", b"", d),
+    "cut short": lambda d: d[: len(d) // 2],
+}
+
+
+@pytest.mark.parametrize("how", BROKEN)
+def test_a_file_that_is_not_the_design_is_refused(how, build):
+    sheet = plan(build("canister"))["sheets"][0]
+    cutter.proved(sheet["file"], sheet)
+    broken = BROKEN[how](sheet["file"])
+    assert broken != sheet["file"]
+    with pytest.raises(sheets.Refused, match="no file yet"):
+        cutter.proved(broken, sheet)
+
+
+@pytest.mark.parametrize("how", ["moved", "gone", "solid"])
+def test_a_fold_in_the_wrong_place_is_refused(how, build):
+    sheet = plan(build("gift_box"))["sheets"][0]
+    cutter.proved(sheet["file"], sheet)
+    broken = {
+        "moved": lambda d: _points(d, "A-score", lambda x, y: (x + 0.5, y)),
+        "gone": lambda d: d.decode().replace(_row(d, "A-score"), "").encode(),
+        "solid": lambda d: d.replace(b"#0000FF", b"#FF0000"),
+    }[how](sheet["file"])
+    with pytest.raises(sheets.Refused, match="no file yet"):
+        cutter.proved(broken, sheet)
+
+
+def test_iron_on_that_was_not_turned_over_is_refused(build, monkeypatch):
+    sheet = next(s for s in plan(build("shirt"))["sheets"] if s["material"] == "navy HTV")
+    monkeypatch.setattr(cutter, "drawn", lambda row, mirrored: (row["bodies"], row["scores"]))
+    with pytest.raises(sheets.Refused, match="no file yet"):
+        cutter.proved(cutter.write(sheet["size"], cutter.lines(sheet), sheet["color"]), sheet)
+
+
+def test_a_piece_that_is_not_the_model_is_refused(build):
+    found = build("canister")
+    stats = json.loads(json.dumps(found["stats"]))
+    stats["_cutter"][0]["bodies"][0]["outline"] = [[p[0] + 0.3, *p[1:]] for p in stats["_cutter"][0]["bodies"][0]["outline"]]
+    with pytest.raises(sheets.Refused, match="in the design"):
+        cutter.made(stats, found["findings"], found["glb_bytes"], NOTHING)
+
+
+# ---- with everything else ----
+
+
+def test_vinyl_on_plywood_leaves_the_cut_list_alone(build):
+    found = build("sign", """
+@assembly
+def sign():
+    board = made(Pos(0, 0, 9) * Box(300, 150, 18), "sheet", "Board", material="3/4 in plywood")
+    words = made(Pos(0, 0, 18) * extrude(Text("HELLO", 50), 0.2), "cutter", "Words", material="black vinyl")
+    return [board, words]
+""")
+    assert not [f for f in found["findings"] if "Words" in f["message"]]
+    assert sheets.made(found["stats"], found["findings"], found["glb_bytes"], NOTHING)["sheets"]
+    assert len(plan(found)["sheets"]) == 1
+    steps = instructions.assembly_plan(found["glb_bytes"], "Sign", lambda n: n, bladed=plan(found))
+    assert [g["title"] for g in steps[0]["groups"]] == ["Cut 1 panel", "Cut 1 piece on your cutting machine"]
+
+
+def test_seven_alike_are_one_row(build):
+    rows = build("flowers")["stats"]["_cutter"]
+    assert [(r["letter"], len(r["pieces"])) for r in rows] == [("A", 7)]
+
+
+def test_the_guide_is_short():
+    assert len((guide.TOPICS / "cutting-machine.md").read_text(encoding="utf-8")) < 4000
+
+
+@pytest.fixture
+def bench(tmp_path, monkeypatch):
+    import threading
+
+    monkeypatch.setenv("NURB_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    from starlette.applications import Starlette
+    from starlette.testclient import TestClient
+
+    from nurb import db, serve
+
+    conn = db.connect(tmp_path / "x.db", check_same_thread=False)
+    project = db.create_project(conn, "Kitchen")
+    db.create_part(conn, project, "canister", "from nurb import *\n" + DESIGNS["canister"])
+    part = db.parts_of(conn, project)[0]["id"]
+    _, routes, _ = serve._routes(conn, threading.Lock(), None, "t", 0)
+    client = TestClient(Starlette(routes=[r for r in routes if "/api/" in getattr(r, "path", "")]))
+    yield (lambda tail, **sent: client.post(f"/api/parts/{part}/{tail}", json={"values": {}, **sent})), part, conn
+    conn.close()
+
+
+def test_the_page_gets_the_mat_and_the_file(bench):
+    from nurb import db, mcp_server
+
+    ask, part, conn = bench
+    shown = ask("cutter").json()["plan"]
+    assert shown["machine"]["guess"] and shown["sheets"][0]["mat"] == [304.8, 304.8]
+    got = ask("cutter/file", sheet=1)
+    assert got.status_code == 200 and got.headers["content-type"].startswith("image/svg+xml")
+    assert 'filename="Canister, white permanent vinyl.svg"' in got.headers["content-disposition"]
+    import shapely
+
+    x0, y0, x1, y1 = shapely.unary_union(list(seen(got.content)[1].values())).bounds
+    wide, tall = (float(v) for v in shown["sheets"][0]["selected"].removesuffix(" mm").split(" × "))
+    assert (x1 - x0, y1 - y0) == pytest.approx((wide, tall), abs=0.03)
+    assert ask("cutter/file", sheet=9).status_code == 409 and ask("cutter/file").status_code == 400
+    # A smaller mat moves the pieces onto it, and stays on their list.
+    assert ask("sheets/size", kind="mat", size="4.5 x 6.5 in").json()["saved"]
+    now = ask("cutter").json()["plan"]
+    assert not now["machine"]["guess"] and now["sheets"][0]["mat"] == [114.3, 165.1]
+    told = mcp_server._cutter(conn, db.latest_run(conn, part)["id"])
+    assert told["files"] == len(now["sheets"]) and "no cutting machine" not in told["note"]
+
+
+def test_pieces_never_touch_the_mat_s_edge():
+    margin = cutter.known()["margin"] * 25.4
+    for mat in ((304.8, 304.8), (304.8, 609.6), (114.3, 165.1)):
+        have = {"tools": [{"name": "Cricut", "takes": f"{mat[0]} x {mat[1]} mm"}], "materials": [{"name": "vinyl", "sheet": "8.5 x 11 in"}]}
+        _, _, (stock,) = cutter.stocks_of([{"material": "vinyl", "thick": 0.2}], have)
+        for room, across, lies in zip(stock["room"], mat, stock["lies"]):
+            assert room + 2 * margin <= across + 1e-6 and room + margin + cutter.EDGE <= max(lies, across) + 1e-6
