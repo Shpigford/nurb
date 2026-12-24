@@ -31,6 +31,10 @@
     background: var(--stage);
   }
   .window img { display: block; width: 100%; height: auto; }
+  /* The picture is light in both themes, so on a dark page it sits in a frame, like the phones on /ios. */
+  @media (prefers-color-scheme: dark) {
+    .window { --frame: 6px; border: 10px solid #36414f; border-bottom: 0; border-radius: 22px 22px 0 0; box-shadow: none; }
+  }
   .install { display: flex; align-items: center; gap: 96px; padding-top: 112px; padding-bottom: 112px; }
   .install .copy { display: flex; flex-direction: column; gap: 32px; width: 520px; flex: none; }
   .install dl > div { padding: 18px 0; border-top: 1px solid var(--line); }
@@ -72,7 +76,7 @@
   }
   @media (max-width: 600px) {
     /* On a phone the whole window is too small to read; show the part. */
-    .window { position: relative; aspect-ratio: 350 / 260; border-radius: 12px 12px 0 0; }
+    .window { position: relative; aspect-ratio: 350 / 260; border-width: var(--frame, 1px); border-radius: 12px 12px 0 0; }
     .window img { position: absolute; width: 230%; max-width: none; left: -97%; top: -63%; }
   }
 </style>
