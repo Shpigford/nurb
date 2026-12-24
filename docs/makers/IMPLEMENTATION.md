@@ -267,11 +267,11 @@ Nothing in the code path. The risk is trust: a push to spend money.
 A file a hobby laser can cut, with parts that fit when they come off the bed.
 
 ### Tasks
-- [ ] Beam width per material, measured with a small fit test, as nurb does for prints (`fit_tests.py`).
-- [ ] SVG with cut lines moved by half the beam width, and engraving on its own layer. Test it in a common hobby laser's own app first.
-- [ ] Finger joints and slots that follow the measured thickness.
-- [ ] Curved outlines on a sheet. This can use `nest.py`, because a laser isn't limited to straight cuts.
-- [ ] The list of materials nurb won't make a laser file for. See Safety.
+- [x] Beam width per material, measured with a small fit test, as nurb does for prints (`fit_tests.py`).
+- [x] SVG with cut lines moved by half the beam width, and engraving on its own layer. Testing it in a common hobby laser's own app is still to do.
+- [x] Finger joints and slots that follow the measured thickness.
+- [x] Curved outlines on a sheet. This can use `nest.py`, because a laser isn't limited to straight cuts.
+- [x] The list of materials nurb won't make a laser file for. See Safety.
 
 ### Success Criteria
 - A box with finger joints goes together by hand from one test cut, on a real hobby laser.
@@ -330,6 +330,6 @@ For the smaller open decisions the user took this plan's own recommendation:
 | Do the site and pitch change at Phase 1? | No. They change when plywood ships |
 | Name services such as SendCutSend and OSH Cut? | Yes, as plain text and one link each, with no paid links. Phase 4 |
 | Lifting, holding people, vehicles: refuse? | Refuse what hangs or lifts a person, vehicles and baby beds. Benches and step stools up to 20 in are fine, with one warning. Decided by the user on 23 December 2026 |
-| Engraving in the first laser version? | No |
+| Engraving in the first laser version? | Only a shallow recess in one face, because a sign needs it. Changed in Phase 5 |
 | Bent parts in the first ordering version? | No |
 | More than one plywood thickness in one project? | Yes, in Phase 3. A drawer needs a thin bottom, and each thickness simply gets sheets of its own |
