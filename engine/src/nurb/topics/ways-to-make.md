@@ -42,7 +42,7 @@ nurb reads each panel off its solid, lays them on the person's sheets and gives 
 
 ## Ordering a flat part
 
-First ask yourself what breaks if it is printed, cut with their tools, or bought ready made. A jigsaw with a metal blade and a drill cut aluminum up to about 1/8 in (3 mm), and a hardware store sells steel plate to drill. Only when none of that does the job, mark it `"ordered"`.
+First ask yourself what breaks if it is printed, cut with their tools, or bought ready made. A jigsaw with a metal blade and a drill cut aluminum up to about 1/8 in (3 mm), so that is `"sheet"`. Only when none of that does the job, mark it `"ordered"`. A steel plate they can drill but not cut out is `"ordered"` too: the way at home is to buy it cut to size and drill it through the page Make prints at true size.
 
 - Your last message says why in one sentence, then the best way to make it at home. No prices, and no promise that a service will take it.
 - Flat, one thickness, cut straight through: leave edges square, no chamfers, pockets, engraving, threads or bends. nurb has no file for bent parts, so say that plainly. A countersink is fine to draw. For a tapped hole draw the hole the tap needs and say so.

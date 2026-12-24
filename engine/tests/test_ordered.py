@@ -298,6 +298,7 @@ def test_a_small_hole_is_flagged_with_the_limit_and_the_day(build):
     ("Box(60, 40, 3.175) - Cylinder(5, 20)", "5052 aluminum", ["SendCutSend", "OSH Cut"], None),
     ("Box(60, 40, 5) - Cylinder(5, 20)", "aluminum", [], "doesn't list it 0.197 in thick. The nearest are 0.19 in and 0.25 in"),
     ("Box(60, 40, 0.508) - Cylinder(5, 20)", "stainless steel", ["OSH Cut"], "SendCutSend doesn't list it"),
+    ("Box(60, 40, 0.508) - Cylinder(5, 20)", "steel", [], "The nearest is 0.024 in. It lists stainless steel that thick."),
     ("Box(2000, 40, 3.175) - Cylinder(5, 20)", "5052 aluminum", ["OSH Cut"], "SendCutSend lists up to"),
     ("Box(6, 4, 3.175)", "5052 aluminum", ["OSH Cut"], "nothing smaller than"),
     ("Box(60, 40, 3.175) - Pos(27, 0) * Cylinder(2.8, 20)", "5052 aluminum", ["OSH Cut"], "from an edge"),

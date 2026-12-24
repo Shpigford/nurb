@@ -116,7 +116,7 @@ def judge(row, unit):
         if not near:
             low = max((r[0] for r in rows_ if r[0] * INCH < row["thick"]), default=None)
             high = min((r[0] for r in rows_ if r[0] * INCH > row["thick"]), default=None)
-            outside.append((1, [f"{name} doesn't list it {_say(row['thick'], unit)} thick. The nearest {'are' if low and high else 'is'} {' and '.join(_say(t * INCH, unit, True) for t in (low, high) if t)}."]))
+            outside.append((1, [f"{name} doesn't list it {_say(row['thick'], unit)} thick. The nearest {'are' if low and high else 'is'} {' and '.join(_say(t * INCH, unit, True) for t in (low, high) if t)}.{_instead(key, kind[0], row['thick'])}"]))
             continue
         faults = min((_outside(r, row, size, name, unit) for r in near), key=len)
         if faults:
@@ -129,6 +129,14 @@ def judge(row, unit):
     for missing, whys in sorted(outside, key=lambda one: one[0]):
         out["other" if missing and out["fits"] else "wrong"] += whys
     return out
+
+
+def _instead(service, kind, thick):
+    """A thin steel shim nobody cuts from plain steel is there in stainless."""
+    if kind not in ("steel", "galvanized"):
+        return ""
+    has = any(e["service"] == service and e["kind"] == "stainless" and any(abs(r[0] * INCH - thick) <= max(0.1, 0.03 * thick) for r in e["rows"]) for e in table()["materials"])
+    return " It lists stainless steel that thick." if has else ""
 
 
 def _called(material):
