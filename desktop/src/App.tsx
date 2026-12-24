@@ -1405,10 +1405,12 @@ function App() {
       <div data-screen="library" hidden={screen !== "library"}>
         <Library
           hidden={screen !== "library"}
-          chat={(onClose, ideas, onSend) => served && (
+          chat={(onClose, ideas, onSend, seed, onSeed) => served && (
             <LibraryChat
               ideas={ideas}
               onSend={onSend}
+              seed={seed}
+              onSeed={onSeed}
               hidden={screen !== "library"}
               onClose={onClose}
               defaultAgent={defaultAgent}

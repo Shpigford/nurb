@@ -4,7 +4,7 @@ import { Button, toolUnits } from "@nurb/ui";
 import { changeOwned, type Owned, type OwnedMaterial, type OwnedTool } from "@nurb/workbench/api";
 import ModelPicker from "@nurb/workbench/ModelPicker";
 import ToolPicture from "@nurb/workbench/ToolPicture";
-import { drawingOf, materialOf, tileOf } from "@nurb/workbench/toolKinds";
+import { drawingOf, inOrder, materialOf, tapes, tileOf } from "@nurb/workbench/toolKinds";
 import { choiceOf, NOT_LISTED } from "@nurb/workbench/toolsDraft";
 import { Labelled, leaving, line, openAt, said, TextField, type Note } from "./SettingRows";
 
@@ -134,7 +134,7 @@ export function RowForm({ kind, row, owned, onDone, take, className = line }: {
   return (
     <form ref={form} onSubmit={save} onKeyDown={leaving(() => onDone())} aria-label={row ? `Change ${row.name}` : "Add a material"} className={clsx("flex flex-col gap-3.5 py-3.5", className)}>
       <div className="flex items-start gap-3">
-        <ToolPicture tool={kind === "tools" ? drawingOf(row!.name) : materialOf(name)} size={40} />
+        <ToolPicture tool={kind === "tools" ? drawingOf(row!.name) : materialOf(name)} tape={kind === "tools" ? tapes(inOrder(owned.tools, owned.common).map((tool) => tool.name))[row!.name] : undefined} size={40} />
         <div className="flex min-w-0 flex-1 flex-wrap items-start gap-x-2.5 gap-y-3.5">
           {machine ? (
             <>

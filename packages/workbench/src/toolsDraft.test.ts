@@ -1,6 +1,6 @@
 import { expect, it } from "vitest"
 import type { Owned, OwnedTool } from "./api"
-import { drawingOf, inOrder, materialOf } from "./toolKinds"
+import { drawingOf, inOrder, materialOf, tapes } from "./toolKinds"
 import { draftOf, NOT_LISTED, NOTHING, rebase, rowsOf } from "./toolsDraft"
 
 const reach = (a: string, b: string) => ({ in: a, mm: b })
@@ -93,4 +93,12 @@ it("goes back to nurb's size when a typed one is set back to it", () => {
   const draft = draftOf(had, [])
   draft.choices.Cricut = { model: "Cricut Maker 4", size: ["12", "12"], typing: true }
   expect(rowsOf(draft, had).rows).toEqual([{ name: "Cricut Maker 4", was: "Cricut Maker 4", takes: "" }])
+})
+
+it("writes a letter on each toolbox, in any script, and a second one where two start alike", () => {
+  expect(tapes(["Sander", "Heat gun", "Table saw", "clamps"])).toEqual({ Sander: "S", "Heat gun": "H", clamps: "C" })
+  expect(tapes(["Heat gun", "Heat press", "Hammer", "Sander", "Scroll cutter", "Sandpaper block"])).toEqual({ "Heat gun": "HG", "Heat press": "HP", Hammer: "Ha", Sander: "Sa", "Scroll cutter": "SC", "Sandpaper block": "SB" })
+  expect(tapes(["Лобзик", "ドリルスタンド", "éponge", "ملزمة", "ẞ", "3-in-1 press", "(big) vise"])).toEqual({ Лобзик: "Л", ドリルスタンド: "ド", éponge: "É", ملزمة: "م", ẞ: "ẞ", "3-in-1 press": "3", "(big) vise": "B" })
+  // Nothing to write is no tape, and the same name twice is one box.
+  expect(tapes(["🔨", "--", "Sander", "Sander"])).toEqual({ Sander: "S" })
 })

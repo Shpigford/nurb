@@ -25,6 +25,7 @@ it.each([
   "PartCard",
   "EmptyShelf",
   "EmptyProject",
+  "NothingMatches",
   "Stage",
   "StageColumn",
   "FloatingHeader",

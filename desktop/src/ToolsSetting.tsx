@@ -3,7 +3,7 @@ import clsx from "clsx";
 import { AddPrinterDialog, Button } from "@nurb/ui";
 import { addPrinter, createCustomPrinter, type Owned, type Workshop } from "@nurb/workbench/api";
 import ToolPicture from "@nurb/workbench/ToolPicture";
-import { drawingOf, inOrder } from "@nurb/workbench/toolKinds";
+import { drawingOf, inOrder, tapes } from "@nurb/workbench/toolKinds";
 import { about, RowForm } from "./OwnedRow";
 import PrinterRows, { slicerChoices } from "./PrinterRows";
 import { Group, Line, Missing, RowAction, said, SettingPage, useOpenRow } from "./SettingRows";
@@ -29,6 +29,7 @@ export default function ToolsSetting({ owned, workshop, take, takeWorkshop, here
   const [failed, setFailed] = useState<string | null>(null);
   const printers = workshop && (workshop.machines ?? workshop.printers);
   const tools = owned ? inOrder(owned.tools, owned.common) : [];
+  const tape = tapes(tools.map((tool) => tool.name));
   const sized = tools.filter((tool) => about(tool, owned!));
   const plain = tools.filter((tool) => !about(tool, owned!));
   const picked = plain.findIndex((tool) => open === `tool ${tool.name}`);
@@ -66,7 +67,7 @@ export default function ToolsSetting({ owned, workshop, take, takeWorkshop, here
               if (open === key) return form(tool);
               const note = about(tool, owned!)!;
               return (
-                <Line key={key} picture={drawingOf(tool.name)} name={tool.name} note={note}>
+                <Line key={key} picture={<ToolPicture tool={drawingOf(tool.name)} tape={tape[tool.name]} size={40} />} name={tool.name} note={note}>
                   <RowAction data-row={key} wanted={Boolean(note.add)} aria-label={`${note.add ?? "Change"}, ${tool.name}`} onClick={() => setOpen(key)}>{note.add ?? "Change"}</RowAction>
                 </Line>
               );
@@ -93,7 +94,7 @@ export default function ToolsSetting({ owned, workshop, take, takeWorkshop, here
                         at === picked ? "border-panel-edge bg-raised" : "border-line hover:border-panel-edge hover:bg-raised/60",
                       )}
                     >
-                      <ToolPicture tool={drawingOf(tool.name)} size={28} />
+                      <ToolPicture tool={drawingOf(tool.name)} tape={tape[tool.name]} size={28} />
                       <span className="min-w-0 truncate">{tool.name}</span>
                     </button>
                     {/* The form stands under the tile's own row, so no tile moves sideways. */}

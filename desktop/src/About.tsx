@@ -2,7 +2,8 @@ import { desktopPlatform, systemVersion } from "./platform";
 import { useState, type ReactNode } from "react";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { Button, Icon, Lockup } from "@nurb/ui";
+import { Button, Icon } from "@nurb/ui";
+import Offcut from "./Offcut";
 import lgpl from "./licenses/OCCT_LICENSE_LGPL_21.txt?raw";
 import occtException from "./licenses/OCCT_LGPL_EXCEPTION.txt?raw";
 import uvMit from "./licenses/UV_LICENSE_MIT.txt?raw";
@@ -93,7 +94,7 @@ export default function About({
   return (
     <>
       <section className="flex flex-col gap-4.5 px-7 pt-6 pb-7">
-        <Lockup size="about" />
+        <Offcut />
         <div className="font-mono text-[11px] leading-4 tracking-[0.02em] text-muted uppercase">
           {versionLine}
         </div>

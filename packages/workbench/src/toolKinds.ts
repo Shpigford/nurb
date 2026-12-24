@@ -35,6 +35,32 @@ export function drawingOf(name: string): string {
   return "other";
 }
 
+/** A name's letters and numbers as a person sees them, accents and all, in any script. */
+const lettersOf = (name: string) => [...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(name)].map(({ segment }) => segment).filter((one) => /[\p{L}\p{N}]/u.test(one));
+const capital = (letter: string) => {
+  const big = letter.toLocaleUpperCase();
+  return lettersOf(big).length === 1 ? big : letter;
+};
+
+/** What the tape on each toolbox says, by the tool's name: its first letter, and a second one where two of them start alike. */
+export function tapes(names: string[]): Record<string, string> {
+  const boxes = [...new Set(names)].filter((name) => drawingOf(name) === "other" && lettersOf(name).length);
+  const first = (name: string) => capital(lettersOf(name)[0]);
+  const said: Record<string, string> = {};
+  for (const name of boxes) {
+    const alike = boxes.filter((one) => first(one) === first(name));
+    if (alike.length === 1) {
+      said[name] = first(name);
+      continue;
+    }
+    // "Heat gun" is HG, and "Hammer" is Ha.
+    const second = name.trim().split(/\s+/).slice(1).map((word) => lettersOf(word)[0]).filter(Boolean).map(capital);
+    const more = [...second, ...lettersOf(name).slice(1).map((letter) => letter.toLocaleLowerCase())].map((letter) => first(name) + letter);
+    said[name] = more.find((two) => !Object.values(said).includes(two)) ?? first(name);
+  }
+  return said;
+}
+
 /** The tile a saved tool belongs to, or none for one somebody typed. Another maker's cutting machine is typed: the tile says Cricut. */
 export function tileOf(tool: OwnedTool, common: CommonTool[]): string | undefined {
   const exact = common.find((one) => one.name.toLowerCase() === tool.name.toLowerCase())?.name;
