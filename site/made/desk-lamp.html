@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Desk lamp: laser file, 3D print files and steps · nurb</title>
+<meta name="description" content="An adjustable desk lamp with laser-cut birch arms, a 3D-printed shade and a steel base. Pull it apart in 3D, take the files, or open it in nurb and change it.">
+<meta property="og:title" content="Desk lamp: laser file, 3D print files and steps · nurb">
+<meta property="og:description" content="Laser-cut birch arms, a 3D-printed shade and a steel base. Take the files, or open it in nurb and change it.">
+<meta property="og:url" content="https://nurb.app/made/desk-lamp">
+<meta property="og:image" content="https://nurb.app/og-desk-lamp.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The desk lamp: birch arms, black knobs and a hot orange shade">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://nurb.app/made/desk-lamp">
+<link rel="icon" href="/vendor/brand/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="/vendor/fonts/InstrumentSans-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/site.css">
+<script>
+  // Which download to name first. Without scripts it is the Mac's.
+  if (/Windows/.test(navigator.userAgent)) document.documentElement.classList.add('win');
+  else if (/Linux|X11/.test(navigator.userAgent)) document.documentElement.classList.add('linux');
+</script>
+<script src="/site.js" defer></script>
+<style>
+  .hero, .stage-flat { background: var(--stage); }
+  .top { padding-top: 20px; padding-bottom: 88px; }
+  .crumbs { display: flex; gap: 10px; font-size: 16px; line-height: 24px; color: var(--muted); }
+  .crumbs a { font-weight: 600; color: var(--ink-soft); text-decoration: underline; text-underline-offset: 4px; }
+  .crumbs a:hover { color: var(--ink); text-decoration-color: var(--accent); }
+  .top h1 { margin-top: 10px; font-size: 80px; line-height: 82px; letter-spacing: -.04em; }
+  .design { display: grid; grid-template-columns: minmax(0, 864fr) minmax(0, 400fr); gap: 48px; padding-top: 32px; }
+  .turn { position: relative; aspect-ratio: 864 / 690; overflow: hidden; border: 1px solid var(--panel-edge); border-radius: 12px; background: var(--paper); }
+  .turn .lamp { position: absolute; left: 15.28%; top: 5.8%; width: 69.44%; }
+  .turn .lamp img { width: 100%; height: auto; }
+  .turn.live { cursor: grab; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+  .turn.live:active { cursor: grabbing; }
+  .turn .hint { position: absolute; left: 24px; bottom: 30px; font-size: 15px; line-height: 20px; color: var(--muted); pointer-events: none; }
+  .pull { position: absolute; left: 50%; bottom: 20px; display: flex; align-items: center; justify-content: center; gap: 12px; width: 332px; max-width: calc(100% - 32px); height: 44px; padding: 0 16px; transform: translateX(-50%); border: 1px solid var(--panel-edge); border-radius: 8px; background: var(--ground); box-shadow: var(--panel-shadow); font-size: 15px; line-height: 20px; color: var(--ink-soft); cursor: default; }
+  .turn:not(.live) :is(.hint, .pull) { display: none; }
+  .pull input { flex: 1; min-width: 0; height: 24px; margin: 0; appearance: none; -webkit-appearance: none; background: linear-gradient(var(--panel-edge) 0 0) center / 100% 3px no-repeat; cursor: pointer; }
+  .pull input::-webkit-slider-thumb { appearance: none; -webkit-appearance: none; box-sizing: border-box; width: 20px; height: 20px; border: 2px solid var(--ink); border-radius: 50%; background: var(--ground); }
+  .pull input::-moz-range-thumb { box-sizing: border-box; width: 20px; height: 20px; border: 2px solid var(--ink); border-radius: 50%; background: var(--ground); }
+  .pull input:hover::-webkit-slider-thumb { border-color: var(--accent); }
+  .pull input:hover::-moz-range-thumb { border-color: var(--accent); }
+
+  .about { display: flex; flex-direction: column; justify-content: space-between; gap: 28px; }
+  .about blockquote { font-size: 22px; line-height: 33px; font-weight: 500; text-wrap: pretty; }
+  .open .btn { width: 100%; }
+  .open p { margin-top: 10px; font-size: 15px; line-height: 22px; color: var(--ink-soft); }
+  .open .missing { visibility: hidden; margin-top: 4px; color: var(--ink); }
+  .open .missing.shown { visibility: visible; }
+  .open a:not(.btn) { text-decoration: underline; text-underline-offset: 3px; }
+  .facts > div { display: flex; padding: 9px 0; border-top: 1px solid var(--panel-edge); }
+  .facts dt { flex: 0 0 116px; color: var(--muted); }
+  .facts dd { font-weight: 500; }
+  .facts dt, .facts dd { font-size: 16px; line-height: 24px; }
+
+  .four { list-style: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 32px; }
+  .four .pic { height: 160px; margin-bottom: 14px; border-radius: 8px; }
+  .four .pic img { width: auto; max-width: 150px; max-height: 122px; }
+  .four h3 { font-size: 20px; line-height: 28px; }
+  .four p { margin-top: 4px; font-size: 16px; line-height: 24px; color: var(--ink-soft); text-wrap: pretty; }
+
+  .files { display: flex; align-items: flex-start; justify-content: space-between; gap: 40px; }
+  .files ul { list-style: none; flex: 0 1 760px; }
+  .files li { display: flex; align-items: center; gap: 16px; padding: 16px 0; border-top: 1px solid var(--panel-edge); }
+  .files h3 { flex: 0 0 200px; }
+  .files li p { flex: 1; font-size: 16px; line-height: 24px; color: var(--ink-soft); }
+  .files li > span { white-space: nowrap; }
+  .differ { flex: 0 1 448px; padding: 28px; border: 1px solid var(--panel-edge); border-radius: 8px; background: var(--ground); box-shadow: var(--panel-shadow); }
+  .differ p { margin-top: 6px; font-size: 16px; line-height: 25px; color: var(--ink-soft); }
+
+  .steps { list-style: none; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 20.5px; }
+  .steps li > div { display: flex; align-items: center; justify-content: center; height: 205px; margin-bottom: 10px; }
+  .steps picture { display: flex; justify-content: center; max-width: 100%; }
+  .steps img { width: auto; height: auto; max-width: min(200px, 100%); max-height: 190px; }
+  .cap { font-size: 15px; line-height: 23px; color: var(--ink-soft); }
+  .cap b { display: block; font-size: 17px; line-height: 24px; font-weight: 600; }
+
+  .says { list-style: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; }
+  .says li { font-size: 19px; line-height: 28px; }
+  .more .row { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px 32px; }
+  .sec.more h2 { font-size: 34px; line-height: 42px; letter-spacing: -.025em; }
+  .more { padding-bottom: 64px; }
+  /* Things stand on a board that runs the whole width. Every thing draws the board on to the right, and the list cuts it off. */
+  .things { list-style: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); column-gap: 32px; overflow-x: clip; --top: 240px; }
+  .things li { position: relative; display: grid; grid-row: span 2; grid-template-rows: subgrid; row-gap: 0; }
+  .things picture { position: relative; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 3px; }
+  .things picture::after { content: ""; position: absolute; left: 0; bottom: 0; width: 200vw; height: 3px; background: var(--panel-edge); }
+  .things img { width: min(var(--w), 100%, var(--top) * var(--r)); height: auto; }
+  .things li > div { grid-row: 2; padding: 12px 8px 56px 0; }
+  .things h3 { font: 600 18px/26px var(--sans); letter-spacing: 0; }
+  .things p { max-width: 540px; margin-top: 3px; font-size: 16px; line-height: 24px; color: var(--ink-soft); text-wrap: pretty; }
+  .things small { display: block; margin-top: 3px; font-size: 15px; line-height: 22px; color: var(--muted); }
+  .things h3 a { text-decoration: underline; text-decoration-color: var(--panel-edge); text-underline-offset: 4px; }
+  .things h3 a::after { content: ""; position: absolute; inset: 0 0 56px; }
+  /* What has a page can be picked up: it leaves the board a little, and its place stays marked. */
+  .things img { transition: transform .14s ease-in; }
+  .things li:has(a:focus-visible) img { transform: translateY(-10px); transition: transform .22s cubic-bezier(.2, .9, .3, 1.2); }
+  .things li:has(a:focus-visible) h3 a { text-decoration-color: var(--accent); }
+  @media (hover: hover) {
+    .things li:has(a:hover) img { transform: translateY(-10px); transition: transform .22s cubic-bezier(.2, .9, .3, 1.2); }
+    .things li:has(a:hover) h3 a { text-decoration-color: var(--accent); }
+  }
+  @media (max-width: 1080px) { .things { column-gap: 24px; } }
+  @media (max-width: 900px) {
+    .things { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 16px; }
+    .things li > div { padding-bottom: 36px; }
+    .things h3 { font-size: 17px; line-height: 24px; }
+    .things p { font-size: 15px; line-height: 22px; }
+    .things small { font-size: 14px; line-height: 20px; }
+    .things h3 a::after { bottom: 36px; }
+  }
+  @media (max-width: 600px) { .things { --top: 150px; } .things img { width: min(var(--w), 150px, 100%, var(--top) * var(--r)); } }
+  @media (prefers-reduced-motion: reduce) { .things img { transition: none !important; } .things li img { transform: none !important; } }
+  .flat { --top: 250px; }
+
+  @media (max-width: 1180px) {
+    .design { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 32px; }
+    .about blockquote { font-size: 18px; line-height: 27px; }
+    .turn { aspect-ratio: auto; min-height: 480px; }
+    .turn .lamp { left: 0; right: 0; width: min(84%, 384px); margin: 0 auto; }
+    .turn .hint { display: none; }
+    .four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .files h3 { flex-basis: 130px; }
+  }
+  @media (max-width: 900px) {
+    .top { padding-top: 16px; padding-bottom: 56px; }
+    .top h1 { margin-top: 22px; font-size: 52px; line-height: 54px; }
+    /* What was asked first, then the lamp, then what to do with it. */
+    .design { display: flex; flex-direction: column; gap: 22px; padding-top: 22px; }
+    .about { display: contents; }
+    .about blockquote { order: -1; }
+    .turn { min-height: 0; aspect-ratio: 350 / 392; width: 100%; max-width: 560px; align-self: center; }
+    .turn .lamp { top: 4.1%; width: 85.8%; }
+    .pull { bottom: 5%; }
+    .files { flex-direction: column; gap: 28px; }
+    .files ul { flex: none; width: 100%; }
+    .differ { flex: none; padding: 20px; }
+    .steps li > div { height: 150px; }
+    .steps img { max-height: 140px; }
+    .says { gap: 14px; }
+    .says li { font-size: 17px; line-height: 25px; }
+    .sec.more h2 { font-size: 28px; line-height: 36px; }
+  }
+  @media (max-width: 700px) {
+    .says { grid-template-columns: minmax(0, 1fr); }
+    .four { grid-template-columns: minmax(0, 1fr); gap: 26px; }
+    .four li { display: flex; align-items: center; gap: 16px; }
+    .four .pic { flex: 0 0 104px; height: 100px; margin: 0; background: none; }
+    .four .pic img { max-width: 100px; max-height: 92px; }
+    .four h3 { font-size: 18px; line-height: 26px; }
+    .four p { margin-top: 2px; line-height: 23px; }
+    .files li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 16px; }
+    .files li > span { grid-row: 1 / span 2; grid-column: 2; align-self: center; }
+    .steps { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+    .steps li { display: flex; align-items: center; gap: 16px; }
+    .steps li > div { flex: 0 0 120px; height: 130px; margin: 0; }
+    .steps img { max-width: 120px; max-height: 120px; }
+    .cap { font-size: 16px; line-height: 24px; }
+    .more .row { flex-direction: column; align-items: flex-start; }
+    .facts dt { flex-basis: 108px; }
+    .facts dd { letter-spacing: -.015em; }
+    .pull { width: 300px; }
+  }
+  @media (max-width: 600px) { .flat { --top: 150px; } }
+</style>
+</head>
+<body>
+<div class="hero">
+  <header class="site-head">
+    <div class="wrap masthead">
+      <a class="logo" href="/" aria-label="nurb home"><picture><source media="(prefers-color-scheme: dark)" srcset="/vendor/brand/nurb-lockup-dark.svg"><img src="/vendor/brand/nurb-lockup.svg" width="94" height="26" alt="nurb"></picture></a>
+      <nav id="menu" popover aria-label="Main">
+        <a href="/#how">How it works</a>
+        <a href="/can-do" aria-current="true">What you can make</a>
+        <a href="/changelog">What’s new</a>
+        <a href="https://github.com/Shpigford/nurb">GitHub</a>
+      </nav>
+      <a class="btn ink head-get" href="/#start"><span class="long">Download</span><span class="short">Get nurb</span></a>
+      <button class="menu-btn" type="button" popovertarget="menu" aria-label="Menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+    </div>
+  </header>
+  <div class="wrap top">
+    <nav class="crumbs" aria-label="Back to the shelf"><a href="/can-do">What you can make</a><span aria-hidden="true">/</span><a href="/can-do#desk">Desk</a></nav>
+    <h1>Desk lamp</h1>
+    <div class="design">
+      <div class="turn" id="turn">
+        <div class="lamp"><picture><source media="(prefers-color-scheme: dark)" srcset="/pictures/lamp-dark.webp"><img src="/pictures/lamp.webp" width="1370" height="1286" alt="An adjustable desk lamp: pairs of birch arms on a round base, black knobs at the joints, and a hot orange cone for a shade"></picture></div>
+        <p class="hint" aria-hidden="true">Drag to turn it</p>
+        <label class="pull">Together <input type="range" min="0" max="100" value="0" id="pull" aria-label="Pull the lamp apart"> Apart</label>
+      </div>
+      <div class="about">
+        <blockquote>“An adjustable desk lamp I’d be proud to have on my desk. Slim birch plywood arms in pairs, two joints that hold where I put them, and a hot orange shade.”</blockquote>
+        <div class="open">
+          <a class="btn big-btn on-desk" id="open" href="nurb://open/SHARE-ID">Open in nurb</a>
+          <a class="btn big-btn on-hand send" href="mailto:?subject=nurb&amp;body=https%3A%2F%2Fnurb.app%2Fmade%2Fdesk-lamp">Send the link to my computer</a>
+          <p>You get your own copy, to change and to make. <span class="on-desk" style="display: inline">No nurb yet? <a href="/#start">Download it</a>, it’s free.</span></p>
+          <p class="missing on-desk" id="missing" role="status"></p>
+        </div>
+        <dl class="facts">
+          <div><dt>Tools</dt><dd>Laser cutter, 3D printer, drill</dd></div>
+          <div><dt>Size</dt><dd>20 in tall when it’s up</dd></div>
+          <div><dt>Pieces</dt><dd>5 laser-cut, 7 printed, 1 steel disc</dd></div>
+          <div><dt>Put together</dt><dd>In 12 steps</dd></div>
+        </dl>
+      </div>
+    </div>
+  </div>
+</div>
+
+<main>
+<section class="wrap sec" id="takes">
+  <div class="head">
+    <h2>What it takes.</h2>
+    <p class="lead">Four places, one lamp. nurb keeps the shopping list.</p>
+  </div>
+  <ul class="four">
+    <li><div class="pic"><picture><source media="(prefers-color-scheme: dark)" srcset="/pictures/bit-arms-dark.webp"><img src="/pictures/bit-arms.webp" width="454" height="506" loading="lazy" alt=""></picture></div><div><h3>Laser cutter</h3><p>2 reach arms, 2 uprights, 1 base</p><p>6 mm birch plywood, one 24 × 12 in sheet</p></div></li>
+    <li><div class="pic"><picture><source media="(prefers-color-scheme: dark)" srcset="/pictures/bit-prints-dark.webp"><img src="/pictures/bit-prints.webp" width="268" height="506" loading="lazy" alt=""></picture></div><div><h3>3D printer</h3><p>Shade, foot, socket bridge</p><p>4 cable clips</p></div></li>
+    <li><div class="pic"><picture><source media="(prefers-color-scheme: dark)" srcset="/pictures/bit-steel-dark.webp"><img src="/pictures/bit-steel.webp" width="506" height="200" loading="lazy" alt=""></picture></div><div><h3>Cut to order</h3><p>1 steel disc, 1/2 in thick, 8-21/32 in across</p><p>You drill two countersinks at home</p></div></li>
+    <li><div class="pic"><picture><source media="(prefers-color-scheme: dark)" srcset="/pictures/bit-knobs-dark.webp"><img src="/pictures/bit-knobs.webp" width="506" height="350" loading="lazy" alt=""></picture></div><div><h3>Hardware store</h3><p>Lamp socket with its cord, an LED bulb</p><p>2 wing knobs, M5, M6 and M8 bolts, nuts and washers</p><p>A hex key. You own eleven.</p></div></li>
+  </ul>
+</section>
+
+<section class="stage-flat" id="files">
+  <div class="wrap sec">
+    <div class="head">
+      <h2>Or take the files.</h2>
+      <p class="lead">No nurb needed for these. They’re the same files the app makes.</p>
+    </div>
+    <div class="files">
+      <ul>
+        <li><h3>Laser file</h3><p>One sheet, 24 × 12 in</p><span><a class="go" href="/files/desk-lamp-laser.svg" download aria-label="Laser file, SVG">SVG</a></span></li>
+        <li><h3>Print files</h3><p>Four parts, seven pieces</p><span><a class="go" href="/files/desk-lamp-print.zip" download aria-label="Print files, 3MF in a ZIP">3MF</a></span></li>
+        <li><h3>Steel disc</h3><p>For the cutting service, with a page to check it at true size</p><span><a class="go" href="/files/desk-lamp-steel-disc.dxf" download aria-label="Steel disc, DXF">DXF</a> and <a class="go" href="/files/desk-lamp-steel-disc-true-size.pdf" aria-label="Steel disc at true size, PDF">PDF</a></span></li>
+        <li><h3>Assembly</h3><p>Every step with a picture</p><span><a class="go" href="/files/desk-lamp-assembly.pdf" aria-label="Assembly, PDF">PDF</a></span></li>
+      </ul>
+      <div class="differ">
+        <h3>Want it a bit different?</h3>
+        <p>These files make the lamp you see here. For longer arms or another lamp socket, open it in nurb and say so. You get new files.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="wrap sec" id="steps">
+  <div class="head">
+    <h2>How it goes together.</h2>
+    <p class="lead">These are the main ones. The app shows all 12, one at a time, with the pieces and bolts for each.</p>
+  </div>
+  <ol class="steps">
+    <li><div><picture><source media="(prefers-color-scheme: dark)" srcset="/pictures/step-1-dark.webp"><img src="/pictures/step-1.webp" width="650" height="492" loading="lazy" alt="The black foot above the round base"></picture></div><p class="cap"><b>The foot</b>Two screws, two nuts, into the base.</p></li>
+    <li><div><picture><source media="(prefers-color-scheme: dark)" srcset="/pictures/step-2-dark.webp"><img src="/pictures/step-2.webp" width="386" height="650" loading="lazy" alt="Two upright arms on either side of the foot"></picture></div><p class="cap"><b>The uprights</b>One on each side, with a knob.</p></li>
+    <li><div><picture><source media="(prefers-color-scheme: dark)" srcset="/pictures/step-3-dark.webp"><img src="/pictures/step-3.webp" width="374" height="650" loading="lazy" alt="The orange shade below the socket"></picture></div><p class="cap"><b>The shade</b>It hangs from the lamp socket.</p></li>
+    <li><div><picture><source media="(prefers-color-scheme: dark)" srcset="/pictures/step-4-dark.webp"><img src="/pictures/step-4.webp" width="612" height="650" loading="lazy" alt="The upper arms, with the shade, above the uprights"></picture></div><p class="cap"><b>The arms</b>The second knob holds them.</p></li>
+    <li><div><picture><source media="(prefers-color-scheme: dark)" srcset="/pictures/step-5-dark.webp"><img src="/pictures/step-5.webp" width="650" height="610" loading="lazy" alt="The finished lamp"></picture></div><p class="cap"><b>The bulb</b>Screw it in, then plug in the lamp.</p></li>
+  </ol>
+</section>
+
+<section class="wrap sec on" id="yours">
+  <div class="head">
+    <h2>Make it yours.</h2>
+    <p class="lead">Open it, then say what should be different. nurb changes the design, checks it again and makes new files.</p>
+  </div>
+  <ul class="says">
+    <li class="said">Make the arms longer. It has to reach over two monitors.</li>
+    <li class="said">The shade in dark green, please.</li>
+    <li class="said">My lamp socket is an E27.</li>
+  </ul>
+</section>
+
+<section class="wrap sec on more" id="more">
+  <div class="row">
+    <h2>More for the desk</h2>
+    <a class="go" href="/can-do">Everything you can make</a>
+  </div>
+  <ul class="things flat">
+    <li style="--w:300px;--r:3.213"><picture><img src="/pictures/desk-shelf.webp" width="1658" height="516" loading="lazy" alt=""></picture><div><h3>Desk shelf</h3><p>Something that lifts my two monitors and clears up everything under them.</p><small>Saw and drill, laser cutter, 3D printer</small></div></li>
+    <li style="--w:170px;--r:0.601"><picture><source media="(prefers-color-scheme: dark)" srcset="/pictures/headphone-stand-dark.webp"><img src="/pictures/headphone-stand.webp" width="480" height="799" loading="lazy" alt=""></picture><div><h3>Headphone stand</h3><p>A headphone stand that looks like a small sculpture, even when it’s empty.</p><small>3D printer</small></div></li>
+    <li data-starter="phone_stand" style="--w:160px;--r:1.026"><picture><img src="/pictures/thing-phone-stand.webp" width="320" height="312" loading="lazy" alt=""></picture><div><h3>Phone stand</h3><p>A phone stand I can resize for my tablet.</p><small>3D printer · Starter</small></div></li>
+    <li data-starter="pencil_cup" style="--w:140px;--r:0.836"><picture><img src="/pictures/thing-pencil-cup.webp" width="300" height="359" loading="lazy" alt=""></picture><div><h3>Pencil cup</h3><p>A pencil cup with leaves cut out of the sides.</p><small>Laser cutter · Starter</small></div></li>
+  </ul>
+</section>
+</main>
+
+<footer class="site-foot">
+  <div class="wrap">
+    <a class="logo" href="/" aria-label="nurb home"><picture><source media="(prefers-color-scheme: dark)" srcset="/vendor/brand/nurb-lockup-dark.svg"><img src="/vendor/brand/nurb-lockup.svg" width="72" height="20" alt="nurb" loading="lazy"></picture></a>
+    <nav aria-label="More">
+      <a href="/changelog">What’s new</a>
+      <a href="https://github.com/Shpigford/nurb">GitHub</a>
+      <a href="/privacy">Privacy</a>
+    </nav>
+    <p class="left-over"><picture><source media="(prefers-color-scheme: dark)" srcset="/pictures/screw-dark.webp"><img src="/pictures/screw.webp" width="40" height="30" alt="One screw" loading="lazy"></picture>This one was left over.</p>
+  </div>
+</footer>
+
+<script type="module">
+  // The app answers nurb:// links. When it isn't installed the click does nothing, so the way to get it shows up.
+  const missing = document.getElementById('missing');
+  document.getElementById('open').addEventListener('click', () => {
+    let left = false;
+    const away = () => { left = true; };
+    addEventListener('blur', away, { once: true });
+    document.addEventListener('visibilitychange', away, { once: true });
+    setTimeout(() => {
+      if (left) return;
+      missing.innerHTML = 'Nothing happened? <a href="/#start">Get nurb</a>, then try again.';
+      missing.classList.add('shown');
+    }, 1600);
+  });
+  // The lamp that turns comes after the page is done. Without it the picture stays, and nothing asks to be dragged.
+  const begin = () => import('/motion.js').then((motion) => motion.turntable(document.getElementById('turn'), document.getElementById('pull'))).catch(() => {});
+  if (!navigator.connection?.saveData) document.readyState === 'complete' ? begin() : addEventListener('load', begin);
+</script>
+</body>
+</html>
