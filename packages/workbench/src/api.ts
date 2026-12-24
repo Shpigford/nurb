@@ -719,6 +719,8 @@ export interface SheetPlan extends SheetSizes {
     wide: boolean
     /** The board that the last cut across leaves whole, from `at` mm to the end. */
     left: { at: number; size: string } | null
+    /** The biggest board left of a sheet that is all but used up, and how many paint stirrers it makes. */
+    strip?: { size: string; stirrers: number } | null
     notes: string[]
   }[]
 }

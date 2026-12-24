@@ -461,7 +461,25 @@ def _sheet_page(ink, plan, sheet, title, pages, of):
     top = max(under + 24, end + 14) if len(here) < 12 else under + 24
     room = wide - 2 * MARGIN if top > end else left
     _steps(ink, lines, MARGIN, top, room, high - 50)
+    if sheet is plan["sheets"][0] and not stock.get("differs") and not sheet["notes"]:
+        _coffee(ink, wide - MARGIN - across / 2, end, top)
     _foot(ink, "If your thickness, blade or sheet is different, don't cut from this page. Change it in nurb and print it again.", sheet["number"], of)
+
+
+# A ring the size of a mug, in points, and the least room above and under it.
+MUG = 98.5
+ROOM = 13, 10
+
+
+def _coffee(ink, x, above, below):
+    """A place for a mug between the list and the steps, where the page is really empty. It is drawn last and only into
+    that room, so everything else stands where it stood without it."""
+    free = below - above - 2 * MUG
+    if free < sum(ROOM):
+        return
+    y = above + min(27.5, free - ROOM[1]) + MUG
+    ink.path([(x + MUG * math.cos(a * math.pi / 90), y + MUG * math.sin(a * math.pi / 90)) for a in range(180)], line=0.75, ink=0x9A, close=True, dash=(4, 3))
+    ink.text(x, y + 3.5, "Set your coffee here.", 10, ink=SOFT, align="middle")
 
 
 def _table_width(ink, plan):
@@ -843,6 +861,31 @@ def shown(plan):
 WIDE = 12 * sheets.INCH
 
 
+# How long a paint stirrer is, and how wide a strip can be to be cut into some. In mm.
+STIRRER = 11.5 * sheets.INCH
+STIRS = 0.75 * sheets.INCH, 2 * sheets.INCH
+
+
+def _strip(plan, sheet):
+    """The best strip left of a sheet that is all but used up, and how many paint stirrers it makes, or None. What is left
+    comes from making the cuts, and every size is rounded down, so there is never less than it says."""
+    holds = lambda b, p: b[0] < p["u"] + p["along"] / 2 < b[0] + b[2] and b[1] < p["v"] + p["across"] / 2 < b[1] + b[3]  # noqa: E731
+    left = [b[2:] for b in sheets.recut(sheet) if not any(holds(b, p) for p in sheet["pieces"])]
+    if sheet["notes"] or any(min(b) > STIRS[1] for b in left) or sum(p["along"] * p["across"] for p in sheet["pieces"]) < 0.9 * math.prod(sheet["size"]):
+        return None
+    down = lambda mm: math.floor(mm / plan["step"] + 1e-6) * plan["step"]  # noqa: E731
+    rows = {}
+    for along, across in left:
+        # The blade takes its width between two of them.
+        many = int((max(along, across) + sheet["blade"] + 1e-6) // (STIRRER + sheet["blade"]))
+        if many and min(along, across) >= STIRS[0]:
+            rows.setdefault((many, _both(plan, down(along), down(across))), []).append(many)
+    if not rows:
+        return None
+    (_, size), each = max(rows.items(), key=lambda row: sum(row[1]))
+    return {"size": f"{f'{len(each)} strips, each ' if len(each) > 1 else ''}{size} {plan['unit']}", "stirrers": sum(each)}
+
+
 def _at_the_saw(plan, sheet):
     """The cuts across in the words of the printed page, which of the other cuts there are, and what the last one leaves."""
     said = lambda mm: sheets.said(mm, plan["unit"], plan["step"])  # noqa: E731
@@ -858,6 +901,7 @@ def _at_the_saw(plan, sheet):
         # How wide the saw goes only matters once a cut is wide.
         "wide": any(c["kind"] == "rip" and c["at"] > WIDE for c in sheet["cuts"]),
         "left": {"at": round(left, 2), "size": f"{_both(plan, length - left, wide)} {plan['unit']}"} if free else None,
+        "strip": None if free else _strip(plan, sheet),
     }
 
 

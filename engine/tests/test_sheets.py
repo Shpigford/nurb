@@ -2,14 +2,18 @@
 printed, and when any two of them disagree there is no plan at all."""
 
 import copy
+import ctypes
 import json
 import math
+import pathlib
 import random
 import re
 import threading
 import time
 
 import plywood
+import pypdfium2
+import pypdfium2.raw as raw
 import pytest
 
 from nurb import cutlist, db, engine_run, instructions, making, owned, sheets
@@ -229,6 +233,92 @@ def test_a_page_with_long_steps_reads_back(paper):
         have = {"tools": [{"name": "Table saw", "blade": rng.choice(["1/8 in", "3 mm"]), "takes": "10 in"}], "materials": []}
         plan = sheets.plan(cut, {}, have)
         assert len(cutlist.read(cutlist.pdf(plan, "A long name for a drawer unit", paper))["sheets"]) == len(plan["sheets"])
+
+
+def drawn(data):
+    """Everything on each page: what it is, where it is and what it says."""
+    out = []
+    with pypdfium2.PdfDocument(data) as doc:
+        for page in doc:
+            text, here = page.get_textpage(), []
+            for obj in page.get_objects():
+                words = None
+                if obj.type == raw.FPDF_PAGEOBJ_TEXT:
+                    size = raw.FPDFTextObj_GetText(obj, text, None, 0)
+                    buffer = ctypes.create_string_buffer(size)
+                    raw.FPDFTextObj_GetText(obj, text, ctypes.cast(buffer, ctypes.POINTER(raw.FPDF_WCHAR)), size)
+                    words = buffer.raw.decode("utf-16-le").rstrip("\0")
+                here.append((obj.type, tuple(round(v, 3) for v in obj.get_bounds()), words))
+            out.append(here)
+    return out
+
+
+@pytest.mark.parametrize("paper", ["letter", "a4"])
+@pytest.mark.parametrize("name", [*plywood.DESIGNS, "tote"])
+def test_the_place_for_a_mug_moves_nothing_and_touches_nothing(name, paper, tmp_path_factory, monkeypatch):
+    source = (pathlib.Path(cutlist.__file__).parent / "starter_parts" / "tool_tote.py").read_text(encoding="utf-8") if name == "tote" else None
+    plan = plan_of(build("tool_tote" if source else name, tmp_path_factory, source))
+    after = drawn(cutlist.pdf(plan, "Thing", paper))
+    monkeypatch.setattr(cutlist, "_coffee", lambda *_: None)
+    before = drawn(cutlist.pdf(plan, "Thing", paper))
+    assert after[1:] == before[1:]
+    more = [one for one in after[0] if one not in before[0]]
+    assert [one for one in after[0] if one in before[0]] == before[0]
+    if name == "tote":
+        assert more, "the page it was drawn for has no room for it"
+    if not more:
+        return
+    (_, (x0, y0, x1, y1), _), (_, _, said) = more
+    assert said == "Set your coffee here." and 190 < x1 - x0 < 200 and 190 < y1 - y0 < 200
+    assert not plan["sheets"][0]["notes"]
+    for _, (a0, b0, a1, b1), words in before[0]:
+        assert a1 < x0 - 5 or a0 > x1 + 5 or b1 < y0 - 5 or b0 > y1 + 5, words
+
+
+SHEET = {"tools": [{"name": "Table saw", "blade": "1/8 in"}], "materials": [{"name": "3/4 in plywood", "thickness": "0.75 in", "sheet": "4 × 8 ft"}]}
+
+
+def flat(letter, along, across, count=1):
+    """A plain panel of 3/4 in plywood, its size in inches."""
+    a, b = along * 25.4, across * 25.4
+    return {"letter": letter, "name": f"Panel {letter}", "material": "3/4 in plywood", "grain": "long", "size": [a, b], "thick": 19.05, "pieces": [f"{letter}.{k}" for k in range(count)],
+            "outline": [[0, 0], [a, 0], [a, b], [0, b]], "holes": [], "openings": [], "grooves": [], "slants": [], "eased": False}
+
+
+def test_the_mug_stays_away_from_a_warning():
+    pages = lambda cut, have: " ".join(sheet["text"] for sheet in cutlist.read(cutlist.pdf(sheets.plan(cut, {}, have), "Box"))["sheets"])  # noqa: E731
+    thinner = {**SHEET, "materials": [{**SHEET["materials"][0], "thickness": "0.7 in"}]}
+    assert "Set your coffee here." in pages([flat("A", 16, 8)], SHEET)
+    assert "Set your coffee here." not in pages([flat("A", 16, 8)], thinner)  # change the design before you cut
+    assert "Set your coffee here." not in pages([flat("A", 16, 8), flat("B", 16, 1.5)], SHEET)  # too narrow to hold by hand
+
+
+def test_the_last_strip_is_as_many_paint_stirrers_as_it_says():
+    bench = [flat("A", 36, 15.75), flat("B", 36, 15.75, 2), flat("C", 36, 23.5), flat("D", 36, 11.25, 2), flat("E", 22.125, 15.75, 2), flat("F", 22.125, 15.75)]
+    [sheet] = cutlist.shown(sheets.plan(bench, {}, SHEET))["sheets"]
+    assert sheet["strip"] == {"size": "36-1/4 × 1-5/8 in", "stirrers": 3}
+    assert sheet["left"] is None and not sheet["notes"]
+    # A sheet with room on it says nothing about its strips.
+    assert cutlist.shown(sheets.plan([flat("A", 36, 15.75)], {}, SHEET))["sheets"][0]["strip"] is None
+
+    rng, found = random.Random(9), 0
+    for _ in range(120):
+        end = rng.uniform(0.5, 2.5)
+        cut = [flat("A", 47.5, 47.8), flat("B", 48 - end, 47.8)] if rng.random() < 0.7 else [flat("A", 47.8, 48 - end), flat("B", 47.8, 48 - end)]
+        plan = sheets.plan(cut, {}, SHEET)
+        for real, sheet in zip(plan["sheets"], cutlist.shown(plan)["sheets"]):
+            if not (strip := sheet["strip"]):
+                continue
+            found += 1
+            many, _, size = strip["size"].rpartition(" strips, each ")
+            along, across = (sheets.heard(one, "in") for one in size.removesuffix(" in").split(" × "))
+            free = [b for b in sheets.recut(real) if not any(abs(b[0] - p["u"]) < 0.1 and abs(b[1] - p["v"]) < 0.1 for p in real["pieces"])]
+            many = int(many or 1)
+            assert sum(along <= b[2] + 1e-3 and across <= b[3] + 1e-3 for b in free) >= many, "less is left than it says"
+            n, over = divmod(strip["stirrers"], many)
+            assert not over
+            assert n > 0 and n * 11.5 * 25.4 + (n - 1) * real["blade"] <= max(along, across) + 1.6 and min(along, across) >= 0.74 * 25.4
+    assert found > 20
 
 
 def test_a_narrow_strip_a_short_piece_and_a_wide_cut_are_named_once():
