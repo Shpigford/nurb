@@ -22,3 +22,18 @@ for (const send of document.querySelectorAll('.send')) {
   });
   send.setAttribute('aria-live', 'polite');
 }
+
+// Each clip plays once when it comes into view and stops on its last frame, where a button
+// plays it again. With reduced motion it waits for that button from the start.
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+for (const clip of document.querySelectorAll('.clip video')) {
+  const play = Object.assign(document.createElement('button'), { type: 'button', className: 'btn ink sm play', textContent: 'Play', hidden: !still });
+  clip.after(play);
+  clip.addEventListener('ended', () => { play.textContent = 'Play again'; play.hidden = false; });
+  clip.addEventListener('play', () => { play.hidden = true; });
+  const start = () => clip.play().catch(() => { play.hidden = false; });
+  play.addEventListener('click', start);
+  if (!still) new IntersectionObserver(([seen], watch) => {
+    if (seen.isIntersecting) { watch.disconnect(); start(); }
+  }, { threshold: .6 }).observe(clip);
+}

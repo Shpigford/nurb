@@ -169,7 +169,7 @@
   </div>
   <div class="two">
     <div>
-      <div class="clip"><picture class="shot"><source media="(prefers-color-scheme: dark)" srcset="shots/hinge-dark-small.webp 1044w, shots/hinge-dark.webp 2088w" sizes="(max-width: 600px) calc(100vw - 40px), (max-width: 1440px) 50vw, 636px"><img src="shots/hinge.webp" srcset="shots/hinge-small.webp 1044w, shots/hinge.webp 2088w" sizes="(max-width: 600px) calc(100vw - 40px), (max-width: 1440px) 50vw, 636px" width="2088" height="1648" loading="lazy" alt="A teal battery case in nurb, its cream lid partway open"></picture><video width="1860" height="1468" muted playsinline preload="none" controls aria-label="The cream lid of a teal battery case swings shut on its hinge while the angle counts up to 180 degrees"><source media="(prefers-color-scheme: dark)" src="shots/hinge-dark.mp4" type="video/mp4"><source src="shots/hinge.mp4" type="video/mp4"></video></div>
+      <div class="clip"><picture class="shot"><source media="(prefers-color-scheme: dark)" srcset="shots/hinge-dark-small.webp 1044w, shots/hinge-dark.webp 2088w" sizes="(max-width: 600px) calc(100vw - 40px), (max-width: 1440px) 50vw, 636px"><img src="shots/hinge.webp" srcset="shots/hinge-small.webp 1044w, shots/hinge.webp 2088w" sizes="(max-width: 600px) calc(100vw - 40px), (max-width: 1440px) 50vw, 636px" width="2088" height="1648" loading="lazy" alt="A teal battery case in nurb, its cream lid partway open"></picture><video width="1860" height="1468" muted playsinline preload="none" aria-label="The cream lid of a teal battery case swings shut on its hinge while the angle counts up to 180 degrees"><source media="(prefers-color-scheme: dark)" src="shots/hinge-dark.mp4" type="video/mp4"><source src="shots/hinge.mp4" type="video/mp4"></video></div>
       <h3>Swing the lid first</h3>
       <p>Drag a hinge and watch it move. nurb marks where a latch catches or two pieces hit.</p>
     </div>
@@ -186,7 +186,7 @@
     <h2>Go as big as you like.</h2>
     <p class="lead">31 printed pieces: two cases, 24 drawers, four feet and a tray, held together by four long screws. It started as one message.</p>
   </div>
-  <div class="clip"><picture class="shot"><source media="(prefers-color-scheme: dark)" srcset="shots/cabinet-dark-small.webp 1440w, shots/cabinet-dark.webp 2880w" sizes="(max-width: 1440px) calc(100vw - 40px), 1312px"><img src="shots/cabinet.webp" srcset="shots/cabinet-small.webp 1440w, shots/cabinet.webp 2880w" sizes="(max-width: 1440px) calc(100vw - 40px), 1312px" width="2880" height="1648" loading="lazy" alt="A cabinet pulled apart in nurb: two cases, 24 rainbow-colored drawers, a tray and feet, beside the chat that made it"></picture><video width="2400" height="1374" muted playsinline preload="none" controls aria-label="A cabinet with 24 rainbow-colored drawers pulls apart into its two cases, drawers, tray and feet"><source media="(prefers-color-scheme: dark)" src="shots/cabinet-dark.mp4" type="video/mp4"><source src="shots/cabinet.mp4" type="video/mp4"></video></div>
+  <div class="clip"><picture class="shot"><source media="(prefers-color-scheme: dark)" srcset="shots/cabinet-dark-small.webp 1440w, shots/cabinet-dark.webp 2880w" sizes="(max-width: 1440px) calc(100vw - 40px), 1312px"><img src="shots/cabinet.webp" srcset="shots/cabinet-small.webp 1440w, shots/cabinet.webp 2880w" sizes="(max-width: 1440px) calc(100vw - 40px), 1312px" width="2880" height="1648" loading="lazy" alt="A cabinet pulled apart in nurb: two cases, 24 rainbow-colored drawers, a tray and feet, beside the chat that made it"></picture><video width="2400" height="1374" muted playsinline preload="none" aria-label="A cabinet with 24 rainbow-colored drawers pulls apart into its two cases, drawers, tray and feet"><source media="(prefers-color-scheme: dark)" src="shots/cabinet-dark.mp4" type="video/mp4"><source src="shots/cabinet.mp4" type="video/mp4"></video></div>
 </section>
 
 <section class="stage-flat">
@@ -223,22 +223,5 @@
   </div>
 </footer>
 
-<script>
-  // Each clip plays once when it comes into view and stops on its last frame, where a button
-  // plays it again. With reduced motion it waits for that button from the start.
-  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  for (const clip of document.querySelectorAll('.clip video')) {
-    const play = Object.assign(document.createElement('button'), { type: 'button', className: 'btn ink sm play', textContent: 'Play', hidden: !still });
-    clip.controls = false;
-    clip.after(play);
-    clip.addEventListener('ended', () => { play.textContent = 'Play again'; play.hidden = false; });
-    clip.addEventListener('play', () => { play.hidden = true; });
-    const start = () => clip.play().catch(() => { play.hidden = false; });
-    play.addEventListener('click', start);
-    if (!still) new IntersectionObserver(([seen], watch) => {
-      if (seen.isIntersecting) { watch.disconnect(); start(); }
-    }, { threshold: .6 }).observe(clip);
-  }
-</script>
 </body>
 </html>

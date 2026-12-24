@@ -248,6 +248,8 @@ figure figcaption b, .cap b { color: var(--ink); }
 .clip { position: relative; }
 .clip .play { position: absolute; right: 16px; top: 16px; }
 .clip .play[hidden] { display: none; }
+/* Nothing starts a clip without scripts, and its empty player would cover the still. */
+@media (scripting: none) { .clip video { display: none; } }
 
 .start { display: flex; flex-direction: column; gap: 48px; }
 .start .ask { display: flex; justify-content: space-between; align-items: flex-end; gap: 26px; }

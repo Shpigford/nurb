@@ -72,6 +72,9 @@
 
   /* ---- yours to change ---- */
   .app img { display: block; width: 100%; height: auto; border-radius: 14px; }
+  /* The still is there first, in the visitor's theme, and the clip ends on it. */
+  .app video { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 14px; }
+  .app .play { top: 44%; }
   .app { border-radius: 14px; box-shadow: 0 2px 4px rgba(24, 42, 74, .08), 0 18px 48px rgba(24, 42, 74, .14); }
   .yours .lamp, .yours .chat { display: none; }
   .chat { flex-direction: column; gap: 16px; padding: 16px; border: 1px solid var(--panel-edge); border-radius: 12px; background: var(--ground); box-shadow: var(--panel-shadow); }
@@ -367,7 +370,7 @@
     <p class="lead">Say what’s wrong with it and watch it change. Nobody has to learn CAD first.</p>
   </div>
   <div class="yours">
-    <div class="app"><picture><source media="(max-width: 900px)" srcset="data:image/gif;base64,R0lGODlhAQABAAAAACw="><source media="(prefers-color-scheme: dark)" srcset="pictures/app-window-dark-small.webp 1312w, pictures/app-window-dark.webp 2624w" sizes="(max-width: 1440px) calc(100vw - 128px), 1312px"><img src="pictures/app-window.webp" srcset="pictures/app-window-small.webp 1312w, pictures/app-window.webp 2624w" sizes="(max-width: 1440px) calc(100vw - 128px), 1312px" width="2624" height="1520" loading="lazy" alt="The nurb app: the desk lamp on the stage, beside the chat that asked for it and then asked for it a bit lower"></picture></div>
+    <div class="app clip"><picture><source media="(max-width: 900px)" srcset="data:image/gif;base64,R0lGODlhAQABAAAAACw="><source media="(prefers-color-scheme: dark)" srcset="pictures/app-window-dark-small.webp 1440w, pictures/app-window-dark.webp 2880w" sizes="(max-width: 1440px) calc(100vw - 128px), 1312px"><img src="pictures/app-window.webp" srcset="pictures/app-window-small.webp 1440w, pictures/app-window.webp 2880w" sizes="(max-width: 1440px) calc(100vw - 128px), 1312px" width="2880" height="1668" loading="lazy" alt="The nurb app: the desk lamp on the stage, beside the chat. nurb’s last message says: Lowered the shade about an inch and tilted it 5° toward your work. Still clears the desk."></picture><video width="2160" height="1252" muted playsinline preload="none" aria-label="Somebody types: A bit lower. It’s staring at me. nurb goes to work, and the lamp’s shade ends up lower and tilted"><source media="(prefers-color-scheme: dark)" src="pictures/app-window-dark.mp4" type="video/mp4"><source src="pictures/app-window.mp4" type="video/mp4"></video></div>
     <div class="pic lamp"><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/lamp-lower-dark.webp"><img src="pictures/lamp-lower.webp" width="1370" height="1272" loading="lazy" alt="The desk lamp, its shade a little lower and tilted toward the work"></picture></div>
     <div class="chat">
       <p class="me">An adjustable desk lamp I’d be proud to have on my desk.</p>
