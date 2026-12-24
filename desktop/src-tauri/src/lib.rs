@@ -67,7 +67,7 @@ fn platform_info() -> serde_json::Value {
 /// a directory on disk read it from here rather than resolving it again.
 pub(crate) struct AppData(pub(crate) PathBuf);
 
-/// Share links (`nurb://open/<id>`) handed to the app, until the page takes them.
+/// Links (`nurb://open/<id>`, `nurb://starter/<name>`, `nurb://ask`) handed to the app, until the page takes them.
 /// A link that launches the app arrives before the page or the engine is up, so it
 /// waits here rather than riding an event nobody is listening for yet.
 #[derive(Default)]

@@ -52,6 +52,7 @@ MAKERS = {
     "jar_labels": {"title": "Jar labels", "needs": (("Cricut",),), "area": {"Cricut": (164, 88)}},
     "coasters": {"title": "Coasters", "needs": (("Laser cutter",),), "area": {"Laser cutter": (110, 110)}},
 }
+# The names are in nurb://starter/<name> links on web pages, so a starter keeps its name.
 TITLES = {**STARTERS, **{name: row["title"] for name, row in MAKERS.items()}}
 
 
