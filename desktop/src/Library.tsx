@@ -1,5 +1,3 @@
-import { StudyCard } from "./study/Vote";
-import { useStudy } from "./study/context";
 import EmptyLibrary from "./EmptyLibrary";
 import { libraryIdeas, type LibraryIdeas } from "@nurb/workbench/libraryIdeas";
 import { ConnectDialog } from "./Printers";
@@ -163,7 +161,6 @@ export default function Library({
   onSettings,
   onPrinters,
 }: Props) {
-  const study = useStudy();
   const [confirm, setConfirm] = useState<Removal | null>(null);
   const context = useContextMenu();
   const [failure, setFailure] = useState<string | null>(null);
@@ -506,15 +503,6 @@ export default function Library({
               <span className="text-caption shrink-0 text-muted">{archivedAll.length}</span>
             </button>
           ) : null}
-          <button
-            type="button"
-            aria-haspopup="dialog"
-            onClick={() => study.open("vote")}
-            className="mt-0.5 flex h-[30px] w-full cursor-default items-center justify-between rounded-[3px] px-2.5 hover:bg-raised/60 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
-          >
-            <span className="text-label text-ink">Design study</span>
-            <span className="text-caption text-accent-ink">Vote <span aria-hidden="true">→</span></span>
-          </button>
         </div>
         {/* Projects are rare, so the rail only names them once one exists. The empty list stays to hold the settings strip at the bottom. */}
         {rail.length > 0 || creating ? <PanelStrip label="Projects" inset={14} /> : null}
@@ -661,7 +649,6 @@ export default function Library({
           ])
         }
       >
-        {!showArchived && !query && <StudyCard />}
         {importing ? (
           <div className="shrink-0 pr-4 pb-3">
             <ProgressBar value={null} label="Importing folder" pendingLabel="Reading the parts" />

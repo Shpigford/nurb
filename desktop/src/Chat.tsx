@@ -1,4 +1,3 @@
-import { useGuidance } from "./study/Guidance";
 import {
   ClipboardEvent,
   DragEvent,
@@ -1087,18 +1086,7 @@ function Chat({
   const orderedRows = shownRows.some((row) => row.category === "model" && row.options.length > 12)
     ? [...shownRows.filter((row) => row.category !== "model"), ...shownRows.filter((row) => row.category === "model")]
     : shownRows;
-  const study = useGuidance();
-  const viewedModel = shownRows.find(row => row.category === "model")?.value;
   const pickerItems: MenuItem[] = [
-    // Cancel an agent preview before the menu closes and commits it.
-    { section: "Design study", label: "Find your favorite model", onSelect: () => {
-      setFocus(null);
-      study.open("vote");
-    } },
-    { label: "Compare model results", onSelect: () => {
-      setFocus(null);
-      study.open("results");
-    } },
     // Starting over belongs beside the agent, because switching agents starts a
     // fresh conversation too.
     ...(said
@@ -1156,9 +1144,9 @@ function Chat({
             label: option.name,
             checked: option.value === row.value,
             keepOpen: true,
-            trailing: study.hint(looking, row.category, option.value, viewedModel) ?? (short ? (
+            trailing: short ? (
               <span className="text-caption text-faint">{option.description}</span>
-            ) : undefined),
+            ) : undefined,
             title: short ? undefined : option.description,
             onSelect: () => pickFor(row.category, option.value),
           };
@@ -1484,8 +1472,8 @@ function Chat({
           filter={pickerItems.length > 14 ? "Find a model" : undefined}
           menuClassName={
             pickerItems.length > 14
-              ? "w-[360px] max-h-[min(600px,calc(100vh-120px))] normal-case"
-              : "w-[360px] max-h-[min(480px,70vh)] normal-case"
+              ? "w-[272px] max-h-[min(600px,calc(100vh-120px))] normal-case"
+              : "w-[240px] max-h-[min(480px,70vh)] normal-case"
           }
           items={pickerItems}
           footer={footer}

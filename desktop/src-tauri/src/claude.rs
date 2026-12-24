@@ -954,7 +954,7 @@ mod tests {
     use crate::acp::Meshes;
 
     #[test]
-    fn model_choices_leave_recommendations_to_the_study() {
+    fn no_model_is_recommended_over_another() {
         let rows = super::rows_for(vec![]);
         assert!(rows[0].options.iter().all(|choice| choice.description.is_none()));
         assert_eq!(rows[1].options[0].description.as_deref(), Some("recommended"));

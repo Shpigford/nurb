@@ -1,4 +1,3 @@
-import { useGuidance } from "./study/Guidance";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { brand, Button } from "@nurb/ui";
@@ -40,16 +39,14 @@ export function AIChoices({
   onPick: (id: string) => void;
   action: (id: string) => string;
 }) {
-  const study = useGuidance();
   return (
     <div className="flex flex-col gap-2">
       {CHOICES.map((choice) => {
         const chosen = picked === choice.id;
-        const result = study.onboarding(choice.id);
         return (
           <div
             key={choice.id}
-            className={`flex min-h-16 shrink-0 items-center gap-3.5 rounded-[8px] py-2.5 pr-3.5 pl-4 ${
+            className={`flex h-16 shrink-0 items-center gap-3.5 rounded-[8px] pr-3.5 pl-4 ${
               chosen ? "bg-ground shadow-[inset_0_0_0_1.5px_var(--color-accent)]" : "bg-raised"
             }`}
           >
@@ -63,13 +60,8 @@ export function AIChoices({
                 ) : null}
               </div>
               <span className="truncate text-[13px] leading-[18px] text-muted">{choice.note}</span>
-              {result && (
-                <button type="button" className="mt-0.5 max-w-full truncate self-start text-left text-xs leading-4 font-medium text-accent-ink hover:underline" onClick={() => study.open("results")}>
-                  {result} →
-                </button>
-              )}
             </div>
-            <Button variant={chosen || (!picked && choice.id === study.suggested) ? "accent" : "outline"} size="md" onClick={() => onPick(choice.id)}>
+            <Button variant={chosen || (!picked && choice.id === "codex") ? "accent" : "outline"} size="md" onClick={() => onPick(choice.id)}>
               {action(choice.id)}
             </Button>
           </div>
