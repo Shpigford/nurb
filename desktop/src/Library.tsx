@@ -693,7 +693,7 @@ export default function Library({
                   ? `${shown.length} archived ${shown.length === 1 ? "part" : "parts"}`
                   : grouped && projectCount
                     ? `${projectCount} ${projectCount === 1 ? "project" : "projects"}` +
-                      (partCount ? ` · ${partCount} ${partCount === 1 ? "part" : "parts"} on their own` : "")
+                      (partCount ? ` · ${partCount} ${partCount === 1 ? "part on its own" : "parts on their own"}` : "")
                     : `${shown.length} ${shown.length === 1 ? "part" : "parts"}`}
               </span>
               <Menu
