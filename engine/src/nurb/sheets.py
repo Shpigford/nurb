@@ -693,10 +693,10 @@ def _described(p, solid, wrong):
         return
 
     def area(loop):
-        ring = np.array(panels.corners(loop, 0.02))
+        ring = np.array(outlines.corners(loop, 0.02))
         return abs(float((ring[:, 0] * np.roll(ring[:, 1], -1) - np.roll(ring[:, 0], -1) * ring[:, 1]).sum())) / 2
 
-    ring = lambda loop: manifold3d.CrossSection([np.array(panels.corners(loop, 0.02))], manifold3d.FillRule.NonZero)  # noqa: E731
+    ring = lambda loop: manifold3d.CrossSection([np.array(outlines.corners(loop, 0.02))], manifold3d.FillRule.NonZero)  # noqa: E731
     gone = manifold3d.CrossSection()
     for loop in p["openings"]:
         gone += ring(loop)

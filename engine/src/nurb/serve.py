@@ -29,7 +29,7 @@ import uuid
 from dataclasses import dataclass
 
 from . import bambu, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, cutlist, db, edit, engine_run, failures, family, fit_tests, labels, library_story, machines, making, materialize, mcp_server, nest, next_steps, og, owned, plate, print_compare, progress, reports, sandbox, saved_beds, share, shared, sheets, showing, sketch, spec, sync, trials, turntable, variants, workshop
+from . import __version__, cutlist, db, edit, engine_run, failures, family, fit_tests, labels, library_story, machines, making, materialize, mcp_server, nest, next_steps, og, ordered, owned, plate, print_compare, progress, reports, sandbox, saved_beds, share, shared, sheets, showing, sketch, spec, sync, trials, true_size, turntable, variants, workshop
 from .lettered import letter
 from .platform_support import migrate_windows_home, take_lock
 
@@ -3219,8 +3219,9 @@ def _routes(conn, lock, server, token, pid, lent=None):
         if run["glb"] is None:
             raise _Refused(409, failures.said(run["error"]))
         stats = json.loads(run["stats"] or "{}")
-        if "_cut" not in stats and any(row["how"] == "sheet" for row in (stats.get("making") or {}).get("rows", ())):
-            # Built by a nurb from before it read panels off a design.
+        ways = {row["how"] for row in (stats.get("making") or {}).get("rows", ())}
+        if ("_cut" not in stats and "sheet" in ways) or ("_order" not in stats and "ordered" in ways):
+            # Built by a nurb from before it read flat pieces off a design.
             run_id, _ = engine_run.run_build(conn, part["id"], overrides=values or None)
             run = _run_row(conn, run_id)
         return part, values, run
@@ -3263,6 +3264,53 @@ def _routes(conn, lock, server, token, pid, lent=None):
         title, body = await query(work)
         headers = {"Content-Disposition": _named(f"{title} cut list.pdf"), "Cache-Control": "no-store"}
         return Response(body, media_type="application/pdf", headers=headers)
+
+    async def part_order(request):
+        """What to order, each piece with its checks, or why there is no file for it."""
+        sent = await body_of(request)
+
+        def work(conn):
+            _, _, run = cut_run(conn, request, sent)
+            return ordered.shown(*order_of(run))
+
+        return await acted(work)
+
+    def order_of(run, name=None):
+        """(unit, rows) of what a build orders, each checked. With `name`, that one row or a refusal."""
+        unit, rows = ordered.made(json.loads(run["stats"] or "{}"), json.loads(run["findings"] or "[]"), run["glb"], owned.read())
+        if name is not None:
+            row = next((row for row in rows if row["name"] == name), None)
+            if row is None:
+                raise _Refused(409, "The design changed, and that piece is no longer in it.")
+            if "refused" in row:
+                raise _Refused(409, row["refused"])
+            return unit, row
+        if not rows:
+            raise _Refused(409, "Nothing in this design is ordered.")
+        return unit, rows
+
+    async def part_order_file(request):
+        """One ordered piece as the DXF to upload, or as a page at true size."""
+        sent = await body_of(request)
+        name = word(sent, "name", "name must be the piece to save")
+        paper = sent.get("paper")
+        if paper is not None and paper not in cutlist.PAPERS:
+            raise _Refused(400, "Choose letter or a4.")
+
+        def work(conn):
+            part, _, run = cut_run(conn, request, sent)
+            unit, row = order_of(run, name)
+            if paper is None:
+                return ordered.filename(row, unit), row["file"]
+            title = part["title"] or part["name"].replace("_", " ").capitalize()
+            try:
+                return f"{row['name']} on paper.pdf", true_size.pdf(row, row["outer"], row["inner"], title, ordered.line(row, unit), paper)
+            except sheets.Refused as why:
+                raise _Refused(409, str(why)) from None
+
+        filename, body = await query(work)
+        headers = {"Content-Disposition": _named(filename), "Cache-Control": "no-store"}
+        return Response(body, media_type="application/pdf" if paper else "image/vnd.dxf", headers=headers)
 
     async def part_sheet_size(request):
         """The thickness of the person's sheet or the width of their blade, from the boxes in Make.
@@ -4803,6 +4851,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/parts/{part_id}/steps/{run_id}/{step:int}/{picture:int}.png", endpoint=answering(part_step_picture)),
         Route("/api/parts/{part_id}/instructions", endpoint=answering(part_instructions), methods=["POST"]),
         Route("/api/parts/{part_id}/sheets", endpoint=answering(part_sheets), methods=["POST"]),
+        Route("/api/parts/{part_id}/order", endpoint=answering(part_order), methods=["POST"]),
+        Route("/api/parts/{part_id}/order/file", endpoint=answering(part_order_file), methods=["POST"]),
         Route("/api/parts/{part_id}/sheets/pdf", endpoint=answering(part_cut_list), methods=["POST"]),
         Route("/api/parts/{part_id}/sheets/size", endpoint=answering(part_sheet_size), methods=["POST"]),
         Route("/api/parts/{part_id}/confirm-fit", endpoint=answering(confirm_fit), methods=["POST"]),

@@ -5,13 +5,16 @@ Everything read is then used to make the piece again, and that has to be the sol
 from. So nothing can be on the design and missing from the cut list without a word. A piece
 nurb can't describe gives a `problem`, and the plan is refused.
 
+A free curve is read as round arcs that lie on it, and `curved` says so: a cutting file takes those,
+and a cut list doesn't, because nobody can mark one out with a tape measure.
+
 Sizes are in mm in the panel's own frame: u along its length, v across it, and w up from its
 back, with (0, 0, 0) at a corner of the rectangle it is cut from.
 """
 
 import math
 
-from . import checks
+from . import checks, outlines
 
 # Two sizes closer than this are the same size.
 SAME = 0.05
@@ -75,7 +78,8 @@ def _described(solid):
     if min(top, back) < 0.2 * max(top, back) or not back:
         raise _Cannot("it isn't flat and one thickness, so it can't be cut from sheet")
 
-    print_ = _footprint(laid, level, thick)
+    plain = _straight_down(laid, level, thick)
+    print_ = plain or _footprint(laid, level, thick)
     turn = _square(print_)
     laid, print_ = laid.rotate(_axis(), math.degrees(-turn)), print_.rotate(_axis(), math.degrees(-turn))
     box = print_.bounding_box()
@@ -90,21 +94,30 @@ def _described(solid):
     shift = Location((-box.min.X, -box.min.Y, 0))
     laid, print_ = laid.moved(shift), print_.moved(shift)
 
+    free = []
     out = {
         "size": [length, width], "thick": thick,
-        "outline": _loop(print_.outer_wire()), "holes": [], "openings": [], "grooves": [], "slants": [], "eased": False, "edge_holes": 0,
+        "outline": _traced(print_.outer_wire(), free), "holes": [], "openings": [], "rounds": [], "grooves": [], "slants": [], "eased": False, "edge_holes": 0,
     }
     for wire in print_.inner_wires():
         edges = wire.edges()
         # The kernel can leave a seam from joining the sections, which goes nowhere. `_prove` finds it when it was more.
         if len(edges) < 3 and all(e.geom_type == GeomType.LINE for e in edges):
             continue
-        if not _circle(edges):
-            out["openings"].append(_loop(wire))
+        if ring := _circle(edges):
+            out["rounds"].append(list(ring))
+        else:
+            out["openings"].append(_traced(wire, free))
     _cylinders(laid, out)
-    _floors(laid, out)
+    _floors(laid, out, free)
     _slopes(laid, out)
-    _prove(laid, out)
+    out["curved"], out["_free"] = bool(free), free
+    if plain:  # its own face is the footprint, and nothing else is on it to describe
+        out.pop("_edge"), out.pop("_free"), out.pop("_slopes", None)
+        if abs(plain.area * thick - laid.volume) > max(LEAST, SHARE * laid.volume):
+            raise _Cannot("it isn't flat and one thickness, so it can't be cut from sheet")
+    else:
+        _prove(laid, out)
     c, s = math.cos(turn), math.sin(turn)
     # From the panel's own frame back to where its solid was drawn.
     spin = np.array([[c, -s, 0, 0], [s, c, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]], dtype=float)
@@ -120,6 +133,30 @@ def _axis():
     from build123d import Axis
 
     return Axis.Z
+
+
+def _straight_down(laid, level, thick):
+    """The one flat face of a piece with free curves that is the same all the way through, or None. Joining
+    and cutting shapes with many curves takes the kernel seconds, and such a piece needs none of it."""
+    from build123d import GeomType, Location
+
+    faces = laid.faces()
+    if all(f.geom_type in (GeomType.PLANE, GeomType.CYLINDER, GeomType.CONE) for f in faces):
+        return None
+    top = [f for f in level if abs(f.center().Z - thick) < 1e-3]
+    if len(level) != 2 or len(top) != 1 or abs(level[0].area - level[1].area) > 1e-3:
+        return None
+    for f in faces:
+        if f.geom_type == GeomType.PLANE:
+            lean = abs(f.normal_at(f.center()).Z)
+            upright = lean < 1e-6 or lean > 1 - 1e-7  # a level one is one of the two counted above
+        elif f.geom_type == GeomType.CYLINDER:
+            upright = f.axis_of_rotation is not None and abs(f.axis_of_rotation.direction.Z) > 1 - 1e-6
+        else:
+            upright = _upright(f)
+        if not upright:
+            return None
+    return top[0].moved(Location((0, 0, -thick)))
 
 
 def _footprint(laid, level, thick):
@@ -171,9 +208,22 @@ def _circle(edges):
     return (mid.X, mid.Y, r) if same and abs(sum(e.length for e in edges) - 2 * math.pi * r) < 1e-2 else None
 
 
+def _traced(wire, free):
+    """A wire as a loop. One with a free curve in it is kept in `free` beside its loop, which has to enclose the same."""
+    from build123d import Face, GeomType, Wire
+
+    loop = _loop(wire)
+    if any(e.geom_type not in (GeomType.LINE, GeomType.CIRCLE) for e in wire.edges()):
+        face = Face(Wire(wire.edges()))
+        if abs(abs(outlines.area(loop)) - face.area) > 2 * outlines.FIT * wire.length + 1e-3:
+            raise _Cannot("part of its outline is a curve nurb can't follow")
+        free.append((loop, face))
+    return loop
+
+
 def _loop(wire):
     """A closed line as [[u, v]] corners, each with the round it turns through on the way to the
-    next: [u, v, center u, center v, radius, way]. A curve that is no arc can't be marked out."""
+    next: [u, v, center u, center v, radius, way]. A curve that is no arc comes as several that are."""
     from build123d import GeomType, Wire
 
     left = [e for e in (wire.edges() if isinstance(wire, Wire) else wire) if e.length > 1e-4]
@@ -204,7 +254,10 @@ def _loop(wire):
             else:
                 out.append([a.X, a.Y, c.X, c.Y, e.radius, way if abs(e.length) < 2 * math.pi * e.radius else 1])
         else:
-            raise _Cannot("part of its outline is a free curve, which nurb can't give sizes for. Use straight lines and round arcs")
+            back = (e @ 0 - a).length > (e @ 1 - a).length
+            at = lambda t, e=e, back=back: tuple(e @ (1 - t if back else t))[:2]  # noqa: E731
+            along = lambda t, e=e, back=back: tuple(-v if back else v for v in tuple(e % (1 - t if back else t))[:2])  # noqa: E731
+            out += outlines.arcs(at, along)
     return _merged(out)
 
 
@@ -220,22 +273,6 @@ def _merged(loop):
                 del out[n]
                 continue
         n += 1
-    return out
-
-
-def corners(loop, step=0.05):
-    """A loop as plain points, its arcs stepped so none is off by more than `step`."""
-    out = []
-    for n, p in enumerate(loop):
-        out.append((p[0], p[1]))
-        if len(p) == 2:
-            continue
-        _, _, cu, cv, r, way = p
-        after = loop[(n + 1) % len(loop)]
-        start, end = math.atan2(p[1] - cv, p[0] - cu), math.atan2(after[1] - cv, after[0] - cu)
-        sweep = (end - start) * way % (2 * math.pi) or 2 * math.pi
-        many = max(2, math.ceil(sweep / (2 * math.acos(max(0.0, 1 - step / max(r, step * 2))))))
-        out += [(cu + r * math.cos(start + way * sweep * k / many), cv + r * math.sin(start + way * sweep * k / many)) for k in range(1, many)]
     return out
 
 
@@ -324,7 +361,7 @@ def _ends(face):
     return rings[0][1], rings[-1][1]
 
 
-def _floors(laid, out):
+def _floors(laid, out, free):
     """Grooves and pockets: the flat bottoms between the two faces."""
     from build123d import GeomType
 
@@ -339,7 +376,7 @@ def _floors(laid, out):
         ring = _circle(f.outer_wire().edges())
         if ring and any(math.hypot(ring[0] - at[0], ring[1] - at[1]) < 0.05 and ring[2] < r + 0.05 for at, r in drilled):
             continue  # the bottom of a hole
-        out["grooves"].append({"loop": _loop(f.outer_wire()), "deep": thick - z if way > 0 else z, "face": "front" if way > 0 else "back"})
+        out["grooves"].append({"loop": _traced(f.outer_wire(), free), "deep": thick - z if way > 0 else z, "face": "front" if way > 0 else "back"})
     # The way it reads on a page: from the front first, then along the panel.
     out["grooves"].sort(key=lambda g: (g["face"], *(round(min(p[k] for p in g["loop"]), 1) for k in (0, 1))))
 
@@ -357,6 +394,8 @@ def _slopes(laid, out):
             if 1e-6 < abs(n.Z) < 1 - 1e-7:
                 box = f.bounding_box()
                 planes.append((f, n, mid, box.min.Z, box.max.Z))
+        elif _upright(f):
+            continue  # a free curve cut straight down
         elif f.geom_type != GeomType.CONE and not (f.geom_type == GeomType.CYLINDER and f.axis_of_rotation is not None
                                                    and (abs(f.axis_of_rotation.direction.Z) > 1 - 1e-6 or (abs(f.axis_of_rotation.direction.Z) < 1e-6 and _hollow(f, f.axis_of_rotation)))):
             size = f.bounding_box().size
@@ -385,13 +424,28 @@ def _slopes(laid, out):
         out["_round"] = round_
 
 
+def _upright(face):
+    """Is this curved side square to the faces all along it?"""
+    from build123d import GeomType
+
+    if face.geom_type in (GeomType.CYLINDER, GeomType.CONE, GeomType.SPHERE, GeomType.TORUS):
+        return False
+    return all(abs(face.normal_at(u, v).Z) < 1e-4 for u in (0.05, 0.35, 0.65, 0.95) for v in (0.1, 0.5, 0.9))
+
+
 def _prove(laid, out):
     """Make the piece again from what was read, and take one from the other."""
     from build123d import Cone, Cylinder, Edge, Face, GeomType, Location, Plane, Solid, Wire, extrude
 
     thick = out["thick"]
 
+    free = out.pop("_free")
+
     def face(loop):
+        # The kernel can't take one solid from another that is nearly the same, so a free curve is itself here and not its arcs.
+        if own := next((real for one, real in free if one is loop), None):
+            at = own.center()
+            return own.moved(Location((0, 0, -at.Z)))
         edges = []
         for n, p in enumerate(loop):
             q = loop[(n + 1) % len(loop)]
@@ -458,7 +512,7 @@ def _turned(panel, flip_u, flip_v):
 
     def loop(points):
         """Where the outline is, without where it starts: enough to tell two apart."""
-        return sorted([round(v, 3) for v in at(p)] for p in corners(points, 0.5))
+        return sorted([round(v, 3) for v in at(p)] for p in outlines.corners(points, 0.5))
 
     return {
         "outline": loop(panel["outline"]),
