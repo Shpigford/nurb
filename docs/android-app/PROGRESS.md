@@ -70,7 +70,7 @@ cd android
 - A `/release-android` skill, like `/release-ios`, once there is a Play account to upload to.
 
 #### Releasing a version
-0.1.4 (5) goes out after nurb 1.43 for the computer. Its version is already in `app/build.gradle.kts`, its release notes are `android/Play/whats_new.txt` and its pictures are in `android/Play`. A later version starts by raising `versionCode` by one and `versionName` there, because Play refuses a code it has seen.
+0.1.4 (5) goes out after nurb 1.43 for the computer. It signs replies nurb instead of the model, as the computer does (`SPEAKER` in `PartScreen.kt`); the model keeps its name in the question before the first send and in its own errors. Tapping the line under a part's model also shows its hardware, or what to cut, order and buy. Its version is already in `app/build.gradle.kts`, its release notes are `android/Play/whats_new.txt` and its pictures are in `android/Play`. A later version starts by raising `versionCode` by one and `versionName` there, because Play refuses a code it has seen.
 
 1. On the merged main, with nothing uncommitted: `cd android && ./gradlew testDebugUnitTest lintDebug`, then `ANDROID_SERIAL=<device> ./gradlew connectedDebugAndroidTest -Pfresh`.
 2. To try the release build on a phone first: `bin/release -Pfresh`, then `adb install -r app/build/outputs/apk/release/app-release.apk`. It installs beside the copy from Play.

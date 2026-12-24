@@ -168,12 +168,14 @@ const spanOf = (box: Box3) => {
 /** How much of the free stage a part fills when it is framed, across and up. */
 const FILL = [0.8, 0.64] as const
 
-/** The whole box in view from the iso direction, as near as leaves room around it for tags and tools. */
-export function frameCamera(camera: PerspectiveCamera, controls: OrbitControls, box: Box3): void {
+const ISO = new Vector3(0.7, -0.75, 0.6) // v1's VIEWS.iso
+
+/** The whole box in view, as near as leaves room around it for tags and tools. `from` is the side to see it from. */
+export function frameCamera(camera: PerspectiveCamera, controls: OrbitControls, box: Box3, from = ISO): void {
   const mid = box.getCenter(new Vector3())
   const span = spanOf(box)
   camera.up.set(0, 0, 1)
-  camera.position.copy(mid).add(new Vector3(0.7, -0.75, 0.6)) // v1's VIEWS.iso
+  camera.position.copy(mid).add(from)
   camera.lookAt(mid)
   camera.updateMatrixWorld()
   const tall = Math.tan(((camera.fov * Math.PI) / 180) / 2)

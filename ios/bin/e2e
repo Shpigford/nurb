@@ -133,6 +133,8 @@ mkdir -p "$out/tags/parts"
 cp "$root/engine/examples/tags/parts/"*.py "$root/engine/src/nurb/starter_parts/name_tag.py" "$out/tags/parts/"
 engine GET /api/parts | grep '"project_name": *"notch"' >/dev/null || engine POST /api/import "{\"path\": \"$root/engine/examples/notch\"}" >/dev/null
 engine POST /api/import "{\"path\": \"$out/tags\"}" >/dev/null
+# An imported folder waits for somebody to trust it before nurb builds it. These are the repo's own.
+for id in $(engine GET /api/projects | field "' '.join(p['id'] for p in d['projects'])"); do engine POST "/api/projects/$id/approve" "{}" >/dev/null; done
 built() { [ "$(engine GET /api/parts | field "sum(1 for p in d['parts'] if p['build'] and p['build']['finished_at'])")" -ge 14 ]; }
 until_ok 180 built || fail "the example parts did not build"
 tag=$(engine GET /api/parts | field "next(p['id'] for p in d['parts'] if p['name']=='name_tag')")
@@ -352,7 +354,7 @@ tap not-now; sleep 2
 [ -n "$(prompts)" ] && fail "a message went to the agent before anyone agreed"
 [ "$(engine GET /api/parts | field "len(d['parts'])")" = "$before" ] || fail "a part was started before anyone agreed"
 tap send; until_ok 10 sees "Send this to Claude?"; sleep 1; tap agree
-until_ok 20 sees "Claude is designing this" || fail "the phone does not say it is being designed"
+until_ok 20 sees "nurb is designing this" || fail "the phone does not say it is being designed"
 until_ok 10 sees "Enable part and print alerts" || fail "the permission button does not name both kinds of alerts"
 until_ok 10 awake || fail "nothing keeps the computer awake during a turn"
 sleep 1; shot designing
@@ -379,7 +381,7 @@ say "An alert"
 other() { xcrun simctl launch "$sim" com.apple.Preferences >/dev/null; }
 alerts() { [ "$(wc -l <"$out/alerts.jsonl" | tr -d ' ')" = "$1" ]; }
 deliver() { tail -1 "$out/alerts.jsonl" | field "json.dumps(d['body'])" >"$out/push.json"; xcrun simctl push "$sim" "$bundle" "$out/push.json" >/dev/null; sleep 1.5; }
-write "make another one"; until_ok 10 sees "Claude is working"
+write "make another one"; until_ok 10 sees "nurb is working"
 other
 until_ok 60 alerts 1 || fail "a turn that ended with nobody looking sent no alert"
 sleep 5; alerts 1 || fail "one turn sent more than one alert"
@@ -405,7 +407,7 @@ shot streaming
 xcrun simctl terminate "$sim" "$bundle"; sleep 3
 tauri turn_list | grep "$chat" >/dev/null || fail "closing the app on the phone stopped the turn"
 launch
-until_ok 30 sees "project-notch"; until_ok 10 sees "Claude is working" || fail "the library does not say who is at work"
+until_ok 30 sees "project-notch"; until_ok 10 sees "nurb is working" || fail "the library does not say who is at work"
 shot at-work
 tap part-cable_clip
 until_ok 20 sees "step 1" || fail "the phone does not show the turn it came back to"
@@ -477,7 +479,7 @@ pass "a spot is a chip in the message, on the phone and for the agent"
 say "A size the agent asks for"
 launch; until_ok 20 sees "project-notch"; sleep 1
 write "measure my rail"
-until_ok 30 sees "Claude needs 2 sizes" || fail "the phone does not say what Claude waits for"
+until_ok 30 sees "nurb needs 2 sizes" || fail "the phone does not say what nurb waits for"
 sees "Across the flat face" || fail "the card is not on the phone"
 chat=$(engine GET /api/parts | field "next(p['project_id'] for p in d['parts'] if p['source'] is None)")
 printf 'part:%s' "$(engine GET /api/parts | field "next(p['name'] for p in d['parts'] if p['source'] is None)")" | nc -w 2 127.0.0.1 "$hook_port" >/dev/null 2>&1 || true

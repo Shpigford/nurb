@@ -170,7 +170,8 @@ private fun TopBar(ui: Ui, part: Part?, viewer: PartViewer?, onBack: () -> Unit)
     if (part != null && (ending || review != null)) {
         PublicLinkDialog(ui, part, review) { review = null; ending = false }
     }
-    val slicer = model.detail?.stringOrNull("slicer")
+    val printed = model.detail?.unprinted != true
+    val slicer = if (printed) model.detail?.stringOrNull("slicer") else null
     Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         RoundIcon(Glyph.back, "Back to parts", onClick = onBack)
         Text(part?.name ?: "New part", Modifier.weight(1f).padding(horizontal = 12.dp).semantics { heading() }, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -180,7 +181,7 @@ private fun TopBar(ui: Ui, part: Part?, viewer: PartViewer?, onBack: () -> Unit)
                 Box(contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = palette.accent) }
             } else RoundIcon(Glyph.more, "Part options") { menu = true }
             DropdownMenu(menu, { menu = false }, shape = RoundedCornerShape(12.dp), containerColor = palette.sheet, offset = androidx.compose.ui.unit.DpOffset(0.dp, 4.dp)) {
-                MenuRow("Save 3MF", Glyph.save, enabled = !saving && part?.glb != null && model.supports("part.file")) {
+                if (printed) MenuRow("Save 3MF", Glyph.save, enabled = !saving && part?.glb != null && model.supports("part.file")) {
                     menu = false; saving = true; exportPart(context, model) { saving = false }
                 }
                 if (slicer != null) MenuRow("Open in $slicer", Glyph.open, enabled = model.supports("part.open")) {
@@ -217,6 +218,9 @@ private fun StatusLine(model: NurbModel, part: Part?, drag: Modifier) {
     val palette = LocalPalette.current
     // Only what has to be fixed before printing. An older computer also sends warnings.
     val findings = model.detail?.optJSONArray("findings")?.objects()?.filter { it.optString("severity") == "fail" } ?: emptyList()
+    val needs = if (part?.state == "built") model.detail?.needs ?: emptyList() else emptyList()
+    val mixed = model.detail?.mixed == true
+    val more = findings.isNotEmpty() || needs.isNotEmpty()
     var open by rememberSaveable { mutableStateOf(false) }
     if (part == null) return
     val color = when {
@@ -225,21 +229,37 @@ private fun StatusLine(model: NurbModel, part: Part?, drag: Modifier) {
         part.state in setOf("draft", "unbuilt") -> palette.muted
         else -> palette.pass
     }
-    Column(drag.fillMaxWidth().clickable(enabled = findings.isNotEmpty()) { open = !open }.padding(horizontal = 20.dp).padding(bottom = 10.dp)) {
+    Column(drag.fillMaxWidth().clickable(enabled = more) { open = !open }.padding(horizontal = 20.dp).padding(bottom = 10.dp)) {
         Row(Modifier.heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically) {
             Dot(color)
-            Text(part.headline, Modifier.padding(start = 10.dp).weight(1f), style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(if (mixed && part.state == "built" && part.verdict != "fail") "Ready to make" else part.headline, Modifier.padding(start = 10.dp).weight(1f), style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (part.size.isNotEmpty()) Text(part.size, Modifier.padding(start = 8.dp), style = numbers(), maxLines = 1)
-            if (findings.isNotEmpty()) Icon(Glyph.chevron, if (open) "Hide what to fix" else "Show what to fix", Modifier.padding(start = 6.dp).size(20.dp).rotate(if (open) 180f else 0f), tint = palette.muted)
+            if (more) Icon(Glyph.chevron, (if (open) "Hide" else "Show") + if (findings.isNotEmpty()) " what to fix" else " what you’ll need", Modifier.padding(start = 6.dp).size(20.dp).rotate(if (open) 180f else 0f), tint = palette.muted)
         }
-        if (open) Column(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState()).padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (open && more) Column(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState()).padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             findings.forEach {
                 Text("${it.stringOrNull("label") ?: "Check"}: ${it.optString("message")}", style = MaterialTheme.typography.bodySmall.copy(color = palette.fail))
+            }
+            if (mixed && needs.isNotEmpty()) Text("What you’ll need", style = MaterialTheme.typography.labelMedium.copy(color = palette.muted))
+            needs.forEach { (way, rows) ->
+                Text(way, Modifier.padding(top = 4.dp).semantics { heading() }, style = MaterialTheme.typography.labelLarge)
+                rows.forEach { row ->
+                    Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
+                        Column(Modifier.weight(1f)) {
+                            Text(row.optString("name"), style = MaterialTheme.typography.bodyMedium)
+                            row.stringOrNull("note")?.let { Text(it, style = MaterialTheme.typography.bodySmall.copy(color = palette.muted)) }
+                        }
+                        Text("× ${row.optInt("count")}", Modifier.padding(start = 12.dp), style = numbers())
+                    }
+                }
             }
         }
     }
     HorizontalDivider(color = palette.line)
 }
+
+/** Who speaks in a conversation, whichever model runs, as on the computer. The model's own name is for agreeing to send to it, and its sign-in, limits and errors. */
+private const val SPEAKER = "nurb"
 
 /** Everything the computer said and everything waiting on this phone, newest at the bottom. */
 @Composable
@@ -248,7 +268,6 @@ private fun Conversation(ui: Ui, modifier: Modifier) {
     observe()
     val palette = LocalPalette.current
     val id = model.chat ?: return
-    val speaker = model.agent?.stringOrNull("label") ?: "nurb"
     val now = model.chatNow
     val rows = model.history.optJSONArray("rows")?.objects() ?: emptyList()
     val pending = model.outbox.forChat(id)
@@ -259,15 +278,15 @@ private fun Conversation(ui: Ui, modifier: Modifier) {
             val rowFiles = row.optJSONArray("files")?.objects()?.mapNotNull(::rowAttachment) ?: emptyList()
             if (row.did) add("t$key" to { SelectionContainer { Text(text, style = MaterialTheme.typography.bodySmall.copy(color = palette.muted)) } })
             else if (text.isNotEmpty() || rowFiles.isNotEmpty()) {
-                val who = if (row.optBoolean("mine")) null else (row.stringOrNull("agent") ?: speaker)
+                val who = if (row.optBoolean("mine")) null else SPEAKER
                 add("t$key" to { Message(who, text, rowFiles, fromLibrary = row.optBoolean("from_library")) })
             }
             row.optJSONObject("plan")?.stringOrNull("summary")?.let { add("p$key" to { Plan(it) }) }
             row.optJSONObject("size")?.let { size -> add("s$key" to { Text("${size.optString("name")}: ${size.optDouble("mm")} mm", style = MaterialTheme.typography.bodySmall) }) }
         }
         val known = rows.map { it.optString("id") }.toSet()
-        now?.optJSONArray("said")?.objects()?.filter { it.optString("id") !in known }?.forEach { block -> add("said" + block.optString("id") to { Message(speaker, block.optString("text")) }) }
-        now?.stringOrNull("text")?.let { add("now" to { Message(speaker, it) }) }
+        now?.optJSONArray("said")?.objects()?.filter { it.optString("id") !in known }?.forEach { block -> add("said" + block.optString("id") to { Message(SPEAKER, block.optString("text")) }) }
+        now?.stringOrNull("text")?.let { add("now" to { Message(SPEAKER, it) }) }
         now?.stringOrNull("trouble")?.let { trouble -> add("trouble" to {
             observe()
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -275,7 +294,7 @@ private fun Conversation(ui: Ui, modifier: Modifier) {
                 if (now.optBoolean("retry")) SmallButton("Try again", enabled = model.supports("chat.retry")) { model.command("chat.retry", json("chat" to id)) }
             }
         }) }
-        if (model.busy) add("busy" to { Working(speaker, now?.stringOrNull("doing")) })
+        if (model.busy) add("busy" to { Working(now?.stringOrNull("doing")) })
         now?.optJSONArray("questions")?.objects()?.forEach { question -> add("q" + question.optInt("id") to { Question(model, id, question) }) }
         model.history.optJSONArray("asks")?.objects()?.filter { it.optBoolean("open") }?.forEach { ask -> add("ask" + ask.optString("id") to { SizeCard(model, ask) }) }
         // Keep delivery status next to the composer even when questions fill the sheet.
@@ -387,11 +406,11 @@ private fun Waiting(model: NurbModel, item: PendingMessage) {
 }
 
 @Composable
-private fun Working(speaker: String, doing: String?) {
+private fun Working(doing: String?) {
     val palette = LocalPalette.current
     Row(verticalAlignment = Alignment.CenterVertically) {
         CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = palette.accent)
-        Text(doing ?: "$speaker is working", Modifier.padding(start = 10.dp), style = MaterialTheme.typography.bodyMedium.copy(color = palette.muted), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(doing ?: "$SPEAKER is working", Modifier.padding(start = 10.dp), style = MaterialTheme.typography.bodyMedium.copy(color = palette.muted), maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -433,7 +452,7 @@ private fun SizeCard(model: NurbModel, ask: JSONObject) {
             TextButton({ model.answerSize(ask, null, unit) }, enabled = enabled) { Text("I don’t know", color = palette.ink, style = MaterialTheme.typography.labelMedium) }
             TextButton({ model.answerSize(ask, null, unit, skip = true) }, enabled = enabled) { Text("Skip", color = palette.muted, style = MaterialTheme.typography.labelMedium) }
         }
-        if (!enabled) Text(if (model.busy) "You can answer when ${model.agent?.stringOrNull("label") ?: "your AI"} is done." else "Reconnect your computer to answer.", style = MaterialTheme.typography.bodySmall)
+        if (!enabled) Text(if (model.busy) "You can answer when $SPEAKER is done." else "Reconnect your computer to answer.", style = MaterialTheme.typography.bodySmall)
     }
 }
 

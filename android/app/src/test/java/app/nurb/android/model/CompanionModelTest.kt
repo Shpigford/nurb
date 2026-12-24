@@ -73,4 +73,19 @@ class CompanionModelTest {
         val ordered = Part.library(json("parts" to JSONArray(listOf(part("old", "built", "2020"), part("recent", "built", "2026"), part("draft", "draft", "")))))
         assertEquals(listOf("draft", "recent", "old"), ordered.map { it.id })
     }
+
+    @Test fun whatIsCutIsNeverAPrint() {
+        val panel = """{"kind":"sheet","name":"Left end","count":2}"""
+        val screw = """{"kind":"screw","name":"M3 × 8 mm screw","count":4}"""
+        fun read(hardware: String, step: String) = JSONObject("""{"hardware":[$hardware],"next_steps":[{"id":"$step"}]}""")
+        val cut = read("$screw,$panel", "colors")
+        assertTrue(cut.mixed && cut.unprinted)
+        assertEquals(listOf("Cut", "Buy"), cut.needs.map { it.first })
+        assertFalse(read(panel, "print_file").unprinted)
+        assertFalse(read(panel, "fix").unprinted)
+        val prints = read(screw, "colors")
+        assertFalse(prints.mixed || prints.unprinted)
+        assertEquals(listOf("Hardware"), prints.needs.map { it.first })
+        assertTrue(read("", "print_file").needs.isEmpty())
+    }
 }
