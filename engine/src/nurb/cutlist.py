@@ -724,6 +724,8 @@ def _panel_page(ink, plan, p, title, page, of):
 SIZE = r"\d+(?:-\d+/\d+|/\d+|\.\d+)?"
 # "A, B and AC to 30-1/16.", with one way to read each letter: two ways took minutes on a long list.
 ENDS = rf"\b([A-Z]{{1,2}}(?:(?:, | and )[A-Z]{{1,2}})*) to ({SIZE})\."
+# Lines of one column start this close to each other, in points: they are put at the same place.
+SAME = 0.05
 
 
 def read(data):
@@ -737,7 +739,9 @@ def read(data):
             rows = _lines(page)
             lines = [" ".join(word for _, word in row) for row in rows]
             text = " ".join(lines)
-            if re.search(r"Sheet \d+ of \d+", text):
+            # A design can be called "TV · Stand" or "Sheet 1 of 2", so a page is told by words that stand at its left edge.
+            left = [word for row in rows for x, word in row if abs(x - MARGIN) < SAME]
+            if "Measure first" in left:
                 table = {}
                 # The table is everything from its own heading to the right, whatever the layout has on the same line.
                 edge = next(x for row in rows for x, word in row if word == "Panel")
@@ -753,7 +757,7 @@ def read(data):
                 columns = []
                 for row in rows:
                     for x, word in row:
-                        column = next((c for c in columns if abs(c[0] - x) < 3), None)
+                        column = next((c for c in columns if abs(c[0] - x) < SAME), None)
                         if column is None:
                             columns.append(column := (x, []))
                         column[1].append(word)
@@ -763,7 +767,7 @@ def read(data):
                     "to": [(letter, size) for some, size in re.findall(ENDS, body) for letter in re.findall(r"[A-Z]{1,2}", some)],
                     "pieces": {k: n for k, (n, *_) in table.items()}, "text": body,
                 })
-            elif head := re.search(r"([A-Z]{1,2}) · ", text):
+            elif head := next(filter(None, (re.match(r"([A-Z]{1,2}) ·", word) for word in left)), None):
                 size = re.search(rf"({SIZE}) × ({SIZE}) (?:in|mm)\. (?:The \S+ side runs along\. )?Measure along", text)
                 spots = {}
                 # The columns of places start left of the first "Along", and the drawing ends before them.
@@ -778,7 +782,8 @@ def read(data):
 
 def _lines(page):
     """The page's text as lines of (where it starts, words), each from left to right, by where it is
-    and not by the order it was drawn in."""
+    and not by the order it was drawn in. It starts where it was put, not where the ink of its first letter does:
+    that is up to 3 points further, and then a line can't be told from others that only start near it."""
     import pypdfium2.raw as raw
 
     rows, text = {}, page.get_textpage()
@@ -786,7 +791,7 @@ def _lines(page):
         size = raw.FPDFTextObj_GetText(obj, text, None, 0)
         buffer = ctypes.create_string_buffer(size)
         raw.FPDFTextObj_GetText(obj, text, ctypes.cast(buffer, ctypes.POINTER(raw.FPDF_WCHAR)), size)
-        rows.setdefault(round(obj.get_matrix().f, 1), []).append((obj.get_bounds()[0], buffer.raw.decode("utf-16-le").rstrip("\0").strip()))
+        rows.setdefault(round(obj.get_matrix().f, 1), []).append((obj.get_matrix().e, buffer.raw.decode("utf-16-le").rstrip("\0").strip()))
     return [sorted(row) for _, row in sorted(rows.items(), reverse=True)]
 
 
@@ -817,7 +822,8 @@ def verify(data, plan):
         names = sections(sheet)
         for k, name in enumerate(names, 1):
             rips = [sheets.said(c["at"], unit, step) for c in sheet["cuts"] if c["kind"] == "rip" and c["from"] == f"section {k}"]
-            lead = "" if len(names) == 1 else f"{name[0].upper()}{name[1:]}: "
+            # With the words in front of it, or "3, 3." would be found in "13, 3."
+            lead = "from the edge you just cut. " if len(names) == 1 else f"{name[0].upper()}{name[1:]}: "
             if rips and f"{lead}{', '.join(rips)}." not in _joined(said["text"]):
                 raise wrong("a width to rip is wrong")
         ends = {(c["gives"], sheets.said(c["at"], unit, step)) for c in sheet["cuts"] if c["kind"] in ("length", "trim")}

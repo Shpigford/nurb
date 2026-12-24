@@ -235,6 +235,97 @@ def test_a_page_with_long_steps_reads_back(paper):
         assert len(cutlist.read(cutlist.pdf(plan, "A long name for a drawer unit", paper))["sheets"]) == len(plan["sheets"])
 
 
+# --- a step that goes on under itself ---
+
+
+CHAIR = [
+    ("A", "Left back rail", "28-1/8", "3-1/8", 1), ("B", "Right back rail", "28-1/8", "3-1/8", 1), ("C", "Left rear leg 1", "26-3/16", "3-1/8", 1), ("D", "Left rear leg 2", "26-3/16", "3-1/8", 1),
+    ("E", "Right rear leg 1", "26-3/16", "3-1/8", 1), ("F", "Right rear leg 2", "26-3/16", "3-1/8", 1), ("G", "Left seat rail", "25-1/8", "3-3/4", 1), ("H", "Right seat rail", "25-1/8", "3-3/4", 1),
+    ("J", "Back slat", "23-15/16", "2-3/8", 9), ("K", "Left front leg 1", "23-9/16", "3-3/8", 1), ("M", "Left front leg 2", "23-9/16", "3-3/8", 1), ("N", "Right front leg 1", "23-9/16", "3-3/8", 1),
+    ("P", "Right front leg 2", "23-9/16", "3-3/8", 1), ("R", "Left arm", "23", "4-1/4", 1), ("S", "Right arm", "23", "4-1/4", 1), ("T", "Seat slat", "22-1/2", "2-3/8", 8), ("U", "Cross rail", "21-1/16", "3", 2),
+]
+
+
+def many_lengths(units="in", longer="", have=SAW):
+    """A porch chair with eight lengths, whose lengths take three lines. `longer` goes after the longest name, which moves the columns."""
+    cut = []
+    for letter, name, along, across, count in CHAIR:
+        length, width = sheets.heard(along, "in"), sheets.heard(across, "in")
+        cut.append({**panel(0, length, width, count), "letter": letter, "name": name + longer * (letter == "E"), "outline": [[0, 0], [length, 0], [length, width], [0, width]],
+                    "holes": [], "openings": [], "grooves": [], "slants": [], "eased": False})
+    return sheets.plan(cut, {}, {**have, "units": units})
+
+
+def printed_lines(plan, paper, monkeypatch, change=None):
+    """Every line of text put on the page, in order, with the nth one changed: (n, what it says instead)."""
+    real, seen = cutlist._Paper.text, []
+
+    def text(self, x, y, said, *args, **how):
+        seen.append(said)
+        return real(self, x, y, change[1] if change and len(seen) - 1 == change[0] else said, *args, **how)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(cutlist._Paper, "text", text)
+        cutlist.pdf(plan, "Porch chair", paper)
+    return seen
+
+
+@pytest.mark.parametrize("paper", cutlist.PAPERS)
+@pytest.mark.parametrize("units", ["in", "mm"])
+def test_a_step_over_two_lines_is_read_wherever_its_column_stands(paper, units):
+    """The column moves with the longest name and size, and other text on the page can start a hair from it."""
+    for k in range(0, 26):
+        plan = many_lengths(units, "i" * k)
+        page = cutlist.read(cutlist.pdf(plan, "Porch chair", paper))
+        assert {letter for letter, _ in page["sheets"][0]["to"]} == {letter for letter, *_ in CHAIR}
+
+
+@pytest.mark.parametrize("paper", cutlist.PAPERS)
+@pytest.mark.parametrize("units", ["in", "mm"])
+def test_a_wrong_size_in_any_line_of_a_step_stops_the_page(paper, units, monkeypatch):
+    plan = many_lengths(units)
+    lines = printed_lines(plan, paper, monkeypatch)
+    wrapped = 0
+    start, end = lines.index("Cut across the sheet" if "Cut across the sheet" in lines else next(s for s in lines if s.startswith("Cut the sheet in"))), next(n for n, s in enumerate(lines) if s.startswith("If your thickness"))
+    for n in range(start, end):
+        for found in re.finditer(cutlist.SIZE, lines[n]):
+            before = lines[n][: found.start()]
+            if re.search(r"(Cut|Section|^) $|^$", before) and re.match(r":|$", lines[n][found.end():]):
+                continue  # "Cut 1:" and the number of a step are names, not sizes
+            size = found[0]
+            wrong = f"{before}{size.replace(size[0], '9' if size[0] != '9' else '8', 1)}{lines[n][found.end():]}"
+            with pytest.raises(sheets.Refused, match="came out different"):
+                printed_lines(plan, paper, monkeypatch, (n, wrong))
+            wrapped += not re.match(r"Cut \d|Section|Square", lines[n])
+    assert wrapped > 5  # sizes in a second or third line
+
+
+def test_a_letter_lost_or_changed_in_a_second_line_stops_the_page(monkeypatch):
+    plan = many_lengths()
+    lines = printed_lines(plan, "letter", monkeypatch)
+    n = next(n for n, line in enumerate(lines) if line.startswith("M, N and P to 23-9/16."))
+    assert lines[n - 1].endswith(" K,")
+    for wrong in (lines[n].replace("M, ", ""), lines[n].replace("M,", "L,"), lines[n].replace(" to ", " or "), ""):
+        with pytest.raises(sheets.Refused, match="a length to cut to is wrong"):
+            printed_lines(plan, "letter", monkeypatch, (n, wrong))
+
+
+def test_a_first_rip_that_only_ends_like_the_right_one_stops_the_page(monkeypatch):
+    plan = sheets.plan([{**p, "outline": [[0, 0], [700, 0], [700, p["size"][1]], [0, p["size"][1]]], "holes": [], "openings": [], "grooves": [], "slants": [], "eased": False} for p in [{**panel(1, 2400, 76.2, 2), "letter": "A"}]], {}, {**SAW, "units": "in"})
+    lines = printed_lines(plan, "letter", monkeypatch)
+    n = lines.index("3, 3.")
+    with pytest.raises(sheets.Refused, match="a width to rip is wrong"):
+        printed_lines(plan, "letter", monkeypatch, (n, "13, 3."))
+
+
+@pytest.mark.parametrize("title", ["TV · Stand", "Sheet 1 of 2", "A · B: cut list"])
+def test_a_name_that_looks_like_the_page_s_own_words_still_prints(title, tmp_path_factory):
+    plan = plan_of(build("bookcase", tmp_path_factory))
+    assert any(cutlist.marked(p) for p in plan["panels"])
+    for paper in cutlist.PAPERS:
+        assert len(cutlist.read(cutlist.pdf(plan, title, paper))["sheets"]) == len(plan["sheets"])
+
+
 def drawn(data):
     """Everything on each page: what it is, where it is and what it says."""
     out = []
