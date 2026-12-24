@@ -38,6 +38,7 @@ mod prefs;
 mod process;
 mod provision;
 mod sessions;
+mod spacemouse;
 mod supervisor;
 mod turns;
 mod v1;
@@ -315,6 +316,10 @@ fn test_hook(app: AppHandle) {
                 } else if text == "show:" {
                     background::show(&app);
                     Ok(())
+                } else if let Some(front) = text.strip_prefix("front:") {
+                    // "front:true" has a SpaceMouse heard as if this window were in front.
+                    spacemouse::front(&app, front == "true");
+                    Ok(())
                 } else if text == "send:" {
                     app.emit("test-send", ())
                 } else {
@@ -566,6 +571,7 @@ pub fn run() {
             phone::start_remote(app.handle(), &dir)?;
             app.manage(background::Background::default());
             phone::start(app.handle(), &dir);
+            spacemouse::start(app.handle());
             // Windows draws its own title bar with no menu bar in it, and on Linux a GTK
             // menu bar is a pale strip over the dark app; the window's keydown answers
             // the shortcuts the macOS menu carries.
@@ -605,6 +611,7 @@ pub fn run() {
                 match event {
                     WindowEvent::Moved(_) | WindowEvent::Resized(_) => window_place::changed(&window),
                     WindowEvent::CloseRequested { .. } => window_place::closing(&window),
+                    WindowEvent::Focused(focused) => spacemouse::front(window.app_handle(), *focused),
                     _ => {}
                 }
             }
@@ -621,6 +628,8 @@ pub fn run() {
             dictation::dictation_start,
             dictation::dictation_stop,
             dictation::system_dictation,
+            spacemouse::spacemouse,
+            spacemouse::set_spacemouse,
             platform_info,
             relaunch_app,
             serve_info,

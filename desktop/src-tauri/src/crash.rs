@@ -124,6 +124,30 @@ pub fn engine_error(title: &str, log: &str, probe: Option<&str>) {
     );
 }
 
+static SPACEMOUSE: AtomicBool = AtomicBool::new(false);
+
+/// Something about a SpaceMouse nurb did not expect, sent once while the app runs. `model` is the
+/// maker's and the model's number, which every one of that model shares. A serial number never comes here.
+pub fn spacemouse_error(what: &str, said: &str, model: &str) {
+    if dsn().is_some() {
+        spacemouse_once(&SPACEMOUSE, what, said, model);
+    }
+}
+
+fn spacemouse_once(sent: &AtomicBool, what: &str, said: &str, model: &str) {
+    if sent.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    sentry::with_scope(
+        |scope| {
+            scope.set_tag("source", "spacemouse");
+            scope.set_tag("model", model);
+            scope.set_extra("said", said.into());
+        },
+        || sentry::capture_message(&format!("SpaceMouse: {what}"), sentry::Level::Error),
+    );
+}
+
 /// A file fault or a failed setup, each sent once while the app runs: neither changes
 /// until the person does something, and two computers once sent 3,966 of these.
 struct Once {
@@ -366,6 +390,20 @@ mod tests {
     fn an_engine_report_can_say_how_much_memory_was_free() {
         let free = memory_free_percent().expect("the OS reports free memory");
         assert!(free <= 100, "{free}");
+    }
+
+    #[test]
+    fn a_strange_spacemouse_is_reported_once_with_its_model_only() {
+        let sent = std::sync::atomic::AtomicBool::new(false);
+        let events = sentry::test::with_captured_events(|| {
+            for _ in 0..3 {
+                super::spacemouse_once(&sent, "a device stopped", "read failed", "256f:c635");
+            }
+        });
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].message.as_deref(), Some("SpaceMouse: a device stopped"));
+        assert_eq!(events[0].tags["model"], "256f:c635");
+        assert_eq!(events[0].extra.len(), 1);
     }
 
     #[test]

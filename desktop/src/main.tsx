@@ -5,6 +5,7 @@ import App from "./App";
 import { startCrashReports } from "./crashReports";
 import { syncWindowTheme } from "./windowTheme";
 import { startTextSize } from "./textSize";
+import { startSpaceMouse } from "./spaceMouse";
 import "./tailwind.css";
 
 // Reading the prefs is what pushes them into the sound layer, and Settings may
@@ -14,6 +15,7 @@ readSoundPrefs();
 startTheme();
 syncWindowTheme();
 startTextSize();
+startSpaceMouse();
 
 // For whoever opens the inspector. The mark keeps its dash; it is the wordmark.
 console.log("%cnurb — parts that fit.", "color:#ff5230;font-weight:700");
