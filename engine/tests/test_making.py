@@ -88,6 +88,24 @@ def root(tmp_path):
     forget()
 
 
+def test_what_a_wooden_design_only_shows_is_never_a_step_or_on_a_list(root):
+    """Not on top of it, and not under a board that goes on later either."""
+    plain = build(root)
+    before, needs = steps(plain), engine_run._print_in_process(root, "stool")["beside"]
+    source = STOOL.replace("    return pieces\n", """    sleeves = [obstacle(add_color(Pos(x, 0, 230) * Box(4, 100, 24), "#bf5032"), "Record sleeve") for x in range(-50, 50, 10)]
+    return pieces + sleeves + [obstacle(Pos(0, 60, 130) * Box(80, 50, 60), "Headphones")]
+""")
+    (root / "parts" / "stool.py").write_text(source, encoding="utf-8")
+    forget()
+    found = build(root)
+    after = steps(found)
+    said = lambda plan: [(s["heading"], s["text"], s["uses"], [(n, name) for _, n, name in s["hardware"]]) for s in plan]  # noqa: E731
+    assert not any("sleeve" in repr(row).lower() or "headphones" in repr(row).lower() for row in said(after))
+    assert after[0]["needs"] == before[0]["needs"] and len(after) == len(before)
+    assert engine_run._print_in_process(root, "stool")["beside"] == needs
+    assert found["stats"]["making"] == plain["stats"]["making"]
+
+
 def forget():
     for kept in (builder._facets, assembly._built, assembly._walked, checks._KEPT, engine_run._whole, engine_run._prints, engine_run._plate_shapes, engine_run._copies, built_parts._written):
         kept.clear()

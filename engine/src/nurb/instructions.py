@@ -573,6 +573,26 @@ def _place(blocks):
     return out
 
 
+def _only_shown(blocks, joins):
+    """The things that are no step: nothing holds them, and no part goes on after them. What a lid shuts in or a
+    screw goes into has to be there in time, and the headphones on a finished shelf don't. Also the steps without
+    them, or None when nobody had to work those out."""
+    place = _place(blocks)
+    things = {i for i, b in blocks.items() if b["thing"] and i not in place}
+    looks = things - {i for item in joins for i in item["through"]}
+    if not looks or len(blocks) - len(things) - len(place) < 2:
+        return looks, None
+    steps = _order(blocks, place, _driven(joins))
+    last = itertools.takewhile(lambda step: things.issuperset(step["ids"]), reversed(steps))
+    looks = looks.intersection(i for step in last for i in step["ids"])
+    return looks, [step for step in steps if not looks.issuperset(step["ids"])]
+
+
+def _driven(joins):
+    """What a part is screwed down with, whose heads say which way it came."""
+    return [item for item in joins if item["kind"] == "screw" or item.get("fastens")]
+
+
 def _order_pieces(blocks):
     """The steps for one part cut for the bed: along each row, each piece on from the
     side its neighbour is not on, or from above when the joint is a tongue."""
@@ -820,8 +840,9 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
         leaves = {place: leaf for place, leaf in leaves.items() if place not in bought}
     blocks = _blocks(leaves, things, named)
     wall = _place(blocks)
-    shown = {b["label"]: b["meshes"] for i, b in blocks.items() if b["thing"] and i not in wall}
-    beside = [b["label"] for i, b in blocks.items() if b["thing"] and i not in wall]
+    if mixed:
+        # What somebody has to get for it went through made(), so the rest is only there to look at.
+        blocks = {i: b for i, b in blocks.items() if not b["thing"] or i in wall}
     cut = any("cell" in leaf for leaf in leaves.values())
     items = hardware_pieces(glb_bytes)
     for item in items:
@@ -849,6 +870,13 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
             last.append(item)
         else:
             inside.setdefault(item["piece"], []).append(item)
+    if hung or any(item["kind"] in ("wall_screw", "strip") for item in last):
+        # It hangs on the wall by these, so it goes there last and is built without it.
+        blocks = {i: b for i, b in blocks.items() if i not in wall}
+    looks, order = _only_shown(blocks, joins)
+    blocks = {i: b for i, b in blocks.items() if i not in looks}
+    beside = [b["label"] for i, b in blocks.items() if b["thing"] and i not in wall]
+    shown = {b["label"]: b["meshes"] for i, b in blocks.items() if b["thing"] and i not in wall}
 
     parts = {}
     for leaf in leaves.values():
@@ -880,9 +908,6 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
     if cut and joints & {"pins", "glue"}:
         for place, leaf in leaves.items():
             rows.setdefault(leaf["cell"][1], []).append(place)
-    if hung or any(item["kind"] in ("wall_screw", "strip") for item in last):
-        # It hangs on the wall by these, so it goes there last and is built without it.
-        blocks = {i: b for i, b in blocks.items() if i not in wall}
     if len(rows) > 1 and any(len(row) > 1 for row in rows.values()):
         # Pins point along both cuts, so a row goes together before the rows do.
         blocks = {f"row{n}": {"leaves": {p: leaves[p] for p in row}, "label": f"Row {n + 1}" if len(row) > 1 else leaves[row[0]]["label"], "thing": False,
@@ -905,7 +930,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
         for place in block["leaves"]:
             fitted[place] = fitted[place] + _of([item for item in mine if item["piece"] == place])
     if len(blocks) > 1 or joins:
-        pages, standing = _built(blocks, joins, leaves, fitted, cut, title if len(blocks) == 1 else None)
+        pages, standing = _built(blocks, joins, leaves, fitted, cut, title if len(blocks) == 1 else None, order)
         plan += pages
     else:
         standing = [m for meshes in fitted.values() for m in meshes]
@@ -1142,16 +1167,17 @@ def _corners(blocks):
     return [c for c in CORNERS if all(a @ c <= 1 for a in away)] or CORNERS
 
 
-def _built(blocks, joins, leaves, fitted, cut, alone=None):
+def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None):
     """The pages that put `blocks` together, and everything standing at the end of them.
-    `alone` is the part's name when there is only one, and its screws go into the world."""
+    `alone` is the part's name when there is only one, and its screws go into the world. `order` is the steps
+    when they are known already."""
     meshes_of = {i: [m for place in b["leaves"] for m in fitted.get(place, b["meshes"])] for i, b in blocks.items()}
     if cut:
         place, steps = [], _order_pieces(blocks) if "row" not in next(iter(blocks.values())) else [
             {"ids": [i], "ways": {i: np.array([0, 1.0, 0])}, "tilt": False, "joint": next(iter(b["leaves"].values()))["joint"]} for i, b in blocks.items()]
     else:
         place = _place(blocks)
-        steps = _order(blocks, place, [item for item in joins if item["kind"] == "screw" or item.get("fastens")])
+        steps = order or _order(blocks, place, _driven(joins))
     home = {p: i for i, b in blocks.items() for p in b["leaves"]}
     step_of = {i: n for n, step in enumerate(steps) for i in step["ids"]}
     size = _size([m for i in step_of for m in blocks[i]["meshes"]])
