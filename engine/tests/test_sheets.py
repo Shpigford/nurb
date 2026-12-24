@@ -523,6 +523,8 @@ def one():
     'job.panel("Top", box(0, 0, 0, 800, 500, 18) - box(250, 125, -1, 300, 250, 30) - box(230, 105, 12, 340, 290, 10))',
     'job.panel("Top", box(0, 0, 0, 800, 500, 18) - box(200, 100, 12, 400, 300, 10) - box(300, 150, 6, 100, 100, 20))',
     'job.panel("Top", box(0, 0, 0, 800, 500, 18) - box(200, -1, 12, 20, 502, 10) - box(-1, 200, 9, 802, 20, 10))',
+    # Countersinks, thousands of slivers each: the biggest triangle of this board is on its long edge.
+    'b = box(0, 0, 0, 530, 100, 18)\n    for x in range(25, 520, 30):\n        for y in (10, 90):\n            b -= Pos(x, y, 9) * Cylinder(2.25, 30) + Pos(x, y, 17) * Cone(2.1, 4.15, 2.05)\n    job.panel("Board", b)',
     # Names the page has no letters for, or that read as a count.
     'job.panel("棚板", box(0, 0, 0, 600, 300, 18))',
     'job.panel("Shelf ×2", box(0, 0, 0, 600, 300, 18))',
