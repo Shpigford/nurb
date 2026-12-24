@@ -261,6 +261,7 @@ Paper, the nurb product design file, page 89: "Phase 5 · Make, the laser". Refe
 - **Files broken on purpose**, such as a letter moved 0.2 mm, a hole that would fill in, a doubled line, a mirrored piece, mm for inches and a fold moved 0.5 mm, are each refused. The tests read every file with `svgelements` too, and hold it against the triangles on screen.
 - **Print-only work is unchanged.** 74 example designs built on main and here are the same in findings, stats, geometry, bed, STL, steps and 3MF.
 - **Real turns** by GPT-6.3 Astra at Medium and Claude Opus 5.6, seven requests each. The label, the shirt, the gift box and the felt organizer went to the Cricut, the shelf to the saw, and the sticker for somebody without a cutter was printed, with a plain word on what it isn't. Both printed the stencil at first, though the person had a Cricut. The guide now says to look at the list first, and a printed stencil gets a hint with its build. Both then cut it from stencil vinyl.
+- **The signed app**, with the closed build worker of #861, opened a library made by 1.43.1 with a connected printer (made-up address and code). A two-color shirt and a printed tea box with a vinyl label built there. Both shirt files were saved from it and measured what the page says. An old printed part still says Print, with no Mat.
 
 #### Design
 Paper, the nurb product design file, page 89: "Phase 6 · Make, the cutting machine". It follows the laser's screen, with the mat's one inch grid as the sheet.
