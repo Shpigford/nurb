@@ -116,6 +116,26 @@ def test_the_preview_shows_without_building(conn, client):
     assert conn.execute("SELECT COUNT(*) FROM build_runs").fetchone()[0] == 0
 
 
+def test_a_shared_plywood_design_is_not_cut_from_until_the_person_says_yes(conn, client):
+    import plywood
+
+    own = db.create_project(conn, "mine")
+    db.create_part(conn, own, "bookcase", plywood.DESIGNS["bookcase"])
+    made = db.parts_of(conn, own)[0]["id"]
+    mine = client.post(f"/api/parts/{made}/sheets", json={"values": {}}).json()["plan"]
+    shared, _ = share.land(conn, share.bundle(conn, db.parts_of(conn, own)[0], db.latest_ok_run(conn, made), {}))
+    part_id = db.parts_of(conn, shared)[0]["id"]
+    runs = lambda: conn.execute("SELECT COUNT(*) FROM build_runs").fetchone()[0]  # noqa: E731
+    before = runs()
+    for path, sent in (("sheets", {}), ("sheets/pdf", {}), ("sheets/size", {"kind": "thickness", "size": "17.6 mm", "material": "18 mm plywood"})):
+        asked = client.post(f"/api/parts/{part_id}/{path}", json={"values": {}, **sent})
+        assert (asked.status_code, asked.json().get("needs_approval")) == (409, True), path
+    assert runs() == before
+    client.post(f"/api/projects/{shared}/approve")
+    assert client.post(f"/api/parts/{part_id}/sheets", json={"values": {}}).json()["plan"] == mine
+    assert client.post(f"/api/parts/{part_id}/sheets/pdf", json={"values": {}}).content.startswith(b"%PDF")
+
+
 def test_no_tool_or_phone_op_can_give_the_approval(conn):
     import json
 
