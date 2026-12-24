@@ -23,17 +23,17 @@ def catch_all_tray(
         wall: Width of the outer rim and both dividers.
     """
     if wood_thickness <= 3.175:
-        reject("Use a board thicker than 1/8 inch to leave room for pockets.", param="wood_thickness")
+        reject("Use a board thicker than 1/8 in to leave room for pockets.", param="wood_thickness")
     if pocket_depth <= 0 or wood_thickness - pocket_depth < 3.175 - 1e-8:
-        reject(f"Choose a positive depth up to {wood_thickness - 3.175:.3f} mm to keep a 1/8 inch floor.", param="pocket_depth")
+        reject(f"Choose a pocket depth up to {int((wood_thickness - 3.175) / 0.0254 + 0.01) / 1000:g} in, to keep a 1/8 in floor.", param="pocket_depth")
     if wall < 5:
-        reject("Keep the rim and dividers at least 5 mm wide.", param="wall")
+        reject("Keep the rim and dividers at least 0.2 in wide.", param="wall")
     span = length - 2 * wall
     usable = width - 3 * wall
     if usable < 44.45 + 28:
-        reject(f"Increase the width to at least {3 * wall + 72.45:.3f} mm for the coin and pen pockets.", param="width")
+        reject(f"Increase the width to at least {(3 * wall + 72.45) / 25.4 + 0.005:.2f} in for the coin and pen pockets.", param="width")
     if span - wall < 88.9:
-        reject(f"Increase the length to at least {3 * wall + 88.9:.3f} mm for two front pockets.", param="length")
+        reject(f"Increase the length to at least {(3 * wall + 88.9) / 25.4 + 0.005:.2f} in for two front pockets.", param="length")
     front = max(44.45, min(usable * 0.62, (span - wall) * 0.40))
     rear = usable - front
     coins = front

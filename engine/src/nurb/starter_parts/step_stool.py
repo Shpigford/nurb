@@ -10,7 +10,7 @@ def step_stool(width=406.4, depth=279.4, height=228.6, plywood=18.25625, printed
     """
     t = plywood
     if not (15 <= t <= 21 and width >= 260 and depth >= 228.6 and 165 <= height <= 500):
-        reject("Use 15–21 mm plywood, width at least 260 mm, depth at least 228.6 mm and height 165–500 mm.")
+        reject("Use plywood 19/32 to 13/16 in thick, and make the stool at least 10-1/4 in wide, 9 in deep and 6-1/2 to 19-1/2 in high.")
     end = width/2-12.7
     edge = depth/2-12.7
     x = end-t/2
@@ -68,6 +68,6 @@ def step_stool(width=406.4, depth=279.4, height=228.6, plywood=18.25625, printed
     for i in (-1,1):
         for j in (-1,1):
             pad = Pos(i*x,j*(edge-10),bumper_height/2)*Cylinder(6.35,bumper_height)
-            pieces.append(made(pad,"bought","12.7 × 3.6 mm stick-on rubber bumper (3M Bumpon SJ5312)"))
+            pieces.append(made(pad,"bought","1/2 in stick-on rubber bumper"))
     glued(*panels)
     return pieces

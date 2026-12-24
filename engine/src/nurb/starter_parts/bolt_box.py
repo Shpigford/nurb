@@ -9,7 +9,7 @@ def bolt_box(length=152.4, depth=101.6, height=76.2, thickness=3.0, text="BOLTS"
     """
     L,D,H,t = length,depth,height,thickness
     if not 1.5 <= t <= 6 or min(L,D,H) < 55:
-        raise ValueError("Use plywood from 1.5 to 6 mm and outside sizes of at least 55 mm.")
+        raise ValueError("Use plywood 1/16 to 7/32 in thick and outside sizes of at least 2-3/16 in.")
     def pattern(span):
         n = max(3,2*int(span/(2*max(11.0,3*t)))+1)
         w = span/n
@@ -18,7 +18,7 @@ def bolt_box(length=152.4, depth=101.6, height=76.2, thickness=3.0, text="BOLTS"
     b,ys = pattern(D-2*t)
     c,zs = pattern(H)
     if min(a-t,b,c-t) < 3.175:
-        raise ValueError("Leave at least 1/8 inch of wood beside the corner cuts.")
+        raise ValueError("Leave at least 1/8 in of wood beside the corner cuts.")
     # Both long walls own the full corner at the floor and rim.
     wall = Pos(0,0,H/2)*Box(L,t,H)
     end = Pos(0,0,H/2)*Box(t,D,H)

@@ -11,14 +11,14 @@ def tool_tote(length=457.2, width=228.6, height=279.4, plywood=18.25625):
     """
     t = plywood
     if not 15 <= t <= 22:
-        reject("Use 15 to 22 mm plywood for the edge pilots and 2 inch screws.", param="plywood")
+        reject("Use plywood 19/32 to 27/32 in thick for the edge pilots and 2 in screws.", param="plywood")
     span = length - 2*t
     if span < 200:
-        reject(f"Allow room for a gloved hand. Set length to at least {200+2*t:g} mm.", param="length")
+        reject(f"Allow room for a gloved hand. Set length to at least {(200+2*t)/25.4+0.005:.2f} in.", param="length")
     if width < 160:
-        reject("Use at least 160 mm across the ends for the corner screws.", param="width")
+        reject("Use at least 6-5/16 in across the ends for the corner screws.", param="width")
     if height < 228:
-        reject("Use at least 228 mm height to leave room under the grip.", param="height")
+        reject("Use at least 9 in of height to leave room under the grip.", param="height")
 
     w = width/2
     b = w - 9.525

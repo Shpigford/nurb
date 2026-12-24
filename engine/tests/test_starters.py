@@ -1,5 +1,6 @@
 """The starters New part offers: finished parts that build clean, and open as a part of the person's own."""
 
+import re
 import threading
 
 import pytest
@@ -176,3 +177,8 @@ def test_a_starter_lists_the_glue_it_needs(name, tmp_path):
         (tmp_path / "parts" / f"{part}.py").write_text(source, encoding="utf-8")
     rows = engine_run._build_in_process(tmp_path, name, {}, defer_render=True)["stats"]["making"]["rows"]
     assert [row["name"] for row in rows if "glue" in row["name"].lower()] == ([GLUED[name]] if name in GLUED else [])
+
+
+@pytest.mark.parametrize("name", list(starters.MAKERS))
+def test_a_starter_in_inches_says_no_size_in_mm(name):
+    assert not re.search(r"\d ?mm\b", starters.source(name))

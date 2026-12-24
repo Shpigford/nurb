@@ -10,11 +10,11 @@ def pencil_cup(width=82.55, depth=82.55, height=101.60, thickness=3.0):
     """
     t, h = thickness, height
     if not 2 <= t <= 6:
-        reject("Use plywood measuring 2 to 6 mm for these joints.", param="thickness")
+        reject("Use plywood 3/32 to 7/32 in thick for these joints.", param="thickness")
     for key, size in (("width", width), ("depth", depth), ("height", h)):
         minimum = max(72 if key == "height" else 50, 12*t)
         if size < minimum:
-            reject(f"Increase {key} to at least {minimum:g} mm for the joints and leaves.", param=key)
+            reject(f"Increase {key} to at least {minimum/25.4+0.005:.2f} in for the joints and leaves.", param=key)
 
     def pitch(span):
         return span / (2 * int(span / max(21, 4*t)) + 1)

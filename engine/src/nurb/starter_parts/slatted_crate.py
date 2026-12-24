@@ -13,11 +13,11 @@ def slatted_crate(inside_width=330.2, inside_length=406.4, inside_height=254.0,
     w, l, h = inside_width, inside_length, inside_height
     e, t = end_thickness, slat_thickness
     if not 17.5 <= e <= 19.5:
-        raise ValueError("Use ends 17.5 to 19.5 mm thick for the handle screws.")
+        raise ValueError("Use ends 0.69 to 0.76 in thick for the handle screws.")
     if not 10.5 <= t <= 13:
-        raise ValueError("Use slats 10.5 to 13 mm thick for enough screw grip.")
+        raise ValueError("Use slats 0.42 to 0.51 in thick for enough screw grip.")
     if h < 165 or w < 235 or l < 150:
-        raise ValueError("Allow 235 mm across, 165 mm high and 150 mm long for the grips and slats.")
+        raise ValueError("Allow 9-5/16 in across, 6-1/2 in high and 6 in long for the grips and slats.")
     span = l + 2*e
     # The floor opening is one of the side gaps. Keep it tall enough
     # for the first side screw to clear the bottom screw tip.

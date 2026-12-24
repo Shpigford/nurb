@@ -12,15 +12,15 @@ def birdhouse(floor_size=101.6, entrance: Annotated[float, Main]=28.575, entranc
     """
     t, a = plywood, floor_size/2
     if not 15 <= t <= 20:
-        reject("Use 15 to 20 mm plywood so the pivot screws hold.", param="plywood")
+        reject("Use plywood 19/32 to 25/32 in thick so the pivot screws hold.", param="plywood")
     if a > 100:
-        reject("Keep the floor at 200 mm or less for this roof and screw layout.", param="floor_size")
+        reject("Keep the floor at 7-3/4 in or less for this roof and screw layout.", param="floor_size")
     if a < 44:
-        reject("Allow at least 88 mm across the floor for the opposing screws.", param="floor_size")
+        reject("Allow at least 3-1/2 in across the floor for the opposing screws.", param="floor_size")
     if not 12 <= entrance <= min(60, floor_size-24):
-        reject("Keep the opening between 12 and 60 mm and leave 12 mm on each side.", param="entrance")
+        reject("Keep the opening between 1/2 and 2-5/16 in and leave 1/2 in on each side.", param="entrance")
     if entrance_height < 106+entrance/2-t:
-        reject(f"Raise the entrance center to at least {106+entrance/2-t:.1f} mm to keep the climbing cuts above the lock.", param="entrance_height")
+        reject(f"Raise the entrance center to at least {(106+entrance/2-t)/25.4+0.005:.2f} in to keep the climbing cuts above the lock.", param="entrance_height")
 
     b, rail = a+t, a+t/2
     seat = 12.7+t

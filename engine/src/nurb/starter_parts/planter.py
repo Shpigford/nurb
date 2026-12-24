@@ -25,7 +25,7 @@ def planter(
     trim=2.5*u
     gap=u/8
     if not 15<=t<=19.4 or depth<8*u or length<12*u or height<7.5*u:
-        raise ValueError("Allow 15 to 19.4 mm plywood, at least 12 inches long, 8 deep and 7½ high.")
+        raise ValueError("Use plywood 19/32 to 3/4 in thick, and make the planter at least 12 in long, 8 in deep and 7-1/2 in high.")
     panels={}
     stages=("face","wrap","side","rail","end","base")
     hardware={k:[] for k in stages}
@@ -35,7 +35,7 @@ def planter(
         size,reach=("1 3/4 in",1.75*u) if edge else ("1 1/4 in",1.25*u)
         # Cut the short stock screws to finished length before fitting thin sheet.
         if not edge and t<17:
-            size,reach="28 mm",28
+            size,reach="1 1/8 in",1.125*u
         at=Pos(*point)*Rot(*turn)
         up=(Align.CENTER,Align.CENTER,Align.MIN)
         head=at*Cone(4.15,2.1,2.05,align=up)

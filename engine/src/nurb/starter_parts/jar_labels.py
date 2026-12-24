@@ -11,9 +11,9 @@ def jar_labels(width=76.2, height=38.1, word_1="FLOUR", word_2="SUGAR", word_3="
     word_4: Fourth jar name.
     """
     if width < 36:
-        reject("Make each label at least 36 mm wide for the border.", param="width")
+        reject("Make each label at least 1-7/16 in wide for the border.", param="width")
     if height < 24:
-        reject("Make each label at least 24 mm tall for the letters.", param="height")
+        reject("Make each label at least 1 in tall for the letters.", param="height")
     words = [" ".join(w.upper().split()) for w in (word_1, word_2, word_3, word_4)]
     if not all(words):
         reject("Enter a name for each jar.")

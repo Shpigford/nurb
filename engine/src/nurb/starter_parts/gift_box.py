@@ -21,9 +21,9 @@ def gift_box(
     tuck = min(20.32,h-5.)
     t = a-1.0
     if min(width,depth)<57:
-        raise ValueError("Make the width and depth at least 57 mm to leave room between petals.")
+        raise ValueError("Make the width and depth at least 2-1/4 in to leave room between petals.")
     if height<22:
-        raise ValueError("Make the box at least 22 mm tall for the glue tabs and tuck.")
+        raise ValueError("Make the box at least 7/8 in tall for the glue tabs and tuck.")
     def sheet(points):
         return extrude(Polygon(*points,align=None),amount=c,dir=(0,0,1))
     def symmetric(right):

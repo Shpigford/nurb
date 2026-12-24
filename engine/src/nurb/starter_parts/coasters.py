@@ -31,11 +31,11 @@ def coasters(coaster_size=95.25, thickness=3.0, clearance=1.0):
     """
     s, t = coaster_size, thickness
     if s < 75:
-        reject("Use at least 75 mm so the patterns have room.")
+        reject("Use at least 3 in so the patterns have room.")
     if not 2 <= t <= 6:
-        reject("Use plywood from 2 to 6 mm thick.")
+        reject("Use plywood 3/32 to 7/32 in thick.")
     if not 0.3 <= clearance <= 5:
-        reject("Leave 0.3 to 5 mm around the stack.")
+        reject("Leave 0.012 to 0.19 in around the stack.")
 
     def birch(piece, name, tint="#F1D3A2"):
         return made(add_color(piece, tint), "laser", name, material="1/8 in birch plywood")
