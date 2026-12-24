@@ -688,7 +688,7 @@ def filename(plan_, sheet, title):
 
 def drawing(sheet):
     """(wide, tall) of everything in a file, which is what the CAM program shows with all of it selected."""
-    points = [p for _, _, loops in lines(sheet) for loop in loops for p in outlines.corners(loop, 0.01)]
+    points = [p for _, _, loops in lines(sheet) for loop in loops for p in outlines.corners(loop, 0.0005)]
     xs, ys = zip(*points)
     return max(xs) - min(xs), max(ys) - min(ys)
 

@@ -366,6 +366,11 @@ def test_the_agent_and_the_steps_hear_of_it(build):
     assert "no CNC file" in none[0]["groups"][0]["text"] and " mm" not in " ".join(words for step in none for *_, words in step["pictures"])
 
 
+def test_a_round_piece_measures_the_same_both_ways(build):
+    found = build("one", one("Cylinder(76.2, 12.7)", "1/2 in plywood"))
+    assert cnc.shown(plan(found))["sheets"][0]["selected"] == "6 × 6 in"
+
+
 def test_the_page_says_when_a_square_pocket_comes_out_round(build):
     notes = lambda body: " ".join(cnc.shown(plan(build("one", one(body))))["sheets"][0]["notes"])  # noqa: E731
     assert "come out round" in notes("Box(120, 120, 18) - Pos(0, 0, 9) * Box(40, 40, 10)")
