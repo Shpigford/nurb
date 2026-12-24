@@ -3,22 +3,24 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { steer, step, type Cap, type Step } from "@nurb/ui";
 
-// A 3D mouse is read by the shell (spacemouse.rs) and moves the view (steer). What a person
-// can choose about it is kept here, and Settings shows it once one has been plugged in.
+// A 3D mouse is read by the shell (spacemouse.rs) and moves the view (steer). How it feels is
+// kept here. Whether it is on is the shell's, which then does not look for one at all. Settings
+// shows all of it once one has been plugged in.
 export const SPEEDS = [
   { value: 0.5, label: "Slow" },
   { value: 1, label: "Normal" },
   { value: 2, label: "Fast" },
 ];
 
-type SpaceMouse = { seen: boolean; speed: number; reverse: boolean };
+type Kept = { seen: boolean; speed: number; reverse: boolean };
+type SpaceMouse = Kept & { on: boolean };
 
 const KEY = "nurb-spacemouse";
 const listeners = new Set<() => void>();
-let mouse = read();
+let mouse: SpaceMouse = { ...read(), on: true };
 
-function read(): SpaceMouse {
-  let kept: Partial<SpaceMouse> | null = null;
+function read(): Kept {
+  let kept: Partial<Kept> | null = null;
   try {
     kept = JSON.parse(localStorage.getItem(KEY) ?? "null");
   } catch {
@@ -31,14 +33,24 @@ function read(): SpaceMouse {
   };
 }
 
-export function setSpaceMouse(change: Partial<SpaceMouse>) {
-  mouse = { ...mouse, ...change };
+function change(to: Partial<SpaceMouse>) {
+  mouse = { ...mouse, ...to };
+  for (const listener of listeners) listener();
+}
+
+export function setSpaceMouse(to: Partial<Kept>) {
+  change(to);
   try {
-    localStorage.setItem(KEY, JSON.stringify(mouse));
+    const { seen, speed, reverse } = mouse;
+    localStorage.setItem(KEY, JSON.stringify({ seen, speed, reverse }));
   } catch {
     // Still applies for this session.
   }
-  for (const listener of listeners) listener();
+}
+
+export function turnSpaceMouse(on: boolean) {
+  change({ on });
+  invoke("set_spacemouse", { on }).catch(() => change({ on: !on }));
 }
 
 export function startSpaceMouse() {
@@ -48,8 +60,10 @@ export function startSpaceMouse() {
   void listen<Step>("spacemouse-step", ({ payload }) => step(payload, speed()));
   const seen = () => { if (!mouse.seen) setSpaceMouse({ seen: true }); };
   void listen("spacemouse-seen", seen);
-  // One found before the page was listening.
-  invoke<boolean>("spacemouse_seen").then((was) => { if (was) seen(); }, () => {});
+  invoke<{ seen: boolean; on: boolean }>("spacemouse").then((now) => {
+    change({ on: now.on });
+    if (now.seen) seen();
+  }, () => {});
 }
 
 export function useSpaceMouse(): SpaceMouse {

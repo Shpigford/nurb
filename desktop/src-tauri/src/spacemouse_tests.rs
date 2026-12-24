@@ -16,9 +16,10 @@ fn padded(mut report: Vec<u8>, to: usize) -> Vec<u8> {
 }
 
 fn after(reports: &[Vec<u8>]) -> Cap {
-    let mut all = Reports::default();
+    let now = Instant::now();
+    let mut all = Reports::new(now);
     for one in reports {
-        all.read(one);
+        all.read(one, now);
     }
     all.cap()
 }
@@ -66,15 +67,66 @@ fn a_drifting_cap_is_at_rest_and_a_light_touch_is_not() {
 
 #[test]
 fn a_reading_past_the_end_is_all_the_way() {
-    assert_eq!(after(&[report(1, &[i16::MAX, i16::MIN, 0])]).axes[..2], [1.0, -1.0]);
+    assert_eq!(after(&[report(1, &[420, -420, 0])]).axes[..2], [1.0, -1.0]);
+}
+
+#[test]
+fn nonsense_moves_nothing() {
+    let now = Instant::now();
+    let mut reports = Reports::new(now);
+    for words in [[i16::MAX, 0, 0], [i16::MIN, 0, 0], [0, 0, 701]] {
+        assert_eq!(reports.read(&report(1, &words), now), Said::Nonsense);
+        assert_eq!(reports.read(&report(2, &words), now), Said::Nonsense);
+    }
+    assert_eq!(reports.cap(), Cap::default());
+    // Every first byte, at every length a device can send.
+    for id in 0..=255u8 {
+        for n in 0..=64 {
+            let mut any = vec![0xa7; n];
+            any.insert(0, id);
+            reports.read(&any, now);
+            assert!(reports.cap().axes.iter().all(|way| way.abs() <= 1.0));
+        }
+    }
+}
+
+#[test]
+fn a_cap_stuck_off_its_middle_stops_moving_the_view_and_still_works() {
+    let start = Instant::now();
+    let at = |ms: u64| start + Duration::from_millis(ms);
+    let mut reports = Reports::new(start);
+    // Stuck, and trembling a little, as a worn one does.
+    for i in 0..700u64 {
+        reports.read(&report(1, &[60 + (i % 2) as i16, 0, 0]), at(i * 8));
+    }
+    assert_eq!(reports.cap().axes, [0.0; 6]);
+    reports.read(&report(1, &[260, 0, 0]), at(6000));
+    assert!(reports.cap().axes[0] > 0.4);
+    // Back in its true middle, it is read as before.
+    reports.read(&report(1, &[0, 0, 0]), at(6100));
+    assert_eq!(reports.cap().axes, [0.0; 6]);
+    reports.read(&report(1, &[350, 0, 0]), at(6200));
+    assert_eq!(reports.cap().axes[0], 1.0);
+}
+
+#[test]
+fn a_hand_that_holds_on_keeps_turning_the_part() {
+    let start = Instant::now();
+    let mut reports = Reports::new(start);
+    for i in 0..2500u64 {
+        // All the way around, for twenty seconds: the push is at its end and the others tremble.
+        reports.read(&report(1, &[0, 0, 0, (i % 9) as i16, 0, 350]), start + Duration::from_millis(i * 8));
+        assert_eq!(reports.cap().axes[5], 1.0);
+    }
 }
 
 #[test]
 fn what_is_not_about_the_cap_changes_nothing() {
-    let mut reports = Reports::default();
+    let now = Instant::now();
+    let mut reports = Reports::new(now);
     // The battery, a report cut short, an empty one.
     for other in [&[0x17, 0x50, 0][..], &[1, 5], &[2], &[]] {
-        assert!(!reports.read(other), "{other:?}");
+        assert_eq!(reports.read(other, now), Said::Other, "{other:?}");
     }
     assert_eq!(reports.cap(), Cap::default());
 }
@@ -82,16 +134,42 @@ fn what_is_not_about_the_cap_changes_nothing() {
 #[test]
 fn only_the_app_in_front_hears_it_and_rest_is_told_once() {
     let mouse = SpaceMouse::default();
+    let start = Instant::now();
+    let at = |ms: u64| start + Duration::from_millis(ms);
     let pushed = after(&[report(1, &[350, 0, 0])]);
-    assert_eq!(mouse.heard(pushed), None, "behind another window");
+    assert_eq!(mouse.heard(pushed, at(0)), None, "behind another window");
     mouse.front.store(true, Ordering::Relaxed);
-    assert_eq!(mouse.heard(pushed), Some(pushed));
-    assert_eq!(mouse.heard(pushed), Some(pushed), "still held");
-    assert_eq!(mouse.heard(Cap::default()), Some(Cap::default()), "let go");
-    assert_eq!(mouse.heard(Cap::default()), None, "at rest");
+    assert_eq!(mouse.heard(pushed, at(10)), Some(pushed));
+    assert_eq!(mouse.heard(pushed, at(20)), Some(pushed), "still held");
+    assert_eq!(mouse.heard(Cap::default(), at(21)), Some(Cap::default()), "let go");
+    assert_eq!(mouse.heard(Cap::default(), at(40)), None, "at rest");
     // Another window comes to the front with the cap still held.
-    mouse.heard(pushed);
+    mouse.heard(pushed, at(50));
     mouse.front.store(false, Ordering::Relaxed);
-    assert_eq!(mouse.heard(pushed), Some(Cap::default()));
-    assert_eq!(mouse.heard(pushed), None);
+    assert_eq!(mouse.heard(pushed, at(60)), Some(Cap::default()));
+    assert_eq!(mouse.heard(pushed, at(70)), None);
+}
+
+#[test]
+fn turned_off_it_moves_nothing() {
+    let mouse = SpaceMouse::default();
+    mouse.front.store(true, Ordering::Relaxed);
+    let pushed = after(&[report(1, &[350, 0, 0])]);
+    let start = Instant::now();
+    assert_eq!(mouse.heard(pushed, start), Some(pushed));
+    mouse.off.store(true, Ordering::Relaxed);
+    assert_eq!(mouse.heard(pushed, start + Duration::from_millis(1)), Some(Cap::default()));
+    assert_eq!(mouse.heard(pushed, start + Duration::from_millis(50)), None);
+}
+
+#[test]
+fn a_flood_of_reports_reaches_the_page_as_a_trickle() {
+    let mouse = SpaceMouse::default();
+    mouse.front.store(true, Ordering::Relaxed);
+    let start = Instant::now();
+    // Ten thousand in a second, each a little different.
+    let told = (0..10_000u64)
+        .filter(|i| mouse.heard(after(&[report(1, &[200 + (i % 50) as i16, 0, 0])]), start + Duration::from_micros(i * 100)).is_some())
+        .count();
+    assert!((100..150).contains(&told), "{told}");
 }

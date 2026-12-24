@@ -51,7 +51,7 @@ import { connectCommands, maskToken } from "./connect";
 import { readCrashReports, setCrashReports } from "./crashReports";
 import { syncWindowTheme } from "./windowTheme";
 import { setTextSize, TEXT_SIZES, useTextSize } from "./textSize";
-import { setSpaceMouse, SPEEDS, useSpaceMouse } from "./spaceMouse";
+import { setSpaceMouse, SPEEDS, turnSpaceMouse, useSpaceMouse } from "./spaceMouse";
 import GeminiKeyForm from "./GeminiKeyForm";
 import About from "./About";
 import PhonesSetting from "./PhonesSetting";
@@ -955,9 +955,31 @@ export default function Settings({
                       <div className="flex flex-col gap-2.5 border-t border-line-soft pt-2.5">
                         <div className="flex items-center justify-between gap-6">
                           <div className="flex min-w-0 flex-col gap-0.5">
+                            <span className="text-label text-ink">SpaceMouse</span>
+                            <span className="text-[13.5px] leading-[18px] text-muted">
+                              Turns, moves and zooms the view. The right button fits the part in view, and the left one goes back to the starting view, unless 3Dconnexion's software gives them another job.
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={spaceMouse.on}
+                            aria-label="Use the SpaceMouse"
+                            onClick={() => turnSpaceMouse(!spaceMouse.on)}
+                            className={`flex h-[18px] w-8 shrink-0 items-center rounded-full px-0.5 transition-colors ${
+                              spaceMouse.on ? "justify-end bg-accent" : "justify-start bg-line"
+                            }`}
+                          >
+                            <span className="size-3.5 shrink-0 rounded-full bg-white" />
+                          </button>
+                        </div>
+                        {spaceMouse.on ? (
+                          <>
+                        <div className="flex items-center justify-between gap-6">
+                          <div className="flex min-w-0 flex-col gap-0.5">
                             <span className="text-label text-ink">SpaceMouse speed</span>
                             <span className="text-[13.5px] leading-[18px] text-muted">
-                              How fast the part follows the cap. The right button fits the part in view, and the left one goes back to the starting view, unless 3Dconnexion's software gives them another job.
+                              How fast the part follows the cap.
                             </span>
                           </div>
                           <SegmentedControl
@@ -988,6 +1010,8 @@ export default function Settings({
                             <span className="size-3.5 shrink-0 rounded-full bg-white" />
                           </button>
                         </div>
+                          </>
+                        ) : null}
                       </div>
                     ) : null}
                     {crashReports !== null ? (

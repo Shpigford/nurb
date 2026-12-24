@@ -56,19 +56,28 @@ pub(super) enum Said {
     Fit,
 }
 
+#[derive(Debug)]
+struct Unclear(&'static str);
+impl std::fmt::Display for Unclear {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.0)
+    }
+}
+impl std::error::Error for Unclear {}
+
 /// When it last moved the view, so a device that is also heard directly does not move it twice.
 static SPOKE: Mutex<Option<Instant>> = Mutex::new(None);
 static JOINED: AtomicBool = AtomicBool::new(false);
 static FRONT: Mutex<Option<watch::Sender<bool>>> = Mutex::new(None);
 
 pub(super) fn speaks() -> bool {
-    SPOKE.lock().unwrap().is_some_and(|at| at.elapsed() < Duration::from_secs(1))
+    SPOKE.lock().unwrap_or_else(|held| held.into_inner()).is_some_and(|at| at.elapsed() < Duration::from_secs(1))
 }
 
 /// nurb came to the front or left it. Coming to the front is also when to look for the software,
 /// so nothing is asked over and over, and it is found when it was started after nurb.
 pub(super) fn front(app: &AppHandle, front: bool) {
-    let mut sender = FRONT.lock().unwrap();
+    let mut sender = FRONT.lock().unwrap_or_else(|held| held.into_inner());
     let sender = sender.get_or_insert_with(|| watch::channel(false).0);
     sender.send_replace(front);
     let Some(host) = host().filter(|_| front) else { return };
@@ -80,8 +89,8 @@ pub(super) fn front(app: &AppHandle, front: bool) {
         let heard = app.clone();
         let hear = move |said| match said {
             Said::Step(step) => {
-                *SPOKE.lock().unwrap() = Some(Instant::now());
-                if heard.state::<SpaceMouse>().front.load(Ordering::Relaxed) {
+                *SPOKE.lock().unwrap_or_else(|held| held.into_inner()) = Some(Instant::now());
+                if heard.state::<SpaceMouse>().wanted() {
                     found(&heard);
                     let _ = heard.emit("spacemouse-step", step);
                 }
@@ -100,6 +109,10 @@ pub(super) fn front(app: &AppHandle, front: bool) {
             let began = Instant::now();
             if let Err(why) = listen(&host, front.clone(), &hear).await {
                 diagnostic!("[spacemouse] not hearing 3Dconnexion's software: {why}");
+                // Not running, or stopping, is nothing to fix. An answer nurb does not follow is.
+                if why.is::<Unclear>() {
+                    crate::crash::spacemouse_error("3Dconnexion's software answered strangely", &why.to_string(), "driver");
+                }
             }
             let _ = app.emit("spacemouse", Cap::default());
             tries = if began.elapsed() > Duration::from_secs(60) { 0 } else { tries + 1 };
@@ -141,7 +154,7 @@ pub(super) async fn listen(host: &str, mut front: watch::Receiver<bool>, hear: i
                     let Message::Text(text) = message? else { continue };
                     let Ok(message) = serde_json::from_str::<Value>(&text) else { continue };
                     if talk.controller.is_none() && message[0].as_u64() == Some(ERROR) {
-                        return Err(format!("it said no: {message}").into());
+                        return Err(Unclear("it said no").into());
                     }
                     let (replies, said) = talk.take(&message, *front.borrow());
                     if let Some(said) = said {
@@ -171,11 +184,11 @@ async fn port(host: &str, tls: Arc<rustls::ClientConfig>) -> Result<u16, Box<dyn
     while let Some(chunk) = answer.chunk().await? {
         text.extend_from_slice(&chunk);
         if text.len() > 4096 {
-            return Err("its answer is too long".into());
+            return Err(Unclear("its answer is too long").into());
         }
     }
     let said: Value = serde_json::from_slice(&text)?;
-    Ok(said["port"].as_u64().and_then(|p| u16::try_from(p).ok()).ok_or("it names no port")?)
+    Ok(said["port"].as_u64().and_then(|p| u16::try_from(p).ok()).ok_or(Unclear("it names no port"))?)
 }
 
 /// The conversation, from the server's welcome on.

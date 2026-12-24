@@ -11,8 +11,9 @@ mod driver;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
-use async_hid::{Device, DeviceEvent, DeviceInfo, HidBackend, HidResult};
+use async_hid::{Device, DeviceEvent, DeviceInfo, HidBackend, HidError, HidResult};
 use futures_lite::StreamExt;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
@@ -21,6 +22,10 @@ use tauri::{AppHandle, Emitter, Manager};
 const FULL: f32 = 350.0;
 /// A cap at rest seldom reads exactly zero, and an old one drifts further. This share of the way is still rest.
 const DEAD: f32 = 0.05;
+/// Twice what any model says it can read. Whatever says more is not talking about a cap.
+const WILD: u16 = 700;
+/// How long a cap may read the very same off its middle before nobody is holding it.
+const STUCK: Duration = Duration::from_secs(5);
 
 /// 3Dconnexion's own USB vendor id, and Logitech's, under which it sold the older models.
 const VENDOR: u16 = 0x256f;
@@ -44,31 +49,46 @@ pub struct Cap {
 }
 
 /// One device's reports, put together.
-#[derive(Default)]
 struct Reports {
     axes: [i16; 6],
     buttons: u32,
     /// Its turns come in a report of their own.
     split: bool,
+    /// What it reads with nobody touching it.
+    rest: [i16; 6],
+    /// Where the cap last moved to, and when.
+    still: ([i16; 6], Instant),
+}
+
+#[derive(Debug, PartialEq)]
+enum Said {
+    Cap,
+    /// The battery, a light, or something newer than this.
+    Other,
+    Nonsense,
 }
 
 impl Reports {
-    /// Takes in one report, its id first. Answers whether it said anything about the cap.
-    fn read(&mut self, report: &[u8]) -> bool {
-        let Some((id, data)) = report.split_first() else { return false };
+    fn new(now: Instant) -> Self {
+        Self { axes: [0; 6], buttons: 0, split: false, rest: [0; 6], still: ([0; 6], now) }
+    }
+
+    /// Takes in one report, its id first.
+    fn read(&mut self, report: &[u8], now: Instant) -> Said {
+        let Some((id, data)) = report.split_first() else { return Said::Other };
         let words: Vec<i16> = data.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
         match id {
-            1 if words.len() >= 3 => {
-                self.axes[..3].copy_from_slice(&words[..3]);
+            1 | 2 if words.len() >= 3 => {
                 // Newer models say all six at once. Windows pads every report to the longest, so the
                 // length does not tell them apart, and a separate report of the turns does.
-                if words.len() >= 6 && !self.split {
-                    self.axes[3..].copy_from_slice(&words[3..6]);
+                self.split |= *id == 2;
+                let n = if *id == 1 && words.len() >= 6 && !self.split { 6 } else { 3 };
+                if words[..n].iter().any(|way| way.unsigned_abs() > WILD) {
+                    return Said::Nonsense;
                 }
-            }
-            2 if words.len() >= 3 => {
-                self.split = true;
-                self.axes[3..].copy_from_slice(&words[..3]);
+                let from = if *id == 2 { 3 } else { 0 };
+                self.axes[from..from + n].copy_from_slice(&words[..n]);
+                self.settle(now);
             }
             // One bit a button.
             3 => {
@@ -79,13 +99,27 @@ impl Reports {
             }
             // The newest name the buttons that are down, counted from 1.
             0x1c => self.buttons = words.iter().filter(|n| (1..=32).contains(*n)).fold(0, |bits, n| bits | 1 << (n - 1)),
-            _ => return false, // the battery, and lights
+            _ => return Said::Other,
         }
-        true
+        Said::Cap
+    }
+
+    /// A worn or broken cap can stay off its middle with no hand on it, and would turn the view for
+    /// good. No hand holds all six this still for this long, so that is where it rests now.
+    fn settle(&mut self, now: Instant) {
+        if self.axes.iter().all(|way| share(*way) == 0.0) {
+            self.rest = [0; 6];
+        }
+        let (was, since) = self.still;
+        if (0..6).any(|i| self.axes[i].abs_diff(was[i]) > 3) {
+            self.still = (self.axes, now);
+        } else if now.duration_since(since) >= STUCK {
+            self.rest = self.axes;
+        }
     }
 
     fn cap(&self) -> Cap {
-        Cap { axes: self.axes.map(share), buttons: self.buttons }
+        Cap { axes: std::array::from_fn(|i| share(self.axes[i].saturating_sub(self.rest[i]))), buttons: self.buttons }
     }
 }
 
@@ -95,13 +129,21 @@ fn share(raw: i16) -> f32 {
     way.signum() * ((way.abs() - DEAD) / (1.0 - DEAD)).clamp(0.0, 1.0)
 }
 
+/// Present when the person turned it off. Then nurb does not so much as look for a device.
+const OFF_FILE: &str = "spacemouse-off";
+
 #[derive(Default)]
 pub struct SpaceMouse {
     /// One has been there since the app opened.
     seen: AtomicBool,
     /// nurb is the window in front.
     front: AtomicBool,
-    last: Mutex<Cap>,
+    off: AtomicBool,
+    /// Devices are being looked for. Stays so after a panic, which is not tried twice in one run.
+    looking: AtomicBool,
+    broken: AtomicBool,
+    /// What the page last heard, and when.
+    last: Mutex<(Cap, Option<Instant>)>,
     reading: Mutex<Vec<async_hid::DeviceId>>,
     /// A device could not be read, or stopped, and may still be there: somebody else had it, or the
     /// computer slept. Looked for again when nurb next comes to the front.
@@ -110,19 +152,28 @@ pub struct SpaceMouse {
 }
 
 impl SpaceMouse {
+    fn wanted(&self) -> bool {
+        self.front.load(Ordering::Relaxed) && !self.off.load(Ordering::Relaxed)
+    }
+
     /// What the page hears of this, if anything. A cap held off its middle is told again and again,
-    /// so the page knows it is still held. One at rest is told once.
-    fn heard(&self, cap: Cap) -> Option<Cap> {
-        let cap = if self.front.load(Ordering::Relaxed) { cap } else { Cap::default() };
-        let mut last = self.last.lock().unwrap();
-        let news = cap != *last || cap.axes != [0.0; 6];
-        *last = cap;
-        news.then_some(cap)
+    /// so the page knows it is still held, and no faster than a screen draws. One at rest is told once.
+    fn heard(&self, cap: Cap, now: Instant) -> Option<Cap> {
+        let cap = if self.wanted() { cap } else { Cap::default() };
+        let mut last = self.last.lock().unwrap_or_else(|held| held.into_inner());
+        let (was, told) = *last;
+        let moves = cap.axes != [0.0; 6];
+        let soon = told.is_some_and(|told| now.duration_since(told) < Duration::from_millis(7));
+        if cap == was && !moves || (moves && soon && was.axes != [0.0; 6] && cap.buttons == was.buttons) {
+            return None;
+        }
+        *last = (cap, Some(now));
+        Some(cap)
     }
 }
 
 fn tell(app: &AppHandle, cap: Cap) {
-    if let Some(cap) = app.state::<SpaceMouse>().heard(cap) {
+    if let Some(cap) = app.state::<SpaceMouse>().heard(cap, Instant::now()) {
         let _ = app.emit("spacemouse", cap);
     }
 }
@@ -137,36 +188,91 @@ fn found(app: &AppHandle) {
 pub fn front(app: &AppHandle, front: bool) {
     let Some(mouse) = app.try_state::<SpaceMouse>() else { return };
     mouse.front.store(front, Ordering::Relaxed);
-    if !front {
+    attend(app);
+}
+
+fn attend(app: &AppHandle) {
+    let mouse = app.state::<SpaceMouse>();
+    if !mouse.wanted() {
         tell(app, Cap::default());
     } else if mouse.lost.swap(false, Ordering::Relaxed) {
         mouse.look.notify_one();
     }
     #[cfg(target_os = "macos")]
-    driver::front(app, front);
+    driver::front(app, mouse.wanted());
 }
 
-/// Whether a device has been there, for a page that loads after it was found.
+#[derive(Serialize)]
+pub struct Info {
+    /// One was there before the page was listening.
+    seen: bool,
+    on: bool,
+}
+
 #[tauri::command]
-pub fn spacemouse_seen(mouse: tauri::State<'_, SpaceMouse>) -> bool {
-    mouse.seen.load(Ordering::Relaxed)
+pub fn spacemouse(mouse: tauri::State<'_, SpaceMouse>) -> Info {
+    Info { seen: mouse.seen.load(Ordering::Relaxed), on: !mouse.off.load(Ordering::Relaxed) }
+}
+
+#[tauri::command]
+pub fn set_spacemouse(app: AppHandle, on: bool) -> Result<(), String> {
+    let file = app.state::<crate::AppData>().0.join(OFF_FILE);
+    let saved = if on { std::fs::remove_file(&file) } else { std::fs::write(&file, b"") };
+    match saved {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound || !on => return Err(format!("could not save the SpaceMouse setting: {e}")),
+        _ => {}
+    }
+    app.state::<SpaceMouse>().off.store(!on, Ordering::Relaxed);
+    attend(&app);
+    if on {
+        look(&app);
+    }
+    Ok(())
 }
 
 pub fn start(app: &AppHandle) {
-    app.manage(SpaceMouse::default());
+    let off = app.state::<crate::AppData>().0.join(OFF_FILE).exists();
+    app.manage(SpaceMouse { off: AtomicBool::new(off), ..Default::default() });
     // The window may have come to the front before anybody listened for it.
     if app.get_webview_window("main").is_some_and(|window| window.is_focused().unwrap_or(false)) {
         front(app, true);
     }
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
-        if let Err(error) = watch(&app).await {
+    if !off {
+        look(app);
+    }
+}
+
+fn look(app: &AppHandle) {
+    if app.state::<SpaceMouse>().looking.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    let looks = app.clone();
+    alone(app, async move {
+        if let Err(error) = watch(&looks).await {
+            crate::crash::spacemouse_error("could not look for devices", &error.to_string(), "none");
             diagnostic!("[spacemouse] cannot look for devices: {error}");
         }
     });
 }
 
-/// Reads every device that is here and every one that comes, and sleeps in between.
+/// Looking asks every keyboard and mouse on the computer who it is, and any of them may answer
+/// strangely or not at all. So this has a thread of its own: it can hold up nothing else, and if it
+/// panics, that is reported by the panic itself and the SpaceMouse is left alone until the next start.
+fn alone(app: &AppHandle, work: impl std::future::Future<Output = ()> + Send + 'static) {
+    let app = app.clone();
+    let thread = std::thread::Builder::new().name("spacemouse".into()).spawn(move || {
+        let work = std::panic::AssertUnwindSafe(|| tauri::async_runtime::block_on(work));
+        if std::panic::catch_unwind(work).is_err() {
+            app.state::<SpaceMouse>().broken.store(true, Ordering::Relaxed);
+            tell(&app, Cap::default());
+        }
+    });
+    if let Err(error) = thread {
+        diagnostic!("[spacemouse] no thread: {error}");
+    }
+}
+
+/// Finds every device that is here and every one that comes, and sleeps in between.
 async fn watch(app: &AppHandle) -> HidResult<()> {
     let mouse = app.state::<SpaceMouse>();
     let backend = HidBackend::default();
@@ -191,20 +297,25 @@ async fn watch(app: &AppHandle) -> HidResult<()> {
 
 fn read_from(app: &AppHandle, devices: Vec<Device>) {
     let mouse = app.state::<SpaceMouse>();
-    let mut reading = mouse.reading.lock().unwrap();
+    if mouse.broken.load(Ordering::Relaxed) || mouse.off.load(Ordering::Relaxed) {
+        mouse.lost.store(true, Ordering::Relaxed);
+        return;
+    }
     let infos: Vec<DeviceInfo> = devices.iter().map(|device| DeviceInfo::clone(device)).collect();
     for device in devices {
+        let mut reading = mouse.reading.lock().unwrap_or_else(|held| held.into_inner());
         if !is_cap(&device) || reading.contains(&device.id) || asks_permission(&device.id, &infos) {
             continue;
         }
         reading.push(device.id.clone());
-        let app = app.clone();
-        tauri::async_runtime::spawn(async move {
-            read(&app, &device).await;
+        drop(reading);
+        let reads = app.clone();
+        alone(app, async move {
+            read(&reads, &device).await;
             // Unplugged with the cap off its middle, the last thing it said would turn the view for good.
-            tell(&app, Cap::default());
-            let mouse = app.state::<SpaceMouse>();
-            mouse.reading.lock().unwrap().retain(|id| *id != device.id);
+            tell(&reads, Cap::default());
+            let mouse = reads.state::<SpaceMouse>();
+            mouse.reading.lock().unwrap_or_else(|held| held.into_inner()).retain(|id| *id != device.id);
             mouse.lost.store(true, Ordering::Relaxed);
         });
     }
@@ -227,25 +338,41 @@ fn asks_permission(id: &async_hid::DeviceId, infos: &[DeviceInfo]) -> bool {
     asks
 }
 
-/// Follows one device until it is unplugged.
+/// Follows one device until it is unplugged or the person turns this off.
 async fn read(app: &AppHandle, device: &Device) {
     use async_hid::AsyncHidRead;
+    let model = format!("{:04x}:{:04x}", device.vendor_id, device.product_id);
     let mut reader = match device.open_readable().await {
         Ok(reader) => reader,
-        // On Linux before systemd 257, only root may read it.
-        Err(error) => return diagnostic!("[spacemouse] cannot read {}: {error}", device.name),
+        // Nothing to fix here: 3Dconnexion's software has it on a Mac, or only root may read it, as
+        // on Linux before systemd 257.
+        Err(error) => return diagnostic!("[spacemouse] cannot read {model}: {error}"),
     };
-    diagnostic!("[spacemouse] reading {}", device.name);
+    diagnostic!("[spacemouse] reading {model}");
     found(app);
-    let mut reports = Reports::default();
+    let mut reports = Reports::new(Instant::now());
     let mut buffer = [0; 64];
-    while let Ok(n) = reader.read_input_report(&mut buffer).await {
+    loop {
+        let n = match reader.read_input_report(&mut buffer).await {
+            // Nothing at all, at once, would go around for ever.
+            Ok(0) | Err(HidError::Disconnected | HidError::NotConnected) => return,
+            Ok(n) => n.min(buffer.len()),
+            Err(error) => {
+                crate::crash::spacemouse_error("a device stopped", &error.to_string(), &model);
+                return diagnostic!("[spacemouse] {model} stopped: {error}");
+            }
+        };
+        if app.state::<SpaceMouse>().off.load(Ordering::Relaxed) {
+            return;
+        }
         #[cfg(target_os = "macos")]
         if driver::speaks() {
             continue;
         }
-        if reports.read(&buffer[..n]) {
-            tell(app, reports.cap());
+        match reports.read(&buffer[..n], Instant::now()) {
+            Said::Cap => tell(app, reports.cap()),
+            Said::Other => {}
+            Said::Nonsense => crate::crash::spacemouse_error("a reading far out of range", &format!("report {}, {n} bytes", buffer[0]), &model),
         }
     }
 }
