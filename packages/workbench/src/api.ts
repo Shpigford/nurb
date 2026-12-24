@@ -1,4 +1,4 @@
-import type { MotionTrack, NamedView, ExportFormat, Finding, HardwareItem, FaceControl, HoleControl, Message, Param, Params, FontChoice, Sketch, Spec, ValueChange, Variant } from "@nurb/ui"
+import type { CommonTool, MotionTrack, NamedView, ExportFormat, Finding, HardwareItem, FaceControl, HoleControl, Message, Param, Params, FontChoice, Sketch, Spec, ValueChange, Variant } from "@nurb/ui"
 
 export interface ProjectSummary {
   id: string
@@ -1253,6 +1253,11 @@ export function addPrinter(profile: string): Promise<Workshop & { id?: string }>
   return post("/api/printers", { profile })
 }
 
+/** The first printer, from a list of tools. Sent again after an error it adds no second one. */
+export async function addFirstPrinter(profile: string): Promise<void> {
+  if (!(await fetchPrinters()).machines?.length) await addPrinter(profile)
+}
+
 export function createCustomPrinter(input: {
   label: string
   bed: [number, number, number]
@@ -1400,6 +1405,11 @@ export interface OwnedTool {
   /** How wide a CNC router's bit cuts, and the room its joints need. */
   bit?: string
   room?: string
+  /** The common machine it is, and what nurb knows of its model. Only the engine writes these. */
+  is?: string
+  model?: string
+  reach?: { in: string; mm: string }
+  sure?: boolean
 }
 
 /** Sheet material on hand: its measured thickness, the day somebody measured it, and the size of a sheet. */
@@ -1416,9 +1426,17 @@ export interface Owned {
   tools: OwnedTool[]
   materials: OwnedMaterial[]
   /** The tools to pick from, and which sizes are worth keeping about each. `takes` is what its biggest piece is called. */
-  common: { name: string; blade?: boolean; takes?: string; bit?: boolean }[]
+  common: CommonTool[]
   /** What sizes to cut are shown in, or null for what the person writes in. */
   units?: "in" | "mm" | null
+  /** The 3D printer to tick, with its models, where none is saved. */
+  printer: CommonTool
+  /** What they said about having one. A saved printer answers for itself. */
+  has_printer?: boolean | null
+  /** They answered, or a chat asked. */
+  asked: boolean
+  /** They closed the setup without an answer. */
+  dismissed: boolean
 }
 
 /** The tools and materials saved for every project on this computer. */
@@ -1429,6 +1447,16 @@ export function fetchOwned(): Promise<Owned> {
 /** Add a row (no `name`), change the row called `name`, or remove it (a null `row`). */
 export function changeOwned(kind: "tools" | "materials", name: string | null, row: OwnedTool | OwnedMaterial | null): Promise<Owned> {
   return post("/api/tools", { kind, name, row })
+}
+
+/** Everything the setup asks at once. Nothing ticked and typed means a saved printer is all there is. */
+export function setUpTools(tools: (string | OwnedTool)[], other: string): Promise<Owned> {
+  return post("/api/tools", { kind: "setup", tools, other })
+}
+
+/** Closed without an answer. */
+export function dismissTools(): Promise<Owned> {
+  return post("/api/tools", { kind: "dismiss" })
 }
 
 /** Shows sizes to cut in inches or mm, or in what the person writes in for null. */

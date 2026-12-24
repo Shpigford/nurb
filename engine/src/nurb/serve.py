@@ -2191,9 +2191,12 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         return await acted(work)
 
+    def tools_ticked(rows):
+        return isinstance(rows, list) and all(isinstance(row, (str, dict)) for row in rows)
+
     async def tools_answered(request, sent, answer_id):
         ticked, other = sent["tools"], word(sent, "other", "other must be what was typed", 200)
-        if not answer_id or not isinstance(ticked, list) or not all(isinstance(name, str) for name in ticked):
+        if not answer_id or not tools_ticked(ticked):
             raise _Refused(400, "an answer needs its id and the tools that were ticked")
 
         def work(conn):
@@ -4488,27 +4491,35 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         return await acted(work)
 
-    def owned_list(have):
-        return {"tools": have["tools"], "materials": have["materials"], "common": owned.COMMON, "units": have["units"]}
-
     async def tools_read(request):
         """The tools and sheet materials the person saved, and the common ones to pick from."""
-        return JSONResponse(owned_list(owned.read()))
+        return JSONResponse(owned.shown(owned.read()))
 
     async def tools_change(request):
-        """Settings adds, changes or removes one row. No design is built again for it."""
+        """Settings adds, changes or removes one row, and the library's setup saves what was ticked or is
+        dismissed. No design is built again for it."""
         sent = await body_of(request)
+        kind, other = sent.get("kind"), word(sent, "other", "other must be what was typed", 200)
+        if kind == "setup" and not tools_ticked(sent.get("tools")):
+            raise _Refused(400, "tools must be the ones that were ticked")
         row = sent.get("row")
         if row is not None and not isinstance(row, dict):
             raise _Refused(400, "row must be the tool or material")
 
         def work(conn):
             try:
-                have = owned.set_units(sent.get("units")) if sent.get("kind") == "units" else owned.change(sent.get("kind"), word(sent, "name", "name must be the row to change"), row)
+                if kind == "units":
+                    have = owned.set_units(sent.get("units"))
+                elif kind == "setup":
+                    have = owned.add(owned.ticked(sent["tools"], other), printer=owned.told_printer(sent["tools"], other))
+                elif kind == "dismiss":
+                    have = owned.dismiss()
+                else:
+                    have = owned.change(kind, word(sent, "name", "name must be the row to change"), row)
             except (ValueError, OSError) as exc:
                 raise _Refused(400, str(exc)) from None
             db.changed("tools", "tools", None)
-            return owned_list(have)
+            return owned.shown(have)
 
         return await acted(work)
 

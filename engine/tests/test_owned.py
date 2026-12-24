@@ -8,7 +8,7 @@ import pytest
 from starlette.applications import Starlette
 from starlette.testclient import TestClient
 
-from nurb import db, engine_run, mcp_server, owned, serve, share
+from nurb import checks, cnc, cutter, db, engine_run, laser, mcp_server, owned, serve, share, workshop
 
 CLIP = """from nurb import *
 
@@ -71,7 +71,7 @@ def test_the_card_shows_once_and_the_next_project_gets_the_answer(conn, project)
     [(card, state)] = cards(conn, project)
     assert state == "open"
     said = mcp_server.answer_tools(conn, project, card, "a1", ["Drill"], "router, my printer and band saw")
-    assert said["say"] == "Besides my printer, I can use: Drill, Router, Band saw."
+    assert said["say"] == "Besides my printer, I can use: Drill, Router, Band saw.", "typing 'my printer' says there is one"
     assert mcp_server.answer_tools(conn, project, card, "a1", ["Drill"]) == said, "a lost reply can be repeated"
     with pytest.raises(LookupError):
         mcp_server.answer_tools(conn, project, card, "a2", ["Jigsaw"])
@@ -80,13 +80,13 @@ def test_the_card_shows_once_and_the_next_project_gets_the_answer(conn, project)
     assert not cards(conn, later)
 
 
-@pytest.mark.parametrize("skip, says", [(True, "I skipped the question about my tools."), (False, "I only have a 3D printer.")])
+@pytest.mark.parametrize("skip, says", [(True, "I skipped the question about my tools."), (False, "I don't have a 3D printer or other tools.")])
 def test_nobody_is_asked_twice_whatever_they_said(conn, project, skip, says):
     call(conn, "ask_tools", project_id=project, they_said="")
     [(card, _)] = cards(conn, project)
     assert mcp_server.answer_tools(conn, project, card, "a1", skip=skip)["say"] == says
     again = call(conn, "ask_tools", project_id=db.create_project(conn, "Shelf"), they_said="")
-    assert again["tools"] == [] and "Do not ask again" in again["note"]
+    assert again["tools"] == [] and "Do not ask" in again["note"]
 
 
 def test_somebody_who_already_said_it_gets_no_card(conn, project):
@@ -122,7 +122,7 @@ def test_one_kind_of_card_at_a_time(conn, project):
 
 def test_nothing_else_is_not_a_tool(conn, project):
     call(conn, "ask_tools", project_id=project, they_said="")
-    assert mcp_server.answer_tools(conn, project, cards(conn, project)[0][0], "a1", ["Drill"], "Nothing else")["say"].endswith("use: Drill.")
+    assert mcp_server.answer_tools(conn, project, cards(conn, project)[0][0], "a1", ["Drill"], "Nothing else")["say"].startswith("I can use: Drill. ")
 
 
 def test_words_in_the_chat_answer_the_card_too(conn, project):
@@ -154,7 +154,7 @@ def test_a_bad_row_saves_nothing(conn, project):
     for bad in ({"name": "Table saw", "blade": "10 in"}, {"name": "3D printer"}, {"name": " "}, {"name": "Saw", "takes": "big"}):
         result = mcp_server.dispatch(conn, "save_tools", {"project_id": project, "tools": [{"name": "Drill"}, bad]}, "")
         assert result.is_error
-    assert owned.read() == {"tools": [], "materials": [], "asked": False, "units": None}
+    assert owned.read() == {"tools": [], "materials": [], "asked": False, "dismissed": False, "printer": None, "units": None}
 
 
 @pytest.mark.parametrize("text", ["{ not json", "[]", '{"tools": [{"name": "Saw", "blade": "wide"}]}'])
@@ -184,10 +184,10 @@ def test_settings_changes_one_row(conn, project):
 
         call(conn, "ask_tools", project_id=project, they_said="")
         [row] = page.get(f"/api/projects/{project}").json()["messages"]
-        assert row["payload"]["state"] == "open" and row["payload"]["offered"][0] == "Drill"
+        assert row["payload"]["state"] == "open" and row["payload"]["offered"][:2] == ["3D printer", "Drill"]
         url = f"/api/projects/{project}/asks/{row['id']}"
         assert page.post(url, json={"id": "a1", "tools": [1]}).status_code == 400
-        assert page.post(url, json={"id": "a1", "tools": ["Drill"], "other": ""}).json()["say"].endswith("Drill.")
+        assert page.post(url, json={"id": "a1", "tools": ["Drill"], "other": ""}).json()["say"].startswith("I can use: Drill.")
         assert page.post(url, json={"id": "a2", "tools": []}).status_code == 409
 
 
@@ -242,3 +242,106 @@ def test_the_size_a_sheet_is_sold_as_is_not_a_measured_one():
     assert not owned.only_sold_as({"name": "3 mm acrylic", "thickness": "2.8 mm"})
     assert not owned.only_sold_as({"name": "Birch plywood", "thickness": "3 mm"})
     assert not owned.only_sold_as({"name": "1/8 in plywood"})
+
+
+def test_every_model_on_the_list_is_the_one_make_uses(conn):
+    """Picking a model saves its name alone, so Make has to read the same model and size back out of that name."""
+    readers = {"Laser cutter": laser.machine_of, "Cricut": cutter.machine_of, "CNC machine": cnc.machine_of}
+    seen = 0
+    for tool in owned.common():
+        for model in tool.get("models", ()):
+            [row] = owned.shown({**owned.read(), "tools": [{"name": model["name"]}]})["tools"]
+            assert row == {"name": model["name"], "is": tool["name"], "model": model["name"], "reach": model["reach"], "sure": model["sure"]}
+            found = readers[tool["name"]]({"tools": [{"name": model["name"]}]})
+            assert found["guess"] is not model["sure"]
+            for said in model["reach"].values():
+                # What the box shows can be typed back in, and is what the machine reaches to 1/8 in.
+                assert all(-1 < has - says < 3.2 for has, says in zip(found.get("area") or found["mat"], owned.sizes(said)[1], strict=True)), (model["name"], said)
+            seen += 1
+    assert seen == sum(len(module.known()["machines"]) for module in (laser, cutter, cnc))
+
+
+def test_the_setup_saves_what_was_ticked_and_asks_nobody_again(conn, project):
+    _, routes, _ = serve._routes(conn, threading.Lock(), None, "t", 0)
+    with TestClient(Starlette(routes=routes)) as page:
+        assert page.get("/api/tools").json()["asked"] is False
+        assert page.post("/api/tools", json={"kind": "setup", "tools": [1]}).status_code == 400
+        assert page.post("/api/tools", json={"kind": "setup", "tools": [{"name": "Laser cutter", "takes": "big"}]}).status_code == 400
+        assert owned.read()["tools"] == []
+        have = page.post("/api/tools", json={"kind": "setup", "tools": ["Drill", {"name": "xTool P2"}, {"name": "CNC machine", "takes": "600 x 400 mm"}], "other": "heat press and drill"}).json()
+        assert [row["name"] for row in have["tools"]] == ["Drill", "xTool P2", "CNC machine", "Heat press"] and have["asked"]
+        assert [row.get("takes") for row in have["tools"]] == [None, None, "600 × 400 mm", None]
+    said = call(conn, "ask_tools", project_id=project, they_said="")["tools"]
+    assert said[1] == {"name": "xTool P2", "takes_mm": [600.0, 305.0], "takes_from": "what its maker publishes"}
+    assert said[2] == {"name": "CNC machine", "takes": "600 × 400 mm", "takes_mm": [600, 400]}
+    assert not cards(conn, project)
+
+
+@pytest.mark.parametrize("sent, asks", [({"kind": "setup", "tools": [], "other": ""}, False), ({"kind": "dismiss"}, True)])
+def test_the_setup_goes_quiet_without_a_list(conn, project, sent, asks):
+    """Only a printer is an answer. Closing it isn't, so a job that needs more may still ask, once."""
+    _, routes, _ = serve._routes(conn, threading.Lock(), None, "t", 0)
+    with TestClient(Starlette(routes=routes)) as page:
+        have = page.post("/api/tools", json=sent).json()
+        assert (have["asked"], have["dismissed"]) == (not asks, asks) and have["tools"] == []
+    call(conn, "ask_tools", project_id=project, they_said="")
+    assert bool(cards(conn, project)) is asks
+
+
+def test_a_name_that_fits_several_models_is_none_of_them(conn):
+    """"Shapeoko 4" comes in three sizes, so the list asks which one instead of showing one."""
+    [row] = owned.shown({**owned.read(), "tools": [{"name": "Shapeoko 4"}]})["tools"]
+    assert row == {"name": "Shapeoko 4", "is": "CNC machine"}
+
+
+def test_a_known_model_beats_a_plain_row(conn):
+    for plain, model, module, area in (("CNC machine", "Shapeoko 4 XL", cnc, (812, 406)), ("Laser cutter", "xTool P2", laser, (600, 305))):
+        assert module.machine_of({"tools": [{"name": plain}, {"name": model}]})["area"] == area
+
+
+def test_the_room_a_piece_has_is_never_rounded_past_the_limit():
+    assert laser._area_said([298, 298], "in") == "11-5/8 × 11-5/8 in"
+
+
+def test_the_card_takes_a_model_and_a_size(conn, project):
+    call(conn, "ask_tools", project_id=project, they_said="")
+    said = mcp_server.answer_tools(conn, project, cards(conn, project)[0][0], "a1", ["3D printer", "Drill", {"name": "Shapeoko 4 XL"}, {"name": "Cricut Maker", "takes": "12 x 24 in"}])
+    assert said["say"] == "Besides my printer, I can use: Drill, Shapeoko 4 XL, Cricut Maker."
+    assert cnc.machine_of(owned.read())["area"] == (812, 406) and cutter.machine_of(owned.read())["said"] == "12 × 24 in"
+
+
+@pytest.mark.parametrize("tools, other, has, says", [
+    (["3D printer"], "", True, "I only have a 3D printer."),
+    (["3D printer", "Drill"], "", True, "Besides my printer, I can use: Drill."),
+    (["Drill"], "", False, "I can use: Drill. I don't have a 3D printer."),
+    (["Drill"], "no 3d printer", False, "I can use: Drill. I don't have a 3D printer."),
+])
+def test_a_printer_is_a_tool_to_tick_when_none_is_saved(conn, project, tools, other, has, says):
+    call(conn, "ask_tools", project_id=project, they_said="")
+    assert mcp_server.answer_tools(conn, project, cards(conn, project)[0][0], "a1", tools, other)["say"] == says
+    assert owned.read()["printer"] is has
+    later = call(conn, "ask_tools", project_id=project, they_said="")
+    assert later.get("has_3d_printer") is (None if has else False) and ("print nothing" in later["note"]) is not has
+
+
+def test_no_answer_never_counts_as_no_printer(conn, project):
+    owned.dismiss()
+    call(conn, "ask_tools", project_id=project, they_said="")
+    mcp_server.answer_tools(conn, project, cards(conn, project)[0][0], "a1", skip=True)
+    assert owned.read()["printer"] is None
+    assert "has_3d_printer" not in call(conn, "ask_tools", project_id=project, they_said="")
+
+
+def test_a_saved_printer_is_not_asked_about(conn, project):
+    workshop.add_workshop_printer("bambu_x1c")
+    call(conn, "ask_tools", project_id=project, they_said="")
+    [(card, _)] = cards(conn, project)
+    payload = json.loads(conn.execute("SELECT payload FROM messages WHERE id = ?", (card,)).fetchone()["payload"])
+    assert payload["offered"][0] == "Drill" and payload["printers"] == ["X1C"]
+    assert mcp_server.answer_tools(conn, project, card, "a1", ["Drill"])["say"] == "Besides my printer, I can use: Drill."
+    assert owned.read()["printer"] is None and "has_3d_printer" not in call(conn, "ask_tools", project_id=project, they_said="")
+
+
+def test_every_printer_to_pick_can_be_added(conn):
+    assert len(owned.printer()["models"]) == len(checks.shipped_profiles())
+    workshop.add_workshop_printer(owned.printer()["models"][0]["name"])

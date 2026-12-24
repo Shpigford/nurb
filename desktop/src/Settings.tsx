@@ -606,7 +606,7 @@ export default function Settings({
 
               {section === "tools" ? (
                 <section className="flex flex-col gap-3.5 px-7 py-5.5">
-                  <SectionHead title="Tools and materials" note="nurb uses these when it picks how to make each piece. Your printers are in Printers." />
+                  <SectionHead title="Tools and materials" note="nurb uses these when it picks how to make each piece. 3D printers are in Printers." />
                   {owned && <ToolsSetting owned={owned} take={setOwned} />}
                   {ownedError && <p role="alert" className="text-fail">{ownedError}</p>}
                 </section>
@@ -623,7 +623,7 @@ export default function Settings({
                 <section className="flex flex-col gap-3.5 px-7 py-5.5">
                   <SectionHead
                     title="Printers"
-                    note="Give each printer a name and set its nozzle. New parts use the default printer."
+                    note="Give each printer a name and set its nozzle. New parts use the default printer. Saws, lasers and the rest are in Tools and materials."
                   />
                   <div className="flex flex-col">
                     {printers.map((printer, index) => {

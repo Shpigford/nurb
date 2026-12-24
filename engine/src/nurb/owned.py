@@ -1,4 +1,5 @@
-"""The tools and sheet materials a person has besides a printer, kept for every project.
+"""The tools and sheet materials a person has, kept for every project. A 3D printer is a tool like the others, but
+its model lives with the printers (machines.py); here is only whether somebody said they have one.
 
 Only the serve reads this file. It hands the list to the agent when a job needs it, and to
 Settings. A build never opens it, sandbox.py closes this file to the worker on macOS, and it
@@ -7,6 +8,7 @@ only: what somebody says about their tools in a chat is kept with the chat.
 """
 
 import datetime
+import functools
 import json
 import os
 import re
@@ -18,15 +20,17 @@ from . import checks
 # `blade` is the width of the cut, `takes` what the biggest piece is called for that tool. A laser's cut
 # depends on what it cuts, so that width is a material's `kerf`. A CNC router has the width of its `bit`, and the
 # `room` its joints need to go together.
+PRINTER = "3D printer"
+HAND, FILE = "Saws and drills", "Machines that cut from a file"
 COMMON = (
-    {"name": "Drill"},
-    {"name": "Hand saw"},
-    {"name": "Jigsaw"},
-    {"name": "Circular saw", "blade": True},
-    {"name": "Table saw", "blade": True, "takes": "Widest cut"},
-    {"name": "Laser cutter", "takes": "Cutting area"},
-    {"name": "Cricut", "takes": "Mat size"},
-    {"name": "CNC machine", "takes": "Cutting area", "bit": True},
+    {"name": "Drill", "group": HAND},
+    {"name": "Hand saw", "group": HAND},
+    {"name": "Jigsaw", "group": HAND},
+    {"name": "Circular saw", "group": HAND, "blade": True},
+    {"name": "Table saw", "group": HAND, "blade": True, "takes": "Widest cut"},
+    {"name": "Laser cutter", "group": FILE, "takes": "Cutting area"},
+    {"name": "Cricut", "group": FILE, "takes": "Mat size"},
+    {"name": "CNC machine", "group": FILE, "takes": "Cutting area", "bit": True},
 )
 KINDS = {"tools": ("blade", "takes", "bit", "room"), "materials": ("thickness", "sheet", "kerf")}
 UNITS = {"mm": 1.0, "cm": 10.0, "m": 1000.0, "in": 25.4, "ft": 304.8}
@@ -42,20 +46,22 @@ def _file():
 def read(*, editing=False):
     """The list: `tools`, `materials`, and whether nurb already asked. A damaged file reads
     as an empty list that counts as asked, and is never written over."""
-    out = {"tools": [], "materials": [], "asked": False, "units": None}
+    out = {"tools": [], "materials": [], "asked": False, "dismissed": False, "printer": None, "units": None}
     try:
         kept = json.loads(_file().read_text(encoding="utf-8"))
         for kind in KINDS:
             # A row edited by hand into something nurb can't read counts as damage too.
             out[kind] = [row for row in kept.get(kind, []) if _clean(kind, row)]
         out["asked"] = bool(kept.get("asked"))
+        out["dismissed"] = bool(kept.get("dismissed"))
+        out["printer"] = kept.get("printer") if isinstance(kept.get("printer"), bool) else None
         out["units"] = kept.get("units") if kept.get("units") in ("in", "mm") else None
     except FileNotFoundError:
         pass
     except (OSError, ValueError, TypeError, AttributeError):
         if editing:
             raise ValueError("Can’t read your saved tools. Check access to your settings.") from None
-        return {"tools": [], "materials": [], "asked": True, "units": None}
+        return {"tools": [], "materials": [], "asked": True, "dismissed": True, "printer": None, "units": None}
     return out
 
 
@@ -103,7 +109,8 @@ def _name(raw):
     name = " ".join(str(raw or "").split())
     if not name or len(name) > LIMIT:
         raise ValueError(f"Give it a name of up to {LIMIT} characters.")
-    return name[0].upper() + name[1:]
+    # "xTool" is how its maker writes it.
+    return name if re.match(r"[a-z]+[A-Z]", name) else name[0].upper() + name[1:]
 
 
 def _clean(kind, raw):
@@ -147,7 +154,7 @@ def _find(rows, name):
     return next((at for at, row in enumerate(rows) if row["name"].casefold() == wanted), None)
 
 
-def add(tools=(), materials=(), remove=()):
+def add(tools=(), materials=(), remove=(), printer=None):
     """Add to the list, or say more about what is on it. Everything is checked before
     anything is saved. Whoever names a tool, or sends nothing because a printer is all they
     have, is not asked again."""
@@ -166,7 +173,7 @@ def add(tools=(), materials=(), remove=()):
         del have[kind][_find(have[kind], name)]
     # Plywood in the garage says nothing about a saw, so a material alone leaves the question open.
     told = bool(tools) or not (materials or remove)
-    return _write({**have, "asked": have["asked"] or told})
+    return _write({**have, "asked": have["asked"] or told, "printer": have["printer"] if printer is None else printer})
 
 
 def change(kind, name, raw):
@@ -216,6 +223,97 @@ def mark_asked():
     return _write({**read(editing=True), "asked": True})
 
 
+def dismiss():
+    """They closed the setup without an answer, so the library stops offering it. The chat may still ask once,
+    when a job is better with more than a printer."""
+    return _write({**read(editing=True), "dismissed": True})
+
+
+def ticked(tools, other):
+    """What somebody ticked, a name or a row, and what they typed beside it, as rows."""
+    rows = [{"name": tool} if isinstance(tool, str) else tool for tool in tools if tool != PRINTER]
+    typed = [name.strip(" .") for name in re.split(r",|;|\n|\band\b", other)]
+    rows += [{"name": name} for name in typed if name and not re.search(r"\bprinter\b|^(no|none|nope|nothing|nothing else|n/a)$", name, re.I)]
+    once = {}
+    for row in rows:
+        once.setdefault(_name(row.get("name")).casefold(), row)
+    return list(once.values())
+
+
+def told_printer(tools, other):
+    """Whether they have a 3D printer, by what they ticked or typed. None when one is saved, since nobody was asked."""
+    from . import machines
+
+    if machines.read():
+        return None
+    typed = re.search(r"(\b(?:no|without|don.?t have|haven.?t)\b[^,;.]*)?\bprinter\b", other, re.I)
+    return PRINTER in tools or bool(typed and not typed[1])
+
+
+def no_printer(have):
+    """They were asked, and have none."""
+    from . import machines
+
+    return have["printer"] is False and not machines.read()
+
+
+# ---- the machines nurb knows by their model ----
+
+
+def _reach(mm):
+    from . import laser
+
+    return {unit: laser._area_said(mm, unit, 0.9) for unit in ("in", "mm")}
+
+
+@functools.lru_cache(maxsize=1)
+def common():
+    """COMMON with the models to pick from, each with how far it reaches and whether nurb is sure of that.
+    A cutting machine's mat is never sure, because its owner may have another one."""
+    from . import cnc, cutter, laser
+
+    machines = {
+        "Laser cutter": [(m, m["area"], True) for m in laser.known()["machines"]],
+        "Cricut": [(m, [side * UNITS["in"] for side in m["mat"]], False) for m in cutter.known()["machines"]],
+        "CNC machine": [(m, m["area"], m["sure"]) for m in cnc.known()["machines"]],
+    }
+    order = lambda model: [int(bit) if bit.isdigit() else bit for bit in re.split(r"(\d+)", model["name"].casefold())]  # noqa: E731
+    rows = {name: sorted(({"name": m["name"], "label": m.get("label", m["name"]), "reach": _reach(mm), "sure": sure} for m, mm, sure in models), key=order) for name, models in machines.items()}
+    return [{**tool, **({"models": rows[tool["name"]]} if tool["name"] in rows else {})} for tool in COMMON]
+
+
+@functools.lru_cache(maxsize=1)
+def printer():
+    """The 3D printer as a tool to tick, with the models nurb ships. Its bed is in Settings, Printers."""
+    from . import checks
+
+    order = lambda model: model["label"].casefold()  # noqa: E731
+    return {"name": PRINTER, "models": sorted(({"name": key, "label": block.get("label", key)} for key, block in checks.shipped_profiles().items()), key=order)}
+
+
+def _machine(row):
+    """The common machine a tool is and what Make knows about it, or (None, None). Make's own reading of the
+    name, so a list never promises a size that Make doesn't use."""
+    from . import cnc, cutter, laser
+
+    for name, module in (("Laser cutter", laser), ("Cricut", cutter), ("CNC machine", cnc)):
+        found = module.machine_of({"tools": [row]})
+        if found:
+            model = found["model"]
+            return name, {"model": model["name"] if isinstance(model, dict) else model, "mm": found.get("area") or found["mat"], "sure": not found["guess"]}
+    return None, None
+
+
+def shown(have):
+    """The list as a page reads it: a machine says which common one it is, and what nurb knows of its model."""
+    tools = []
+    for row in have["tools"]:
+        name, found = _machine(row)
+        known = {"is": name, **({"model": found["model"], "reach": _reach(found["mm"]), "sure": found["sure"]} if found["model"] else {})} if name else {}
+        tools.append({**row, **known})
+    return {"tools": tools, "materials": have["materials"], "common": common(), "units": have["units"], "printer": printer(), "has_printer": have["printer"], "asked": have["asked"], "dismissed": have["dismissed"]}
+
+
 def for_agent(have):
     """The list as a model reads it: each size as the person wrote it, and in mm."""
     out = {}
@@ -227,5 +325,11 @@ def for_agent(have):
                 if key in row:
                     mm = sizes(row[key], key == "room")[1]
                     said[f"{key}_mm"] = mm if len(mm) > 1 else mm[0]
+            _, found = _machine(row) if kind == "tools" and "takes" not in row else (None, None)
+            if found and found["model"]:
+                said["takes_mm"] = [round(side, 1) for side in found["mm"]]
+                said["takes_from"] = "what its maker publishes" if found["sure"] else "a guess from its model, so ask before a piece needs all of it"
             out[kind].append(said)
+    if no_printer(have):
+        out["has_3d_printer"] = False
     return out

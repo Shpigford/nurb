@@ -13,6 +13,8 @@ it.each([
   "MeasurementCard",
   "SizeCard",
   "ToolsCard",
+  "ToolPicker",
+  "WhichOne",
   "AssistantMarkdown",
   "ToolStepCard",
   "ToolStepGroup",

@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client"
 import clsx from "clsx"
 import { Icon, AssistantMarkdown, type IconName } from "../src/index"
 import { SpecCard, MeasurementCard, SizeCard, ToolsCard } from "../src/index"
-import { markdownFixture, specFixture, measurementRecorded, measurementChanged, sizesAsked } from "./fixtures"
+import { markdownFixture, specFixture, measurementRecorded, measurementChanged, sizesAsked, toolsCommon } from "./fixtures"
 import { BuildCard, ToolStepCard, ToolStepGroup } from "../src/index"
 import { buildPassed, buildRunning, buildFailed, groupSteps, stepDone, stepRunning, stepFailed } from "./fixtures"
 import { ViewerIsland, type Section as Cut } from "../src/index"
@@ -204,6 +204,7 @@ function Gallery() {
           <div className="flex w-[338px] flex-col gap-4">
             <ToolsCard
               ask={{ id: "tools", state: "open", printers: ["X1C"], offered: ["Drill", "Hand saw", "Jigsaw", "Circular saw", "Table saw", "Laser cutter", "Cricut", "CNC machine"] }}
+              common={toolsCommon}
               onAnswer={async () => {}}
             />
           </div>

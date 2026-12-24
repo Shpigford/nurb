@@ -233,7 +233,8 @@ export interface ToolsAsk {
 }
 
 /** The tools ticked and typed, or that the person would rather not say. */
-export type ToolsAnswer = { tools: string[]; other?: string; skip?: true }
+/** `printer` is the model picked for a 3D printer that is not saved yet. */
+export type ToolsAnswer = { printer?: string; tools: (string | { name: string; takes?: string })[]; other?: string; skip?: true }
 
 /** What the person typed, or that they do not know, or that they will not say. */
 export type SizeAnswer =

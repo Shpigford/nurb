@@ -1443,6 +1443,8 @@ function App() {
           }}
           syncProblem={Boolean(syncStatus?.problems.length)}
           onSettings={() => setSettingsSection(syncStatus?.problems.length ? "general" : "agents")}
+          onTools={() => setSettingsSection("tools")}
+          onPrinters={() => setSettingsSection("printers")}
           onOpenProject={(id, name) => setProjectPanel({ id, name })}
           tabs={headerTabs}
         />

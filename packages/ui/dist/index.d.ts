@@ -21,6 +21,8 @@ export { default as SizeCard, askedSizes } from './SizeCard';
 export type { AskedSize } from './SizeCard';
 export { default as ToolsCard, askedTools } from './ToolsCard';
 export type { AskedTools } from './ToolsCard';
+export { default as ToolPicker, WhichOne, NO_MODEL, NO_TOOLS, PRINTER, pickedPrinter, pickedTools, toolUnits } from './ToolPicker';
+export type { CommonTool, PickedModel, PickedTools, ToolModel } from './ToolPicker';
 export { motionUnit, type MotionTrack, type Playback } from './viewer/assemblyMotion';
 export { ViewerIsland } from './viewer/ViewerIsland';
 export { steer, step, type Cap, type Step } from './viewer/spaceMouse';

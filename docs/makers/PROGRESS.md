@@ -338,6 +338,25 @@ Paper, the nurb product design file, page 89: "Phase 6 · Make, the CNC router".
 
 ---
 
+### After the phases: Tools in the library
+**Status:** Built
+
+- [x] One Tools section in the library's sidebar (`desktop/src/Tools.tsx`), where a 3D printer is a tool like the others: a row for each printer with what it is doing, then the other tools in one line. It says "Set up" until somebody saves tools, says they only have a printer, or closes the setup.
+- [x] The setup, "What do you make things with?": a 3D printer first, the common tools in two groups, a box for anything else, and "Which one?" for a printer, a laser, a Cricut or a CNC.
+- [x] The same "Which one?" in Settings and on the chat card, from one component (`ToolPicker.tsx`) and one list (`owned.common`, made from `lasers.json`, `cutters.json` and `cnc.json`).
+
+#### Decisions Made
+- **Picking a model saves its name and no size.** Make reads the size from the model, and whether nurb is sure of it. Only a size somebody typed is saved, so a guess never turns into a fact. `test_every_model_on_the_list_is_the_one_make_uses` holds every name to the model it was picked as.
+- **A Cricut's mat is never sure**, because people own more than one.
+- **Closing the setup is not an answer.** The library stops offering it (`dismissed`), and a chat may still ask once, when a job needs more than a printer. "I only have a printer" counts as asked.
+- **Nobody is assumed to have a printer.** The setup and the chat card ask when none is saved, and `workshop.json` keeps the answer as `printer`. Somebody who has none gets `has_3d_printer: false` and `NO_PRINTER_NOTE` with their list. A printer's model stays with the printers (`machines.py`).
+- **Materials stay out of the setup.** They are in Settings, one click behind the row.
+- **The agent gets a known model's size too**, with where it comes from (`takes_from`), so it can design inside it.
+
+Paper, page 89: "Tools · Library, setting them up".
+
+---
+
 ## Before makers can be announced
 - **The shop test:** somebody builds one plywood project from a cut list, and cuts one jointed box on a laser and one on a CNC router.
 - **Open a file in each program:** Glowforge, LightBurn, xTool Studio, Design Space, Easel, Carbide Create and VCarve. Everything nurb knows about them is from their documents.

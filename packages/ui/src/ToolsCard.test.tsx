@@ -20,6 +20,20 @@ describe("ToolsCard", () => {
     expect(onAnswer).toHaveBeenCalledWith(ask, { tools: ["Drill", "Table saw"], other: "router" })
   })
 
+  it("offers a printer where none is saved, and takes none for granted", () => {
+    const onAnswer = vi.fn(async () => {})
+    const none: AskedTools = { ...ask, offered: ["3D printer", ...ask.offered], printers: [] }
+    render(<ToolsCard ask={none} common={[{ name: "3D printer", models: [{ name: "bambu_a1", label: "Bambu Lab A1" }] }]} onAnswer={onAnswer} />)
+    expect(screen.getByText("nurb asks this once.")).toBeTruthy()
+    expect(screen.queryByText("Just my printer")).toBeNull()
+    expect(screen.getByRole("button", { name: "Use these" })).toHaveProperty("disabled", true)
+    fireEvent.click(screen.getByRole("checkbox", { name: "3D printer" }))
+    expect(screen.queryByLabelText("Cutting area")).toBeNull()
+    fireEvent.change(screen.getByLabelText("Which one?"), { target: { value: "bambu_a1" } })
+    fireEvent.click(screen.getByRole("button", { name: "Use these" }))
+    expect(onAnswer).toHaveBeenCalledWith(none, { tools: ["3D printer"], other: "", printer: "bambu_a1" })
+  })
+
   it("can be skipped, and waits while the agent works", () => {
     const onAnswer = vi.fn(async () => {})
     const { rerender } = render(<ToolsCard ask={ask} onAnswer={onAnswer} wait="You can answer when nurb is done." />)

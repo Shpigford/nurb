@@ -1,6 +1,6 @@
 import { StudyCard } from "./study/Vote";
 import { useStudy } from "./study/context";
-import Printers from "./Printers";
+import Tools from "./Tools";
 import { isMac, shortcut } from "./platform";
 import WindowControls from "./WindowControls";
 import Starters from "@nurb/workbench/Starters";
@@ -119,6 +119,10 @@ type Props = {
   tabs: ReactNode;
   syncProblem?: boolean;
   onSettings: () => void;
+  /** Opens Settings on the tools and materials. */
+  onTools: () => void;
+  /** Opens Settings on the printers. */
+  onPrinters: () => void;
 };
 
 export default function Library({
@@ -150,6 +154,8 @@ export default function Library({
   tabs,
   syncProblem = false,
   onSettings,
+  onTools,
+  onPrinters,
 }: Props) {
   const study = useStudy();
   const [confirm, setConfirm] = useState<Removal | null>(null);
@@ -571,7 +577,7 @@ export default function Library({
             {note}
           </div>
         ) : null}
-        <Printers />
+        <Tools here={Boolean(onImportFolder)} onPrinters={onPrinters} onTools={onTools} />
         <div className="flex h-10 shrink-0 items-center gap-2 border-t border-line-soft px-4">
           {updateReady ? (
             <button

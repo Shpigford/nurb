@@ -1905,7 +1905,7 @@
       "properties": {
        "name": {
         "type": "string",
-        "description": "Like Table saw."
+        "description": "Like Table saw. For a laser, a cutting machine or a CNC router, its model when they said it, like xTool P2."
        },
        "blade": {
         "type": "string",

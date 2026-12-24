@@ -53,7 +53,7 @@ import {
   settledDesigns,
 } from "@nurb/ui";
 import { featureChip, joinSpots, splitSpots, spotPlace } from "@nurb/workbench/spot";
-import { restoreToMessage } from "@nurb/workbench/api";
+import { addFirstPrinter, fetchOwned, restoreToMessage, type Owned } from "@nurb/workbench/api";
 import { NextSteps, useNextSteps } from "@nurb/workbench/nextSteps";
 import {
   activity,
@@ -750,12 +750,18 @@ function Chat({
   // the answer is written into the same row.
   const sizes = useMemo(() => askedSizes(messages), [messages]);
   const toolsAsked = useMemo(() => askedTools(messages), [messages]);
+  // The models to pick from, read only while the card is up. Without them the names can still be ticked.
+  const [owned, setOwned] = useState<Owned | null>(null);
+  useEffect(() => {
+    if (toolsAsked?.id) fetchOwned().then(setOwned, () => {});
+  }, [toolsAsked?.id]);
   const offered = useMemo(() => (parts ?? []).filter((p) => p.name !== onStage), [parts, onStage]);
   // The same answer keeps its id until it is in, so a repeat is not a second one.
   const answerIds = useRef(new Map<string, string>());
   const answerCard = async (ask: { id: string }, size: SizeAnswer | ToolsAnswer) => {
     const id = answerIds.current.get(ask.id) ?? crypto.randomUUID().replace(/-/g, "");
     answerIds.current.set(ask.id, id);
+    if ("printer" in size && size.printer) await addFirstPrinter(size.printer);
     const message = { id, text: "", files: [], agent, chatId, wholeProject, onStage: onStage ?? null };
     await invoke("turn_size", { projectId, ask: ask.id, size, message });
   };
@@ -1824,7 +1830,7 @@ function Chat({
           />
         )}
         <SizeCard asks={sizes} onAnswer={answerCard} onPhoto={photoOfSize} wait={busy ? `You can answer when ${SPEAKER} is done.` : null} />
-        <ToolsCard ask={toolsAsked} onAnswer={answerCard} wait={busy ? `You can answer when ${SPEAKER} is done.` : null} />
+        <ToolsCard ask={toolsAsked} common={owned ? [owned.printer, ...owned.common] : undefined} units={owned?.units} onAnswer={answerCard} wait={busy ? `You can answer when ${SPEAKER} is done.` : null} />
         {/* The pill rides the end of the transcript, so a reply that lands while
             the user is reading further up is an offer rather than a jump. */}
         <div className="sticky bottom-2 z-10 h-0">

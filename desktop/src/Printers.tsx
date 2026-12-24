@@ -2,31 +2,38 @@ import { useEffect, useRef, useState } from "react";
 import { searchNetwork } from "./printerSearch";
 import { Button, ConfirmDialog, IconButton } from "@nurb/ui";
 import { connectPrinter, discoverPrinters, fetchPrinters, removePrinter, type NearbyPrinter, type PrinterProfile, type PrinterCatalogueEntry } from "@nurb/workbench/api";
-import { progressText, usePrinters } from "@nurb/workbench/printerStatus";
+import { progressText } from "@nurb/workbench/printerStatus";
 
-/// The rail's printers: a row each, under the projects. Most people have one or two,
-/// so they take a line of the rail rather than a band across the shelf.
-export default function Printers() {
-  const { printers: machines, canDiscover } = usePrinters();
+export const row = "flex w-full min-w-0 flex-1 cursor-default flex-col gap-1 rounded-[3px] px-2.5 py-1.5 text-left hover:bg-raised/60 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent";
+
+/// The rail's printers: a row each, first among the tools. One nurb can't watch over the
+/// network has its name alone, and opens the list in Settings.
+export default function Printers({ printers: machines, editing, setEditing, onManage }: {
+  printers: PrinterProfile[];
+  /** The printer whose connection is open, or "new" to find one. */
+  editing: string | null;
+  setEditing: (id: string | null) => void;
+  onManage: () => void;
+}) {
   const printers = machines.filter((p) => p.id && p.status !== undefined);
-  const [editing, setEditing] = useState<string | null>(null);
-  if (!canDiscover) return null;
   const selected = printers.find((p) => p.id === editing);
   return (
-    <section aria-label="Printers" className="shrink-0 border-t border-line-soft">
-      <div className="flex h-[30px] items-center justify-between pr-2 pl-4">
-        <span className="text-label text-muted">Printers</span>
-        <IconButton icon="plus" label="Find printers" className="size-6" aria-haspopup="dialog" onClick={() => setEditing("new")} />
-      </div>
-      <ul className="flex flex-col px-1.5 pb-1.5">
-        {printers.map(({ id, name, status }) => (
+    <>
+      <ul className="flex flex-col px-1.5 empty:hidden">
+        {machines.map(({ id, name, status }) => status === undefined ? (
+          <li key={id ?? name}>
+            <button type="button" title={`See ${name} in Settings`} onClick={onManage} className={row}>
+              <span className="text-label w-full truncate text-ink">{name}</span>
+            </button>
+          </li>
+        ) : (
           <li key={id} className="flex flex-wrap items-center">
             <button
               type="button"
               aria-haspopup="dialog"
               title={status ? `Manage connection for ${name}` : `Connect ${name}`}
               onClick={() => setEditing(id!)}
-              className="flex min-w-0 flex-1 cursor-default flex-col gap-1 rounded-[3px] px-2.5 py-1.5 text-left hover:bg-raised/60 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+              className={row}
             >
               <span className="flex w-full items-baseline gap-2">
                 <span className="text-label min-w-0 flex-1 truncate text-ink">{name}</span>
@@ -46,7 +53,7 @@ export default function Printers() {
       {editing && (selected || editing === "new") ? (
         <ConnectDialog printer={selected} printers={printers} close={() => setEditing(null)} />
       ) : null}
-    </section>
+    </>
   );
 }
 
