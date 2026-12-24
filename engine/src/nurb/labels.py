@@ -29,7 +29,7 @@ def _triangles(run):
 
         scene = trimesh.load(io.BytesIO(run["glb"]), file_type="glb", force="scene")
         # A name belongs on the printed part, never on a screw head the viewer draws.
-        scene.delete_geometry([name for name in scene.geometry if name == "context" or name.startswith("hardware-")])
+        scene.delete_geometry([name for name in scene.geometry if name.split("@")[0] == "context" or name.startswith("hardware-")])
         triangles = np.asarray(scene.to_mesh().triangles, dtype=float)
         if len(triangles):
             # A zero-area triangle (e.g. two corners that collapsed to one float32 vertex in

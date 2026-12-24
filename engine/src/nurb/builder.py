@@ -685,7 +685,7 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
     names are the contract with every reader: `part`, `text`, and `color-<rrggbb>-<i>`
     for a body in its own color, `body-<i>-<tint>` for one body of a print-in-place part,
     with `body` in its extras for the page to swing it by,
-    `context` for scenery, and `hardware-brass`,
+    `context` for scenery, `context@@<i>` for a stand-in that moves with the assembly, and `hardware-brass`,
     `hardware-steel`, `hardware-rubber` and `hardware-bulb` for the inserts, screws, O-rings and bulbs placed, which are never printed. An assembly's piece adds
     `@<part>@<i>` to its nodes, the part it is and its place in the scene, which is
     what lets the viewer open a piece when it is clicked and pull the pieces apart.
@@ -777,8 +777,11 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
                     snaps=snaps, threads=getattr(leaf, "_nurb_threads", []), made=made, axes=stood,
                     teeth=bool(getattr(leaf, "_nurb_teeth", None)), split=hasattr(leaf, "_nurb_split"), **whole, **marked.get(place, {}),
                 ))
-    if scene.obstacles:
-        nodes["context"] = [_told(to_mesh(s, tolerance, up), kind="obstacle", name=getattr(s, "label", "")) for s in scene.obstacles]
+    moving = scene.stand_ins()
+    for k, s in enumerate(scene.obstacles):
+        # One that moves is a node of its own, numbered after the pieces, for its motion to find.
+        node = f"context@@{len(placed) + k}" if k in moving else "context"
+        nodes.setdefault(node, []).append(_told(to_mesh(s, tolerance, up), kind="obstacle", name=getattr(s, "label", "")))
     for name, meshes in hardware_nodes(shape, tolerance, up).items():
         nodes.setdefault(name, []).extend(meshes)
     return _nodes_glb(nodes), None
