@@ -532,6 +532,8 @@ def notes_of(plan_, sheet):
     """What to know about this mat, each once."""
     unit, stock, out = plan_["unit"], sheet["stock"], []
     for row in {p["letter"]: p["row"] for p in sheet["pieces"]}.values():
+        if row.get("guess"):
+            out.append(f"{row['name']} isn’t drawn on anything, so nurb guessed which side people look at. If it’s the other side, this comes out backward. Say in the chat what it goes on.")
         out += [SAID[why].format(name=row["name"], slim=f"{said(stock['kind']['thin'][1], unit)} {unit}") for why in row["warn"]]
     if note := stock["kind"].get("note"):
         out.append(note)

@@ -8,6 +8,7 @@ person sees and what survives being moved, copied and placed.
 """
 
 import math
+import re
 
 from . import checks, outlines
 
@@ -240,7 +241,7 @@ def _seen(found, location, around, frames):
 
     at = panels._matrix(location) @ found["at"]
     stack = _stack(found, at, around)
-    front = found["front"] or _front(found, at, at[:3, 2], around, stack)
+    front, guess = (found["front"], False) if found["front"] else _front(found, at, at[:3, 2], around, stack)
     # Layers lie on their mats the way they lie on each other, or the second one can't be put in its place.
     upright = len(stack) > 1
     # A copy lies on the mat like the first one, however it is turned in the design, or it would be another piece.
@@ -248,7 +249,7 @@ def _seen(found, location, around, frames):
     if key not in frames:
         frames[key] = _framed(found, at, front, upright)
     size, bodies, lines, frame = frames[key]
-    return {"size": list(size), "thick": found["thick"], "bodies": bodies, "scores": lines, "at": at @ frame}
+    return {"size": list(size), "thick": found["thick"], "bodies": bodies, "scores": lines, "at": at @ frame, **({"guess": True} if guess and abs(at[2, 2]) < 0.7 else {})}
 
 
 def _framed(found, at, front, upright):
@@ -303,52 +304,72 @@ def _box(bodies):
     return min(xs), min(ys), max(xs), max(ys)
 
 
+# What has glue on one face, by the names people write. A build doesn't read `cutters.json`.
+FILM = re.compile(r"vinyl|iron.?on|\bhtv\b|heat.?(transfer|press)|easy.?weed|siser|strip.?flock|oracal|\b6[35]1\b|decal|sticker|cling|infusible|adhesive", re.I)
 # How far out from a piece, in mm, to look for what it is stuck to: a flat label only touches a jar in its middle.
 REACH = (0.05, 0.3, 0.6, 0.9, 1.3, 1.8, 2.4, 3.2, 4.2, 5.5, 7.2, 9.4, 12.0)
 
 
 def _front(found, at, normal, around, stack):
-    """1 when the side people look at is the way `normal` points, or -1: away from the nearest thing that isn't a
-    layer like it. With no such thing, the side every layer of the stack shows on, and else up or to the front."""
+    """1 when the side people look at is the way `normal` points, or -1, and whether that is only a guess: away from
+    the nearest thing that isn't a layer like it. With no such thing, away from the biggest layer of the stack, which
+    the others lie on. That one shows the side they are on. With nothing to go by, up or to the front."""
     import numpy as np
 
     things = [row for row in around if row[1] != "cutter"]
     if things:
         bodies = found["bodies"]
-        spots = [(at @ np.array([*_inner(b), found["thick"] / 2, 1.0]))[:3] for b in bodies[:: max(1, len(bodies) // 12)]]
+        spots = [(at @ np.array([*spot, found["thick"] / 2, 1.0]))[:3] for b in bodies[:: max(1, len(bodies) // 12)] for spot in _inner(b, max(1, 12 // len(bodies)))]
         for far in REACH:
-            hit = [any((spot > low).all() and (spot < high).all() and _holds(thing, spot) for middle in spots for spot in [middle + normal * way * (found["thick"] / 2 + far)] for thing, _, low, high in things) for way in (1, -1)]
+            hit = [any((spot > low).all() and (spot < high).all() and _holds(thing, spot) for middle in spots for spot in [middle + normal * way * (found["thick"] / 2 + far)] for thing, _, low, high, _ in things) for way in (1, -1)]
             if hit[0] != hit[1]:
-                return -1 if hit[0] else 1
+                return -1 if hit[0] else 1, False
             if hit[0]:
                 break
-    # A big layer on top of a small one would hide it, so the stack is seen from the other side.
-    along = int(np.argmax(np.abs(normal)))
-    flat = lambda layer: math.prod(sorted(layer[1] - layer[0])[1:])  # noqa: E731
-    stack = sorted(stack, key=lambda layer: float((layer[0] + layer[1])[along]) * (1 if normal[along] > 0 else -1))
-    shows = sum(int(np.sign(round(float(flat(under) - flat(over)), 2))) for under, over in zip(stack, stack[1:]))
-    if shows:
-        return 1 if shows > 0 else -1
     x, y, z = (float(v) for v in normal)
-    return 1 if (z if abs(z) > 0.3 else -y if abs(y) > 0.3 else x) > 0 else -1
+    usual = 1 if (z if abs(z) > 0.3 else -y if abs(y) > 0.3 else x) > 0 else -1
+    # Layers of one size, like paper with more cut out of each, lie on the one with the most left of it.
+    biggest = max(layer["spans"] for layer in stack)
+    wide = [layer for layer in stack if layer["spans"] > 0.99 * biggest]
+    most = max(layer["area"] for layer in wide)
+    under = min((layer for layer in wide if layer["area"] > 0.99 * most), key=lambda layer: layer["high"] * usual)
+    side = lambda layer: 0 if abs(layer["high"] - under["high"]) < 0.02 else 1 if layer["high"] > under["high"] else -1  # noqa: E731
+    sides = {side(layer) for layer in stack} - {0}
+    if len(sides) == 1:
+        return sides.pop(), False
+    # Card can have words on both its faces. Film has glue on one, so all of its layers look the same way.
+    if sides and not FILM.search(under["material"]):
+        return side(stack[0]) or usual, False
+    return usual, True
 
 
 def _stack(found, at, around):
-    """The boxes of the layers this piece is one of, its own first: each lies on the next."""
+    """The layers this piece is one of, its own first: each lies on the next. `high` is the middle of each along
+    this piece's own normal, so a design on a slant is measured the way it lies."""
     import numpy as np
+    from build123d import Location, Plane
 
     x0, y0, x1, y1 = _box(found["bodies"])
     corners = np.array([(at @ np.array([x, y, z, 1.0]))[:3] for x in (x0, x1) for y in (y0, y1) for z in (0, found["thick"])])
-    along = int(np.argmax(np.abs(at[:3, 2])))
-    side = [k for k in range(3) if k != along]
-    stack, left = [(corners.min(axis=0), corners.max(axis=0))], [(low, high) for _, kind, low, high in around if kind == "cutter"]
-    on = lambda a, b: (np.minimum(a[1], b[1])[side] > np.maximum(a[0], b[0])[side]).all() and abs(a[0][along] - b[0][along]) > 0.02 and max(a[0][along], b[0][along]) - min(a[1][along], b[1][along]) < 0.5  # noqa: E731
-    grew = True
-    while grew:
-        more = [layer for layer in left if any(on(layer, other) for other in stack)]
-        left = [layer for layer in left if not any(layer is one for one in more)]
-        stack += more
-        grew = bool(more)
+    # The same for every layer, whichever way each one's own sides run.
+    spans = lambda low, high: math.prod(sorted(high - low)[1:])  # noqa: E731
+    area = sum(abs(outlines.area(outlines.corners(b["outline"], 0.01))) - sum(abs(outlines.area(outlines.corners(h, 0.01))) for h in b["holes"]) for b in found["bodies"])
+    low, high = corners.min(axis=0), corners.max(axis=0)
+    stack = [{"low": np.array([x0, y0, 0.0]), "top": np.array([x1, y1, found["thick"]]), "high": found["thick"] / 2, "spans": spans(low, high), "area": area, "world": (low, high), "material": ""}]
+    flat = Location(Plane(origin=tuple(map(float, at[:3, 3])), x_dir=tuple(map(float, at[:3, 0])), z_dir=tuple(map(float, at[:3, 2])))).inverse()
+    on = lambda a, b: (np.minimum(a["top"], b["top"])[:2] > np.maximum(a["low"], b["low"])[:2]).all() and abs(a["high"] - b["high"]) > 0.02 and max(a["low"][2], b["low"][2]) - min(a["top"][2], b["top"][2]) < 0.5  # noqa: E731
+    left = [row for row in around if row[1] == "cutter"]
+    for near in stack:  # which grows on the way
+        for row in list(left):
+            thing, _, low, high, material = row
+            if (low > near["world"][1] + 0.5).any() or (high < near["world"][0] - 0.5).any():
+                continue
+            box = thing.moved(flat).bounding_box()
+            one = {"low": np.array(tuple(box.min)), "top": np.array(tuple(box.max)), "high": (box.min.Z + box.max.Z) / 2, "spans": spans(low, high), "area": thing.volume / box.size.Z, "world": (low, high), "material": material}
+            # One that stands on this, like the side of a box, is no layer of it.
+            if box.size.Z <= min(box.size.X, box.size.Y) and on(near, one):
+                stack.append(one)
+                left = [other for other in left if other is not row]
     return stack
 
 
@@ -361,8 +382,9 @@ def _holds(thing, spot):
         return False  # a mesh, which can't say
 
 
-def _inner(shape):
-    """A point on the piece itself, however it bends: the middle of its biggest triangle."""
+def _inner(shape, count):
+    """Points on the piece itself, however it bends: the middles of its biggest triangles, then nearer their corners,
+    since the middle of a label can lie over a hole in what it is on."""
     import manifold3d
     import numpy as np
 
@@ -371,7 +393,9 @@ def _inner(shape):
     points = np.concatenate(rings)
     corners = points[np.asarray(manifold3d.triangulate(rings))]
     a, b = corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]
-    return corners[int(np.argmax(np.abs(a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0])))].mean(axis=0)
+    corners = corners[np.argsort(-np.abs(a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0]))][: max(1, count // 4)]
+    middles = corners.mean(axis=1)
+    return [*middles, *(0.85 * corners + 0.15 * middles[:, None]).reshape(-1, 2)][:count]
 
 
 def survey(found, obstacles=()):
@@ -385,7 +409,7 @@ def survey(found, obstacles=()):
     for thing, kind, of_it in [*((one["solid"], one["made"].how if one["made"] else "printed", one) for one in found), *((thing, "there", None) for thing in obstacles)]:
         if hasattr(thing, "wrapped"):
             box = thing.bounding_box()
-            near.append((of_it, (thing, kind, np.array(tuple(box.min)), np.array(tuple(box.max)))))
+            near.append((of_it, (thing, kind, np.array(tuple(box.min)), np.array(tuple(box.max)), of_it["made"].material or "" if of_it and of_it["made"] else "")))
     frames = {}
     return {one["piece"]: read(one["solid"], [row for of_it, row in near if of_it is not one], frames) for one in mine}
 
