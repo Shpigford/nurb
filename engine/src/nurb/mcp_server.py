@@ -2343,6 +2343,9 @@ def ask_tools(conn, args, base_url):
 def save_tools(conn, args, base_url):
     project = _project(conn, args["project_id"])
     tools, materials, remove = (args.get(key) or [] for key in ("tools", "materials", "remove"))
+    # Sheet is never quite the size it is sold as, so that size is not something anybody measured.
+    sold = [row["name"] for row in materials if owned.only_sold_as(row)]
+    materials = [{k: v for k, v in row.items() if k != "thickness" or row["name"] not in sold} for row in materials]
     try:
         have = owned.add(tools, materials, remove)
     except (ValueError, OSError) as exc:
@@ -2351,7 +2354,10 @@ def save_tools(conn, args, base_url):
     said = ", ".join([row["name"] for row in [*tools, *materials]] + [f"{name} removed" for name in remove])
     _record(conn, project["id"], "save_tools", args.get("note"), f"your tools: {said or 'only a printer'}", {})
     db.changed("tools", "tools", None)
-    return _ok({**owned.for_agent(have), "note": TOOLS_NOTE if have["tools"] else ONLY_PRINTER_NOTE if have["asked"] else NO_TOOLS_YET_NOTE})
+    note = TOOLS_NOTE if have["tools"] else ONLY_PRINTER_NOTE if have["asked"] else NO_TOOLS_YET_NOTE
+    if sold:
+        note += f" The thickness of {', '.join(sold)} is the size it is sold as, so it was not kept: nobody has measured it."
+    return _ok({**owned.for_agent(have), "note": note})
 
 
 def answer_tools(conn, project_id, card_id, answer_id, tools=(), other="", skip=False):

@@ -244,8 +244,9 @@ def test_interlock_loses_nothing_and_shares_nothing(build):
 @pytest.mark.parametrize("body, why", [
     ("interlock(Box(50, 50, 3), Pos(0, 0, 40) * Box(50, 3, 50))", "don't overlap"),
     ("interlock(Box(50, 50, 3), Pos(0, 0, 1) * Box(50, 40, 3))", "right angle"),
-    ("interlock(Box(50, 50, 3), Pos(0, 0, 20) * Box(20, 3, 40), 11)", "Use fewer"),
-    ("interlock(Box(50, 50, 3), Pos(0, 0, 20) * Box(20, 3, 40), 1.5)", "whole number"),
+    ("interlock(Box(50, 50, 3), Pos(0, 0, 20) * Box(20, 3, 38), 3)", "all the way through"),
+    ("interlock(Box(50, 50, 3), Pos(0, 0, 20) * Box(20, 3, 43), 11)", "Use fewer"),
+    ("interlock(Box(50, 50, 3), Pos(0, 0, 20) * Box(20, 3, 43), 1.5)", "whole number"),
 ])
 def test_interlock_says_what_to_change(body, why):
     import nurb
@@ -414,10 +415,22 @@ def test_thin_places_and_slots_narrower_than_the_cut(build):
         plan(thin)
     slot = build("one", one("Box(40, 40, 3) - Box(20, 0.3, 10)"))
     plan(slot, {"tools": [], "materials": [{"name": "3 mm acrylic", "kerf": "0.1 mm"}]})
-    with pytest.raises(sheets.Refused, match="Make the slot wider"):
+    with pytest.raises(sheets.Refused, match="no wider than the laser"):
         plan(slot, {"tools": [], "materials": [{"name": "3 mm acrylic", "kerf": "0.3 mm"}]})
     slim = build("one", one("Box(40, 40, 3) - Pos(17.8, 0) * Cylinder(1.5, 10)"))
     assert "chars and snaps" in laser.shown(plan(slim))["sheets"][0]["notes"][0]
+
+
+def test_a_sharp_corner_is_no_thin_place(build):
+    """A letter A comes to a point inside and out, and so does a star."""
+    plan(build("one", """
+@assembly
+def one():
+    import math
+    points = [((40 if i % 2 == 0 else 15) * math.cos(math.pi * i / 5), (40 if i % 2 == 0 else 15) * math.sin(math.pi * i / 5) - 90) for i in range(10)]
+    star = extrude(make_face(Polyline(*points, points[0])), 3)
+    return [made(extrude(Text("A", 60).faces()[0], 3), "laser", "Letter", material="3 mm acrylic"), made(star, "laser", "Star", material="3 mm acrylic")]
+"""), {"tools": [], "materials": [{"name": "3 mm acrylic", "kerf": "0.3 mm"}]})
 
 
 def test_engraving_is_seen_from_its_own_side(build):
@@ -557,3 +570,84 @@ def test_assemble_says_what_the_laser_cuts(build):
 
 def test_the_guide_is_short():
     assert len(guide.topics()["laser-cutting"] if isinstance(guide.topics(), dict) else (guide.TOPICS / "laser-cutting.md").read_text()) < 4000
+
+
+# ---- through the serve, the way the page asks ----
+
+
+@pytest.fixture
+def bench(tmp_path, monkeypatch):
+    import threading
+
+    monkeypatch.setenv("NURB_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    from starlette.applications import Starlette
+    from starlette.testclient import TestClient
+
+    from nurb import db, serve
+
+    conn = db.connect(tmp_path / "x.db", check_same_thread=False)
+    project = db.create_project(conn, "Shop")
+    db.create_part(conn, project, "box", "from nurb import *\n" + BOX)
+    part = db.parts_of(conn, project)[0]["id"]
+    _, routes, _ = serve._routes(conn, threading.Lock(), None, "t", 0)
+    client = TestClient(Starlette(routes=[r for r in routes if "/api/" in getattr(r, "path", "")]))
+    yield (lambda tail, **sent: client.post(f"/api/parts/{part}/{tail}", json={"values": {}, **sent})), client, part, conn
+    conn.close()
+
+
+def test_the_page_gets_the_layout_the_file_and_the_fit_test(bench):
+    ask, client, part, conn = bench
+    plan_ = ask("laser").json()["plan"]
+    assert plan_["laser"]["guess"] and plan_["stocks"][0]["kerf_guess"] and plan_["stocks"][0]["measured"] is None
+    assert [c["kind"] for c in plan_["sheets"][0]["colors"]] == ["engrave", "inside", "outside"]
+    got = ask("laser/file", sheet=1)
+    assert got.status_code == 200 and got.headers["content-type"].startswith("image/svg+xml")
+    assert 'filename="Box, 1-8 in birch plywood.svg"' in got.headers["content-disposition"]
+    _, lines = seen(got.content)
+    import shapely
+
+    x0, y0, x1, y1 = shapely.unary_union([p for _, p in lines]).bounds
+    # What the page says the laser's own program will show, with everything selected.
+    wide, tall = (float(v) * 25.4 for v in plan_["sheets"][0]["selected"].removesuffix(" in").split(" × "))
+    assert (x1 - x0, y1 - y0) == pytest.approx((wide, tall), abs=0.03)
+    assert laser.read(ask("laser/file", test="1/8 in birch plywood").content)
+    assert ask("laser/file", sheet=9).status_code == 409 and ask("laser/file").status_code == 400
+    assert ask("laser/file", test="vinyl").status_code == 409
+
+
+def test_sizes_typed_in_make_reach_the_file(bench):
+    from nurb import db
+
+    ask, client, part, conn = bench
+    before = ask("laser/file", sheet=1).content
+    assert ask("sheets/size", kind="kerf", size="0.012 in", material="1/8 in birch plywood").json()["saved"]
+    stock = ask("laser").json()["plan"]["stocks"][0]
+    assert stock["kerf"] == "0.012" and not stock["kerf_guess"]
+    assert ask("laser/file", sheet=1).content != before
+    assert ask("sheets/size", kind="kerf", size="1/8 in", material="1/8 in birch plywood").status_code == 400
+    assert ask("sheets/size", kind="area", size="200 x 150 mm").json()["saved"]
+    found = ask("laser").json()["plan"]
+    assert found["laser"] == {"name": "Laser cutter", "area": "200 × 150 mm", "guess": False} and len(found["sheets"]) > 1
+    # A measured thickness goes through the design, and every joint is as deep as the sheet.
+    now = ask("sheets/size", kind="thickness", size="3.2 mm", material="1/8 in birch plywood").json()
+    assert (now["param"], now["value"]) == ("sheet", 3.2)
+    client.post(f"/api/parts/{part}/apply", json={"values": {"sheet": 3.2}})
+    stats = json.loads(db.latest_run(conn, part)["stats"])
+    assert {round(row["thick"], 4) for row in stats["_laser"]} == {3.2}
+    bottom = next(row for row in stats["_laser"] if row["name"] == "Bottom")
+    assert {round(min(p[0], bottom["size"][0] - p[0]), 3) for p in bottom["outline"]} >= {0.0, 3.2}
+
+
+def test_the_agent_hears_what_the_person_sees(bench):
+    from nurb import db, mcp_server
+
+    ask, client, part, conn = bench
+    ask("laser")
+    told = mcp_server._laser(conn, db.latest_run(conn, part)["id"])
+    assert told["files"] == 1 and any("fit test" in line for line in told["tell_the_person"])
+    assert "no laser on the person's list" in told["note"] and "no power or speed" in told["note"]
+    db.add_revision(conn, part, "from nurb import *\n" + one("Box(40, 40, 3)", "clear vinyl"))
+    ask("laser")
+    told = mcp_server._laser(conn, db.latest_run(conn, part)["id"])
+    assert "PVC or vinyl" in told["refused"][0] and "never rename it" in told["note"] and "files" not in told

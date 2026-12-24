@@ -45,6 +45,10 @@ def interlock(a, b, fingers=None):
     for body in bodies:
         marks = [Vector(v).dot(along) for v in body.vertices()]
         low, high = min(marks), max(marks)
+        for way, deep in zip(ways, thick):
+            through = [Vector(v).dot(way) for v in body.vertices()]
+            if max(through) - min(through) < deep - 1e-3:
+                raise ValueError(f"interlock(): the pieces overlap by {max(through) - min(through):.2f} mm, and one is {deep:.2f} mm thick. Draw each so it runs all the way through the other")
         long = high - low
         many = fingers or _suits(long, max(thick))
         if many > 1 and long / many < max(thick) * 0.999:

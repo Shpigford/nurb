@@ -188,6 +188,17 @@ def change(kind, name, raw):
     return _write(have)
 
 
+def only_sold_as(row):
+    """Is this thickness the one already in the material's name, and so not a measured one?"""
+    text = str(row.get("thickness") or "").strip()
+    try:
+        thick = text and sizes(text)[1][0]
+        named = re.match(r"[\d\s./-]+\s*(in\b|inch|mm|\"|″)", str(row.get("name") or "").strip(), re.I)
+        return bool(thick and named) and abs(sizes(named[0])[1][0] - thick) < 0.005
+    except ValueError:
+        return False
+
+
 def set_units(units):
     """What sizes of wood are shown in: "in", "mm", or None for whatever the person writes in."""
     if units not in ("in", "mm", None):

@@ -1934,6 +1934,10 @@
        "sheet": {
         "type": "string",
         "description": "The size of the piece they have: 4 x 8 ft."
+       },
+       "kerf": {
+        "type": "string",
+        "description": "How wide their laser cuts in it, from nurb's fit test: 0.15 mm. Only if they said it."
        }
       }
      }

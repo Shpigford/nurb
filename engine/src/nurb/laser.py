@@ -215,38 +215,49 @@ def _across(row, unit):
 
 
 def _cuttable(row, stock, unit):
-    """Raises Refused for a piece whose slots close up or whose thin places burn away. Keeps the thinnest."""
+    """Raises Refused for a piece whose slots close up or whose thin places burn away."""
     key = json.dumps([row["outline"], row["openings"], row["rounds"]])
-    least = _thinnest(key)
-    slot = _narrowest(key)
-    if slot <= stock["kerf"] * 1.2:
-        raise Refused(f"{row['name']} has a slot {sheets.exact(slot, unit)} {unit} wide, and the laser’s own cut is {sheets.exact(stock['kerf'], unit)} {unit}. Make the slot wider.")
-    if least < THIN:
-        raise Refused(f"{row['name']} has only {sheets.exact(least, unit)} {unit} left between two cuts, which burns away. Leave at least {sheets.exact(SLIM, unit)} {unit}.")
-    row["least"] = least
+    if _closes(key, stock["kerf"]):
+        raise Refused(f"{row['name']} has a slot or a hole no wider than the laser’s own cut, which is {sheets.exact(stock['kerf'], unit)} {unit}. Make it wider.")
+    if _thin(key, THIN):
+        raise Refused(f"{row['name']} has less than {sheets.exact(THIN, unit)} {unit} left between two cuts, which burns away. Leave at least {sheets.exact(SLIM, unit)} {unit}.")
+    row["slim"] = _thin(key, SLIM)
 
 
-@functools.lru_cache(maxsize=200)
-def _thinnest(key):
-    """The least material left anywhere between two cuts of a piece."""
+def _narrow(shape, wide, tip):
+    """Is some of this narrower than `wide`? Not the tip of a sharp corner, which always is: that hangs on the
+    rest at one end and is no longer than `tip`."""
+    kept = _grown(_grown(shape, -wide / 2), wide / 2 + 1e-3)
+    parts = kept.decompose() if not kept.is_empty() else []
+    for lost in (shape - kept).decompose():
+        x0, y0, x1, y1 = lost.bounds()
+        long = math.hypot(x1 - x0, y1 - y0)
+        if lost.area() < 0.02 * long or long < wide / 4:
+            continue  # the hair that flat facets leave
+        near = _grown(lost, 0.02)
+        ends = sum(len([p for p in (near ^ part).decompose() if p.area() > 1e-5]) for part in parts)
+        if ends != 1 or long > tip:
+            return True
+    return False
+
+
+@functools.lru_cache(maxsize=400)
+def _thin(key, wide):
     outline, openings, rounds = json.loads(key)
-    loops = [outline, *openings, *(outlines.ring(r) for r in rounds)]
-    best = outlines.widths(outline, inside=True)[0]
-    boxes = [_box(loop) for loop in loops]
-    for n, a in enumerate(loops):
-        for m in range(n + 1, len(loops)):
-            b = loops[m]
-            apart = max(boxes[n][0] - boxes[m][2], boxes[m][0] - boxes[n][2], boxes[n][1] - boxes[m][3], boxes[m][1] - boxes[n][3])
-            if apart < min(best, 5.0):
-                best = min(best, outlines.gap(a, b, 0.5)[0])
-    return best
+    shape = _solid([outlines.corners(outline, 0.01)], "NonZero")
+    for loop in [*openings, *(outlines.ring(r) for r in rounds)]:
+        shape = shape - _solid([outlines.corners(loop, 0.01)], "NonZero")
+    return _narrow(shape, wide, 6 * wide)
 
 
-@functools.lru_cache(maxsize=200)
-def _narrowest(key):
-    """The narrowest place that is cut away: across a hole, or a notch in the outline."""
+@functools.lru_cache(maxsize=400)
+def _closes(key, kerf):
+    """Does a hole, or a notch in the outline, close up when it is as narrow as the cut itself?"""
     outline, openings, rounds = json.loads(key)
-    return min([outlines.widths(outline, inside=False)[0], *(outlines.widths(loop)[0] for loop in openings), *(2 * r for *_, r in rounds)])
+    whole = _solid([outlines.corners(outline, 0.01)], "NonZero")
+    x0, y0, x1, y1 = whole.bounds()
+    around = _solid([[(x0 - 5, y0 - 5), (x1 + 5, y0 - 5), (x1 + 5, y1 + 5), (x0 - 5, y1 + 5)]], "NonZero") - whole
+    return any(_narrow(shape, 1.2 * kerf, max(1.5, 8 * kerf)) for shape in (around, *(_solid([outlines.corners(loop, 0.01)], "NonZero") for loop in [*openings, *(outlines.ring(r) for r in rounds)])))
 
 
 def _box(loop):
@@ -700,9 +711,8 @@ def sizes_shown(unit, laser, stocks):
 def notes_of(plan_, sheet):
     """What to know about this sheet, each once."""
     unit, stock, out = plan_["unit"], sheet["stock"], []
-    slim = sorted({(p["row"]["least"], p["row"]["name"]) for p in sheet["pieces"] if p["row"]["least"] < SLIM})
-    if slim:
-        out.append(f"{slim[0][1]} has a strip only {sheets.exact(slim[0][0], unit)} {unit} wide, which chars and snaps easily.")
+    if slim := sorted({p["row"]["name"] for p in sheet["pieces"] if p["row"]["slim"]}):
+        out.append(f"{slim[0]} has a strip less than {sheets.exact(SLIM, unit)} {unit} wide, which chars and snaps easily.")
     if stock["thick"] > THICK:
         out.append(f"{sheets.exact(stock['thick'], unit)} {unit} is thicker than many home lasers cut. Check your laser’s own list first.")
     if note := judge(sheet["material"], plan_["laser"]["light"])["say"]:
