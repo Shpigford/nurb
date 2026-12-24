@@ -352,6 +352,28 @@ Paper, the nurb product design file, page 89: "Phase 6 · Make, the CNC router".
 
 ---
 
+### After the phases: which tools go into a design
+**Status:** Completed (#883)
+
+#### What it does
+- **A saved tools list is an invitation.** The agent asks itself once whether a second tool makes the thing easier to build, stronger or nicer, and designs it that way on a yes. When one way is best, it may end with one concrete idea. A no, "all wood" and "just print it" hold for the project.
+- **No list yet:** the ordinary way, and `ask_tools` once for wood or anything a print can't do well.
+- **The list says which printers there are.** With none on it, nothing is printed.
+- **The app adds one line to a turn when a tool is saved** (`TOOLS_FIRST` in `acp.rs`): read the list before the first sketch. It says that a list exists and never what is on it.
+- What the app tells an AI about the person no longer assumes a 3D printer.
+
+#### Evidence, real turns by GPT-6.3 Astra at Medium and Claude Opus 5.6
+- **With a full list,** cart, planter, parts box and "use whatever I've got" twice and a stool once: Claude built a mix in 5 of 9 and offered one in the other 4. Astra built a mix in 2 of 9, both for "whatever I've got", and offered none. Before, neither combined anything in 18 designs.
+- **Without a list,** a cart, a shelf, a stool and a planter: 7 of 8 asked about tools, before 5 of 8.
+- **A chisel rack without a printer:** plywood 8 of 8. Before, both printed it.
+- **Twelve plain print requests** came out as prints, without a word about other tools, as before.
+- **The first sketch** comes about 3 to 4 seconds later for somebody with a list, and no later for anybody else.
+
+#### Known gap
+- Astra rarely offers an idea. A reminder at the start of the first build's answer reached it in 10 designs and gave one idea, so it was left out.
+
+---
+
 ## Before makers can be announced
 - **The shop test:** somebody builds one plywood project from a cut list, and cuts one jointed box on a laser and one on a CNC router.
 - **Open a file in each program:** Glowforge, LightBurn, xTool Studio, Design Space, Easel, Carbide Create and VCarve. Everything nurb knows about them is from their documents.
