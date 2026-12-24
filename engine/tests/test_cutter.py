@@ -693,6 +693,8 @@ def test_the_page_gets_the_mat_and_the_file(bench):
     assert ask("sheets/size", kind="mat", size="4.5 x 6.5 in").json()["saved"]
     now = ask("cutter").json()["plan"]
     assert not now["machine"]["guess"] and now["sheets"][0]["mat"] == [114.3, 165.1]
+    # Nobody said it's a Cricut, and its program would turn iron-on over by itself.
+    assert now["machine"]["name"] == "Cutting machine" and not now["sheets"][0]["cricut"]
     told = mcp_server._cutter(conn, db.latest_run(conn, part)["id"])
     assert told["files"] == len(now["sheets"]) and "no cutting machine" not in told["note"]
 
