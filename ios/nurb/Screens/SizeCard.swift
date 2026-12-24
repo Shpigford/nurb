@@ -69,7 +69,6 @@ struct SizeCard: View {
     let asks: [ChatAsk]
     /// A turn is running, and the agent may be about to ask for more.
     let busy: Bool
-    let agent: String
     @Bindable var sizing: Sizing
     var focus: FocusState<Bool>.Binding
     let answer: (ChatAsk, Sizing.Given) -> Void
@@ -212,7 +211,7 @@ struct SizeCard: View {
                     .lineSpacing(2)
                     .foregroundStyle(Theme.muted)
             } else if busy {
-                Text("You can answer when \(agent) is done.").font(Theme.text(14, .footnote)).foregroundStyle(Theme.muted)
+                Text("You can answer when \(Agent.speaker) is done.").font(Theme.text(14, .footnote)).foregroundStyle(Theme.muted)
             }
         }
         .padding(16)
