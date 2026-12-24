@@ -27,8 +27,9 @@ Refused = sheets.Refused
 PX = laser.PX
 # What each kind of line is called in the file, in the order to cut them: the outline that lets a piece go comes last.
 GROUPS = {"pocket": "Pockets", "drill": "Small-holes", "inside": "Holes", "outside": "Outlines"}
-# Two bits between pieces, and never less than the bit and this. Round the sheet, a rim for clamps. In mm.
-APART = 6.0
+# Between two pieces, a bit for each and this much wood, or the strip between two cuts breaks loose. Round the
+# sheet, a rim for clamps. In mm.
+APART = 5.0
 RIM = 12.0
 # How much wider than the bit the circle in a cleared corner is, and how many times as wide as the bit a slot has
 # to be: a program skips what its bit only just fits.
@@ -393,7 +394,7 @@ def _laid(stock, bit):
     """[[(row, degrees, x, y), ...], ...], a list for each sheet, or the row that fits none."""
     from . import nest
 
-    rows, gap, edge = stock["rows"], max(2 * bit, bit + APART), bit + RIM
+    rows, gap, edge = stock["rows"], 2 * bit + APART, bit + RIM
     around, counts = [outlines.corners(row["outline"]) for row in rows], [len(row["pieces"]) for row in rows]
     size = [v - 2 * edge for v in stock["room"]]
     key = hashlib.sha256(json.dumps([around, counts, size, gap]).encode()).hexdigest()
@@ -709,14 +710,18 @@ def notes_of(plan_, sheet):
     rows = list({p["letter"]: p["row"] for p in sheet["pieces"]}.values())
     say = lambda mm: f"{sheets.exact(mm, unit)} {unit}"  # noqa: E731
     if slim := sorted(row["name"] for row in rows if row["slim"]):
-        out.append(f"{slim[0]} has a strip less than {say(SLIM)} wide, which breaks easily.")
+        out.append(f"{_and(slim)} {'has' if len(slim) == 1 else 'have'} a strip less than {say(SLIM)} wide, which breaks easily.")
     if small := sorted({round(2 * r[2], 2) for row in rows for r in row["rounds"] if _tight(2 * r[2], bit)}):
         out.append(f"The {' and '.join(say(d) for d in small)} holes are too narrow for your bit. Drill them by hand, or cut them with a narrower one.")
     if square := sorted(row["name"] for row in rows if _rounds_off(row)):
-        out.append(f"Inside corners of {square[0]} that nothing fits into come out round, as wide as the bit.")
+        out.append(f"Inside corners of {_and(square)} that nothing fits into come out round, as the bit is.")
     if note := judge(sheet["material"])["say"]:
         out.append(note)
     return out
+
+
+def _and(names):
+    return " and ".join([", ".join(names[:-1]), names[-1]] if len(names) > 1 else names)
 
 
 def _rounds_off(row):

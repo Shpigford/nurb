@@ -185,7 +185,7 @@ def test_what_the_bit_leaves_is_the_design(name, bit, build):
             assert len(pockets) == len(row["engraved"])
         for n, (_, a, _) in enumerate(pieces):
             for _, b, _ in pieces[:n]:
-                assert a.distance(b) >= bit + 1
+                assert a.distance(b) >= 2 * bit + 4.5, "the strip between two cuts would break loose"
 
 
 @pytest.mark.parametrize("name", ["stool", "drawer"])

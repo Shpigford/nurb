@@ -28,8 +28,8 @@ VCarve Desktop stops at jobs of 24 × 24 in. Somebody who uses it can type that 
 - **A slot is 1.1 times the bit or wider.** Carbide 3D's staff ask for about 10% (August 2022, [forum](https://community.carbide3d.com/t/slotting-pocketing-tool-diameter/49228)). An Easel user had 0.251 in refused with a 0.25 in bit ([forum](https://forum.easel.com/t/making-a-25-slot-with-a-25-bit/157950)).
 - **A cleared corner is a circle 0.25 mm wider than the bit**, through the corner itself. Exactly the bit's size may be skipped ([forum, 26 Dec 2021](https://community.carbide3d.com/t/how-to-create-dogbone-corners-for-a-hinge/37768)). The 0.25 is a judgment: nobody publishes a number.
 - **nurb draws them because the programs can't be counted on.** Carbide Create only does it for rectangles drawn in it ([staff, Dec 2023](https://community.carbide3d.com/t/adding-dogbones-to-imported-shapes/71733)), and Easel's help has no such tool.
-- **0.25 mm (0.010 in) of room in a joint**, over the measured thickness. People report 0.2 to 0.5 mm. No CAM maker gives a number, so it is a box in Make.
-- **Two bits between pieces**, which is Easel's own default ([2 Oct 2026](https://support.easel.com/hc/en-us/articles/56024439032723-Nest-Shapes-Fill-Material-Easel-Pro)), and a rim of the bit and 12 mm for clamps.
+- **0.25 mm (0.010 in) of room in a joint**, over the measured thickness. People report 0.2 to 0.5 mm. No CAM maker gives a number, so it is a box in Make. It is the play across the sheet's thickness. Along a tab, where the tab and the slot are both cut, it is twice that.
+- **Two bits and 5 mm between pieces.** Easel's own default is two bits ([2 Oct 2026](https://support.easel.com/hc/en-us/articles/56024439032723-Nest-Shapes-Fill-Material-Easel-Pro)), which leaves nothing between the two cuts, and a strip that thin breaks loose. Round the sheet there is a rim of the bit and 12 mm for clamps.
 
 ## Tabs and clamps
 
