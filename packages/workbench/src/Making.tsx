@@ -2,6 +2,7 @@ import { useRef, useState, type ReactNode, type Ref } from "react"
 import { Button, EmptyProject, Icon, StageBuilding, StageColumn, ViewerIsland, type HardwareItem, HardwareList, type Params } from "@nurb/ui"
 import { absolute, type MadeRow, type Making, type Part } from "./api"
 import { spokenName } from "./cards"
+import { OrderSections, orderRows, type OrderActions } from "./Order"
 
 const heading = "text-label font-semibold text-ink"
 const section = "flex flex-col gap-2.5 border-b border-line-soft px-4 py-3.5 last:border-b-0"
@@ -53,7 +54,7 @@ export function MadeSections({ making, count = 1, ways = ["sheet", "ordered", "l
 }
 
 /** Make, for a thing with nothing to print: the design itself, beside what to cut, order and buy. */
-export default function MakeView({ ref, part, making, values, building, floorGrid, hardware, savedHardware, onManageHardware, notices, onExport, onDesign }: {
+export default function MakeView({ ref, part, making, values, building, floorGrid, hardware, savedHardware, onManageHardware, notices, save, onAsk, onOpenLink, onExport, onDesign }: OrderActions & {
   ref?: Ref<HTMLDivElement>
   part: Part
   making: Making
@@ -76,6 +77,11 @@ export default function MakeView({ ref, part, making, values, building, floorGri
   const glb = part.build?.glb_url
   const toBuy = making.rows.some((row) => row.how === "bought")
   const onlyBought = making.rows.every((row) => row.how === "bought")
+  const step = () => {
+    setSaving(true)
+    // The caller says why when it fails; the button only has to come back.
+    onExport().catch(() => {}).finally(() => setSaving(false))
+  }
   return (
     <>
       <StageColumn className="max-md:min-w-64">
@@ -109,7 +115,9 @@ export default function MakeView({ ref, part, making, values, building, floorGri
               The last change did not build. This list is for the design before it.
             </p>
           ) : null}
-          <MadeSections making={making} ways={["sheet", "ordered", "bought", "loose"]} />
+          <MadeSections making={making} ways={["sheet"]} />
+          <OrderSections alone part={part} making={making} values={values} building={building} save={save} onAsk={onAsk} onOpenLink={onOpenLink} />
+          <MadeSections making={making} ways={["bought", "loose"]} />
           {hardware.length ? (
             <div className="border-t border-line-soft pt-3.5 pb-2.5">
               <h2 className={`${heading} px-4 pb-1.5`}>{toBuy ? "Hardware" : "You’ll also need"}</h2>
@@ -117,7 +125,13 @@ export default function MakeView({ ref, part, making, values, building, floorGri
             </div>
           ) : null}
         </div>
-        {failed || !onlyBought ? (
+        {!failed && orderRows(making).length ? (
+          <div className="flex shrink-0 border-t border-line-soft px-3 py-2 text-xs leading-4">
+            <button type="button" title={`${spokenName(part)} as a 3D model, for another CAD program`} disabled={saving || building} className="rounded-[3px] text-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-accent" onClick={step}>
+              {saving ? "Saving…" : "Download STEP"}
+            </button>
+          </div>
+        ) : failed || !onlyBought ? (
           <div className="flex shrink-0 flex-col border-t border-line-soft p-3">
             {failed ? (
               <Button variant="accent" size="md" onClick={onDesign}>Fix it in Design</Button>
@@ -127,11 +141,7 @@ export default function MakeView({ ref, part, making, values, building, floorGri
                 icon="download"
                 title={`${spokenName(part)} as a 3D model, for a cutting service or another CAD program`}
                 disabled={saving || building}
-                onClick={() => {
-                  setSaving(true)
-                  // The caller says why when it fails; the button only has to come back.
-                  onExport().catch(() => {}).finally(() => setSaving(false))
-                }}
+                onClick={step}
               >
                 {saving ? "Saving…" : "Download STEP"}
               </Button>

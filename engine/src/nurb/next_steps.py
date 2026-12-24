@@ -70,6 +70,10 @@ def offered(part, revision, build, uses, fit_test=False, colored=False, making=N
         return []
     # A client that only knows how to hand over a print file leaves "make" out.
     steps = [{"id": "print_file", "label": "Make this" if making else "Print this part"} if not making or making["printed"] else {"id": "make", "label": "Make this"}]
+    if ordered := [row["name"] for row in (making or {}).get("rows", ()) if row["how"] == "ordered"]:
+        what = ordered[0] if len(ordered) == 1 else "ordered pieces"
+        steps.append({"id": "at_home", "label": "Make it at home" if len(ordered) == 1 else "Make them at home",
+                      "say": f"Show me the best way to make the {what} at home instead of ordering {'it' if len(ordered) == 1 else 'them'}, step by step, with what to buy."})
     if uses:
         steps.append({"id": "pull_apart", "label": "Pull it apart"})
     if build.get("motion"):
@@ -81,7 +85,7 @@ def offered(part, revision, build, uses, fit_test=False, colored=False, making=N
             "say": f"Make a small test print of just the hinge on {_spoken(part)}, so I can check that it turns "
                    "before I print the whole part.",
         })
-    if len(steps) == 1 and making and not making["printed"]:
+    if making and not making["printed"] and not uses:
         return steps
     if len(steps) == 1 and not fit_test:
         steps.append({"id": "copies", "label": "Print several copies"})

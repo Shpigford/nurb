@@ -10,7 +10,7 @@ import math
 import re
 import unicodedata
 
-from . import sheets
+from . import outlines, sheets
 
 PAPERS = {"letter": (792.0, 612.0), "a4": (841.89, 595.28)}
 MARGIN = 40.0
@@ -244,14 +244,7 @@ def _over(p):
     over = lambda c: [length - c[0], c[1], *([length - c[2], c[3], c[4], -c[5]] if len(c) > 2 else [])]  # noqa: E731
     swap = {"front": "back", "back": "front"}
 
-    def ring(loop):
-        """Turned over, the line runs the other way. An arc belongs to the corner it now starts from."""
-        out = []
-        for n in range(len(loop)):
-            here, before = loop[-n], loop[-n - 1]
-            out.append([length - here[0], here[1], *([length - before[2], before[3], before[4], before[5]] if len(before) > 2 else [])])
-        return out
-
+    ring = lambda loop: outlines.turned_over(loop, length)  # noqa: E731
     return {
         **p, "up": p["up"] and [-p["up"][0], p["up"][1]], "outline": ring(p["outline"]), "openings": [ring(o) for o in p["openings"]],
         "holes": [{**h, "at": over(h["at"]), "face": swap.get(h["face"], h["face"])} for h in p["holes"]],
@@ -602,7 +595,7 @@ def _panel_page(ink, plan, p, title, page, of):
     scale = min((room - 14) / length, (deep - 24) / width)
     x0, base = MARGIN + 12, y + 14 + width * scale
     at = lambda c: (x0 + c[0] * scale, base - c[1] * scale)  # noqa: E731
-    from .panels import corners
+    from .outlines import corners
 
     ink.path([at(c) for c in ((0, 0), (length, 0), (length, width), (0, width))], close=True, line=0.4, ink=RULE, dash=(2, 2))
     for g in q["grooves"]:

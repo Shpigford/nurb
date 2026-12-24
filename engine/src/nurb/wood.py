@@ -11,7 +11,7 @@ import re
 
 import numpy as np
 
-from . import making, panels, progress
+from . import making, outlines, panels, progress
 
 # Two pieces this close, in mm, meet. The cut list says the same number.
 MEET = 0.5
@@ -45,6 +45,9 @@ def survey(found):
     for one in found:
         if one["made"] is not None and one["made"].how == "sheet":
             read = panels.read(one["solid"])
+            if read.get("curved"):
+                read = {"problem": "part of its outline is a free curve, which nurb can't give sizes for. Use straight lines and round arcs"}
+            read = {k: v for k, v in read.items() if k not in ("curved", "rounds")}
             out[one["piece"]] = {**read, "holes": [dict(h) for h in read.get("holes", ())]} if "at" in read else read
     blind = [p for p in out.values() if any(not h["through"] for h in p.get("holes", ()))]
     if blind:
@@ -119,7 +122,7 @@ def _line(solid):
 
 def _inside(points, loop):
     """Which of these points are inside a closed line, by how often a ray crosses it."""
-    ring = np.asarray(panels.corners(loop))
+    ring = np.asarray(outlines.corners(loop))
     a, b = ring, np.roll(ring, -1, axis=0)
     u, v = points[:, 0, None], points[:, 1, None]
     cross = (a[:, 1] > v) != (b[:, 1] > v)
@@ -130,7 +133,7 @@ def _inside(points, loop):
 
 def _edge_gap(point, loop):
     """How far a point is from a closed line."""
-    ring = np.asarray(panels.corners(loop))
+    ring = np.asarray(outlines.corners(loop))
     a, along = ring, np.roll(ring, -1, axis=0) - ring
     t = np.clip(((point - a) * along).sum(axis=1) / np.maximum((along**2).sum(axis=1), 1e-12), 0, 1)
     return float(np.linalg.norm(a + along * t[:, None] - point, axis=1).min())

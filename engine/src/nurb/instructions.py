@@ -15,7 +15,7 @@ import re
 
 import numpy as np
 
-from . import progress, raster
+from . import ordered, progress, raster
 from .document import page
 from .lettered import letter
 
@@ -998,7 +998,7 @@ def _stock(leaf):
     if material[1:2].islower():  # "Birch plywood", inside a sentence
         material = material[0].lower() + material[1:]
     # "18 mm plywood" has said it.
-    said = "thick" not in leaf or re.search(rf"(?<![\d.]){leaf['thick']:g} ?mm\b", material)
+    said = "thick" not in leaf or re.search(rf"(?<![\d.]){leaf['thick']:g} ?mm\b", material) or (leaf.get("how") == "ordered" and ordered.says(material, leaf["thick"]))
     return material if said else f"{material}, {leaf['thick']:g} mm thick"
 
 
