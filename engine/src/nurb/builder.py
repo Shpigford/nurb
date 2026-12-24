@@ -852,7 +852,7 @@ def node_name(color, i):
         return "part"
     if color == "text":
         return "text"
-    return f"color-{color[1:]}-{i}"
+    return f"color-{color[1:].lower()}-{i}"
 
 
 def write_stl(shape, target):
