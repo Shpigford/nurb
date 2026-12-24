@@ -7,6 +7,8 @@ can't be followed proves nothing, and then the page shows the number as it alway
 
 import ast
 import functools
+import math
+import re
 
 from . import edit
 
@@ -19,8 +21,13 @@ POINTS = {"Polygon", "Polyline"}
 # These hand on what they are given, and these only look at it.
 SAME = {"min", "max", "abs", "float"}
 LOOKS = {"reject", "print", "str", "int", "range"}
-# Both sides, or half: what somebody does with a size. Times 12 it was feet, and over 16 it was sixteenths.
-FAIR = {0.5, 1.0, 2.0}
+# A diameter goes in halved.
+ROUND = {"Cylinder", "Circle", "Sphere"}
+# Any other file can hold a Box of its own, or turn a whole shape into mm.
+KNOWN = {"nurb", "build123d", "math", "typing", "__future__", "functools", "itertools", "dataclasses", "numpy"}
+RESIZES = re.compile(r"scale|transform_geometry", re.I)
+# A whole number is a count, unless its name is a length's.
+LENGTH = re.compile(r"(^|_)(width|height|depth|length|thick|thickness|diameter|radius|wide|deep|tall|long)$")
 MOST = 40  # ways one name can go, before it is too tangled to say anything
 
 
@@ -66,10 +73,13 @@ class _Reader:
             for child in ast.iter_child_nodes(node):
                 self.up[child] = node
         self.sizes = {name: value for name, node in edit._defaults(fn).items() if (value := edit._number(node)) is not None}
-        self.scaled = any(isinstance(n, ast.Call) and "scale" in str(getattr(n.func, "id", getattr(n.func, "attr", ""))).lower() for n in nodes)
+        self.scaled = len(fn.decorator_list) != 1 or any(
+            isinstance(n, (ast.Name, ast.alias, ast.Attribute)) and RESIZES.search(str(getattr(n, "id", getattr(n, "attr", getattr(n, "name", "")))))
+            or isinstance(n, ast.ImportFrom) and (n.level or (n.module or "").split(".")[0] not in KNOWN)
+            or isinstance(n, ast.Import) and any(a.name.split(".")[0] not in KNOWN for a in n.names) for n in nodes)
         defs = [n for n in nodes if isinstance(n, (ast.FunctionDef, ast.ClassDef))]
-        self.defs = {n.name: n for n in defs if isinstance(n, ast.FunctionDef) and isinstance(self.up[n], ast.Module) and [d.name for d in defs].count(n.name) == 1}
-        self.taken = {n.name for n in defs}
+        self.defs = {n.name: n for n in defs if isinstance(n, ast.FunctionDef) and isinstance(self.up[n], ast.Module) and not n.decorator_list and [d.name for d in defs].count(n.name) == 1}
+        self.taken = {n.name for n in defs} | {n.asname for n in nodes if isinstance(n, ast.alias) and n.asname}
         # Every value a name gets, by the function it is in: None where that is not one plain value.
         self.sets, self.loads = {}, {}
         for node in nodes:
@@ -117,14 +127,15 @@ class _Reader:
         return isinstance(node, ast.Constant) and node.value == INCH
 
     def _factor(self, node):
-        """The number an expression is, 1.0 for one that counts, or None for anything else."""
+        """The number an expression is, no number at all for one that counts, or None for anything else. A size times a
+        count may be a gap, and may as well be a slope, so that way proves nothing."""
         if isinstance(node, ast.Constant):
             return float(node.value) if type(node.value) in (int, float) and node.value != INCH else None
         if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
             return self._factor(node.operand)
         if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Sub)):  # n + 1
-            return 1.0 if any(isinstance(side, ast.Name) for side in (node.left, node.right)) and None not in (self._factor(node.left), self._factor(node.right)) else None
-        return 1.0 if isinstance(node, ast.Name) and self._counts(node) else None
+            return math.inf if any(isinstance(side, ast.Name) for side in (node.left, node.right)) and None not in (self._factor(node.left), self._factor(node.right)) else None
+        return math.inf if isinstance(node, ast.Name) and self._counts(node) else None
 
     def _counts(self, node):
         """Is this the n of `for n in range(...)`?"""
@@ -151,7 +162,9 @@ class _Reader:
             if self.sets.get((self.fn, name)) != [None]:  # it is given another value on the way
                 continue
             ends = self._ends(name, self.fn)
-            proved = {inch for kind, inch, factor in ends if kind == "mm" and abs(factor) in FAIR}
+            proved = {inch for kind, inch, factor in ends if kind == "mm" and abs(factor) == 1.0}
+            if type(value) is int and not LENGTH.search(name):
+                continue
             if proved == {True} and not any(not inch for _, inch, _ in ends):
                 out[name] = INCH
             elif proved == {False} and type(value) is float and not any(inch for _, inch, _ in ends):
@@ -171,8 +184,8 @@ class _Reader:
         return self.known[key]
 
     def _way(self, node, inch, factor):
-        lost = {("?", inch, 1.0)}
         while True:
+            lost = {("?", inch, 1.0)}
             up = self.up[node]
             if isinstance(up, (ast.Compare, ast.FormattedValue)):
                 return set()
@@ -193,7 +206,7 @@ class _Reader:
                 if not isinstance(call, ast.Call) or not isinstance(call.func, ast.Name) or node is call.func:
                     return lost
                 called, at = call.func.id, call.args.index(node) if node in call.args else None
-                if any(isinstance(arg, ast.Starred) for arg in call.args):
+                if self._set(call.func) or any(isinstance(arg, ast.Starred) for arg in call.args):
                     return lost
                 if called in self.defs:
                     args = self.defs[called].args
@@ -204,11 +217,12 @@ class _Reader:
                     ends = self._after(self._ends(into, self.defs[called]), inch, factor)
                     back = [end for end in ends if end[0] == "back"]
                     return ends - set(back) | {end for _, more, by in back for end in self._way(call, more, by)}
-                if called in self.taken or self._set(call.func):
+                if called in self.taken:
                     return lost
                 if called in SHAPES:
                     low, high = SHAPES[called]
-                    return {("mm", inch, round(factor, 9))} if (low <= at < high if at is not None else up.arg in NAMED) else lost
+                    by = 2 if called in ROUND and (at == 0 or at is None and up.arg == "radius") and abs(factor) == 0.5 else 1
+                    return {("mm", inch, round(factor * by, 9))} if (low <= at < high if at is not None else up.arg in NAMED) else lost
                 if called in LOOKS:
                     return set()
                 if called not in SAME or at is None:

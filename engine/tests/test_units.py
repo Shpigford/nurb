@@ -17,7 +17,7 @@ def read(body, args="width=30.0, ply=0.75", more=""):
     ("return Box(width * IN, 9, ply * 25.4)", ""),
     ("w, t = width * IN, ply * IN\nreturn Box(w - 2 * t, 9, t)", ""),
     ("inner = width - 2 * ply\nif width < 3:\n    reject(f'{width} in is too narrow')\nreturn Box(inner * IN, 9, IN * ply)", ""),
-    ("return Box(mm(width), 9, mm(ply / 2))", "def mm(x):\n    return x * IN\n"),
+    ("return Box(mm(width), 9, mm(ply))", "def mm(x):\n    return x * IN\n"),
     # A shape of the file's own, by a name nurb has too.
     ("return Box(width, 9, ply)", "def Box(a, b, c):\n    return Pos(0, 0, 0) * Cylinder(a * IN, c * IN)\n"),
     ("u = 25.4\nreturn Box(width * u, 9, max(ply, 0.5) * u)", ""),
@@ -60,6 +60,17 @@ def test_build123d_s_own_inch_is_one():
     ("return Box(width * CM, 9, ply * FT)", "CM = 10.0\nFT = 304.8\n"),
     ("def side(w=width, t=ply):\n    return Box(w * IN, 9, t * IN)\nreturn side()", ""),
     ("return Box(width / 0.03937, 9, ply / 0.03937)", ""),
+    # One way in inches and one as it is, and a shape resized or replaced by something this can't see.
+    ("return Box(u(width), 9, u(ply))", "BIG = True\n\ndef u(x):\n    if BIG:\n        return x * IN\n    return x\n"),
+    ("return to_mm(Box(width, 9, ply))", "from shop import to_mm\n"),
+    ("return Box(width, 9, ply)", "from shop import Box\n"),
+    ("return board(width, ply)", "def inches(f):\n    return lambda *a: f(*(x * IN for x in a))\n\n@inches\ndef board(w, t):\n    return Box(w, 9, t)\n"),
+    ("return board(width, ply)", "def board(w, t):\n    return Box(w, 9, t)\n\nboard = inches(board)\n"),
+    ("return Box(width, 9, ply).transform_geometry(M)", ""),
+    ("mm = lambda x: x\nreturn Box(mm(width), 9, mm(ply))", "def mm(x):\n    return x * IN\n"),
+    # A slope, a share of 2 in and halves.
+    ("return [Pos(x, 0, width * x) * Pos(x, 0, ply * x * IN) for x in range(0, 600, 100)]", ""),
+    ("return Box(width * 2 * IN, 9, ply / 2 * IN)", ""),
     ("return use('board', width=width, ply=ply)", ""),
     ("import math\nreturn Box(math.prod([width, IN]), 9, math.prod([ply, IN]))", ""),
 ])
@@ -71,12 +82,16 @@ def test_a_length_that_goes_into_a_shape_as_it_is_is_in_mm():
     body = """w, half = width, depth / 2
 side = Box(w - 2 * plywood, depth, plywood) - Pos(0, 0, reach) * Cylinder(IN / 8, 3 * IN)
 for n in range(count):
-    side -= Pos(n * step, half, 0) * peg(hole)
+    side -= Pos(n * slope, half, 0) * peg(hole)
 side += Pos(0, 0, share * depth) * Cylinder(5, 18, sweep)
 return side.rotate(Axis.X, lean + lean_offset)"""
-    args = "width=762.0, depth=203.2, plywood=18.0, reach=12.0, step=40.0, hole=6.0, share=0.4, sweep=90.0, lean=10.0, lean_offset=5.0, count=3, wide=30"
+    args = "width=762.0, depth=203.2, plywood=18.0, reach=12.0, slope=0.5, hole=6.0, share=0.4, sweep=90.0, lean=10.0, lean_offset=5.0, count=3, tall=30"
     # A share, an angle, a count and a size that goes nowhere are none.
-    assert read(body, args, "def peg(d):\n    return Cylinder(d / 2, 20)\n") == dict.fromkeys(("width", "depth", "plywood", "reach", "step", "hole"), 1.0)
+    assert read(body, args, "def peg(d):\n    return Cylinder(d / 2, 20)\n") == dict.fromkeys(("width", "depth", "plywood", "reach", "hole"), 1.0)
+
+
+def test_a_count_is_never_a_size():
+    assert read("return Box(slots * IN, width * IN, shelves * 2 * IN)", "slots=6, width=30, shelves=3") == {"width": 25.4}
 
 
 def test_a_source_that_does_not_parse_says_nothing():
