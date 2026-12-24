@@ -313,7 +313,7 @@ Paper, the nurb product design file, page 89: "Phase 6 · Make, the cutting mach
 - **Seventeen files broken on purpose** are each refused, and so is a file already moved for the bit.
 - **Print-only work is unchanged.** 74 example designs built on main and here are the same in findings, stats, geometry, bed, STL, steps and 3MF.
 - **Real turns** by GPT-6.3 Astra at Medium and Claude Opus 5.6, eight requests each. The stool, the holder, the sign and the drawer came out with files that pass. Both printed the bracket, cut the card box on the Cricut, made a stool for a circular saw when there was no CNC, and gave no G-code when asked for it. Astra refused every stool at first, because nurb's opening words forbid a ladder and said nothing about a low stool. They do now, and it still refuses a loft bed.
-- **The signed app:** @@APP@@
+- **The signed app:** with the closed build worker of #861, it opened a library made by 1.43.1 with a connected printer (made-up address and code). A stool with routed, laser-cut and printed pieces built once it was trusted. A 1/8 in bit, a measured thickness and a sheet size typed in Make reached the design and the file, whose slots measured 18.11 mm for a 17.86 mm sheet and 0.25 mm of room. The old printed part kept Print, with its printer.
 
 #### Design
 Paper, the nurb product design file, page 89: "Phase 6 · Make, the CNC router". It follows the laser's screen. Reference: [Canva](https://mobbin.com/screens/0877ce56-3686-4840-b889-030d94ec5eae), where the sheet fills the stage and the panel beside it lists what to check.
