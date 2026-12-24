@@ -75,7 +75,7 @@ struct Bounds: Equatable, Sendable {
 
     init(_ bodies: [Body]) {
         // Scenery around a part says where it goes, not how big it is.
-        let printed = bodies.filter { $0.name != "context" && !$0.name.hasPrefix("hardware-") }
+        let printed = bodies.filter { !isBesideThePart($0.name) }
         for body in printed.isEmpty ? bodies : printed {
             for point in body.positions {
                 low = min(low, point)
