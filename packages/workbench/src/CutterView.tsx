@@ -196,8 +196,9 @@ export default function CutterView({ ref, part, making, values, building, cutter
             <section aria-label="Your mat and material" className="border-b border-line-soft px-4 py-3">
               <SizeBox wide label="Mat" value={sizes.machine.mat} disabled={saving || waiting} onSize={(size) => setSize({ kind: "mat", size })} />
               {sizes.machine.guess ? <p className="pb-1 text-xs leading-4 text-muted">A guess. Type the size of yours.</p> : null}
-              {sizes.stocks.map((stock) => (
-                <SizeBox key={stock.material} wide label={sizes.stocks.length === 1 ? "Sheet size" : stock.material.replace(/^./, (c) => c.toUpperCase())} value={stock.sheet} disabled={saving || waiting} onSize={(size) => setSize({ kind: "sheet", size, material: stock.material })} />
+              {/* The one on the mat that is showing. The other mats have theirs. */}
+              {sizes.stocks.filter((stock) => !plan || stock.material === plan.sheets[at].material).map((stock) => (
+                <SizeBox key={stock.material} wide label={plan || sizes.stocks.length === 1 ? "Sheet size" : stock.material.replace(/^./, (c) => c.toUpperCase())} value={stock.sheet} disabled={saving || waiting} onSize={(size) => setSize({ kind: "sheet", size, material: stock.material })} />
               ))}
               <SizeSaid said={said} onAsk={onAsk} />
             </section>
