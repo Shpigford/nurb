@@ -192,14 +192,14 @@ function Material({ sizes, stock, saw, quiet, refused, busy, stale, children, on
         </div>
       ) : (
         <>
-          <Row label={stock.differs ? (differs ? "Thickness, not yours" : "Thickness") : measured === null ? "Thickness, not measured" : "Thickness, measured"}>
+          <Row label={stock.differs ? (differs ? "Thickness in the design" : "Thickness") : measured === null ? "Thickness, not measured" : "Thickness, measured"}>
             <Value label="Thickness" value={stock.said} unit={unit} busy={busy} onSize={thickness} />
           </Row>
           {differs ? <Warning className="pt-0.5 pb-1.5">Yours is {measured}. These pieces are sized for {drawn}, so some would come out the wrong length.</Warning>
             : measured === null ? <Warning className="pt-0.5 pb-1.5">Measure yours before you cut.</Warning> : null}
         </>
       )}
-      <Row label={stock.sheet_guess ? "Sheet, if yours is" : "Sheet"}><Value label="Sheet" value={stock.sheet} busy={busy} onSize={(size) => onSize({ kind: "sheet", size, material })} /></Row>
+      <Row label={stock.sheet_guess ? "Sheet size, a guess" : "Sheet size"}><Value label="Sheet" value={stock.sheet} busy={busy} onSize={(size) => onSize({ kind: "sheet", size, material })} /></Row>
       {question === "blade" ? (
         <div className="pt-2">
           <Ask title="How wide does your blade cut?" controls={

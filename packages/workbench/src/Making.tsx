@@ -95,7 +95,7 @@ export default function MakeView({ ref, part, making, values, building, floorGri
         >
           {glb ? (
             <div className="fixed inset-0 z-0">
-              <ViewerIsland key={JSON.stringify(values) + part.id} free={free} covers={covers.current} glbUrl={absolute(glb)} floorGrid={floorGrid} viewCube className={building ? "opacity-45 transition-opacity duration-300" : "transition-opacity duration-300"} />
+              <ViewerIsland key={JSON.stringify(values) + part.id} free={free} covers={covers.current} glbUrl={absolute(glb)} floorGrid={floorGrid} openFloor viewCube className={building ? "opacity-45 transition-opacity duration-300" : "transition-opacity duration-300"} />
             </div>
           ) : (
             <EmptyProject title="The last change did not build" caption="It appears here once the design builds." />

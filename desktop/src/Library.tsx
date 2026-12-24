@@ -33,6 +33,7 @@ import {
   ProgressBar,
   Stage,
   StageColumn,
+  StageWaiting,
   type MenuItem,
   Lockup,
 } from "@nurb/ui";
@@ -87,6 +88,8 @@ type Props = {
   allParts: LibraryPart[];
   /** The ids of the parts, and of the projects, whose conversation has a turn running. */
   designing: Set<string>;
+  /** The engine has not said yet what there is. */
+  loading?: boolean;
   /** Whether the rail is on Archived. */
   showArchived: boolean;
   query: string;
@@ -134,6 +137,7 @@ export default function Library({
   chat,
   projects,
   allParts,
+  loading = false,
   designing,
   showArchived,
   query,
@@ -211,7 +215,7 @@ export default function Library({
   const archivedAll = useMemo(() => archivedParts(allParts), [allParts]);
   const parts = showArchived ? archivedAll : activeAll;
 
-  const bare = activeAll.length === 0 && archivedAll.length === 0 && rail.length === 0;
+  const bare = !loading && activeAll.length === 0 && archivedAll.length === 0 && rail.length === 0;
   const blank = bare && !showArchived;
   const [owned, setOwned] = useOwned();
   const { printers } = usePrinters();
@@ -484,7 +488,7 @@ export default function Library({
             <span className="text-label min-w-0 flex-1 truncate text-left text-ink">
               Everything
             </span>
-            <span className="text-caption shrink-0 text-muted">{activeAll.length}</span>
+            <span className="text-caption shrink-0 text-muted">{loading ? null : activeAll.length}</span>
           </button>
           {archivedAll.length > 0 || showArchived ? (
             <button
@@ -619,7 +623,7 @@ export default function Library({
             {note}
           </div>
         ) : null}
-        {asking || (blank && owned === undefined) ? null : <Tools onPrinters={onPrinters} />}
+        {loading || asking || (blank && owned === undefined) ? null : <Tools onPrinters={onPrinters} />}
         {updateReady ? (
           <div className="flex h-10 shrink-0 items-center border-t border-line-soft px-4">
             <button
@@ -654,7 +658,9 @@ export default function Library({
             <ProgressBar value={null} label="Importing folder" pendingLabel="Reading the parts" />
           </div>
         ) : null}
-        {showArchived && parts.length === 0 ? (
+        {loading ? (
+          <StageWaiting title="Opening your library" doing="Getting your parts" />
+        ) : showArchived && parts.length === 0 ? (
           <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pr-4 pb-4">
             <EmptyShelf
               caption="No archived parts. Archive a part from its menu to hide it without deleting it."
