@@ -20,7 +20,7 @@ def dispenser(width=80.0, height=120.0, wall=2.0, draft=False):
     return polish(body, keep, 1.0)
 ```
 
-**Before you plan anything new, call `ask_tools(only_look=true)`.** It lists what the person can make things with, and asks nobody. With tools on it, or when they want wood, metal or something a print can't do, `read_guide(topic="ways-to-make")` says how to choose and combine. Every piece is a print unless `made()` says it is cut, bought or ordered.
+**Before you plan anything new, call `ask_tools(they_said="", only_look=true)`.** It lists what the person can make things with, and asks nobody. With tools on it, or when they want wood, metal or something a print can't do, `read_guide(topic="ways-to-make")` says how to choose and combine. Every piece is a print unless `made()` says it is cut, bought or ordered.
 
 Keyword defaults are the parameters. That one declaration feeds the agent, the CLI, the
 viewer, the tests, and any future configurator. Never add a parallel `PARAMS` dict; the

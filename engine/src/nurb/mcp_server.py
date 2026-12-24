@@ -2365,15 +2365,16 @@ def ask_measurement(conn, args, base_url):
 # more than a printer for a job. An agent looks at the list before it plans anything new.
 
 TOOLS_NOTE = (
-    "Use the best of these for each piece, and combine them where that makes a better design, unless the person said "
-    "how they want it made: read_guide(topic=\"ways-to-make\"). No printer here means nothing is printed. When the right tool is missing, "
+    "Before you design, think it over once: would a second one of these, the printer included, make this easier to build, "
+    "stronger or nicer to use? If yes, design it that way, unless the person said how they want it made: "
+    "read_guide(topic=\"ways-to-make\"). No printer here means nothing is printed. When the right tool is missing, "
     "find another way with what is here. Do not ask for this list again: when they mention another tool or "
     "material, or the measured thickness of a sheet, keep it with save_tools. Keep the list out of the part's "
     "source, card and plan, which a shared link carries."
 )
 NOTHING_LISTED_NOTE = (
     "No tools are on their list yet. When a print does what they asked for, print it and don't ask about tools. "
-    "When they want wood or metal, or a print can't do it well, read_guide(topic=\"ways-to-make\") first."
+    "When they want wood or metal, or a print can't do it well, call ask_tools without only_look before you plan how to make it."
 )
 ONLY_PRINTER_NOTE = (
     "nurb asked once, and they named no tools. Do not ask again. Design it for a printer, "
