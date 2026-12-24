@@ -7,7 +7,9 @@ import { printTime, spokenName } from "./cards"
 import { CopiesOptions, CopiesStepper, FillingBar, useCopies, type CopiesPrinter } from "./Copies"
 import MakeTabs from "./MakeTabs"
 import { MadeSections } from "./Making"
+import { Named } from "./MakeParts"
 import { progressLine, progressWords, type Progress } from "./progress"
+import ToolPicture from "./ToolPicture"
 
 const message = (failure: unknown, fallback: string) => (failure instanceof Error ? failure.message : fallback)
 const Z_UP = [0, 0, 1]
@@ -423,6 +425,13 @@ export default function PrintView({
       </StageColumn>
 
       <aside ref={panel} aria-label={making ? "Make" : "Print"} className="panel z-10 flex max-h-full w-[288px] shrink-0 flex-col self-start overflow-hidden">
+        {/* Beside a sheet or an order, the plates open with their machine too. */}
+        {making ? (
+          <header className="flex min-h-[65px] shrink-0 items-center gap-2 border-b border-line-soft py-3 pr-4 pl-2.5">
+            <ToolPicture tool="3d-printer" size={40} />
+            <Named name={printer?.name ?? "3D printer"}>{!printer ? "Not chosen yet" : bedSize ? `${bedSize[0]} × ${bedSize[1]} mm bed` : null}</Named>
+          </header>
+        ) : null}
         <div className="min-h-0 overflow-y-auto">
           {failed ? (
             <p role="alert" className="flex items-start gap-2 border-b border-line-soft bg-fail-wash px-4 py-3 text-[13px] leading-[18px] text-ink">

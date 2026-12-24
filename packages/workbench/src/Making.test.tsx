@@ -41,7 +41,7 @@ it("lists the prints alone, then what to buy, since what is cut has a tab of its
   print(stool(making))
   await screen.findByText("Foot")
   const card = screen.getByRole("complementary", { name: "Make" })
-  expect(card).toHaveTextContent("Print theseFoot×4Sets")
+  expect(card).toHaveTextContent("3D printerNot chosen yetPrint theseFoot×4Sets")
   expect(card).toHaveTextContent("You’ll also need#8 × 2 in wood screw×8")
 })
 
