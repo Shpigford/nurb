@@ -4,7 +4,7 @@ import threading
 
 import pytest
 
-from nurb import builder, checks, db, engine_run, making, owned, serve, starters
+from nurb import builder, checks, db, engine_run, making, owned, raster, serve, starters
 
 
 @pytest.mark.parametrize("name", list(starters.TITLES))
@@ -134,3 +134,19 @@ def test_the_step_stool_opens_with_its_feet_or_without_a_printer(tmp_path, monke
     assert build["stats"]["making"]["printed"] == (0 if without else 4)
     while engine_run.take_rebuild():
         pass
+
+
+def test_only_a_print_is_outlined_in_the_print_s_red():
+    import io
+
+    import numpy as np
+    from PIL import Image
+
+    def red(name, without=()):
+        pixels = np.asarray(Image.open(io.BytesIO(starters.picture(name, without=without))).convert("RGBA")).reshape(-1, 4)
+        return int((pixels == (*raster.EDGE, 255)).all(axis=1).sum())
+
+    # Wood and card have a darker shade of their own color, and the feet are still a print.
+    assert red("step_stool") and red("slide_lid_box")
+    assert not red("step_stool", without=[starters.PRINTER])
+    assert not any(red(name) for name in starters.MAKERS if name != "step_stool")

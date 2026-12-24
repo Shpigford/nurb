@@ -56,6 +56,8 @@ FRONT = (0xF0, 0x42, 0x1F)
 SIDE = (0xC4, 0x2D, 0x12)
 UNDER = (0x9E, 0x24, 0x10)
 EDGE = (0xA3, 0x24, 0x09)
+# What is cut or bought has its own color, so its edges are a darker shade of that, not the print's red.
+EDGE_SHADE = 0.55
 # Text in its own color, the second filament: the same five tones, light, so letters
 # read against the part the way white on orange prints.
 TEXT_TONES = ((0xE4, 0xE6, 0xEA), (0xC9, 0xCC, 0xD3), (0xFA, 0xFA, 0xFB), (0xEE, 0xEF, 0xF2), (0xA9, 0xAE, 0xB8))
@@ -292,7 +294,7 @@ def _frame(mesh, cap_normal, ghost, width, height, view, shadow=SHADOW, bounds=N
     paint = mesh.metadata.get("paint")
     # A section view re-cuts the faces, and paint for the uncut mesh describes none of them.
     colors = _colors(normals, paint if paint is not None and len(paint) == len(faces) else None)
-    strokes = _stroked_edges(mesh, visible)
+    strokes = _strokes(mesh, visible, paint if paint is not None and len(paint) == len(faces) else None)
 
     depth_px, face_px = _rasterize(pts, depth, faces, visible, w, h)
     # The z-buffer's -1 selects the transparent last entry.
@@ -304,7 +306,8 @@ def _frame(mesh, cap_normal, ghost, width, height, view, shadow=SHADOW, bounds=N
         painted = face_px >= 0
         depth_px, painted = _cap(color, pts, depth, faces, visible, depth_px, painted, cap_normal)
     stroke_width = max(1, int(round(1.2 * ss)))
-    color[_stroke_mask(pts, depth, strokes, depth_px, stroke_width, scale)] = (*EDGE, 255)
+    for edges, stroke in strokes:
+        color[_stroke_mask(pts, depth, edges, depth_px, stroke_width, scale)] = (*stroke, 255)
     if ghost is not None:
         color = _ghost_over(color, ghost, project, view, depth_px, stroke_width, scale, ghost_edge)
 
@@ -385,7 +388,7 @@ def _coarsened(mesh, cell):
     faces = cluster[np.asarray(mesh.faces)]
     keep = (faces[:, 0] != faces[:, 1]) & (faces[:, 1] != faces[:, 2]) & (faces[:, 2] != faces[:, 0])
     out = trimesh.Trimesh(merged, faces[keep], process=False)
-    for key in ("paint", "sculpted"):
+    for key in ("paint", "sculpted", "cut"):
         per_face = mesh.metadata.get(key)
         if per_face is not None and len(per_face) == len(mesh.faces):
             out.metadata[key] = per_face[keep]
@@ -665,7 +668,7 @@ def _mesh(glb_bytes):
 
 def _split(glb_bytes):
     """(the part, the `context` scenery or None), each welded for edge finding."""
-    parts, context, paint, sculpted = [], [], [], []
+    parts, context, paint, sculpted, cut = [], [], [], [], []
     loaded = None if isinstance(glb_bytes, Shot) else trimesh.load(io.BytesIO(glb_bytes), file_type="glb", process=False)
     if loaded is None:
         for name, mesh in glb_bytes.meshes:
@@ -675,6 +678,7 @@ def _split(glb_bytes):
             parts.append(trimesh.Trimesh(np.asarray(mesh.vertices, dtype=np.float32), mesh.faces, process=False))
             paint.append(np.tile(_paint_of(name), (len(mesh.faces), 1)))
             sculpted.append(np.full(len(mesh.faces), bool(mesh.metadata.get("sculpted"))))
+            cut.append(_not_printed(mesh))
     elif isinstance(loaded, trimesh.Scene):
         for node in loaded.graph.nodes_geometry:
             transform, geom_name = loaded.graph[node]
@@ -687,6 +691,7 @@ def _split(glb_bytes):
             parts.append(geom.copy().apply_transform(transform))
             paint.append(np.tile(_paint_of(geom_name), (len(geom.faces), 1)))
             sculpted.append(np.full(len(geom.faces), bool(geom.metadata.get("sculpted"))))
+            cut.append(_not_printed(geom))
     elif isinstance(loaded, trimesh.Trimesh):
         parts.append(loaded)
     if not parts:
@@ -704,9 +709,19 @@ def _split(glb_bytes):
         mesh.metadata["paint"] = np.concatenate(paint)
     if any(s.any() for s in sculpted):
         mesh.metadata["sculpted"] = np.concatenate(sculpted)
+    if any(c.any() for c in cut):
+        mesh.metadata["cut"] = np.concatenate(cut)
     if ghost is not None:
         ghost.merge_vertices()
     return mesh, ghost
+
+
+def _not_printed(mesh):
+    """Which triangles of a node belong to a piece that is cut, ordered or bought: `how` in what the build wrote on it."""
+    rows = mesh.metadata.get("placed") or [{"faces": len(mesh.faces), "how": mesh.metadata.get("how")}]
+    # "loose" is a piece nobody said anything about, which may well be a print.
+    out = np.repeat([row.get("how") not in (None, "loose") for row in rows], [row["faces"] for row in rows])
+    return out if len(out) == len(mesh.faces) else np.zeros(len(mesh.faces), dtype=bool)
 
 
 def _spent(*meshes):
@@ -755,11 +770,30 @@ def _colors(normals, paint=None):
     return np.clip(np.round(out), 0, 255).astype(np.uint8)
 
 
+def _strokes(mesh, visible, paint):
+    """[(edges, color)] to stroke, the print's last: red for a print, and for each other piece a darker shade of its own."""
+    cut = mesh.metadata.get("cut")
+    if paint is None or cut is None or len(cut) != len(mesh.faces):
+        return [(_stroked_edges(mesh, visible), EDGE)]
+    edges, owner = _edges_and_faces(mesh, visible)
+    ours = cut[owner] & (paint[owner, 0] >= 0)
+    out = []
+    for tone in np.unique(paint[owner[ours]], axis=0):
+        same = ours & (paint[owner] == tone).all(axis=1)
+        out.append((np.unique(edges[same], axis=0), tuple(int(v) for v in tone * EDGE_SHADE)))
+    return [*out, (np.unique(edges[~ours], axis=0), EDGE)]
+
+
 def _stroked_edges(mesh, visible):
-    """(k, 2) vertex pairs of the edges to stroke: a crease sharper than EDGE_ANGLE_DEG
+    """(k, 2) vertex pairs of the edges to stroke."""
+    return np.unique(_edges_and_faces(mesh, visible)[0], axis=0)
+
+
+def _edges_and_faces(mesh, visible):
+    """The edges to stroke, as vertex pairs, and a face each one is seen on: a crease sharper than EDGE_ANGLE_DEG
     between two visible faces, or a silhouette (one face towards the eye, the other away)."""
     if not len(mesh.face_adjacency):
-        return np.zeros((0, 2), dtype=np.int64)
+        return np.zeros((0, 2), dtype=np.int64), np.zeros(0, dtype=np.int64)
     pairs = np.asarray(mesh.face_adjacency)
     edges = np.asarray(mesh.face_adjacency_edges)
     angles = np.degrees(np.asarray(mesh.face_adjacency_angles))
@@ -771,7 +805,8 @@ def _stroked_edges(mesh, visible):
     if sculpted is not None and len(sculpted) == len(mesh.faces):
         sharp &= ~(sculpted[pairs[:, 0]] | sculpted[pairs[:, 1]])
     silhouette = a_vis != b_vis
-    return np.unique(np.sort(edges[sharp | silhouette], axis=1), axis=0)
+    seen = sharp | silhouette
+    return np.sort(edges[seen], axis=1), np.where(a_vis, pairs[:, 0], pairs[:, 1])[seen]
 
 
 # A 5x7 uppercase font, drawn by hand for this file: the only text a picture
