@@ -331,12 +331,12 @@ def lines(sheet):
     return [*burned, *inside, *outside]
 
 
-def _d(loop, tall):
+def _d(loop, tall, px=PX):
     """One closed loop as an SVG path. y runs down the page there, so it is turned over as it is written,
     and arcs are cubic curves, which every one of the programs reads."""
     if not loop:
         raise _wrong("a line is too small for the laser’s cut")
-    at = lambda x, y: f"{x * PX:.4f} {(tall - y) * PX:.4f}"  # noqa: E731
+    at = lambda x, y: f"{x * px:.4f} {(tall - y) * px:.4f}"  # noqa: E731
     out = [f"M{at(*loop[0][:2])}"]
     for n, c in enumerate(loop):
         after = loop[(n + 1) % len(loop)]

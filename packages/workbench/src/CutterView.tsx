@@ -9,6 +9,8 @@ type Cutter = { plan: CutterPlan } | ({ refused: string[] } & CutterSizes)
 const message = (failure: unknown, fallback: string) => (failure instanceof Error ? failure.message : fallback)
 const heading = "text-label font-semibold text-ink"
 const INCH = 25.4
+// The same in the dark, so black vinyl and white vinyl both show on it.
+const MAT = { ground: "#D5E0E8", sheet: "#E6EDF2", line: "#CCD8E1", edge: "#9FB1C0" }
 
 export const cutterRows = (making: Making | null) => making?.rows.filter((one) => one.how === "cutter") ?? []
 
@@ -34,7 +36,7 @@ function Mat({ plan, at, picked, onPick }: { plan: CutterPlan; at: number; picke
     const watch = new ResizeObserver(fit)
     watch.observe(el)
     return () => watch.disconnect()
-  }, [across, tall, sheet.mirrored])
+  }, [across, tall, sheet.mirrored, sheet.places.length])
   const scale = width / across
   const lines = (long: number) => Array.from({ length: Math.ceil(long / INCH - 0.01) - 1 }, (_, i) => (i + 1) * INCH)
   return (
@@ -43,9 +45,9 @@ function Mat({ plan, at, picked, onPick }: { plan: CutterPlan; at: number; picke
         <div role="img" aria-label={`Mat ${sheet.number}: ${sheet.pieces.map((p) => `${p.letter}, ${names.get(p.letter)?.name}, ${names.get(p.letter)?.size}`).join("; ")}${sheet.mirrored ? ". Mirrored" : ""}`}
           className="shrink-0" onPointerLeave={() => onPick(null)}>
           <svg aria-hidden width={width} height={tall * scale} viewBox={`0 0 ${across} ${tall}`} className="block overflow-visible">
-            <rect width={across} height={tall} rx={4} className="fill-ground stroke-line" strokeWidth={1 / scale} />
-            <rect width={sheet.lies[0]} height={sheet.lies[1]} rx={sheet.lies[0] < across ? 0 : 4} className="fill-raised stroke-line" strokeWidth={1 / scale} />
-            <path d={[...lines(across).map((x) => `M${x} 0V${tall}`), ...lines(tall).map((y) => `M0 ${y}H${across}`)].join("")} className="stroke-line-soft" strokeWidth={1 / scale} />
+            <rect width={across} height={tall} rx={4} fill={MAT.ground} stroke={MAT.edge} strokeWidth={1 / scale} />
+            <rect width={sheet.lies[0]} height={sheet.lies[1]} rx={sheet.lies[0] < across ? 0 : 4} fill={MAT.sheet} stroke={MAT.edge} strokeWidth={1 / scale} />
+            <path d={[...lines(across).map((x) => `M${x} 0V${tall}`), ...lines(tall).map((y) => `M0 ${y}H${across}`)].join("")} stroke={MAT.line} strokeWidth={1 / scale} />
             <g transform={`translate(${sheet.at} ${sheet.at})`}>
               {sheet.pieces.map((p, i) => {
                 const on = picked === p.letter
@@ -53,7 +55,7 @@ function Mat({ plan, at, picked, onPick }: { plan: CutterPlan; at: number; picke
                   <g key={i} onPointerEnter={() => onPick(p.letter)}>
                     {/* Letters are thin: the whole piece answers the pointer, not only its strokes. */}
                     <rect x={p.box[0] - 1.5} y={p.box[1] - 1.5} width={p.box[2] + 3} height={p.box[3] + 3} fill="transparent" className={on ? "stroke-accent" : undefined} strokeWidth={1.5 / scale} />
-                    <path d={p.path} fillRule="evenodd" fill={sheet.color} className="stroke-ink" strokeOpacity={0.45} strokeWidth={0.75 / scale} />
+                    <path d={p.path} fillRule="evenodd" fill={sheet.color} stroke="#141A22" strokeOpacity={0.5} strokeWidth={0.75 / scale} />
                     {p.folds ? <path d={p.folds} fill="none" stroke="#1F5FFF" strokeWidth={1.5 / scale} strokeDasharray={`${5 / scale} ${3 / scale}`} /> : null}
                   </g>
                 )
@@ -63,7 +65,8 @@ function Mat({ plan, at, picked, onPick }: { plan: CutterPlan; at: number; picke
         </div>
       ) : null}
       <div ref={words} className="flex max-w-[560px] shrink-0 flex-col items-center gap-1.5 pb-1 text-center">
-        {sheet.mirrored ? <p className="text-[13px] leading-[18px] font-medium text-ink">Cut mirrored, so it reads the right way once it’s pressed on.</p> : null}
+        {sheet.mirrored ? <p className="text-[13px] leading-[18px] font-medium text-ink">Shown the way it’s cut, mirrored, so it reads the right way once it’s pressed on.</p> : null}
+        {sheet.places.map((where) => <p key={where} className="text-[13px] leading-[18px] text-ink">{where}</p>)}
       </div>
     </div>
   )
@@ -72,9 +75,9 @@ function Mat({ plan, at, picked, onPick }: { plan: CutterPlan; at: number; picke
 /** What to do once the file is open in the machine's own program, in the order it runs, and the size to check. */
 function Program({ sheet }: { sheet: CutterPlan["sheets"][number] }) {
   const rows: [string, string][] = [
-    ...(sheet.folds ? [["Blue lines", "Score"], ["The rest", "Cut"], ["All of it", "Attach"]] as [string, string][] : []),
+    ...(sheet.folds ? [["Blue lines", "Score"], ["The rest", "Cut"], ["Everything", "Attach"]] as [string, string][] : []),
+    ["Mirror", sheet.mirrored ? (sheet.cricut ? "Check that it’s on" : "Turn it on") : "Off"],
     ["Size, all selected", sheet.selected],
-    ["Mirror", sheet.mirrored ? "Off, it’s done" : "Off"],
   ]
   return (
     <section aria-label="In your machine’s program" className="px-1">
@@ -87,6 +90,13 @@ function Program({ sheet }: { sheet: CutterPlan["sheets"][number] }) {
           </div>
         ))}
       </dl>
+      {/* Cricut doesn't say how it works out a file's size, so the person checks it once. */}
+      <p className="pt-1 text-xs leading-4 text-muted">If the size there is different, type this one in.</p>
+      {sheet.mirrored ? (
+        <p className="pt-1 text-xs leading-4 text-ink">
+          {sheet.cricut ? "This file isn’t mirrored. Design Space goes by the material you pick, so pick iron-on there and check Mirror on every mat." : "This file isn’t mirrored. Mirror it in your machine’s program before you cut."}
+        </p>
+      ) : null}
     </section>
   )
 }
@@ -108,7 +118,6 @@ export default function CutterView({ ref, part, making, values, building, cutter
     ? plan.pieces
     : cutterRows(making).map((one) => ({ letter: one.letter ?? "", name: one.name, count: one.count, size: "", material: one.material ?? "" }))
         .sort((a, b) => a.letter.length - b.letter.length || a.letter.localeCompare(b.letter))
-  const colors = new Map(sizes?.stocks.map((stock) => [stock.material, stock.color]))
 
   const download = async (sheet: number) => {
     const id = `cutter-${part.id}-${Date.now()}`
@@ -174,12 +183,7 @@ export default function CutterView({ ref, part, making, values, building, cutter
             <ul onPointerLeave={() => pick(null)}>
               {pieces.map((p, i) => (
                 <li key={p.letter} onPointerEnter={() => pick(p.letter)}>
-                  {p.material !== pieces[i - 1]?.material ? (
-                    <p className={clsx("flex items-center gap-2 px-1.5 text-xs leading-5 text-muted", i > 0 && "pt-1.5")}>
-                      {colors.has(p.material) ? <span aria-hidden className="size-2.5 shrink-0 rounded-[2px] border border-line" style={{ background: colors.get(p.material) }} /> : null}
-                      <span className="truncate first-letter:uppercase" title={p.material}>{p.material}</span>
-                    </p>
-                  ) : null}
+                  {p.material !== pieces[i - 1]?.material ? <p className={clsx("truncate px-1.5 text-xs leading-5 text-muted first-letter:uppercase", i > 0 && "pt-1.5")} title={p.material}>{p.material}</p> : null}
                   <div className={clsx("flex min-h-6 items-center gap-2 rounded-[3px] px-1.5", picked === p.letter && "bg-raised")}>
                     <span className={clsx("text-label min-w-0 flex-1 truncate", picked === p.letter ? "font-semibold text-ink" : "font-normal text-ink-soft")} title={p.name}>
                       {p.name}{p.count > 1 ? ` ×${p.count}` : ""}

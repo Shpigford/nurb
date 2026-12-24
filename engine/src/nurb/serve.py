@@ -3107,7 +3107,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             hardware = json.loads(run["stats"] or "{}").get("hardware") or []
             waiting = {"project_id": part["project_id"], "part_name": part["name"]}
             again = engine_run.part_identity(conn, part["id"]), json.loads(run["overrides"] or "null")
-            return run["id"], names.get(part["name"], part["name"]), run["glb"], names, hardware, again, waiting, sheets_of(run), laser_of(run), cutter_of(run), cnc_of(run)
+            return run["id"], names.get(part["name"], part["name"]), run["glb"], names, hardware, again, waiting, sheets_of(run), laser_of(run), cutter_of(conn, part["id"], run), cnc_of(run)
 
         run_id, title, glb, names, hardware, again, waiting, cut, beam, blade, bit = await query(prepare)
         # Another sheet or saw is another plan, though the build is the same.
@@ -3308,14 +3308,15 @@ def _routes(conn, lock, server, token, pid, lent=None):
         headers = {"Content-Disposition": _named(filename), "Cache-Control": "no-store"}
         return Response(body, media_type="image/svg+xml", headers=headers)
 
-    def cutter_of(run, *, say=False):
+    def cutter_of(conn, part_id, run, *, say=False):
         """The checked files for a cutting machine, the way `laser_of` answers for a laser."""
         stats = json.loads(run["stats"] or "{}")
         if not any(row["how"] == "cutter" for row in (stats.get("making") or {}).get("rows", ())):
             return None
+        have = cutter.writing(owned.read(), db.said_by_person(conn, part_id))
         try:
             with engine_run.store_released():
-                return cutter.made(stats, json.loads(run["findings"] or "[]"), run["glb"], owned.read())
+                return cutter.made(stats, json.loads(run["findings"] or "[]"), run["glb"], have)
         except sheets.Refused as why:
             if say:
                 raise
@@ -3329,10 +3330,10 @@ def _routes(conn, lock, server, token, pid, lent=None):
         def work(conn):
             _, _, run = cut_run(conn, request, sent)
             try:
-                plan = cutter_of(run, say=True)
+                plan = cutter_of(conn, request.path_params["part_id"], run, say=True)
             except sheets.Refused as why:
                 rows = json.loads(run["stats"] or "{}").get("_cutter") or []
-                return {"refused": str(why).split("\n"), **cutter.sizes_shown(*cutter.stocks_of(rows, owned.read()))}
+                return {"refused": str(why).split("\n"), **cutter.sizes_shown(*cutter.stocks_of(rows, cutter.writing(owned.read(), db.said_by_person(conn, request.path_params["part_id"]))))}
             if plan is None:
                 raise _Refused(409, "Nothing in this design is cut on a cutting machine.")
             return {"plan": cutter.shown(plan)}
@@ -3350,7 +3351,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             part, _, run = cut_run(conn, request, sent)
             title = part["title"] or part["name"].replace("_", " ").capitalize()
             try:
-                plan = cutter_of(run, say=True)
+                plan = cutter_of(conn, request.path_params["part_id"], run, say=True)
             except sheets.Refused as why:
                 raise _Refused(409, str(why).replace("\n", " ")) from None
             sheet = next((sheet for sheet in plan["sheets"] if sheet["number"] == number), None) if plan else None

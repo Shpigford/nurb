@@ -983,7 +983,7 @@ def _grouped(leaves, cut=None, beam=None, blade=None, bit=None):
             kinds = list(dict.fromkeys(_inside_a_sentence(same[0]["material"]) for same in rows.values()))
             flipped = sorted({_inside_a_sentence(s["material"]) for s in blade["sheets"] if s["mirrored"]}) if blade else []
             title = f"Cut {n} piece{'s' * (n > 1)} on your cutting machine"
-            words = f"From {_listed(kinds)}." + (" There is no cutting file for it yet. Make says why." if blade is False else " Make has the files." + (f" The {_listed(flipped)} is cut mirrored, and the file already is." if flipped else ""))
+            words = f"From {_listed(kinds)}." + (" There is no cutting file for it yet. Make says why." if blade is False else " Make has the files." + (f" The files aren't mirrored: cut the {_listed(flipped)} with Mirror on." if flipped else ""))
         elif how is None:
             title, words = f"Print {n} part{'s' * (n > 1)}", each
         elif how == "ordered":

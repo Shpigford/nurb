@@ -67,10 +67,11 @@ def _along(piece, strip, at):
     return out
 
 
-def read(solid, around=()):
+def read(solid, around=(), frames=None, upright=False):
     """What to cut, seen from the side people look at, or {"problem": why nurb can't say}:
     {size, thick, bodies: [{outline, holes}], scores: [[[u, v], [u, v]]], at}. `at` puts it back where it is
-    drawn. `around` is what else is in the design: a sticker's front is the side away from what it is on."""
+    drawn. `around` is what else is in the design: a sticker's front is the side away from what it is on. `upright`
+    keeps it the way it is drawn, so that layers lie on their mats as they lie on each other."""
     from .meshpart import Mesh
 
     if isinstance(solid, Mesh) or not hasattr(solid, "wrapped"):
@@ -78,7 +79,7 @@ def read(solid, around=()):
     found = checks.kept(solid, "cutter", lambda: _read(solid.moved(solid.location.inverse())))
     if "problem" in found:
         return found
-    return _seen(found, solid.location, around)
+    return _seen(found, solid.location, around, {} if frames is None else frames, upright)
 
 
 def _read(solid):
@@ -239,51 +240,58 @@ def _run_on(one, other, gap):
     return [[a[0] + way[0] * low, a[1] + way[1] * low], [a[0] + way[0] * high, a[1] + way[1] * high]]
 
 
-def _seen(found, location, around):
+def _seen(found, location, around, frames, upright):
     """The same piece from its front and the right way up, with its corner at (0, 0)."""
     import numpy as np
 
     from . import panels
 
     at = panels._matrix(location) @ found["at"]
-    thick = found["thick"]
-    normal = at[:3, 2]
-    front = found["front"] or _front(found, at, normal, around)
+    front = found["front"] or _front(found, at, at[:3, 2], around)
+    # A copy lies on the mat like the first one, however it is turned in the design, or it would be another piece.
+    key = id(found), front, upright
+    if key not in frames:
+        frames[key] = _framed(found, at, front, upright)
+    size, bodies, lines, frame = frames[key]
+    return {"size": list(size), "thick": found["thick"], "bodies": bodies, "scores": lines, "at": at @ frame}
+
+
+def _framed(found, at, front, upright):
+    """(size, bodies, folds, where this frame is in the flat reading) for a piece seen from its front."""
+    import numpy as np
+
+    over = np.diag([1.0, 1.0, 1.0, 1.0])
     if front < 0:
         # Seen from below, x runs the other way.
-        at = at @ np.array([[-1, 0, 0, 0], [0, 1, 0, 0], [0, 0, -1, thick], [0, 0, 0, 1]], dtype=float)
-        normal = -normal
-    up = np.array([0, 0, 1.0]) if abs(normal[2]) < 0.7 else np.array([0, 1.0, 0])
-    if len(found["bodies"]) > 1:
-        spin = math.atan2(-(at[:3, 0] @ up), at[:3, 1] @ up)
-    else:
-        spin = (-1 if front < 0 else 1) * found["turn"]
-    # What this does to a point of the flat reading: turned over first, then round.
-    flip = -1.0 if front < 0 else 1.0
-    c, s = math.cos(-spin), math.sin(-spin)
-    move = lambda p: (c * flip * p[0] - s * p[1], s * flip * p[0] + c * p[1])  # noqa: E731
-    bodies, lines = _moved(found, move, front < 0)
-    box = _box(bodies)
-    if len(bodies) == 1:
-        # Along its longest side, and of the two ways that leaves, the one that is less upside down.
-        quarter = box[3] - box[1] > box[2] - box[0] + 1e-3
-        spin -= math.pi / 2 if quarter else 0.0
-        c, s = math.cos(spin), math.sin(spin)
-        across, tall = at[:3, 0] * c + at[:3, 1] * s, at[:3, 1] * c - at[:3, 0] * s
-        if tall @ up < -0.1 or (abs(tall @ up) <= 0.1 and next((v for v in across if abs(v) > 1e-6), 1) < 0):
-            spin += math.pi
+        over = np.array([[-1, 0, 0, 0], [0, 1, 0, 0], [0, 0, -1, found["thick"]], [0, 0, 0, 1]], dtype=float)
+    seen = at @ over
+    up = np.array([0, 0, 1.0]) if abs(seen[2, 2]) < 0.7 else np.array([0, 1.0, 0])
+
+    def turned(spin):
         c, s = math.cos(-spin), math.sin(-spin)
-        bodies, lines = _moved(found, move, front < 0)
-        box = _box(bodies)
-    shift = lambda p: (p[0] - box[0], p[1] - box[1])  # noqa: E731
-    bodies, lines = _moved({"bodies": bodies, "folds": lines}, shift, False)
-    cs, sn = math.cos(spin), math.sin(spin)
-    turn = np.array([[cs, -sn, 0, 0], [sn, cs, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]], dtype=float)
-    corner = np.eye(4)
-    corner[:2, 3] = box[:2]
+        flip = -1.0 if front < 0 else 1.0
+        bodies, lines = _moved(found, lambda p: (c * flip * p[0] - s * p[1], s * flip * p[0] + c * p[1]), front < 0)
+        return bodies, lines, _box(bodies)
+
+    # Upright, the way it is drawn.
+    spin = math.atan2(-(seen[:3, 0] @ up), seen[:3, 1] @ up)
+    bodies, lines, box = turned(spin)
+    area = lambda box: (box[2] - box[0]) * (box[3] - box[1])  # noqa: E731
+    if len(bodies) == 1 and not upright:
+        # One shape drawn on a slant lies along its own sides when that takes less of the sheet.
+        own = (-1 if front < 0 else 1) * found["turn"]
+        near = own + math.pi / 2 * round((spin - own) / (math.pi / 2))
+        other = turned(near)
+        if area(other[2]) < 0.97 * area(box):
+            spin, (bodies, lines, box) = near, other
+    bodies, lines = _moved({"bodies": bodies, "folds": lines}, lambda p: (p[0] - box[0], p[1] - box[1]), False)
     # In reading order, so the file and the page say the same thing first.
     bodies.sort(key=lambda b: (round(min(p[0] for p in b["outline"]), 1), round(min(p[1] for p in b["outline"]), 1)))
-    return {"size": [box[2] - box[0], box[3] - box[1]], "thick": thick, "bodies": bodies, "scores": lines, "at": at @ turn @ corner}
+    c, s = math.cos(spin), math.sin(spin)
+    turn = np.array([[c, -s, 0, 0], [s, c, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]], dtype=float)
+    corner = np.eye(4)
+    corner[:2, 3] = box[:2]
+    return (box[2] - box[0], box[3] - box[1]), bodies, lines, over @ turn @ corner
 
 
 def _moved(found, move, over):
@@ -357,7 +365,11 @@ def survey(found, obstacles=()):
         if hasattr(thing, "wrapped"):
             box = thing.bounding_box()
             near.append((of_it, (thing, kind, np.array(tuple(box.min)), np.array(tuple(box.max)))))
-    return {one["piece"]: read(one["solid"], [row for of_it, row in near if of_it is not one]) for one in mine}
+    from .cutter import judge
+
+    film = lambda one: judge(one["made"].material).get("kind", {}).get("film", False)  # noqa: E731
+    frames = {}
+    return {one["piece"]: read(one["solid"], [row for of_it, row in near if of_it is not one], frames, film(one)) for one in mine}
 
 
 def alike(a, b):

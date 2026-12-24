@@ -810,9 +810,11 @@ export interface CutterPlan extends CutterSizes {
   pieces: { letter: string; name: string; count: number; size: string; material: string }[]
   sheets: {
     number: number
+    /** Whether the person's machine is a Cricut, whose program turns iron-on over by the material picked in it. */
+    cricut: boolean
     material: string
     color: string
-    /** Iron-on: it lies face down, so it is drawn the wrong way round. */
+    /** Iron-on: the machine's program turns it over, so it is drawn here the way it lies on the mat. The file is not. */
     mirrored: boolean
     /** The mat, the material in its corner, and how far in from that corner the pieces' own page starts. */
     mat: [number, number]
@@ -823,6 +825,8 @@ export interface CutterPlan extends CutterSizes {
     /** What the machine's program says it measures. */
     selected: string
     notes: string[]
+    /** Where each piece goes on the color under it, once it is cut. */
+    places: string[]
   }[]
 }
 

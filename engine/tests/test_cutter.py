@@ -1,5 +1,5 @@
 """What a cutting machine cuts is the design: each file, read by libraries that did not write it, has every shape
-where the model has it, turned over for iron-on. Anything that differs, on purpose here, gives no file."""
+where the model has it. Anything that differs, on purpose here, gives no file."""
 
 import io
 import json
@@ -44,7 +44,7 @@ def gift_box(side=60.0, tall=40.0):
 def stencil():
     plate = extrude(RectangleRounded(150, 60, 5), 0.25)
     letters = extrude(Text("BOX", 34, font_style=FontStyle.BOLD), 1, both=True)
-    for x in (-37, 0):
+    for x in (-26, 0):
         letters -= Pos(x, 0, 0) * Box(3, 60, 5)
     return made(plate - letters, "cutter", "Stencil", material="stencil film")
 """,
@@ -132,7 +132,7 @@ def silhouettes(found, name):
 
 @pytest.mark.parametrize("name", DESIGNS)
 def test_the_file_is_the_model(name, build):
-    """Read by svgelements and held by shapely against the triangles on screen, at true size, mirrored or not."""
+    """Read by svgelements and held by shapely against the triangles on screen, at true size."""
     import shapely
     from shapely import affinity
 
@@ -146,8 +146,6 @@ def test_the_file_is_the_model(name, build):
         for (key, shape), piece in zip(shapes.items(), sheet["pieces"]):
             assert shapely.box(0, 0, *size).buffer(0.001).contains(shape)
             drawn = silhouettes(found, piece["row"]["name"])[0]
-            if sheet["mirrored"]:
-                drawn = affinity.scale(drawn, -1, 1, origin=(0, 0))
             back = affinity.rotate(shape, -piece["turned"], origin=(0, 0))
             back = affinity.translate(back, drawn.bounds[0] - back.bounds[0], drawn.bounds[1] - back.bounds[1])
             assert back.symmetric_difference(drawn).area < 0.03 * drawn.length
@@ -158,17 +156,27 @@ def test_the_file_is_the_model(name, build):
                 assert a.distance(b) > 0.9 * cutter.GAP
 
 
-def test_iron_on_is_cut_mirrored_and_vinyl_is_not(build):
-    """The hole in a P is left of its middle when it reads right."""
-    for material, mirrored in (("red iron-on vinyl", True), ("Siser HTV", True), ("red vinyl", False)):
-        found = build("p", one('extrude(Pos(0, 0) * Text("L", 60), 0.2)', material))
-        plan_ = plan(found)
-        assert plan_["sheets"][0]["mirrored"] is mirrored and cutter.shown(plan_)["sheets"][0]["mirrored"] is mirrored
-        _, shapes, _ = seen(plan_["sheets"][0]["file"])
-        shape = shapes["A"]
-        x0, _, x1, _ = shape.bounds
-        assert (shape.centroid.x > (x0 + x1) / 2) is mirrored
-        assert ("mirrored" in cutter.filename(plan_, plan_["sheets"][0], "P")) is mirrored
+def test_iron_on_is_shown_mirrored_and_its_file_reads_right(build):
+    """Design Space turns iron-on over by itself, so a file that already was would come out backward."""
+    import shapely
+
+    for material, mirrored in (("red iron-on vinyl", True), ("Siser HTV", True), ("red vinyl", False), ("Infusible Ink sheet", True), ("65 lb cardstock", False)):
+        plan_ = plan(build("p", one('extrude(Text("L", 60), 0.2)', material)))
+        page = cutter.shown(plan_)["sheets"][0]
+        assert page["mirrored"] is mirrored
+        shape = seen(plan_["sheets"][0]["file"])[1]["A"]
+        # The foot of an L is on its right.
+        assert shape.centroid.x < (shape.bounds[0] + shape.bounds[2]) / 2
+        points = [tuple(map(float, p.split())) for p in re.findall(r"[ML]([\d. ]+)", page["pieces"][0]["path"])]
+        on_page = shapely.Polygon(points)
+        assert (on_page.centroid.x > (on_page.bounds[0] + on_page.bounds[2]) / 2) is mirrored
+        assert on_page.bounds[::2] == pytest.approx(shape.bounds[::2], abs=0.02)
+
+
+@pytest.mark.parametrize("tool, cricut", [("Cricut", True), ("Cricut Maker 3", True), ("Silhouette Cameo 5", False), ("Vinyl cutter", False), (None, False)])
+def test_who_mirrors_it_goes_by_the_machine(tool, cricut, build):
+    have = {"tools": [{"name": tool}] if tool else [], "materials": []}
+    assert {s["cricut"] for s in cutter.shown(plan(build("shirt"), have))["sheets"]} == {cricut}
 
 
 def test_a_label_reads_right_on_the_side_it_is_on(build):
@@ -192,6 +200,35 @@ def test_layers_of_two_colors_line_up(build):
     assert len({s["color"] for s in plan_["sheets"]}) == 2
     assert middle["Sun"] == pytest.approx([0, 20], abs=0.01)
     assert all(piece["turned"] == 0 for s in plan_["sheets"] for piece in s["pieces"])
+
+
+def test_the_page_says_where_the_second_color_goes(build):
+    """Measured again from the triangles of the model, and not from what was read off it."""
+    found = build("shirt")
+    plan_ = plan(found)
+    said = {s["material"]: s["places"] for s in cutter.shown(plan_)["sheets"]}
+    assert said["yellow iron-on vinyl"] == []
+    (where,) = said["navy HTV"]
+    leaves, _ = instructions._leaves(found["glb_bytes"])
+    box = {}
+    for row in found["stats"]["_cutter"]:
+        points = np.concatenate([np.asarray(m.vertices) for _, m in leaves[row["pieces"][0]]["meshes"]])
+        box[row["name"]] = points.min(axis=0), points.max(axis=0)
+    left, top = box["Words"][0][0] - box["Sun"][0][0], box["Sun"][1][2] - box["Words"][1][2]
+    past, down = re.fullmatch(r"Place Words on Sun: ([\d.]+) mm past its left edge, ([\d.]+) mm from its top edge\.", where).groups()
+    assert (-float(past), float(down)) == pytest.approx((left, top), abs=0.26)
+
+
+def test_layers_are_never_turned(build):
+    found = build("heart", """
+@assembly
+def heart():
+    shape = make_face(Polyline((0, -60), (55, 5), (30, 40), (0, 20), (-30, 40), (-55, 5), (0, -60)))
+    return [made(extrude(shape, 0.2), "cutter", "Heart", material="red iron-on vinyl"), made(Pos(0, 0, 0.2) * extrude(Circle(12), 0.2), "cutter", "Dot", material="white iron-on vinyl")]
+""")
+    assert next(r for r in found["stats"]["_cutter"] if r["name"] == "Heart")["size"] == pytest.approx([110, 100], abs=1e-3)
+    said = [where for s in cutter.shown(plan(found))["sheets"] for where in s["places"]]
+    assert said == ["Place Dot on Heart: 43 mm from its left edge, 28 mm from its top edge."]
 
 
 def test_folds_are_where_the_net_folds(build):
@@ -317,11 +354,37 @@ def test_a_fold_in_the_wrong_place_is_refused(how, build):
         cutter.proved(broken, sheet)
 
 
-def test_iron_on_that_was_not_turned_over_is_refused(build, monkeypatch):
-    sheet = next(s for s in plan(build("shirt"))["sheets"] if s["material"] == "navy HTV")
-    monkeypatch.setattr(cutter, "drawn", lambda row, mirrored: (row["bodies"], row["scores"]))
-    with pytest.raises(sheets.Refused, match="no file yet"):
-        cutter.proved(cutter.write(sheet["size"], cutter.lines(sheet), sheet["color"]), sheet)
+def test_a_hole_is_a_hole_by_either_rule(build):
+    """Programs differ in how they fill a path, and Cricut doesn't say which way it does."""
+    sheet = plan(build("canister"))["sheets"][0]
+    row = _row(sheet["file"], "A")
+    subs = re.findall(r"M[^M]+", re.search(r' d="([^"]+)"', row)[1])
+    turned = [run for run in cutter.read(sheet["file"])["pieces"][0]]
+    ways = [np.sign(outlines.area([list(p) for p in run])) for run in turned]
+    assert len(subs) == len(turned) and set(ways) == {1.0, -1.0}
+    same = outlines.turned_over([list(p) for p in turned[ways.index(-1.0)]], 0.0)
+    back = "M" + "L".join(f"{-x * cutter.PX:.4f} {(sheet['size'][1] - y) * cutter.PX:.4f}" for x, y in same) + "Z"
+    broken = sheet["file"].decode().replace(subs[ways.index(-1.0)], back).encode()
+    with pytest.raises(sheets.Refused, match="filled in"):
+        cutter.proved(broken, sheet)
+
+
+@pytest.mark.parametrize("tool, body, material, why", [
+    ("Cricut Joy", "Box(60, 40, 1.5)", "craft foam", "doesn’t list craft foam for the Joy"),
+    ("Cricut Explore 3", "Box(60, 40, 2)", "chipboard", "only a Cricut Maker"),
+    ("Cricut Maker 3", "Box(60, 40, 2) - Cylinder(5, 9)", "chipboard", "Knife Blade cuts"),
+    ("Cricut Maker 3", "Box(60, 40, 2)", "chipboard", None),
+    ("Cricut Maker", "Box(60, 40, 3)", "basswood", "cuts up to 2.4"),
+    ("Cricut Explore Air 2", "Box(60, 40, 3)", "craft foam", "cuts up to 2"),
+    ("Cricut Joy", "Box(200, 120, 0.2)", "vinyl", "room for"),
+])
+def test_what_each_machine_can_cut(tool, body, material, why, build):
+    found, have = build("one", one(body, material)), {"tools": [{"name": tool}], "materials": []}
+    if why is None:
+        assert "Knife Blade" in " ".join(cutter.shown(plan(found, have))["sheets"][0]["notes"])
+        return
+    with pytest.raises(sheets.Refused, match=why):
+        plan(found, have)
 
 
 def test_a_piece_that_is_not_the_model_is_refused(build):
@@ -353,6 +416,63 @@ def sign():
 def test_seven_alike_are_one_row(build):
     rows = build("flowers")["stats"]["_cutter"]
     assert [(r["letter"], len(r["pieces"])) for r in rows] == [("A", 7)]
+
+
+def test_copies_turned_in_the_design_are_one_row(build):
+    found = build("ring", """
+@assembly
+def ring():
+    leaf = extrude(Pos(40, 0) * (Rectangle(40, 12) - Pos(12, 2) * Circle(2)), 1)
+    return [made(Rot(0, 0, 37 * n) * leaf, "cutter", "Leaf", material="green felt") for n in range(6)]
+""")
+    (row,) = found["stats"]["_cutter"]
+    assert len(row["pieces"]) == 6 and sorted(row["size"]) == pytest.approx([12, 40], abs=1e-3)
+    assert sum(len(s["pieces"]) for s in plan(found)["sheets"]) == 6
+
+
+def test_a_star_is_not_turned_for_nothing(build):
+    found = build("one", one("extrude(Circle(30) + [Rot(0, 0, 30 * n) * Pos(35, 0) * Rectangle(30, 6) for n in range(12)], 0.2)"))
+    assert found["stats"]["_cutter"][0]["size"] == pytest.approx([100, 100], abs=0.2)
+
+
+def test_script_letters_are_joined(build):
+    """Two letters that overlap would be cut one inside the other."""
+    found = build("one", one('extrude(letters("Biscuit", 40, "Pacifico"), 0.2)'))
+    row = found["stats"]["_cutter"][0]
+    assert len(row["bodies"]) < 7 and plan(found)["sheets"]
+    with pytest.raises(ValueError, match="something to write"):
+        __import__("nurb").letters(" ", 10)
+
+
+@pytest.mark.parametrize("said, unit", [("a box 4 x 3 in", "in"), ('6" wide', "in"), ("90 mm wide", "mm"), ("make it blue", "mm"), ("put it in 3 boxes", "mm")])
+def test_sizes_come_in_the_units_they_write(said, unit):
+    assert sheets.unit_of(cutter.writing(NOTHING, [said])) == unit
+    assert sheets.unit_of(cutter.writing({**NOTHING, "units": "mm"}, [said])) == "mm"
+
+
+def test_each_material_has_a_color_of_its_own(build):
+    found = build("three", """
+@assembly
+def three():
+    square = extrude(Rectangle(20, 20), 0.2)
+    return [made(square, "cutter", "A", material="red vinyl"), made(add_color(Pos(30, 0) * square, "#12ab34"), "cutter", "B", material="Oracal 651"),
+            made(Pos(60, 0) * square, "cutter", "C", material="matte red permanent vinyl")]
+""")
+    colors = {s["material"]: s["color"] for s in plan(found)["sheets"]}
+    assert colors["red vinyl"] == "#C62F2F" and colors["Oracal 651"] == "#12AB34" and len(set(colors.values())) == 3
+
+
+def test_looking_at_the_tools_never_asks(bench):
+    from nurb import db, mcp_server, owned
+
+    _, part, conn = bench
+    project = conn.execute("SELECT project_id FROM parts WHERE id = ?", (part,)).fetchone()[0]
+    count = lambda: conn.execute("SELECT count(*) FROM messages").fetchone()[0]  # noqa: E731
+    before = count()
+    said = mcp_server.ask_tools(conn, {"project_id": project, "they_said": "", "only_look": True}, "")
+    assert "Nothing but a printer" in str(said) and count() == before and not owned.read()["asked"]
+    owned.add(tools=[{"name": "Cricut Joy"}])
+    assert "Cricut Joy" in str(mcp_server.ask_tools(conn, {"project_id": project, "they_said": "", "only_look": True}, ""))
 
 
 def test_the_guide_is_short():
@@ -395,6 +515,9 @@ def test_the_page_gets_the_mat_and_the_file(bench):
     wide, tall = (float(v) for v in shown["sheets"][0]["selected"].removesuffix(" mm").split(" × "))
     assert (x1 - x0, y1 - y0) == pytest.approx((wide, tall), abs=0.03)
     assert ask("cutter/file", sheet=9).status_code == 409 and ask("cutter/file").status_code == 400
+    # Somebody who writes in inches reads inches.
+    db.add_message(conn, conn.execute("SELECT project_id FROM parts WHERE id = ?", (part,)).fetchone()[0], "user", "Make the canister 5 in wide", None)
+    assert ask("cutter").json()["plan"]["unit"] == "in"
     # A smaller mat moves the pieces onto it, and stays on their list.
     assert ask("sheets/size", kind="mat", size="4.5 x 6.5 in").json()["saved"]
     now = ask("cutter").json()["plan"]
@@ -404,9 +527,20 @@ def test_the_page_gets_the_mat_and_the_file(bench):
 
 
 def test_pieces_never_touch_the_mat_s_edge():
-    margin = cutter.known()["margin"] * 25.4
     for mat in ((304.8, 304.8), (304.8, 609.6), (114.3, 165.1)):
         have = {"tools": [{"name": "Cricut", "takes": f"{mat[0]} x {mat[1]} mm"}], "materials": [{"name": "vinyl", "sheet": "8.5 x 11 in"}]}
+        margin = cutter._margin({"mat": mat})
         _, _, (stock,) = cutter.stocks_of([{"material": "vinyl", "thick": 0.2}], have)
         for room, across, lies in zip(stock["room"], mat, stock["lies"]):
             assert room + 2 * margin <= across + 1e-6 and room + margin + cutter.EDGE <= max(lies, across) + 1e-6
+
+
+def test_a_printed_stencil_is_pointed_at_their_cutting_machine(tmp_path, monkeypatch):
+    from nurb import mcp_server, owned
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    assert mcp_server._cut_instead({"name": "crate_stencil"}, {}) is None
+    owned.add(tools=[{"name": "Cricut Joy Xtra"}])
+    assert "Cricut Joy Xtra" in mcp_server._cut_instead({"name": "crate_stencil"}, {})["note"]
+    assert mcp_server._cut_instead({"name": "crate_stencil"}, {"stats": {"making": {"printed": 0}}}) is None
+    assert mcp_server._cut_instead({"name": "cable_clip"}, {}) is None

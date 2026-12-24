@@ -287,7 +287,7 @@ Nothing. It adds a tab to projects with laser pieces.
 
 Built last, Cricut first.
 
-- **Cricut:** the same SVG without engraving, for card, thin wood and vinyl. Small mats. Mostly labels and stencils.
+- **Cricut (done):** card, vinyl, iron-on, felt, foam and thin board on a mat, with folds, as one SVG for each mat. See Phase 6a in PROGRESS.md.
 - **CNC:** flat parts with holes and pockets at one depth, handed over as SVG. nurb never writes toolpaths, speeds or depths per pass. Wrong ones break bits and start fires.
 
 Embroidery and sewing stay out.

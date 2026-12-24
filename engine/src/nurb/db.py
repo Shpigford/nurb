@@ -1925,6 +1925,11 @@ class RevisionMoved(Exception):
     """The current revision is not the one the caller saw."""
 
 
+def said_by_person(conn, part_id):
+    """What the person wrote in the project this part is in."""
+    return [row["content"] for row in conn.execute("SELECT content FROM messages WHERE role = 'user' AND project_id = (SELECT project_id FROM parts WHERE id = ?)", (part_id,)) if row["content"]]
+
+
 def message_numbers(conn, project_id):
     """Message id -> the number the chat shows beside it, counting from one.
 

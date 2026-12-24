@@ -879,6 +879,8 @@ def _build_result(conn, project_id, part_row, base_url, tool, note, deadline, ex
         payload["laser"] = beam
     if payload.get("status") == "ok" and (blade := _cutter(conn, run_id)):
         payload["cutting_machine"] = blade
+    elif writing and payload.get("status") == "ok" and (hint := _cut_instead(part_row, payload)):
+        payload["cutting_machine"] = hint
     if payload.get("status") == "ok" and (order := _order(conn, run_id)):
         payload["order"] = order
     if closed:
@@ -1007,15 +1009,25 @@ def _cnc(conn, run_id):
     }
 
 
+def _cut_instead(part, payload):
+    """A stencil or a sticker printed for somebody whose own machine cuts them better."""
+    from . import cutter
+
+    if not re.search(r"stencil|sticker|decal|iron_?on|greeting|gift_?tag", part["name"]) or (payload.get("stats") or {}).get("making"):
+        return None
+    mine = cutter.machine_of(owned.read())
+    return mine and {"note": f"This is a print, and the person has a {mine['name']}, which cuts thin sheet. Unless they asked for a print, make it there: read_guide(topic=\"cutting-machine\")."}
+
+
 def _cutter(conn, run_id):
     """What the person sees under Make for the pieces their cutting machine cuts, or why there is no file."""
     from . import cutter, sheets
 
-    run = conn.execute("SELECT stats, findings, glb FROM build_runs WHERE id = ?", (run_id,)).fetchone()
+    run = conn.execute("SELECT b.stats, b.findings, b.glb, r.part_id FROM build_runs b JOIN part_revisions r ON r.id = b.revision_id WHERE b.id = ?", (run_id,)).fetchone()
     stats = json.loads(run["stats"] or "{}")
     if not stats.get("_cutter"):
         return None
-    have = owned.read()
+    have = cutter.writing(owned.read(), db.said_by_person(conn, run["part_id"]))
     none = " There is no cutting machine on the person's list. If they told you about one, keep it with save_tools. If not, make these another way." if cutter.machine_of(have) is None else ""
     try:
         with engine_run.store_released():
@@ -2402,6 +2414,8 @@ def ask_tools(conn, args, base_url):
     have = owned.read()
     if have["tools"]:
         return _ok({**owned.for_agent(have), "note": TOOLS_NOTE})
+    if args.get("only_look"):
+        return _ok({**owned.for_agent(have), "note": "Nothing but a printer is on their list. Print it, and don't ask about tools."})
     part = _ask_part(conn, project["id"])
     if waiting := _tool_cards(conn, project["id"], part):
         if waiting[-1]["sequence_number"] > _last_said(conn, project["id"]):

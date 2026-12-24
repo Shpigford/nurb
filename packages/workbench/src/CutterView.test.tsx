@@ -17,12 +17,12 @@ const sizes = {
   unit: "mm", machine: { name: "Cricut", mat: "12 × 12 in", guess: true },
   stocks: [{ material: "navy iron-on vinyl", color: "#1F2A52", sheet: "12 × 12 in", sheet_guess: true }, { material: "gold iron-on vinyl", color: "#E0A526", sheet: "12 × 24 in", sheet_guess: false }],
 }
-const mat = { mat: [304.8, 304.8], lies: [304.8, 304.8], at: 6.35, mirrored: true, folds: false, notes: [] as string[] }
+const mat = { mat: [304.8, 304.8], lies: [304.8, 304.8], at: 6.35, mirrored: true, cricut: true, folds: false, notes: [] as string[], places: [] as string[] }
 const plan = {
   ...sizes,
   pieces: [{ letter: "A", name: "Letters", count: 1, size: "148 × 38", material: "navy iron-on vinyl" }, { letter: "B", name: "Sun", count: 1, size: "140 × 140", material: "gold iron-on vinyl" }],
   sheets: [
-    { ...mat, number: 1, material: "navy iron-on vinyl", color: "#1F2A52", selected: "148 × 38 mm", pieces: [{ letter: "A", path: "M0 0L10 0L10 10Z", folds: "", box: [0, 0, 148, 38] }] },
+    { ...mat, places: ["Place Letters on Sun: 2 mm from its left edge, 50 mm from its top edge."], number: 1, material: "navy iron-on vinyl", color: "#1F2A52", selected: "148 × 38 mm", pieces: [{ letter: "A", path: "M0 0L10 0L10 10Z", folds: "", box: [0, 0, 148, 38] }] },
     { ...mat, number: 2, material: "gold iron-on vinyl", color: "#E0A526", selected: "140 × 140 mm", pieces: [{ letter: "B", path: "M0 0L10 0L10 10Z", folds: "", box: [0, 0, 140, 140] }] },
   ],
 }
@@ -50,11 +50,12 @@ function Cutter({ shown = 0 }: { shown?: number }) {
 }
 const card = () => screen.getByRole("complementary", { name: "Make" })
 
-it("says iron-on is mirrored already, and to leave Mirror off", async () => {
+it("shows iron-on mirrored, and says to check Mirror", async () => {
   render(<Cutter />)
-  expect(await screen.findByText(/Cut mirrored, so it reads the right way/)).toBeInTheDocument()
-  expect(card()).toHaveTextContent("MirrorOff, it’s done")
+  expect(await screen.findByText(/Shown the way it’s cut, mirrored/)).toBeInTheDocument()
+  expect(card()).toHaveTextContent("MirrorCheck that it’s on")
   expect(card()).toHaveTextContent("Size, all selected148 × 38 mm")
+  expect(screen.getByText(/Place Letters on Sun/)).toBeInTheDocument()
   expect(screen.queryByText("Blue lines")).toBeNull()
 })
 
@@ -70,7 +71,17 @@ it("says nothing about mirroring for vinyl, and what the blue lines are for", as
   answers["/cutter"] = { plan: { ...plan, sheets: [{ ...plan.sheets[0], mirrored: false, folds: true }] } }
   render(<Cutter />)
   expect(await screen.findByText("Blue lines")).toBeInTheDocument()
-  expect(screen.queryByText(/Cut mirrored/)).toBeNull()
+  expect(card()).toHaveTextContent("Blue linesScoreThe restCutEverythingAttach")
+  expect(card()).toHaveTextContent("MirrorOff")
+  expect(screen.queryByText(/Shown the way it’s cut/)).toBeNull()
+})
+
+it("says plainly that the file isn't mirrored for another cutter", async () => {
+  answers["/cutter"] = { plan: { ...plan, sheets: [{ ...plan.sheets[0], cricut: false }] } }
+  render(<Cutter />)
+  expect(await screen.findByText(/This file isn’t mirrored. Mirror it in your machine’s program/)).toBeInTheDocument()
+  expect(card()).toHaveTextContent("MirrorTurn it on")
+  expect(card()).not.toHaveTextContent("Design Space")
 })
 
 it("keeps the size of their mat", async () => {

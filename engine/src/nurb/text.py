@@ -363,6 +363,22 @@ def _plane(face):
     return Plane(origin=face.center(), x_dir=x_dir, z_dir=normal)
 
 
+def letters(text, size, font="Standard"):
+    """Words as flat outlines around the middle, to extrude, scale or cut like any sketch: for vinyl, iron-on, a
+    stencil or a sign, where the words are the piece and not something on it.
+
+    size: font size in mm. Capitals come out about 0.7 of it tall.
+    font: as in `add_text`. Letters that touch, as in a script, come joined.
+    """
+    from build123d import Text
+
+    if not text.strip():
+        raise ValueError("letters() needs something to write")
+    path, _, missing = typeface(font)
+    _check_characters(text, "Standard" if missing else font, path)
+    return _outlines(Text(text, size, font="Standard" if missing else font, font_path=str(path)), size)
+
+
 def add_text(body, text, face=None, *, size=None, depth=0.6, style="raised", font="Standard", margin=None, rotation=0.0, color=None):
     """Put text on a flat face of a part, and return the part with it.
 

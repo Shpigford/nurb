@@ -1,6 +1,6 @@
 # nurb for Makers Progress
 
-## Status: Phase 5 - Completed. Next: Phase 6
+## Status: Phase 6a (cutting machines) - Completed. Next: Phase 6b (CNC)
 
 ## Quick Reference
 - Research: `docs/makers/RESEARCH.md`
@@ -242,5 +242,52 @@ Paper, the nurb product design file, page 89: "Phase 5 · Make, the laser". Refe
 
 ---
 
-### Phase 6: Cricut, then CNC
+### Phase 6a: Cutting machines (Cricut)
+**Status:** Completed (#877)
+**Verified:** Yes, see Evidence
+
+#### Tasks Completed
+- [x] `made(piece, "cutter", name, material=...)`, a fifth way, for vinyl, iron-on, card, chipboard, foam, felt and thin wood on the person's own cutting machine.
+- [x] `cutter_read.py` reads one piece as several shapes that belong together, like the letters of a label. Its front is the side away from what it is stuck to. In anything but a film, a loose middle is refused.
+- [x] `score(net, ((x1, y1), (x2, y2)), ...)` marks folds as hairline grooves, so they show in Design and survive a move. They come back as open blue lines.
+- [x] `letters(text, size, font)`: words as flat outlines in nurb's own fonts, with script letters joined. `Text` falls back to a font of the computer.
+- [x] `cutter.py`: the materials, the mats and limits of each machine, the layout, one SVG for each mat, and the file read back and held against the design and the model.
+- [x] The Mat tab in Make (`CutterView.tsx`), Assemble, its PDF, the phones' list, the shared page and Settings.
+- [x] The guide's topic `cutting-machine`, and a `cutting_machine` answer with every build. `ask_tools(only_look=true)` reads the list without a card.
+
+#### Evidence
+@@EVIDENCE@@
+
+#### Design
+Paper, the nurb product design file, page 89: "Phase 6 · Make, the cutting machine". It follows the laser's screen, with the mat's one inch grid as the sheet.
+
+#### Decisions Made
+- **The file is never mirrored.** The order was to mirror iron-on. Cricut's page of 31 March 2026 says Design Space turns Mirror on by itself for iron-on, so a mirrored file would come out backward. Make shows the mat mirrored, says the file isn't, and asks the person to check Mirror. For another maker's cutter it says to turn Mirror on.
+- **72 to the inch, with the size in inches beside it.** Cricut doesn't publish how it reads a size. Make gives the size to check.
+- **One filled path for each piece.** Design Space moves separate shapes together to save material, so letters in paths of their own would lose their places.
+- **A color for each material**, never the same for two, since Design Space sorts mats by color.
+- **A material nurb can't place is a question.** It could be iron-on.
+- **Thin limits are nurb's own**, and warn except where a shape would tear. Cricut publishes none for its standard blade. What it does publish, such as 3/4 in for the Knife Blade, blocks.
+- **Units are the ones the person writes in**, read from their messages when they never chose any.
+
+#### Not covered
+- Nobody has opened a file in Design Space, or cut one. Before this is announced: upload one two-color design and one folded box, and check the sizes, the layers and the folds.
+- Pen lines, foil, engraving and debossing, Print Then Cut, and printed stickers.
+- Folded card is shown flat. nurb doesn't fold it up, so nothing checks that the panels meet but the agent.
+- The page can't tell which side of a fold is outside.
+- Silhouette and Brother get the same file, and nobody has tried one there, so nurb doesn't name them.
+- The phones list the pieces under Cut. The file is on the computer.
+
+#### For the CNC half
+- Every place a way to make something touches: `making.WAYS`, `CUT` and `ORDER`, `wood.survey`, `sheets.FLAT` and `checks.WOOD` for its `*_flat` rule, `engine_run` (a `stats._name`), `serve.cut_run` and its two routes, `part_sheet_size`, `mcp_server`, `instructions.WAYS` and `_grouped`, `sheetTabs` in `PartView.tsx`, `Making.tsx`, `AssembleView.tsx`, `ops.rs`, `functions/s/[id]/index.js`.
+- `sheets.refused_by(findings, own)` takes the rule of the tool that asks. CNC panels in wood should keep the wood checks, as the laser does. A cutter leaves them out.
+- `laser.runs_of` reads the path of any SVG of M, L, C and Z, and `laser._d(loop, tall, px)` writes one at any scale.
+- `laser_read._described` already finds pockets: `floors` has each one with its depth, and refuses over 1 mm. CNC needs several depths, each with its own color or layer, and a round bit leaves its radius in inside corners. `laser._grown(laser._grown(shape, -r), r)` shows what a bit of radius r can't reach.
+- `interlock` needs relief cut in inside corners, or the joints won't close.
+- `cutter.writing` reads the person's units, and should move to where every way uses it if CNC wants it too.
+- Merging a squashed base: merge the commit before the squash first, then `-s ours` the squash. Otherwise anything that reached main between the two is dropped without a word.
+
+---
+
+### Phase 6b: CNC
 **Status:** Not Started

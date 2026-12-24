@@ -311,6 +311,10 @@ def summary(found, rows):
 
 def color(mark):
     """What a piece that is not printed is drawn in when nobody chose."""
+    if mark.how == "cutter":
+        from .cutter import drawn_in
+
+        return drawn_in(mark.material)
     return WOOD if mark.how in CUT and any(wood in mark.material.lower() for wood in WOODS) else METAL
 
 
