@@ -22,7 +22,7 @@ const plan = {
   ...sizes,
   pieces: [{ letter: "A", name: "Letters", count: 1, size: "148 × 38", material: "navy iron-on vinyl" }, { letter: "B", name: "Sun", count: 1, size: "140 × 140", material: "gold iron-on vinyl" }],
   sheets: [
-    { ...mat, places: ["Letters goes on Sun: 2 mm in from its left side, 50 mm down from its top."], number: 1, material: "navy iron-on vinyl", color: "#1F2A52", selected: "148 × 38 mm", pieces: [{ letter: "A", path: "M0 0L10 0L10 10Z", folds: "", box: [0, 0, 148, 38] }] },
+    { ...mat, places: ["Place Letters on Sun: 2 mm from its left edge, 50 mm from its top edge."], number: 1, material: "navy iron-on vinyl", color: "#1F2A52", selected: "148 × 38 mm", pieces: [{ letter: "A", path: "M0 0L10 0L10 10Z", folds: "", box: [0, 0, 148, 38] }] },
     { ...mat, number: 2, material: "gold iron-on vinyl", color: "#E0A526", selected: "140 × 140 mm", pieces: [{ letter: "B", path: "M0 0L10 0L10 10Z", folds: "", box: [0, 0, 140, 140] }] },
   ],
 }
@@ -55,7 +55,7 @@ it("shows iron-on mirrored, and says to have Mirror on", async () => {
   expect(await screen.findByText(/cuts this mirrored, so it reads the right way/)).toBeInTheDocument()
   expect(card()).toHaveTextContent("MirrorOn")
   expect(card()).toHaveTextContent("Size, all selected148 × 38 mm")
-  expect(screen.getByText(/Letters goes on Sun/)).toBeInTheDocument()
+  expect(screen.getByText(/Place Letters on Sun/)).toBeInTheDocument()
   expect(screen.queryByText("Blue lines")).toBeNull()
 })
 

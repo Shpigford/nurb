@@ -209,8 +209,8 @@ def test_the_page_says_where_the_second_color_goes(build):
         points = np.concatenate([np.asarray(m.vertices) for _, m in leaves[row["pieces"][0]]["meshes"]])
         box[row["name"]] = points.min(axis=0), points.max(axis=0)
     left, top = box["Words"][0][0] - box["Sun"][0][0], box["Sun"][1][2] - box["Words"][1][2]
-    past, down = re.fullmatch(r"Words goes on Sun: ([\d.]+) mm past its left side, ([\d.]+) mm down from its top\.", where).groups()
-    assert (-float(past), float(down)) == pytest.approx((left, top), abs=0.06)
+    past, down = re.fullmatch(r"Place Words on Sun: ([\d.]+) mm past its left edge, ([\d.]+) mm from its top edge\.", where).groups()
+    assert (-float(past), float(down)) == pytest.approx((left, top), abs=0.26)
 
 
 def test_layers_are_never_turned(build):
@@ -222,7 +222,7 @@ def heart():
 """)
     assert next(r for r in found["stats"]["_cutter"] if r["name"] == "Heart")["size"] == pytest.approx([110, 100], abs=1e-3)
     said = [where for s in cutter.shown(plan(found))["sheets"] for where in s["places"]]
-    assert said == ["Dot goes on Heart: 43 mm in from its left side, 28 mm down from its top."]
+    assert said == ["Place Dot on Heart: 43 mm from its left edge, 28 mm from its top edge."]
 
 
 def test_folds_are_where_the_net_folds(build):

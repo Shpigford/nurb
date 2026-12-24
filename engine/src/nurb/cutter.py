@@ -569,7 +569,8 @@ def places(plan_, sheet):
     import numpy as np
 
     unit, out = plan_["unit"], []
-    size = lambda mm: f"{said(abs(mm), unit)} {unit}"  # noqa: E731
+    step = sheets.INCH / 32 if unit == "in" else 0.5  # what a ruler shows
+    size = lambda mm: f"{sheets.said(sheets.rounded(abs(mm), step), unit, step)} {unit}"  # noqa: E731
     for row in {p["letter"]: p["row"] for p in sheet["pieces"]}.values():
         if len(row["pieces"]) > 1 or not sheet["stock"]["kind"]["film"]:
             continue
@@ -587,8 +588,8 @@ def places(plan_, sheet):
                 under = lifted, other, low[0], other["size"][1] - high[1]
         if under:
             _, other, left, top = under
-            says = lambda mm, edge, way: f"even with its {edge}" if abs(mm) < 0.05 else f"{size(mm)} {way} its {edge}" if mm > 0 else f"{size(mm)} past its {edge}"  # noqa: E731
-            out.append(f"{row['name']} goes on {other['name']}: {says(left, 'left side', 'in from')}, {says(top, 'top', 'down from')}.")
+            says = lambda mm, edge: f"even with its {edge}" if abs(mm) < step / 2 else f"{size(mm)} {'from' if mm > 0 else 'past'} its {edge}"  # noqa: B023, E731
+            out.append(f"Place {row['name']} on {other['name']}: {says(left, 'left edge')}, {says(top, 'top edge')}.")
     return out
 
 
