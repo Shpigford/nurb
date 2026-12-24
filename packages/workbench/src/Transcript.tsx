@@ -1,6 +1,6 @@
 import clsx from "clsx"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { AssistantMarkdown, DesignsCard, Icon, IconButton, MeasurementCard, SizeCard, SpecCard, askedSizes, changedSize, photoDescription, settledDesigns, type Message } from "@nurb/ui"
+import { AssistantMarkdown, DesignsCard, Icon, IconButton, MeasurementCard, SizeCard, SpecCard, ToolsCard, askedSizes, askedTools, changedSize, photoDescription, settledDesigns, type Message } from "@nurb/ui"
 import { SPEAKER, entryOf, steps, tell } from "./notes"
 
 // Tool calls, the builds they ran, and sizes first written down (the plan lists those)
@@ -8,7 +8,7 @@ import { SPEAKER, entryOf, steps, tell } from "./notes"
 function shown(message: Message): boolean {
   const payload = message.payload
   if (message.content || !payload) return true
-  if (payload.type === "ask" || payload.type === "step" || payload.type === "build" || payload.type === "part_written") return false
+  if (payload.type === "ask" || payload.type === "tools" || payload.type === "step" || payload.type === "build" || payload.type === "part_written") return false
   return payload.type !== "measurement" || changedSize(payload.measurement)
 }
 
@@ -115,6 +115,7 @@ export default function Transcript({ messages }: { messages: Message[] }) {
         )
       })}
       <SizeCard asks={askedSizes(messages)} />
+      <ToolsCard ask={askedTools(messages)} />
     </div>
   )
 }
@@ -123,7 +124,7 @@ export function EarlierChats({ messages }: { messages: Message[] }) {
   const [open, setOpen] = useState(false)
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => { if (open) dialog.current?.showModal() }, [open])
-  if (!messages.some(shown) && !askedSizes(messages).length) return null
+  if (!messages.some(shown) && !askedSizes(messages).length && !askedTools(messages)) return null
   return (
     <>
       <button

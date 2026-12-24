@@ -45,8 +45,8 @@ export declare const PURGE_WIDTH = 1.2;
  * rather than as part of the frame.
  */
 export declare function purgeBead(d: number): Mesh;
-/** The whole box in view from the iso direction, as near as leaves room around it for tags and tools. */
-export declare function frameCamera(camera: PerspectiveCamera, controls: OrbitControls, box: Box3): void;
+/** The whole box in view, as near as leaves room around it for tags and tools. `from` is the side to see it from. */
+export declare function frameCamera(camera: PerspectiveCamera, controls: OrbitControls, box: Box3, from?: Vector3): void;
 /** The whole bed from nearly overhead, which is how a plate of copies is read. */
 export declare function frameBed(camera: PerspectiveCamera, controls: OrbitControls, bed: [number, number]): void;
 /**

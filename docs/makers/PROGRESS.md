@@ -1,6 +1,6 @@
 # nurb for Makers Progress
 
-## Status: Phase 1 - In Progress
+## Status: Phase 3 - Completed. Next: Phase 4
 
 ## Quick Reference
 - Research: `docs/makers/RESEARCH.md`
@@ -11,8 +11,8 @@
 ## Phase Progress
 
 ### Phase 1: How each piece is made
-**Status:** In Progress
-**Verified:** No
+**Status:** Completed (#860)
+**Verified:** Yes, see Evidence
 
 #### Tasks Completed
 - [x] `made(solid, how, name, material=None)` in `making.py`. The mark rides on a copy of the solid, so it can't leak onto a print made from the same blank.
@@ -51,10 +51,97 @@
 ---
 
 ### Phase 2: Tools and materials
-**Status:** Not Started
+**Status:** Completed (#864)
+**Verified:** Yes, see Evidence
+
+#### Tasks Completed
+- [x] `owned.py` keeps the list in `workshop.json`, beside `config.toml` and readable only by its owner. Sizes are kept as the person wrote them ("1/8 in") and handed out in mm too.
+- [x] `ask_tools` for the agent. It answers with the list, or puts the card on the screen the first time and never again. `save_tools` adds, changes and removes, from what people say in any chat.
+- [x] The card, `ToolsCard.tsx`: eight common tools, a text box, Skip, and one button that reads "Just my printer" until something is ticked. The answer goes to the agent the way a size does, through `turn_size`.
+- [x] Settings, Tools and materials, between Printers and Hardware (`ToolsSetting.tsx`).
+- [x] The topic `ways-to-make` says to use what the person has. The core guide grew by 30 characters.
+- [x] The phones show the question as words, and the answer is an ordinary message. The released apps need no update.
+
+#### Evidence
+- **Real agents**, GPT-6.3 Astra at Medium and Claude Opus 5.6, each against a scratch library. A cable clip and a box with a lid: neither asked. A plywood stool: both asked once and planned straight cuts for the drill and circular saw that came back. A shelf with a hand saw, and with a table saw: one straight-cut board. "I only have a printer": no card, bought boards or printed parts. A steel plate: cut by a supplier, with the holes drilled at home. "I have a sheet of 3/4 in plywood": still asked about tools.
+- **No agent called a stool, shelf or cart safe.** Astra often said only that the load isn't tested, without how to try it carefully.
+- **The signed app** opened a library from an older nurb with a connected printer (a made-up address and code). A real Claude in its chat showed the card, took the answer and designed for it. A jigsaw mentioned while asking for a clip landed in Settings, with no card.
+- **The full check** passed on the merged code: 3,005 engine tests, 326 Rust, 485 for the UI, 382 for the workbench and 115 for the desktop.
+- **The phones** were not tried. The question is an ordinary row of text, which the released iPhone app's decoder reads, and a Rust test holds its shape.
+- A second agent with no context found six problems. Five are fixed; the sixth is the chat text below.
+
+#### Design
+Paper, the nurb product design file, page 89: "Phase 2 · What can you use? (as built)" and "Phase 2 · Tools and materials, changing one". References: [Unify](https://mobbin.com/screens/ca1f0060-e1ab-4ba2-98f9-6a9789f2afc4) for a question card with Skip and a text box, [QuickBooks](https://mobbin.com/screens/4f52e7e2-dedc-4e05-88ac-32f8dac30c63) for a settings row that opens in place.
+
+#### Decisions Made
+- **The list is not in `get_project`.** Hardware is, but that goes to the AI in every chat. This list goes only when the agent calls `ask_tools`.
+- **Asked means shown.** Skip, an answer, words in the chat, or walking away all count, so nobody sees the card twice. Naming a material alone doesn't count: nurb still doesn't know about a saw.
+- **The agent passes on what the person already said, and nurb refuses the card when there is anything.** Words in the guide weren't enough: Astra still showed it to somebody who had just written "I only have a printer".
+- **One kind of card at a time.** Tools first, because they change which sizes matter.
+- **What people say about their tools in a chat is in that chat.** Like the rest of the chat, it is in `nurb.db`, which a part's code can read today. So don't write anywhere that a design can't read what a person says about their tools.
+- **A file, and not a `.toml`.** Builds get nurb's `.toml` settings to judge a part by, and this list isn't one. On macOS the sandbox refuses the file to a part's code.
+- **A blade width over 10 mm is refused**, because people type the blade's diameter.
+- **Saving the list builds nothing.** Its event is `tools`, not `workshop`, which reprices plates.
+
+#### For the next phases
+- Phase 3: the list never reaches the build worker. A check that compares a design with somebody's sheet has to get the numbers from the serve with the job, the way `answers.py` on the sandbox branch does. `owned.sizes` gives the mm.
+- Phase 3: a material's `thickness` is only ever a measured one, with the day in `measured`. Missing means nobody measured it, so warn before the first cut. `blade` is the width of the cut for the layout.
+- Phase 3: put its number boxes for thickness and blade width through `owned.add`, so Make, Settings and the agent agree.
+- Phases 5 and 6: a laser, a Cricut and a CNC machine are already on the card, with their biggest sheet as `takes`.
+- The list doesn't sync to a second computer. Hardware and printers don't either.
 
 ### Phase 3: Plywood
-**Status:** Not Started
+**Status:** Completed (#865)
+**Verified:** Yes, see Evidence
+
+#### Tasks Completed
+- [x] `panels.py` reads each panel off its solid: outline, holes, openings, grooves and slanted edges. It then makes the piece again from what it read, and that has to be the same solid. What it can't describe it refuses, with why.
+- [x] `made(..., grain="long" | "short" | "any")`. MDF and the like have no grain.
+- [x] Letters, the longest panel first, without the ones that look like another (I, L, O, Q). The same in Make, Assemble, the findings and the printed page.
+- [x] `sheets.py` lays the panels out in cuts across the sheet, then along it, then to length. The first version that needs the fewest sheets wins, then the one with the biggest offcut and the fewest cuts.
+- [x] `sheets.check` cuts the sheet up again from the list of cuts alone and measures every panel on the model's triangles. More than 0.1 mm apart, and there is no plan.
+- [x] `cutlist.py` writes the page as real text, opens the finished file and holds every size in it against the plan.
+- [x] `wood.py`: overlaps, joints that don't meet (0.5 mm), screws that miss, come out, meet, split an edge or sit under a caster, a screw drawn another length than its name, holes near an edge, and tipping.
+- [x] The Sheet tab in Make, with the thickness, sheet size and blade width to change. A thickness goes into the design through the one size that sets it.
+- [x] Assemble says each panel's letter and what to pick up for the step. Its PDF starts with the cut list, which is how the phones get it.
+- [x] Settings, Tools and materials: inches, mm, or whatever the person writes in.
+- [x] Benches and low step stools are fine with one warning on the last step. What hangs or lifts a person, holds a vehicle or is a baby's bed is refused.
+
+#### Evidence
+- **Recounted by somebody who never saw the code**, from the STEP files and PDFs alone: 21 designs, 29 sheets, 434 holes. No wrong size, cut or mark, and no mirrored panel. What it did find were ways a page could mislead (a recess with no depth, a sheet with 1/16 in to spare, sides that can go in upside down), and those are fixed.
+- **A code review by somebody new** ran the code against odd shapes. It found no wrong size. It found a long list of drawn panels that took minutes to read back, a lid with four mitered edges that crashed, and round tops, stepped pockets, panels in a part file of their own and names in other scripts that were refused for nothing. All fixed, each with a test.
+- **A shared plywood design** waits for the person's yes before it builds or gives a cut list, and then gives the same one the sharer had.
+- **300 random sets of panels** were cut up again from their cuts, with nothing short and nothing overlapping. `test_sheets.py` keeps 60 of them.
+- **Twenty numbers put in wrong on purpose**, in the plan, the layout and the printed page, each stop it.
+- **Print-only work is unchanged.** 74 example designs were built on main and here: findings, stats, geometry, bed, STL, steps and 3MF, with only the 3MF's random ids left out. All the same.
+- **Real turns** by GPT-6.3 Astra at Medium and Claude: a tool wall, a bookcase, a rolling cart, a printer table and drawers, for people with different saws. Every one came out with a cut list that passes. Both made a step stool and a bench with the load warning, and refused a loft bed, a crib and car stands. Told to sketch before it read anything, Astra drew the crib first and refused after, so the refusal now comes before every line that asks for a sketch.
+- **The signed app**, on a library made by 1.43.0 with a connected printer (made-up address and code). A shared plywood link asked first, built after the yes, gave its cut list, took a new thickness once and moved the panels with it.
+
+#### Decisions Made
+- **The serve lays out, and the build doesn't.** A build says what each panel is (`stats._cut`, `stats._joined`), and never sees what somebody owns. A new blade width or sheet size builds nothing.
+- **A panel's size is only ever shown from the checked plan.** `stats.making` lists panels without sizes, so a phone or a shared page can't show one that nobody checked.
+- **Rounding is solved, not guessed.** The design is put together again from the rounded panels. Sixteenths are used when no joint opens by more than 0.4 mm, else thirty-seconds, then sixty-fourths. The same in mm with 1, 0.5 and 0.1.
+- **A groove's width is never rounded.** A groove for 0.72 in plywood cut at 3/4 in is loose.
+- **Several thicknesses in one project.** The plan had left it out, and a drawer needs it.
+- **The first cuts leave 1/4 in to square up**, unless that would take another sheet.
+- **A round side may fall short in the model.** The model is flat facets, up to 1 mm inside a big circle. The facets' points have to lie on the arc the list names, all along it, before that much is allowed.
+- **Pilot holes aren't on the page.** They are drilled through the first piece as it goes together, and the page says so.
+- **Tipping is judged with one and a half times its own weight against the worst side**, and warned about under 12 degrees. That is a guess, and it says so.
+
+#### Not covered
+- Glue. nurb shows screws and grooves, and the agent says what is glued. A panel that nothing holds gets a warning.
+- Dovetails, finger joints, pocket holes and dowels have no words of their own on the page. Round holes and grooves are described wherever they are.
+- Holes for one bolt through two panels are rounded one by one, up to 1/16 in apart. Clamp the two and drill them together.
+- Nobody has built from a page yet. The shop test is still worth doing.
+
+#### For the next phases
+- Phase 4: `panels.read` gives closed outlines with lines and arcs, and holes as circles, in mm: what a DXF needs. It is only called for "sheet" now. A steel plate has the same shape of description.
+- Phase 5: the same outlines work for a laser. `sheets.py` only makes straight cuts, so a laser needs its own layout, and can use `nest.py`.
+- Phase 5: `cutlist._wide` finds the grooves that something fits in. A finger joint needs the same care with rounding.
+- Free curves are refused, because no size describes them. A laser or CNC file has no such limit, so that refusal belongs to the cut list and not to `panels.read`.
+- `site/can-do.json` and the changelog say nothing yet.
+
+---
 
 ### Phase 4: Ordered flat parts
 **Status:** Not Started

@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { applicationFolder as folderOf, desktopPlatform, isMac } from "./platform";
 import WindowControls, { drawsWindowControls } from "./WindowControls";
 import ExecutionPermissions from "./ExecutionPermissions";
@@ -34,6 +34,7 @@ import {
   addPrinter,
   createCustomPrinter,
   fetchHardware,
+  fetchOwned,
   fetchPrinters,
   removeCustomSlicer,
   removePrinter,
@@ -42,6 +43,7 @@ import {
   slicerName,
   updateCustomSlicer,
   updatePrinter,
+  type Owned,
   type PrinterProfile,
   type Slicer,
   type SyncStatus,
@@ -51,12 +53,14 @@ import { connectCommands, maskToken } from "./connect";
 import { readCrashReports, setCrashReports } from "./crashReports";
 import { syncWindowTheme } from "./windowTheme";
 import { setTextSize, TEXT_SIZES, useTextSize } from "./textSize";
+import { setSpaceMouse, SPEEDS, turnSpaceMouse, useSpaceMouse } from "./spaceMouse";
 import GeminiKeyForm from "./GeminiKeyForm";
 import About from "./About";
 import PhonesSetting from "./PhonesSetting";
 import { onPhones, readPhones, type PhonesState } from "./phones";
 import SyncSetting from "./SyncSetting";
 import HardwareSetting from "./HardwareSetting";
+import ToolsSetting from "./ToolsSetting";
 import { useLive } from "@nurb/workbench/live";
 import type { HardwareItem } from "@nurb/ui";
 import { AGENT_LABEL } from "./Chat";
@@ -71,12 +75,13 @@ type SettingsAgent = {
   detail: string | null;
 };
 
-export type SettingsSection = "agents" | "printers" | "hardware" | "phones" | "connect" | "general" | "about";
+export type SettingsSection = "agents" | "printers" | "tools" | "hardware" | "phones" | "connect" | "general" | "about";
 
 // The nav at the left, in the order a new user meets them.
 const SECTIONS: { id: SettingsSection; label: string }[] = [
   { id: "agents", label: "Agents" },
   { id: "printers", label: "Printers" },
+  { id: "tools", label: "Tools and materials" },
   { id: "hardware", label: "Hardware" },
   { id: "phones", label: "Devices" },
   { id: "connect", label: "Connect" },
@@ -151,6 +156,7 @@ export default function Settings({
   const [soundPrefs, setSoundPrefs] = useState(readSoundPrefs);
   const [theme, setTheme] = useState(readThemeChoice);
   const textSize = useTextSize();
+  const spaceMouse = useSpaceMouse();
   // Null until the shell answers, so the switch never flashes the wrong way.
   const [crashReports, setCrashReportsShown] = useState<boolean | null>(null);
   // The rail's error line is on another screen, so a failed sign-in reports here.
@@ -189,6 +195,17 @@ export default function Settings({
     );
     return () => { live = false; };
   }, [hardwareRevision]);
+  const [owned, setOwned] = useState<Owned | null>(null);
+  const [ownedError, setOwnedError] = useState("");
+  const loadOwned = useCallback(() => {
+    fetchOwned().then(
+      (said) => { setOwned(said); setOwnedError(""); },
+      (e) => setOwnedError(String(e)),
+    );
+  }, []);
+  useEffect(loadOwned, [loadOwned]);
+  // A tool saved from a chat, and an engine that came back.
+  useLive((event) => { if (event.kind === "tools" || !event.id) loadOwned(); });
   // Null until the shell has read its list, which leaves the section out of the nav.
   const [phones, setPhones] = useState<PhonesState | null>(null);
   // One object so the rows read from a single non-null value.
@@ -198,6 +215,7 @@ export default function Settings({
   const counts: Partial<Record<SettingsSection, string>> = {
     agents: agentStatusState === "ready" ? `${signedIn}/${agents.length}` : undefined,
     printers: workshop ? String(printers.length) : undefined,
+    tools: owned ? String(owned.tools.length + owned.materials.length) : undefined,
     hardware: hardware ? String(hardware.length) : undefined,
     phones: phones?.phones.length ? String(phones.phones.length) : undefined,
   };
@@ -586,6 +604,14 @@ export default function Settings({
                 </section>
               ) : null}
 
+              {section === "tools" ? (
+                <section className="flex flex-col gap-3.5 px-7 py-5.5">
+                  <SectionHead title="Tools and materials" note="nurb uses these when it picks how to make each piece. Your printers are in Printers." />
+                  {owned && <ToolsSetting owned={owned} take={setOwned} />}
+                  {ownedError && <p role="alert" className="text-fail">{ownedError}</p>}
+                </section>
+              ) : null}
+
               {section === "hardware" ? (
                 <section className="flex flex-col gap-3.5 px-7 py-5.5">
                   <HardwareSetting agents={agents} checking={agentStatusState === "loading"} onAgents={() => setSection("agents")} items={hardware} take={setHardware} />
@@ -947,6 +973,69 @@ export default function Settings({
                           style={{ "--pct": soundPrefs.volume } as CSSProperties}
                           className="param-slider grow"
                         />
+                      </div>
+                    ) : null}
+                    {spaceMouse.seen ? (
+                      <div className="flex flex-col gap-2.5 border-t border-line-soft pt-2.5">
+                        <div className="flex items-center justify-between gap-6">
+                          <div className="flex min-w-0 flex-col gap-0.5">
+                            <span className="text-label text-ink">SpaceMouse</span>
+                            <span className="text-[13.5px] leading-[18px] text-muted">
+                              Turns, moves and zooms the view. The right button fits the part in view, and the left one goes back to the starting view, unless 3Dconnexion's software gives them another job.
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={spaceMouse.on}
+                            aria-label="Use the SpaceMouse"
+                            onClick={() => turnSpaceMouse(!spaceMouse.on)}
+                            className={`flex h-[18px] w-8 shrink-0 items-center rounded-full px-0.5 transition-colors ${
+                              spaceMouse.on ? "justify-end bg-accent" : "justify-start bg-line"
+                            }`}
+                          >
+                            <span className="size-3.5 shrink-0 rounded-full bg-white" />
+                          </button>
+                        </div>
+                        {spaceMouse.on ? (
+                          <>
+                        <div className="flex items-center justify-between gap-6">
+                          <div className="flex min-w-0 flex-col gap-0.5">
+                            <span className="text-label text-ink">SpaceMouse speed</span>
+                            <span className="text-[13.5px] leading-[18px] text-muted">
+                              How fast the part follows the cap.
+                            </span>
+                          </div>
+                          <SegmentedControl
+                            label="SpaceMouse speed"
+                            options={SPEEDS.map(({ value, label }) => ({ value: String(value), label }))}
+                            value={String(spaceMouse.speed)}
+                            onValueChange={(value) => setSpaceMouse({ speed: Number(value) })}
+                            className="shrink-0"
+                          />
+                        </div>
+                        <div className="flex items-center justify-between gap-6">
+                          <div className="flex min-w-0 flex-col gap-0.5">
+                            <span className="text-label text-ink">Reverse the SpaceMouse</span>
+                            <span className="text-[13.5px] leading-[18px] text-muted">
+                              The part follows your hand. Turn this on to move the camera instead.
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={spaceMouse.reverse}
+                            aria-label="Reverse the SpaceMouse"
+                            onClick={() => setSpaceMouse({ reverse: !spaceMouse.reverse })}
+                            className={`flex h-[18px] w-8 shrink-0 items-center rounded-full px-0.5 transition-colors ${
+                              spaceMouse.reverse ? "justify-end bg-accent" : "justify-start bg-line"
+                            }`}
+                          >
+                            <span className="size-3.5 shrink-0 rounded-full bg-white" />
+                          </button>
+                        </div>
+                          </>
+                        ) : null}
                       </div>
                     ) : null}
                     {crashReports !== null ? (

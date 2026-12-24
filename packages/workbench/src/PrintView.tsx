@@ -80,7 +80,7 @@ export function howToPrint(slicer: string | null, opened: boolean, supports: boo
 }
 
 /** Which plate is on the stage, once there is more than one. */
-function PlateTabs({ plates, shown, onShow }: { plates: { label: string; color?: string | null }[]; shown: number; onShow: (index: number) => void }) {
+export function PlateTabs({ plates, shown, onShow }: { plates: { label: string; color?: string | null }[]; shown: number; onShow: (index: number) => void }) {
   if (plates.length < 2) return null
   return (
     <div role="tablist" aria-label="Plates" className="panel pointer-events-auto flex max-w-full gap-1 overflow-x-auto rounded-[8px] p-1">
@@ -104,7 +104,7 @@ const section = "flex flex-col gap-2.5 border-b border-line-soft px-4 py-3.5"
  */
 export default function PrintView({
   ref, part, named, values, building, progress = null, expected = [], printer, slice, sliceStatus, hardware, savedHardware, onManageHardware,
-  floorGrid, fill, notices, save, slicer, onOpenInSlicer, onExport, onDesign,
+  floorGrid, fill, beforePlates, notices, save, slicer, onOpenInSlicer, onExport, onDesign,
 }: {
   ref?: Ref<HTMLDivElement>
   part: Part
@@ -129,6 +129,8 @@ export default function PrintView({
   floorGrid?: boolean
   /** Open with as many copies as the plate holds. */
   fill?: boolean
+  /** The sheets that panels are cut from, as tabs in front of the plates. */
+  beforePlates?: { sheets: number; onShow: (sheet: number) => void }
   /** What the page says at the top of the stage: the assembly's strip, an agent at work. */
   notices?: ReactNode
   save: (filename: string, blob: Blob) => Promise<string | void>
@@ -340,7 +342,8 @@ export default function PrintView({
   useEffect(() => {
     if (sent) guideRef.current?.scrollIntoView?.({ block: "nearest" })
   }, [sent])
-  const beside = bed?.beside ?? []
+  // The sheet's own tab has the list of what to buy.
+  const beside = beforePlates ? [] : bed?.beside ?? []
 
   return (
     <>
@@ -387,7 +390,15 @@ export default function PrintView({
           <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-col items-center gap-2 *:pointer-events-auto">
             {notices}
             <StageBuilding open={!!glbUrl && (building || (busy && !several))} label={(progress && progressLine(progress, named)) ?? (building ? undefined : "Laying it on the bed")} />
-            <PlateTabs plates={plates} shown={at} onShow={several ? copies.show : show} />
+            {beforePlates ? (
+              <PlateTabs
+                plates={[...Array.from({ length: beforePlates.sheets }, (_, i) => ({ label: `Sheet ${i + 1}` })), ...(plates.length ? plates : [{ label: "Plate 1" }])]}
+                shown={beforePlates.sheets + Math.max(0, at)}
+                onShow={(i) => (i < beforePlates.sheets ? beforePlates.onShow(i) : (several ? copies.show : show)(i - beforePlates.sheets))}
+              />
+            ) : (
+              <PlateTabs plates={plates} shown={at} onShow={several ? copies.show : show} />
+            )}
           </div>
           <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex flex-col items-center gap-2 pl-28">
             {laying ? (
@@ -419,7 +430,7 @@ export default function PrintView({
               The last change did not build, so there is no file for it yet.
             </p>
           ) : null}
-          {making ? <MadeSections making={making} count={count} /> : null}
+          {making ? <MadeSections making={making} count={count} ways={beforePlates ? ["ordered", "loose"] : undefined} /> : null}
           <div className={section}>
             <h2 className={heading}>{one || !listed.length || (making && pieces.length === 1) ? "Print this" : "Print these"}</h2>
             {one ? null : (

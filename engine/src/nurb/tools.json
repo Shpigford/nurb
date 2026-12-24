@@ -217,7 +217,7 @@
  {
   "name": "sketch_part",
   "title": "Sketch a part",
-  "description": "Show the person a rough see-through shape of the part, at once, while you plan. For a new part this is your first call after create_project, before read_guide and before any question: guess the sizes. Send the whole sketch again when the plan changes shape, never for a small size change. For a bigger change to a part that already has a design, name it and draw only what you are about to add or change, in the part's own coordinates. Nothing is built, checked or saved, and the next build takes its place. Up to 40 simple shapes, in millimeters, +Z up. Draw the main masses, and what the part holds when that explains it. A wall is a thin plate, and a hollow box is a floor and four walls.",
+  "description": "Show the person a rough see-through shape of the part, at once, while you plan. For a new part this is your first call after create_project, before read_guide and before any question: guess the sizes. The one exception is what nurb never designs, so refuse it without a sketch: a baby's bed, anything that hangs or lifts a person, like a swing, a loft or a ladder, and anything that holds up a vehicle. Say why in one sentence and suggest buying a tested one. Send the whole sketch again when the plan changes shape, never for a small size change. For a bigger change to a part that already has a design, name it and draw only what you are about to add or change, in the part's own coordinates. Nothing is built, checked or saved, and the next build takes its place. Up to 40 simple shapes, in millimeters, +Z up. Draw the main masses, and what the part holds when that explains it. A wall is a thin plate, and a hollow box is a floor and four walls.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -1840,6 +1840,114 @@
     "style": {
      "type": "string",
      "description": "For nuts: hex, lock, nyloc, square, flange, wing, cap, jam, coupling, tee, knurled. For washers: flat, lock, fender, spring, wave, star, nylon, shim."
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false
+  }
+ },
+ {
+  "name": "ask_tools",
+  "title": "Ask what the person can use",
+  "description": "Read the tools and sheet materials the person has besides a printer, such as a saw, a drill or plywood. Call it only when a job is better with more than a printer, before you plan. The first time, it puts a card on their screen instead.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id",
+    "they_said"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "From list_projects or create_project."
+    },
+    "they_said": {
+     "type": "string",
+     "description": "Their own words in this chat about the tools they have, like \"I only have a printer\". Empty when they named no tool, also when they named plywood or another material."
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false
+  }
+ },
+ {
+  "name": "save_tools",
+  "title": "Save tools and materials the person has",
+  "description": "Keep tools and sheet materials the person said they own, for all projects. Asking for a plywood stool is not owning plywood. Send none when they say they only have a printer.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "From list_projects or create_project."
+    },
+    "tools": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "name"
+      ],
+      "properties": {
+       "name": {
+        "type": "string",
+        "description": "Like Table saw."
+       },
+       "blade": {
+        "type": "string",
+        "description": "The width of its cut with the unit: 1/8 in. Only if they said it."
+       },
+       "takes": {
+        "type": "string",
+        "description": "The biggest piece it takes: 24 in, or 300 x 500 mm. Only if they said it."
+       }
+      }
+     }
+    },
+    "materials": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "name"
+      ],
+      "properties": {
+       "name": {
+        "type": "string",
+        "description": "As sold: 3/4 in plywood."
+       },
+       "thickness": {
+        "type": "string",
+        "description": "What they measured, with the unit: 0.703 in. Never the size it is sold as."
+       },
+       "sheet": {
+        "type": "string",
+        "description": "The size of the piece they have: 4 x 8 ft."
+       }
+      }
+     }
+    },
+    "remove": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "Names of tools or materials they no longer have."
+    },
+    "note": {
+     "type": "string",
+     "description": "Plain words for the transcript."
     }
    }
   },

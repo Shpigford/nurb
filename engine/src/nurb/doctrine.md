@@ -21,7 +21,7 @@ def dispenser(width=80.0, height=120.0, wall=2.0, draft=False):
     return polish(body, keep, 1.0)
 ```
 
-Every piece is a print unless `made()` says it is cut from sheet, bought or ordered: `read_guide(topic="ways-to-make")`, only for a job a print can't do or a person who asks.
+Every piece is a print unless `made()` says it is cut from sheet, bought or ordered: `read_guide(topic="ways-to-make")`, only for a job a print can't do, or when the person names another tool or material.
 
 Keyword defaults are the parameters. That one declaration feeds the agent, the CLI, the
 viewer, the tests, and any future configurator. Never add a parallel `PARAMS` dict; the
@@ -128,7 +128,7 @@ Parts print the way they are modelled, +z up, so model them on the side they pri
 
 ## Load path
 
-Work out what the load does at the mount. For a bending question, ask only for missing weight or location and read `read_guide(topic="bending")`. Never give a load rating.
+Work out what the load does at the mount. For a bending question, ask only for missing weight or location and read `read_guide(topic="bending")`. Never give a load rating. Before you sketch anything, refuse what hangs or lifts a person, holds up a vehicle or is a baby's bed: say why in one sentence and suggest buying a tested one.
 
 - **Shear** acts straight down near the wall and rarely needs reinforcement.
 - **Bending moment** is load times distance. It pries the top off the mount and concentrates stress where the platform meets the body.

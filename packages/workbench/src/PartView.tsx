@@ -129,7 +129,8 @@ import { useParamBuild } from "./useParamBuild"
 import type { CopiesPrinter } from "./Copies"
 import AssembleView from "./AssembleView"
 import MakeView from "./Making"
-import PrintView from "./PrintView"
+import PrintView, { PlateTabs } from "./PrintView"
+import SheetView, { sheetRows, useSheets } from "./SheetView"
 
 // The boards "Hang on a board" offers, and what the chat is asked once the face is picked.
 const BOARDS = {
@@ -896,6 +897,12 @@ export default function PartView({
   // The whole project's, so the header says one thing from piece to piece.
   const mixed = !!making || activeParts.some((p) => makingOf(p))
   const onAssemble = open === "assemble" && canAssemble
+  // Make opens on the sheet, because the cutting comes first. Null is the plates.
+  const cuts = onPrint && sheetRows(making).length > 0
+  const [sheet, showSheet] = useState<number | null>(0)
+  // How many sheets it takes, once somebody has seen them, for the tabs beside the plates.
+  const [sheets, setSheets] = useState(1)
+  useEffect(() => showSheet(0), [part?.id])
   // The design is off the stage, with its tools and its keys.
   const away = onPrint || onAssemble
   // Asked for once: coming back to the part later keeps the count it was left at.
@@ -1786,6 +1793,34 @@ export default function PartView({
           onInstructions={() => runInstructions(part.name)}
           onDesign={() => setOpen("design")}
         />
+      ) : cuts && (sheet !== null || making?.printed === 0) ? (
+        <SheetMake
+          ref={awayStage}
+          key={part.id}
+          part={part}
+          making={making!}
+          values={values}
+          building={building}
+          shown={sheet ?? 0}
+          onShow={showSheet}
+          onSheets={setSheets}
+          hardware={hardware}
+          savedHardware={savedHardware}
+          onManageHardware={onManageHardware}
+          notices={
+            <>
+              {strip}
+              {working}
+              {stageError ? <StageNotice>{stageError}</StageNotice> : null}
+            </>
+          }
+          save={save}
+          onApply={onApply}
+          onAsk={ask}
+          onCopy={onCopyText}
+          onStep={making?.printed === 0 ? () => runExport("step") : undefined}
+          onDesign={() => setOpen("design")}
+        />
       ) : onPrint && making?.printed === 0 ? (
         <MakeView
           ref={awayStage}
@@ -1826,6 +1861,7 @@ export default function PartView({
           expected={pieces.filter((piece) => !unprinted(parts.find((p) => p.name === piece.part)))}
           floorGrid={!gridHidden}
           fill={fillFor === part.id}
+          beforePlates={cuts ? { sheets: sheets, onShow: showSheet } : undefined}
           notices={
             <>
               {strip}
@@ -2481,4 +2517,13 @@ function hiddenNote(pieces: Piece[], hidden: number[]): string {
   const left = pieces.filter((p) => !hidden.includes(p.index))
   if (left.length === 1 && hidden.length > 1) return `Showing only ${words(left[0].part).toLowerCase()}`
   return `${hidden.length} ${hidden.length === 1 ? "piece" : "pieces"} hidden`
+}
+
+/** The sheets with their tabs. The print plates have one tab here, and count themselves once they are open. */
+function SheetMake({ shown, onShow, onSheets, ...rest }: Omit<ComponentProps<typeof SheetView>, "sheets" | "tabs"> & { onShow: (sheet: number | null) => void; onSheets: (count: number) => void }) {
+  const sheets = useSheets(rest.part, rest.values, true)
+  const count = sheets.found && "plan" in sheets.found ? sheets.found.plan.sheets.length : 1
+  useEffect(() => onSheets(count), [count])
+  const tabs = [...Array.from({ length: count }, (_, i) => ({ label: `Sheet ${i + 1}` })), ...(rest.making.printed ? [{ label: "Plates" }] : [])]
+  return <SheetView {...rest} sheets={sheets} shown={shown} tabs={<PlateTabs plates={tabs} shown={Math.min(shown, count - 1)} onShow={(i) => onShow(i < count ? i : null)} />} />
 }

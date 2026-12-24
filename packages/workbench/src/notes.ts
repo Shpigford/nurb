@@ -98,7 +98,7 @@ export function entryOf(message: Message): Entry {
   }
   // What the person did by hand is neither side's work on this turn.
   if (role === "event" && text) return { id, by: "app", text }
-  const asks = payload?.type === "designs" || (payload?.type === "ask" && payload.ask.state === "open")
+  const asks = payload?.type === "designs" || (payload?.type === "ask" && payload.ask.state === "open") || (payload?.type === "tools" && payload.state === "open")
   return { id, by: "work", text: "", asks }
 }
 

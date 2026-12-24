@@ -74,6 +74,8 @@ export interface MadeRow {
   /** In mm: longest side and the one across it, or all three for a piece that is not flat. */
   size?: number[]
   thick?: number
+  /** What to write on a panel, the same in Make, Assemble and the printed cut list. */
+  letter?: string
 }
 
 /** How a build's pieces are made, when they are not all printed. Without it, they are. */
@@ -657,6 +659,65 @@ export async function exportInstructions(partId: string, values: Params): Promis
   return { blob: await res.blob(), filename: named?.[1] ?? "instructions.pdf" }
 }
 
+/** One kind of sheet the panels come from, and what the person has said about theirs. */
+export interface SheetStock {
+  material: string
+  /** What the design is drawn for, in mm and in words. */
+  thick: number
+  said: string
+  /** The size of a whole sheet, and whether nurb guessed it. */
+  sheet: string
+  sheet_guess: boolean
+  /** What theirs measures, or null when nobody has. */
+  measured: string | null
+  differs: boolean
+}
+
+export interface SheetSizes {
+  unit: "in" | "mm"
+  blade: { said: string; guess: boolean; saw: string | null }
+  stocks: SheetStock[]
+}
+
+/** The panels laid out on sheets. Every size is in words already, the ones the printed cut list has. */
+export interface SheetPlan extends SheetSizes {
+  panels: { letter: string; name: string; count: number; size: string; material: string; drawing: boolean }[]
+  sheets: {
+    number: number
+    material: string
+    /** In mm: along the grain, and across it. */
+    size: [number, number]
+    pieces: { letter: string; u: number; v: number; along: number; across: number; size: string }[]
+    /** Where the cuts across the whole sheet go, in mm from its left end. */
+    cuts: number[]
+    caption: string
+    notes: string[]
+  }[]
+}
+
+/** The checked plan, or why there is no cut list, with the sizes to change either way. */
+export function fetchSheets(partId: string, values: Params, signal?: AbortSignal): Promise<{ plan: SheetPlan } | ({ refused: string[] } & SheetSizes)> {
+  return post(partUrl(partId, "sheets"), { values }, signal)
+}
+
+/** Keeps a thickness, blade width or sheet size on the person's list. For a thickness it also answers with
+ * the size in the design to change, or none when no one size sets it. */
+export function setSheetSize(partId: string, values: Params, sent: { kind: "thickness" | "blade" | "sheet"; size: string; material?: string; saw?: string | null }): Promise<{ saved: true; param?: string | null; value?: number | null; /** The design stopped building at that thickness. */ broke?: boolean }> {
+  return post(partUrl(partId, "sheets/size"), { values, ...sent })
+}
+
+/** The cut list as a PDF. */
+export async function exportCutList(partId: string, values: Params, paper: "letter" | "a4"): Promise<{ blob: Blob; filename: string }> {
+  const res = await fetch(base + partUrl(partId, "sheets/pdf"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ values, paper }),
+  })
+  if (!res.ok) throw await refusal(res, "The cut list did not finish.")
+  const named = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")
+  return { blob: await res.blob(), filename: named?.[1] ?? "cut list.pdf" }
+}
+
 /** One thing a part prints as, and how it lies on the bed. */
 export interface PrintPiece {
   /** The part it is, which for an assembly is one of its pieces. */
@@ -761,6 +822,8 @@ export interface AssemblyStep {
   uses: string[]
   /** What to get ready, on the first page of a thing that is not all printed: one for each picture. */
   groups?: { title: string; text: string }[]
+  /** What to pick up for it: "Drill, 7/64 in bit, screwdriver". */
+  use?: string
 }
 
 /** A thing the job takes. A count of 0 is "some". */
@@ -770,6 +833,7 @@ export interface Needed {
   /** Only in a thing that is not all printed. */
   how?: MadeRow["how"] | "printed"
   material?: string
+  letter?: string
 }
 
 export interface AssemblyPlan {
@@ -1141,6 +1205,47 @@ export interface SpringRow {
   /** True when the material has no published limit and PLA's stands in. */
   stand_in: boolean
   often: boolean
+}
+
+/** A tool the person has, with its sizes as they wrote them. */
+export interface OwnedTool {
+  name: string
+  /** The width of the cut it leaves. */
+  blade?: string
+  /** The biggest piece it takes. */
+  takes?: string
+}
+
+/** Sheet material on hand: its measured thickness, the day somebody measured it, and the size of a sheet. */
+export interface OwnedMaterial {
+  name: string
+  thickness?: string
+  measured?: string
+  sheet?: string
+}
+
+export interface Owned {
+  tools: OwnedTool[]
+  materials: OwnedMaterial[]
+  /** The tools to pick from, and which sizes are worth keeping about each. `takes` is what its biggest piece is called. */
+  common: { name: string; blade?: boolean; takes?: string }[]
+  /** What sizes to cut are shown in, or null for what the person writes in. */
+  units?: "in" | "mm" | null
+}
+
+/** The tools and materials saved for every project on this computer. */
+export function fetchOwned(): Promise<Owned> {
+  return get("/api/tools")
+}
+
+/** Add a row (no `name`), change the row called `name`, or remove it (a null `row`). */
+export function changeOwned(kind: "tools" | "materials", name: string | null, row: OwnedTool | OwnedMaterial | null): Promise<Owned> {
+  return post("/api/tools", { kind, name, row })
+}
+
+/** Shows sizes to cut in inches or mm, or in what the person writes in for null. */
+export function setUnits(units: "in" | "mm" | null): Promise<Owned> {
+  return post("/api/tools", { kind: "units", units })
 }
 
 /** The hardware saved for this computer, each named by the engine. */

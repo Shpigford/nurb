@@ -549,7 +549,11 @@ pub fn ended(read: &Value, project: &str, since: &str, on_stage: Option<&str>) -
             active.first().copied().filter(|_| active.len() == 1)
         }
     };
-    let asks = rows.iter().any(|row| row["payload"]["type"] == "ask" && row["payload"]["ask"]["state"] == "open");
+    let asks = rows.iter().any(|row| match row["payload"]["type"].as_str() {
+        Some("ask") => row["payload"]["ask"]["state"] == "open",
+        Some("tools") => row["payload"]["state"] == "open",
+        _ => false,
+    });
     let ready = part.map(entry).is_some_and(|part| part["state"] == "built" && part["verdict"] != "fail");
     let kind = if asks { "question" } else if built.is_some() && ready { "ready" } else { "reply" };
     (kind, part.and_then(|part| part["id"].as_str()).unwrap_or(project).to_string())
@@ -806,14 +810,16 @@ mod tests {
         let mut raw = read();
         raw["parts"][0]["build"]["stats"]["hardware"] = Value::Null;
         raw["parts"][0]["build"]["stats"]["making"] = json!({ "printed": 0, "rows": [
-            { "how": "sheet", "name": "Left end", "count": 2, "material": "3/4 in plywood", "size": [800.1, 603.0], "thick": 17.9 },
+            { "how": "sheet", "name": "Left end", "count": 2, "material": "3/4 in plywood", "letter": "B" },
+            { "how": "ordered", "name": "Steel plate", "count": 1, "material": "mild steel", "size": [80.0, 60.5], "thick": 4.0 },
             { "how": "bought", "name": "3 in swivel caster", "count": 4 },
             { "how": "loose", "name": "Piece", "count": 1 },
         ] });
         raw["parts"][0]["next_steps"] = json!([{ "id": "make", "label": "Make this" }]);
         let said = part(&raw, "p1").unwrap();
         assert_eq!(said["hardware"], json!([
-            { "kind": "sheet", "name": "Left end", "count": 2, "note": "Cut from 3/4 in plywood, 800.1 × 603 mm" },
+            { "kind": "sheet", "name": "Left end", "count": 2, "note": "Cut from 3/4 in plywood" },
+            { "kind": "ordered", "name": "Steel plate", "count": 1, "note": "Order it in mild steel, 80 × 60.5 mm" },
             { "kind": "bought", "name": "3 in swivel caster", "count": 4 },
             { "kind": "loose", "name": "Piece", "count": 1 },
         ]));
