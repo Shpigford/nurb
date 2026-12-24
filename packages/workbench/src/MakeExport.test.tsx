@@ -24,7 +24,7 @@ beforeEach(() => {
   forgetPlans()
   HTMLDialogElement.prototype.showModal = function () { this.open = true }
   vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} })
-  answers = { sheets: plan(1, { saw: { name: "Circular saw", kind: "circular-saw", takes: null }, panels: [{ drawing: true }] }), laser: plan(2) }
+  answers = { sheets: plan(1, { saw: { name: "Circular saw", kind: "circular-saw", takes: null }, panels: [{ drawing: true }] }), laser: plan(2, { laser: { name: "Glowforge", models: null } }), cnc: plan(1, { machine: { name: "Shapeoko", models: null } }), cutter: plan(1, { machine: { name: "Cricut", models: null } }) }
   sent = []
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     const body = init?.body ? JSON.parse(String(init.body)) : undefined
@@ -79,11 +79,23 @@ it("says which design has no cutting file and why, and still saves the rest", as
   expect(written()).toContain("Cut with the saw/part-shelf cut list.pdf")
 })
 
+it("doesn't wait for a design whose last change did not build", async () => {
+  const tray = design("tray", "cnc")
+  // The engine calls the shape before the change stale, and keeps it on screen.
+  tray.build = { ...tray.build!, status: "error", passed: false, stale: true, error: "The tray is thinner than its pocket." }
+  show([shelf, tray])
+  await screen.findByText(/on 1 sheet/)
+  expect(screen.getByText("No CNC file for Tray. The tray is thinner than its pocket.")).toBeVisible()
+  expect(screen.getByRole("checkbox", { name: "CNC files" })).toBeDisabled()
+  expect(screen.getByText("No steps for Tray. The tray is thinner than its pocket.")).toBeVisible()
+  expect(screen.getByRole("button", { name: "Save 3 files" })).toBeEnabled()
+})
+
 it("lists a file that failed while saving, by name, after the rest is saved", async () => {
   show([design("broken", "sheet"), shelf])
   await screen.findByText(/for 2 designs/)
   press(/^Save/)
-  await waitFor(() => expect(screen.getByText(/Broken cut list · The saw is gone\./)).toHaveTextContent("Saved to Den"))
+  await waitFor(() => expect(screen.getByText(/Broken cut list · The saw is gone\./)).toHaveTextContent("Saved to Den Not saved: Broken cut list"))
   expect(written()).toContain("Cut with the saw/part-shelf cut list.pdf")
 })
 
@@ -108,6 +120,23 @@ it("gives a file for each sheet, and no print file where nothing prints", async 
   press("Save 3 files")
   await screen.findByText("Saved to Den")
   expect(sent.filter(({ url }) => url.endsWith("laser/file")).map(({ body }) => body.sheet)).toEqual([1, 2])
+})
+
+it.each([
+  ["laser", "Laser files", "laser", { laser: { name: null, models: ["Glowforge"] } }],
+  ["cnc", "CNC files", "CNC machine", { machine: { name: null, models: ["Shapeoko"] } }],
+  ["cutter", "Cricut files", "cutting machine", { machine: { name: null, models: ["Cricut Joy"] } }],
+] as const)("gives no file for the %s while nurb doesn't know the machine, as Make does", async (way, name, machine, sizes) => {
+  answers[way] = plan(2, sizes)
+  show([design("coasters", way), design("signs", way), shelf])
+  // Once, however many designs wait for it.
+  expect(await screen.findByText(`nurb doesn’t know your ${machine} yet, so there’s no file. Pick it in Make.`)).toBeVisible()
+  await screen.findByText(/on 1 sheet/)
+  expect(await box(name)).toBeDisabled()
+  press(/^Save/)
+  await screen.findByText("Saved to Den")
+  expect(sent.some(({ url }) => url.endsWith(`${way}/file`))).toBe(false)
+  expect(written()).toContain("Cut with the saw/part-shelf cut list.pdf")
 })
 
 it("says whose an ordered piece is when two designs name theirs the same", async () => {

@@ -32,9 +32,11 @@ export interface Plan {
   saw?: string
   /** The name of their cutting machine, or null while nobody said. */
   machine?: string | null
+  /** nurb still has to know which machine it is. Make gives no file before that, and neither does Export. */
+  asks?: true
 }
 
-type Known = Pick<Plan, "state" | "materials" | "files" | "why" | "unit" | "saw" | "machine" | "drawings">
+type Known = Pick<Plan, "state" | "materials" | "files" | "why" | "unit" | "saw" | "machine" | "drawings" | "asks">
 
 // A plan holds for one build and one list of tools, so opening the page again asks for nothing.
 const known = new Map<string, Known>()
@@ -56,7 +58,8 @@ async function ask(part: Part, way: Way, signal: AbortSignal): Promise<Known> {
   }
   const found = await { sheet: fetchSheets, cnc: fetchCnc, laser: fetchLaser, cutter: fetchCutter }[way](part.id, {}, signal)
   const { unit, ...sizes } = "refused" in found ? found : found.plan
-  const own = { unit, saw: "saw" in sizes && sizes.saw.name ? sizes.saw.kind : undefined, machine: "machine" in sizes ? sizes.machine.name : undefined }
+  const cuts = "laser" in sizes ? sizes.laser : "machine" in sizes ? sizes.machine : null
+  const own = { unit, saw: "saw" in sizes && sizes.saw.name ? sizes.saw.kind : undefined, machine: "machine" in sizes ? sizes.machine.name : undefined, ...(cuts?.models ? { asks: true as const } : {}) }
   if ("refused" in found) return { ...own, state: "refused", materials: once(found.stocks.map((stock) => stock.material)), files: [], why: found.refused }
   const { sheets } = found.plan
   return { ...own, state: "ready", materials: once(sheets.map((sheet) => sheet.material)), files: sheets.map(({ number }) => ({ sheet: number })), why: [], drawings: "panels" in found.plan && found.plan.panels.some((panel) => panel.drawing) }
@@ -65,8 +68,8 @@ async function ask(part: Part, way: Way, signal: AbortSignal): Promise<Known> {
 /** The designs of a project: what is in no assembly, since an assembly's own build already has every piece in it. */
 export const designsOf = (parts: Part[]) => parts.filter((part) => !part.archived && !part.assembly)
 
-/** Has it been built as it is saved now, with its checks done? */
-export const builtNow = ({ build }: Part) => !!build?.finished_at && !build.stale && !build.checking
+/** Has it been built as it is saved now, with its checks done? A build that failed counts: what is stale then is the shape before it, which stays on screen. */
+export const builtNow = ({ build }: Part) => !!build?.finished_at && !build.checking && (!build.stale || build.status === "error")
 
 /** Every checked plan in a project. They are asked for one at a time, only for what has a build, and kept. */
 export function useMade(parts: Part[]): Plan[] {

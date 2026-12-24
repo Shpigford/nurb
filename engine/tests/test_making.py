@@ -434,8 +434,9 @@ def test_the_next_step_is_make_only_when_something_is_not_printed():
     assert first({"printed": 0, "rows": []}) == {"id": "make", "label": "Make this"}
 
 
-def test_an_assembly_says_how_many_prints_it_places(conn):
+def test_an_assembly_says_how_many_prints_it_places(library):
     """The overview counts them, and an assembly of prints alone has no `making` to say it."""
+    conn, _ = library
     project = db.create_project(conn, "Pair")
     db.create_part(conn, project, "foot", FOOT)
     pair = db.create_part(conn, project, "pair", 'from nurb import *\n\n@assembly\ndef pair():\n    return [Pos(0, 0, 0) * use("foot"), Pos(60, 0, 0) * use("foot"), Pos(120, 0, 0) * use("foot")]\n')

@@ -169,7 +169,7 @@ export default function FolderOverview({
           ) : null}
           {nested ? null : <span className="text-caption text-on-stage-muted">{active.length} {active.length === 1 ? "part" : "parts"}</span>}
         </div>
-        <div className="ml-auto flex flex-wrap items-center justify-end gap-3 empty:hidden">
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-x-4 gap-y-2 empty:hidden">
           {active.length > 1 || archived.length > 1 ? (
             <Menu
               label="Sort parts"
@@ -188,12 +188,12 @@ export default function FolderOverview({
             />
           ) : null}
           {sharedSettings && projectId && !needsApproval && <>
-            <Button size="md" onClick={() => setSettings(true)}>Shared settings</Button>
+            <Button onClick={() => setSettings(true)}>Shared settings</Button>
             {settings && <SettingsDialog projectId={projectId} close={() => setSettings(false)} />}
           </>}
-          {onSettings ? <Button size="md" onClick={onSettings}>Project settings</Button> : null}
+          {onSettings ? <Button onClick={onSettings}>Project settings</Button> : null}
           {onNewPart ? (
-            <Button variant="accent" size="md" icon="plus" onClick={onNewPart}>
+            <Button variant="accent" icon="plus" onClick={onNewPart}>
               New part
             </Button>
           ) : null}

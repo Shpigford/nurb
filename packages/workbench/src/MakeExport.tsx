@@ -6,6 +6,7 @@ import { spokenName } from "./cards"
 import { summary } from "./ExportSetup"
 import { PAPER, Warning, curly, focus, usePaper, type Paper } from "./MakeParts"
 import { builtNow, designsOf, useMade, type Plan, type Way } from "./made"
+import { printsSaid } from "./MakeProject"
 import { FileSettings, Suggest, useFocusBack, usePrintSetup, type Editing, type ExportProps } from "./ProjectExport"
 import { browserDestination, filesFor, fileStem, runWork, safeName, signature, type Work } from "./projectFiles"
 import ToolPicture from "./ToolPicture"
@@ -117,7 +118,7 @@ function Files({ step, go, ...props }: Editing & { step: Step; go: (step: Step) 
   const plans = useMade(parts)
   const [owned, setOwned] = useState<Owned>()
   useEffect(() => { fetchOwned().then(setOwned).catch(() => {}) }, [])
-  const [paper, setPaper] = usePaper(plans.find((plan) => plan.unit)?.unit ?? owned?.unit ?? undefined)
+  const [paper, setPaper] = usePaper(plans.find((plan) => plan.way === "sheet" && plan.unit)?.unit ?? owned?.unit ?? undefined)
   const [off, setOff] = useState<Kind[]>(["solid"])
 
   const defaults = x.selected.filter((row) => !row.variant)
@@ -142,7 +143,10 @@ function Files({ step, go, ...props }: Editing & { step: Step; go: (step: Step) 
       cutter: { name: cricut ? "Cricut files" : "Cutting files", file: "cutting file", folder: cricut ? "Cricut files" : "Cutting files", tool: "cricut" },
       ordered: { name: "Files for the cutting service", file: "file to order from", folder: "Order", tool: "cutting-service" },
     }[way]
-    const ready = all.filter((plan) => plan.state === "ready")
+    const ready = all.filter((plan) => plan.state === "ready" && !plan.asks)
+    // Make asks for the machine before it gives a file, and it is the same machine for every design.
+    const asks = all.some((plan) => plan.state === "ready" && plan.asks)
+    const theirs = { cnc: "CNC machine", laser: "laser", cutter: "cutting machine", sheet: "", ordered: "" }[way]
     const names = ready.flatMap((plan) => plan.files.flatMap((file) => ("name" in file ? [file.name.toLowerCase()] : [])))
     const works = ready.flatMap((plan): Work[] => {
       const { part, files } = plan
@@ -167,7 +171,7 @@ function Files({ step, go, ...props }: Editing & { step: Step; go: (step: Step) 
     const drawings = ready.some((plan) => plan.drawings) ? ", with drawings to drill from" : ""
     const whose = ready.length > 1 ? `, for ${ready.length} designs` : ""
     return [{
-      kind: way, name: words.name, folder: words.folder, works: fresh(works), why: all.flatMap((plan) => whyNot(plan, words.file)),
+      kind: way, name: words.name, folder: words.folder, works: fresh(works), why: [...(asks ? [`nurb doesn’t know your ${theirs} yet, so there’s no file. Pick it in Make.`] : []), ...all.flatMap((plan) => whyNot(plan, words.file))],
       picture: <ToolPicture tool={words.tool} size={40} />,
       about: ready.length ? `${pieces}${sheets ? ` on ${sheets}` : ready.length > 1 || ready[0].materials.length !== 1 ? "" : ` in ${ready[0].materials[0]}`}${whose || drawings}` : waiting.length ? "" : `No ${words.file} yet`,
       held: waiting.length ? `Working out ${waiting.length > 1 ? `${waiting.length} designs` : spokenName(waiting[0].part)}…` : undefined,
@@ -180,12 +184,11 @@ function Files({ step, go, ...props }: Editing & { step: Step; go: (step: Step) 
   }
 
   const printed = x.targets
-  const many = sum(printed.map((part) => makingOf(part)?.printed ?? 1))
   const machine = x.printing ? options.printers[x.settings.printer] : undefined
   const setups = new Set(x.prints.map((row) => row.settings?.printer)).size
   const prints: Row[] = printed.length ? [{
     kind: "print", name: "Print files", folder: "Print", picture: <ToolPicture tool="3d-printer" size={40} />,
-    about: `${count(many, "part")}${setups > 1 ? `, for ${setups} printers` : machine ? `, for ${machine.name} in ${x.settings.material.toUpperCase()}` : ""}`,
+    about: `${printsSaid(printed, parts) ?? "The parts"}${setups > 1 ? `, for ${setups} printers` : machine ? `, for ${machine.name} in ${x.settings.material.toUpperCase()}` : ""}`,
     works: x.jobs.map((job): Work => ({ name: job.name, folder: job.printer ? `Print/${job.printer}` : "Print", history: job.history, make: async (signal) => ({ blob: await exportProjectFile(id, job.file, signal), filename: job.name }) })),
     why: [],
     held: x.pending ? "Working out your print settings…"
@@ -247,7 +250,7 @@ function Files({ step, go, ...props }: Editing & { step: Step; go: (step: Step) 
       x.setStatus(await runWork(works, destination, abort.signal, x.setStatus, (saved) => {
         Object.keys(saved).forEach((key) => done.add(key))
         x.remember(saved)
-      }, !!choose))
+      }, !!choose, "Not saved:"))
       if (printing.length && !x.combined && printing.every(({ history }) => Object.keys(history).every((key) => done.has(key)))) x.keepSetup()
     } catch (failure) {
       x.setStatus(abort.signal.aborted ? "Stopped." : failure instanceof Error ? failure.message : String(failure))

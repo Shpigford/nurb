@@ -110,7 +110,7 @@ export type Work = {
 }
 
 export async function runWork(jobs: Work[], destination: Destination, signal: AbortSignal,
-  progress: (text: string) => void, remember: (history: Record<string, string>) => void, desktop: boolean) {
+  progress: (text: string) => void, remember: (history: Record<string, string>) => void, desktop: boolean, missed?: string) {
   const history = {}
   const errors: string[] = []
   const used = new Set<string>()
@@ -143,5 +143,5 @@ export async function runWork(jobs: Work[], destination: Destination, signal: Ab
     result = await destination.finish()
     if (!desktop) remember(history)
   }
-  return [result, ...errors].filter(Boolean).join("\n")
+  return [result, errors.length ? missed : "", ...errors].filter(Boolean).join("\n")
 }
