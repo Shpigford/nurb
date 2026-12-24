@@ -768,6 +768,21 @@ def test_a_placeholder_name_is_neither_empty_nor_untitled(conn):
     assert first["name"] != second["name"]
 
 
+def test_every_name_from_the_bench_fits_and_none_is_used_twice(conn):
+    names = {f"{a} {b}" for a in mcp_server.ADJECTIVES for b in mcp_server.THINGS}
+    assert len(names) == len(mcp_server.ADJECTIVES) * len(mcp_server.THINGS) == 500
+    assert max(map(len, names)) <= 22  # one line on a card and in a tab
+    # Words that were in the list and sound like a failed print, a defect or an insult.
+    assert not {"Wobbly", "Hasty", "Sassy", "Rowdy", "Chunky", "Stringing", "Blob", "Ooze", "Overhang", "Retraction", "Wing Nut", "Spare Screw"} & {*mcp_server.ADJECTIVES, *mcp_server.THINGS}
+    # With every one of them taken, the next still gets a name of its own, and nobody's name changes.
+    for name in names:
+        db.create_project(conn, name)
+    db.create_project(conn, "Sassy Benchy")
+    extra = payload(call(conn, "create_project", {}))["name"]
+    had = [row["name"] for row in conn.execute("SELECT name FROM projects")]
+    assert had.count(extra) == 1 and names < set(had) and "Sassy Benchy" in had
+
+
 def test_a_project_reads_back_with_its_parts(conn):
     project_id, _ = folder.import_folder(conn, NOTCH)
     body = payload(call(conn, "get_project", {"project_id": project_id}))
