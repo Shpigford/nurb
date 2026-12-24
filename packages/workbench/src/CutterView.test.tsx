@@ -53,8 +53,8 @@ const card = () => screen.getByRole("complementary", { name: "Make" })
 it("says iron-on is mirrored already, and to leave Mirror off", async () => {
   render(<Cutter />)
   expect(await screen.findByText(/Cut mirrored, so it reads the right way/)).toBeInTheDocument()
-  expect(card()).toHaveTextContent("MirrorLeave off")
-  expect(card()).toHaveTextContent("Size148 × 38 mm")
+  expect(card()).toHaveTextContent("MirrorOff, it’s done")
+  expect(card()).toHaveTextContent("Size, all selected148 × 38 mm")
   expect(screen.queryByText("Blue lines")).toBeNull()
 })
 

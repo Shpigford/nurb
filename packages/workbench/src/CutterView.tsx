@@ -34,7 +34,7 @@ function Mat({ plan, at, picked, onPick }: { plan: CutterPlan; at: number; picke
     const watch = new ResizeObserver(fit)
     watch.observe(el)
     return () => watch.disconnect()
-  }, [across, tall, sheet.notes.length, sheet.mirrored])
+  }, [across, tall, sheet.mirrored])
   const scale = width / across
   const lines = (long: number) => Array.from({ length: Math.ceil(long / INCH - 0.01) - 1 }, (_, i) => (i + 1) * INCH)
   return (
@@ -64,22 +64,20 @@ function Mat({ plan, at, picked, onPick }: { plan: CutterPlan; at: number; picke
       ) : null}
       <div ref={words} className="flex max-w-[560px] shrink-0 flex-col items-center gap-1.5 pb-1 text-center">
         {sheet.mirrored ? <p className="text-[13px] leading-[18px] font-medium text-ink">Cut mirrored, so it reads the right way once it’s pressed on.</p> : null}
-        {sheet.notes.map((why) => (
-          <p key={why} className="flex items-start justify-center gap-2 text-left text-[13px] leading-[18px] text-ink">
-            <Icon name="warning" className="mt-[3px] shrink-0 text-warn" />
-            {why}
-          </p>
-        ))}
       </div>
     </div>
   )
 }
 
-/** What to set in the machine's program for this file. Only what the person has to do or check. */
+/** What to do once the file is open in the machine's own program, in the order it runs, and the size to check. */
 function Program({ sheet }: { sheet: CutterPlan["sheets"][number] }) {
-  const rows: [string, string][] = [["Size", sheet.selected], ["Mirror", "Leave off"], ...(sheet.folds ? [["Blue lines", "Score, then Attach"] as [string, string]] : [])]
+  const rows: [string, string][] = [
+    ...(sheet.folds ? [["Blue lines", "Score"], ["The rest", "Cut"], ["All of it", "Attach"]] as [string, string][] : []),
+    ["Size, all selected", sheet.selected],
+    ["Mirror", sheet.mirrored ? "Off, it’s done" : "Off"],
+  ]
   return (
-    <section className="px-1">
+    <section aria-label="In your machine’s program" className="px-1">
       <h2 className={`${heading} pb-1`}>In your machine’s program</h2>
       <dl>
         {rows.map(([what, set]) => (
@@ -191,6 +189,12 @@ export default function CutterView({ ref, part, making, values, building, cutter
                 </li>
               ))}
             </ul>
+            {plan?.sheets[at].notes.map((why) => (
+              <p key={why} className="flex items-start gap-2 px-1.5 pt-1.5 text-xs leading-4 text-ink">
+                <Icon name="warning" className="mt-px shrink-0 text-warn" />
+                {why}
+              </p>
+            ))}
           </section>
           {sizes ? (
             <section aria-label="Your mat and material" className="border-b border-line-soft px-4 py-3">
