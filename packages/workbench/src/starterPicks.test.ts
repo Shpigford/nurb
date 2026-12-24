@@ -77,6 +77,12 @@ test("the chat speaks of a printer only to somebody who has one", () => {
   expect(connected.placeholder).toBe("Ask about your printer, or describe a part")
 })
 
+test("only somebody with a router is offered a stand for it", () => {
+  const saw = { "Table saw": "Table saw" }
+  expect(say(saw).tries).toEqual(["A workbench that fits a 6 ft wall", "A shelf from one sheet of plywood", "A planter box for the porch"])
+  expect(say({ ...saw, Router: "Router" }).tries[2]).toBe("A stand for my router")
+})
+
 test("the chat names what it plans for", () => {
   expect(say({ "Table saw": "Table saw", "Circular saw": "Circular saw", Jigsaw: "Jigsaw", Drill: "Drill" }).sentence).toBe("Say what you want to make, and it opens as a new part, planned for your saws and drill.")
   expect(say({ "Laser cutter": "xTool P2" }).sentence).toMatch(/planned for your xTool P2\.$/)

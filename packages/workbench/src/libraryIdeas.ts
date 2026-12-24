@@ -7,7 +7,7 @@ export type LibraryIdeas = { sentence: string; tries: string[]; placeholder: str
 
 const PRINTING = "What’s printing right now?";
 const TRIES: Record<string, string[]> = {
-  wood: ["A workbench that fits a 6 ft wall", "A shelf from one sheet of plywood", "A stand for my router"],
+  wood: ["A workbench that fits a 6 ft wall", "A shelf from one sheet of plywood", "A planter box for the porch"],
   "Laser cutter": ["A box for index cards, 3 × 5 in", "Coasters with our initials", "A stand for my headphones"],
   Cricut: ["Labels for my spice jars", "A sticker of our dog for the car", "A box for a mug, from cardstock"],
   "CNC machine": ["A tray with a pocket for my keys", "A house number sign", "Stool legs that slot together"],
@@ -31,7 +31,7 @@ export function libraryIdeas({ have, saved, printers, connected }: { have: Have 
     tries = [...(connected ? [PRINTING] : []), ...TRIES[PRINTER]].slice(0, 3);
   } else if (others.length) {
     // A turn for each way of making, until there are three.
-    tries = [0, 1, 2].flatMap((at) => others.map((way) => TRIES[way][at])).slice(0, 3);
+    tries = [0, 1, 2].flatMap((at) => others.map((way) => (way === "wood" && at === 2 && tools.includes("Router") ? "A stand for my router" : TRIES[way][at]))).slice(0, 3);
   }
 
   const ask = connected ? "Ask what’s printing, or say" : "Say";
