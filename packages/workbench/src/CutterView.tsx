@@ -113,7 +113,6 @@ export default function CutterView({ ref, part, making, values, building, cutter
     ? plan.pieces
     : cutterRows(making).map((one) => ({ letter: one.letter ?? "", name: one.name, count: one.count, size: "", material: one.material ?? "" }))
         .sort((a, b) => a.letter.length - b.letter.length || a.letter.localeCompare(b.letter))
-  const colors = new Map(sizes?.stocks.map((stock) => [stock.material, stock.color]))
 
   const download = async (sheet: number) => {
     const id = `cutter-${part.id}-${Date.now()}`
@@ -179,12 +178,7 @@ export default function CutterView({ ref, part, making, values, building, cutter
             <ul onPointerLeave={() => pick(null)}>
               {pieces.map((p, i) => (
                 <li key={p.letter} onPointerEnter={() => pick(p.letter)}>
-                  {p.material !== pieces[i - 1]?.material ? (
-                    <p className={clsx("flex items-center gap-2 px-1.5 text-xs leading-5 text-muted", i > 0 && "pt-1.5")}>
-                      {colors.has(p.material) ? <span aria-hidden className="size-2.5 shrink-0 rounded-[2px] border border-line" style={{ background: colors.get(p.material) }} /> : null}
-                      <span className="truncate first-letter:uppercase" title={p.material}>{p.material}</span>
-                    </p>
-                  ) : null}
+                  {p.material !== pieces[i - 1]?.material ? <p className={clsx("truncate px-1.5 text-xs leading-5 text-muted first-letter:uppercase", i > 0 && "pt-1.5")} title={p.material}>{p.material}</p> : null}
                   <div className={clsx("flex min-h-6 items-center gap-2 rounded-[3px] px-1.5", picked === p.letter && "bg-raised")}>
                     <span className={clsx("text-label min-w-0 flex-1 truncate", picked === p.letter ? "font-semibold text-ink" : "font-normal text-ink-soft")} title={p.name}>
                       {p.name}{p.count > 1 ? ` ×${p.count}` : ""}
