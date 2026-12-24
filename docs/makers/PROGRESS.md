@@ -284,6 +284,7 @@ Paper, the nurb product design file, page 89: "Phase 6 · Make, the cutting mach
 
 #### For the CNC half
 - Every place a way to make something touches: `making.WAYS`, `CUT` and `ORDER`, `wood.survey`, `sheets.FLAT` and `checks.WOOD` for its `*_flat` rule, `engine_run` (a `stats._name`), `serve.cut_run` and its two routes, `part_sheet_size`, `mcp_server`, `instructions.WAYS` and `_grouped`, `sheetTabs` in `PartView.tsx`, `Making.tsx`, `AssembleView.tsx`, `ops.rs`, `functions/s/[id]/index.js`.
+- A build reads no data file: `cutters.json` is the serve's, and `test_a_build_never_reads_the_materials_table` holds that. A build on a Mac runs in a closed worker, and the serve takes only plain values from it.
 - `sheets.refused_by(findings, own)` takes the rule of the tool that asks. CNC panels in wood should keep the wood checks, as the laser does. A cutter leaves them out.
 - `laser.runs_of` reads the path of any SVG of M, L, C and Z, and `laser._d(loop, tall, px)` writes one at any scale.
 - `laser_read._described` already finds pockets: `floors` has each one with its depth, and refuses over 1 mm. CNC needs several depths, each with its own color or layer, and a round bit leaves its radius in inside corners. `laser._grown(laser._grown(shape, -r), r)` shows what a bit of radius r can't reach.
