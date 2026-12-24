@@ -67,6 +67,8 @@
   .things figcaption { line-height: 21px; }
   .things figcaption b { font-size: 16px; line-height: 22px; }
   #whale { position: relative; }
+  .crank { position: absolute; width: 44px; height: 48px; padding: 0; border: 0; border-radius: 50%; background: none; transform: translate(-50%, -50%); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  .crank:active { cursor: grabbing; }
 
   /* ---- yours to change ---- */
   .app img { display: block; width: 100%; height: auto; border-radius: 14px; }
@@ -137,6 +139,7 @@
   @media (min-width: 1061px) {
     .from .bit { display: none; }
     .from li { position: absolute; }
+    .from, .lines, .scene .line { opacity: var(--labels, 1); }
     .from .store { left: calc(652 * var(--u)); top: calc(288 * var(--u)); width: 112px; }
     .from .laser { left: calc(1264 * var(--u)); top: calc(140 * var(--u)); width: 112px; }
     .from .printer, .from .order { left: calc(1052 * var(--u)); display: flex; align-items: center; gap: 12px; white-space: nowrap; }
@@ -475,5 +478,20 @@
     <p class="left-over"><picture><source media="(prefers-color-scheme: dark)" srcset="/pictures/screw-dark.webp"><img src="/pictures/screw.webp" width="40" height="30" alt="One screw" loading="lazy"></picture>This one was left over.</p>
   </div>
 </footer>
+
+<script type="module">
+  // The two drawings that move wait until the page is done and they come into view. Without them,
+  // with reduced motion or to save data, the pictures stay as they are and nothing is missing.
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches && !navigator.connection?.saveData) {
+    const near = (id, start) => new IntersectionObserver((seen, watch) => {
+      if (!seen.some((one) => one.isIntersecting)) return;
+      watch.disconnect();
+      const box = document.getElementById(id);
+      import('/motion.js').then((motion) => motion[start](box)).catch(() => {});
+    }, { rootMargin: '200px' }).observe(document.getElementById(id));
+    const begin = () => { near('lamp', 'lamp'); near('whale', 'whale'); };
+    if (document.readyState === 'complete') begin(); else addEventListener('load', begin);
+  }
+</script>
 </body>
 </html>
