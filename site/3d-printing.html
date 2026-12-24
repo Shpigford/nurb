@@ -36,7 +36,6 @@
   .scene img { display: block; width: 100%; height: auto; }
 
   .found { display: flex; flex-direction: column; gap: 44px; padding-top: 112px; padding-bottom: 112px; }
-  .found .head .lead { width: 500px; }
   .found .list { display: flex; align-items: center; justify-content: space-between; gap: 26px; }
   .found img { flex: 0 1 660px; min-width: 0; height: auto; border-radius: 8px; }
   .found dl { flex: 0 1 626px; display: grid; grid-template: repeat(4, auto) / repeat(2, minmax(0, 1fr)); grid-auto-flow: column; column-gap: 26px; }
@@ -59,12 +58,13 @@
   .sec.start { padding-top: 96px; padding-bottom: 96px; }
   .start .lead { padding-top: 12px; }
 
+  @media (min-width: 901px) { .found .head .lead { flex-basis: 500px; } }
   @media (max-width: 1060px) { .found dl { flex-basis: 420px; grid-template: none / minmax(0, 1fr); grid-auto-flow: row; } .found dl > div { padding: 6px 0; } }
   @media (max-width: 900px) {
     .scene { flex-direction: column; align-items: stretch; gap: 44px; min-height: 0; padding-top: 16px; padding-bottom: 44px; }
     .words { width: auto; }
     .words .said { width: 300px; }
-    .words h1 { padding-top: 24px; font-size: 43px; line-height: 45px; }
+    .words h1 { padding-top: 24px; font-size: min(43px, 11.8vw); line-height: 1.045; }
     .words .lead { padding-top: 16px; font-size: 17px; line-height: 26px; }
     .words .big-btn { margin-top: 24px; }
     .scene picture { flex: none; align-self: center; width: min(520px, 340px + (100vw - 390px) * .5); max-width: 100%; margin-top: 0; }
@@ -72,7 +72,6 @@
     .found h2 { font-size: min(31.5px, 8vw); line-height: 36px; }
     #plate h2 { max-width: 260px; }
     .found .head { gap: 16px; }
-    .found .head .lead { width: auto; }
     .found .list { flex-direction: column; align-items: stretch; }
     .found img { flex: none; width: 100%; }
     .found dl { flex: none; }

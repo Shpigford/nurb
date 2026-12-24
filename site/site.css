@@ -217,7 +217,8 @@ html.win .on-mac, html.win .on-linux, html.linux .on-mac, html.linux .on-win { d
 .sec .lead, .band .lead { font-size: 19px; line-height: 29px; color: var(--ink-soft); text-wrap: pretty; }
 .head { display: flex; justify-content: space-between; align-items: flex-end; gap: 64px; }
 .head h2 { max-width: 640px; }
-.head .lead { width: 520px; }
+.head .lead { flex: 0 1 520px; min-width: 340px; }
+@media (min-width: 1080px) { .head h2 { flex: none; } }
 .sec h3, .band h3 { font: 600 18px/26px var(--sans); letter-spacing: 0; }
 .sec .cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 48px; }
 .cols p { margin-top: 4px; font-size: 16px; line-height: 25px; color: var(--ink-soft); text-wrap: pretty; }
@@ -245,7 +246,7 @@ figure figcaption b, .cap b { color: var(--ink); }
 .big-btn { height: 52px; padding: 0 24px; font-size: 17px; line-height: 22px; justify-content: center; }
 
 .clip { position: relative; }
-.clip .play { position: absolute; right: 16px; bottom: 16px; }
+.clip .play { position: absolute; right: 16px; top: 16px; }
 .clip .play[hidden] { display: none; }
 
 .start { display: flex; flex-direction: column; gap: 48px; }
@@ -256,8 +257,8 @@ figure figcaption b, .cap b { color: var(--ink); }
   .sec h2, .band h2 { font-size: 34px; line-height: 38px; }
   .sec .lead, .band .lead, .words .lead { font-size: 17px; line-height: 26px; }
   .head { flex-direction: column; align-items: stretch; gap: 14px; }
-  .head .lead { width: auto; max-width: 560px; }
-  .sec .cols { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+  .head .lead { flex: none; min-width: 0; max-width: 560px; }
+  .sec .cols { gap: 24px; }
   .said { padding: 12px 15px; font-size: 16px; line-height: 23px; }
   .words .price { padding-top: 14px; }
   .words .also { line-height: 22px; }
@@ -265,6 +266,7 @@ figure figcaption b, .cap b { color: var(--ink); }
   .start .ask { flex-direction: column; align-items: flex-start; }
 }
 @media (max-width: 600px) {
+  .sec .cols { grid-template-columns: minmax(0, 1fr); }
   .big-btn { width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) {

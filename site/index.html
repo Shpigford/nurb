@@ -33,7 +33,7 @@
   /* ---- the lamp, pulled apart ---- */
   .hero { background-size: 32px 32px; background-position: calc(50vw - 721px) -1px; }
   .scene { position: relative; max-width: var(--page); height: calc(828 * var(--u)); margin: 0 auto; }
-  .scene .ask { position: absolute; top: 22px; left: 64px; right: calc(750 * var(--u)); display: flex; align-items: center; }
+  .scene .ask { position: absolute; top: calc(62 * var(--u) - 40px); left: 64px; right: calc(750 * var(--u)); display: flex; align-items: center; }
   .scene .said { flex: none; width: 366px; height: 80px; padding: 13px 18px; }
   .scene .line { flex: 1; height: 2px; margin-right: -1px; background: var(--accent); }
   .scene .words { position: absolute; left: 64px; top: calc(150 * var(--u)); width: 580px; }
@@ -136,7 +136,7 @@
   .platforms p a { text-decoration: underline; text-decoration-color: var(--panel-edge); text-underline-offset: 3px; }
   .platforms p a:hover { color: var(--ink); }
 
-  @media (min-width: 1061px) {
+  @media (min-width: 1181px) {
     .from .bit { display: none; }
     .from li { position: absolute; }
     .from, .lines, .scene .line { opacity: var(--labels, 1); }
@@ -177,18 +177,18 @@
     .things figure figcaption { --y: 826; }
     .all .planters figcaption { --y: 304; }
   }
-  @media (min-width: 1061px) and (prefers-color-scheme: dark) {
+  @media (min-width: 1181px) and (prefers-color-scheme: dark) {
     .room { background: linear-gradient(to top, var(--stage) calc(270 * var(--u)), var(--ground) 0); }
   }
 
-  @media (max-width: 1060px) {
+  @media (max-width: 1180px) {
     .hero { background-image: none; }
     .scene { height: auto; padding: 16px var(--gutter) 56px; }
     .scene .ask { position: static; }
     .scene .line, .lines { display: none; }
     .scene .said { width: 262px; height: auto; padding: 12px 15px; }
     .scene .words { position: static; width: auto; padding-top: 24px; }
-    .scene h1 { font-size: 43px; line-height: 45px; }
+    .scene h1 { font-size: min(43px, 11.4vw); line-height: 1.045; }
     .scene .lead { width: auto; min-width: 0; max-width: 490px; padding-top: 16px; font-size: 17px; line-height: 26px; }
     .scene .big-btn { margin-top: 24px; }
     .apart { position: relative; left: auto; top: auto; width: min(330px, 100%); margin: 36px auto 28px; }
@@ -204,9 +204,9 @@
     .room h2 { font-size: 34px; line-height: 38px; letter-spacing: -.03em; }
     .room .lead { font-size: 17px; line-height: 26px; }
     .switch { width: auto; margin: 40px var(--gutter) 0; }
-    .switch label { flex: 1 1 auto; height: 40px; padding: 0 8px; }
+    .switch label { flex: 1 1 auto; height: 40px; padding: 0 clamp(2px, 2vw, 8px); font-size: min(15px, 4.2vw); white-space: nowrap; }
     .switch .long { display: none; } .switch .short { display: inline; }
-    #room-all:checked ~ .all, #room-saw:checked ~ .saw, #room-print:checked ~ .print { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 40px 24px; padding: 40px var(--gutter) 0; }
+    #room-all:checked ~ .all, #room-saw:checked ~ .saw, #room-print:checked ~ .print { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 40px 24px; padding: 40px var(--gutter) 0; }
     .things figure { display: flex; flex-direction: column; justify-content: flex-end; gap: 14px; }
     .things picture { align-self: center; max-width: 100%; }
     .things figcaption { font-size: 16px; line-height: 23px; }
@@ -221,7 +221,7 @@
     .print .planters { --w: 330px; } .print .sign { --w: 230px; } .print .stand { --w: 150px; } .print .chain { --w: 140px; }
   }
   /* A tablet has room for the lamp beside the words, and for the arcade. */
-  @media (min-width: 700px) and (max-width: 1060px) {
+  @media (min-width: 700px) and (max-width: 1180px) {
     .scene { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 40px; padding-top: 24px; }
     .scene .ask { grid-column: 1; }
     .scene .words { grid-column: 1; }
@@ -250,11 +250,8 @@
     .files { grid-template-columns: minmax(0, 1fr); }
     .files .cut { grid-row: auto; }
     .bed img { width: 302px; }
-    .steps { grid-template-columns: minmax(0, 1fr); gap: 12px; padding-top: 0; border-top: 0; }
-    .steps li { flex-direction: row; align-items: center; gap: 16px; }
-    .steps li > div { flex: none; width: 120px; height: 120px; }
-    .steps picture { display: flex; justify-content: center; max-width: 100%; }
-  .steps img { max-width: 120px; max-height: 120px; }
+    .steps li > div { height: 140px; }
+    .steps img { max-height: 130px; }
     .found { flex-direction: column; align-items: flex-start; padding-top: 72px; padding-bottom: 72px; }
     .found > div, .found img { flex: none; max-width: 100%; }
     .found > img, .found > picture { align-self: center; }
@@ -272,6 +269,13 @@
     .card .go { font-size: 20px; line-height: 30px; letter-spacing: 0; text-decoration-thickness: auto; text-underline-offset: 4px; }
     .sec.start h2 { font-size: 34px; line-height: 38px; letter-spacing: -.03em; }
     .platforms { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 18px; }
+  }
+  @media (max-width: 600px) {
+    .steps { grid-template-columns: minmax(0, 1fr); gap: 12px; padding-top: 0; border-top: 0; }
+    .steps li { flex-direction: row; align-items: center; gap: 16px; }
+    .steps li > div { flex: none; width: 120px; height: 120px; }
+    .steps picture { display: flex; justify-content: center; max-width: 100%; }
+  .steps img { max-width: 120px; max-height: 120px; }
   }
   @media (prefers-color-scheme: dark) {
     .app { box-shadow: none; }
