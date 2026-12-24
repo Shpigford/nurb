@@ -37,7 +37,7 @@ const CUT: Field = { key: "kerf", label: "Your laser cuts away", placeholder: "0
 function about(row: Row, owned: Owned): { text: string; missing?: boolean } | null {
   const tile = owned.common.find((tool) => tool.name === tileOf(row, owned.common));
   if (tile?.models) {
-    const reach = row.takes ?? row.reach?.[toolUnits(owned.units)];
+    const reach = row.takes ?? row.reach?.[toolUnits(owned.unit)];
     const said = [
       row.name !== tile.name && tile.name,
       reach && `Cuts up to ${reach}${row.takes || row.sure || tile.name === "Cricut" ? "" : ", a guess"}`,
@@ -90,7 +90,7 @@ function RowForm({ kind, row, owned, onDone, take }: { kind: "tools" | "material
   useEffect(() => {
     if (!form.current?.contains(document.activeElement)) form.current?.querySelector<HTMLElement>("button, input, select")?.focus();
   }, []);
-  const units = toolUnits(owned.units);
+  const units = toolUnits(owned.unit);
   const machine = kind === "tools" && row ? owned.common.find((tool) => tool.models && tool.name === tileOf(row, owned.common)) : undefined;
   const [values, setValues] = useState<Partial<Record<Key, string>>>(row ?? {});
   const [choice, setChoice] = useState(() => (row ? choiceOf(row, units) : { model: "", size: ["", ""] as [string, string] }));
@@ -105,7 +105,7 @@ function RowForm({ kind, row, owned, onDone, take }: { kind: "tools" | "material
     setBusy(true);
     setError(null);
     try {
-      take(await changeOwned(kind, row?.name ?? null, next));
+      take(await changeOwned(kind, row?.name ?? null, next, machine && next ? units : undefined));
       onDone();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -116,7 +116,7 @@ function RowForm({ kind, row, owned, onDone, take }: { kind: "tools" | "material
     event.preventDefault();
     const sizes = Object.fromEntries(fields.map(({ key }) => [key, values[key] ?? ""]));
     if (!machine) return void send({ ...sizes, name });
-    const [said] = rowsOf({ ticked: [machine.name], choices: { [machine.name]: choice }, other: "" }, { tools: [row!], common: owned.common, units: owned.units }).rows;
+    const [said] = rowsOf({ ticked: [machine.name], choices: { [machine.name]: choice }, other: "" }, { tools: [row!], common: owned.common, unit: owned.unit }).rows;
     // Another model comes with its own size.
     void send({ ...sizes, ...(typeof said === "string" ? { name: said } : { name: said.name, takes: said.takes ?? "" }) });
   };
@@ -195,7 +195,7 @@ export default function ToolsSetting({ owned, take, here, onPrinters }: {
   const [open, setOpen] = useState<string | null>(null);
   const [setup, setSetup] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const units = toolUnits(owned.units);
+  const units = toolUnits(owned.unit);
   const close = () => setOpen(null);
   const rows = (kind: "tools" | "materials", list: Row[]) =>
     list.map((row) =>

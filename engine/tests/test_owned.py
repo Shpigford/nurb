@@ -8,7 +8,7 @@ import pytest
 from starlette.applications import Starlette
 from starlette.testclient import TestClient
 
-from nurb import checks, cnc, cutter, db, engine_run, laser, mcp_server, owned, serve, share, workshop
+from nurb import checks, cnc, cutter, db, engine_run, laser, mcp_server, ordered, owned, serve, share, sheets, workshop
 
 CLIP = """from nurb import *
 
@@ -154,7 +154,7 @@ def test_a_bad_row_saves_nothing(conn, project):
     for bad in ({"name": "Table saw", "blade": "10 in"}, {"name": "3D printer"}, {"name": " "}, {"name": "Saw", "takes": "big"}):
         result = mcp_server.dispatch(conn, "save_tools", {"project_id": project, "tools": [{"name": "Drill"}, bad]}, "")
         assert result.is_error
-    assert owned.read() == {"tools": [], "materials": [], "asked": False, "dismissed": False, "printer": None, "units": None}
+    assert owned.read() == {"tools": [], "materials": [], "asked": False, "dismissed": False, "printer": None, "units": None, "shown_in": None}
 
 
 @pytest.mark.parametrize("text", ["{ not json", "[]", '{"tools": [{"name": "Saw", "blade": "wide"}]}'])
@@ -411,7 +411,7 @@ DRILL = [{"name": "Drill"}]
 def test_only_an_answer_makes_it_no_printer(conn, project, told, has):
     told(conn, project)
     for said in (call(conn, "ask_tools", project_id=project, they_said="", only_look=True), call(conn, "save_tools", project_id=project, tools=DRILL)):
-        assert said["has_3d_printer"] == has and said["printers"] == []
+        assert said["has_3d_printer"] == has and said["printers"] == (["3D printer"] if has is True else [])
         assert ("print nothing" in said["note"]) is (has is False)
         assert ("Never take that for a no" in said["note"]) is (has == "not known")
 
@@ -432,3 +432,66 @@ def test_a_card_that_never_named_a_printer_takes_none_for_granted(conn, project,
     conn.execute("UPDATE messages SET payload = json_remove(payload, '$.offered[0]') WHERE id = ?", (card,))
     assert mcp_server.answer_tools(conn, project, card, "a1", tools)["say"] == says
     assert owned.read()["printer"] is None
+
+
+CRICUT, LASER, CNC = {"name": "Cricut Maker 4"}, {"name": "xTool P2"}, {"name": "Shapeoko 4 XL"}
+
+
+@pytest.mark.parametrize("shown_in, also, settings, material, unit", [
+    pytest.param("in", [], None, "red vinyl", "in", id="the setup showed inches"),
+    pytest.param("mm", [], None, "red vinyl", "mm", id="the setup showed mm"),
+    pytest.param("in", [], "mm", "red vinyl", "mm", id="Settings wins over the setup"),
+    pytest.param("mm", [], "in", "red vinyl", "in", id="Settings wins the other way"),
+    pytest.param("in", [{"name": "Table saw", "blade": "3 mm"}], None, "red vinyl", "mm", id="a size they wrote wins"),
+    pytest.param("in", [], None, "3 mm birch plywood", "mm", id="what the design is made of wins"),
+    pytest.param(None, [], None, "red vinyl", "mm", id="a list from before the setup"),
+])
+@pytest.mark.parametrize("tool", [CRICUT, LASER, CNC], ids=lambda tool: tool["name"])
+def test_make_says_sizes_in_the_unit_the_setup_showed(conn, tool, shown_in, also, settings, material, unit):
+    _page(conn, {"kind": "setup", "tools": [tool, *also], "other": "", **({"shown_in": shown_in} if shown_in else {})})
+    if settings:
+        owned.set_units(settings)
+    have = owned.read()
+    module = {"Cricut Maker 4": cutter, "xTool P2": laser, "Shapeoko 4 XL": cnc}[tool["name"]]
+    assert module.stocks_of([{"material": material}], have)[0] == unit
+    # The setup opens again in the unit Make uses, unless only the one design says another. With nothing said it takes the page's.
+    if shown_in and material == "red vinyl":
+        assert owned.shown(have)["unit"] == unit
+
+
+@pytest.mark.parametrize("tell", ["setup", "card", "Settings"])
+def test_every_place_to_pick_a_model_keeps_the_unit(conn, project, tell):
+    if tell == "card":
+        call(conn, "ask_tools", project_id=project, they_said="")
+        _, routes, _ = serve._routes(conn, threading.Lock(), None, "t", 0)
+        with TestClient(Starlette(routes=routes)) as page:
+            sent = {"id": "a1", "tools": [LASER], "other": "", "shown_in": "in"}
+            url = f"/api/projects/{project}/asks/{cards(conn, project)[0][0]}"
+            assert page.post(url, json={**sent, "shown_in": "ft"}).status_code == 400
+            assert page.post(url, json=sent).status_code == 200
+    else:
+        _page(conn, {"kind": "setup", "tools": [LASER], "other": "", "shown_in": "in"} if tell == "setup" else {"kind": "tools", "name": None, "row": LASER, "shown_in": "in"})
+    assert sheets.unit_of(owned.read()) == "in"
+
+
+def test_the_setups_unit_says_nothing_without_a_list(conn):
+    """Somebody who only prints, or never answered, sees what they always saw."""
+    _page(conn, {"kind": "setup", "tools": ["3D printer"], "other": "", "shown_in": "in"})
+    assert sheets.unit_of(owned.read()) == "mm" and owned.shown(owned.read())["unit"] is None
+    assert ordered.unit_of([{"size": [228.6, 114.3]}], ["brass"], owned.read()) == "in", "an ordered part that is even in inches still is"
+
+
+def test_what_they_write_in_the_chat_wins_over_the_setup():
+    have = {"tools": [CRICUT], "materials": [], "shown_in": "in"}
+    assert sheets.unit_of(cutter.writing(have, ["make it 80 mm wide"])) == "mm" and sheets.unit_of(cutter.writing(have, ["make it red"])) == "in"
+    assert ordered.unit_of([{"size": [228.6, 114.3]}], ["brass"], {**have, "shown_in": "mm"}) == "mm"
+
+
+def test_there_is_one_list_of_models(conn):
+    """Every name a page offers is one Make reads, and `models_of` is where they all come from."""
+    for tool, module in (("Laser cutter", laser), ("Cricut", cutter), ("CNC machine", cnc)):
+        names = owned.models_of(tool)
+        assert {m["name"] for m in module.known()["machines"]} <= set(names) and len(names) == len(set(names))
+        assert all(module.machine_of({"tools": [{"name": name}]})["model"] for name in names)
+    assert {"Glowforge Pro", "xTool P2S"} <= set(owned.models_of("Laser cutter")) and {"Cricut Maker 4", "Cricut Joy 2"} <= set(owned.models_of("Cricut"))
+    assert owned.models_of("Drill") == []

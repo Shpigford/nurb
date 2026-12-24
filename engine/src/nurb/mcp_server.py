@@ -2417,7 +2417,8 @@ def _can_use(have, looking=False):
     else:
         note = NO_TOOLS_YET_NOTE if printer is False else NOTHING_LISTED_NOTE
     return {
-        "printers": [row["name"] for row in machines.read().values()],
+        # They can have one without having said which.
+        "printers": [row["name"] for row in machines.read().values()] or [owned.PRINTER] * (printer is True),
         "has_3d_printer": "not known" if printer is None else printer,
         **owned.for_agent(have),
         "note": f"{PRINTER_NOTES[printer]} {note}",
@@ -2510,7 +2511,7 @@ def save_tools(conn, args, base_url):
     return _ok(reply)
 
 
-def answer_tools(conn, project_id, card_id, answer_id, tools=(), other="", skip=False):
+def answer_tools(conn, project_id, card_id, answer_id, tools=(), other="", skip=False, shown_in=None):
     """The person's answer to that card, and the message that takes it to the agent.
     The first answer wins, and the same one sent again gets the same reply."""
     row = conn.execute("SELECT payload FROM messages WHERE id = ? AND project_id = ?", (card_id, project_id)).fetchone()
@@ -2527,7 +2528,7 @@ def answer_tools(conn, project_id, card_id, answer_id, tools=(), other="", skip=
     else:
         # A card from before nurb asked about the printer says nothing about one.
         printer = owned.told_printer(tools, other) if owned.PRINTER in card["offered"] else None
-        have = owned.add(owned.ticked(tools, other), printer=printer)
+        have = owned.add(owned.ticked(tools, other), printer=printer, shown_in=shown_in)
         db.changed("tools", "tools", None)
         kept = [row["name"] for row in have["tools"]]
         mine = f"I can use: {', '.join(kept)}."

@@ -1443,6 +1443,8 @@ export interface Owned {
   common: CommonTool[]
   /** What sizes to cut are shown in, or null for what the person writes in. */
   units?: "in" | "mm" | null
+  /** The unit Make goes by for this list: that choice, what they write in, or what the setup showed. Null while nothing says one. */
+  unit?: "in" | "mm" | null
   /** The 3D printer to tick, with its models, where none is saved. */
   printer: CommonTool
   /** The printers already saved, with their sizes. */
@@ -1460,14 +1462,14 @@ export function fetchOwned(): Promise<Owned> {
   return get("/api/tools")
 }
 
-/** Add a row (no `name`), change the row called `name`, or remove it (a null `row`). */
-export function changeOwned(kind: "tools" | "materials", name: string | null, row: OwnedTool | OwnedMaterial | null): Promise<Owned> {
-  return post("/api/tools", { kind, name, row })
+/** Add a row (no `name`), change the row called `name`, or remove it (a null `row`). `shown_in` is the unit a machine's size showed in. */
+export function changeOwned(kind: "tools" | "materials", name: string | null, row: OwnedTool | OwnedMaterial | null, shown_in?: "in" | "mm"): Promise<Owned> {
+  return post("/api/tools", { kind, name, row, shown_in })
 }
 
-/** The whole list as the setup leaves it. `was` is the name a machine had before it got another model. */
-export function setUpTools(tools: (string | (OwnedTool & { was?: string }))[], other: string): Promise<Owned> {
-  return post("/api/tools", { kind: "setup", tools, other })
+/** The whole list as the setup leaves it. `was` is the name a machine had before it got another model. `shown_in` is the unit it showed sizes in. */
+export function setUpTools(tools: (string | (OwnedTool & { was?: string }))[], other: string, shown_in: "in" | "mm"): Promise<Owned> {
+  return post("/api/tools", { kind: "setup", tools, other, shown_in })
 }
 
 /** Closed without an answer. */

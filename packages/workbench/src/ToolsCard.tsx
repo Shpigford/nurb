@@ -80,7 +80,7 @@ export default function ToolsCard({ ask, owned, onAnswer, wait = false }: {
   if (!ask) return null
   if (!onAnswer) return <div className={frame}><Head>Tell your agent which tools you have, and it goes on from there.</Head></div>
 
-  const units = toolUnits(owned?.units)
+  const units = toolUnits(owned?.unit)
   const tools: CommonTool[] = ask.offered.map((name) => (name === PRINTER ? owned?.printer : owned?.common.find((tool) => tool.name === name)) ?? { name })
   const typed = more ? draft.other : ""
   const count = draft.ticked.length + parts(typed).length
@@ -108,9 +108,9 @@ export default function ToolsCard({ ask, owned, onAnswer, wait = false }: {
   const submit = (event: FormEvent) => {
     event.preventDefault()
     // A new list, so nothing in it had another name before.
-    const { rows, other } = rowsOf({ ...draft, other: typed }, { common: tools.filter((tool) => tool.name !== PRINTER), tools: [], units: owned?.units })
+    const { rows, other } = rowsOf({ ...draft, other: typed }, { common: tools.filter((tool) => tool.name !== PRINTER), tools: [], unit: owned?.unit })
     const printer = draft.ticked.includes(PRINTER) ? draft.choices[PRINTER]?.model : ""
-    void answer({ tools: rows, other, ...(printer && printer !== NOT_LISTED ? { printer } : {}) })
+    void answer({ tools: rows, other, shown_in: units, ...(printer && printer !== NOT_LISTED ? { printer } : {}) })
   }
   const cell = (name: string, at: number, last: boolean, drawing: string, on: boolean, toggle: (on: boolean) => void) => (
     <label

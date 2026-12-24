@@ -355,6 +355,8 @@ One list feeds all of them, `owned.common`, made from `lasers.json`, `cutters.js
 
 #### Decisions Made
 - **Picking a model saves its name and no size.** Make reads the size from the model, and whether nurb is sure of it. Only a size somebody typed is saved, so a guess never turns into a fact. `test_every_model_on_the_list_is_the_one_make_uses` holds every name to the model it was picked as.
+- **The models are one list,** `owned.models_of("Laser cutter")`, for every page that offers them and every route that takes one. It has the names one row stands for (`also` in the two JSON files), so "Glowforge Pro" and "Cricut Maker 4" are in it.
+- **Picking a model keeps the unit its size showed in** (`shown_in`), because the size itself isn't saved. Make goes by Settings, then what they wrote, then what the design is made of, then this one, then mm. The pages show the unit Make would use (`unit`). A list with no tools keeps none.
 - **A Cricut's mat is never sure**, because people own more than one.
 - **Closing the setup is not an answer.** The library stops offering it (`dismissed`), and a chat may still ask once, when a job needs more than a printer. "I only have a printer" counts as asked.
 - **Nobody is assumed to have a printer.** The setup and the chat card ask when none is saved, and `workshop.json` keeps the answer as `printer`. Only that answer is a no (`owned.has_printer`): a skipped card, "Not now", a tool saved in a chat and a tool added in Settings leave it not known. A printer's model stays with the printers (`machines.py`).

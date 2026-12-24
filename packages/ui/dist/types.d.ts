@@ -232,7 +232,8 @@ export type ToolsAnswer = {
         takes?: string;
     })[];
     other?: string;
-    skip?: true;
+    skip?: true; /** The unit the card showed sizes in. */
+    shown_in?: "in" | "mm";
 };
 /** What the person typed, or that they do not know, or that they will not say. */
 export type SizeAnswer = {

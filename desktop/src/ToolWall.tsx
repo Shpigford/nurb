@@ -73,7 +73,7 @@ export function MachineRows({ owned, printers, draft, change, onFind, onManage, 
   printerPicker?: (button: HTMLButtonElement | null) => void;
 }) {
   const still = useReducedMotion() === true;
-  const units = toolUnits(owned.units);
+  const units = toolUnits(owned.unit);
   const { kept } = saved(owned);
   const choose = (tool: string, choice: Choice) => change({ choices: { ...draft.choices, [tool]: choice } });
   const detail = (tool: CommonTool): ReactNode => {

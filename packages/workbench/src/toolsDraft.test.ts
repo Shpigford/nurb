@@ -17,6 +17,7 @@ const owned = (tools: OwnedTool[], more: Partial<Owned> = {}): Owned => ({
   printer: { name: "3D printer", models: [] },
   printers: [],
   units: "in",
+  unit: "in",
   asked: false,
   dismissed: false,
   ...more,

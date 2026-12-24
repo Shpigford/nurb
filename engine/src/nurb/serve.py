@@ -2229,6 +2229,13 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         return await acted(work)
 
+    def shown_in(sent):
+        """The unit the page showed a machine's size in, kept because its name is saved without the size."""
+        unit = word(sent, "shown_in", "shown_in must be in or mm") or None
+        if unit not in ("in", "mm", None):
+            raise _Refused(400, "shown_in must be in or mm")
+        return unit
+
     def tools_ticked(rows):
         return isinstance(rows, list) and all(isinstance(row, (str, dict)) for row in rows)
 
@@ -2236,11 +2243,12 @@ def _routes(conn, lock, server, token, pid, lent=None):
         ticked, other = sent["tools"], word(sent, "other", "other must be what was typed", 200)
         if not answer_id or not tools_ticked(ticked):
             raise _Refused(400, "an answer needs its id and the tools that were ticked")
+        unit = shown_in(sent)
 
         def work(conn):
             ids = request.path_params["project_id"], request.path_params["ask_id"]
             try:
-                return mcp_server.answer_tools(conn, *ids, answer_id, ticked, other, sent.get("skip") is True)
+                return mcp_server.answer_tools(conn, *ids, answer_id, ticked, other, sent.get("skip") is True, unit)
             except LookupError as exc:
                 raise _Refused(409, str(exc.args[0])) from None
             except (ValueError, OSError) as exc:
@@ -4543,17 +4551,18 @@ def _routes(conn, lock, server, token, pid, lent=None):
         row = sent.get("row")
         if row is not None and not isinstance(row, dict):
             raise _Refused(400, "row must be the tool or material")
+        unit = shown_in(sent)
 
         def work(conn):
             try:
                 if kind == "units":
                     have = owned.set_units(sent.get("units"))
                 elif kind == "setup":
-                    have = owned.arrange(sent["tools"], other)
+                    have = owned.arrange(sent["tools"], other, unit)
                 elif kind == "dismiss":
                     have = owned.dismiss()
                 else:
-                    have = owned.change(kind, word(sent, "name", "name must be the row to change"), row)
+                    have = owned.change(kind, word(sent, "name", "name must be the row to change"), row, unit)
             except (ValueError, OSError) as exc:
                 raise _Refused(400, str(exc)) from None
             db.changed("tools", "tools", None)

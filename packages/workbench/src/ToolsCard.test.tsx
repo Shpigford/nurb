@@ -19,7 +19,7 @@ describe("ToolsCard", () => {
     fireEvent.click(screen.getByLabelText("Other"))
     fireEvent.change(screen.getByLabelText("Other tools you have"), { target: { value: " router " } })
     fireEvent.click(screen.getByRole("button", { name: "Use 3 tools" }))
-    expect(onAnswer).toHaveBeenCalledWith(ask, { tools: ["Drill", "Table saw"], other: "router" })
+    expect(onAnswer).toHaveBeenCalledWith(ask, { tools: ["Drill", "Table saw"], other: "router", shown_in: "in" })
   })
 
   it("offers a printer where none is saved, and takes none for granted", () => {
@@ -34,7 +34,7 @@ describe("ToolsCard", () => {
     fireEvent.click(screen.getByRole("button", { name: /3D printer model/ }))
     fireEvent.click(screen.getByRole("option", { name: "Bambu Lab A1" }))
     fireEvent.click(screen.getByRole("button", { name: "Use 1 tool" }))
-    expect(onAnswer).toHaveBeenCalledWith(none, { tools: ["3D printer"], other: "", printer: "bambu_a1" })
+    expect(onAnswer).toHaveBeenCalledWith(none, { tools: ["3D printer"], other: "", shown_in: "in", printer: "bambu_a1" })
   })
 
   it("can be skipped, and waits while the agent works", () => {

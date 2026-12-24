@@ -43,7 +43,7 @@ export function choiceOf(tool: OwnedTool, units: "in" | "mm"): Choice {
 
 export function draftOf(owned: Owned, printers: PrinterProfile[]): Draft {
   const { kept, typed } = saved(owned);
-  const units = toolUnits(owned.units);
+  const units = toolUnits(owned.unit);
   return {
     ticked: [...(printers.length || owned.has_printer ? [PRINTER] : []), ...Object.keys(kept)],
     choices: Object.fromEntries(Object.entries(kept).map(([tile, tool]) => [tile, choiceOf(tool, units)])),
@@ -63,9 +63,9 @@ export function rebase(draft: Draft, was: Draft, now: Draft): Draft {
 }
 
 /** What the engine gets: names, and what changed about a machine. A tool nobody touched keeps its name and its sizes. */
-export function rowsOf(draft: Draft, owned: Pick<Owned, "tools" | "common" | "units">) {
+export function rowsOf(draft: Draft, owned: Pick<Owned, "tools" | "common" | "unit">) {
   const { kept, typed } = saved(owned);
-  const units = toolUnits(owned.units);
+  const units = toolUnits(owned.unit);
   const rows = owned.common.filter((tool) => draft.ticked.includes(tool.name)).map((tool) => {
     const was = kept[tool.name];
     const choice = draft.choices[tool.name] ?? NONE;
@@ -98,7 +98,7 @@ export async function saveTools(draft: Draft, owned: Owned): Promise<Owned> {
   const model = draft.choices[PRINTER]?.model;
   if (draft.ticked.includes(PRINTER) && model && model !== NOT_LISTED) await addFirstPrinter(model);
   const { rows, other } = rowsOf(draft, owned);
-  return setUpTools(rows, other);
+  return setUpTools(rows, other, toolUnits(owned.unit));
 }
 
 /** What to say when that failed. A lost connection has only the browser's words, which help nobody. */
