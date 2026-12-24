@@ -2,7 +2,7 @@ import { PrintComparison, usePrintComparison } from "./PrintComparison"
 import clsx from "clsx"
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react"
 import { createPortal } from "react-dom"
-import { Button, Icon, relativeTime, rev, useBeside, useIsDark } from "@nurb/ui"
+import { Button, Icon, relativeTime, rev, sizeSaid, type Param, useBeside, useIsDark } from "@nurb/ui"
 import {
   absolute,
   fetchRevision,
@@ -493,12 +493,13 @@ export function RevisionParams({ view, current }: { view: RevisionView; current:
         <ul className="flex flex-col py-2">
           {params.map((param) => {
             const moved = param.value !== param.default
+            const said = (value: unknown) => sizeSaid(param as Param, value) ?? shown(value, param.kind)
             return (
               <li key={param.name} className="flex h-8 items-center gap-2 px-3.5">
                 <span className="truncate text-[13px] text-ink-soft">{param.name.replace(/_/g, " ")}</span>
-                <span className="ml-auto mono-value text-ink">{shown(param.value, param.kind)}</span>
+                <span className="ml-auto mono-value text-ink">{said(param.value)}</span>
                 {moved ? (
-                  <span className="text-caption text-muted" title={`The saved default was ${shown(param.default, param.kind)}`}>
+                  <span className="text-caption text-muted" title={`The saved default was ${said(param.default)}`}>
                     changed
                   </span>
                 ) : null}

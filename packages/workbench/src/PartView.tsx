@@ -36,6 +36,7 @@ import {
   dirtyValues,
   dimensionSource,
   rev,
+  sizeSaid,
   words,
   type BuildStats,
   type CameraState,
@@ -50,6 +51,7 @@ import {
   type Section,
   type Selected,
   type SharpEdge,
+  type ValueChange,
   type HandSpot,
   type FontChoice,
   type ViewerAnchor,
@@ -247,8 +249,9 @@ function applyNote(result: ApplyResult, params: Param[], diff: Params): string {
     note = "Nothing to save."
   } else if (written.length === 1) {
     const name = written[0]
-    const before = params.find((p) => p.name === name)?.default
-    note = `Saved as rev ${result.revision}. ${name.replace(/_/g, " ")} ${before} → ${diff[name]}`
+    const param = params.find((p) => p.name === name)
+    const said = (value: unknown) => sizeSaid(param, value) ?? value
+    note = `Saved as rev ${result.revision}. ${name.replace(/_/g, " ")} ${said(param?.default)} → ${said(diff[name])}`
   } else {
     note = `Saved as rev ${result.revision}. ${written.length} changes.`
   }
@@ -1135,7 +1138,7 @@ export default function PartView({
     () =>
       (part?.params ?? [])
         .filter((p) => locked.has(p.name))
-        .map((p) => ({ name: p.name, value: `${values[p.name] ?? p.default} mm` })),
+        .map((p) => ({ name: p.name, value: sizeSaid(p, values[p.name] ?? p.default) ?? `${values[p.name] ?? p.default} mm` })),
     [part?.params, locked, values]
   )
 
@@ -1440,7 +1443,7 @@ export default function PartView({
   const heldValue = heldSize && (values[heldSize.name] ?? heldSize.default)
   const heldLabel =
     heldSize && heldValue !== (part?.overrides?.[heldSize.name] ?? heldSize.default) && !sizes.some((s) => s.key.endsWith(`:${heldSize.name}`))
-      ? `${paramWords(heldSize)} ${heldValue}${change ? " mm" : ""}`
+      ? `${paramWords(heldSize)} ${sizeSaid(heldSize, heldValue) ?? `${heldValue}${change ? " mm" : ""}`}`
       : null
 
 
@@ -2259,7 +2262,10 @@ export default function PartView({
                 revision={part?.revision ?? 0}
                 shownRevision={build?.shown_revision ?? null}
                 error={failedBuild ? build?.error : null}
-                changes={build?.undo?.changed}
+                changes={build?.undo?.changed.map((move) => {
+                  const said = (value: ValueChange["from"]) => sizeSaid(part?.params.find((p) => p.name === move.name), value) ?? value
+                  return { ...move, from: said(move.from), to: said(move.to) }
+                })}
                 onUndo={() => build?.undo && onParamsChange(build.undo.values)}
                 onAsk={askForFix}
               />

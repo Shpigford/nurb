@@ -34,6 +34,9 @@ export interface Param {
     group?: string;
     /** One the person changes on nearly every print, `Annotated[str, Main]`: shown first. */
     main?: boolean;
+    /** What to say this size in, and how many mm one of its numbers is. Only where the engine is certain, in a design with nothing to print. */
+    unit?: "in" | "mm";
+    mm?: number;
     /** It only drives a motion, and never changes a shape: Move and the handle on the part are for that. */
     pose?: boolean;
 }
