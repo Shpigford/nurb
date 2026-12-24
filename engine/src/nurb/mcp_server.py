@@ -2362,14 +2362,18 @@ def ask_measurement(conn, args, base_url):
 # ------------------------------------------------------------------ what the person can use
 #
 # Asked once for the whole computer, with a card in the chat, and only when an agent wants
-# more than a printer for a job. The list never comes with get_project, so a job that only
-# prints never sends it to a model.
+# more than a printer for a job. An agent looks at the list before it plans anything new.
 
 TOOLS_NOTE = (
-    "Use only these and the printer, and prefer the printer when both work. When the right tool is missing, "
+    "Use the best of these and the printer for each piece, and combine them where that makes a better design, unless "
+    "the person said how they want it made: read_guide(topic=\"ways-to-make\"). When the right tool is missing, "
     "find another way with what is here. Do not ask for this list again: when they mention another tool or "
     "material, or the measured thickness of a sheet, keep it with save_tools. Keep the list out of the part's "
     "source, card and plan, which a shared link carries."
+)
+NOTHING_LISTED_NOTE = (
+    "Nothing but a printer is on their list. When a print does what they asked for, print it and don't ask about tools. "
+    "When they want wood or metal, or a print can't do it well, read_guide(topic=\"ways-to-make\") first."
 )
 ONLY_PRINTER_NOTE = (
     "nurb asked once, and they named no tools besides the printer. Do not ask again. Design it for the printer, "
@@ -2415,7 +2419,7 @@ def ask_tools(conn, args, base_url):
     if have["tools"]:
         return _ok({**owned.for_agent(have), "note": TOOLS_NOTE})
     if args.get("only_look"):
-        return _ok({**owned.for_agent(have), "note": "Nothing but a printer is on their list. Print it, and don't ask about tools."})
+        return _ok({**owned.for_agent(have), "note": NOTHING_LISTED_NOTE if not have["asked"] else ONLY_PRINTER_NOTE})
     part = _ask_part(conn, project["id"])
     if waiting := _tool_cards(conn, project["id"], part):
         if waiting[-1]["sequence_number"] > _last_said(conn, project["id"]):

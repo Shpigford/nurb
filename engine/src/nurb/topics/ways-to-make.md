@@ -1,14 +1,15 @@
 functions: made
 rules: how_made, panel_flat, panel_overlap, panels_meet, panel_loose, screw_hold, screw_through, screw_bite, screw_side, screw_split, screw_hidden, screw_size, screws_meet, hole_edge, tipping
-covers: pieces that are not printed: cut from plywood or another sheet, bought in a shop, or ordered from a cutting service
+covers: choosing and combining ways to make a thing: printed, cut from plywood or another sheet, bought in a shop, or ordered from a cutting service
 
-## Pieces that are not printed
+## Choosing how to make it
 
-A piece is printed unless `made()` says otherwise. When a print does the job, print it and leave this out. When the thing is too big, too heavily loaded or too plain a shape to be worth printing, or the person asked for wood or metal, use what they have:
+What the person says wins. "All wood", "no printed parts", "just print it", or a no to something you suggested holds for the whole project.
 
-1. Tools or materials they just named, or "I only have a printer", go in `save_tools`. Otherwise call `ask_tools`, which asks them once, ever.
-2. Pick the way for each piece from that list. Never assume a tool: a drill and a hand saw make straight cuts and round holes, so design for those. Lumber yards also cut sheet to size, which is a way to do it, not a tool they have.
-3. Say the way and the reason in one sentence, like "The sides are plywood on your table saw, because printing them would take twelve glued pieces."
+- **Tools on their list:** that list is an invitation. Pick the best way for each piece from all of it, and look for the combination they wouldn't think of, like printed corners that hold a plywood cart square, so every cut is straight. Each extra way has to make the thing easier to build, stronger, or nicer to use or look at. Owning a tool is no reason to use it, and one way is fine when it's best: a small hook is a print.
+- **No list yet:** make what they asked for the ordinary way. A small thing is a print. A wooden thing is wood, with screws, hinges and casters from a shop and nothing printed. When their tools would change the design, call `ask_tools`, which asks once, ever.
+- Tools or materials they name, or "I only have a printer", go in `save_tools`. Never assume a tool: a drill and a hand saw make straight cuts and round holes, so design for those. Lumber yards also cut sheet to size, which is a way to do it, not a tool they have.
+- Your last message says in one plain sentence what each way does for this design, like "The printed corners hold the panels square, so you only make straight cuts."
 
 ```python
 @assembly
