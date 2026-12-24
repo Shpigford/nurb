@@ -256,7 +256,11 @@ Paper, the nurb product design file, page 89: "Phase 5 · Make, the laser". Refe
 - [x] The guide's topic `cutting-machine`, and a `cutting_machine` answer with every build. `ask_tools(only_look=true)` reads the list without a card.
 
 #### Evidence
-@@EVIDENCE@@
+- **Recounted by somebody who never saw the code**, from the SVG and STEP files of 10 designs: every shape within 0.005 mm of the solid, at the right size read two ways, no hole lost and nothing mirrored. It found that layers could lie turned differently on their mats and that nothing said where a second color goes. Layers now stay as they are drawn, and Make says how far each is from the edges of the one under it.
+- **A review by somebody new** ran the code against odd designs and found two ways to a backward file that passed every check: the bottom layer of a stack with nothing drawn under it, and a flat label on the back of a jar. It also found a recess that was lost among many folds, shirt vinyl taken for sticky vinyl, good names refused ("steel gray HTV" as steel), and a tile cutter taken for a cutting machine. All fixed, each with a test.
+- **Files broken on purpose**, such as a letter moved 0.2 mm, a hole that would fill in, a doubled line, a mirrored piece, mm for inches and a fold moved 0.5 mm, are each refused. The tests read every file with `svgelements` too, and hold it against the triangles on screen.
+- **Print-only work is unchanged.** 74 example designs built on main and here are the same in findings, stats, geometry, bed, STL, steps and 3MF.
+- **Real turns** by GPT-6.3 Astra at Medium and Claude Opus 5.6, seven requests each. The label, the shirt, the gift box and the felt organizer went to the Cricut, the shelf to the saw, and the sticker for somebody without a cutter was printed, with a plain word on what it isn't. Both printed the stencil at first, though the person had a Cricut. The guide now says to look at the list first, and a printed stencil gets a hint with its build. Both then cut it from stencil vinyl.
 
 #### Design
 Paper, the nurb product design file, page 89: "Phase 6 · Make, the cutting machine". It follows the laser's screen, with the mat's one inch grid as the sheet.
