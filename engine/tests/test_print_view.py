@@ -401,7 +401,8 @@ def test_print_and_the_steps_call_each_piece_the_same(conn, client):
     parts = make(conn, shelf=SHELF, lid=LID, rack=RACK)
     said = client.post(f"/api/parts/{parts['rack']}/steps", json={}).json()
     assert said["needs"]["pieces"] == [{"name": "Shelf A", "count": 1}, {"name": "Shelf B", "count": 2}, {"name": "Lid", "count": 1}]
-    assert said["needs"]["things"] == [{"name": "Sugar cube", "count": 1}]
+    # The sugar cube can go in when the rack is finished, so it is only shown.
+    assert said["needs"]["things"] == []
     assert sorted(p["label"] for p in view(client, parts["rack"])["pieces"]) == ["Lid", "Shelf A", "Shelf B", "Shelf B"]
     # Every step says what goes on in it, in the names the list has.
     listed = {row["name"] for rows in said["needs"].values() for row in rows}

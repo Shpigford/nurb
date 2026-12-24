@@ -1135,7 +1135,8 @@ def _beside(shape):
     for row in making.summary(ways, making.told(ways), making.glue(shape, ways))["rows"] if ways else ():
         if row["how"] == "bought":
             out[row["name"]] = row["count"]
-    for item in (scene.obstacles if scene else getattr(shape, "_nurb_shown", None)) or []:
+    # With made() in a design, that is how it says what to get, and what it only shows is already there.
+    for item in [] if ways else (scene.obstacles if scene else getattr(shape, "_nurb_shown", None)) or []:
         name = (item.name if isinstance(item, Scan) else getattr(item, "label", "")) or ""
         name = " ".join(name.replace("_", " ").split())
         if PLACES.search(name.lower()):

@@ -265,6 +265,36 @@ def holder():
 def hung():
     return [use("holder"), Pos(0, -22, 6) * use("puck"), obstacle(Pos(0, 10, 30) * Box(40, 10, 40), "the wall")]
 """,
+    # Shown on the finished thing, inside it with the lid on, and held by a part on its own.
+    "shown_on": """
+@assembly
+def shown_on():
+    return [use("board"), Pos(0, 0, 6) * use("puck"), *(obstacle(Pos(x, 0, 8.5) * Box(4, 40, 5), "Record sleeve") for x in (-50, -40, 40, 50)), obstacle(Pos(0, 0, 15) * Box(5, 5, 10), "headphones")]
+""",
+    "tub": """
+@part
+def tub():
+    return Pos(0, 0, 20) * Box(60, 60, 40) - Pos(0, 0, 22) * Box(54, 54, 40)
+""",
+    "shut_in": """
+@assembly
+def shut_in():
+    return [use("tub"), obstacle(Pos(0, 0, 12) * Box(40, 40, 18), "Mac mini"), Pos(0, 0, 42) * Box(60, 60, 4), obstacle(Pos(0, 0, 50) * Box(5, 5, 10), "headphones")]
+""",
+    "phone_stand": """
+@part
+def phone_stand():
+    phone = Pos(0, 0, 25) * Box(30, 8, 30)
+    phone.label = "Phone"
+    return show_with(Pos(0, 0, 5) * Box(60, 60, 10) - magnet(Pos(20, 20, 10) * Rot(180, 0, 0), "6x2"), phone)
+""",
+    "long_rail": """
+@part
+def long_rail():
+    phone = Pos(0, 0, 25) * Box(30, 8, 30)
+    phone.label = "Phone"
+    return split_for_bed(show_with(Box(500, 30, 12), phone), joint="glue")
+""",
     "corner": """
 @part
 def corner():
@@ -339,12 +369,11 @@ def test_a_step_says_what_holds_the_part(told, name, last):
 
 
 def test_a_part_comes_from_the_side_it_can_get_in_by(told):
-    """A drawer slides into its case, and what the case holds is a step with a name. The wall
-    behind is there from the start, and an obstacle nobody named is not mentioned."""
+    """A drawer slides into its case. The wall behind is there from the start, and what the finished
+    case holds is only shown."""
     pages = told("cabinet")
-    assert steps(pages) == ["Put the Case on the wall.", "Add the Drawer from the side.", "Add the music player from the side."]
-    assert pages[1][2] == ["Music player"]
-    assert not any("obstacle" in text for _, text, *_ in pages)
+    assert steps(pages) == ["Put the Case on the wall.", "Add the Drawer from the side."]
+    assert not any("obstacle" in text or "music player" in text.lower() or "Music player" in labels for _, text, labels, _ in pages)
 
 
 def test_copies_that_came_out_different_are_told_apart(told):
@@ -410,6 +439,24 @@ def test_a_screw_passes_through_a_slot_however_long(folder):
 
 def test_a_screw_into_a_bought_thing_waits_for_it(told):
     assert steps(told("stand"))[-1].endswith("with 2 screws.") and "monitor" in steps(told("stand"))[-1]
+
+
+@pytest.mark.parametrize("name", ["shown_on", "phone_stand", "long_rail"])
+def test_what_is_only_shown_is_never_a_step_or_something_to_get(folder, told, name):
+    said = repr(told(name))
+    assert not re.search("sleeve|headphones|phone(?! stand)", said, re.I), said
+    glb, hardware = glb_of(folder, name)
+    plan = instructions.assembly_plan(glb, name, str, hardware)
+    assert not re.search("sleeve|phone(?!_stand)", repr([plan[0]["needs"], [step["uses"] for step in plan]]), re.I)
+
+
+def test_what_a_later_part_shuts_in_is_still_a_step(folder, told):
+    """The lid goes on over it, so somebody who hears nothing of it has to take the lid off again."""
+    said = steps(told("shut_in"))
+    assert [("Mac mini" in text, "headphones" in text) for text in said] == [(False, False), (True, False), (False, False)]
+    assert told("shut_in")[1][2] == ["Mac mini"]
+    glb, hardware = glb_of(folder, "shut_in")
+    assert [thing["name"] for thing in instructions.assembly_plan(glb, "Box", str, hardware)[0]["needs"]["things"]] == ["Mac mini"]
 
 
 def test_a_thing_hung_on_screws_is_built_before_it_meets_the_wall(told):
