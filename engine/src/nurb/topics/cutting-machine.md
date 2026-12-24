@@ -12,7 +12,7 @@ Use `made(piece, "cutter", name, material=...)` only when a cutting machine such
 - Words are `letters(text, size, font)`, in any font nurb has. In vinyl or iron-on they are one piece: `made(extrude(plane * letters("FLOUR", 32, "Pacifico"), 0.2), "cutter", ...)`. In card, felt or a stencil sheet, everything has to hang together, or the middle of an O falls out: cut stencils with a stencil font, like "Saira Stencil One" or "Allerta Stencil".
 - Letters 12 mm high or more peel well. Keep strokes over 1 mm. A bold or script face looks better than a plain one.
 - Thick chipboard, basswood and balsa need a Cricut Maker with a Knife Blade, and shapes and holes over 19 mm.
-- Folded card is drawn flat, as its net, with glue tabs. `score(net, ((x1, y1), (x2, y2)), ...)` marks the folds, on the net lying on the ground. Work out every panel from the finished size, and say how it folds up.
+- Folded card is drawn flat, as its net, with glue tabs. `glued(net)` says that the tabs are glued. `score(net, ((x1, y1), (x2, y2)), ...)` marks the folds, on the net lying on the ground. Work out every panel from the finished size, and say how it folds up.
 - No stencils for food: Cricut says its machines aren't food safe. Never call vinyl safe for food. Keep it off the inside of cups, off rims and off anything food touches, and say so once when the thing is for food or drink.
 
 ```python

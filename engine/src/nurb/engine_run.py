@@ -283,7 +283,7 @@ def _build_in_process(
         if ways := making.leaves(shape):
             cut = wood.survey(ways, scene.obstacles if scene else ())
             told = making.told(ways, cut)
-            stats["making"] = making.summary(ways, told)
+            stats["making"] = making.summary(ways, told, making.glue(shape, ways))
             if cut:
                 if sawn := making.to_cut(ways, cut, told):
                     stats["_cut"] = sawn
@@ -1130,7 +1130,7 @@ def _beside(shape):
     scene = getattr(shape, "_nurb_scene", None)
     out, unnamed = {}, {}
     ways = making.leaves(shape)
-    for row in making.summary(ways, making.told(ways))["rows"] if ways else ():
+    for row in making.summary(ways, making.told(ways), making.glue(shape, ways))["rows"] if ways else ():
         if row["how"] == "bought":
             out[row["name"]] = row["count"]
     for item in (scene.obstacles if scene else getattr(shape, "_nurb_shown", None)) or []:

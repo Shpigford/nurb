@@ -23,7 +23,7 @@ def heard(tell):
 
 
 def say(doing, name=None, done=None, total=None):
-    """`doing` is one of building, drawing, turning, checking, laying and ordering. `name` is the
+    """`doing` is a step `progressWords` in the workbench's `progress.ts` has words for. `name` is the
     part it is about, and `done` of `total` counts this one, only when both are really known."""
     tell = getattr(_here, "listener", listener)
     if tell is not None:

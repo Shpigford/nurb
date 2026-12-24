@@ -209,7 +209,7 @@ function page(id, meta, sharedAt, origin) {
     }).join("")}
     ${hardware.length ? `<div class="can need">
       <span class="cap">YOU ALSO NEED</span>
-      <ul>${hardware.map((h) => `<li><div><b>${esc(h.name)}</b><span>× ${Number(h.count) || 1}</span></div>${typeof h.note === "string" ? `<span>${esc(h.note)}</span>` : ""}</li>`).join("")}</ul>
+      <ul>${hardware.map((h) => `<li><div><b>${esc(h.name)}</b>${h.count === 0 ? "" : `<span>× ${Number(h.count) || 1}</span>`}</div>${typeof h.note === "string" ? `<span>${esc(h.note)}</span>` : ""}</li>`).join("")}</ul>
     </div>` : ""}
     ${settings.length ? `<div class="can need">
       <span class="cap">SLICER SETTINGS</span>

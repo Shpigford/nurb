@@ -11,6 +11,7 @@ const making: Making = {
     { how: "sheet", name: "Top", letter: "A", count: 1, material: "3/4 in plywood" },
     { how: "sheet", name: "Side", letter: "B", count: 2, material: "3/4 in plywood" },
     { how: "bought", name: "#8 × 2 in wood screw", count: 8 },
+    { how: "bought", name: "Wood glue", count: 0 },
   ],
 }
 const part = { id: "p", name: "stool", title: null, params: [], overrides: {}, build: { id: "r", status: "ok", stats: { making } } } as unknown as Part
@@ -47,7 +48,7 @@ it("lists each panel by its letter with the engine's own size, and warns at the 
   render(<Sheet />)
   expect(await screen.findByText("Download cut list")).toBeEnabled()
   expect(card()).toHaveTextContent("Cut theseATop15-3/4 × 9-7/8BSide ×29-7/8 × 7-7/8")
-  expect(card()).toHaveTextContent("BuyCopy list#8 × 2 in wood screw×8")
+  expect(card()).toHaveTextContent(/BuyCopy list#8 × 2 in wood screw×8Wood glueDownload/)
   expect(screen.getByText("B is too short to hold by hand.")).toBeInTheDocument()
 })
 
