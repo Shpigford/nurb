@@ -407,9 +407,10 @@ export function seeThrough(group: Object3D, on: boolean): void {
   }
 }
 
-/** An assembly's pieces: the meshes whose node named a piece (see buildPartGroup). */
+/** An assembly's pieces: the meshes whose node named a piece (see buildPartGroup). A stand-in that moves has a
+ * number too, for its motion to find, and is still scenery. */
 const pieceMeshes = (group: Object3D): Mesh[] =>
-  group.children.filter((c) => (c as Mesh).isMesh && c.userData.piece) as Mesh[]
+  group.children.filter((c) => (c as Mesh).isMesh && c.userData.piece && !notPrinted(c.name)) as Mesh[]
 
 /** One piece of an assembly: the part it is, and its own number in the set. */
 export interface Piece {

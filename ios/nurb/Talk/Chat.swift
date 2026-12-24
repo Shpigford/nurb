@@ -5,6 +5,26 @@ struct Agent: Codable, Equatable, Sendable {
     let id: String
     let label: String
     let maker: String
+
+    /// Who speaks in a conversation, whichever model runs, as on the computer. The model's own
+    /// name is for agreeing to send to it, starting it, and its sign-in, limits and errors.
+    static let speaker = "nurb"
+}
+
+extension ChatNow {
+    /// What is happening, for the line under the conversation.
+    func words(quiet: Int) -> String {
+        switch phase {
+        case .restoring: return "Reading the conversation"
+        case .starting: return "Starting \(agent.label)"
+        case .stopping: return "Stopping"
+        case .idle, .working:
+            if let doing { return "\(Agent.speaker) is \(doing)" }
+            if !text.isEmpty { return "\(Agent.speaker) is answering" }
+            // An agent plans in silence, and a line that never changes reads as a hang.
+            return quiet < 30 ? "\(Agent.speaker) is thinking" : "\(Agent.speaker) is thinking (\(quiet < 60 ? "\(quiet) s" : "\(quiet / 60) min"))"
+        }
+    }
 }
 
 /// A conversation as it is this moment. What is finished is in its transcript.

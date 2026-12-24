@@ -27,7 +27,7 @@ import time
 import traceback
 from dataclasses import replace
 
-from . import answers, builder, checks, db, edit, failures, fit_tests, hand, making, materialize, orient, pieces, probe, progress, raster, registry, reports, requirements, sandbox, wood
+from . import answers, builder, checks, db, edit, failures, fit_tests, hand, making, materialize, ordered, orient, pieces, probe, progress, raster, registry, reports, requirements, sandbox, wood
 from .polish import stats as polish_stats
 
 BUILD_TIMEOUT_SECONDS = 240
@@ -286,6 +286,8 @@ def _build_in_process(
             stats["making"] = making.summary(ways, told)
             if cut:
                 stats["_cut"] = making.to_cut(ways, cut, told)
+            if order := ordered.survey(ways):
+                stats["_order"] = ordered.rows(ways, order, told)
             stats["assembles"] = stats["assembles"] or len(ways) > 1
         if snaps:
             stats["snaps"] = snap_fits.rows(shape, ctx.material)
@@ -372,6 +374,9 @@ def _build_in_process(
             tracks = scene.tracks if scene else getattr(shape, "_nurb_tracks", None)
             if tracks:
                 stats["_motion"] = tracks
+            still = scene.still if scene else getattr(shape, "_nurb_still", None)
+            if still:
+                stats["_still"] = still
             if joined := wood.for_serve(shape):
                 stats["_joined"] = joined
             del triangles
@@ -2007,6 +2012,19 @@ def rebuild_refused(conn):
         " (SELECT id FROM build_runs WHERE revision_id = p.current_revision_id ORDER BY started_at DESC LIMIT 1)"
         " WHERE p.archived = 0 AND b.status = 'error' AND instr(b.error, 'PermissionError') AND instr(b.error, ?)",
         (checks.LOGINS,),
+    ).fetchall()
+    for row in rows:
+        want_rebuild([row["id"]], row["project_id"])
+
+
+def rebuild_still(conn):
+    """Queue every assembly whose drive() an older nurb dropped without a word: a stand-in that
+    moved, or more than 4096 poses. A build from this one always has the motion or says why not."""
+    rows = conn.execute(
+        "SELECT p.id, p.project_id FROM parts p JOIN part_revisions r ON r.id = p.current_revision_id"
+        " JOIN build_runs b ON b.id = (SELECT id FROM build_runs WHERE revision_id = r.id ORDER BY started_at DESC LIMIT 1)"
+        " WHERE p.archived = 0 AND b.status = 'ok' AND instr(r.source, '@assembly') AND instr(r.source, 'drive(')"
+        " AND NOT instr(b.stats, '\"_motion\"') AND NOT instr(b.stats, '\"_still\"')",
     ).fetchall()
     for row in rows:
         want_rebuild([row["id"]], row["project_id"])

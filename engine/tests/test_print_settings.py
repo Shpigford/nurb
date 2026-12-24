@@ -203,9 +203,9 @@ def test_a_share_carries_the_part_s_slicer_settings(tmp_path):
 
     conn = db.connect(tmp_path / "nurb.db")
     project = db.create_project(conn, "cups")
-    db.create_part(conn, project, "cup", (EXAMPLES / "pen_cup.py").read_text())
+    db.create_part(conn, project, "cup", (EXAMPLES / "pen_cup.py").read_text(encoding="utf-8"))
     part = dict(conn.execute("SELECT * FROM parts WHERE name = 'cup'").fetchone())
-    part["source"] = (EXAMPLES / "pen_cup.py").read_text()
+    part["source"] = (EXAMPLES / "pen_cup.py").read_text(encoding="utf-8")
     part.setdefault("card_md", "")
     run = {"params": "[]", "findings": "[]", "stats": json.dumps({"print_settings": ["Vase mode: one spiraling wall, no top, no infill"]})}
     said = share.bundle(conn, part, run, {})

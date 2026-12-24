@@ -77,6 +77,14 @@ def measured(mm, unit):
     return f"{mm / INCH:.3f}".rstrip("0").rstrip(".") if unit == "in" else f"{mm:.2f}".rstrip("0").rstrip(".")
 
 
+def exact(mm, unit):
+    """A size as it is and never rounded to a step: "3/16" when it is that, else "0.188"."""
+    if unit == "in":
+        step = INCH / 64
+        return said(mm, "in", step) if abs(mm / step - round(mm / step)) * step < 0.006 else f"{mm / INCH:.{4 if mm < 1.6 else 3}f}".rstrip("0").rstrip(".")
+    return measured(mm, unit)
+
+
 def heard(text, unit):
     """The mm in a size this module wrote. The other half of `said`, on purpose not made from it."""
     found = re.fullmatch(r"(?:(\d+)-)?(\d+)/(\d+)|(\d+(?:\.\d+)?)", text.strip())
@@ -674,7 +682,7 @@ def _described(p, solid, wrong):
     import manifold3d
     import numpy as np
 
-    from . import panels
+    from . import outlines
 
     if "_at" not in p:
         return
@@ -693,10 +701,10 @@ def _described(p, solid, wrong):
         return
 
     def area(loop):
-        ring = np.array(panels.corners(loop, 0.02))
+        ring = np.array(outlines.corners(loop, 0.02))
         return abs(float((ring[:, 0] * np.roll(ring[:, 1], -1) - np.roll(ring[:, 0], -1) * ring[:, 1]).sum())) / 2
 
-    ring = lambda loop: manifold3d.CrossSection([np.array(panels.corners(loop, 0.02))], manifold3d.FillRule.NonZero)  # noqa: E731
+    ring = lambda loop: manifold3d.CrossSection([np.array(outlines.corners(loop, 0.02))], manifold3d.FillRule.NonZero)  # noqa: E731
     gone = manifold3d.CrossSection()
     for loop in p["openings"]:
         gone += ring(loop)

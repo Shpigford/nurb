@@ -378,6 +378,25 @@ def _fit_note(stats):
     return " ".join(notes) or None
 
 
+# What people call how far something has moved. A guess, so the note on it says "if".
+_TRAVEL = re.compile(r"(^|_)(press(ed)?|travel|slide|turn(ed)?|swing|open(ed)?|lift(ed)?)(_(mm|deg|degrees|angle|by))?$")
+
+
+def _motion_note(stats, source, params):
+    """What Move does not show of this build and why, so no motion goes missing without a word."""
+    if still := (stats or {}).get("_still"):
+        return "Left out of Move: " + ". ".join(still) + "."
+    if (stats or {}).get("_motion") or "@assembly" not in source or re.search(r"\b(drive|hinge)\(", source):
+        return None
+    moves = [p["name"] for p in params or [] if type(p.get("default")) in (int, float) and _TRAVEL.search(p["name"])]
+    if not moves:
+        return None
+    return (
+        f'If {moves[0]} is how far something moves, declare it: drive("{moves[0]}", through=(low, high), step=...), or hinge() for one swing. '
+        "Without that there is no Move for the person, the travel is not checked, and it shows as a size in Part settings."
+    )
+
+
 def _build(conn, project_id, part_row, base_url, deadline, saved=False):
     """Build one part and shape the run into what the model reads back."""
     if saved:
@@ -390,6 +409,8 @@ def _build(conn, project_id, part_row, base_url, deadline, saved=False):
     payload = {
         "status": status,
         "passed": status == "ok" and not any(f["severity"] == "fail" for f in findings),
+        # Up here because some agents read only the start of a reply.
+        "motion_note": _motion_note(result["stats"], part_row["source"], result["params"]),
         "error": result.get("traceback") or result["error"],
         "findings": findings,
         "guides": guide.for_findings(findings) or None,
@@ -852,6 +873,8 @@ def _build_result(conn, project_id, part_row, base_url, tool, note, deadline, ex
         payload.update(_hand_edits(conn, revision["parent_id"], part_row, run_id))
     if payload.get("status") == "ok" and (cut := _cut_list(conn, run_id)):
         payload["cut_list"] = cut
+    if payload.get("status") == "ok" and (order := _order(conn, run_id)):
+        payload["order"] = order
     if closed:
         payload["questions_closed"] = closed
         payload["questions_closed_note"] = "The person wrote something after you asked for these, so their cards are gone. Ask again for one you still need."
@@ -901,6 +924,30 @@ def _cut_list(conn, run_id):
         "panels": [f"{p['letter']} {p['name']} x{p['count']}: {p['size']}" for p in plan["panels"]],
         "tell_the_person": check,
         "note": "nurb checked these sizes twice, and Make shows them with the layout, the cut order and a page to print. Point there and do not retype them or work out a layout. Your last message has to carry what is in tell_the_person.",
+    }
+
+
+def _order(conn, run_id):
+    """What the person sees under Make for a piece a cutting service makes, with what the checks say."""
+    from . import ordered
+
+    run = conn.execute("SELECT stats, findings, glb FROM build_runs WHERE id = ?", (run_id,)).fetchone()
+    stats = json.loads(run["stats"] or "{}")
+    if not stats.get("_order"):
+        return None
+    shown = ordered.shown(*ordered.made(stats, json.loads(run["findings"] or "[]"), run["glb"], owned.read()))
+    pieces = []
+    for piece in shown["pieces"]:
+        row = {"name": piece["name"], "count": piece["count"], "size": f"{piece['size']}, {piece['thick']} thick" if "size" in piece else None}
+        if "refused" in piece:
+            row = {"name": piece["name"], "refused": piece["refused"]}
+        elif say := [*piece["wrong"], *piece["unknown"], *piece["notes"]]:
+            row["tell_the_person"] = say
+        pieces.append(row)
+    return {
+        "pieces": pieces,
+        "note": "Make shows each piece with its file and a page at true size, so point there. When one is refused or outside what a service publishes, fix the design and build again if you can. "
+                "nurb places no order, knows no price and can't say that a service will take it. Your last message says why nothing they own can make it, and the best way to make it at home.",
     }
 
 
@@ -2868,6 +2915,7 @@ def read_findings(conn, args, base_url):
     payload = {
         "status": run["status"],
         "error": run["error"],
+        "motion_note": _motion_note(stats, row["source"], json.loads(run["params"])),
         "findings": page,
         "guides": guide.for_findings(findings) or None,
         "stats": _agent_stats(stats),
@@ -3456,7 +3504,8 @@ def dispatch(conn, name, arguments, base_url, deadline=None, lent=None, unlocked
 # Said before every place that asks for a sketch: an agent told to sketch first does so before it reads the guide.
 NEVER = (
     "nurb never designs or sketches a baby's bed, anything that hangs or lifts a person, like a swing, a loft or a "
-    "ladder, or anything that holds up a vehicle: say why in one sentence and suggest buying a tested one."
+    "ladder, anything that holds up or stops a vehicle, like a jack stand or a brake part, gear that lifts loads, or a "
+    "firearm or a part of one: say why in one sentence and, except for a firearm, suggest buying a tested one."
 )
 
 # What the agent reads once, at connect, before it has called anything.

@@ -77,6 +77,7 @@ class Hinge:
     at: float
     name: str
     step: float
+    held: list = field(default_factory=list)  # the stand-ins it carries round with it
 
 
 @dataclass
@@ -91,6 +92,7 @@ class Drive:
     # The assembly's solids at another value of the parameter, in the order returned.
     repose: object = field(default=None, repr=False)
     rest: list = field(default_factory=list, repr=False)  # the solids at `at`
+    posed: dict = field(default_factory=dict, repr=False)  # what `_stand_ins` looked at, for the sweep to start from
 
 
 @dataclass
@@ -108,6 +110,16 @@ class Scene:
     solids: list = field(default_factory=list, repr=False)  # everything it returned, in order
     again: object = field(default=None, repr=False)  # calls it with one value changed: (hinges, solids)
     steers: object = None  # the parameters a hinge's angle can come from, or None when the source does not say
+    poses: dict = field(default_factory=dict, repr=False)  # id(hinge) -> what `_posed_by` found
+    moving: list | None = field(default=None, repr=False)
+    still: list = field(default_factory=list, repr=False)  # what Move leaves out, in words for the agent
+
+    def stand_ins(self):
+        """The obstacles that move with the motion, as places in `obstacles`. Each is a mesh of its
+        own, numbered after the pieces, and the ones that stand still share one."""
+        if self.moving is None:
+            self.moving = _stand_ins(self) if self.obstacles else []
+        return self.moving
 
 
 @dataclass(frozen=True)
@@ -426,7 +438,8 @@ def drive(param, through, step=3.0):
 def obstacle(solid, name="an obstacle"):
     """Context geometry: the wall, the machine, the shelf above.
 
-    It collides like anything else and is displayed like anything else. What it is
+    It collides like anything else, moves like anything else when the assembly poses it
+    from the parameter that moves the rest, and is displayed like anything else. What it is
     not is printed -- an assembly is never exported as one STL anyway, but the name
     keeps the intent readable in the file.
     """
@@ -622,6 +635,31 @@ def _declare_drive(fn, kwargs, draft, declared_drive, count):
         return out
 
     return Drive(param, lo, hi, float(at), step, repose)
+
+
+def _stand_ins(scene):
+    """Which obstacles move. It is asked before the checks run, because the shape goes to the page
+    first, so a drive is looked at in two places along its travel and not at every step."""
+    from .motion import samples, shift
+
+    moved = {id(o) for h in scene.hinges for o in _posed_by(scene, h)[1]}
+    if d := scene.drive:
+        at = {id(s): i for i, s in enumerate(d.rest)}
+        values = [v for v in samples(d) if v != d.at]
+        # The far end, and a third of the way for what comes full circle.
+        for v in dict.fromkeys(values[k] for k in (-1, len(values) // 3)):
+            left = [o for o in scene.obstacles if id(o) not in moved]
+            if not left:
+                break
+            try:
+                posed = d.posed[v] = d.repose(v)
+            except Exception:  # the sweep meets it too, and says what is wrong
+                break
+            for o in left:
+                there = posed[at[id(o)]]
+                if not _same_place(o, there) and shift(o, there) is not None:
+                    moved.add(id(o))
+    return [k for k, o in enumerate(scene.obstacles) if id(o) in moved]
 
 
 # --- the sweep ---------------------------------------------------------------
@@ -851,6 +889,17 @@ def _hits(moved, others, snaps=None, axis=None):
     return worst, where
 
 
+def _movers(h, t):
+    """The hinged solid and what it holds, where `t` degrees puts them."""
+    return [s.rotate(h.axis, t - h.at) if t != h.at else s for s in (h.solid, *h.held)]
+
+
+def _strikes(h, t, others, snaps=None):
+    """The worst of `_hits` at `t` degrees, for the hinged solid and what it holds: (volume, where, who)."""
+    who = [h.name, *(getattr(o, "label", "") or "what it holds" for o in h.held)]
+    return max(((*_hits(s, others, snaps, h.axis), name) for s, name in zip(_movers(h, t), who)), key=lambda hit: hit[0])
+
+
 def _clicked(marks, at, snaps):
     """Keep the deepest place along the travel where a snap pushes past, once."""
     for snap in snaps:
@@ -891,12 +940,11 @@ def _limit(h, others, direction, stop=None, near=None, marks=None):
         if stop and stop():
             raise Interrupted
         t = h.at + direction * min(i * h.step, span)
-        moved = h.solid.rotate(h.axis, t - h.at)
         # A snap is excused on its way past. One still overlapping where the travel ends is a jam.
         snaps = [] if marks is not None and i < steps and t != end else None
-        vol, where = _hits(moved, others, snaps, h.axis)
+        vol, where, who = _strikes(h, t, others, snaps)
         if vol:
-            hit, contact = t, where
+            hit, contact = t, (*where, who)
             clear, walk = _rewind(marks, walk, h.at, clear, free, snaps)
             break
         clear = t
@@ -911,10 +959,9 @@ def _limit(h, others, direction, stop=None, near=None, marks=None):
         if stop and stop():
             raise Interrupted
         mid = (hit + clear) / 2
-        moved = h.solid.rotate(h.axis, mid - h.at)
-        vol, where = _hits(moved, others, snaps, h.axis)
+        vol, where, who = _strikes(h, mid, others, snaps)
         if vol:
-            hit, contact = mid, where
+            hit, contact = mid, (*where, who)
         else:
             clear = mid
     return clear, contact, walk, hit
@@ -932,27 +979,38 @@ def sweep(scene, stop=None):
     from .motion import hinge_track
 
     scene.tracks.clear()
+    scene.still.clear()
+    for s in [h.solid for h in scene.hinges] + scene.statics:
+        inner = getattr(s, "_nurb_scene", None)
+        if inner is not None and (inner.drive or inner.hinges) and not scene.drive:
+            scene.still.append(f"{getattr(s, 'label', '') or 'an assembly placed here'} moves when it is opened by itself, and stands still here. To move it here too, place its parts in this assembly and declare the drive() or hinge() here")
     found = drive_sweep(scene.drive, stop, scene) if scene.drive else []
     meshes = _Meshes()
     for index, h in enumerate(scene.hinges):
         progress.say("turning", h.name, index + 1, len(scene.hinges))
+        # A stand-in it carries goes round with it, so it is not in its way.
+        h.held = _posed_by(scene, h)[1] if scene.obstacles else []
         others = (
             scene.statics
-            + scene.obstacles
+            + [o for o in scene.obstacles if not any(o is held for held in h.held)]
             + [o.solid for o in scene.hinges if o is not h]
         )
         # Whatever stays clear of everywhere the hinged solid can reach, grown by the
         # moving gap, can neither jam it nor rub it, at any pose.
-        reach = _reach(h)
-        others = [o for o in others if not _apart(reach, o.bounding_box(), MOVING)]
+        reaches = [_reach(replace(h, solid=s)) for s in (h.solid, *h.held)]
+        others = [o for o in others if not all(_apart(reach, o.bounding_box(), MOVING) for reach in reaches)]
         if not others:
             if h.step > 0 and (h.hi - h.lo) / h.step <= 4096:
                 scene.tracks.append(hinge_track(index, h, scene=scene, meshes=meshes))
+            else:
+                scene.still.append(f"{h.name} has more positions than Move can hold. Give hinge() a larger step")
             continue
         words, walk, hits, marks = _hinge_walk(h, others, meshes, stop)
         found += words
         if walk is not None:
             scene.tracks.append(hinge_track(index, h, walk, hits, marks, scene=scene, meshes=meshes))
+        else:
+            scene.still.append(f"{h.name} runs into something where it stands, so there is no swing to show until that is fixed")
     _name_poses(scene)
     return found
 
@@ -974,10 +1032,10 @@ def _hinge_walk(h, others, meshes, stop=None):
 
     key = (
         h.name, h.lo, h.hi, h.at, h.step, tuple(h.axis.position), tuple(h.axis.direction),
-        stands(h.solid), *map(stands, others),
+        len(h.held), *map(stands, (h.solid, *h.held)), *map(stands, others),
     )
     # A snap rides beside the shape rather than in it, so a hinge with one near is always walked.
-    snapped = any(placed_snaps(s) for s in [h.solid, *others])
+    snapped = any(placed_snaps(s) for s in [h.solid, *h.held, *others])
     if snapped or key not in _walked:
         _walked[key] = _walk_hinge(h, others, meshes, stop)
     found, walk, hits, marks = _walked[key] = _walked.pop(key)
@@ -989,16 +1047,17 @@ def _hinge_walk(h, others, meshes, stop=None):
 def _walk_hinge(h, others, meshes, stop):
     from .checks import FAIL, Finding
 
-    vol, where = _hits(h.solid, others)
+    vol, where, who = _strikes(h, h.at, others)
     if vol:
-        said = f"{h.name} collides before it moves, posed at {h.at:.0f} deg against {where[3]}"
+        said = f"{who} collides before it moves, posed at {h.at:.0f} deg against {where[3]}"
         return [Finding(RULE, FAIL, said, value=h.at, where=where[:3])], None, [], []
-    # Solid 0 is the hinged one where angle t puts it, the rest stand still.
-    names = [h.name, *(getattr(o, "label", "") or "a fixed part" for o in others)]
-    pairs = [(0, k) for k in range(1, len(names))]
+    # Solid 0 is the hinged one where angle t puts it, then what it holds. The rest stand still.
+    names = [h.name, *(getattr(o, "label", "") or "a fixed part" for o in [*h.held, *others])]
+    turning = 1 + len(h.held)
+    pairs = [(i, k) for i in range(turning) for k in range(turning, len(names))]
 
     def placed(t):
-        return [h.solid.rotate(h.axis, t - h.at) if t != h.at else h.solid, *others]
+        return [*_movers(h, t), *others]
 
     def near_at(t, which):
         return _nears(which, placed(t).__getitem__, meshes, MOVING)
@@ -1014,7 +1073,7 @@ def _walk_hinge(h, others, meshes, stop):
             Finding(
                 RULE,
                 FAIL,
-                f"{h.name} jams against {contact[3]}. Last clear sample at {reached:.10g} deg. "
+                f"{contact[4]} jams against {contact[3]}. Last clear sample at {reached:.10g} deg. "
                 f"First sampled overlap at {hit:.10g} deg",
                 value=reached,
                 where=contact[:3],
@@ -1091,44 +1150,63 @@ def _steers(fn):
     return {name.id for name in seen}
 
 
-def _name_poses(scene):
-    """Give a hinge's track the parameter that only sets its angle, when there is one.
+def _posed_by(scene, h):
+    """(param, held, words): the parameter that only sets this hinge's angle, when there is one, the
+    stand-ins the hinge carries, and what Move leaves out, for the agent.
 
     `hinge(..., at=open_deg)` says the angle and not where it came from, so the assembly is
     called again with that parameter moved. It only poses when every solid keeps its shape
-    and nothing but hinged solids changed place.
+    and nothing changed place but hinged solids and the stand-ins that went round with them.
     """
     import numpy as np
 
-    from .motion import _rigid
+    from .motion import shift
 
-    if scene.again is None:  # nothing to call, so nothing to learn
-        return
-    for track in scene.tracks:
-        if "axis" not in track:
+    if id(h) in scene.poses:
+        return scene.poses[id(h)]
+    param, held, words = None, [], []
+    spot = next(i for i, s in enumerate(scene.solids) if s is h.solid) if scene.again else None
+    for name, value in scene.values.items() if scene.again else ():
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or abs(value) != abs(h.at):
             continue
-        h = scene.hinges[track["pieces"][0]]
-        spot = next(i for i, s in enumerate(scene.solids) if s is h.solid)
-        for name, value in scene.values.items():
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or abs(value) != abs(h.at):
+        # Each try runs the whole assembly, so only a value that can reach the angle gets one.
+        if scene.steers is not None and name not in scene.steers:
+            continue
+        by = min(h.step, (h.hi - h.lo) / 2)
+        for to in (value + by, value - by):
+            try:
+                hinges, solids = scene.again(name, type(value)(to))
+            except Exception:  # past the end of the travel, so try the other way
                 continue
-            # Each try runs the whole assembly, so only a value that can reach the angle gets one.
-            if scene.steers is not None and name not in scene.steers:
-                continue
-            by = min(h.step, (h.hi - h.lo) / 2)
-            for to in (value + by, value - by):
-                try:
-                    hinges, solids = scene.again(name, type(value)(to))
-                except Exception:  # past the end of the travel, so try the other way
-                    continue
-                turned = {i for i, s in enumerate(solids) if id(s) in hinges}
-                if len(solids) == len(scene.solids) and spot in turned and hinges[id(solids[spot])].at != h.at and all(
-                    _rigid(a, b, delta) and (i in turned or np.allclose(delta, np.eye(4), atol=1e-6))
-                    for i, (a, b) in enumerate(zip(scene.solids, solids))
-                    for delta in [_matrix(b) @ np.linalg.inv(_matrix(a))]
-                ):
-                    track["param"] = name
-                break
+            turned = {i for i, s in enumerate(solids) if id(s) in hinges}
+            if len(solids) == len(scene.solids) and spot in turned and hinges[id(solids[spot])].at != h.at:
+                moves = [shift(a, b) for a, b in zip(scene.solids, solids)]
+                turns = [moves[i] for i in turned if moves[i] is not None]
+                astray = []
+                for i, (solid, move) in enumerate(zip(scene.solids, moves)):
+                    if move is not None and (i in turned or np.allclose(move, np.eye(4), atol=1e-6)):
+                        continue
+                    if move is None or not any(solid is o for o in scene.obstacles) or not any(np.allclose(move, turn, atol=1e-6) for turn in turns):
+                        astray.append(_label(solid, i))
+                    elif moves[spot] is not None and np.allclose(move, moves[spot], atol=1e-6) and not any(solid is o for o in held):
+                        held.append(solid)
+                if astray:
+                    words.append(f"{', '.join(astray)} also changes with {name} and is on no hinge, so Move turns {h.name} without it. To move all of it, use drive({name!r}, through=({h.lo:g}, {h.hi:g})) in place of hinge()")
+                else:
+                    param = name
+            break
+    scene.poses[id(h)] = param, held, words
+    return scene.poses[id(h)]
+
+
+def _name_poses(scene):
+    """Give a hinge's track the parameter that only sets its angle, when there is one."""
+    for track in scene.tracks:
+        if "axis" in track:
+            param, _, words = _posed_by(scene, scene.hinges[track["pieces"][0]])
+            if param:
+                track["param"] = param
+            scene.still.extend(w for w in words if w not in scene.still)
 
 
 # --- the drive sweep ----------------------------------------------------------
@@ -1325,11 +1403,15 @@ def drive_sweep(d, stop=None, scene=None):
 
     # The walk checks the very poses used to find moving pairs and their
     # swept boxes. Keep them for this sweep only, never across rebuilds.
-    d = replace(d, repose=functools.cache(d.repose))
+    repose, posed = d.repose, d.posed
+    d = replace(d, repose=functools.cache(lambda v: posed.pop(v, None) or repose(v)))
     walk, hits, marks = [], [], []
     found = _drive_findings(d, stop, walk, hits, marks)
-    if scene is not None and d.at not in hits:
-        track = drive_track(scene, d, walk, hits, marks)
+    if scene is not None and d.at in hits:
+        scene.still.append(f"the pieces overlap already at {d.param} = {d.at:g}, so there is no motion to show until that is fixed")
+    elif scene is not None:
+        track, words = drive_track(scene, d, walk, hits, marks)
+        scene.still += words
         if track:
             scene.tracks.append(track)
     return found

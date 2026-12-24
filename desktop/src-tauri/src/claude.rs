@@ -323,6 +323,9 @@ pub(crate) enum Signal {
 pub(crate) fn map_line(line: &Value) -> Vec<Signal> {
     match line.get("type").and_then(Value::as_str) {
         Some("stream_event") => delta_signal(line.get("event")).into_iter().collect(),
+        // A limit, an outage or a sign-in problem in the CLI's own words. The result repeats
+        // them, and here they would read as nurb's reply, about a limit of its own.
+        Some("assistant") if line["error"].is_string() && line["message"]["model"] == "<synthetic>" => Vec::new(),
         Some("assistant") => content_of(line)
             .iter()
             .filter_map(assistant_block)
@@ -782,11 +785,7 @@ async fn read_stream(
                     } else if is_error && !stopped {
                         // A usage limit lands here: the turn failed, so nothing
                         // queued behind it may go out and fail the same way.
-                        Err(if text.is_empty() {
-                            "Claude hit an error and stopped this turn.".to_string()
-                        } else {
-                            text
-                        })
+                        Err(failed_turn(text))
                     } else {
                         Ok(stop)
                     };
@@ -854,6 +853,18 @@ fn finish(session: &Session, outcome: Result<String, String>) -> bool {
     match session.turn.lock().unwrap().take() {
         Some(turn) => turn.send(outcome).is_ok(),
         None => false,
+    }
+}
+
+/// Why a turn failed, naming Claude: the chat speaks as nurb, and "You have hit your limit"
+/// alone would be nurb's limit.
+fn failed_turn(text: String) -> String {
+    if text.is_empty() {
+        "Claude hit an error and stopped this turn.".into()
+    } else if text.contains("Claude") {
+        text
+    } else {
+        format!("Claude says: {text}")
     }
 }
 
@@ -1293,12 +1304,15 @@ mod tests {
     /// A limit fails the turn. Read as done, it would send everything queued behind it.
     #[tokio::test]
     #[cfg(unix)]
-    async fn a_usage_limit_fails_the_turn_in_its_own_words() {
+    async fn a_usage_limit_fails_the_turn_and_names_claude() {
         let dir = std::env::temp_dir().join(format!("nurb-claude-limit-{}", std::process::id()));
-        let script = "#!/bin/sh\nread line\necho '{\"type\":\"result\",\"is_error\":true,\"result\":\"You have hit your limit. It resets at 3pm.\"}'\ncat > /dev/null\n";
+        let script = "#!/bin/sh\nread line\necho '{\"type\":\"assistant\",\"error\":\"rate_limit\",\"message\":{\"model\":\"<synthetic>\",\"content\":[{\"type\":\"text\",\"text\":\"You have hit your limit. It resets at 3pm.\"}]}}'\necho '{\"type\":\"result\",\"is_error\":true,\"result\":\"You have hit your limit. It resets at 3pm.\"}'\ncat > /dev/null\n";
         let (session, seen, task) = fake_session(&dir, script, false).await;
         let answer = session.prompt(Value::String("taller".into())).await;
-        assert_eq!(answer.unwrap_err(), "You have hit your limit. It resets at 3pm.");
+        assert_eq!(answer.unwrap_err(), "Claude says: You have hit your limit. It resets at 3pm.");
+        // The CLI says it as a reply too, and that one would be signed nurb.
+        assert!(!seen.lock().unwrap().iter().any(|event| event["type"] == "prose"), "{seen:?}");
+        assert_eq!(super::failed_turn("Claude usage limit reached.".into()), "Claude usage limit reached.");
         assert!(notes(&seen).is_empty(), "{:?}", notes(&seen));
         session.signal(crate::process::TERM);
         task.await.unwrap();
@@ -1316,7 +1330,7 @@ mod tests {
         task.await.unwrap();
         assert_eq!(std::fs::read_to_string(dir.join("count")).unwrap().lines().count(), 1);
         // The note carries the CLI's own words rather than a generic line.
-        assert_eq!(notes(&seen), vec!["No conversation found with session ID: sid".to_string()]);
+        assert_eq!(notes(&seen), vec!["Claude says: No conversation found with session ID: sid".to_string()]);
         drop(session);
         std::fs::remove_dir_all(&dir).unwrap();
     }

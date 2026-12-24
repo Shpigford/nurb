@@ -113,7 +113,7 @@ def test_a_hinge_is_shown_only_where_its_swing_was_checked(conn):
 
 
 def test_the_battery_boxs_latch_is_pointed_at_where_it_catches(conn):
-    source = (pathlib.Path(__file__).parents[2] / "docs" / "show-the-work" / "battery_box.py").read_text()
+    source = (pathlib.Path(__file__).parents[2] / "docs" / "show-the-work" / "battery_box.py").read_text(encoding="utf-8")
     name = source.split("@part\ndef ")[1].split("(")[0]
     project, built = made(conn, name, source)
     run = db.latest_run(conn, db.parts_of(conn, project)[0]["id"])

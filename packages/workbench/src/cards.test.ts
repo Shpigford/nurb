@@ -25,4 +25,9 @@ describe("partCard", () => {
     expect(partCard({ ...hook, build: { ...built, passed: true, findings: [{ rule: "orientation", severity: "warn", message: "side" }] } }).status).toBe("built")
     expect(partCard({ ...hook, build: built }).status).toBe("built")
   })
+
+  it("knows a part with pieces that are not printed", () => {
+    expect(partCard({ ...hook, build: { ...built, stats: { making: { printed: 1, rows: [{ how: "sheet", name: "Seat", count: 1 }] } } } }).mixed).toBe(true)
+    expect(partCard({ ...hook, build: built }).mixed).toBe(false)
+  })
 })

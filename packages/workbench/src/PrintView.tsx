@@ -6,6 +6,7 @@ import { absolute, exportColorPlate, exportCopies, fetchPrintBed, makingOf, setP
 import { printTime, spokenName } from "./cards"
 import { CopiesOptions, CopiesStepper, FillingBar, useCopies, type CopiesPrinter } from "./Copies"
 import { MadeSections } from "./Making"
+import { OrderSections, type OrderActions } from "./Order"
 import { progressLine, progressWords, type Progress } from "./progress"
 
 const message = (failure: unknown, fallback: string) => (failure instanceof Error ? failure.message : fallback)
@@ -104,8 +105,8 @@ const section = "flex flex-col gap-2.5 border-b border-line-soft px-4 py-3.5"
  */
 export default function PrintView({
   ref, part, named, values, building, progress = null, expected = [], printer, slice, sliceStatus, hardware, savedHardware, onManageHardware,
-  floorGrid, fill, beforePlates, notices, save, slicer, onOpenInSlicer, onExport, onDesign,
-}: {
+  floorGrid, fill, beforePlates, notices, save, onAsk, onOpenLink, slicer, onOpenInSlicer, onExport, onDesign,
+}: OrderActions & {
   ref?: Ref<HTMLDivElement>
   part: Part
   /** What the page calls a part, from its name. */
@@ -133,7 +134,6 @@ export default function PrintView({
   beforePlates?: { sheets: number; onShow: (sheet: number) => void }
   /** What the page says at the top of the stage: the assembly's strip, an agent at work. */
   notices?: ReactNode
-  save: (filename: string, blob: Blob) => Promise<string | void>
   slicer: Slicer | null
   onOpenInSlicer?: (filename: string, blob: Blob, app: string) => Promise<void>
   /** Saves the whole part as a file, or opens it in the slicer for null. */
@@ -430,7 +430,12 @@ export default function PrintView({
               The last change did not build, so there is no file for it yet.
             </p>
           ) : null}
-          {making ? <MadeSections making={making} count={count} ways={beforePlates ? ["ordered", "loose"] : undefined} /> : null}
+          {making ? (
+            <>
+              {beforePlates ? null : <MadeSections making={making} count={count} ways={["sheet"]} />}
+              <MadeSections making={making} count={count} ways={["loose"]} />
+            </>
+          ) : null}
           <div className={section}>
             <h2 className={heading}>{one || !listed.length || (making && pieces.length === 1) ? "Print this" : "Print these"}</h2>
             {one ? null : (
@@ -499,6 +504,7 @@ export default function PrintView({
           </div>
           <div className="border-b border-line-soft">{slice}</div>
 
+          {making ? <OrderSections part={part} making={making} values={values} building={building} count={count} save={save} onAsk={onAsk} onOpenLink={onOpenLink} /> : null}
           {hardware.length || beside.length ? (
             <div className="border-b border-line-soft pt-3.5 pb-2.5">
               <h2 className={`${heading} px-4 pb-1.5`}>You’ll also need</h2>

@@ -409,6 +409,26 @@ async fn a_failed_turn_holds_the_queue() {
     assert_eq!(fake.rows(), [pair("user", "one")]);
 }
 
+/// codex-acp sends a usage limit as a reply and then as the error, and a reply is signed nurb.
+#[tokio::test]
+async fn a_limit_said_as_a_reply_is_kept_only_as_the_named_failure() {
+    let why = "You've hit your usage limit. Try again at 3pm.";
+    for (before, kept) in [("", None), ("I'll make it taller.\n\n", Some("I'll make it taller."))] {
+        let (fake, turns) = bench();
+        let project = turns.project("p1");
+        project.send(said("one", "codex"));
+        let asked = fake.next().await;
+        fake.say(ChatEvent::AgentText { text: format!("{before}{why}\n\n") });
+        asked.done.send(Err(format!("ChatGPT error: {why}"))).unwrap();
+        idle(&project).await;
+        assert_eq!(project.live().status.trouble, Some(format!("ChatGPT error: {why}")));
+        assert!(!project.now().1.iter().any(|entry| matches!(&entry.event, ChatEvent::AgentText { .. })));
+        project.flush().await;
+        let said: Vec<_> = fake.rows().into_iter().filter(|row| row.0 == "assistant").map(|row| row.1.trim().to_string()).collect();
+        assert_eq!(said, kept.into_iter().collect::<Vec<_>>());
+    }
+}
+
 #[tokio::test]
 async fn stop_returns_the_queue_and_starts_nothing() {
     let (fake, turns) = bench();

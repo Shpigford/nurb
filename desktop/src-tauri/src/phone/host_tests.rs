@@ -101,8 +101,9 @@ impl Desk for FakeDesk {
         Box::pin(async move { found.ok_or_else(|| trouble("gone", "gone")) })
     }
     fn post(&self, path: String, body: Value) -> Later<Result<Value, Trouble>> {
+        let said = self.reads.lock().unwrap().get(&path).map_or(json!({}), |said| serde_json::from_slice(said).unwrap());
         self.posts.lock().unwrap().push((path, body));
-        Box::pin(async { Ok(json!({})) })
+        Box::pin(async move { Ok(said) })
     }
     fn unlink(&self, part: &str) -> Later<Result<(), Trouble>> {
         self.posts.lock().unwrap().push((format!("unlink {part}"), Value::Null));
@@ -979,6 +980,26 @@ async fn alerts_wait_for_the_relay_and_not_for_a_phone_that_came_to_look() {
     assert_eq!(said["err"]["code"], "bad_request");
     phone.get(&mut computer, "alerts.set", json!({})).await;
     assert!(told(&mut computer, News::Asked).await.is_empty(), "turned off");
+}
+
+#[tokio::test]
+async fn a_panel_reaches_a_phone_with_the_size_of_the_checked_plan() {
+    let mut computer = Computer::new();
+    project(&computer, json!([]));
+    let sheets = format!("/api/parts/{PART}/sheets");
+    {
+        let mut reads = computer.desk.reads.lock().unwrap();
+        let mut library: Value = serde_json::from_slice(&reads["/api/parts"]).unwrap();
+        library["parts"][0]["build"]["stats"]["making"] = json!({ "printed": 0, "rows": [{ "how": "sheet", "name": "Seat", "count": 1, "material": "3/4 in plywood", "letter": "A" }] });
+        reads.insert("/api/parts".into(), library.to_string().into_bytes());
+        let plan = json!({ "plan": { "unit": "in", "panels": [{ "letter": "A", "name": "Seat", "count": 1, "size": "16 × 10-1/2" }] } });
+        reads.insert(sheets.clone(), plan.to_string().into_bytes());
+    }
+    let mut phone = paired(&mut computer, 1);
+    let said = phone.get(&mut computer, "part.get", json!({ "part": PART })).await;
+    assert_eq!(said["ok"]["hardware"], json!([{ "kind": "sheet", "name": "Seat", "count": 1, "note": "Cut from 3/4 in plywood, 16 × 10-1/2 in" }]));
+    // The plan of the values on screen, and not of the defaults.
+    assert_eq!(*computer.desk.posts.lock().unwrap(), [(sheets, json!({ "values": { "width": 4.0 } }))]);
 }
 
 #[tokio::test]

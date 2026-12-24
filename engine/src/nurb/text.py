@@ -270,9 +270,12 @@ def _outlines(sketch, size):
     # Filled nonzero, the way a font is: an outline that crosses back over itself, like
     # the "e" of a variable font cut to one weight, stays solid where even-odd punched a
     # hole through the crossing.
+    # The pieces of one letter, like an i and its dot, come in any order, so the same words
+    # gave a different file from one run to the next.
+    faces = sorted(sketch.faces(), key=lambda f: (round(f.center().X, 5), round(f.center().Y, 5), f.area))
     shapes = [
         CrossSection([_ring(w, tolerance) for w in [f.outer_wire(), *f.inner_wires()]], FillRule.NonZero)
-        for f in sketch.faces()
+        for f in faces
     ]
     shapes = [s for s in shapes if not s.is_empty()]
     boxes = [s.bounds() for s in shapes]

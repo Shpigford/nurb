@@ -174,4 +174,22 @@ struct SpotTests {
         #expect(solid.hides([top.point.x, top.point.y, solid.box.low.z], from: [-18, 0, 100]))
         #expect(solid.hit(Ray(from: [500, 500, 100], along: [0, 0, -1])) == nil)
     }
+
+    @Test func whatIsCutIsNeverAPrint() throws {
+        let read = { (hardware: String, steps: String) in
+            try JSONDecoder.nurb.decode(PartDetail.self, from: Data(#"{"findings":[],"hardware":[\#(hardware)],"next_steps":[\#(steps)]}"#.utf8))
+        }
+        let panel = #"{"kind":"sheet","name":"Left end","count":2,"note":"Cut from 3/4 in plywood, 800 × 603 mm"}"#
+        let screw = #"{"kind":"screw","name":"M3 × 8 mm screw","count":4}"#
+        let file = #"{"id":"print_file","label":"Get the print file"}"#
+        let colors = #"{"id":"colors","label":"Suggest colors","say":"Suggest colors."}"#
+        let cut = try read("\(screw),\(panel)", colors)
+        #expect(cut.mixed && cut.unprinted && cut.hardware?.map(\.way) == [.buy, .cut])
+        let both = try read(panel, file)
+        #expect(both.mixed && !both.unprinted)
+        // Something to fix hides the file's step, which says nothing about what is printed.
+        #expect(try !read(panel, #"{"id":"fix","label":"Fix this","say":"Thin."}"#).unprinted)
+        let prints = try read(screw, colors)
+        #expect(!prints.mixed && !prints.unprinted)
+    }
 }

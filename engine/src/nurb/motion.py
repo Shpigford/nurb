@@ -297,7 +297,9 @@ def _track(joint, walk, hits, marks=()):
 
 
 def hinge_track(index, h, walk=(), hits=(), marks=(), *, scene, meshes):
-    track = dict(_track(h, walk, hits, marks), name=h.name, pieces=[index],
+    beside = len(scene.hinges) + len(scene.statics)
+    held = [beside + k for k, o in enumerate(scene.obstacles) if any(o is one for one in h.held)]
+    track = dict(_track(h, walk, hits, marks), name=h.name, pieces=[index, *held],
                  origin=list(h.axis.position), axis=list(h.axis.direction), through=[h.lo, h.hi])
     still = [meshes(s) for s in [*scene.statics, *(o.solid for o in scene.hinges if o is not h)]]
     return _room(track, [meshes(h.solid)], still, track["origin"], track["axis"])
@@ -314,38 +316,71 @@ def _rigid(a, b, delta):
     )
 
 
+def shift(a, b):
+    """How `a` moved to become `b`, as a 4x4 matrix, or None when it is another shape by then."""
+    delta = _matrix(b) @ np.linalg.inv(_matrix(a))
+    if _rigid(a, b, delta):
+        return delta
+    # Solids joined where they stand, `Pos(0, 0, z) * Box(...) + Cylinder(...)`, are one new shape
+    # at every position, with no move of its own to read. Its corners say how far it went.
+    x, y = (np.array([[*v] for v in s.vertices()], dtype=float).reshape(-1, 3) for s in (a, b))
+    if not len(x) or len(x) != len(y) or not math.isclose(a.volume, b.volume, rel_tol=1e-6, abs_tol=1e-6):
+        return None
+    delta = np.eye(4)
+    if np.allclose(y - x, (y - x)[0], atol=1e-6, rtol=0):
+        delta[:3, 3] = (y - x)[0]
+        return delta
+    u, size, v = np.linalg.svd((x - x.mean(0)).T @ (y - y.mean(0)))
+    if size[1] < 1e-6 * size[0]:  # corners on one line do not say which way round it is
+        return None
+    delta[:3, :3] = v.T @ np.diag([1, 1, np.sign(np.linalg.det(v.T @ u.T))]) @ u.T
+    delta[:3, 3] = y.mean(0) - delta[:3, :3] @ x.mean(0)
+    return delta if _rigid(a, b, delta) else None
+
+
 def drive_track(scene, d, walk, hits, marks=()):
+    """(the track, or None when nothing can be shown moving, and what it leaves out in words for the agent)."""
     track = _track(d, walk, hits, marks)
+    positions = track["positions"]
     placed = [h.solid for h in scene.hinges] + scene.statics
-    indices = {id(s): i for i, s in enumerate(placed)}
-    # Keep project snapshots bounded even for an unusually fine sweep.
-    if len(track["positions"]) * len(d.rest) > 4096:
-        return None
-    matrices, pieces = [], []
+    indices = {id(s): i for i, s in enumerate(placed + scene.obstacles)}
+    own = {len(placed) + k for k in scene.stand_ins()}  # the stand-ins with a mesh of their own
+    matrices, pieces, reshaped, words = [], [], {}, []
     for j, original in enumerate(d.rest):
-        inverse = np.linalg.inv(_matrix(original))
+        index, label = indices[id(original)], getattr(original, "label", "") or f"solid {j + 1}"
         moves = []
-        for at in track["positions"]:
-            posed = original if at == d.at else d.repose(at)[j]
-            delta = _matrix(posed) @ inverse
-            if not _rigid(original, posed, delta):
-                return None
+        for at in positions:
+            delta = shift(original, original if at == d.at else d.repose(at)[j])
+            if delta is None:
+                break
             moves.append(delta[:3].round(10).flatten().tolist())
-        if np.allclose(moves, np.eye(4)[:3].flatten(), atol=1e-8):
+        if len(moves) < len(positions):
+            if index < len(placed):
+                reshaped[index] = j
+            words.append(f"{label} is not the same shape all the way along {d.param}, so Move leaves it as it was built. " + (
+                "Its own parts move inside it, so place them here one by one" if getattr(original, "_nurb_scene", None) else
+                "If it only moves, make it once and place it with Pos() and Rot()"))
+        elif np.allclose(moves, np.eye(4)[:3].flatten(), atol=1e-8):
             continue
-        if id(original) not in indices:  # obstacles share one mesh
-            return None
-        pieces.append(indices[id(original)])
-        matrices.append(moves)
+        elif index >= len(placed) and index not in own:
+            words.append(f"{label} moves for only a short stretch of {d.param}, so Move leaves it where it was built")
+        else:
+            pieces.append(index)
+            matrices.append(moves)
     if not pieces:
-        return None
+        return None, [*words, f"nothing that can be shown moves between {d.param} = {d.lo:g} and {d.hi:g}, so there is no Move"]
+    # Keep project snapshots bounded even for an unusually fine sweep.
+    if len(positions) * len(pieces) > 4096:
+        return None, [*words, f"{len(pieces)} pieces at {len(positions)} positions are more than Move can hold, so there is no Move. Give drive() a larger step"]
     meshes, moved = _Meshes(), dict(zip(pieces, matrices))
     # A shape that does not close has no mesh to measure, and is left out.
     corners = {i: _corners(mesh) for i, mesh in enumerate(map(meshes, placed)) if not mesh.is_empty()}
     boxes = []
-    for n in range(len(track["positions"])):
+    for n, at in enumerate(positions):
+        now = {**corners, **{i: _corners(meshes(d.repose(at)[j])) for i, j in reshaped.items() if i in corners and at != d.at}}
         frame = [_box(p @ np.reshape(moved[i][n], (3, 4))[:, :3].T + np.reshape(moved[i][n], (3, 4))[:, 3]) if i in moved else _box(p)
-                 for i, p in corners.items()]
+                 for i, p in now.items()]
         boxes.append((np.min([lo for lo, _ in frame], 0), np.max([hi for _, hi in frame], 0)))
+    # What changes a printed piece is a size as well as a motion, so the page keeps it as one.
     return dict(track, name=d.param, pieces=pieces, matrices=matrices, through=[d.lo, d.hi],
-                sizes=[_span(b) for b in boxes], room=_span(*boxes))
+                sizes=[_span(b) for b in boxes], room=_span(*boxes), **({"reshapes": True} if reshaped else {})), words

@@ -70,7 +70,7 @@ def test_every_font_ships_with_its_license_and_a_kind(font):
 
 def test_the_guide_names_every_font():
     """The topic is how an agent learns which font fits a request."""
-    topic = (pathlib.Path(__file__).parents[1] / "src" / "nurb" / "topics" / "text-and-artwork.md").read_text()
+    topic = (pathlib.Path(__file__).parents[1] / "src" / "nurb" / "topics" / "text-and-artwork.md").read_text(encoding="utf-8")
     assert [f for f in FONTS if f not in topic] == []
 
 
@@ -388,3 +388,21 @@ def test_labelling_pieces_before_joining_them_keeps_the_letters_out_of_the_check
     found = lettering(shape)
     assert found is not None and found.letters is not None
     assert [f.rule for f in checks.run(shape) if f.rule == "concave_cosmetic"] == ["concave_cosmetic"] * inside_corners
+
+
+def test_the_pieces_of_a_letter_come_out_in_one_order_however_the_kernel_lists_them():
+    import build123d
+
+    from nurb.text import _outlines
+
+    sketch = build123d.Text("i;:%", 20)
+
+    class Listed:
+        def __init__(self, faces):
+            self.faces = lambda: faces
+
+    def out(faces):
+        return [[tuple(v) for v in f.vertices()] for f in _outlines(Listed(faces), 20).faces()]
+
+    faces = list(sketch.faces())
+    assert out(faces) == out(faces[::-1])
