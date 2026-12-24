@@ -98,7 +98,8 @@ def stocks_of(rows, have):
 
     unit = sheets.unit_of(have, [row["material"] for row in rows])
     machine = machine_of(have) or {"name": None, "mat": tuple(v * sheets.INCH for v in known()["mat"]), "said": None, "guess": True, "model": None}
-    machine["said"] = machine["said"] or laser._area_said(machine["mat"], unit)
+    # Mats are sold in inches everywhere.
+    machine["said"] = machine["said"] or " × ".join(f"{v / sheets.INCH:g}" for v in machine["mat"]) + " in"
     margin = known()["margin"] * sheets.INCH
     stocks = []
     for row in rows:

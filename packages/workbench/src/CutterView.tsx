@@ -9,6 +9,8 @@ type Cutter = { plan: CutterPlan } | ({ refused: string[] } & CutterSizes)
 const message = (failure: unknown, fallback: string) => (failure instanceof Error ? failure.message : fallback)
 const heading = "text-label font-semibold text-ink"
 const INCH = 25.4
+// The same in the dark, so black vinyl and white vinyl both show on it.
+const MAT = { ground: "#D5E0E8", sheet: "#E6EDF2", line: "#BECCD7", edge: "#9FB1C0" }
 
 export const cutterRows = (making: Making | null) => making?.rows.filter((one) => one.how === "cutter") ?? []
 
@@ -43,9 +45,9 @@ function Mat({ plan, at, picked, onPick }: { plan: CutterPlan; at: number; picke
         <div role="img" aria-label={`Mat ${sheet.number}: ${sheet.pieces.map((p) => `${p.letter}, ${names.get(p.letter)?.name}, ${names.get(p.letter)?.size}`).join("; ")}${sheet.mirrored ? ". Mirrored" : ""}`}
           className="shrink-0" onPointerLeave={() => onPick(null)}>
           <svg aria-hidden width={width} height={tall * scale} viewBox={`0 0 ${across} ${tall}`} className="block overflow-visible">
-            <rect width={across} height={tall} rx={4} className="fill-ground stroke-line" strokeWidth={1 / scale} />
-            <rect width={sheet.lies[0]} height={sheet.lies[1]} rx={sheet.lies[0] < across ? 0 : 4} className="fill-raised stroke-line" strokeWidth={1 / scale} />
-            <path d={[...lines(across).map((x) => `M${x} 0V${tall}`), ...lines(tall).map((y) => `M0 ${y}H${across}`)].join("")} className="stroke-line-soft" strokeWidth={1 / scale} />
+            <rect width={across} height={tall} rx={4} fill={MAT.ground} stroke={MAT.edge} strokeWidth={1 / scale} />
+            <rect width={sheet.lies[0]} height={sheet.lies[1]} rx={sheet.lies[0] < across ? 0 : 4} fill={MAT.sheet} stroke={MAT.edge} strokeWidth={1 / scale} />
+            <path d={[...lines(across).map((x) => `M${x} 0V${tall}`), ...lines(tall).map((y) => `M0 ${y}H${across}`)].join("")} stroke={MAT.line} strokeWidth={1 / scale} />
             <g transform={`translate(${sheet.at} ${sheet.at})`}>
               {sheet.pieces.map((p, i) => {
                 const on = picked === p.letter
@@ -53,7 +55,7 @@ function Mat({ plan, at, picked, onPick }: { plan: CutterPlan; at: number; picke
                   <g key={i} onPointerEnter={() => onPick(p.letter)}>
                     {/* Letters are thin: the whole piece answers the pointer, not only its strokes. */}
                     <rect x={p.box[0] - 1.5} y={p.box[1] - 1.5} width={p.box[2] + 3} height={p.box[3] + 3} fill="transparent" className={on ? "stroke-accent" : undefined} strokeWidth={1.5 / scale} />
-                    <path d={p.path} fillRule="evenodd" fill={sheet.color} className="stroke-ink" strokeOpacity={0.45} strokeWidth={0.75 / scale} />
+                    <path d={p.path} fillRule="evenodd" fill={sheet.color} stroke="#141A22" strokeOpacity={0.5} strokeWidth={0.75 / scale} />
                     {p.folds ? <path d={p.folds} fill="none" stroke="#1F5FFF" strokeWidth={1.5 / scale} strokeDasharray={`${5 / scale} ${3 / scale}`} /> : null}
                   </g>
                 )
