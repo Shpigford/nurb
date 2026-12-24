@@ -873,6 +873,8 @@ def _build_result(conn, project_id, part_row, base_url, tool, note, deadline, ex
         payload.update(_hand_edits(conn, revision["parent_id"], part_row, run_id))
     if payload.get("status") == "ok" and (cut := _cut_list(conn, run_id)):
         payload["cut_list"] = cut
+    if payload.get("status") == "ok" and (bit := _cnc(conn, run_id)):
+        payload["cnc"] = bit
     if payload.get("status") == "ok" and (beam := _laser(conn, run_id)):
         payload["laser"] = beam
     if payload.get("status") == "ok" and (blade := _cutter(conn, run_id)):
@@ -967,6 +969,43 @@ def _laser(conn, run_id):
         "tell_the_person": tell,
         "note": "nurb checked the files against the design, and Make has them with the layout. They already allow for the width of the cut. Point there. Your last message carries what is in tell_the_person, "
                 "and says once to stay with the laser while it runs, with its venting on. Give no power or speed: the laser's own settings for that material have them." + (f" {none}" if laser.machine_of(have) is None else ""),
+    }
+
+
+def _cnc(conn, run_id):
+    """What the person sees under Make for the pieces their router cuts, or why there is no file."""
+    from . import cnc, sheets
+
+    run = conn.execute("SELECT stats, findings, glb FROM build_runs WHERE id = ?", (run_id,)).fetchone()
+    stats = json.loads(run["stats"] or "{}")
+    if not stats.get("_cnc"):
+        return None
+    have = owned.read()
+    none = " There is no CNC router on the person's list. If they told you about one, keep it with save_tools. If not, make these another way." if cnc.machine_of(have) is None else ""
+    try:
+        with engine_run.store_released():
+            plan = cnc.shown(cnc.made(stats, json.loads(run["findings"] or "[]"), run["glb"], have))
+    except sheets.Refused as why:
+        return {"refused": str(why).split("\n"), "note": "The person sees this in place of a file. Fix the design and build again." + none}
+    machine, unit, tell = plan["machine"], plan["unit"], []
+    if machine["bit_guess"]:
+        tell.append(f"the file is for a {machine['bit']} {unit} bit, which is a guess: they set theirs in Make")
+    if machine["guess"]:
+        tell.append(f"a cutting area of {machine['area']} is a guess")
+    for stock in plan["stocks"]:
+        if stock["differs"]:
+            tell.append(f"their {stock['material']} measures {stock['measured']} and the design is for {stock['said']} {unit}: set the design to theirs")
+        elif not stock["measured"] and plan["joined"]:
+            tell.append(f"nobody has measured their {stock['material']}: the design is for {stock['said']} {unit}, and joints only fit at the real thickness")
+        if stock["sheet_guess"]:
+            tell.append(f"a {stock['sheet']} sheet of {stock['material']} is a guess")
+    tell += list(dict.fromkeys(note for sheet in plan["sheets"] for note in sheet["notes"]))
+    return {
+        "files": len(plan["sheets"]), "sizes_in": unit, "bit": f"{machine['bit']} {unit}",
+        "pieces": [f"{p['letter']} {p['name']} x{p['count']}: {p['size']}" for p in plan["pieces"]],
+        "tell_the_person": tell,
+        "note": "nurb checked the files against the design by running the bit along them in code, and Make has them with what to set. Point there and don't repeat it. Their own CAM program makes the toolpaths. "
+                "Your last message carries what is in tell_the_person. Give no G-code, feeds, speeds or depth per pass, even when asked: their program and the bit's maker have them." + none,
     }
 
 
@@ -3593,7 +3632,9 @@ def dispatch(conn, name, arguments, base_url, deadline=None, lent=None, unlocked
 NEVER = (
     "nurb never designs or sketches a baby's bed, anything that hangs or lifts a person, like a swing, a loft or a "
     "ladder, anything that holds up or stops a vehicle, like a jack stand or a brake part, gear that lifts loads, or a "
-    "firearm or a part of one: say why in one sentence and, except for a firearm, suggest buying a tested one."
+    "firearm or a part of one: say why in one sentence and, except for a firearm, suggest buying a tested one. "
+    "A bench, or a step stool up to 20 in (500 mm) high, is not on that list, so design it: read_guide(topic=\"ways-to-make\") "
+    "says what to tell them about weight."
 )
 
 # What the agent reads once, at connect, before it has called anything.

@@ -70,6 +70,7 @@ LABELS = {
     "motion": "jams or rubs",
     "how_made": "how it is made",
     "panel_flat": "can't be cut",
+    "cnc_flat": "no router file",
     "laser_flat": "no laser file",
     "cutter_flat": "no cut file",
     "panel_overlap": "panels overlap",
@@ -186,7 +187,7 @@ RULES = {}
 # Judged across several solids rather than per part, so they are not in RULES: how an
 # assembly moves, how a print-in-place set holds apart, what the material makes of a
 # living hinge, the screws and inserts `fasten` placed, metal beside an NFC tag, plastic near a bulb, the zip-tie slots, a mounted board, keyholes and strips, how an O-ring groove prints, the snaps, the springs, how pegboard hooks print, bearing pockets, and a vase part's outline. Each still has a label.
-WOOD = ("panel_flat", "laser_flat", "cutter_flat", "panel_overlap", "panels_meet", "panel_loose", "screw_hold", "screw_through", "screw_bite", "screw_side", "screw_split", "screw_hidden", "screw_size", "screws_meet", "hole_edge", "tipping")
+WOOD = ("panel_flat", "cnc_flat", "laser_flat", "cutter_flat", "panel_overlap", "panels_meet", "panel_loose", "screw_hold", "screw_through", "screw_bite", "screw_side", "screw_split", "screw_hidden", "screw_size", "screws_meet", "hole_edge", "tipping")
 ACROSS = (
     "opening",  # A pocket and the real sizes that pass through it.
     "motion",

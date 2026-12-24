@@ -24,8 +24,14 @@ export const laserRows = (making: Making | null) => making?.rows.filter((one) =>
 /** The checked files for the laser. */
 export const useLaser = (part: Part, values: Params, on: boolean) => useChecked<Laser>(part, values, on, fetchLaser, "The laser file did not load.")
 
-/** One sheet as it lies in the laser, drawn to scale in the room there is. */
-function Layout({ plan, at, picked, onPick }: { plan: LaserPlan; at: number; picked: string | null; onPick: (letter: string | null) => void }) {
+/** What a sheet needs to be drawn: a laser's, or a CNC router's, whose pockets are only a shade darker than burned wood. */
+interface Laid {
+  pieces: { letter: string; name: string; size: string }[]
+  sheets: { number: number; material: string; size: [number, number]; pieces: { letter: string; path: string; engraved: string; box: [number, number, number, number]; label: [number, number, number] }[] }[]
+}
+
+/** One sheet as it lies in the machine, drawn to scale in the room there is. */
+export function Layout({ plan, at, picked, onPick, called = "Laser", shade = 0.8 }: { plan: Laid; at: number; picked: string | null; onPick: (letter: string | null) => void; called?: string; shade?: number }) {
   const sheet = plan.sheets[at]
   const names = new Map(plan.pieces.map((p) => [p.letter, p]))
   const room = useRef<HTMLDivElement>(null)
@@ -49,7 +55,7 @@ function Layout({ plan, at, picked, onPick }: { plan: LaserPlan; at: number; pic
     <div ref={room} className="flex min-h-0 w-full flex-1 flex-col items-center justify-center pt-3">
       <div className="shrink-0">
         {width ? (
-          <div role="img" aria-label={`Laser sheet ${sheet.number}: ${sheet.pieces.map((p) => `${p.letter}, ${names.get(p.letter)?.name}, ${names.get(p.letter)?.size}`).join("; ")}`}
+          <div role="img" aria-label={`${called} sheet ${sheet.number}: ${sheet.pieces.map((p) => `${p.letter}, ${names.get(p.letter)?.name}, ${names.get(p.letter)?.size}`).join("; ")}`}
             className="relative box-content bg-ground" style={{ width, height: tall * scale, border: `1px solid ${color.edge}` }} onPointerLeave={() => onPick(null)}>
             <svg aria-hidden width={width} height={tall * scale} viewBox={`0 0 ${across} ${tall}`} className="absolute inset-0">
               {sheet.pieces.map((p, i) => {
@@ -57,7 +63,7 @@ function Layout({ plan, at, picked, onPick }: { plan: LaserPlan; at: number; pic
                 return (
                   <g key={i} onPointerEnter={() => onPick(p.letter)}>
                     <path d={p.path} fillRule="evenodd" fill={on ? color.picked : color.plain} stroke={on ? color.ink : color.edge} strokeWidth={(on ? 2 : 1) / scale} />
-                    {p.engraved ? <path d={p.engraved} fillRule="evenodd" fill={color.ink} fillOpacity={0.8} /> : null}
+                    {p.engraved ? <path d={p.engraved} fillRule="evenodd" fill={color.ink} fillOpacity={shade} /> : null}
                   </g>
                 )
               })}

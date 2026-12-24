@@ -1,4 +1,4 @@
-"""Flat pieces that push into each other: finger joints, tabs in slots and crossed dividers, for a laser.
+"""Flat pieces that push into each other: finger joints, tabs in slots and crossed dividers, for a laser or a CNC router.
 
 All three are one thing. Two pieces are drawn at full size, so that they run through each other where they
 meet, and that shared bit is dealt out along the joint in turns. Nothing is left in both and nothing is lost,
@@ -32,7 +32,7 @@ def interlock(a, b, fingers=None):
             raise ValueError("interlock() cuts both pieces, so call made() on what it returns")
     ways, thick = zip(*(_sheet(piece) for piece in (a, b)))
     if abs(ways[0].dot(ways[1])) > 1e-4:
-        raise ValueError("interlock() is for two pieces at a right angle, because a laser cuts straight down")
+        raise ValueError("interlock() is for two pieces at a right angle, because both are cut straight down")
     both = a & b
     bodies = both.solids() if both else []
     if not bodies:

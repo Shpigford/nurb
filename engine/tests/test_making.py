@@ -112,7 +112,7 @@ def write(root, name, body, kind="part"):
 
 @pytest.mark.parametrize("call, said", [
     ('made(Box(9, 9, 9), "printed", "Lid")', "leave out made()"),
-    ('made(Box(9, 9, 9), "glued", "Lid")', '"sheet", "laser", "cutter", "bought" or "ordered"'),
+    ('made(Box(9, 9, 9), "glued", "Lid")', '"sheet", "cnc", "laser", "cutter", "bought" or "ordered"'),
     ('made(Box(9, 9, 9), "sheet", "Lid")', "needs its material"),
     ('made(Box(9, 9, 9), "bought", "Lid", material="steel")', "has no material"),
     ('made(Box(9, 9, 9), "bought", " ")', "needs the name"),

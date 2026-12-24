@@ -1,8 +1,9 @@
-"""A piece for the laser, read off its solid in the build: the lines cut right through it, and the shallow
-recesses in one face, which are engraved. The kernel's half of `laser.py`.
+"""A piece for the laser or the CNC router, read off its solid in the build: the lines cut right through it, and
+the recesses in one face, which a laser engraves and a router cuts as pockets. The kernel's half of `laser.py`
+and `cnc.py`.
 
-A laser cuts straight down and right through, and burns away a little of the top. So the piece has to be
-two flat faces, square walls and nothing else but recesses in one face, and its volume has to add up to that.
+Both cut straight down and right through. So the piece has to be two flat faces, square walls and nothing
+else but recesses in one face, and its volume has to add up to that.
 """
 
 from . import checks, outlines
@@ -10,9 +11,11 @@ from . import checks, outlines
 # The deepest a recess is engraving and not a pocket, in mm, and as a share of the sheet.
 DEEP = 1.0
 SHARE = 0.5
+# The least a pocket leaves under it, in mm. Thinner than that, a router bit breaks through or tears it.
+FLOOR = 1.5
 
 
-def read(solid):
+def read(solid, by="laser"):
     """What to cut and engrave, seen from the engraved side, or {"problem": why nurb can't say}. The same as
     `panels.read` gives, with `engraved` [{loops, deep}]: each loop a closed line, and what is inside an odd
     number of them is burned."""
@@ -20,8 +23,8 @@ def read(solid):
     from .meshpart import Mesh
 
     if isinstance(solid, Mesh) or not hasattr(solid, "wrapped"):
-        return {"problem": "it is a mesh, and a laser file needs a solid with flat faces"}
-    found = checks.kept(solid, "laser", lambda: _read(solid.moved(solid.location.inverse())))
+        return {"problem": f"it is a mesh, and a {by} file needs a solid with flat faces".replace("cnc", "CNC")}
+    found = checks.kept(solid, by, lambda: _read(solid.moved(solid.location.inverse()), by))
     if "at" not in found:
         return found
     found = {**found, "at": panels._matrix(solid.location) @ found["at"]}
@@ -33,23 +36,24 @@ def read(solid):
     return found
 
 
-def _read(solid):
+def _read(solid, by):
     from . import panels
 
     try:
-        return _described(solid)
+        return _described(solid, by)
     except panels._Cannot as why:
         return {"problem": str(why)}
     except Exception as exc:
         return {"problem": f"nurb could not read its shape ({type(exc).__name__})"}
 
 
-def _described(solid):
+def _described(solid, by):
     from build123d import GeomType, Location, Plane, extrude
 
     from . import panels
 
     no = panels._Cannot
+    tool = {"laser": "a laser", "cnc": "a router"}[by]
     bodies = solid.solids()
     if len(bodies) != 1:
         raise no(f"it is {len(bodies)} separate pieces under one name. Leave a bridge to what falls out, like the middle of a cut-out O, or mark each piece with its own made()")
@@ -68,22 +72,28 @@ def _described(solid):
     floors = [(f, 1 if way > 0 else -1, high - z if way > 0 else z - low) for f, way, z in level if low + 1e-3 < z < high - 1e-3]
     facing = {way for _, way, _ in floors}
     if len(facing) > 1:
-        raise no("it has something cut partway in from both faces, and a laser burns one face. Keep it all on one")
+        raise no(f"it has something cut partway in from both faces, and {tool} works on one face. Keep it all on one")
     front = facing.pop() if facing else 1
     back = sides[-front]
     if len(back) != 1 or not sides[front]:
-        raise no("it isn't flat and one thickness, so a laser can't cut it")
+        raise no(f"it isn't flat and one thickness, so {tool} can't cut it")
     back = back[0]
-    if deep := max((d for *_, d in floors), default=0.0):
+    deep = max((d for *_, d in floors), default=0.0)
+    if deep and by == "cnc":
+        if deep - min(d for *_, d in floors) > 0.05:
+            raise no("it has pockets at different depths, and the file carries one. Make them all as deep")
+        if thick - deep < FLOOR - 1e-6:
+            raise no(f"its pocket leaves {thick - deep:.1f} mm under it. Leave {FLOOR:g} mm or more, or cut it right through")
+    elif deep:
         if deep > max(DEEP, 0.0) + 1e-6 or deep > SHARE * thick + 1e-6:
             raise no(f"it has something cut {deep:.1f} mm deep, partway through. A laser cuts right through. Up to {min(DEEP, SHARE * thick):.1f} mm deep is engraving")
     # Every wall straight down and every other face level: then it is its back face, all the way up, less the recesses.
     if not all(_square(f) for f in laid.faces()):
-        raise no("it isn't flat with square edges. A laser cuts straight down, so leave out bevels, rounded edges, countersinks and holes in an edge")
+        raise no(f"it isn't flat with square edges. {tool[0].upper() + tool[1:]} cuts straight down here, so leave out bevels, rounded edges, countersinks and holes in an edge")
     plain = extrude(back, amount=thick, dir=(0, 0, front)) if floors else laid
     out = panels._read(plain.solid() if hasattr(plain, "solid") else plain, prism=True)
     if "problem" in out:
-        raise no(out["problem"].replace("can't be cut from sheet", "a laser can't cut it").replace("so it a laser", "so a laser"))
+        raise no(out["problem"].replace("can't be cut from sheet", f"{tool} can't cut it").replace(f"so it {tool}", f"so {tool}"))
     out.pop("curved", None)
     out["engraved"] = []
     if floors:
@@ -124,7 +134,7 @@ def _plane(at):
 
 
 def _turn_over(out):
-    """The same piece described from its other face, which is the one that lies up in the laser."""
+    """The same piece described from its other face, which is the one that lies up in the machine."""
     import numpy as np
 
     length, thick = out["size"][0], out["thick"]

@@ -722,7 +722,7 @@ def _described(p, solid, wrong):
         raise wrong(f"{p['name']} has more or less wood in the design than on the list")
 
 
-FLAT = ("panel_flat", "laser_flat", "cutter_flat")
+FLAT = ("panel_flat", "cnc_flat", "laser_flat", "cutter_flat")
 
 
 def refused_by(findings, own="panel_flat"):

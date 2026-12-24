@@ -1,6 +1,6 @@
 # nurb for Makers Progress
 
-## Status: Phase 6a (cutting machines) - Completed. Next: Phase 6b (CNC)
+## Status: Phase 6 - Completed. All phases are built
 
 ## Quick Reference
 - Research: `docs/makers/RESEARCH.md`
@@ -296,4 +296,54 @@ Paper, the nurb product design file, page 89: "Phase 6 · Make, the cutting mach
 ---
 
 ### Phase 6b: CNC
-**Status:** Not Started
+**Status:** Completed (#880)
+**Verified:** Yes, see Evidence
+
+#### Tasks Completed
+- [x] `made(piece, "cnc", name, material=...)`, a sixth way, for flat pieces from thicker sheet on the person's own CNC router.
+- [x] `laser_read.read(solid, "cnc")` reads the piece: what is cut through, and pockets in one face, all to one depth.
+- [x] `cnc.py`: the pieces on the sheet, one SVG for each sheet with the finished outlines, and that file read back and cut in code with a round bit. What the bit leaves has to be the design and go together, or there is no file.
+- [x] Inside corners are cleared for the bit, and only where something in the model goes in.
+- [x] `cnc.json`: cutting areas of 57 machines and what makers advise against. `CNC.md` has the pages and dates.
+- [x] The CNC tab in Make (`CncView.tsx`), Assemble, its PDF, the phones' list, the shared page and Settings, with the bit's width.
+- [x] The guide's topic `cnc-router`, and a `cnc` answer with every build.
+
+#### Evidence
+- **Recounted by somebody who never saw the code**, from the SVG and STEP files of ten designs: no wrong line, hole or mirrored piece, the largest error 0.005 mm, and nothing in one place when the cut pieces were put together. It found strips of 0.1 mm left between neighboring pieces, and those now keep 5 mm.
+- **A review by somebody new** ran about 85 designs and found no file with a wrong outline. It found a shelf in a full dado that got no room and no warning, pocket walls 0.3 mm thick that passed, and pockets refused for meeting the edge at a slant. All ten findings are fixed, each with a test.
+- **Joints go together in code.** The tests read each file with `svgelements`, run a round bit along every line with `shapely`, and stand the pieces where the design has them. Without the cleared corners they clash.
+- **Seventeen files broken on purpose** are each refused, and so is a file already moved for the bit.
+- **Print-only work is unchanged.** 74 example designs built on main and here are the same in findings, stats, geometry, bed, STL, steps and 3MF.
+- **Real turns** by GPT-6.3 Astra at Medium and Claude Opus 5.6, eight requests each. The stool, the holder, the sign and the drawer came out with files that pass. Both printed the bracket, cut the card box on the Cricut, made a stool for a circular saw when there was no CNC, and gave no G-code when asked for it. Astra refused every stool at first, because nurb's opening words forbid a ladder and said nothing about a low stool. They do now, and it still refuses a loft bed.
+- **The signed app:** with the closed build worker of #861, it opened a library made by 1.43.1 with a connected printer (made-up address and code). A stool with routed, laser-cut and printed pieces built once it was trusted. A 1/8 in bit, a measured thickness and a sheet size typed in Make reached the design and the file, whose slots measured 18.11 mm for a 17.86 mm sheet and 0.25 mm of room. The old printed part kept Print, with its printer.
+
+#### Design
+Paper, the nurb product design file, page 89: "Phase 6 · Make, the CNC router". It follows the laser's screen. Reference: [Canva](https://mobbin.com/screens/0877ce56-3686-4840-b889-030d94ec5eae), where the sheet fills the stage and the panel beside it lists what to check.
+
+#### Decisions Made
+- **The file holds the finished outline.** Every CAM program moves the toolpath by half the bit itself.
+- **SVG only**, black lines for cuts and gray fills for pockets, because Easel reads a fill as a pocket and its gray as the depth.
+- **nurb clears the corners, and nobody draws them.** The programs do it for few shapes or not at all.
+- **Pockets went in, at one depth for each material**, as the plan says. Make says the depth to type.
+- **Room in a joint is a box**, 0.25 mm until somebody changes it, and only in a design where something goes tightly into something.
+- **A slot is 1.1 times the bit or wider**, or there is no file.
+- **No machine or material is called safe**, and nurb doesn't refuse what router makers allow. It refuses steel and cast iron, and glass, stone and ceramic.
+
+#### Not covered
+- Nobody has opened a file in Easel, Carbide Create or VCarve, or cut one. Before this is announced, open one file in each: a 100 mm square, a pocket at half depth, and one joint.
+- Pockets at several depths, pockets from both faces, V-carving, bevels and 3D carving.
+- Along a tab the play is twice the room in the box, because the tab and the slot are both cut.
+- A corner sharper than about 60° can't be cleared, so nurb asks for a round one.
+- The grain isn't asked for, so a piece may lie across it.
+- LongMill's cutting areas come from search results only, and Make calls them a guess.
+- The phones list the pieces under Cut. The file is on the computer.
+
+---
+
+## Before makers can be announced
+- **The shop test:** somebody builds one plywood project from a cut list, and cuts one jointed box on a laser and one on a CNC router.
+- **Open a file in each program:** Glowforge, LightBurn, xTool Studio, Design Space, Easel, Carbide Create and VCarve. Everything nurb knows about them is from their documents.
+- **Upload one steel plate** to SendCutSend and OSH Cut.
+- **Ship every phase in one release.** An older nurb can't build a shared design that uses a later way.
+- **The words:** the site, the changelog and `site/can-do.json`. `UNANNOUNCED` in `test_can_do.py` lists the topics to take off.
+- Somebody reads the makers' pages again now and then: `LIMITS.md`, `LASERS.md`, `CUTTERS.md` and `CNC.md`.

@@ -130,13 +130,15 @@ def _apart(lines, much, loops):
         return "a hole"
     left, slack = list(range(len(loops))), 0.0
     order = sorted(range(len(lines)), key=lambda k: -np.ptp(lines[k], axis=0).max())
+    boxes = []
+    for loop in loops:
+        points = outlines.sampled(loop, 1.0)[0]
+        boxes.append(((points.min(axis=0) + points.max(axis=0)) / 2, np.ptp(points, axis=0)))
     for k in order:
         line, best = lines[k], None
         middle = (line.min(axis=0) + line.max(axis=0)) / 2
-        near = []
-        for n in left:
-            points = outlines.sampled(loops[n], 1.0)[0]
-            near.append((float(np.linalg.norm((points.min(axis=0) + points.max(axis=0)) / 2 - middle)) + float(np.abs(np.ptp(points, axis=0) - np.ptp(line, axis=0)).sum()), n))
+        wide = np.ptp(line, axis=0)
+        near = [(float(np.linalg.norm(boxes[n][0] - middle)) + float(np.abs(boxes[n][1] - wide).sum()), n) for n in left]
         for _, n in sorted(near)[:3]:
             sag = _fits(line, loops[n])
             if sag is not None:
