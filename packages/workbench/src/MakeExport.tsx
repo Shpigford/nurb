@@ -84,6 +84,12 @@ export default function MakeExport(props: ExportProps) {
   )
 }
 
+/** The engine says this one for an agent too. A person has to hear what to pick instead. */
+function noSlicer(failure: unknown): never {
+  if (failure instanceof Error && /no slicer found/i.test(failure.message)) throw new Error("No slicer on this computer can add the print settings. Pick STL, or “Geometry only” in Print settings.")
+  throw failure
+}
+
 /** One kind of file, with what would be saved and what can't be. */
 interface Row {
   kind: Kind
@@ -173,7 +179,7 @@ function Files({ step, go, ...props }: Editing & { step: Step; go: (step: Step) 
     return [{
       kind: way, name: words.name, folder: words.folder, works: fresh(works), why: [...(asks ? [`nurb doesn’t know your ${theirs} yet, so there’s no file. Pick it in Make.`] : []), ...all.flatMap((plan) => whyNot(plan, words.file))],
       picture: <ToolPicture tool={words.tool} size={40} />,
-      about: ready.length ? `${pieces}${sheets ? ` on ${sheets}` : ready.length > 1 || ready[0].materials.length !== 1 ? "" : ` in ${ready[0].materials[0]}`}${whose || drawings}` : waiting.length ? "" : `No ${words.file} yet`,
+      about: ready.length ? `${pieces}${sheets ? ` on ${sheets}` : ready.length > 1 || ready[0].materials.length !== 1 ? "" : `, ${ready[0].materials[0]}`}${whose || drawings}` : waiting.length ? "" : `No ${words.file} yet`,
       held: waiting.length ? `Working out ${waiting.length > 1 ? `${waiting.length} designs` : spokenName(waiting[0].part)}…` : undefined,
       control: way === "sheet" ? (
         <Pick aria-label="Paper for the cut list" value={paper} disabled={busy} onChange={(e) => setPaper(e.target.value as Paper)}>
@@ -189,7 +195,7 @@ function Files({ step, go, ...props }: Editing & { step: Step; go: (step: Step) 
   const prints: Row[] = printed.length ? [{
     kind: "print", name: "Print files", folder: "Print", picture: <ToolPicture tool="3d-printer" size={40} />,
     about: `${printsSaid(printed, parts) ?? "The parts"}${setups > 1 ? `, for ${setups} printers` : machine ? `, for ${machine.name} in ${x.settings.material.toUpperCase()}` : ""}`,
-    works: x.jobs.map((job): Work => ({ name: job.name, folder: job.printer ? `Print/${job.printer}` : "Print", history: job.history, make: async (signal) => ({ blob: await exportProjectFile(id, job.file, signal), filename: job.name }) })),
+    works: x.jobs.map((job): Work => ({ name: job.name, folder: job.printer ? `Print/${job.printer}` : "Print", history: job.history, make: async (signal) => ({ blob: await exportProjectFile(id, job.file, signal).catch(noSlicer), filename: job.name }) })),
     why: [],
     held: x.pending ? "Working out your print settings…"
       : x.is3mf && x.text.trim() ? "Your request in Print settings isn’t applied yet. Apply it or clear it."

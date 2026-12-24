@@ -150,7 +150,7 @@ export default function FolderOverview({
   const makes = !needsApproval && active.some((p) => p.build?.glb_url)
   return (
     <div ref={page} className="@container flex min-h-0 flex-1 flex-col pt-[9px] pl-2">
-      <div className="flex min-h-[29px] shrink-0 flex-wrap items-center gap-x-6 gap-y-2">
+      <div className="flex min-h-7 shrink-0 flex-wrap items-center gap-x-6 gap-y-2">
         <div className="flex grow basis-56 flex-wrap items-center gap-x-6 gap-y-1">
           <h2 className="text-[20px] leading-7 font-semibold text-ink">{folder}</h2>
           {nested ? (
