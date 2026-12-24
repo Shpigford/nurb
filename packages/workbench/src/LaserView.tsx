@@ -220,7 +220,7 @@ export default function LaserView({ ref, part, making, values, building, laser, 
                     {stock.kerf_guess ? (
                       <p className={clsx(note, "flex items-start gap-2 pb-1.5")}>
                         <Icon name="warning" className="mt-px shrink-0 text-warn" />
-                        <span>A guess. Cut the fit test, push its tab into the slots, and type the number under the tightest one it goes into.</span>
+                        <span>A guess. Cut the fit test with its blue numbers scored, push the tab into the slots, and type the number under the tightest one it goes into.</span>
                       </p>
                     ) : null}
                     <button type="button" className={clsx(link, "pb-1.5")} disabled={writing} onClick={() => void download({ test: stock.material })}>Download fit test</button>

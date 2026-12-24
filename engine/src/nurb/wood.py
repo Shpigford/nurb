@@ -270,7 +270,7 @@ def _flat(here):
     for piece, p in here.cut.items():
         if "problem" in p:
             said.setdefault((here.names[piece], p["problem"], here.made[piece].how == "laser"), piece)
-    return [_say("panel_flat", _fail(), f"{name} can't be cut on a laser: {why}", f"There is no laser file yet. {name}: {why}") if laser else _say("panel_flat", _fail(), f"{name} can't go on a cut list: {why}", f"There is no cut list yet. {name}: {why}") for name, why, laser in said]
+    return [_say("laser_flat", _fail(), f"{name} can't be cut on a laser: {why}", f"There is no laser file yet. {name}: {why}") if laser else _say("panel_flat", _fail(), f"{name} can't go on a cut list: {why}", f"There is no cut list yet. {name}: {why}") for name, why, laser in said]
 
 
 def _overlaps(here):

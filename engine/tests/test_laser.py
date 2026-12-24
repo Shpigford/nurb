@@ -352,18 +352,18 @@ def test_a_build_that_misreads_its_model_is_refused(build):
 
 @pytest.mark.parametrize("material", ["PVC", "3 mm pvc foam board", "vinyl", "Cricut vinyl sticker sheet", "Sintra", "1/8 in Komatex", "Kydex", "ABS", "2 mm ABS sheet", "polycarbonate", "Lexan 1/8 in", "Poly-carbonate",
     "fiberglass", "fibreglass", "FR4", "G10 garolite", "carbon fiber", "coated carbon fibre sheet", "PTFE", "Teflon", "HDPE", "styrofoam", "polystyrene", "foam core", "neoprene", "polyurethane", "chrome-tanned leather",
-    "galvanized steel", "pressure-treated plywood", "phenolic", "epoxy sheet", "PVC pleather", "acrylic coated PVC", "vinyl-faced MDF", "ABS and acrylic"])
+    "galvanized steel", "pressure-treated plywood", "phenolic", "epoxy sheet", "PVC pleather", "acrylic coated PVC", "vinyl-faced MDF", "ABS and acrylic", "3mmPVC card", "softPVC canvas", "P.V.C. card", "wood grain P.V.C.", "3mmABS wood", "maple LVP", "canvas tarp", "PT pine", "tanalised pine", "film-faced plywood", "veg tan or chrome"])
 def test_never_a_file_for_what_the_makers_ban(material):
     assert laser.judge(material)["verdict"] == "never"
 
 
 @pytest.mark.parametrize("material", ["plastic", "blue plastic", "leather", "faux leather", "PVC-free faux leather", "rubber", "foam", "EVA foam", "nylon", "Delrin", "mirror acrylic", "painted MDF", "marine plywood", "melamine", "unknown sheet",
-    "scrap acrylic", "3 mm sheet", "the stuff from my garage", "stickers", "fire-retardant plywood", "self-adhesive cork", "x"])
+    "scrap acrylic", "3 mm sheet", "the stuff from my garage", "stickers", "fire-retardant plywood", "self-adhesive cork", "x", "contact paper", "credit card plastic", "gift card stock", "wood effect plastic", "two-ply plastic", "wood PLA", "WPC wood", "tar paper", "roofing felt"])
 def test_nurb_asks_when_it_cannot_tell(material):
     assert laser.judge(material)["verdict"] == "ask"
 
 
-@pytest.mark.parametrize("material", ["1/8 in birch plywood", "3 mm MDF", "clear acrylic", "cast acrylic", "basswood", "untreated pine", "cork", "corrugated cardboard", "card stock", "wool felt", "veg-tan leather", "vegetable tanned leather", "3 mm laser plywood", "walnut hardwood"])
+@pytest.mark.parametrize("material", ["1/8 in birch plywood", "3 mm MDF", "clear acrylic", "cast acrylic", "basswood", "untreated pine", "cork", "corrugated cardboard", "card stock", "wool felt", "veg-tan leather", "vegetable tanned leather", "3 mm laser plywood", "walnut hardwood", "acrylic glass", "laser rubber", "heat-treated ash", "lauan", "poster board", "1/8 in Baltic birch plywood, B/BB grade", "14 pt cardstock", "5mm corrugated cardboard"])
 def test_makers_list_these(material):
     assert laser.judge(material)["verdict"] == "ok"
 
@@ -431,6 +431,15 @@ def one():
     star = extrude(make_face(Polyline(*points, points[0])), 3)
     return [made(extrude(Text("A", 60).faces()[0], 3), "laser", "Letter", material="3 mm acrylic"), made(star, "laser", "Star", material="3 mm acrylic")]
 """), {"tools": [], "materials": [{"name": "3 mm acrylic", "kerf": "0.3 mm"}]})
+
+
+def test_big_rounds_and_slotted_hoops_are_the_design(build):
+    """A lamp shade's hoops: a big circle is still within the file's own limit, and a rim with slots all round is one outline."""
+    for body in ("Cylinder(94, 3) - Cylinder(69, 5) - [Rot(0, 0, 15 * i) * Pos(95, 0, 0) * Box(20, 3, 5) for i in range(24)]",
+                 "extrude(make_face(Spline(*[(x, 3 * sin(x / 3)) for x in range(61)]) + Polyline((60, 3 * sin(20)), (60, -30), (0, -30), (0, 0))), 3)",
+                 "extrude(make_face(Spline(*[((40 + 6 * cos(i * pi / 4)) * cos(i * pi / 24), (40 + 6 * cos(i * pi / 4)) * sin(i * pi / 24)) for i in range(48)], periodic=True)), 3)",
+                 "Box(40, 180, 3) & Pos(-196, 0, 0) * Cylinder(210, 5)", "Cylinder(135, 3)"):
+        plan(build("one", "\nfrom math import cos, pi, sin\n" + one(body)))
 
 
 def test_engraving_is_seen_from_its_own_side(build):
@@ -501,8 +510,7 @@ def test_the_fit_test_measures_the_beam(unit):
     import shapely
 
     data, said = laser.fit_test(unit)
-    _, lines = seen_open(data)
-    tab, comb = lines
+    _, (tab, comb) = seen_open(data)
     for beam in (0.13, 0.21, 0.38):
         a, b = tab.buffer(-beam / 2, join_style="mitre"), comb.buffer(-beam / 2, join_style="mitre")
         x0, _, x1, top = a.intersection(shapely.box(-1, tab.bounds[3] - 5, 999, 999)).bounds
@@ -514,6 +522,19 @@ def test_the_fit_test_measures_the_beam(unit):
                 goes.append(float(text) * (1 if unit == "mm" else 25.4))
         # Slots get tighter along the row, and the last one it goes in is at most a step under the beam.
         assert max(goes) == pytest.approx(beam, abs=0.052) and max(goes) <= beam + 1e-9
+
+
+@pytest.mark.parametrize("room", [(115, 115), (115, 80), (200, 120), (300, 90), (495, 279), (60, 220)])
+def test_the_fit_test_fits_a_small_laser(room):
+    import shapely
+
+    data, said = laser.fit_test("mm", room)
+    size, lines = seen_open(data)
+    assert size[0] <= room[0] and size[1] <= room[1]
+    page = shapely.box(0, 0, *size)
+    assert all(page.contains(line) for line in lines) and not any(a.distance(b) < 2.9 for n, a in enumerate(lines) for b in lines[:n])
+    with pytest.raises(sheets.Refused, match="bigger piece"):
+        laser.fit_test("mm", (60, 60))
 
 
 def seen_open(data):
@@ -564,6 +585,19 @@ def mixed():
     assert [row["name"] for row in stats["_cut"]] == ["Base"] and [row["name"] for row in stats["_laser"]] == ["Face"]
     assert [row["letter"] for row in (*stats["_cut"], *stats["_laser"])] == ["A", "B"]
     assert all("size" not in row for row in stats["making"]["rows"] if row["how"] in making.CUT)
+
+
+def test_a_bad_laser_piece_does_not_hold_up_the_saw(build):
+    found = build("half", """
+@assembly
+def half():
+    face = Pos(0, 0, 78) * Rot(90, 0, 0) * Box(150, 120, 3)
+    face = chamfer(face.edges().sort_by(Axis.Z)[-1], 1)
+    return [made(Pos(0, 0, 9) * Box(200, 120, 18), "sheet", "Base", material="3/4 in plywood"), made(face, "laser", "Face", material="3 mm acrylic")]
+""")
+    assert sheets.made(found["stats"], found["findings"], found["glb_bytes"], NOTHING)["sheets"]
+    with pytest.raises(sheets.Refused, match="square edges"):
+        plan(found)
 
 
 def test_assemble_says_what_the_laser_cuts(build):

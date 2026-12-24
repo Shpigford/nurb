@@ -6,7 +6,7 @@ type Kind = "tools" | "materials";
 type Row = OwnedTool & OwnedMaterial;
 type Field = { key: keyof Row; label: string; placeholder: string; width: string };
 
-const LASER = /laser|glowforge|xtool/i;
+const LASER = /laser|glowforge|xtool|\bk40\b|omtech|ortur|atomstack|sculpfun|falcon|gweike/i;
 
 // Which sizes are worth keeping about a tool. One nurb doesn't know may have either.
 function facts(name: string, common: Owned["common"], row?: Row): Field[] {

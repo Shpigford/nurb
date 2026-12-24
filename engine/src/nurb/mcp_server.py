@@ -919,7 +919,8 @@ def _laser(conn, run_id):
     have = owned.read()
     none = "There is no laser on the person's list. If they told you about one, keep it with save_tools. If not, make these another way."
     try:
-        plan = laser.shown(laser.made(stats, json.loads(run["findings"] or "[]"), run["glb"], have))
+        with engine_run.store_released():
+            plan = laser.shown(laser.made(stats, json.loads(run["findings"] or "[]"), run["glb"], have))
     except sheets.Refused as why:
         return {"refused": str(why).split("\n"), "note": "The person sees this in place of a file. When it's the material, tell them why, never rename it to get a file, and offer another way. Otherwise fix the design and build again." + (f" {none}" if laser.machine_of(have) is None else "")}
     tell = []

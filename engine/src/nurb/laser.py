@@ -59,7 +59,11 @@ def judge(material, light=None):
     """{verdict, say} for a material by its name: "ok" when laser makers list it, "never" and "cant" when nothing
     should be cut, and "ask" for everything nurb can't tell, because a wrong guess here is toxic gas."""
     said = known()
-    text = re.sub(said["unsaid"], " ", material.lower())
+    # "P.V.C." and "3mmPVC" are PVC too.
+    text = re.sub(r"(?<=\b[a-z])\.(?=[a-z]\b)", "", material.lower())
+    text = re.sub(r"(?<=\d)(?=[a-z])", " ", re.sub(said["unsaid"], " ", text))
+    for words, means in said["same"].items():
+        text = re.sub(words, means, text)
     for row in said["never"]:
         if re.search(row["words"], text):
             return {"verdict": "never", "say": f"nurb won’t make a laser file for {row['name']}. {row['why']}, and {row['who']} says to keep it out of a laser. Use acrylic, plywood or cardboard, or make it another way."}
@@ -72,10 +76,19 @@ def judge(material, light=None):
         if re.search(row["words"], text) and not (graded and row.get("graded")):
             return {"verdict": "ask", "say": f"nurb can’t tell whether “{material}” may go in a laser. {row['say']}"}
     row = next((row for row in said["known"] if re.search(row["words"], text)), None)
+    # One good word is not enough: "credit card" and "wood PLA" have one too. Every word has to be known.
+    rest = text
+    for one in said["known"]:
+        rest = re.sub(one["words"], " ", rest)
+    strange = [word for word in re.findall(r"[^\W\d_]+", rest) if word not in said["plain"]]
+    if row and strange:
+        return {"verdict": "ask", "say": f"nurb doesn’t know what “{' '.join(strange)}” means in “{material}”, and some sheets give off toxic gas in a laser. If it’s an ordinary sheet, call it what it is, like 3 mm birch plywood or 3 mm cast acrylic."}
     if row is None:
         return {"verdict": "ask", "say": f"nurb doesn’t know what “{material}” is made of, and some sheets give off toxic gas in a laser. Say what it is, from its label or the shop’s page."}
     if row["name"] == "acrylic" and light == "diode" and re.search(r"clear|transparent|\bblue\b|\bwhite\b", text):
         return {"verdict": "cant", "say": f"A blue diode laser, like yours, doesn’t cut {material}: the light goes through it or bounces off. Use a dark, solid color, or wood."}
+    if row["name"] == "acrylic" and light is None and re.search(r"clear|transparent|\bblue\b|\bwhite\b", text):
+        return {"verdict": "ok", "say": "A blue diode laser doesn’t cut clear, blue or white acrylic. A CO2 laser does. Check which one yours is."}
     return {"verdict": "ok", "say": row.get("note")}
 
 
@@ -157,14 +170,18 @@ def _laid(stock):
     size = [v - 2 * EDGE for v in stock["room"]]
     key = hashlib.sha256(json.dumps([around, counts, size, GAP]).encode()).hexdigest()
     with _lock:
-        if key not in _kept:
-            for k, row in enumerate(rows):
-                if nest.on_sheets([around[k]], [1], size, GAP) is None:
-                    return row
-            _kept[key] = nest.on_sheets(around, counts, size, GAP)
+        found = _kept.get(key)
+    if found is None:
+        for k, row in enumerate(rows):
+            if nest.on_sheets([around[k]], [1], size, GAP) is None:
+                return row
+        found = nest.on_sheets(around, counts, size, GAP)
+        with _lock:
+            # Two who asked at once get the same layout, or one's file would not be the other's picture.
+            found = _kept.setdefault(key, found)
             for old in list(_kept)[:-40]:
                 del _kept[old]
-        return [[(rows[k], d, x + EDGE, y + EDGE) for k, d, x, y in sheet] for sheet in _kept[key]]
+    return [[(rows[k], d, x + EDGE, y + EDGE) for k, d, x, y in sheet] for sheet in found]
 
 
 def placed(loop, degrees, x, y):
@@ -413,8 +430,10 @@ def read(data):
                 points += spots
             else:
                 (x0, y0), ((x1, y1), (x2, y2), (x3, y3)) = points[-1], spots
-                for k in range(1, 13):
-                    t = k / 12
+                # Close enough that the straight runs between lie within 0.002 mm of a curve that turns an eighth.
+                many = max(12, math.ceil(7 * math.sqrt(math.dist((x0, y0), (x1, y1)) + math.dist((x1, y1), (x2, y2)) + math.dist((x2, y2), (x3, y3)))))
+                for k in range(1, many + 1):
+                    t = k / many
                     a, b, c, e = (1 - t) ** 3, 3 * t * (1 - t) ** 2, 3 * t * t * (1 - t), t**3
                     points.append((a * x0 + b * x1 + c * x2 + e * x3, a * y0 + b * y1 + c * y2 + e * y3))
         closed = closed and points is None
@@ -569,7 +588,7 @@ def _of_the_model(rows, glb):
 
 def made(stats, findings, glb, have):
     """The checked plan with the file of each sheet, or Refused with everything in the way."""
-    if wrong := sheets.refused_by(findings):
+    if wrong := sheets.refused_by(findings, "panel_flat"):
         raise Refused("\n".join(dict.fromkeys(wrong)))
     rows = [dict(row) for row in stats.get("_laser") or []]
     if not rows:
@@ -621,45 +640,58 @@ def _number(text, middle, bottom, tall=3.6):
     return out
 
 
-def fit_test(unit):
-    """(the file, [each slot's number]): a small piece to cut from the real sheet, to find how wide the cut is."""
+def fit_test(unit, room=AREA):
+    """(the file, [each slot's number]): a small piece to cut from the real sheet, to find how wide the cut is.
+    `room` is what there is of the sheet under the laser, and a small one gets its slots in more rows."""
     widths = WIDTHS[unit]
     said = [f"{w:g}" if unit == "mm" else f"{w:.3f}"[1:] for w in widths]
-    long = PITCH * len(widths)
-    comb, x0, y0 = [[0.0, 0.0], [long, 0.0], [long, TALL]], EDGE, EDGE
-    for k in reversed(range(len(widths))):
-        half = TAB / 2 - widths[k] * (1 if unit == "mm" else sheets.INCH)
-        middle = PITCH * (k + 0.5)
-        comb += [[middle + half, TALL], [middle + half, TALL - DEEP], [middle - half, TALL - DEEP], [middle - half, TALL]]
-    comb.append([0.0, TALL])
-    top = TALL + GAP + EDGE
-    tab = [[0.0, 0.0], [2 * TAB, 0.0], [2 * TAB, 2 * TAB], [1.5 * TAB, 2 * TAB], [1.5 * TAB, 2 * TAB + DEEP + 4], [0.5 * TAB, 2 * TAB + DEEP + 4], [0.5 * TAB, 2 * TAB], [0.0, 2 * TAB]]
-    size = [long + 2 * EDGE, top + 2 * TAB + DEEP + 4 + EDGE]
-    drawn = [
-        *(("score", f"width-{k + 1}", [[(x + x0, y + y0) for x, y in line] for line in _number(text, PITCH * (k + 0.5), FOOT)]) for k, text in enumerate(said)),
-        ("outside", "tab", [placed(tab, 0, x0, top)]), ("outside", "slots", [placed(comb, 0, x0, y0)]),
-    ]
-    data = write(size, drawn)
-    _proved_test(data, [w * (1 if unit == "mm" else sheets.INCH) for w in widths])
+    mm = [w * (1 if unit == "mm" else sheets.INCH) for w in widths]
+    across = min(len(widths), int((room[0] - 2 * EDGE) // PITCH))
+    rows = [range(k, min(k + across, len(widths))) for k in range(0, len(widths), across)] if across >= 2 else []
+    stem = 2 * TAB + DEEP + 4
+    # Beside the last row when that leaves room for it, or else above.
+    beside = bool(rows) and len(rows[-1]) * PITCH + GAP + 2 * TAB <= room[0] - 2 * EDGE and len(rows[-1]) < across
+    high = len(rows) * (TALL + GAP) + (max(0.0, stem - TALL) if beside else stem) - (GAP if beside else 0.0)
+    size = [max((across * PITCH if rows else 0) + 2 * EDGE, 2 * TAB + 2 * EDGE), high + 2 * EDGE]
+    if not rows or size[1] > room[1] + 1e-6:
+        raise Refused("The fit test needs a bigger piece than that, about 100 × 115 mm. Cut it from another piece of the same sheet.")
+    marks, combs, spots = [], [], []
+    for n, row in enumerate(rows):
+        x0, y0, long = EDGE, EDGE + (len(rows) - 1 - n) * (TALL + GAP), PITCH * len(row)
+        if beside and n < len(rows) - 1:
+            y0 += max(0.0, stem - TALL)
+        comb = [[0.0, 0.0], [long, 0.0], [long, TALL]]
+        for at, k in reversed(list(enumerate(row))):
+            half, middle = TAB / 2 - mm[k], PITCH * (at + 0.5)
+            comb += [[middle + half, TALL], [middle + half, TALL - DEEP], [middle - half, TALL - DEEP], [middle - half, TALL]]
+        combs.append(("outside", f"slots-{n + 1}", [placed([*comb, [0.0, TALL]], 0, x0, y0)]))
+        for at, k in enumerate(row):
+            spots.append((x0 + PITCH * (at + 0.5), y0 + TALL - DEEP / 2))
+            marks.append(("score", f"width-{k + 1}", [[(x + x0, y + y0) for x, y in line] for line in _number(said[k], PITCH * (at + 0.5), FOOT)]))
+    tab = [[0.0, 0.0], [2 * TAB, 0.0], [2 * TAB, 2 * TAB], [1.5 * TAB, 2 * TAB], [1.5 * TAB, stem], [0.5 * TAB, stem], [0.5 * TAB, 2 * TAB], [0.0, 2 * TAB]]
+    at = (EDGE + len(rows[-1]) * PITCH + GAP, EDGE) if beside else (EDGE, EDGE + len(rows) * (TALL + GAP))
+    data = write(size, [*marks, ("outside", "tab", [placed(tab, 0, *at)]), *combs])
+    _proved_test(data, mm, spots)
     return data, said
 
 
-def _proved_test(data, widths):
+def _proved_test(data, widths, spots):
     """The finished test, cut with each of those beams: the tab has to come out as wide as the slot with that number."""
     try:
         found = read(data)
     except (Wrong, ET.ParseError, ValueError) as why:
         raise _wrong(f"it came out wrong, {why}") from None
-    tab, comb = (_solid(runs, "NonZero") for kind, _, runs in found["marks"] if kind == "outside")
-    level = EDGE + TALL - DEEP / 2
-    for k, width in enumerate(widths):
+    lines = [_solid(runs, "NonZero") for kind, _, runs in found["marks"] if kind == "outside"]
+    tab, combs = lines[0], lines[1:]
+    for k, (width, (middle, level)) in enumerate(zip(widths, spots)):
         left, _, right, top = _grown(tab, -width / 2).bounds()
-        stub = _grown(tab, -width / 2) ^ _solid([[(left, top - 1), (right, top - 1), (right, top), (left, top)]], "NonZero")
-        middle = EDGE + PITCH * (k + 0.5)
+        stub = (_grown(tab, -width / 2) ^ _solid([[(left, top - 1), (right, top - 1), (right, top), (left, top)]], "NonZero")).bounds()
         near = TAB / 2 + 1
         band = _solid([[(middle - near, level), (middle + near, level), (middle + near, level + 1), (middle - near, level + 1)]], "NonZero")
-        slot = (band - _grown(comb, -width / 2)).bounds()
-        if abs((stub.bounds()[2] - stub.bounds()[0]) - (slot[2] - slot[0])) > AGREE / 2:
+        for comb in combs:
+            band = band - _grown(comb, -width / 2)
+        slot = band.bounds()
+        if band.is_empty() or abs((stub[2] - stub[0]) - (slot[2] - slot[0])) > AGREE / 2:
             raise _wrong("a slot of the fit test is the wrong size")
 
 
@@ -719,6 +751,9 @@ def notes_of(plan_, sheet):
     unit, stock, out = plan_["unit"], sheet["stock"], []
     if slim := sorted({p["row"]["name"] for p in sheet["pieces"] if p["row"]["slim"]}):
         out.append(f"{slim[0]} has a strip less than {sheets.exact(SLIM, unit)} {unit} wide, which chars and snaps easily.")
+    for piece in {p["letter"]: p["row"] for p in sheet["pieces"]}.values():
+        if len({round(e["deep"], 1) for e in piece["engraved"]}) > 1:
+            out.append(f"The engraving on {piece['name']} is drawn at different depths. The file has it all in black, so it comes out the same.")
     if stock["thick"] > THICK:
         out.append(f"{sheets.exact(stock['thick'], unit)} {unit} is thicker than many home lasers cut. Check your laser’s own list first.")
     if note := judge(sheet["material"], plan_["laser"]["light"])["say"]:

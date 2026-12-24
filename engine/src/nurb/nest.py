@@ -496,7 +496,8 @@ class Fill:
 
 
 TURNS = (0.0, 90.0, 180.0, 270.0)
-SETTLE = 6  # seconds the solver gets for one sheet of different pieces
+SETTLE = 6  # seconds the solver gets for all sheets of different pieces together
+FILLS = 1.15  # it never fills a sheet of odd shapes better than this much over their own area
 
 
 def on_sheets(outlines, counts, size, gap):
@@ -517,11 +518,11 @@ def on_sheets(outlines, counts, size, gap):
         best = upright
     room = (size[0] + gap) * (size[1] + gap)
     area = sum(n * CrossSection([o]).offset(gap / 2, JoinType.Round, 2.0, 32).area() for o, n in zip(outlines, counts))
-    if len(best) <= max(1, math.ceil(area / room)):
+    if len(best) <= max(1, math.ceil(area * FILLS / room)):
         return best
-    nested, left = [], list(counts)
+    nested, left, end = [], list(counts), time.monotonic() + SETTLE
     while any(left) and len(nested) + 1 < len(best):
-        sheet = _one_sheet(outlines, left, size, gap)
+        sheet = _one_sheet(outlines, left, size, gap, end - time.monotonic())
         if not sheet:
             return best
         nested.append(sheet)
@@ -530,15 +531,17 @@ def on_sheets(outlines, counts, size, gap):
     return best if any(left) else nested
 
 
-def _one_sheet(outlines, left, size, gap):
-    """As much of what is left as the solver gets on one sheet."""
+def _one_sheet(outlines, left, size, gap, seconds):
+    """As much of what is left as the solver gets on one sheet in this long."""
+    if seconds < 1:
+        return []
     kinds = [k for k, n in enumerate(left) if n]
     heard = queue.Queue()
     run = _Run({"outlines": [outlines[k].tolist() for k in kinds], "counts": [left[k] for k in kinds], "turns": TURNS, "height": size[1], "gap": gap,
-                "seconds": SETTLE, "workers": max(1, (os.cpu_count() or 4) // 4), "seed": 1}, heard, True)
+                "seconds": math.floor(seconds), "workers": max(1, (os.cpu_count() or 4) // 4), "seed": 1}, heard, True)
     best = []
     try:
-        end = time.monotonic() + SETTLE + 10
+        end = time.monotonic() + seconds + 2
         while (wait := end - time.monotonic()) > 0:
             try:
                 _, layout = heard.get(timeout=wait)

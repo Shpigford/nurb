@@ -3249,7 +3249,9 @@ def _routes(conn, lock, server, token, pid, lent=None):
         if not any(row["how"] == "laser" for row in (stats.get("making") or {}).get("rows", ())):
             return None
         try:
-            return laser.made(stats, json.loads(run["findings"] or "[]"), run["glb"], owned.read())
+            # Laying odd shapes out can take seconds, and nothing else has to wait for it.
+            with engine_run.store_released():
+                return laser.made(stats, json.loads(run["findings"] or "[]"), run["glb"], owned.read())
         except sheets.Refused as why:
             if say:
                 raise
@@ -3287,11 +3289,11 @@ def _routes(conn, lock, server, token, pid, lent=None):
             try:
                 if test:
                     rows = [row for row in json.loads(run["stats"] or "{}").get("_laser") or [] if row["material"] == test]
-                    unit, machine, _ = laser.stocks_of(rows, owned.read())
+                    unit, machine, stocks = laser.stocks_of(rows, owned.read())
                     verdict = laser.judge(test, machine["light"])
                     if not rows or verdict["verdict"] != "ok":
                         raise _Refused(409, verdict["say"] if rows else "The design changed, and that material is no longer in it.")
-                    return f"Fit test, {test}.svg".replace("/", "-").replace('"', ""), laser.fit_test(unit)[0]
+                    return f"Fit test, {test}.svg".replace("/", "-").replace('"', ""), laser.fit_test(unit, stocks[0]["room"] if stocks else laser.AREA)[0]
                 plan = laser_of(run, say=True)
             except sheets.Refused as why:
                 raise _Refused(409, str(why).replace("\n", " ")) from None

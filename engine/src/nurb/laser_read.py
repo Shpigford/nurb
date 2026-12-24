@@ -69,17 +69,13 @@ def _described(solid):
     if deep := max((d for *_, d in floors), default=0.0):
         if deep > max(DEEP, 0.0) + 1e-6 or deep > SHARE * thick + 1e-6:
             raise no(f"it has something cut {deep:.1f} mm deep, partway through. A laser cuts right through. Up to {min(DEEP, SHARE * thick):.1f} mm deep is engraving")
-    burned = sum(f.area * d for f, _, d in floors)
-    # Two flat faces, square walls and the recesses, and nothing else: then this is all of its volume, and all it covers.
-    whole, covers = back.area * thick, sum(f.area for f in sides[front]) + sum(f.area for f, *_ in floors)
-    if abs(whole - burned - laid.volume) > max(2.0, 2e-4 * whole) or abs(covers - back.area) > max(1.0, 2e-4 * back.area):
-        raise no("it isn't flat with square edges. A laser cuts straight down, so leave out bevels, rounded edges and countersinks")
+    # Every wall straight down and every other face level: then it is its back face, all the way up, less the recesses.
+    if not all(_square(f) for f in laid.faces()):
+        raise no("it isn't flat with square edges. A laser cuts straight down, so leave out bevels, rounded edges, countersinks and holes in an edge")
     plain = extrude(back, amount=thick, dir=(0, 0, front)) if floors else laid
-    out = panels._read(plain.solid() if hasattr(plain, "solid") else plain)
+    out = panels._read(plain.solid() if hasattr(plain, "solid") else plain, prism=True)
     if "problem" in out:
         raise no(out["problem"].replace("can't be cut from sheet", "a laser can't cut it").replace("so it a laser", "so a laser"))
-    if out["edge_holes"] or out["slants"] or out["eased"] or out["grooves"] or any(not h["through"] or h["steps"] for h in out["holes"]):
-        raise no("it isn't flat with square edges. A laser cuts straight down, so leave out bevels, rounded edges, countersinks and holes in an edge")
     out.pop("curved", None)
     out["engraved"] = []
     if floors:
@@ -97,6 +93,20 @@ def _described(solid):
         out["engraved"].sort(key=lambda e: tuple(round(min(p[k] for loop in e["loops"] for p in loop), 1) for k in (0, 1)))
     out["at"] = panels._matrix(ground) @ out["at"]
     return out
+
+
+def _square(face):
+    """Is this face level, or a wall that goes straight down?"""
+    from build123d import GeomType
+
+    from . import panels
+
+    if face.geom_type == GeomType.PLANE:
+        lean = abs(face.normal_at(face.center()).Z)
+        return lean < 1e-5 or lean > 1 - 1e-7
+    if face.geom_type == GeomType.CYLINDER:
+        return face.axis_of_rotation is not None and abs(face.axis_of_rotation.direction.Z) > 1 - 1e-6
+    return panels._upright(face)
 
 
 def _plane(at):

@@ -42,9 +42,9 @@ def _matrix(location):
     return np.array([[at.Value(r, c) for c in range(1, 5)] for r in range(1, 4)] + [[0, 0, 0, 1]])
 
 
-def _read(solid):
+def _read(solid, prism=False):
     try:
-        return _described(solid)
+        return _described(solid, prism)
     except _Cannot as why:
         return {"problem": str(why)}
     except Exception as exc:  # the kernel gave up on it, and a guess is worse than no list
@@ -55,7 +55,8 @@ class _Cannot(ValueError):
     pass
 
 
-def _described(solid):
+def _described(solid, prism=False):
+    """`prism` is for a piece already seen to be one face straight through, so its own face is what it covers."""
     import numpy as np
     from build123d import GeomType, Location, Plane
 
@@ -78,7 +79,7 @@ def _described(solid):
     if min(top, back) < 0.2 * max(top, back) or not back:
         raise _Cannot("it isn't flat and one thickness, so it can't be cut from sheet")
 
-    plain = _straight_down(laid, level, thick)
+    plain = next(f for f in level if abs(f.center().Z - thick) < 1e-3).moved(Location((0, 0, -thick))) if prism else _straight_down(laid, level, thick)
     print_ = plain or _footprint(laid, level, thick)
     turn = _square(print_)
     laid, print_ = laid.rotate(_axis(), math.degrees(-turn)), print_.rotate(_axis(), math.degrees(-turn))
@@ -114,7 +115,7 @@ def _described(solid):
     out["curved"], out["_free"] = bool(free), free
     if plain:  # its own face is the footprint, and nothing else is on it to describe
         out.pop("_edge"), out.pop("_free"), out.pop("_slopes", None)
-        if abs(plain.area * thick - laid.volume) > max(LEAST, SHARE * laid.volume):
+        if not prism and abs(plain.area * thick - laid.volume) > max(LEAST, SHARE * laid.volume):
             raise _Cannot("it isn't flat and one thickness, so it can't be cut from sheet")
     else:
         _prove(laid, out)
@@ -215,7 +216,7 @@ def _traced(wire, free):
     loop = _loop(wire)
     if any(e.geom_type not in (GeomType.LINE, GeomType.CIRCLE) for e in wire.edges()):
         face = Face(Wire(wire.edges()))
-        if abs(abs(outlines.area(loop)) - face.area) > 2 * outlines.FIT * wire.length + 1e-3:
+        if abs(abs(outlines.area(loop)) - _covers(wire)) > 2 * outlines.FIT * wire.length + 1e-3:
             raise _Cannot("part of its outline is a curve nurb can't follow")
         free.append((loop, face))
     return loop
@@ -259,6 +260,20 @@ def _loop(wire):
             along = lambda t, e=e, back=back: tuple(-v if back else v for v in _heading(e, 1 - t if back else t))  # noqa: E731
             out += outlines.arcs(at, along)
     return _merged(out)
+
+
+def _covers(wire):
+    """The area inside a line, from points all along it: the kernel's own is out by a percent on a wavy one."""
+    points, left, spot = [], [e for e in wire.edges() if e.length > 1e-4], None
+    while left:
+        e = left[0] if spot is None else min(left, key=lambda e: min((spot - e @ 0).length, (spot - e @ 1).length))
+        back = spot is not None and (spot - e @ 1).length < (spot - e @ 0).length
+        # The last edge of two ends where both do, so a first one is turned to run into the second.
+        many = 1 if e.geom_type.name == "LINE" else max(400, min(4000, int(e.length * 10)))
+        points += [e @ (1 - k / many if back else k / many) for k in range(many)]
+        spot = e @ (0 if back else 1)
+        left = [other for other in left if other is not e]
+    return abs(sum(p.X * q.Y - q.X * p.Y for p, q in zip(points, points[1:] + points[:1]))) / 2
 
 
 def _heading(edge, t):

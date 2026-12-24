@@ -1,4 +1,5 @@
 functions: interlock
+rules: laser_flat
 covers: flat pieces cut or engraved on the person's own laser, like a Glowforge or an xTool: boxes with finger joints, tabs and slots, signs
 
 ## Pieces for a laser

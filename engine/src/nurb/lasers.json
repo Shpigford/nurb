@@ -97,14 +97,14 @@
  "never": [
   {
    "name": "PVC or vinyl",
-   "words": "\\bu?pvc\\b|vinyl|chlorine|sintra|cintra|forex\\b|komatex|celtec|palight|foamex|foamalux|kydex|pleather|oracal|\\bhtv\\b|polyvinyl chloride|\\bcpvc\\b",
+   "words": "pvc|vinyl|vynil|vinil|chlorine|sintra|cintra|forex\\b|komatex|celtec|palight|foamex|foamalux|kydex|pleather|oracal|\\bhtv\\b|\\blvp\\b|\\blvt\\b|polychlor|oil ?cloth|tarp",
    "why": "It gives off a toxic gas that also eats away the machine",
    "who": "LightBurn",
    "source": "https://docs.lightburnsoftware.com/latest/Learn/01/ClassroomSafety/"
   },
   {
    "name": "ABS",
-   "words": "\\babs\\b|acrylonitrile",
+   "words": "(\\b|mm)abs(?![a-z])|acrylonitrile",
    "why": "It melts, catches fire and gives off cyanide",
    "who": "Glowforge",
    "source": "https://support.glowforge.com/hc/en-us/articles/360033633314-safety-glowforge-performance-series"
@@ -132,7 +132,7 @@
   },
   {
    "name": "epoxy or phenolic",
-   "words": "epoxy|phenolic|micarta|bakelite|formica|tufnol|high.pressure laminate|\\bhpl\\b",
+   "words": "epoxy|phenolic|micarta|bakelite|formica|tufnol|high.pressure laminate|\\bhpl\\b|film.?faced|\\bresin\\b",
    "why": "Its resin gives off toxic fumes",
    "who": "Trotec",
    "source": "https://www.troteclaser.com/en/resources/faqs/unsuitable-materials-laser-processing"
@@ -188,7 +188,7 @@
   },
   {
    "name": "chrome-tanned leather",
-   "words": "chrome[\\s-]?(tan|leather)|chromium",
+   "words": "chrome|chromium",
    "why": "It gives off chromium",
    "who": "Glowforge",
    "source": "https://support.glowforge.com/hc/en-us/articles/4605593296027-Non-Proofgrade-Materials-FAQ"
@@ -209,7 +209,7 @@
   },
   {
    "name": "treated wood",
-   "words": "(?<!un)(?<!un-)treated|preservative|\\bcca\\b|creosote|railway sleeper|railroad tie",
+   "words": "treated|preservative|\\bcca\\b|creosote|tanali[sz]ed|railway sleeper|railroad tie|\\bpt (pine|wood|lumber|plywood|board)",
    "why": "What it is treated with gives off toxic fumes",
    "who": "xTool",
    "source": "https://www.xtool.com/blogs/xtool-academy/best-wood-for-laser-cutting-and-engraving"
@@ -265,7 +265,8 @@
   },
   {
    "words": "(?<!tan )(?<!tanned )leather|suede",
-   "say": "It turns on how it was tanned. Vegetable-tanned leather is on the laser makers’ lists, and chrome-tanned leather gives off toxic fumes."
+   "say": "It turns on how it was tanned. Vegetable-tanned leather is on the laser makers’ lists, and chrome-tanned leather gives off toxic fumes.",
+   "graded": true
   },
   {
    "words": "rubber(?! stamp)",
@@ -283,16 +284,16 @@
    "name": "acrylic"
   },
   {
-   "words": "veg(etable)?[\\s-]?tan",
+   "words": "veg(etable)?[\\s-]?tan(ned)?",
    "name": "vegetable-tanned leather"
   },
   {
-   "words": "card ?board|chip ?board|card ?stock|\\bcard\\b|corrugated|\\bpaper\\b|kraft|mat ?board|grey ?board|gray ?board",
+   "words": "card ?board|chip ?board|card ?stock|\\bcard\\b|corrugated|\\bpaper\\b|kraft|(mat|grey|gray|poster|bristol|illustration) ?board",
    "name": "cardboard and paper",
    "note": "Paper and cardboard catch fire easily in a laser, so watch it the whole time."
   },
   {
-   "words": "\\bply\\b|plywood|\\bmdf\\b|draftboard|basswood|balsa|bamboo|birch|walnut|maple|cherry|\\boak\\b|\\bpine\\b|poplar|\\bash\\b|alder|cedar|mahogany|beech|hardwood|softwood|\\bwood\\b|wood veneer|linden|lime ?wood",
+   "words": "\\bply\\b|plywood|\\bmdf\\b|draftboard|medium.density fib(er|re) ?board|(bass|pine|oak|beech|lime|hard|soft|cherry|maple|birch|balsa|ash|walnut|poplar) ?wood|basswood|balsa|bamboo|birch|walnut|maple|cherry|\\boak\\b|\\bpine\\b|poplar|aspen|\\bash\\b|alder|cedar|mahogany|sapele|beech|hickory|spruce|\\bfir\\b|okoume|lauan|luan|paulownia|\\bwood\\b|wood veneer|linden",
    "name": "wood"
   },
   {
@@ -310,5 +311,14 @@
   }
  ],
  "graded": "natural rubber|\\blaser[\\s-]?(safe|grade|able|ready|friendly|ply|plywood|mdf|sheet|wood)|for lasers|proof ?grade",
- "unsaid": "(pvc|vinyl|chlorine|abs)[\\s-]?free|(no|non|not|without|isn't)[\\s-]?(pvc|vinyl)|ethylene[\\s-]vinyl[\\s-]acetate"
+ "unsaid": "(pvc|vinyl|chlorine|abs)[\\s-]?free|(no|non|not|without|isn't)[\\s-]?(pvc|vinyl)|ethylene[\\s-]vinyl[\\s-]acetate",
+ "same": {
+  "acrylic glass": "acrylic",
+  "plexi ?glass": "acrylic",
+  "heat.?treated": "",
+  "un.?treated": "",
+  "(?<=\\d) ?pt (?=card)": " ",
+  "laser.?rubber": "natural rubber"
+ },
+ "plain": [ "mm", "cm", "in", "inch", "inches", "ft", "foot", "thick", "thin", "nominal", "by", "x", "sheet", "sheets", "panel", "panels", "board", "boards", "piece", "pieces", "plank", "planks", "veneer", "strip", "strips", "square", "a", "an", "the", "my", "our", "some", "and", "of", "for", "from", "with", "solid", "real", "genuine", "natural", "plain", "raw", "bare", "unfinished", "unpainted", "sanded", "smooth", "grade", "b", "bb", "c", "cp", "premium", "quality", "hobby", "craft", "crafts", "model", "modeling", "cast", "extruded", "clear", "colored", "coloured", "opaque", "translucent", "transparent", "frosted", "matte", "matt", "gloss", "glossy", "fluorescent", "neon", "black", "white", "red", "orange", "yellow", "green", "blue", "navy", "purple", "pink", "brown", "gray", "grey", "teal", "ivory", "cream", "tan", "beige", "dark", "light", "deep", "baltic", "russian", "finnish", "american", "european", "red", "silver", "sugar", "core", "cored", "single", "double", "wall", "walled", "flute", "recycled", "heavy", "duty", "gsm", "lb", "wool", "denim", "leather", "full", "grain", "medium", "small", "large", "laser", "safe", "lasers", "grade", "ready", "cutting", "cuttable", "engraving", "engravable", "proofgrade", "glowforge", "xtool" ]
 }
