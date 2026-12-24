@@ -92,6 +92,9 @@ return side.rotate(Axis.X, lean + lean_offset)"""
 
 def test_a_count_is_never_a_size():
     assert read("return Box(slots * IN, width * IN, shelves * 2 * IN)", "slots=6, width=30, shelves=3") == {"width": 25.4}
+    # A pegboard's holes are an inch apart, and 24 of them are not 24 in.
+    holes = "for x in range(holes_width):\n    Pos(x * IN, 0, 0)\nreturn Box(holes_width * IN, holes_tall * IN, ply * IN)"
+    assert read(holes, "holes_width=24, holes_tall=16, ply=0.25") == {"ply": 25.4}
 
 
 def test_a_source_that_does_not_parse_says_nothing():

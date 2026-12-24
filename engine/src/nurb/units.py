@@ -20,14 +20,14 @@ NAMED = {"length", "width", "height", "radius", "bottom_radius", "top_radius", "
 POINTS = {"Polygon", "Polyline"}
 # These hand on what they are given, and these only look at it.
 SAME = {"min", "max", "abs", "float"}
-LOOKS = {"reject", "print", "str", "int", "range"}
+LOOKS = {"reject", "print", "str", "int"}
 # A diameter goes in halved.
 ROUND = {"Cylinder", "Circle", "Sphere"}
 # Any other file can hold a Box of its own, or turn a whole shape into mm.
 KNOWN = {"nurb", "build123d", "math", "typing", "__future__", "functools", "itertools", "dataclasses", "numpy"}
-RESIZES = re.compile(r"scale|transform_geometry", re.I)
+RESIZES = re.compile(r"scale|transform_(geometry|shape)", re.I)
 # A whole number is a count, unless its name is a length's.
-LENGTH = re.compile(r"(^|_)(width|height|depth|length|thick|thickness|diameter|radius|wide|deep|tall|long)$")
+LENGTH = re.compile(r"(^|_)(width|height|depth|length|thick|thickness|diameter|radius)$")
 MOST = 40  # ways one name can go, before it is too tangled to say anything
 
 
