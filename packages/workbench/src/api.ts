@@ -67,7 +67,7 @@ export interface BendingReport {
 /** One kind of piece that is not printed, and how many of it. */
 export interface MadeRow {
   /** "loose" is drawn in the design, and nothing says how to get it. */
-  how: "sheet" | "laser" | "cutter" | "ordered" | "bought" | "loose"
+  how: "sheet" | "cnc" | "laser" | "cutter" | "ordered" | "bought" | "loose"
   name: string
   count: number
   material?: string
@@ -700,9 +700,9 @@ export function fetchSheets(partId: string, values: Params, signal?: AbortSignal
   return post(partUrl(partId, "sheets"), { values }, signal)
 }
 
-/** Keeps a thickness, blade width, sheet size, width of a laser’s cut, its cutting area or a cutting machine's mat on the person's list. For a thickness it also answers with
+/** Keeps a thickness, blade width, sheet size, width of a laser’s cut, its cutting area a cutting machine's mat, or a CNC router's bit, room in joints or reach on the person's list. For a thickness it also answers with
  * the size in the design to change, or none when no one size sets it. */
-export function setSheetSize(partId: string, values: Params, sent: { kind: "thickness" | "blade" | "sheet" | "kerf" | "area" | "mat"; size: string; material?: string; saw?: string | null }): Promise<{ saved: true; param?: string | null; value?: number | null; /** The design stopped building at that thickness. */ broke?: boolean }> {
+export function setSheetSize(partId: string, values: Params, sent: { kind: "thickness" | "blade" | "sheet" | "kerf" | "area" | "mat" | "bit" | "room" | "reach"; size: string; material?: string; saw?: string | null }): Promise<{ saved: true; param?: string | null; value?: number | null; /** The design stopped building at that thickness. */ broke?: boolean }> {
   return post(partUrl(partId, "sheets/size"), { values, ...sent })
 }
 
@@ -752,6 +752,49 @@ export async function exportLaser(partId: string, values: Params, what: { sheet:
   if (!res.ok) throw await refusal(res, "The laser file did not finish.")
   const named = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")
   return { blob: await res.blob(), filename: named?.[1] ?? "laser.svg" }
+}
+
+export interface CncSizes {
+  unit: "in" | "mm"
+  /** How far the router reaches and how wide its bit is, and whether nurb guessed each. */
+  machine: { name: string | null; area: string; guess: boolean; bit: string; bit_guess: boolean; /** How much looser than drawn a joint is. */ room: string }
+  stocks: { material: string; thick: number; said: string; measured: string | null; differs: boolean; sheet: string; sheet_guess: boolean }[]
+}
+
+/** The pieces laid out for a CNC router. Paths are in mm, seen from above, with y down. */
+export interface CncPlan extends CncSizes {
+  /** Does something fit into something, so that its corners are cleared? */
+  joined: boolean
+  pieces: { letter: string; name: string; count: number; size: string; material: string }[]
+  sheets: {
+    number: number
+    material: string
+    size: [number, number]
+    pieces: { letter: string; path: string; pocket: string; /** x, y, wide, tall. */ box: [number, number, number, number]; /** Where the letter goes, and the room there. */ label: [number, number, number] }[]
+    /** The kinds of line in the file, in the order to cut them. */
+    kinds: ("pocket" | "drill" | "inside" | "outside")[]
+    deep: string | null
+    /** What the CAM program says it all measures. */
+    selected: string
+    notes: string[]
+  }[]
+}
+
+/** The checked files for a CNC router, or why there are none. */
+export function fetchCnc(partId: string, values: Params, signal?: AbortSignal): Promise<{ plan: CncPlan } | ({ refused: string[] } & CncSizes)> {
+  return post(partUrl(partId, "cnc"), { values }, signal)
+}
+
+/** One sheet as an SVG for the person's CAM program. */
+export async function exportCnc(partId: string, values: Params, sheet: number): Promise<{ blob: Blob; filename: string }> {
+  const res = await fetch(base + partUrl(partId, "cnc/file"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ values, sheet }),
+  })
+  if (!res.ok) throw await refusal(res, "The CNC file did not finish.")
+  const named = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")
+  return { blob: await res.blob(), filename: named?.[1] ?? "cnc.svg" }
 }
 
 export interface CutterSizes {
@@ -1350,6 +1393,9 @@ export interface OwnedTool {
   blade?: string
   /** The biggest piece it takes. */
   takes?: string
+  /** How wide a CNC router's bit cuts, and the room its joints need. */
+  bit?: string
+  room?: string
 }
 
 /** Sheet material on hand: its measured thickness, the day somebody measured it, and the size of a sheet. */
@@ -1366,7 +1412,7 @@ export interface Owned {
   tools: OwnedTool[]
   materials: OwnedMaterial[]
   /** The tools to pick from, and which sizes are worth keeping about each. `takes` is what its biggest piece is called. */
-  common: { name: string; blade?: boolean; takes?: string }[]
+  common: { name: string; blade?: boolean; takes?: string; bit?: boolean }[]
   /** What sizes to cut are shown in, or null for what the person writes in. */
   units?: "in" | "mm" | null
 }

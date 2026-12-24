@@ -75,7 +75,7 @@ function grouped(pieces: Needed[], title: string): { title: string; items: Neede
   if (!pieces.some((piece) => piece.how)) return [{ title, items: pieces }]
   const groups = new Map<string, Needed[]>()
   for (const piece of pieces) {
-    const under = { printed: "Printed", ordered: "Ordered", loose: "Other pieces", sheet: piece.material ?? "Cut from sheet", laser: piece.material ? `${piece.material}, laser-cut` : "Laser-cut", cutter: piece.material ?? "Cut on your machine", bought: "" }[piece.how ?? "printed"]
+    const under = { printed: "Printed", ordered: "Ordered", loose: "Other pieces", sheet: piece.material ?? "Cut from sheet", cnc: piece.material ? `${piece.material}, on your CNC` : "Cut on your CNC", laser: piece.material ? `${piece.material}, laser-cut` : "Laser-cut", cutter: piece.material ?? "Cut on your machine", bought: "" }[piece.how ?? "printed"]
     groups.set(under, [...(groups.get(under) ?? []), piece])
   }
   return [...groups].map(([title, items]) => ({ title: title[0].toUpperCase() + title.slice(1), items }))

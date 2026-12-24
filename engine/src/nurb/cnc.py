@@ -713,9 +713,17 @@ def notes_of(plan_, sheet):
 
 
 def _rounds_off(row):
+    import numpy as np
+
+    from . import dxf
+
     outline, holes, _ = _loops(row)
     every = [*corners_of(outline, False, row["bit"]), *(c for loop in holes for c in corners_of(loop, True, row["bit"]))]
-    return len(every) > sum(c["low"] == 0 for c in row["cleared"])
+    for e in row["engraved"]:
+        first, *islands = sorted(_pocket(row, e), key=lambda loop: -abs(outlines.area(loop)))
+        # Where a pocket runs out past the edge there is nothing to round off.
+        every += [c for loop, way in [(first, True), *((i, False) for i in islands)] for c in corners_of(loop, way, row["bit"]) if dxf._within(np.array([c["at"]], dtype=float), outline)[0]]
+    return len(every) > len(row["cleared"])
 
 
 def shown(plan_):
@@ -736,7 +744,7 @@ def shown(plan_):
             box = laser._box(whole)
             x, y, room = laser._clear(whole, [*holes, *(loops[0] for loops in pockets)])
             pieces.append({
-                "letter": piece["letter"], "path": laser._svg([whole, *holes], tall), "pocket": laser._svg([loop for loops in pockets for loop in loops], tall),
+                "letter": piece["letter"], "path": laser._svg([whole, *holes], tall), "pocket": laser._svg([run.tolist() for loops in pockets for run in (_area(loops) ^ _area([whole, *holes])).to_polygons()], tall),
                 "box": [round(box[0], 2), round(tall - box[3], 2), round(box[2] - box[0], 2), round(box[3] - box[1], 2)], "label": [round(x, 2), round(tall - y, 2), round(room, 2)],
             })
         kinds = {kind for kind, *_ in lines(sheet)}

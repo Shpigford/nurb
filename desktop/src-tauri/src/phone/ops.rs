@@ -540,8 +540,8 @@ pub fn sized(read: &mut Value, id: &str, laid: &Value) {
 /// One piece that is not printed, as a row of the phone's hardware list, with how to get it as its note.
 fn made_row(row: &Value) -> Option<Value> {
     let how = row["how"].as_str()?;
-    // A phone lists what a laser or a cutting machine cuts with the rest of what is cut, and the note says how.
-    let kind = if matches!(how, "laser" | "cutter") { "sheet" } else { how };
+    // A phone lists what a router, a laser or a cutting machine cuts with the rest of what is cut, and the note says how.
+    let kind = if matches!(how, "cnc" | "laser" | "cutter") { "sheet" } else { how };
     let mut said = json!({ "kind": kind, "name": row["name"], "count": row["count"] });
     let from = match how {
         // Somebody cuts to this one, so it is the plan's or none. A build from before the plan
@@ -551,6 +551,7 @@ fn made_row(row: &Value) -> Option<Value> {
             said["note"] = json!(row["checked_size"].as_str().map_or(from.clone(), |size| format!("{from}, {size}")));
             return Some(said);
         }
+        "cnc" => format!("Cut on your CNC router from {}", row["material"].as_str()?),
         "laser" => format!("Cut on your laser from {}", row["material"].as_str()?),
         "cutter" => format!("Cut on your cutting machine from {}", row["material"].as_str()?),
         "ordered" => format!("Order it in {}", row["material"].as_str()?),
@@ -847,6 +848,7 @@ mod tests {
         raw["parts"][0]["build"]["stats"]["making"] = json!({ "printed": 0, "rows": [
             { "how": "sheet", "name": "Left end", "count": 2, "material": "3/4 in plywood", "letter": "B", "size": [762.0, 304.8], "thick": 18.0 },
             { "how": "laser", "name": "Lid", "count": 1, "material": "1/8 in acrylic", "letter": "C" },
+            { "how": "cnc", "name": "Shelf", "count": 1, "material": "1/2 in MDF", "letter": "E" },
             { "how": "cutter", "name": "Label", "count": 1, "material": "white vinyl", "letter": "D" },
             { "how": "ordered", "name": "Steel plate", "count": 1, "material": "mild steel", "size": [80.0, 60.5], "thick": 4.0 },
             { "how": "bought", "name": "3 in swivel caster", "count": 4 },
@@ -859,6 +861,7 @@ mod tests {
         assert_eq!(said["hardware"], json!([
             { "kind": "sheet", "name": "Left end", "count": 2, "note": "Cut from 3/4 in plywood" },
             { "kind": "sheet", "name": "Lid", "count": 1, "note": "Cut on your laser from 1/8 in acrylic" },
+            { "kind": "sheet", "name": "Shelf", "count": 1, "note": "Cut on your CNC router from 1/2 in MDF" },
             { "kind": "sheet", "name": "Label", "count": 1, "note": "Cut on your cutting machine from white vinyl" },
             { "kind": "ordered", "name": "Steel plate", "count": 1, "note": "Order it in mild steel, 80 × 60.5 mm" },
             { "kind": "bought", "name": "3 in swivel caster", "count": 4 },

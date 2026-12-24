@@ -7,14 +7,16 @@ type Row = OwnedTool & OwnedMaterial;
 type Field = { key: keyof Row; label: string; placeholder: string; width: string };
 
 const CUTTER = /cricut|silhouette|cameo|scan ?n ?cut|cutting machine|vinyl cutter/i;
+const CNC = /\bcnc\b|x-?\s?carve|shapeoko|\bnomad\b|onefinity|longmill|altmill|genmitsu|bobscnc|maslow|shaper origin|stepcraft|millright|foxalien/i;
 const LASER = /laser|glowforge|xtool|\bk40\b|omtech|ortur|atomstack|sculpfun|falcon|gweike/i;
 
 // Which sizes are worth keeping about a tool. One nurb doesn't know may have either.
 function facts(name: string, common: Owned["common"], row?: Row): Field[] {
   const known = common.find((tool) => tool.name.toLowerCase() === name.trim().toLowerCase());
   const blade = known ? known.blade : /saw/i.test(name);
-  const takes = known ? known.takes : LASER.test(name) ? "Cutting area" : CUTTER.test(name) ? "Mat size" : "Biggest piece";
+  const takes = known ? known.takes : LASER.test(name) ? "Cutting area" : CNC.test(name) ? "Cutting area" : CUTTER.test(name) ? "Mat size" : "Biggest piece";
   return [
+    ...((known ? known.bit : CNC.test(name) && !LASER.test(name)) || row?.bit ? [{ key: "bit" as const, label: "Bit width", placeholder: "1/4 in", width: "w-32" }] : []),
     ...(blade || row?.blade ? [{ key: "blade" as const, label: "Blade width", placeholder: "1/8 in", width: "w-32" }] : []),
     ...(takes || row?.takes ? [{ key: "takes" as const, label: takes ?? "Biggest piece", placeholder: takes === "Widest cut" ? "24 in" : takes === "Mat size" ? "12 x 12 in" : "12 x 24 in", width: "w-40" }] : []),
   ];
@@ -30,7 +32,7 @@ const CUT: Field = { key: "kerf", label: "Width of the laser’s cut", placehold
 
 function detail(kind: Kind, row: Row, common: Owned["common"]): string {
   if (kind === "tools") {
-    return [row.blade && `Blade ${row.blade}`, row.takes && `${facts(row.name, common, row).find((f) => f.key === "takes")!.label} ${row.takes}`].filter(Boolean).join(" · ");
+    return [row.blade && `Blade ${row.blade}`, row.bit && `Bit ${row.bit}`, row.takes && `${facts(row.name, common, row).find((f) => f.key === "takes")!.label} ${row.takes}`].filter(Boolean).join(" · ");
   }
   const day = row.measured && new Date(`${row.measured}T12:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" });
   return [row.thickness ? `${row.thickness}${day ? `, measured ${day}` : ""}` : "Not measured yet", row.sheet && `${row.sheet} sheets`, row.kerf && `Laser cuts ${row.kerf} wide`].filter(Boolean).join(" · ");

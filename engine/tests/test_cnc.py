@@ -351,6 +351,13 @@ def test_the_agent_and_the_steps_hear_of_it(build):
     assert "no CNC file" in none[0]["groups"][0]["text"] and " mm" not in " ".join(words for step in none for *_, words in step["pictures"])
 
 
+def test_the_page_says_when_a_square_pocket_comes_out_round(build):
+    notes = lambda body: " ".join(cnc.shown(plan(build("one", one(body))))["sheets"][0]["notes"])  # noqa: E731
+    assert "come out round" in notes("Box(120, 120, 18) - Pos(0, 0, 9) * Box(40, 40, 10)")
+    assert "come out round" not in notes("Box(120, 120, 18) - Pos(0, 0, 9) * Cylinder(20, 10)")
+    assert "come out round" not in notes("Box(120, 120, 18) - Pos(0, 0, 9) * Box(40, 200, 10)")
+
+
 def test_a_bad_router_piece_does_not_hold_up_the_saw(build):
     found = build("mixed", '\n@assembly\ndef mixed():\n    return [made(Box(300, 200, 18), "sheet", "Board", material="3/4 in plywood"), made(Pos(0, 400, 0) * Sphere(20), "cnc", "Ball", material="18 mm MDF"), made(Pos(0, 800, 0) * Box(60, 60, 3), "laser", "Tag", material="3 mm birch plywood")]\n')
     assert sheets.made(found["stats"], found["findings"], found["glb_bytes"], NOTHING)["sheets"]
