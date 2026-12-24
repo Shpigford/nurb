@@ -128,6 +128,11 @@ export default function AssemblySteps({ steps, at, onStep, onRetry, className }:
         <p role="status" className="text-[20px] leading-[26px] font-semibold text-pretty text-ink">
           {numbered ? `${step.heading}. ` : ""}{step.text}
         </p>
+        {step.use ? (
+          <p className="-mt-2 text-[14px] leading-5 text-ink">
+            <span className="text-muted">Use</span>&ensp;{step.use}
+          </p>
+        ) : null}
         {failed ? (
           <div role="alert" className="flex items-center gap-3 text-[13px] leading-[18px] text-ink-soft">
             The pictures did not load.

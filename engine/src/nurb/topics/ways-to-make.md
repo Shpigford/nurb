@@ -1,5 +1,5 @@
 functions: made
-rules: how_made
+rules: how_made, panel_flat, panel_overlap, panels_meet, panel_loose, screw_hold, screw_through, screw_bite, screw_side, screw_split, screw_hidden, screw_size, screws_meet, hole_edge, tipping
 covers: pieces that are not printed: cut from plywood or another sheet, bought in a shop, or ordered from a cutting service
 
 ## Pieces that are not printed
@@ -13,7 +13,7 @@ A piece is printed unless `made()` says otherwise. When a print does the job, pr
 ```python
 @assembly
 def stool(plywood=18.0):
-    top = made(Pos(0, 0, 230) * Box(400, 250, plywood), "sheet", "Top", material="3/4 in plywood")
+    top = made(Pos(0, 0, 230) * Box(400, 250, plywood) - holes, "sheet", "Top", material="3/4 in plywood")
     screws = [made(at * screw(), "bought", "#8 × 2 in wood screw") for at in places]
     return [top, *legs, *screws, *(at * use("foot") for at in corners)]
 ```
@@ -24,6 +24,25 @@ def stool(plywood=18.0):
 
 Put panels, screws and casters in the assembly itself, each its own solid with its own mark. Give each printed piece a part file and place it with `use()`. `made()` goes last on a piece, after its holes, edges and color: a cut after it is refused. Pieces with one name are one row with a count, so give the same name only to the same piece.
 
-Draw each screw where it goes, through one piece and into the next: Assemble works out the order from what touches, and adds a screw once every piece it holds is there. Cut its hole in the pieces, so nothing overlaps: a panel's in the assembly, a printed piece's in its own file.
+Draw each screw where it goes, head first through one piece and into the next, at the length in its name: Assemble works out the order from what touches, and adds a screw once every piece it holds is there. Think of who drives it: a screw from behind goes in before the thing hangs on the wall. Cut its hole in the pieces, so nothing overlaps: a panel's in the assembly, a printed piece's in its own file.
 
-Never call the design safe or strong enough. Make shows what to cut, print and buy, and Assemble the steps. nurb has no cut layout for the sheet yet, so do not offer one.
+## Panels nurb can lay out
+
+nurb reads each panel off its solid, lays them on the person's sheets and gives them letters, a cut order and a page to print. A build answers with `cut_list`. When it is refused, fix the design.
+
+- Every size that depends on the plywood comes from its one parameter: a shelf between two sides is `width - 2 * plywood`. Panels that join touch exactly.
+- A panel is a straight or round outline, round holes, flat-bottomed grooves and straight slanted edges. No free curves or bent pieces. Only draw a groove if they have a router or a table saw.
+- Write sizes the way they do. In inches, pick sizes on a sixteenth.
+- The grain runs along a panel's longest side. Pass `grain="short"` when it should run the other way, and `grain="any"` for a piece nobody sees.
+- A screw into plywood's edge goes in the middle of it, 25 mm or more from the end, with 25 mm or more in the second piece. Screws from two sides of a corner need different heights, or they meet.
+- A drawer, or anything else that goes together by itself first, is an assembly of its own, placed with `use()`. Assemble then builds it before the rest.
+- Say in your last message which joints are glued. nurb only shows screws.
+- Different thicknesses are different materials, each with a parameter.
+- On wheels, or taller than it is deep: a wide base, or fixed to the wall.
+
+## People and weight
+
+Never call a design safe or strong enough, or say how much it holds.
+
+- **Fine:** furniture on the ground that people sit or stand on, like a bench, or a step stool up to 20 in (500 mm) high. Your last message says once that it hasn't been load tested, which pieces carry the weight, and how to try it: hold on to something steady and put your weight on it a little at a time.
+- **Refuse, whatever it is made of:** what hangs or lifts a person or a load over people (a swing, a loft, climbing gear, a ladder, a platform to stand on over 20 in), what holds up a vehicle (jack stands, ramps), and anywhere a baby sleeps (a crib, a bassinet). Say why in one sentence and suggest buying a tested one. Do not offer a version of it.
