@@ -933,7 +933,13 @@ impl Phones {
     }
 
     async fn detail(&self, part: &str) -> Result<Value, Trouble> {
-        let library = self.library().await?;
+        let mut library = self.library().await?;
+        if let Some((path, values)) = ops::cut_plan(&library, part) {
+            // Without a plan the panels go without a size.
+            if let Ok(laid) = self.desk.post(path, values).await {
+                ops::sized(&mut library, part, &laid);
+            }
+        }
         let mut said = ops::part(&library, part)?;
         let project = said["project"]["id"].as_str().unwrap_or_default().to_string();
         said["slicer"] = json!(self.slicer(&project).await.map(|(_, label)| label));

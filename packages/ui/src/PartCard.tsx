@@ -45,6 +45,8 @@ export interface PartCardPart {
   buildingSince?: string | null
   /** How many parts an assembly places; the card stands for all of them. */
   pieces?: number
+  /** Some of it is cut, ordered or bought instead of printed. */
+  mixed?: boolean
 }
 
 // Every part stays alive and parametric: the card opens it at the last build.
@@ -134,7 +136,7 @@ export default function PartCard({
               className={`size-1.5 rounded-full bg-accent${pulse ? " motion-safe:animate-pulse" : ""}`}
             />
           ) : part.status === "fix" ? (
-            <span className="text-fail" role="img" aria-label="Needs a fix before printing"><Icon name="warning" /></span>
+            <span className="text-fail" role="img" aria-label={part.mixed ? "Needs a fix before you make it" : "Needs a fix before printing"}><Icon name="warning" /></span>
           ) : part.status === "built" ? (
             <span className="text-pass"><Icon name="check" /></span>
           ) : null}

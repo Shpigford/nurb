@@ -361,6 +361,19 @@ impl Live {
         }
     }
 
+    /// ChatGPT streams why it failed as a reply, and then fails with the same words. The
+    /// failure names the service, and the reply would be signed nurb, so the reply goes.
+    fn unsay(&mut self, trouble: &str) {
+        let why = trouble.split_once(" error: ").map_or(trouble, |(_, why)| why).trim();
+        let Some(kept) = self.text.trim_end().strip_suffix(why).filter(|_| !why.is_empty()).map(str::len) else { return };
+        self.text.truncate(kept);
+        if self.text.trim().is_empty() {
+            self.settle_prose();
+            let snapshot = self.snapshot();
+            self.tell(snapshot);
+        }
+    }
+
     /// A finished block replaces its own streamed copy and the finished steps before
     /// it, the way `applyChatEvent` folds the same event on a screen.
     fn settle_prose(&mut self) {
@@ -763,6 +776,9 @@ impl Project {
             let end = self.turn(&message, stored).await;
             self.leave().await;
             let mut live = self.live();
+            if let End::Failed(Some(trouble)) = &end {
+                live.unsay(trouble);
+            }
             self.settle(&mut live);
             // Its conversation may have moved while it ran.
             message.chat_id = live.status.chat_id.clone();

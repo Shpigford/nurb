@@ -562,6 +562,11 @@ def test_a_failed_build_keeps_the_last_good_picture(home):
 
     detail = serve._project(conn, project_id)
     (card,) = serve._all_parts(conn, cards=True)
+    # A card has to know that not everything in it is printed.
+    making = {"printed": 0, "rows": [{"how": "sheet", "name": "Seat", "count": 1}]}
+    with db.transaction(conn):
+        conn.execute("UPDATE build_runs SET stats = ?", (json.dumps({"making": making}),))
+    assert serve._all_parts(conn, cards=True)[0]["build"]["stats"]["making"] == making
     conn.close()
 
     build = next(p for p in detail["parts"] if p["name"] == "cube")["build"]
