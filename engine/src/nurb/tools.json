@@ -1851,7 +1851,7 @@
  {
   "name": "ask_tools",
   "title": "Ask what the person can use",
-  "description": "Read the tools and sheet materials the person has besides a printer, such as a saw, a drill or plywood. Call it with only_look before you plan anything new. Without only_look, the first time puts a card on their screen instead: only when their answer changes the design.",
+  "description": "Read what the person can make things with: printers, tools such as a saw or a drill, and sheet materials. Call it with only_look before you plan anything new. Without only_look, the first time puts a card on their screen instead: only when their answer changes the design.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,

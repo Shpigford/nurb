@@ -242,3 +242,11 @@ def test_the_size_a_sheet_is_sold_as_is_not_a_measured_one():
     assert not owned.only_sold_as({"name": "3 mm acrylic", "thickness": "2.8 mm"})
     assert not owned.only_sold_as({"name": "Birch plywood", "thickness": "3 mm"})
     assert not owned.only_sold_as({"name": "1/8 in plywood"})
+
+
+def test_the_list_says_whether_there_is_a_printer(conn, project, monkeypatch):
+    owned.add(tools=[{"name": "Table saw"}])
+    look = lambda: call(conn, "ask_tools", project_id=project, they_said="", only_look=True)  # noqa: E731
+    assert look()["printers"] == []
+    monkeypatch.setattr(mcp_server.machines, "read", lambda: {"a": {"name": "P1S"}})
+    assert look()["printers"] == ["P1S"]

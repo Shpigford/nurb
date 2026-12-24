@@ -564,7 +564,7 @@ def test_looking_at_the_tools_never_asks(bench):
     count = lambda: conn.execute("SELECT count(*) FROM messages").fetchone()[0]  # noqa: E731
     before = count()
     said = mcp_server.ask_tools(conn, {"project_id": project, "they_said": "", "only_look": True}, "")
-    assert "Nothing but a printer" in str(said) and count() == before and not owned.read()["asked"]
+    assert "No tools are on their list" in str(said) and count() == before and not owned.read()["asked"]
     owned.add(tools=[{"name": "Cricut Joy"}])
     assert "Cricut Joy" in str(mcp_server.ask_tools(conn, {"project_id": project, "they_said": "", "only_look": True}, ""))
 
