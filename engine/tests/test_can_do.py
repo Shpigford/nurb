@@ -36,4 +36,5 @@ def test_featured_parts_are_on_the_list_with_their_pictures():
     names = {item["name"] for item in LIST["items"]}
     for featured in LIST["featured"]:
         assert featured["item"] in names
-        assert (REPO / "site" / featured["picture"]).is_file(), featured["picture"]
+        for picture in (featured["picture"], featured["picture"].replace(".png", "-dark.png")):
+            assert (REPO / "site" / picture).is_file(), picture

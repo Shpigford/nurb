@@ -194,7 +194,9 @@
     const inSection = (items, id) => items.filter((item) => item.section === id);
 
     $('tiles').append(...list.featured.map((f) => el('div', { className: 'tile' },
-      el('div', { className: 'pic' }, el('img', { src: f.picture, alt: '', width: 480, height: 360, loading: 'lazy' })),
+      el('picture', { className: 'pic' },
+        el('source', { media: '(prefers-color-scheme: dark)', srcset: f.picture.replace('.png', '-dark.png') }),
+        el('img', { src: f.picture, alt: '', width: 480, height: 360, loading: 'lazy' })),
       el('div', {}, el('b', { textContent: f.item }), el('q', { textContent: f.ask })))));
 
     $('jump').append(...list.sections.map((s) =>
