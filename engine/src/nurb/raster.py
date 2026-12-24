@@ -680,7 +680,7 @@ def _split(glb_bytes):
             geom = loaded.geometry.get(geom_name)
             if not isinstance(geom, trimesh.Trimesh) or not len(geom.faces):
                 continue
-            if geom_name == "context":
+            if geom_name.split("@")[0] == "context":
                 context.append(geom.copy().apply_transform(transform))
                 continue
             parts.append(geom.copy().apply_transform(transform))

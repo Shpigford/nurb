@@ -378,6 +378,25 @@ def _fit_note(stats):
     return " ".join(notes) or None
 
 
+# What people call how far something has moved. A guess, so the note on it says "if".
+_TRAVEL = re.compile(r"(^|_)(press(ed)?|travel|slide|turn(ed)?|swing|open(ed)?|lift(ed)?)(_(mm|deg|degrees|angle|by))?$")
+
+
+def _motion_note(stats, source, params):
+    """What Move does not show of this build and why, so no motion goes missing without a word."""
+    if still := (stats or {}).get("_still"):
+        return "Left out of Move: " + ". ".join(still) + "."
+    if (stats or {}).get("_motion") or "@assembly" not in source or re.search(r"\b(drive|hinge)\(", source):
+        return None
+    moves = [p["name"] for p in params or [] if type(p.get("default")) in (int, float) and _TRAVEL.search(p["name"])]
+    if not moves:
+        return None
+    return (
+        f'If {moves[0]} is how far something moves, declare it: drive("{moves[0]}", through=(low, high), step=...), or hinge() for one swing. '
+        "Without that there is no Move for the person, the travel is not checked, and it shows as a size in Part settings."
+    )
+
+
 def _build(conn, project_id, part_row, base_url, deadline, saved=False):
     """Build one part and shape the run into what the model reads back."""
     if saved:
@@ -390,6 +409,8 @@ def _build(conn, project_id, part_row, base_url, deadline, saved=False):
     payload = {
         "status": status,
         "passed": status == "ok" and not any(f["severity"] == "fail" for f in findings),
+        # Up here because some agents read only the start of a reply.
+        "motion_note": _motion_note(result["stats"], part_row["source"], result["params"]),
         "error": result.get("traceback") or result["error"],
         "findings": findings,
         "guides": guide.for_findings(findings) or None,
@@ -2894,6 +2915,7 @@ def read_findings(conn, args, base_url):
     payload = {
         "status": run["status"],
         "error": run["error"],
+        "motion_note": _motion_note(stats, row["source"], json.loads(run["params"])),
         "findings": page,
         "guides": guide.for_findings(findings) or None,
         "stats": _agent_stats(stats),

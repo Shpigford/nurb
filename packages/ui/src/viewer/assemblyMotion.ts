@@ -1,8 +1,10 @@
-import { Matrix4, Vector2, Vector3, type Camera, type Group, type Mesh } from "three"
+import { Matrix4, Vector2, Vector3, type Camera, type Group, type Mesh, type Object3D } from "three"
+import { notPrinted } from "./scene"
 
 export type MotionTrack = {
   name: string
   at: number
+  /** What moves, by its number in the build. The stand-ins that move come after the last piece. */
   pieces: number[]
   positions: number[]
   states: ("clear" | "joint" | "near" | "touch" | "contact" | "catch" | "overlap")[]
@@ -89,15 +91,21 @@ export function dragVector(track: MotionTrack, piece: number, point: Vector3, gr
 /**
  * Where a hand would take hold of what moves, at every position, in the part's own mm: a point just
  * past the far edge of the moving piece. Following it is what a drag does, whether it turns or slides.
- * With it, the meshes of that piece, which the handle keeps clear of.
+ * With it, the meshes of that piece, which the handle keeps clear of. A stand-in can be hidden, so the
+ * handle is on one only when nothing else moves.
  */
 export function handlePath(track: MotionTrack, group: Group): { path: Vector3[]; meshes: Mesh[] } {
+  const own = handleOn(track, group.children.filter((mesh) => !notPrinted(mesh.name)))
+  return own.path.length ? own : handleOn(track, group.children)
+}
+
+function handleOn(track: MotionTrack, drawn: Object3D[]): { path: Vector3[]; meshes: Mesh[] } {
   const last = track.positions.length - 1
   const built = Math.max(0, track.positions.indexOf(track.at))
   let best: { path: Vector3[]; far: number; meshes: Mesh[] } | null = null
   const count = "matrices" in track ? track.matrices.length : 1
   for (let index = 0; index < count; index++) {
-    const meshes = group.children.filter((mesh) => ("axis" in track ? movingIndex(track, mesh) >= 0 : movingIndex(track, mesh) === index)) as Mesh[]
+    const meshes = drawn.filter((mesh) => ("axis" in track ? movingIndex(track, mesh) >= 0 : movingIndex(track, mesh) === index)) as Mesh[]
     const points = meshes.flatMap((mesh) => {
       const at = mesh.geometry.getAttribute("position")
       // A few thousand find the far edge as well as all of a dense one would.
