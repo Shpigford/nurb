@@ -10,7 +10,7 @@ LIST = json.loads((REPO / "site" / "can-do.json").read_text(encoding="utf-8"))
 
 
 # Built and used by the agent, and announced together: see docs/makers/PROGRESS.md.
-UNANNOUNCED = {"ways-to-make", "laser-cutting"}
+UNANNOUNCED = {"ways-to-make", "laser-cutting", "cutting-machine"}
 
 
 def test_every_guide_has_a_place_on_the_list():

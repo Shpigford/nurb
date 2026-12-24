@@ -875,6 +875,10 @@ def _build_result(conn, project_id, part_row, base_url, tool, note, deadline, ex
         payload["cut_list"] = cut
     if payload.get("status") == "ok" and (beam := _laser(conn, run_id)):
         payload["laser"] = beam
+    if payload.get("status") == "ok" and (blade := _cutter(conn, run_id)):
+        payload["cutting_machine"] = blade
+    elif writing and payload.get("status") == "ok" and (hint := _cut_instead(part_row, payload)):
+        payload["cutting_machine"] = hint
     if payload.get("status") == "ok" and (order := _order(conn, run_id)):
         payload["order"] = order
     if closed:
@@ -963,6 +967,43 @@ def _laser(conn, run_id):
         "tell_the_person": tell,
         "note": "nurb checked the files against the design, and Make has them with the layout. They already allow for the width of the cut. Point there. Your last message carries what is in tell_the_person, "
                 "and says once to stay with the laser while it runs, with its venting on. Give no power or speed: the laser's own settings for that material have them." + (f" {none}" if laser.machine_of(have) is None else ""),
+    }
+
+
+def _cut_instead(part, payload):
+    """A stencil or a sticker printed for somebody whose own machine cuts them better."""
+    from . import cutter
+
+    if not re.search(r"stencil|sticker|decal|iron_?on|greeting|gift_?tag", part["name"]) or (payload.get("stats") or {}).get("making"):
+        return None
+    mine = cutter.machine_of(owned.read())
+    return mine and {"note": f"This is a print, and the person has a {mine['name']}, which cuts thin sheet. Unless they asked for a print, make it there: read_guide(topic=\"cutting-machine\")."}
+
+
+def _cutter(conn, run_id):
+    """What the person sees under Make for the pieces their cutting machine cuts, or why there is no file."""
+    from . import cutter, sheets
+
+    run = conn.execute("SELECT b.stats, b.findings, b.glb, r.part_id FROM build_runs b JOIN part_revisions r ON r.id = b.revision_id WHERE b.id = ?", (run_id,)).fetchone()
+    stats = json.loads(run["stats"] or "{}")
+    if not stats.get("_cutter"):
+        return None
+    have = cutter.writing(owned.read(), db.said_by_person(conn, run["part_id"]))
+    none = " There is no cutting machine on the person's list. If they told you about one, keep it with save_tools. If not, make these another way." if cutter.machine_of(have) is None else ""
+    try:
+        with engine_run.store_released():
+            plan = cutter.shown(cutter.made(stats, json.loads(run["findings"] or "[]"), run["glb"], have))
+    except sheets.Refused as why:
+        return {"refused": str(why).split("\n"), "note": "The person sees this in place of a file. When it asks what the material is, ask them. Otherwise fix the design and build again." + none}
+    tell = list(dict.fromkeys(note for sheet in plan["sheets"] for note in sheet["notes"]))
+    if plan["machine"]["guess"]:
+        tell.append(f"a {plan['machine']['mat']} mat is a guess")
+    return {
+        "files": len(plan["sheets"]), "sizes_in": plan["unit"],
+        "pieces": [f"{p['letter']} {p['name']} x{p['count']}: {p['size']}, {p['material']}" for p in plan["pieces"]],
+        "tell_the_person": tell,
+        "note": "nurb checked the files against the design, and Make has them with what to do in the machine's own program. Point there and don't repeat its steps. Your last message carries what is in tell_the_person. "
+                "Give no pressure, speed or blade setting: they pick their material in the machine's own program." + none,
     }
 
 
@@ -2334,6 +2375,8 @@ def ask_tools(conn, args, base_url):
     have = owned.read()
     if have["tools"]:
         return _ok({**owned.for_agent(have), "note": TOOLS_NOTE})
+    if args.get("only_look"):
+        return _ok({**owned.for_agent(have), "note": "Nothing but a printer is on their list. Print it, and don't ask about tools."})
     part = _ask_part(conn, project["id"])
     if waiting := _tool_cards(conn, project["id"], part):
         if waiting[-1]["sequence_number"] > _last_said(conn, project["id"]):

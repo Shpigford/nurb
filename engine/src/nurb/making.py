@@ -8,17 +8,53 @@ whether a piece is printed asks `of`.
 import ast
 import contextvars
 import copy
+import re
 from dataclasses import dataclass
 
-WAYS = ("sheet", "laser", "bought", "ordered")
-# The ones cut flat from sheet at home, which share one run of letters.
-CUT = ("sheet", "laser")
+WAYS = ("sheet", "laser", "cutter", "bought", "ordered")
+# The ones cut flat at home, which share one run of letters.
+CUT = ("sheet", "laser", "cutter")
 # What a person does about each, in the order they do it. None is a print.
-ORDER = ("sheet", "laser", None, "ordered", "bought")
+ORDER = ("sheet", "laser", "cutter", None, "ordered", "bought")
 # The color of a piece nobody gave one, when it is not a print: wood, then metal.
 WOOD = "#dcb582"
 METAL = "#8e9299"
 WOODS = ("ply", "wood", "mdf", "osb", "birch", "oak", "pine", "maple", "walnut", "cedar", "fir", "melamine", "particle")
+
+# The color a material's own name says, the longer names first, for vinyl, card and felt.
+NAMED = {
+    "rose gold": "#C98B7A",
+    "charcoal": "#3C4148",
+    "ochre|mustard": "#C8902B",
+    "rust|terracotta|brick": "#A84A2C",
+    "coral|salmon": "#EE7F6B",
+    "moss|sage|forest": "#5F7A4A",
+    "cyan": "#28A9C9",
+    "copper|bronze": "#A9673D",
+    "navy": "#1F2A52",
+    "teal|turquoise|aqua": "#1E8C8C",
+    "maroon|burgundy|wine": "#6D1F2E",
+    "light blue|sky blue|baby blue": "#7DB4E0",
+    "black": "#1B1D21",
+    "white": "#D9DEE4",
+    "cream|ivory": "#E9DAB6",
+    "silver": "#A9B0B8",
+    "gray|grey": "#6F7680",
+    "gold": "#D09A1E",
+    "yellow": "#F2C230",
+    "orange": "#E8792B",
+    "red": "#C62F2F",
+    "pink": "#E58AA8",
+    "magenta": "#C2307F",
+    "purple|violet|lavender|lilac": "#7A4FA3",
+    "blue": "#2B62C4",
+    "mint": "#9AD3B9",
+    "lime": "#93C13D",
+    "olive": "#6E7434",
+    "green": "#2F8A4C",
+    "brown|kraft": "#8D6240",
+    "tan|beige": "#CDB08A",
+}
 
 # The names the build running now has marked. builder.build opens it.
 MARKS = contextvars.ContextVar("nurb_making", default=None)
@@ -43,7 +79,8 @@ def made(solid, how, name, material=None, grain=None):
     """Say that a piece is not printed, and how the person gets it. Returns the piece.
 
     how: "sheet" for a flat piece cut from sheet with a saw, like plywood. "laser" for one cut on
-        the person's own laser. "bought" for a finished thing from a shop, like a screw or a caster.
+        the person's own laser. "cutter" for vinyl, iron-on, card, felt and the like, cut on their own
+        cutting machine, such as a Cricut. "bought" for a finished thing from a shop, like a screw or a caster.
         "ordered" for one a cutting service makes.
     name: what the person calls it. For something bought, what to ask for in the shop, like
         "#8 × 2 in wood screw".
@@ -58,13 +95,13 @@ def made(solid, how, name, material=None, grain=None):
     if how not in WAYS:
         if how == "printed":
             raise ValueError("leave out made() for a printed piece: a piece is printed unless made() says otherwise")
-        raise ValueError(f'made() needs how="sheet", "laser", "bought" or "ordered", not {how!r}')
+        raise ValueError(f'made() needs how="sheet", "laser", "cutter", "bought" or "ordered", not {how!r}')
     if not isinstance(name, str) or not name.strip():
         raise ValueError('made() needs the name the person will read, like made(panel, "sheet", "Left end", material="3/4 in plywood")')
     if how == "bought" and material is not None:
         raise ValueError("a bought piece has no material: put what to ask for in its name")
     if how != "bought" and (not isinstance(material, str) or not material.strip()):
-        like = {"sheet": "3/4 in plywood", "laser": "1/8 in birch plywood"}.get(how, "3 mm mild steel")
+        like = {"sheet": "3/4 in plywood", "laser": "1/8 in birch plywood", "cutter": "red iron-on vinyl"}.get(how, "3 mm mild steel")
         raise ValueError(f'made({name!r}) needs its material, like material="{like}"')
     if grain is not None and (how != "sheet" or grain not in GRAINS):
         raise ValueError(f'made({name!r}): grain is "long", "short" or "any", and only for a piece cut from sheet')
@@ -178,7 +215,7 @@ def grain(mark):
 def _sheet_rows(found, cut):
     """{piece: letter and size} for what is cut from sheet: one letter for every panel that is
     the same, the longest first, as somebody writes it on the wood and finds it in the steps."""
-    from . import panels
+    from . import cutter_read, panels
 
     kinds = []
     for one in found:
@@ -186,7 +223,7 @@ def _sheet_rows(found, cut):
             continue
         mark = one["made"]
         key = mark.name, mark.material, grain(mark), mark.how
-        same = next((kind for kind in kinds if kind["key"] == key and (panels.alike(kind["read"], read) and _marked(kind["read"], read) if "at" in read else kind["read"].get("problem") == read["problem"] and size(kind["solid"]) == size(one["solid"]))), None)
+        same = next((kind for kind in kinds if kind["key"] == key and (cutter_read.alike(kind["read"], read) if mark.how == "cutter" else panels.alike(kind["read"], read) and _marked(kind["read"], read) if "at" in read else kind["read"].get("problem") == read["problem"] and size(kind["solid"]) == size(one["solid"]))), None)
         if same:
             same["pieces"].append(one["piece"])
         else:
@@ -308,8 +345,16 @@ def summary(found, rows):
     }
 
 
+def named_color(material):
+    """The color a material's name says, or None."""
+    text = material.lower()
+    return next((color for words, color in NAMED.items() if re.search(rf"\b({words})\b", text)), None)
+
+
 def color(mark):
     """What a piece that is not printed is drawn in when nobody chose."""
+    if mark.how == "cutter" and (said := named_color(mark.material)):
+        return said
     return WOOD if mark.how in CUT and any(wood in mark.material.lower() for wood in WOODS) else METAL
 
 
@@ -353,7 +398,7 @@ def nothing_printed(stats):
 def no_file(name, shape):
     """Why there is no print file: none of it is printed."""
     mark = of(shape)
-    ways = {"sheet": "cut from sheet", "laser": "cut on a laser", "bought": "bought", "ordered": "ordered"}
+    ways = {"sheet": "cut from sheet", "laser": "cut on a laser", "cutter": "cut on a cutting machine", "bought": "bought", "ordered": "ordered"}
     if mark is not None:
         return f"{mark.name} is {ways[mark.how]}, not printed, so it has no print file."
     return f"Nothing in {name.replace('_', ' ')} is printed, so it has no print file."

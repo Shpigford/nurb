@@ -722,12 +722,17 @@ def _described(p, solid, wrong):
         raise wrong(f"{p['name']} has more or less wood in the design than on the list")
 
 
-def refused_by(findings, other="laser_flat"):
-    """The findings that mean nobody should cut yet, in the words a person reads. What is wrong with a piece
-    for the laser doesn't hold up the saw, nor the other way round: `other` is that rule."""
+FLAT = ("panel_flat", "laser_flat", "cutter_flat")
+
+
+def refused_by(findings, own="panel_flat"):
+    """The findings that mean nobody should cut yet, in the words a person reads. What is wrong with a piece for
+    one tool doesn't hold up another: `own` is the rule that says a piece can't go in this one."""
     from . import checks
 
-    return [f["message"].rstrip(".") + "." for f in findings if f.get("severity") == checks.FAIL and f.get("rule") != other and f.get("rule") in (*checks.WOOD, "solids", "mesh", "check")]
+    # How panels meet and what holds them says nothing about vinyl.
+    rules = {own, "solids", "mesh", "check"} | (set(checks.WOOD) - set(FLAT) if own != "cutter_flat" else set())
+    return [f["message"].rstrip(".") + "." for f in findings if f.get("severity") == checks.FAIL and f.get("rule") in rules]
 
 
 def made(stats, findings, glb, have):

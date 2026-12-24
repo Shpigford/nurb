@@ -67,7 +67,7 @@ export interface BendingReport {
 /** One kind of piece that is not printed, and how many of it. */
 export interface MadeRow {
   /** "loose" is drawn in the design, and nothing says how to get it. */
-  how: "sheet" | "laser" | "ordered" | "bought" | "loose"
+  how: "sheet" | "laser" | "cutter" | "ordered" | "bought" | "loose"
   name: string
   count: number
   material?: string
@@ -700,9 +700,9 @@ export function fetchSheets(partId: string, values: Params, signal?: AbortSignal
   return post(partUrl(partId, "sheets"), { values }, signal)
 }
 
-/** Keeps a thickness, blade width, sheet size, width of a laser’s cut or its cutting area on the person's list. For a thickness it also answers with
+/** Keeps a thickness, blade width, sheet size, width of a laser’s cut, its cutting area or a cutting machine's mat on the person's list. For a thickness it also answers with
  * the size in the design to change, or none when no one size sets it. */
-export function setSheetSize(partId: string, values: Params, sent: { kind: "thickness" | "blade" | "sheet" | "kerf" | "area"; size: string; material?: string; saw?: string | null }): Promise<{ saved: true; param?: string | null; value?: number | null; /** The design stopped building at that thickness. */ broke?: boolean }> {
+export function setSheetSize(partId: string, values: Params, sent: { kind: "thickness" | "blade" | "sheet" | "kerf" | "area" | "mat"; size: string; material?: string; saw?: string | null }): Promise<{ saved: true; param?: string | null; value?: number | null; /** The design stopped building at that thickness. */ broke?: boolean }> {
   return post(partUrl(partId, "sheets/size"), { values, ...sent })
 }
 
@@ -752,6 +752,56 @@ export async function exportLaser(partId: string, values: Params, what: { sheet:
   if (!res.ok) throw await refusal(res, "The laser file did not finish.")
   const named = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")
   return { blob: await res.blob(), filename: named?.[1] ?? "laser.svg" }
+}
+
+export interface CutterSizes {
+  unit: "in" | "mm"
+  /** The mat they have, and whether nurb guessed it. */
+  machine: { name: string | null; mat: string; guess: boolean }
+  /** Each material, with the color it has on the mat and in the file. */
+  stocks: { material: string; color: string; sheet: string; sheet_guess: boolean }[]
+}
+
+/** The pieces laid out on a cutting machine's mat. Paths are in mm, seen from above, with y down. */
+export interface CutterPlan extends CutterSizes {
+  pieces: { letter: string; name: string; count: number; size: string; material: string }[]
+  sheets: {
+    number: number
+    /** Whether the person's machine is a Cricut, whose program turns iron-on over by the material picked in it. */
+    cricut: boolean
+    material: string
+    color: string
+    /** Iron-on: the machine's program turns it over, so it is drawn here the way it lies on the mat. The file is not. */
+    mirrored: boolean
+    /** The mat, the material in its corner, and how far in from that corner the pieces' own page starts. */
+    mat: [number, number]
+    lies: [number, number]
+    at: number
+    pieces: { letter: string; path: string; /** Lines to fold on, open. */ folds: string; /** x, y, wide, tall. */ box: [number, number, number, number] }[]
+    folds: boolean
+    /** What the machine's program says it measures. */
+    selected: string
+    notes: string[]
+    /** Where each piece goes on the color under it, once it is cut. */
+    places: string[]
+  }[]
+}
+
+/** The checked files for a cutting machine, or why there are none. */
+export function fetchCutter(partId: string, values: Params, signal?: AbortSignal): Promise<{ plan: CutterPlan } | ({ refused: string[] } & CutterSizes)> {
+  return post(partUrl(partId, "cutter"), { values }, signal)
+}
+
+/** One mat as an SVG for the machine's program. */
+export async function exportCutter(partId: string, values: Params, sheet: number): Promise<{ blob: Blob; filename: string }> {
+  const res = await fetch(base + partUrl(partId, "cutter/file"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ values, sheet }),
+  })
+  if (!res.ok) throw await refusal(res, "The cutting file did not finish.")
+  const named = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")
+  return { blob: await res.blob(), filename: named?.[1] ?? "cut.svg" }
 }
 
 /** The cut list as a PDF. */

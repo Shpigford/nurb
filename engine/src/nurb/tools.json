@@ -1867,6 +1867,10 @@
     "they_said": {
      "type": "string",
      "description": "Their own words in this chat about the tools they have, like \"I only have a printer\". Empty when they named no tool, also when they named plywood or another material."
+    },
+    "only_look": {
+     "type": "boolean",
+     "description": "True to read the list without ever asking them, for a job a printer can do too."
     }
    }
   },
@@ -1909,7 +1913,7 @@
        },
        "takes": {
         "type": "string",
-        "description": "The biggest piece it takes: 24 in, or 300 x 500 mm. Only if they said it."
+        "description": "The biggest piece it takes, or a cutting machine's mat: 24 in, or 12 x 12 in. Only if they said it."
        }
       }
      }

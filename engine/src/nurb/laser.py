@@ -331,12 +331,12 @@ def lines(sheet):
     return [*burned, *inside, *outside]
 
 
-def _d(loop, tall):
+def _d(loop, tall, px=PX):
     """One closed loop as an SVG path. y runs down the page there, so it is turned over as it is written,
     and arcs are cubic curves, which every one of the programs reads."""
     if not loop:
         raise _wrong("a line is too small for the laser’s cut")
-    at = lambda x, y: f"{x * PX:.4f} {(tall - y) * PX:.4f}"  # noqa: E731
+    at = lambda x, y: f"{x * px:.4f} {(tall - y) * px:.4f}"  # noqa: E731
     out = [f"M{at(*loop[0][:2])}"]
     for n, c in enumerate(loop):
         after = loop[(n + 1) % len(loop)]
@@ -378,6 +378,40 @@ class Wrong(ValueError):
 _STEP = re.compile(r"([MLCZ])([^MLCZ]*)")
 
 
+def runs_of(text, scale, tall, many=False):
+    """([[point, ...], ...], does every one close?) for an SVG path of M, L, C and Z, in mm with y up. `many` is
+    for one with several points to an L."""
+    runs, points, closed = [], None, True
+    if _STEP.sub("", text).strip():
+        raise Wrong("one of its lines can't be read")
+    for letter, rest in _STEP.findall(text):
+        numbers = [float(v) * scale for v in rest.split()]
+        spots = [(numbers[k], tall - numbers[k + 1]) for k in range(0, len(numbers) - 1, 2)]
+        if len(numbers) != {"M": 2, "L": 2, "C": 6, "Z": 0}[letter] and not (letter == "L" and many):
+            raise Wrong("one of its lines can't be read")
+        if letter == "M":
+            closed = closed and points is None
+            points = [spots[0]]
+            runs.append(points)
+        elif points is None:
+            raise Wrong("one of its lines starts nowhere")
+        elif letter == "Z":
+            if math.dist(points[0], points[-1]) < 1e-6 and len(points) > 1:
+                points.pop()
+            points = None
+        elif letter == "L":
+            points += spots
+        else:
+            (x0, y0), ((x1, y1), (x2, y2), (x3, y3)) = points[-1], spots
+            # Close enough that the straight runs between lie within 0.002 mm of a curve that turns an eighth.
+            steps = max(12, math.ceil(7 * math.sqrt(math.dist((x0, y0), (x1, y1)) + math.dist((x1, y1), (x2, y2)) + math.dist((x2, y2), (x3, y3)))))
+            for k in range(1, steps + 1):
+                t = k / steps
+                a, b, c, e = (1 - t) ** 3, 3 * t * (1 - t) ** 2, 3 * t * t * (1 - t), t**3
+                points.append((a * x0 + b * x1 + c * x2 + e * x3, a * y0 + b * y1 + c * y2 + e * y3))
+    return runs, closed and points is None
+
+
 def read(data):
     """What a file from `write` holds, in mm with y up: {size, marks: [(kind, closed?, [points, ...])]}. It
     knows nothing about how the file was made, and anything it doesn't expect raises Wrong."""
@@ -406,36 +440,7 @@ def read(data):
         kind = next((k for k, color in COLORS.items() if color == (fill if k == "engrave" else stroke)), None)
         if kind is None or (fill if kind != "engrave" else stroke) != "none" or (kind == "engrave" and child.get("fill-rule") != "evenodd"):
             raise Wrong("one of its lines is in no color it should have")
-        runs, points, closed = [], None, True
-        text = child.get("d", "")
-        if _STEP.sub("", text).strip():
-            raise Wrong("one of its lines can't be read")
-        for letter, rest in _STEP.findall(text):
-            numbers = [float(v) * scale for v in rest.split()]
-            spots = [(numbers[k], size[1] - numbers[k + 1]) for k in range(0, len(numbers) - 1, 2)]
-            if len(numbers) != {"M": 2, "L": 2, "C": 6, "Z": 0}[letter] and not (letter == "L" and kind == "score"):
-                raise Wrong("one of its lines can't be read")
-            if letter == "M":
-                closed = closed and points is None
-                points = [spots[0]]
-                runs.append(points)
-            elif points is None:
-                raise Wrong("one of its lines starts nowhere")
-            elif letter == "Z":
-                if math.dist(points[0], points[-1]) < 1e-6 and len(points) > 1:
-                    points.pop()
-                points = None
-            elif letter == "L":
-                points += spots
-            else:
-                (x0, y0), ((x1, y1), (x2, y2), (x3, y3)) = points[-1], spots
-                # Close enough that the straight runs between lie within 0.002 mm of a curve that turns an eighth.
-                many = max(12, math.ceil(7 * math.sqrt(math.dist((x0, y0), (x1, y1)) + math.dist((x1, y1), (x2, y2)) + math.dist((x2, y2), (x3, y3)))))
-                for k in range(1, many + 1):
-                    t = k / many
-                    a, b, c, e = (1 - t) ** 3, 3 * t * (1 - t) ** 2, 3 * t * t * (1 - t), t**3
-                    points.append((a * x0 + b * x1 + c * x2 + e * x3, a * y0 + b * y1 + c * y2 + e * y3))
-        closed = closed and points is None
+        runs, closed = runs_of(child.get("d", ""), scale, size[1], kind == "score")
         if not runs:
             raise Wrong("one of its lines is empty")
         if kind != "score" and not closed:
@@ -587,7 +592,7 @@ def _of_the_model(rows, glb):
 
 def made(stats, findings, glb, have):
     """The checked plan with the file of each sheet, or Refused with everything in the way."""
-    if wrong := sheets.refused_by(findings, "panel_flat"):
+    if wrong := sheets.refused_by(findings, "laser_flat"):
         raise Refused("\n".join(dict.fromkeys(wrong)))
     rows = [dict(row) for row in stats.get("_laser") or []]
     if not rows:
