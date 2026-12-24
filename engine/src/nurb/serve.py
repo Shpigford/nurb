@@ -3223,6 +3223,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             {
                 **({"groups": step["groups"]} if "groups" in step else {}),
                 **({"use": step["use"]} if "use" in step else {}),
+                **({"careful": True} if step.get("careful") else {}),
                 "heading": step["heading"], "text": step["text"], "uses": step["uses"],
                 "pictures": [{"url": f"{url}/{n}/{k}.png", "label": label} for k, (_, _, label) in enumerate(step["pictures"])],
                 "hardware": [

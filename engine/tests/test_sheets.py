@@ -374,6 +374,22 @@ def test_a_drawer_s_screws_never_hold_it_to_its_case(tmp_path):
 def test_only_what_people_sit_or_stand_on_gets_the_warning(title, sits, tmp_path_factory):
     plan = instructions.assembly_plan(build("box_", tmp_path_factory)["glb_bytes"], title, str)
     assert ("put your weight on it a little at a time" in plan[-1]["text"]) is sits
+    # The app keeps that page as it is, and never puts its closing line beside it.
+    assert ("careful" in plan[-1]) is sits
+
+
+@pytest.mark.parametrize("name", plywood.DESIGNS)
+def test_the_list_beside_the_steps_has_every_screw_they_use(name, tmp_path_factory):
+    # The last page counts the screws from that list, and says none should be left.
+    plan = instructions.assembly_plan(build(name, tmp_path_factory)["glb_bytes"], "Thing", str)
+    listed = {row["name"].replace("×", "x"): row["count"] for row in plan[0]["needs"]["things"] if "screw" in row["name"]}
+    used = {}
+    for step in plan:
+        if step["heading"].isdigit():
+            for _, count, called in step["hardware"]:
+                if "screw" in called:
+                    used[called] = used.get(called, 0) + count
+    assert used == listed
 
 
 def test_a_screw_that_comes_out_the_far_side_is_found(tmp_path_factory):

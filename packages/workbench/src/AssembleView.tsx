@@ -1,8 +1,10 @@
 import clsx from "clsx"
-import { useEffect, useRef, useState, type ReactNode, type Ref } from "react"
-import { Button, EmptyProject, HardwareList, plainRow, StageBuilding, StageColumn, StageWaiting, type HardwareItem, type Params } from "@nurb/ui"
+import { useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react"
+import { motion, useReducedMotion } from "motion/react"
+import { Button, duration, EmptyProject, HardwareList, plainRow, StageBuilding, StageColumn, StageWaiting, type HardwareItem, type Params } from "@nurb/ui"
 import { fetchSteps, type AssemblyPlan, type AssemblyStep, type Needed, type Part } from "./api"
 import AssemblySteps from "./AssemblySteps"
+import { withClosing, type ShownStep } from "./closing"
 import { progressLine, progressWords, type Progress } from "./progress"
 
 /** The steps, worked out again whenever the part's build changes. The old ones stay until the new are here. */
@@ -106,19 +108,25 @@ export default function AssembleView({ ref, part, named, values, building, progr
 }) {
   const failed = part.build?.status === "error"
   const { plan, error, busy, refresh } = usePlan(part, values, failed)
+  // With the page that closes them.
+  const steps = useMemo<ShownStep[]>(() => (plan ? withClosing(plan, hardware) : []), [plan, hardware])
   const [at, setAt] = useState(0)
   const [placed, setPlaced] = useState<AssemblyPlan | null>(null)
   // Before the first of them is drawn, so the page never shows one step and jumps to another.
   if (plan && plan !== placed) {
     setPlaced(plan)
-    setAt(placeIn(part.id, plan.steps))
+    setAt(placeIn(part.id, steps))
   }
   const go = (to: number) => {
     setAt(to)
-    if (plan) keepPlace(part.id, to, plan.steps[to])
+    if (plan) keepPlace(part.id, to, steps[to])
   }
   const [drawing, setDrawing] = useState(false)
-  const using = (!failed && plan?.steps[at]?.uses) || []
+  const still = useReducedMotion() === true
+  const waiting = !failed && !plan && !error
+  const waited = useRef(false)
+  if (waiting) waited.current = true
+  const using = (!failed && steps[at]?.uses) || []
   const counts = new Map<string, number>()
   for (const { part: of } of expected) if (of) counts.set(of, (counts.get(of) ?? 0) + 1)
   const pieces = plan?.needs.pieces ?? [...counts].map(([name, count]) => ({ name: named(name), count }))
@@ -137,26 +145,27 @@ export default function AssembleView({ ref, part, named, values, building, progr
           {failed ? (
             <EmptyProject title="The last change did not build" caption="The steps appear here once the design builds." />
           ) : plan ? (
-            <>
+            // They come in over the wait, and can be used from the first moment.
+            <motion.div initial={waited.current && !still ? { opacity: 0 } : false} animate={{ opacity: 1 }} transition={{ duration: duration.settle, ease: "linear" }} className="relative z-10 flex min-h-0 flex-1 flex-col">
               <div className="pointer-events-none absolute inset-x-0 top-2 z-20 flex justify-center">
                 <StageBuilding open={building || busy} label={(progress && progressLine(progress, named)) ?? undefined} />
               </div>
-              <AssemblySteps steps={plan.steps} at={at} onStep={go} onRetry={refresh} className={clsx("transition-opacity duration-300", (building || busy) && "opacity-45")} />
-            </>
+              <AssemblySteps steps={steps} at={at} onStep={go} onRetry={refresh} className={clsx("transition-opacity duration-300", (building || busy) && "opacity-45")} />
+            </motion.div>
           ) : error ? (
             <div role="alert" className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4">
               <EmptyProject title="The steps did not load" caption={error} />
               <Button size="md" onClick={refresh}>Try again</Button>
             </div>
-          ) : (
-            <StageWaiting
-              title="Getting the steps ready"
-              doing={progress ? progressWords(progress, named) : "Reading the design"}
-              done={progress?.done}
-              total={progress?.total}
-              longer="You can go somewhere else and come back, it carries on."
-            />
-          )}
+          ) : null}
+          <StageWaiting
+            open={waiting}
+            title="Getting the steps ready"
+            doing={progress ? progressWords(progress, named) : "Reading the design"}
+            done={progress?.done}
+            total={progress?.total}
+            longer="You can go somewhere else and come back, it carries on."
+          />
         </div>
       </StageColumn>
 

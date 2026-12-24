@@ -1,7 +1,8 @@
 import clsx from "clsx"
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { Button, useIsDark } from "@nurb/ui"
-import { absolute, type AssemblyStep } from "./api"
+import { absolute } from "./api"
+import type { ShownStep } from "./closing"
 import { stageOnTop } from "./stageOnTop"
 
 /** One picture, which says that it is being drawn until it is. A page of twenty parts takes a few seconds. */
@@ -41,9 +42,11 @@ function load(src: string): { came: Promise<void>; stop: () => void } {
   return { came, stop: () => (image.src = "") }
 }
 
+const doneLine = (count: number) => (count > 1 ? `All ${count} steps done` : count ? "1 step done" : "Done")
+
 /** The steps for putting a part together, one at a time over the stage: the PDF's own pages. */
 export default function AssemblySteps({ steps, at, onStep, onRetry, className }: {
-  steps: AssemblyStep[]
+  steps: ShownStep[]
   at: number
   onStep: (at: number) => void
   /** Works the steps out again, and gives new `steps`. */
@@ -54,7 +57,7 @@ export default function AssemblySteps({ steps, at, onStep, onRetry, className }:
   const next = useRef<HTMLButtonElement>(null)
   // An engine that restarted no longer has these pictures, so the steps are worked out again, once,
   // without a word. A picture that fails after that says so.
-  const [lost, setLost] = useState<{ steps: AssemblyStep[]; failed: boolean } | null>(null)
+  const [lost, setLost] = useState<{ steps: ShownStep[]; failed: boolean } | null>(null)
   // This, the focus and the arrows below come with the steps. A moment later, a picture that had
   // already failed would be forgotten and a key already pressed would be missed.
   useLayoutEffect(() => setLost(null), [at])
@@ -116,6 +119,7 @@ export default function AssemblySteps({ steps, at, onStep, onRetry, className }:
   // The pages of parts and hardware are not steps.
   const count = steps.filter((s) => /^\d+$/.test(s.heading)).length
   const numbered = /^\d+$/.test(step.heading)
+  const closing = step.closing
   const last = at >= steps.length - 1
   const several = step.pictures.length > 1
   return (
@@ -125,9 +129,17 @@ export default function AssemblySteps({ steps, at, onStep, onRetry, className }:
       className={clsx("panel z-10 flex min-h-0 flex-1 flex-col overflow-hidden", className)}
     >
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-6 max-[1100px]:p-4">
-        <p role="status" className="text-[20px] leading-[26px] font-semibold text-pretty text-ink">
-          {numbered ? `${step.heading}. ` : ""}{step.text}
-        </p>
+        {closing ? (
+          <div className="flex flex-col gap-2">
+            <p role="status" className="sr-only">{doneLine(count)}. {step.text}</p>
+            <p aria-hidden className="text-[20px] leading-7 font-semibold text-pretty text-ink">Now stand back and look at it.</p>
+            {closing.line ? <p className="text-[14px] leading-5 text-pretty text-ink-soft">{closing.line}</p> : null}
+          </div>
+        ) : (
+          <p role="status" className="text-[20px] leading-[26px] font-semibold text-pretty text-ink">
+            {numbered ? `${step.heading}. ` : ""}{step.text}
+          </p>
+        )}
         {step.use ? (
           <p className="-mt-2 text-[14px] leading-5 text-ink">
             <span className="text-muted">Use</span>&ensp;{step.use}
@@ -187,8 +199,8 @@ export default function AssemblySteps({ steps, at, onStep, onRetry, className }:
       </div>
       <footer className="flex h-14 shrink-0 items-center justify-between border-t border-line-soft px-3">
         <Button size="md" className="min-w-20" disabled={at === 0} onClick={() => go(-1)}>Back</Button>
-        <span className="text-label font-normal text-muted tabular-nums">{numbered ? `Step ${step.heading} of ${count}` : step.groups ? "Before you start" : step.heading}</span>
-        <Button ref={next} variant="ink" size="md" className="min-w-20" onClick={() => (last ? onStep(0) : go(1))}>{last ? "Start over" : "Next"}</Button>
+        <span className="text-label font-normal text-muted tabular-nums">{closing ? doneLine(count) : numbered ? `Step ${step.heading} of ${count}` : step.groups ? "Before you start" : step.heading}</span>
+        <Button ref={next} variant={closing ? "outline" : "ink"} size="md" className={closing ? "px-[18px]! text-ink!" : "min-w-20"} onClick={() => (last ? onStep(0) : go(1))}>{last ? "Start over" : "Next"}</Button>
       </footer>
     </section>
   )

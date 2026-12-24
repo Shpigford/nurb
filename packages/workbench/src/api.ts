@@ -1058,6 +1058,8 @@ export interface AssemblyStep {
   groups?: { title: string; text: string }[]
   /** What to pick up for it: "Drill, 7/64 in bit, screwdriver". */
   use?: string
+  /** It says what to try before somebody uses the thing, so it stays a page of its own. */
+  careful?: boolean
 }
 
 /** A thing the job takes. A count of 0 is "some". */

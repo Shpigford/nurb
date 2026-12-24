@@ -59,6 +59,10 @@ it("opens on the steps, marks what each one uses, and goes by arrow", async () =
   await userEvent.click(within(card).getByRole("button", { name: "Download PDF" }))
   expect(onInstructions).toHaveBeenCalled()
   await userEvent.keyboard("{ArrowRight}{ArrowRight}")
+  // The last page counts the screws on the card, and a screen reader hears that it is done.
+  expect(screen.getByText("Now stand back and look at it.")).toHaveAttribute("aria-hidden", "true")
+  expect(screen.getByText("Any screws left over? There shouldn’t be. This took all 4.")).toBeInTheDocument()
+  expect(screen.getByText("All 2 steps done. That is the whole Box.")).toHaveAttribute("role", "status")
   await userEvent.click(screen.getByRole("button", { name: "Start over" }))
   expect(screen.getByText("Print these first.")).toBeInTheDocument()
 })
