@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { applicationFolder as folderOf, desktopPlatform, isMac } from "./platform";
 import WindowControls, { drawsWindowControls } from "./WindowControls";
 import ExecutionPermissions from "./ExecutionPermissions";
@@ -34,6 +34,7 @@ import {
   addPrinter,
   createCustomPrinter,
   fetchHardware,
+  fetchOwned,
   fetchPrinters,
   removeCustomSlicer,
   removePrinter,
@@ -42,6 +43,7 @@ import {
   slicerName,
   updateCustomSlicer,
   updatePrinter,
+  type Owned,
   type PrinterProfile,
   type Slicer,
   type SyncStatus,
@@ -58,6 +60,7 @@ import PhonesSetting from "./PhonesSetting";
 import { onPhones, readPhones, type PhonesState } from "./phones";
 import SyncSetting from "./SyncSetting";
 import HardwareSetting from "./HardwareSetting";
+import ToolsSetting from "./ToolsSetting";
 import { useLive } from "@nurb/workbench/live";
 import type { HardwareItem } from "@nurb/ui";
 import { AGENT_LABEL } from "./Chat";
@@ -72,12 +75,13 @@ type SettingsAgent = {
   detail: string | null;
 };
 
-export type SettingsSection = "agents" | "printers" | "hardware" | "phones" | "connect" | "general" | "about";
+export type SettingsSection = "agents" | "printers" | "tools" | "hardware" | "phones" | "connect" | "general" | "about";
 
 // The nav at the left, in the order a new user meets them.
 const SECTIONS: { id: SettingsSection; label: string }[] = [
   { id: "agents", label: "Agents" },
   { id: "printers", label: "Printers" },
+  { id: "tools", label: "Tools and materials" },
   { id: "hardware", label: "Hardware" },
   { id: "phones", label: "Devices" },
   { id: "connect", label: "Connect" },
@@ -191,6 +195,17 @@ export default function Settings({
     );
     return () => { live = false; };
   }, [hardwareRevision]);
+  const [owned, setOwned] = useState<Owned | null>(null);
+  const [ownedError, setOwnedError] = useState("");
+  const loadOwned = useCallback(() => {
+    fetchOwned().then(
+      (said) => { setOwned(said); setOwnedError(""); },
+      (e) => setOwnedError(String(e)),
+    );
+  }, []);
+  useEffect(loadOwned, [loadOwned]);
+  // A tool saved from a chat, and an engine that came back.
+  useLive((event) => { if (event.kind === "tools" || !event.id) loadOwned(); });
   // Null until the shell has read its list, which leaves the section out of the nav.
   const [phones, setPhones] = useState<PhonesState | null>(null);
   // One object so the rows read from a single non-null value.
@@ -200,6 +215,7 @@ export default function Settings({
   const counts: Partial<Record<SettingsSection, string>> = {
     agents: agentStatusState === "ready" ? `${signedIn}/${agents.length}` : undefined,
     printers: workshop ? String(printers.length) : undefined,
+    tools: owned ? String(owned.tools.length + owned.materials.length) : undefined,
     hardware: hardware ? String(hardware.length) : undefined,
     phones: phones?.phones.length ? String(phones.phones.length) : undefined,
   };
@@ -585,6 +601,14 @@ export default function Settings({
                       {signInError}
                     </p>
                   )}
+                </section>
+              ) : null}
+
+              {section === "tools" ? (
+                <section className="flex flex-col gap-3.5 px-7 py-5.5">
+                  <SectionHead title="Tools and materials" note="nurb uses these when it picks how to make each piece. Your printers are in Printers." />
+                  {owned && <ToolsSetting owned={owned} take={setOwned} />}
+                  {ownedError && <p role="alert" className="text-fail">{ownedError}</p>}
                 </section>
               ) : null}
 

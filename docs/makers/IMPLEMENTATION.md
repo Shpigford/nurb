@@ -146,16 +146,17 @@ Engine changes reach every platform. Workbench: build. Phones: check, no new scr
 nurb knows what a person can use, and says why it picked a way to make each piece.
 
 ### Tasks
-- [ ] Store tools and sheet materials in the library, beside Hardware (`workshop.py`, `db.py`). A tool is a name and an optional blade width. A material is a name, the measured thickness and the sheet size.
-- [ ] A tool for the agent, `save_tools`, in the style of `save_hardware`.
-- [ ] A card in the chat, "What can you use for this?", with six common tools, a text box, Skip and Use these. Shown once, and only when the agent wants a way of making that the library can't answer for.
-- [ ] Settings: "Tools and materials", between Printers and Hardware.
-- [ ] The guide: use only what the person has, name the way and the reason in one sentence, and prefer the printer when both work.
+- [x] Store tools and sheet materials in the library, beside Hardware (`workshop.py`, `db.py`). A tool is a name and an optional blade width. A material is a name, the measured thickness and the sheet size.
+- [x] A tool for the agent, `save_tools`, in the style of `save_hardware`.
+- [x] A card in the chat, "What can you use for this?", with six common tools, a text box, Skip and Use these. Shown once, and only when the agent wants a way of making that the library can't answer for.
+- [x] Settings: "Tools and materials", between Printers and Hardware.
+- [x] The guide: use only what the person has, name the way and the reason in one sentence, and prefer the printer when both work.
 
 ### Success Criteria
 - A new library that asks for a cable clip never sees the card.
 - A person who asks for the cart sees it once, and not in the next project.
 - Skip carries on, and the agent says what it assumed.
+- A clip, a box or a stand never sends the list to the AI.
 - After "I also have a jigsaw" in any chat, Settings lists a jigsaw.
 - With no saw saved, a plan doesn't tell the person to use a table saw.
 - Someone with only a printer who picks Skip can still get a printed design, with a plain line on what it can't do.
@@ -167,7 +168,7 @@ nurb knows what a person can use, and says why it picked a way to make each piec
 The card in the wrong chat. That is the whole risk. If it shows up on a phone stand, this phase failed.
 
 ### Platforms
-Desktop: build. Phones: answer the card, no settings page.
+Desktop: build. Phones: the question reads as words and the person answers in the chat, no settings page.
 
 ---
 

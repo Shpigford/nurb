@@ -5,7 +5,7 @@ import type { Progress } from "./progress"
 
 export interface LiveEvent {
   /** "workshop" is the bench itself: a printer added, removed or made the default. */
-  kind: "project" | "part" | "build" | "message" | "workshop" | "library_project" | "sketch" | "shape" | "show" | "show_over" | "show_stopped" | "progress"
+  kind: "project" | "part" | "build" | "message" | "workshop" | "tools" | "library_project" | "sketch" | "shape" | "show" | "show_over" | "show_stopped" | "progress"
   id: string
   status?: PrinterStatus | null
   project_id: string
