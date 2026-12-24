@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { Button } from "@nurb/ui"
-import { addPrinter, estimateProjectFile, exportOptions, fetchPrinters, type ExportOptions, type ExportProposal, type ExportSettings, type Part, type ProjectFile, type Workshop } from "./api"
+import { addPrinter, estimateProjectFile, exportOptions, fetchPrinters, nothingPrints, type ExportOptions, type ExportProposal, type ExportSettings, type Part, type ProjectFile, type Workshop } from "./api"
 import { spokenName } from "./cards"
 import ExportPrompt, { outdated } from "./ExportPrompt"
 import ExportSetup, { control, forPrinter, readLocal, summary } from "./ExportSetup"
@@ -42,18 +42,20 @@ export default function ProjectExport(props: Props) {
   }} className="panel m-auto max-h-[92vh] flex-col open:flex w-[790px] max-w-[94vw] overflow-auto p-0 text-ink backdrop:bg-scrim/50">
     <header data-tauri-drag-region={props.dragRegion ? "deep" : undefined} className="flex items-center gap-3 border-b border-line-soft px-5 py-4">
       <h2 className="min-w-0 flex-1 truncate font-display text-lg font-bold">Export {props.folder}</h2>
-      <Button variant="ghost" disabled={busy} onClick={props.plate}>Print plate</Button>
+      {nothingPrints(props.parts) ? null : <Button variant="ghost" disabled={busy} onClick={props.plate}>Print plate</Button>}
       <Button variant="outline" disabled={busy} onClick={props.close}>Close</Button>
     </header>
     {options ? <Editor {...props} options={options} refresh={setOptions} busy={busy} setBusy={setBusy} />
-      : <p className="p-5" role="status">{error || "Loading printers…"}</p>}
+      : <p className="p-5" role="status">{error || (nothingPrints(props.parts) ? "Loading…" : "Loading printers…")}</p>}
   </dialog>
 }
 
 function Editor({ id, folder, parts, includePieces, options, refresh, suggest, manage, choose, save, close, busy, setBusy }: Props & {
   options: ExportOptions; refresh: (o: ExportOptions) => void; busy: boolean; setBusy: (busy: boolean) => void
 }) {
-  const [format, setFormat] = useState<ProjectFile["format"]>("3mf")
+  // The engine has no print file for a design with nothing to print.
+  const unprinted = nothingPrints(parts)
+  const [format, setFormat] = useState<ProjectFile["format"]>(unprinted ? "step" : "3mf")
   const written = parts.filter(p => p.revision_id)
   const settingsKey = "nurb.export.settings." + id
   const [previous] = useState(() => {
@@ -235,7 +237,7 @@ function Editor({ id, folder, parts, includePieces, options, refresh, suggest, m
         </div>
         {!edit && <div className="flex gap-2">
           <select className={control} aria-label="File format" value={format} onChange={e => setFormat(e.target.value as ProjectFile["format"])}>
-            <option value="3mf">3MF</option><option value="stl">STL</option><option value="step">STEP</option>
+            {!unprinted && <><option value="3mf">3MF</option><option value="stl">STL</option></>}<option value="step">STEP</option>
           </select>
           {is3mf && <select className={control} aria-label="File grouping" value={combined ? "one" : "each"} onChange={e => setCombine(e.target.value === "one")}>
             <option value="each">One per part</option><option value="one">Combined</option>
@@ -276,7 +278,7 @@ function Editor({ id, folder, parts, includePieces, options, refresh, suggest, m
             {workshop.catalogue.filter(m => !options.printers[m.name]).map(m => <option key={m.name} value={m.name}>{m.label}</option>)}
           </select>}
           {invalid && !stale && <p role="alert" className="text-fail">Review the selected printers and nozzles.</p>}
-        </> : <p className="text-muted">{format === "step" ? "CAD solids only. Mesh parts need STL or 3MF." : "Each STL contains geometry only."}</p>}
+        </> : <p className="text-muted">{unprinted ? "3D models for a cutting service or another CAD program." : format === "step" ? "CAD solids only. Mesh parts need STL or 3MF." : "Each STL contains geometry only."}</p>}
       </section>
     </fieldset>
     </div>

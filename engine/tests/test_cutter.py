@@ -213,6 +213,83 @@ def bubble():
     assert low[0] < 0.3 * rows["Bubble"]["size"][0]
 
 
+THREE = [("Small", "Pos(-50, 0) * letters('7F', 12)", "white"), ("Middle", "Pos(-22, 0) * letters('GR', 18)", "black"), ("Big", "Pos(30, 0) * letters('RQ4', 26)", "blue")]
+
+
+def fronts(found):
+    return {r["name"]: tuple(np.array(r["at"][0])[:3, 2].round(6) + 0.0) for r in found["stats"]["_cutter"]}
+
+
+@pytest.mark.parametrize("way", [1, -1])
+@pytest.mark.parametrize("up", [(0, 0, 1), (0, 0, -1), (0, 1, 0), (0, -0.6, 0.8)])
+def test_words_side_by_side_on_one_layer_all_read_right(up, way, build):
+    """Three colors next to each other, nothing under them: which comes first or is bigger says nothing."""
+    words = "\n".join(f'    out.append(made(extrude(p.offset(0.2) * {what}, 0.2), "cutter", "{name}", material="{color} vinyl decal"))' for name, what, color in THREE[::way])
+    found = build("sticker", f"""
+@assembly
+def sticker():
+    p = Plane((0, 0, 0), x_dir=(1, 0, 0), z_dir={up})
+    out = [made(extrude(p * Rectangle(150, 60) + p * Pos(60, 25) * Circle(15), 0.2), "cutter", "Base", material="red vinyl decal")]
+{words}
+    return out
+""")
+    assert fronts(found) == {name: pytest.approx(up, abs=1e-6) for name in ("Base", "Small", "Middle", "Big")}
+    said = [where for s in cutter.shown(plan(found))["sheets"] for where in s["places"]]
+    assert sorted(where.split(":")[0] for where in said) == ["Place Big on Base", "Place Middle on Base", "Place Small on Base"]
+
+
+@pytest.mark.parametrize("up", [(0, 0, 1), (0, 0, -1), (0, 1, 0)])
+def test_layers_of_one_size_lie_on_the_one_with_the_most_left(up, build):
+    found = build("scene", f"""
+@assembly
+def scene():
+    p, sheet = Plane((0, 0, 0), x_dir=(1, 0, 0), z_dir={up}), Rectangle(120, 80)
+    hills, frame = sheet - Pos(20, 10) * Rectangle(30, 20), sheet - Rectangle(90, 60) - Pos(-52, 35) * Circle(3)
+    return [made(extrude(p.offset(0.2 * n) * one, 0.2), "cutter", name, material=f"{{name}} vinyl decal") for n, (name, one) in enumerate((("blue", sheet), ("green", hills), ("black", frame)))]
+""")
+    assert fronts(found) == {name: pytest.approx(up, abs=1e-6) for name in ("blue", "green", "black")}
+
+
+def test_words_on_both_sides_of_a_card(build):
+    found = build("tag", """
+@assembly
+def tag():
+    front, back = Plane((0, -0.15, 0), x_dir=(1, 0, 0), z_dir=(0, -1, 0)), Plane((0, 0.15, 0), x_dir=(-1, 0, 0), z_dir=(0, 1, 0))
+    return [made(Box(150, 0.3, 60), "cutter", "Card", material="65 lb cardstock"), made(extrude(front * letters("FR 47", 30), 0.2), "cutter", "Front", material="black vinyl decal"),
+            made(extrude(back * letters("QR 9", 20), 0.2), "cutter", "Back", material="red vinyl decal")]
+""")
+    assert fronts(found) == {"Card": (0, -1, 0), "Front": (0, -1, 0), "Back": (0, 1, 0)}
+
+
+@pytest.mark.parametrize("turned, up", [("", (0, 0, 1)), ("Rot(90, 0, 0) * ", (0, -1, 0))])
+def test_a_wide_layer_in_the_middle_is_no_card(turned, up, build):
+    """Film sticks one way, so the star under a banner looks the same way as the words on it."""
+    found = build("badge", f"""
+@assembly
+def badge():
+    star, banner = Polygon((0, 20), (-19, 6), (-12, -16), (12, -16), (23, 6), align=None), Rectangle(90, 25)
+    return [made({turned}extrude(Pos(0, 0, 0.2 * n) * one, 0.2), "cutter", name, material=f"{{name}} vinyl decal") for n, (name, one) in enumerate((("gold", star), ("red", banner), ("white", letters("FR 47", 14))))]
+""")
+    assert fronts(found) == {name: pytest.approx(up, abs=1e-6) for name in ("gold", "red", "white")}
+
+
+def test_a_label_over_a_hole_knows_what_it_is_on(build):
+    found = build("grille", """
+@assembly
+def grille():
+    label = extrude(Plane((0, 0, 0), x_dir=(1, 0, 0), z_dir=(0, 0, -1)) * (Rectangle(100, 30) + Pos(40, 15) * Circle(9)), 0.2)
+    return [Pos(0, 0, 10) * Box(150, 80, 20) - Cylinder(15, 60), made(label, "cutter", "Label", material="permanent vinyl")]
+""")
+    assert fronts(found) == {"Label": (0, 0, -1)}
+
+
+def test_a_guess_is_said(build):
+    """Standing alone, nothing says which side of it people look at. Lying flat it faces up, as the guide says."""
+    lone = lambda plane: cutter.shown(plan(build("lone", one(f"extrude({plane} * letters('FR 47', 34), 0.2)", "white vinyl decal"))))["sheets"][0]["notes"]  # noqa: E731
+    assert any("guessed which side" in note for note in lone("Plane.XZ")) and not any("guessed" in note for note in lone("Plane.XY"))
+    assert not any("guessed" in note for s in cutter.shown(plan(build("shirt")))["sheets"] for note in s["notes"])
+
+
 @pytest.mark.parametrize("side", [(0, -1, 0), (0, 1, 0), (1, 0, 0), (-1, 0, 0)])
 @pytest.mark.parametrize("words, size", [("SUGAR", 16), ("FLOUR", 20), ("TEA", 12), ("OIL", 30)])
 def test_a_flat_label_on_a_jar_reads_right_all_round(side, words, size, build):

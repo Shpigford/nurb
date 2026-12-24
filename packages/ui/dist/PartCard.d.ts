@@ -3,6 +3,8 @@ export interface PartCardPart {
     id: string;
     name: string;
     bbox?: number[] | null;
+    /** What its size is said in: mm unless it says inches. */
+    unit?: "in";
     /** A draft is described and not written yet, so there is nothing to build. */
     /** "fix" built, but fails a check, so it is not ready to print. */
     status: "built" | "fix" | "failed" | "building" | "unbuilt" | "draft";

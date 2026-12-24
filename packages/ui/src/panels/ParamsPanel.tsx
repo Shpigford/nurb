@@ -18,7 +18,7 @@ import Button from "../Button"
 import Icon from "../Icon"
 import LoadingButton from "../motion/LoadingButton"
 import { duration, ease } from "../motion/tokens"
-import { words } from "../format"
+import { formatBbox, words } from "../format"
 import { cue } from "../sound"
 import type { BuildStats, Param, Params, FontChoice, Variant } from "../types"
 import FontPicker from "./FontPicker"
@@ -98,8 +98,8 @@ export interface ArtworkSource {
   onAdd: (file: File) => Promise<string>
 }
 
-function dimensions(size: number[]): string {
-  return size.map((n) => Math.round(n * 10) / 10).join(" × ") + " mm"
+function dimensions(size: number[], unit?: "in"): string {
+  return `${formatBbox(size, unit)} ${unit ?? "mm"}`
 }
 
 function formatValue(value: number, int: boolean, step: number): string {
@@ -1262,9 +1262,11 @@ export default function ParamsPanel({
   )
 }
 
-/** How big the part prints, and in how many pieces. */
-export function PartSize({ stats, building, now, room, onChooseJoint }: {
+/** How big the part is, and in how many pieces it prints. */
+export function PartSize({ stats, unit, building, now, room, onChooseJoint }: {
   stats?: BuildStats | null
+  /** What the size is said in: mm unless it says inches. */
+  unit?: "in"
   /** A rebuild is on its way, so these are the numbers of the shape still on the stage. */
   building?: boolean
   /** Its size with the pieces where a motion has put them. */
@@ -1278,8 +1280,8 @@ export function PartSize({ stats, building, now, room, onChooseJoint }: {
   const split = stats.pieces && stats.pieces > 1 ? stats.pieces : null
   return (
     <div className="chrome flex flex-col gap-0.5 border-b border-line-soft px-3.5 py-2 text-ink-soft">
-      {stats.finished_bbox ? <Dimensions label="Finished" size={stats.finished_bbox} /> : null}
-      <Dimensions label={stats.finished_bbox ? "With fins" : undefined} size={now ?? stats.size_mm} fading={building} />
+      {stats.finished_bbox ? <Dimensions label="Finished" size={stats.finished_bbox} unit={unit} /> : null}
+      <Dimensions label={stats.finished_bbox ? "With fins" : undefined} size={now ?? stats.size_mm} unit={unit} fading={building} />
       {room ? <span className="text-xs leading-4" title={room.title}>{room.text}</span> : null}
       {split ? (
         <span className="text-caption">
@@ -1302,11 +1304,11 @@ export function PartSize({ stats, building, now, room, onChooseJoint }: {
   )
 }
 
-function Dimensions({ label, size, fading }: { label?: string; size: number[]; fading?: boolean }) {
+function Dimensions({ label, size, unit, fading }: { label?: string; size: number[]; unit?: "in"; fading?: boolean }) {
   return (
     <span className={clsx("text-caption transition-opacity", fading && "opacity-50")}>
       {label ? `${label} ` : null}
-      <span className="mono-value font-normal">{dimensions(size)}</span>
+      <span className="mono-value font-normal">{dimensions(size, unit)}</span>
     </span>
   )
 }

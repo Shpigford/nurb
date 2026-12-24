@@ -61,9 +61,12 @@ def _box(points):
 def _room(track, moving, still, origin, axis):
     """Add the size at each position, and the room the whole travel passes through."""
     # A shape that does not close has no mesh to measure, and is left out.
-    points = np.concatenate([_corners(m) for m in moving if not m.is_empty()] or [np.zeros((1, 3))])
+    points = [_corners(m) for m in moving if not m.is_empty()]
     rest = [_box(_corners(m)) for m in still if not m.is_empty()]
     at, positions = track["at"], track["positions"]
+    if not points and rest:  # what turns is no part of the size
+        return {**track, "sizes": [_span(*rest) for _ in positions], "room": _span(*rest)}
+    points = np.concatenate(points or [np.zeros((1, 3))])
     track["sizes"] = [_span(_box(_turned(points, origin, axis, t - at)), *rest) for t in positions]
     track["room"] = _span(_swept(points, origin, axis, positions[0] - at, positions[-1] - at), *rest)
     return track
@@ -296,13 +299,21 @@ def _track(joint, walk, hits, marks=()):
     return dict(at=joint.at, positions=[at for at, _ in frames], states=[state for _, state in frames], marks=list(marks))
 
 
+def _own(scene, index, solid):
+    """What of a placed solid the size counts: all of it, but for scenery in a smaller assembly and screws in the wall."""
+    from .builder import own_of
+
+    return own_of(scene, index, solid)
+
+
 def hinge_track(index, h, walk=(), hits=(), marks=(), *, scene, meshes):
     beside = len(scene.hinges) + len(scene.statics)
     held = [beside + k for k, o in enumerate(scene.obstacles) if any(o is one for one in h.held)]
     track = dict(_track(h, walk, hits, marks), name=h.name, pieces=[index, *held],
                  origin=list(h.axis.position), axis=list(h.axis.direction), through=[h.lo, h.hi])
-    still = [meshes(s) for s in [*scene.statics, *(o.solid for o in scene.hinges if o is not h)]]
-    return _room(track, [meshes(h.solid)], still, track["origin"], track["axis"])
+    placed = [o.solid for o in scene.hinges] + scene.statics
+    still = [meshes(s) for i, solid in enumerate(placed) if i != index for s in _own(scene, i, solid)]
+    return _room(track, [meshes(s) for s in _own(scene, index, h.solid)], still, track["origin"], track["axis"])
 
 
 def _rigid(a, b, delta):
@@ -374,10 +385,10 @@ def drive_track(scene, d, walk, hits, marks=()):
         return None, [*words, f"{len(pieces)} pieces at {len(positions)} positions are more than Move can hold, so there is no Move. Give drive() a larger step"]
     meshes, moved = _Meshes(), dict(zip(pieces, matrices))
     # A shape that does not close has no mesh to measure, and is left out.
-    corners = {i: _corners(mesh) for i, mesh in enumerate(map(meshes, placed)) if not mesh.is_empty()}
+    corners = {i: np.concatenate(whole) for i, solid in enumerate(placed) if (whole := [_corners(m) for m in map(meshes, _own(scene, i, solid)) if not m.is_empty()])}
     boxes = []
     for n, at in enumerate(positions):
-        now = {**corners, **{i: _corners(meshes(d.repose(at)[j])) for i, j in reshaped.items() if i in corners and at != d.at}}
+        now = {**corners, **{i: np.concatenate([_corners(m) for m in map(meshes, _own(scene, i, d.repose(at)[j]))]) for i, j in reshaped.items() if i in corners and at != d.at}}
         frame = [_box(p @ np.reshape(moved[i][n], (3, 4))[:, :3].T + np.reshape(moved[i][n], (3, 4))[:, 3]) if i in moved else _box(p)
                  for i, p in now.items()]
         boxes.append((np.min([lo for lo, _ in frame], 0), np.max([hi for _, hi in frame], 0)))

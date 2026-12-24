@@ -258,6 +258,7 @@ Paper, the nurb product design file, page 89: "Phase 5 · Make, the laser". Refe
 #### Evidence
 - **Recounted by somebody who never saw the code**, from the SVG and STEP files of 10 designs: every shape within 0.005 mm of the solid, at the right size read two ways, no hole lost and nothing mirrored. It found that layers could lie turned differently on their mats and that nothing said where a second color goes. Layers now stay as they are drawn, and Make says how far each is from the edges of the one under it.
 - **A review by somebody new** ran the code against odd designs and found two ways to a backward file that passed every check: the bottom layer of a stack with nothing drawn under it, and a flat label on the back of a jar. It also found a recess that was lost among many folds, shirt vinyl taken for sticky vinyl, good names refused ("steel gray HTV" as steel), and a tile cutter taken for a cutting machine. All fixed, each with a test.
+- **Recounted again after the merge**, 2026-12-23, by somebody who hadn't seen the code: about 60 designs built, their SVG files read with `svgpathtools` and held against the triangles of the model. Every piece drawn on something read right but one, a label whose middle lay over a hole. Loose stacks didn't: with two or three words side by side on one layer, the base and one of the words could come out backward and the rest not, even lying flat and facing up. The layers of a stack voted in pairs, and two side by side voted too. Now everything looks away from the biggest layer. Layers of one size, words on both faces of a card and a label over a hole came out right too after that, each with a test. A piece that stands alone, drawn on nothing, says that its front is a guess. One lying flat alone and drawn to be read from below still comes out backward with no word on it, because its solid is the same as one drawn mirrored. So does a word under a card that lies on a table, because the table is taken for what it is stuck to.
 - **Files broken on purpose**, such as a letter moved 0.2 mm, a hole that would fill in, a doubled line, a mirrored piece, mm for inches and a fold moved 0.5 mm, are each refused. The tests read every file with `svgelements` too, and hold it against the triangles on screen.
 - **Print-only work is unchanged.** 74 example designs built on main and here are the same in findings, stats, geometry, bed, STL, steps and 3MF.
 - **Real turns** by GPT-6.3 Astra at Medium and Claude Opus 5.6, seven requests each. The label, the shirt, the gift box and the felt organizer went to the Cricut, the shelf to the saw, and the sticker for somebody without a cutter was printed, with a plain word on what it isn't. Both printed the stencil at first, though the person had a Cricut. The guide now says to look at the list first, and a printed stencil gets a hint with its build. Both then cut it from stencil vinyl.
@@ -337,6 +338,17 @@ Paper, the nurb product design file, page 89: "Phase 6 · Make, the CNC router".
 - The grain isn't asked for, so a piece may lie across it.
 - LongMill's cutting areas come from search results only, and Make calls them a guess.
 - The phones list the pieces under Cut. The file is on the computer.
+
+---
+
+### After the phases: projects with nothing to print
+**Status:** Completed
+- `nothingPrints` in the workbench's `api.ts` says when every design in a project is cut, ordered or bought. Then there is no print plate, Export has STEP only. One print anywhere in the project, or a design that hasn't built yet, keeps everything as it was.
+- What is said about one part goes by that part: one with nothing to print is to fix "before you make it" and has no "Compare a print", whatever else is in its project. One that never built says "Make this" when its source, or a file it uses, calls `made()`.
+- A part comes with `unit: "in"` when nothing in it is printed and Make says its sizes in inches. Cards, Design and Compare write it as a tape reads, to the nearest sixteenth. A design with any print stays in mm.
+- A screw through one panel into the wall is something to buy. Either its name says so ("wall screw", "into the stud") or the wall is drawn with `obstacle(..., "Wall")`. A screw drawn as scenery that goes through a piece into the wall is listed too. Assemble puts them in last.
+- The size of a design is the box round what is made or bought for it (`builder.own_box`): not the wall, stud or phone drawn beside it, and not a screw that ends up in the wall. Cards, Design, Move, Compare, shared links, the phones and the agent all read it.
+- **Not covered:** the sizes to change in Design are in mm. A source can hold inches as plain numbers (`width=30.0`, times 25.4 inside), and nothing says which unit a size is in, so turning every box into inches would show 30 in as 1.18 in. It needs the build to say the unit of each size first. The phones show mm.
 
 ---
 
