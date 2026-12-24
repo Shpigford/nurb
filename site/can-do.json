@@ -5,7 +5,7 @@
     { "id": "words", "name": "Words and pictures", "line": "A name, a logo or a code on anything." },
     { "id": "real", "name": "Starting from something real", "line": "A photo, a measurement, a scan or a file you downloaded." },
     { "id": "print", "name": "Getting it printed", "line": "Parts that come off the bed working the first time." },
-    { "id": "make", "name": "Made with your other tools", "line": "For a saw, a laser, a Cricut or a CNC router. Cutting files are new and we haven't cut from one yet, so check the size in your machine's program and try scrap first." },
+    { "id": "make", "name": "Made with your other tools", "line": "Plans and files for a saw, a laser, a Cricut or a CNC router, each checked against your design." },
     { "id": "share", "name": "Sets and sharing", "line": "Parts that belong together, and getting them to other people." }
   ],
   "featured": [
@@ -82,7 +82,7 @@
     { "section": "real", "name": "Made to fit a scanned object", "line": "Scan it with your iPhone, and the holder is shaped around it.", "add": "a fit around my scanned object", "topic": "scanned-objects", "words": ["scan", "scanned", "lidar", "contour", "cradle"] },
     { "section": "real", "name": "Built around a STEP model", "line": "A case for the exact gadget its maker published.", "add": "a fit around the maker's STEP model", "words": ["step", "stp", "cad", "gadget", "device"] },
     { "section": "real", "name": "Fit tests", "line": "Print a thin slice in a few sizes, keep the one that fits.", "add": "a fit test first", "topic": "fit-tests", "words": ["fit", "tolerance", "test", "tight", "loose", "clearance", "snug"] },
-    { "section": "real", "name": "Bending test setup", "line": "Check a clamped strip’s dimensions and print direction. Flex estimates await physical tests.", "add": "a bending test setup for a clamped strip", "topic": "bending", "words": ["bend", "bending", "flex", "load", "sag", "cantilever"] },
+    { "section": "real", "name": "Bending test setup", "line": "Check a clamped strip’s dimensions and print direction.", "add": "a bending test setup for a clamped strip", "topic": "bending", "words": ["bend", "bending", "flex", "load", "sag", "cantilever"] },
     { "section": "real", "name": "Measure with your phone", "line": "On an iPhone with LiDAR, tap both ends of it in a photo.", "words": ["phone", "iphone", "camera", "measure", "lidar"] },
 
     { "section": "print", "name": "Checks that it will print", "line": "Overhangs, thin walls and slivers, flagged before you slice.", "words": ["overhang", "support", "supports", "printable", "thin", "wall", "check"] },

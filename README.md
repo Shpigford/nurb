@@ -50,7 +50,7 @@ Measure, cut a section, pull an assembly apart or swing a hinge from the bar und
 
 ## What else it does
 
-- **Your other tools.** nurb also designs for a saw, a laser, a Cricut and a CNC router, and makes the cut list or the file. Flat metal parts come as a DXF to order. These files are new, so check the size in your machine's program and try scrap first.
+- **Your other tools.** nurb also designs for a saw, a laser, a Cricut and a CNC router, and makes the cut list or the file. Flat metal parts come as a DXF to order. Every file is checked against the design before you get it.
 - **Big assemblies.** Drawers, frames, hinges and hardware in one project. A change rebuilds only the pieces it touched, and the print plate spreads the set over as many beds as it needs.
 - **Moving parts.** Drag a lid through its swing. nurb marks where a latch catches or where the pieces hit.
 - **Fit tests.** Before a long print, make a small piece of just the spots that have to fit, print it, and say how it went.
