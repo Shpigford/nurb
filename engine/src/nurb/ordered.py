@@ -259,7 +259,7 @@ def proved(data, row, glb, unit):
     return outer, inner
 
 
-def _unit(kept, materials, have):
+def unit_of(kept, materials, have):
     """What the sheet beside it is said in too: one project has one unit. When nobody said one, it is
     inches for a design that comes out even in inches and not in mm."""
     unit = sheets.unit_of(have, materials)
@@ -276,7 +276,7 @@ def made(stats, findings, glb, have):
     from . import checks
 
     kept = stats.get("_order") or []
-    unit = _unit(kept, [row["material"] for row in (stats.get("making") or {}).get("rows", ()) if row.get("material")], have)
+    unit = unit_of(kept, [row["material"] for row in (stats.get("making") or {}).get("rows", ()) if row.get("material")], have)
     broken = [f["message"].rstrip(".") + "." for f in findings if f.get("severity") == checks.FAIL and f.get("rule") in ("solids", "mesh", "check")]
     out = []
     for row in kept:

@@ -341,6 +341,15 @@ Paper, the nurb product design file, page 89: "Phase 6 · Make, the CNC router".
 
 ---
 
+### After the phases: projects with nothing to print
+**Status:** Completed
+- `nothingPrints` in the workbench's `api.ts` says when every design in a project is cut, ordered or bought. Then there is no print plate and no "Compare a print", Export has STEP only, and a problem is to fix "before you make it". One print anywhere in the project, or a design that hasn't built yet, keeps everything as it was.
+- A part comes with `unit: "in"` when nothing in it is printed and Make says its sizes in inches. Cards, Design and Compare write it as a tape reads, to the nearest sixteenth. A design with any print stays in mm.
+- A screw through one panel into the wall is something to buy. Either its name says so ("wall screw", "into the stud") or the wall is drawn with `obstacle(..., "Wall")`. A screw drawn as scenery that goes through a piece into the wall is listed too. Assemble puts them in last.
+- **Not covered:** the size still counts a wall or a stud drawn beside the design, for prints too. The sizes to change in Design are in mm. The phones show mm.
+
+---
+
 ## Before makers can be announced
 - **The shop test:** somebody builds one plywood project from a cut list, and cuts one jointed box on a laser and one on a CNC router.
 - **Open a file in each program:** Glowforge, LightBurn, xTool Studio, Design Space, Easel, Carbide Create and VCarve. Everything nurb knows about them is from their documents.

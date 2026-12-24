@@ -138,6 +138,19 @@ describe("a shape sent ahead of its checks", () => {
     expect(shown(newer.result)).toEqual(["c", 4, false])
   })
 
+  it("stays when somebody's tools change, which are read again only where a size may follow them", async () => {
+    const wooden = run("a", 10, 2)
+    const { result, fetches, say } = await open([() => new Response(JSON.stringify(wooden))])
+    await say({ kind: "tools", id: "tools", project_id: null })
+    expect(fetches).toHaveBeenCalledTimes(1)
+    wooden.parts[0].build!.stats = { making: { printed: 0, rows: [] } }
+    await say({ kind: "part", id: "part-bracket", project_id: "p1" })
+    await say(shape("b", 20, 3, { stats: { making: { printed: 0, rows: [] } } }))
+    await say({ kind: "tools", id: "tools", project_id: null })
+    expect(fetches).toHaveBeenCalledTimes(3)
+    expect(shown(result)).toEqual(["b", 3, true])
+  })
+
   it("goes when its build ends without a result, or belongs to another revision", async () => {
     const { result, say } = await open([() => new Response(JSON.stringify(run("a", 10, 2)))])
     await say(shape("b", 20, 3))

@@ -1,5 +1,5 @@
 import { Button } from "@nurb/ui"
-import type { Part } from "./api"
+import { nothingPrints, type Part } from "./api"
 import { Card } from "./FitTest"
 import { isFitTest } from "./fits"
 
@@ -20,7 +20,7 @@ export default function AssembleHint({ folder, parts, onAsk }: { folder: string;
     <div className="max-w-[440px]">
       <Card icon="box" heading="See them put together">
         <p className="text-xs leading-4 text-muted">
-          An assembly shows {shown.length === 2 ? "both" : `all ${shown.length}`} parts where they go, in one view you can turn while you design. Each part still prints on its own.
+          An assembly shows {shown.length === 2 ? "both" : `all ${shown.length}`} parts where they go, in one view you can turn while you design.{nothingPrints(parts) ? "" : " Each part still prints on its own."}
           {onAsk ? "" : " Ask for one in the conversation."}
         </p>
         {onAsk ? (

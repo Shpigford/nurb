@@ -86,6 +86,14 @@ describe("BuildFailed", () => {
     expect(onHighlight).toHaveBeenLastCalledWith(null)
   })
 
+  it("doesn't speak of printing in a project with no print", () => {
+    const problems = [{ rule: "panels_meet", severity: "fail" as const, message: "Side and Top don't meet" }]
+    const { rerender } = render(<ProblemsBanner problems={problems} />)
+    expect(screen.getByText("Fix before printing")).toBeTruthy()
+    rerender(<ProblemsBanner problems={problems} unprinted />)
+    expect(screen.getByText("Fix before you make it")).toBeTruthy()
+  })
+
   it("says nothing when the part has nothing to fix", () => {
     const { container } = render(<ProblemsBanner problems={[]} onAsk={() => {}} />)
     expect(container.firstChild).toBeNull()
