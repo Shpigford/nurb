@@ -868,9 +868,9 @@ function App() {
   // A starter becomes the project's part, built, and the workspace opens on it. From the
   // library, with no project open, it gets a new one of its own the way New part does.
   const startFromStarter = useCallback(
-    async (name: string, into?: string) => {
+    async (name: string, into?: string, without?: string[]) => {
       const id = into ?? (await createProject(undefined, false)).id;
-      const { part } = await startFrom(id, name);
+      const { part } = await startFrom(id, name, without);
       await loadProjects();
       openPart(id, part);
     },
@@ -1313,7 +1313,7 @@ function App() {
           newPart={startingPart}
           onOpenProject={project && projectId ? () => setProjectPanel({ id: projectId, name: project.name }) : undefined}
           onNewPart={project?.folder ? () => void newPart(project.id) : undefined}
-          onStartFrom={projectId ? (name) => startFromStarter(name, projectId) : undefined}
+          onStartFrom={projectId ? (name, without) => startFromStarter(name, projectId, without) : undefined}
           onAddToProject={
             project && !project.folder && project.parts[0]
               ? () => {
@@ -1387,7 +1387,8 @@ function App() {
                 feature={feature?.of === pickedOf ? feature.text : null}
                 onFeatureDone={() => setFeature(null)}
                 onAgent={chooseAgent}
-                onSignIn={signInAgent}
+                onPrinters={() => setSettingsSection("printers")}
+              onSignIn={signInAgent}
                 parts={chatParts}
                 onStage={stagePart}
                 onOpenPart={showPart}
@@ -1401,13 +1402,17 @@ function App() {
 
       <div data-screen="library" hidden={screen !== "library"}>
         <Library
-          chat={(onClose) => served && (
+          hidden={screen !== "library"}
+          chat={(onClose, ideas, onSend) => served && (
             <LibraryChat
+              ideas={ideas}
+              onSend={onSend}
               hidden={screen !== "library"}
               onClose={onClose}
               defaultAgent={defaultAgent}
               agents={chatAgents}
               onAgent={chooseAgent}
+              onPrinters={() => setSettingsSection("printers")}
               onSignIn={signInAgent}
               onLibraryPart={(id) => void libraryStarted(id)}
             />
@@ -1429,7 +1434,7 @@ function App() {
           onSelectArchived={() => setShowArchived(true)}
           onOpenPart={openPart}
           onNewPart={(folderId) => void newPart(folderId)}
-          onStartFrom={startFromStarter}
+          onStartFrom={(name, without) => startFromStarter(name, undefined, without)}
           onCreateProject={createFolder}
           onAddToProject={(part) => {
             setMoveError(null);
@@ -1443,6 +1448,7 @@ function App() {
           }}
           syncProblem={Boolean(syncStatus?.problems.length)}
           onSettings={() => setSettingsSection(syncStatus?.problems.length ? "general" : "agents")}
+          onPrinters={() => setSettingsSection("printers")}
           onOpenProject={(id, name) => setProjectPanel({ id, name })}
           tabs={headerTabs}
         />

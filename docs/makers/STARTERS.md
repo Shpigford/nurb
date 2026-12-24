@@ -1,12 +1,12 @@
 # Starters for every maker
 
-For whoever builds the library screen. The data is in `engine/src/nurb/starters.py`, the parts and pictures in `engine/src/nurb/starter_parts/`.
+The empty library and New part offer these by the tools a person has (`starterPicks.ts`). The data is in `engine/src/nurb/starters.py`, the parts and pictures in `engine/src/nurb/starter_parts/`.
 
 ## What you get
 
-`GET /api/starters` is unchanged: today's ten, with `name`, `title` and `picture_url`. New part still calls it.
+`GET /api/starters` gives the ten printed ones, with `name`, `title` and `picture_url`, for a page that knows nothing of tools.
 
-`GET /api/starters?all=1` gives every starter. Each row also has the tools:
+`GET /api/starters?all=1` gives every starter, and it's the one the library and New part call. Each row also has the tools:
 
 ```json
 {

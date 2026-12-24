@@ -220,12 +220,20 @@ export interface ToolsAsk {
     offered: string[];
     /** The printers already set up, by name. */
     printers: string[];
+    /** What they said they can use, once it is answered. */
+    tools?: string[];
 }
 /** The tools ticked and typed, or that the person would rather not say. */
+/** `printer` is the model picked for a 3D printer that is not saved yet. */
 export type ToolsAnswer = {
-    tools: string[];
+    printer?: string;
+    tools: (string | {
+        name: string;
+        takes?: string;
+    })[];
     other?: string;
-    skip?: true;
+    skip?: true; /** The unit the card showed sizes in. */
+    shown_in?: "in" | "mm";
 };
 /** What the person typed, or that they do not know, or that they will not say. */
 export type SizeAnswer = {

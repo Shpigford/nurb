@@ -36,10 +36,8 @@ import {
   Menu,
   NewItemsPill,
   SizeCard,
-  ToolsCard,
   SpecCard,
   askedSizes,
-  askedTools,
   photoDescription,
   cue,
   useIsDark,
@@ -53,7 +51,9 @@ import {
   settledDesigns,
 } from "@nurb/ui";
 import { featureChip, joinSpots, splitSpots, spotPlace } from "@nurb/workbench/spot";
-import { restoreToMessage } from "@nurb/workbench/api";
+import ToolsCard, { askedTools, SettledTools, settledTools } from "@nurb/workbench/ToolsCard";
+import ToolsSetupHost from "./ToolsSetupHost";
+import { addFirstPrinter, fetchOwned, restoreToMessage, type Owned } from "@nurb/workbench/api";
 import { NextSteps, useNextSteps } from "@nurb/workbench/nextSteps";
 import {
   activity,
@@ -74,6 +74,7 @@ import { useDictation } from "./dictation";
 import { ScanPhotos } from "./ScanPhotos";
 import CanDoDialog from "./CanDoDialog";
 import { piecesFor, withPiece, type CanDoItem } from "./canDo";
+import type { LibraryIdeas } from "@nurb/workbench/libraryIdeas";
 import { canDo } from "./canDoList";
 
 type Permission = TurnStatus["permissions"][number];
@@ -91,7 +92,6 @@ export const AGENT_LABEL: Record<string, string> = {
 
 // Ideas for an empty part, the kind of thing a printer owner makes first.
 const STARTERS = ["A hook for the shop vac hose", "A tray for my hex keys", "A clip that holds the spool end"];
-const LIBRARY_STARTERS = ["What's printing right now?", "What have I made?", "Make a cable clip"];
 
 // The agents name these rows differently (Codex says "Reasoning effort"); the
 // menu says one thing for one idea.
@@ -272,7 +272,8 @@ function Turn({ mine, note, by, named, n, since, text, goBack, fromLibrary, chil
 function isWork(message: Message): boolean {
   const payload = message.payload;
   // The card for a size stands at the end of the conversation, not where it was asked.
-  if (payload?.type === "step" || payload?.type === "build" || payload?.type === "ask" || payload?.type === "tools") return true;
+  if (payload?.type === "step" || payload?.type === "build" || payload?.type === "ask") return true;
+  if (payload?.type === "tools") return !settledTools(payload);
   // A size first written down is already in the plan's table; only a change is news.
   return payload?.type === "measurement" && !changedSize(payload.measurement);
 }
@@ -415,11 +416,11 @@ function Said({ text }: { text: string }) {
   );
 }
 
-const hasCard = ({ payload }: Message) => payload?.type === "spec" || payload?.type === "measurement" || payload?.type === "designs";
+const hasCard = ({ payload }: Message) => payload?.type === "spec" || payload?.type === "measurement" || payload?.type === "designs" || settledTools(payload);
 
-function Stored({ projectId, message, silent, note, tight, named, n, since, goBack, onChoose }: { projectId: string; message: Message; /** Only its card: the words are folded away, or on the page already. */ silent: boolean; note: boolean; tight: boolean; named: boolean; n?: number; since?: number; goBack?: GoBack; onChoose?: (design: DesignOption) => void }) {
+function Stored({ projectId, message, silent, note, tight, named, n, since, goBack, onChoose, onSetup }: { projectId: string; message: Message; /** Only its card: the words are folded away, or on the page already. */ silent: boolean; note: boolean; tight: boolean; named: boolean; n?: number; since?: number; goBack?: GoBack; onChoose?: (design: DesignOption) => void; onSetup: () => void }) {
   const payload = message.payload;
-  const says = !silent && Boolean(message.content || message.files?.length);
+  const says = !silent && payload?.type !== "tools" && Boolean(message.content || message.files?.length);
   if (!says && !hasCard(message)) return null;
   return (
     <div className={clsx("flex flex-col gap-4", tight && says && "-mt-2.5")}>
@@ -442,6 +443,7 @@ function Stored({ projectId, message, silent, note, tight, named, n, since, goBa
       )}
       {payload?.type === "measurement" && <MeasurementCard measurement={payload.measurement} />}
       {payload?.type === "designs" && <DesignsCard designs={payload.designs} onChoose={onChoose} />}
+      {payload?.type === "tools" && <SettledTools ask={payload} onSetup={onSetup} />}
     </div>
   );
 }
@@ -467,12 +469,15 @@ function Chat({
   feature,
   onFeatureDone,
   onAgent,
+  onPrinters,
   onSignIn,
   parts,
   onStage,
   onOpenPart,
   newPart,
   library = false,
+  ideas,
+  onSend,
   fromLibrary = false,
   onClose,
 }: {
@@ -506,6 +511,8 @@ function Chat({
   onFeatureDone?: () => void;
   // Picking an agent before anything is said makes it the new default.
   onAgent: (id: string) => void;
+  /** Opens the printers in Settings. */
+  onPrinters: () => void;
   onSignIn: (agent: string) => Promise<boolean>;
   // The project's parts, so a card for another part can show its name and picture.
   parts?: ChatPart[];
@@ -515,6 +522,10 @@ function Chat({
   // The person asked for a new part in this project: the next send starts its row.
   newPart?: boolean;
   library?: boolean;
+  // What the library's chat says first, which follows the tools somebody has.
+  ideas?: LibraryIdeas;
+  // A message goes out.
+  onSend?: () => void;
   // The library's agent is making this part right now, so its turn shows here.
   fromLibrary?: boolean;
   // The library's column can be put away; a part's conversation is always there.
@@ -750,12 +761,19 @@ function Chat({
   // the answer is written into the same row.
   const sizes = useMemo(() => askedSizes(messages), [messages]);
   const toolsAsked = useMemo(() => askedTools(messages), [messages]);
+  // The models to pick from, read only while the card is up. Without them the names can still be ticked.
+  const [owned, setOwned] = useState<Owned | null>(null);
+  const [settingUp, setSettingUp] = useState(false);
+  useEffect(() => {
+    if (toolsAsked?.id) fetchOwned().then(setOwned, () => {});
+  }, [toolsAsked?.id]);
   const offered = useMemo(() => (parts ?? []).filter((p) => p.name !== onStage), [parts, onStage]);
   // The same answer keeps its id until it is in, so a repeat is not a second one.
   const answerIds = useRef(new Map<string, string>());
   const answerCard = async (ask: { id: string }, size: SizeAnswer | ToolsAnswer) => {
     const id = answerIds.current.get(ask.id) ?? crypto.randomUUID().replace(/-/g, "");
     answerIds.current.set(ask.id, id);
+    if ("printer" in size && size.printer) await addFirstPrinter(size.printer);
     const message = { id, text: "", files: [], agent, chatId, wholeProject, onStage: onStage ?? null };
     await invoke("turn_size", { projectId, ask: ask.id, size, message });
   };
@@ -910,6 +928,7 @@ function Chat({
     // A photo alone is a legitimate message ("model this"), so attachments count. A picked
     // feature is only what the words are about.
     if (!said && !attachmentDraft.hasContent) return;
+    onSend?.();
     const text = feature ? joinSpots([feature], said) : said;
     if (feature) onFeatureDone?.();
     dictation.drop();
@@ -1382,6 +1401,7 @@ function Chat({
             n={numbers.get(message.id)}
             since={sinceOf.get(message.id)}
             goBack={goBackTo(message)}
+            onSetup={() => setSettingUp(true)}
             onChoose={message.id === openChoice ? (design) => send(`Use ${design.method}`, Promise.resolve([])) : undefined}
           />
         </Fragment>
@@ -1561,7 +1581,7 @@ function Chat({
               aria-label={library ? "Library message" : undefined}
               placeholder={
                 library && !busy
-                  ? "Ask about your printers and parts"
+                  ? ideas?.placeholder
                   : priming
                   ? ""
                   : busy
@@ -1631,9 +1651,7 @@ function Chat({
   );
   const transcript = (
       <div ref={scrollRef} className="flex flex-col gap-4 px-4 pt-4 pb-3">
-        {library && !said && !busy && (
-          <p className="text-chat text-muted">Ask what's printing or what you've made, or describe a part and it opens as a new one.</p>
-        )}
+        {library && !said && !busy && <p className="text-chat text-ink-soft">{ideas?.sentence}</p>}
         {!library && !said && !busy && (
           <p className="text-chat text-muted">
             {newPart
@@ -1658,12 +1676,12 @@ function Chat({
         )}
         {!said && !busy && !restoring && !wholeProject && !signedOut && pieces.length === 0 && (library || steps.length === 0) && (
           <div className="flex flex-col items-start gap-2">
-            <p className="text-caption text-faint">Try one</p>
-            {(library ? LIBRARY_STARTERS : STARTERS).map((line) => (
+            <p className={library ? "text-[13px] leading-[18px] text-ink-soft" : "text-caption text-faint"}>Try one</p>
+            {(ideas?.tries ?? STARTERS).map((line) => (
               <button
                 key={line}
                 type="button"
-                className="text-chat rounded-[6px] border border-line px-3 py-1.5 text-left text-ink-soft transition-colors hover:border-panel-edge hover:text-ink"
+                className={clsx("text-chat rounded-[6px] border border-line px-3 py-1.5 text-left transition-colors hover:border-panel-edge hover:text-ink", library ? "text-ink" : "text-ink-soft")}
                 onClick={() => {
                   const box = inputRef.current;
                   if (!box) return;
@@ -1824,7 +1842,8 @@ function Chat({
           />
         )}
         <SizeCard asks={sizes} onAnswer={answerCard} onPhoto={photoOfSize} wait={busy ? `You can answer when ${SPEAKER} is done.` : null} />
-        <ToolsCard ask={toolsAsked} onAnswer={answerCard} wait={busy ? `You can answer when ${SPEAKER} is done.` : null} />
+        <ToolsCard ask={toolsAsked} owned={owned} onAnswer={answerCard} wait={busy} />
+        {settingUp ? <ToolsSetupHost onPrinters={onPrinters} onClose={() => setSettingUp(false)} /> : null}
         {/* The pill rides the end of the transcript, so a reply that lands while
             the user is reading further up is an offer rather than a jump. */}
         <div className="sticky bottom-2 z-10 h-0">

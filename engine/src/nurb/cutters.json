@@ -7,11 +7,11 @@
  "deep": 1.5,
  "machines": [
   {"name": "Cricut Joy Xtra", "words": "joy.?xtra", "mat": [8.5, 12], "thick": 1.65, "joy": true},
-  {"name": "Cricut Joy", "words": "\\bjoy\\b", "mat": [4.5, 12], "thick": 1.65, "joy": true},
+  {"name": "Cricut Joy", "also": ["Cricut Joy 2"], "words": "\\bjoy\\b", "mat": [4.5, 12], "thick": 1.65, "joy": true},
   {"name": "Cricut Venture", "words": "venture", "mat": [24, 12], "thick": 2.0},
   {"name": "Cricut Maker 5", "words": "maker.?5", "mat": [12, 12], "thick": 3.0, "knife": true},
-  {"name": "Cricut Maker", "words": "\\bmaker\\b", "mat": [12, 12], "thick": 2.4, "knife": true},
-  {"name": "Cricut Explore", "words": "explore", "mat": [12, 12], "thick": 2.0}
+  {"name": "Cricut Maker", "also": ["Cricut Maker 3", "Cricut Maker 4"], "words": "\\bmaker\\b", "mat": [12, 12], "thick": 2.4, "knife": true},
+  {"name": "Cricut Explore", "also": ["Cricut Explore Air 2", "Cricut Explore 3", "Cricut Explore 4", "Cricut Explore 5"], "words": "explore", "mat": [12, 12], "thick": 2.0}
  ],
  "never": [
   {"name": "flooring or siding", "words": "(plank|floor(ing)?|siding|fence)( tiles?)?$|vinyl (plank|flooring|siding|fence)", "why": "Use another material, or make it another way."},

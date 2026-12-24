@@ -101,13 +101,14 @@ def machine_of(have):
     rows = [t for t in have.get("tools", ()) if LASER.search(t["name"]) or t["name"].lower() == "laser"]
     if not rows:
         return None
-    row = max(rows, key=lambda t: bool(t.get("takes")))
-    model = next((m for m in known()["machines"] if re.search(m["words"], row["name"], re.I)), None)
+    of = lambda t: next((m for m in known()["machines"] if re.search(m["words"], t["name"], re.I)), None)  # noqa: E731
+    row = max(rows, key=lambda t: (bool(t.get("takes")), bool(of(t))))
+    model = of(row)
     light = model["light"] if model else "diode" if re.search(r"diode", row["name"], re.I) else "co2" if re.search(r"co2", row["name"], re.I) else None
     if row.get("takes"):
         text, mm = owned.sizes(row["takes"])
         mm = mm if len(mm) == 2 else [mm[0], mm[0]]
-        return {"name": row["name"], "area": (max(mm), min(mm)), "said": text, "guess": False, "light": light}
+        return {"name": row["name"], "area": (max(mm), min(mm)), "said": text, "guess": False, "light": light, "model": model and model["name"]}
     return {"name": row["name"], "area": tuple(map(float, model["area"])) if model else AREA, "said": None, "guess": not model, "light": light, "model": model and model["name"]}
 
 
@@ -117,11 +118,12 @@ def mine(have, material, thick):
     return sheets.owned_sheet(have, {"material": material}) or (None if re.search(r"\d", material) else sheets.owned_sheet(have, {"material": f"{thick:g} mm {material}"}))
 
 
-def _area_said(mm, unit):
+def _area_said(mm, unit, spare=0.3):
+    """`spare` is how much a size may be rounded up, in mm. The makers' areas are kept in whole mm, so 11 in is there as 279."""
     if unit == "mm":
         return f"{mm[0]:g} × {mm[1]:g} mm"
     # Rounded down, because nothing may go past where it reaches.
-    return " × ".join(sheets.said(math.floor(v / sheets.INCH * 8 + 0.1) / 8 * sheets.INCH, "in", sheets.INCH / 8) for v in mm) + " in"
+    return " × ".join(sheets.said(math.floor((v + spare) / sheets.INCH * 8) / 8 * sheets.INCH, "in", sheets.INCH / 8) for v in mm) + " in"
 
 
 def stocks_of(rows, have):
@@ -130,7 +132,7 @@ def stocks_of(rows, have):
 
     unit = sheets.unit_of(have, [row["material"] for row in rows])
     laser = machine_of(have) or {"name": None, "area": AREA, "said": None, "guess": True, "light": None}
-    laser["said"] = laser["said"] or _area_said(laser["area"], unit)
+    laser["said"] = laser["said"] or _area_said(laser["area"], unit, 0.9)
     stocks = []
     for row in rows:
         if "thick" not in row:

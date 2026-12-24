@@ -2403,6 +2403,11 @@ def run_build(
                 _INFLIGHT.pop(key, None)
 
 
+def building():
+    """Whether any build is running or waiting for the worker."""
+    return bool(_INFLIGHT) or _WORKER_LOCK.locked()
+
+
 # Revisions being built at sizes the person is trying. A build at the saved sizes finishing
 # after one of these would take those sizes off their page.
 _AT_OWN_SIZES = collections.Counter()

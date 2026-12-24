@@ -1856,13 +1856,12 @@
    "type": "object",
    "additionalProperties": false,
    "required": [
-    "project_id",
     "they_said"
    ],
    "properties": {
     "project_id": {
      "type": "string",
-     "description": "From list_projects or create_project."
+     "description": "From list_projects or create_project. Leave it out in the library, when no project is meant: the list is read and nobody is asked."
     },
     "they_said": {
      "type": "string",
@@ -1882,17 +1881,14 @@
  {
   "name": "save_tools",
   "title": "Save tools and materials the person has",
-  "description": "Keep tools and sheet materials the person said they own, for all projects. Asking for a plywood stool is not owning plywood. Send none when they say they only have a printer.",
+  "description": "Keep tools and sheet materials the person said they own, for all projects. Asking for a plywood stool is not owning plywood. Send none when they say they only have a printer, and printer false when they say they have none.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
-   "required": [
-    "project_id"
-   ],
    "properties": {
     "project_id": {
      "type": "string",
-     "description": "From list_projects or create_project."
+     "description": "From list_projects or create_project. Leave it out in the library, when no project is meant: the list is for all projects."
     },
     "tools": {
      "type": "array",
@@ -1905,7 +1901,7 @@
       "properties": {
        "name": {
         "type": "string",
-        "description": "Like Table saw."
+        "description": "Like Table saw. For a laser, a cutting machine or a CNC router, its model when they said it, like xTool P2."
        },
        "blade": {
         "type": "string",
@@ -1956,6 +1952,10 @@
       "type": "string"
      },
      "description": "Names of tools or materials they no longer have."
+    },
+    "printer": {
+     "type": "boolean",
+     "description": "Whether they have a 3D printer, only when they said so. Naming other tools says nothing about one."
     },
     "note": {
      "type": "string",

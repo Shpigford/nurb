@@ -30,3 +30,7 @@ input, textarea, [contenteditable="true"], pre, code, [role="alert"] { @apply se
     }
   }
 }
+
+/* The setup's own scrollbar: always in sight while there is more below. */
+.tools-scroll::-webkit-scrollbar { width: 13px; }
+.tools-scroll::-webkit-scrollbar-thumb { border: 4px solid transparent; border-radius: 7px; background: var(--color-panel-edge) padding-box; }
