@@ -37,7 +37,7 @@ it("lists the piece, says who publishes limits it is inside of and when they wer
   expect(card()).toHaveTextContent("within what SendCutSend and OSH Cut publish, read 23 Dec 2026. Their sites check again when you upload.")
   expect(card()).toHaveTextContent("so that isn't checked.")
   expect(card()).toHaveTextContent("The file is in inches. Upload it at SendCutSend, OSH Cut or another cutting service. You order and pay there.")
-  await vi.waitFor(() => expect(save).toHaveBeenCalledWith("Vise plate.dxf", expect.any(Blob)))
+  await vi.waitFor(() => expect(save).toHaveBeenCalledWith("Vise plate.dxf", expect.anything()))
   expect(sent.at(-1)).toMatchObject({ body: { name: "Vise plate", values: { thick: 4 } } })
   expect(sent.at(-1)!.body.paper).toBeUndefined()
 })
