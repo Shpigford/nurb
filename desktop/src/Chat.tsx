@@ -1875,7 +1875,7 @@ function TestedPieces({
     <div className="flex flex-col gap-1 rounded-[6px] border border-line p-2.5">
       <div className="flex items-start justify-between gap-2 pl-0.5">
         <div className="flex flex-col gap-0.5">
-          <p className="text-[13px] leading-[18px] font-semibold text-ink">nurb has tested these</p>
+          <p className="text-[13px] leading-[18px] font-semibold text-ink">nurb can add these</p>
           <p className="text-xs leading-4 text-muted">Press one to add it to your request.</p>
         </div>
         <IconButton icon="xmark" label="Hide these" className="size-6 shrink-0" onClick={onClose} />
