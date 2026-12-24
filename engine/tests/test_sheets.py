@@ -493,6 +493,57 @@ def test_a_screw_drawn_once_for_every_pose_builds(tmp_path_factory):
     assert bought(found)["1/4 × 3 in lag screw"] == 1
 
 
+def test_the_size_is_the_design_s_without_its_wall(tmp_path):
+    (tmp_path / "parts").mkdir()
+    write = lambda name, source: (tmp_path / "parts" / f"{name}.py").write_text(source, encoding="utf-8")  # noqa: E731
+    wall = '[made(s, "bought", "1/4 × 3 in lag screw") for s in wall] + ' + STUDS
+    write("shelf", SHELF.replace("{wall}", wall))
+    write("bare", SHELF.replace("{wall}", "[]").replace("def shelf", "def bare"))
+    write("room", 'from nurb import *\n\n@assembly\ndef room():\n    return Pos(0, 0, 300) * use("shelf"), obstacle(Pos(0, 0, -50) * Box(3000, 3000, 10), "floor")\n')
+    # A screw that only starts in the wall is as little of the size, and one that no wall is drawn for counts as it did.
+    write("short", SHELF.replace("{wall}", wall).replace("screw(76.2, 3.0)", "screw(33.0, 3.0)").replace("def shelf", "def short"))
+    write("named", SHELF.replace("{wall}", '[made(s, "bought", "1/4 × 3 in wall screw") for s in wall]').replace("def shelf", "def named"))
+    # One that turns moves nothing the size counts.
+    write("turned", SHELF.replace("{wall}", '[hinge(made(wall[0], "bought", "lag screw"), Axis((150, 0, 40), (0, 1, 0)), through=(0, 90)), made(wall[1], "bought", "lag screw")] + ' + STUDS.replace("400), \"Wall", "400) - wall[0] - wall[1], \"Wall")).replace("def shelf", "def turned"))
+    # A grip that changes shape as it opens, with what it holds drawn far above.
+    write("jaw", "from nurb import *\n\n@part\ndef jaw(gap=0.0):\n    return Box(40 + gap, 10, 60)\n")
+    write("grip", 'from nurb import *\n\n@assembly\ndef grip(gap=0.0):\n    return use("jaw", gap=gap), obstacle(Pos(0, 0, 300) * Box(20, 20, 20), "pipe")\n')
+    write("press", 'from nurb import *\n\n@assembly\ndef press(gap=0.0):\n    drive("gap", through=(0, 30), step=10)\n    return use("grip", gap=gap), Pos(0, 50, gap) * use("lid")\n')
+    # A printed lid that swings, beside a wall as tall as a person.
+    write("lid", "from nurb import *\n\n@part\ndef lid():\n    return Pos(0, 30, 0) * Box(60, 60, 4)\n")
+    write("box", """from nurb import *
+
+@assembly
+def box(open_deg=0.0):
+    lid = hinge(use("lid"), Axis((0, 0, 0), (1, 0, 0)), through=(0, 90), at=open_deg)
+    return lid, obstacle(Pos(0, 200, 0) * Box(900, 10, 1800), "wall")
+""")
+    forget()
+    stats = {}
+    for name in ("shelf", "bare", "room", "box", "short", "named", "turned", "press"):
+        found = engine_run._build_in_process(tmp_path, name, defer_render=True)
+        assert found["error"] is None, found["traceback"]
+        stats[name] = found["stats"]
+    # Neither the studs nor the screws that end up in them, which the page still cuts through.
+    assert stats["shelf"]["bbox"] == stats["bare"]["bbox"] == stats["room"]["bbox"] == [600, 218, 98]
+    assert stats["shelf"]["drawn_bbox"] == [600, 276.2, 98] and "drawn_bbox" not in stats["bare"]
+    assert stats["short"]["bbox"] == stats["turned"]["bbox"] == [600, 218, 98]
+    assert stats["named"]["bbox"] == [600, 276.2, 98] and "drawn_bbox" not in stats["named"]
+    assert {tuple(size) for size in stats["turned"]["_motion"][0]["sizes"]} == {(600, 218, 98)}
+    assert max(size[2] for size in stats["press"]["_motion"][0]["sizes"]) < 70
+    assert stats["box"]["bbox"] == [60, 60, 4]
+    track, = stats["box"]["_motion"]
+    # What Move says is the same thing: the wall is not room the lid needs.
+    assert track["sizes"][0] == [60, 60, 4] and track["room"][2] == pytest.approx(62, abs=0.1)
+
+
+def test_a_screw_returned_twice_is_built_and_counted_as_it_is_drawn(tmp_path_factory):
+    wall = f'[obstacle(s, "1/4 × 3 in lag screw") for s in wall] * 2 + {STUDS}'
+    found = build("shelf", tmp_path_factory, SHELF.replace("{wall}", wall))
+    # Each one is on the list as often as the design returns it.
+    assert bought(found) == {"#8 × 2 in wood screw": 2, "1/4 × 3 in lag screw": 4}
+
+
 def test_a_mirrored_panel_is_not_the_same_panel(tmp_path_factory):
     found = build("pair", tmp_path_factory, """from nurb import *
 
@@ -566,6 +617,29 @@ def test_the_card_says_its_size_in_what_make_says_it_in(bench):
     # What the person chose in Settings counts here as it does in Make.
     owned.set_units("mm")
     assert units() == {"bookcase": None, "clip": None}
+
+
+def test_a_first_build_that_fails_still_says_some_of_it_is_not_printed(bench):
+    client, part, conn = bench
+    project = conn.execute("SELECT project_id FROM parts WHERE id = ?", (part,)).fetchone()[0]
+    wood = 'from nurb import *\n{}\n@part\ndef {}():\n    raise ValueError("no")\n'
+    db.create_part(conn, project, "helper", "from nurb import made\n\ndef board(solid):\n    return cut(solid)\n\ndef cut(solid):\n    return made(solid, 'sheet', 'Board', material='plywood')\n\ndef slab():\n    return 1\n", kind="module")
+    for name, source in {
+        "clip": wood.format("", "clip"),
+        "seat": wood.format("", "seat").replace("raise", "made(Box(9, 9, 9), 'sheet', 'Seat', material='plywood'); raise"),
+        "bench": wood.format("from helper import board", "bench").replace("raise", "board(Box(9, 9, 9)); raise"),
+        # A print that uses the same file for something else.
+        "tray": wood.format("from helper import slab", "tray").replace("raise", "slab(); raise"),
+        "typo": "from nurb import *\n\n@part\ndef typo(:\n    return made(Box(9, 9, 9), 'sheet', 'Seat', material='plywood')\n",
+    }.items():
+        engine_run.run_build(conn, db.create_part(conn, project, name, source))
+    makes = lambda: {p["name"]: p.get("makes") for p in client.get(f"/api/projects/{project}").json()["parts"]}  # noqa: E731
+    assert makes() == {"bookcase": None, "clip": None, "seat": True, "bench": True, "tray": None, "typo": True}
+    # Once it has built, the build says it.
+    seat = next(p for p in db.parts_of(conn, project) if p["name"] == "seat")
+    db.add_revision(conn, seat["id"], "from nurb import *\n\n@part\ndef seat():\n    return made(Box(90, 90, 9), 'sheet', 'Seat', material='plywood')\n")
+    engine_run.run_build(conn, seat["id"])
+    assert makes()["seat"] is None
 
 
 def test_a_thickness_the_design_can_not_take_leaves_it_as_it_was(bench):

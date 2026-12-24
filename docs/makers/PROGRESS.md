@@ -371,10 +371,12 @@ One list feeds all of them, `owned.common`, made from `lasers.json`, `cutters.js
 
 ### After the phases: projects with nothing to print
 **Status:** Completed
-- `nothingPrints` in the workbench's `api.ts` says when every design in a project is cut, ordered or bought. Then there is no print plate and no "Compare a print", Export has STEP only, and a problem is to fix "before you make it". One print anywhere in the project, or a design that hasn't built yet, keeps everything as it was.
+- `nothingPrints` in the workbench's `api.ts` says when every design in a project is cut, ordered or bought. Then there is no print plate, Export has STEP only. One print anywhere in the project, or a design that hasn't built yet, keeps everything as it was.
+- What is said about one part goes by that part: one with nothing to print is to fix "before you make it" and has no "Compare a print", whatever else is in its project. One that never built says "Make this" when its source, or a file it uses, calls `made()`.
 - A part comes with `unit: "in"` when nothing in it is printed and Make says its sizes in inches. Cards, Design and Compare write it as a tape reads, to the nearest sixteenth. A design with any print stays in mm.
 - A screw through one panel into the wall is something to buy. Either its name says so ("wall screw", "into the stud") or the wall is drawn with `obstacle(..., "Wall")`. A screw drawn as scenery that goes through a piece into the wall is listed too. Assemble puts them in last.
-- **Not covered:** the size still counts a wall or a stud drawn beside the design, for prints too. The sizes to change in Design are in mm. The phones show mm.
+- The size of a design is the box round what is made or bought for it (`builder.own_box`): not the wall, stud or phone drawn beside it, and not a screw that ends up in the wall. Cards, Design, Move, Compare, shared links, the phones and the agent all read it.
+- **Not covered:** the sizes to change in Design are in mm. A source can hold inches as plain numbers (`width=30.0`, times 25.4 inside), and nothing says which unit a size is in, so turning every box into inches would show 30 in as 1.18 in. It needs the build to say the unit of each size first. The phones show mm.
 
 ---
 

@@ -236,12 +236,12 @@ def _concave(shape):
 
 
 def report(name, shape, ctx, findings, limit=12):
-    from . import meshpart
+    from . import builder, meshpart
 
     if isinstance(shape, meshpart.Mesh):
         return meshpart.report(name, shape, ctx, findings)
     rows, bed = faces(shape, ctx, None if findings else limit)
-    box = checks._box(shape)
+    box = checks._box(shape) if getattr(shape, "_nurb_scene", None) is None else builder.own_box(shape)
     concave = _concave(shape)
     up = Vector(*ctx.up).normalized()
 

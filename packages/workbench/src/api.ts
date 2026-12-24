@@ -148,6 +148,8 @@ export interface Part {
   build: PartBuild | null
   /** Inches, for a design with nothing to print that Make gives in inches. Left out for mm. */
   unit?: "in"
+  /** It never built, and its source says that some of it is not printed. */
+  makes?: boolean
   /** What to do next, picked by the engine from the build. Older engines send none. */
   next_steps?: NextStep[]
   /** Saved before its size check finished; the engine is finishing it now. */
