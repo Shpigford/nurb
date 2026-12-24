@@ -1842,7 +1842,6 @@ export default function PartView({
           onAsk={ask}
           onOpenLink={onOpenLink}
           onCopy={onCopyText}
-          floorGrid={!gridHidden}
           onDesign={() => setOpen("design")}
         />
       ) : onPrint && making?.printed === 0 ? (
@@ -2577,15 +2576,15 @@ const matNames = (found: ReturnType<typeof useCutter>["found"]): string[] | unde
   }) : undefined
 
 /** The sheets with their tabs. The print plates have one tab here, and count themselves once they are open. */
-function SheetMake({ shown, onShow, onSheets, floorGrid, ...rest }: Omit<MakeProps, "tabs" | "shown"> & { floorGrid?: boolean; shown: Cut; onShow: (cut: Cut | null) => void; onSheets: (tabs: CutTab[]) => void }) {
+function SheetMake({ shown, onShow, onSheets, ...rest }: Omit<MakeProps, "tabs" | "shown"> & { shown: Cut; onShow: (cut: Cut | null) => void; onSheets: (tabs: CutTab[]) => void }) {
   const sheets = useSheets(rest.part, rest.values, sheetRows(rest.making).length > 0)
   const cnc = useCnc(rest.part, rest.values, cncRows(rest.making).length > 0)
   const laser = useLaser(rest.part, rest.values, laserRows(rest.making).length > 0)
   const cutter = useCutter(rest.part, rest.values, cutterRows(rest.making).length > 0)
   const order = useOrder(rest.part, rest.values, orderRows(rest.making).length > 0)
-  const saw = sheets.found && ("plan" in sheets.found ? sheets.found.plan : sheets.found).saw?.kind
+  const saw = sheets.found && ("plan" in sheets.found ? sheets.found.plan : sheets.found).saw
   const count = (found: { plan: { sheets: unknown[] } } | object | null) => (found && "plan" in found ? found.plan.sheets.length : 1)
-  const all = sheetTabs(rest.making, count(sheets.found), count(cnc.found), count(laser.found), matNames(cutter.found), saw ?? undefined)
+  const all = sheetTabs(rest.making, count(sheets.found), count(cnc.found), count(laser.found), matNames(cutter.found), saw?.name ? saw.kind : undefined)
   useEffect(() => onSheets(all), [all.map((tab) => tab.tool + tab.label).join()])
   // The one somebody chose, or the last of its kind when there are fewer now.
   const mine = all.filter((tab) => tab.way === (shown.way ?? all[0].way))
@@ -2594,7 +2593,7 @@ function SheetMake({ shown, onShow, onSheets, floorGrid, ...rest }: Omit<MakePro
   const strip = [...all, ...plates]
   const show = (i: number) => onShow(all[i] ?? null)
   const tabs = <MakeTabs tabs={strip} shown={all.indexOf(on)} onShow={show} />
-  if (on.way === "order") return <OrderView {...rest} order={order} alone={all.length === 1} floorGrid={floorGrid} tabs={tabs} />
+  if (on.way === "order") return <OrderView {...rest} order={order} alone={all.length === 1} tabs={tabs} />
   if (on.way === "cnc") return <CncView {...rest} cnc={cnc} shown={on.n} tabs={tabs} />
   if (on.way === "cutter") return <CutterView {...rest} cutter={cutter} shown={on.n} tabs={tabs} />
   return on.way === "sheet" ? <SheetView {...rest} sheets={sheets} shown={on.n} tabs={tabs} /> : <LaserView {...rest} laser={laser} shown={on.n} tabs={tabs} />

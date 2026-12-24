@@ -71,11 +71,10 @@ function answers(pieces: OrderPiece[], one: boolean) {
 
 /** Make, for what a cutting service makes: the pieces lying flat, beside what was checked, a page to try them on
  *  paper, what to do on the service's site, and the files. nurb places no order and says no price. */
-export default function OrderView({ ref, part, making, values, building, order, alone, tabs, floorGrid, hardware, savedHardware, onManageHardware, notices, save, onAsk, onOpenLink, onCopy, onDesign }: Omit<MakeProps, "shown" | "onApply"> & {
+export default function OrderView({ ref, part, making, values, building, order, alone, tabs, hardware, savedHardware, onManageHardware, notices, save, onAsk, onOpenLink, onCopy, onDesign }: Omit<MakeProps, "shown" | "onApply"> & {
   order: ReturnType<typeof useOrder>
   /** No sheet has the list of what else the job takes, so it is here. */
   alone: boolean
-  floorGrid?: boolean
 }) {
   const { found, error, busy, refresh } = order
   const free = useRef<HTMLDivElement>(null)
@@ -163,7 +162,7 @@ export default function OrderView({ ref, part, making, values, building, order, 
         }} data-testid="order-stage" className="relative flex min-h-0 min-w-0 flex-1 flex-col">
           {glb ? (
             <div className="fixed inset-0 z-0">
-              <ViewerIsland key={part.id} free={free} covers={covers.current} glbUrl={absolute(glb)} floorGrid={floorGrid} viewCube onPiece={(piece) => pick(piece?.part ?? null)}
+              <ViewerIsland key={part.id} free={free} covers={covers.current} glbUrl={absolute(glb)} floorGrid={false} viewCube onPiece={(piece) => pick(piece?.part ?? null)}
                 className={clsx("transition-opacity duration-300", waiting && "opacity-45")} />
             </div>
           ) : error ? (
