@@ -116,7 +116,8 @@
   .phone .lead { max-width: 500px; }
   .phones { display: flex; justify-content: center; gap: 32px; flex: 0 1 640px; min-width: 0; height: 520px; padding: 56px 16px 0; overflow: hidden; border-radius: 12px; background: var(--stage); }
   .phones img { box-sizing: content-box; width: 256px; min-width: 0; height: auto; align-self: flex-start; border: 6px solid #121821; border-radius: 33px; }
-  .phones img + img { margin-top: 56px; }
+  .phones picture { display: contents; }
+  .phones picture + picture img { margin-top: 56px; }
 
   /* ---- one tool, one page ---- */
   .card { display: grid; grid-template-columns: minmax(0, 760fr) minmax(0, 520fr); align-items: center; gap: 32px; border-radius: 6px; }
@@ -261,7 +262,7 @@
     .sec.phone { flex-direction: column; align-items: stretch; gap: 28px; }
     .phones { flex: none; height: auto; gap: 14px; padding: 0; background: none; border-radius: 0; overflow: visible; }
     .phones img { flex: 0 1 256px; border-radius: 20px; }
-    .phones img + img { margin-top: 0; }
+    .phones picture + picture img { margin-top: 0; }
     .card { grid-template-columns: minmax(0, 1fr); gap: 16px; }
     .card .pic { height: 280px; }
     .card .pic img { width: 340px; }
@@ -440,8 +441,8 @@
     <a class="go" href="/ios">nurb for iPhone and iPad</a>
   </div>
   <div class="phones">
-    <img src="pictures/phone-ask.webp" width="536" height="1164" loading="lazy" alt="The list of parts in nurb on an iPhone">
-    <img src="pictures/phone-sign.webp" width="536" height="1164" loading="lazy" alt="A bone-shaped sign that says BISCUIT on an iPhone, ready to print">
+    <picture><source media="(prefers-color-scheme: dark)" srcset="pictures/phone-ask-dark.webp"><img src="pictures/phone-ask.webp" width="536" height="1165" loading="lazy" alt="The list of parts in nurb on an iPhone"></picture>
+    <picture><source media="(prefers-color-scheme: dark)" srcset="pictures/phone-sign-dark.webp"><img src="pictures/phone-sign.webp" width="536" height="1165" loading="lazy" alt="A bone-shaped sign that says BISCUIT on an iPhone, ready to print"></picture>
   </div>
 </section>
 
