@@ -433,7 +433,6 @@ export default function PrintView({
           {making ? (
             <>
               {beforePlates ? null : <MadeSections making={making} count={count} ways={["sheet"]} />}
-              <OrderSections part={part} making={making} values={values} building={building} count={count} save={save} onAsk={onAsk} onOpenLink={onOpenLink} />
               <MadeSections making={making} count={count} ways={["loose"]} />
             </>
           ) : null}
@@ -505,6 +504,7 @@ export default function PrintView({
           </div>
           <div className="border-b border-line-soft">{slice}</div>
 
+          {making ? <OrderSections part={part} making={making} values={values} building={building} count={count} save={save} onAsk={onAsk} onOpenLink={onOpenLink} /> : null}
           {hardware.length || beside.length ? (
             <div className="border-b border-line-soft pt-3.5 pb-2.5">
               <h2 className={`${heading} px-4 pb-1.5`}>You’ll also need</h2>
