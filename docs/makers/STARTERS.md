@@ -29,6 +29,17 @@ The empty library and New part offer these by the tools a person has (`starterPi
 
 `POST /api/projects/{id}/starters` with `{"name": "step_stool"}`, as today. For somebody who doesn't have a `nice` tool, add it: `{"name": "step_stool", "without": ["3D printer"]}`.
 
+## Opening one from a web page
+
+`nurb://starter/<name>` asks first, then opens the person's own copy, set up for their tools as its card under New part is. The dialog is the one `nurb://open/<id>` uses. It opens for somebody without the tools too, because they asked for that one, and says what it's made with.
+
+- **The link is only the name**, one of the keys of `starters.TITLES`, such as `nurb://starter/tool_tote`. With anything more in it (a query, a second path step, capitals) it counts as a name nurb doesn't have.
+- **A name nurb doesn't have** says so and offers New part. A name on a web page stays there for years, so never rename a starter.
+- **A page can't ask whether nurb is installed.** Do what the share page does (`functions/s/[id]/index.js`): a plain link the person clicks, and if the page still has the focus 1.6 seconds later, a line that says "Nothing happened? Get nurb, then try again." with a link to `/#start`. Keep a download link in sight as well, because a browser that asks "Open nurb?" takes the focus too.
+- **After the download they click again.** The link doesn't survive an install. Clicked while nurb is still setting up, it waits until setup is done.
+- **Only on a computer.** On an iPhone the link opens the phone app, which does nothing with it, and Android has no app for it.
+- **An older nurb** (1.44.1 and before) says "This link did not open", so put the links on nurb.app once the release that has them is out, and say near them that an older nurb needs its update first.
+
 ## The step stool, with and without a printer
 
 It is one starter and one card.
