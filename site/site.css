@@ -134,10 +134,6 @@ h3 { font-size: 36px; line-height: 40px; letter-spacing: -.028em; }
 .site-foot nav a { color: var(--ink-soft); }
 .site-foot nav a:hover { color: var(--ink); }
 
-@media (max-width: 1000px) {
-  .site-head nav { gap: 20px; }
-}
-
 @media (max-width: 900px) {
   :root { --gutter: 20px; }
   h1 { font-size: 46px; }
