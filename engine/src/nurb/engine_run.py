@@ -1656,8 +1656,128 @@ class _EngineWorker:
         return {**said, "kit": len(kits) - 1}, None
 
 
+# The worker for the project in hand. A few others, for projects opened lately, stay warm
+# in `_PARKED` (room -> worker) so going back to one does not pay to start it again. Only one
+# of them ever builds at a time, behind `_WORKER_LOCK`; the rest sit idle.
 _WORKER = _EngineWorker()
 _WORKER_LOCK = threading.Lock()
+_PARKED = collections.OrderedDict()  # room(str) -> _EngineWorker, least recent first
+_USED = {}  # room(str) -> monotonic time last in hand, for the idle reaper
+
+WARM_WORKERS = 3  # projects kept warm at once, counting the one in hand
+BIG_WORKER_BYTES = 1_100_000_000  # a warm worker over this, whose project is not in hand, stops first
+IDLE_SECONDS = 600  # a warm worker nobody has come back to in this long stops on its own
+
+
+def _rss_bytes(pid):
+    """How much memory a worker holds now, or 0 where that cannot be read (Windows)."""
+    if pid is None or os.name == "nt":
+        return 0
+    try:
+        out = subprocess.run(["ps", "-o", "rss=", "-p", str(pid)], capture_output=True, text=True, timeout=2).stdout.strip()
+        return int(out) * 1024 if out.isdigit() else 0
+    except Exception:
+        return 0
+
+
+def _request_room(request):
+    """Which project's worker a request wants, worked out without writing anything out."""
+    scratch_root = request.get("scratch_root")
+    if scratch_root is not None:
+        return str(_room(scratch_root))
+    project_id = request.get("project_id")
+    if request.get("database_path") and project_id:
+        # The build will materialize to scratch/<project_id>; name its room from that.
+        return str(_room(db.home() / "scratch" / project_id))
+    return None
+
+
+def _drop_worker(room):
+    worker = _PARKED.pop(room, None)
+    _USED.pop(room, None)
+    if worker is not None:
+        worker._stop()
+
+
+def _trim(keep):
+    """Hold the warm set to its limits: a big worker whose project is not in hand goes first,
+    then the oldest, until at most WARM_WORKERS remain (the one in hand included)."""
+    for room in [r for r in _PARKED if r != keep]:
+        worker = _PARKED.get(room)
+        if worker is not None and worker.process is not None and _rss_bytes(worker.process.pid) > BIG_WORKER_BYTES:
+            _drop_worker(room)
+    while len(_PARKED) + 1 > WARM_WORKERS and _PARKED:
+        oldest, worker = _PARKED.popitem(last=False)
+        _USED.pop(oldest, None)
+        worker._stop()
+
+
+def _activate(room):
+    """Make `_WORKER` the worker for `room`, parking the one in hand so it stays warm. Called
+    holding `_WORKER_LOCK`, so no build runs on another worker meanwhile."""
+    global _WORKER
+    if room is None:
+        return  # nothing to route by; the current worker will settle on whatever runs
+    _start_reaper()
+    _USED[room] = time.monotonic()
+    current = _WORKER
+    here = getattr(current, "room", None)
+    if here is not None and str(here) == room:
+        return  # already the project in hand
+    if here is not None and getattr(current, "process", None) is not None and current.process.is_alive():
+        _PARKED[str(here)] = current
+        _PARKED.move_to_end(str(here))
+        _USED[str(here)] = time.monotonic()
+    warm = _PARKED.pop(room, None)
+    if warm is not None and warm.process is not None and warm.process.is_alive():
+        # A spare the viewer warmed but never settled is no longer needed.
+        if here is None and getattr(current, "process", None) is not None and current.process.is_alive() and current is not warm:
+            current._stop()
+        _WORKER = warm
+    elif here is None:
+        _WORKER = current  # an unsettled worker (or a spare) takes this project
+    else:
+        if warm is not None:
+            warm._stop()
+        _WORKER = _EngineWorker()
+    _trim(room)
+
+
+def _stop_all():
+    """Stop the worker in hand and every warm one. For shutdown and between tests."""
+    global _WORKER
+    for room in list(_PARKED):
+        _drop_worker(room)
+    stop = getattr(_WORKER, "_stop", None)
+    if stop is not None:
+        stop()
+
+
+_REAPER = None
+_REAPER_LOCK = threading.Lock()
+
+
+def _start_reaper():
+    global _REAPER
+    if _REAPER is not None:
+        return
+    with _REAPER_LOCK:
+        if _REAPER is None:
+            _REAPER = threading.Thread(target=_reap_idle, name="worker-reaper", daemon=True)
+            _REAPER.start()
+
+
+def _reap_idle():
+    while True:
+        time.sleep(60)
+        if not _WORKER_LOCK.acquire(blocking=False):
+            continue  # a build holds it; the workers are not idle, try again later
+        try:
+            now = time.monotonic()
+            for room in [r for r in _PARKED if now - _USED.get(r, now) > IDLE_SECONDS]:
+                _drop_worker(room)
+        finally:
+            _WORKER_LOCK.release()
 
 # The serve's store lock, while this thread holds it. A build is a round trip to the
 # worker that can take minutes, and held through it the lock froze every read the app
@@ -1786,12 +1906,14 @@ def _worker_for(request):
     """The worker, once it is free: `run` for this request, which tells the pages how it goes."""
     global _on_it
     tell = _telling(request)
+    room = _request_room(request)
     with store_released():
         if not _WORKER_LOCK.acquire(blocking=False):
             tell({"doing": "waiting", "name": _on_it, "done": None, "total": None})
             _WORKER_LOCK.acquire()
         try:
             _on_it = request.get("part_name")
+            _activate(room)
             if _WORKER.process is None or not _WORKER.process.is_alive():
                 tell({"doing": "starting", "name": None, "done": None, "total": None})
             yield lambda timeout: _WORKER.run({**request, "on_progress": tell}, timeout)
@@ -1824,6 +1946,7 @@ def trial_build(root, name, values, measure, deadline, cancelled, *, check_mates
             remaining = deadline - time.monotonic()
             if remaining <= 0 or cancelled():
                 return None
+            _activate(_request_room(request))
             return _WORKER.run(request, remaining)
         finally:
             _WORKER_LOCK.release()
@@ -1893,7 +2016,7 @@ def take_rebuild():
     """The next queued part id, or None."""
     with _REBUILD_LOCK:
         return _REBUILD.pop(0) if _REBUILD else None
-atexit.register(_WORKER._stop)
+atexit.register(_stop_all)
 
 
 def build(

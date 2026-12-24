@@ -85,7 +85,7 @@ def test_the_walled_worker_can_find_the_default_home(tmp_path, monkeypatch):
     # profile cache through db.home(), whose chmod of ~/.config/nurb the walls refuse.
     monkeypatch.delenv("NURB_HOME", raising=False)
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
-    engine_run._WORKER._stop()
+    engine_run._stop_all()
     conn = db.connect()
     try:
         part_id = db.create_part(conn, db.create_project(conn, "walled"), "asks", ASKS_FOR_HOME)
@@ -93,7 +93,7 @@ def test_the_walled_worker_can_find_the_default_home(tmp_path, monkeypatch):
         assert result["error"] is None, result.get("traceback") or result["error"]
     finally:
         conn.close()
-        engine_run._WORKER._stop()
+        engine_run._stop_all()
 
 
 HOOK = """from nurb import *
@@ -118,7 +118,7 @@ def test_a_connected_printer_never_stops_a_part(tmp_path, monkeypatch):
     settings = tmp_path / "config" / "nurb"
     settings.mkdir(parents=True)
     (settings / checks.LOGINS).write_text('[a]\nkind = "bambu"\ncredential = "00000000"\n')
-    engine_run._WORKER._stop()
+    engine_run._stop_all()
     conn = db.connect()
     try:
         project = db.create_project(conn, "connected")
@@ -131,7 +131,7 @@ def test_a_connected_printer_never_stops_a_part(tmp_path, monkeypatch):
             assert engine_run.export_part(conn, part_id, "stl")
     finally:
         conn.close()
-        engine_run._WORKER._stop()
+        engine_run._stop_all()
 
 
 READS = """from nurb import *
@@ -155,11 +155,11 @@ def shut(tmp_path, monkeypatch):
     """A library whose worker stops with the test, as in the app: no NURB_HOME."""
     monkeypatch.delenv("NURB_HOME", raising=False)
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
-    engine_run._WORKER._stop()
+    engine_run._stop_all()
     conn = db.connect()
     yield conn
     conn.close()
-    engine_run._WORKER._stop()
+    engine_run._stop_all()
 
 
 def built(conn, project, name, source):
@@ -336,7 +336,7 @@ def unlucky(width=10.0):
     project = db.create_project(shut, "unlucky")
     part_id, result = built(shut, project, "unlucky", source)
     assert failures.OURS in result["error"] and failures.said(result["traceback"]) == failures.FAULT
-    engine_run._WORKER._stop()  # a new worker has not heard of the first report
+    engine_run._stop_all()  # a new worker has not heard of the first report
     engine_run.run_build(shut, part_id, overrides={"width": 12.0})
     [line] = [line for line in capfd.readouterr().err.splitlines() if "nurb-report" in line]
     assert "checks._read_toml" in line and "private-name" not in line and str(tmp_path) not in line
