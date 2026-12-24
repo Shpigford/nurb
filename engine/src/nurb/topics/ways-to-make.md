@@ -1,5 +1,5 @@
-functions: made
-rules: how_made, panel_flat, panel_overlap, panels_meet, panel_loose, screw_hold, screw_through, screw_bite, screw_side, screw_split, screw_hidden, screw_size, screws_meet, hole_edge, tipping
+functions: made, glued
+rules: how_made, panel_flat, panel_overlap, panels_meet, panel_loose, screw_hold, screw_through, screw_bite, screw_side, screw_split, screw_hidden, screw_size, screws_meet, hole_edge, tipping, glue
 covers: choosing and combining ways to make a thing: printed, cut from plywood or another sheet, bought in a shop, or ordered from a cutting service
 
 ## Choosing how to make it
@@ -42,7 +42,7 @@ nurb reads each panel off its solid, lays them on the person's sheets and gives 
 - The grain runs along a panel's longest side. Pass `grain="short"` when it should run the other way, and `grain="any"` for a piece nobody sees.
 - A screw into plywood's edge goes in the middle of it, 25 mm or more from the end, with 25 mm or more in the second piece. Screws from two sides of a corner need different heights, or they meet.
 - A drawer, or anything else that goes together by itself first, is an assembly of its own, placed with `use()`. Assemble then builds it before the rest.
-- Say in your last message which joints are glued. nurb only shows screws.
+- When a joint needs glue, call `glued(left, right, bottom)` last in the assembly, with the pieces exactly as you return them. Pieces that touch are glued to each other: Assemble says it in the step where they meet, and Make lists the glue. Name the glue only when the kind matters: `glue="waterproof wood glue"`. Glue and screws together are fine. Never say a glued joint is strong.
 - Different thicknesses are different materials, each with a parameter.
 - On wheels, or taller than it is deep: a wide base, or fixed to the wall.
 

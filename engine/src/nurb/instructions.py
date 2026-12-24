@@ -128,6 +128,7 @@ def _in_reach(leaves):
         out[place] = {
             "name": leaf["label"], "kind": "bought", "fastens": fastens, "piece": head, "through": on,
             "mouth": mouth, "way": way, "mesh": leaf["meshes"][0], "meshes": leaf["meshes"],
+            **({"glued": leaf["glued"]} if "glued" in leaf else {}),
         }
     return out
 
@@ -304,7 +305,7 @@ def _same_build(a, b):
     def makeup(block):
         centers = [np.mean([m.centroid for _, m in leaf["meshes"]], axis=0) for leaf in block["leaves"].values()]
         far = np.linalg.norm(centers - np.mean(centers, axis=0), axis=1)
-        return sorted(zip((leaf["label"] for leaf in block["leaves"].values()), far))
+        return sorted(zip((leaf["label"] + "".join(row["glue"] for row in leaf.get("glued", ()) if not row["to"] or set(row["to"]) & set(block["leaves"])) for leaf in block["leaves"].values()), far))
 
     one, other = makeup(a), makeup(b)
     return [label for label, _ in one] == [label for label, _ in other] and np.allclose([far for _, far in one], [far for _, far in other], atol=0.5)
@@ -858,6 +859,8 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
     )]
     joints = {leaf.get("joint") for leaf in leaves.values()} - {None}
     bring = ["1.75 mm filament"] * ("pins" in joints) + ["glue"] * bool(joints)
+    kinds = [row["named"] or _inside_a_sentence(row["glue"]) for leaf in every.values() for row in leaf.get("glued", ())]
+    bring = list({name.lower(): name for name in reversed(bring + kinds)}.values())[::-1] if kinds else bring
     needs = {"pieces": [{"name": label, "count": len(same)} for label, same in parts.items()],
              "things": [{"name": _spoken(label), "count": beside.count(label)} for label in shown] + [{"name": _spoken(name), "count": 0} for name in bring]}
     if mixed:
@@ -1165,6 +1168,8 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None):
                 looking = max(corners, key=lambda c: sum(way @ c > 0 for way in step["ways"].values()))
         if not alone:
             pictures.append((_scene(standing + apart), looking, "" if looking is corner else (_turned(looking) or "from the other side").capitalize()))
+        said, glues = _glued(blocks, ids, there)
+        text = " ".join([text, *said])
         standing, there = standing + added, there + ids
         # What only sits in a piece goes on with the first one it touches, not the last.
         mine = [item for item in joins if (max if item.get("fastens", True) else min)(step_of[home[p]] for p in item["through"] if home[p] in step_of) == n]
@@ -1176,13 +1181,58 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None):
             said = [f"{'Put' if alone or first else 'Then add'} {_many(sits)}{f' on {it}' if alone or first else ''}."] * bool(sits)
             said += [f"Fasten {it if alone or not sits else 'everything' if not first else 'them'} with {_many(holds)}."] * bool(holds)
             said += [f"Fasten {it} with {_many(screws)}."] * bool(screws) + [f"Push in {_many(pins)}."] * bool(pins) + [f"Screw {it} to the wall with {_many(wall)}."] * bool(wall)
+            for name, them in _by_glue((row, item) for item in mine for row in item.get("glued") or ()).items():
+                nouns = [_noun(item["name"]) for item in them]
+                said.append(f"Glue the {_listed([_plural(noun) if nouns.count(noun) > 1 else noun for noun in dict.fromkeys(nouns)])} in place{name}.")
+            glues += [row["glue"] for item in mine for row in item.get("glued") or ()]
             text = " ".join(([] if alone else [text]) + said)
             pictures += _labelled(_hardware_views(standing, mine, leaves, _size(standing)))
             standing = standing + _of(mine)
         uses = [_spoken(leaf["name"]) if blocks[i]["thing"] else leaf["label"] for i in ids for leaf in blocks[i]["leaves"].values()]
         glue = {"pins": ["1.75 mm filament", "Glue"], None: []}.get(step.get("joint"), ["Glue"])
-        plan.append((None, text, pictures, _boxed(mine), [*dict.fromkeys(uses), *([] if first else glue), *_names(mine)]))
+        plan.append((None, text, pictures, _boxed(mine), [*dict.fromkeys(uses), *([] if first else glue), *dict.fromkeys(glues), *_names(mine)]))
     return plan, standing
+
+
+def _by_glue(rows):
+    """{" with waterproof glue": [what it is for, ...]}, and under "" what needs no name for its glue."""
+    out = {}
+    for row, what in rows:
+        same = out.setdefault(f" with {row['named']}" if row["named"] else "", [])
+        if not any(what is one for one in same):
+            same.append(what)
+    return out
+
+
+def _glued(blocks, ids, there):
+    """What to glue as these go on, in words, and the glues it takes: to what already stands, and to each other."""
+    home = {place: i for i, block in blocks.items() for place in block["leaves"]}
+    rows = [(row, (i, to)) for i in ids for leaf in blocks[i]["leaves"].values() for row in leaf.get("glued", ())
+            for to in ([home[p] for p in row["to"] if home.get(p, i) != i and home[p] in [*there, *ids]] or [None] * (not row["to"] and len(blocks[i]["leaves"]) == 1))]
+    said = []
+    for name, pairs in _by_glue(rows).items():
+        if folded := {i for i, to in pairs if to is None}:
+            said.append(f"Glue {'its tabs' if len(ids) == 1 else 'their tabs' if len(folded) == len(ids) else f'the tabs of {_some(blocks, folded, ids)}'}{name}.")
+        now, stands = [i for i in ids if any(i == one for one, to in pairs if to is not None)], [q for q in there if any(q == to for _, to in pairs)]
+        if not now:
+            continue
+        together = any(to in ids for _, to in pairs)
+        to = _some(blocks, stands, there)
+        who = "it" if len(ids) == 1 else "them" if len(now) == len(ids) else _some(blocks, now, ids)
+        said.append(f"Glue {who} {f'to {to}' if stands else ''}{' and ' if stands and together else ''}{'to each other' if stands and together else 'together' if together else ''}{name}.")
+    return said, list(dict.fromkeys(row["glue"] for row, _ in rows))
+
+
+def _some(blocks, some, among):
+    """Pieces inside a sentence: "the left side and the rails", or "2 of the rails" when it is not all of them."""
+    out = {}
+    for i in some:
+        out.setdefault(blocks[i]["label"], []).append(i)
+    said = []
+    for label, same in out.items():
+        every, name = sum(blocks[i]["label"] == label for i in among), _mid(blocks[same[0]])
+        said.append(_the(name) if every == 1 else f"{'the' if len(same) == every else 'one of the' if len(same) == 1 else f'{len(same)} of the'} {_plural(name)}")
+    return _listed(said)
 
 
 def _apart(step, meshes_of, standing, size):

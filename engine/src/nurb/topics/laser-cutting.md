@@ -32,4 +32,4 @@ def box(width=120.0, depth=80.0, height=60.0, sheet=3.0):
 - `interlock(across, along, 2)` for dividers that cross: a slot halfway down each.
 - Cut holes and engraving after the joints, `made()` last.
 
-A build answers with `laser`: the checked files, or why there are none. Joints fit once they cut the fit test in Make and type in its number, so say that. Say which joints need glue.
+A build answers with `laser`: the checked files, or why there are none. Joints fit once they cut the fit test in Make and type in its number, so say that. Joints that need glue go in `glued()`.

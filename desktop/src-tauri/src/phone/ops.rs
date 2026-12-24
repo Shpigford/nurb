@@ -542,7 +542,8 @@ fn made_row(row: &Value) -> Option<Value> {
     let how = row["how"].as_str()?;
     // A phone lists what a router, a laser or a cutting machine cuts with the rest of what is cut, and the note says how.
     let kind = if matches!(how, "cnc" | "laser" | "cutter") { "sheet" } else { how };
-    let mut said = json!({ "kind": kind, "name": row["name"], "count": row["count"] });
+    // Glue has no amount, which is a 0 here, and every phone writes the number down: one bottle.
+    let mut said = json!({ "kind": kind, "name": row["name"], "count": row["count"].as_u64().map(|n| n.max(1)) });
     let from = match how {
         // Somebody cuts to this one, so it is the plan's or none. A build from before the plan
         // was checked still has a `size` of its own, which nobody held against anything.
@@ -852,6 +853,7 @@ mod tests {
             { "how": "cutter", "name": "Label", "count": 1, "material": "white vinyl", "letter": "D" },
             { "how": "ordered", "name": "Steel plate", "count": 1, "material": "mild steel", "size": [80.0, 60.5], "thick": 4.0 },
             { "how": "bought", "name": "3 in swivel caster", "count": 4 },
+            { "how": "bought", "name": "Wood glue", "count": 0 },
             { "how": "loose", "name": "Piece", "count": 1 },
         ] });
         raw["parts"][0]["next_steps"] = json!([{ "id": "make", "label": "Make this" }]);
@@ -865,6 +867,7 @@ mod tests {
             { "kind": "sheet", "name": "Label", "count": 1, "note": "Cut on your cutting machine from white vinyl" },
             { "kind": "ordered", "name": "Steel plate", "count": 1, "note": "Order it in mild steel, 80 × 60.5 mm" },
             { "kind": "bought", "name": "3 in swivel caster", "count": 4 },
+            { "kind": "bought", "name": "Wood glue", "count": 1 },
             { "kind": "loose", "name": "Piece", "count": 1 },
         ]));
         // Only the checked plan says what to cut a panel to, and only for that same panel.
