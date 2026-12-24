@@ -1,0 +1,614 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Woodworking plans and cut lists from a sentence · nurb</title>
+<meta name="description" content="Describe the furniture you want. nurb and the AI you already use design it for your saw and your plywood, then give you a cut list, a drawing for every hole and the steps. Free.">
+<meta property="og:title" content="Woodworking plans and cut lists from a sentence · nurb">
+<meta property="og:description" content="Say what you want to build. nurb and your AI design it for your saw and your plywood, then hand you the plan: every cut, every hole, every step.">
+<meta property="og:url" content="https://nurb.app/woodworking">
+<meta property="og:image" content="https://nurb.app/og-woodworking.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A birch plywood record console, under the words Describe the furniture. Get the cut list.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://nurb.app/woodworking">
+<link rel="icon" href="vendor/brand/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="vendor/fonts/InstrumentSans-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="site.css">
+<script>
+  // Which download to name first. Without scripts it is the Mac's.
+  if (/Windows/.test(navigator.userAgent)) document.documentElement.classList.add('win');
+  else if (/Linux|X11/.test(navigator.userAgent)) document.documentElement.classList.add('linux');
+</script>
+<script src="site.js" defer></script>
+<style>
+  .stage-flat { background: var(--stage); }
+  .hero { --u: min(1px, 100vw / 1440); }
+  .act { display: flex; align-items: center; gap: 12px 20px; }
+  .act .price { font-size: 16px; line-height: 24px; font-weight: 500; }
+  .aloud { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .paper { display: block; width: 100%; height: auto; border: 1px solid var(--panel-edge); border-radius: 6px; background: #fff; }
+  .question { border: 1px solid var(--panel-edge); border-radius: 8px; background: var(--ground); box-shadow: var(--panel-shadow); padding: 18px; font-size: 14px; line-height: 20px; }
+  .question p { color: var(--ink-soft); }
+  .sizes { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 11px; }
+  .sec.start { padding-top: 96px; padding-bottom: 96px; }
+  .start .lead { padding-top: 12px; }
+  @media (min-width: 901px) and (max-width: 1080px) { .head { gap: 40px; } .head h2 { flex: none; font-size: 40px; line-height: 44px; } }
+  /* The console stands on a floor that runs the whole width. */
+  .scene { position: relative; max-width: var(--page); height: calc(950 * var(--u)); margin: 0 auto; }
+  .hero { background: linear-gradient(to top, var(--paper) calc(190 * var(--u)), var(--stage) 0); }
+  .scene > * { position: absolute; }
+  .scene h1 { left: 64px; top: calc(48 * var(--u)); font-size: calc(76 * var(--u)); line-height: calc(78 * var(--u)); white-space: nowrap; }
+  .scene .said { left: 64px; top: calc(292 * var(--u)); width: calc(400 * var(--u)); min-width: 340px; }
+  .scene .get { left: calc(936 * var(--u)); right: 64px; top: calc(56 * var(--u)); max-width: 440px; }
+  .scene .lead { font-size: clamp(16px, 1.32vw, 19px); line-height: 1.526; color: var(--ink-soft); text-wrap: pretty; }
+  .scene .act { padding-top: 24px; }
+  .scene > picture { left: calc(500 * var(--u)); top: calc(276 * var(--u)); width: calc(880 * var(--u)); }
+  .scene > picture img { width: 100%; height: auto; }
+  .needs { left: 64px; top: calc(452 * var(--u)); display: flex; flex-direction: column; gap: 16px; }
+  .needs dt { font-size: 20px; line-height: 28px; font-weight: 600; }
+  .needs dd { font-size: 16px; line-height: 24px; color: var(--ink-soft); }
+  br.narrow { display: none; }
+
+  .thick { flex-direction: row; align-items: center; justify-content: space-between; gap: 36px; }
+  .thick .copy { flex: 0 1 520px; }
+  .thick .lead { max-width: 510px; margin-top: 16px; }
+  .thick .question { width: 330px; max-width: 100%; margin: 26px 0 16px; }
+  .question legend { float: left; width: 100%; font-size: 15px; line-height: 21px; font-weight: 600; }
+  .question legend + p { clear: both; padding-top: 3px; }
+  .sizes label { cursor: pointer; }
+  .sizes input { position: absolute; opacity: 0; }
+  .sizes label span { display: block; padding: 6px 14px; border: 1px solid var(--panel-edge); border-radius: 4px; font-size: 15px; line-height: 20px; color: var(--ink-soft); }
+  .sizes label:hover span { color: var(--ink); }
+  .sizes input:checked + span { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); color: var(--ink); font-weight: 500; }
+  .sizes input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .note { font-size: 16px; line-height: 25px; color: var(--ink-soft); }
+  .front { display: flex; flex-direction: column; flex: 0 1 620px; min-width: 0; margin-right: 20px; }
+  .front svg { position: relative; z-index: 1; order: -1; width: 100%; height: auto; overflow: visible; stroke: var(--accent); stroke-width: 1.5; }
+  .front img { width: 100%; height: auto; }
+  .front .dim { fill: var(--ink); stroke: none; font-size: 17px; font-weight: 600; text-anchor: middle; }
+  .front .full, .thick:has(#thick-full:checked) .real { display: none; }
+  .thick:has(#thick-full:checked) .full { display: block; }
+
+  .papers { position: relative; display: flex; flex-direction: column; gap: 28px; }
+  #cut-list .whole { box-shadow: 0 2px 4px rgba(24, 42, 74, .08), 0 18px 48px rgba(24, 42, 74, .12); }
+  .paper.part { display: none; }
+  .holes { padding-bottom: 0; }
+  .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px; }
+  .two figcaption { margin-top: 14px; font-size: 15px; line-height: 23px; color: var(--ink-soft); }
+
+  .steps { list-style: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 44px 41px; }
+  .steps li > div { display: flex; align-items: center; justify-content: center; height: 290px; }
+  .steps img { width: auto; height: auto; max-width: min(330px, 100%); max-height: 270px; }
+  .steps picture { display: flex; justify-content: center; max-width: 100%; }
+  .cap { font-size: 15px; line-height: 23px; color: var(--ink-soft); }
+  .steps .cap { margin-top: 10px; }
+  .cap b { display: block; font-size: 17px; line-height: 24px; font-weight: 600; }
+
+  .builds { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; }
+  .builds figure { display: flex; flex-direction: column; justify-content: space-between; }
+  .builds picture { display: flex; flex: 1; align-items: flex-end; justify-content: center; }
+  .builds img { height: auto; max-width: 100%; }
+  .chair img, .fold img { width: 380px; } .builds .bench img { width: 410px; }
+  .builds figcaption { min-height: 118px; margin-top: 12px; padding-right: 30px; font-size: 16px; line-height: 24px; color: var(--ink-soft); }
+  .builds figcaption b { font-size: 20px; line-height: 28px; margin-bottom: 4px; }
+  .builds small { display: block; margin-top: 4px; font-size: 15px; line-height: 22px; color: var(--on-stage-muted); }
+
+  .too { display: flex; justify-content: space-between; gap: 10px 64px; padding-top: 48px; padding-bottom: 48px; }
+  .too h2 { font-size: 20px; line-height: 28px; font-weight: 600; letter-spacing: 0; }
+  .too p { max-width: 620px; margin-bottom: 8px; font-size: 17px; line-height: 26px; color: var(--ink-soft); }
+  #start { position: relative; }
+  #start::before { content: ""; position: absolute; left: 50%; top: 0; width: 100vw; margin-left: -50vw; border-top: 1px solid var(--line); }
+
+  @media (min-width: 1181px) and (max-width: 1340px) {
+    .scene .said { width: 330px; min-width: 0; font-size: 16px; line-height: 23px; }
+    .scene .get { left: calc(890 * var(--u)); }
+    .scene > picture { left: calc(560 * var(--u)); top: calc(338 * var(--u)); width: calc(800 * var(--u)); }
+  }
+  @media (max-width: 1180px) {
+    .hero { background: var(--stage); }
+    .scene { display: flex; flex-direction: column; align-items: flex-start; height: auto; padding: 16px var(--gutter) 48px; }
+    .scene > * { position: static; }
+    .scene .said { width: 320px; min-width: 0; max-width: 100%; }
+    .scene h1 { padding-top: 24px; font-size: clamp(38px, 11.2vw, 64px); line-height: 1.045; }
+    .scene .get { max-width: 520px; padding-top: 16px; }
+    .scene .lead { font-size: 17px; line-height: 26px; }
+    .scene > picture { align-self: center; width: min(700px, 100%); padding: 40px 0 30px; }
+    .needs { align-self: stretch; flex-direction: row; gap: 24px; }
+    .needs > div { flex: 1; padding-top: 11px; border-top: 1px solid var(--panel-edge); }
+    .needs dt { font-size: 17px; line-height: 24px; }
+  }
+  @media (max-width: 900px) {
+    .thick { flex-direction: column; align-items: stretch; }
+    .thick .copy { flex: none; }
+    .thick .question { width: auto; max-width: 420px; }
+    .front { flex: none; width: calc(100% - 16px); max-width: 620px; margin: 0 auto; }
+    .two { gap: 24px; }
+    .two .whole { display: none; } .two .part { display: block; }
+    .steps { gap: 28px 24px; }
+    .steps li > div { height: 200px; } .steps img { max-height: 190px; }
+    .too { flex-direction: column; }
+    .sec.start { padding-top: 72px; padding-bottom: 72px; }
+  }
+  @media (max-width: 700px) {
+    br.narrow { display: inline; }
+    .scene .act { flex-direction: column; align-items: flex-start; }
+    .needs { flex-direction: column; gap: 0; }
+    .needs > div { display: flex; gap: 8px; padding: 11px 0; }
+    .needs dt { flex: 0 0 104px; } .needs dd { line-height: 24px; }
+    /* The whole page first, then the sheet and the list, each large enough to read. */
+    .paper.part { display: block; }
+    .two { grid-template-columns: minmax(0, 1fr); gap: 32px; }
+    .front .dim { font-size: 26px; }
+    .front .dim text:nth-child(n+2) { transform: translateX(16px); }
+    .front .dim text:nth-child(3) { transform: translateX(-16px); }
+    .builds { grid-template-columns: minmax(0, 1fr); gap: 40px; }
+    .builds .chair img { width: 240px; } .builds .fold img { width: 250px; } .builds .bench img { width: 330px; }
+    .builds figcaption { min-height: 0; }
+    .steps { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+    .steps li { display: flex; align-items: center; gap: 16px; }
+    .steps li > div { flex: none; width: 150px; height: 136px; } .steps img { max-height: 130px; }
+    .steps .cap { margin: 0; font-size: 16px; line-height: 24px; }
+  }
+  @media (max-width: 600px) { .scene .act, .scene .get { align-self: stretch; } }
+  @media (prefers-color-scheme: dark) { #cut-list .whole { box-shadow: none; } }
+</style>
+</head>
+<body>
+<div class="stage-flat hero">
+  <header class="site-head">
+    <div class="wrap masthead">
+      <a class="logo" href="/" aria-label="nurb home"><picture><source media="(prefers-color-scheme: dark)" srcset="/vendor/brand/nurb-lockup-dark.svg"><img src="/vendor/brand/nurb-lockup.svg" width="94" height="26" alt="nurb"></picture></a>
+      <nav id="menu" popover aria-label="Main">
+        <a href="/#how">How it works</a>
+        <a href="/can-do">What you can make</a>
+        <a href="/changelog">What’s new</a>
+        <a href="https://github.com/Shpigford/nurb">GitHub</a>
+      </nav>
+      <a class="btn ink head-get" href="/#start"><span class="long">Download</span><span class="short">Get nurb</span></a>
+      <button class="menu-btn" type="button" popovertarget="menu" aria-label="Menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+    </div>
+  </header>
+  <section class="scene">
+    <p class="said">A record console for our living room, on slim legs, from one sheet of plywood.</p>
+    <h1>Describe the <br class="narrow">furniture.<br>Get the cut list.</h1>
+    <div class="get">
+      <p class="lead">Say what you want to build. nurb and your AI design it for your saw and your plywood, then hand you the plan: every cut, every hole, every step.</p>
+      <div class="act">
+        <a class="btn big-btn on-desk on-mac" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb.dmg">Download for Mac</a>
+      <a class="btn big-btn on-desk on-win" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-windows-x64-setup.exe">Download for Windows</a>
+      <a class="btn big-btn on-desk on-linux" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-linux-x86_64.AppImage">Download for Linux</a>
+      <a class="btn big-btn on-hand send" href="mailto:?subject=nurb&amp;body=https%3A%2F%2Fnurb.app%2Fwoodworking">Send the link to my computer</a>
+        <p class="price">Free. No 3D printer needed.</p>
+      </div>
+    </div>
+    <picture><source media="(prefers-color-scheme: dark)" srcset="pictures/console-dark-small.webp 880w, pictures/console-dark.webp 1760w" sizes="(max-width: 700px) 85vw, min(61vw, 880px)"><img src="pictures/console.webp" srcset="pictures/console-small.webp 880w, pictures/console.webp 1760w" sizes="(max-width: 700px) 85vw, min(61vw, 880px)" width="1760" height="1311" fetchpriority="high" alt="A birch plywood record console on four tapered legs, with a turntable and an amplifier on top and about 200 records in four bays"></picture>
+    <dl class="needs">
+      <div><dt>One sheet</dt><dd>3/4 in birch plywood, 4 × 8 ft</dd></div>
+      <div><dt>83 screws</dt><dd>And a bottle of wood glue</dd></div>
+      <div><dt>Two tools</dt><dd>A circular saw and a drill</dd></div>
+    </dl>
+  </section>
+</div>
+
+<main>
+<section class="wrap sec thick" id="thickness">
+  <div class="copy">
+    <h2>3/4 in plywood<br>isn’t 3/4 in.</h2>
+    <p class="lead">The sheet for this one measured 23/32. So nurb made the shelf 44-9/16 in long. Drawn for a full 3/4, it comes out at 44-1/2, with a gap you’d have to hide.</p>
+    <fieldset class="question">
+      <legend>How thick is it really?</legend>
+      <p>Measure yours with calipers.</p>
+      <div class="sizes">
+        <label><input type="radio" name="thick" id="thick-real" checked><span>23/32 in</span></label>
+        <label><input type="radio" name="thick" id="thick-full"><span>3/4 in</span></label>
+      </div>
+    </fieldset>
+    <p class="note">Every piece that depends on it changes with it.</p>
+  </div>
+  <div class="front">
+    <picture><img src="pictures/console-front.webp" width="1240" height="724" loading="lazy" alt="The record console from the front, without the records"></picture>
+    <svg class="real" viewBox="0 0 620 76" fill="none" aria-hidden="true"><path d="M13.1 47V89M22.3 47V89M598.1 47V89M607.4 47V89M22.3 56H598.1M-3 56H13.1M607.4 56H623" /><g class="dim"><text x="310" y="40">44-9/16 in</text><text x="18" y="40">23/32</text><text x="602" y="40">23/32</text></g></svg>
+    <svg class="full" viewBox="0 0 620 76" fill="none" aria-hidden="true"><path d="M13.1 47V89M22.7 47V89M597.7 47V89M607.4 47V89M22.7 56H597.7M-3 56H13.1M607.4 56H623" /><g class="dim"><text x="310" y="40">44-1/2 in</text><text x="18" y="40">3/4</text><text x="602" y="40">3/4</text></g></svg>
+  </div>
+</section>
+
+<section class="stage-flat" id="cut-list">
+  <div class="wrap sec">
+    <div class="head">
+      <h2>Every cut, in order.</h2>
+      <p class="lead">Break the sheet down first, while it’s heavy. Then rip, then cut to length. Print it and take it out to the saw.</p>
+    </div>
+    <div class="papers">
+      <svg class="paper whole" viewBox="0 0 792 612" aria-hidden="true">
+        <g id="cut-page" fill="none">
+<path d="M40 101H49V110H40Z" stroke="#000000" stroke-width="0.9"/>
+<path d="M277.33 101H286.33V110H277.33Z" stroke="#000000" stroke-width="0.9"/>
+<path d="M514.67 101H523.67V110H514.67Z" stroke="#000000" stroke-width="0.9"/>
+<path d="M40 162.15H472.85V378.58H40Z" stroke="#000000" stroke-width="1.1"/>
+<path d="M40 162.15H240.93V225.27H40Z" stroke="#000000" stroke-width="0.8"/>
+<path d="M40 225.84H123.41V288.96H40Z" stroke="#000000" stroke-width="0.8"/>
+<path d="M123.98 225.84H207.39V288.96H123.98Z" stroke="#000000" stroke-width="0.8"/>
+<path d="M40 289.53H100.87V350.39H40Z" stroke="#000000" stroke-width="0.8"/>
+<path d="M101.43 289.53H162.3V350.39H101.43Z" stroke="#000000" stroke-width="0.8"/>
+<path d="M162.87 289.53H223.74V350.39H162.87Z" stroke="#000000" stroke-width="0.8"/>
+<path d="M40 350.96H229.37V362.23H40Z" stroke="#000000" stroke-width="0.8"/>
+<path d="M40 362.79H229.37V374.07H40Z" stroke="#000000" stroke-width="0.8"/>
+<path d="M242.62 162.15H459.04V234.29H242.62Z" stroke="#000000" stroke-width="0.8"/>
+<path d="M242.62 234.86H450.02V297.98H242.62Z" stroke="#000000" stroke-width="0.8"/>
+<path d="M242.62 298.54H257.27V334.9H242.62Z" stroke="#000000" stroke-width="0.8"/>
+<path d="M257.83 298.54H272.49V334.9H257.83Z" stroke="#000000" stroke-width="0.8"/>
+<path d="M273.05 298.54H287.71V334.9H273.05Z" stroke="#000000" stroke-width="0.8"/>
+<path d="M288.27 298.54H302.92V334.9H288.27Z" stroke="#000000" stroke-width="0.8"/>
+<path d="M303.49 298.54H318.14V334.9H303.49Z" stroke="#000000" stroke-width="0.8"/>
+<path d="M318.7 298.54H333.36V334.9H318.7Z" stroke="#000000" stroke-width="0.8"/>
+<path d="M333.92 298.54H348.57V334.9H333.92Z" stroke="#000000" stroke-width="0.8"/>
+<path d="M349.14 298.54H363.79V334.9H349.14Z" stroke="#000000" stroke-width="0.8"/>
+<path d="M242.62 335.46H450.02V358H242.62Z" stroke="#000000" stroke-width="0.8"/>
+<path d="M242.62 358.57H450.02V372.09H242.62Z" stroke="#000000" stroke-width="0.8"/>
+<path d="M242.33 156.15L242.33 384.58" stroke="#000000" stroke-width="1.1" stroke-dasharray="3 2"/>
+<path d="M125.94 402.58L169.94 402.58" stroke="#000000" stroke-width="0.9"/>
+<path d="M164.94 399.08L169.94 402.58L164.94 406.08" stroke="#000000" stroke-width="0.9"/>
+<path d="M498.85 157.15L752 157.15" stroke="#000000" stroke-width="1.1"/>
+<path d="M498.85 164.65H507.85V173.65H498.85Z" stroke="#000000" stroke-width="0.9"/>
+<path d="M498.85 177.15L752 177.15" stroke="#c4c4c4" stroke-width="0.4"/>
+<path d="M498.85 183.65H507.85V192.65H498.85Z" stroke="#000000" stroke-width="0.9"/>
+<path d="M498.85 196.15L752 196.15" stroke="#c4c4c4" stroke-width="0.4"/>
+<path d="M498.85 202.65H507.85V211.65H498.85Z" stroke="#000000" stroke-width="0.9"/>
+<path d="M498.85 215.15L752 215.15" stroke="#c4c4c4" stroke-width="0.4"/>
+<path d="M498.85 221.65H507.85V230.65H498.85Z" stroke="#000000" stroke-width="0.9"/>
+<path d="M498.85 234.15L752 234.15" stroke="#c4c4c4" stroke-width="0.4"/>
+<path d="M498.85 240.65H507.85V249.65H498.85Z" stroke="#000000" stroke-width="0.9"/>
+<path d="M498.85 253.15L752 253.15" stroke="#c4c4c4" stroke-width="0.4"/>
+<path d="M498.85 259.65H507.85V268.65H498.85Z" stroke="#000000" stroke-width="0.9"/>
+<path d="M498.85 272.15L752 272.15" stroke="#c4c4c4" stroke-width="0.4"/>
+<path d="M498.85 278.65H507.85V287.65H498.85Z" stroke="#000000" stroke-width="0.9"/>
+<path d="M498.85 291.15L752 291.15" stroke="#c4c4c4" stroke-width="0.4"/>
+<path d="M498.85 297.65H507.85V306.65H498.85Z" stroke="#000000" stroke-width="0.9"/>
+<path d="M498.85 310.15L752 310.15" stroke="#c4c4c4" stroke-width="0.4"/>
+<path d="M498.85 316.65H507.85V325.65H498.85Z" stroke="#000000" stroke-width="0.9"/>
+<path d="M498.85 329.15L752 329.15" stroke="#c4c4c4" stroke-width="0.4"/>
+<path d="M498.85 335.65H507.85V344.65H498.85Z" stroke="#000000" stroke-width="0.9"/>
+<path d="M498.85 348.15L752 348.15" stroke="#c4c4c4" stroke-width="0.4"/>
+<path d="M707.7 580.26L707.47 580.07L707.36 580L701.51 576.63L701.27 576.52L701.02 576.44L700.76 576.4L700.5 576.4L700.24 576.44L699.99 576.52L699.76 576.63L693.91 580L693.8 580.07L693.57 580.26L696.2 581.78L705.06 581.78L707.7 580.26" fill="#000000" fill-rule="evenodd"/>
+<path d="M693.08 581.11L693.05 581.26L693.03 581.53L693.03 588.27L693.05 588.53L693.11 588.78L693.21 589.03L693.34 589.26L693.5 589.46L693.7 589.64L693.91 589.79L699.87 593.23L700.15 593.33L700.15 590.29L695.72 582.62L693.08 581.11" fill="#000000" fill-rule="evenodd"/>
+<path d="M701.12 593.33L701.4 593.23L707.36 589.79L707.57 589.64L707.76 589.46L707.92 589.26L708.05 589.03L708.15 588.78L708.21 588.53L708.23 588.27L708.23 581.53L708.21 581.26L708.18 581.11L705.54 582.62L701.12 590.29L701.12 593.33" fill="#000000" fill-rule="evenodd"/>
+<path d="M696.93 582.75L700.63 589.18L704.34 582.75L696.93 582.75" fill="#000000" fill-rule="evenodd"/>
+<text x="40" y="52" font-size="22" font-weight="600" fill="#000000" textLength="240.11">Record console: cut list</text>
+<text x="697.5" y="50" font-size="10" fill="#000000" textLength="54.5">Sheet 1 of 1</text>
+<text x="40" y="68" font-size="10" fill="#555555" textLength="452.26">3/4 in birch plywood. Sizes in inches, to the nearest 1/16. Write each letter on its panel as you cut it.</text>
+<text x="40" y="92" font-size="11" font-weight="600" fill="#000000" textLength="68.19">Measure first</text>
+<text x="55" y="109" font-size="10" font-weight="600" fill="#000000" textLength="87.5">Thickness 0.719 in</text>
+<text x="55" y="122" font-size="9" fill="#555555" textLength="99.59">Measure in a few places.</text>
+<text x="292.33" y="109" font-size="10" font-weight="600" fill="#000000" textLength="55.57">Blade 1/8 in</text>
+<text x="292.33" y="122" font-size="9" fill="#555555" textLength="154.68">Cut into a scrap and measure the slot.</text>
+<text x="529.67" y="109" font-size="10" font-weight="600" fill="#000000" textLength="61.79">Sheet 4 × 8 ft</text>
+<text x="529.67" y="122" font-size="9" fill="#555555" textLength="82.09">Measure both ways.</text>
+<text x="96.15" y="191.71" font-size="9.5" font-weight="600" fill="#000000" textLength="88.62">E · Headphone shelf</text>
+<text x="112.7" y="203.71" font-size="9" fill="#000000" textLength="55.53">44-9/16 × 14</text>
+<text x="65.86" y="255.4" font-size="9.5" font-weight="600" fill="#000000" textLength="31.7">G · End</text>
+<text x="56.64" y="267.4" font-size="9" fill="#000000" textLength="50.13">18-1/2 × 14</text>
+<text x="149.83" y="255.4" font-size="9.5" font-weight="600" fill="#000000" textLength="31.7">G · End</text>
+<text x="140.62" y="267.4" font-size="9" fill="#000000" textLength="50.13">18-1/2 × 14</text>
+<text x="66.99" y="318.96" font-size="9.5" font-weight="600" fill="#000000" textLength="6.89">H</text>
+<text x="43.42" y="328.96" font-size="7" fill="#000000" textLength="54.03">13-1/2 × 13-1/2</text>
+<text x="128.42" y="318.96" font-size="9.5" font-weight="600" fill="#000000" textLength="6.89">H</text>
+<text x="104.85" y="328.96" font-size="7" fill="#000000" textLength="54.03">13-1/2 × 13-1/2</text>
+<text x="189.86" y="318.96" font-size="9.5" font-weight="600" fill="#000000" textLength="6.89">H</text>
+<text x="166.28" y="328.96" font-size="7" fill="#000000" textLength="54.03">13-1/2 × 13-1/2</text>
+<text x="112.42" y="359.29" font-size="7.5" font-weight="600" fill="#000000" textLength="44.53">F  42 × 2-1/2</text>
+<text x="112.42" y="371.13" font-size="7.5" font-weight="600" fill="#000000" textLength="44.53">F  42 × 2-1/2</text>
+<text x="335.04" y="196.22" font-size="9.5" font-weight="600" fill="#000000" textLength="31.59">A · Top</text>
+<text x="335.43" y="208.22" font-size="9" fill="#000000" textLength="30.79">48 × 16</text>
+<text x="311.91" y="264.42" font-size="9.5" font-weight="600" fill="#000000" textLength="68.83">B · Record deck</text>
+<text x="330.93" y="276.42" font-size="9" fill="#000000" textLength="30.79">46 × 14</text>
+<text x="248.02" y="319.96" font-size="9" font-weight="600" fill="#000000" textLength="3.84">J</text>
+<text x="263.24" y="319.96" font-size="9" font-weight="600" fill="#000000" textLength="3.84">J</text>
+<text x="277.17" y="319.96" font-size="9" font-weight="600" fill="#000000" textLength="6.41">K</text>
+<text x="292.39" y="319.96" font-size="9" font-weight="600" fill="#000000" textLength="6.41">K</text>
+<text x="308.89" y="319.96" font-size="9" font-weight="600" fill="#000000" textLength="3.84">J</text>
+<text x="322.83" y="319.96" font-size="9" font-weight="600" fill="#000000" textLength="6.41">K</text>
+<text x="339.33" y="319.96" font-size="9" font-weight="600" fill="#000000" textLength="3.84">J</text>
+<text x="353.26" y="319.96" font-size="9" font-weight="600" fill="#000000" textLength="6.41">K</text>
+<text x="331.5" y="349.43" font-size="7.5" font-weight="600" fill="#000000" textLength="29.65">C  46 × 5</text>
+<text x="331.47" y="368.03" font-size="7.5" font-weight="600" fill="#000000" textLength="29.71">D  46 × 3</text>
+<text x="230.86" y="153.15" font-size="9" font-weight="600" fill="#000000" textLength="22.95">Cut 1</text>
+<text x="124.09" y="389.58" font-size="8" fill="#555555" textLength="34.44">Section 1</text>
+<text x="340.51" y="389.58" font-size="8" fill="#555555" textLength="34.44">Section 2</text>
+<text x="40" y="405.58" font-size="9" fill="#555555" textLength="77.94">Grain runs this way</text>
+<text x="498.85" y="152.15" font-size="9" fill="#555555" textLength="23.33">Panel</text>
+<text x="638.28" y="152.15" font-size="9" fill="#555555" textLength="83.72">Along grain × across</text>
+<text x="730.77" y="152.15" font-size="9" fill="#555555" textLength="21.23">Page</text>
+<text x="513.85" y="172.95" font-size="10" font-weight="600" fill="#000000" textLength="7.33">A</text>
+<text x="532.85" y="172.95" font-size="10" fill="#000000" textLength="18.38">Top</text>
+<text x="687.8" y="172.95" font-size="10" font-weight="600" fill="#000000" textLength="34.2">48 × 16</text>
+<text x="746" y="172.95" font-size="10" fill="#555555" textLength="6">2</text>
+<text x="513.85" y="191.95" font-size="10" font-weight="600" fill="#000000" textLength="6.45">B</text>
+<text x="532.85" y="191.95" font-size="10" fill="#000000" textLength="57.56">Record deck</text>
+<text x="687.8" y="191.95" font-size="10" font-weight="600" fill="#000000" textLength="34.2">46 × 14</text>
+<text x="746" y="191.95" font-size="10" fill="#555555" textLength="6">3</text>
+<text x="513.85" y="210.95" font-size="10" font-weight="600" fill="#000000" textLength="7.47">C</text>
+<text x="532.85" y="210.95" font-size="10" fill="#000000" textLength="47.72">Shelf back</text>
+<text x="693.8" y="210.95" font-size="10" font-weight="600" fill="#000000" textLength="28.2">46 × 5</text>
+<text x="746" y="210.95" font-size="10" fill="#555555" textLength="6">4</text>
+<text x="513.85" y="229.95" font-size="10" font-weight="600" fill="#000000" textLength="7.55">D</text>
+<text x="532.85" y="229.95" font-size="10" fill="#000000" textLength="55.58">Record stop</text>
+<text x="693.8" y="229.95" font-size="10" font-weight="600" fill="#000000" textLength="28.2">46 × 3</text>
+<text x="746" y="229.95" font-size="10" fill="#555555" textLength="6">5</text>
+<text x="513.85" y="248.95" font-size="10" font-weight="600" fill="#000000" textLength="6.3">E</text>
+<text x="532.85" y="248.95" font-size="10" fill="#000000" textLength="78.21">Headphone shelf</text>
+<text x="660.43" y="248.95" font-size="10" font-weight="600" fill="#000000" textLength="61.57">44-9/16 × 14</text>
+<text x="746" y="248.95" font-size="10" fill="#555555" textLength="6">6</text>
+<text x="513.85" y="267.95" font-size="10" font-weight="600" fill="#000000" textLength="5.94">F</text>
+<text x="532.85" y="267.95" font-size="10" fill="#000000" textLength="58.65">Under rail ×2</text>
+<text x="672.43" y="267.95" font-size="10" font-weight="600" fill="#000000" textLength="49.57">42 × 2-1/2</text>
+<text x="746" y="267.95" font-size="10" fill="#555555" textLength="6">7</text>
+<text x="513.85" y="286.95" font-size="10" font-weight="600" fill="#000000" textLength="7.64">G</text>
+<text x="532.85" y="286.95" font-size="10" fill="#000000" textLength="32.64">End ×2</text>
+<text x="666.43" y="286.95" font-size="10" font-weight="600" fill="#000000" textLength="55.57">18-1/2 × 14</text>
+<text x="746" y="286.95" font-size="10" fill="#555555" textLength="6">8</text>
+<text x="513.85" y="305.95" font-size="10" font-weight="600" fill="#000000" textLength="7.25">H</text>
+<text x="532.85" y="305.95" font-size="10" fill="#000000" textLength="47.21">Divider ×3</text>
+<text x="645.06" y="305.95" font-size="10" font-weight="600" fill="#000000" textLength="76.94">13-1/2 × 13-1/2</text>
+<text x="513.85" y="324.95" font-size="10" font-weight="600" fill="#000000" textLength="4.27">J</text>
+<text x="532.85" y="324.95" font-size="10" fill="#000000" textLength="62.69">Leg layer J ×4</text>
+<text x="651.06" y="324.95" font-size="10" font-weight="600" fill="#000000" textLength="70.94">3-1/4 × 8-1/16</text>
+<text x="746" y="324.95" font-size="10" fill="#555555" textLength="6">9</text>
+<text x="513.85" y="343.95" font-size="10" font-weight="600" fill="#000000" textLength="7.12">K</text>
+<text x="532.85" y="343.95" font-size="10" fill="#000000" textLength="65.06">Leg layer K ×4</text>
+<text x="651.06" y="343.95" font-size="10" font-weight="600" fill="#000000" textLength="70.94">3-1/4 × 8-1/16</text>
+<text x="740" y="343.95" font-size="10" fill="#555555" textLength="12">10</text>
+<text x="40" y="436.58" font-size="11" font-weight="600" fill="#000000" textLength="6.6">1</text>
+<text x="60" y="436.58" font-size="11" font-weight="600" fill="#000000" textLength="103.92">Cut the sheet in two</text>
+<text x="60" y="450.58" font-size="10" fill="#000000" textLength="156.45">Cut 1: 44-13/16 from the left end.</text>
+<text x="60" y="464.08" font-size="10" fill="#000000" textLength="149.43">Hold up both sides while you cut.</text>
+<text x="40" y="494.58" font-size="11" font-weight="600" fill="#000000" textLength="6.6">2</text>
+<text x="60" y="494.58" font-size="11" font-weight="600" fill="#000000" textLength="61.96">Rip to width</text>
+<text x="60" y="508.58" font-size="10" fill="#000000" textLength="221.78">Along the grain, each from the edge you just cut.</text>
+<text x="60" y="522.08" font-size="10" fill="#000000" textLength="180.82">Section 1: 14, 14, 13-1/2, 2-1/2, 2-1/2.</text>
+<text x="60" y="535.58" font-size="10" fill="#000000" textLength="137.84">Section 2: 16, 14, 8-1/16, 5, 3.</text>
+<text x="410" y="436.58" font-size="11" font-weight="600" fill="#000000" textLength="6.6">3</text>
+<text x="430" y="436.58" font-size="11" font-weight="600" fill="#000000" textLength="68.51">Cut to length</text>
+<text x="430" y="450.58" font-size="10" fill="#000000" textLength="313.17">Square one end first. E to 44-9/16. G to 18-1/2. H to 13-1/2. F to 42.</text>
+<text x="430" y="464.08" font-size="10" fill="#000000" textLength="191.32">A to 48. B, C and D to 46. J and K to 3-1/4.</text>
+<text x="430" y="477.58" font-size="10" fill="#000000" textLength="321.58">J and K are too short to hold by hand. Clamp the strip and cut the piece</text>
+<text x="430" y="491.08" font-size="10" fill="#000000" textLength="48.06">off its end.</text>
+<text x="410" y="521.58" font-size="11" font-weight="600" fill="#000000" textLength="6.6">4</text>
+<text x="430" y="521.58" font-size="11" font-weight="600" fill="#000000" textLength="70.09">Mark and drill</text>
+<text x="430" y="535.58" font-size="10" fill="#000000" textLength="308.33">A, B, C, D, E, F, G, J and K have their own drawing on the next pages.</text>
+<text x="40" y="588" font-size="9" fill="#555555" textLength="426.45">If your thickness, blade or sheet is different, don't cut from this page. Change it in nurb and print it again.</text>
+<text x="713.28" y="588" font-size="9" font-weight="600" fill="#000000" textLength="38.72">nurb.app</text>
+<text x="625.71" y="588" font-size="9" fill="#555555" textLength="51.27">Page 1 of 10</text>
+        </g>
+      </svg>
+      <svg class="paper part" viewBox="34 140 445 258" aria-hidden="true"><use href="#cut-page"/></svg>
+      <svg class="paper part" viewBox="490 140 268 216" aria-hidden="true"><use href="#cut-page"/></svg>
+      <div class="aloud">
+        <h3>Record console: cut list</h3>
+        <p>3/4 in birch plywood, one 4 × 8 ft sheet. Measured thickness 0.719 in, blade 1/8 in. Sizes in inches, along the grain first.</p>
+        <table>
+          <thead><tr><th scope="col">Panel</th><th scope="col">Name</th><th scope="col">How many</th><th scope="col">Along grain × across</th></tr></thead>
+          <tbody>
+            <tr><td>A</td><td>Top</td><td>1</td><td>48 × 16</td></tr>
+            <tr><td>B</td><td>Record deck</td><td>1</td><td>46 × 14</td></tr>
+            <tr><td>C</td><td>Shelf back</td><td>1</td><td>46 × 5</td></tr>
+            <tr><td>D</td><td>Record stop</td><td>1</td><td>46 × 3</td></tr>
+            <tr><td>E</td><td>Headphone shelf</td><td>1</td><td>44-9/16 × 14</td></tr>
+            <tr><td>F</td><td>Under rail</td><td>2</td><td>42 × 2-1/2</td></tr>
+            <tr><td>G</td><td>End</td><td>2</td><td>18-1/2 × 14</td></tr>
+            <tr><td>H</td><td>Divider</td><td>3</td><td>13-1/2 × 13-1/2</td></tr>
+            <tr><td>J</td><td>Leg layer J</td><td>4</td><td>3-1/4 × 8-1/16</td></tr>
+            <tr><td>K</td><td>Leg layer K</td><td>4</td><td>3-1/4 × 8-1/16</td></tr>
+          </tbody>
+        </table>
+        <ol>
+          <li>Cut the sheet in two, 44-13/16 from the left end. Hold up both sides while you cut.</li>
+          <li>Rip to width, along the grain. Section 1: 14, 14, 13-1/2, 2-1/2, 2-1/2. Section 2: 16, 14, 8-1/16, 5, 3.</li>
+          <li>Cut to length. Square one end first. J and K are too short to hold by hand: clamp the strip and cut the piece off its end.</li>
+          <li>Mark and drill. Every panel with holes has its own drawing.</li>
+        </ol>
+      </div>
+      <p><a class="go" href="files/record-console-cut-list.pdf">See all 10 pages (PDF)</a></p>
+    </div>
+    <div class="cols">
+      <div><h3>The blade is in it</h3><p>A saw turns 1/8 in of every cut into dust. nurb leaves room for yours.</p></div>
+      <div><h3>It knows what’s awkward</h3><p>Short pieces get a note: clamp the strip, and cut the piece off its end.</p></div>
+      <div><h3>The offcuts</h3><p>Too small to use. You’ll keep them anyway.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="wrap sec holes" id="holes">
+  <div class="head">
+    <h2>Where the holes go.</h2>
+    <p class="lead">Every piece with a hole or a slant gets its own page. Hook your tape on one corner and mark along and up.</p>
+  </div>
+  <div class="two">
+    <figure>
+      <svg class="paper whole" viewBox="0 0 792 404" role="img" aria-label="The page for the headphone shelf: nine numbered holes, and a table that says how far along and up each one is"><g id="shelf-page" fill="none">
+<path d="M52 123.5H622.26V302.66H52Z" stroke="#c4c4c4" stroke-width="0.4" stroke-dasharray="2 2"/>
+<path d="M52 123.5H622.26V302.66H52Z" stroke="#000000" stroke-width="1.3"/>
+<path d="M483.59 264.27L483.54 264.68L483.38 265.07L483.13 265.4L482.79 265.65L482.41 265.81L481.99 265.87L481.58 265.81L481.19 265.65L480.86 265.4L480.61 265.07L480.45 264.68L480.39 264.27L480.45 263.85L480.61 263.47L480.86 263.13L481.19 262.88L481.58 262.72L481.99 262.67L482.41 262.72L482.79 262.88L483.13 263.13L483.38 263.47L483.54 263.85L483.59 264.27" stroke="#000000" stroke-width="0.8"/>
+<path d="M483.59 213.08L483.54 213.49L483.38 213.88L483.13 214.21L482.79 214.46L482.41 214.62L481.99 214.68L481.58 214.62L481.19 214.46L480.86 214.21L480.61 213.88L480.45 213.49L480.39 213.08L480.45 212.66L480.61 212.28L480.86 211.95L481.19 211.69L481.58 211.53L481.99 211.48L482.41 211.53L482.79 211.69L483.13 211.95L483.38 212.28L483.54 212.66L483.59 213.08" stroke="#000000" stroke-width="0.8"/>
+<path d="M483.59 161.89L483.54 162.3L483.38 162.69L483.13 163.02L482.79 163.28L482.41 163.44L481.99 163.49L481.58 163.44L481.19 163.28L480.86 163.02L480.61 162.69L480.45 162.3L480.39 161.89L480.45 161.48L480.61 161.09L480.86 160.76L481.19 160.5L481.58 160.35L481.99 160.29L482.41 160.35L482.79 160.5L483.13 160.76L483.38 161.09L483.54 161.48L483.59 161.89" stroke="#000000" stroke-width="0.8"/>
+<path d="M338.73 264.27L338.67 264.68L338.52 265.07L338.26 265.4L337.93 265.65L337.54 265.81L337.13 265.87L336.72 265.81L336.33 265.65L336 265.4L335.74 265.07L335.58 264.68L335.53 264.27L335.58 263.85L335.74 263.47L336 263.13L336.33 262.88L336.72 262.72L337.13 262.67L337.54 262.72L337.93 262.88L338.26 263.13L338.52 263.47L338.67 263.85L338.73 264.27" stroke="#000000" stroke-width="0.8"/>
+<path d="M338.73 213.08L338.67 213.49L338.52 213.88L338.26 214.21L337.93 214.46L337.54 214.62L337.13 214.68L336.72 214.62L336.33 214.46L336 214.21L335.74 213.88L335.58 213.49L335.53 213.08L335.58 212.66L335.74 212.28L336 211.95L336.33 211.69L336.72 211.53L337.13 211.48L337.54 211.53L337.93 211.69L338.26 211.95L338.52 212.28L338.67 212.66L338.73 213.08" stroke="#000000" stroke-width="0.8"/>
+<path d="M338.73 161.89L338.67 162.3L338.52 162.69L338.26 163.02L337.93 163.28L337.54 163.44L337.13 163.49L336.72 163.44L336.33 163.28L336 163.02L335.74 162.69L335.58 162.3L335.53 161.89L335.58 161.48L335.74 161.09L336 160.76L336.33 160.5L336.72 160.35L337.13 160.29L337.54 160.35L337.93 160.5L338.26 160.76L338.52 161.09L338.67 161.48L338.73 161.89" stroke="#000000" stroke-width="0.8"/>
+<path d="M193.87 264.27L193.81 264.68L193.65 265.07L193.4 265.4L193.07 265.65L192.68 265.81L192.27 265.87L191.85 265.81L191.47 265.65L191.13 265.4L190.88 265.07L190.72 264.68L190.67 264.27L190.72 263.85L190.88 263.47L191.13 263.13L191.47 262.88L191.85 262.72L192.27 262.67L192.68 262.72L193.07 262.88L193.4 263.13L193.65 263.47L193.81 263.85L193.87 264.27" stroke="#000000" stroke-width="0.8"/>
+<path d="M193.87 213.08L193.81 213.49L193.65 213.88L193.4 214.21L193.07 214.46L192.68 214.62L192.27 214.68L191.85 214.62L191.47 214.46L191.13 214.21L190.88 213.88L190.72 213.49L190.67 213.08L190.72 212.66L190.88 212.28L191.13 211.95L191.47 211.69L191.85 211.53L192.27 211.48L192.68 211.53L193.07 211.69L193.4 211.95L193.65 212.28L193.81 212.66L193.87 213.08" stroke="#000000" stroke-width="0.8"/>
+<path d="M193.87 161.89L193.81 162.3L193.65 162.69L193.4 163.02L193.07 163.28L192.68 163.44L192.27 163.49L191.85 163.44L191.47 163.28L191.13 163.02L190.88 162.69L190.72 162.3L190.67 161.89L190.72 161.48L190.88 161.09L191.13 160.76L191.47 160.5L191.85 160.35L192.27 160.29L192.68 160.35L193.07 160.5L193.4 160.76L193.65 161.09L193.81 161.48L193.87 161.89" stroke="#000000" stroke-width="0.8"/>
+<path d="M648.26 125.5L752 125.5" stroke="#000000" stroke-width="0.9"/>
+<path d="M707.7 580.26L707.47 580.07L707.36 580L701.51 576.63L701.27 576.52L701.02 576.44L700.76 576.4L700.5 576.4L700.24 576.44L699.99 576.52L699.76 576.63L693.91 580L693.8 580.07L693.57 580.26L696.2 581.78L705.06 581.78L707.7 580.26" fill="#000000" fill-rule="evenodd"/>
+<path d="M693.08 581.11L693.05 581.26L693.03 581.53L693.03 588.27L693.05 588.53L693.11 588.78L693.21 589.03L693.34 589.26L693.5 589.46L693.7 589.64L693.91 589.79L699.87 593.23L700.15 593.33L700.15 590.29L695.72 582.62L693.08 581.11" fill="#000000" fill-rule="evenodd"/>
+<path d="M701.12 593.33L701.4 593.23L707.36 589.79L707.57 589.64L707.76 589.46L707.92 589.26L708.05 589.03L708.15 588.78L708.21 588.53L708.23 588.27L708.23 581.53L708.21 581.26L708.18 581.11L705.54 582.62L701.12 590.29L701.12 593.33" fill="#000000" fill-rule="evenodd"/>
+<path d="M696.93 582.75L700.63 589.18L704.34 582.75L696.93 582.75" fill="#000000" fill-rule="evenodd"/>
+<text x="40" y="52" font-size="22" font-weight="600" fill="#000000" textLength="205.22">E · Headphone shelf</text>
+<text x="681.05" y="50" font-size="10" fill="#000000" textLength="70.95">Record console</text>
+<text x="40" y="68" font-size="10" fill="#555555" textLength="386.41">44-9/16 × 14 in. Measure along and up from the corner marked 0, on the side shown.</text>
+<text x="40" y="94" font-size="10" fill="#000000" textLength="310.79">Drill 1 to 9: 11/64 in, right through, with a countersink 11/32 in wide.</text>
+<text x="42" y="311.66" font-size="10" font-weight="600" fill="#000000" textLength="6">0</text>
+<text x="196.27" y="261.27" font-size="7.5" fill="#000000" textLength="4.5">1</text>
+<text x="196.27" y="210.08" font-size="7.5" fill="#000000" textLength="4.5">2</text>
+<text x="196.27" y="158.89" font-size="7.5" fill="#000000" textLength="4.5">3</text>
+<text x="341.13" y="261.27" font-size="7.5" fill="#000000" textLength="4.5">4</text>
+<text x="341.13" y="210.08" font-size="7.5" fill="#000000" textLength="4.5">5</text>
+<text x="341.13" y="158.89" font-size="7.5" fill="#000000" textLength="4.5">6</text>
+<text x="485.99" y="261.27" font-size="7.5" fill="#000000" textLength="4.5">7</text>
+<text x="485.99" y="210.08" font-size="7.5" fill="#000000" textLength="4.5">8</text>
+<text x="485.99" y="158.89" font-size="7.5" fill="#000000" textLength="4.5">9</text>
+<text x="554.67" y="313.66" font-size="9" fill="#555555" textLength="67.59">Grain runs along</text>
+<text x="666.26" y="121.5" font-size="9" fill="#555555" textLength="24.81">Along</text>
+<text x="740.14" y="121.5" font-size="9" fill="#555555" textLength="11.86">Up</text>
+<text x="648.26" y="137.5" font-size="9" font-weight="600" fill="#000000" textLength="5.4">1</text>
+<text x="666.26" y="137.5" font-size="9" fill="#000000" textLength="40.94">10-15/16</text>
+<text x="746.6" y="137.5" font-size="9" fill="#000000" textLength="5.4">3</text>
+<text x="648.26" y="150" font-size="9" font-weight="600" fill="#000000" textLength="5.4">2</text>
+<text x="666.26" y="150" font-size="9" fill="#000000" textLength="40.94">10-15/16</text>
+<text x="746.6" y="150" font-size="9" fill="#000000" textLength="5.4">7</text>
+<text x="648.26" y="162.5" font-size="9" font-weight="600" fill="#000000" textLength="5.4">3</text>
+<text x="666.26" y="162.5" font-size="9" fill="#000000" textLength="40.94">10-15/16</text>
+<text x="741.2" y="162.5" font-size="9" fill="#000000" textLength="10.8">11</text>
+<text x="648.26" y="175" font-size="9" font-weight="600" fill="#000000" textLength="5.4">4</text>
+<text x="666.26" y="175" font-size="9" fill="#000000" textLength="35.54">22-5/16</text>
+<text x="746.6" y="175" font-size="9" fill="#000000" textLength="5.4">3</text>
+<text x="648.26" y="187.5" font-size="9" font-weight="600" fill="#000000" textLength="5.4">5</text>
+<text x="666.26" y="187.5" font-size="9" fill="#000000" textLength="35.54">22-5/16</text>
+<text x="746.6" y="187.5" font-size="9" fill="#000000" textLength="5.4">7</text>
+<text x="648.26" y="200" font-size="9" font-weight="600" fill="#000000" textLength="5.4">6</text>
+<text x="666.26" y="200" font-size="9" fill="#000000" textLength="35.54">22-5/16</text>
+<text x="741.2" y="200" font-size="9" fill="#000000" textLength="10.8">11</text>
+<text x="648.26" y="212.5" font-size="9" font-weight="600" fill="#000000" textLength="5.4">7</text>
+<text x="666.26" y="212.5" font-size="9" fill="#000000" textLength="30.14">33-5/8</text>
+<text x="746.6" y="212.5" font-size="9" fill="#000000" textLength="5.4">3</text>
+<text x="648.26" y="225" font-size="9" font-weight="600" fill="#000000" textLength="5.4">8</text>
+<text x="666.26" y="225" font-size="9" fill="#000000" textLength="30.14">33-5/8</text>
+<text x="746.6" y="225" font-size="9" fill="#000000" textLength="5.4">7</text>
+<text x="648.26" y="237.5" font-size="9" font-weight="600" fill="#000000" textLength="5.4">9</text>
+<text x="666.26" y="237.5" font-size="9" fill="#000000" textLength="30.14">33-5/8</text>
+<text x="741.2" y="237.5" font-size="9" fill="#000000" textLength="10.8">11</text>
+<text x="40" y="588" font-size="9" fill="#555555" textLength="410.56">Try each bit on a scrap first. The smaller holes that the screws bite into are drilled as it goes together.</text>
+<text x="713.28" y="588" font-size="9" font-weight="600" fill="#000000" textLength="38.72">nurb.app</text>
+<text x="625.71" y="588" font-size="9" fill="#555555" textLength="51.27">Page 6 of 10</text>
+      </g></svg>
+      <svg class="paper part" viewBox="42 112 590 206" aria-hidden="true"><use href="#shelf-page"/></svg>
+      <figcaption><b>Nine holes, one corner</b>All of them measured from the same place, so a small mistake doesn’t add up.</figcaption>
+    </figure>
+    <figure>
+      <svg class="paper whole" viewBox="0 0 792 404" role="img" aria-label="The page for one layer of the leg: four numbered corners, one slanted edge and two holes, and a table with their sizes"><g id="leg-page" fill="none">
+<path d="M52 139H619.12V367.61H52Z" stroke="#c4c4c4" stroke-width="0.4" stroke-dasharray="2 2"/>
+<path d="M619.12 367.61L619.12 139L52 262.1L52 367.61L619.12 367.61" stroke="#000000" stroke-width="1.3"/>
+<path d="M494.94 299.02L494.74 300.57L494.14 302L493.2 303.23L491.97 304.18L490.53 304.78L488.99 304.98L487.45 304.78L486.01 304.18L484.78 303.23L483.83 302L483.24 300.57L483.03 299.02L483.24 297.48L483.83 296.05L484.78 294.81L486.01 293.87L487.45 293.27L488.99 293.07L490.53 293.27L491.97 293.87L493.2 294.81L494.14 296.05L494.74 297.48L494.94 299.02" stroke="#000000" stroke-width="0.8"/>
+<path d="M575.83 291.99L575.63 293.53L575.04 294.97L574.09 296.2L572.86 297.15L571.42 297.74L569.88 297.94L568.34 297.74L566.9 297.15L565.67 296.2L564.72 294.97L564.13 293.53L563.93 291.99L564.13 290.45L564.72 289.01L565.67 287.78L566.9 286.83L568.34 286.24L569.88 286.04L571.42 286.24L572.86 286.83L574.09 287.78L575.04 289.01L575.63 290.45L575.83 291.99" stroke="#000000" stroke-width="0.8"/>
+<path d="M645.12 141L752 141" stroke="#000000" stroke-width="0.9"/>
+<path d="M707.7 580.26L707.47 580.07L707.36 580L701.51 576.63L701.27 576.52L701.02 576.44L700.76 576.4L700.5 576.4L700.24 576.44L699.99 576.52L699.76 576.63L693.91 580L693.8 580.07L693.57 580.26L696.2 581.78L705.06 581.78L707.7 580.26" fill="#000000" fill-rule="evenodd"/>
+<path d="M693.08 581.11L693.05 581.26L693.03 581.53L693.03 588.27L693.05 588.53L693.11 588.78L693.21 589.03L693.34 589.26L693.5 589.46L693.7 589.64L693.91 589.79L699.87 593.23L700.15 593.33L700.15 590.29L695.72 582.62L693.08 581.11" fill="#000000" fill-rule="evenodd"/>
+<path d="M701.12 593.33L701.4 593.23L707.36 589.79L707.57 589.64L707.76 589.46L707.92 589.26L708.05 589.03L708.15 588.78L708.21 588.53L708.23 588.27L708.23 581.53L708.21 581.26L708.18 581.11L705.54 582.62L701.12 590.29L701.12 593.33" fill="#000000" fill-rule="evenodd"/>
+<path d="M696.93 582.75L700.63 589.18L704.34 582.75L696.93 582.75" fill="#000000" fill-rule="evenodd"/>
+<text x="40" y="52" font-size="22" font-weight="600" fill="#000000" textLength="218.57">J · Leg layer J, make 4</text>
+<text x="681.05" y="50" font-size="10" fill="#000000" textLength="70.95">Record console</text>
+<text x="40" y="68" font-size="10" fill="#555555" textLength="395.9">8-1/16 × 3-1/4 in. Measure along and up from the corner marked 0, on the side shown.</text>
+<text x="40" y="94" font-size="10" fill="#000000" textLength="476.84">Outline: mark 1 to 4. Cut from each to the next, and from 4 back to 1, wherever that isn't an edge already.</text>
+<text x="40" y="109.5" font-size="10" fill="#000000" textLength="165.58">Drill 5 and 6: 11/64 in, right through.</text>
+<text transform="matrix(0 -1 1 0 628.12 281.19)" font-size="8" font-weight="600" fill="#000000" textLength="55.78">This edge is up</text>
+<text x="42" y="376.61" font-size="10" font-weight="600" fill="#000000" textLength="6">0</text>
+<text x="610.62" y="364.61" font-size="7.5" fill="#000000" textLength="4.5">1</text>
+<text x="610.62" y="136" font-size="7.5" fill="#000000" textLength="4.5">2</text>
+<text x="59.2" y="256.7" font-size="7.5" fill="#000000" textLength="4.5">3</text>
+<text x="56" y="364.61" font-size="7.5" fill="#000000" textLength="4.5">4</text>
+<text x="496.19" y="293.62" font-size="7.5" fill="#000000" textLength="4.5">5</text>
+<text x="577.08" y="286.59" font-size="7.5" fill="#000000" textLength="4.5">6</text>
+<text x="519.38" y="378.61" font-size="9" fill="#555555" textLength="99.74">Grain can run either way</text>
+<text x="663.12" y="137" font-size="9" fill="#555555" textLength="24.81">Along</text>
+<text x="740.14" y="137" font-size="9" fill="#555555" textLength="11.86">Up</text>
+<text x="645.12" y="153" font-size="9" font-weight="600" fill="#000000" textLength="5.4">1</text>
+<text x="663.12" y="153" font-size="9" fill="#000000" textLength="30.14">8-1/16</text>
+<text x="746.6" y="153" font-size="9" fill="#000000" textLength="5.4">0</text>
+<text x="645.12" y="165.5" font-size="9" font-weight="600" fill="#000000" textLength="5.4">2</text>
+<text x="663.12" y="165.5" font-size="9" fill="#000000" textLength="30.14">8-1/16</text>
+<text x="727.26" y="165.5" font-size="9" fill="#000000" textLength="24.74">3-1/4</text>
+<text x="645.12" y="178" font-size="9" font-weight="600" fill="#000000" textLength="5.4">3</text>
+<text x="663.12" y="178" font-size="9" fill="#000000" textLength="5.4">0</text>
+<text x="727.26" y="178" font-size="9" fill="#000000" textLength="24.74">1-1/2</text>
+<text x="645.12" y="190.5" font-size="9" font-weight="600" fill="#000000" textLength="5.4">4</text>
+<text x="663.12" y="190.5" font-size="9" fill="#000000" textLength="5.4">0</text>
+<text x="746.6" y="190.5" font-size="9" fill="#000000" textLength="5.4">0</text>
+<text x="645.12" y="203" font-size="9" font-weight="600" fill="#000000" textLength="5.4">5</text>
+<text x="663.12" y="203" font-size="9" fill="#000000" textLength="30.14">6-3/16</text>
+<text x="746.6" y="203" font-size="9" fill="#000000" textLength="5.4">1</text>
+<text x="645.12" y="215.5" font-size="9" font-weight="600" fill="#000000" textLength="5.4">6</text>
+<text x="663.12" y="215.5" font-size="9" fill="#000000" textLength="24.74">7-3/8</text>
+<text x="721.86" y="215.5" font-size="9" fill="#000000" textLength="30.14">1-1/16</text>
+<text x="40" y="588" font-size="9" fill="#555555" textLength="410.56">Try each bit on a scrap first. The smaller holes that the screws bite into are drilled as it goes together.</text>
+<text x="713.28" y="588" font-size="9" font-weight="600" fill="#000000" textLength="38.72">nurb.app</text>
+<text x="625.71" y="588" font-size="9" fill="#555555" textLength="51.27">Page 9 of 10</text>
+      </g></svg>
+      <svg class="paper part" viewBox="40 126 602 260" aria-hidden="true"><use href="#leg-page"/></svg>
+      <figcaption><b>A tapered leg without the math</b>Mark four points, join them, and cut the line.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="wrap sec" id="steps">
+  <div class="head">
+    <h2>Then put it together.</h2>
+    <p class="lead">One step at a time, on your screen or on paper, with the right bit and how many screws.</p>
+  </div>
+  <ol class="steps">
+    <li><div><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/console-step-1-dark.webp"><img src="pictures/console-step-1.webp" width="660" height="552" loading="lazy" alt="Two long rails above four short tapered legs"></picture></div><p class="cap"><b>Rails onto the legs</b>Glue and 8 screws.</p></li>
+    <li><div><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/console-step-2-dark.webp"><img src="pictures/console-step-2.webp" width="660" height="549" loading="lazy" alt="A long panel above the rails"></picture></div><p class="cap"><b>The deck</b>Glue and 16 screws.</p></li>
+    <li><div><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/console-step-3-dark.webp"><img src="pictures/console-step-3.webp" width="660" height="565" loading="lazy" alt="An upright panel at each end of the deck"></picture></div><p class="cap"><b>The two ends</b>Glue and 8 screws.</p></li>
+    <li><div><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/console-step-4-dark.webp"><img src="pictures/console-step-4.webp" width="428" height="536" loading="lazy" alt="Three upright dividers above the deck"></picture></div><p class="cap"><b>Three dividers</b>Glue and 14 screws.</p></li>
+    <li><div><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/console-step-5-dark.webp"><img src="pictures/console-step-5.webp" width="492" height="539" loading="lazy" alt="The shelf above the dividers"></picture></div><p class="cap"><b>The shelf</b>Glue and 15 screws.</p></li>
+    <li><div><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/console-step-6-dark.webp"><img src="pictures/console-step-6.webp" width="466" height="539" loading="lazy" alt="The top above the finished case"></picture></div><p class="cap"><b>The top</b>Glue and 10 screws.</p></li>
+  </ol>
+  <p class="note">At the end, two screws through the back hold it to the wall.</p>
+</section>
+
+<section class="stage-flat" id="more">
+  <div class="wrap sec">
+    <div class="head">
+      <h2>What will you build?</h2>
+      <p class="lead">All of these are drawn for a circular saw and a drill. Tell nurb what else you have, and it uses that too.</p>
+    </div>
+    <div class="builds">
+      <figure class="chair"><picture><img src="pictures/porch-chair.webp" width="760" height="835" loading="lazy" alt="A low slatted lounge chair with wide flat arms"></picture><figcaption><b>Porch chair</b>A low lounge chair for reading, with arms wide enough for a coffee.<small>30 in wide, from one sheet</small></figcaption></figure>
+      <figure class="fold"><picture><img src="pictures/fold-down-bench.webp" width="760" height="740" loading="lazy" alt="A workbench hinged to a wall panel with three narrow shelves"></picture><figcaption><b>Fold-down workbench</b>A workbench that folds flat so the car fits.<small>5-7/16 in deep when it’s folded</small></figcaption></figure>
+      <figure class="bench"><picture><img src="pictures/bench.webp" width="1370" height="890" loading="lazy" alt="A slatted plywood bench with two shelves for shoes"></picture><figcaption><b>Hall bench</b>A slatted bench for putting shoes on, with two shelves under it.<small>33 pieces from one sheet, 58 screws</small></figcaption></figure>
+    </div>
+  </div>
+</section>
+
+<section class="wrap too">
+  <h2>Got a 3D printer or a laser too?</h2>
+  <div>
+    <p>nurb can add printed feet or an engraved panel when you ask. If you don’t, everything stays wood.</p>
+    <a class="go" href="/">See what else you can make</a>
+  </div>
+</section>
+
+<section class="wrap sec start" id="start">
+  <div class="ask">
+    <div><h2>Start with a sentence.</h2><p class="lead">One download, and it sets itself up. It’s free.</p></div>
+    <a class="btn big-btn on-desk on-mac" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb.dmg">Download for Mac</a>
+      <a class="btn big-btn on-desk on-win" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-windows-x64-setup.exe">Download for Windows</a>
+      <a class="btn big-btn on-desk on-linux" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-linux-x86_64.AppImage">Download for Linux</a>
+      <a class="btn big-btn on-hand send" href="mailto:?subject=nurb&amp;body=https%3A%2F%2Fnurb.app%2Fwoodworking">Send the link to my computer</a>
+  </div>
+</section>
+</main>
+
+<footer class="site-foot">
+  <div class="wrap">
+    <a class="logo" href="/" aria-label="nurb home"><picture><source media="(prefers-color-scheme: dark)" srcset="/vendor/brand/nurb-lockup-dark.svg"><img src="/vendor/brand/nurb-lockup.svg" width="72" height="20" alt="nurb" loading="lazy"></picture></a>
+    <nav aria-label="More">
+      <a href="/changelog">What’s new</a>
+      <a href="https://github.com/Shpigford/nurb">GitHub</a>
+      <a href="/privacy">Privacy</a>
+    </nav>
+    <p class="left-over"><picture><source media="(prefers-color-scheme: dark)" srcset="/pictures/screw-dark.webp"><img src="/pictures/screw.webp" width="40" height="30" alt="One screw" loading="lazy"></picture>This one was left over.</p>
+  </div>
+</footer>
+</body>
+</html>

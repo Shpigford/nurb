@@ -1,0 +1,15 @@
+# Third-party notices
+
+nurb uses **Open CASCADE Technology** (OCCT) for all B-rep geometry, reached through [build123d](https://github.com/gumyr/build123d) (Apache-2.0) and the `nanocct` bindings (Apache-2.0). OCCT is licensed under [LGPL-2.1 with an additional exception](https://dev.opencascade.org/resources/licensing). The Windows runtime archive includes OCCT as separate, dynamically linked libraries alongside the LGPL and exception texts. Other platforms install OCCT as a dependency. You can replace the libraries and find the license and kernel sources in Settings > About.
+
+nurb **does** redistribute [three.js](https://threejs.org) (MIT), bundled into the workbench page so it works with no network. Same for the workbench's fonts, [JetBrains Mono](https://www.jetbrains.com/lp/mono/) and [Instrument Sans](https://github.com/Instrument/instrument-sans), both SIL OFL 1.1.
+
+nurb also redistributes the fonts it draws text on parts with, each under the SIL OFL 1.1 with its license beside it in `engine/src/nurb/fonts/`: [Liberation Sans](https://github.com/liberationfonts/liberation-fonts) Bold, [Archivo Black](https://github.com/Omnibus-Type/ArchivoBlack), [Stardos Stencil](https://fonts.google.com/specimen/Stardos+Stencil) Bold, and 40 families from [Google Fonts](https://github.com/google/fonts/tree/main/ofl), listed with their files in `engine/src/nurb/text.py`. Caveat, Nunito, DynaPuff, Baloo 2, Fredoka, Big Shoulders Stencil Display, Cinzel and Rubik are published only as variable fonts; nurb ships one static weight of each, cut with fontTools' instancer with overlaps removed, which their licenses allow since none reserves a font name. The pages nurb prints use two small static weights of Instrument Sans, cut the same way by `scripts/page_fonts.py`, with the license beside them in `engine/src/nurb/brand/`.
+
+Other dependencies: trimesh (MIT), manifold3d (Apache-2.0) for the mesh booleans behind `load_mesh`, websockets (BSD-3-Clause), numpy (BSD-3-Clause), and the official MCP SDK `mcp` (MIT), which brings starlette, uvicorn, httpx2, pydantic and jsonschema with it: 27 packages and about 27 MB in a bare venv, measured on mcp 2.2.0. Pillow (MIT-CMU) downscales reference photos before a model reads them.
+
+The drawing reader renders PDFs with [pypdfium2](https://github.com/pypdfium2-team/pypdfium2) (Apache-2.0 or BSD-3-Clause). Its wheels include PDFium and the accompanying third-party licenses.
+
+Fill the plate nests copies with [spyrrow](https://github.com/PaulDL-RS/spyrrow) (MIT), which wraps the [sparrow](https://github.com/JeroenGar/sparrow) solver (MIT) and its collision engine [jagua-rs](https://github.com/JeroenGar/jagua-rs) (MPL-2.0). The Windows runtime archive includes the published wheel unmodified, and other platforms install it. The links above have the source.
+
+The Android app has [its own notices](android/NOTICE.md).

@@ -1,15 +1,22 @@
 /* nurb.app: the parts every page shares. Tokens mirror packages/ui/tokens.css,
    so the site and the app are one world: white, ink, orange, and the stage. */
 
-/* Satoshi comes from Fontshare's own servers: its license keeps the file out of
-   this public repository. The other two faces are OFL and live in vendor/. */
-@import url("https://api.fontshare.com/v2/css?f[]=satoshi@700&display=swap");
-
+/* Both faces are OFL and live in vendor/. The woff2 is the same Instrument Sans, cut to
+   Latin and one width, so it arrives with the page. */
 @font-face {
   font-family: "Instrument Sans";
-  src: url(vendor/fonts/InstrumentSans-Variable.ttf) format("truetype");
+  src: url(vendor/fonts/InstrumentSans-latin.woff2) format("woff2");
   font-weight: 400 700;
   font-display: swap;
+}
+/* Arial at Instrument Sans's size and height, so nothing moves when the real one lands. */
+@font-face {
+  font-family: "Instrument Fallback";
+  src: local("Arial"), local("Liberation Sans"), local("Roboto");
+  size-adjust: 102%;
+  ascent-override: 95%;
+  descent-override: 24.5%;
+  line-gap-override: 0%;
 }
 @font-face {
   font-family: "JetBrains Mono";
@@ -19,10 +26,14 @@
 }
 
 :root {
-  --display: "Satoshi", "Instrument Sans", system-ui, sans-serif;
-  --sans: "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  color-scheme: light dark;
+  --sans: "Instrument Sans", "Instrument Fallback", system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
+  --display: var(--sans);
+
+  /* The page, and what lies on it: panels, fields, cards. */
+  --paper: #ffffff;
   --ground: #ffffff;
   --raised: #eef2f8;
   --stage: #e5f0fb;
@@ -32,10 +43,11 @@
   --panel-edge: #bdcee2;
 
   --faint: #6f7c8d;
-  --muted: #64707f;
+  --muted: #556174;
   --on-stage-muted: #556174;
   --ink-soft: #38424f;
   --ink: #121821;
+  --on-ink: #ffffff;
 
   --accent: #ff5230;
   --accent-hover: #f0421f;
@@ -48,24 +60,51 @@
   --warn-ink: #b86e00;
   --fail: #b3001b;
 
-  /* The dark band is ink; its text and rules are lifted from the same ramp. */
+  /* The dark band stays dark in both themes; its text and rules are lifted from the same ramp. */
+  --band: #121821;
   --ink-text: #b8c2cf;
   --ink-line: #2a3340;
 
+  --panel-shadow: 0 1px 2px rgba(24, 42, 74, .08), 0 3px 8px rgba(24, 42, 74, .06);
+
   --gutter: 64px;
   --page: 1440px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #0e1218;
+    --ground: #161b22;
+    --raised: #1e252f;
+    --stage: #141a22;
+    --stage-grid: #1b232d;
+    --line-soft: #212833;
+    --line: #2a3340;
+    --panel-edge: #36414f;
+    --faint: #8f9bad;
+    --muted: #8f9bad;
+    --on-stage-muted: #8f9bad;
+    --ink-soft: #c2cad5;
+    --ink: #edf1f6;
+    --on-ink: #121821;
+    --accent-ink: #ff7a5c;
+    --accent-wash: #33201c;
+    --pass-ink: #2bc27a;
+    --band: #161b22;
+    --panel-shadow: none;
+  }
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html { scroll-behavior: smooth; }
 body {
   font: 16px/1.6 var(--sans);
-  background: var(--ground); color: var(--ink);
+  background: var(--paper); color: var(--ink);
   -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;
   overflow-x: clip;
 }
 ::selection { background: var(--accent-wash); }
 a { color: inherit; text-decoration: none; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 2px; }
 img { display: block; max-width: 100%; }
 
 .wrap { max-width: var(--page); margin: 0 auto; padding: 0 var(--gutter); }
@@ -103,8 +142,9 @@ h3 { font-size: 36px; line-height: 40px; letter-spacing: -.028em; }
 }
 .btn:hover { background: var(--accent-hover); }
 .btn svg { width: 15px; height: 18px; flex: none; fill: currentColor; }
-.btn.ink { background: var(--ink); }
-.btn.ink:hover { background: #26303d; }
+.btn.ink { background: var(--ink); color: var(--on-ink); }
+.btn.ink:hover { background: color-mix(in srgb, var(--ink) 88%, var(--on-ink)); }
+button.btn { border: 0; cursor: pointer; }
 .btn.sm { height: 36px; padding: 0 14px; gap: 8px; font-size: 14px; font-weight: 500; }
 .btn.sm svg { width: 13px; height: 15px; }
 .link { text-decoration: underline; text-decoration-color: var(--panel-edge); text-underline-offset: 3px; }
@@ -113,26 +153,39 @@ h3 { font-size: 36px; line-height: 40px; letter-spacing: -.028em; }
 /* ---- header ---- */
 .site-head { position: relative; z-index: 10; }
 .site-head .masthead { display: flex; align-items: center; gap: 32px; height: 72px; }
-.site-head .logo { display: block; width: 87px; height: 24px; flex: none; }
-.site-head .logo img { width: 100%; height: 100%; }
-.site-head nav { display: flex; align-items: center; gap: 28px; margin-left: auto; }
+.site-head .logo { flex: none; margin-right: auto; }
+.site-head .logo img { width: 94px; height: 26px; }
+.site-head nav { position: static; display: flex; align-items: center; gap: 32px; width: auto; height: auto; margin: 0; padding: 0; border: 0; background: none; overflow: visible; }
 .site-head nav a { font-size: 15px; line-height: 20px; color: var(--ink-soft); }
 .site-head nav a:hover { color: var(--ink); }
 .site-head nav a[aria-current] { color: var(--ink); font-weight: 600; }
-.site-head nav a.btn { color: #fff; }
-.site-head .menu-btn { display: none; margin-left: auto; padding: 8px; margin-right: -8px; background: none; border: 0; color: var(--ink); cursor: pointer; }
-.site-head .menu-btn svg { display: block; width: 22px; height: 22px; }
-.site-head .menu-btn .x, .site-head.open .menu-btn .bars { display: none; }
-.site-head.open .menu-btn .x { display: block; }
+.site-head .head-get { height: 36px; padding: 0 14px; font-size: 14px; line-height: 18px; }
+.site-head .head-get .short, .site-head .menu-btn { display: none; }
+.site-head .menu-btn { padding: 10px; margin: 0 -10px 0 -10px; background: none; border: 0; color: var(--ink); cursor: pointer; }
+.site-head .menu-btn svg { display: block; width: 24px; height: 24px; }
 
 /* ---- footer ---- */
 .site-foot { border-top: 1px solid var(--line); }
-.site-foot .wrap { display: flex; align-items: center; justify-content: space-between; gap: 16px 32px; padding-top: 32px; padding-bottom: 32px; }
-.site-foot .left { display: flex; align-items: center; gap: 20px; font-size: 14px; color: var(--muted); }
-.site-foot .left img { width: 65px; height: 18px; }
-.site-foot nav { display: flex; flex-wrap: wrap; gap: 12px 28px; font-size: 14px; }
-.site-foot nav a { color: var(--ink-soft); }
+.flush + .site-foot { border-top: 0; }
+.site-foot .wrap { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding-top: 40px; padding-bottom: 40px; }
+.site-foot .logo img { width: 72px; height: 20px; }
+.site-foot nav { display: flex; gap: 24px; }
+.site-foot nav a, .site-foot .left-over { font-size: 15px; line-height: 22px; color: var(--muted); }
 .site-foot nav a:hover { color: var(--ink); }
+.site-foot .left-over { display: flex; align-items: center; gap: 10px; }
+.site-foot .left-over img { width: 40px; height: 30px; }
+
+
+/* ---- the name of the visitor's own system ---- */
+/* A class on <html> says Windows or Linux; without one, and without scripts, it is a Mac. */
+html:not(.win, .linux) .on-win, html:not(.win, .linux) .on-linux,
+html.win .on-mac, html.win .on-linux, html.linux .on-mac, html.linux .on-win { display: none !important; }
+/* Nobody installs a desktop app on a phone or a tablet, so there the button sends the link along. */
+.on-hand { display: none !important; }
+@media (hover: none) and (pointer: coarse) {
+  .on-hand { display: flex !important; }
+  .on-desk { display: none !important; }
+}
 
 @media (max-width: 900px) {
   :root { --gutter: 20px; }
@@ -140,19 +193,133 @@ h3 { font-size: 36px; line-height: 40px; letter-spacing: -.028em; }
   h2 { font-size: 34px; line-height: 38px; }
   h3 { font-size: 28px; line-height: 32px; }
   .lede { font-size: 17px; line-height: 26px; }
-  .site-head .masthead { height: 64px; }
-  .site-head .logo { width: 76px; height: 21px; }
-  .site-head .menu-btn { display: block; }
+  .site-head .masthead { gap: 16px; height: 64px; }
+  .site-head .head-get { order: 1; height: 40px; }
+  .site-head .head-get .long { display: none; }
+  .site-head .head-get .short { display: inline; }
+  .site-head .menu-btn { order: 2; display: block; }
   .site-head nav {
-    display: none; position: absolute; top: 64px; left: 0; right: 0;
+    display: none; position: absolute; inset: 64px 0 auto; width: 100%; max-width: none;
     flex-direction: column; align-items: stretch; gap: 0; padding: 8px var(--gutter) 20px;
     background: var(--ground); border-bottom: 1px solid var(--line);
     box-shadow: 0 24px 48px rgba(24, 42, 74, .12);
   }
-  .site-head.open nav { display: flex; }
-  .site-head nav a { padding: 12px 0; font-size: 17px; }
-  .site-head nav .btn { margin-top: 8px; justify-content: center; height: 48px; font-size: 16px; }
-  .site-foot .wrap { flex-direction: column; align-items: flex-start; }
-  .site-foot nav { order: -1; }
+  .site-head nav:popover-open { display: flex; }
+  .site-head nav a { padding: 12px 0; font-size: 17px; line-height: 24px; }
+  .site-foot .wrap { flex-direction: column; align-items: flex-start; padding-top: 36px; padding-bottom: 36px; }
   br.wide { display: none; }
+}
+
+/* ---- the home page and the pages by tool ---- */
+.sec { display: flex; flex-direction: column; gap: 48px; padding-top: 120px; padding-bottom: 120px; }
+.sec.on { padding-top: 0; }
+.sec h2, .band h2 { font-size: 48px; line-height: 52px; letter-spacing: -.03em; text-wrap: wrap; }
+.sec .lead, .band .lead { font-size: 19px; line-height: 29px; color: var(--ink-soft); text-wrap: pretty; }
+.head { display: flex; justify-content: space-between; align-items: flex-end; gap: 64px; }
+.head h2 { max-width: 640px; }
+.head .lead { flex: 0 1 520px; min-width: 340px; }
+@media (min-width: 1080px) { .head h2 { flex: none; } }
+.sec h3, .band h3 { font: 600 18px/26px var(--sans); letter-spacing: 0; }
+.sec .cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 48px; }
+.cols p { margin-top: 4px; font-size: 16px; line-height: 25px; color: var(--ink-soft); text-wrap: pretty; }
+.go { font-size: 16px; line-height: 24px; font-weight: 600; text-decoration: underline; text-underline-offset: 4px; }
+.go:hover { text-decoration-color: var(--accent); }
+.pic { display: flex; align-items: center; justify-content: center; border-radius: 6px; background: var(--stage); }
+.pic img { height: auto; }
+figure figcaption b { display: block; font-size: 17px; line-height: 24px; font-weight: 600; }
+figure figcaption { font-size: 15px; line-height: 22px; color: var(--muted); }
+figure figcaption b, .cap b { color: var(--ink); }
+
+.band { background: var(--band); color: #fff; }
+.band h2, .band h3 { color: #fff; }
+.band .lead, .band p { color: var(--ink-text); }
+
+/* What somebody asked for, the way it looks in the chat. */
+.said { padding: 14px 18px; border: 1px solid var(--panel-edge); border-radius: 12px; background: var(--ground); box-shadow: var(--panel-shadow); font-size: 18px; line-height: 26px; }
+.words { display: flex; flex-direction: column; align-items: flex-start; }
+.words h1 { letter-spacing: -.035em; }
+.words .lead { color: var(--ink-soft); text-wrap: pretty; }
+.words .price { padding-top: 16px; font-size: 16px; line-height: 24px; font-weight: 500; }
+.words .also { padding-top: 2px; font-size: 15px; line-height: 24px; color: var(--on-stage-muted); }
+.words .also a { color: var(--ink-soft); text-decoration: underline; }
+.words .also a:hover { color: var(--ink); }
+.big-btn { height: 52px; padding: 0 24px; font-size: 17px; line-height: 22px; justify-content: center; }
+
+.clip { position: relative; }
+.clip .play { position: absolute; right: 16px; top: 16px; }
+.clip .play[hidden] { display: none; }
+/* Nothing starts a clip without scripts, and its empty player would cover the still. */
+@media (scripting: none) { .clip video { display: none; } }
+
+.start { display: flex; flex-direction: column; gap: 48px; }
+.start .ask { display: flex; justify-content: space-between; align-items: flex-end; gap: 26px; }
+
+@media (max-width: 900px) {
+  .sec { gap: 28px; padding-top: 72px; padding-bottom: 72px; }
+  .sec h2, .band h2 { font-size: 34px; line-height: 38px; }
+  .sec .lead, .band .lead, .words .lead { font-size: 17px; line-height: 26px; }
+  .head { flex-direction: column; align-items: stretch; gap: 14px; }
+  .head .lead { flex: none; min-width: 0; max-width: 560px; }
+  .sec .cols { gap: 24px; }
+  .said { padding: 12px 15px; font-size: 16px; line-height: 23px; }
+  .words .price { padding-top: 14px; }
+  .words .also { line-height: 22px; }
+  .start { gap: 28px; }
+  .start .ask { flex-direction: column; align-items: flex-start; }
+}
+@media (max-width: 600px) {
+  .sec .cols { grid-template-columns: minmax(0, 1fr); }
+  .big-btn { width: 100%; }
+}
+/* ---- what moves under the pointer ---- */
+/* One workshop: a tape measure under the menu's links, and screws that hold the buttons.
+   All of it is painted beside the words, so no word and no click ever waits for it or moves. */
+/* The tape pulls out from the left with its hook ahead, and the marks come with it. It snaps back. */
+@media (min-width: 901px) {
+  .site-head nav a { position: relative; }
+  .site-head nav a::after {
+    content: ""; position: absolute; left: 0; right: 100%; top: calc(100% + 4px); height: 7px; border-right: 2px solid var(--accent); opacity: 0; pointer-events: none;
+    background:
+      linear-gradient(var(--accent) 0 0) right top / 100% 1.5px no-repeat,
+      linear-gradient(90deg, transparent 29px, var(--accent) 0) right -2px top / 30px 6px repeat-x,
+      linear-gradient(90deg, transparent 5px, var(--accent) 0) right -2px top / 6px 3.5px repeat-x;
+    transition: right .11s cubic-bezier(.6, 0, 1, .6), opacity 0s .11s;
+  }
+  .site-head nav a:focus-visible::after { top: calc(100% + 7px); right: 0; opacity: 1; transition: right .24s cubic-bezier(.2, .85, .3, 1); }
+}
+@media (min-width: 901px) and (hover: hover) {
+  .site-head nav a:hover::after { right: 0; opacity: 1; transition: right .24s cubic-bezier(.2, .85, .3, 1); }
+}
+
+/* Two screws hold a button. Each starts at its own angle, and they turn until the slots line up, the way a careful maker leaves them. */
+.btn:not(.sm) { --head: #ffd9ce; --slot: #b5371a; --size: 9px; --edge: 7px; position: relative; }
+.btn:not(.sm, .big-btn) { --size: 8px; --edge: 5px; }
+.btn.head-get { --head: color-mix(in srgb, var(--on-ink) 70%, var(--ink)); --slot: var(--ink); --size: 6px; --edge: 4px; }
+.btn:not(.sm)::before, .btn:not(.sm)::after {
+  content: ""; position: absolute; top: calc(50% - var(--size) / 2); left: var(--edge); width: var(--size); height: var(--size); border-radius: 50%; opacity: 0; pointer-events: none;
+  background: linear-gradient(90deg, transparent 40%, var(--slot) 40% 60%, transparent 60%), var(--head);
+  transform: rotate(-100deg); transition: transform .14s ease-in, opacity .14s;
+}
+.btn:not(.sm)::after { left: auto; right: var(--edge); transform: rotate(-55deg); }
+.btn:not(.sm):focus-visible::before, .btn:not(.sm):focus-visible::after { opacity: 1; transform: none; transition: transform .28s cubic-bezier(.3, 0, .2, 1), opacity .06s; }
+@media (hover: hover) {
+  .btn:not(.sm):hover::before, .btn:not(.sm):hover::after { opacity: 1; transform: none; transition: transform .28s cubic-bezier(.3, 0, .2, 1), opacity .06s; }
+}
+
+/* "The screws are on you.": one rolls out from behind the full stop, once around, and comes to rest. */
+.price.screws { position: relative; }
+.price.screws::after {
+  content: ""; position: absolute; left: 100%; bottom: 6px; width: 11px; height: 11px; margin-left: -9px; border-radius: 50%; opacity: 0; pointer-events: none;
+  background: linear-gradient(90deg, transparent 42%, #2b3038 42% 58%, transparent 58%), #98a2b1; box-shadow: inset 0 0 0 1px #6b7583;
+  transition: transform .16s ease-in, opacity .05s .11s;
+}
+@media (hover: hover) {
+  .price.screws:hover::after { opacity: 1; transform: translateX(35px) rotate(1turn); transition: transform .42s cubic-bezier(.25, 1.3, .5, 1), opacity .05s; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .site-head nav a::after, .btn::before, .btn::after, .price.screws::after { transition: none !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
 }
