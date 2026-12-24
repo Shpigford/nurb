@@ -905,6 +905,7 @@ export default function PartView({
   const onPrint = open === "print" && canPrint
   const canAssemble = canPrint && assembles(part)
   const making = makingOf(part)
+  const partUnprinted = unprinted(part)
   // The whole project's, so the header says one thing from piece to piece.
   const mixed = !!making || activeParts.some((p) => makingOf(p))
   const onAssemble = open === "assemble" && canAssemble
@@ -1179,7 +1180,8 @@ export default function PartView({
   // A run with no box (failed, or still going) keeps the last good model on screen, so
   // its handles stay too: a drag that breaks the build must still be able to drag back.
   const lastGood = useRef<{ part: string; revision: string | null; box: [number, number, number]; values: Params } | null>(null)
-  const runBox = build?.stats?.bbox as [number, number, number] | undefined
+  // The box the page draws, screws in the wall and all, because a handle stands on it.
+  const runBox = (build?.stats?.drawn_bbox ?? build?.stats?.bbox) as [number, number, number] | undefined
   const shown = useRef(new Map<string, boolean>())
   if (part && runBox) {
     const was = lastGood.current
@@ -1674,7 +1676,7 @@ export default function PartView({
               key={part.id + ":" + part.revision_id + ":" + part.build?.id}
               ref={openHistory}
               partId={part.id}
-              canComparePrint={part.can_compare_print && !noPrints}
+              canComparePrint={part.can_compare_print && !partUnprinted && !part.makes}
               onAsk={part.archived || viewing ? undefined : ask}
               revision={part.revision ?? 0}
               viewing={viewing}
@@ -2086,7 +2088,8 @@ export default function PartView({
             onTool={startTool}
             section={section}
             setSection={setSection}
-            size={(position && playback?.track.sizes?.[playback.frame]) || (shownBuild?.stats?.bbox as [number, number, number] | undefined)}
+            // Moved, nothing says how far the drawn screws reach, so there is no number to type then.
+            size={position && build?.stats?.drawn_bbox ? undefined : (position && playback?.track.sizes?.[playback.frame]) || ((shownBuild?.stats?.drawn_bbox ?? shownBuild?.stats?.bbox) as [number, number, number] | undefined)}
             apart={apart}
             setApart={setApart}
             measured={{ text: measurement ? measureReadout(measurement, stands).main : undefined, half: !!measurement && !measurement.second }}
@@ -2261,7 +2264,7 @@ export default function PartView({
               />
               <ProblemsBanner
                 problems={failedBuild || !settingsShown ? [] : problems}
-                unprinted={noPrints}
+                unprinted={partUnprinted}
                 highlight={highlight}
                 onHighlight={setHighlight}
                 onAsk={askForFix}
@@ -2317,7 +2320,7 @@ export default function PartView({
                   kept={polished.kept}
                   placed={polished.sharp.length}
                   shown={sharpShown}
-                  unprinted={noPrints}
+                  unprinted={partUnprinted}
                   onToggle={() => setSharpShown((v) => !v)}
                 />
               ) : null}
@@ -2405,8 +2408,8 @@ export default function PartView({
                   {history.restoring ? "Restoring…" : `Restore ${rev(viewing.revision).toLowerCase()}`}
                 </Button>
               ) : (
-                <Button variant="accent" size="md" className="flex-1" disabled={!canPrint} title={making ? noPrints ? "See what to cut, order and buy" : "See what to cut, print and buy" : "Lay it on your printer’s bed and get the file"} onClick={() => openPrint()}>
-                  {making ? "Make this" : "Print this part"}
+                <Button variant="accent" size="md" className="flex-1" disabled={!canPrint} title={making || part.makes ? partUnprinted ? "See what to cut, order and buy" : "See what to cut, print and buy" : "Lay it on your printer’s bed and get the file"} onClick={() => openPrint()}>
+                  {making || part.makes ? "Make this" : "Print this part"}
                 </Button>
               )}
             </div>
