@@ -34,9 +34,9 @@ export function sizeChange({ params, values, built, box, stats, handles, shown }
   if (!changed.length) return null
   const change: Required<SizeChange> = { outline: {}, sides: [], holes: [] }
   for (const p of changed) {
-    const from = built[p.name] ?? p.default
-    const to = values[p.name] ?? p.default
-    if (typeof from !== "number" || typeof to !== "number" || from <= 0) return null
+    const [was, now] = [built[p.name] ?? p.default, values[p.name] ?? p.default]
+    if (typeof was !== "number" || typeof now !== "number" || was <= 0) return null
+    const [from, to] = [was * (p.mm ?? 1), now * (p.mm ?? 1)]
     const holes = stats?.hole_controls?.filter((h) => h.param === p.name) ?? []
     const faces = stats?.face_controls?.filter((f) => f.param === p.name) ?? []
     const handle = handles.find((h) => h.param.name === p.name)
@@ -69,9 +69,9 @@ export function shows(
 ): [string, boolean] | null {
   const changed = changedParams(params, now.values, was.values)
   if (changed.length !== 1) return null
-  const { name, default: declared } = changed[0]
-  const from = (was.values[name] ?? declared) as number
-  const to = (now.values[name] ?? declared) as number
+  const { name, default: declared, mm = 1 } = changed[0]
+  const from = ((was.values[name] ?? declared) as number) * mm
+  const to = ((now.values[name] ?? declared) as number) * mm
   const moved = was.box.flatMap((size, i) => (same(size, now.box[i]) ? [] : [i]))
   return [name, moved.length === 1 && same(was.box[moved[0]], from) && same(now.box[moved[0]], to)]
 }

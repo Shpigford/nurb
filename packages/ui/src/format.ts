@@ -46,9 +46,11 @@ export function relativeTime(iso: string | null | undefined, now = Date.now()): 
 
 // 28-9/16: to the nearest sixteenth, as the cut list says it. What is too small for that to be
 // near enough, like a sheet's thickness, is said in decimals.
-export function inches(mm: number): string {
+// `exact` never moves a size to a sixteenth it is only near: a box shows what it holds.
+export function inches(mm: number, exact = false): string {
+  if (mm < 0) return `-${inches(-mm, exact)}`
   const size = mm / 25.4
-  const near = [16, 64].find((parts) => Math.abs(Math.round(size * parts) / parts - size) <= (parts === 16 ? size * 0.005 : 0.0004))
+  const near = [16, 64].find((parts) => Math.abs(Math.round(size * parts) / parts - size) <= (parts === 16 && !exact ? size * 0.005 : 0.0004))
   if (!near) return String(Number(size.toFixed(mm < 1.6 ? 4 : 3)))
   const whole = Math.floor(Math.round(size * near) / near)
   let [over, under] = [Math.round(size * near) - whole * near, near]
@@ -58,7 +60,7 @@ export function inches(mm: number): string {
 
 export function formatBbox(bbox?: number[] | null, unit: "in" | "mm" = "mm"): string | null {
   if (!bbox || bbox.length !== 3) return null
-  if (unit === "in") return bbox.map(inches).join(" × ")
+  if (unit === "in") return bbox.map((n) => inches(n)).join(" × ")
   return bbox.map((n) => Math.round(n * 10) / 10).join(" × ")
 }
 
