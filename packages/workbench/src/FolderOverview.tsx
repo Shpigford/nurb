@@ -1,15 +1,16 @@
-import { useState } from "react"
+import { useRef, useState } from "react"
 import clsx from "clsx"
-import { Button, HardwareList, Icon, Menu, PartCard, SegmentedControl, totalHardware, type HardwareItem } from "@nurb/ui"
+import { Button, Icon, Menu, PartCard, SegmentedControl, type HardwareItem } from "@nurb/ui"
 import { SettingsDialog } from "./SharedSettings"
 import ProjectExport, { type ExportActions } from "./ProjectExport"
 import ApproveBuild from "./ApproveBuild"
 import AssembleHint from "./AssembleHint"
 import DeletePartDialog from "./DeletePartDialog"
-import { archivePart, deletePart, makingOf, nothingPrints, renamePart, type Part, unprinted } from "./api"
+import { archivePart, deletePart, nothingPrints, renamePart, type Part } from "./api"
 import { partTree } from "./partTree"
-import { partCard, priced, printTime, spokenName } from "./cards"
-import { verdictOf } from "./verdict"
+import { partCard, spokenName } from "./cards"
+import type { Way } from "./made"
+import MakeProject, { brokenOf } from "./MakeProject"
 
 // The library's sort, under the library's key, so a project reads the same in both places.
 type Sort = "built" | "name"
@@ -38,9 +39,7 @@ function sortParts(parts: Part[], sort: Sort): Part[] {
   )
 }
 
-// A folder's home: every part at a glance, and what printing all of them takes.
-// The numbers are only the ones the parts have: a part the slicer has not priced
-// yet is counted as such, never guessed at.
+// A folder's home: every part at a glance, beside how to make all of them.
 export default function FolderOverview({
   folder,
   exportProps,
@@ -56,6 +55,10 @@ export default function FolderOverview({
   saved,
   onManageHardware,
   onPlate,
+  onMake,
+  onCopy,
+  printer = false,
+  plateKey = "",
   onSettings,
 }: {
   folder: string
@@ -76,6 +79,13 @@ export default function FolderOverview({
   onManageHardware?: () => void
   /** Opens the project's print plate. */
   onPlate?: () => void
+  /** Opens a design where one of its tools has its files: the saw's sheets, the laser's, or what is ordered. */
+  onMake?: (name: string, way: Way) => void
+  onCopy?: (text: string) => Promise<unknown> | void
+  /** Has the project a printer to print on? */
+  printer?: boolean
+  /** Changes with whatever the print plate is laid out from. */
+  plateKey?: string
   /** Opens the project's settings. Left out where the page has none. */
   onSettings?: () => void
 }) {
@@ -126,24 +136,21 @@ export default function FolderOverview({
   const sorted = sortParts(active, sort)
   const sortedArchived = sortParts(archived, sort)
   const cards = all ? partTree(sorted) : sorted.filter((p) => !p.assembly).map((part) => ({ part, parent: null }))
-  // Plywood and casters have no print time to wait for.
-  const prices = top.filter((p) => !unprinted(p)).map(priced)
-  const seconds = prices.reduce((sum, p) => sum + (p?.seconds ?? 0), 0)
-  const grams = prices.reduce((sum, p) => sum + (p?.grams ?? 0), 0)
-  const unpriced = prices.filter((p) => p === null).length
-  // Counted like the print time: an assembly's list already covers every copy it places.
-  const hardware = totalHardware(top.map((p) => p.build?.stats?.hardware))
-  const broken = cards.filter(({ part }) => verdictOf(part.build) === "fail")
-  const needs = broken.length
-  const summary = [
-    nested ? null : `${active.length} ${active.length === 1 ? "part" : "parts"}`,
-    seconds > 0 ? `${printTime(seconds)} to print one of each` : null,
-    grams > 0 ? `${Math.round(grams)} g` : null,
-    unpriced > 0 && seconds > 0 ? `${unpriced} not sliced yet` : null,
-  ].filter(Boolean)
+  const [marked, setMarked] = useState(false)
+  const broken = marked ? new Set(brokenOf(parts).map((p) => p.id)) : null
+  const page = useRef<HTMLDivElement>(null)
+  const mark = () => {
+    setMarked(!marked)
+    if (marked) return
+    // One inside an assembly has a card only with all of them showing.
+    if (brokenOf(parts).some((p) => p.assembly)) setView("all")
+    requestAnimationFrame(() => page.current?.querySelector("[data-broken]")?.scrollIntoView({ block: "nearest", behavior: "smooth" }))
+  }
+  // Someone else's design has to be looked at first, and until a part is built there is nothing to say.
+  const makes = !needsApproval && active.some((p) => p.build?.glb_url)
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-6 pt-6 pb-6">
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+    <div ref={page} className="@container flex min-h-0 flex-1 flex-col pt-[9px] pl-2">
+      <div className="flex min-h-[29px] shrink-0 flex-wrap items-center gap-x-6 gap-y-2">
         <div className="flex grow basis-56 flex-wrap items-center gap-x-6 gap-y-1">
           <h2 className="text-[20px] leading-7 font-semibold text-ink">{folder}</h2>
           {nested ? (
@@ -160,13 +167,7 @@ export default function FolderOverview({
               onValueChange={(next) => setView(next as "top" | "all")}
             />
           ) : null}
-          {summary.length ? <span className="text-caption text-on-stage-muted">{summary.join(" · ")}</span> : null}
-          {needs > 0 ? (
-            <span className="text-caption flex items-center gap-1.5 text-ink-soft">
-              <span className="size-1.5 rounded-full bg-fail" />
-              {needs} {needs === 1 ? "part needs" : "parts need"} a fix{broken.some(({ part }) => makingOf(part)) ? "" : " before printing"}
-            </span>
-          ) : null}
+          {nested ? null : <span className="text-caption text-on-stage-muted">{active.length} {active.length === 1 ? "part" : "parts"}</span>}
         </div>
         <div className="ml-auto flex flex-wrap items-center justify-end gap-3 empty:hidden">
           {active.length > 1 || archived.length > 1 ? (
@@ -191,14 +192,6 @@ export default function FolderOverview({
             {settings && <SettingsDialog projectId={projectId} close={() => setSettings(false)} />}
           </>}
           {onSettings ? <Button size="md" onClick={onSettings}>Project settings</Button> : null}
-          {onPlate && active.length > 0 && !nothingPrints(parts) ? <Button size="md" icon="box" onClick={onPlate}>Print plate</Button> : null}
-          {exportProps && projectId && !needsApproval && active.some(p => p.revision_id) ? (
-            <>
-              <Button size="md" icon="download" onClick={() => setExporting(true)}>Export</Button>
-              {exporting && <ProjectExport {...exportProps} id={projectId} folder={folder} parts={active}
-                includePieces={all} close={() => setExporting(false)} />}
-            </>
-          ) : null}
           {onNewPart ? (
             <Button variant="accent" size="md" icon="plus" onClick={onNewPart}>
               New part
@@ -207,7 +200,7 @@ export default function FolderOverview({
         </div>
       </div>
       {failure ? (
-        <p className="text-caption text-fail" role="alert">
+        <p className="text-caption shrink-0 pt-3 text-fail" role="alert">
           {failure}
         </p>
       ) : null}
@@ -216,66 +209,46 @@ export default function FolderOverview({
           Nothing in {folder} yet. {onNewPart ? "Choose New part to get started." : "Ask for a part in the conversation and it appears here."}
         </p>
       ) : (
-        <>
-          {needsApproval && projectId ? <ApproveBuild projectId={projectId} what={`the parts in ${folder}`} /> : null}
-          {active.length > 0 ? (
-            <>
-              <AssembleHint folder={folder} parts={active} onAsk={onAsk} />
-              <div className="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-4">
-                {cards.map(({ part, parent }) => (
-                  <PartCard
-                    key={part.id}
-                    part={partCard(part, {
-                      folder: parent ? `In ${spokenName(parent)}` : null,
-                      // An assembly at the top stands for everything inside it, nested ones included.
-                      pieces: part.assembly ? 0 : active.filter((p) => p.assembly === part.name).length,
-                    })}
-                    menu={[
-                      { label: "Rename", onSelect: () => setRenaming(part.id) },
-                      ...(onMovePart ? [{ label: "Move to another project", onSelect: () => onMovePart(part) }] : []),
-                      { label: "Archive", onSelect: () => toggleArchive(part, true) },
-                      { label: "Delete part", tone: "danger", separated: true, onSelect: () => setDeleting(part) },
-                    ]}
-                    renaming={renaming === part.id}
-                    onRename={(name) => endRename(part, name)}
-                    onOpen={() => onOpen(part.name)}
-                  />
-                ))}
-              </div>
-              {hardware.length > 0 ? <ProjectHardware items={hardware} saved={saved ?? null} onManage={onManageHardware} /> : null}
-            </>
-          ) : (
-            <p className="text-caption pt-2 text-on-stage-muted">
-              All parts in {folder} are archived. Unarchive one below, or ask for a new part in the conversation.
-            </p>
-          )}
-          {archived.length > 0 ? (
-            <section className={clsx("flex flex-col gap-3", active.length > 0 && "border-t border-line-soft pt-4")}>
-              {active.length > 0 ? (
-                <button
-                  type="button"
-                  aria-expanded={showArchived}
-                  onClick={() => setArchivedOpen((open) => !open)}
-                  className="text-caption flex w-fit items-center gap-1.5 rounded-control px-1 py-0.5 text-on-stage-muted transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
-                >
-                  <span className={clsx("transition-transform", !showArchived && "-rotate-90")}>
-                    <Icon name="chevron-down" />
-                  </span>
-                  Archived · {archived.length}
-                </button>
-              ) : (
-                <h3 className="text-caption text-on-stage-muted">Archived · {archived.length}</h3>
-              )}
-              {showArchived ? (
+        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pt-[18px] @min-[560px]:flex-row @min-[560px]:gap-0 @min-[560px]:overflow-visible @min-[560px]:pt-0">
+          {/* Before the cards, so Tab gets here without going through all of them. */}
+          {makes ? (
+            <div className="flex min-h-0 shrink-0 flex-col @min-[560px]:order-last @min-[560px]:pt-[18px] @min-[560px]:pb-2">
+              <MakeProject
+                projectId={projectId}
+                parts={parts}
+                plateKey={plateKey}
+                printer={printer}
+                saved={saved ?? null}
+                marked={marked}
+                onMark={mark}
+                onOpen={(part) => onOpen(part.name)}
+                onMake={(part, way) => (onMake ? onMake(part.name, way) : onOpen(part.name))}
+                onPlate={onPlate && !nothingPrints(parts) ? onPlate : undefined}
+                onAddPrinter={exportProps?.manage}
+                onManageHardware={onManageHardware}
+                onCopy={onCopy}
+                onExport={exportProps && projectId && active.some((p) => p.revision_id) ? () => setExporting(true) : undefined}
+              />
+            </div>
+          ) : null}
+          {/* The room at the sides is for a card's shadow and the ring of the one with the focus. */}
+          <div className={clsx("flex min-w-0 flex-col gap-4 pb-6 @min-[560px]:-ml-2 @min-[560px]:min-h-0 @min-[560px]:flex-1 @min-[560px]:overflow-y-auto @min-[560px]:pt-[18px] @min-[560px]:pl-2", makes ? "@min-[560px]:pr-6" : "@min-[560px]:-mr-2 @min-[560px]:pr-2")}>
+            {needsApproval && projectId ? <ApproveBuild projectId={projectId} what={`the parts in ${folder}`} /> : null}
+            {active.length > 0 ? (
+              <>
                 <div className="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-4">
-                  {sortedArchived.map((part) => (
-                    <div key={part.id} className="opacity-75 transition-opacity hover:opacity-100 focus-within:opacity-100">
+                  {cards.map(({ part, parent }) => (
+                    <div key={part.id} data-broken={broken?.has(part.id) || undefined} className="flex scroll-my-6 flex-col rounded-[6px] *:flex-1 data-broken:outline-2 data-broken:outline-offset-2 data-broken:outline-warn">
                       <PartCard
-                        part={partCard(part)}
+                        part={partCard(part, {
+                          folder: parent ? `In ${spokenName(parent)}` : null,
+                          // An assembly at the top stands for everything inside it, nested ones included.
+                          pieces: part.assembly ? 0 : active.filter((p) => p.assembly === part.name).length,
+                        })}
                         menu={[
-                          { label: "Unarchive", onSelect: () => toggleArchive(part, false) },
                           { label: "Rename", onSelect: () => setRenaming(part.id) },
                           ...(onMovePart ? [{ label: "Move to another project", onSelect: () => onMovePart(part) }] : []),
+                          { label: "Archive", onSelect: () => toggleArchive(part, true) },
                           { label: "Delete part", tone: "danger", separated: true, onSelect: () => setDeleting(part) },
                         ]}
                         renaming={renaming === part.id}
@@ -285,27 +258,59 @@ export default function FolderOverview({
                     </div>
                   ))}
                 </div>
-              ) : null}
-            </section>
-          ) : null}
-        </>
+                <AssembleHint folder={folder} parts={active} onAsk={onAsk} />
+              </>
+            ) : (
+              <p className="text-caption pt-2 text-on-stage-muted">
+                All parts in {folder} are archived. Unarchive one below, or ask for a new part in the conversation.
+              </p>
+            )}
+            {archived.length > 0 ? (
+              <section className={clsx("flex flex-col gap-3", active.length > 0 && "border-t border-line-soft pt-4")}>
+                {active.length > 0 ? (
+                  <button
+                    type="button"
+                    aria-expanded={showArchived}
+                    onClick={() => setArchivedOpen((open) => !open)}
+                    className="text-caption flex w-fit items-center gap-1.5 rounded-control px-1 py-0.5 text-on-stage-muted transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+                  >
+                    <span className={clsx("transition-transform", !showArchived && "-rotate-90")}>
+                      <Icon name="chevron-down" />
+                    </span>
+                    Archived · {archived.length}
+                  </button>
+                ) : (
+                  <h3 className="text-caption text-on-stage-muted">Archived · {archived.length}</h3>
+                )}
+                {showArchived ? (
+                  <div className="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-4">
+                    {sortedArchived.map((part) => (
+                      <div key={part.id} className="opacity-75 transition-opacity hover:opacity-100 focus-within:opacity-100">
+                        <PartCard
+                          part={partCard(part)}
+                          menu={[
+                            { label: "Unarchive", onSelect: () => toggleArchive(part, false) },
+                            { label: "Rename", onSelect: () => setRenaming(part.id) },
+                            ...(onMovePart ? [{ label: "Move to another project", onSelect: () => onMovePart(part) }] : []),
+                            { label: "Delete part", tone: "danger", separated: true, onSelect: () => setDeleting(part) },
+                          ]}
+                          renaming={renaming === part.id}
+                          onRename={(name) => endRename(part, name)}
+                          onOpen={() => onOpen(part.name)}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+              </section>
+            ) : null}
+          </div>
+        </div>
       )}
+      {exporting && exportProps && projectId ? <ProjectExport {...exportProps} id={projectId} folder={folder} parts={active} includePieces={all} close={() => setExporting(false)} /> : null}
       {deleting ? (
         <DeletePartDialog part={deleting} parts={parts} onConfirm={() => remove(deleting)} onCancel={() => setDeleting(null)} />
       ) : null}
     </div>
-  )
-}
-
-/** What to buy to put one of each part together. */
-function ProjectHardware({ items, saved, onManage }: { items: HardwareItem[]; saved: HardwareItem[] | null; onManage?: () => void }) {
-  const count = items.reduce((n, item) => n + item.count, 0)
-  return (
-    <section className="flex max-w-[420px] flex-col rounded-[6px] border border-line bg-surface">
-      <h3 className="text-caption flex h-8 items-center gap-2 px-4 text-ink">
-        Hardware <span className="text-muted">{count} {count === 1 ? "piece" : "pieces"} for one of each</span>
-      </h3>
-      <HardwareList items={items} saved={saved} onManage={onManage} />
-    </section>
   )
 }

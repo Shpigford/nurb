@@ -2345,7 +2345,7 @@
  {
   "name": "export_plate",
   "title": "Export the print plate",
-  "description": "Write the project's print plate to 3MF files on the person's computer, one file per occupied plate, named by printer when there are several. These are the same files the app's Export button gives them. Returns their paths and print settings. Set the plate up with set_plate first, and read_plate to check nothing sits past the bed's edge. Never overwrites: a second export of the same name gets a number, so if a call times out, look in the folder before exporting again. Export only when the person asks for the files, and tell them where they are.",
+  "description": "Write the project's print plate to 3MF files on the person's computer, one file per occupied plate, named by printer when there are several. These are the same print files the app's Export button gives them. Returns their paths and print settings. Set the plate up with set_plate first, and read_plate to check nothing sits past the bed's edge. Never overwrites: a second export of the same name gets a number, so if a call times out, look in the folder before exporting again. Export only when the person asks for the files, and tell them where they are.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,

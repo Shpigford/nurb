@@ -306,14 +306,14 @@ export const Steps = ({ rows }: { rows: [what: string, set: ReactNode][] }) => (
   </dl>
 )
 
-type Paper = "letter" | "a4"
+export type Paper = "letter" | "a4"
 let chosen: Paper | null = null
 /** The paper to print on: what the person picked since the app opened, or what goes with their units. */
 export function usePaper(unit: "in" | "mm" | undefined): [Paper, (paper: Paper) => void] {
   const [picked, pick] = useState(chosen)
   return [picked ?? (unit === "mm" ? "a4" : "letter"), (paper) => pick((chosen = paper))]
 }
-const PAPER = { letter: "US Letter", a4: "A4" }
+export const PAPER = { letter: "US Letter", a4: "A4" }
 export function PaperPick({ paper, onPaper }: { paper: Paper; onPaper: (paper: Paper) => void }) {
   const other = paper === "a4" ? "letter" : "a4"
   return (
