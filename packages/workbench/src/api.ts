@@ -641,6 +641,13 @@ export const unprinted = (part: Part | null | undefined): boolean => makingOf(pa
 
 /** Whether there is anything to put together: several pieces, or one with hardware to put in.
  * The build says so with its shape. One from before it did is judged by what it lists. */
+/** Is there nothing to print in the whole project? Only once every design in it has said so. */
+export function nothingPrints(parts: Part[]): boolean {
+  const active = parts.filter((p) => !p.archived)
+  const designs = (active.length ? active : parts).filter((p) => p.source !== null)
+  return designs.length > 0 && designs.every(unprinted)
+}
+
 export function assembles(part: Part): boolean {
   const stats = part.build?.stats
   return (stats?.assembles as boolean | undefined) ?? (!!stats?.hardware?.length || !!stats?.joint || !!part.uses?.length)

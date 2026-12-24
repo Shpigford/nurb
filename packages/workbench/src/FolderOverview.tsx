@@ -6,7 +6,7 @@ import ProjectExport, { type ExportActions } from "./ProjectExport"
 import ApproveBuild from "./ApproveBuild"
 import AssembleHint from "./AssembleHint"
 import DeletePartDialog from "./DeletePartDialog"
-import { archivePart, deletePart, makingOf, renamePart, type Part, unprinted } from "./api"
+import { archivePart, deletePart, makingOf, nothingPrints, renamePart, type Part, unprinted } from "./api"
 import { partTree } from "./partTree"
 import { partCard, priced, printTime, spokenName } from "./cards"
 import { verdictOf } from "./verdict"
@@ -191,7 +191,7 @@ export default function FolderOverview({
             {settings && <SettingsDialog projectId={projectId} close={() => setSettings(false)} />}
           </>}
           {onSettings ? <Button size="md" onClick={onSettings}>Project settings</Button> : null}
-          {onPlate && active.length > 0 ? <Button size="md" icon="box" onClick={onPlate}>Print plate</Button> : null}
+          {onPlate && active.length > 0 && !nothingPrints(parts) ? <Button size="md" icon="box" onClick={onPlate}>Print plate</Button> : null}
           {exportProps && projectId && !needsApproval && active.some(p => p.revision_id) ? (
             <>
               <Button size="md" icon="download" onClick={() => setExporting(true)}>Export</Button>

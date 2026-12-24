@@ -78,6 +78,7 @@ import {
   assembles,
   makingOf,
   type Making,
+  nothingPrints,
   unprinted,
   exportInstructions,
   exportPart,
@@ -479,7 +480,10 @@ export default function PartView({
   }, [hasChoice])
   const partAdded = seenParts?.id === project?.id && activeParts.some((p) => !seenParts?.ids.has(p.id))
   // The folder's own views: its overview, or its print plate. Choosing a part leaves both.
-  const [plateOpen, setPlateOpen] = useState(false)
+  const [plateAsked, setPlateOpen] = useState(false)
+  // Asked of the parts, so nobody is left on a bed that the last print has gone from.
+  const noPrints = useMemo(() => nothingPrints(parts), [parts])
+  const plateOpen = plateAsked && !noPrints
   useEffect(() => {
     if (partName || libraryOpen || newPart) setPlateOpen(false)
   }, [partName, libraryOpen, newPart])
@@ -1667,7 +1671,7 @@ export default function PartView({
               key={part.id + ":" + part.revision_id + ":" + part.build?.id}
               ref={openHistory}
               partId={part.id}
-              canComparePrint={part.can_compare_print}
+              canComparePrint={part.can_compare_print && !noPrints}
               onAsk={part.archived || viewing ? undefined : ask}
               revision={part.revision ?? 0}
               viewing={viewing}
@@ -2132,7 +2136,7 @@ export default function PartView({
               <span className="flex min-w-[140px] flex-col">
                 <span className="text-label whitespace-nowrap text-ink">Archived</span>
                 <span className="text-caption truncate text-muted">
-                  {inFolder ? "Hidden from this project and its print plate" : "Hidden from your library"}
+                  {inFolder ? noPrints ? "Hidden from this project" : "Hidden from this project and its print plate" : "Hidden from your library"}
                 </span>
               </span>
               <Button variant="outline" size="sm" onClick={() => void archivePart(part.id, false).catch(stageFail)}>
@@ -2257,6 +2261,7 @@ export default function PartView({
                 highlight={highlight}
                 onHighlight={setHighlight}
                 onAsk={askForFix}
+                unprinted={noPrints}
               />
               {part.fixed_copy && settingsShown && (
                 <p className="px-4 py-3 text-[13px] leading-[19px] text-muted">
@@ -2312,6 +2317,7 @@ export default function PartView({
                   onToggle={() => setSharpShown((v) => !v)}
                 />
               ) : null}
+                  unprinted={noPrints}
 
               <Bending key={`bending-${part.id}`} report={bending} onAsk={part.archived ? undefined : ask} />
 
@@ -2396,7 +2402,7 @@ export default function PartView({
                   {history.restoring ? "Restoring…" : `Restore ${rev(viewing.revision).toLowerCase()}`}
                 </Button>
               ) : (
-                <Button variant="accent" size="md" className="flex-1" disabled={!canPrint} title={making ? "See what to cut, print and buy" : "Lay it on your printer’s bed and get the file"} onClick={() => openPrint()}>
+                <Button variant="accent" size="md" className="flex-1" disabled={!canPrint} title={making ? noPrints ? "See what to cut, order and buy" : "See what to cut, print and buy" : "Lay it on your printer’s bed and get the file"} onClick={() => openPrint()}>
                   {making ? "Make this" : "Print this part"}
                 </Button>
               )}

@@ -8,13 +8,15 @@ export interface SharpEdgesProps {
   /** Sharp edges the viewer can draw: the rest moved with the part after polish. */
   placed: number
   shown: boolean
+  /** Nothing in the project is printed. */
+  unprinted?: boolean
   onToggle: () => void
 }
 
 // The edges polish() could not chamfer. Not a finding: dropping an edge with no room is
 // the pass doing its job, so this never colors the verdict. It is a row in the checks
 // because "why is that edge sharp" is a question asked while looking at the part.
-export default function SharpEdges({ asked, kept, placed, shown, onToggle }: SharpEdgesProps) {
+export default function SharpEdges({ asked, kept, placed, shown, unprinted, onToggle }: SharpEdgesProps) {
   const sharp = asked - kept
   if (sharp <= 0) return null
   return (
@@ -37,7 +39,7 @@ export default function SharpEdges({ asked, kept, placed, shown, onToggle }: Sha
         </span>
         {shown ? <span className="text-chat text-ink-soft">
           The chamfer landed on {kept} of {asked} edges. {sharp === 1 ? "This one had" : `These ${sharp} had`} no room for it, so{" "}
-          {sharp === 1 ? "it prints" : "they print"} sharp.
+          {sharp === 1 ? `it ${unprinted ? "stays" : "prints"}` : `they ${unprinted ? "stay" : "print"}`} sharp.
           {placed < sharp ? ` ${sharp - placed} of them moved with the part afterwards, so the view can't mark ${sharp - placed === 1 ? "it" : "them"}.` : null}
         </span> : null}
       </span>
