@@ -70,7 +70,7 @@ LABELS = {
     "motion": "jams or rubs",
     "how_made": "how it is made",
     "panel_flat": "can't be cut",
-    "cnc_flat": "no CNC file",
+    "cnc_flat": "no router file",
     "laser_flat": "no laser file",
     "cutter_flat": "no cut file",
     "panel_overlap": "panels overlap",
