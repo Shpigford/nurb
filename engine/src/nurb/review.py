@@ -12,10 +12,10 @@ from . import db, edit, engine_run, photo_readings, raster, requirements, spec
 _KEY = secrets.token_bytes()
 STALE = "The part changed during review. I left the newer version alone."
 NOTES = {
-    "missing_slot": "I couldn’t find the requested slot in the finished views. Check the opening before printing.",
+    "missing_slot": "I couldn’t find the requested slot in the finished views. Check the opening before you make the part.",
     "reversed": "The opening may face the wrong way. Which side should it open toward?",
-    "missing_hole": "I couldn’t find the requested hole in the finished views. Check it before printing.",
-    "unclear": "I couldn’t confirm the requested shape from the finished views. Please check it before printing.",
+    "missing_hole": "I couldn’t find the requested hole in the finished views. Check it before you make the part.",
+    "unclear": "I couldn’t confirm the requested shape from the finished views. Please check it before you make the part.",
     "size": "The requested size still needs checking. I left the dimensions alone.",
     "match": "",
 }
@@ -139,7 +139,7 @@ def review(conn, project, turn, name, sent):
             return {"note": STALE}
         checks = requirements.current(conn, latest, run, result["stats"])
         if not _passes(checks, result["findings"]):
-            return {"note": f"I changed the {param}, but the new build didn’t pass verification. Check it before printing."}
+            return {"note": f"I changed the {param}, but the new build didn’t pass verification. Check it before you make the part."}
         actual = next(c["actual"] for c in checks if c["id"] == missed[0]["id"])
         note = f"I corrected the {param}. The rebuilt part measures {actual:g} mm there and passed the checks."
         verdict = "corrected"

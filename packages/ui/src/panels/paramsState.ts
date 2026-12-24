@@ -1,7 +1,7 @@
 // Pure logic for the parameter panel: slider ranges inferred from defaults and
 // the dirty-value diff. Free of React and the DOM so a plain runner can drive it.
 
-import { words } from "../format"
+import { inches, words } from "../format"
 import type { Variant, Param, Params } from "../types"
 
 // No part annotates a range, so one is guessed the way the OSS viewer does:
@@ -49,6 +49,57 @@ export function rangeFor(param: Param, int: boolean) {
 export function typedNumber(text: string) {
   const number = text.replace(/mm\s*$/i, "").trim()
   return number ? Number(number.replace(",", ".")) : NaN
+}
+
+const INCH = 25.4
+
+/** The mm in a size as somebody writes it: "28-9/16", "1 1/2 in", "0.72" or "18 mm". A number alone is in `unit`. */
+function heardMm(text: string, unit: "in" | "mm"): number {
+  const [, minus, number, said] = /^\s*(-?)\s*(.*?)\s*(mm|inches|inch|in|"|″|”)?\s*$/i.exec(text) ?? []
+  const [, whole, over, under] = /^(?:(\d+)[-\s]+)?(\d+)\s*\/\s*(\d+)$/.exec(number ?? "") ?? []
+  const size = under ? Number(whole ?? 0) + Number(over) / Number(under) : /^[\d.,]+$/.test(number ?? "") ? typedNumber(number!) : NaN
+  return (minus ? -1 : 1) * size * ((said ? said.toLowerCase() === "mm" : unit === "mm") ? 1 : INCH)
+}
+
+/** A size whose number isn't in the unit its design is said in: how to say it, and how to take what is typed. */
+export interface Said {
+  unit: "in" | "mm"
+  text: (value: number) => string
+  read: (text: string) => number
+  /** Is this what the size already reads, with its unit or without? A box can say less than it holds. */
+  same: (text: string, value: number) => boolean
+  /** A sixteenth, or a sixty-fourth of something under an inch, in the size's own numbers. */
+  step: number
+  snap: (value: number) => number
+}
+
+/** Null for a size that is said as it is written, which is every size of a printed design. */
+export function saidIn(param: Pick<Param, "kind" | "default" | "unit" | "mm">): Said | null {
+  const { unit, mm, kind } = param
+  // A whole number of inches can't hold a size in mm.
+  if (!unit || !mm || typeof param.default !== "number" || (kind === "int" && (unit === "mm" || mm === 1))) return null
+  const small = Math.abs(param.default * mm) < INCH
+  const step = kind === "int" ? 1 : (unit === "mm" ? 1 : INCH / (small ? 64 : 16)) / mm
+  // Six places are finer than any tool, and keep 28.5625 × 25.4 free of a float's tail.
+  const clean = (value: number) => +value.toFixed(6)
+  const text = (value: number) => (unit === "in" ? inches(value * mm, true) : String(+(value * mm).toFixed(2)))
+  return {
+    unit,
+    step,
+    text,
+    same: (typed, value) => typed.replace(/\s*(mm|inches|inch|in|"|″|”)\s*$/i, "").trim() === text(value) && heardMm(typed, unit) === heardMm(text(value), unit),
+    read: (typed) => {
+      const own = clean(heardMm(typed, unit) / mm)
+      return kind === "int" && !Number.isInteger(own) ? NaN : own
+    },
+    snap: (value) => clean(Math.round(value / step) * step),
+  }
+}
+
+/** "28-9/16 in", or null for a size that is said as it is written. */
+export function sizeSaid(param: Pick<Param, "kind" | "default" | "unit" | "mm"> | undefined, value: unknown): string | null {
+  const said = param && saidIn(param)
+  return said && typeof value === "number" ? `${said.text(value)} ${said.unit}` : null
 }
 
 // Decimal places a number is written with, capped so 1/3 never asks for a
@@ -216,6 +267,8 @@ const LENGTH = /(^|_)(width|height|depth|length|wall|thick|thickness|diameter|ra
 
 /** Every number in a part is in mm unless its name says otherwise. */
 export function unitOf(param: Param): string {
+  const said = saidIn(param)
+  if (said) return said.unit
   if (LENGTH.test(param.name) || param.name.endsWith("_mm")) return "mm"
   return ANGLE.test(param.name) ? "°" : PLAIN.test(param.name) ? "" : "mm"
 }

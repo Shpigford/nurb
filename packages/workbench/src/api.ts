@@ -408,6 +408,9 @@ export interface RevisionParam {
   kind: Param["kind"]
   value: Param["default"]
   default: Param["default"]
+  /** As on a part's own sizes. */
+  unit?: "in" | "mm"
+  mm?: number
 }
 
 export interface RevisionComparison {
