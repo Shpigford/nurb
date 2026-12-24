@@ -1,0 +1,581 @@
+"""The cut list: every size somebody cuts to is the design's, however it is laid out, said and
+printed, and when any two of them disagree there is no plan at all."""
+
+import copy
+import json
+import math
+import random
+import re
+import threading
+import time
+
+import plywood
+import pytest
+
+from nurb import cutlist, db, engine_run, instructions, making, owned, sheets
+from test_making import forget
+
+NOTHING = {"tools": [], "materials": []}
+SAW = {"tools": [{"name": "Table saw", "blade": "1/8 in", "takes": "24 in"}], "materials": [{"name": "3/4 in plywood", "thickness": "0.72 in", "measured": "2026-12-01", "sheet": "4 × 8 ft"}]}
+_built = {}
+
+
+def build(name, tmp_path_factory, source=None, **values):
+    key = name, tuple(sorted(values.items()))
+    if key not in _built or source:
+        root = tmp_path_factory.mktemp("wood")
+        (root / "parts").mkdir()
+        (root / "parts" / f"{name}.py").write_text(source or plywood.DESIGNS[name], encoding="utf-8")
+        forget()
+        found = engine_run._build_in_process(root, name, overrides=values or None, defer_render=True)
+        assert found["error"] is None, found["traceback"]
+        if source:
+            return found
+        _built[key] = found
+    return _built[key]
+
+
+def plan_of(found, have=NOTHING):
+    return sheets.made(json.loads(json.dumps(found["stats"])), found["findings"], found["glb_bytes"], have)
+
+
+def rules(found):
+    return {f["rule"]: f["severity"] for f in found["findings"]}
+
+
+@pytest.mark.parametrize("name", plywood.DESIGNS)
+@pytest.mark.parametrize("have", [NOTHING, SAW], ids=["nothing", "saw"])
+def test_every_design_lays_out_and_prints(name, have, tmp_path_factory):
+    plan = plan_of(build(name, tmp_path_factory), have)
+    for paper in cutlist.PAPERS:
+        page = cutlist.read(cutlist.pdf(plan, "Test", paper))
+        assert sum(n for n, *_ in page["panels"].values()) == sum(len(p["pieces"]) for p in plan["panels"])
+    shown = cutlist.shown(plan)
+    # The page on screen and the printed one say the same words.
+    assert {p["letter"]: p["size"] for p in shown["panels"]} == {k: f"{a} × {b}" for k, (_, a, b) in page["panels"].items()}
+
+
+@pytest.mark.parametrize("name", plywood.DESIGNS)
+def test_a_panel_marked_out_from_its_page_is_the_panel_in_the_design(name, tmp_path_factory):
+    """Cut in paper: each panel made again from the words on the page, held against the solid."""
+    plan = plan_of(build(name, tmp_path_factory))
+    unit, off = plan["unit"], plan["step"] / 2 * math.sqrt(2) + 0.01
+    page = cutlist.read(cutlist.pdf(plan, "Test"))
+    for p in plan["panels"]:
+        drawing = page["drawings"].get(p["letter"])
+        holes = [h for h in p["holes"] if not h.get("pilot")]
+        if drawing is None:
+            assert not holes and not p["grooves"] and not p["openings"] and not p["slants"]
+            continue
+        at = {n: (sheets.heard(u, unit), sheets.heard(v, unit)) for n, (u, v) in drawing["points"].items()}
+        drilled = []
+        for a, b in re.findall(r"Drill (\d+)(?: (?:to|and) (\d+))?:", drawing["text"]):
+            drilled += [at[n] for n in range(int(a), int(b or a) + 1)]
+        # The page shows the side to drill from, and the panel can be turned half round. Turned over is only
+        # right when that side is its back: any other way is the mirror image.
+        length, width = p["size"]
+        turn = lambda way: [way, [(length - u, width - v) for u, v in way]]  # noqa: E731
+        straight, over = [tuple(h["at"]) for h in holes], [(length - h["at"][0], h["at"][1]) for h in holes]
+        faces = {h["face"] for h in holes}
+        ways = [*(turn(straight) if "back" not in faces or "front" in faces else []), *(turn(over) if faces != {"front"} else [])]
+        assert any(len(way) == len(drilled) and all(min(math.dist(d, w) for d in drilled) <= off for w in way) for way in ways), (name, p["letter"])
+        for wide in re.findall(r"groove (\S+) \w+ wide", drawing["text"]):
+            assert any(abs(sheets.heard(wide, unit) if "/" not in wide else 0 - cutlist._wide(g["loop"])) < 0.02 or abs(float(wide) * (25.4 if unit == "in" else 1) - cutlist._wide(g["loop"])) < 0.02 for g in p["grooves"])
+
+
+def test_two_thicknesses_go_on_sheets_of_their_own(tmp_path_factory):
+    plan = plan_of(build("bookcase", tmp_path_factory))
+    assert [s["material"] for s in plan["sheets"]] == ["3/4 in plywood", "1/4 in plywood"]
+    assert plan["unit"] == "in" and plan_of(build("box_", tmp_path_factory))["unit"] == "mm"
+
+
+def test_a_job_can_take_several_sheets(tmp_path_factory):
+    assert len(plan_of(build("wall", tmp_path_factory))["sheets"]) == 5
+
+
+def test_a_panel_bigger_than_the_sheet_is_refused_and_says_so(tmp_path_factory):
+    found = build("table", tmp_path_factory, plywood.TOO_BIG)
+    with pytest.raises(sheets.Refused, match="Tabletop is 2600 × 800 mm, and a 2440 × 1220 mm sheet is too small"):
+        plan_of(found)
+
+
+def test_the_joints_follow_the_plywood(tmp_path_factory):
+    thin, thick = (plan_of(build("bookcase", tmp_path_factory, ply=ply)) for ply in (0.703, 0.75))
+    top = lambda plan: next(p["size"][0] for p in plan["panels"] if p["name"] == "Top")  # noqa: E731
+    assert top(thin) == pytest.approx((30 - 2 * 0.703) * 25.4) and top(thick) == pytest.approx(28.5 * 25.4)
+
+
+# --- a number put in wrong ---
+
+
+def wrong_size(plan):
+    plan["panels"][0]["size"][0] += 0.3
+
+
+def wrong_thickness(plan):
+    plan["panels"][0]["thick"] += 0.3
+
+
+def wrong_hole(plan):
+    next(h for p in plan["panels"] for h in p["holes"])["at"][0] += 0.5
+
+
+def wrong_corner(plan):
+    plan["panels"][1]["outline"][0][0] += 2
+
+
+def lost_panel(plan):
+    plan["panels"][0]["pieces"].pop()
+
+
+def lost_hole(plan):
+    p = next(p for p in plan["panels"] if p["openings"] or p["grooves"])
+    p["grooves"].clear()
+
+
+def wrong_cut(plan):
+    plan["sheets"][0]["cuts"][1]["at"] += 0.4
+
+
+def wrong_place(plan):
+    plan["sheets"][0]["pieces"][0]["v"] += 1
+
+
+def wrong_layout_size(plan):
+    plan["sheets"][0]["pieces"][0]["along"] -= 2
+
+
+def wide_blade(plan):
+    plan["sheets"][0]["blade"] += 1
+
+
+def turned_grain(plan):
+    p = next(p for p in plan["panels"] if p["grain"] == "long")
+    p["grain"] = "short"
+
+
+def other_stock(plan):
+    plan["sheets"][0]["material"] = "cardboard"
+
+
+@pytest.mark.parametrize("spoil", [wrong_size, wrong_thickness, wrong_hole, wrong_corner, lost_panel, lost_hole, wrong_cut, wrong_place, wrong_layout_size, wide_blade, turned_grain, other_stock])
+def test_a_wrong_number_stops_the_plan(spoil, tmp_path_factory):
+    found = build("bookcase", tmp_path_factory)
+    plan = copy.deepcopy(plan_of(found))
+    spoil(plan)
+    with pytest.raises(sheets.Refused, match="works every size out twice"):
+        sheets.check(plan, found["glb_bytes"])
+
+
+@pytest.mark.parametrize("was, now", [("36 × 11-1/4", "36 × 11-1/8"), ("Cut 1: 36-1/4", "Cut 1: 36-1/2"), ("Section 1: 11-1/4", "Section 1: 11-1/2"), ("35-5/8", "35-1/2"), ("Shelf ×2", "Shelf ×3")])
+def test_a_wrong_number_on_paper_stops_the_page(was, now, tmp_path_factory, monkeypatch):
+    plan = plan_of(build("bookcase", tmp_path_factory))
+    real, seen = cutlist._Paper.text, []
+
+    def typo(self, x, y, text, *args, **how):
+        if was in text:
+            seen.append(text)
+        return real(self, x, y, text.replace(was, now), *args, **how)
+
+    monkeypatch.setattr(cutlist._Paper, "text", typo)
+    with pytest.raises(sheets.Refused, match="came out different"):
+        cutlist.pdf(plan, "Test")
+    assert seen
+
+
+# --- the layout ---
+
+
+def panel(n, along, across, count=1, grain="long"):
+    return {"letter": f"P{n}", "name": f"Part {n}", "material": "18 mm plywood", "grain": grain, "size": [max(along, across), min(along, across)], "thick": 18.0, "pieces": [f"{n}.{k}" for k in range(count)]}
+
+
+def test_no_random_job_overlaps_or_comes_out_short():
+    rng = random.Random(3)
+    for _ in range(60):
+        most = rng.choice([300, 700, 1200])
+        cut = [panel(n, rng.uniform(40, min(most * 1.5, 2400)), rng.uniform(30, most), rng.choice([1, 1, 2, 4]), rng.choice(["long", "long", "any"])) for n in range(rng.randint(1, 12))]
+        plan = sheets.plan(cut, {}, {"tools": [{"name": "Saw", "blade": rng.choice(["1/8 in", "2 mm"])}], "materials": []})
+        left = {p["letter"]: len(p["pieces"]) for p in cut}
+        for sheet in plan["sheets"]:
+            sheets._clear(sheet, AssertionError)
+            boards = sheets.recut(sheet, AssertionError)
+            for piece in sheet["pieces"]:
+                boards.remove(next(b for b in boards if all(abs(b[k] - piece[key]) < 0.01 for k, key in enumerate(("u", "v", "along", "across")))))
+                left[piece["letter"]] -= 1
+        assert not any(left.values())
+
+
+def test_the_cuts_run_across_first_then_along_then_to_length():
+    plan = sheets.plan([panel(1, 700, 400, 6), panel(2, 500, 90, 3)], {}, NOTHING)
+    order = [["across", "rip", "length", "trim"].index(c["kind"]) for c in plan["sheets"][0]["cuts"]]
+    assert order[: len(order)] == sorted(order)
+
+
+@pytest.mark.parametrize("paper", cutlist.PAPERS)
+def test_a_page_with_long_steps_reads_back(paper):
+    """Sentences that wrap in both columns, side by side, are still the sentences they were."""
+    rng = random.Random(5)
+    for _ in range(25):
+        cut = [{**panel(n, rng.uniform(300, 700), rng.uniform(40, 400), rng.choice([1, 2, 3])), "letter": making.LETTERS[n], "name": "Drawer bottom " * rng.randint(1, 3),
+                "outline": [], "holes": [], "openings": [], "grooves": [], "slants": [], "eased": False} for n in range(rng.randint(2, 16))]
+        for p in cut:
+            length, width = p["size"]
+            p["outline"] = [[0, 0], [length, 0], [length, width], [0, width]]
+        have = {"tools": [{"name": "Table saw", "blade": rng.choice(["1/8 in", "3 mm"]), "takes": "10 in"}], "materials": []}
+        plan = sheets.plan(cut, {}, have)
+        assert len(cutlist.read(cutlist.pdf(plan, "A long name for a drawer unit", paper))["sheets"]) == len(plan["sheets"])
+
+
+def test_a_narrow_strip_a_short_piece_and_a_wide_cut_are_named_once():
+    have = {"tools": [{"name": "Table saw", "blade": "1/8 in", "takes": "24 in"}], "materials": []}
+    plan = sheets.plan([panel(1, 900, 700), panel(2, 800, 40, 3), panel(3, 100, 90, 2)], {}, have)
+    notes = [n["text"] for s in plan["sheets"] for n in s["notes"]]
+    assert sum("too narrow" in n for n in notes) == 1 and sum("too short" in n for n in notes) == 1 and sum("wider than your table saw" in n for n in notes) == 1
+
+
+# --- how a size is said ---
+
+
+@pytest.mark.parametrize("mm, unit, step, text", [(800.1, "in", 25.4 / 16, "31-1/2"), (12.7, "in", 25.4 / 16, "1/2"), (609.6, "in", 25.4 / 16, "24"), (764.2, "mm", 0.5, "764"), (17.4, "mm", 0.5, "17.5")])
+def test_a_size_reads_the_way_a_tape_does(mm, unit, step, text):
+    assert sheets.said(mm, unit, step) == text and abs(sheets.heard(text, unit) - mm) <= step / 2
+
+
+def test_rounding_never_adds_up_to_a_part_that_does_not_fit():
+    """Two dividers and three shelves that round up, side by side in a case that rounds down."""
+    j = 25.4 / 16
+    small, wide = 10 * 25.4 + 0.55 * j, None
+    wide = 3 * small + 2 * 18
+    ident = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]
+    edge = [[0, 0, 1, 0], [1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 0, 1]]  # its thickness runs along x
+    cut = [
+        {**panel(1, wide, 200), "pieces": ["long"], "at": [ident]}, {**panel(2, small, 200, 3), "pieces": ["a", "b", "c"], "at": [ident] * 3},
+        {**panel(3, 300, 200, 4), "pieces": ["l", "m", "n", "r"], "at": [edge] * 4},
+    ]
+    row = ["l", "a", "m", "b", "n", "c", "r"]
+    meets = [{"a": a, "b": b, "way": [1, 0, 0], "gap": 0.0} for a, b in zip(row, row[1:])] + [{"a": "l", "b": "long", "way": [1, 0, 0], "gap": 0.0}, {"a": "long", "b": "r", "way": [1, 0, 0], "gap": 0.0}]
+    for p in cut:
+        p["material"] = "3/4 in plywood"
+    plan = sheets.plan(cut, {"meets": meets}, NOTHING)
+    assert plan["step"] < j  # sixteenths would have opened a joint by a millimeter
+    assert plan["opens"] <= sheets.OPENS / 2
+
+
+@pytest.mark.parametrize("have, materials, unit", [
+    (NOTHING, ["3/4 in plywood"], "in"), (NOTHING, ["18 mm plywood"], "mm"), ({**NOTHING, "units": "mm"}, ["3/4 in plywood"], "mm"), (SAW, ["18 mm plywood"], "in"),
+    ({"tools": [{"name": "Table saw", "blade": "3 mm"}], "materials": []}, ["birch"], "mm"),
+])
+def test_sizes_are_in_what_the_person_writes_in(have, materials, unit):
+    assert sheets.unit_of(have, materials) == unit
+
+
+# --- what is wrong with the wood ---
+
+TWO = plywood.START + """
+@assembly
+def two():
+    job = Job("18 mm plywood")
+    job.panel("Base", box(0, 0, 0, 400, 300, 18))
+    job.panel("Side", box({x}, 0, {z}, 18, 300, 200))
+    {more}
+    return job.all(){extra}
+"""
+
+
+def two(**fields):
+    source = TWO
+    for key, value in fields.items():
+        source = source.replace("{%s}" % key, str(value))
+    return source
+
+
+SCREW = 'job.fix(Pos({}, 100, 0) * UP, "Base", "Side")'
+
+
+@pytest.mark.parametrize("change, rule, severity", [
+    ({}, None, None),
+    ({"z": 10}, "panel_overlap", "fail"),
+    ({"z": 20}, "panels_meet", "fail"),
+    ({"more": SCREW.format(60)}, "screw_hold", "fail"),
+    ({"more": SCREW.format(2.0)}, "screw_hold", "fail"),
+    ({"more": SCREW.format(3.5)}, "screw_side", "warn"),
+    ({"more": 'job.fix(Pos(9, 6, 0) * UP, "Base", "Side")'}, "screw_split", "warn"),
+    ({"more": 'job.fix(Pos(9, 100, 0) * UP, "Base", "Side", length=70.0)'}, "screw_size", "fail"),
+    ({"more": 'job.fix(Pos(9, 100, 0) * UP, "Base", "Side"); job.fix(Pos(0, 100, 40) * EAST, "Side", "Base")'}, "screws_meet", "fail"),
+    ({"more": 'job.fix(Pos(9, 100, 218) * DOWN, "Side", length=30.0, called="4 × 30 mm wood screw"); job.fix(Pos(200, 100, 0) * UP, "Base", length=17.0, called="4 × 17 mm wood screw")'}, "screw_hold", "fail"),
+    ({"more": SCREW.format(9), "extra": ' + [made(box(-10, 90, -5, 60, 60, 5), "bought", "3 in caster")]'}, "screw_hidden", "warn"),
+])
+def test_what_is_wrong_with_the_wood_is_found(change, rule, severity, tmp_path_factory):
+    fields = {"x": 0, "z": 18, "more": SCREW.format(9), "extra": "", **change}
+    found = build("two", tmp_path_factory, two(**fields))
+    if rule is None:
+        assert not rules(found) and plan_of(found)
+        return
+    assert rules(found).get(rule) == severity, found["findings"]
+    if severity == "fail":
+        with pytest.raises(sheets.Refused):
+            plan_of(found)
+
+
+def test_a_panel_that_only_stands_there_is_named(tmp_path_factory):
+    found = build("two", tmp_path_factory, two(x=0, z=18, more="", extra=""))
+    assert rules(found)["panel_loose"] == "warn" and plan_of(found)
+    assert "panel_loose" not in rules(build("bookcase", tmp_path_factory))  # its shelves are in grooves
+
+
+def test_a_screw_without_a_head_is_named(tmp_path_factory):
+    bare = 'pin = Pos(9, 100, 25.4) * Cylinder(2.1, 50.8); job.panels["Base"][0] -= pin; job.panels["Side"][0] -= pin; job.metal.append(made(pin, "bought", "#8 × 2 in flat head wood screw"))'
+    assert rules(build("two", tmp_path_factory, two(x=0, z=18, more=bare, extra="")))["screw_size"] == "warn"
+
+
+def test_the_page_says_which_edge_is_up(tmp_path_factory):
+    plan = plan_of(build("bookcase", tmp_path_factory))
+    side = cutlist._front(next(p for p in plan["panels"] if p["name"] == "Left side"))
+    # Its two screws hold the top, 35.6 in up, so they are at the end that is up.
+    along = [h["at"][0] for h in side["holes"]]
+    assert side["up"] == ([1, 0] if min(along) > 450 else [-1, 0])
+    page = cutlist.read(cutlist.pdf(plan, "Test"))
+    assert "This edge is up" in page["drawings"]["B"]["text"]
+
+
+def test_a_drawer_s_screws_never_hold_it_to_its_case(tmp_path):
+    (tmp_path / "parts").mkdir()
+    for name, source in (("drawer", plywood.DRAWER), ("unit", plywood.UNIT)):
+        (tmp_path / "parts" / f"{name}.py").write_text(source, encoding="utf-8")
+    forget()
+    found = engine_run._build_in_process(tmp_path, "unit", defer_render=True)
+    assert found["error"] is None, found["traceback"]
+    assert not {"screw_through", "screw_hold"} & set(rules(found)), found["findings"]
+    steps = [s for s in instructions.assembly_plan(found["glb_bytes"], "Unit", str) if s["heading"].isdigit()]
+    [on] = [s for s in steps if re.match(r"Add the (D|d)rawer( from|\.|,)", s["text"])]
+    assert not on["hardware"], [s["text"] for s in steps]
+    assert sum(n for s in steps for _, n, _ in s["hardware"]) == 14
+
+
+@pytest.mark.parametrize("title, sits", [("Hallway bench", True), ("Kitchen step", True), ("Bench with a shelf", True), ("Bench drawers", False), ("Step drill rack", False)])
+def test_only_what_people_sit_or_stand_on_gets_the_warning(title, sits, tmp_path_factory):
+    plan = instructions.assembly_plan(build("box_", tmp_path_factory)["glb_bytes"], title, str)
+    assert ("Nobody has load tested it" in plan[-1]["text"]) is sits
+
+
+def test_a_screw_that_comes_out_the_far_side_is_found(tmp_path_factory):
+    found = build("two", tmp_path_factory, two(x=0, z=18, more='job.panel("Lid", box(0, 0, 218, 400, 300, 18)); job.fix(Pos(200, 100, 236) * DOWN, "Lid"); job.panel("Cleat", box(180, 0, 200, 60, 300, 18)); job.fix(Pos(200, 200, 236) * DOWN, "Lid", "Cleat")', extra=""))
+    assert rules(found)["screw_through"] == "fail"
+
+
+@pytest.mark.parametrize("body, said", [
+    ("extrude(Plane.XZ * (Circle(300) - Circle(282)), amount=300) & Pos(0, 0, 300) * Box(200, 900, 200)", "isn't flat"),
+    ("Cylinder(100, 300) - Cylinder(90, 300)", "isn't flat"),
+    ("Pos(0, 0, 0) * Box(90, 60, 12) + Pos(200, 0, 0) * Box(90, 60, 12)", "2 separate pieces"),
+    ("Box(200, 200, 18) - Pos(0, 0, 9) * Rot(0, 20, 0) * Box(40, 40, 10)", "slanted cut|can't describe"),
+    ("extrude(make_face([Spline((0, 0), (100, 20), (200, 0)), Polyline((200, 0), (200, 150), (0, 150), (0, 0))]), amount=12)", "free curve"),
+])
+def test_a_piece_nurb_can_not_describe_is_refused_with_why(body, said, tmp_path_factory):
+    found = build("odd", tmp_path_factory, f'from nurb import *\n\n@part\ndef odd():\n    return made({body}, "sheet", "Odd", material="plywood")\n')
+    [why] = [f["message"] for f in found["findings"] if f["rule"] == "panel_flat"]
+    assert re.search(said, why)
+    with pytest.raises(sheets.Refused, match="Odd"):
+        plan_of(found)
+
+
+def test_a_cart_with_a_short_base_can_tip(tmp_path_factory):
+    cart = plywood.START + """
+@assembly
+def cart(depth=600.0):
+    job = Job("18 mm plywood")
+    job.panel("Base", box(0, 0, 0, 800, depth, 18))
+    job.panel("End|1", box(0, 0, 18, 18, 600, 800))
+    job.panel("End|2", box(782, 0, 18, 18, 600, 800))
+    wheels = [made(box(x - 30, y - 30, -5, 60, 60, 5) + box(x - 12, y + 5, -80, 24, 40, 75), "bought", "3 in swivel caster") for x in (60, 740) for y in (50, depth - 50)]
+    return [*job.all(), *wheels]
+"""
+    short = build("cart", tmp_path_factory, cart.replace("depth=600.0", "depth=450.0"))
+    assert rules(short)["tipping"] == "warn" and "estimate" in next(f["message"] for f in short["findings"] if f["rule"] == "tipping")
+    assert "tipping" not in rules(build("cart", tmp_path_factory, cart.replace("depth=600.0", "depth=750.0")))
+
+
+def test_what_hangs_on_a_wall_does_not_tip(tmp_path_factory):
+    board = plywood.START + """
+@assembly
+def board():
+    job = Job("18 mm plywood")
+    job.panel("Board", box(0, 0, 0, 900, 18, 900))
+    return job.all(){wall}
+"""
+    assert "tipping" in rules(build("board", tmp_path_factory, board.replace("{wall}", "")))
+    assert "tipping" not in rules(build("board", tmp_path_factory, board.replace("{wall}", ' + [obstacle(box(0, 18, 0, 40, 90, 900), "Wall stud")]')))
+
+
+def test_a_mirrored_panel_is_not_the_same_panel(tmp_path_factory):
+    found = build("pair", tmp_path_factory, """from nurb import *
+
+@assembly
+def pair():
+    a = Box(300, 200, 18) - Pos(100, 60, 0) * Cylinder(4, 30) - Pos(100, 60, 8) * Box(30, 20, 6)
+    return [made(a, "sheet", "Side", material="plywood"), made(Pos(0, 0, 40) * Rot(0, 0, 180) * a, "sheet", "Side", material="plywood"), made(Pos(0, 0, 90) * mirror(a, Plane.YZ), "sheet", "Side", material="plywood")]
+""")
+    rows = [(r["name"], r["letter"], r["count"]) for r in found["stats"]["making"]["rows"]]
+    assert sorted(count for *_, count in rows) == [1, 2] and {name for name, *_ in rows} == {"Side A", "Side B"}
+
+
+# --- the page's own routes ---
+
+
+@pytest.fixture
+def bench(tmp_path, monkeypatch):
+    monkeypatch.setenv("NURB_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    from starlette.applications import Starlette
+    from starlette.testclient import TestClient
+
+    from nurb import serve
+
+    conn = db.connect(tmp_path / "x.db", check_same_thread=False)
+    project = db.create_project(conn, "Shop")
+    db.create_part(conn, project, "bookcase", plywood.BOOKCASE)
+    part = db.parts_of(conn, project)[0]["id"]
+    _, routes, _ = serve._routes(conn, threading.Lock(), None, "t", 0)
+    yield TestClient(Starlette(routes=[r for r in routes if "/api/" in getattr(r, "path", "")])), part, conn
+    conn.close()
+
+
+def test_the_sheet_follows_the_thickness_and_the_blade(bench):
+    client, part, conn = bench
+    ask = lambda tail, **sent: client.post(f"/api/parts/{part}/{tail}", json={"values": {}, **sent})  # noqa: E731
+    plan = ask("sheets").json()["plan"]
+    assert plan["stocks"][0]["said"] == "0.72" and plan["stocks"][0]["measured"] is None and plan["blade"]["guess"]
+    size = {p["name"]: p["size"] for p in plan["panels"]}["Top"]
+    # The thickness goes on the person's list, and the answer names the one size in the design that every joint follows.
+    now = ask("sheets/size", kind="thickness", size="0.703 in", material="3/4 in plywood").json()
+    assert (now["param"], now["value"]) == ("ply", 0.703)
+    assert owned.read()["materials"][0]["thickness"] == "0.703 in"
+    assert ask("sheets").json()["plan"]["stocks"][0]["differs"]
+    assert client.post(f"/api/parts/{part}/apply", json={"values": {"ply": 0.703}}).status_code == 200
+    plan = ask("sheets").json()["plan"]
+    assert plan["stocks"][0]["said"] == "0.703" and not plan["stocks"][0]["differs"]
+    assert {p["name"]: p["size"] for p in plan["panels"]}["Top"] != size
+    assert ask("sheets/size", kind="blade", size="0.09 in").json()["saved"] and ask("sheets").json()["plan"]["blade"]["said"] == "0.09"
+    assert ask("sheets/size", kind="blade", size="10 in").status_code == 400
+    got = ask("sheets/pdf", paper="a4")
+    assert got.status_code == 200 and cutlist.read(got.content)["panels"]["A"][1:] == ("36", "30")
+
+
+def test_a_thickness_the_design_can_not_take_leaves_it_as_it_was(bench):
+    client, part, conn = bench
+    stiff = plywood.BOOKCASE.replace('    job = Job("3/4 in plywood")', '    if ply > 0.73:\n        raise ValueError("too thick")\n    job = Job("3/4 in plywood")')
+    db.add_revision(conn, part, stiff)
+    now = client.post(f"/api/parts/{part}/sheets/size", json={"values": {}, "kind": "thickness", "size": "0.75 in", "material": "3/4 in plywood"}).json()
+    assert now["param"] is None and now["broke"]
+    assert db.latest_run(conn, part)["status"] == "ok"
+    assert client.post(f"/api/parts/{part}/sheets", json={"values": {}}).json()["plan"]["stocks"][0]["differs"]
+
+
+def test_a_sheet_that_is_too_small_says_so_and_keeps_its_size_to_change(bench):
+    client, part, _ = bench
+    client.post("/api/tools", json={"kind": "materials", "name": None, "row": {"name": "3/4 in plywood", "sheet": "2 × 2 ft"}})
+    said = client.post(f"/api/parts/{part}/sheets", json={"values": {}}).json()
+    assert "too small" in said["refused"][0] and said["stocks"][0]["sheet"] == "2 × 2 ft"
+    assert client.post(f"/api/parts/{part}/sheets/pdf", json={"values": {}}).status_code == 409
+
+
+def test_the_steps_use_the_letters_and_the_right_drill(bench):
+    client, part, _ = bench
+    told = client.post(f"/api/parts/{part}/steps", json={"values": {}}).json()
+    assert "Write each letter on its panel" in told["steps"][0]["groups"][0]["text"]
+    assert any(re.search(r"the (left|right) side, [A-Z]\b", step["text"]) for step in told["steps"])
+    assert any(step.get("use") == "Drill, 7/64 in bit, screwdriver" for step in told["steps"])
+    assert [row["letter"] for row in told["needs"]["pieces"]] == list("ABCDEF")
+
+
+def test_a_number_is_nearest_its_own_hole():
+    """The scrap cart's base had 24 printed beside hole 42, and 42 beside 24."""
+    luck = random.Random(3)
+    sets = [[(1629.0, 566.0), (1609.0, 561.0), (1578.0, 561.0), (1578.0, 611.0), (1609.0, 611.0)]]
+    for _ in range(200):
+        points = []
+        while len(points) < 30:
+            at = (luck.uniform(5, 445), luck.uniform(5, 295))
+            if all(math.dist(at, other) > 14 for other in points):
+                points.append(at)
+        sets.append(points)
+    for points in sets:
+        for own, spot in zip(points, cutlist._beside(points, [8.4] * len(points), (0, 0, 2000, 2000))):
+            assert min(points, key=lambda m: cutlist._away(spot, 8.4, m)) == own
+
+
+ONE = plywood.START + """
+@assembly
+def one():
+    job = Job("18 mm plywood")
+    BODY
+    return job.all()
+"""
+
+
+@pytest.mark.parametrize("body", [
+    # Four slanted edges and no square one.
+    'b = box(0, 0, 0, 600, 400, 18)\n    for at, r in ((Pos(0, 200, 18), (0, 45, 0)), (Pos(600, 200, 18), (0, 45, 0)), (Pos(300, 0, 18), (45, 0, 0)), (Pos(300, 400, 18), (45, 0, 0))):\n        b -= at * Rot(*r) * Box(*((25.456, 900, 25.456) if r[1] else (900, 25.456, 25.456)))\n    job.panel("Lid", b)',
+    # Round sides, which the model draws in flat facets that fall short of them.
+    'job.panel("Top", Pos(550, 550, 9) * Cylinder(550, 18))',
+    'job.panel("Top", extrude(Plane.XY * SlotOverall(1000, 500), amount=18))',
+    # A ledge around an opening, a pocket in a pocket, and two that cross.
+    'job.panel("Top", box(0, 0, 0, 800, 500, 18) - box(250, 125, -1, 300, 250, 30) - box(230, 105, 12, 340, 290, 10))',
+    'job.panel("Top", box(0, 0, 0, 800, 500, 18) - box(200, 100, 12, 400, 300, 10) - box(300, 150, 6, 100, 100, 20))',
+    'job.panel("Top", box(0, 0, 0, 800, 500, 18) - box(200, -1, 12, 20, 502, 10) - box(-1, 200, 9, 802, 20, 10))',
+    # Names the page has no letters for, or that read as a count.
+    'job.panel("棚板", box(0, 0, 0, 600, 300, 18))',
+    'job.panel("Shelf ×2", box(0, 0, 0, 600, 300, 18))',
+])
+def test_a_good_panel_is_not_refused(tmp_path_factory, body):
+    found = build("one", tmp_path_factory, ONE.replace("BODY", body))
+    plan = sheets.made(found["stats"], found["findings"], found["glb_bytes"], {"tools": [], "materials": []})
+    assert cutlist.pdf(plan, "本棚").startswith(b"%PDF")
+
+
+def test_a_round_top_that_is_the_wrong_size_is_still_caught(tmp_path_factory):
+    found = build("one", tmp_path_factory, ONE.replace("BODY", 'job.panel("Top", Pos(550, 550, 9) * Cylinder(550, 18))'))
+    for off in (0.3, -0.3, 5.0):
+        cut = copy.deepcopy(found["stats"]["_cut"])
+        cut[0]["size"] = [side + off for side in cut[0]["size"]]
+        cut[0]["outline"] = [[c[0] + off, c[1] + off / 2, c[2] + off / 2, c[3] + off / 2, c[4] + off / 2, c[5]] for c in cut[0]["outline"]]
+        with pytest.raises(sheets.Refused, match="the length of Top is"):
+            sheets.check(sheets.plan(cut, {}, {"tools": [], "materials": []}), found["glb_bytes"])
+
+
+def test_a_panel_in_a_part_file_of_its_own_gets_a_cut_list(tmp_path_factory):
+    found = build("shelf", tmp_path_factory, 'from nurb import *\n\n\n@part\ndef shelf(ply=18.0):\n    return made(Box(400, 300, ply), "sheet", "Shelf", "18 mm plywood")\n')
+    plan = sheets.made(found["stats"], found["findings"], found["glb_bytes"], {"tools": [], "materials": []})
+    assert list(plan["panels"][0]["size"]) == pytest.approx([400, 300])
+
+
+def test_a_page_with_many_drawn_panels_is_read_back_at_once():
+    letters = ", ".join(f"{a}{b}" for a in "ABCD" for b in "ABCDEFGHJK")
+    began = time.monotonic()
+    assert not re.findall(cutlist.ENDS, f"{letters} and Z have their own drawing on the next pages.")
+    assert time.monotonic() - began < 1
+    assert re.findall(cutlist.ENDS, "A, B and AC to 30-1/16. D to 7.") == [("A, B and AC", "30-1/16"), ("D", "7")]
+
+
+def test_one_measured_sheet_is_not_two_thicknesses():
+    cut = [{"material": "plywood", "thick": thick, "size": [600, 500], "pieces": [str(n)]} for n, thick in enumerate((18.0, 6.0))]
+    stocks = sheets.stocks_of(cut, {"tools": [], "materials": [{"name": "Plywood", "thickness": "18.4 mm"}]})[-1]
+    assert [(s["thick"], s["measured"]) for s in stocks] == [(18.0, 18.4), (6.0, None)]
+    assert sheets.owned_sheet({"materials": [{"name": "3/4 in plywood"}]}, {"material": "3/4-inch plywood"})
+
+
+def test_a_download_can_be_named_in_any_script():
+    from nurb import serve
+
+    assert serve._named("Shop cart cut list.pdf") == 'attachment; filename="Shop cart cut list.pdf"'
+    serve._named("本棚 cut list.pdf").encode("latin-1")
+
+
+def test_a_circle_is_called_one_and_its_middle_is_marked(tmp_path_factory):
+    found = build("one", tmp_path_factory, ONE.replace("BODY", 'job.panel("Top", Pos(300, 300, 9) * (Cylinder(300, 18) - Pos(100, 0, 0) * Cylinder(80, 30)))'))
+    plan = plan_of(found)
+    rows, does = cutlist.points(plan, plan["panels"][0])
+    assert does[0] == "Outline: a circle, 300 mm radius. Its middle is at 1."
+    assert does[1] == "Cut a round hole at 2: 160 mm wide, right through."
+    assert rows[0][1:] == pytest.approx((300, 300))
+    assert cutlist.pdf(plan, "Top")

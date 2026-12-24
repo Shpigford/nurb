@@ -102,6 +102,10 @@ engine/src/nurb/compare.py       deviation from a target mesh, the ghost's numbe
 engine/src/nurb/polish.py        the bisecting polish pass, and chamfer with real errors
 engine/src/nurb/springs.py       serpentine, leaf, spiral and centering springs, laid out from their travel and judged by strain
 engine/src/nurb/making.py        made(), which marks a piece as cut from sheet, bought or ordered, and what the page and the steps are told about it
+engine/src/nurb/panels.py        what to cut for a flat piece, read off its solid and made again from what was read, or why nurb can't say
+engine/src/nurb/wood.py          the checks for wood: panels that meet and never overlap, screws that hold, edges that don't split, and tipping
+engine/src/nurb/sheets.py        the panels laid out on real sheets in cuts a saw can make, how a size is rounded and said, and `check`, which works every number out again from the model
+engine/src/nurb/cutlist.py       that plan as the page for the saw, opened again and compared before anybody gets it, and as what Make shows
 engine/src/nurb/owned.py         the tools and sheet materials a person has, asked for once and handed to an agent only by ask_tools; a build never reads it
 engine/src/nurb/motion.py        what moves and what it meets on the way: the positions checked, the marks, the size at each and the room it needs
 engine/src/nurb/orient.py        stand(), the diagonal print stance with its bed facet, and laid(), a part turned to the side its card names
@@ -221,7 +225,7 @@ Every part has a Print view beside its design (`PrintView.tsx`), and what it tak
 
 A part with something to put together also has an Assemble view (`AssembleView.tsx`): the steps one at a time, beside the pieces and hardware the job takes. The switch in the header reads Design, Print, Assemble, and it decides on the third from `stats.assembles`, which comes with the shape and never from the steps, so the header never shifts. That stat has to answer what `assembly_plan` would: several pieces, a joint, or hardware. The person's place is kept per part on this computer, and holds only while that step still says the same. Use the name Assemble for it everywhere.
 
-A piece is printed unless its solid went through `made()`. A project with a piece that isn't printed calls the middle view Make, and that view lists what to cut, order and buy beside the prints (`Making.tsx`, from `stats.making`). A print-only project keeps Print and never sees any of it: `stats.making` is missing there, and its files, findings and steps are byte for byte what they were. Whatever lays out, prices or judges prints asks `builder.printing` or `making.of`, never `scene.instances`.
+A piece is printed unless its solid went through `made()`. A project with a piece that isn't printed calls the middle view Make, and that view lists what to cut, order and buy beside the prints (`Making.tsx`, from `stats.making`). A panel cut from sheet shows on a Sheet tab in front of the plates (`SheetView.tsx`). A size somebody cuts to comes only from `sheets.made`, which works it out twice, from the solid and from the finished model with the sheet cut up again, and refuses the whole plan when two differ or a wood check fails. So never show a panel's size from anywhere else, in the page, on a phone or in the chat. A print-only project keeps Print and never sees any of it: `stats.making` is missing there, and its files, findings and steps are byte for byte what they were. Whatever lays out, prices or judges prints asks `builder.printing` or `making.of`, never `scene.instances`.
 
 The light in `packages/ui/src/viewer/light.ts` is set by measurement so a face that looks up shows its material's own color. A material's color is therefore the color it is seen in, and nothing is dimmed to suit the light. A material that is not lit takes `toneMapped: false`. The share page repeats the light and the body colors, so change both together.
 

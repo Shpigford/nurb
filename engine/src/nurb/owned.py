@@ -40,19 +40,20 @@ def _file():
 def read(*, editing=False):
     """The list: `tools`, `materials`, and whether nurb already asked. A damaged file reads
     as an empty list that counts as asked, and is never written over."""
-    out = {"tools": [], "materials": [], "asked": False}
+    out = {"tools": [], "materials": [], "asked": False, "units": None}
     try:
         kept = json.loads(_file().read_text(encoding="utf-8"))
         for kind in KINDS:
             # A row edited by hand into something nurb can't read counts as damage too.
             out[kind] = [row for row in kept.get(kind, []) if _clean(kind, row)]
         out["asked"] = bool(kept.get("asked"))
+        out["units"] = kept.get("units") if kept.get("units") in ("in", "mm") else None
     except FileNotFoundError:
         pass
     except (OSError, ValueError, TypeError, AttributeError):
         if editing:
             raise ValueError("Can’t read your saved tools. Check access to your settings.") from None
-        return {"tools": [], "materials": [], "asked": True}
+        return {"tools": [], "materials": [], "asked": True, "units": None}
     return out
 
 
@@ -182,6 +183,13 @@ def change(kind, name, raw):
     else:
         rows[at] = _merged(rows[at], new)
     return _write(have)
+
+
+def set_units(units):
+    """What sizes of wood are shown in: "in", "mm", or None for whatever the person writes in."""
+    if units not in ("in", "mm", None):
+        raise ValueError("Choose inches or mm.")
+    return _write({**read(editing=True), "units": units})
 
 
 def mark_asked():

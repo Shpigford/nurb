@@ -195,17 +195,17 @@ The agent already writes a good cut list in the chat. Nothing checks it. On the 
 This phase ships without a shop test, so **every number a person cuts to is worked out twice, by two separate paths**: once from the solid, once from the finished layout read back. The plan is refused when they differ by more than 0.1 mm. That covers each panel's length, width and thickness, each hole's place, the count of each panel, and the sum of the panels, blade widths and offcuts along every cut against the sheet.
 
 ### Tasks
-- [ ] `sheets.py`: for each "sheet" piece, prove it is flat and one thickness, and read its outline. Refuse one that isn't, in words the agent can act on.
-- [ ] Grain: `made(..., grain="long")`, which defaults to the long side. Pieces with grain never turn on the sheet.
-- [ ] Layout with straight cuts from edge to edge only, and a real blade width. Our own small search: cutting in thirds first, then long cuts, then lengths. `nest.py` packs shapes and can't promise that a saw can make the cuts.
-- [ ] Letters for panels, the same ones in Make, Assemble and the printed sheet (`lettered.py` already does this for prints).
-- [ ] Thickness and blade width as number boxes in Make. A change to thickness goes through the design, so every joint moves with it.
-- [ ] Checks for wood, in place of print checks: fits the sheet, thickness matches the person's sheet, two pieces overlap, a screw misses its panel or comes through a face, two screws meet, a strip narrower than 2 in, a piece shorter than 6 in along the cut.
-- [ ] A tipping check for anything on wheels or taller than it is deep, as an estimate with its guessed weights shown.
-- [ ] Print becomes Make when a project has a piece that isn't printed. The sheet is a tab beside the plates.
-- [ ] Buy list with exact names, sizes and counts, and "Copy list".
-- [ ] The printed sheet: one page per sheet of plywood, black on white, US Letter and A4, then the steps (`document.py`).
-- [ ] Sizes in inches when the person writes in inches. Shop style, 31-1/2, never "31 1/2", which reads as 311/2 in our font. Keep fractions from breaking across lines.
+- [x] `sheets.py`: for each "sheet" piece, prove it is flat and one thickness, and read its outline. Refuse one that isn't, in words the agent can act on.
+- [x] Grain: `made(..., grain="long")`, which defaults to the long side. Pieces with grain never turn on the sheet.
+- [x] Layout with straight cuts from edge to edge only, and a real blade width. Our own small search: cutting in thirds first, then long cuts, then lengths. `nest.py` packs shapes and can't promise that a saw can make the cuts.
+- [x] Letters for panels, the same ones in Make, Assemble and the printed sheet (`lettered.py` already does this for prints).
+- [x] Thickness and blade width as number boxes in Make. A change to thickness goes through the design, so every joint moves with it.
+- [x] Checks for wood, in place of print checks: fits the sheet, thickness matches the person's sheet, two pieces overlap, a screw misses its panel or comes through a face, two screws meet, a strip narrower than 2 in, a piece shorter than 6 in along the cut.
+- [x] A tipping check for anything on wheels or taller than it is deep, as an estimate with its guessed weights shown.
+- [x] Print becomes Make when a project has a piece that isn't printed. The sheet is a tab beside the plates.
+- [x] Buy list with exact names, sizes and counts, and "Copy list".
+- [x] The printed sheet: one page per sheet of plywood, black on white, US Letter and A4, then the steps (`document.py`).
+- [x] Sizes in inches when the person writes in inches. Shop style, 31-1/2, never "31 1/2", which reads as 311/2 in our font. Keep fractions from breaking across lines.
 
 ### Success Criteria
 - The cart gives 13 panels on one sheet, and every cut runs edge to edge.
@@ -302,9 +302,12 @@ nurb never says a design is safe, strong enough or rated. The guide already says
 
 | nurb | When |
 |---|---|
-| **Refuses** | A laser file for PVC, vinyl or a plastic it can't name. Speeds and toolpaths for a CNC. A design meant to lift a load over people, hold a person off the ground, or hold up a vehicle: it says why and suggests buying a rated one. |
+| **Refuses**, with why in one sentence and a tested one to buy instead | A laser file for PVC, vinyl or a plastic it can't name. Speeds and toolpaths for a CNC. Anything that hangs or lifts a person or lifts a load over people: swings, lofts, climbing gear, ladders, and platforms to stand on above 20 in (500 mm). Jack stands and other things that hold a vehicle. Cribs and other sleeping places for babies. |
+| **Allows, with one plain warning** | Furniture on the ground that people sit or stand on, like a bench or a low step stool. nurb says it hasn't been load tested, names what carries the weight, and says how to try it carefully first. The warning is on the last step in Assemble and in the agent's last message. It never says it's safe or how much it holds. |
 | **Warns, once, where it matters** | A strip or short piece that is awkward to hold at the saw, on that cut. Something that can tip, with the load that tips it. A plywood thickness nobody measured, before the first cut. A size it guessed. |
 | **Stays silent** | General advice on goggles, dust and blade guards. Printed on every page, it teaches people to skip the warnings that matter. |
+
+**Why 20 in.** EN 14183, the European standard for step stools, stops dome-type step stools at 500 mm (table of functional dimensions, [SIST EN 14183:2004 sample](https://cdn.standards.iteh.ai/samples/2345/df9cb834f3ba41d8922510fd168de503/SIST-EN-14183-2004.pdf)). OSHA counts a stepstool as a ladder up to 32 in ([29 CFR 1910.21](https://www.osha.gov/laws-regs/regulations/standardnumber/1910/1910.21)). nurb takes the lower one. Both read through a search on 23 December 2026. The height is for standing on. A seat can be higher.
 
 A number that rests on a guess shows the guess. "15° with an 80 lb load, my estimate", not "stable".
 
@@ -326,7 +329,7 @@ For the smaller open decisions the user took this plan's own recommendation:
 | Inches: a setting, or from how the person writes? | From how they write, with a switch in Settings. Phase 3 |
 | Do the site and pitch change at Phase 1? | No. They change when plywood ships |
 | Name services such as SendCutSend and OSH Cut? | Yes, as plain text and one link each, with no paid links. Phase 4 |
-| Lifting, holding people, vehicles: refuse? | Yes |
+| Lifting, holding people, vehicles: refuse? | Refuse what hangs or lifts a person, vehicles and baby beds. Benches and step stools up to 20 in are fine, with one warning. Decided by the user on 23 December 2026 |
 | Engraving in the first laser version? | No |
 | Bent parts in the first ordering version? | No |
-| More than one plywood thickness in one project? | Not in Phase 3's first version |
+| More than one plywood thickness in one project? | Yes, in Phase 3. A drawer needs a thin bottom, and each thickness simply gets sheets of its own |

@@ -56,10 +56,11 @@ function keepPlace(partId: string, at: number, step: AssemblyStep) {
 function Rows({ items, using }: { items: Needed[]; using: string[] }) {
   return (
     <ul className="flex flex-col">
-      {items.map(({ name, count }) => {
+      {items.map(({ name, count, letter }) => {
         const used = using.includes(name)
         return (
           <li key={name} aria-current={used ? "step" : undefined} className={plainRow(used)}>
+            {letter ? <span className="text-label w-4 shrink-0 font-bold text-ink">{letter}</span> : null}
             <span className="min-w-0 flex-1 text-[13px] leading-[18px]">{name}</span>
             {count ? <span className={clsx("text-label shrink-0 text-ink", used && "font-semibold")}>×{count}</span> : null}
           </li>

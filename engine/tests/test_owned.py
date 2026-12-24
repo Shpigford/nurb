@@ -154,7 +154,7 @@ def test_a_bad_row_saves_nothing(conn, project):
     for bad in ({"name": "Table saw", "blade": "10 in"}, {"name": "3D printer"}, {"name": " "}, {"name": "Saw", "takes": "big"}):
         result = mcp_server.dispatch(conn, "save_tools", {"project_id": project, "tools": [{"name": "Drill"}, bad]}, "")
         assert result.is_error
-    assert owned.read() == {"tools": [], "materials": [], "asked": False}
+    assert owned.read() == {"tools": [], "materials": [], "asked": False, "units": None}
 
 
 @pytest.mark.parametrize("text", ["{ not json", "[]", '{"tools": [{"name": "Saw", "blade": "wide"}]}'])
@@ -212,6 +212,14 @@ def test_a_part_cannot_read_the_list_and_still_builds(conn, project):
     peek = CLIP.replace("    return Box", f"    open({str(owned._file())!r}).read()\n    return Box")
     said = mcp_server.dispatch(conn, "write_part_source", {"project_id": project, "part_name": "clip", "source": peek}, "").content[0].text
     assert "zebra" not in said.lower() and "error" in said
+
+
+def test_cut_lists_can_be_shown_in_the_other_unit(conn):
+    owned.add(tools=[{"name": "Table saw", "blade": "1/8 in"}])
+    assert owned.set_units("mm")["units"] == "mm" and owned.read()["units"] == "mm"
+    assert owned.set_units(None)["units"] is None
+    with pytest.raises(ValueError, match="inches or mm"):
+        owned.set_units("ft")
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="only macOS closes files to a build")
