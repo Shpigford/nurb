@@ -5,12 +5,15 @@ import { brand, maskOf } from "./brand"
 
 // The shelf before anything is on it. The bracket is the ghost of a part.
 export default function EmptyShelf({
+  title = "Empty shelf. What’s rattling around your bench?",
   caption = "Describe a part and it builds here, live.",
   firstRun = false,
   primary,
   secondary,
   children,
 }: {
+  /** For a shelf that is empty for another reason than a bench nobody has started on. */
+  title?: string
   caption?: string
   /** The library has never held a part. Said once, and never again after the first one. */
   firstRun?: boolean
@@ -25,7 +28,7 @@ export default function EmptyShelf({
       {children ? null : <span aria-hidden="true" style={maskOf(brand.ghostBracket)} className="h-[300px] w-[231px] bg-panel-edge" />}
       <div className="flex flex-col items-center gap-2">
         <h2 className="font-display text-[20px] leading-[26px] tracking-[-0.022em] text-balance text-ink">
-          Empty shelf. What’s rattling around your bench?
+          {title}
         </h2>
         <p className="text-caption text-on-stage-muted">{caption}</p>
         {firstRun ? (

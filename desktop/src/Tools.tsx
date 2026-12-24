@@ -6,7 +6,7 @@ import Printers, { ConnectDialog, PrinterRow } from "./Printers";
 import ToolPicture from "@nurb/workbench/ToolPicture";
 import ToolsSetupHost from "./ToolsSetupHost";
 import { useOwned } from "@nurb/workbench/useOwned";
-import { drawingOf, inOrder, shortName } from "@nurb/workbench/toolKinds";
+import { drawingOf, inOrder, shortName, tapes } from "@nurb/workbench/toolKinds";
 
 const FEW = 6;
 const SHOWN = 4;
@@ -23,6 +23,7 @@ export default function Tools({ onPrinters }: { /** Opens the printers in Settin
   const plus = useRef<HTMLButtonElement>(null);
 
   const tools = owned ? inOrder(owned.tools, owned.common) : [];
+  const tape = tapes(tools.map((tool) => tool.name));
   const unnamed = Boolean(owned?.has_printer) && !printers.length;
   const lane = printers.length > 0 || unnamed;
   const many = tools.length > FEW;
@@ -59,7 +60,7 @@ export default function Tools({ onPrinters }: { /** Opens the printers in Settin
           {unnamed ? <PrinterRow name="3D printer" line={<span className="truncate text-accent-ink">Choose model</span>} title="Choose its model" onClick={() => setOpened("printer")} /> : null}
           <div className={clsx(lane && rows.length > 0 && "pt-[3px]")}>
             {rows.map((tool) => (
-              <Row key={tool.name} title={`Change ${tool.name}`} lane={lane} picture={<ToolPicture tool={drawingOf(tool.name)} size={28} />} onClick={open}>
+              <Row key={tool.name} title={`Change ${tool.name}`} lane={lane} picture={<ToolPicture tool={drawingOf(tool.name)} tape={tape[tool.name]} size={28} />} onClick={open}>
                 {shortName(tool.name)}
               </Row>
             ))}

@@ -1,6 +1,8 @@
 import { ReactNode } from 'react';
 import { IconName } from './Icon';
-export default function EmptyShelf({ caption, firstRun, primary, secondary, children, }: {
+export default function EmptyShelf({ title, caption, firstRun, primary, secondary, children, }: {
+    /** For a shelf that is empty for another reason than a bench nobody has started on. */
+    title?: string;
     caption?: string;
     /** The library has never held a part. Said once, and never again after the first one. */
     firstRun?: boolean;

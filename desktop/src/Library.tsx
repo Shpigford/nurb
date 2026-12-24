@@ -8,7 +8,7 @@ import WindowControls from "./WindowControls";
 import { haveOf, knownOf, reachOf, tickedOf, tickedReach } from "@nurb/workbench/starterPicks";
 import { usePrinters } from "@nurb/workbench/printerStatus";
 import { answered, NOTHING, saveTools, unsaved } from "@nurb/workbench/toolsDraft";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
@@ -20,6 +20,7 @@ import {
   duration,
   ease,
   EmptyShelf,
+  NothingMatches,
   FloatingHeader,
   HeaderCell,
   HeaderDivider,
@@ -81,8 +82,8 @@ type Removal = { project: ProjectSummary } | { part: LibraryPart };
 type Props = {
   /** Another screen is over the library, which stays mounted. */
   hidden: boolean;
-  /** The library's conversation, handed the way to put its column away and what it says before anybody wrote in it. */
-  chat: (onClose: () => void, ideas: LibraryIdeas, onSend: () => void) => ReactNode;
+  /** The library's conversation, handed the way to put its column away and what it says before anybody wrote in it. `seed` goes in its box, ready to send. */
+  chat: (onClose: () => void, ideas: LibraryIdeas, onSend: () => void, seed: string | null, onSeed: () => void) => ReactNode;
   projects: ProjectSummary[];
   /** Every part in the library. Everything shows the loose ones and a card per project. */
   allParts: LibraryPart[];
@@ -248,6 +249,14 @@ export default function Library({
   const describe = () => {
     showChat(true);
     requestAnimationFrame(() => chatColumn.current?.querySelector("textarea")?.focus());
+  };
+
+  // A search that found nothing, on its way to the chat's box.
+  const [seed, setSeed] = useState<string | null>(null);
+  const seeded = useCallback(() => setSeed(null), []);
+  const ask = (word: string) => {
+    showChat(true);
+    setSeed(word);
   };
 
   const [sort, setSort] = useState<LibrarySort>(readSort);
@@ -663,7 +672,8 @@ export default function Library({
         ) : showArchived && parts.length === 0 ? (
           <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pr-4 pb-4">
             <EmptyShelf
-              caption="No archived parts. Archive a part from its menu to hide it without deleting it."
+              title="Nothing archived"
+              caption="Archive a part from its menu to hide it without deleting it."
               primary={{ label: "Everything", onClick: onSelectAll }}
             />
           </div>
@@ -723,9 +733,7 @@ export default function Library({
               )}
             >
               {shown.length === 0 ? (
-                <p className="text-caption pt-8 text-center text-on-stage-muted">
-                  Nothing here matches {query.trim()}
-                </p>
+                <NothingMatches query={query} onAsk={ask} />
               ) : (
                 <div className="grid grid-cols-4 gap-4">
                   {/* A deleted card leaves a hole its neighbours close, so the grid
@@ -777,7 +785,7 @@ export default function Library({
       </StageColumn>
       {/* Hidden rather than unmounted: a turn that is making a part still opens it. */}
       <div ref={chatColumn} className={chatOpen ? "flex" : "hidden"} onContextMenu={(event) => event.stopPropagation()}>
-        {chat(() => showChat(false), libraryIdeas({ have: asking || !owned ? have : haveOf(owned), saved: !asking, printers: printers.length, connected }), keepTicks)}
+        {chat(() => showChat(false), libraryIdeas({ have: asking || !owned ? have : haveOf(owned), saved: !asking, printers: printers.length, connected }), keepTicks, seed, seeded)}
       </div>
       {finding ? <ConnectDialog printers={printers.filter((p) => p.id && p.status !== undefined)} close={() => setFinding(false)} /> : null}
 

@@ -5,7 +5,7 @@ import type { Owned } from "./api"
 import ModelPicker from "./ModelPicker"
 import { field, link, Reach, Tick } from "./ToolFields"
 import ToolPicture from "./ToolPicture"
-import { drawingOf } from "./toolKinds"
+import { drawingOf, tapes } from "./toolKinds"
 import { NONE, NOT_LISTED, parts, rowsOf, type Draft } from "./toolsDraft"
 
 export type AskedTools = ToolsAsk & { id: string }
@@ -45,13 +45,14 @@ export function SettledTools({ ask, onSetup }: { ask: ToolsAsk; onSetup?: () => 
       </div>
     )
   }
+  const tape = tapes(ask.tools!)
   return (
     <div className={frame}>
       <Head />
       <ul className="flex flex-col border-t border-line-soft py-1.5">
         {ask.tools!.map((name) => (
           <li key={name} className="flex h-8 items-center gap-1.5 pr-3.5 pl-2">
-            <span className="flex w-10 shrink-0 justify-center"><ToolPicture tool={drawingOf(name)} size={28} /></span>
+            <span className="flex w-10 shrink-0 justify-center"><ToolPicture tool={drawingOf(name)} tape={tape[name]} size={28} /></span>
             <span className="min-w-0 truncate text-[13px] leading-[18px] text-ink-soft">{name}</span>
           </li>
         ))}
@@ -82,6 +83,7 @@ export default function ToolsCard({ ask, owned, onAnswer, wait = false }: {
 
   const units = toolUnits(owned?.unit)
   const tools: CommonTool[] = ask.offered.map((name) => (name === PRINTER ? owned?.printer : owned?.common.find((tool) => tool.name === name)) ?? { name })
+  const tape = tapes(ask.offered)
   const typed = more ? draft.other : ""
   const count = draft.ticked.length + parts(typed).length
   const machines = tools.filter((tool) => tool.models && draft.ticked.includes(tool.name))
@@ -121,7 +123,7 @@ export default function ToolsCard({ ask, owned, onAnswer, wait = false }: {
         on ? "bg-picked" : "bg-ground hover:bg-raised",
       )}
     >
-      <ToolPicture tool={drawing} size={40} />
+      <ToolPicture tool={drawing} tape={tape[name]} size={40} />
       <span className="min-w-0 flex-1 truncate text-[13px] leading-[18px] font-medium text-ink">{name}</span>
       <Tick checked={on} onChange={toggle} />
     </label>
