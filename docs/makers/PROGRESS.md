@@ -144,7 +144,50 @@ Paper, the nurb product design file, page 89: "Phase 2 · What can you use? (as 
 ---
 
 ### Phase 4: Ordered flat parts
-**Status:** Not Started
+**Status:** Completed (#870)
+**Verified:** Yes, see Evidence
+
+#### Tasks Completed
+- [x] `outlines.py`: closed loops of lines and round arcs, exact area, gaps, widths, a loop turned over, and a free curve as arcs that lie within 0.005 mm of it. No kernel, so the serve and a laser can use it.
+- [x] `dxf.py` writes the file (ezdxf, R2000, units in the header, one closed polyline with real arcs per outline, a circle per round hole, all on layer 0) and reads it back with a reader of its own.
+- [x] `ordered.py`: what the build says about each ordered piece (`stats._order`), the check of the finished file against the model's triangles, and the reasons for having no file.
+- [x] `services.py` and `services.json`: 310 rows of published limits from SendCutSend and OSH Cut, read on 23 December 2026. `LIMITS.md` has every source and quote.
+- [x] `true_size.py`: the piece on US Letter or A4 at true size, over several pages when it is big, with a ruler on every page. The finished PDF is read back too.
+- [x] Make shows it (`Order.tsx`), alone, beside a sheet and beside prints. "Make it at home" is a next step in the chat.
+- [x] Agents get `order` with every build, and a section in the topic `ways-to-make`. Brake parts, lifting gear and firearms are refused before any sketch.
+
+#### Evidence
+- **Recounted by somebody who never saw the code**, from the DXF, STEP and PDF files of 13 designs: no wrong area, outline or hole, and nothing mirrored. It found blank extents in some headers, a countersink the page didn't show, and vague words about joining pages. All fixed.
+- **Sixteen files broken on purpose**, such as a hole 0.15 mm off, a mirrored outline, a doubled line, a stray word and the wrong unit, are each refused. The tests read every file with `dxfgrabber` too, which nurb doesn't ship.
+- **The limits were compared by script** with both services' own data: 289 rows, all the same but one where OSH Cut disagrees with itself, and the smaller size is used.
+- **Print-only work is unchanged.** 74 example designs built on main and here are the same in findings, stats, geometry, bed, STL, steps and 3MF.
+- **Real turns** by GPT-6.3 Astra at Medium and Claude Opus 5.6: an aluminum bracket for a jigsaw and a drill was cut at home by both, a router bracket was printed, a 0.5 mm shim and a brass door sign were ordered with the way to do each at home, and a brake bracket and an engine lifting plate were refused by both before any sketch. The first vise plate came out as a piece to saw from a 4 × 8 ft sheet, for somebody with a hand saw and a drill. One sentence in the topic fixed that.
+
+#### Decisions Made
+- **A limit warns and doesn't block.** Services differ, and there are more of them than two. What blocks is a piece that isn't flat, or a file that isn't the design.
+- **No finding for a piece that can't be ordered.** The answer is in `order` and in Make, where the file would be. Limits never enter a build, so part code needs no new file.
+- **The stricter number, always.** SendCutSend's table allows smaller laser holes than its own guide, so its half-the-thickness rule is what counts.
+- **Seen from the side that looks up**, or from the countersunk side, so letters read right.
+- **Countersinks are allowed, and the file has the plain hole**, which is what SendCutSend asks for. The paper page rings them. Pockets, engraving, threads, beveled edges, holes in an edge and bends are refused with why.
+- **A plate somebody can drill but not cut out is ordered.** The way at home is to buy it cut to size and drill it through the paper page.
+- **Inches when the design comes out even in inches** and nobody named a unit.
+- **STEP stays as a small link** when nothing is printed, because it was the only way to get the design out before.
+
+#### Not covered
+- Bent parts, threads and engraving have no file.
+- Nobody has sent a file to a service. Each site checks again at upload.
+- The limits are from one day and don't update themselves.
+- Bronze, spring steel, tool steel and other materials outside the table say that nothing is checked.
+- The phones show the piece and its size, as before. The file and the paper page are on the computer.
+
+#### For the next phases
+- Phase 5: `panels.read` gives a free curve as arcs with `curved` set, and round holes that go right through as `rounds`. Start from `outline`, `openings` and `rounds`, the way `ordered._facing` does.
+- Phase 5: moving a loop by half the beam is a move of each line and a change of each arc's radius. `outlines.py` has no offset yet. A piece that gets lost when it shrinks shows up in `outlines.widths`.
+- Phase 5: `dxf.write` takes a layer, and `dxf.read` refuses anything but closed polylines and circles, so engraving needs a word there. `ordered.against` holds any set of loops against the model.
+- Phase 5: OSH Cut publishes its kerf for each thickness, and SendCutSend asks people not to offset. A file for a service must never have the beam's width added.
+- `site/can-do.json` and the changelog say nothing yet.
+
+---
 
 ### Phase 5: Laser
 **Status:** Not Started
