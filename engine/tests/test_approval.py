@@ -139,8 +139,8 @@ def test_a_shared_plywood_design_is_not_cut_from_until_the_person_says_yes(conn,
 def test_no_tool_or_phone_op_can_give_the_approval(conn):
     import json
 
-    tools = json.loads((pathlib.Path(mcp_server.__file__).with_name("tools.json")).read_text())
+    tools = json.loads((pathlib.Path(mcp_server.__file__).with_name("tools.json")).read_text(encoding="utf-8"))
     assert not [t for t in tools if "approve" in t["name"].lower()]
     ops = pathlib.Path(mcp_server.__file__).parents[3] / "desktop" / "src-tauri" / "src" / "phone" / "ops.rs"
     if ops.is_file():
-        assert "approve" not in ops.read_text().lower()
+        assert "approve" not in ops.read_text(encoding="utf-8").lower()

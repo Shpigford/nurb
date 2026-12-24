@@ -155,6 +155,6 @@ def test_a_refusal_comes_before_every_call_for_a_sketch():
     """An agent told to sketch before it reads anything did, and drew a baby's crib it then refused."""
     told = mcp_server.INSTRUCTIONS
     assert 0 <= told.index(mcp_server.NEVER) < told.index("call sketch_part")
-    acp = (pathlib.Path(__file__).parents[2] / "desktop/src-tauri/src/acp.rs").read_text()
+    acp = (pathlib.Path(__file__).parents[2] / "desktop/src-tauri/src/acp.rs").read_text(encoding="utf-8")
     first = next(line for line in acp.splitlines() if "const FIRST_WORD" in line)
     assert 0 <= first.index("baby's bed") < first.index("call sketch_part")
