@@ -68,6 +68,13 @@ class CompanionModelTest {
         assertEquals("Ready to print", part("warn").headline)
         assertEquals("Needs a fix", part("fail").headline)
     }
+    @Test fun aPartThatIsNotAllPrintedIsReadyToMake() {
+        fun part(verdict: String, vararg more: Pair<String, Any?>) = Part.from(json("id" to "a", "project" to json("id" to "b"), "state" to "built", "verdict" to verdict, *more))
+        assertEquals("Ready to make", part("pass", "mixed" to true).headline)
+        assertEquals("Needs a fix", part("fail", "mixed" to true).headline)
+        assertEquals("Ready to print", part("pass", "mixed" to false).headline)
+        assertEquals("Ready to print", part("pass").headline) // an older computer
+    }
     @Test fun draftsPrecedeRecentlyBuiltParts() {
         fun part(id: String, state: String, built: String) = json("id" to id, "name" to id, "project" to json("id" to id), "state" to state, "built_at" to built)
         val ordered = Part.library(json("parts" to JSONArray(listOf(part("old", "built", "2020"), part("recent", "built", "2026"), part("draft", "draft", "")))))

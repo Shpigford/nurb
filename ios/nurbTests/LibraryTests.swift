@@ -31,6 +31,20 @@ struct LibraryTests {
         #expect(try JSONDecoder().decode(Library.self, from: JSONEncoder().encode(library)) == library)
     }
 
+    @Test func aPartThatIsNotAllPrintedIsReadyToMake() throws {
+        func read(_ verdict: String, _ more: String) throws -> Part {
+            let sent = #"{"id":"p","name":"Box","slug":"box","project":{"id":"p","name":"Box","folder":false},"state":"built","verdict":"\#(verdict)","checks":0\#(more)}"#
+            return try JSONDecoder.nurb.decode(Part.self, from: Data(sent.utf8))
+        }
+        let mixed = try read("pass", #","mixed":true"#)
+        #expect(mixed.headline == "Ready to make" && mixed.note == "Ready to make")
+        #expect(try read("fail", #","mixed":true"#).headline == "Needs a fix")
+        // Printed, and from an older computer, which does not say.
+        for more in [#","mixed":false"#, ""] {
+            #expect(try read("pass", more).headline == "Ready to print" && read("pass", more).note == "Ready to print")
+        }
+    }
+
     @Test func aTimeWithoutMicrosecondsIsStillATime() {
         #expect(part("a", built: "2026-12-02T21:31:24+00:00").built != nil)
     }

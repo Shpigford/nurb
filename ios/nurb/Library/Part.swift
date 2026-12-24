@@ -30,6 +30,8 @@ struct Part: Codable, Identifiable, Hashable, Sendable {
     let pictureDark: String?
     /// The part's public page, when it has one.
     let link: Link?
+    /// Some of it is cut, ordered or bought instead of printed. Nil from an older computer.
+    var mixed: Bool?
 
     struct Link: Codable, Hashable, Sendable {
         let url: String
@@ -52,6 +54,8 @@ struct Part: Codable, Identifiable, Hashable, Sendable {
             ?? (try? Date(text, strategy: .iso8601.year().month().day().time(includingFractionalSeconds: false).timeZone(separator: .colon)))
     }
 
+    private var ready: String { mixed == true ? "Ready to make" : "Ready to print" }
+
     /// The line at the top of the part's panel.
     var headline: String {
         switch state {
@@ -61,7 +65,7 @@ struct Part: Codable, Identifiable, Hashable, Sendable {
         case .failed: glb == nil ? "The build did not work" : "The last change did not build"
         case .built:
             // A warning is the agent's to act on. An older computer still sends one, and it reads as ready.
-            verdict == .fail ? "Needs a fix" : "Ready to print"
+            verdict == .fail ? "Needs a fix" : ready
         }
     }
 
@@ -71,7 +75,7 @@ struct Part: Codable, Identifiable, Hashable, Sendable {
         case .draft, .unbuilt, .building: headline
         case .failed: "Did not build"
         case .built:
-            verdict == .fail ? "Needs a fix" : size == nil ? "Ready to print" : nil
+            verdict == .fail ? "Needs a fix" : size == nil ? ready : nil
         }
     }
 }
