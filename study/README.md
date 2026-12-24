@@ -135,16 +135,6 @@ Run the private tally from the owner's Mac with the existing Cloudflare login. `
 
 The game measures visual preferences among available outputs. Comparisons do not establish physical printability, buying behavior, relative completion rates or equal computation. We requested all three levels for all 12 jobs. The catalog includes only designs that passed review. The agents had different time budgets across batches. Claude accepted the effort flag without echoing its applied value. Other providers confirmed selections. Participants can recognize designs as they vote more or look at earlier results.
 
-## Desktop study
+## Desktop
 
-The desktop app imports only the public model names, version IDs and rotation viewer. It uses the same anonymous deals and immutable ballots as the website. The Library invitation can be dismissed permanently on that device. The agent menu still opens voting and results. No account, chat, prompt or part data goes to the study. A local ticket resumes a deal for up to 30 days. The last personal report and public results are cached locally. The app refreshes public data once a minute while visible.
-
-The public site keeps its raw totals. Desktop uses the extra aggregates on `/api/community`. Each linked voting history contributes one win rate per model or setting it saw in the selected group. Only A and B picks count. Model comparisons omit pairs from the same model. Direct thinking comparisons include only pairs from the same model. Personal breakdowns require the current ticket and 12 picks. Direct personal comparisons unlock at 25 picks, and desktop shows the top prints at 50. Desktop recommends a personal favorite only after 50 picks, with at least five appearances, a win rate of at least 60% and a lead of at least ten percentage points over the runner-up among models seen at least twice.
-
-Desktop shows a community favorite only after 50 comparisons from at least 20 histories, a win rate of at least 55% and a lead of at least five percentage points. Onboarding labels that leader, while highlighting a sign-in button based on the results needs 200 histories. Claude’s model menu names the version tested alongside each family because the version a plan provides can change. These display rules do not change a selected provider, model or thinking level. They are not confidence estimates. Different tickets can belong to the same person.
-
-`desktop/src/study/reliability.json` contains only aggregate counts. Its study column counts eligible runs across the four versioned audits, including held and missing runs in the denominator. The independent technical benchmark counts first-attempt passes across tasks and harness revisions from Shpigford/nurb-benchmarks at `5cce80a4ae6e42f90525da6ee853f4090d6d2a0d`. Do not transfer a result between model versions. From the repository root, regenerate with the corresponding private audits and public report.
-
-```sh
-python3 study/reliability.py "$NURB_STUDY_DATA/print-preference/levels/private" "$BENCHMARKS/REPORT.md" > desktop/src/study/reliability.json
-```
+The desktop app no longer shows the vote or its results. Commit `ed602311` is the last one with them, in `desktop/src/study/` and `study/reliability.py`. Released versions that have them still use this Worker.
