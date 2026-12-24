@@ -15,9 +15,10 @@ window and touches nothing outside its own folder. The printer's address is this
 nothing answers.
 
 The sandbox opens only the files a build needs, so it is checked from both sides: a mesh and a font
-the person brought in must still work, and a design must fail to read a file it has no business with.
-Any other file macOS refused a build is a read nobody planned for. It fails this check even when the
-part still built, because that is how 1.43.0 began.
+the person brought in must still work, and a design must fail to read a file it has no business with
+and to write one outside its project. Any other file macOS refused a build is one nobody planned for,
+but for the few named beside the comparison, each by its exact kind and place. It fails this check
+even when the part still built, because that is how 1.43.0 began.
 """
 
 import json
@@ -72,6 +73,13 @@ NOSY = """from nurb import *
 @part
 def nosy(width=10.0):
     raise ValueError(open({secret!r}).read())
+"""
+MESSY = """from nurb import *
+
+@part
+def messy(width=10.0):
+    open({outside!r}, "w").write("messy")
+    return Box(width, 10, 10)
 """
 SECRET = "planted-7f3a"
 BOX = "solid box\n" + "".join(
@@ -140,20 +148,6 @@ def bracket(width=80.0):
     plate = Box(width, 50, 3) - Pos(width / 2 - 12, 0, 0) * Cylinder(3, 3) - Pos(12 - width / 2, 0, 0) * Cylinder(3, 3)
     return made(plate, "ordered", "Bracket", material="3 mm mild steel")
 """
-
-
-def planned(refusal, secret, python):
-    """Whether macOS was meant to refuse this one. Nothing a build needs may be in here."""
-    what, _, path = refusal.partition(" ")
-    path = pathlib.Path(path)
-    # The STEP writer asks who is logged in. Without an answer it writes no name.
-    if str(path) == "/private/etc/passwd":
-        return what in ("file-read-data", "file-read-metadata")
-    if what == "file-read-metadata":
-        # Looking for the real path of the planted file asks about its folders, and looking for
-        # Python's own asks about the link uv puts beside it.
-        return secret.is_relative_to(path) or path.parent == python and path.is_symlink()
-    return what == "file-read-data" and path == secret
 
 
 def main(app):
@@ -261,6 +255,13 @@ def main(app):
             raise SystemExit(f"a design read a file that is not its own, or was not told why it could not: {said[:3000]}")
         print("  a design is kept out of the person's files: ok", flush=True)
 
+        outside = secret.with_name("messy.txt")
+        ask(f"/api/projects/{project}/parts/messy/source", {"source": MESSY.format(outside=str(outside)), "note": "messy"})
+        messy = next(p for p in json.loads(ask(f"/api/projects/{project}"))["parts"] if p["name"] == "messy")["build"]
+        if outside.exists() or not messy or not messy["error"]:
+            raise SystemExit(f"a design wrote outside its own project: {json.dumps(messy)[:3000]}")
+        print("  a design can't write outside its project: ok", flush=True)
+
         box = write("box", LASER, "a laser design with finger joints and lettering")
         beam = json.loads(ask(f"/api/parts/{box}/laser", {}))
         if "plan" not in beam or not beam["plan"].get("sheets"):
@@ -288,9 +289,18 @@ def main(app):
         workers = {f.name.rpartition("-")[2] for f in config.glob("scratch/*.work/worker-faults-*")}
         found = re.findall(r"Sandbox: python[\d.]*\((\d+)\) deny\(\d+\) (file-\S+) (.*)", (root / "refused.log").read_text(errors="replace"))
         mine = {f"{what} {path}" for pid, what, path in found if pid in workers}
-        if not any(str(secret) in line for line in mine):
-            raise SystemExit("the system log did not show the refusal it should have, so this check cannot see the others")
-        if surprises := sorted(line for line in mine if not planned(line, secret, root / "python")):
+        caught = {f"file-read-data {secret}", f"file-write-create {outside}"}
+        if missed := sorted(caught - mine):
+            raise SystemExit("the system log did not show a refusal it should have, so this check cannot see the others:\n" + "\n".join(missed))
+        expected = {
+            # Naming the two planted files in an error looks up the folder they are in, and them.
+            *(f"file-read-metadata {path}" for path in (secret.parent, secret, outside)),
+            # The STEP writer asks who is logged in. Without an answer it writes no name.
+            "file-read-data /private/etc/passwd", "file-read-metadata /private/etc/passwd",
+            # Python's real path goes through the link uv puts beside it.
+            *(f"file-read-metadata {link}" for link in (root / "python").iterdir() if link.is_symlink() and link.resolve().parent == root / "python"),
+        }
+        if surprises := sorted(mine - caught - expected):
             raise SystemExit("a build asked for files the sandbox keeps from it:\n" + "\n".join(surprises))
         print("  no build asked for a file it may not read: ok", flush=True)
 
