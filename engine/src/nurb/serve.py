@@ -4511,7 +4511,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 if kind == "units":
                     have = owned.set_units(sent.get("units"))
                 elif kind == "setup":
-                    have = owned.add(owned.ticked(sent["tools"], other), printer=owned.told_printer(sent["tools"], other))
+                    have = owned.arrange(sent["tools"], other)
                 elif kind == "dismiss":
                     have = owned.dismiss()
                 else:

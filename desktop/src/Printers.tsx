@@ -1,60 +1,89 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import clsx from "clsx";
 import { searchNetwork } from "./printerSearch";
-import { Button, ConfirmDialog, IconButton } from "@nurb/ui";
-import { connectPrinter, discoverPrinters, fetchPrinters, removePrinter, type NearbyPrinter, type PrinterProfile, type PrinterCatalogueEntry } from "@nurb/workbench/api";
-import { progressText } from "@nurb/workbench/printerStatus";
+import { Button, ConfirmDialog, Icon, IconButton } from "@nurb/ui";
+import { connectPrinter, discoverPrinters, fetchPrinters, removePrinter, type NearbyPrinter, type PrinterProfile, type PrinterCatalogueEntry, type PrinterStatus } from "@nurb/workbench/api";
+import ToolPicture from "@nurb/workbench/ToolPicture";
 
-export const row = "flex w-full min-w-0 flex-1 cursor-default flex-col gap-1 rounded-[3px] px-2.5 py-1.5 text-left hover:bg-raised/60 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent";
+/** What a printer is doing, as the rail says it. */
+function doing({ state, percent, minutes_left: left }: PrinterStatus): string {
+  if (state === "idle") return "Idle";
+  if (state === "finished") return "Finished";
+  if (state === "failed") return "Print failed";
+  if (state === "not_reachable") return "Not reachable";
+  const time = left == null ? "" : left < 60 ? `${left} min left` : `${Math.floor(left / 60)} h${left % 60 ? ` ${left % 60} min` : ""} left`;
+  const first = state === "paused" ? "Paused" : percent == null ? "Printing" : `${Math.round(percent)}%`;
+  return [first, time].filter(Boolean).join(", ");
+}
 
-/// The rail's printers: a row each, first among the tools. One nurb can't watch over the
-/// network has its name alone, and opens the list in Settings.
-export default function Printers({ printers: machines, editing, setEditing, onManage }: {
+/** One printer in the rail: always the strongest thing among the tools. Without a `line` it is its name alone. */
+export function PrinterRow({ name, line, bar, dim, title, onClick, children }: {
+  name: string;
+  line?: ReactNode;
+  bar?: { percent: number; paused: boolean } | null;
+  dim?: boolean;
+  title: string;
+  onClick: () => void;
+  /** Beside the row, over its right end. */
+  children?: ReactNode;
+}) {
+  return (
+    <div className="relative px-1.5">
+      <button
+        type="button"
+        title={title}
+        onClick={onClick}
+        className="flex w-full cursor-default flex-col gap-2 rounded-[4px] px-2.5 pt-[5px] pb-[7px] text-left hover:bg-raised focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+      >
+        <span className="flex w-full items-center gap-2.5">
+          <ToolPicture tool="3d-printer" size={40} className={dim ? "opacity-45" : undefined} />
+          <span className={clsx("flex min-w-0 flex-1 flex-col text-[13px] leading-[18px]", children && "pr-7")}>
+            <span className="truncate font-semibold text-ink">{name}</span>
+            {line ? <span className="flex min-w-0 items-center gap-1.5 text-ink-soft tabular-nums">{line}</span> : null}
+          </span>
+        </span>
+        {bar ? (
+          <span className="block h-[3px] w-full overflow-hidden rounded-[2px] bg-line">
+            <span className={clsx("block h-full rounded-[2px]", bar.paused ? "bg-warn" : "bg-accent")} style={{ width: `${bar.percent}%` }} />
+          </span>
+        ) : null}
+      </button>
+      {children}
+    </div>
+  );
+}
+
+/** The rail's printers, first among the tools. One nurb can't watch has its name alone, and opens Settings. */
+export default function Printers({ printers, onConnect, onManage }: {
   printers: PrinterProfile[];
-  /** The printer whose connection is open, or "new" to find one. */
-  editing: string | null;
-  setEditing: (id: string | null) => void;
+  onConnect: (id: string) => void;
   onManage: () => void;
 }) {
-  const printers = machines.filter((p) => p.id && p.status !== undefined);
-  const selected = printers.find((p) => p.id === editing);
-  return (
-    <>
-      <ul className="flex flex-col px-1.5 empty:hidden">
-        {machines.map(({ id, name, status }) => status === undefined ? (
-          <li key={id ?? name}>
-            <button type="button" title={`See ${name} in Settings`} onClick={onManage} className={row}>
-              <span className="text-label w-full truncate text-ink">{name}</span>
-            </button>
-          </li>
-        ) : (
-          <li key={id} className="flex flex-wrap items-center">
-            <button
-              type="button"
-              aria-haspopup="dialog"
-              title={status ? `Manage connection for ${name}` : `Connect ${name}`}
-              onClick={() => setEditing(id!)}
-              className={row}
-            >
-              <span className="flex w-full items-baseline gap-2">
-                <span className="text-label min-w-0 flex-1 truncate text-ink">{name}</span>
-                {status ? null : <span className="shrink-0 text-[12px] font-medium text-accent-ink">Connect</span>}
-              </span>
-              {status ? <span className="truncate text-[12px] leading-4 text-ink-soft tabular-nums">{progressText(status)}</span> : null}
-              {status?.state === "printing" && status.percent != null ? (
-                <span className="h-[2px] w-full overflow-hidden rounded-full bg-raised">
-                  <span className="block h-full bg-accent" style={{ width: `${status.percent}%` }} />
-                </span>
-              ) : null}
-            </button>
-            {id && !status ? <RemovePrinter id={id} name={name} /> : null}
-          </li>
-        ))}
-      </ul>
-      {editing && (selected || editing === "new") ? (
-        <ConnectDialog printer={selected} printers={printers} close={() => setEditing(null)} />
-      ) : null}
-    </>
-  );
+  return printers.map(({ id, name, status }) => {
+    if (!id || status === undefined) return <PrinterRow key={id ?? name} name={name} title={`See ${name} in Settings`} onClick={onManage} />;
+    if (!status) {
+      return (
+        <PrinterRow key={id} name={name} line={<span className="truncate text-accent-ink">Connect</span>} title={`Connect ${name}`} onClick={() => onConnect(id)}>
+          <RemovePrinter id={id} name={name} />
+        </PrinterRow>
+      );
+    }
+    const { state, percent } = status;
+    const words = <span className="truncate">{doing(status)}</span>;
+    return (
+      <PrinterRow
+        key={id}
+        name={name}
+        line={state === "finished" ? <><Icon name="check" className="text-pass" />{words}</>
+          : state === "failed" ? <span className="flex min-w-0 items-center gap-1.5 text-fail"><Icon name="warning" />{words}</span>
+          : words}
+        bar={(state === "printing" || state === "paused") && percent != null ? { percent, paused: state === "paused" } : null}
+        dim={state === "not_reachable"}
+        title={`Manage connection for ${name}`}
+        onClick={() => onConnect(id)}
+      />
+    );
+  });
 }
 
 function RemovePrinter({ id, name }: { id: string; name: string }) {
@@ -77,14 +106,16 @@ function RemovePrinter({ id, name }: { id: string; name: string }) {
 
   return (
     <>
-      <IconButton icon="xmark" label={`Remove ${name}`} className="size-6 hover:text-fail"
-        aria-haspopup="dialog" disabled={busy} onClick={() => setConfirm(true)} />
+      <span className="absolute top-3 right-2">
+        <IconButton icon="xmark" label={`Remove ${name}`} className="size-6 text-muted hover:text-fail"
+          aria-haspopup="dialog" disabled={busy} onClick={() => setConfirm(true)} />
+      </span>
       {confirm ? (
         <ConfirmDialog title={`Remove ${name}?`} confirmLabel="Remove" onCancel={() => setConfirm(false)} onConfirm={remove}>
           This clears the printer selection for any parts assigned to it.
         </ConfirmDialog>
       ) : null}
-      {error ? <p role="alert" className="w-full px-2.5 text-xs text-fail">{error}</p> : null}
+      {error ? <p role="alert" className="px-2.5 pb-1 text-xs text-fail">{error}</p> : null}
     </>
   );
 }
@@ -100,7 +131,7 @@ function codeLocation(profile: string) {
 
 type Search = { devices: NearbyPrinter[]; note: string; searching: boolean };
 
-function ConnectDialog({ printer, printers, close }: {
+export function ConnectDialog({ printer, printers, close }: {
   printer?: PrinterProfile;
   printers: PrinterProfile[];
   close: () => void;

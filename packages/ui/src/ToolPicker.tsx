@@ -109,20 +109,10 @@ export function WhichOne({ tool, units, value, onChange }: { tool: CommonTool; u
 }
 
 /** The common tools to tick, in their groups, and a line for anything else. The library's setup and the chat's card. */
-export default function ToolPicker({ common, units, value, onChange, printers = [], onFindPrinter }: { common: CommonTool[]; units?: Units | null; value: PickedTools; onChange: (value: PickedTools) => void; /** The printers already saved, by name. */ printers?: string[]; /** Looks for a Bambu printer on the network, in place of picking a model. */ onFindPrinter?: () => void }) {
+export default function ToolPicker({ common, units, value, onChange }: { common: CommonTool[]; units?: Units | null; value: PickedTools; onChange: (value: PickedTools) => void }) {
   const groups = [...new Set(common.map((tool) => tool.group))]
   return (
     <div className="flex flex-col gap-3.5">
-      {printers.length ? (
-        <label className="flex min-h-[30px] items-center gap-2.5 text-[13px] leading-[18px] font-medium text-ink">
-          <span className="relative grid size-4 shrink-0 place-items-center text-ground">
-            <input type="checkbox" checked disabled className="absolute inset-0 appearance-none rounded-[3px] bg-ink" />
-            <Icon name="check" className="pointer-events-none relative size-3" />
-          </span>
-          {PRINTER}
-          <span className="min-w-0 flex-1 truncate text-right font-normal text-muted">{printers.join(", ")}</span>
-        </label>
-      ) : null}
       {groups.map((group) => {
         const tools = common.filter((tool) => tool.group === group)
         // A machine opens fields of its own, so those stand one under another.
@@ -151,11 +141,6 @@ export default function ToolPicker({ common, units, value, onChange, printers = 
                     {on && tool.models ? (
                       <div role="group" aria-label={tool.name} className="pt-0.5 pb-2.5 pl-[26px]">
                         <WhichOne tool={tool} units={units} value={value.machines[tool.name] ?? NO_MODEL} onChange={(next) => onChange({ ...value, machines: { ...value.machines, [tool.name]: next } })} />
-                        {tool.name === PRINTER && onFindPrinter ? (
-                          <button type="button" onClick={onFindPrinter} className="chrome mt-2 text-[13px] leading-[18px] font-medium text-ink-soft underline underline-offset-4 hover:text-ink focus-visible:outline-2 focus-visible:outline-accent">
-                            Find a Bambu printer on your network
-                          </button>
-                        ) : null}
                       </div>
                     ) : null}
                   </div>
@@ -168,7 +153,7 @@ export default function ToolPicker({ common, units, value, onChange, printers = 
       <input
         aria-label="Other tools you have"
         autoComplete="off"
-        placeholder="Anything else, like a router or a band saw"
+        placeholder="Anything else, like a band saw or a sander"
         maxLength={200}
         value={value.other}
         onChange={(e) => onChange({ ...value, other: e.target.value })}

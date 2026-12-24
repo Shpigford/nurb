@@ -258,7 +258,7 @@ def test_every_model_on_the_list_is_the_one_make_uses(conn):
                 # What the box shows can be typed back in, and is what the machine reaches to 1/8 in.
                 assert all(-1 < has - says < 3.2 for has, says in zip(found.get("area") or found["mat"], owned.sizes(said)[1], strict=True)), (model["name"], said)
             seen += 1
-    assert seen == sum(len(module.known()["machines"]) for module in (laser, cutter, cnc))
+    assert seen == 57 + sum(1 + len(m.get("also", ())) for module in (laser, cutter) for m in module.known()["machines"])
 
 
 def test_the_setup_saves_what_was_ticked_and_asks_nobody_again(conn, project):
@@ -292,6 +292,25 @@ def test_a_name_that_fits_several_models_is_none_of_them(conn):
     """"Shapeoko 4" comes in three sizes, so the list asks which one instead of showing one."""
     [row] = owned.shown({**owned.read(), "tools": [{"name": "Shapeoko 4"}]})["tools"]
     assert row == {"name": "Shapeoko 4", "is": "CNC machine"}
+
+
+def test_the_setup_opened_again_keeps_what_nurb_knows(conn):
+    owned.add([{"name": "Table saw", "blade": "1/8 in"}, {"name": "CNC machine", "bit": "1/4 in", "takes": "20 x 20 in"}, {"name": "Drill"}, {"name": "Sander"}])
+    have = owned.arrange(["Table saw", {"name": "Shapeoko 4 XL", "was": "CNC machine"}, "Sander"], "heat gun")
+    assert have["tools"] == [{"name": "Table saw", "blade": "1/8 in"}, {"name": "Shapeoko 4 XL", "bit": "1/4 in"}, {"name": "Sander"}, {"name": "Heat gun"}]
+    assert owned.arrange([{"name": "CNC machine", "was": "Shapeoko 4 XL", "takes": "30 x 30 in"}])["tools"] == [{"name": "CNC machine", "bit": "1/4 in", "takes": "30 × 30 in"}]
+    assert owned.arrange([])["tools"] == []
+
+
+def test_a_maker_4_keeps_its_name_and_cuts_like_a_maker(conn):
+    [row] = owned.shown({**owned.read(), "tools": [{"name": "Cricut Maker 4"}]})["tools"]
+    assert row["model"] == "Cricut Maker 4" and row["reach"] == {"in": "12 × 12 in", "mm": "305 × 305 mm"}
+    assert cutter.machine_of({"tools": [row]})["model"]["name"] == "Cricut Maker"
+
+
+def test_a_printer_shows_its_size_with_the_tools(conn):
+    workshop.add_workshop_printer("bambu_x1c")
+    assert owned.shown(owned.read())["printers"] == [{"name": "X1C", "reach": {"in": "10 × 10 × 10 in", "mm": "256 × 256 × 256 mm"}}]
 
 
 def test_a_known_model_beats_a_plain_row(conn):

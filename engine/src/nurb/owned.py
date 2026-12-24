@@ -28,6 +28,7 @@ COMMON = (
     {"name": "Jigsaw", "group": HAND},
     {"name": "Circular saw", "group": HAND, "blade": True},
     {"name": "Table saw", "group": HAND, "blade": True, "takes": "Widest cut"},
+    {"name": "Router", "group": HAND},
     {"name": "Laser cutter", "group": FILE, "takes": "Cutting area"},
     {"name": "Cricut", "group": FILE, "takes": "Mat size"},
     {"name": "CNC machine", "group": FILE, "takes": "Cutting area", "bit": True},
@@ -240,6 +241,23 @@ def ticked(tools, other):
     return list(once.values())
 
 
+def arrange(tools, other=""):
+    """The whole list of tools as somebody leaves the setup: rows no longer there go, and one that stays keeps what
+    nurb knows about it. `was` is the name a row had, for a machine that got another model."""
+    have, out = read(editing=True), []
+    for raw in ticked(tools, other):
+        new = _clean("tools", raw)
+        at = _find(have["tools"], raw.get("was") or new["name"])
+        old = have["tools"][at] if at is not None else {}
+        if old and old["name"].casefold() == new["name"].casefold():
+            new["name"] = old["name"]
+        elif "takes" not in new:
+            new["takes"] = None
+        out.append(_merged(old, new))
+    said = told_printer(tools, other)
+    return _write({**have, "tools": out, "asked": True, "printer": have["printer"] if said is None else said})
+
+
 def told_printer(tools, other):
     """Whether they have a 3D printer, by what they ticked or typed. None when one is saved, since nobody was asked."""
     from . import machines
@@ -261,24 +279,26 @@ def no_printer(have):
 
 
 def _reach(mm):
+    """How far a machine reaches, as Make says it in inches and in whole mm."""
     from . import laser
 
-    return {unit: laser._area_said(mm, unit, 0.9) for unit in ("in", "mm")}
+    return {"in": laser._area_said(mm, "in", 0.9), "mm": " × ".join(f"{side:.0f}" for side in mm) + " mm"}
 
 
 @functools.lru_cache(maxsize=1)
 def common():
     """COMMON with the models to pick from, each with how far it reaches and whether nurb is sure of that.
-    A cutting machine's mat is never sure, because its owner may have another one."""
+    A cutting machine's mat is never sure, because its owner may have another one. `also` in lasers.json and
+    cutters.json has the other models a row stands for, each a name of its own to pick. cnc.json's are only spellings."""
     from . import cnc, cutter, laser
 
     machines = {
-        "Laser cutter": [(m, m["area"], True) for m in laser.known()["machines"]],
-        "Cricut": [(m, [side * UNITS["in"] for side in m["mat"]], False) for m in cutter.known()["machines"]],
-        "CNC machine": [(m, m["area"], m["sure"]) for m in cnc.known()["machines"]],
+        "Laser cutter": [(name, m["area"], True) for m in laser.known()["machines"] for name in (m["name"], *m.get("also", ()))],
+        "Cricut": [(name, [side * UNITS["in"] for side in m["mat"]], False) for m in cutter.known()["machines"] for name in (m["name"], *m.get("also", ()))],
+        "CNC machine": [(m["name"], m["area"], m["sure"]) for m in cnc.known()["machines"]],
     }
     order = lambda model: [int(bit) if bit.isdigit() else bit for bit in re.split(r"(\d+)", model["name"].casefold())]  # noqa: E731
-    rows = {name: sorted(({"name": m["name"], "label": m.get("label", m["name"]), "reach": _reach(mm), "sure": sure} for m, mm, sure in models), key=order) for name, models in machines.items()}
+    rows = {name: sorted(({"name": model, "label": model, "reach": _reach(mm), "sure": sure} for model, mm, sure in models), key=order) for name, models in machines.items()}
     return [{**tool, **({"models": rows[tool["name"]]} if tool["name"] in rows else {})} for tool in COMMON]
 
 
@@ -288,7 +308,7 @@ def printer():
     from . import checks
 
     order = lambda model: model["label"].casefold()  # noqa: E731
-    return {"name": PRINTER, "models": sorted(({"name": key, "label": block.get("label", key)} for key, block in checks.shipped_profiles().items()), key=order)}
+    return {"name": PRINTER, "models": sorted(({"name": key, "label": block.get("label", key), "reach": _reach(block["bed"])} for key, block in checks.shipped_profiles().items()), key=order)}
 
 
 def _machine(row):
@@ -305,13 +325,22 @@ def _machine(row):
 
 
 def shown(have):
-    """The list as a page reads it: a machine says which common one it is, and what nurb knows of its model."""
+    """The list as a page reads it: a machine says which common one it is, what nurb knows of its model, and how far
+    it reaches. The printers are here for their names and sizes, since they are tools like the others."""
+    from . import machines
+
     tools = []
     for row in have["tools"]:
         name, found = _machine(row)
-        known = {"is": name, **({"model": found["model"], "reach": _reach(found["mm"]), "sure": found["sure"]} if found["model"] else {})} if name else {}
+        known = {"is": name} if name else {}
+        if name and found["model"]:
+            # A Maker 4 is cut like a Maker, and keeps the name it was picked by.
+            listed = next((m["name"] for tool in common() if tool["name"] == name for m in tool["models"] if m["name"].casefold() == row["name"].casefold()), None)
+            known["model"] = listed or found["model"]
+        if name and (found["model"] or row.get("takes")):
+            known |= {"reach": _reach(found["mm"]), "sure": found["sure"]}
         tools.append({**row, **known})
-    return {"tools": tools, "materials": have["materials"], "common": common(), "units": have["units"], "printer": printer(), "has_printer": have["printer"], "asked": have["asked"], "dismissed": have["dismissed"]}
+    return {"tools": tools, "materials": have["materials"], "common": common(), "units": have["units"], "printer": printer(), "printers": [{"name": row["name"], "reach": _reach(row["bed"])} for row in machines.listed()], "has_printer": have["printer"], "asked": have["asked"], "dismissed": have["dismissed"]}
 
 
 def for_agent(have):

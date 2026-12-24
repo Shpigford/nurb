@@ -606,7 +606,7 @@ export default function Settings({
 
               {section === "tools" ? (
                 <section className="flex flex-col gap-3.5 px-7 py-5.5">
-                  <SectionHead title="Tools and materials" note="nurb uses these when it picks how to make each piece. 3D printers are in Printers." />
+                  <SectionHead title="Tools and materials" note="nurb uses these when it picks how to make each piece. 3D printers are in Printers. The list is kept with your library. The AI sees it only when it asks for it." />
                   {owned && <ToolsSetting owned={owned} take={setOwned} />}
                   {ownedError && <p role="alert" className="text-fail">{ownedError}</p>}
                 </section>

@@ -52,11 +52,9 @@ export declare function WhichOne({ tool, units, value, onChange }: {
     onChange: (value: PickedModel) => void;
 }): import("react").JSX.Element;
 /** The common tools to tick, in their groups, and a line for anything else. The library's setup and the chat's card. */
-export default function ToolPicker({ common, units, value, onChange, printers, onFindPrinter }: {
+export default function ToolPicker({ common, units, value, onChange }: {
     common: CommonTool[];
     units?: Units | null;
     value: PickedTools;
-    onChange: (value: PickedTools) => void; /** The printers already saved, by name. */
-    printers?: string[]; /** Looks for a Bambu printer on the network, in place of picking a model. */
-    onFindPrinter?: () => void;
+    onChange: (value: PickedTools) => void;
 }): import("react").JSX.Element;

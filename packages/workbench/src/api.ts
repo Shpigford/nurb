@@ -1431,6 +1431,8 @@ export interface Owned {
   units?: "in" | "mm" | null
   /** The 3D printer to tick, with its models, where none is saved. */
   printer: CommonTool
+  /** The printers already saved, with their sizes. */
+  printers: { name: string; reach: { in: string; mm: string } }[]
   /** What they said about having one. A saved printer answers for itself. */
   has_printer?: boolean | null
   /** They answered, or a chat asked. */
@@ -1449,8 +1451,8 @@ export function changeOwned(kind: "tools" | "materials", name: string | null, ro
   return post("/api/tools", { kind, name, row })
 }
 
-/** Everything the setup asks at once. Nothing ticked and typed means a saved printer is all there is. */
-export function setUpTools(tools: (string | OwnedTool)[], other: string): Promise<Owned> {
+/** The whole list as the setup leaves it. `was` is the name a machine had before it got another model. */
+export function setUpTools(tools: (string | (OwnedTool & { was?: string }))[], other: string): Promise<Owned> {
   return post("/api/tools", { kind: "setup", tools, other })
 }
 

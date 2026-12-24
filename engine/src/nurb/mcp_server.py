@@ -2427,7 +2427,8 @@ def ask_tools(conn, args, base_url):
             return _ok({"asked": True, "note": ASKED_TOOLS_NOTE})
         # They wrote something else instead, which is an answer too. A phone has no card to tap.
         _close_tool_cards(conn, project["id"], part)
-    if have["asked"]:
+    # Closing the setup is not an answer, but it is one more reason for the library's own chat not to ask.
+    if have["asked"] or (have["dismissed"] and project["id"] == db.LIBRARY_CHAT):
         return _ok({**owned.for_agent(have), "note": NO_PRINTER_NOTE if owned.no_printer(have) else ONLY_PRINTER_NOTE})
     if args["they_said"].strip():
         # Nobody should have to answer a card with what they just wrote.

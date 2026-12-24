@@ -1,4 +1,4 @@
-import { ButtonHTMLAttributes, ReactNode } from 'react';
+import { ButtonHTMLAttributes, ReactNode, Ref } from 'react';
 import { IconName } from './Icon';
 type Variant = "accent" | "ink" | "outline" | "ghost" | "danger";
 type Size = "sm" | "md" | "lg";
@@ -15,4 +15,5 @@ export declare function IconButton({ icon, label, active, className, ...rest }: 
     icon: IconName;
     label: string;
     active?: boolean;
+    ref?: Ref<HTMLButtonElement>;
 }): import("react").JSX.Element;

@@ -1,5 +1,5 @@
 import clsx from "clsx"
-import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from "react"
+import { forwardRef, type ButtonHTMLAttributes, type ReactNode, type Ref } from "react"
 import Icon, { type IconName } from "./Icon"
 
 // Two heights only: 28 (chrome, inline actions) and 36/40 (the page's one
@@ -67,7 +67,7 @@ export function IconButton({
   active = false,
   className,
   ...rest
-}: ButtonHTMLAttributes<HTMLButtonElement> & { icon: IconName; label: string; active?: boolean }) {
+}: ButtonHTMLAttributes<HTMLButtonElement> & { icon: IconName; label: string; active?: boolean; ref?: Ref<HTMLButtonElement> }) {
   return (
     <button
       type="button"

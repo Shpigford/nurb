@@ -119,8 +119,6 @@ type Props = {
   tabs: ReactNode;
   syncProblem?: boolean;
   onSettings: () => void;
-  /** Opens Settings on the tools and materials. */
-  onTools: () => void;
   /** Opens Settings on the printers. */
   onPrinters: () => void;
 };
@@ -154,7 +152,6 @@ export default function Library({
   tabs,
   syncProblem = false,
   onSettings,
-  onTools,
   onPrinters,
 }: Props) {
   const study = useStudy();
@@ -408,6 +405,19 @@ export default function Library({
             <span className="min-w-0 truncate">New part</span>
           </Button>
           </div>
+          <div className="flex h-full w-[53px] items-center justify-center border-l border-line">
+            <div className="relative">
+              <IconButton
+                icon="gear"
+                label={syncProblem ? "Settings, sync needs attention" : "Settings"}
+                title={syncProblem ? `Sync needs attention (${shortcut(",")})` : `Settings (${shortcut(",")})`}
+                onClick={onSettings}
+              />
+              {syncProblem ? (
+                <span className="pointer-events-none absolute top-1 right-1 size-1.5 rounded-full bg-fail" />
+              ) : null}
+            </div>
+          </div>
           <WindowControls />
         </div>
       }
@@ -465,7 +475,7 @@ export default function Library({
         {/* Projects are rare, so the rail only names them once one exists. The empty list stays to hold the settings strip at the bottom. */}
         {rail.length > 0 || creating ? <PanelStrip label="Projects" inset={14} /> : null}
         {/* The new-project row trails the list, so a new folder is named where it will appear. */}
-        <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
+        <div data-rail-list className="min-h-0 flex-1 overflow-y-auto p-1.5">
           <ul ref={listRef} role="tree" aria-label="Projects">
             {rail.map((summary, index) => {
               return (
@@ -577,9 +587,9 @@ export default function Library({
             {note}
           </div>
         ) : null}
-        <Tools here={Boolean(onImportFolder)} onPrinters={onPrinters} onTools={onTools} />
-        <div className="flex h-10 shrink-0 items-center gap-2 border-t border-line-soft px-4">
-          {updateReady ? (
+        <Tools onPrinters={onPrinters} />
+        {updateReady ? (
+          <div className="flex h-10 shrink-0 items-center border-t border-line-soft px-4">
             <button
               type="button"
               onClick={onShowUpdate}
@@ -587,19 +597,8 @@ export default function Library({
             >
               Update ready
             </button>
-          ) : null}
-          <div className="relative ml-auto">
-            <IconButton
-              icon="gear"
-              label={syncProblem ? "Settings, sync needs attention" : "Settings"}
-              title={syncProblem ? `Sync needs attention (${shortcut(",")})` : `Settings (${shortcut(",")})`}
-              onClick={onSettings}
-            />
-            {syncProblem ? (
-              <span className="pointer-events-none absolute top-1 right-1 size-1.5 rounded-full bg-fail" />
-            ) : null}
           </div>
-        </div>
+        ) : null}
       </aside>
 
       {/* The column runs into the stage's bottom and right gutters: the grid scrolls off
