@@ -39,6 +39,7 @@ SETTINGS = {
     "printers.toml": '[bambu_x1c]\nlabel = "Garage X1C"\n',
     "hardware.toml": 'hardware = [{kind = "insert", size = "M4", length = 6, od = 6, hole = 5.6}]\n',
     "printer-connections.toml": '[legacy-bambu_x1c]\nkind = "bambu"\nhost = "127.0.0.1"\nserial = "TEST0000"\ncredential = "00000000"\nfingerprint = "00"\n',
+    "workshop.json": '{"tools": [{"name": "Glowforge"}], "materials": [], "asked": true}',
 }
 HOOK = """from nurb import *
 
@@ -107,6 +108,37 @@ def rack(plywood={plywood}):
         made(panel, "sheet", "Panel", material="18 mm plywood"), made(rail, "sheet", "Rail", material="18 mm plywood"),
         *(made(one, "bought", "#8 × 1-1/4 in wood screw") for one in screws), Pos(0, 0, plywood + 2) * use("hook"),
     ]
+"""
+
+# A box cut on a laser: finger joints hold the walls together, and a word is engraved on the front.
+LASER = """from nurb import *
+
+@assembly
+def box(width=120.0, depth=80.0, height=60.0, sheet=3.0):
+    w, d, h, t = width, depth, height, sheet
+    front, back = (Pos(0, y, h / 2) * Box(w, t, h) for y in (t / 2 - d / 2, d / 2 - t / 2))
+    left, right = (Pos(x, 0, h / 2) * Box(t, d, h) for x in (t / 2 - w / 2, w / 2 - t / 2))
+    bottom = Pos(0, 0, t / 2) * Box(w, d, t)
+    front, left = interlock(front, left)
+    front, right = interlock(front, right)
+    back, left = interlock(back, left)
+    back, right = interlock(back, right)
+    front, bottom = interlock(front, bottom)
+    back, bottom = interlock(back, bottom)
+    left, bottom = interlock(left, bottom)
+    right, bottom = interlock(right, bottom)
+    front -= extrude(Plane((0, -d / 2, h / 2), x_dir=(1, 0, 0), z_dir=(0, -1, 0)) * Text("BOLT8", 14), -0.4)
+    pieces = {"Front": front, "Back": back, "Left": left, "Right": right, "Bottom": bottom}
+    return [made(piece, "laser", name, material="1/8 in birch plywood") for name, piece in pieces.items()]
+"""
+
+# A flat part ordered from a cutting service, saved as a DXF.
+ORDERED = """from nurb import *
+
+@part
+def bracket(width=80.0):
+    plate = Box(width, 50, 3) - Pos(width / 2 - 12, 0, 0) * Cylinder(3, 3) - Pos(12 - width / 2, 0, 0) * Cylinder(3, 3)
+    return made(plate, "ordered", "Bracket", material="3 mm mild steel")
 """
 
 
@@ -214,6 +246,29 @@ def main(app):
         if SECRET in everything or "can only read files in its own project" not in everything:
             raise SystemExit(f"a design read a file that is not its own, or was not told why it could not: {said[:3000]}")
         print("  a design is kept out of the person's files: ok", flush=True)
+
+        box = write("box", LASER, "a laser design with finger joints and lettering")
+        beam = json.loads(ask(f"/api/parts/{box}/laser", {}))
+        if "plan" not in beam or not beam["plan"].get("sheets"):
+            raise SystemExit(f"the laser design made no file: {json.dumps(beam)[:3000]}")
+        svg = ask(f"/api/parts/{box}/laser/file", {"sheet": beam["plan"]["sheets"][0]["number"]})
+        if len(svg) < 500 or not svg.lstrip().startswith((b"<?xml", b"<svg")):
+            raise SystemExit(f"the laser SVG is not an SVG file: {svg[:300]!r}")
+        print("  a laser design's SVG: ok", flush=True)
+        fit = ask(f"/api/parts/{box}/laser/file", {"test": "1/8 in birch plywood"})
+        if len(fit) < 200 or not fit.lstrip().startswith((b"<?xml", b"<svg")):
+            raise SystemExit(f"the laser fit test is not an SVG file: {fit[:300]!r}")
+        print("  the laser fit test: ok", flush=True)
+
+        bracket = write("bracket", ORDERED, "an ordered part")
+        order = json.loads(ask(f"/api/parts/{bracket}/order", {}))
+        piece = next((p for p in order.get("pieces", []) if "refused" not in p), None)
+        if piece is None:
+            raise SystemExit(f"the ordered part has no file: {json.dumps(order)[:3000]}")
+        dxf = ask(f"/api/parts/{bracket}/order/file", {"name": piece["name"]})
+        if len(dxf) < 200 or b"SECTION" not in dxf or b"ENTITIES" not in dxf:
+            raise SystemExit(f"the ordered DXF is not a DXF file: {dxf[:300]!r}")
+        print("  an ordered part's DXF: ok", flush=True)
 
         time.sleep(3)  # the system log is a moment behind
         workers = {f.name.rpartition("-")[2] for f in config.glob("scratch/*.work/worker-faults-*")}
