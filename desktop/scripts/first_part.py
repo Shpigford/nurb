@@ -142,6 +142,20 @@ def bracket(width=80.0):
 """
 
 
+def planned(refusal, secret, python):
+    """Whether macOS was meant to refuse this one. Nothing a build needs may be in here."""
+    what, _, path = refusal.partition(" ")
+    path = pathlib.Path(path)
+    # The STEP writer asks who is logged in. Without an answer it writes no name.
+    if str(path) == "/private/etc/passwd":
+        return what in ("file-read-data", "file-read-metadata")
+    if what == "file-read-metadata":
+        # Looking for the real path of the planted file asks about its folders, and looking for
+        # Python's own asks about the link uv puts beside it.
+        return secret.is_relative_to(path) or path.parent == python and path.is_symlink()
+    return what == "file-read-data" and path == secret
+
+
 def main(app):
     resources = app / "Contents" / "Resources" / "resources"
     uv = app / "Contents" / "MacOS" / "uv"
@@ -276,7 +290,7 @@ def main(app):
         mine = {f"{what} {path}" for pid, what, path in found if pid in workers}
         if not any(str(secret) in line for line in mine):
             raise SystemExit("the system log did not show the refusal it should have, so this check cannot see the others")
-        if surprises := sorted(line for line in mine if str(secret) not in line):
+        if surprises := sorted(line for line in mine if not planned(line, secret, root / "python")):
             raise SystemExit("a build asked for files the sandbox keeps from it:\n" + "\n".join(surprises))
         print("  no build asked for a file it may not read: ok", flush=True)
 
