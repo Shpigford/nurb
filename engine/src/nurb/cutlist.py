@@ -526,6 +526,35 @@ def _steps(ink, lines, x, top, room, bottom):
         y += size * 0.7
 
 
+def _away(spot, w, mark):
+    """How far a point is from a number printed at `spot`, in points."""
+    (x, y), (a, b) = spot, mark
+    return math.hypot(max(x - a, 0, a - x - w), max(y - 5.5 - b, 0, b - y))
+
+
+def _beside(marks, widths, edges):
+    """Where each point's number goes: clear of the others, and never nearer another point than its own."""
+    x0, y0, x1, y1 = edges
+    taken, spots = [], []
+    for (px, py), w in zip(marks, widths):
+        others = [m for m in marks if m != (px, py)]
+        tries = [(px + 4 * k, py - 3 * k) for k in (1, 1.8)] + [(px - 4 * k - w, py - 3 * k) for k in (1, 1.8)] + [(px + 4, py + 8), (px - 4 - w, py + 8), (px - w / 2, py - 6), (px - w / 2, py + 11), (px + 6, py + 2.5), (px - 6 - w, py + 2.5)]
+
+        def clash(s):
+            own = _away(s, w, (px, py))
+            return (
+                8 * any(_away(s, w, m) < own + 1 for m in others)
+                + 4 * sum(abs(s[0] + w / 2 - a - b / 2) < (w + b) / 2 + 2 and abs(s[1] - c) < 7 for a, b, c in taken)
+                + 2 * sum(s[0] - 3 < a < s[0] + w + 3 and s[1] - 9 < b < s[1] + 3 for a, b in marks)
+                + (s[0] < x0 + 2) + (s[0] + w > x1 - 2) + (s[1] > y1 - 2) + (s[1] - 6 < y0 + 1)
+            )
+
+        spot = min(tries, key=clash)
+        taken.append((spot[0], w, spot[1]))
+        spots.append(spot)
+    return spots
+
+
 def _panel_page(ink, plan, p, title, page, of):
     wide, high = ink.size
     unit, q = plan["unit"], _front(p)
@@ -574,19 +603,8 @@ def _panel_page(ink, plan, p, title, page, of):
         else:
             ink.text(x0 + length * scale + 9 if along > 0 else x0 - 4, base - width * scale / 2, words_, 8, True, align="middle", turn=True)
     ink.text(x0 - 4, base + 9, "0", 10, True, align="right")
-    taken, marks = [], [at((u, v)) for _, u, v in rows]
-    for n, u, v in rows:
-        px, py = at((u, v))
-        # Beside its point, on whichever side no other number is.
-        w = ink.width(str(n), 7.5)
-        spots = [(px + 4 * k, py - 3 * k) for k in (1, 1.8)] + [(px - 4 * k - w, py - 3 * k) for k in (1, 1.8)] + [(px + 4, py + 8), (px - 4 - w, py + 8), (px - w / 2, py - 6), (px - w / 2, py + 11), (px + 6, py + 2.5), (px - 6 - w, py + 2.5)]
-        clash = lambda s: (  # noqa: E731
-            4 * sum(abs(s[0] - a) < (w + b) / 2 + 2 and abs(s[1] - c) < 7 for a, b, c in taken)
-            + 2 * sum(s[0] - 3 < a < s[0] + w + 3 and s[1] - 9 < b < s[1] + 3 for a, b in marks)
-            + (s[0] < x0 + 2) + (s[0] + w > x0 + length * scale - 2) + (s[1] > base - 2) + (s[1] - 6 < base - width * scale + 1)
-        )
-        spot = min(spots, key=clash)
-        taken.append((spot[0], w, spot[1]))
+    marks = [at((u, v)) for _, u, v in rows]
+    for (n, *_), spot in zip(rows, _beside(marks, [ink.width(str(n), 7.5) for n, *_ in rows], (x0, base - width * scale, x0 + length * scale, base))):
         ink.text(*spot, str(n), 7.5)
     g = base + 8
     label = {"short": "Grain runs up", "long": "Grain runs along", "any": "Grain can run either way"}[p["grain"]]

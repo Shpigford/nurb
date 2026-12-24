@@ -485,3 +485,19 @@ def test_the_steps_use_the_letters_and_the_right_drill(bench):
     assert any(re.search(r"the (left|right) side, [A-Z]\b", step["text"]) for step in told["steps"])
     assert any(step.get("use") == "Drill, 7/64 in bit, screwdriver" for step in told["steps"])
     assert [row["letter"] for row in told["needs"]["pieces"]] == list("ABCDEF")
+
+
+def test_a_number_is_nearest_its_own_hole():
+    """The scrap cart's base had 24 printed beside hole 42, and 42 beside 24."""
+    luck = random.Random(3)
+    sets = [[(1629.0, 566.0), (1609.0, 561.0), (1578.0, 561.0), (1578.0, 611.0), (1609.0, 611.0)]]
+    for _ in range(200):
+        points = []
+        while len(points) < 30:
+            at = (luck.uniform(5, 445), luck.uniform(5, 295))
+            if all(math.dist(at, other) > 14 for other in points):
+                points.append(at)
+        sets.append(points)
+    for points in sets:
+        for own, spot in zip(points, cutlist._beside(points, [8.4] * len(points), (0, 0, 2000, 2000))):
+            assert min(points, key=lambda m: cutlist._away(spot, 8.4, m)) == own
