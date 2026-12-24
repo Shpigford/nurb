@@ -71,7 +71,7 @@ LABELS = {
     "how_made": "how it is made",
     "panel_flat": "can't be cut",
     "laser_flat": "no laser file",
-    "cutter_flat": "no cutting file",
+    "cutter_flat": "no cut file",
     "panel_overlap": "panels overlap",
     "panels_meet": "panels apart",
     "panel_loose": "nothing holds",
@@ -243,7 +243,7 @@ def beyond_print(shape):
 
     mark = making.of(shape)
     if mark is not None and mark.how == "cutter":
-        return ("mesh", "object")  # a label's letters are one piece on its backing
+        return ("object",)  # a label's letters are one piece on its backing, and cutter.py has its own words for the rest
     return None if mark is None else ("object",) if mark.how == "bought" or isinstance(shape, Mesh) else NOT_PRINTED
 
 

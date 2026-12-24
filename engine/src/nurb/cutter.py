@@ -35,8 +35,10 @@ EDGE = 3.0
 # The file and the design may differ by this.
 AGREE = 0.02
 HAIR = 0.01
+# Two shapes of a piece closer than this are cut into each other.
+TOUCH = 0.03
 SCORE = "#0000FF"
-CUTTER = re.compile(r"cricut|silhouette|cameo|portrait [234]|scan ?n ?cut|cutting machine|vinyl cutter|craft cutter|\bdie[- ]?cutter|siser (juliet|romeo)|\bcutter\b", re.I)
+CUTTER = re.compile(r"cricut|silhouette|cameo|portrait [234]|scan ?n ?cut|cutting machine|vinyl cutter|craft cutter|\bdie[- ]?cutter|siser (juliet|romeo)", re.I)
 
 
 @functools.lru_cache(maxsize=1)
@@ -51,11 +53,14 @@ def judge(material):
     """What a material needs, by the name the person has for it: {verdict, say} and, when it is "ok", the row of
     cutters.json it is. "ask" is for a name that could be iron-on or not: cut the wrong way round, it is waste."""
     text = re.sub(r"(?<=\d)(?=[a-z])", " ", material.lower())
-    for row in known()["cant"]:
-        if re.search(row["words"], text):
-            return {"verdict": "cant", "say": f"A cutting machine at home doesn’t cut {row['name']}. {row['why']}"}
+    no = lambda rows: next(({"verdict": "cant", "say": f"A cutting machine at home doesn’t cut {row['name']}. {row['why']}"} for row in rows if re.search(row["words"], text)), None)  # noqa: E731
+    if found := no(known()["never"]):
+        return found
     row = next((row for row in known()["kinds"] if re.search(row["words"], text)), None)
     if row is None:
+        # After the kinds, because steel gray vinyl is vinyl.
+        if found := no(known()["cant"]):
+            return found
         return {"verdict": "ask", "say": f"nurb doesn’t know what “{material}” is. Say whether it is iron-on, sticky vinyl, card or something else, because iron-on is cut mirrored."}
     return {"verdict": "ok", "say": row.get("note"), "kind": row}
 
@@ -92,8 +97,9 @@ def machine_of(have):
     rows = [t for t in have.get("tools", ()) if CUTTER.search(t["name"]) and not laser.LASER.search(t["name"])]
     if not rows:
         return None
-    row = max(rows, key=lambda t: bool(t.get("takes")))
-    model = next((m for m in known()["machines"] if re.search(m["words"], row["name"], re.I)), None)
+    of = lambda t: next((m for m in known()["machines"] if re.search(m["words"], t["name"], re.I)), None)  # noqa: E731
+    row = max(rows, key=lambda t: (bool(of(t)), bool(t.get("takes"))))
+    model = of(row)
     if row.get("takes"):
         text, mm = owned.sizes(row["takes"])
         mm = mm if len(mm) == 2 else [mm[0], mm[0]]
@@ -107,7 +113,8 @@ def writing(have, said):
     if have.get("units"):
         return have
     text = " ".join(said)
-    inches = len(re.findall(r"\d[\s-]*(?:in|inch|inches|ft|feet)\b|\d[\"″]", text, re.I))
+    # "2 in white" is a color and "4 in wide" is a size.
+    inches = len(re.findall(r"\d[\s-]*(?:inch|inches|ft|feet)\b|\d[\s-]*in\b(?=\W*$|\s*[.,;:)x×]|\s+(?:wide|tall|high|deep|long|thick|across|square|round|by|and|on|for|from|diameter|vinyl|mat|sheet)\b)|\d[\"″]", text, re.I))
     metric = len(re.findall(r"\d[\s-]*(?:mm|cm)\b", text, re.I))
     return {**have, "units": "in" if inches > metric else "mm"} if inches != metric else have
 
@@ -235,7 +242,7 @@ def plan(rows, have):
 def _thickness(stock, machine, unit):
     """Raises Refused for a sheet this machine can't cut, by what its maker says."""
     model, kind = machine["model"] or known()["any"], stock["kind"]
-    name, sheet = machine["name"] or "A cutting machine", stock["material"]
+    name, sheet = machine["name"] or "a cutting machine at home", stock["material"]
     size = lambda mm: f"{said(mm, unit)} {unit}"  # noqa: E731
     if kind.get("no_joy") and model.get("joy"):
         raise Refused(f"Cricut doesn’t list {kind['name']} for the {model['name'].removeprefix('Cricut ')}. Use card or vinyl, or make it another way.")
@@ -267,7 +274,7 @@ def _cuttable(row, stock, unit):
         if any(min(_across(loop)) < least - 0.05 for b in row["bodies"] for loop in (b["outline"], *b["holes"])):
             raise Refused(f"{row['name']} has a shape or a hole under {say(least)}, and that’s the least a Knife Blade cuts in {stock['material']}. Make it bigger, or use a thinner sheet.")
     if why == "touch":
-        raise Refused(f"{row['name']} has shapes that run into each other, so the blade would cut one inside the other. Join them into one with +.")
+        raise Refused(f"{row['name']} has shapes that run into each other, or all but touch, so the blade would tear what is between. Join them into one with +, or move them apart. letters() joins its own.")
 
 
 @functools.lru_cache(maxsize=400)
@@ -281,7 +288,7 @@ def _judged(key):
     for n, a in enumerate(solids):
         for m in range(n):
             (x0, y0, x1, y1), (u0, v0, u1, v1) = boxes[n], boxes[m]
-            if min(x1, u1) > max(x0, u0) and min(y1, v1) > max(y0, v0) and (a ^ solids[m]).area() > 1e-3:
+            if min(x1, u1) > max(x0, u0) - TOUCH and min(y1, v1) > max(y0, v0) - TOUCH and not (laser._grown(a, TOUCH) ^ solids[m]).is_empty():
                 return (), "touch"
     if any(s.is_empty() or laser._narrow(s, least, 6 * least) for s in solids):
         return (), "thin"
@@ -501,7 +508,8 @@ def made(stats, findings, glb, have):
 
 def filename(plan_, sheet, title):
     same = sheet["of"] > 1
-    return f"{title}, {sheet['material']}{f' {sheet['n']}' if same else ''}.svg".replace("/", "-").replace('"', "")
+    twice = sum(s["material"].casefold() == sheet["material"].casefold() for s in plan_["stocks"]) > 1
+    return f"{title}, {sheet['material']}{f', {said(sheet['stock']['thick'], plan_['unit'])} {plan_['unit']}' if twice else ''}{f' {sheet['n']}' if same else ''}.svg".replace("/", "-").replace('"', "")
 
 
 def drawing(sheet):
@@ -533,7 +541,7 @@ def notes_of(plan_, sheet):
         out += [SAID[why].format(name=row["name"], slim=f"{said(stock['kind']['thin'][1], unit)} {unit}") for why in row["warn"]]
     if note := stock["kind"].get("note"):
         out.append(note)
-    if stock["kind"]["name"] == "sticky vinyl" and re.fullmatch(r"\W*", re.sub(rf"\b({'|'.join(known()['colors'])}|vinyl|matte|glossy|gloss|smart|cricut)\b", "", sheet["material"].lower())):
+    if stock["kind"]["name"] == "sticky vinyl" and not re.search(r"adhesive|sticky|permanent|removable|oracal|\b6[35]1\b|sticker|decal|stencil|window|frosted|etched", sheet["material"], re.I):
         out.append("This is for sticky vinyl. If yours is iron-on, say so in the chat, because that’s cut mirrored.")
     if stock["kind"].get("top") and any(s["kind"]["mirror"] for s in plan_["stocks"] if s is not stock):
         out.append(f"{sheet['material'][:1].upper() + sheet['material'][1:]} goes on last. Other iron-on doesn’t stick on top of it.")

@@ -11,10 +11,11 @@ import math
 
 from . import checks, outlines
 
-# How wide the groove that stands for a fold is, how deep as a share of the sheet, and what still counts as one.
+# How wide the groove that stands for a fold is, and how deep as a share of the sheet.
 GROOVE = 0.4
 DEEP = 0.4
-HAIR = 1.0
+# What may be left over where two folds meet, in mm2.
+SPECK = 0.3
 
 
 def score(piece, *lines):
@@ -162,14 +163,19 @@ def _seam(wire):
 
 def folds(loops):
     """[[p, q], ...] for the middles of these hairline grooves, or None when some of them is no such thing. Two
-    sides that face each other a hair apart are a fold, and one broken where another crosses it is still one."""
+    sides that face each other as far apart as `score` cuts them are a fold, and one that another crosses is still one."""
+    import manifold3d
+    import numpy as np
+
+    area = lambda rings, rule: manifold3d.CrossSection([np.asarray(r, dtype=float) for r in rings], rule)  # noqa: E731
+    drawn = area([outlines.corners(loop, 0.01) for loop in loops], manifold3d.FillRule.EvenOdd)
     runs = []
     for loop in loops:
         for n, c in enumerate(loop):
             after = loop[(n + 1) % len(loop)]
             if len(c) == 2 and math.dist(c, after[:2]) > 1e-3:
                 runs.append((c[:2], after[:2]))
-    found = []
+    lines = []
     for n, (a, b) in enumerate(runs):
         far = math.dist(a, b)
         way = (b[0] - a[0]) / far, (b[1] - a[1]) / far
@@ -178,44 +184,31 @@ def folds(loops):
             if (d[0] - c[0]) / long * way[0] + (d[1] - c[1]) / long * way[1] > -1 + 1e-6:
                 continue
             off = (c[0] - a[0]) * -way[1] + (c[1] - a[1]) * way[0]
-            if not 0.05 < abs(off) <= HAIR:
+            if abs(abs(off) - GROOVE) > 0.1:
                 continue
             ends = sorted((p[0] - a[0]) * way[0] + (p[1] - a[1]) * way[1] for p in (c, d))
             low, high = max(0.0, ends[0]), min(far, ends[1])
-            if high - low > abs(off) * 0.5:
-                found.append(([a[0] + way[0] * low - way[1] * off / 2, a[1] + way[1] * low + way[0] * off / 2], [a[0] + way[0] * high - way[1] * off / 2, a[1] + way[1] * high + way[0] * off / 2], abs(off)))
-    lines = []
-    for p, q, wide in sorted(found, key=lambda f: -math.dist(f[0], f[1])):
-        for line in lines:
-            joined = _run_on(line, (p, q), 1.6 * wide)
-            if joined:
-                line[:] = joined
-                break
-        else:
-            lines.append([p, q])
-    # Joining two can bring a third into reach.
-    merged = True
-    while merged:
-        merged = False
+            if high - low > GROOVE / 2:
+                lines.append([[a[0] + way[0] * t - way[1] * off / 2, a[1] + way[1] * t + way[0] * off / 2] for t in (low, high)])
+    # What lies between two of a groove, and not beside it.
+    lines = [line for line in lines if (area([_strip(*line, GROOVE)], manifold3d.FillRule.NonZero) - drawn).area() < SPECK]
+    lines.sort(key=lambda line: -math.dist(*line))
+    grew = True
+    while grew:
+        grew = False
         for n, line in enumerate(lines):
-            for other in lines[n + 1 :]:
-                if joined := _run_on(line, other, 1.6 * HAIR):
+            for m in range(len(lines) - 1, n, -1):
+                joined = _run_on(line, lines[m], 4 * GROOVE)
+                # Dashes stay dashes: only what is grooved all the way between is one fold.
+                if joined and (area([_strip(*joined, GROOVE)], manifold3d.FillRule.NonZero) - drawn).area() < SPECK:
                     line[:] = joined
-                    lines.remove(other)
-                    merged = True
-                    break
-            if merged:
-                break
-    import manifold3d
-    import numpy as np
-
-    area = lambda rings, rule: manifold3d.CrossSection([np.asarray(r, dtype=float) for r in rings], rule)  # noqa: E731
-    drawn = area([outlines.corners(loop, 0.01) for loop in loops], manifold3d.FillRule.EvenOdd)
-    wide = max((w for *_, w in found), default=0.0)
-    swept = area([_strip(p, q, wide) for p, q in lines], manifold3d.FillRule.NonZero) if lines else area([], manifold3d.FillRule.NonZero)
-    if (drawn - swept).area() > 2 * wide * wide * max(1, len(lines)) or (swept - drawn).area() > 2 * wide * wide * max(1, len(lines)) ** 2:
+                    del lines[m]
+                    grew = True
+    swept = area([_strip(p, q, GROOVE) for p, q in lines], manifold3d.FillRule.NonZero) if lines else area([], manifold3d.FillRule.NonZero)
+    # Each bit on its own, however many folds there are: a corner where two meet leaves a speck, and a recess doesn't.
+    if any(bit.area() > SPECK for one, other in ((drawn, swept), (swept, drawn)) for bit in (one - other).decompose()):
         return None
-    return sorted(([list(p), list(q)] for p, q in lines), key=lambda l: (round(l[0][1], 2), round(l[0][0], 2)))  # noqa: E741
+    return sorted(([list(p), list(q)] for p, q in lines), key=lambda line: (round(line[0][1], 2), round(line[0][0], 2)))
 
 
 def _strip(p, q, wide):
@@ -308,25 +301,49 @@ def _box(bodies):
     return min(xs), min(ys), max(xs), max(ys)
 
 
+# How far out from a piece, in mm, to look for what it is stuck to: a flat label only touches a jar in its middle.
+REACH = (0.05, 0.3, 0.6, 0.9, 1.3, 1.8, 2.4, 3.2, 4.2, 5.5, 7.2, 9.4, 12.0)
+
+
 def _front(found, at, normal, around):
-    """1 when the side people look at is the way `normal` points, or -1."""
+    """1 when the side people look at is the way `normal` points, or -1: away from the nearest thing that isn't a
+    layer like it. With no such thing, the side every layer of the stack shows on, and else up or to the front."""
     import numpy as np
 
-    lies = {1: None, -1: None}
-    if around:
-        shape = max(found["bodies"], key=lambda b: abs(outlines.area(b["outline"])))
-        middle = (at @ np.array([*_inner(shape), found["thick"] / 2, 1.0]))[:3]
-        for way in (1, -1):
-            for far in (0.05, 0.3, 1.0):
-                spot = middle + normal * way * (found["thick"] / 2 + far)
-                hit = next((kind for thing, kind, low, high in around if (spot > low).all() and (spot < high).all() and _holds(thing, spot)), None)
-                if hit:
-                    lies[way] = hit
-                    break
-    # On top of something, the front is the free side. Between two, it is the side with the next layer on it.
-    for way in (1, -1):
-        if lies[-way] and (not lies[way] or (lies[way] == "cutter" and lies[-way] != "cutter")):
-            return way
+    things = [row for row in around if row[1] != "cutter"]
+    if things:
+        bodies = found["bodies"]
+        spots = [(at @ np.array([*_inner(b), found["thick"] / 2, 1.0]))[:3] for b in bodies[:: max(1, len(bodies) // 12)]]
+        for far in REACH:
+            hit = [any((spot > low).all() and (spot < high).all() and _holds(thing, spot) for middle in spots for spot in [middle + normal * way * (found["thick"] / 2 + far)] for thing, _, low, high in things) for way in (1, -1)]
+            if hit[0] != hit[1]:
+                return -1 if hit[0] else 1
+            if hit[0]:
+                break
+    # A big layer on top of a small one would hide it, so the stack is seen from the other side.
+    shows = 0
+    mine = [row for row in around if row[1] == "cutter"]
+    if mine:
+        flat = lambda low, high: math.prod(sorted(high - low)[1:])  # noqa: E731
+        corners = np.array([(at @ np.array([x, y, z, 1.0]))[:3] for x0, y0, x1, y1 in [_box(found["bodies"])] for x in (x0, x1) for y in (y0, y1) for z in (0, found["thick"])])
+        layers = [(corners.min(axis=0), corners.max(axis=0)), *((low, high) for _, _, low, high in mine)]
+        along = int(np.argmax(np.abs(normal)))
+        side = [k for k in range(3) if k != along]
+        # The stack this piece is in: each layer touches the next.
+        stack, left = [layers[0]], layers[1:]
+        grew = True
+        while grew:
+            grew = False
+            for layer in list(left):
+                if any((np.minimum(layer[1], other[1])[side] > np.maximum(layer[0], other[0])[side]).all() and abs(layer[0][along] - other[0][along]) > 0.02 and max(layer[0][along], other[0][along]) - min(layer[1][along], other[1][along]) < 0.5 for other in stack):
+                    stack.append(layer)
+                    left = [one for one in left if one is not layer]
+                    grew = True
+        stack.sort(key=lambda layer: float((layer[0] + layer[1])[along]) * (1 if normal[along] > 0 else -1))
+        for under, over in zip(stack, stack[1:]):
+            shows += int(np.sign(round(float(flat(*under) - flat(*over)), 2)))
+    if shows:
+        return 1 if shows > 0 else -1
     x, y, z = (float(v) for v in normal)
     return 1 if (z if abs(z) > 0.3 else -y if abs(y) > 0.3 else x) > 0 else -1
 
