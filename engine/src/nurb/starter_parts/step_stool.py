@@ -4,19 +4,21 @@ from nurb import *
 def step_stool(width=406.4, depth=279.4, height=228.6, plywood=18.25625, printed_feet=True):
     """width: Full length of the top from left to right.
     depth: Full distance from the front of the top to the back.
-    height: Floor to the top surface, including any feet.
+    height: Floor to the top surface, including the rubber bumpers.
     plywood: Actual thickness of one sheet, also used for the foot opening.
-    printed_feet: Add four corner shoes and shorten the sides to keep the height.
+    printed_feet: Fit printed shoes between the side panels and rubber bumpers.
     """
     t = plywood
     if not (15 <= t <= 21 and width >= 260 and depth >= 228.6 and 165 <= height <= 500):
         reject("Use 15–21 mm plywood, width at least 260 mm, depth at least 228.6 mm and height 165–500 mm.")
-    end = width/2-25.4
+    end = width/2-12.7
     edge = depth/2-12.7
     x = end-t/2
     y = edge-19.05-t/2
     z = height-t
-    base = 4.7625 if printed_feet else 0
+    bumper_height = 3.6
+    lift = bumper_height - 1.44
+    base = lift + 4.7625 if printed_feet else bumper_height
     pieces = []
     def pin(at,r,a,b):
         return at * Pos(0,0,(a+b)/2) * Cylinder(r,b-a)
@@ -53,8 +55,8 @@ def step_stool(width=406.4, depth=279.4, height=228.6, plywood=18.25625, printed
                     foot = use("step_stool_foot",plywood=t)
                 except FileNotFoundError:
                     reject("Ask in the chat to add the printed feet.", param="printed_feet")
-                pieces.append(Pos(i*x,j*edge,0)*Rot(0,0,180 if j==1 else 0)*foot)
-                toe = Pos(i*x,j*(edge+3.2),33.3375)*Rot(90*j,0,0)
+                pieces.append(Pos(i*x,j*edge,lift)*Rot(0,0,180 if j==1 else 0)*foot)
+                toe = Pos(i*x,j*(edge+3.2),lift+33.3375)*Rot(90*j,0,0)
                 side = side - pin(toe,1.5,3,31.75)
                 pan(toe,31.75,"1-1/4",3.2)
         sheet(side,"Side")
@@ -62,4 +64,8 @@ def step_stool(width=406.4, depth=279.4, height=228.6, plywood=18.25625, printed
     for rail in rails:
         sheet(rail,"Rail")
     sheet(top,"Top")
+    for i in (-1,1):
+        for j in (-1,1):
+            pad = Pos(i*x,j*(edge-10),bumper_height/2)*Cylinder(6.35,bumper_height)
+            pieces.append(made(pad,"bought","12.7 × 3.6 mm stick-on rubber bumper (3M Bumpon SJ5312)"))
     return pieces
