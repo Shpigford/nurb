@@ -143,6 +143,8 @@ function App() {
 
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [allParts, setAllParts] = useState<LibraryPart[]>([]);
+  // Until the engine has said what there is, an empty list says nothing about somebody's parts.
+  const [libraryKnown, setLibraryKnown] = useState(false);
   const [libraryQuery, setLibraryQuery] = useState("");
   const [showArchived, setShowArchived] = useState(false);
   // Bumped by Find Parts, which focuses the library's search.
@@ -315,6 +317,7 @@ function App() {
     if (library) setAllParts(library.parts);
     if (!data) return;
     setProjects(data.projects);
+    if (library) setLibraryKnown(true);
     const alive = (id: string) => data.projects.some((p) => p.id === id);
     setTabs((open) => keepProjects(open, alive));
     // A deleted project's turn has nowhere to put what it makes. Asked again first: a
@@ -1151,7 +1154,7 @@ function App() {
       folder: Boolean(folder?.folder),
       label:
         // The same name the header has always shown, so a tab reads as the part.
-        folder?.folder ? folder.name : part && !isDraft(part) ? spokenName(part) : part?.title ?? "New part",
+        folder?.folder ? folder.name : part && !isDraft(part) ? spokenName(part) : part?.title ?? (libraryKnown ? "New part" : "Loading…"),
       only:
         folder?.folder && tab.part && part && aloneIn(allParts.filter((p) => p.project_id === tab.projectId), tab.part)
           ? besideProject(part, folder.name)
@@ -1418,6 +1421,7 @@ function App() {
           )}
           projects={projects}
           allParts={allParts}
+          loading={!libraryKnown}
           designing={designing}
           onHome={goHome}
           query={libraryQuery}
