@@ -2086,7 +2086,7 @@ export default function PartView({
             onTool={startTool}
             section={section}
             setSection={setSection}
-            size={(position && playback?.track.sizes?.[playback.frame]) || (shownBuild?.stats?.bbox as [number, number, number] | undefined)}
+            size={(position && playback?.track.sizes?.[playback.frame]) || ((shownBuild?.stats?.drawn_bbox ?? shownBuild?.stats?.bbox) as [number, number, number] | undefined)}
             apart={apart}
             setApart={setApart}
             measured={{ text: measurement ? measureReadout(measurement, stands).main : undefined, half: !!measurement && !measurement.second }}

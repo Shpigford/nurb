@@ -296,13 +296,22 @@ def _track(joint, walk, hits, marks=()):
     return dict(at=joint.at, positions=[at for at, _ in frames], states=[state for _, state in frames], marks=list(marks))
 
 
+def _own(scene, index, solid):
+    """What of a placed solid the size counts: all of it, but for scenery in a smaller assembly and screws in the wall."""
+    from .builder import own_pieces
+
+    own = own_pieces(scene)
+    return [solid] if own is None else [piece for i, piece in own if i == index]
+
+
 def hinge_track(index, h, walk=(), hits=(), marks=(), *, scene, meshes):
     beside = len(scene.hinges) + len(scene.statics)
     held = [beside + k for k, o in enumerate(scene.obstacles) if any(o is one for one in h.held)]
     track = dict(_track(h, walk, hits, marks), name=h.name, pieces=[index, *held],
                  origin=list(h.axis.position), axis=list(h.axis.direction), through=[h.lo, h.hi])
-    still = [meshes(s) for s in [*scene.statics, *(o.solid for o in scene.hinges if o is not h)]]
-    return _room(track, [meshes(h.solid)], still, track["origin"], track["axis"])
+    placed = [o.solid for o in scene.hinges] + scene.statics
+    still = [meshes(s) for i, solid in enumerate(placed) if i != index for s in _own(scene, i, solid)]
+    return _room(track, [meshes(s) for s in _own(scene, index, h.solid)], still, track["origin"], track["axis"])
 
 
 def _rigid(a, b, delta):
@@ -374,7 +383,7 @@ def drive_track(scene, d, walk, hits, marks=()):
         return None, [*words, f"{len(pieces)} pieces at {len(positions)} positions are more than Move can hold, so there is no Move. Give drive() a larger step"]
     meshes, moved = _Meshes(), dict(zip(pieces, matrices))
     # A shape that does not close has no mesh to measure, and is left out.
-    corners = {i: _corners(mesh) for i, mesh in enumerate(map(meshes, placed)) if not mesh.is_empty()}
+    corners = {i: np.concatenate(whole) for i, solid in enumerate(placed) if (whole := [_corners(m) for m in map(meshes, _own(scene, i, solid)) if not m.is_empty()])}
     boxes = []
     for n, at in enumerate(positions):
         now = {**corners, **{i: _corners(meshes(d.repose(at)[j])) for i, j in reshaped.items() if i in corners and at != d.at}}

@@ -1207,6 +1207,42 @@ def stl_triangles(target):
         return int.from_bytes(f.read(4), "little")
 
 
+def _beside(scene):
+    """Is there scenery in this assembly, or in one that is placed in it?"""
+    inner = (getattr(solid, "_nurb_scene", None) for solid in [*(h.solid for h in scene.hinges), *scene.statics])
+    return bool(scene.obstacles) or any(_beside(one) for one in inner if one is not None)
+
+
+def own_pieces(scene):
+    """[(number of the placed solid it is in, solid)] for the pieces that make the size of an assembly, or None when
+    everything in it does. The wall, the stud or the phone it is drawn with is no part of it. Nor is a screw that goes
+    into that wall, or a shelf 8 in deep would be 10."""
+    if "_own" not in vars(scene):
+        from . import wood
+
+        placed = [h.solid for h in scene.hinges] + scene.statics
+        found = [{"piece": piece, "solid": leaf, "made": making.of(leaf)} for i, solid in enumerate(placed) for piece, _, leaf in _leaves(solid, str(i), "")]
+        hung = wood.into_the_wall(found, scene)
+        own = [(int(one["piece"].split(".")[0]), one["solid"]) for one in found if one["piece"] not in hung] if hung or _beside(scene) else None
+        scene._own = own or None, _around([one["solid"] for one in found]) if hung and own else None
+    return scene._own[0]
+
+
+def _around(solids):
+    boxes = [solid.bounding_box() for solid in solids]
+    box = boxes[0]
+    for other in boxes[1:]:
+        box = box.add(other, tol=0)
+    return box
+
+
+def own_box(shape):
+    """The box round a design by itself, without what stands beside it."""
+    scene = getattr(shape, "_nurb_scene", None)
+    own = own_pieces(scene) if scene is not None else None
+    return shape.bounding_box() if own is None else _around([solid for _, solid in own])
+
+
 def stats(shape):
     from . import meshpart
     from .orient import finished
@@ -1214,9 +1250,12 @@ def stats(shape):
     if isinstance(shape, meshpart.Mesh):
         return meshpart.stats(shape)
 
-    bb = shape.bounding_box()
+    bb = own_box(shape)
     cleaned = finished(shape)
     extra = {}
+    # The page cuts through everything it draws, the screws in the wall too.
+    if (scene := getattr(shape, "_nurb_scene", None)) is not None and scene._own[1]:
+        extra["drawn_bbox"] = [round(n, 2) for n in scene._own[1].size]
     if cleaned is not shape:
         extra["finished_bbox"] = [round(n, 2) for n in cleaned.bounding_box().size]
     return {

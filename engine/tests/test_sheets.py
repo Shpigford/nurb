@@ -493,6 +493,37 @@ def test_a_screw_drawn_once_for_every_pose_builds(tmp_path_factory):
     assert bought(found)["1/4 × 3 in lag screw"] == 1
 
 
+def test_the_size_is_the_design_s_without_its_wall(tmp_path):
+    (tmp_path / "parts").mkdir()
+    write = lambda name, source: (tmp_path / "parts" / f"{name}.py").write_text(source, encoding="utf-8")  # noqa: E731
+    wall = '[made(s, "bought", "1/4 × 3 in lag screw") for s in wall] + ' + STUDS
+    write("shelf", SHELF.replace("{wall}", wall))
+    write("bare", SHELF.replace("{wall}", "[]").replace("def shelf", "def bare"))
+    write("room", 'from nurb import *\n\n@assembly\ndef room():\n    return Pos(0, 0, 300) * use("shelf"), obstacle(Pos(0, 0, -50) * Box(3000, 3000, 10), "floor")\n')
+    # A printed lid that swings, beside a wall as tall as a person.
+    write("lid", "from nurb import *\n\n@part\ndef lid():\n    return Pos(0, 30, 0) * Box(60, 60, 4)\n")
+    write("box", """from nurb import *
+
+@assembly
+def box(open_deg=0.0):
+    lid = hinge(use("lid"), Axis((0, 0, 0), (1, 0, 0)), through=(0, 90), at=open_deg)
+    return lid, obstacle(Pos(0, 200, 0) * Box(900, 10, 1800), "wall")
+""")
+    forget()
+    stats = {}
+    for name in ("shelf", "bare", "room", "box"):
+        found = engine_run._build_in_process(tmp_path, name, defer_render=True)
+        assert found["error"] is None, found["traceback"]
+        stats[name] = found["stats"]
+    # Neither the studs nor the screws that end up in them, which the page still cuts through.
+    assert stats["shelf"]["bbox"] == stats["bare"]["bbox"] == stats["room"]["bbox"] == [600, 218, 98]
+    assert stats["shelf"]["drawn_bbox"] == [600, 276.2, 98] and "drawn_bbox" not in stats["bare"]
+    assert stats["box"]["bbox"] == [60, 60, 4]
+    track, = stats["box"]["_motion"]
+    # What Move says is the same thing: the wall is not room the lid needs.
+    assert track["sizes"][0] == [60, 60, 4] and track["room"][2] == pytest.approx(62, abs=0.1)
+
+
 def test_a_mirrored_panel_is_not_the_same_panel(tmp_path_factory):
     found = build("pair", tmp_path_factory, """from nurb import *
 

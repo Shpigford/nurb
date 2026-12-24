@@ -134,13 +134,19 @@ def _walls(obstacles):
     return [thing for thing in obstacles if hasattr(thing, "wrapped") and WALL.search(getattr(thing, "label", ""))]
 
 
-def _every_wall(shape):
+def _every_wall(scene):
     """The walls an assembly is drawn on, with the ones its smaller assemblies were, where they are now."""
-    scene = getattr(shape, "_nurb_scene", None)
     if scene is None:
         return []
-    inner = [wall.moved(solid.location) for solid in [*(h.solid for h in scene.hinges), *scene.statics] for wall in _every_wall(solid)]
+    inner = [wall.moved(solid.location) for solid in [*(h.solid for h in scene.hinges), *scene.statics] for wall in _every_wall(getattr(solid, "_nurb_scene", None))]
     return _walls(scene.obstacles) + inner
+
+
+def into_the_wall(found, scene):
+    """The places of the screws among these pieces that end up in the wall."""
+    screws = fasteners(found)
+    walls = _every_wall(scene) if screws else []
+    return {screw["piece"] for screw in screws if into_wall(screw, walls)}
 
 
 def _within(solid, screw):
@@ -228,7 +234,7 @@ class Shop:
         scene = getattr(shape, "_nurb_scene", None)
         # What it is drawn against, like the wall it hangs on.
         self.against = [getattr(thing, "label", "") for thing in scene.obstacles] if scene else []
-        self.walls = _every_wall(shape)
+        self.walls = _every_wall(scene)
         self.cut = {one["piece"]: every[one["piece"]] for one in found if one["piece"] in every}
         self.solids = {one["piece"]: one["solid"] for one in found}
         self.made = {one["piece"]: one["made"] for one in found}
