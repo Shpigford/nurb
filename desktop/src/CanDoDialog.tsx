@@ -68,7 +68,8 @@ export default function CanDoDialog({
           if (!items.length) return null;
           return (
             <section key={section.id} className="flex flex-col pb-2">
-              <h3 className="text-caption px-2 pt-2 pb-1.5 text-faint">{section.name}</h3>
+              <h3 className="text-caption px-2 pt-2 text-faint">{section.name}</h3>
+              <p className="px-2 pt-0.5 pb-1.5 text-xs leading-4 text-muted">{section.line}</p>
               {items.map((item) =>
                 item.add ? (
                   <button
@@ -104,7 +105,7 @@ export default function CanDoDialog({
         )}
       </div>
       <div className="flex flex-col gap-1 border-t border-line-soft px-4 py-3">
-        <p className="text-xs leading-4 text-muted">These are the ones we’ve tested. nurb can make plenty that isn’t here.</p>
+        <p className="text-xs leading-4 text-muted">nurb can make plenty that isn’t here.</p>
         {typed && found.length > 0 && (
           <button
             type="button"
