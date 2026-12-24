@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { fetchOwned, type Owned } from "@nurb/workbench/api";
-import { useLive } from "@nurb/workbench/live";
+import { fetchOwned, type Owned } from "./api";
+import { useLive } from "./live";
 
 /** The tools and materials saved on this computer, kept fresh. Undefined until the engine answers, and null where it can't. */
 export function useOwned() {

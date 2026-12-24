@@ -3,7 +3,7 @@ import { usePrinters } from "@nurb/workbench/printerStatus";
 import { draftOf, rebase, type Draft } from "@nurb/workbench/toolsDraft";
 import { ConnectDialog } from "./Printers";
 import ToolsSetup from "./ToolsSetup";
-import { useOwned } from "./useOwned";
+import { useOwned } from "@nurb/workbench/useOwned";
 
 // Kept while Settings is open from the setup, so nothing ticked is lost on the way.
 type Open = { draft: Draft; /** The list as it was when the draft last took it in. */ base: Draft };

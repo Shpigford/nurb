@@ -1559,9 +1559,9 @@ export type Starter = {
   nice?: string[]
 }
 
-/** With `everything`, the ones for other tools too. */
-export function fetchStarters(everything = false): Promise<{ starters: Starter[] }> {
-  return get(everything ? "/api/starters?all=1" : "/api/starters")
+/** All of them, the ones for other tools than a printer too. */
+export function fetchStarters(): Promise<{ starters: Starter[] }> {
+  return get("/api/starters?all=1")
 }
 
 /** Write a starter into a project as a new part, built. Answers with the part's name. `without` is the nice-to-have tools they lack. */

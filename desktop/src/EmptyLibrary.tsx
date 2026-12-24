@@ -2,10 +2,11 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import clsx from "clsx";
 import { Button, duration, ease, Icon, useIsDark } from "@nurb/ui";
-import { absolute, fetchStarters, type Owned, type PrinterProfile, type Starter } from "@nurb/workbench/api";
-import { useLive } from "@nurb/workbench/live";
-import { pickStarters, type Have, type StarterPick } from "@nurb/workbench/starterPicks";
-import type { Draft } from "@nurb/workbench/toolsDraft";
+import type { Owned, PrinterProfile } from "@nurb/workbench/api";
+import type { Have, StarterPick } from "@nurb/workbench/starterPicks";
+import { link } from "@nurb/workbench/ToolFields";
+import { answered, type Draft } from "@nurb/workbench/toolsDraft";
+import { pictureOf, useStarters } from "@nurb/workbench/useStarters";
 import { MachineRows, tilesOf, ToolTiles } from "./ToolWall";
 
 const OUT = ease.out as [number, number, number, number];
@@ -22,7 +23,6 @@ export default function EmptyLibrary({ question, have, onPick, onDescribe }: {
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [room, setRoom] = useState(768);
-  const [starters, setStarters] = useState<Starter[]>();
   const still = useReducedMotion() === true;
   useLayoutEffect(() => {
     const node = box.current!;
@@ -33,20 +33,14 @@ export default function EmptyLibrary({ question, have, onPick, onDescribe }: {
     watch.observe(node);
     return () => watch.disconnect();
   }, []);
-  const load = () => {
-    fetchStarters(true).then((got) => setStarters(got.starters), () => setStarters((had) => had ?? []));
-  };
-  useEffect(load, []);
-  // The engine came back.
-  useLive((event) => { if (!event.id) load(); });
   const width = Math.min(768, room);
-  const picks = pickStarters(starters ?? [], have);
+  const picks = useStarters(have);
   return (
     <div ref={box} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto pb-4">
       <div style={{ width, marginLeft: (room - width) / 2 }} className="flex flex-col">
         <div className="flex flex-col items-center gap-[3px] pt-1.5 pb-[18px] text-center">
           <h2 className="font-display text-[20px] leading-[26px] text-ink">Empty shelf. What’s rattling around your bench?</h2>
-          <p className="text-[13px] leading-[19px] text-ink-soft">{starters && !picks.length ? "Describe a part in the chat." : "Describe a part in the chat, or start from a finished one."}</p>
+          <p className="text-[13px] leading-[19px] text-ink-soft">{picks && !picks.length ? "Describe a part in the chat." : "Describe a part in the chat, or start from a finished one."}</p>
         </div>
         <AnimatePresence initial={false}>
           {question ? (
@@ -60,7 +54,7 @@ export default function EmptyLibrary({ question, have, onPick, onDescribe }: {
           ) : null}
         </AnimatePresence>
         <div className="pt-4">
-          {starters ? <Cards picks={picks} width={width} four={Boolean(question)} onPick={onPick} onDescribe={onDescribe} /> : null}
+          {picks ? <Cards picks={picks} width={width} four={Boolean(question)} onPick={onPick} onDescribe={onDescribe} /> : null}
         </div>
       </div>
     </div>
@@ -86,7 +80,11 @@ function Question({ owned, printers, draft, setDraft, onDone, onFind, onManage, 
     setDraft({ ...draft, ...next });
     setError("");
   };
-  const machine = tilesOf(owned).some((tool) => tool.models && draft.ticked.includes(tool.name));
+  // A tool that isn't on the wall gets its box from the link, or with the first machine's row.
+  const [typing, setTyping] = useState(false);
+  const section = useRef<HTMLElement>(null);
+  useEffect(() => { if (typing) section.current?.querySelector<HTMLElement>('input[type="text"]')?.focus({ preventScroll: true }); }, [typing]);
+  const rows = typing || draft.other !== "" || tilesOf(owned).some((tool) => tool.models && draft.ticked.includes(tool.name));
   const done = async () => {
     setBusy(true);
     try {
@@ -97,18 +95,18 @@ function Question({ owned, printers, draft, setDraft, onDone, onFind, onManage, 
     setBusy(false);
   };
   return (
-    <section aria-label="What do you make things with?" className="overflow-hidden rounded-[6px] border border-panel-edge bg-ground">
+    <section ref={section} aria-label="What do you make things with?" className="overflow-hidden rounded-[6px] border border-panel-edge bg-ground">
       <div className="flex min-h-[65px] items-center justify-between gap-4 pr-3.5 pl-4">
         <div className="flex flex-col gap-px">
           <h3 className="text-[14px] leading-5 font-semibold text-ink">What do you make things with?</h3>
-          <p role={error ? "alert" : undefined} className={clsx("text-[13px] leading-[18px]", error ? "text-fail" : "text-ink-soft")}>{error || "Tick what you have. The parts below follow."}</p>
+          <p role={error ? "alert" : undefined} className={clsx("text-[13px] leading-[18px]", error ? "text-fail" : "text-ink-soft")}>{error || <>Tick what you have. The parts below follow.{rows ? null : <> <button type="button" className={link} onClick={() => setTyping(true)}>Add another tool</button></>}</>}</p>
         </div>
-        {draft.ticked.length ? <Button size="md" variant="ink" className="h-8! px-3.5!" disabled={busy} onClick={() => void done()}>{busy ? "Saving…" : "Done"}</Button> : null}
+        {answered(draft) ? <Button size="md" variant="ink" className="h-8! px-3.5!" disabled={busy} onClick={() => void done()}>{busy ? "Saving…" : "Done"}</Button> : null}
       </div>
       <fieldset disabled={busy} className="min-w-0">
         <div className="border-t border-line"><ToolTiles owned={owned} draft={draft} change={change} small narrow={narrow} /></div>
         <AnimatePresence initial={false}>
-          {machine ? (
+          {rows ? (
             <motion.div key="rows" initial={still ? false : { height: 0 }} animate={{ height: "auto" }} exit={still ? undefined : { height: 0 }} transition={{ duration: still ? 0 : duration.settle, ease: OUT }} className="overflow-hidden">
               <div className="border-t border-line px-4 py-1">
                 <MachineRows owned={owned} printers={printers} draft={draft} change={change} onFind={onFind} onManage={onManage} />
@@ -144,12 +142,11 @@ function Cards({ picks, width, four, onPick, onDescribe }: { picks: StarterPick[
       {error ? <p role="alert" className="pb-3 text-center text-[13px] leading-[18px] text-fail">{error}</p> : null}
       <ul className={clsx("grid gap-3", columns === 4 ? "grid-cols-4" : "grid-cols-3")}>
         {picks.map((pick) => {
-          const { name, title, picture_url } = pick.starter;
-          const picture = absolute(picture_url);
+          const { name, title } = pick.starter;
           return (
             <li key={name} className="flex min-w-0">
               <button type="button" disabled={opening !== null} onClick={() => void open(pick)} className={clsx(card, "w-full flex-col disabled:hover:border-panel-edge")}>
-                <img src={dark ? `${picture}?theme=dark` : picture} alt="" draggable={false} className={clsx("mx-1.5 mt-1 aspect-[4/3] w-[calc(100%-12px)] object-contain transition-opacity", opening && opening !== name && "opacity-50")} />
+                <img src={pictureOf(pick, dark)} alt="" draggable={false} className={clsx("mx-1.5 mt-1 aspect-[4/3] w-[calc(100%-12px)] object-contain transition-opacity", opening && opening !== name && "opacity-50")} />
                 <span className="mt-1.5 flex h-[46px] w-full flex-col justify-end gap-px px-3 pb-2.5">
                   <span className="truncate text-[13px] leading-[18px] font-semibold text-ink">{opening === name ? "Opening…" : title}</span>
                   {pick.line ? <span title={pick.line} className="truncate text-[12px] leading-[17px] text-ink-soft">{pick.line}</span> : null}

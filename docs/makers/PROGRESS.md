@@ -349,6 +349,7 @@ Paper, the nurb product design file, page 89: "Phase 6 · Make, the CNC router".
 - [x] The chat card (`ToolsCard.tsx`) with the same drawings. What was answered stays in the chat, with a way to change it.
 - [x] Settings, Tools and materials (`ToolsSetting.tsx`): a drawing and the size for each row, and a row opens in place.
 - [x] The empty library (`EmptyLibrary.tsx`) asks until nurb knows a tool or a printer. The finished parts (`starterPicks.ts`) and the chat's ideas (`libraryIdeas.ts`) follow what is ticked.
+- [x] New part offers the same finished parts, from the same code (`useStarters.ts`).
 
 One list feeds all of them, `owned.common`, made from `lasers.json`, `cutters.json` and `cnc.json`. The drawings are in `packages/workbench/src/tool-pictures/`, each made for one size.
 
@@ -362,6 +363,7 @@ One list feeds all of them, `owned.common`, made from `lasers.json`, `cutters.js
 
 - **Somebody with a printer never sees the library's question**, and with only a printer they keep the ten starters in their order.
 - **A starter shows only when they have every tool it needs.** The engine says which (`needs`, `nice`); one that doesn't say is a print.
+- **A nice-to-have tool they lack is left out of both the part and its picture.** The page sends it as `without`, to the picture as well (`pictureOf`).
 - **An open setup takes in what was saved somewhere else meanwhile** (`rebase` in `toolsDraft.ts`), and keeps only what the person changed in it.
 
 #### Evidence

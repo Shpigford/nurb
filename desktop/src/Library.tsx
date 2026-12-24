@@ -4,12 +4,12 @@ import EmptyLibrary from "./EmptyLibrary";
 import { libraryIdeas, type LibraryIdeas } from "@nurb/workbench/libraryIdeas";
 import { ConnectDialog } from "./Printers";
 import Tools from "./Tools";
-import { useOwned } from "./useOwned";
+import { useOwned } from "@nurb/workbench/useOwned";
 import { isMac, shortcut } from "./platform";
 import WindowControls from "./WindowControls";
-import { haveOf, tickedOf } from "@nurb/workbench/starterPicks";
+import { knownOf, tickedOf } from "@nurb/workbench/starterPicks";
 import { usePrinters } from "@nurb/workbench/printerStatus";
-import { NOTHING, saveTools, unsaved } from "@nurb/workbench/toolsDraft";
+import { answered, NOTHING, saveTools, unsaved } from "@nurb/workbench/toolsDraft";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
@@ -37,7 +37,6 @@ import {
   StageColumn,
   type MenuItem,
   Lockup,
-  PRINTER,
 } from "@nurb/ui";
 import {
   archivePart,
@@ -223,15 +222,13 @@ export default function Library({
   const [finding, setFinding] = useState(false);
   const printer = Boolean(owned?.has_printer || owned?.printers.length);
   // A printer found from the question doesn't close it. Tools saved somewhere else do, because those are the answer.
-  const asking = blank && Boolean(owned) && !owned!.tools.length && (!printer || ticks.ticked.length > 0);
-  // An engine from before the tools has starters to print.
-  const saved = owned ? haveOf(owned) : { [PRINTER]: PRINTER };
+  const asking = blank && Boolean(owned) && !owned!.tools.length && (!printer || answered(ticks));
   const ticked = ticks.ticked.length ? tickedOf(ticks, [owned!.printer, ...owned!.common]) : null;
-  const have = asking ? ticked : saved;
+  const have = asking ? ticked : knownOf(owned ?? null);
   const connected = printers.some((one) => one.id && one.status);
   const savingTicks = useRef(false);
   const saveTicks = async () => {
-    if (!owned || owned.tools.length || !ticks.ticked.length || savingTicks.current) return;
+    if (!owned || owned.tools.length || !answered(ticks) || savingTicks.current) return;
     savingTicks.current = true;
     try {
       setOwned(await saveTools(ticks, owned));

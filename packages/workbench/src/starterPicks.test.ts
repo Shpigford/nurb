@@ -1,7 +1,8 @@
 import { expect, test } from "vitest"
 import { PRINTER } from "@nurb/ui"
 import { libraryIdeas } from "./libraryIdeas"
-import { haveOf, pickStarters } from "./starterPicks"
+import { haveOf, knownOf, pickStarters } from "./starterPicks"
+import { pictureOf } from "./useStarters"
 
 const SAW = ["Table saw", "Circular saw"]
 const row = (name: string, needs?: string[][], nice?: string[]) => ({ name, title: name, picture_url: "", needs, nice })
@@ -39,6 +40,22 @@ test("a starter is opened without the nice-to-have tool they lack", () => {
   expect(stool({ "Table saw": "Table saw", Drill: "Drill" })).toEqual([PRINTER])
   expect(stool({ "Table saw": "Table saw", Drill: "Drill", [PRINTER]: "X1C" })).toEqual([])
   expect(stool(null)).toEqual([])
+})
+
+test("its picture leaves out what that tool would make", () => {
+  const url = (have: Record<string, string>, dark = false) => pictureOf(pickStarters([{ ...all[4], picture_url: "/starters/stool.png" }], have)[0], dark)
+  const wood = { "Table saw": "Table saw", Drill: "Drill" }
+  expect(url(wood)).toBe("/starters/stool.png?without=3D+printer")
+  expect(url(wood, true)).toBe("/starters/stool.png?theme=dark&without=3D+printer")
+  expect(url({ ...wood, [PRINTER]: "X1C" })).toBe("/starters/stool.png")
+})
+
+test("nobody is taken for somebody who prints before they said so", () => {
+  const owned = { common: [], tools: [], printers: [], has_printer: null } as never as Parameters<typeof knownOf>[0] & object
+  expect(knownOf(owned)).toBeNull()
+  expect(knownOf({ ...owned, tools: [{ name: "Band saw" }] })).toEqual({})
+  expect(knownOf({ ...owned, has_printer: true })).toEqual({ [PRINTER]: PRINTER })
+  expect(knownOf(null)).toEqual({ [PRINTER]: PRINTER })
 })
 
 test("the tools somebody has go by their own names", () => {

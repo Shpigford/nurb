@@ -13,6 +13,9 @@ export type Draft = { ticked: string[]; choices: Record<string, Choice>; other: 
 
 export const NOTHING: Draft = { ticked: [], choices: {}, other: "" };
 
+/** Whether it says anything yet: a tool ticked, or one typed that nurb doesn't list. */
+export const answered = (draft: Draft) => draft.ticked.length > 0 || parts(draft.other).length > 0;
+
 export const parts = (text: string) => text.split(",").map((name) => name.trim()).filter(Boolean);
 
 /** The saved tools on their tiles. A second one of a kind has no tile left, so it is in the typed ones. */

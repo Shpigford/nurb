@@ -5,7 +5,7 @@ import { usePrinters } from "@nurb/workbench/printerStatus";
 import Printers, { ConnectDialog, PrinterRow } from "./Printers";
 import ToolPicture from "@nurb/workbench/ToolPicture";
 import ToolsSetupHost from "./ToolsSetupHost";
-import { useOwned } from "./useOwned";
+import { useOwned } from "@nurb/workbench/useOwned";
 import { drawingOf, inOrder, shortName } from "@nurb/workbench/toolKinds";
 
 const FEW = 6;

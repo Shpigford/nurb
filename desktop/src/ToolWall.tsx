@@ -122,6 +122,7 @@ export function MachineRows({ owned, printers, draft, change, onFind, onManage, 
       </AnimatePresence>
       <Row label="Something else" first={rows.length === 0}>
         <input
+          type="text"
           aria-label="Something else"
           autoComplete="off"
           maxLength={200}

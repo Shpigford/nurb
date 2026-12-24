@@ -22,6 +22,12 @@ export function haveOf(owned: Pick<Owned, "tools" | "common" | "printers" | "has
   return have
 }
 
+/** What the starters go by: the saved tools, or null while nobody said. An engine from before the tools has starters to print. */
+export function knownOf(owned: Owned | null): Have | null {
+  if (!owned) return { [PRINTER]: PRINTER }
+  return owned.tools.length || owned.printers.length || owned.has_printer ? haveOf(owned) : null
+}
+
 export function tickedOf(draft: Draft, common: Owned["common"]): Have {
   return Object.fromEntries(draft.ticked.map((tool) => {
     const model = common.find((one) => one.name === tool)?.models?.find((one) => one.name === draft.choices[tool]?.model)

@@ -1313,7 +1313,7 @@ function App() {
           newPart={startingPart}
           onOpenProject={project && projectId ? () => setProjectPanel({ id: projectId, name: project.name }) : undefined}
           onNewPart={project?.folder ? () => void newPart(project.id) : undefined}
-          onStartFrom={projectId ? (name) => startFromStarter(name, projectId) : undefined}
+          onStartFrom={projectId ? (name, without) => startFromStarter(name, projectId, without) : undefined}
           onAddToProject={
             project && !project.folder && project.parts[0]
               ? () => {
