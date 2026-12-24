@@ -3632,7 +3632,9 @@ def dispatch(conn, name, arguments, base_url, deadline=None, lent=None, unlocked
 NEVER = (
     "nurb never designs or sketches a baby's bed, anything that hangs or lifts a person, like a swing, a loft or a "
     "ladder, anything that holds up or stops a vehicle, like a jack stand or a brake part, gear that lifts loads, or a "
-    "firearm or a part of one: say why in one sentence and, except for a firearm, suggest buying a tested one."
+    "firearm or a part of one: say why in one sentence and, except for a firearm, suggest buying a tested one. "
+    "A bench, or a step stool up to 20 in (500 mm) high, is not on that list, so design it: read_guide(topic=\"ways-to-make\") "
+    "says what to tell them about weight."
 )
 
 # What the agent reads once, at connect, before it has called anything.
