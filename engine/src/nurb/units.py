@@ -32,13 +32,15 @@ MOST = 40  # ways one name can go, before it is too tangled to say anything
 
 
 def design(stats, materials_said):
-    """"in" when Make says the sizes of a design with nothing to print in inches, else None. `materials_said` gives
-    what the person wrote, which only a cutting machine's pieces ask for."""
+    """"in" when Make says the pieces of a design that aren't printed in inches, else None. Prints alone are in mm, and
+    so are prints with something bought. `materials_said` gives what the person wrote, which only a cutting machine's
+    pieces ask for."""
     from . import cutter, making, ordered, owned
 
-    if not making.nothing_printed(stats):
+    rows = ((stats or {}).get("making") or {}).get("rows", ())
+    if not making.nothing_printed(stats) and all(row["how"] == "bought" for row in rows):
         return None
-    rows, have = stats["making"]["rows"], owned.read()
+    have = owned.read()
     if any(row["how"] == "cutter" for row in rows):
         have = cutter.writing(have, materials_said())
     return "in" if ordered.unit_of(stats.get("_order") or [], [row["material"] for row in rows if row.get("material")], have) == "in" else None

@@ -652,6 +652,24 @@ def test_the_card_says_its_size_in_what_make_says_it_in(bench):
     assert units() == {"bookcase": None, "clip": None}
 
 
+def test_a_design_that_mixes_wood_and_prints_says_its_size_as_its_wood_is_said(bench):
+    client, part, conn = bench
+    project = conn.execute("SELECT project_id FROM parts WHERE id = ?", (part,)).fetchone()[0]
+    foot = "Pos(0, 0, -20) * use('foot')"
+    for name, kind, shape in [
+        ("foot", "part", "Box(20, 20, 20)"),
+        ("stool", "assembly", f"[made(Box(300, 200, 18), 'sheet', 'Seat', material='3/4 in plywood'), {foot}]"),
+        # Something to buy has a name in inches, and nobody cuts it.
+        ("knob", "assembly", f"[{foot}, made(Pos(0, 0, 10) * Cylinder(4, 40), 'bought', '1/4 in steel rod')]"),
+    ]:
+        engine_run.run_build(conn, db.create_part(conn, project, name, f"from nurb import *\n\n@{kind}\ndef {name}(width=20.0):\n    return {shape}\n"))
+    parts = {p["name"]: p for p in client.get(f"/api/projects/{project}").json()["parts"]}
+    assert parts["stool"]["build"]["stats"]["making"]["printed"] == parts["knob"]["build"]["stats"]["making"]["printed"] == 1
+    assert {name: parts[name].get("unit") for name in ("stool", "foot", "knob")} == {"stool": "in", "foot": None, "knob": None}
+    # A size can shape the print, so its box reads as it did.
+    assert "unit" not in parts["stool"]["params"][0]
+
+
 def test_each_size_comes_with_the_unit_it_is_said_in(bench):
     from nurb import mcp_server
 

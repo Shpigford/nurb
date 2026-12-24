@@ -147,7 +147,7 @@ export interface Part {
   /** Named sets of slider values saved on the part. */
   variants?: Variant[]
   build: PartBuild | null
-  /** Inches, for a design with nothing to print that Make gives in inches. Left out for mm. */
+  /** What the size of the whole design is said in: inches when Make gives its pieces in inches. Left out for mm, and for prints alone. */
   unit?: "in"
   /** It never built, and its source says that some of it is not printed. */
   makes?: boolean

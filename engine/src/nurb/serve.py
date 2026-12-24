@@ -1035,7 +1035,7 @@ def _poses(run):
 
 
 def _said_in(conn, part_id, run):
-    """{"unit": "in"} for a design with nothing to print whose sizes Make says in inches, and nothing for any other."""
+    """{"unit": "in"} for a design whose pieces Make says in inches, and nothing for any other, or for prints alone."""
     stats = json.loads(run["stats"]) if run is not None and '"making"' in run["stats"] else {}
     unit = units.design(stats, lambda: db.said_by_person(conn, part_id))
     return {"unit": unit} if unit else {}
