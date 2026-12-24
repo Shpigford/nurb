@@ -1,4 +1,4 @@
-import type { MotionTrack, NamedView, ExportFormat, Finding, HardwareItem, FaceControl, HoleControl, Message, Param, Params, FontChoice, Sketch, Spec, ValueChange, Variant } from "@nurb/ui"
+import type { CommonTool, MotionTrack, NamedView, ExportFormat, Finding, HardwareItem, FaceControl, HoleControl, Message, Param, Params, FontChoice, Sketch, Spec, ValueChange, Variant } from "@nurb/ui"
 
 export interface ProjectSummary {
   id: string
@@ -1304,6 +1304,11 @@ export function addPrinter(profile: string): Promise<Workshop & { id?: string }>
   return post("/api/printers", { profile })
 }
 
+/** The first printer, from a list of tools. Sent again after an error it adds no second one. */
+export async function addFirstPrinter(profile: string): Promise<void> {
+  if (!(await fetchPrinters()).machines?.length) await addPrinter(profile)
+}
+
 export function createCustomPrinter(input: {
   label: string
   bed: [number, number, number]
@@ -1451,6 +1456,11 @@ export interface OwnedTool {
   /** How wide a CNC router's bit cuts, and the room its joints need. */
   bit?: string
   room?: string
+  /** The common machine it is, and what nurb knows of its model. Only the engine writes these. */
+  is?: string
+  model?: string
+  reach?: { in: string; mm: string }
+  sure?: boolean
 }
 
 /** Sheet material on hand: its measured thickness, the day somebody measured it, and the size of a sheet. */
@@ -1467,9 +1477,21 @@ export interface Owned {
   tools: OwnedTool[]
   materials: OwnedMaterial[]
   /** The tools to pick from, and which sizes are worth keeping about each. `takes` is what its biggest piece is called. */
-  common: { name: string; blade?: boolean; takes?: string; bit?: boolean }[]
+  common: CommonTool[]
   /** What sizes to cut are shown in, or null for what the person writes in. */
   units?: "in" | "mm" | null
+  /** The unit Make goes by for this list: that choice, what they write in, or what the setup showed. Null while nothing says one. */
+  unit?: "in" | "mm" | null
+  /** The 3D printer to tick, with its models, where none is saved. */
+  printer: CommonTool
+  /** The printers already saved, with their sizes. */
+  printers: { name: string; reach: { in: string; mm: string } }[]
+  /** What they said about having one. A saved printer answers for itself. */
+  has_printer?: boolean | null
+  /** They answered, or a chat asked. */
+  asked: boolean
+  /** They closed the setup without an answer. */
+  dismissed: boolean
 }
 
 /** The tools and materials saved for every project on this computer. */
@@ -1477,9 +1499,19 @@ export function fetchOwned(): Promise<Owned> {
   return get("/api/tools")
 }
 
-/** Add a row (no `name`), change the row called `name`, or remove it (a null `row`). */
-export function changeOwned(kind: "tools" | "materials", name: string | null, row: OwnedTool | OwnedMaterial | null): Promise<Owned> {
-  return post("/api/tools", { kind, name, row })
+/** Add a row (no `name`), change the row called `name`, or remove it (a null `row`). `shown_in` is the unit a machine's size showed in. */
+export function changeOwned(kind: "tools" | "materials", name: string | null, row: OwnedTool | OwnedMaterial | null, shown_in?: "in" | "mm"): Promise<Owned> {
+  return post("/api/tools", { kind, name, row, shown_in })
+}
+
+/** The whole list as the setup leaves it. `was` is the name a machine had before it got another model. `shown_in` is the unit it showed sizes in. */
+export function setUpTools(tools: (string | (OwnedTool & { was?: string }))[], other: string, shown_in: "in" | "mm"): Promise<Owned> {
+  return post("/api/tools", { kind: "setup", tools, other, shown_in })
+}
+
+/** Closed without an answer. */
+export function dismissTools(): Promise<Owned> {
+  return post("/api/tools", { kind: "dismiss" })
 }
 
 /** Shows sizes to cut in inches or mm, or in what the person writes in for null. */
@@ -1559,15 +1591,24 @@ export function setPartMaterial(partId: string, material: string | null): Promis
 }
 
 /** A finished part New part offers to start from, with a picture of it. */
-export type Starter = { name: string; title: string; picture_url: string }
-
-export function fetchStarters(): Promise<{ starters: Starter[] }> {
-  return get("/api/starters")
+export type Starter = {
+  name: string
+  title: string
+  picture_url: string
+  /** Every tool it takes, each as the ones that do the job. Missing for a print. */
+  needs?: string[][]
+  /** Tools that make it better and can be missing. */
+  nice?: string[]
 }
 
-/** Write a starter into a project as a new part, built. Answers with the part's name. */
-export function startFrom(projectId: string, name: string): Promise<{ part: string }> {
-  return post(projectUrl(projectId, "starters"), { name })
+/** All of them, the ones for other tools than a printer too. */
+export function fetchStarters(): Promise<{ starters: Starter[] }> {
+  return get("/api/starters?all=1")
+}
+
+/** Write a starter into a project as a new part, built. Answers with the part's name. `without` is the nice-to-have tools they lack. */
+export function startFrom(projectId: string, name: string, without: string[] = []): Promise<{ part: string }> {
+  return post(projectUrl(projectId, "starters"), without.length ? { name, without } : { name })
 }
 
 /** A folder is a project the person named; without one the project holds a single part. */

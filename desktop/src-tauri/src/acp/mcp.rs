@@ -566,6 +566,7 @@ mod tests {
             pid: 1,
             token: "t".into(),
             remote: false,
+            app: None,
         }
     }
 

@@ -24,7 +24,7 @@ describe.each(Object.entries(themes))("%s", (_, color) => {
     expect(color["on-accent"]).toBe("#ffffff")
     expect(contrast(color["on-accent"], color["accent-hover"])).toBeGreaterThan(contrast(color["on-accent"], color.accent))
   })
-  it.each(["ground", "raised", "stage", "line-soft", "accent-wash", "pass-wash", "warn-wash", "fail-wash"])("muted words on %s can be read", (ground) => {
+  it.each(["ground", "raised", "stage", "line-soft", "accent-wash", "picked", "pass-wash", "warn-wash", "fail-wash"])("muted words on %s can be read", (ground) => {
     expect(contrast(color.muted, color[ground])).toBeGreaterThanOrEqual(4.5)
   })
 })

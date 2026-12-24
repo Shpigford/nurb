@@ -21,6 +21,7 @@
   },
   {
    "name": "Glowforge",
+   "also": ["Glowforge Basic", "Glowforge Plus", "Glowforge Pro"],
    "words": "glowforge",
    "area": [495, 279],
    "light": "co2",
@@ -35,6 +36,7 @@
   },
   {
    "name": "xTool P2",
+   "also": ["xTool P2S"],
    "words": "xtool p2|\\bp2s?\\b",
    "area": [600, 305],
    "light": "co2",

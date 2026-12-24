@@ -341,6 +341,39 @@ Paper, the nurb product design file, page 89: "Phase 6 · Make, the CNC router".
 
 ---
 
+### After the phases: Tools in the library
+**Status:** Completed (#885). Every surface follows the drawings on the Paper page "Tools, designed".
+
+- [x] One Tools section in the library's sidebar (`desktop/src/Tools.tsx`), where a 3D printer is a tool like the others: a row for each printer with what it is doing, then a row for each tool with its drawing.
+- [x] The setup, "What do you make things with?" (`ToolsSetup.tsx`): ten tools to tick, a row for the model of each machine, and a box for anything else.
+- [x] The chat card (`ToolsCard.tsx`) with the same drawings. What was answered stays in the chat, with a way to change it.
+- [x] Settings, Tools and materials (`ToolsSetting.tsx`): a drawing and the size for each row, and a row opens in place.
+- [x] The empty library (`EmptyLibrary.tsx`) asks until nurb knows a tool or a printer. The finished parts (`starterPicks.ts`) and the chat's ideas (`libraryIdeas.ts`) follow what is ticked.
+- [x] New part offers every finished part their tools can make, best matches first, from the same code (`useStarters.ts`). The empty library shows up to ten of them.
+- [x] The library chat reads the list and keeps a tool named there, without a project. It never shows the card.
+
+One list feeds all of them, `owned.common`, made from `lasers.json`, `cutters.json` and `cnc.json`. The drawings are in `packages/workbench/src/tool-pictures/`, each made for one size.
+
+#### Decisions Made
+- **Picking a model saves its name and no size.** Make reads the size from the model, and whether nurb is sure of it. Only a size somebody typed is saved, so a guess never turns into a fact. `test_every_model_on_the_list_is_the_one_make_uses` holds every name to the model it was picked as.
+- **The models are one list,** `owned.models_of("Laser cutter")`, for every page that offers them and every route that takes one. It has the names one row stands for (`also` in the two JSON files), so "Glowforge Pro" and "Cricut Maker 4" are in it.
+- **Picking a model keeps the unit its size showed in** (`shown_in`), because the size itself isn't saved. Make goes by Settings, then what they wrote, then what the design is made of, then this one, then mm. The pages show the unit Make would use (`unit`). A list with no tools keeps none.
+- **A Cricut's mat is never sure**, because people own more than one.
+- **Closing the setup is not an answer.** The library stops offering it (`dismissed`), and a chat may still ask once, when a job needs more than a printer. "I only have a printer" counts as asked.
+- **Nobody is assumed to have a printer.** The setup and the chat card ask when none is saved, and `workshop.json` keeps the answer as `printer`. Only that answer is a no (`owned.has_printer`): a skipped card, "Not now", a tool saved in a chat and a tool added in Settings leave it not known. A printer's model stays with the printers (`machines.py`).
+- **Materials stay out of the setup.** They are in Settings.
+- **The agent gets a known model's size too**, with where it comes from (`takes_from`), so it can design inside it.
+
+- **Somebody with a printer never sees the library's question**, and with only a printer they keep the ten starters in their order.
+- **A starter shows only when they have every tool it needs.** The engine says which (`needs`, `nice`); one that doesn't say is a print.
+- **A nice-to-have tool they lack is left out of both the part and its picture.** The page sends it as `without`, to the picture as well (`pictureOf`).
+- **An open setup takes in what was saved somewhere else meanwhile** (`rebase` in `toolsDraft.ts`), and keeps only what the person changed in it.
+
+#### Evidence
+- **The signed app**, from main with every phase in it, opened a library made by 1.43.1 with a connected printer (made-up address and code). An xTool P2 and a Shapeoko 4 XL were set up from the sidebar with no size typed.
+- **Real designs on that app's engine:** a slotted stool by GPT-6.3 Astra and a tea box with dividers by Claude Opus 5.6. Make used 32 × 16 in and 23-5/8 × 12 in and called neither a guess. The CNC file and both laser files were saved from the app and measure what Make says.
+- **Without a printer:** a coat rack came out as a pine board with bought hooks and nothing printed. "I'll print it at the library" got a print.
+
 ### After the phases: projects with nothing to print
 **Status:** Completed
 - `nothingPrints` in the workbench's `api.ts` says when every design in a project is cut, ordered or bought. Then there is no print plate, Export has STEP only. One print anywhere in the project, or a design that hasn't built yet, keeps everything as it was.
@@ -359,7 +392,7 @@ Paper, the nurb product design file, page 89: "Phase 6 · Make, the CNC router".
 #### What it does
 - **A saved tools list is an invitation.** The agent asks itself once whether a second tool makes the thing easier to build, stronger or nicer, and designs it that way on a yes. When one way is best, it may end with one concrete idea. A no, "all wood" and "just print it" hold for the project.
 - **No list yet:** the ordinary way, and `ask_tools` once for wood or anything a print can't do well.
-- **The list says which printers there are.** With none on it, nothing is printed.
+- **The list says whether there is a printer:** yes, no or not known. Nothing is printed only on a no, which takes an answer: asked and left unticked, or said in the chat (`save_tools`, `printer`). Otherwise the agent designs as if there may be one, and asks when it matters.
 - **The app adds one line to a turn when a tool is saved** (`TOOLS_FIRST` in `acp.rs`): read the list before the first sketch. It says that a list exists and never what is on it.
 - What the app tells an AI about the person no longer assumes a 3D printer.
 

@@ -69,9 +69,9 @@ def _model(name):
     if not fits:
         return None
     *_, said, model = max(fits, key=lambda one: one[:2])
-    # "Shapeoko 4" can be any of three sizes.
-    several = any(said in plain(m["name"]) for m in rows if m is not model)
-    return {**model, "sure": model["sure"] and not several}
+    # "Shapeoko 4" can be any of three sizes. A model by its whole name is that one, though "Vasto XL" starts the same.
+    several = plain(name) != plain(model["name"]) and any(said in plain(m["name"]) for m in rows if m is not model)
+    return {**model, "sure": model["sure"] and not several, "several": several}
 
 
 def machine_of(have):
@@ -92,7 +92,7 @@ def _machine(row):
         area = (max(mm), min(mm)) if len(mm) == 2 else (mm[0], mm[0])
     size = lambda key, other: owned.sizes(row[key], key == "room")[1][0] if row.get(key) else other  # noqa: E731
     return {"name": row["name"], "area": area, "said": text, "guess": not (text or model and model["sure"]),
-            "bit": size("bit", said["bit"]), "bit_guess": not row.get("bit"), "room": size("room", said["room"])}
+            "bit": size("bit", said["bit"]), "bit_guess": not row.get("bit"), "room": size("room", said["room"]), "model": model["name"] if model and not model["several"] else None}
 
 
 def stocks_of(rows, have):
@@ -101,7 +101,7 @@ def stocks_of(rows, have):
 
     unit = sheets.unit_of(have, [row["material"] for row in rows])
     machine = machine_of(have) or _machine({"name": None})
-    machine["said"] = machine["said"] or laser._area_said(machine["area"], unit)
+    machine["said"] = machine["said"] or laser._area_said(machine["area"], unit, 0.9)
     stocks = []
     for row in rows:
         if "thick" not in row:

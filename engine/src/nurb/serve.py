@@ -277,6 +277,11 @@ class _Bearer:
     def __init__(self, app, token):
         self.app = app
         self.token = token
+        self.used = None
+
+    def used_lately(self):
+        """An AI holds no connection while it thinks, so a half hour counts as still using them."""
+        return self.used is not None and time.monotonic() - self.used < 1800
 
     async def __call__(self, scope, receive, send):
         from starlette.responses import PlainTextResponse
@@ -288,6 +293,7 @@ class _Bearer:
         if not secrets.compare_digest(offered, self.token.encode()):
             await PlainTextResponse("bad token", status_code=401)(scope, receive, send)
             return
+        self.used = time.monotonic()
         await self.app(scope, receive, send)
 
 
@@ -440,7 +446,7 @@ def _message_payload(conn, row, payload):
     if payload.get("type") == "designs":
         return {"type": "designs", "designs": payload["designs"], "part_name": payload.get("part_name")}
     if payload.get("type") == "tools":
-        return {key: payload.get(key) for key in ("type", "state", "offered", "printers")}
+        return {key: payload.get(key) for key in ("type", "state", "offered", "printers", "tools")}
     if payload.get("type") == "ask":
         ask = payload["ask"]
         kept = ("name", "measure", "why", "unit", "guess_mm", "state", "value_mm")
@@ -2229,15 +2235,26 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         return await acted(work)
 
+    def shown_in(sent):
+        """The unit the page showed a machine's size in, kept because its name is saved without the size."""
+        unit = word(sent, "shown_in", "shown_in must be in or mm") or None
+        if unit not in ("in", "mm", None):
+            raise _Refused(400, "shown_in must be in or mm")
+        return unit
+
+    def tools_ticked(rows):
+        return isinstance(rows, list) and all(isinstance(row, (str, dict)) for row in rows)
+
     async def tools_answered(request, sent, answer_id):
         ticked, other = sent["tools"], word(sent, "other", "other must be what was typed", 200)
-        if not answer_id or not isinstance(ticked, list) or not all(isinstance(name, str) for name in ticked):
+        if not answer_id or not tools_ticked(ticked):
             raise _Refused(400, "an answer needs its id and the tools that were ticked")
+        unit = shown_in(sent)
 
         def work(conn):
             ids = request.path_params["project_id"], request.path_params["ask_id"]
             try:
-                return mcp_server.answer_tools(conn, *ids, answer_id, ticked, other, sent.get("skip") is True)
+                return mcp_server.answer_tools(conn, *ids, answer_id, ticked, other, sent.get("skip") is True, unit)
             except LookupError as exc:
                 raise _Refused(409, str(exc.args[0])) from None
             except (ValueError, OSError) as exc:
@@ -4582,27 +4599,36 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         return await acted(work)
 
-    def owned_list(have):
-        return {"tools": have["tools"], "materials": have["materials"], "common": owned.COMMON, "units": have["units"]}
-
     async def tools_read(request):
         """The tools and sheet materials the person saved, and the common ones to pick from."""
-        return JSONResponse(owned_list(owned.read()))
+        return JSONResponse(owned.shown(owned.read()))
 
     async def tools_change(request):
-        """Settings adds, changes or removes one row. No design is built again for it."""
+        """Settings adds, changes or removes one row, and the library's setup saves what was ticked or is
+        dismissed. No design is built again for it."""
         sent = await body_of(request)
+        kind, other = sent.get("kind"), word(sent, "other", "other must be what was typed", 200)
+        if kind == "setup" and not tools_ticked(sent.get("tools")):
+            raise _Refused(400, "tools must be the ones that were ticked")
         row = sent.get("row")
         if row is not None and not isinstance(row, dict):
             raise _Refused(400, "row must be the tool or material")
+        unit = shown_in(sent)
 
         def work(conn):
             try:
-                have = owned.set_units(sent.get("units")) if sent.get("kind") == "units" else owned.change(sent.get("kind"), word(sent, "name", "name must be the row to change"), row)
+                if kind == "units":
+                    have = owned.set_units(sent.get("units"))
+                elif kind == "setup":
+                    have = owned.arrange(sent["tools"], other, unit)
+                elif kind == "dismiss":
+                    have = owned.dismiss()
+                else:
+                    have = owned.change(kind, word(sent, "name", "name must be the row to change"), row, unit)
             except (ValueError, OSError) as exc:
                 raise _Refused(400, str(exc)) from None
             db.changed("tools", "tools", None)
-            return owned_list(have)
+            return owned.shown(have)
 
         return await acted(work)
 
@@ -4837,9 +4863,12 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         return await acted(work)
 
+    tools = _Bearer(StreamableHTTPASGIApp(manager), token)
+
     async def health(request):
-        # The version lets the app recognise a serve left over from an older install.
-        return JSONResponse({"ok": True, "pid": pid, "version": __version__, "buildIsolation": sandbox.capabilities()})
+        # The version lets the app recognise a serve left over from an older install, and it
+        # does not replace one that is busy.
+        return JSONResponse({"ok": True, "pid": pid, "version": __version__, "buildIsolation": sandbox.capabilities(), "busy": engine_run.building() or tools.used_lately()})
 
     async def glb(request):
         name = request.path_params["part"]
@@ -5036,7 +5065,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
     routes = [
         # A Route, not a Mount: /mcp is one endpoint, and /mcp/ redirects to it.
-        Route("/mcp", endpoint=_Bearer(StreamableHTTPASGIApp(manager), token)),
+        Route("/mcp", endpoint=tools),
         Route("/health", endpoint=health),
         Route("/api/projects", endpoint=projects),
         Route("/api/projects", endpoint=answering(project_create), methods=["POST"]),
@@ -5288,6 +5317,9 @@ def run(port=None):
     # thread holding the GIL inside OCCT cannot keep it quiet.
     if hasattr(signal, "SIGUSR1"):
         faulthandler.register(signal.SIGUSR1, all_threads=True)
+    # Which app started this engine, 0 for none, so the next one knows an engine that a crash
+    # left behind from one that a person started. Taken out, so nothing started here inherits it.
+    app_pid = int(os.environ.pop("NURB_APP_PID", 0))
     migrate_windows_home()
     home = db.home()
     home.mkdir(parents=True, exist_ok=True)
@@ -5363,7 +5395,7 @@ def run(port=None):
     # uvicorn restores this handler after its shutdown and re-raises the signal, so
     # SIGTERM has to become an exception here or the finally below never runs.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
-    _publish(home, {"port": port, "pid": os.getpid(), "token": token, "url": url})
+    _publish(home, {"port": port, "pid": os.getpid(), "token": token, "url": url, "app": app_pid})
     print(f"  serving {url}", flush=True)
     try:
         server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))

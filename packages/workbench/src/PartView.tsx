@@ -67,6 +67,7 @@ import PieceMenu from "./PieceMenu"
 import { HandCard, HandMenu, handRequest, useHandEdit, type HandClick } from "./HandEdit"
 import StageTools, { type Tool } from "./StageTools"
 import { stageOnTop } from "./stageOnTop"
+import type { StarterPick } from "./starterPicks"
 import Starters from "./Starters"
 import {
   addArtwork,
@@ -340,7 +341,7 @@ export default function PartView({
   libraryOpen?: boolean
   earlierChats?: Project["messages"]
   /** Opens a starter as this project's new part. The empty stage offers the starters when the host can. */
-  onStartFrom?: (name: string) => Promise<void>
+  onStartFrom?: (name: string, without: string[]) => Promise<void>
   /** Puts a part that is in no folder into one. Shown where the folder cell would be. */
   onAddToProject?: () => void
   /** What the host adds to the floating header: the project picker, its own icons.
@@ -622,10 +623,10 @@ export default function PartView({
   // card saying so rather than offering to build what is already building.
   const [startingFrom, setStartingFrom] = useState(false)
   const offerStarters = (startingFrom || drafting || (!inFolder && !part && !opening)) && !viewing && !designer && Boolean(onStartFrom)
-  const pickStarter = async (name: string) => {
+  const pickStarter = async ({ starter, without }: StarterPick) => {
     setStartingFrom(true)
     try {
-      await onStartFrom?.(name)
+      await onStartFrom?.(starter.name, without)
     } finally {
       setStartingFrom(false)
     }

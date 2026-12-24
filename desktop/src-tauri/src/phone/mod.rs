@@ -56,6 +56,7 @@ pub fn start_remote(app: &AppHandle, dir: &Path) -> Result<(), String> {
             // The other computer puts its own token on each request.
             token,
             remote: true,
+            app: None,
         });
         *using.0.lock().unwrap() = Some(remote);
     }
@@ -154,7 +155,7 @@ async fn serve(app: &AppHandle) -> Option<ServeInfo> {
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let supervisor = app.state::<Supervisor>();
-        let serve = supervisor.published_live().or_else(|| SEEN.load(Relaxed).then(|| supervisor.ensure().ok())?);
+        let serve = supervisor.running_live().or_else(|| SEEN.load(Relaxed).then(|| supervisor.ensure().ok())?);
         SEEN.fetch_or(serve.is_some(), Relaxed);
         serve
     })

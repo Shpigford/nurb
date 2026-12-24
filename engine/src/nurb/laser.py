@@ -118,11 +118,12 @@ def mine(have, material, thick):
     return sheets.owned_sheet(have, {"material": material}) or (None if re.search(r"\d", material) else sheets.owned_sheet(have, {"material": f"{thick:g} mm {material}"}))
 
 
-def _area_said(mm, unit):
+def _area_said(mm, unit, spare=0.3):
+    """`spare` is how much a size may be rounded up, in mm. The makers' areas are kept in whole mm, so 11 in is there as 279."""
     if unit == "mm":
         return f"{mm[0]:g} × {mm[1]:g} mm"
     # Rounded down, because nothing may go past where it reaches.
-    return " × ".join(sheets.said(math.floor(v / sheets.INCH * 8 + 0.1) / 8 * sheets.INCH, "in", sheets.INCH / 8) for v in mm) + " in"
+    return " × ".join(sheets.said(math.floor((v + spare) / sheets.INCH * 8) / 8 * sheets.INCH, "in", sheets.INCH / 8) for v in mm) + " in"
 
 
 def stocks_of(rows, have):
@@ -131,7 +132,7 @@ def stocks_of(rows, have):
 
     unit = sheets.unit_of(have, [row["material"] for row in rows])
     laser = machine_of(have) or {"name": None, "area": AREA, "said": None, "guess": True, "light": None}
-    laser["said"] = laser["said"] or _area_said(laser["area"], unit)
+    laser["said"] = laser["said"] or _area_said(laser["area"], unit, 0.9)
     stocks = []
     for row in rows:
         if "thick" not in row:
