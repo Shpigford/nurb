@@ -273,3 +273,13 @@ it("uses advanced choices from typed requests for a combined file", async () => 
   await screen.findByText("Saved")
   expect(requests[0].settings).toEqual(advanced)
 })
+
+it("says what to pick when there is no slicer to add the print settings", async () => {
+  await open()
+  const real = globalThis.fetch
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => (init?.method && url.endsWith("/export")
+    ? Response.json({ error: "geometry only: no slicer found that can write these print settings" }, { status: 400 }) : real(url, init)))
+  fireEvent.click(screen.getByRole("button", { name: /^Export \d/ }))
+  expect((await screen.findAllByText(/No slicer on this computer can add the print settings\. Pick STL, or “Geometry only” under Printer\./))[0]).toBeVisible()
+  expect(screen.queryByText(/geometry only: no slicer/)).toBeNull()
+})
