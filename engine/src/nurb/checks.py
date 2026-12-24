@@ -29,7 +29,7 @@ from nanocct.Standard import Standard_ConstructionError
 from nanocct.TopAbs import TopAbs, TopAbs_IN
 from nanocct.gp import gp_Pnt, gp_Vec
 
-from . import progress
+from . import making, progress
 
 FAIL = "fail"  # this will not print, or will not work
 WARN = "warn"  # this needs attention, most often support
@@ -68,6 +68,7 @@ LABELS = {
     # Covers both of the sweep's findings: a pose where the motion stops, and a pass
     # with less than the moving gap to spare.
     "motion": "jams or rubs",
+    "how_made": "how it is made",
     "screw_fit": "screw length",
     "insert_wall": "insert wall",
     "nut_slot": "nut access",
@@ -172,6 +173,7 @@ RULES = {}
 ACROSS = (
     "opening",  # A pocket and the real sizes that pass through it.
     "motion",
+    "how_made",  # A piece of a mixed assembly nobody will print, cut or buy.
     "in_place",
     "living_hinge",
     "screw_fit",
@@ -212,6 +214,19 @@ def rule(name):
 WHOLE = ("solids", "mesh", "text", "build_volume", "object", "sealed_cavity")
 
 
+# What holds for a piece that is not printed.
+NOT_PRINTED = ("solids", "mesh", "object")
+
+
+def beyond_print(shape):
+    """The rules a cut, bought or ordered piece is held to, or None for a print. A caster is one
+    thing to buy however many solids draw it."""
+    from .meshpart import Mesh
+
+    mark = making.of(shape)
+    return None if mark is None else ("object",) if mark.how == "bought" or isinstance(shape, Mesh) else NOT_PRINTED
+
+
 def judged(shape, *, cosmetic=False):
     """What the geometry rules read: the part without added lettering, but with cuts."""
     from .text import lettering
@@ -230,6 +245,8 @@ def run(shape, ctx=None, only=None, stop=None, *, triangles=None):
 def _run(shape, ctx=None, only=None, stop=None, *, triangles=None):
     from . import meshpart
 
+    if (rules := beyond_print(shape)) is not None:
+        return [f for name in rules if not only or name in only for f in RULES[name](shape, ctx or Context())]
     if isinstance(shape, meshpart.Mesh):
         solid = None
         if getattr(shape, "_nurb_hardware", None) is not None:
@@ -257,6 +274,8 @@ def _run(shape, ctx=None, only=None, stop=None, *, triangles=None):
 
             found = [*found, *screw_findings(placed_hardware(shape))]
         found.extend(_pieces_print(scene, only))
+        if not only or "how_made" in only:
+            found.extend(making.findings(shape))
         # Sorted like every other part's findings: a jam reads before a pass that rubs.
         return sorted(found, key=lambda f: (f.severity != FAIL, f.rule))
     ctx = ctx or Context()
@@ -405,7 +424,9 @@ def _pieces_print(scene, only):
     if not rules:
         return []
     found = []
-    kinds = {(i.path, i.overrides): i for i in reversed(scene.instances)}
+    from .builder import printing
+
+    kinds = {(i.path, i.overrides): i for i, _ in reversed(printing(scene))}
     for n, instance in enumerate(reversed(kinds.values()), 1):
         name = pathlib.Path(instance.path).stem
         progress.say("checking", name, n, len(kinds))

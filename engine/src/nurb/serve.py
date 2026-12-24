@@ -28,8 +28,8 @@ import urllib.parse
 import uuid
 from dataclasses import dataclass
 
-from . import bambu, callouts, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, db, edit, engine_run, failures, family, fit_tests, labels, library_story, machines, materialize, mcp_server, nest, next_steps, og, plate, print_compare, progress, reports, sandbox, saved_beds, share, shared, showing, sketch, spec, sync, trials, turntable, variants, workshop
+from . import bambu, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
+from . import __version__, db, edit, engine_run, failures, family, fit_tests, labels, library_story, machines, making, materialize, mcp_server, nest, next_steps, og, plate, print_compare, progress, reports, sandbox, saved_beds, share, shared, showing, sketch, spec, sync, trials, turntable, variants, workshop
 from .lettered import letter
 from .platform_support import migrate_windows_home, take_lock
 
@@ -847,6 +847,8 @@ def _part_build(conn, project_id, part, run):
     stats = json.loads(run["stats"])
     if not ok and shown is not None and (was := json.loads(shown["stats"]).get("assembles")) is not None:
         stats["assembles"] = was  # what is on screen can still be put together
+    if not ok and shown is not None and (ways := json.loads(shown["stats"]).get("making")):
+        stats["making"] = ways
     results = requirements.current(conn, part, run, stats)
     return {
         "id": run["id"],
@@ -1054,7 +1056,8 @@ def _part_entry(conn, project_id, part, grouping=({}, {})):
         "variants": variants.of(part["card_md"], params),
         "build": build,
         "next_steps": next_steps.offered(part, revision, build, uses, fit_tests.is_coupon(part),
-                                         any(p.get("kind") == "color" for p in params)),
+                                         any(p.get("kind") == "color" for p in params),
+                                         making=(build or {}).get("stats", {}).get("making")),
         # What the plate and the overview add up: the part as it prints, at its defaults.
         "default_slice": json.loads(priced) if (priced := db.default_slice(conn, part["current_revision_id"])) else None,
         "fixed_copy": part["source"] == share.fixed_source(part["name"]),
@@ -1750,6 +1753,14 @@ def _routes(conn, lock, server, token, pid, lent=None):
             return {"ok": True}
 
         return await acted(work)
+
+    async def old_conversations(request):
+        """Which chats the app should give their agent's old session back to, and which not after all."""
+
+        def work(conn):
+            return {"lost": chat_repair.old_conversations(conn), "undone": chat_repair.old_conversations(conn, chat_repair.UNDONE)}
+
+        return JSONResponse(await query(work))
 
     async def project_review(request):
         from .review import review
@@ -3099,6 +3110,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         url = f"/api/parts/{request.path_params['part_id']}/steps/{run_id}"
         return JSONResponse({"title": title, "needs": steps[0]["needs"], "steps": [
             {
+                **({"groups": step["groups"]} if "groups" in step else {}),
                 "heading": step["heading"], "text": step["text"], "uses": step["uses"],
                 "pictures": [{"url": f"{url}/{n}/{k}.png", "label": label} for k, (_, _, label) in enumerate(step["pictures"])],
                 "hardware": [
@@ -3106,7 +3118,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                     for k, (_, count, name) in enumerate(step["hardware"], len(step["pictures"]))
                 ],
             }
-            for n, step in enumerate(steps)
+            for n, step in enumerate(steps) if not step.get("paper")
         ]})
 
     async def part_step_picture(request):
@@ -3158,7 +3170,10 @@ def _routes(conn, lock, server, token, pid, lent=None):
         except share.Incomplete as exc:
             if not offer_fixed and not (isinstance(digest, str) and digest.startswith("fixed-")):
                 raise _Refused(409, str(exc)) from None
-            bundle = share.fixed_copy(row, run)
+            try:
+                bundle = share.fixed_copy(row, run)
+            except ValueError as refused:
+                raise _Refused(409, str(refused)) from None
             review = publication.manifest(bundle)
             review.update(preview=False, fixed=str(exc), digest="fixed-" + publication.fingerprint(
                 [review["digest"], requirements.input_digest(conn, part), values, str(exc)]
@@ -3227,16 +3242,16 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         def make():
             # Off the lock: two exports and an upload are seconds, and the page reads on.
-            stl = engine_run.export_geometry(identity, "stl", overrides=overrides, scratch_root=snapshot.name)[0]
-            printable = engine_run.export_geometry(identity, "3mf", overrides=overrides, scratch_root=snapshot.name)[0]
+            prints = {} if making.nothing_printed(shared) else {
+                f"part.{fmt}": engine_run.export_geometry(identity, fmt, overrides=overrides, scratch_root=snapshot.name)[0] for fmt in ("stl", "3mf")
+            }
             if fixed:
-                shared["files"][0]["content"] = base64.b64encode(stl).decode()
+                shared["files"][0]["content"] = base64.b64encode(prints["part.stl"]).decode()
             return share.upload(
                 {
                     "part.json": json.dumps(_finite(shared)).encode(),
                     "part.glb": run["glb"],
-                    "part.stl": stl,
-                    "part.3mf": printable,
+                    **prints,
                     "part.png": share.picture(run["glb"]),
                     "og.png": og.card(run["glb"], shared["title"] or shared["name"].replace("_", " ").capitalize(), shared["size_mm"]),
                 },
@@ -3491,6 +3506,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
             run = db.latest_ok_run(conn, part["id"])
             if run is None:
                 return {"kind": "build", "error": f"{part['name']} has no build to slice"}
+            if making.nothing_printed(json.loads(run["stats"] or "{}")):
+                return {"kind": "build", "error": f"Nothing in {part['title'] or part['name'].replace('_', ' ')} is printed, so there is no print time."}
             overrides = (fill.meta["values"] if fill else json.loads(run["overrides"])) or None
             # Only the part's identity here. Exporting it is a round trip to the build
             # worker, which imports the CAD kernel when it is not warm yet, and that is
@@ -4512,6 +4529,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/parts/{part_id}", endpoint=answering(changing_shares(part_delete)), methods=["DELETE"]),
         Route("/api/parts/{part_id}", endpoint=answering(part_rename), methods=["PATCH"]),
         Route("/api/library/messages", endpoint=library_messages),
+        Route("/api/old-conversations", endpoint=old_conversations),
         Route("/api/projects/{project_id}/turn-ended", endpoint=answering(project_turn_ended), methods=["POST"]),
         Route("/api/projects/{project_id}/review", endpoint=answering(project_review), methods=["POST"]),
         Route("/api/projects/{project_id}/drawing", endpoint=answering(project_drawing), methods=["POST"]),
@@ -4648,10 +4666,10 @@ def next_unbuilt(conn, skip=()):
         " WHERE parts.kind = 'part' AND parts.archived = 0 AND parts.current_revision_id IS NOT NULL"
         " AND NOT EXISTS (SELECT 1 FROM build_runs WHERE build_runs.revision_id = parts.current_revision_id)"
         f" AND parts.current_revision_id NOT IN ({','.join('?' * len(skip))})"
-        # Someone else's code waits for the person, unless a sandbox makes asking moot.
-        " AND (projects.needs_approval = 0 OR NOT ?)"
+        # Someone else's code waits for the person: never build it before they say yes.
+        " AND projects.needs_approval = 0"
         " ORDER BY projects.created_at, parts.name LIMIT 1",
-        [*skip, engine_run.asks()],
+        [*skip],
     ).fetchone()
     return (row["id"], row["current_revision_id"]) if row else None
 
@@ -4752,6 +4770,12 @@ def run(port=None):
     for project_id in fit_tests.reconcile(conn):
         mcp_server.rebuild_print_checks(conn, project_id)
     engine_run.rebuild_refused(conn)
+    try:
+        if moved := chat_repair.repair(conn):
+            print(f"chats: {moved} replies moved from a project's chat to their part's", file=sys.stderr, flush=True)
+    except Exception as exc:
+        # The library opens either way, and the replies are where they were.
+        print(f"chats: could not look for misplaced replies: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
     lock = threading.Lock()
     lent = {}
     server = mcp_server.make_server(conn, url, lock=lock, lent=lent)

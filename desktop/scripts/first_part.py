@@ -9,7 +9,8 @@ every settings file. CI has no Mac and the test Macs had no printer, so nothing 
 
 This installs the wheel, the lock and the uv from inside the app, the way the app does on a new
 computer, into a throwaway home whose settings hold what a long-time user's do, a connected
-printer above all. Then it makes a part, changes it, opens Print and exports it. It opens no
+printer above all. Then it makes a part, changes it, opens Print and exports it, and does the same with an
+assembly of printed, cut and bought pieces, whose Assemble steps it opens too. It opens no
 window and touches nothing outside its own folder. The printer's address is this computer, where
 nothing answers.
 """
@@ -46,6 +47,22 @@ STAND = """from nurb import *
 @assembly
 def stand(gap=30.0):
     return [use("hook"), Pos(0, gap, 0) * use("hook")]
+"""
+# Printed, cut and bought pieces in one assembly, which Print, Assemble and every file have to tell apart.
+RACK = """from nurb import *
+
+@assembly
+def rack(plywood={plywood}):
+    def screw(x):
+        return Pos(x, 0, plywood) * (Pos(0, 0, -1) * Cylinder(4, 2) + Pos(0, 0, -16) * Cylinder(2, 30))
+    screws = [screw(x) for x in (-40, 40)]
+    panel, rail = Pos(0, 0, plywood / 2) * Box(200, 90, plywood), Pos(0, 0, -20) * Box(200, 40, 40)
+    for one in screws:
+        panel, rail = panel - one, rail - one
+    return [
+        made(panel, "sheet", "Panel", material="18 mm plywood"), made(rail, "sheet", "Rail", material="18 mm plywood"),
+        *(made(one, "bought", "#8 × 1-1/4 in wood screw") for one in screws), Pos(0, 0, plywood + 2) * use("hook"),
+    ]
 """
 
 
@@ -123,7 +140,9 @@ def main(app):
         ask(f"/api/parts/{hook}/params", {"values": {"length": 80.0}})
         built("hook", "a new size")
         stand = write("stand", STAND, "an assembly")
-        for part, name in ((hook, "the part"), (stand, "the assembly")):
+        write("rack", RACK.format(plywood=18.0), "a mixed assembly")
+        rack = write("rack", RACK.format(plywood=15.0), "a change to it")
+        for part, name in ((hook, "the part"), (stand, "the assembly"), (rack, "the mixed assembly")):
             if not json.loads(ask(f"/api/parts/{part}/print", {}))["plates"]:
                 raise SystemExit(f"Print for {name} has no plate")
             print(f"  Print for {name}: ok", flush=True)
@@ -131,6 +150,18 @@ def main(app):
                 if len(ask(f"/api/parts/{part}/export", {"format": fmt})) < 500:
                     raise SystemExit(f"the {fmt} of {name} is empty")
                 print(f"  {fmt} of {name}: ok", flush=True)
+        pieces = json.loads(ask(f"/api/parts/{rack}/print", {}))["pieces"]
+        if [piece["name"] for piece in pieces] != ["hook"]:
+            raise SystemExit(f"Make lays out more than the print: {pieces}")
+        plan = json.loads(ask(f"/api/parts/{rack}/steps", {}))
+        ready = [group["title"] for group in plan["steps"][0]["groups"]]
+        if ready != ["Cut 2 panels", "Print 1 part", "Buy these"]:
+            raise SystemExit(f"Assemble starts with {ready}")
+        for part, name in ((stand, "the assembly"), (rack, "the mixed assembly")):
+            step = json.loads(ask(f"/api/parts/{part}/steps", {}))["steps"][0]
+            if not ask(step["pictures"][0]["url"]) or len(ask(f"/api/parts/{part}/instructions", {})) < 500:
+                raise SystemExit(f"Assemble for {name} has no picture or no PDF")
+            print(f"  Assemble and its PDF for {name}: ok", flush=True)
         if (faults := [line for line in log.read_text(errors="replace").splitlines() if "nurb-report: " in line]):
             raise SystemExit("the engine reported a fault of its own:\n" + "\n".join(faults))
     finally:

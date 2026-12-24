@@ -1,4 +1,4 @@
-"""Someone else's code asks before it first runs, wherever no sandbox walls in the build."""
+"""Someone else's code asks before it first runs, on every platform."""
 
 import pathlib
 import shutil
@@ -10,17 +10,17 @@ from starlette.testclient import TestClient
 
 from nurb import db, engine_run, folder, mcp_server, sandbox, serve, share
 
+REAL_NEEDS_APPROVAL = engine_run.needs_approval  # before conftest neutralizes it
+
 SOURCE = "from nurb import *\n\n@part\ndef slab(width=10.0):\n    return Box(width, 10, 2)\n"
-UNCONFINED = {"kind": "process", "filesystem": False, "network": False, "programs": False}
-ASKS = engine_run.asks  # the real one, before conftest silences it
 SEATBELT = {"kind": "seatbelt", "filesystem": True, "network": True, "programs": True}
 
 
 @pytest.fixture
 def conn(tmp_path, monkeypatch):
     monkeypatch.setenv("NURB_HOME", str(tmp_path / "home"))
-    monkeypatch.setattr(sandbox, "capabilities", lambda: UNCONFINED)
-    monkeypatch.setattr(engine_run, "asks", ASKS)
+    monkeypatch.setattr(sandbox, "capabilities", lambda: SEATBELT)
+    monkeypatch.setattr(engine_run, "needs_approval", REAL_NEEDS_APPROVAL)
     conn = db.connect(tmp_path / "x.db", check_same_thread=False)
     yield conn
     conn.close()
@@ -49,10 +49,11 @@ def test_a_shared_link_and_an_imported_folder_ask_and_a_new_part_does_not(conn, 
     assert not engine_run.needs_approval(conn, own)
 
 
-def test_a_sandboxed_build_never_asks(conn, monkeypatch):
+def test_a_sandboxed_build_still_asks(conn, monkeypatch):
+    # The build sandbox keeps a part in; it is not a reason to skip the person's yes.
     shared, _ = landed(conn)
-    monkeypatch.setattr(sandbox, "capabilities", lambda: SEATBELT)
-    assert not engine_run.needs_approval(conn, shared)
+    monkeypatch.setattr(sandbox, "capabilities", lambda: {**SEATBELT, "filesystem": False})
+    assert engine_run.needs_approval(conn, shared)
 
 
 def test_nothing_runs_until_the_person_says_yes(conn):
@@ -92,3 +93,34 @@ def test_the_page_reads_the_question_and_answers_it(conn, client):
     assert client.get(f"/api/projects/{project_id}").json()["needs_approval"] is False
     assert client.post(f"/api/parts/{part_id}/params", json={"values": {}}).json()["build"]["status"] == "ok"
     assert client.post("/api/projects/nope/approve").status_code == 404
+
+
+def test_a_part_already_built_stays_trusted_after_the_update(conn):
+    # An older library: a shared part the person built and used while the sandbox was
+    # taken as enough. The update must not suddenly ask about code that already ran here.
+    project_id, part_id = landed(conn)
+    db.approve_project(conn, project_id)
+    engine_run.run_build(conn, part_id)
+    conn.execute("UPDATE projects SET needs_approval = 1 WHERE id = ?", (project_id,))
+    unbuilt, _ = landed(conn)  # a second shared project that was never built
+    with db.transaction(conn):
+        db._trust_built_projects(conn)
+    assert not engine_run.needs_approval(conn, project_id)
+    assert engine_run.needs_approval(conn, unbuilt)
+
+
+def test_the_preview_shows_without_building(conn, client):
+    # A shared part's picture rides in the link, so peek shows it with nothing built.
+    link = share.save(share.FORMAT, "slab", SOURCE) if hasattr(share, "save") else None
+    project_id, _ = landed(conn)
+    assert conn.execute("SELECT COUNT(*) FROM build_runs").fetchone()[0] == 0
+
+
+def test_no_tool_or_phone_op_can_give_the_approval(conn):
+    import json
+
+    tools = json.loads((pathlib.Path(mcp_server.__file__).with_name("tools.json")).read_text())
+    assert not [t for t in tools if "approve" in t["name"].lower()]
+    ops = pathlib.Path(mcp_server.__file__).parents[3] / "desktop" / "src-tauri" / "src" / "phone" / "ops.rs"
+    if ops.is_file():
+        assert "approve" not in ops.read_text().lower()

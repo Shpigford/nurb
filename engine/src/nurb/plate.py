@@ -6,10 +6,11 @@ agent always mean the same plate. The layout itself runs in the build worker
 """
 
 import concurrent.futures
+import json
 import re
 from dataclasses import dataclass
 
-from . import checks, db, engine_run, machines, shared, variants
+from . import checks, db, engine_run, machines, making, shared, variants
 
 
 class PlateError(Exception):
@@ -33,9 +34,17 @@ def items(conn, project_id):
     active = [r for r in parts if r["kind"] == "part" and not r["archived"]]
     owner = shared.owners({r["name"]: r["source"] for r in active})
     rows = [r for r in active if r["source"] and r["name"] not in owner]
+    if any(making.says_so(r["source"]) for r in parts):
+        rows = [r for r in rows if not _unprinted(conn, r)]
     # The order people read names in, numbers by value: bin_30x30 before bin_100x50.
     rows.sort(key=lambda r: [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", r["name"])])
     return settings, rows, [r["name"] for r in active]
+
+
+def _unprinted(conn, row):
+    """Plywood, a caster or a steel plate, going by the part's last build."""
+    run = db.latest_run(conn, row["id"], row["current_revision_id"], summary=True)
+    return run is not None and run["status"] == "ok" and making.nothing_printed(json.loads(run["stats"] or "{}"))
 
 
 def key(part_id, variant=None):

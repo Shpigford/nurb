@@ -479,6 +479,10 @@ pub fn part(read: &Value, id: &str) -> Result<Value, Trouble> {
                 .collect()
         })
         .unwrap_or_else(|| json!([]));
+    // What is cut, ordered or bought is in the same list, so a phone that only knows prints
+    // and hardware never takes a panel for a print.
+    let made = found["build"]["stats"]["making"]["rows"].as_array().into_iter().flatten().filter_map(made_row);
+    said["hardware"].as_array_mut().into_iter().for_each(|rows| rows.extend(made.clone()));
     // What the part asks of the slicer, one line each, already in the engine's words.
     said["print_settings"] = found["build"]["stats"]["print_settings"]
         .as_array()
@@ -509,6 +513,20 @@ pub fn row<'a>(read: &'a Value, id: &str) -> Result<&'a Value, Trouble> {
 
 fn parts(read: &Value) -> &[Value] {
     read["parts"].as_array().map(Vec::as_slice).unwrap_or_default()
+}
+
+/// One piece that is not printed, as a row of the phone's hardware list, with how to get it as its note.
+fn made_row(row: &Value) -> Option<Value> {
+    let how = row["how"].as_str()?;
+    let mut said = json!({ "kind": how, "name": row["name"], "count": row["count"] });
+    let from = match how {
+        "sheet" => format!("Cut from {}", row["material"].as_str()?),
+        "ordered" => format!("Order it in {}", row["material"].as_str()?),
+        _ => return Some(said),
+    };
+    let size: Vec<String> = row["size"].as_array().into_iter().flatten().map(ToString::to_string).map(|mm| mm.trim_end_matches(".0").to_string()).collect();
+    said["note"] = json!(if size.is_empty() { from } else { format!("{from}, {} mm", size.join(" × ")) });
+    Some(said)
 }
 
 /// The failed checks: what a person has to fix before printing.
@@ -781,6 +799,26 @@ mod tests {
         assert_eq!(part(&read(), "p3").unwrap()["hardware"], json!([]));
         assert_eq!(part(&read(), "p3").unwrap()["print_settings"], json!([]));
         assert_eq!(part(&read(), "nope").unwrap_err().code, "gone");
+    }
+
+    #[test]
+    fn a_phone_hears_how_each_piece_that_is_not_printed_is_made() {
+        let mut raw = read();
+        raw["parts"][0]["build"]["stats"]["hardware"] = Value::Null;
+        raw["parts"][0]["build"]["stats"]["making"] = json!({ "printed": 0, "rows": [
+            { "how": "sheet", "name": "Left end", "count": 2, "material": "3/4 in plywood", "size": [800.1, 603.0], "thick": 17.9 },
+            { "how": "bought", "name": "3 in swivel caster", "count": 4 },
+            { "how": "loose", "name": "Piece", "count": 1 },
+        ] });
+        raw["parts"][0]["next_steps"] = json!([{ "id": "make", "label": "Make this" }]);
+        let said = part(&raw, "p1").unwrap();
+        assert_eq!(said["hardware"], json!([
+            { "kind": "sheet", "name": "Left end", "count": 2, "note": "Cut from 3/4 in plywood, 800.1 × 603 mm" },
+            { "kind": "bought", "name": "3 in swivel caster", "count": 4 },
+            { "kind": "loose", "name": "Piece", "count": 1 },
+        ]));
+        // There is no print file to hand over.
+        assert_eq!(said["next_steps"], json!([]));
     }
 
     #[test]

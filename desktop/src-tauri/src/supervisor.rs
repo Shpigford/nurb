@@ -749,6 +749,11 @@ fn stop_serve(pid: u32) {
 
 /// A minimal loopback GET. The serve always answers with Content-Length and
 /// honours Connection: close, so read-to-end is the whole protocol.
+/// Reads one route of the serve as JSON.
+pub(crate) fn ask<T: serde::de::DeserializeOwned>(port: u16, path: &str) -> Result<T, String> {
+    serde_json::from_str(&loopback_get(port, path, BUSY_TIMEOUT)?).map_err(|e| format!("unreadable answer: {e}"))
+}
+
 fn loopback_get(port: u16, path: &str, timeout: Duration) -> Result<String, String> {
     let address = SocketAddr::from(([127, 0, 0, 1], port));
     let mut stream = TcpStream::connect_timeout(&address, timeout)
