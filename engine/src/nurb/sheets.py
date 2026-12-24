@@ -42,7 +42,17 @@ class Refused(ValueError):
 
 
 def unit_of(have, materials=()):
-    """Inches or mm: what the person chose, or else what they write sizes in, or what the design's own materials say."""
+    """Inches or mm, and mm when nothing says which."""
+    return said_unit(have, materials) or shown_in(have) or "mm"
+
+
+def shown_in(have):
+    """The unit the setup showed sizes in when they saved their tools. A machine picked there is saved without a size."""
+    return have.get("shown_in") if have.get("tools") else None
+
+
+def said_unit(have, materials=()):
+    """What the person chose in Settings, or else what they write sizes in, or what the design's own materials say. None when nothing does."""
     if have.get("units") in ("in", "mm"):
         return have["units"]
     said = [row[key] for kind in ("tools", "materials") for row in have.get(kind, ()) for key in ("blade", "takes", "thickness", "sheet") if row.get(key)]
@@ -51,7 +61,7 @@ def unit_of(have, materials=()):
         metric = sum(bool(re.search(r"\d[\s-]*(mm|cm|m)\b", text)) for text in words)
         if inches != metric:
             return "in" if inches > metric else "mm"
-    return "mm"
+    return None
 
 
 def steps(unit):

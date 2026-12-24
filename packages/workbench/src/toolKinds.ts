@@ -1,0 +1,64 @@
+import type { CommonTool } from "@nurb/ui";
+import type { OwnedTool } from "./api";
+
+export const CUTTER = /cricut|silhouette|cameo|scan ?n ?cut|cutting machine|vinyl cutter/i;
+export const CNC = /\bcnc\b|x-?\s?carve|shapeoko|\bnomad\b|onefinity|longmill|altmill|genmitsu|bobscnc|maslow|shaper origin|stepcraft|millright|foxalien|\b30(18|20)\b|\b40(30|40)\b|\b6040\b/i;
+export const LASER = /laser|glowforge|xtool|\bk40\b|omtech|ortur|atomstack|sculpfun|falcon|gweike/i;
+
+/** The tools with a drawing of their own. Everything else gets the toolbox. */
+const DRAWN: Record<string, string> = {
+  "3D printer": "3d-printer",
+  Drill: "drill",
+  "Hand saw": "hand-saw",
+  Jigsaw: "jigsaw",
+  "Circular saw": "circular-saw",
+  "Table saw": "table-saw",
+  Router: "router",
+  "Laser cutter": "laser-cutter",
+  Cricut: "cricut",
+  "CNC machine": "cnc-machine",
+};
+
+/** A name for a narrow row. The drawing beside it already says Cricut. */
+export const shortName = (name: string) => name.replace(/^Cricut (?=\S)/, "");
+
+export function drawingOf(name: string): string {
+  const exact = Object.keys(DRAWN).find((tool) => tool.toLowerCase() === name.trim().toLowerCase());
+  if (exact) return DRAWN[exact];
+  if (CUTTER.test(name)) return "cricut";
+  if (CNC.test(name)) return "cnc-machine";
+  if (LASER.test(name)) return "laser-cutter";
+  if (/band ?saw/i.test(name)) return "band-saw";
+  if (/router/i.test(name)) return "router";
+  return "other";
+}
+
+/** The tile a saved tool belongs to, or none for one somebody typed. Another maker's cutting machine is typed: the tile says Cricut. */
+export function tileOf(tool: OwnedTool, common: CommonTool[]): string | undefined {
+  const exact = common.find((one) => one.name.toLowerCase() === tool.name.toLowerCase())?.name;
+  if (exact) return exact;
+  return tool.is === "Cricut" && !/cricut/i.test(tool.name) ? undefined : tool.is;
+}
+
+/** What says most about somebody first: their machines, then the big tools, then what most people have, then what they typed. */
+const TELLING = ["Laser cutter", "Cricut", "CNC machine", "Table saw", "Circular saw", "Jigsaw", "Drill", "Router", "Hand saw"];
+
+export function inOrder(tools: OwnedTool[], common: CommonTool[]): OwnedTool[] {
+  const place = (tool: OwnedTool) => {
+    const at = TELLING.indexOf(tileOf(tool, common) ?? "");
+    return at < 0 ? Infinity : at;
+  };
+  return [...tools].sort((a, b) => (place(a) === place(b) ? 0 : place(a) - place(b)));
+}
+
+/** The drawing of a sheet, by its name. */
+export function materialOf(name: string): string {
+  if (/\b(ply|mdf)\b|plywood|hardboard/i.test(name)) return "plywood";
+  if (/acrylic|polycarbonate/i.test(name)) return "acrylic";
+  if (/vinyl|iron.?on|\bhtv\b/i.test(name)) return "vinyl";
+  if (/card|paper/i.test(name)) return "card";
+  return "board";
+}
+
+/** Names as somebody says them: "a, b and c". */
+export const both = (names: string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);

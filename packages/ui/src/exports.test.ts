@@ -12,7 +12,6 @@ it.each([
   "SpecCard",
   "MeasurementCard",
   "SizeCard",
-  "ToolsCard",
   "AssistantMarkdown",
   "ToolStepCard",
   "ToolStepGroup",

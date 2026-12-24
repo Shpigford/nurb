@@ -1,14 +1,16 @@
 import clsx from "clsx"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { AssistantMarkdown, DesignsCard, Icon, IconButton, MeasurementCard, SizeCard, SpecCard, ToolsCard, askedSizes, askedTools, changedSize, photoDescription, settledDesigns, type Message } from "@nurb/ui"
+import { AssistantMarkdown, DesignsCard, Icon, IconButton, MeasurementCard, SizeCard, SpecCard, askedSizes, changedSize, photoDescription, settledDesigns, type Message } from "@nurb/ui"
+import ToolsCard, { askedTools, SettledTools, settledTools } from "./ToolsCard"
 import { SPEAKER, entryOf, steps, tell } from "./notes"
 
 // Tool calls, the builds they ran, and sizes first written down (the plan lists those)
 // are how the part got made; the page shows what was said and what changed.
 function shown(message: Message): boolean {
   const payload = message.payload
+  if (payload?.type === "tools") return settledTools(payload)
   if (message.content || !payload) return true
-  if (payload.type === "ask" || payload.type === "tools" || payload.type === "step" || payload.type === "build" || payload.type === "part_written") return false
+  if (payload.type === "ask" || payload.type === "step" || payload.type === "build" || payload.type === "part_written") return false
   return payload.type !== "measurement" || changedSize(payload.measurement)
 }
 
@@ -22,6 +24,8 @@ function Payload({ message }: { message: Message }) {
       return <MeasurementCard measurement={payload.measurement} />
     case "designs":
       return <DesignsCard designs={payload.designs} />
+    case "tools":
+      return <SettledTools ask={payload} />
   }
 }
 
@@ -42,7 +46,7 @@ function Note({ content, open, onFound }: { content: string; open: boolean; onFo
   )
 }
 
-const hasCard = ({ payload }: Message) => payload?.type === "spec" || payload?.type === "measurement" || payload?.type === "designs"
+const hasCard = ({ payload }: Message) => payload?.type === "spec" || payload?.type === "measurement" || payload?.type === "designs" || settledTools(payload)
 
 export default function Transcript({ messages }: { messages: Message[] }) {
   const scroller = useRef<HTMLDivElement>(null)
@@ -86,7 +90,7 @@ export default function Transcript({ messages }: { messages: Message[] }) {
               {steps(turns.get(turn)!.length)}
             </button>
           ) : null}
-          {message.content && !repeats.has(message.id) ? (
+          {message.content && message.payload?.type !== "tools" && !repeats.has(message.id) ? (
             message.role === "event" ? (
               <p className="text-caption text-muted">{message.content}</p>
             ) : message.role === "user" ? (

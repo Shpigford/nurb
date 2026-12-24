@@ -262,13 +262,12 @@ def proved(data, row, glb, unit):
 def unit_of(kept, materials, have):
     """What the sheet beside it is said in too: one project has one unit. When nobody said one, it is
     inches for a design that comes out even in inches and not in mm."""
-    unit = sheets.unit_of(have, materials)
     sizes = [v for row in kept for v in row.get("size", ())]
-    if unit == "mm" and sizes and sheets.unit_of(have, [*materials, "1 in"]) == "in":
+    if sizes and not sheets.said_unit(have, materials) and not sheets.shown_in(have):
         off = lambda step: max(abs(v / step - round(v / step)) * step for v in sizes)  # noqa: E731
         if off(sheets.INCH / 16) < 0.01 < off(0.5):
             return "in"
-    return unit
+    return sheets.unit_of(have, materials)
 
 
 def made(stats, findings, glb, have):

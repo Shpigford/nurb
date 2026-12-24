@@ -2,7 +2,7 @@ import { StrictMode, useEffect, useState, type ReactNode } from "react"
 import { createRoot } from "react-dom/client"
 import clsx from "clsx"
 import { Icon, AssistantMarkdown, type IconName } from "../src/index"
-import { SpecCard, MeasurementCard, SizeCard, ToolsCard } from "../src/index"
+import { SpecCard, MeasurementCard, SizeCard } from "../src/index"
 import { markdownFixture, specFixture, measurementRecorded, measurementChanged, sizesAsked } from "./fixtures"
 import { BuildCard, ToolStepCard, ToolStepGroup } from "../src/index"
 import { buildPassed, buildRunning, buildFailed, groupSteps, stepDone, stepRunning, stepFailed } from "./fixtures"
@@ -198,14 +198,6 @@ function Gallery() {
             <SizeCard asks={sizesAsked} onAnswer={async () => { throw "That is not a size. Type a number, like 25.4." }} onPhoto={() => {}} />
             <SizeCard asks={sizesAsked.slice(1)} onAnswer={async () => {}} onPhoto={() => {}} wait="You can answer when Claude is done." />
             <SizeCard asks={sizesAsked.slice(1)} />
-          </div>
-        </Section>
-        <Section title="ToolsCard">
-          <div className="flex w-[338px] flex-col gap-4">
-            <ToolsCard
-              ask={{ id: "tools", state: "open", printers: ["X1C"], offered: ["Drill", "Hand saw", "Jigsaw", "Circular saw", "Table saw", "Laser cutter", "Cricut", "CNC machine"] }}
-              onAnswer={async () => {}}
-            />
           </div>
         </Section>
         <Section title="MeasurementCard">
