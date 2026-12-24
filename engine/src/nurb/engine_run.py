@@ -1418,6 +1418,8 @@ def _move_in(root, room, fonts):
     # A kernel crash ends the worker with no traceback. This leaves its stack
     # where the serve reads it after, to say which function it died in.
     faulthandler.enable(open(work / f"{FAULTS}-{os.getpid()}", "w"))
+    # Python's own folders are closed for writing, so it would try and fail for every module it loads later.
+    sys.dont_write_bytecode = True
     sandbox.confine(read=given, write=[work, fonts])
 
 
