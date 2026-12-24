@@ -366,6 +366,16 @@ Not covered:
 
 ---
 
+### Fewer different things to buy
+**Status:** Completed. The starters in #900, the guide after it.
+
+- **The core guide** asks for one kind of screw wherever it can, the person's saved hardware first, wood screws too, and a count of the different things to buy before the end. `ways-to-make` says that screws hold whatever hangs, carries weight or gets carried, and that the wall is drawn with the screws into it.
+- **Real turns** by GPT-6.3 Astra at Medium and Claude Opus 5.6, a shelf, a cart, a toolbox and a printed box with a screwed lid: 27 different things to buy with the old guide, 23 with the new one. A cable clip and a coat hook came out as before.
+- **A shorter list isn't the goal by itself.** The first two wordings made Astra hang a shelf by glue alone, both times. With the old guide its shelf had no wall screws on the list in 4 runs of 4, and in 2 of those it was a bare board. With the wording that stayed, 3 of 3 had them.
+- **Saved wood screws** were used by both for a toolbox. Before, Claude put two other sizes on a shelf's list.
+
+---
+
 ### After the phases: Tools in the library
 **Status:** Completed (#885). Every surface follows the drawings on the Paper page "Tools, designed".
 
