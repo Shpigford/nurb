@@ -143,10 +143,10 @@ def _every_wall(scene):
 
 
 def into_the_wall(found, scene):
-    """The places of the screws among these pieces that end up in the wall."""
+    """The places of the screws among these pieces that go into a wall that is drawn, however far."""
     screws = fasteners(found)
     walls = _every_wall(scene) if screws else []
-    return {screw["piece"] for screw in screws if into_wall(screw, walls)}
+    return {screw["piece"] for screw in screws if any(_within(wall, screw) for wall in walls)}
 
 
 def _within(solid, screw):

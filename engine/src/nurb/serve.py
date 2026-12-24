@@ -1037,10 +1037,11 @@ def _to_make(conn, part, build, shown):
     if build is None or build["status"] == "ok" or shown is not None or not part["source"]:
         return {}
     try:
-        modules, parts, *_ = share_dependencies.collect(conn, part, part["source"])
-        makes = any(making.says_so(text) for text in (part["source"], *(row["source"] for row in [*modules, *parts])))
-    except (SyntaxError, ValueError):  # what stopped the build stops the reading too
-        makes = re.search(r"\bmade\(", part["source"]) is not None
+        modules, parts, files, *_ = share_dependencies.collect(conn, part, part["source"])
+    except (SyntaxError, ValueError):
+        modules, parts, files = [], [], []
+    helpers = [*(row["source"] for row in modules), *(row["content"] for row in files if row["path"].endswith(".py"))]
+    makes = any(making.would_make(text, helpers) for text in (part["source"], *(row["source"] for row in parts)))
     return {"makes": True} if makes else {}
 
 

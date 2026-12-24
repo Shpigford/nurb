@@ -61,9 +61,12 @@ def _box(points):
 def _room(track, moving, still, origin, axis):
     """Add the size at each position, and the room the whole travel passes through."""
     # A shape that does not close has no mesh to measure, and is left out.
-    points = np.concatenate([_corners(m) for m in moving if not m.is_empty()] or [np.zeros((1, 3))])
+    points = [_corners(m) for m in moving if not m.is_empty()]
     rest = [_box(_corners(m)) for m in still if not m.is_empty()]
     at, positions = track["at"], track["positions"]
+    if not points and rest:  # what turns is no part of the size
+        return {**track, "sizes": [_span(*rest) for _ in positions], "room": _span(*rest)}
+    points = np.concatenate(points or [np.zeros((1, 3))])
     track["sizes"] = [_span(_box(_turned(points, origin, axis, t - at)), *rest) for t in positions]
     track["room"] = _span(_swept(points, origin, axis, positions[0] - at, positions[-1] - at), *rest)
     return track
@@ -298,10 +301,9 @@ def _track(joint, walk, hits, marks=()):
 
 def _own(scene, index, solid):
     """What of a placed solid the size counts: all of it, but for scenery in a smaller assembly and screws in the wall."""
-    from .builder import own_pieces
+    from .builder import own_of
 
-    own = own_pieces(scene)
-    return [solid] if own is None else [piece for i, piece in own if i == index]
+    return own_of(scene, index, solid)
 
 
 def hinge_track(index, h, walk=(), hits=(), marks=(), *, scene, meshes):
@@ -386,7 +388,7 @@ def drive_track(scene, d, walk, hits, marks=()):
     corners = {i: np.concatenate(whole) for i, solid in enumerate(placed) if (whole := [_corners(m) for m in map(meshes, _own(scene, i, solid)) if not m.is_empty()])}
     boxes = []
     for n, at in enumerate(positions):
-        now = {**corners, **{i: _corners(meshes(d.repose(at)[j])) for i, j in reshaped.items() if i in corners and at != d.at}}
+        now = {**corners, **{i: np.concatenate([_corners(m) for m in map(meshes, _own(scene, i, d.repose(at)[j]))]) for i, j in reshaped.items() if i in corners and at != d.at}}
         frame = [_box(p @ np.reshape(moved[i][n], (3, 4))[:, :3].T + np.reshape(moved[i][n], (3, 4))[:, 3]) if i in moved else _box(p)
                  for i, p in now.items()]
         boxes.append((np.min([lo for lo, _ in frame], 0), np.max([hi for _, hi in frame], 0)))

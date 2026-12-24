@@ -1180,7 +1180,8 @@ export default function PartView({
   // A run with no box (failed, or still going) keeps the last good model on screen, so
   // its handles stay too: a drag that breaks the build must still be able to drag back.
   const lastGood = useRef<{ part: string; revision: string | null; box: [number, number, number]; values: Params } | null>(null)
-  const runBox = build?.stats?.bbox as [number, number, number] | undefined
+  // The box the page draws, screws in the wall and all, because a handle stands on it.
+  const runBox = (build?.stats?.drawn_bbox ?? build?.stats?.bbox) as [number, number, number] | undefined
   const shown = useRef(new Map<string, boolean>())
   if (part && runBox) {
     const was = lastGood.current
@@ -1675,7 +1676,7 @@ export default function PartView({
               key={part.id + ":" + part.revision_id + ":" + part.build?.id}
               ref={openHistory}
               partId={part.id}
-              canComparePrint={part.can_compare_print && !partUnprinted}
+              canComparePrint={part.can_compare_print && !partUnprinted && !part.makes}
               onAsk={part.archived || viewing ? undefined : ask}
               revision={part.revision ?? 0}
               viewing={viewing}
@@ -2087,7 +2088,8 @@ export default function PartView({
             onTool={startTool}
             section={section}
             setSection={setSection}
-            size={(position && playback?.track.sizes?.[playback.frame]) || ((shownBuild?.stats?.drawn_bbox ?? shownBuild?.stats?.bbox) as [number, number, number] | undefined)}
+            // Moved, nothing says how far the drawn screws reach, so there is no number to type then.
+            size={position && build?.stats?.drawn_bbox ? undefined : (position && playback?.track.sizes?.[playback.frame]) || ((shownBuild?.stats?.drawn_bbox ?? shownBuild?.stats?.bbox) as [number, number, number] | undefined)}
             apart={apart}
             setApart={setApart}
             measured={{ text: measurement ? measureReadout(measurement, stands).main : undefined, half: !!measurement && !measurement.second }}
