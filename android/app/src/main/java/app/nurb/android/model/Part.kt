@@ -26,7 +26,9 @@ fun json(vararg entries: Pair<String, Any?>): JSONObject = JSONObject().apply { 
 data class Part(val id: String, val name: String, val projectId: String, val projectName: String,
     val folder: Boolean, val assembly: String?, val state: String, val verdict: String, val checks: Int,
     val dimensions: List<Double>, val builtAt: String, val glb: String?, val picture: String?, val revision: Int, val pictureDark: String? = null,
-    val publicUrl: String? = null, val linkCurrent: Boolean = false) {
+    val publicUrl: String? = null, val linkCurrent: Boolean = false,
+    /** Some of it is cut, ordered or bought instead of printed. An older computer does not say. */
+    val mixed: Boolean = false) {
     val size: String get() = if (dimensions.size == 3) dimensions.joinToString(" × ") {
         String.format(Locale.getDefault(), "%.1f", it).removeSuffix(".0").removeSuffix(",0")
     } + " mm" else ""
@@ -36,7 +38,7 @@ data class Part(val id: String, val name: String, val projectId: String, val pro
         "building" -> "Building"
         "failed" -> if (glb == null) "The build did not work" else "The last change did not build"
         // A warning is the agent's to act on. An older computer still sends one, and it reads as ready.
-        else -> if (verdict == "fail") "Needs a fix" else "Ready to print"
+        else -> if (verdict == "fail") "Needs a fix" else if (mixed) "Ready to make" else "Ready to print"
     }
     companion object {
         fun from(value: JSONObject): Part {
@@ -47,7 +49,7 @@ data class Part(val id: String, val name: String, val projectId: String, val pro
                 (0 until sizes.length()).map { sizes.optDouble(it) }.filter { it.isFinite() }, value.stringOrNull("built_at") ?: value.optString("builtAt"),
                 value.stringOrNull("glb"), value.stringOrNull("picture"), value.optInt("revision"),
                 value.stringOrNull("picture_dark") ?: value.stringOrNull("pictureDark"),
-                value.optJSONObject("link")?.stringOrNull("url"), value.optJSONObject("link")?.optBoolean("current") == true)
+                value.optJSONObject("link")?.stringOrNull("url"), value.optJSONObject("link")?.optBoolean("current") == true, value.optBoolean("mixed"))
         }
         fun library(value: JSONObject): List<Part> = (value.optJSONArray("parts") ?: JSONArray()).objects().map(::from)
             .sortedWith(compareByDescending<Part> { it.state == "draft" }.thenByDescending { it.builtAt }.thenBy { it.name.lowercase() })
