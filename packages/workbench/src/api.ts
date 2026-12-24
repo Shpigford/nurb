@@ -714,6 +714,8 @@ export interface SheetPlan extends SheetSizes {
     rips: boolean
     lengths: boolean
     trims: string[]
+    /** Is there a cut that a small table saw can't take? */
+    wide: boolean
     /** The board that the last cut across leaves whole, from `at` mm to the end. */
     left: { at: number; size: string } | null
     notes: string[]

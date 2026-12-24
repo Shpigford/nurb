@@ -455,7 +455,7 @@ def _blade(have, unit):
 
 
 # The saws nurb has a drawing of, by the words people use, the one to show first in front.
-SAWS = (("table-saw", r"table saw"), ("circular-saw", r"circular|track saw|skil ?saw"), ("jigsaw", r"jig ?saw"), ("hand-saw", r"hand saw|pull saw|panel saw"), ("band-saw", r"band ?saw"))
+SAWS = (("table-saw", r"table ?saw"), ("circular-saw", r"circular ?saw|track ?saw|skil ?saw"), ("jigsaw", r"jig ?saw"), ("hand-saw", r"hand ?saw|pull ?saw|panel ?saw"), ("band-saw", r"band ?saw"), ("other", r"\b(?!chain|see)[a-z]*saws?\b(?<!hole saw)(?<!hole saws)"))
 # "Saw" is what a blade width was kept under while nobody had said which one it is.
 PLAIN_SAW = re.compile(r"(my |a |the )?saw", re.I)
 
@@ -464,12 +464,13 @@ def saw_of(have):
     """{name, kind, takes}: the saw Make shows, or None while nobody has said which one they have."""
     from . import owned
 
-    saws = [t for t in have.get("tools", ()) if "saw" in t["name"].lower() and not PLAIN_SAW.fullmatch(t["name"])]
+    # A hole saw or a chainsaw cuts no sheet.
+    rank = lambda t: next((n for n, (_, words) in enumerate(SAWS) if re.search(words, t["name"], re.I)), None)  # noqa: E731
+    saws = [t for t in have.get("tools", ()) if rank(t) is not None and not PLAIN_SAW.fullmatch(t["name"])]
     if not saws:
         return None
-    rank = lambda t: next((n for n, (_, words) in enumerate(SAWS) if re.search(words, t["name"], re.I)), len(SAWS))  # noqa: E731
     mine = min(saws, key=rank)
-    kind = SAWS[rank(mine)][0] if rank(mine) < len(SAWS) else "other"
+    kind = SAWS[rank(mine)][0]
     return {"name": mine["name"], "kind": kind, "takes": owned.sizes(mine["takes"])[0] if kind == "table-saw" and mine.get("takes") else None}
 
 

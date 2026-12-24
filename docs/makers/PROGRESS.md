@@ -397,7 +397,7 @@ Paper, the nurb product design file, page 89: "Phase 6 · Make, the CNC router".
 **Status:** Waiting for the maintainer's yes on the design
 
 #### What changed
-- [x] The saw's panel starts with the saw, then the pieces, the sheet, what to do at the saw, what to buy and the cut list. It asks which saw it is, the real thickness and the blade, one at a time, and never keeps the page back.
+- [x] The saw's panel starts with the saw, then the pieces, the sheet, what to do at the saw, what to buy and the cut list. It asks which saw it is, the real thickness, the blade and, for a wide cut on a table saw, how wide it goes, one at a time, and never keeps the page back.
 - [x] The cuts across say how far they are in the words of the printed page (`cutlist._at_the_saw`), so the two can't differ.
 - [x] The sheet's warnings are under the pieces, where they show without scrolling. A piece too small for its name shows it when somebody points at it or goes to its row with the keyboard.
 - [x] What is ordered has a tab of its own, with the pieces lying flat (`ordered.laid`), and no longer sits in the panels of the sheet and the plates. One click saves every DXF, and one PDF has every piece at true size.
@@ -406,6 +406,7 @@ Paper, the nurb product design file, page 89: "Phase 6 · Make, the CNC router".
 - [x] On the printed cut list the line of a wide hole no longer runs through its number.
 
 #### Decisions Made
+- **"Shape, size and thickness" only when a piece got that far.** `services.judge` stops at a material or a thickness nobody lists, and then the panel says that only those two were checked.
 - **"Not on OSH Cut's list", never "won't cut it".** nurb knows what a page listed on one day, and nothing more.
 - **A line that isn't true for every ordered piece names the ones it is about.**
 - **The hole-to-hole distance is not checked either** where a service has no hole-to-edge limit, so the page says both.

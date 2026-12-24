@@ -799,6 +799,10 @@ def shown(plan):
     }
 
 
+# A cut up to this wide, in mm, is not worth asking about what the saw takes.
+WIDE = 12 * sheets.INCH
+
+
 def _at_the_saw(plan, sheet):
     """The cuts across in the words of the printed page, which of the other cuts there are, and what the last one leaves."""
     said = lambda mm: sheets.said(mm, plan["unit"], plan["step"])  # noqa: E731
@@ -811,6 +815,8 @@ def _at_the_saw(plan, sheet):
     return {
         "across": [said(c["at"]) for c in across], "rips": "rip" in kinds, "lengths": "length" in kinds,
         "trims": sorted({c["gives"] for c in sheet["cuts"] if c["kind"] == "trim"}, key=lambda k: (len(k), k)),
+        # How wide the saw goes only matters once a cut is wide.
+        "wide": any(c["kind"] == "rip" and c["at"] > WIDE for c in sheet["cuts"]),
         "left": {"at": round(left, 2), "size": f"{_both(plan, length - left, wide)} {plan['unit']}"} if free else None,
     }
 

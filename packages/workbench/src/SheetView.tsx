@@ -4,7 +4,7 @@ import { Button, StageBuilding, StageColumn, StageWaiting, type Params } from "@
 import { activity } from "./activity"
 import { exportCutList, fetchSheets, type Making, type Part, type SheetPlan, type SheetSizes } from "./api"
 import { lowered } from "./LaserView"
-import { AlsoNeeded, Answer, Ask, MakeAside, Named, PaperPick, PieceList, Row, Said, StageSays, Steps, Value, Warning, curly, heading, many as counted, section, upper, usePaper, type MakeProps } from "./MakeParts"
+import { AlsoNeeded, Answer, Ask, MakeAside, Named, PaperPick, PieceList, Row, Said, StageSays, Steps, Value, Warning, curly, heading, many as counted, section, upper, united, usePaper, type MakeProps } from "./MakeParts"
 import { useChecked, useSizes } from "./sizes"
 import ToolPicture from "./ToolPicture"
 
@@ -151,6 +151,15 @@ function WhichSaw({ busy, onSize }: { busy: boolean; onSize: SetSize }) {
   )
 }
 
+/** How wide a table saw cuts, once a cut may be too wide for it. */
+function WidestCut({ unit, busy, onSize }: { unit: string; busy: boolean; onSize: SetSize }) {
+  return (
+    <Ask title="How wide can your saw cut?" controls={<Answer label="Widest cut" unit={unit} busy={busy} className="w-[98px]" onSize={(size) => onSize({ kind: "rip", size })} />}>
+      From the blade to the fence, as far out as it goes. nurb warns you when a cut is wider.
+    </Ask>
+  )
+}
+
 /** The sheet as nurb knows it, and one question for what it doesn't. */
 function Material({ sizes, stock, saw, quiet, refused, busy, stale, children, onSize }: { sizes: SheetSizes; stock: Stock; saw: string | null; /** Something else is being asked. */ quiet: boolean; refused: boolean; busy: boolean; stale: boolean; children?: ReactNode; onSize: SetSize }) {
   const [again, measureAgain] = useState(false)
@@ -183,7 +192,7 @@ function Material({ sizes, stock, saw, quiet, refused, busy, stale, children, on
         </div>
       ) : (
         <>
-          <Row label={differs ? "Thickness, not yours" : measured === null ? "Thickness, not measured" : "Thickness, measured"}>
+          <Row label={stock.differs ? (differs ? "Thickness, not yours" : "Thickness") : measured === null ? "Thickness, not measured" : "Thickness, measured"}>
             <Value label="Thickness" value={stock.said} unit={unit} busy={busy} onSize={thickness} />
           </Row>
           {differs ? <Warning className="pt-0.5 pb-1.5">Yours is {measured}. These pieces are sized for {drawn}, so some would come out the wrong length.</Warning>
@@ -250,10 +259,12 @@ export default function SheetView({ ref, part, making, values, building, sheets,
   const same = (stock: Stock, one: SheetPlan["sheets"][number]) => one.material === stock.material && Math.abs(one.thick - stock.thick) < 0.001
   // The material on the sheet that is showing. With no sheet to show, all of them.
   const stocks = (sizes?.stocks ?? []).filter((stock) => !sheet || same(stock, sheet))
-  const other = plan?.stocks.find((stock) => !stocks.includes(stock) && (stock.differs || stock.measured === null))
-  const otherSheet = other && plan!.sheets.find((one) => same(other, one))
-  const elsewhere = otherSheet ? <Warning className="pt-[9px]">Look at sheet {otherSheet.number} before you cut. {other.differs ? `Your ${other.material} isn’t as thick as the design.` : `Nobody has measured the ${other.material}.`}</Warning> : null
+  const elsewhere = plan?.stocks.filter((stock) => !stocks.includes(stock) && (stock.differs || stock.measured === null)).map((stock) => (
+    <Warning key={`${stock.material} ${stock.thick}`} className="pt-[9px]">Look at sheet {plan.sheets.find((one) => same(stock, one))!.number} before you cut. {stock.differs ? `Your ${stock.material} isn’t as thick as the design.` : `Nobody has measured the ${stock.material}.`}</Warning>
+  ))
   const order = sheet ? steps(sheet, plan!.unit) : []
+  // Last of the questions, when everything else is known.
+  const widest = !!saw?.name && saw.kind === "table-saw" && !saw.takes && !!plan?.sheets.some((one) => one.wide) && !plan.blade.guess && plan.stocks.every((stock) => stock.measured !== null && !stock.differs) && !failed
   const answer = <Said said={said} onAsk={onAsk} />
   const elsewhereOf = (letter: string) => {
     if (!several || sheet!.pieces.some((p) => p.letter === letter)) return null
@@ -311,7 +322,7 @@ export default function SheetView({ ref, part, making, values, building, sheets,
       <MakeAside failed={failed} picture={saw?.kind ?? "table-saw"}
         header={!saw ? null : !saw.name ? <Named name="Your saw">Not known yet</Named> : (
           <Named name={saw.name}>
-            {saw.takes ? <>Cuts up to <span className="mx-0.5"><Value inline label="Widest cut" value={saw.takes} busy={busy} onSize={(size) => setSize({ kind: "rip", size })} /></span> wide</> : null}
+            {saw.takes ? <>Cuts up to <span className="mx-0.5"><Value inline label="Widest cut" value={saw.takes} busy={busy} onSize={(size) => setSize({ kind: "rip", size: united(size, sizes!.unit) })} /></span> wide</> : null}
           </Named>
         )}
         footer={failed ? (
@@ -330,6 +341,7 @@ export default function SheetView({ ref, part, making, values, building, sheets,
             {answer}
           </section>
         ) : null}
+        {widest ? <section aria-label="Your saw" className={section}><WidestCut unit={plan!.unit} busy={busy} onSize={setSize} /></section> : null}
         {said && (failed || !sizes) ? <section className={section}>{answer}</section> : null}
         <PieceList title={`${refused ? "" : "Cut "}${counted(panels.reduce((sum, p) => sum + p.count, 0))}`} unit={plan && !waiting ? plan.unit : null} picked={picked} onPick={pick}
           rows={panels.map((p) => ({

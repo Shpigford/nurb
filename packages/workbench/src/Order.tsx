@@ -39,29 +39,32 @@ const small = (text: string) => text.replace(/^[A-Z](?![A-Z\d])/, (c) => c.toLow
 /** What the checks came to for every piece together. A line that isn't about all of them names the ones it is about. */
 function answers(pieces: OrderPiece[], one: boolean) {
   const all = pieces.flatMap((piece) => (piece.answers ?? []).map((answer) => ({ ...answer, text: curly(answer.text), piece: piece.name })))
-  const groups = new Map<string, Answer & { pieces: string[] }>()
+  // Nobody else has it either, so this is something to put right and not a matter of picking a service.
+  const nowhere = (piece: string) => !all.some((answer) => answer.piece === piece && answer.is === "fits")
+  const groups = new Map<string, Answer & { pieces: string[]; nowhere: boolean }>()
   for (const { piece, ...answer } of all) {
-    const key = `${answer.is} ${answer.service} ${answer.text}`
+    const key = `${answer.is} ${answer.service} ${answer.text} ${nowhere(piece)}`
     const group = groups.get(key)
     if (group) group.pieces.push(piece)
-    else groups.set(key, { ...answer, pieces: [piece] })
+    else groups.set(key, { ...answer, pieces: [piece], nowhere: nowhere(piece) })
   }
+  // What fits does so whatever else is true of the piece.
   const of = (kind: Answer["is"]) => [...groups.values()].filter((group) => group.is === kind)
   const named = (title: string, { pieces: about }: { pieces: string[] }, joint = ": ") => (one || about.length === pieces.length ? title : `${title}${joint}${list(about)}`)
-  // Nobody else has it either, so this is something to put right and not a matter of picking a service.
-  const nowhere = (group: { pieces: string[] }) => group.pieces.some((name) => !all.some((answer) => answer.piece === name && answer.is === "fits"))
   return {
     fix: [
       ...of("thickness").map((group) => ({ title: named("Check the thickness", group), text: group.text })),
       ...of("wrong").map((group) => ({ title: named(`Outside ${group.service}’s limits`, group), text: group.text })),
-      ...of("unlisted").filter(nowhere).map((group) => ({ title: named(`Not on ${group.service}’s list`, group), text: group.text })),
+      ...of("unlisted").filter((group) => group.nowhere).map((group) => ({ title: named(`Not on ${group.service}’s list`, group), text: group.text })),
     ],
     fits: of("fits").map((group) => named(`Inside ${group.service}’s limits`, group)),
-    unlisted: of("unlisted").filter((group) => !nowhere(group)).map((group) => ({ title: named(`Not on ${group.service}’s list`, group), text: group.text })),
+    unlisted: of("unlisted").filter((group) => !group.nowhere).map((group) => ({ title: named(`Not on ${group.service}’s list`, group), text: group.text })),
     unknown: of("unknown").map((group) => ({ title: named("Not checked", group, ", on "), text: `${group.text} ${group.service} doesn’t publish a limit.` })),
     noLimits: of("no_limits").map((group) => ({ title: `nurb has no limits for ${group.text}` })),
     /** Is there any service with limits for any of it? */
     some: all.some((answer) => answer.is !== "no_limits" && answer.is !== "thickness"),
+    /** Did any piece get as far as its shape? A material or a thickness nobody lists ends it before that. */
+    shape: all.some((answer) => answer.is === "fits" || answer.is === "wrong"),
     /** The services that at least one piece is inside the limits of. */
     services: SERVICES.filter(({ name }) => all.some((answer) => answer.is === "fits" && answer.service === name)),
   }
@@ -144,9 +147,9 @@ export default function OrderView({ ref, part, making, values, building, order, 
   const steps: [string, ReactNode][] = ready.length ? [
     ...(told.some ? [["Go to", goTo] as [string, ReactNode]] : []),
     ["Upload", `${ready.length > 1 ? all : "the DXF"}, in ${unit}`],
-    ...(materials > 1 ? ready.map((piece): [string, ReactNode] => [piece.name, `${from(piece)}, ×${piece.count}`]) : [["Pick", from(ready[0])] as [string, ReactNode]]),
-    ...(ready.length === 1 ? [["Check the size", ready[0].size] as [string, ReactNode]] : []),
+    ...(materials > 1 ? ready.map((piece): [string, ReactNode] => [piece.name, `${from(piece)}, ×${piece.count}\n${piece.size}`]) : [["Pick", from(ready[0])] as [string, ReactNode]]),
     ...(materials < 2 && (ready.length > 1 || ready[0].count > 1) ? [["How many", ready.length > 1 ? ready.map((piece) => `${piece.name} ×${piece.count}`).join(", ") : ready[0].count] as [string, ReactNode]] : []),
+    ...(materials < 2 ? [["Check the size", ready.length > 1 ? ready.map((piece) => `${piece.name} ${piece.size}`).join("\n") : ready[0].size] as [string, ReactNode]] : []),
   ] : []
   const fix = (about: OrderPiece[]) => onAsk?.(about.map((piece) => `Fix ${piece.name} so I can order it. ${piece.refused}`).join(" "))
 
@@ -208,7 +211,7 @@ export default function OrderView({ ref, part, making, values, building, order, 
                 <h2 className={clsx(heading, "pb-[5px]")}>{ready.length ? (told.some ? "Checked for you" : "Nothing is checked") : error && !waiting ? "Not checked" : "Checked for you"}</h2>
                 {ready.length ? (
                   <>
-                    {told.some && read ? <p className={soft}>Shape, size and thickness, against the limits nurb read on {day(read)}. Their sites check again.</p> : null}
+                    {told.some && read ? <p className={soft}>{told.shape ? "Shape, size and thickness" : "Only the material and thickness"}, against the limits nurb read on {day(read)}. Their sites check again.</p> : null}
                     {told.fix.length ? (
                       <div className="pt-[9px] pb-1">
                         <div className="-mx-2 flex flex-col gap-2.5 rounded-[6px] bg-raised p-3">

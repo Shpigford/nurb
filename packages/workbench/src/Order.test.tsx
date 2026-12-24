@@ -93,6 +93,20 @@ it("says that nothing is checked when nobody has limits, and names no service", 
   expect(card()).not.toHaveTextContent(/limits nurb read|Go to|Inside/)
 })
 
+it("doesn't say the shape was checked when nobody lists the material, and names only the piece it is about", async () => {
+  const unlisted = (service: string) => ({ is: "unlisted" as const, service, text: `${service} doesn't list it 1-1/2 in thick.` })
+  answer!.pieces = [{ ...fine, fits: [], wrong: ["x"], answers: [unlisted("SendCutSend"), unlisted("OSH Cut")] }]
+  const { unmount } = render(<Order />)
+  expect(await screen.findByText(/Only the material and thickness, against the limits nurb read on Dec 23, 2026/)).toBeInTheDocument()
+  expect(card()).not.toHaveTextContent("Shape")
+  unmount()
+  answer!.pieces = [{ ...fine, name: "Good", answers: [fine.answers![1], unlisted("SendCutSend")] }, { ...fine, name: "Bad", answers: [{ is: "wrong", service: "OSH Cut", text: "Too small." }, unlisted("SendCutSend")], wrong: ["x"] }]
+  render(<Order rows={[{ ...plate, name: "Good" }, { ...plate, name: "Bad" }]} />)
+  await screen.findByText("Too small.")
+  expect(bold().slice(1)).toEqual(["Outside OSH Cut’s limits: Bad", "Not on SendCutSend’s list: Bad", "Inside OSH Cut’s limits: Good", "Not on SendCutSend’s list: Good"])
+  expect(card()).toHaveTextContent("Check the sizeGood 8 × 8 in Bad 8 × 8 in")
+})
+
 it("has no file and no size when the piece can't be ordered", async () => {
   answer!.pieces = [{ name: "Vise plate", count: 1, material: "Mild steel", short: "Its edges aren’t square", refused: "nurb makes order files for flat pieces only, and this one has a slanted edge." }]
   render(<Order />)
@@ -130,7 +144,7 @@ it("names the pieces a line is about when it isn't all of them, and saves every 
   render(<Order rows={[plate, { ...plate, name: "Chip guard" }]} />)
   fireEvent.click(await screen.findByText("Download 2 DXF files"))
   expect(bold()).toEqual(["Checked for you", "Inside SendCutSend’s limits", "Inside OSH Cut’s limits: Vise plate", "Not on OSH Cut’s list: Chip guard", "Not checked, on Vise plate"])
-  expect(card()).toHaveTextContent("Uploadboth DXF files, in inchesVise plateMild steel, 3/16 in, ×1Chip guardPolycarbonate, 0.22 in, ×1")
+  expect(card()).toHaveTextContent("Uploadboth DXF files, in inchesVise plateMild steel, 3/16 in, ×1 8 × 8 inChip guardPolycarbonate, 0.22 in, ×1 12 × 8 in")
   await waitFor(() => expect(save.mock.calls.map(([name]) => name)).toEqual(["Vise plate.dxf", "Chip guard.dxf"]))
   fireEvent.click(await screen.findByText("Print on paper"))
   await waitFor(() => expect(sent.at(-1)!.body.paper).toBeTruthy())

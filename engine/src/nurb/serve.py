@@ -3585,6 +3585,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
                     db.changed("tools", "tools", None)
                     return {"saved": True}
                 if kind == "rip":
+                    if len(owned.sizes(size)[1]) > 1:
+                        raise _Refused(400, "The widest cut is one size, like 24 in or 600 mm.")
                     owned.add(tools=[{"name": (sheets.saw_of(have) or {}).get("name") or "Table saw", "takes": size}])
                     db.changed("tools", "tools", None)
                     return {"saved": True}

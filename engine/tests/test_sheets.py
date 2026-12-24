@@ -611,6 +611,7 @@ def test_the_saw_somebody_picks_keeps_the_blade_they_typed_first(bench):
     assert ask("sheets/size", kind="saw", size="Chainsaw").status_code == 400
     ask("sheets/size", kind="saw", size="Table saw")
     ask("sheets/size", kind="rip", size="24 in")
+    assert ask("sheets/size", kind="rip", size="4 x 8 ft").status_code == 400
     plan = ask("sheets").json()["plan"]
     assert plan["saw"] == {"name": "Table saw", "kind": "table-saw", "takes": "24 in"} and plan["blade"]["said"] == "0.09"
     assert owned.read()["tools"] == [{"name": "Table saw", "blade": "0.09 in", "takes": "24 in"}]
@@ -734,6 +735,8 @@ def test_a_wide_hole_s_line_never_runs_through_its_number():
     (["Hand saw", "Jigsaw", "Circular saw"], "Circular saw", "circular-saw", None),
     (["Circular saw", "DeWalt table saw"], "DeWalt table saw", "table-saw", "24 in"),
     (["Miter saw"], "Miter saw", "other", None),
+    (["Hole saw", "Chainsaw", "Sawhorse"], None, "other", None),
+    (["Handsaw", "Hole saw"], "Handsaw", "hand-saw", None),
 ])
 def test_the_saw_in_make_is_the_one_that_does_the_most(tools, name, kind, takes):
     mine = sheets.saw_of({"tools": [{"name": t, "takes": "24 in"} for t in tools]})

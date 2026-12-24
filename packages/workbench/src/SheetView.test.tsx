@@ -13,7 +13,7 @@ const panels = [
 const making: Making = { printed: 0, rows: [...panels, { how: "bought", name: "#8 × 2 in wood screw", count: 8 }] }
 const stock = { material: ply, thick: 17.856, said: "0.703", sheet: "4 × 8 ft", sheet_guess: false, measured: "0.703 in" as string | null, differs: false }
 const sizes = { unit: "in", blade: { said: "1/8", guess: false, saw: "Table saw" as string | null }, saw: { name: "Table saw" as string | null, kind: "table-saw", takes: "24 in" as string | null }, stocks: [stock] }
-const sheet = { number: 1, material: ply, thick: 17.856, size: [2438.4, 1219.2], cuts: [406], across: ["16-1/4"], rips: true, lengths: true, trims: [] as string[], left: { at: 415, size: "79-5/8 × 48 in" }, notes: ["B is too short to hold by hand."], pieces: [{ letter: "A", u: 0, v: 0, along: 400, across: 250, size: "15-3/4 × 9-7/8" }, { letter: "B", u: 0, v: 260, along: 20, across: 20, size: "9-7/8 × 7-7/8" }] }
+const sheet = { number: 1, material: ply, thick: 17.856, size: [2438.4, 1219.2], cuts: [406], across: ["16-1/4"], rips: true, lengths: true, trims: [] as string[], wide: true, left: { at: 415, size: "79-5/8 × 48 in" }, notes: ["B is too short to hold by hand."], pieces: [{ letter: "A", u: 0, v: 0, along: 400, across: 250, size: "15-3/4 × 9-7/8" }, { letter: "B", u: 0, v: 260, along: 20, across: 20, size: "9-7/8 × 7-7/8" }] }
 const plan = {
   ...sizes,
   panels: [{ letter: "A", name: "Top", count: 1, size: "15-3/4 × 9-7/8", drawing: true, material: ply }, { letter: "B", name: "Side", count: 2, size: "9-7/8 × 7-7/8", drawing: false, material: ply }],
@@ -115,6 +115,15 @@ it("asks for the blade of the saw that shows", async () => {
   fireEvent.click(await screen.findByText("3/32 in"))
   expect(card()).toHaveTextContent("Cut into a scrap and measure the slot. Until you say, nurb allows 1/8 in.")
   await waitFor(() => expect(size()).toEqual([{ values: {}, kind: "blade", size: "3/32 in", saw: "Jigsaw" }]))
+})
+
+it("asks how wide a table saw cuts once the rest is known, since it warns about that", async () => {
+  answers["/sheets"] = { plan: { ...plan, saw: { ...plan.saw, takes: null } } }
+  render(<Sheet />)
+  const box = await screen.findByLabelText("Widest cut")
+  fireEvent.change(box, { target: { value: "24" } })
+  fireEvent.keyDown(box, { key: "Enter" })
+  await waitFor(() => expect(size()).toEqual([{ values: {}, kind: "rip", size: "24 in" }]))
 })
 
 it("says which sheet to look at when the material on another one was never measured", async () => {
