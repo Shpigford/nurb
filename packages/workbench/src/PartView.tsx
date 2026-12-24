@@ -135,11 +135,14 @@ import { useParamBuild } from "./useParamBuild"
 import type { CopiesPrinter } from "./Copies"
 import AssembleView from "./AssembleView"
 import MakeView from "./Making"
-import PrintView, { PlateTabs } from "./PrintView"
+import OrderView, { orderRows, useOrder } from "./Order"
+import PrintView from "./PrintView"
 import CncView, { cncRows, useCnc } from "./CncView"
 import CutterView, { cutterRows, useCutter } from "./CutterView"
 import LaserView, { laserRows, useLaser } from "./LaserView"
+import MakeTabs from "./MakeTabs"
 import SheetView, { sheetRows, useSheets } from "./SheetView"
+import type { MakeProps } from "./MakeParts"
 
 // The boards "Hang on a board" offers, and what the chat is asked once the face is picked.
 const BOARDS = {
@@ -914,7 +917,7 @@ export default function PartView({
   const mixed = !!making || activeParts.some((p) => makingOf(p))
   const onAssemble = open === "assemble" && canAssemble
   // Make opens on the sheet, because the cutting comes first. Null is the plates.
-  const cuts = onPrint && sheetRows(making).length + cncRows(making).length + laserRows(making).length + cutterRows(making).length > 0
+  const cuts = onPrint && sheetTabs(making).length > 0
   const [sheet, showSheet] = useState<Cut | null>(FIRST_CUT)
   // The sheets by their tabs, once somebody has seen how many it takes, for beside the plates.
   const [sheets, setSheets] = useState<CutTab[] | null>(null)
@@ -1673,6 +1676,7 @@ export default function PartView({
               values={values}
               onCopy={onCopyText}
               onOpenLink={onOpenLink}
+              onModel={making?.printed === 0 && sheetTabs(making).length ? () => runExport("step") : undefined}
             />
           ) : null}
           {part && part.revision_id && !noDesign ? (
@@ -1839,7 +1843,6 @@ export default function PartView({
           onAsk={ask}
           onOpenLink={onOpenLink}
           onCopy={onCopyText}
-          onStep={making?.printed === 0 ? () => runExport("step") : undefined}
           onDesign={() => setOpen("design")}
         />
       ) : onPrint && making?.printed === 0 ? (
@@ -1861,9 +1864,6 @@ export default function PartView({
               {stageError ? <StageNotice>{stageError}</StageNotice> : null}
             </>
           }
-          save={save}
-          onAsk={ask}
-          onOpenLink={onOpenLink}
           onExport={() => runExport("step")}
           onDesign={() => setOpen("design")}
         />
@@ -1885,7 +1885,7 @@ export default function PartView({
           expected={pieces.filter((piece) => !unprinted(parts.find((p) => p.name === piece.part)))}
           floorGrid={!gridHidden}
           fill={fillFor === part.id}
-          beforePlates={cuts ? { sheets: (sheets ?? sheetTabs(making!)).map((tab) => tab.label), onShow: (i) => showSheet((sheets ?? sheetTabs(making!))[i]) } : undefined}
+          beforePlates={cuts ? { sheets: sheets ?? sheetTabs(making), onShow: (i) => showSheet((sheets ?? sheetTabs(making))[i]) } : undefined}
           notices={
             <>
               {strip}
@@ -1894,8 +1894,6 @@ export default function PartView({
             </>
           }
           save={save}
-          onAsk={ask}
-          onOpenLink={onOpenLink}
           slicer={slicer}
           onOpenInSlicer={onOpenInSlicer}
           onExport={(format) => (format ? runExport(format) : openInSlicer())}
@@ -2552,32 +2550,51 @@ function hiddenNote(pieces: Piece[], hidden: number[]): string {
   return `${hidden.length} ${hidden.length === 1 ? "piece" : "pieces"} hidden`
 }
 
-/** Which sheet is on the stage: by saw, by router, by laser or on a cutting machine's mat, and which of those, from 0. No way is whichever comes first. */
-type Cut = { way?: "sheet" | "cnc" | "laser" | "cutter"; n: number }
-type CutTab = Cut & { label: string }
+/** What is on the stage: a sheet by saw, by router, by laser or on a cutting machine's mat, and which of those, from 0, or what is ordered. No way is whichever comes first. */
+type Cut = { way?: "sheet" | "cnc" | "laser" | "cutter" | "order"; n: number }
+type CutTab = Cut & { label: string; tool: string }
 const FIRST_CUT: Cut = { n: 0 }
 
-/** "Sheet 1", "Sheet 2", "CNC", "Laser", "Mat": what is cut by saw, by router, by laser and then on a mat, each by its tab. */
-const sheetTabs = (making: Making, sawn = 1, routed = 1, burned = 1, mats = 1): CutTab[] => [
-  ...(sheetRows(making).length ? Array.from({ length: sawn }, (_, n) => ({ way: "sheet" as const, n, label: `Sheet ${n + 1}` })) : []),
-  ...(cncRows(making).length ? Array.from({ length: routed }, (_, n) => ({ way: "cnc" as const, n, label: routed > 1 ? `CNC ${n + 1}` : "CNC" })) : []),
-  ...(laserRows(making).length ? Array.from({ length: burned }, (_, n) => ({ way: "laser" as const, n, label: burned > 1 ? `Laser ${n + 1}` : "Laser" })) : []),
-  ...(cutterRows(making).length ? Array.from({ length: mats }, (_, n) => ({ way: "cutter" as const, n, label: mats > 1 ? `Mat ${n + 1}` : "Mat" })) : []),
-]
+/** Each sheet by its tab: "Sheet 2" of the only machine there is, "Laser, sheet 2" beside another, and a mat with what is on it. */
+const sheetTabs = (making: Making | null, sawn = 1, routed = 1, burned = 1, mats: string[] = [""], saw = "table-saw"): CutTab[] => {
+  const ways = [sheetRows, cncRows, laserRows, cutterRows].filter((rows) => rows(making).length).length
+  const many = (way: "cnc" | "laser", tool: string, name: string, count: number): CutTab[] =>
+    Array.from({ length: count }, (_, n) => ({ way, n, tool, label: count < 2 ? name : ways > 1 ? `${name}, sheet ${n + 1}` : `Sheet ${n + 1}` }))
+  return [
+    ...(sheetRows(making).length ? Array.from({ length: sawn }, (_, n) => ({ way: "sheet" as const, n, tool: saw, label: `Sheet ${n + 1}` })) : []),
+    ...(cncRows(making).length ? many("cnc", "cnc-machine", "CNC", routed) : []),
+    ...(laserRows(making).length ? many("laser", "laser-cutter", "Laser", burned) : []),
+    ...(cutterRows(making).length ? mats.map((on, n) => ({ way: "cutter" as const, n, tool: "cricut", label: mats.length > 1 ? `Mat ${n + 1}${on && `, ${on}`}` : "Mat" })) : []),
+    ...(orderRows(making).length ? [{ way: "order" as const, n: 0, tool: "cutting-service", label: "Order" }] : []),
+  ]
+}
+
+/** What lies on each mat, when that is one thing with a name short enough for a tab. */
+const matNames = (found: ReturnType<typeof useCutter>["found"]): string[] | undefined =>
+  found && "plan" in found ? found.plan.sheets.map((sheet) => {
+    const names = [...new Set(sheet.pieces.map((p) => found.plan.pieces.find((one) => one.letter === p.letter)?.name ?? ""))]
+    return names.length === 1 && names[0].length <= 20 ? names[0].replace(/^[A-Z](?![A-Z])/, (c) => c.toLowerCase()) : ""
+  }) : undefined
 
 /** The sheets with their tabs. The print plates have one tab here, and count themselves once they are open. */
-function SheetMake({ shown, onShow, onSheets, ...rest }: Omit<ComponentProps<typeof SheetView>, "sheets" | "tabs" | "shown"> & { shown: Cut; onShow: (cut: Cut | null) => void; onSheets: (tabs: CutTab[]) => void }) {
+function SheetMake({ shown, onShow, onSheets, ...rest }: Omit<MakeProps, "tabs" | "shown"> & { shown: Cut; onShow: (cut: Cut | null) => void; onSheets: (tabs: CutTab[]) => void }) {
   const sheets = useSheets(rest.part, rest.values, sheetRows(rest.making).length > 0)
   const cnc = useCnc(rest.part, rest.values, cncRows(rest.making).length > 0)
   const laser = useLaser(rest.part, rest.values, laserRows(rest.making).length > 0)
   const cutter = useCutter(rest.part, rest.values, cutterRows(rest.making).length > 0)
+  const order = useOrder(rest.part, rest.values, orderRows(rest.making).length > 0)
+  const saw = sheets.found && ("plan" in sheets.found ? sheets.found.plan : sheets.found).saw
   const count = (found: { plan: { sheets: unknown[] } } | object | null) => (found && "plan" in found ? found.plan.sheets.length : 1)
-  const all = sheetTabs(rest.making, count(sheets.found), count(cnc.found), count(laser.found), count(cutter.found))
-  useEffect(() => onSheets(all), [all.map((tab) => tab.label).join()])
+  const all = sheetTabs(rest.making, count(sheets.found), count(cnc.found), count(laser.found), matNames(cutter.found), saw?.name ? saw.kind : undefined)
+  useEffect(() => onSheets(all), [all.map((tab) => tab.tool + tab.label).join()])
   // The one somebody chose, or the last of its kind when there are fewer now.
   const mine = all.filter((tab) => tab.way === (shown.way ?? all[0].way))
   const on = mine[Math.min(shown.n, mine.length - 1)] ?? all[0]
-  const tabs = <PlateTabs plates={[...all.map(({ label }) => ({ label })), ...(rest.making.printed ? [{ label: "Plates" }] : [])]} shown={all.indexOf(on)} onShow={(i) => onShow(all[i] ?? null)} />
+  const plates = rest.making.printed ? [{ label: "Plates", tool: "3d-printer" }] : []
+  const strip = [...all, ...plates]
+  const show = (i: number) => onShow(all[i] ?? null)
+  const tabs = <MakeTabs tabs={strip} shown={all.indexOf(on)} onShow={show} />
+  if (on.way === "order") return <OrderView {...rest} order={order} alone={all.length === 1} tabs={tabs} />
   if (on.way === "cnc") return <CncView {...rest} cnc={cnc} shown={on.n} tabs={tabs} />
   if (on.way === "cutter") return <CutterView {...rest} cutter={cutter} shown={on.n} tabs={tabs} />
   return on.way === "sheet" ? <SheetView {...rest} sheets={sheets} shown={on.n} tabs={tabs} /> : <LaserView {...rest} laser={laser} shown={on.n} tabs={tabs} />

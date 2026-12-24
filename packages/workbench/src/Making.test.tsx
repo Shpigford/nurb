@@ -37,11 +37,11 @@ const print = (part: Part) =>
   render(<PrintView part={part} named={named} values={{}} building={false} printer={null} slice={null} sliceStatus={null} hardware={[]} savedHardware={null}
     save={async () => {}} slicer={null} onExport={async () => {}} onDesign={() => {}} />)
 
-it("lists what to cut with its sizes, then the prints alone, then what to buy", async () => {
+it("lists the prints alone, then what to buy, since what is cut has a tab of its own", async () => {
   print(stool(making))
   await screen.findByText("Foot")
   const card = screen.getByRole("complementary", { name: "Make" })
-  expect(card).toHaveTextContent("Cut these3/4 in plywood, 17.9 mm thickTop400 × 250.5 mmSide ×2250 × 200 mmPrint theseFoot×4Sets")
+  expect(card).toHaveTextContent("3D printerNot chosen yetPrint theseFoot×4Sets")
   expect(card).toHaveTextContent("You’ll also need#8 × 2 in wood screw×8")
 })
 

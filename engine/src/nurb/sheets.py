@@ -95,6 +95,18 @@ def exact(mm, unit):
     return measured(mm, unit)
 
 
+def about(mm, unit):
+    """A size to tell a piece by, never one to cut to: sixteenths or whole mm, and finer for something small."""
+    if unit == "in":
+        return said(rounded(mm, INCH / 16), "in", INCH / 16) if mm >= INCH / 2 else exact(mm, "in")
+    return said(rounded(mm, 1.0), "mm", 1.0) if mm >= 10 else said(rounded(mm, 0.1), "mm", 0.1)
+
+
+def program_of(known, *names):
+    """The program that goes with a machine, or None where its maker's own page doesn't name one."""
+    return next((p["name"] for p in known["programs"] if any(re.search(p["words"], name or "", re.I) for name in names)), None)
+
+
 def heard(text, unit):
     """The mm in a size this module wrote. The other half of `said`, on purpose not made from it."""
     found = re.fullmatch(r"(?:(\d+)-)?(\d+)/(\d+)|(\d+(?:\.\d+)?)", text.strip())
@@ -389,7 +401,7 @@ def plan(cut, joined, have):
         _numbered(sheet)
         sheet["notes"] = _hard(sheet, have, unit, step)
     out = {
-        "unit": unit, "step": step, "opens": opens, "blade": blade, "blade_said": said_blade, "saw": saw,
+        "unit": unit, "step": step, "opens": opens, "blade": blade, "blade_said": said_blade, "saw": saw, "mine": saw_of(have),
         "stocks": [{k: v for k, v in s.items() if k != "panels"} | {"letters": [p["letter"] for p in s["panels"]]} for s in stocks],
         "panels": [{("_at" if k == "at" else k): v for k, v in p.items() if k != "ways"} | {"turned": p["grain"] == "any" and placed[p["letter"]]} for p in cut], "sheets": sheets, "notes": notes,
     }
@@ -450,6 +462,26 @@ def _blade(have, unit):
         return BLADE[unit], None, None
     (text, mm), name = max(saws, key=lambda s: s[0][1][0])
     return mm[0], text, name
+
+
+# The saws nurb has a drawing of, by the words people use, the one to show first in front.
+SAWS = (("table-saw", r"table ?saw"), ("circular-saw", r"circular ?saw|track ?saw|skil ?saw"), ("jigsaw", r"jig ?saw"), ("hand-saw", r"hand ?saw|pull ?saw|panel ?saw"), ("band-saw", r"band ?saw"), ("other", r"\b(?!chain|see)[a-z]*saws?\b(?<!hole saw)(?<!hole saws)"))
+# "Saw" is what a blade width was kept under while nobody had said which one it is.
+PLAIN_SAW = re.compile(r"(my |a |the )?saw", re.I)
+
+
+def saw_of(have):
+    """{name, kind, takes}: the saw Make shows, or None while nobody has said which one they have."""
+    from . import owned
+
+    # A hole saw or a chainsaw cuts no sheet.
+    rank = lambda t: next((n for n, (_, words) in enumerate(SAWS) if re.search(words, t["name"], re.I)), None)  # noqa: E731
+    saws = [t for t in have.get("tools", ()) if rank(t) is not None and not PLAIN_SAW.fullmatch(t["name"])]
+    if not saws:
+        return None
+    mine = min(saws, key=rank)
+    kind = SAWS[rank(mine)][0]
+    return {"name": mine["name"], "kind": kind, "takes": owned.sizes(mine["takes"])[0] if kind == "table-saw" and mine.get("takes") else None}
 
 
 def _thickness(row, stock, unit):

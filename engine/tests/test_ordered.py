@@ -5,6 +5,7 @@ import io
 import json
 import math
 
+import numpy as np
 import pytest
 
 from nurb import db, dxf, engine_run, next_steps, ordered, outlines, panels, services, sheets, true_size
@@ -263,6 +264,8 @@ def test_what_is_not_flat_and_square_edged_is_refused_with_why(body, said, build
     found = build("one", one(body))
     unit, [row] = rows(found)
     assert "file" not in row and re.search(said, row["refused"]), row["refused"]
+    # What the build itself found wrong has no few words.
+    assert row.get("short", "It").startswith("It") and ("short" in row or "separate" in said)
     shown = ordered.shown(unit, [row])["pieces"][0]
     assert shown["refused"] == row["refused"] and "size" not in shown
 
@@ -307,7 +310,7 @@ def judged(build, body, material, have=INCHES):
 
 def test_a_small_hole_is_flagged_with_the_limit_and_the_day(build):
     found = judged(build, "Box(60, 40, 4.7625) - Cylinder(0.79375, 20)", "mild steel")
-    assert "The smallest hole is 1/16 in wide, and SendCutSend asks for at least 0.094 in in this thickness." in found["wrong"]
+    assert "The smallest hole is 1/16 in wide, and SendCutSend asks for at least 0.094 in at this thickness." in found["wrong"]
     assert found["fits"] == ["OSH Cut"] and found["read"] == services.day()
 
 
@@ -418,8 +421,8 @@ def test_the_page_gets_the_checks_the_file_and_the_paper(conn, client):
     part = db.parts_of(conn, project)[0]["id"]
     ask = lambda tail, **sent: client.post(f"/api/parts/{part}/{tail}", json={"values": {}, **sent})  # noqa: E731
     order = ask("order").json()
-    assert order["unit"] == "in" and order["pieces"][0] | {"unknown": 0, "read": 0} == {
-        "name": "Vise plate", "count": 1, "material": "Mild steel", "size": "8 × 8 in", "thick": "3/16 in", "notes": [], "fits": ["SendCutSend", "OSH Cut"], "wrong": [], "other": [], "unknown": 0, "read": 0,
+    assert order["unit"] == "in" and order["pieces"][0] | {"unknown": 0, "read": 0, "read_on": 0, "answers": 0} == {
+        "read_on": 0, "answers": 0, "about": "8 × 8", "name": "Vise plate", "count": 1, "material": "Mild steel", "size": "8 × 8 in", "thick": "3/16 in", "notes": [], "fits": ["SendCutSend", "OSH Cut"], "wrong": [], "other": [], "unknown": 0, "read": 0,
     }
     got = ask("order/file", name="Vise plate")
     assert got.status_code == 200 and dxf.read(got.content)["unit"] == "in"
@@ -427,8 +430,59 @@ def test_the_page_gets_the_checks_the_file_and_the_paper(conn, client):
     assert ask("order/file", name="Vise plate", paper="a4").content.startswith(b"%PDF")
     assert ask("order/file", name="Vise plate", paper="a3").status_code == 400
     assert ask("order/file", name="Another plate").status_code == 409
+    # What the stage shows is the piece by itself, lying down.
+    import trimesh
+
+    flat = trimesh.load(io.BytesIO(client.get(order["glb_url"]).content), file_type="glb")
+    assert flat.extents == pytest.approx((203.2, 203.2, 4.7625), abs=0.02) and flat.bounds[0][2] == pytest.approx(0, abs=1e-3)
     # A thicker one is another file.
     assert client.post(f"/api/parts/{part}/order", json={"values": {"thick": 6.35}}).json()["pieces"][0]["thick"] == "1/4 in"
+
+
+def test_every_piece_goes_on_paper_in_one_file_and_lies_flat_beside_the_others(conn, client):
+    import pypdfium2
+    import trimesh
+
+    project = db.create_project(conn, "Gussets")
+    db.create_part(conn, project, "gussets", "from nurb import *\n" + DESIGNS["gussets"])
+    part = db.parts_of(conn, project)[0]["id"]
+    ask = lambda tail, **sent: client.post(f"/api/parts/{part}/{tail}", json={"values": {}, **sent})  # noqa: E731
+    pages = lambda **sent: [p.get_textpage().get_text_bounded() for p in pypdfium2.PdfDocument(ask("order/file", paper="a4", **sent).content)]  # noqa: E731
+    assert pages() == [text for name in ("Gusset", "Plate A", "Plate B") for text in pages(name=name)]
+    assert ask("order/file").status_code == 409
+    scene = trimesh.load(io.BytesIO(client.get(ask("order").json()["glb_url"]).content), file_type="glb")
+    meshes = list(scene.dump())
+    assert len(meshes) == 5 and all(m.extents[2] == pytest.approx(5, abs=0.02) for m in meshes)
+    for n, a in enumerate(meshes):
+        for b in meshes[n + 1 :]:
+            assert (np.maximum(a.bounds[0], b.bounds[0]) - np.minimum(a.bounds[1], b.bounds[1]))[:2].max() > 1
+
+
+def test_one_too_big_for_paper_leaves_the_others_theirs(conn, client):
+    import urllib.parse
+
+    project = db.create_project(conn, "Big")
+    big = 'made(Box(3000, 1200, 5), "ordered", "Wall", material="aluminum")'
+    db.create_part(conn, project, "big", f"from nurb import *\n\n@assembly\ndef big():\n    return [{big}, made(Pos(0, 0, 50) * Box(80, 60, 5), 'ordered', 'Plate', material='aluminum')]\n")
+    part = db.parts_of(conn, project)[0]["id"]
+    got = client.post(f"/api/parts/{part}/order/file", json={"values": {}, "paper": "a4"})
+    assert got.content.startswith(b"%PDF") and "Wall would take" in urllib.parse.unquote(got.headers["x-nurb-left-out"])
+
+
+@pytest.mark.parametrize("body, material, answers", [
+    ("Box(60, 40, 3.175) - Cylinder(5, 20)", "5052 aluminum", [("fits", "SendCutSend"), ("fits", "OSH Cut"), ("unknown", "OSH Cut")]),
+    ("Box(60, 40, 3.175)", "5052 aluminum", [("fits", "SendCutSend"), ("fits", "OSH Cut")]),
+    ("Box(60, 40, 4.7625) - Cylinder(0.79375, 20)", "mild steel", [("fits", "OSH Cut"), ("unknown", "OSH Cut"), ("wrong", "SendCutSend")]),
+    ("Box(60, 40, 0.508)", "stainless steel", [("fits", "OSH Cut"), ("unlisted", "SendCutSend")]),
+    ("Box(60, 40, 5)", "granite", [("no_limits", None)]),
+    ("Box(60, 40, 6.35)", "3/16 in mild steel", [("thickness", None), ("fits", "SendCutSend"), ("fits", "OSH Cut")]),
+])
+def test_the_answers_in_parts_are_the_ones_in_sentences(body, material, answers, build):
+    found = judged(build, body, material)
+    assert [(a["is"], a["service"]) for a in found["answers"]] == answers
+    assert [a["service"] for a in found["answers"] if a["is"] == "fits"] == found["fits"]
+    told = " ".join([*found["wrong"], *found["other"]])
+    assert all(a["text"] in told for a in found["answers"] if a["is"] in ("wrong", "unlisted", "thickness"))
 
 
 def test_a_part_with_nothing_to_order_has_no_order(conn, client):

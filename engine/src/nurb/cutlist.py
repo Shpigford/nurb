@@ -541,8 +541,17 @@ def _away(spot, w, mark):
     return math.hypot(max(x - a, 0, a - x - w), max(y - 5.5 - b, 0, b - y))
 
 
-def _beside(marks, widths, edges):
-    """Where each point's number goes: clear of the others, and never nearer another point than its own."""
+def _crosses(spot, w, ring):
+    """Does the line of a circle run through a number printed at `spot`?"""
+    (x, y), (a, b, r) = spot, ring
+    far = max(math.hypot(u - a, v - b) for u in (x, x + w) for v in (y - 5.5, y))
+    return _away(spot, w, (a, b)) < r + 1 and far > r - 1
+
+
+def _beside(marks, widths, edges, rings=()):
+    """Where each point's number goes: clear of the others, and never nearer another point than its own.
+    `rings` are the circles drawn there, (x, y, radius): a number their line runs through can't be read, so it
+    goes inside a wide one or past its edge."""
     x0, y0, x1, y1 = edges
     taken, spots = [], []
     for (px, py), w in zip(marks, widths):
@@ -559,6 +568,11 @@ def _beside(marks, widths, edges):
             )
 
         spot = min(tries, key=clash)
+        if any(_crosses(spot, w, ring) for ring in rings):
+            r = max((r for a, b, r in rings if math.dist((a, b), (px, py)) < 0.5), default=0)
+            k = r * 0.71 + 2
+            wider = [*tries, (px - w / 2, py - r - 3), (px - w / 2, py + r + 8.5), (px + r + 3, py + 2.7), (px - r - 3 - w, py + 2.7), (px + k, py - k), (px - k - w, py - k), (px + k, py + k + 5.5), (px - k - w, py + k + 5.5)]
+            spot = min(wider, key=lambda s: 6 * sum(_crosses(s, w, ring) for ring in rings) + clash(s))
         taken.append((spot[0], w, spot[1]))
         spots.append(spot)
     return spots
@@ -626,7 +640,8 @@ def _panel_page(ink, plan, p, title, page, of):
             ink.text(x0 + length * scale + 9 if along > 0 else x0 - 4, base - width * scale / 2, words_, 8, True, align="middle", turn=True)
     ink.text(x0 - 4, base + 9, "0", 10, True, align="right")
     marks = [at((u, v)) for _, u, v in rows]
-    for (n, *_), spot in zip(rows, _beside(marks, [ink.width(str(n), 7.5) for n, *_ in rows], (x0, base - width * scale, x0 + length * scale, base))):
+    rings = [(*at(h["at"]), max(1.6, h["d"] / 2 * scale)) for h in q["holes"] if not h.get("pilot")] + [(*at(loop[0][2:4]), loop[0][4] * scale) for loop in q["openings"] if _circle(loop)]
+    for (n, *_), spot in zip(rows, _beside(marks, [ink.width(str(n), 7.5) for n, *_ in rows], (x0, base - width * scale, x0 + length * scale, base), rings)):
         ink.text(*spot, str(n), 7.5)
     g = base + 8
     label = {"short": "Grain runs up", "long": "Grain runs along", "any": "Grain can run either way"}[p["grain"]]
@@ -765,7 +780,7 @@ def shown(plan):
     unit = plan["unit"]
     drawings = {p["letter"] for p in plan["panels"] if marked(p)}
     return {
-        **sizes_shown(unit, plan["blade"], plan["blade_said"], plan["saw"], plan["stocks"]),
+        **sizes_shown(unit, plan["blade"], plan["blade_said"], plan["saw"], plan["stocks"], plan.get("mine")),
         "fine": fine(plan),
         "panels": [
             {"letter": p["letter"], "name": p["name"], "count": len(p["pieces"]), "size": _both(plan, *along_across(p)), "drawing": p["letter"] in drawings,
@@ -774,22 +789,46 @@ def shown(plan):
         ],
         "sheets": [
             {
-                "number": sheet["number"], "material": sheet["material"], "size": sheet["size"],
+                "number": sheet["number"], "material": sheet["material"], "thick": sheet["thick"], "size": sheet["size"],
                 "pieces": [{**{k: round(piece[k], 2) for k in ("u", "v", "along", "across")}, "letter": piece["letter"], "size": _both(plan, piece["along"], piece["across"])} for piece in sheet["pieces"]],
                 "cuts": [round(c["line"][0] + sheet["blade"] / 2, 2) for c in sheet["cuts"] if c["kind"] == "across"],
-                "caption": caption(plan, sheet), "notes": [n["text"] for n in sheet["notes"]],
+                "notes": [n["text"] for n in sheet["notes"]], **_at_the_saw(plan, sheet),
             }
             for sheet in plan["sheets"]
         ],
     }
 
 
-def sizes_shown(unit, blade, blade_said, saw, stocks):
-    """The numbers a person can change beside the layout, which are there when there is no layout too."""
+# A cut up to this wide, in mm, is not worth asking about what the saw takes.
+WIDE = 12 * sheets.INCH
+
+
+def _at_the_saw(plan, sheet):
+    """The cuts across in the words of the printed page, which of the other cuts there are, and what the last one leaves."""
+    said = lambda mm: sheets.said(mm, plan["unit"], plan["step"])  # noqa: E731
+    kinds = {c["kind"] for c in sheet["cuts"]}
+    across = [c for c in sheet["cuts"] if c["kind"] == "across"]
+    length, wide = sheet["size"]
+    left = across[-1]["line"][0] + sheet["blade"] if across else length
+    # Only a board with nothing on it is left over, and only one worth keeping is worth a word.
+    free = length - left >= length / 4 and all(p["u"] + p["along"] <= left for p in sheet["pieces"])
+    return {
+        "across": [said(c["at"]) for c in across], "rips": "rip" in kinds, "lengths": "length" in kinds,
+        "trims": sorted({c["gives"] for c in sheet["cuts"] if c["kind"] == "trim"}, key=lambda k: (len(k), k)),
+        # How wide the saw goes only matters once a cut is wide.
+        "wide": any(c["kind"] == "rip" and c["at"] > WIDE for c in sheet["cuts"]),
+        "left": {"at": round(left, 2), "size": f"{_both(plan, length - left, wide)} {plan['unit']}"} if free else None,
+    }
+
+
+def sizes_shown(unit, blade, blade_said, saw, stocks, mine=None):
+    """The numbers a person can change beside the layout, which are there when there is no layout too. `mine` is the
+    saw to show, from `sheets.saw_of`."""
     said = lambda mm: f"{sheets.measured(mm, unit)} {unit}"  # noqa: E731
     return {
         "unit": unit,
-        "blade": {"mm": blade, "said": sheets.measured(blade, unit), "guess": blade_said is None, "saw": saw},
+        "blade": {"mm": blade, "said": sheets.exact(blade, unit), "guess": blade_said is None, "saw": saw},
+        "saw": mine or {"name": None, "kind": "other", "takes": None},
         "stocks": [
             {
                 "material": s["material"], "thick": s["thick"], "said": sheets.measured(s["thick"], unit), "sheet": s["sheet_said"], "sheet_guess": not s["sheet_known"],
@@ -798,9 +837,3 @@ def sizes_shown(unit, blade, blade_said, saw, stocks):
             for s in stocks
         ],
     }
-
-
-def caption(plan, sheet):
-    n = sum(c["kind"] == "across" for c in sheet["cuts"])
-    first_ = f"Make {'cut 1' if n == 1 else f'cuts 1 to {n}' if n > 2 else 'cuts 1 and 2'} first, then the long cuts." if n else "Make the long cuts first."
-    return f"{stock_words(plan, sheet)['sheet_said']} sheet. The grain runs left to right. {first_}"

@@ -554,7 +554,7 @@ def test_the_page_gets_the_layout_and_the_file(bench):
 
     ask, *_ = bench
     plan_ = ask("cnc").json()["plan"]
-    assert plan_["machine"]["guess"] and plan_["machine"]["bit_guess"] and plan_["machine"]["bit"] == "0.25" and plan_["stocks"][0]["measured"] is None
+    assert plan_["machine"]["guess"] and plan_["machine"]["bit_guess"] and plan_["machine"]["bit"] == "1/4" and plan_["stocks"][0]["measured"] is None
     got = ask("cnc/file", sheet=1)
     assert got.status_code == 200 and got.headers["content-type"].startswith("image/svg+xml")
     assert 'filename="Stool, 3-4 in plywood.svg"' in got.headers["content-disposition"]
@@ -570,7 +570,7 @@ def test_sizes_typed_in_make_reach_the_file(bench):
     before = ask("cnc/file", sheet=1).content
     assert ask("sheets/size", kind="bit", size="1/8 in").json()["saved"]
     machine = ask("cnc").json()["plan"]["machine"]
-    assert machine["bit"] == "0.125" and not machine["bit_guess"]
+    assert machine["bit"] == "1/8" and not machine["bit_guess"]
     narrow = ask("cnc/file", sheet=1).content
     assert narrow != before
     assert ask("sheets/size", kind="room", size="0.02 in").json()["saved"] and ask("cnc/file", sheet=1).content != narrow
@@ -595,6 +595,13 @@ def test_the_agent_hears_what_the_person_sees(bench):
     ask("cnc")
     told = mcp_server._cnc(conn, db.latest_run(conn, part)["id"])
     assert "narrower bit" in told["refused"][0] and "files" not in told
+
+
+def test_a_router_of_several_sizes_is_asked_for():
+    asks = lambda name: cnc.sizes_shown("in", cnc._machine({"name": name}) | {"said": ""}, [])["machine"]["models"] is not None  # noqa: E731
+    assert asks("Shapeoko 4") and asks("CNC machine") and asks(None)
+    # A size nurb only has second-hand is shown as a guess, and not asked for.
+    assert not asks("Shapeoko 4 XL") and not asks("LongMill MK2 12x30")
 
 
 def test_machines_are_known_by_name():

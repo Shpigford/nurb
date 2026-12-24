@@ -430,6 +430,48 @@ One list feeds all of them, `owned.common`, made from `lasers.json`, `cutters.js
 #### Known gap
 - Astra rarely offers an idea. A reminder at the start of the first build's answer reached it in 10 designs and gave one idea, so it was left out.
 
+### Make's panel, designed
+**Status:** Completed (#888)
+
+#### What changed
+- [x] One panel for the laser, the CNC router and the cutting machine (`MakePanel.tsx`): the machine, the pieces, the material, the other program, and the download. Each view keeps only its drawing and its words.
+- [x] A size nurb knows is text, and a click turns it into a field in the same place. What nurb doesn't know is one question at a time: the machine, then the thickness, the laser's cut and the bit.
+- [x] No file until the machine is known, by its model or its size. A model picked in Make replaces "Laser cutter" on the person's list.
+- [x] The program is named from the maker's own page (`programs` in `lasers.json`, `cnc.json` and `cutters.json`).
+- [x] Tabs for sheets and mats, with a drawing of the tool when the tools differ. Print plates and plywood on their own keep theirs.
+- [x] The STEP file is in the header's Share menu for a design with nothing to print. The cut list and ordered parts keep their own button.
+
+#### Decisions Made
+- **The files didn't change.** All 56 files of the sample designs, for ten different lists of tools, are byte for byte what they were.
+- **Pieces show sixteenths or whole mm**, because that is to tell them apart. The exact size is on hover, and the size to check keeps its decimals.
+- **A depth in numbers only for a measured sheet.** Otherwise the CNC says "All the way through" and nothing more, because a nominal number can leave the pieces uncut.
+- **A laser asks for the thickness only when something goes into something.** `laser._joined` looks in every slot, hole and notch.
+- **A failed build shows the machine and the pieces only.** The sizes come back once the design builds. Settings has them all the time.
+- **A model picked by mistake is changed in Settings**, Tools and materials. Make asks only while it doesn't know.
+- **Warnings stay in the list and fade at the edge** when there is more below, so a small window doesn't hide one without a sign.
+
+### The saw and ordered parts, in the same design
+**Status:** Completed (#888)
+
+#### What changed
+- [x] The saw's panel starts with the saw, then the pieces, the sheet, what to do at the saw, what to buy and the cut list. It asks which saw it is, the real thickness, the blade and, for a wide cut on a table saw, how wide it goes, one at a time, and never keeps the page back.
+- [x] The cuts across say how far they are in the words of the printed page (`cutlist._at_the_saw`), so the two can't differ.
+- [x] The sheet's warnings are under the pieces, where they show without scrolling. A piece too small for its name shows it when somebody points at it or goes to its row with the keyboard.
+- [x] What is ordered has a tab of its own, with the pieces lying flat (`ordered.laid`), and no longer sits in the panels of the sheet and the plates. One click saves every DXF, and one PDF has every piece at true size.
+- [x] The checks come from the engine in parts (`answers` in `services.judge`), so the page never cuts a sentence up.
+- [x] The STEP file is in the Share menu for every design with nothing to print that is cut or ordered.
+- [x] On the printed cut list the line of a wide hole no longer runs through its number.
+
+#### Decisions Made
+- **"Shape, size and thickness" only when a piece got that far.** `services.judge` stops at a material or a thickness nobody lists, and then the panel says that only those two were checked.
+- **"Not on OSH Cut's list", never "won't cut it".** nurb knows what a page listed on one day, and nothing more.
+- **A line that isn't true for every ordered piece names the ones it is about.**
+- **The hole-to-hole distance is not checked either** where a service has no hole-to-edge limit, so the page says both.
+- **A cut list that is refused keeps the sheet's sizes to change**, because another sheet size can be what brings it back.
+- **A blade width typed before anybody said which saw it is** is kept as "Saw", and goes to the saw they pick.
+- **One list of models, and one picker.** Make and the setup both use `owned.models_of` and `ModelPicker.tsx`.
+- **Sets on the plates don't multiply the order**, the same as they never multiplied the cut list.
+
 ### After the phases: glue
 **Status:** Completed
 
