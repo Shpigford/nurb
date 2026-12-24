@@ -185,7 +185,7 @@ def widths(loop, inside=True, step=0.5):
     or a neck of what is left between two bays of an outline when not. (inf, None) when it is nowhere narrow."""
     import numpy as np
 
-    points, ways = sampled(loop, step)
+    points, ways = sampled(loop, max(step, length(loop) / 2500))
     left = np.stack([-ways[:, 1], ways[:, 0]], axis=1) * (1 if (area(loop) > 0) == inside else -1)
     a = points
     along = np.roll(points, -1, axis=0) - points

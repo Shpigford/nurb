@@ -59,5 +59,6 @@ source-include = [
     "src/nurb/printers.toml",
     "src/nurb/tools.json",
     "src/nurb/hardware.json",
+    "src/nurb/services.json",
     "src/nurb/workbench/**/*",
 ]

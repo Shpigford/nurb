@@ -215,7 +215,7 @@ def _facing(row):
 def drawn(row, glb, unit):
     """(the DXF, its outline, its openings), read back from the finished file and seen to be the design. Raises Refused."""
     if "problem" in row:
-        raise sheets.Refused(f"{row['name']}: {row['problem']}.")
+        raise sheets.Refused(f"{row['problem']}.")
     loops, rounds, over = _facing(row)
     data = dxf.write(loops, rounds, unit)
     try:
@@ -285,14 +285,14 @@ def line(row, unit):
     """"3/16 in mild steel, 8 × 8 in", under the name on the printed page."""
     material = _plain(row["material"], row["thick"])
     material = material[0].lower() + material[1:] if material[1:2].islower() else material
-    return f"{exact(row['thick'], unit)} {unit} {material}, {_across(row, unit)}, make {len(row['pieces'])}. Seen from its {'front' if not row['sunk'] else 'countersunk side'}."
+    return f"{exact(row['thick'], unit)} {unit} {material}, {_across(row, unit)}. Seen from its {'front' if not row['sunk'] else 'countersunk side'}."
 
 
 def filename(row, unit):
-    """The name says what a person is asked for at the upload: the material, the thickness, how many and the units."""
+    """The name says what a person is asked for at the upload."""
     material = _plain(row["material"], row["thick"]).lower()
     thick = f"{row['thick'] / sheets.INCH:.3f}" if unit == "in" else exact(row["thick"], "mm")
-    return f"{row['name']}, {material} {thick} {unit}, make {len(row['pieces'])}.dxf".replace("/", "-")
+    return f"{row['name']}, {material}, {thick} {unit} thick.dxf".replace("/", "-")
 
 
 def _notes(row):

@@ -718,6 +718,45 @@ export async function exportCutList(partId: string, values: Params, paper: "lett
   return { blob: await res.blob(), filename: named?.[1] ?? "cut list.pdf" }
 }
 
+/** A flat piece a cutting service makes, with every size in words already. */
+export interface OrderPiece {
+  name: string
+  count: number
+  material: string
+  /** Why there is no file for it. The rest is missing then. */
+  refused?: string
+  size?: string
+  thick?: string
+  /** What the file can't say, like a countersink to ask for. */
+  notes?: string[]
+  /** The services whose published limits it is inside of. */
+  fits?: string[]
+  /** What is outside a service's limits. */
+  wrong?: string[]
+  /** Who doesn't sell it, when another does. */
+  other?: string[]
+  /** What nobody publishes, so nobody checked it. */
+  unknown?: string[]
+  /** The day somebody read those limits: "23 Dec 2026". */
+  read?: string
+}
+
+export function fetchOrder(partId: string, values: Params, signal?: AbortSignal): Promise<{ unit: "in" | "mm"; pieces: OrderPiece[] }> {
+  return post(partUrl(partId, "order"), { values }, signal)
+}
+
+/** One ordered piece as the DXF to upload, or with `paper` as a PDF at true size. */
+export async function exportOrder(partId: string, values: Params, name: string, paper?: "letter" | "a4"): Promise<{ blob: Blob; filename: string }> {
+  const res = await fetch(base + partUrl(partId, "order/file"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ values, name, paper }),
+  })
+  if (!res.ok) throw await refusal(res, "The file did not finish.")
+  const named = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")
+  return { blob: await res.blob(), filename: named?.[1] ?? (paper ? "on paper.pdf" : "piece.dxf") }
+}
+
 /** One thing a part prints as, and how it lies on the bed. */
 export interface PrintPiece {
   /** The part it is, which for an assembly is one of its pieces. */
