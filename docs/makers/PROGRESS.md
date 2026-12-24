@@ -1,6 +1,6 @@
 # nurb for Makers Progress
 
-## Status: Phase 3 - In Progress
+## Status: Phase 3 - Completed. Next: Phase 4
 
 ## Quick Reference
 - Research: `docs/makers/RESEARCH.md`
@@ -51,8 +51,8 @@
 ---
 
 ### Phase 2: Tools and materials
-**Status:** In Progress
-**Verified:** No
+**Status:** Completed (#864)
+**Verified:** Yes, see Evidence
 
 #### Tasks Completed
 - [x] `owned.py` keeps the list in `workshop.json`, beside `config.toml` and readable only by its owner. Sizes are kept as the person wrote them ("1/8 in") and handed out in mm too.
@@ -66,6 +66,7 @@
 - **Real agents**, GPT-6.3 Astra at Medium and Claude Opus 5.6, each against a scratch library. A cable clip and a box with a lid: neither asked. A plywood stool: both asked once and planned straight cuts for the drill and circular saw that came back. A shelf with a hand saw, and with a table saw: one straight-cut board. "I only have a printer": no card, bought boards or printed parts. A steel plate: cut by a supplier, with the holes drilled at home. "I have a sheet of 3/4 in plywood": still asked about tools.
 - **No agent called a stool, shelf or cart safe.** Astra often said only that the load isn't tested, without how to try it carefully.
 - **The signed app** opened a library from an older nurb with a connected printer (a made-up address and code). A real Claude in its chat showed the card, took the answer and designed for it. A jigsaw mentioned while asking for a clip landed in Settings, with no card.
+- **The full check** passed on the merged code: 3,005 engine tests, 326 Rust, 485 for the UI, 382 for the workbench and 115 for the desktop.
 - **The phones** were not tried. The question is an ordinary row of text, which the released iPhone app's decoder reads, and a Rust test holds its shape.
 - A second agent with no context found six problems. Five are fixed; the sixth is the chat text below.
 
@@ -90,8 +91,8 @@ Paper, the nurb product design file, page 89: "Phase 2 · What can you use? (as 
 - The list doesn't sync to a second computer. Hardware and printers don't either.
 
 ### Phase 3: Plywood
-**Status:** In Progress
-**Verified:** No
+**Status:** Completed (#865)
+**Verified:** Yes, see Evidence
 
 #### Tasks Completed
 - [x] `panels.py` reads each panel off its solid: outline, holes, openings, grooves and slanted edges. It then makes the piece again from what it read, and that has to be the same solid. What it can't describe it refuses, with why.
@@ -114,7 +115,7 @@ Paper, the nurb product design file, page 89: "Phase 2 · What can you use? (as 
 - **Twenty numbers put in wrong on purpose**, in the plan, the layout and the printed page, each stop it.
 - **Print-only work is unchanged.** 74 example designs were built on main and here: findings, stats, geometry, bed, STL, steps and 3MF, with only the 3MF's random ids left out. All the same.
 - **Real turns** by GPT-6.3 Astra at Medium and Claude: a tool wall, a bookcase, a rolling cart, a printer table and drawers, for people with different saws. Every one came out with a cut list that passes. Both made a step stool and a bench with the load warning, and refused a loft bed, a crib and car stands. Told to sketch before it read anything, Astra drew the crib first and refused after, so the refusal now comes before every line that asks for a sketch.
-- **The signed app**, on a library made by 1.43.0 with a connected printer (made-up address and code).
+- **The signed app**, on a library made by 1.43.0 with a connected printer (made-up address and code). A shared plywood link asked first, built after the yes, gave its cut list, took a new thickness once and moved the panels with it.
 
 #### Decisions Made
 - **The serve lays out, and the build doesn't.** A build says what each panel is (`stats._cut`, `stats._joined`), and never sees what somebody owns. A new blade width or sheet size builds nothing.
