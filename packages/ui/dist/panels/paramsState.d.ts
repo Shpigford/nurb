@@ -16,6 +16,8 @@ export interface Said {
     unit: "in" | "mm";
     text: (value: number) => string;
     read: (text: string) => number;
+    /** Is this what the size already reads, with its unit or without? A box can say less than it holds. */
+    same: (text: string, value: number) => boolean;
     /** A sixteenth, or a sixty-fourth of something under an inch, in the size's own numbers. */
     step: number;
     snap: (value: number) => number;

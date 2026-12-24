@@ -1137,7 +1137,7 @@ export default function PartView({
     () =>
       (part?.params ?? [])
         .filter((p) => locked.has(p.name))
-        .map((p) => ({ name: p.name, value: `${values[p.name] ?? p.default} mm` })),
+        .map((p) => ({ name: p.name, value: sizeSaid(p, values[p.name] ?? p.default) ?? `${values[p.name] ?? p.default} mm` })),
     [part?.params, locked, values]
   )
 

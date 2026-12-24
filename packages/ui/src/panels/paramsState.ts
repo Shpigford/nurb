@@ -57,7 +57,7 @@ const INCH = 25.4
 function heardMm(text: string, unit: "in" | "mm"): number {
   const [, minus, number, said] = /^\s*(-?)\s*(.*?)\s*(mm|inches|inch|in|"|″|”)?\s*$/i.exec(text) ?? []
   const [, whole, over, under] = /^(?:(\d+)[-\s]+)?(\d+)\s*\/\s*(\d+)$/.exec(number ?? "") ?? []
-  const size = under ? Number(whole ?? 0) + Number(over) / Number(under) : typedNumber(number ?? "")
+  const size = under ? Number(whole ?? 0) + Number(over) / Number(under) : /^[\d.,]+$/.test(number ?? "") ? typedNumber(number!) : NaN
   return (minus ? -1 : 1) * size * ((said ? said.toLowerCase() === "mm" : unit === "mm") ? 1 : INCH)
 }
 
@@ -66,6 +66,8 @@ export interface Said {
   unit: "in" | "mm"
   text: (value: number) => string
   read: (text: string) => number
+  /** Is this what the size already reads, with its unit or without? A box can say less than it holds. */
+  same: (text: string, value: number) => boolean
   /** A sixteenth, or a sixty-fourth of something under an inch, in the size's own numbers. */
   step: number
   snap: (value: number) => number
@@ -80,11 +82,16 @@ export function saidIn(param: Pick<Param, "kind" | "default" | "unit" | "mm">): 
   const step = kind === "int" ? 1 : (unit === "mm" ? 1 : INCH / (small ? 64 : 16)) / mm
   // Six places are finer than any tool, and keep 28.5625 × 25.4 free of a float's tail.
   const clean = (value: number) => +value.toFixed(6)
+  const text = (value: number) => (unit === "in" ? inches(value * mm, true) : String(+(value * mm).toFixed(2)))
   return {
     unit,
     step,
-    text: (value) => (unit === "in" ? inches(value * mm, true) : String(+(value * mm).toFixed(2))),
-    read: (text) => clean(heardMm(text, unit) / mm),
+    text,
+    same: (typed, value) => typed.replace(/\s*(mm|inches|inch|in|"|″|”)\s*$/i, "").trim() === text(value) && heardMm(typed, unit) === heardMm(text(value), unit),
+    read: (typed) => {
+      const own = clean(heardMm(typed, unit) / mm)
+      return kind === "int" && !Number.isInteger(own) ? NaN : own
+    },
     snap: (value) => clean(Math.round(value / step) * step),
   }
 }

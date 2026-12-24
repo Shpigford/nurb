@@ -1061,8 +1061,9 @@ def _part_entry(conn, project_id, part, grouping=({}, {})):
     shown = _shown(conn, part, run)
     poses = _poses(shown)
     said = _said_in(conn, part["id"], shown)
-    # The numbers are the last build's, so the source that says their unit has to be the one it built.
-    sizes = _sizes_in(conn, part["id"], shown, part["source"]) if run is not None and run["revision_id"] == part["current_revision_id"] else {}
+    # The numbers are the last build's, so its own source says their unit, and not one that still waits for a build.
+    built = run and conn.execute("SELECT source FROM part_revisions WHERE id = ?", (run["revision_id"],)).fetchone()
+    sizes = _sizes_in(conn, part["id"], shown, built["source"]) if built else {}
     return {
         "id": part["id"],
         "name": part["name"],

@@ -641,6 +641,9 @@ def test_each_size_comes_with_the_unit_it_is_said_in(bench):
     run = engine_run._result_of(db.latest_run(conn, shelf))
     assert mcp_server._controls(conn, project, row, run["params"], run["stats"])["person_sees"] == {"width": "30 in", "ply": "0.709 in"}
     old = client.get(f"/api/parts/{shelf}/revisions/{row['current_revision_id']}").json()
+    # A revision that waits for its build, or doesn't parse, leaves the sizes on screen as they were said.
+    db.add_revision(conn, part, "def broken(")
+    assert sizes("bookcase")["width"] == (30.0, "in", 25.4)
     assert {p["name"]: p.get("unit") for p in old["params"]} == {"width": "in", "ply": "in", "holes": None}
     # For somebody who works in mm, the source's inches are said in mm and its mm as they are.
     owned.set_units("mm")

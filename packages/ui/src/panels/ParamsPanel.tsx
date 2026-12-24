@@ -222,7 +222,7 @@ function useNumberField({ value, int, step, param, floor = -Infinity, onValue }:
   const commitText = () => {
     editing.current = false
     // The box can say less than the size holds, like 0.705 for 17.9 mm, so what it said is no change.
-    if (said && text === show()) return
+    if (said?.same(text, value)) return setText(show())
     const parsed = said ? said.read(text) : typedNumber(text)
     const next = within(int ? Math.round(parsed) : parsed)
     // Blur is a commit, so clicking in and out would rebuild the part, and slice it,
@@ -263,7 +263,13 @@ function useNumberField({ value, int, step, param, floor = -Infinity, onValue }:
       event.currentTarget.setPointerCapture?.(event.pointerId)
     }
     const before = value
-    const next = stepFrom(held.from, Math.round(dx / SCRUB_PX), held.step)
+    const steps = Math.round(dx / SCRUB_PX)
+    // Back where it began is what it was, and not the sixteenth beside it.
+    if (said && steps === 0) {
+      if (before !== held.from) onValue(held.from)
+      return
+    }
+    const next = stepFrom(held.from, steps, held.step)
     if (next === before) return
     const now = Date.now()
     if (now - ticked.current >= TICK_MS) {

@@ -8,6 +8,9 @@ afterEach(cleanup)
 
 const at = (value: number, more: Partial<Param> = {}): Param => ({ name: "width", kind: "float", default: value, unit: "in", mm: 1, ...more })
 
+// jsdom has no PointerEvent, so a fired one carries no clientX.
+const pointer = (type: string, clientX: number) => new MouseEvent(type, { bubbles: true, cancelable: true, clientX, button: 0 })
+
 function row(param: Param, value = param.default as number) {
   const onValue = vi.fn()
   render(<SizeRow id="w" param={param} value={value} dirty={value !== param.default} onValue={onValue} />)
@@ -25,13 +28,13 @@ describe("a size said in inches", () => {
     expect(saidIn(at(mm))!.text(mm)).toBe(text)
   })
 
-  it.each([["28-9/16", 725.4875], ["28 9/16 in", 725.4875], ["9/16", 14.2875], ["28.5\"", 723.9], ["28,5", 723.9], ["18 mm", 18], ["-1-1/2", -38.1]])("takes %s", (text, mm) => {
+  it.each([["28-9/16", 725.4875], ["28 9/16 in", 725.4875], ["9/16", 14.2875], ["28.5\"", 723.9], ["28,5", 723.9], ["18 mm", 18], ["-1-1/2", -38.1], ["1/3", 8.466667]])("takes %s", (text, mm) => {
     const { onValue, type } = row(at(762))
     type(text)
     expect(onValue).toHaveBeenCalledExactlyOnceWith(mm)
   })
 
-  it.each(["", "wide", "1/0", "3-", "1/2/3"])("leaves the size alone for %j", (text) => {
+  it.each(["", "wide", "1/0", "3-", "1/2/3", "--5", "2 ft", "1e3"])("leaves the size alone for %j", (text) => {
     const { box, onValue, type } = row(at(762))
     type(text)
     expect(onValue).not.toHaveBeenCalled()
@@ -46,7 +49,7 @@ describe("a size said in inches", () => {
     }
     fireEvent.keyDown(box, { key: "Enter" })
     fireEvent.keyDown(box, { key: "Escape" })
-    type("0.705")
+    for (const text of ["0.705", "0.705 in", "0.705\""]) type(text)
     expect(onValue).not.toHaveBeenCalled()
   })
 
@@ -57,6 +60,24 @@ describe("a size said in inches", () => {
     fireEvent.keyDown(wide.box, { key: "ArrowDown", shiftKey: true })
     expect(wide.onValue).toHaveBeenLastCalledWith(746.125)
     expect(saidIn(at(17.9))!.step).toBeCloseTo(25.4 / 64)
+  })
+
+  it("comes back to the exact size when a drag does", () => {
+    const { box, onValue } = row(at(17.9))
+    fireEvent(box, pointer("pointerdown", 100))
+    fireEvent(box, pointer("pointermove", 140))
+    expect(onValue).toHaveBeenCalled()
+    onValue.mockClear()
+    fireEvent(box, pointer("pointermove", 100))
+    expect(onValue.mock.calls.every(([value]) => value === 17.9)).toBe(true)
+  })
+
+  it("takes only whole inches where the source holds a whole number", () => {
+    const { onValue, type } = row({ ...at(30, { mm: 25.4 }), kind: "int" })
+    type("28-9/16")
+    expect(onValue).not.toHaveBeenCalled()
+    type("28")
+    expect(onValue).toHaveBeenLastCalledWith(28)
   })
 
   it("keeps the source's own inches, and says what the size was", () => {

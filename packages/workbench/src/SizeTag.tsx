@@ -67,7 +67,7 @@ export function SizeTag({ param, value, onValue, onDrag }: {
     const parsed = said ? said.read(text ?? "") : typedNumber(text ?? "")
     setText(null)
     // Focusing and leaving the field is not an edit.
-    if (text === null || text === shown || !Number.isFinite(parsed)) return
+    if (text === null || text === shown || said?.same(text, value) || !Number.isFinite(parsed)) return
     const next = bound(param.kind === "int" ? Math.round(parsed) : parsed)
     if (next !== value) onValue(next)
   }
@@ -105,7 +105,8 @@ export function SizeTag({ param, value, onValue, onDrag }: {
       if (Math.hypot(dx, dy) < DRAG_PX) return
       held.moved = true
     }
-    const next = clamp(held.from + (dx * held.dir[0] + dy * held.dir[1]) / held.pxMm / (said ? param.mm! : 1))
+    const by = (dx * held.dir[0] + dy * held.dir[1]) / held.pxMm / (said ? param.mm! : 1)
+    const next = said && Math.abs(by) < step / 2 ? held.from : clamp(held.from + by)
     if (next === value) return
     onValue(next)
     const now = Date.now()
