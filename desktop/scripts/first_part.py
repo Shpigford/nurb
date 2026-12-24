@@ -13,6 +13,11 @@ printer above all. Then it makes a part, changes it, opens Print and exports it,
 assembly of printed, cut and bought pieces, whose Assemble steps it opens too. It opens no
 window and touches nothing outside its own folder. The printer's address is this computer, where
 nothing answers.
+
+The sandbox opens only the files a build needs, so it is checked from both sides: a mesh and a font
+the person brought in must still work, and a design must fail to read a file it has no business with.
+Any other file macOS refused a build is a read nobody planned for. It fails this check even when the
+part still built, because that is how 1.43.0 began.
 """
 
 import json
@@ -34,6 +39,7 @@ SETTINGS = {
     "printers.toml": '[bambu_x1c]\nlabel = "Garage X1C"\n',
     "hardware.toml": 'hardware = [{kind = "insert", size = "M4", length = 6, od = 6, hole = 5.6}]\n',
     "printer-connections.toml": '[legacy-bambu_x1c]\nkind = "bambu"\nhost = "127.0.0.1"\nserial = "TEST0000"\ncredential = "00000000"\nfingerprint = "00"\n',
+    "workshop.json": '{"tools": [{"name": "Glowforge"}], "materials": [], "asked": true}',
 }
 HOOK = """from nurb import *
 
@@ -48,6 +54,45 @@ STAND = """from nurb import *
 def stand(gap=30.0):
     return [use("hook"), Pos(0, gap, 0) * use("hook")]
 """
+# A model the person attached, and lettering in a font of their own that is only a link in their font folder.
+BROUGHT = """from nurb import *
+
+@part
+def brought(depth=2.0):
+    return load_mesh("{mesh}") - Pos(0, 0, 10) * Box(4, 4, depth * 2)
+"""
+LETTERED = """from nurb import *
+
+@part
+def lettered(width=60.0):
+    return add_text(Box(width, 20, 4), "Hi", font="First Part")
+"""
+NOSY = """from nurb import *
+
+@part
+def nosy(width=10.0):
+    raise ValueError(open({secret!r}).read())
+"""
+SECRET = "planted-7f3a"
+BOX = "solid box\n" + "".join(
+    "facet normal 0 0 0\nouter loop\n" + "".join("vertex {} {} {}\n".format(*(c * 10 for c in corner)) for corner in face) + "endloop\nendfacet\n"
+    for a, b, c, d in (
+        ((0, 0, 0), (0, 1, 0), (1, 1, 0), (1, 0, 0)), ((0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)),
+        ((0, 0, 0), (1, 0, 0), (1, 0, 1), (0, 0, 1)), ((0, 1, 0), (0, 1, 1), (1, 1, 1), (1, 1, 0)),
+        ((0, 0, 0), (0, 0, 1), (0, 1, 1), (0, 1, 0)), ((1, 0, 0), (1, 1, 0), (1, 1, 1), (1, 0, 1)),
+    )
+    for face in ((a, b, c), (a, c, d))
+) + "endsolid box\n"
+# Gives a shipped font another name, so it can only come from the person's folder.
+RENAME = """import pathlib, sys, nurb
+from fontTools.ttLib import TTFont
+font = TTFont(next(p for p in sorted(pathlib.Path(nurb.__file__).parent.joinpath("fonts").rglob("*.ttf"))))
+for row in font["name"].names:
+    if row.nameID in (1, 16):
+        row.string = "First Part"
+font.save(sys.argv[1])
+"""
+
 # Printed, cut and bought pieces in one assembly, which Print, Assemble and every file have to tell apart.
 RACK = """from nurb import *
 
@@ -65,6 +110,37 @@ def rack(plywood={plywood}):
     ]
 """
 
+# A box cut on a laser: finger joints hold the walls together, and a word is engraved on the front.
+LASER = """from nurb import *
+
+@assembly
+def box(width=120.0, depth=80.0, height=60.0, sheet=3.0):
+    w, d, h, t = width, depth, height, sheet
+    front, back = (Pos(0, y, h / 2) * Box(w, t, h) for y in (t / 2 - d / 2, d / 2 - t / 2))
+    left, right = (Pos(x, 0, h / 2) * Box(t, d, h) for x in (t / 2 - w / 2, w / 2 - t / 2))
+    bottom = Pos(0, 0, t / 2) * Box(w, d, t)
+    front, left = interlock(front, left)
+    front, right = interlock(front, right)
+    back, left = interlock(back, left)
+    back, right = interlock(back, right)
+    front, bottom = interlock(front, bottom)
+    back, bottom = interlock(back, bottom)
+    left, bottom = interlock(left, bottom)
+    right, bottom = interlock(right, bottom)
+    front -= extrude(Plane((0, -d / 2, h / 2), x_dir=(1, 0, 0), z_dir=(0, -1, 0)) * Text("BOLT8", 14), -0.4)
+    pieces = {"Front": front, "Back": back, "Left": left, "Right": right, "Bottom": bottom}
+    return [made(piece, "laser", name, material="1/8 in birch plywood") for name, piece in pieces.items()]
+"""
+
+# A flat part ordered from a cutting service, saved as a DXF.
+ORDERED = """from nurb import *
+
+@part
+def bracket(width=80.0):
+    plate = Box(width, 50, 3) - Pos(width / 2 - 12, 0, 0) * Cylinder(3, 3) - Pos(12 - width / 2, 0, 0) * Cylinder(3, 3)
+    return made(plate, "ordered", "Bracket", material="3 mm mild steel")
+"""
+
 
 def main(app):
     resources = app / "Contents" / "Resources" / "resources"
@@ -72,7 +148,7 @@ def main(app):
     [wheel] = resources.glob("nurb-*.whl")
     version = re.search(r'PYTHON_VERSION: &str = "([^"]+)"', PROVISION.read_text(encoding="utf-8"))[1]
     root = pathlib.Path(tempfile.mkdtemp(prefix="nurb-first-part-")).resolve()
-    serve = None
+    serve = refusals = None
     try:
         home = root / "home"
         config = home / ".config" / "nurb"
@@ -94,6 +170,18 @@ def main(app):
         ):
             subprocess.run([uv, "--quiet", *step], env=env, check=True)
 
+        secret, model, font = home / "Documents" / "secret.txt", home / "Downloads" / "clip.stl", root / "elsewhere" / "font.ttf"
+        for file in (secret, model, font, home / "Library" / "Fonts" / "font.ttf"):
+            file.parent.mkdir(parents=True, exist_ok=True)
+        secret.write_text(SECRET)
+        model.write_text(BOX)
+        subprocess.run([python, "-c", RENAME, font], env=env, check=True)
+        (home / "Library" / "Fonts" / "font.ttf").symlink_to(font)
+        refused = (root / "refused.log").open("wb")
+        refusals = subprocess.Popen(
+            ["/usr/bin/log", "stream", "--style", "compact", "--predicate", 'eventMessage CONTAINS "Sandbox: python"'],
+            stdout=refused, stderr=refused,
+        )
         log = root / "serve.log"
         with log.open("wb") as sink:
             serve = subprocess.Popen([python, "-m", "nurb.serve"], env=env, stdout=sink, stderr=sink, cwd=home)
@@ -150,6 +238,48 @@ def main(app):
                 if len(ask(f"/api/parts/{part}/export", {"format": fmt})) < 500:
                     raise SystemExit(f"the {fmt} of {name} is empty")
                 print(f"  {fmt} of {name}: ok", flush=True)
+        kept = json.loads(ask("/api/mesh", {"path": str(model), "project": project}))["kept"]
+        write("brought", BROUGHT.format(mesh=kept), "a model the person attached")
+        write("lettered", LETTERED, "a font of the person's own")
+        said = ask(f"/api/projects/{project}/parts/nosy/source", {"source": NOSY.format(secret=str(secret)), "note": "nosy"}).decode()
+        everything = said + ask(f"/api/projects/{project}").decode() + log.read_text(errors="replace")
+        if SECRET in everything or "can only read files in its own project" not in everything:
+            raise SystemExit(f"a design read a file that is not its own, or was not told why it could not: {said[:3000]}")
+        print("  a design is kept out of the person's files: ok", flush=True)
+
+        box = write("box", LASER, "a laser design with finger joints and lettering")
+        beam = json.loads(ask(f"/api/parts/{box}/laser", {}))
+        if "plan" not in beam or not beam["plan"].get("sheets"):
+            raise SystemExit(f"the laser design made no file: {json.dumps(beam)[:3000]}")
+        svg = ask(f"/api/parts/{box}/laser/file", {"sheet": beam["plan"]["sheets"][0]["number"]})
+        if len(svg) < 500 or not svg.lstrip().startswith((b"<?xml", b"<svg")):
+            raise SystemExit(f"the laser SVG is not an SVG file: {svg[:300]!r}")
+        print("  a laser design's SVG: ok", flush=True)
+        fit = ask(f"/api/parts/{box}/laser/file", {"test": "1/8 in birch plywood"})
+        if len(fit) < 200 or not fit.lstrip().startswith((b"<?xml", b"<svg")):
+            raise SystemExit(f"the laser fit test is not an SVG file: {fit[:300]!r}")
+        print("  the laser fit test: ok", flush=True)
+
+        bracket = write("bracket", ORDERED, "an ordered part")
+        order = json.loads(ask(f"/api/parts/{bracket}/order", {}))
+        piece = next((p for p in order.get("pieces", []) if "refused" not in p), None)
+        if piece is None:
+            raise SystemExit(f"the ordered part has no file: {json.dumps(order)[:3000]}")
+        dxf = ask(f"/api/parts/{bracket}/order/file", {"name": piece["name"]})
+        if len(dxf) < 200 or b"SECTION" not in dxf or b"ENTITIES" not in dxf:
+            raise SystemExit(f"the ordered DXF is not a DXF file: {dxf[:300]!r}")
+        print("  an ordered part's DXF: ok", flush=True)
+
+        time.sleep(3)  # the system log is a moment behind
+        workers = {f.name.rpartition("-")[2] for f in config.glob("scratch/*.work/worker-faults-*")}
+        found = re.findall(r"Sandbox: python[\d.]*\((\d+)\) deny\(\d+\) (file-\S+) (.*)", (root / "refused.log").read_text(errors="replace"))
+        mine = {f"{what} {path}" for pid, what, path in found if pid in workers}
+        if not any(str(secret) in line for line in mine):
+            raise SystemExit("the system log did not show the refusal it should have, so this check cannot see the others")
+        if surprises := sorted(line for line in mine if str(secret) not in line):
+            raise SystemExit("a build asked for files the sandbox keeps from it:\n" + "\n".join(surprises))
+        print("  no build asked for a file it may not read: ok", flush=True)
+
         pieces = json.loads(ask(f"/api/parts/{rack}/print", {}))["pieces"]
         if [piece["name"] for piece in pieces] != ["hook"]:
             raise SystemExit(f"Make lays out more than the print: {pieces}")
@@ -165,6 +295,9 @@ def main(app):
         if (faults := [line for line in log.read_text(errors="replace").splitlines() if "nurb-report: " in line]):
             raise SystemExit("the engine reported a fault of its own:\n" + "\n".join(faults))
     finally:
+        if refusals is not None:
+            refusals.kill()
+            refusals.wait()
         if serve is not None and serve.poll() is None:
             serve.terminate()
             try:

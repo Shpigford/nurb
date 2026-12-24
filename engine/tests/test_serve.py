@@ -1042,7 +1042,7 @@ def run(model, target, *args, **kwargs):
 slicing.app = lambda search=None, printer=None, nozzle=None: pathlib.Path("/slow/OrcaSlicer")
 slicing.vendors = lambda exe: pathlib.Path("/slow")
 slicing.machine = lambda bundle, name, nozzle="0.4": pathlib.Path("/slow/machine.json")
-slicing.profiles_for = lambda *a: (pathlib.Path("/slow/process.json"), pathlib.Path("/slow/pla.json"))
+slicing.profiles_for = lambda *a, **k: (pathlib.Path("/slow/process.json"), pathlib.Path("/slow/pla.json"))
 slicing.run = run
 sys.argv = ["nurb.serve", *sys.argv[1:]]
 runpy.run_module("nurb.serve", run_name="__main__")

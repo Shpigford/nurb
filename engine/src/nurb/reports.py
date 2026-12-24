@@ -25,6 +25,7 @@ NURB = pathlib.Path(__file__).resolve().parent
 # One report per fault per process. A slider dragged across a broken range would
 # otherwise send the same fault on every step.
 _sent = set()
+_said = set()
 
 # The build worker's reports, while it holds them for the serve. Windows starts the
 # worker without the serve's stderr, so the worker hands them back with each result.
@@ -44,6 +45,10 @@ def report(kind, **tags):
 
 
 def say(line):
+    # Every project's worker has a memory of its own, and one fault is one report.
+    if line in _said:
+        return
+    _said.add(line)
     print(MARK + line, file=sys.stderr, flush=True)
 
 

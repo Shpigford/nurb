@@ -162,8 +162,13 @@ def test_a_build_that_read_outside_its_project_is_never_kept(conn, built, tmp_pa
             part = row["id"] if row else db.create_part(
                 conn, project, name, f"from nurb import *\n\n\n@part\ndef {name}():\n    return {shape}\n")
             _, result = engine_run.run_build(conn, part)
-            assert not result["error"], result
+            # Never cached: the file it read is not in the key, so a later build cannot
+            # be served a stale copy of it.
             assert "_build_key" not in result["stats"], name
-            if name != "lettered":
+            if result["error"]:
+                # Where the worker is sealed (macOS), a read outside the project is
+                # refused outright rather than read and left uncached.
+                assert "can only read files in its own project" in result["error"], name
+            elif name != "lettered":
                 assert result["stats"]["bbox"][0] == size, name
     assert len(built) == 6

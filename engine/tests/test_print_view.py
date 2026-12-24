@@ -341,7 +341,7 @@ def test_a_bad_side_in_a_card_is_said_in_words(conn, client):
 def test_another_nozzle_on_the_same_printer_lays_it_out_again(conn, client, tmp_path):
     """The project names the machine and not its nozzle, so nothing in it changes."""
     # A worker an earlier test started still reads that test's settings.
-    engine_run._WORKER._stop()
+    engine_run._stop_all()
     part = make(conn, tee=TEE)["tee"]
     db.set_printer(conn, conn.execute("SELECT project_id FROM parts WHERE id = ?", (part,)).fetchone()[0], 'profile = "bambu_p1s"\n')
     folder = tmp_path / "config" / "nurb"
@@ -350,7 +350,7 @@ def test_another_nozzle_on_the_same_printer_lays_it_out_again(conn, client, tmp_
     for nozzle in ("0.4", "0.8"):
         (folder / "machines.toml").write_text(f'[mine]\nprofile = "bambu_p1s"\nname = "Mine"\nnozzle = "{nozzle}"\n')
         grams.append(view(client, part)["pieces"][0]["grams"])
-    engine_run._WORKER._stop()  # and this one's would be read by the next
+    engine_run._stop_all()  # and this one's would be read by the next
     assert grams[0] != grams[1]
 
 

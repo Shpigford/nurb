@@ -154,7 +154,7 @@ def import_stl(file_name, units=None):
     segfaults rather than raising. `units` is the scan's unit override, and means the same
     thing: the file's own unit, when the size guess would get it wrong.
     """
-    from . import scan
+    from . import sandbox, scan
     from .meshpart import ROOT
 
     given = pathlib.Path(file_name)
@@ -162,6 +162,7 @@ def import_stl(file_name, units=None):
     # The same project-relative reading `load_mesh` gives a path, so the name the
     # refusal suggests for one works for the other.
     path = given if given.is_absolute() or root is None else pathlib.Path(root) / given
+    sandbox.refuse(path)
     # Read through `scan`, not trimesh directly, so a file that was measured and
     # then imported comes back at the size that was reported. An STL carries no unit,
     # scan apps export metres, and importing those raw is a part 1,000x too small that

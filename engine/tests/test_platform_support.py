@@ -270,7 +270,7 @@ def test_temp_locations_are_all_inside_the_worker_scratch(tmp_path, monkeypatch)
         monkeypatch.setenv(key, str(tmp_path / "outside"))
     monkeypatch.setattr(sandbox.tempfile, "tempdir", None)
     sandbox.use_temp(tmp_path / "scratch")
-    expected = str(tmp_path / "scratch" / ".tmp")
+    expected = str(tmp_path / "scratch")
     assert sandbox.tempfile.tempdir == expected
     assert all(os.environ[key] == expected for key in ("TMPDIR", "TEMP", "TMP"))
 
