@@ -87,6 +87,8 @@ def _box(loop):
 
 def _say(mm, unit, up=None):
     """A size in the person's unit. A limit is never said as less strict than it is."""
+    if not up and sheets.exact(mm, unit).count("/"):
+        return f"{sheets.exact(mm, unit)} in"
     if unit == "in":
         inches = mm / INCH
         return f"{(math.ceil(inches * 1000 - 1e-6) / 1000 if up else math.floor(inches * 1000 + 1e-6) / 1000 if up is False else inches):.3f}".rstrip("0").rstrip(".") + " in"
@@ -114,7 +116,7 @@ def judge(row, unit):
         if not near:
             low = max((r[0] for r in rows_ if r[0] * INCH < row["thick"]), default=None)
             high = min((r[0] for r in rows_ if r[0] * INCH > row["thick"]), default=None)
-            outside.append((1, [f"{name} doesn't list it {_say(row['thick'], unit)} thick. The nearest {'are' if low and high else 'is'} {' and '.join(_say(t * INCH, unit) for t in (low, high) if t)}."]))
+            outside.append((1, [f"{name} doesn't list it {_say(row['thick'], unit)} thick. The nearest {'are' if low and high else 'is'} {' and '.join(_say(t * INCH, unit, True) for t in (low, high) if t)}."]))
             continue
         faults = min((_outside(r, row, size, name, unit) for r in near), key=len)
         if faults:

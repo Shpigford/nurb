@@ -54,17 +54,6 @@ def rows(found, read, told):
     return list(out.values())
 
 
-# ---- sizes ----
-
-
-def exact(mm, unit):
-    """A size as it is and never rounded to a step: "3/16" when it is that, else "0.188"."""
-    if unit == "in":
-        step = sheets.INCH / 64
-        return sheets.said(mm, "in", step) if abs(mm / step - round(mm / step)) * step < 0.006 else f"{mm / sheets.INCH:.3f}".rstrip("0").rstrip(".")
-    return f"{mm:.2f}".rstrip("0").rstrip(".")
-
-
 # ---- the check against the model ----
 
 
@@ -237,16 +226,13 @@ def proved(data, row, glb, unit):
     return outer, inner
 
 
-def unit_of(rows_, have):
-    return sheets.unit_of(have, [row["material"] for row in rows_])
-
-
 def made(stats, findings, glb, have):
     """(unit, [each row with its file and what it holds, or with why there is none])."""
     from . import checks
 
     kept = stats.get("_order") or []
-    unit = unit_of(kept, have)
+    # What the sheet beside it is said in too: one project has one unit.
+    unit = sheets.unit_of(have, [row["material"] for row in (stats.get("making") or {}).get("rows", ()) if row.get("material")])
     broken = [f["message"].rstrip(".") + "." for f in findings if f.get("severity") == checks.FAIL and f.get("rule") in ("solids", "mesh", "check")]
     out = []
     for row in kept:
@@ -285,20 +271,20 @@ def _plain(material, thick):
 
 
 def _across(row, unit):
-    return " × ".join(exact(v, unit) for v in row["size"]) + f" {unit}"
+    return " × ".join(sheets.exact(v, unit) for v in row["size"]) + f" {unit}"
 
 
 def line(row, unit):
     """"3/16 in mild steel, 8 × 8 in", under the name on the printed page."""
     material = _plain(row["material"], row["thick"])
     material = material[0].lower() + material[1:] if material[1:2].islower() else material
-    return f"{exact(row['thick'], unit)} {unit} {material}, {_across(row, unit)}. Seen from its {'front' if not row['sunk'] else 'countersunk side'}."
+    return f"{sheets.exact(row['thick'], unit)} {unit} {material}, {_across(row, unit)}. Seen from its {'front' if not row['sunk'] else 'countersunk side'}."
 
 
 def filename(row, unit):
     """The name says what a person is asked for at the upload."""
     material = _plain(row["material"], row["thick"]).lower()
-    thick = f"{row['thick'] / sheets.INCH:.3f}" if unit == "in" else exact(row["thick"], "mm")
+    thick = f"{row['thick'] / sheets.INCH:.3f}" if unit == "in" else sheets.exact(row["thick"], "mm")
     return f"{row['name']}, {material}, {thick} {unit} thick.dxf".replace("/", "-")
 
 
@@ -322,6 +308,6 @@ def shown(unit, rows_):
         if "refused" in row:
             pieces.append({**piece, "material": row["material"][:1].upper() + row["material"][1:], "refused": row["refused"]})
             continue
-        piece |= {"material": _plain(row["material"], row["thick"]), "size": _across(row, unit), "thick": f"{exact(row['thick'], unit)} {unit}"}
+        piece |= {"material": _plain(row["material"], row["thick"]), "size": _across(row, unit), "thick": f"{sheets.exact(row['thick'], unit)} {unit}"}
         pieces.append({**piece, "notes": _notes(row), **services.judge(row, unit)})
     return {"unit": unit, "pieces": pieces}

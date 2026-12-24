@@ -290,7 +290,7 @@ def judged(build, body, material, have=INCHES):
 
 def test_a_small_hole_is_flagged_with_the_limit_and_the_day(build):
     found = judged(build, "Box(60, 40, 4.7625) - Cylinder(0.79375, 20)", "mild steel")
-    assert "The smallest hole is 0.062 in wide, and SendCutSend asks for at least 0.094 in in this thickness." in found["wrong"]
+    assert "The smallest hole is 1/16 in wide, and SendCutSend asks for at least 0.094 in in this thickness." in found["wrong"]
     assert found["fits"] == ["OSH Cut"] and found["read"] == services.day()
 
 
@@ -325,6 +325,13 @@ def test_every_limit_says_where_and_when_it_was_read():
             assert 0 < thick < 2 and 0 < hole and 0 < bridge and max(small) < max(big)
             assert slot is None or slot > 0
             assert edge is None or edge > 0
+
+
+def test_one_project_has_one_unit():
+    row = {"how": "ordered", "name": "Plate", "material": "mild steel"}
+    beside = {"how": "sheet", "name": "Top", "material": "3/4 in plywood"}
+    assert ordered.made({"making": {"rows": [row, beside]}}, [], b"", NOTHING)[0] == "in"
+    assert ordered.made({"making": {"rows": [row]}}, [], b"", NOTHING)[0] == "mm"
 
 
 def test_nurb_never_promises_that_a_service_takes_it(build):

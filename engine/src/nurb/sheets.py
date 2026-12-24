@@ -77,6 +77,14 @@ def measured(mm, unit):
     return f"{mm / INCH:.3f}".rstrip("0").rstrip(".") if unit == "in" else f"{mm:.2f}".rstrip("0").rstrip(".")
 
 
+def exact(mm, unit):
+    """A size as it is and never rounded to a step: "3/16" when it is that, else "0.188"."""
+    if unit == "in":
+        step = INCH / 64
+        return said(mm, "in", step) if abs(mm / step - round(mm / step)) * step < 0.006 else f"{mm / INCH:.3f}".rstrip("0").rstrip(".")
+    return measured(mm, unit)
+
+
 def heard(text, unit):
     """The mm in a size this module wrote. The other half of `said`, on purpose not made from it."""
     found = re.fullmatch(r"(?:(\d+)-)?(\d+)/(\d+)|(\d+(?:\.\d+)?)", text.strip())

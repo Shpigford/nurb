@@ -108,8 +108,8 @@ export function OrderSections({ part, making, values, building, count = 1, alone
         const ready = !waiting && !!piece.size
         const accent = alone && one ? "accent" : undefined
         return (
-          <div key={piece.name} role="group" aria-label={piece.name} className="border-b border-line-soft last:border-b-0">
-            <dl className="px-4 pb-3">
+          <div key={piece.name} role="group" aria-label={piece.name} className="not-first-of-type:border-t border-line-soft">
+            <dl className={clsx("px-4 pb-3", !one && "pt-2")}>
               {[
                 [piece.name, `×${piece.count * count}`, true],
                 [piece.material, piece.thick && `${piece.thick} thick`],
@@ -150,7 +150,7 @@ export function OrderSections({ part, making, values, building, count = 1, alone
                     ))}
                   </div>
                 </div>
-                <div className="flex flex-col gap-2 border-t border-line-soft p-3">
+                <div className="flex flex-col gap-2 border-t border-line-soft px-3 pt-3 pb-2">
                   <Button variant={accent} size="md" disabled={saving !== null} onClick={() => void download(piece)}>Download DXF</Button>
                 </div>
               </>
