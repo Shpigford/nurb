@@ -16,19 +16,19 @@ const LOOKS = {
   other: { plain: "#C3CAD4", picked: "#A3ADBA", edge: "#5F6B7A", ink: "#141A22" },
 }
 const look = (material: string) => (/ply|wood|mdf|birch|oak|maple|walnut|cherry|bamboo|balsa|cork|card|kraft|leather/i.test(material) ? LOOKS.wood : LOOKS.other)
-const DOES = { engrave: "Engrave", score: "Score", inside: "Cut first", outside: "Cut last" }
+// Each kind of line by the color it has in the file, which is what the laser's program lists it as.
+const LINES = { engrave: ["Black", "Engrave"], score: ["Blue", "Score"], inside: ["Red", "Cut first"], outside: ["Magenta", "Cut last"] }
 
 export const laserRows = (making: Making | null) => making?.rows.filter((one) => one.how === "laser") ?? []
 
 /** The checked files for the laser. */
 export const useLaser = (part: Part, values: Params, on: boolean) => useChecked<Laser>(part, values, on, fetchLaser, "The laser file did not load.")
 
-/** One sheet as it lies in the laser, drawn to scale in the room there is, and what to set for each color. */
+/** One sheet as it lies in the laser, drawn to scale in the room there is. */
 function Layout({ plan, at, picked, onPick }: { plan: LaserPlan; at: number; picked: string | null; onPick: (letter: string | null) => void }) {
   const sheet = plan.sheets[at]
   const names = new Map(plan.pieces.map((p) => [p.letter, p]))
   const room = useRef<HTMLDivElement>(null)
-  const words = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
   const [across, tall] = sheet.size
   const color = look(sheet.material)
@@ -37,16 +37,16 @@ function Layout({ plan, at, picked, onPick }: { plan: LaserPlan; at: number; pic
     if (!el) return
     const fit = () => {
       const box = el.getBoundingClientRect()
-      setWidth(Math.max(0, Math.floor(Math.min(box.width - 2, (box.height - (words.current?.offsetHeight ?? 0) - 56) * (across / tall)))))
+      setWidth(Math.max(0, Math.floor(Math.min(box.width - 2, (box.height - 32) * (across / tall)))))
     }
     fit()
     const watch = new ResizeObserver(fit)
     watch.observe(el)
     return () => watch.disconnect()
-  }, [across, tall, sheet.notes.length])
+  }, [across, tall])
   const scale = width / across
   return (
-    <div ref={room} className="flex min-h-0 w-full flex-1 flex-col items-center justify-center gap-6 pt-3">
+    <div ref={room} className="flex min-h-0 w-full flex-1 flex-col items-center justify-center pt-3">
       <div className="shrink-0">
         {width ? (
           <div role="img" aria-label={`Laser sheet ${sheet.number}: ${sheet.pieces.map((p) => `${p.letter}, ${names.get(p.letter)?.name}, ${names.get(p.letter)?.size}`).join("; ")}`}
@@ -77,27 +77,31 @@ function Layout({ plan, at, picked, onPick }: { plan: LaserPlan; at: number; pic
           </div>
         ) : null}
       </div>
-      <div ref={words} className="flex max-w-[600px] shrink-0 flex-col items-center gap-2 pb-1 text-center">
-        <ul aria-label="What each color is" className="flex flex-wrap justify-center gap-x-5 gap-y-1">
-          {sheet.colors.map(({ kind, color: line }) => (
-            <li key={kind} className="flex items-center gap-[7px] text-[13px] leading-[18px] text-ink">
-              {/* Black disappears on the dark stage without an edge. */}
-              <span aria-hidden className="size-3 outline-1 outline-line" style={kind === "engrave" ? { background: line } : { border: `2px solid ${line}`, outline: "none" }} />
-              {DOES[kind]}
-            </li>
-          ))}
-        </ul>
-        <p className="text-[13px] leading-[18px] text-pretty text-on-stage-muted">
-          Set each color to that in your laser’s program. With everything selected, it should say <span className="whitespace-nowrap">{sheet.selected}</span>. The file already allows for the width of the cut, so leave the kerf setting there at 0.
-        </p>
-        {sheet.notes.map((why) => (
-          <p key={why} className="flex items-start justify-center gap-2 text-left text-[13px] leading-[18px] text-ink">
-            <Icon name="warning" className="mt-[3px] shrink-0 text-warn" />
-            {why}
-          </p>
-        ))}
-      </div>
     </div>
+  )
+}
+
+/** What to set once the file is open in the laser's own program, in the order it should run. The colors go by
+    name: a black swatch on the dark panel looks like an empty checkbox. */
+function Program({ sheet }: { sheet: LaserPlan["sheets"][number] }) {
+  const holes = sheet.colors.some(({ kind }) => kind === "inside")
+  const rows = [
+    ...sheet.colors.map(({ kind }) => (kind === "outside" && !holes ? ["Magenta", "Cut"] : LINES[kind])),
+    ["Size, all selected", sheet.selected],
+    ["Kerf", "Leave at 0"],
+  ]
+  return (
+    <section aria-label="In your laser’s program" className="px-1">
+      <h2 className={`${heading} pb-1`}>In your laser’s program</h2>
+      <dl>
+        {rows.map(([what, set]) => (
+          <div key={what} className="flex min-h-[22px] items-center gap-2">
+            <dt className="text-label flex-1 font-normal text-ink-soft">{what}</dt>
+            <dd className="text-label font-medium whitespace-nowrap text-ink">{set}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
   )
 }
 
@@ -195,6 +199,12 @@ export default function LaserView({ ref, part, making, values, building, laser, 
                 </li>
               ))}
             </ul>
+            {plan?.sheets[at].notes.map((why) => (
+              <p key={why} className={clsx(note, "flex items-start gap-2 px-1.5 pt-2")}>
+                <Icon name="warning" className="mt-px shrink-0 text-warn" />
+                {why}
+              </p>
+            ))}
           </section>
           {sizes?.stocks.length ? (
             <section aria-label="Your sheet and laser" className="border-b border-line-soft px-4 py-3">
@@ -242,6 +252,7 @@ export default function LaserView({ ref, part, making, values, building, laser, 
           </div>
         ) : plan ? (
           <div className="flex shrink-0 flex-col gap-2.5 border-t border-line-soft p-3">
+            <Program sheet={plan.sheets[at]} />
             <p className={clsx(note, "px-1")}>Stay with the laser the whole time it runs, with its venting on.</p>
             <Button variant="accent" size="md" disabled={waiting || writing || saving} onClick={() => void download({ sheet: plan.sheets[at].number })}>
               {plan.sheets.length > 1 ? `Download laser file ${at + 1}` : "Download laser file"}

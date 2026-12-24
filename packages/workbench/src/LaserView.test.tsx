@@ -49,13 +49,18 @@ it("says what each color is, how big it should come out, and to stay with it", a
   render(<Laser />)
   expect(await screen.findByText("Download laser file")).toBeEnabled()
   expect(card()).toHaveTextContent("Cut theseABottom120 × 80BSide ×280 × 60")
-  expect(screen.getByRole("list", { name: "What each color is" })).toHaveTextContent("EngraveCut firstCut last")
-  expect(screen.getByText("163.2 × 266.2 mm")).toBeInTheDocument()
-  expect(screen.getByText("Side has a strip only 0.8 mm wide.")).toBeInTheDocument()
+  expect(screen.getByRole("region", { name: "In your laser’s program" })).toHaveTextContent("BlackEngraveRedCut firstMagentaCut lastSize, all selected163.2 × 266.2 mmKerfLeave at 0")
+  expect(card()).toHaveTextContent("Side has a strip only 0.8 mm wide.")
   expect(card()).toHaveTextContent("Stay with the laser the whole time it runs, with its venting on.")
   fireEvent.click(screen.getByText("Download laser file"))
   await vi.waitFor(() => expect(saved).toHaveBeenCalledWith("Box.svg", expect.anything()))
   expect(sent.at(-1)!.body).toMatchObject({ sheet: 1 })
+})
+
+it("lists only the colors the file has", async () => {
+  answers["/laser"] = { plan: { ...plan, sheets: [{ ...plan.sheets[0], colors: [{ kind: "outside", color: "#FF00FF" }] }] } }
+  render(<Laser />)
+  expect(await screen.findByRole("region", { name: "In your laser’s program" })).toHaveTextContent(/^In your laser’s programMagentaCutSize/)
 })
 
 it("offers the fit test while the cut is a guess, and keeps the number that fits", async () => {
