@@ -1,0 +1,507 @@
+"""Pieces for the person's own cutting machine, a Cricut or one like it, laid out on its mat and written as one
+SVG for each mat.
+
+Plain Python, for the serve. A build says what each piece is (`cutter_read.py`). This decides what the material
+needs, turns iron-on over, lays the pieces out with `nest.py` and writes the file. Then `proved` opens the
+finished file and holds every line in it against the design. When anything differs there is no file.
+
+A drag blade follows its line and takes nothing away, so nothing here is moved by the width of a cut. Unlike a
+laser file, a piece is one filled shape and not lines: Design Space keeps the shapes of one path together, so
+the letters of a label stay where they are, and it gives each color a mat of its own. Where each rule comes from
+is in docs/makers/CUTTERS.md.
+"""
+
+import functools
+import hashlib
+import json
+import math
+import pathlib
+import re
+import threading
+import xml.etree.ElementTree as ET
+
+from . import laser, outlines, sheets
+
+Refused = sheets.Refused
+PX = laser.PX
+# Between two pieces, and from a piece to the end of a sheet that is smaller than the mat.
+GAP = 3.0
+EDGE = 3.0
+# The file and the design may differ by this.
+AGREE = 0.02
+SCORE = "#0000FF"
+CUTTER = re.compile(r"cricut|silhouette|cameo|portrait [234]|scan ?n ?cut|cutting machine|vinyl cutter|craft cutter|\bdie[- ]?cutter|siser (juliet|romeo)|\bcutter\b", re.I)
+
+
+@functools.lru_cache(maxsize=1)
+def known():
+    return json.loads(pathlib.Path(__file__).with_name("cutters.json").read_text(encoding="utf-8"))
+
+
+# ---- what it is made of ----
+
+
+def judge(material):
+    """What a material needs, by the name the person has for it: {verdict, say} and, when it is "ok", the row of
+    cutters.json it is. "ask" is for a name that could be iron-on or not: cut the wrong way round, it is waste."""
+    text = re.sub(r"(?<=\d)(?=[a-z])", " ", material.lower())
+    for row in known()["cant"]:
+        if re.search(row["words"], text):
+            return {"verdict": "cant", "say": f"A cutting machine at home doesn’t cut {row['name']}. {row['why']}"}
+    row = next((row for row in known()["kinds"] if re.search(row["words"], text)), None)
+    if row is None:
+        return {"verdict": "ask", "say": f"nurb doesn’t know what “{material}” is. Say whether it is iron-on, sticky vinyl, card or something else, because iron-on is cut mirrored."}
+    return {"verdict": "ok", "say": row.get("note"), "kind": row}
+
+
+def color_of(material):
+    """The color a material's name says, or None."""
+    text = material.lower()
+    return next((color for words, color in known()["colors"].items() if re.search(rf"\b({words})\b", text)), None)
+
+
+def _colors(stocks):
+    """A color for every stock, no two the same, because the machine's program gives each color its own mat."""
+    taken, spare = [], list(known()["spare"])
+    for stock in stocks:
+        color = color_of(stock["material"]) or (stock["kind"] or {}).get("color") or "#8E9AAB"
+        while color in taken:
+            color = spare.pop(0) if spare else f"#{int(hashlib.sha256((stock['material'] + color).encode()).hexdigest()[:6], 16):06X}"
+        taken.append(color)
+        stock["color"] = color
+
+
+# ---- what the person has ----
+
+
+def machine_of(have):
+    """The person's cutting machine, or None when there is none on their list: {name, mat: (mm, mm), said, guess, model}."""
+    from . import owned
+
+    rows = [t for t in have.get("tools", ()) if CUTTER.search(t["name"]) and not laser.LASER.search(t["name"])]
+    if not rows:
+        return None
+    row = max(rows, key=lambda t: bool(t.get("takes")))
+    model = next((m for m in known()["machines"] if re.search(m["words"], row["name"], re.I)), None)
+    if row.get("takes"):
+        text, mm = owned.sizes(row["takes"])
+        mm = mm if len(mm) == 2 else [mm[0], mm[0]]
+        return {"name": row["name"], "mat": tuple(mm), "said": text, "guess": False, "model": model}
+    mat = model["mat"] if model else known()["mat"]
+    return {"name": row["name"], "mat": tuple(v * sheets.INCH for v in mat), "said": None, "guess": True, "model": model}
+
+
+def stocks_of(rows, have):
+    """(unit, the machine, [stock, ...]): each material the pieces are cut from, with what is known about it."""
+    from . import owned
+
+    unit = sheets.unit_of(have, [row["material"] for row in rows])
+    machine = machine_of(have) or {"name": None, "mat": tuple(v * sheets.INCH for v in known()["mat"]), "said": None, "guess": True, "model": None}
+    machine["said"] = machine["said"] or laser._area_said(machine["mat"], unit)
+    margin = known()["margin"] * sheets.INCH
+    stocks = []
+    for row in rows:
+        if "thick" not in row:
+            continue
+        stock = next((s for s in stocks if s["material"].casefold() == row["material"].casefold() and abs(s["thick"] - row["thick"]) < sheets.AGREE), None)
+        if stock is None:
+            stocks.append(stock := {"material": row["material"], "thick": row["thick"], "rows": [], "kind": judge(row["material"]).get("kind")})
+        stock["rows"].append(row)
+    for stock in stocks:
+        row = sheets.owned_sheet(have, stock)
+        stock["owned"] = row and row["name"]
+        size = row and row.get("sheet") and owned.sizes(row["sheet"])
+        stock["sheet"], stock["sheet_said"], stock["sheet_guess"] = (tuple(size[1]), size[0], False) if size else (machine["mat"], machine["said"], True)
+        # The sheet lies in the mat's corner, turned the way that leaves the most to cut from.
+        def room(sheet):
+            return [min(m - margin, s - (EDGE if s < m - 1 else margin)) - margin for m, s in zip(machine["mat"], sheet)]
+
+        ways = [stock["sheet"], stock["sheet"][::-1]]
+        lies = max(ways, key=lambda s: (round(math.prod(max(0.0, v) for v in room(s))), s[0] >= s[1]))
+        stock["lies"] = [min(a, b) for a, b in zip(lies, machine["mat"])]
+        stock["room"] = [max(0.0, v) for v in room(lies)]
+    _colors(stocks)
+    return unit, machine, stocks
+
+
+# ---- the layout ----
+
+_kept, _made, _lock = {}, {}, threading.Lock()
+
+
+def drawn(row, mirrored):
+    """(bodies, folds) of a piece as the blade goes, from the back when it is cut mirrored."""
+    if not mirrored:
+        return row["bodies"], row["scores"]
+    over = lambda loop: outlines.turned_over(loop, row["size"][0])  # noqa: E731
+    return [{"outline": over(b["outline"]), "holes": [over(h) for h in b["holes"]]} for b in row["bodies"]], [[[row["size"][0] - x, y] for x, y in line] for line in row["scores"]]
+
+
+def _around(bodies):
+    """The line round a whole piece: its own outline, or what a rubber band would do round several shapes."""
+    points = [p for b in bodies for p in outlines.corners(b["outline"])]
+    if len(bodies) == 1:
+        return points
+    import numpy as np
+    from scipy.spatial import ConvexHull
+
+    points = np.array(points)
+    return points[ConvexHull(points).vertices].tolist()
+
+
+def _laid(stock):
+    """[[(row, degrees, x, y), ...], ...], a list for each mat, or the row that fits none."""
+    from . import nest
+
+    rows = stock["rows"]
+    around = [_around(drawn(row, stock["kind"]["mirror"])[0]) for row in rows]
+    counts, size = [len(row["pieces"]) for row in rows], stock["room"]
+    key = hashlib.sha256(json.dumps([around, counts, size, GAP]).encode()).hexdigest()
+    with _lock:
+        found = _kept.get(key)
+    if found is None:
+        for k, row in enumerate(rows):
+            if nest.on_sheets([around[k]], [1], size, GAP) is None:
+                return row
+        found = nest.on_sheets(around, counts, size, GAP)
+        with _lock:
+            found = _kept.setdefault(key, found)
+            for old in list(_kept)[:-40]:
+                del _kept[old]
+    return [[(rows[k], d, x, y) for k, d, x, y in mat] for mat in found]
+
+
+def plan(rows, have):
+    """The whole plan, or Refused with why there is no file and what to do."""
+    unit, machine, stocks = stocks_of(rows, have)
+    wrong = [f"{row['name']}: {row['problem']}." for row in rows if "problem" in row]
+    for material in dict.fromkeys(row["material"] for row in rows):
+        verdict = judge(material)
+        if verdict["verdict"] != "ok":
+            wrong.append(verdict["say"])
+    if wrong:
+        raise Refused("\n".join(wrong))
+    out = []
+    for stock in stocks:
+        _thickness(stock, machine, unit)
+        for row in stock["rows"]:
+            _cuttable(row, stock, unit)
+        laid = _laid(stock)
+        if isinstance(laid, dict):
+            raise Refused(f"{laid['name']} is {laser._across(laid, unit)}, and there is room for {laser._area_said(stock['room'], unit)} on the mat. Make it smaller, or in pieces that fit side by side.")
+        for n, pieces in enumerate(laid, 1):
+            out.append({
+                "stock": stock, "material": stock["material"], "mirrored": stock["kind"]["mirror"], "color": stock["color"], "size": [round(v, 3) for v in stock["room"]], "n": n, "of": len(laid),
+                "pieces": [{"row": row, "letter": row["letter"], "turned": d, "x": x, "y": y} for row, d, x, y in pieces],
+            })
+    for n, sheet in enumerate(out, 1):
+        sheet["number"] = n
+    return {"unit": unit, "machine": machine, "stocks": stocks, "sheets": out, "rows": rows}
+
+
+def _thickness(stock, machine, unit):
+    most = (machine["model"] or known()["any"])["thick"]
+    if stock["thick"] > most + 0.05:
+        raise Refused(f"{stock['material'][:1].upper() + stock['material'][1:]} is drawn {sheets.exact(stock['thick'], unit)} {unit} thick, and {machine['name'] or 'a cutting machine at home'} cuts up to {sheets.exact(most, unit)} {unit}. Use a thinner sheet, or make it another way.")
+
+
+def _shape(row):
+    """The piece as one area, for the checks."""
+    loops = [loop for b in row["bodies"] for loop in (b["outline"], *b["holes"])]
+    return laser._solid([outlines.corners(loop, 0.01) for loop in loops])
+
+
+def _cuttable(row, stock, unit):
+    """Raises Refused for a piece that can't come off the mat as it is drawn, and keeps what is only fiddly."""
+    kind = stock["kind"]
+    key = json.dumps([row["bodies"], kind["thin"], kind["film"]])
+    row["warn"], why = _judged(key)
+    say = lambda mm: f"{sheets.exact(mm, unit)} {unit}"  # noqa: E731
+    if why == "loose":
+        raise Refused(f"{row['name']} has {'pieces' if len(row['bodies']) > 2 else 'a piece'} that nothing holds, like the middle of a cut-out O. In {stock['material']} that falls out. Leave a bridge to it, or give each piece its own made().")
+    if why == "thin":
+        raise Refused(f"{row['name']} has a place thinner than {say(kind['thin'][0])}, which tears when a blade goes round it. Make it at least {say(kind['thin'][1])}.")
+    if why == "touch":
+        raise Refused(f"{row['name']} has shapes that run into each other, so the blade would cut one inside the other. Join them into one with +.")
+
+
+@functools.lru_cache(maxsize=400)
+def _judged(key):
+    """(what is worth a word, what is in the way or None) for one piece."""
+    bodies, (least, slim), film = json.loads(key)
+    if len(bodies) > 1 and not film:
+        return (), "loose"
+    solids = [laser._solid([outlines.corners(loop, 0.01) for loop in (b["outline"], *b["holes"])]) for b in bodies]
+    boxes = [s.bounds() for s in solids]
+    for n, a in enumerate(solids):
+        for m in range(n):
+            (x0, y0, x1, y1), (u0, v0, u1, v1) = boxes[n], boxes[m]
+            if min(x1, u1) > max(x0, u0) and min(y1, v1) > max(y0, v0) and (a ^ solids[m]).area() > 1e-3:
+                return (), "touch"
+    if any(s.is_empty() or laser._narrow(s, least, 6 * least) for s in solids):
+        return (), "thin"
+    said = set()
+    if any(laser._narrow(s, slim, 6 * slim) for s in solids) or any(min(b[2] - b[0], b[3] - b[1]) < slim for b in boxes):
+        said.add("thin")
+    if any(min(h) < slim for b in bodies for loop in b["holes"] for h in [_across(loop)]):
+        said.add("weed")
+    if film and any(_inside(a, b) for n, a in enumerate(bodies) for m, b in enumerate(bodies) if n != m):
+        said.add("islands")
+    return tuple(sorted(said)), None
+
+
+def _across(loop):
+    x0, y0, x1, y1 = laser._box(loop)
+    return x1 - x0, y1 - y0
+
+
+def _inside(a, b):
+    """Does this shape lie in a hole of that one?"""
+    from . import dxf
+
+    point = outlines.corners(a["outline"])[0]
+    import numpy as np
+
+    return any(bool(dxf._within(np.array([point], dtype=float), hole)[0]) for hole in b["holes"])
+
+
+# ---- the file ----
+
+
+def lines(sheet):
+    """[(name, [closed loop, ...], [fold, ...])], one for each piece, where it lies on the mat."""
+    out, seen = [], {}
+    for piece in sheet["pieces"]:
+        row = piece["row"]
+        seen[row["letter"]] = many = seen.get(row["letter"], 0) + 1
+        bodies, folds = drawn(row, sheet["mirrored"])
+        put = lambda loop, piece=piece: laser.placed(loop, piece["turned"], piece["x"], piece["y"])  # noqa: E731
+        out.append((row["letter"] + (f"{many}" if many > 1 else ""), [put(loop) for b in bodies for loop in (b["outline"], *b["holes"])], [put(line) for line in folds]))
+    return out
+
+
+def write(size, pieces, color):
+    """An SVG at true size: one filled path for each piece, holes and all, and one of open lines for its folds."""
+    wide, tall = size
+    rows = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{wide / sheets.INCH:.5f}in" height="{tall / sheets.INCH:.5f}in" viewBox="0 0 {wide * PX:.4f} {tall * PX:.4f}">']
+    for name, loops, folds in pieces:
+        rows.append(f'<path id="{name}" fill="{color}" fill-rule="evenodd" stroke="none" d="{"".join(laser._d(loop, tall) for loop in loops)}"/>')
+        if folds:
+            d = "".join("M" + "L".join(f"{x * PX:.4f} {(tall - y) * PX:.4f}" for x, y in line) for line in folds)
+            rows.append(f'<path id="{name}-score" fill="none" stroke="{SCORE}" stroke-width="1" d="{d}"/>')
+    return "\n".join([*rows, "</svg>", ""]).encode("ascii")
+
+
+def read(data):
+    """What a file from `write` holds, in mm with y up: {size, color, pieces: [[points, ...], ...], folds: {piece: [...]}}.
+    It knows nothing about how the file was made, and anything it doesn't expect raises laser.Wrong."""
+    root = ET.fromstring(data)
+    svg = "{http://www.w3.org/2000/svg}"
+    if root.tag != f"{svg}svg":
+        raise laser.Wrong("it isn't an SVG")
+    size = []
+    for key in ("width", "height"):
+        found = re.fullmatch(r"([\d.]+)in", root.get(key, ""))
+        if not found:
+            raise laser.Wrong("it doesn't say how big it is")
+        size.append(float(found[1]) * sheets.INCH)
+    box = [float(v) for v in root.get("viewBox", "").split()]
+    if len(box) != 4 or box[:2] != [0, 0] or min(box[2:]) <= 0:
+        raise laser.Wrong("it doesn't say how big it is")
+    scale = size[0] / box[2]
+    if abs(scale * box[3] - size[1]) > 2e-3 or abs(scale * PX - 1) > 1e-5:
+        raise laser.Wrong("its scale is off")
+    pieces, folds, colors = [], {}, set()
+    for child in root:
+        if child.tag != f"{svg}path" or len(child) or set(child.attrib) - {"id", "fill", "fill-rule", "stroke", "stroke-width", "d"}:
+            raise laser.Wrong("it has something in it besides plain shapes")
+        score = child.get("fill") == "none"
+        runs, closed = laser.runs_of(child.get("d", ""), scale, size[1], score)
+        if not runs:
+            raise laser.Wrong("one of its shapes is empty")
+        if score:
+            if child.get("stroke") != SCORE or not pieces or len(pieces) - 1 in folds:
+                raise laser.Wrong("one of its folds belongs to nothing")
+            folds[len(pieces) - 1] = runs
+            continue
+        if child.get("stroke") != "none" or child.get("fill-rule") != "evenodd":
+            raise laser.Wrong("one of its shapes isn't filled")
+        if not closed:
+            raise laser.Wrong("one of its lines doesn't close")
+        colors.add(child.get("fill"))
+        pieces.append(runs)
+    if not pieces:
+        raise laser.Wrong("there is nothing in it")
+    if len(colors) != 1:
+        raise laser.Wrong("one material is in two colors")
+    return {"size": size, "color": colors.pop(), "pieces": pieces, "folds": folds}
+
+
+# ---- the same shapes, worked out again ----
+
+
+def proved(data, sheet):
+    """Raises Refused unless this finished file is the pieces of the design, and nothing else: every shape and hole
+    at its size and place, turned over when it should be, nothing cut twice and nothing past what the blade reaches."""
+    import numpy as np
+
+    try:
+        found = read(data)
+    except (laser.Wrong, ET.ParseError, ValueError) as why:
+        raise laser._wrong(f"it came out wrong, {why}") from None
+    room = np.array(sheet["size"])
+    if any(abs(a - b) > 1e-3 for a, b in zip(found["size"], room)):
+        raise laser._wrong("the page is another size")
+    if found["color"] != sheet["color"]:
+        raise laser._wrong("it has another color")
+    wanted = sheet["pieces"]
+    if len(found["pieces"]) != len(wanted):
+        raise laser._wrong("it has another number of pieces")
+    whole = [laser._solid(runs) for runs in found["pieces"]]
+    for k, (runs, piece) in enumerate(zip(found["pieces"], wanted)):
+        row, name = piece["row"], piece["row"]["name"]
+        every = [np.array(run) for run in runs]
+        for run in [*every, *(np.array(line) for line in found["folds"].get(k, ()))]:
+            if run.min() < -1e-3 or (run.max(axis=0) > room + 1e-3).any():
+                raise laser._wrong("something is past what the blade reaches")
+        if len(runs) != sum(1 + len(b["holes"]) for b in row["bodies"]):
+            raise laser._wrong(f"{name} has another number of lines")
+        # Worked out from the design again, point by point, and not from the lines that were written.
+        a = math.radians(piece["turned"])
+        turn = np.array([[math.cos(a), math.sin(a)], [-math.sin(a), math.cos(a)]])
+        lie = lambda points: (np.array(points) * ([-1, 1] if sheet["mirrored"] else [1, 1]) + ([row["size"][0], 0] if sheet["mirrored"] else [0, 0])) @ turn + [piece["x"], piece["y"]]  # noqa: B023, E731
+        want = laser._solid([lie(outlines.corners(loop, 0.002)) for b in row["bodies"] for loop in (b["outline"], *b["holes"])])
+        if not laser._same(whole[k], want, AGREE) or abs(whole[k].area() - want.area()) > 0.02 + 0.002 * want.area():
+            raise laser._wrong(f"{name} doesn’t come out the way it is drawn")
+        laser_once(every, name)
+        ends = lambda rows: sorted(tuple(sorted((round(float(x), 2), round(float(y), 2)) for x, y in line)) for line in rows)  # noqa: E731
+        mine, its = ends(found["folds"].get(k, ())), ends(lie(line).tolist() for line in row["scores"])
+        if len(mine) != len(its) or any(math.dist(p, q) > 0.03 for a_, b_ in zip(mine, its) for p, q in zip(a_, b_)):
+            raise laser._wrong(f"the folds of {name} aren’t where they are drawn")
+    for n, one in enumerate(whole):
+        for other in whole[:n]:
+            if (one ^ other).area() > 1e-6:
+                raise laser._wrong("two pieces are in one place")
+    return found
+
+
+def laser_once(runs, name):
+    """No line of a piece is there twice or crosses another."""
+    import numpy as np
+
+    boxes = [(run.min(axis=0), run.max(axis=0)) for run in runs]
+    for n, one in enumerate(runs):
+        for m in range(n):
+            if np.maximum(boxes[n][0] - boxes[m][1], boxes[m][0] - boxes[n][1]).max() > 0.05:
+                continue
+            if min(laser._apart(one, runs[m]), laser._apart(runs[m], one)) < 0.02:
+                raise laser._wrong(f"two lines of {name} run into each other")
+
+
+def _of_the_model(rows, glb):
+    """Raises Refused unless what the build read off each solid is what the model on screen is made of, seen from its front."""
+    import numpy as np
+
+    from . import ordered
+
+    for row in rows:
+        want = _shape(row)
+        length, width = row["size"]
+        for corners in ordered._model(glb, row):
+            if abs(float(np.ptp(corners[:, :, 2])) - row["thick"]) > sheets.AGREE:
+                raise laser._wrong(f"{row['name']} isn’t as thick as it is in the design")
+            loops, _ = ordered._seen(corners)
+            seen = laser._solid(loops, "NonZero")
+            if not laser._same(seen, want, 0.06) and not laser._same(seen, want.rotate(180).translate((length, width)), 0.06):
+                raise laser._wrong(f"{row['name']} isn’t the shape it is in the design")
+
+
+def made(stats, findings, glb, have):
+    """The checked plan with the file of each mat, or Refused with everything in the way."""
+    if wrong := sheets.refused_by(findings, "cutter_flat"):
+        raise Refused("\n".join(dict.fromkeys(wrong)))
+    rows = [dict(row) for row in stats.get("_cutter") or []]
+    if not rows:
+        raise Refused("Nothing in this design is cut on a cutting machine.")
+    key = hashlib.sha256(json.dumps([rows, have], sort_keys=True).encode() + hashlib.sha256(glb).digest()).hexdigest()
+    with _lock:
+        if key in _made:
+            return _made[key]
+    out = plan(rows, have)
+    _of_the_model(out["rows"], glb)
+    for sheet in out["sheets"]:
+        sheet["file"] = write(sheet["size"], lines(sheet), sheet["color"])
+        proved(sheet["file"], sheet)
+    with _lock:
+        _made[key] = out
+        for old in list(_made)[:-8]:
+            del _made[old]
+    return out
+
+
+# ---- what the page and the agent are told ----
+
+
+def filename(plan_, sheet, title):
+    same = sheet["of"] > 1
+    return f"{title}, {sheet['material']}{f' {sheet['n']}' if same else ''}{', mirrored' if sheet['mirrored'] else ''}.svg".replace("/", "-").replace('"', "")
+
+
+def drawing(sheet):
+    """(wide, tall) of everything in a file, which is what the machine's program shows for it."""
+    points = [p for _, loops, _ in lines(sheet) for loop in loops for p in outlines.corners(loop, 0.01)]
+    xs, ys = zip(*points)
+    return max(xs) - min(xs), max(ys) - min(ys)
+
+
+def sizes_shown(unit, machine, stocks):
+    return {
+        "unit": unit,
+        "machine": {"name": machine["name"], "mat": machine["said"], "guess": machine["guess"]},
+        "stocks": [{"material": s["material"], "color": s["color"], "sheet": s["sheet_said"], "sheet_guess": s["sheet_guess"]} for s in stocks if s["kind"]],
+    }
+
+
+SAID = {
+    "thin": "{name} has parts under {slim} wide. They cut, but they can lift or tear when you peel the rest away.",
+    "weed": "{name} has holes under {slim} across, which are fiddly to pick out.",
+    "islands": "{name} has loose middles, like the inside of an O. Lift it all with transfer tape so they stay in place.",
+}
+
+
+def notes_of(plan_, sheet):
+    """What to know about this mat, each once."""
+    unit, stock, out = plan_["unit"], sheet["stock"], []
+    for row in {p["letter"]: p["row"] for p in sheet["pieces"]}.values():
+        out += [SAID[why].format(name=row["name"], slim=f"{sheets.exact(stock['kind']['thin'][1], unit)} {unit}") for why in row["warn"]]
+    if note := judge(sheet["material"])["say"]:
+        out.append(note)
+    return out
+
+
+def shown(plan_):
+    """What Make shows, with every size in words."""
+    unit, machine = plan_["unit"], plan_["machine"]
+    out = {**sizes_shown(unit, machine, plan_["stocks"]), "pieces": [], "sheets": []}
+    for row in plan_["rows"]:
+        out["pieces"].append({"letter": row["letter"], "name": row["name"], "count": len(row["pieces"]), "size": " × ".join(sheets.exact(v, unit) for v in row["size"]), "material": row["material"]})
+    margin = known()["margin"] * sheets.INCH
+    for sheet in plan_["sheets"]:
+        tall = sheet["size"][1]
+        pieces = []
+        for piece, (_, loops, folds) in zip(sheet["pieces"], lines(sheet)):
+            xs, ys = zip(*(p for loop in loops for p in outlines.corners(loop)))
+            pieces.append({
+                "letter": piece["letter"], "path": laser._svg(loops, tall),
+                "folds": "".join(f"M{a[0]:.2f} {tall - a[1]:.2f}L{b[0]:.2f} {tall - b[1]:.2f}" for a, b in folds),
+                "box": [round(min(xs), 2), round(tall - max(ys), 2), round(max(xs) - min(xs), 2), round(max(ys) - min(ys), 2)],
+            })
+        wide, high = drawing(sheet)
+        out["sheets"].append({
+            "number": sheet["number"], "material": sheet["material"], "color": sheet["color"], "mirrored": sheet["mirrored"], "pieces": pieces, "notes": notes_of(plan_, sheet),
+            # The mat, the material in its corner, and where the pieces' own corner is on it, all in mm.
+            "mat": [round(v, 2) for v in machine["mat"]], "lies": [round(v, 2) for v in sheet["stock"]["lies"]], "at": round(margin, 2),
+            "folds": any(p["folds"] for p in pieces),
+            "selected": f"{sheets.measured(wide, unit)} × {sheets.measured(high, unit)} {unit}",
+        })
+    return out

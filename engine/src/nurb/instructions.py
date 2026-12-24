@@ -15,7 +15,7 @@ import re
 
 import numpy as np
 
-from . import ordered, progress, raster
+from . import making, ordered, progress, raster
 from .document import page
 from .lettered import letter
 
@@ -71,7 +71,7 @@ SITS = re.compile(r"\b(caster|castor|wheel|hinge|slide|bearing|magnet|batter(y|i
 TOUCH = 1.0
 NEAR = 5.0
 # What the first page says to do with each kind of piece, in order. None is a print.
-WAYS = {"sheet": "Cut", "laser": "Laser", None: "Print", "ordered": "Order", "bought": "Buy"}
+WAYS = {"sheet": "Cut", "laser": "Laser", "cutter": "Cutter", None: "Print", "ordered": "Order", "bought": "Buy"}
 # The pages only the PDF has.
 PAPER = tuple(WAYS.values())
 GRID = 400  # pixels across the assembly, for seeing what is in the way
@@ -788,7 +788,7 @@ def picture(step, n, width, height, dark=False):
     return raster.pointed_out(*glb, view, width, height, dark=dark)
 
 
-def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None):
+def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, bladed=None):
     """Flat-pack instructions from a build alone, as [{heading, text, pictures, hardware}]
     in `document.page`'s own terms: a page of every part and how many, a
     page of the hardware, a page for each part that inserts, magnets or a board go into
@@ -803,7 +803,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None):
 
     `sawn` is what the serve knows about the sheets: `sheets.plan` when there is one, False when
     it refused, so no size to cut is shown, and None when nobody asked. `beamed` is the same for the laser,
-    from `laser.plan`."""
+    from `laser.plan`, and `bladed` for the cutting machine, from `cutter.plan`."""
     leaves, things = _leaves(glb_bytes)
     if not leaves:
         raise ValueError("there is nothing here to put together")
@@ -860,7 +860,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None):
     needs = {"pieces": [{"name": label, "count": len(same)} for label, same in parts.items()],
              "things": [{"name": _spoken(label), "count": beside.count(label)} for label in shown] + [{"name": _spoken(name), "count": 0} for name in bring]}
     if mixed:
-        overview, pages, needs["pieces"], buy = _ways(every, sawn, beamed)
+        overview, pages, needs["pieces"], buy = _ways(every, sawn, beamed, bladed)
         needs["things"] = buy + needs["things"]
         first, *more = _with_hardware((plan[0][0], " ".join(["Get these ready.", *said[1:]]), overview, (), ()), hardware, items, inside, shown, bring)
         plan = [first, *pages, *more]
@@ -921,7 +921,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None):
     plan = [{"heading": heading or str(next(numbers)), "text": text, "pictures": pictures, "hardware": boxed, "uses": list(uses)} for heading, text, pictures, boxed, uses in plan]
     plan[0]["needs"] = needs
     if mixed:
-        plan[0]["groups"] = [{"title": label, "text": words} for _, _, label, words in _grouped(every, sawn, beamed)]
+        plan[0]["groups"] = [{"title": label, "text": words} for _, _, label, words in _grouped(every, sawn, beamed, bladed)]
         for step in plan:
             if step["heading"].isdigit() and (use := tools_for(name for *_, name in step["hardware"])):
                 step["use"] = use
@@ -951,7 +951,7 @@ def _try_it(title, leaves):
     return f" Nobody has load tested it. {carry}Before anyone uses it, hold on to something steady and put your weight on it a little at a time. Stop if it bends, creaks or rocks."
 
 
-def _grouped(leaves, cut=None, beam=None):
+def _grouped(leaves, cut=None, beam=None, blade=None):
     """[(how, rows, "Cut 13 panels", "From 3/4 in plywood, 17.9 mm thick.")]: what a mixed thing is made
     of, in the order a person gets it ready. A row is every piece with one name."""
     out = []
@@ -962,7 +962,7 @@ def _grouped(leaves, cut=None, beam=None):
                 rows.setdefault(leaf["label"], []).append(leaf)
         if not rows:
             continue
-        if how in ("sheet", "laser"):
+        if how in making.CUT:
             rows = dict(sorted(rows.items(), key=lambda row: (len(row[1][0].get("letter", "")), row[1][0].get("letter", ""))))
         n = sum(map(len, rows.values()))
         each = _listed([f"{len(same)} × {label}" for label, same in rows.items()]) + "."
@@ -974,6 +974,11 @@ def _grouped(leaves, cut=None, beam=None):
             kinds = [_lasered(beam, stock) for stock in beam["stocks"]] if beam else list(dict.fromkeys(same[0]["material"] if beam is False else _stock(same[0]) for same in rows.values()))
             title = f"Laser-cut {n} piece{'s' * (n > 1)}"
             words = f"From {_listed(kinds)}." + (" There is no laser file for it yet. Make says why." if beam is False else " Make has the file and which piece is which.")
+        elif how == "cutter":
+            kinds = list(dict.fromkeys(_inside_a_sentence(same[0]["material"]) for same in rows.values()))
+            flipped = sorted({_inside_a_sentence(s["material"]) for s in blade["sheets"] if s["mirrored"]}) if blade else []
+            title = f"Cut {n} piece{'s' * (n > 1)} on your cutting machine"
+            words = f"From {_listed(kinds)}." + (" There is no cutting file for it yet. Make says why." if blade is False else " Make has the files." + (f" The {_listed(flipped)} is cut mirrored, and the file already is." if flipped else ""))
         elif how is None:
             title, words = f"Print {n} part{'s' * (n > 1)}", each
         elif how == "ordered":
@@ -989,17 +994,19 @@ def _grouped(leaves, cut=None, beam=None):
 def _sheets_of(cut, stock):
     """"one 4 × 8 ft sheet of 3/4 in plywood"."""
     many = sum(sheet["material"] == stock["material"] and abs(sheet["thick"] - stock["thick"]) < 0.1 for sheet in cut["sheets"])
-    material = stock["material"]
-    material = material[0].lower() + material[1:] if material[1:2].islower() else material
+    material = _inside_a_sentence(stock["material"])
     return f"{ {1: 'one', 2: 'two', 3: 'three', 4: 'four'}.get(many, many)} {stock['sheet_said']} sheet{'s' * (many > 1)} of {material}"
 
 
 def _lasered(beam, stock):
     """"one sheet of 1/8 in birch plywood"."""
     many = sum(sheet["stock"] is stock for sheet in beam["sheets"])
-    material = stock["material"]
-    material = material[0].lower() + material[1:] if material[1:2].islower() else material
+    material = _inside_a_sentence(stock["material"])
     return f"{ {1: 'one', 2: 'two', 3: 'three', 4: 'four'}.get(many, many)} sheet{'s' * (many > 1)} of {material}"
+
+
+def _inside_a_sentence(name):
+    return name[0].lower() + name[1:] if name[1:2].islower() else name
 
 
 def _listed(said):
@@ -1015,20 +1022,20 @@ def _stock(leaf):
     return material if said else f"{material}, {leaf['thick']:g} mm thick"
 
 
-def _ways(leaves, cut=None, beam=None):
+def _ways(leaves, cut=None, beam=None, blade=None):
     """What to get ready for a thing that is not all printed: (the pictures of the first page,
     a page for each way with every piece and its size, the rows for the pieces, and for what to buy)."""
     overview, pages, rows, buy = [], [], [], []
-    for how, named, title, words in _grouped(leaves, cut, beam):
+    for how, named, title, words in _grouped(leaves, cut, beam, blade):
         ones = [same[0]["meshes"] for same in named.values()]
         # Panels where they stand say what they make. Anything else is laid out, one of each.
-        scene = [m for same in named.values() for leaf in same for m in leaf["meshes"]] if how in ("sheet", "laser") else _laid(ones)
+        scene = [m for same in named.values() for leaf in same for m in leaf["meshes"]] if how in making.CUT else _laid(ones)
         overview.append((_scene(scene), CORNERS[0], title))
         listed = [{"name": label, "count": len(same), "how": how or "printed", **({"material": same[0]["material"]} if "material" in same[0] else {}), **({"letter": same[0]["letter"]} if "letter" in same[0] else {})} for label, same in named.items()]
         (buy if how == "bought" else rows).extend(listed)
         # The cut list itself goes in front of the steps, with its sizes checked. Without one, there is no size to cut to.
         if how in WAYS and not (how == "sheet" and cut is not None):
-            size = {label: ", " + " x ".join(f"{v:g}" for v in same[0]["size"]) + " mm" if "size" in same[0] and not (how == "laser" and beam is False) else "" for label, same in named.items()}
+            size = {label: ", " + " x ".join(f"{v:g}" for v in same[0]["size"]) + " mm" if "size" in same[0] and not (how == "laser" and beam is False) and not (how == "cutter" and blade is False) else "" for label, same in named.items()}
             told = f"{title}." if how in (None, "bought") else f"{title}. {words}"
             pages.append((WAYS[how], told, [(_scene(meshes), CORNERS[0], f"{len(same)}{'x' if how == 'bought' else ' x'} {label}{size[label]}") for meshes, (label, same) in zip(ones, named.items())], (), ()))
     return overview, pages, rows, buy

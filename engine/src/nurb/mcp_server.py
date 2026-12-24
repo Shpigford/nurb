@@ -875,6 +875,8 @@ def _build_result(conn, project_id, part_row, base_url, tool, note, deadline, ex
         payload["cut_list"] = cut
     if payload.get("status") == "ok" and (beam := _laser(conn, run_id)):
         payload["laser"] = beam
+    if payload.get("status") == "ok" and (blade := _cutter(conn, run_id)):
+        payload["cutting_machine"] = blade
     if payload.get("status") == "ok" and (order := _order(conn, run_id)):
         payload["order"] = order
     if closed:
@@ -963,6 +965,33 @@ def _laser(conn, run_id):
         "tell_the_person": tell,
         "note": "nurb checked the files against the design, and Make has them with the layout. They already allow for the width of the cut. Point there. Your last message carries what is in tell_the_person, "
                 "and says once to stay with the laser while it runs, with its venting on. Give no power or speed: the laser's own settings for that material have them." + (f" {none}" if laser.machine_of(have) is None else ""),
+    }
+
+
+def _cutter(conn, run_id):
+    """What the person sees under Make for the pieces their cutting machine cuts, or why there is no file."""
+    from . import cutter, sheets
+
+    run = conn.execute("SELECT stats, findings, glb FROM build_runs WHERE id = ?", (run_id,)).fetchone()
+    stats = json.loads(run["stats"] or "{}")
+    if not stats.get("_cutter"):
+        return None
+    have = owned.read()
+    none = " There is no cutting machine on the person's list. If they told you about one, keep it with save_tools. If not, make these another way." if cutter.machine_of(have) is None else ""
+    try:
+        with engine_run.store_released():
+            plan = cutter.shown(cutter.made(stats, json.loads(run["findings"] or "[]"), run["glb"], have))
+    except sheets.Refused as why:
+        return {"refused": str(why).split("\n"), "note": "The person sees this in place of a file. When it asks what the material is, ask them. Otherwise fix the design and build again." + none}
+    tell = list(dict.fromkeys(note for sheet in plan["sheets"] for note in sheet["notes"]))
+    if plan["machine"]["guess"]:
+        tell.append(f"a {plan['machine']['mat']} mat is a guess")
+    return {
+        "files": len(plan["sheets"]), "sizes_in": plan["unit"],
+        "pieces": [f"{p['letter']} {p['name']} x{p['count']}: {p['size']}, {p['material']}" for p in plan["pieces"]],
+        "tell_the_person": tell,
+        "note": "nurb checked the files against the design, and Make has them with what to do in the machine's own program. Point there and don't repeat its steps. Your last message carries what is in tell_the_person. "
+                "Give no pressure, speed or blade setting: they pick their material in the machine's own program." + none,
     }
 
 

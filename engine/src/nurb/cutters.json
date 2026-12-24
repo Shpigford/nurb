@@ -1,0 +1,4 @@
+{"margin":0.25,"mat":[12,12],"any":{"thick":2.4},"machines":[],"cant":[],"colors":{},"spare":[],"kinds":[
+{"name":"iron-on","words":"iron|htv","mirror":true,"film":true,"thin":[0.4,1.0]},
+{"name":"vinyl","words":"vinyl","mirror":false,"film":true,"thin":[0.4,1.0]},
+{"name":"card","words":"card","mirror":false,"film":false,"thin":[0.8,1.5]}]}

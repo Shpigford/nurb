@@ -38,12 +38,12 @@ TIPS = 12.0  # degrees
 TALL = 600.0  # mm; lower than this and without wheels, a bench or a box is not worth a warning
 
 
-def survey(found):
-    """{piece: what to cut} for every piece in `making.leaves` cut from sheet or on a laser, with its pilot
-    holes known: the ones a screw ends in, which are drilled as it goes together."""
-    from . import laser_read
+def survey(found, obstacles=()):
+    """{piece: what to cut} for every piece in `making.leaves` cut from sheet, on a laser or on a cutting machine,
+    with its pilot holes known: the ones a screw ends in, which are drilled as it goes together."""
+    from . import cutter_read, laser_read
 
-    out = {}
+    out = cutter_read.survey(found, obstacles)
     for one in found:
         if one["made"] is not None and one["made"].how == "laser":
             read = laser_read.read(one["solid"])
@@ -149,11 +149,14 @@ class Shop:
     """One design's pieces, each with what the checks ask about it."""
 
     def __init__(self, shape, found):
+        every = survey(found)
+        # Vinyl on a panel, or card in a box, is not wood that has to meet, hold a screw or stand.
+        rows, found = making.told(found, every), [one for one in found if one["made"] is None or one["made"].how != "cutter"]
         self.found = found
         scene = getattr(shape, "_nurb_scene", None)
         # What it is drawn against, like the wall it hangs on.
         self.against = [getattr(thing, "label", "") for thing in scene.obstacles] if scene else []
-        self.cut = survey(found)
+        self.cut = {one["piece"]: every[one["piece"]] for one in found if one["piece"] in every}
         self.solids = {one["piece"]: one["solid"] for one in found}
         self.made = {one["piece"]: one["made"] for one in found}
         self.boxes = {piece: solid.bounding_box() for piece, solid in self.solids.items()}
@@ -164,7 +167,6 @@ class Shop:
         self.held = held
         # Nuts and washers are around a bolt on purpose.
         self.loose_metal = {p for p, m in self.made.items() if m and m.how == "bought" and p not in held and re.search(r"\b(nut|washer)s?\b", m.name, re.I)}
-        rows = making.told(found, self.cut)
         self.names = {piece: rows[piece]["called"] if piece in rows else _name(one) for one in found for piece in [one["piece"]]}
         self.letters = {piece: rows[piece].get("letter") for piece in self.cut}
 
@@ -229,7 +231,7 @@ def shop(shape):
     held = vars(shape).get("_nurb_shop")
     if held is None:
         found = making.leaves(shape)
-        held = Shop(shape, found) if found and any(one["made"] and one["made"].how in making.CUT for one in found) else False
+        held = Shop(shape, found) if found and any(one["made"] and one["made"].how in ("sheet", "laser") for one in found) else False
         shape._nurb_shop = held
     return held or None
 

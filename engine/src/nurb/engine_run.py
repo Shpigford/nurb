@@ -278,7 +278,7 @@ def _build_in_process(
         stats["assembles"] = bool(hardware or stats.get("joint") or (scene and len(set(scene.places)) > 1))
         # Only a build that calls made() says anything here. Without it, everything is printed.
         if ways := making.leaves(shape):
-            cut = wood.survey(ways)
+            cut = wood.survey(ways, scene.obstacles if scene else ())
             told = making.told(ways, cut)
             stats["making"] = making.summary(ways, told)
             if cut:
@@ -286,6 +286,8 @@ def _build_in_process(
                     stats["_cut"] = sawn
                 if beamed := making.to_cut(ways, cut, told, "laser"):
                     stats["_laser"] = beamed
+                if bladed := making.to_cut(ways, cut, told, "cutter"):
+                    stats["_cutter"] = bladed
             if order := ordered.survey(ways):
                 stats["_order"] = ordered.rows(ways, order, told)
             stats["assembles"] = stats["assembles"] or len(ways) > 1

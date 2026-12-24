@@ -71,6 +71,7 @@ LABELS = {
     "how_made": "how it is made",
     "panel_flat": "can't be cut",
     "laser_flat": "no laser file",
+    "cutter_flat": "no cutting file",
     "panel_overlap": "panels overlap",
     "panels_meet": "panels apart",
     "panel_loose": "nothing holds",
@@ -185,7 +186,7 @@ RULES = {}
 # Judged across several solids rather than per part, so they are not in RULES: how an
 # assembly moves, how a print-in-place set holds apart, what the material makes of a
 # living hinge, the screws and inserts `fasten` placed, metal beside an NFC tag, plastic near a bulb, the zip-tie slots, a mounted board, keyholes and strips, how an O-ring groove prints, the snaps, the springs, how pegboard hooks print, bearing pockets, and a vase part's outline. Each still has a label.
-WOOD = ("panel_flat", "laser_flat", "panel_overlap", "panels_meet", "panel_loose", "screw_hold", "screw_through", "screw_bite", "screw_side", "screw_split", "screw_hidden", "screw_size", "screws_meet", "hole_edge", "tipping")
+WOOD = ("panel_flat", "laser_flat", "cutter_flat", "panel_overlap", "panels_meet", "panel_loose", "screw_hold", "screw_through", "screw_bite", "screw_side", "screw_split", "screw_hidden", "screw_size", "screws_meet", "hole_edge", "tipping")
 ACROSS = (
     "opening",  # A pocket and the real sizes that pass through it.
     "motion",
@@ -241,6 +242,8 @@ def beyond_print(shape):
     from .meshpart import Mesh
 
     mark = making.of(shape)
+    if mark is not None and mark.how == "cutter":
+        return ("mesh", "object")  # a label's letters are one piece on its backing
     return None if mark is None else ("object",) if mark.how == "bought" or isinstance(shape, Mesh) else NOT_PRINTED
 
 
@@ -402,9 +405,9 @@ def _run(shape, ctx=None, only=None, stop=None, *, triangles=None):
 
 def _wood(shape, only):
     """What is wrong for a saw and a drill, in a design with a piece cut from sheet."""
-    from . import wood
+    from . import cutter_read, wood
 
-    return [f for f in wood.findings(shape) if not only or f.rule in only] if not only or set(only) & set(WOOD) else []
+    return [f for f in (*cutter_read.findings(shape), *wood.findings(shape)) if not only or f.rule in only] if not only or set(only) & set(WOOD) else []
 
 
 # What an assembly repeats about each part it prints: whether that part needs support

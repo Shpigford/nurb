@@ -29,7 +29,7 @@ import uuid
 from dataclasses import dataclass
 
 from . import bambu, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, cutlist, db, edit, engine_run, failures, family, fit_tests, labels, laser, library_story, machines, making, materialize, mcp_server, nest, next_steps, og, ordered, owned, plate, print_compare, progress, reports, sandbox, saved_beds, share, shared, sheets, showing, sketch, spec, sync, trials, true_size, turntable, variants, workshop
+from . import __version__, cutlist, cutter, db, edit, engine_run, failures, family, fit_tests, labels, laser, library_story, machines, making, materialize, mcp_server, nest, next_steps, og, ordered, owned, plate, print_compare, progress, reports, sandbox, saved_beds, share, shared, sheets, showing, sketch, spec, sync, trials, true_size, turntable, variants, workshop
 from .lettered import letter
 from .platform_support import migrate_windows_home, take_lock
 
@@ -3107,15 +3107,15 @@ def _routes(conn, lock, server, token, pid, lent=None):
             hardware = json.loads(run["stats"] or "{}").get("hardware") or []
             waiting = {"project_id": part["project_id"], "part_name": part["name"]}
             again = engine_run.part_identity(conn, part["id"]), json.loads(run["overrides"] or "null")
-            return run["id"], names.get(part["name"], part["name"]), run["glb"], names, hardware, again, waiting, sheets_of(run), laser_of(run)
+            return run["id"], names.get(part["name"], part["name"]), run["glb"], names, hardware, again, waiting, sheets_of(run), laser_of(run), cutter_of(run)
 
-        run_id, title, glb, names, hardware, again, waiting, cut, beam = await query(prepare)
+        run_id, title, glb, names, hardware, again, waiting, cut, beam, blade = await query(prepare)
         # Another sheet or saw is another plan, though the build is the same.
-        basis = names, cut and (cut["unit"], [s["sheet_said"] for s in cut["stocks"]], len(cut["sheets"])), beam and [(s["material"], s["size"]) for s in beam["sheets"]]
+        basis = names, cut and (cut["unit"], [s["sheet_said"] for s in cut["stocks"]], len(cut["sheets"])), beam and [(s["material"], s["size"]) for s in beam["sheets"]], blade and [(s["material"], s["mirrored"]) for s in blade["sheets"]]
         async with one_plan:
             kept = plans.get(run_id)
             if not kept or kept[0] != basis:
-                await make_plan(run_id, title, glb, names, hardware, again, waiting, cut, beam, basis)
+                await make_plan(run_id, title, glb, names, hardware, again, waiting, cut, beam, blade, basis)
             return run_id, title, plans[run_id][1]
 
     def sheets_of(run, *, say=False):
@@ -3132,7 +3132,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             print(f"no cut list: {why}", flush=True)
             return False
 
-    async def make_plan(run_id, title, glb, names, hardware, again, waiting, cut, beam, basis):
+    async def make_plan(run_id, title, glb, names, hardware, again, waiting, cut, beam, blade, basis):
         from . import instructions, raster  # trimesh and the page fonts, only when asked
 
         def work():
@@ -3141,7 +3141,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 # Built by a nurb from before a build said where each part and screw goes.
                 drawn = engine_run.picture_geometry(*again)
             with progress.heard(engine_run._telling(waiting)):
-                return instructions.assembly_plan(drawn, title, lambda name: names.get(name, name.replace("_", " ").capitalize()), hardware=hardware, sawn=cut, beamed=beam)
+                return instructions.assembly_plan(drawn, title, lambda name: names.get(name, name.replace("_", " ").capitalize()), hardware=hardware, sawn=cut, beamed=beam, bladed=blade)
 
         try:
             steps = await anyio.to_thread.run_sync(work)
@@ -3222,7 +3222,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             raise _Refused(409, failures.said(run["error"]))
         stats = json.loads(run["stats"] or "{}")
         ways = {row["how"] for row in (stats.get("making") or {}).get("rows", ())}
-        if any(key not in stats and how in ways for key, how in (("_cut", "sheet"), ("_laser", "laser"), ("_order", "ordered"))):
+        if any(key not in stats and how in ways for key, how in (("_cut", "sheet"), ("_laser", "laser"), ("_cutter", "cutter"), ("_order", "ordered"))):
             # Built by a nurb from before it read flat pieces off a design.
             run_id, _ = engine_run.run_build(conn, part["id"], overrides=values or None)
             run = _run_row(conn, run_id)
@@ -3308,6 +3308,59 @@ def _routes(conn, lock, server, token, pid, lent=None):
         headers = {"Content-Disposition": _named(filename), "Cache-Control": "no-store"}
         return Response(body, media_type="image/svg+xml", headers=headers)
 
+    def cutter_of(run, *, say=False):
+        """The checked files for a cutting machine, the way `laser_of` answers for a laser."""
+        stats = json.loads(run["stats"] or "{}")
+        if not any(row["how"] == "cutter" for row in (stats.get("making") or {}).get("rows", ())):
+            return None
+        try:
+            with engine_run.store_released():
+                return cutter.made(stats, json.loads(run["findings"] or "[]"), run["glb"], owned.read())
+        except sheets.Refused as why:
+            if say:
+                raise
+            print(f"no cutting file: {why}", flush=True)
+            return False
+
+    async def part_cutter(request):
+        """The pieces laid out on the mat, or why there is no file and what to do about it."""
+        sent = await body_of(request)
+
+        def work(conn):
+            _, _, run = cut_run(conn, request, sent)
+            try:
+                plan = cutter_of(run, say=True)
+            except sheets.Refused as why:
+                rows = json.loads(run["stats"] or "{}").get("_cutter") or []
+                return {"refused": str(why).split("\n"), **cutter.sizes_shown(*cutter.stocks_of(rows, owned.read()))}
+            if plan is None:
+                raise _Refused(409, "Nothing in this design is cut on a cutting machine.")
+            return {"plan": cutter.shown(plan)}
+
+        return await acted(work)
+
+    async def part_cutter_file(request):
+        """One mat as the SVG for the cutting machine's own program."""
+        sent = await body_of(request)
+        number = sent.get("sheet")
+        if type(number) is not int:
+            raise _Refused(400, "Send the mat’s number.")
+
+        def work(conn):
+            part, _, run = cut_run(conn, request, sent)
+            title = part["title"] or part["name"].replace("_", " ").capitalize()
+            try:
+                plan = cutter_of(run, say=True)
+            except sheets.Refused as why:
+                raise _Refused(409, str(why).replace("\n", " ")) from None
+            sheet = next((sheet for sheet in plan["sheets"] if sheet["number"] == number), None) if plan else None
+            if sheet is None:
+                raise _Refused(409, "The design changed, and that mat is no longer in it.")
+            return cutter.filename(plan, sheet, title), sheet["file"]
+
+        filename, body = await query(work)
+        return Response(body, media_type="image/svg+xml", headers={"Content-Disposition": _named(filename), "Cache-Control": "no-store"})
+
     async def part_cut_list(request):
         """The cut list as a PDF, for US Letter or A4."""
         sent = await body_of(request)
@@ -3384,8 +3437,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
         sent = await body_of(request)
         kind = sent.get("kind")
         size = word(sent, "size", "size must be text, like 0.703 in", most=40)
-        if kind not in ("blade", "thickness", "sheet", "kerf", "area") or not size:
-            raise _Refused(400, "Send blade, thickness, sheet, kerf or area, and its size.")
+        if kind not in ("blade", "thickness", "sheet", "kerf", "area", "mat") or not size:
+            raise _Refused(400, "Send blade, thickness, sheet, kerf, area or mat, and its size.")
 
         def work(conn):
             part, values, run = cut_run(conn, request, sent)
@@ -3399,6 +3452,10 @@ def _routes(conn, lock, server, token, pid, lent=None):
                     return {"saved": True}
                 if kind == "area":
                     owned.add(tools=[{"name": (laser.machine_of(have) or {}).get("name") or "Laser cutter", "takes": size}])
+                    db.changed("tools", "tools", None)
+                    return {"saved": True}
+                if kind == "mat":
+                    owned.add(tools=[{"name": (cutter.machine_of(have) or {}).get("name") or "Cricut", "takes": size}])
                     db.changed("tools", "tools", None)
                     return {"saved": True}
                 material = word(sent, "material", "material must be text")
@@ -3423,7 +3480,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         """(size, value, tried): the size in the design that sets this sheet's thickness. (None, None) when no
         one size does, or none that still builds after it was `tried`, and (None, mm) when it is that thick already."""
         mine = lambda cut: {round(p["thick"], 3) for p in cut if "thick" in p and p["material"].casefold() == material.casefold()}  # noqa: E731
-        flat = lambda stats: [*(stats.get("_cut") or ()), *(stats.get("_laser") or ())]  # noqa: E731
+        flat = lambda stats: [*(stats.get("_cut") or ()), *(stats.get("_laser") or ()), *(stats.get("_cutter") or ())]  # noqa: E731
         now = sorted(mine(flat(stats)))
         # Two drawn a hair apart are one sheet, as they are on the layout.
         if not now or now[-1] - now[0] > sheets.AGREE:
@@ -4925,6 +4982,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/parts/{part_id}/sheets", endpoint=answering(part_sheets), methods=["POST"]),
         Route("/api/parts/{part_id}/laser", endpoint=answering(part_laser), methods=["POST"]),
         Route("/api/parts/{part_id}/laser/file", endpoint=answering(part_laser_file), methods=["POST"]),
+        Route("/api/parts/{part_id}/cutter", endpoint=answering(part_cutter), methods=["POST"]),
+        Route("/api/parts/{part_id}/cutter/file", endpoint=answering(part_cutter_file), methods=["POST"]),
         Route("/api/parts/{part_id}/order", endpoint=answering(part_order), methods=["POST"]),
         Route("/api/parts/{part_id}/order/file", endpoint=answering(part_order_file), methods=["POST"]),
         Route("/api/parts/{part_id}/sheets/pdf", endpoint=answering(part_cut_list), methods=["POST"]),
