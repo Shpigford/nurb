@@ -410,7 +410,7 @@ def owned_sheet(have, stock):
         found = re.search(r"(\d+/\d+|\d+(?:\.\d+)?)[\s-]*(in|inch|mm|\"|″)", text.lower())
         return (found[1], "mm" if found[2] == "mm" else "in") if found else None
 
-    kinds = ("plywood", "mdf", "osb", "melamine", "particle", "hardboard")
+    kinds = ("plywood", "mdf", "osb", "melamine", "particle", "hardboard", "acrylic", "cardboard", "leather", "cork", "felt")
 
     def kind(text):
         text = text.lower()
@@ -722,11 +722,12 @@ def _described(p, solid, wrong):
         raise wrong(f"{p['name']} has more or less wood in the design than on the list")
 
 
-def refused_by(findings):
-    """The findings that mean nobody should cut yet, in the words a person reads."""
+def refused_by(findings, other="laser_flat"):
+    """The findings that mean nobody should cut yet, in the words a person reads. What is wrong with a piece
+    for the laser doesn't hold up the saw, nor the other way round: `other` is that rule."""
     from . import checks
 
-    return [f["message"].rstrip(".") + "." for f in findings if f.get("severity") == checks.FAIL and f.get("rule") in (*checks.WOOD, "solids", "mesh", "check")]
+    return [f["message"].rstrip(".") + "." for f in findings if f.get("severity") == checks.FAIL and f.get("rule") != other and f.get("rule") in (*checks.WOOD, "solids", "mesh", "check")]
 
 
 def made(stats, findings, glb, have):

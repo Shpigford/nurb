@@ -158,3 +158,17 @@ def test_no_tool_or_phone_op_can_give_the_approval(conn):
     ops = pathlib.Path(mcp_server.__file__).parents[3] / "desktop" / "src-tauri" / "src" / "phone" / "ops.rs"
     if ops.is_file():
         assert "approve" not in ops.read_text(encoding="utf-8").lower()
+
+
+def test_a_shared_design_gives_no_laser_file_until_the_person_says_yes(conn, client):
+    own = db.create_project(conn, "mine")
+    db.create_part(conn, own, "tag", 'from nurb import *\n\n@part\ndef tag():\n    return made(Box(60, 40, 3), "laser", "Tag", material="3 mm plywood")\n')
+    made = db.parts_of(conn, own)[0]["id"]
+    assert client.post(f"/api/parts/{made}/laser", json={"values": {}}).status_code == 200
+    shared, _ = share.land(conn, share.bundle(conn, db.parts_of(conn, own)[0], db.latest_ok_run(conn, made), {}))
+    part_id = db.parts_of(conn, shared)[0]["id"]
+    for path, sent in (("laser", {}), ("laser/file", {"sheet": 1}), ("laser/file", {"test": "3 mm plywood"})):
+        asked = client.post(f"/api/parts/{part_id}/{path}", json={"values": {}, **sent})
+        assert (asked.status_code, asked.json().get("needs_approval")) == (409, True), path
+    client.post(f"/api/projects/{shared}/approve")
+    assert client.post(f"/api/parts/{part_id}/laser/file", json={"values": {}, "sheet": 1}).content.startswith(b"<svg")

@@ -1,6 +1,6 @@
 # nurb for Makers Progress
 
-## Status: Phase 3 - Completed. Next: Phase 4
+## Status: Phase 5 - Completed. Next: Phase 6
 
 ## Quick Reference
 - Research: `docs/makers/RESEARCH.md`
@@ -192,7 +192,55 @@ Paper, the nurb product design file, page 89: "Phase 2 · What can you use? (as 
 ---
 
 ### Phase 5: Laser
-**Status:** Not Started
+**Status:** Completed (#873)
+**Verified:** Yes, see Evidence
+
+#### Tasks Completed
+- [x] `made(piece, "laser", name, material=...)`, a fourth way beside sheet, ordered and bought. It shares one run of letters with the panels a saw cuts.
+- [x] `interlock(a, b, fingers=None)` in `fingers.py`: finger joints, tabs in slots, and crossed dividers. Both pieces are drawn at full size and the overlap is dealt out between them, so nothing is in two places and nothing is lost, and a finger is always as deep as the other sheet is thick.
+- [x] `laser_read.py` reads the piece in the build: what is cut through, and recesses up to 1 mm deep in one face, which are engraved.
+- [x] `laser.py` decides whether there is a file, nests the pieces inside the sheet and the laser's reach, moves each line by half the width of the cut, and writes one SVG for each sheet. It then opens the finished file, takes the cut away again and holds the rest against the design.
+- [x] The fit test: a tab and ten slots. The number under the tightest slot the tab goes into is the width of the cut. It works without knowing the thickness, because the tab and the slots are cut by the same beam.
+- [x] `lasers.json`: 17 kinds of material that never get a file, colors and the reach of 13 machines, each with its source. `LASERS.md` has the pages and dates.
+- [x] The Laser tab in Make (`LaserView.tsx`), Assemble, its PDF, the shared page, the phones' list and Settings.
+- [x] The guide's topic `laser-cutting`, and a `laser` answer with every build.
+
+#### Evidence
+- **Recounted by somebody who never saw the code**, from the SVG and STEP files and the numbers on the page: 12 designs and the fit test in both units. The largest difference was 0.005 mm. Joints met within 0.0001 mm, every hole was in place, and the number at the slot that fits was always the width of the cut. Letters came out lying face down, so a piece with nothing engraved now lies with its front up, and the same check was run again on the new files. It also said what a file can't: joints only fit at the thickness the design has, which is why the page asks for it.
+- **The signed app** opened a library made by 1.43.1 with a connected printer (made-up address and code). Its Laser tab took a measured width of cut and thickness, and moved the design to that thickness. The laser file and the fit test were saved from the app and measured what the page says. A vinyl sticker got no file and the reason, and a printed part kept Print with no laser anywhere.
+- **Joints fit when they are cut in code.** The tests read each file with `svgelements`, cut it with `shapely` and a round beam, and stand the pieces where the design has them. Nothing overlaps but what a round beam leaves in a square corner. A beam 0.1 mm wider leaves them loose and one 0.1 mm narrower makes them clash, and the tests see both.
+- **Nineteen files broken on purpose**, such as a hole 0.2 mm off, a mirrored piece, a doubled line, an outline before its hole and inches for mm, are each refused. So is a file made for another beam.
+- **A review by somebody new** found no file that cuts a wrong shape. It did find that one good word let a bad material through, as in "3mmPVC card" and "credit card plastic". Now every word in a material's name has to be known. It also found a layout that held up the whole engine for 27 seconds, wavy outlines refused for a false reason, and a laser problem that blocked the plywood cut list. All fixed, each with a test.
+- **Print-only work is unchanged.** 74 example designs built on main and here are the same in findings, stats, geometry, bed, STL, steps and 3MF.
+- **Real turns** by GPT-6.3 Astra at Medium and Claude Opus 5.6, seven requests each. The box, organizer, sign and lamp shade all came out with files that pass. nurb refused one organizer whose cuts touched, and the agent moved them apart. The lamp shade ran into two false refusals, on a big circle and a slotted rim, which are fixed since. The drawer divider was printed by both. Both refused to laser-cut a vinyl sticker, and printed a template to cut it by hand. For somebody with a hand saw, both made finger joints a hand saw can cut.
+
+#### Design
+Paper, the nurb product design file, page 89: "Phase 5 · Make, the laser". Reference: [Canva](https://mobbin.com/screens/c2adf6cf-5c6d-4776-b79f-60fa121b6d65), where the sheet fills the stage and one button leads.
+
+#### Decisions Made
+- **SVG only.** Glowforge, LightBurn and xTool Studio all take it for cutting, so there is no DXF or PDF.
+- **The file allows for the cut, and the page says to leave the program's own kerf setting at 0.** Holes and outlines are different colors, and LightBurn would move the holes the wrong way.
+- **Any maker saying never is enough**, whatever another maker says. xTool's own list allows PVC on some machines, and its safety page doesn't.
+- **An unknown material is a question, never a file.** That includes ones makers disagree about, like Delrin.
+- **Engraving went in, small.** The plan had left it out, but a sign needs it: a recess in the solid is what gets burned. Scoring is only used for the numbers on the fit test.
+- **Living hinges stay out.** Nothing here could check one.
+- **Everything about a laser is decided in the serve.** A build says only what a piece is, so part code reads no new file.
+
+#### Not covered
+- Nobody has opened a file in Glowforge, LightBurn or xTool Studio, or cut one. How each reads a file is from its documents. Opening one box in each is the first thing to do before this is announced.
+- Joints at any angle but square, living hinges, lines to score, photos, and grain.
+- Pieces share no cut lines, and nothing is put inside another piece's hole.
+- Different depths of engraving come out the same, and the page says so.
+- The phones list the pieces under Cut. The file is on the computer.
+
+#### For the next phases
+- Phase 6, Cricut: `laser.write` and `laser.read` are the SVG at true size, `laser.plan` lays out on a mat if it is given one, and the width of the cut is 0 for a blade. `laser.judge` must not be used for a Cricut: vinyl is fine there. Its materials need a list of their own.
+- Phase 6, Cricut: a blade cuts one color as one step too, so the four colors still work. Engraving has to be refused.
+- Phase 6, CNC: `outlines.offset` moves lines and arcs exactly, but it keeps outside corners sharp and falls apart when the tool is wider than a curve is round. `laser._along` has the way out of that. A round bit can't reach a square inside corner, so `interlock` needs corners cut out for it.
+- `nest.on_sheets` packs any mix of flat outlines. `laser._narrow` tells a thin place from a sharp tip.
+- `site/can-do.json` and the changelog say nothing yet. `UNANNOUNCED` in `test_can_do.py` holds the topic back.
+
+---
 
 ### Phase 6: Cricut, then CNC
 **Status:** Not Started
