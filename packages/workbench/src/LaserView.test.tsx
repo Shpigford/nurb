@@ -143,7 +143,7 @@ it("asks which laser it is before it gives a file", async () => {
   fireEvent.click(screen.getByLabelText("Laser cutter model"))
   fireEvent.keyDown(screen.getByRole("listbox"), { key: "p" })
   fireEvent.keyDown(screen.getByRole("listbox"), { key: "Enter" })
-  await vi.waitFor(() => expect(sizesSent().at(-1)).toMatchObject({ kind: "model", size: "xTool P2", way: "laser" }))
+  await vi.waitFor(() => expect(sizesSent().at(-1)).toMatchObject({ kind: "model", size: "xTool P2", way: "laser", shown_in: "mm" }))
 })
 
 it("keeps only the machine and the pieces when the last change failed", async () => {

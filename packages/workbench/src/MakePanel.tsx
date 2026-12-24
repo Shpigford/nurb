@@ -392,7 +392,7 @@ export default function MachineMake<S extends Sheet>({ tool, known, listed, erro
             <section aria-label={tool.called} className={section}>
               <Ask title={tool.area.title} controls={
                 <>
-                  <Models label={tool.called} models={unknown} busy={busy} onPick={(model) => void setSize({ kind: "model", size: model, way: tool.way })} />
+                  <Models label={tool.called} models={unknown} busy={busy} onPick={(model) => void setSize({ kind: "model", size: model, way: tool.way, shown_in: known.unit })} />
                   <Area unit={tool.way === "cutter" ? "in" : known.unit} busy={busy} onSize={(size) => setSize({ kind: tool.area.kind, size })} />
                 </>
               }>{tool.area.ask}</Ask>

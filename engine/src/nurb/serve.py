@@ -3608,10 +3608,10 @@ def _routes(conn, lock, server, token, pid, lent=None):
                     db.changed("tools", "tools", None)
                     return {"saved": True}
                 if kind == "model":
-                    way = {"laser": laser, "cnc": cnc, "cutter": cutter}.get(sent.get("way"))
-                    if not way or size not in [m["name"] for m in way.known()["machines"]]:
+                    way, name = {"laser": (laser, "Laser cutter"), "cnc": (cnc, "CNC machine"), "cutter": (cutter, "Cricut")}.get(sent.get("way"), (None, None))
+                    if not way or size not in owned.models_of(name):
                         raise _Refused(400, "Choose a model from the list.")
-                    owned.pick_model((way.machine_of(have) or {}).get("name"), size)
+                    owned.pick_model((way.machine_of(have) or {}).get("name"), size, shown_in(sent))
                     db.changed("tools", "tools", None)
                     return {"saved": True}
                 if kind == "area":

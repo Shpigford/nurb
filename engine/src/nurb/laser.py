@@ -766,11 +766,13 @@ def _clear(inside, holes):
 
 
 def sizes_shown(unit, laser, stocks):
+    from . import owned
+
     return {
         "unit": unit,
         "laser": {"name": laser["name"], "area": laser["said"], "guess": laser["guess"], "program": sheets.program_of(known(), laser["name"], laser.get("model")),
                   # Asked for, because nobody knows what it reaches.
-                  "models": [m["name"] for m in known()["machines"]] if laser["guess"] else None},
+                  "models": owned.models_of("Laser cutter") if laser["guess"] else None},
         "stocks": [{
             "material": s["material"], "thick": s["thick"], "said": sheets.measured(s["thick"], unit),
             "measured": s.get("measured_said") and sheets.measured(s["measured"], unit), "differs": bool(s.get("differs")),

@@ -738,13 +738,15 @@ def _bit_said(mm, unit):
 
 
 def sizes_shown(unit, machine, stocks):
+    from . import owned
+
     # "Shapeoko 4" can be any of three sizes, so that is still to ask. A model nurb only has a guess for is not.
     plain, model = lambda text: re.sub(r"[^a-z0-9]", "", (text or "").lower()), _model(machine["name"])  # noqa: E731
     ask = machine["guess"] and not (model and plain(model["name"]) in plain(machine["name"]))
     return {
         "unit": unit,
         "machine": {"name": machine["name"], "area": machine["said"], "guess": machine["guess"], "bit": _bit_said(machine["bit"], unit), "bit_guess": machine["bit_guess"], "room": sheets.measured(machine["room"], unit),
-                    "program": sheets.program_of(known(), machine["name"]), "models": [m["name"] for m in known()["machines"]] if ask else None},
+                    "program": sheets.program_of(known(), machine["name"]), "models": owned.models_of("CNC machine") if ask else None},
         "stocks": [{
             "material": s["material"], "thick": s["thick"], "said": sheets.measured(s["thick"], unit),
             "measured": s.get("measured_said") and sheets.measured(s["measured"], unit), "differs": bool(s.get("differs")), "sheet": s["sheet_said"], "sheet_guess": s["sheet_guess"],

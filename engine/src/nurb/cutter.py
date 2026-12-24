@@ -514,10 +514,12 @@ def drawing(sheet):
 
 
 def sizes_shown(unit, machine, stocks):
+    from . import owned
+
     return {
         "unit": unit,
         "machine": {"name": machine["name"], "mat": machine["said"], "guess": machine["guess"], "program": sheets.program_of(known(), machine["name"], (machine["model"] or {}).get("name")),
-                    "models": [m["name"] for m in known()["machines"]] if machine["guess"] and not machine["model"] else None},
+                    "models": owned.models_of("Cricut") if machine["guess"] and not machine["model"] else None},
         "stocks": [{"material": s["material"], "color": s["color"], "sheet": s["sheet_said"], "sheet_guess": s["sheet_guess"]} for s in stocks if s["kind"]],
     }
 

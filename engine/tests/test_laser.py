@@ -707,10 +707,32 @@ def test_a_model_picked_in_make_is_the_laser_from_then_on(bench):
     owned.change("tools", "xTool P2", {"name": "Laser cutter"})
     assert ask("sheets/size", kind="model", way="laser", size="Glowforge").json()["saved"]
     assert [t["name"] for t in owned.read()["tools"]] == ["Glowforge"]
+    # Every model the setup offers, and the unit it was picked in.
+    assert ask("sheets/size", kind="model", way="laser", size="Glowforge Pro", shown_in="cm").status_code == 400
+    assert ask("sheets/size", kind="model", way="laser", size="Glowforge Pro", shown_in="in").json()["saved"]
+    assert "Glowforge Pro" in [t["name"] for t in owned.read()["tools"]] and owned.read()["shown_in"] == "in"
+    owned.change("tools", "Glowforge Pro", {"name": "Glowforge"})
     # Somebody who has it by its name already doesn't get it twice.
     owned.add(tools=[{"name": "Laser cutter", "takes": "200 x 150 mm"}])
     assert ask("sheets/size", kind="model", way="laser", size="Glowforge").json()["saved"]
     assert [t["name"] for t in owned.read()["tools"]] == ["Glowforge"]
+
+
+def test_make_takes_every_model_the_setup_does(tmp_path, monkeypatch):
+    """One list of models: a Glowforge Pro picked in the setup can be picked in Make too, and the unit Make showed stays."""
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    nothing = owned.read()
+    shown = {
+        "Laser cutter": laser.sizes_shown(*laser.stocks_of([], nothing))["laser"],
+        "CNC machine": cnc.sizes_shown(*cnc.stocks_of([], nothing))["machine"],
+        "Cricut": cutter.sizes_shown(*cutter.stocks_of([], nothing))["machine"],
+    }
+    for name, machine in shown.items():
+        assert machine["models"] == [model["name"] for tool in owned.common() if tool["name"] == name for model in tool["models"]]
+    assert "Glowforge Pro" in shown["Laser cutter"]["models"] and "Cricut Maker 4" in shown["Cricut"]["models"]
+    owned.add(tools=[{"name": "Laser cutter"}])
+    owned.pick_model("Laser cutter", "Glowforge Pro", "in")
+    assert (owned.read()["tools"], owned.read()["shown_in"]) == ([{"name": "Glowforge Pro"}], "in")
 
 
 def test_a_model_never_costs_somebody_what_they_said(tmp_path, monkeypatch):
