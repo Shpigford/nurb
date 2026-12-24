@@ -133,6 +133,8 @@ mkdir -p "$out/tags/parts"
 cp "$root/engine/examples/tags/parts/"*.py "$root/engine/src/nurb/starter_parts/name_tag.py" "$out/tags/parts/"
 engine GET /api/parts | grep '"project_name": *"notch"' >/dev/null || engine POST /api/import "{\"path\": \"$root/engine/examples/notch\"}" >/dev/null
 engine POST /api/import "{\"path\": \"$out/tags\"}" >/dev/null
+# An imported folder waits for somebody to trust it before nurb builds it. These are the repo's own.
+for id in $(engine GET /api/projects | field "' '.join(p['id'] for p in d['projects'])"); do engine POST "/api/projects/$id/approve" "{}" >/dev/null; done
 built() { [ "$(engine GET /api/parts | field "sum(1 for p in d['parts'] if p['build'] and p['build']['finished_at'])")" -ge 14 ]; }
 until_ok 180 built || fail "the example parts did not build"
 tag=$(engine GET /api/parts | field "next(p['id'] for p in d['parts'] if p['name']=='name_tag')")
