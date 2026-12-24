@@ -69,6 +69,7 @@ LABELS = {
     # with less than the moving gap to spare.
     "motion": "jams or rubs",
     "how_made": "how it is made",
+    "glue": "glue misses",
     "panel_flat": "can't be cut",
     "cnc_flat": "no router file",
     "laser_flat": "no laser file",
@@ -192,6 +193,7 @@ ACROSS = (
     "opening",  # A pocket and the real sizes that pass through it.
     "motion",
     "how_made",  # A piece of a mixed assembly nobody will print, cut or buy.
+    "glue",  # A piece somebody is told to glue on that touches nothing it is glued to.
     *WOOD,
     "in_place",
     "living_hinge",
@@ -296,8 +298,8 @@ def _run(shape, ctx=None, only=None, stop=None, *, triangles=None):
 
             found = [*found, *screw_findings(placed_hardware(shape))]
         found.extend(_pieces_print(scene, only))
-        if not only or "how_made" in only:
-            found.extend(making.findings(shape))
+        if not only or {"how_made", "glue"} & set(only):
+            found.extend(f for f in making.findings(shape) if not only or f.rule in only)
         found.extend(_wood(shape, only))
         # Sorted like every other part's findings: a jam reads before a pass that rubs.
         return sorted(found, key=lambda f: (f.severity != FAIL, f.rule))

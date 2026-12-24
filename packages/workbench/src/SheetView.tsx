@@ -222,7 +222,7 @@ export function AlsoNeeded({ part, making, values, building, save, onAsk, onOpen
   const [copied, setCopied] = useState<"yes" | "no" | null>(null)
   const buy = making.rows.filter((one) => one.how === "bought")
   const copy = async () => {
-    const text = buy.map((one) => `${one.count} × ${one.name}`).join("\n")
+    const text = buy.map((one) => (one.count ? `${one.count} × ${one.name}` : one.name)).join("\n")
     try {
       await (onCopy ? onCopy(text) : navigator.clipboard.writeText(text))
       setCopied("yes")
@@ -245,7 +245,7 @@ export function AlsoNeeded({ part, making, values, building, save, onAsk, onOpen
             {buy.map((one) => (
               <li key={one.name} className="flex min-h-6 items-center gap-3">
                 <span className={clsx(row, "min-w-0 flex-1 text-ink-soft")}>{one.name}</span>
-                <span className="text-label shrink-0 font-medium text-ink">×{one.count}</span>
+                {one.count ? <span className="text-label shrink-0 font-medium text-ink">×{one.count}</span> : null}
               </li>
             ))}
           </ul>

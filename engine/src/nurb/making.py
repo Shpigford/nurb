@@ -126,6 +126,32 @@ def made(solid, how, name, material=None, grain=None):
     return out
 
 
+def glued(*pieces, glue=None):
+    """Say that these pieces are glued to each other, wherever two of them touch. Make lists the glue to
+    buy, and Assemble says it in the step where they meet.
+
+    pieces: as you return them, after Pos() and Rot(). A folded card piece by itself means its own tabs.
+    glue: only when the kind matters, like "waterproof wood glue" for something outdoors.
+
+    Screws and glue together are normal. nurb checks that the pieces touch, never that a joint is strong.
+    """
+    from .assembly import _active
+
+    if glue is not None and (not isinstance(glue, str) or not glue.strip()):
+        raise ValueError('glue= is the name to ask for in the shop, like glue="waterproof wood glue"')
+    glue = " ".join(glue.split()) if glue else None
+    if any(not hasattr(piece, "label") for piece in pieces):
+        raise ValueError("glued() takes the pieces themselves, like glued(left, right, bottom), or glued(*sides, bottom) for a list")
+    if len(pieces) == 1 and of(pieces[0]) is not None and of(pieces[0]).how == "cutter":
+        pieces[0]._nurb_tabs = glue or ""
+        return
+    if len({id(piece) for piece in pieces}) < 2:
+        raise ValueError("glued() needs at least two pieces, the ones that are glued to each other")
+    if not _active:
+        raise ValueError("call glued() in the @assembly that returns these pieces")
+    _active[-1].glued.append((pieces, glue))
+
+
 def of(solid):
     """How this piece is made, or None for a print."""
     return getattr(solid, "_nurb_made", None)
@@ -203,6 +229,103 @@ def _size(solid):
     if thick > across[1] or abs(solid.volume / (biggest.area * thick) - 1) > 0.15:
         return box
     return {"size": [round(v, 1) for v in across], "thick": round(thick, 2)}
+
+
+def _touch(a, b, held):
+    """Do these two meet over some area, so that there is something to glue? Along an edge is not enough."""
+    from build123d import GeomType, Vertex
+
+    from . import wood
+
+    def near(one, other):
+        return wood._boxes_near(one.bounding_box(), other.bounding_box(), wood.MEET)
+
+    if not near(a, b):
+        return False
+    if not (hasattr(a, "wrapped") and hasattr(b, "wrapped")):
+        return True
+    if a.distance_to(b) > wood.MEET:
+        return False
+    for one in (a, b):
+        if id(one) not in held:
+            faces = one.faces()
+            held[id(one)] = [(face, face.normal_at(face.center()), face.center()) for face in faces if face.geom_type == GeomType.PLANE], [face for face in faces if face.geom_type != GeomType.PLANE]
+    (flat, round_), (its_flat, its_round) = held[id(a)], held[id(b)]
+    for face, way, middle in flat:
+        for other, its_way, its_middle in its_flat:
+            gap = (its_middle - middle).dot(way)
+            if way.dot(its_way) > -0.9999 or abs(gap) > wood.MEET or not near(face, other):
+                continue
+            shared = face.translate(way * gap) & other
+            if shared is not None and sum(one.area for one in shared.faces()) > 1.0:
+                return True
+    # A dowel in its hole: a good part of one round side lies against the other piece.
+    for faces, other in ((round_, b), (its_round, a)):
+        for face in faces:
+            if near(face, other) and face.distance_to(other) <= wood.MEET:
+                spots = [face.position_at((u + 0.5) / 6, (v + 0.5) / 6) for u in range(6) for v in range(6)]
+                if sum(other.distance_to(Vertex(spot)) <= wood.MEET for spot in spots) >= 6:
+                    return True
+    # One inside the other is a mistake with a check of its own.
+    shared = a & b
+    return shared is not None and sum(solid.volume for solid in shared.solids()) > wood.SHARED
+
+
+def glue(shape, found):
+    """[{glue, named, pieces, joints, tabs}] for every glued() in a build, with the places `leaves` gave the pieces:
+    `joints` is {place: the places it touches} and `tabs` a folded piece glued to itself. `pieces` keeps one list for
+    each one named, since a smaller assembly is several."""
+    kept = vars(shape).get("_nurb_glue")
+    if kept is not None:
+        return kept
+    out, held = [], {}
+    solids = {one["piece"]: one["solid"] for one in found}
+    wooden = {one["piece"]: one["made"] is not None and _wooden(one["made"]) for one in found}
+
+    def add(pieces, name, tabs=False):
+        places = [place for piece in pieces for place in piece]
+        joints = {place: [] for place in places}
+        for n, one in enumerate(pieces):
+            for a in one:
+                for b in [b for other in pieces[n + 1 :] for b in other]:
+                    if _touch(solids[a], solids[b], held):
+                        joints[a].append(b)
+                        joints[b].append(a)
+        said = name or ("wood glue" if all(wooden[place] for place in places) else "glue")
+        out.append({"glue": said[0].upper() + said[1:], "named": name or "", "pieces": pieces, "joints": joints, "tabs": tabs})
+
+    def walk(one, under):
+        scene = getattr(one, "_nurb_scene", None)
+        if scene is None:
+            return
+        for places, name in scene.glued:
+            add([[p for p in solids if p == under + place or p.startswith(f"{under}{place}.")] for place in places], name)
+        for i, solid in enumerate([h.solid for h in scene.hinges] + scene.statics):
+            walk(solid, f"{under}{i}.")
+
+    walk(shape, "")
+    for piece, solid in solids.items():
+        if (name := getattr(solid, "_nurb_tabs", None)) is not None:
+            add([[piece]], name, tabs=True)
+    shape._nurb_glue = out
+    return out
+
+
+def _wooden(mark):
+    """Does wood glue hold this? What is bought says so by its name, and a felt pad for wood floors isn't wood."""
+    if mark.how == "bought":
+        return bool(re.search(r"\b(wood(en)?|dowels?)\b", mark.name, re.I)) and not re.search(r"\b(for|steel|brass|alumin(i)?um|metal|plastic|nylon|felt|rubber|magnets?)\b", mark.name, re.I)
+    return "melamine" not in mark.material.lower() and any(wood in mark.material.lower() for wood in WOODS)
+
+
+def glue_told(shape, found):
+    """What the GLB says about each glued piece, for the steps: {piece: [{glue, named, to}]}. `named` is the design's own words for it, if it has any. Nothing in `to` is its own tabs."""
+    out = {}
+    for group in glue(shape, found):
+        for place, others in group["joints"].items():
+            if others or group["tabs"]:
+                out.setdefault(place, []).append({"glue": group["glue"], "named": group["named"], "to": others})
+    return out
 
 
 def _spoken(solid):
@@ -331,15 +454,18 @@ def to_cut(found, cut, rows, how="sheet"):
     return [out[key] for key in sorted(out, key=lambda k: (len(k), k))]
 
 
-def summary(found, rows):
+def summary(found, rows, glues=()):
     """What the page needs before anything is laid out: how many prints there are, and a row
-    for everything else, the same ones in the same order as the steps list them. A panel comes
+    for everything else, the same ones in the same order as the steps list them. `glues` is `glue` of
+    the same build, a row to buy for each kind, with a count of 0, which is "some". A panel comes
     without its size: that is a number somebody cuts to, and only the checked plan gives those."""
     listed = {}
     for row in rows.values():
         if row["how"] in CUT:
             row = {k: v for k, v in row.items() if k not in ("size", "thick")}
         listed.setdefault((row["how"], row["called"]), {**row, "name": row["called"], "count": 0})["count"] += 1
+    for group in glues:
+        listed.setdefault(("bought", group["glue"].lower()), {"how": "bought", "name": group["glue"], "count": 0})
     way = {how: n for n, how in enumerate(ORDER)}
     return {
         "printed": sum(one["made"] is None and not loose(one) for one in found),
@@ -364,9 +490,10 @@ def findings(shape):
     """A piece drawn in a mixed assembly that nobody will print, cut or buy."""
     from .checks import WARN, Finding
 
-    found = [one for one in leaves(shape) or () if loose(one)]
+    pieces = leaves(shape) or ()
+    found = [one for one in pieces if loose(one)]
     if not found:
-        return []
+        return _unglued(shape, pieces)
     names = list(dict.fromkeys(_spoken(one["solid"]) or "a piece without a name" for one in found))
     said = ", ".join(names[:4]) + (f" and {len(names) - 4} more" if len(names) > 4 else "")
     return [Finding(
@@ -374,7 +501,34 @@ def findings(shape):
         f"nothing says how to get {said}. Mark each with made() if it is cut, bought or ordered, or give it a part file and place it with use() if it is printed. A printed part is cut in its own file: changed after use(), it is no longer the part that prints",
         plain=f"nurb doesn't know how these are made yet: {said}",
         value=float(len(found)),
-    )]
+    ), *_unglued(shape, pieces)]
+
+
+def _unglued(shape, found):
+    """A piece named in glued() that touches none of the others."""
+    from .checks import FAIL, Finding
+
+    if not (groups := glue(shape, found)):
+        return []
+    rows, solids = told(found), {one["piece"]: one["solid"] for one in found}
+    names = {one["piece"]: rows[one["piece"]]["called"] if one["piece"] in rows else _spoken(one["solid"]) or "a piece" for one in found}
+    out = {}
+    for group in groups:
+        for piece in group["pieces"]:
+            if group["tabs"] or any(group["joints"][place] for place in piece):
+                continue
+            others = [(solids[a].distance_to(solids[b]), a, b) for a in piece for other in group["pieces"] if other is not piece for b in other if all(hasattr(solids[p], "wrapped") for p in (a, b))]
+            if not others:
+                continue
+            gap, a, b = min(others)
+            where = f"{gap:.2f} mm away" if gap > 0.005 else "met only along an edge"
+            out.setdefault(frozenset((names[a], names[b])), Finding(
+                "glue", FAIL,
+                f"glued() names {names[a]}, and it touches none of the others over an area: the nearest is {names[b]}, {where}. Glue needs two faces that meet. Fix the size or the place, or leave it out of glued()",
+                plain=f"{names[a]} is meant to be glued on, but it doesn't touch {names[b]}" if gap > 0.005 else f"{names[a]} is meant to be glued on, but only an edge of it touches {names[b]}",
+                value=round(gap, 2),
+            ))
+    return list(out.values())
 
 
 def says_so(source):

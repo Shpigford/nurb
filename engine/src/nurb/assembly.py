@@ -103,6 +103,7 @@ class Scene:
     drive: Drive | None = None
     statics: list = field(default_factory=list)  # placed parts that do not move
     obstacles: list = field(default_factory=list)  # context geometry, never printed
+    glued: list = field(default_factory=list)  # (places in hinges + statics, the glue or None) for each glued()
     uses: tuple = ()  # the part files use() built, so a watcher can rebuild dependents
     instances: tuple = ()  # each printable use(), including repeats and its overrides
     tracks: list = field(default_factory=list, repr=False)
@@ -141,6 +142,7 @@ class _Recorder:
     obstacles: dict = field(default_factory=dict)  # id(solid) -> name
     uses: set = field(default_factory=set)  # resolved paths use() has built
     instances: list = field(default_factory=list)  # flattened printable bill of materials
+    glued: list = field(default_factory=list)  # (solids, the glue or None) as glued() was called
 
 
 _active = []  # the recorder for the @assembly call currently executing, if any
@@ -397,6 +399,8 @@ def hinge(solid, axis, through, at=0.0, name=None, step=3.0):
     if not lo <= at <= hi:
         raise ValueError(f"hinge posed at {at} degrees, outside its declared ({lo}, {hi})")
     posed = solid.rotate(axis, at) if at else solid
+    # Named in glued() before it was hung: the same piece, at any angle.
+    rec.glued = [([posed if one is solid else one for one in pieces], glue) for pieces, glue in rec.glued]
     rec.hinges[id(posed)] = Hinge(
         solid=posed,
         axis=axis,
@@ -592,8 +596,14 @@ def assembly(fn):
             if id(s) not in rec.obstacles and getattr(s, "_nurb_instances", ())
             for place in _places(s, str(at[id(s)]))
         )
+        for pieces, glue in rec.glued:
+            if lost := next((s for s in pieces if id(s) not in at), None):
+                raise ValueError(f"glued() names {getattr(lost, 'label', '') or 'a piece'!r}, and that is not one of the pieces returned. Call it last, with the pieces exactly as you return them, after every cut, Pos() and Rot(). An obstacle() can't be glued")
+            scene.glued.append(([str(at[id(s)]) for s in pieces], glue))
         comp = Compound(children=[copy.copy(s) for s in solids])
         comp._nurb_scene = scene
+        if scene.glued and making.leaves(comp) is None:
+            raise ValueError("glued() is for a design with a made() piece in it. Leave it out when every piece is printed")
         return comp
 
     choices, colors, fonts, artworks, layouts = parameter_controls(fn, params)
