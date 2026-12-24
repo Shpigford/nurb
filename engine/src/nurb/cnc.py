@@ -533,6 +533,13 @@ def read(data):
 # ---- the same shapes, cut in code ----
 
 
+def _roomier(shape, by):
+    """The shape with every edge moved out by this much and its corners still sharp, as the lines in the file are."""
+    import manifold3d
+
+    return shape.offset(by, manifold3d.JoinType.Miter, 9.0) if by else shape
+
+
 def swept(shape, bit):
     """What a round bit takes away when a program keeps it inside this shape."""
     return laser._grown(laser._grown(shape, -bit / 2), bit / 2)
@@ -577,7 +584,7 @@ def proved(data, sheet):
             discs.setdefault(c["low"], []).append(_disc(laser.placed([[x, y]], piece["turned"], piece["x"], piece["y"])[0], r + AGREE))
         freed = lambda low: functools.reduce(lambda a, b: a + b, discs.get(low, ()), laser._solid([]))  # noqa: B023, E731
         outline, holes, small = _loops(row)
-        whole = laser._grown(lie([outline]), -half)
+        whole = _roomier(lie([outline]), -half)
 
         def same(line, drawn, low, inside, what):
             """Is this line the design's, but for its cleared corners? And does the bit get all the way round?"""
@@ -596,7 +603,7 @@ def proved(data, sheet):
                 raise wrong("two pieces are too close together for the bit")
         for kind, shapes in (("inside", holes), ("drill", small)):
             for hole in shapes:
-                drawn = laser._grown(lie([hole]), half if kind == "inside" else 0.0)
+                drawn = _roomier(lie([hole]), half if kind == "inside" else 0.0)
                 spot = next((n for n, one in enumerate(left[kind]) if laser._same(laser._grown(drawn, bit), laser._grown(one + drawn, bit), bit)), None)
                 if spot is None:
                     raise wrong(f"a hole of {name} isn’t where the design has it")
@@ -611,7 +618,7 @@ def proved(data, sheet):
         cut = whole - functools.reduce(lambda a, b: a + b, [laser._grown(lie([hole]), 0.01) for hole in (*holes, *small)], laser._solid([]))
         floor = round(row["thick"] - row["engraved"][0]["deep"], 3) if row["engraved"] else 0.0
         for e in row["engraved"]:
-            drawn = laser._grown(lie(e["loops"]), half) ^ cut
+            drawn = _roomier(lie(e["loops"]), half) ^ cut
             spot = next((n for n, one in enumerate(left["pocket"]) if (laser._grown(drawn, -AGREE) - one).area() < 1e-3 and not drawn.is_empty()), None)
             if spot is None:
                 raise wrong(f"a pocket of {name} isn’t where the design has it")

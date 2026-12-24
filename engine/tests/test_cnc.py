@@ -222,6 +222,21 @@ def test_only_corners_something_fits_into_are_cleared(build):
     assert not peg["rows"][0]["cleared"]
 
 
+@pytest.mark.parametrize("room", [0.1, 0.25, 0.9])
+def test_square_corners_beside_a_joint_keep_their_file(room, build):
+    """Room in the joints moves every edge, and an inside corner that nothing fits into stays sharp on the way."""
+    lap = build("lap", """
+@assembly
+def lap(ply=18.0):
+    a, b = interlock(Pos(0, 0, 100) * Box(300, ply, 200), Pos(0, 0, 100) * Box(ply, 300, 200), 2)
+    a -= Pos(-120, 0, 190) * Box(80, 40, 60) + Pos(90, 0, 60) * Box(50, 40, 50)
+    return [made(a, "cnc", "Long", material="3/4 in plywood"), made(b, "cnc", "Cross", material="3/4 in plywood")]
+""")
+    plan_ = plan(lap, router(6.35, room=room))
+    assert [len(r["cleared"]) for r in plan_["rows"]] == [2, 2]
+    assert clash(together(plan_, 6.35)) < 0.05
+
+
 def test_the_line_is_the_finished_edge_and_never_moved_for_the_bit(build):
     """The program moves its toolpath by half the bit. A file that had done it too would be off by a whole bit."""
     found = build("one", one("Box(200, 100, 18) - Cylinder(20, 60)"))
