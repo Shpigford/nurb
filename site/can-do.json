@@ -5,6 +5,7 @@
     { "id": "words", "name": "Words and pictures", "line": "A name, a logo or a code on anything." },
     { "id": "real", "name": "Starting from something real", "line": "A photo, a measurement, a scan or a file you downloaded." },
     { "id": "print", "name": "Getting it printed", "line": "Parts that come off the bed working the first time." },
+    { "id": "make", "name": "Made with your other tools", "line": "For a saw, a laser, a Cricut or a CNC router. Cutting files are new and we haven't cut from one yet, so check the size in your machine's program and try scrap first." },
     { "id": "share", "name": "Sets and sharing", "line": "Parts that belong together, and getting them to other people." }
   ],
   "featured": [
@@ -105,6 +106,13 @@
     { "section": "print", "name": "Compare two designs", "line": "Weigh a clip against a screw mount in chat and keep the one you choose.", "topic": "design-choices", "words": ["compare", "options", "alternatives", "designs", "mount"] },
     { "section": "print", "name": "Labels that follow a feature", "line": "Name a hole, slot or flat face and let the label follow it when you resize the part.", "topic": "feature-labels", "words": ["label", "labels", "spot", "hole", "slot", "face", "spacing", "diameter"] },
     { "section": "print", "name": "Download STL, 3MF or STEP", "line": "For any slicer or any other CAD tool.", "words": ["stl", "3mf", "step", "export", "download", "file"] },
+
+    { "section": "make", "name": "Plywood cut lists", "line": "Every panel laid out on the sheet, the cuts in order, and a page to take to the saw.", "add": "plywood panels cut on my saw", "topic": "ways-to-make", "words": ["plywood", "saw", "sawn", "wood", "wooden", "lumber", "cut list"] },
+    { "section": "make", "name": "Laser-cut pieces", "line": "Boxes with finger joints, tabs in slots and engraving, as an SVG for your laser.", "add": "laser-cut pieces", "topic": "laser-cutting", "words": ["laser", "laser-cut", "glowforge", "xtool", "finger joint", "engraving", "svg"] },
+    { "section": "make", "name": "Vinyl, iron-on, card and felt", "line": "Labels, shirts, folded boxes and stencils for a Cricut or a machine like it.", "add": "pieces cut on my Cricut", "topic": "cutting-machine", "words": ["cricut", "vinyl", "iron-on", "sticker", "decal", "cardstock", "felt", "stencil"] },
+    { "section": "make", "name": "CNC router pieces", "line": "Slots, tabs and pockets in thick sheet, with the inside corners cleared for your round bit.", "add": "pieces cut on my CNC router", "topic": "cnc-router", "words": ["cnc", "x-carve", "shapeoko", "router bit", "plywood"] },
+    { "section": "make", "name": "Metal parts you order", "line": "A DXF to upload to a cutting service, and a page at true size to check on paper first.", "add": "a metal part I can order", "words": ["metal", "sheet metal", "aluminum", "aluminium", "brass", "dxf"] },
+    { "section": "make", "name": "More than one tool", "line": "Tell nurb what you own and your AI can combine it, like printed feet on a plywood stool.", "words": ["tools", "combine", "mixed", "saw", "printer", "laser"] },
 
     { "section": "share", "name": "Parts that match each other", "line": "A set of bins and rails that share their sizes.", "add": "sizes shared with my other parts", "topic": "shared-files", "words": ["set", "matching", "system", "series", "family", "together"] },
     { "section": "share", "name": "Project chats", "line": "Ask why a part was designed that way and find the original discussion in your project's chats.", "topic": "project-chats", "words": ["chat", "project", "history", "conversation", "decision", "design", "why"] },
