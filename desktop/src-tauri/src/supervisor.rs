@@ -728,7 +728,7 @@ fn health_pid(port: u16, timeout: Duration) -> Option<u32> {
     health(port, timeout)?.get("pid")?.as_u64().map(|pid| pid as u32)
 }
 
-/// Whether nothing is connected to the engine, and it says that it neither builds nor had
+/// Whether no page is on the engine, and it says that it neither builds nor had
 /// an AI use its tools lately (an AI has no connection between two calls). Every nurb window
 /// holds a connection for as long as it is open, of any version, and so does a browser tab.
 /// Nothing has to be there for a second on end, because a window can be between two
@@ -738,7 +738,7 @@ fn unused(info: &ServeInfo) -> bool {
     let mut quiet = 0;
     for _ in 0..15 {
         thread::sleep(Duration::from_millis(200));
-        quiet = if connected(info) == Some(false) { quiet + 1 } else { 0 };
+        quiet = if watched(info) == Some(false) { quiet + 1 } else { 0 };
         if quiet == 5 {
             return health(info.port, HEALTH_TIMEOUT).is_some_and(|health| {
                 health.get("pid").and_then(|pid| pid.as_u64()) == Some(info.pid.into())
@@ -747,6 +747,16 @@ fn unused(info: &ServeInfo) -> bool {
         }
     }
     false
+}
+
+/// Whether a window or a tab is on the engine. One that counts its open pages is asked, because a
+/// program can keep a connection for later without using it, and those stay open now.
+#[cfg(unix)]
+fn watched(info: &ServeInfo) -> Option<bool> {
+    match health(info.port, HEALTH_TIMEOUT)?.get("pages").and_then(|pages| pages.as_u64()) {
+        Some(pages) => Some(pages > 0),
+        None => connected(info),
+    }
 }
 
 /// Nothing when the system does not show the engine's own port, so the answer is unknown.
@@ -1207,6 +1217,10 @@ mod tests {
     }
 
     fn fake_serve_on(python: &str, version: Option<&str>, orphan: bool, ignores_term: bool, busy: bool) -> (u32, u16) {
+        fake_serve_counting(python, version, orphan, ignores_term, busy, None)
+    }
+
+    fn fake_serve_counting(python: &str, version: Option<&str>, orphan: bool, ignores_term: bool, busy: bool, pages: Option<u32>) -> (u32, u16) {
         let dir = std::env::temp_dir().join(format!(
             "nurb-fake-serve-{}-{}",
             std::process::id(),
@@ -1223,6 +1237,7 @@ if {ignores_term}: signal.signal(signal.SIGTERM, signal.SIG_IGN)
 if {orphan}: os.setpgrp()  # as the app starts an engine, whose group it then leads
 health = {{"ok": True, "pid": os.getpid(), "busy": {busy}}}
 if {version} is not None: health["version"] = {version}
+if {pages} is not None: health["pages"] = {pages}
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         body = json.dumps(health).encode()
@@ -1239,6 +1254,7 @@ server.serve_forever()
                 ignores_term = if ignores_term { "True" } else { "False" },
                 orphan = if orphan { "True" } else { "False" },
                 busy = if busy { "True" } else { "False" },
+                pages = pages.map_or("None".to_string(), |pages| pages.to_string()),
             ),
         )
         .unwrap();
@@ -1350,11 +1366,18 @@ server.serve_forever()
     #[test]
     fn a_left_behind_engine_is_replaced_only_when_nobody_uses_it() {
         let app = ended_app();
-        for (which, connect, busy) in [("a window", true, false), ("a build or an AI", false, true), ("nobody", false, false)] {
+        // An engine from before they counted their pages is judged by its connections.
+        for (which, connect, busy, pages) in [
+            ("a window", true, false, None),
+            ("a build or an AI", false, true, None),
+            ("nobody", false, false, None),
+            ("a page, counted", false, false, Some(1)),
+            ("a connection kept for later", true, false, Some(0)),
+        ] {
             let (data, nurb) = app_with_python();
             let python = nurb.launcher.paths().unwrap().venv_python();
             crate::process::write_script(&python, format!("#!/bin/sh\necho >> '{}/started'\nexit 1\n", data.display()));
-            let (pid, port) = fake_serve_on("python3", Some("1.2.0"), true, false, busy);
+            let (pid, port) = fake_serve_counting("python3", Some("1.2.0"), true, false, busy, pages);
             let state = serde_json::json!({"url": "", "port": port, "pid": pid, "token": "t", "app": app});
             std::fs::write(data.join("home/serve.json"), state.to_string()).unwrap();
             let _window = connect.then(|| TcpStream::connect(("127.0.0.1", port)).unwrap());
@@ -1362,7 +1385,7 @@ server.serve_forever()
             let used = nurb.ensure().is_ok_and(|info| info.pid == pid);
             nurb.shutdown();
 
-            let stays = connect || busy;
+            let stays = busy || pages.map_or(connect, |pages| pages > 0);
             assert_eq!((used, running(pid), data.join("started").exists()), (stays, stays, !stays), "{which}");
             crate::process::signal_pid(pid as i32, crate::process::KILL);
             std::fs::remove_dir_all(data).unwrap();

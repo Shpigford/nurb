@@ -5,6 +5,7 @@ a developer's own database and their running serve are never in the picture.
 """
 
 import contextlib
+import http.client
 import json
 import os
 import pathlib
@@ -199,6 +200,32 @@ def test_health_says_when_the_engine_is_busy(home):
             with pytest.raises(urllib.error.HTTPError):
                 urllib.request.urlopen(call)
             assert busy() == wanted
+
+
+def test_the_page_is_the_one_that_hangs_up(home):
+    """A POST sent as the engine closes an idle connection is lost, and WebKit never sends it twice:
+    "The laser file did not load. Load failed". And a connection kept for later is nobody using nurb."""
+    from websockets.sync.client import connect
+
+    with serving(home, free_port()) as url:
+        host, port = url.removeprefix("http://").split(":")
+        kept = http.client.HTTPConnection(host, int(port), timeout=10)
+
+        def pages():
+            kept.request("GET", "/health")
+            return json.loads(kept.getresponse().read())["pages"]
+
+        assert pages() == 0
+        first = kept.sock
+        time.sleep(6)  # past the five seconds uvicorn gives one by itself
+        kept.request("POST", "/api/parts/none/laser", body="{}", headers={"Content-Type": "application/json"})
+        assert kept.getresponse().read() and kept.sock is first
+        with connect(f"ws://{host}:{port}/ws"):
+            assert pages() == 1
+        deadline = time.monotonic() + 10
+        while pages():
+            assert time.monotonic() < deadline
+            time.sleep(0.05)
 
 
 def test_checkout_writes_the_project_out_as_a_folder(home, tmp_path):
