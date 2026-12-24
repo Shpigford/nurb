@@ -1,6 +1,6 @@
 # nurb for Makers Progress
 
-## Status: Phase 2 - In Progress
+## Status: Phase 2 - Completed. Next: Phase 3
 
 ## Quick Reference
 - Research: `docs/makers/RESEARCH.md`
@@ -51,8 +51,8 @@
 ---
 
 ### Phase 2: Tools and materials
-**Status:** In Progress
-**Verified:** No
+**Status:** Completed (#864)
+**Verified:** Yes, see Evidence
 
 #### Tasks Completed
 - [x] `owned.py` keeps the list in `workshop.json`, beside `config.toml` and readable only by its owner. Sizes are kept as the person wrote them ("1/8 in") and handed out in mm too.
@@ -66,6 +66,7 @@
 - **Real agents**, GPT-6.3 Astra at Medium and Claude Opus 5.6, each against a scratch library. A cable clip and a box with a lid: neither asked. A plywood stool: both asked once and planned straight cuts for the drill and circular saw that came back. A shelf with a hand saw, and with a table saw: one straight-cut board. "I only have a printer": no card, bought boards or printed parts. A steel plate: cut by a supplier, with the holes drilled at home. "I have a sheet of 3/4 in plywood": still asked about tools.
 - **No agent called a stool, shelf or cart safe.** Astra often said only that the load isn't tested, without how to try it carefully.
 - **The signed app** opened a library from an older nurb with a connected printer (a made-up address and code). A real Claude in its chat showed the card, took the answer and designed for it. A jigsaw mentioned while asking for a clip landed in Settings, with no card.
+- **The full check** passed on the merged code: 3,005 engine tests, 326 Rust, 485 for the UI, 382 for the workbench and 115 for the desktop.
 - **The phones** were not tried. The question is an ordinary row of text, which the released iPhone app's decoder reads, and a Rust test holds its shape.
 - A second agent with no context found six problems. Five are fixed; the sixth is the chat text below.
 
