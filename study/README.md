@@ -137,4 +137,4 @@ The game measures visual preferences among available outputs. Comparisons do not
 
 ## Desktop
 
-The desktop app no longer shows the vote or its results. Commit `89291d40` is the last one with them, in `desktop/src/study/` and `study/reliability.py`. Released versions that have them still use this Worker.
+The desktop app no longer shows the vote or its results. Commit `a874292d` is the last one with them, in `desktop/src/study/` and `study/reliability.py`. Released versions that have them still use this Worker.
