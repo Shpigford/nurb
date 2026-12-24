@@ -70,7 +70,7 @@ def test_every_font_ships_with_its_license_and_a_kind(font):
 
 def test_the_guide_names_every_font():
     """The topic is how an agent learns which font fits a request."""
-    topic = (pathlib.Path(__file__).parents[1] / "src" / "nurb" / "topics" / "text-and-artwork.md").read_text()
+    topic = (pathlib.Path(__file__).parents[1] / "src" / "nurb" / "topics" / "text-and-artwork.md").read_text(encoding="utf-8")
     assert [f for f in FONTS if f not in topic] == []
 
 
