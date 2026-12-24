@@ -51,7 +51,7 @@ JOINTS = {
     "glue": "Put glue on the faces that meet and push {it} on.",
 }
 # What a thing is put on or hung from, which nobody goes and gets.
-PLACES = re.compile(r"\b(wall|pegboard|desk|table|floor|ceiling|door|(wall )?studs?|joists?)$")
+PLACES = re.compile(r"\b(wall|pegboard|desk|table|floor|ceiling|door|(wall )?studs?|joists?|(fence )?posts?)$")
 PRINTED_PLACES = re.compile(r"\b(wall|pegboard|desk|table|floor|ceiling|door)$")
 UP = np.array([0.0, 0.0, 1.0])
 # The four corners above, then the four below: the first that shows the most wins.

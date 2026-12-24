@@ -29,7 +29,7 @@ SPLITS = 12.0
 FASTENS = re.compile(r"\b(screw|bolt|nail|rivet|dowel|brad|lag|confirmat)s?\b", re.I)
 WOOD_SCREW = re.compile(r"\b(screw|lag|confirmat)s?\b", re.I)
 # What a design is drawn against that a screw can hold it to.
-WALL = re.compile(r"\b(wall|studs?|joists?|masonry|brick|concrete)$", re.I)
+WALL = re.compile(r"\b(wall|studs?|joists?|posts?|masonry|brick|concrete)$", re.I)
 # A name that is a screw, and not a bottle of nail polish.
 SCREW_ITSELF = re.compile(r"\b(screw|bolt|nail|lag)s?( *$|,| (into|in|for|to|through)\b)", re.I)
 NOT_WOOD = re.compile(r"\b(machine|cap|set|thumb) screws?\b|^\s*M\d", re.I)

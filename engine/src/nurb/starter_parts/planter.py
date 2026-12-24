@@ -24,18 +24,15 @@ def planter(
     seat=foot+rail
     trim=2.5*u
     gap=u/8
-    if not 15<=t<=19.4 or depth<8*u or length<12*u or height<7.5*u:
-        raise ValueError("Use plywood 19/32 to 3/4 in thick, and make the planter at least 12 in long, 8 in deep and 7-1/2 in high.")
+    if not 17.4<=t<=19.4 or depth<8*u or length<12*u or height<7.5*u:
+        raise ValueError("Use plywood 11/16 to 3/4 in thick, so the screws don't come through, and make the planter at least 12 in long, 8 in deep and 7-1/2 in high.")
     panels={}
     stages=("face","wrap","side","rail","end","base")
     hardware={k:[] for k in stages}
     def board(key,name,at,size):
         panels[key]=[name,Pos(*at)*Box(*size)]
-    def fasten(first,second,point,turn,edge=False):
-        size,reach=("1 3/4 in",1.75*u) if edge else ("1 1/4 in",1.25*u)
-        # Cut the short stock screws to finished length before fitting thin sheet.
-        if not edge and t<17:
-            size,reach="1 1/8 in",1.125*u
+    def fasten(first,second,point,turn):
+        reach=1.25*u
         at=Pos(*point)*Rot(*turn)
         up=(Align.CENTER,Align.CENTER,Align.MIN)
         head=at*Cone(4.15,2.1,2.05,align=up)
@@ -43,7 +40,7 @@ def planter(
         bore=at*Cylinder(2.25,t,align=up)
         panels[first][1]=panels[first][1]-bore-head
         panels[second][1]=panels[second][1]-at*Cylinder(1.5,reach,align=up)
-        hardware["base" if first=="base" else first[0]].append(made(screw,"bought","#8 x "+size+" flat head stainless exterior screw"))
+        hardware["base" if first=="base" else first[0]].append(made(screw,"bought","#8 × 1-1/4 in flat head stainless exterior screw"))
     for s in (-1,1):
         board(('side',s),"Long wall",(0,s*(y+t/2),foot+h/2),(2*(a-t),t,h))
         panels['end',s]=["End wall",Pos(s*(x+t/2),0,foot+h/2)*Box(t,2*y,h)]
@@ -63,13 +60,13 @@ def planter(
                 fasten(('side',j),('face',i,j),(i*(x-17.0),j*y,z),(-90*j,0,0))
                 fasten(('end',i),('wrap',i,j),(i*x,j*(b-(trim+2*t)/2),z),(0,90*i,0))
             for z in (1.5*u,height-1.5*u):
-                fasten(('wrap',i,j),('face',i,j),(i*a,j*(b-t/2),z),(0,-90*i,0),True)
+                fasten(('wrap',i,j),('face',i,j),(i*a,j*(b-t/2),z),(0,-90*i,0))
         for k in range(count):
             dx=(x-1.5*u)*(2*k/(count-1)-1)
             fasten(('rail',i),('side',i),(dx,i*(y-t),foot+rail/2),(-90*i,0,0))
         for k in range(count-1):
             dx=(x-1.5*u)*((2*k+1)/(count-1)-1)
-            fasten('base',('rail',i),(dx,i*(y-(t+gap)/2),seat+t),(180,0,0),True)
+            fasten('base',('rail',i),(dx,i*(y-(t+gap)/2),seat+t),(180,0,0))
     pieces=[]
     def put(key):
         name,shape=panels[key]
