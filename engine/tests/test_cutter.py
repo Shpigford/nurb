@@ -638,3 +638,10 @@ def test_a_printed_stencil_is_pointed_at_their_cutting_machine(tmp_path, monkeyp
     assert "Cricut Joy Xtra" in mcp_server._cut_instead({"name": "crate_stencil"}, {})["note"]
     assert mcp_server._cut_instead({"name": "crate_stencil"}, {"stats": {"making": {"printed": 0}}}) is None
     assert mcp_server._cut_instead({"name": "cable_clip"}, {}) is None
+
+
+def test_a_build_never_reads_the_materials_table(build, monkeypatch):
+    """That file belongs to the serve: what a part's code can reach says only what a piece is."""
+    monkeypatch.setattr(cutter, "known", lambda: pytest.fail("a build asked for cutters.json"))
+    for n, source in enumerate((DESIGNS["shirt"], DESIGNS["flowers"], DESIGNS["gift_box"])):
+        assert build(re.search(r"def (\w+)", source)[1], source)["stats"]["_cutter"]

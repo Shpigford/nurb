@@ -23,7 +23,7 @@ import re
 import threading
 import xml.etree.ElementTree as ET
 
-from . import laser, outlines, sheets
+from . import laser, making, outlines, sheets
 
 Refused = sheets.Refused
 # Cricut doesn't say how it works out a size. Silhouette says 72 to the inch, and so do people who tried it with
@@ -65,14 +65,8 @@ def judge(material):
     return {"verdict": "ok", "say": row.get("note"), "kind": row}
 
 
-def color_of(material):
-    """The color a material's name says, or None."""
-    text = material.lower()
-    return next((color for words, color in known()["colors"].items() if re.search(rf"\b({words})\b", text)), None)
-
-
 def drawn_in(material):
-    return color_of(material) or judge(material).get("kind", {}).get("color") or "#8E9AAB"
+    return making.named_color(material) or judge(material).get("kind", {}).get("color") or "#8E9AAB"
 
 
 def _colors(stocks):
@@ -80,7 +74,7 @@ def _colors(stocks):
     taken, spare = [], list(known()["spare"])
     for stock in stocks:
         own = next((row["drawn"].upper() for row in stock["rows"] if re.fullmatch(r"#[0-9a-fA-F]{6}", row.get("drawn", ""))), None)
-        color = color_of(stock["material"]) or own or drawn_in(stock["material"])
+        color = making.named_color(stock["material"]) or own or drawn_in(stock["material"])
         while color in taken:
             color = spare.pop(0) if spare else f"#{int(hashlib.sha256((stock['material'] + color).encode()).hexdigest()[:6], 16):06X}"
         taken.append(color)

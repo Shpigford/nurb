@@ -8,6 +8,7 @@ whether a piece is printed asks `of`.
 import ast
 import contextvars
 import copy
+import re
 from dataclasses import dataclass
 
 WAYS = ("sheet", "laser", "cutter", "bought", "ordered")
@@ -19,6 +20,41 @@ ORDER = ("sheet", "laser", "cutter", None, "ordered", "bought")
 WOOD = "#dcb582"
 METAL = "#8e9299"
 WOODS = ("ply", "wood", "mdf", "osb", "birch", "oak", "pine", "maple", "walnut", "cedar", "fir", "melamine", "particle")
+
+# The color a material's own name says, the longer names first, for vinyl, card and felt.
+NAMED = {
+    "rose gold": "#C98B7A",
+    "charcoal": "#3C4148",
+    "ochre|mustard": "#C8902B",
+    "rust|terracotta|brick": "#A84A2C",
+    "coral|salmon": "#EE7F6B",
+    "moss|sage|forest": "#5F7A4A",
+    "cyan": "#28A9C9",
+    "copper|bronze": "#A9673D",
+    "navy": "#1F2A52",
+    "teal|turquoise|aqua": "#1E8C8C",
+    "maroon|burgundy|wine": "#6D1F2E",
+    "light blue|sky blue|baby blue": "#7DB4E0",
+    "black": "#1B1D21",
+    "white": "#D9DEE4",
+    "cream|ivory": "#E9DAB6",
+    "silver": "#A9B0B8",
+    "gray|grey": "#6F7680",
+    "gold": "#D09A1E",
+    "yellow": "#F2C230",
+    "orange": "#E8792B",
+    "red": "#C62F2F",
+    "pink": "#E58AA8",
+    "magenta": "#C2307F",
+    "purple|violet|lavender|lilac": "#7A4FA3",
+    "blue": "#2B62C4",
+    "mint": "#9AD3B9",
+    "lime": "#93C13D",
+    "olive": "#6E7434",
+    "green": "#2F8A4C",
+    "brown|kraft": "#8D6240",
+    "tan|beige": "#CDB08A",
+}
 
 # The names the build running now has marked. builder.build opens it.
 MARKS = contextvars.ContextVar("nurb_making", default=None)
@@ -309,12 +345,16 @@ def summary(found, rows):
     }
 
 
+def named_color(material):
+    """The color a material's name says, or None."""
+    text = material.lower()
+    return next((color for words, color in NAMED.items() if re.search(rf"\b({words})\b", text)), None)
+
+
 def color(mark):
     """What a piece that is not printed is drawn in when nobody chose."""
-    if mark.how == "cutter":
-        from .cutter import drawn_in
-
-        return drawn_in(mark.material)
+    if mark.how == "cutter" and (said := named_color(mark.material)):
+        return said
     return WOOD if mark.how in CUT and any(wood in mark.material.lower() for wood in WOODS) else METAL
 
 

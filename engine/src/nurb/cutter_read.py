@@ -68,11 +68,10 @@ def _along(piece, strip, at):
     return out
 
 
-def read(solid, around=(), frames=None, upright=False):
+def read(solid, around=(), frames=None):
     """What to cut, seen from the side people look at, or {"problem": why nurb can't say}:
     {size, thick, bodies: [{outline, holes}], scores: [[[u, v], [u, v]]], at}. `at` puts it back where it is
-    drawn. `around` is what else is in the design: a sticker's front is the side away from what it is on. `upright`
-    keeps it the way it is drawn, so that layers lie on their mats as they lie on each other."""
+    drawn. `around` is what else is in the design: a sticker's front is the side away from what it is on."""
     from .meshpart import Mesh
 
     if isinstance(solid, Mesh) or not hasattr(solid, "wrapped"):
@@ -80,7 +79,7 @@ def read(solid, around=(), frames=None, upright=False):
     found = checks.kept(solid, "cutter", lambda: _read(solid.moved(solid.location.inverse())))
     if "problem" in found:
         return found
-    return _seen(found, solid.location, around, {} if frames is None else frames, upright)
+    return _seen(found, solid.location, around, {} if frames is None else frames)
 
 
 def _read(solid):
@@ -233,14 +232,17 @@ def _run_on(one, other, gap):
     return [[a[0] + way[0] * low, a[1] + way[1] * low], [a[0] + way[0] * high, a[1] + way[1] * high]]
 
 
-def _seen(found, location, around, frames, upright):
+def _seen(found, location, around, frames):
     """The same piece from its front and the right way up, with its corner at (0, 0)."""
     import numpy as np
 
     from . import panels
 
     at = panels._matrix(location) @ found["at"]
-    front = found["front"] or _front(found, at, at[:3, 2], around)
+    stack = _stack(found, at, around)
+    front = found["front"] or _front(found, at, at[:3, 2], around, stack)
+    # Layers lie on their mats the way they lie on each other, or the second one can't be put in its place.
+    upright = len(stack) > 1
     # A copy lies on the mat like the first one, however it is turned in the design, or it would be another piece.
     key = id(found), front, upright
     if key not in frames:
@@ -305,7 +307,7 @@ def _box(bodies):
 REACH = (0.05, 0.3, 0.6, 0.9, 1.3, 1.8, 2.4, 3.2, 4.2, 5.5, 7.2, 9.4, 12.0)
 
 
-def _front(found, at, normal, around):
+def _front(found, at, normal, around, stack):
     """1 when the side people look at is the way `normal` points, or -1: away from the nearest thing that isn't a
     layer like it. With no such thing, the side every layer of the stack shows on, and else up or to the front."""
     import numpy as np
@@ -321,31 +323,33 @@ def _front(found, at, normal, around):
             if hit[0]:
                 break
     # A big layer on top of a small one would hide it, so the stack is seen from the other side.
-    shows = 0
-    mine = [row for row in around if row[1] == "cutter"]
-    if mine:
-        flat = lambda low, high: math.prod(sorted(high - low)[1:])  # noqa: E731
-        corners = np.array([(at @ np.array([x, y, z, 1.0]))[:3] for x0, y0, x1, y1 in [_box(found["bodies"])] for x in (x0, x1) for y in (y0, y1) for z in (0, found["thick"])])
-        layers = [(corners.min(axis=0), corners.max(axis=0)), *((low, high) for _, _, low, high in mine)]
-        along = int(np.argmax(np.abs(normal)))
-        side = [k for k in range(3) if k != along]
-        # The stack this piece is in: each layer touches the next.
-        stack, left = [layers[0]], layers[1:]
-        grew = True
-        while grew:
-            grew = False
-            for layer in list(left):
-                if any((np.minimum(layer[1], other[1])[side] > np.maximum(layer[0], other[0])[side]).all() and abs(layer[0][along] - other[0][along]) > 0.02 and max(layer[0][along], other[0][along]) - min(layer[1][along], other[1][along]) < 0.5 for other in stack):
-                    stack.append(layer)
-                    left = [one for one in left if one is not layer]
-                    grew = True
-        stack.sort(key=lambda layer: float((layer[0] + layer[1])[along]) * (1 if normal[along] > 0 else -1))
-        for under, over in zip(stack, stack[1:]):
-            shows += int(np.sign(round(float(flat(*under) - flat(*over)), 2)))
+    along = int(np.argmax(np.abs(normal)))
+    flat = lambda layer: math.prod(sorted(layer[1] - layer[0])[1:])  # noqa: E731
+    stack = sorted(stack, key=lambda layer: float((layer[0] + layer[1])[along]) * (1 if normal[along] > 0 else -1))
+    shows = sum(int(np.sign(round(float(flat(under) - flat(over)), 2))) for under, over in zip(stack, stack[1:]))
     if shows:
         return 1 if shows > 0 else -1
     x, y, z = (float(v) for v in normal)
     return 1 if (z if abs(z) > 0.3 else -y if abs(y) > 0.3 else x) > 0 else -1
+
+
+def _stack(found, at, around):
+    """The boxes of the layers this piece is one of, its own first: each lies on the next."""
+    import numpy as np
+
+    x0, y0, x1, y1 = _box(found["bodies"])
+    corners = np.array([(at @ np.array([x, y, z, 1.0]))[:3] for x in (x0, x1) for y in (y0, y1) for z in (0, found["thick"])])
+    along = int(np.argmax(np.abs(at[:3, 2])))
+    side = [k for k in range(3) if k != along]
+    stack, left = [(corners.min(axis=0), corners.max(axis=0))], [(low, high) for _, kind, low, high in around if kind == "cutter"]
+    on = lambda a, b: (np.minimum(a[1], b[1])[side] > np.maximum(a[0], b[0])[side]).all() and abs(a[0][along] - b[0][along]) > 0.02 and max(a[0][along], b[0][along]) - min(a[1][along], b[1][along]) < 0.5  # noqa: E731
+    grew = True
+    while grew:
+        more = [layer for layer in left if any(on(layer, other) for other in stack)]
+        left = [layer for layer in left if not any(layer is one for one in more)]
+        stack += more
+        grew = bool(more)
+    return stack
 
 
 def _holds(thing, spot):
@@ -382,11 +386,8 @@ def survey(found, obstacles=()):
         if hasattr(thing, "wrapped"):
             box = thing.bounding_box()
             near.append((of_it, (thing, kind, np.array(tuple(box.min)), np.array(tuple(box.max)))))
-    from .cutter import judge
-
-    film = lambda one: judge(one["made"].material).get("kind", {}).get("film", False)  # noqa: E731
     frames = {}
-    return {one["piece"]: read(one["solid"], [row for of_it, row in near if of_it is not one], frames, film(one)) for one in mine}
+    return {one["piece"]: read(one["solid"], [row for of_it, row in near if of_it is not one], frames) for one in mine}
 
 
 def alike(a, b):
