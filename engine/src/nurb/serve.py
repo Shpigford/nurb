@@ -1014,9 +1014,9 @@ def _newest_run(conn, part):
 
 def _poses(run):
     """The parameters that only drive a motion, from the sweep that checked it. A drive names its
-    own, and has a track only when every solid kept its shape all the way."""
+    own, unless a printed piece changes shape with it, which makes it a size too."""
     tracks = json.loads(run["stats"]).get("_motion") or [] if run is not None else []
-    return {t["name"] if "matrices" in t else t.get("param") for t in tracks}
+    return {t["name"] if "matrices" in t else t.get("param") for t in tracks if not t.get("reshapes")}
 
 
 def _part_entry(conn, project_id, part, grouping=({}, {})):
@@ -4968,6 +4968,7 @@ def run(port=None):
     for project_id in fit_tests.reconcile(conn):
         mcp_server.rebuild_print_checks(conn, project_id)
     engine_run.rebuild_refused(conn)
+    engine_run.rebuild_still(conn)
     try:
         if moved := chat_repair.repair(conn):
             print(f"chats: {moved} replies moved from a project's chat to their part's", file=sys.stderr, flush=True)

@@ -1,5 +1,6 @@
 import { BoxGeometry, Box3, Color, Group, Mesh, MeshStandardMaterial, Plane, Raycaster, Vector3 } from "three"
 import { expect, it } from "vitest"
+import { handlePath, pose, type MotionTrack } from "./assemblyMotion"
 import { BODIES, bodyColor, edgeOf, buildPartGroup, explodePieces, lightPiece, seeThrough, palette, hidePieces, piecesOf, pieceUnder, plateGroup } from "./scene"
 
 // Pieces from boxes: [node name, size, center].
@@ -194,4 +195,32 @@ it("outlines a body darker than it is, and only a near-black one lighter", () =>
   const edge = (hex: number) => { const { r, g, b } = edgeOf(hex); return r + g + b }
   for (const hex of [...BODIES, 0x2e7d6b, palette.brass, palette.steel]) expect(edge(hex)).toBeLessThan(light(hex))
   for (const hex of [0x1a1a1a, 0x000000]) expect(edge(hex)).toBeGreaterThan(light(hex))
+})
+
+const slide = (...pieces: number[]): MotionTrack => ({
+  name: "press", at: 0, pieces, positions: [0, 4], states: ["clear", "clear"],
+  matrices: pieces.map(() => [0, -4].map((z) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, z])),
+})
+
+it("moves a stand-in with the piece it goes with, and never counts it as one", () => {
+  const group = set([["part@base@0", [40, 40, 4], [0, 0, 0]], ["part@star@1", [20, 20, 4], [0, 0, 20]], ["context", [90, 90, 2], [0, 0, -9]], ["context@@2", [4, 4, 9], [0, 0, 12]]])
+  const [base, star, desk, stem] = group.children
+  const track = slide(2, 1)
+  pose(group, { track, tracks: [track], frame: 1, seek: () => {} })
+  expect([base, star, desk, stem].map((mesh) => mesh.position.z)).toEqual([0, -4, 0, -4])
+  pose(group)
+  expect(stem.position.z).toBe(0)
+  // Scenery all the same: no piece to pull apart, hide or name.
+  expect(stem.name).toBe("context")
+  expect(piecesOf(group).map((piece) => piece.index)).toEqual([0, 1])
+  explodePieces(group, 1)
+  expect(stem.position.length()).toBe(0)
+  hidePieces(group, [2])
+  expect(stem.visible).toBe(true)
+})
+
+it("puts the handle on a piece, and on a stand-in only when nothing else moves", () => {
+  const group = set([["part@star@0", [20, 20, 4], [0, 0, 20]], ["context@@1", [4, 4, 9], [0, 0, 12]]])
+  expect(handlePath(slide(1, 0), group).meshes).toEqual([group.children[0]])
+  expect(handlePath(slide(1), group).meshes).toEqual([group.children[1]])
 })

@@ -120,7 +120,7 @@ def resolve(run, asked):
 
     # All of it where it stands in what is shown, a lid swung over included.
     meshes = _meshes(run, track, frame)
-    corners = np.concatenate([t.reshape(-1, 3) for name, t, _ in meshes if name != "context"])
+    corners = np.concatenate([t.reshape(-1, 3) for name, t, _ in meshes if name.split("@")[0] != "context"])
     low, high = corners.min(0), corners.max(0)
     close = max(25.0, 0.75 * float((high - low).max()))
 
