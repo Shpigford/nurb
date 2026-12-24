@@ -70,6 +70,7 @@ LABELS = {
     "motion": "jams or rubs",
     "how_made": "how it is made",
     "panel_flat": "can't be cut",
+    "laser_flat": "no laser file",
     "panel_overlap": "panels overlap",
     "panels_meet": "panels apart",
     "panel_loose": "nothing holds",

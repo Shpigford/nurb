@@ -22,7 +22,15 @@ def read(solid):
     if isinstance(solid, Mesh) or not hasattr(solid, "wrapped"):
         return {"problem": "it is a mesh, and a laser file needs a solid with flat faces"}
     found = checks.kept(solid, "laser", lambda: _read(solid.moved(solid.location.inverse())))
-    return {**found, "at": panels._matrix(solid.location) @ found["at"]} if "at" in found else found
+    if "at" not in found:
+        return found
+    found = {**found, "at": panels._matrix(solid.location) @ found["at"]}
+    # With nothing to engrave, the side that looks up lies up, or else the one that looks to the front, as on
+    # an order: a cut-out letter reads right, and the good face of a sheet ends up where it is seen.
+    x, y, z = (float(v) for v in found["at"][:3, 2])
+    if not found["engraved"] and (z if abs(z) > 0.3 else -y if abs(y) > 0.3 else x) < 0:
+        _turn_over(found)
+    return found
 
 
 def _read(solid):

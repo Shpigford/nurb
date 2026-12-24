@@ -460,6 +460,19 @@ def test_engraving_is_seen_from_its_own_side(build):
             assert left == high, "a mirrored F leans the other way"
 
 
+def test_a_cut_out_letter_lies_the_way_it_reads(build):
+    """Standing to the front, lying, or read from behind the kernel's back: an F leans the way an F does."""
+    from shapely import affinity
+
+    for turn in ("Rot(90, 0, 0) * ", "", "Rot(90, 0, 0) * Pos(0, 0, 40) * "):
+        sheet = plan(build("one", one(f"{turn}extrude(Text('F', 60), 3)")))["sheets"][0]
+        letter = affinity.rotate(seen(sheet["file"])[1][-1][1], -sheet["pieces"][0]["turned"], origin=(0, 0))
+        if letter.bounds[2] - letter.bounds[0] > letter.bounds[3] - letter.bounds[1]:
+            letter = affinity.rotate(letter, 90, origin=(0, 0))
+        x0, y0, x1, y1 = letter.bounds
+        assert (letter.centroid.x < (x0 + x1) / 2) == (letter.centroid.y > (y0 + y1) / 2)
+
+
 # ---- the sheet ----
 
 
