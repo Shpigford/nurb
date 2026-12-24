@@ -1,0 +1,22 @@
+# The Google Play listing, in en-US, its only language. Nothing pushes this file: when the text changes
+# here, change it on Google Play too, through the Play Developer API or in Play Console.
+# While a release is in review, commit the API edit with changesInReviewBehavior=ERROR_IF_IN_REVIEW.
+# The default cancels that review.
+
+title = "nurb"
+short_description = "Your nurb parts on your phone: view them in 3D and ask for changes."
+
+full_description = """
+nurb designs parts for your 3D printer with AI, on your computer. This app is its companion: pair your phone with nurb on your Mac or PC and your parts come with you.
+
+- Browse every part you've made, with a picture of each.
+- Turn a part around in 3D, and see its size and whether it's ready to print.
+- Read the whole conversation that made it, and ask for a change. Describe it, or add a photo of the thing it has to fit.
+- Save a part as a 3MF to send to your slicer, or open it in the slicer on your computer.
+
+Pairing takes one scan of the code in nurb's Settings, under Devices. Your parts and messages travel between your phone and your computer encrypted, through nurb's relay, which can't read them. The designing happens on your computer, so it needs to be awake with nurb running.
+
+No computer yet? Try the demo, with three example parts.
+
+Get nurb for your computer at https://nurb.app.
+"""

@@ -207,11 +207,12 @@ def load_mesh(path, units=None, object=None):
     would otherwise be guessed wrong. `object` picks one object out of a 3MF that holds
     several, by its name or its 1-based number in the attachment's list.
     """
-    from . import scan
+    from . import sandbox, scan
 
     given = pathlib.Path(path)
     root = ROOT.get()
     resolved = given if given.is_absolute() or root is None else pathlib.Path(root) / given
+    sandbox.refuse(resolved)
     if not resolved.is_file():
         kept = sorted(p.relative_to(root).as_posix() for p in (pathlib.Path(root) / "meshes").glob("*")) if root else []
         hint = f" This project keeps: {', '.join(kept)}." if kept else " This project keeps no meshes yet; one attached in chat is kept under meshes/."

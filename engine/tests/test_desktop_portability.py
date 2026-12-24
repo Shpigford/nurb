@@ -20,7 +20,7 @@ def library(tmp_path, monkeypatch):
     monkeypatch.setenv("NURB_HOME", str(home))
     connection = db.connect(check_same_thread=False)
     yield connection
-    engine_run._WORKER._stop()
+    engine_run._stop_all()
     connection.close()
 
 

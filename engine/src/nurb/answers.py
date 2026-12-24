@@ -4,14 +4,25 @@ The worker runs a part's code, which an AI wrote or a stranger shared, so by the
 answers it may be saying whatever that code made it say. The serve runs with the person's
 own access, outside the worker's isolation, so it reads an answer as plain values only:
 strings, numbers, bytes, the usual containers, and the one small record a layout returns.
-Anything else (an object that would run code as it is read) is refused, and the build is
-reported as failed instead.
+It also takes no file name, program or slicer setting from the answer that nurb does not
+itself send. Anything else is refused, and the build is reported as failed instead.
 """
 
 import io
+import json
+import pathlib
 import pickle
+import re
+import zipfile
 
+from . import reports, slicing
 from .nest import Bed
+from .printsettings import SUPPORTS, VASE
+
+# Everything `slicing.tuned` and a plate of copies set. A slicer's own settings can name a
+# program for it to run, so nothing else goes through.
+SETTINGS = {*slicing.TUNED, *VASE, *SUPPORTS, "brim_type", "brim_width", "wipe_tower_x", "wipe_tower_y"}
+MATERIAL = re.compile(r"[A-Za-z0-9 +-]{1,24}")
 
 
 class Garbled(ValueError):
@@ -23,7 +34,7 @@ def _bed(*fields):
 
 
 class _Writer(pickle.Pickler):
-    """In the worker: say numpy values, paths and the layout record as the plain things they are."""
+    """In the worker: say the layout record as the plain thing it is."""
 
     def reducer_override(self, value):
         if isinstance(value, Bed):
@@ -69,3 +80,59 @@ def read(data):
         raise
     except Exception as exc:
         raise Garbled(f"the build worker's answer could not be read ({type(exc).__name__})") from None
+
+
+def _settings(said):
+    if not isinstance(said, dict) or not said.keys() <= SETTINGS or not all(
+        isinstance(v, str) or isinstance(v, list) and all(isinstance(s, str) for s in v) for v in said.values()
+    ):
+        raise Garbled("the build worker asked for slicer settings nurb does not set")
+
+
+def _print_file(data):
+    """A 3MF can carry a slicer's whole settings, and one of those is a program to run."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as held:
+            asks = any(b"post_process" in held.read(entry) for entry in held.infolist() if not entry.filename.endswith(".model"))
+    except Exception:
+        raise Garbled("the build worker's print file could not be read") from None
+    if asks:
+        raise Garbled("the build worker's print file asks the slicer to run a program")
+
+
+def checked(result, kits):
+    """`result`, once nothing in it can reach past the walls. `kits` are the slicer
+    profiles the serve looked up for this request, which the worker names by number."""
+    if not isinstance(result, dict):
+        raise Garbled("the build worker's answer was not one nurb gives")
+    if "filename" in result:
+        name = result["filename"]
+        if not isinstance(name, str) or not name or pathlib.PurePath(name).name != name or "\\" in name:
+            raise Garbled("the build worker named a file outside its folder")
+        if name.endswith(".3mf"):
+            _print_file(result["bytes"])
+    if result.get("3mf"):
+        _print_file(result["3mf"])
+    if result.get("settings"):
+        _settings(result["settings"])
+    if result.get("tuned"):
+        _settings(result["tuned"]["settings"])
+    if finish := result.get("finish"):
+        _settings(finish["settings"])
+        kit = finish["kit"]
+        if type(kit) is not int or not 0 <= kit < len(kits):
+            raise Garbled("the build worker named a slicer nurb did not look up")
+        finish["kit"] = kits[kit]
+    return result
+
+
+def say_reports(lines):
+    """Pass on the faults the worker found in nurb, when they read like ones."""
+    for line in lines if isinstance(lines, list) else ():
+        try:
+            tags = json.loads(line)["tags"]
+            plain = all(re.fullmatch(r"[\w.<>]{1,120}", str(value)) for value in tags.values())
+        except (TypeError, ValueError, KeyError, AttributeError):
+            continue
+        if plain:
+            reports.say(line)

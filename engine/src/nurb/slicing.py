@@ -1415,6 +1415,10 @@ def keep_clear(machine):
     return stock + [f"{a:g}x{b:g}" for a, b in strip]
 
 
+# What `keep_clear` and `nest.bed_of` read of a machine's profile.
+BED = ("printable_area", "extruder_printable_area", "bed_exclude_area", "printer_model", "machine_start_gcode")
+
+
 def front_band(machine_path):
     """How deep a band along the bed's front edge a plate's rows leave empty, in mm:
     the deepest point of the printer's keep-clear area when that area starts at the

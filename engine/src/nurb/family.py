@@ -3,7 +3,6 @@
 import hashlib
 import json
 import sqlite3
-import tempfile
 import time
 
 from . import db, engine_run, materialize, requirements, shared, trials, variants
@@ -139,8 +138,7 @@ def finish(conn, part_id):
             return _settle(conn, part_id, owed["token"])
         engine_run.run_build(conn, part_id)
         if owed["presets"]:
-            scratch = db.home() / "scratch"
-            with tempfile.TemporaryDirectory(dir=scratch) as folder:
+            with materialize.trial_folder(part["project_id"]) as folder:
                 root = materialize.materialize(conn, part["project_id"], into=folder)
                 try:
                     _, done = _trial(root, part, requirements.snapshot(conn, part, {}),
@@ -183,9 +181,7 @@ def check(conn, project, files, users, deadline):
     before = snapshot()
     defaults, late = {}, []
     if users:
-        scratch = db.home() / "scratch"
-        scratch.mkdir(parents=True, exist_ok=True, mode=0o700)
-        with tempfile.TemporaryDirectory(dir=scratch) as folder:
+        with materialize.trial_folder(project) as folder:
             root = materialize.materialize(conn, project, into=folder)
             for (kind, name), source in files.items():
                 db._check_name(name, kind)
