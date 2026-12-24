@@ -2,8 +2,7 @@
 
 Served by the `read_guide` tool. This file is the core every part needs, and the how-to for each feature lives in its own topic under `topics/`, which `read_guide(topic=...)` returns. Together they are the single source; harness files point at them rather than repeating them.
 
-These are standing rules for FDM-printed parts, and several are vetoes rather than
-preferences. Most of them are physics, so they outlive any particular CAD kernel. The
+These are standing rules, and several are vetoes rather than preferences. What they say about printing is only for FDM-printed pieces. Most of them are physics, so they outlive any particular CAD kernel. The
 ones that are specific to OCCT are marked as such and were measured, not reasoned.
 
 ## The part contract

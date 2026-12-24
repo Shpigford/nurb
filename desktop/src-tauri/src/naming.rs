@@ -13,7 +13,7 @@ use tauri::Manager;
 use crate::acp::sandbox;
 use crate::agents::AgentKind;
 
-const ASK: &str = "Name the 3D-printable part this person wants in 2 to 4 plain words, \
+const ASK: &str = "Name the thing this person wants to make in 2 to 4 plain words, \
 title case, no quotes. Reply with the name and nothing else.\n\nWhat they said: ";
 
 /// The CLI invocation for one single-turn answer, or None when this agent has

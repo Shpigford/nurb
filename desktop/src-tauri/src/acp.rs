@@ -855,7 +855,7 @@ pub(crate) const LIBRARY_CONTEXT: &str = "Context: nurb library. You are in the 
     Answer questions without creating or changing anything. When asked to make a new part, \
     call create_project once and first, before you read the guide or ask about a size, then use its returned id with \
     sketch_part, write_part_source and run_build. The app opens the part at once and keeps what you both say here in its own chat. Use only the nurb tools, never shell commands or files. \
-    Read read_guide before designing. Speak plainly to a 3D printing hobbyist, without code, paths or URLs.";
+    Read read_guide before designing. Speak plainly to a hobbyist who makes things, without code, paths or URLs.";
 
 /// The framing block appended to every ACP prompt (stripped again on replay by
 /// `events.rs`, which matches its `"Context: nurb project \""` prefix). Keeps
@@ -874,7 +874,7 @@ fn acp_context(project_name: &str, has_mcp_tools: bool, updated: Option<&str>) -
     };
     format!(
         "Context: nurb project \"{project_name}\". \
-        The user is a 3D-printing hobbyist, not a programmer, and the app hides all files and code: \
+        The user is a hobbyist who makes things with the tools on their list, not a programmer, and the app hides all files and code: \
         in your replies, talk about the part, its features, and its dimensions in plain language, and \
         never mention file names, paths, line numbers, code, or Python. The viewer is built into this \
         app and already shows the part, so never mention server addresses, ports, or URLs, and never \
