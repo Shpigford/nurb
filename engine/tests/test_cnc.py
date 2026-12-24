@@ -203,6 +203,39 @@ def test_joints_go_together(name, bit, build):
     assert clash(together(plan_, 2.5 * bit)) > 20
 
 
+FACING = """
+@assembly
+def facing(pocket={pocket}, beside={beside}):
+    # Lopsided every way, so that one turned over or mirrored can't pass for the other.
+    plate = Box(120, 80, 12) - Pos(45, 30) * Box(40, 30, 40) - Pos(-40, -20) * Cylinder(8, 40)
+    if pocket:
+        plate -= Pos(-35, 22, 6) * Box(30, 16, 10)
+    out = []
+    for n, way in enumerate([(0, 0, 0), (180, 0, 0), (90, 0, 0), (-90, 0, 0), (0, 90, 0), (0, -90, 0)]):
+        at = Pos(200 * n, 0, 0) * Rot(*way)
+        out.append(made(at * plate, "cnc", f"Plate {{n}}", material="1/2 in plywood"))
+        if beside:
+            out.append(at * Pos(0, 0, -26) * Box(100, 60, 40))
+    return out
+"""
+
+
+@pytest.mark.parametrize("pocket", [False, True])
+@pytest.mark.parametrize("beside", [False, True])
+def test_no_piece_is_cut_backward_whichever_way_it_faces(pocket, beside, build):
+    """Cut from the file, with what is up in the machine up, and stood where the design has it: the same solid. That
+    goes for a piece with nothing under it, and for one on the back of something."""
+    found = build("facing", FACING.format(pocket=pocket, beside=beside))
+    plan_ = plan(found, router(3.175))
+    model = {tuple(np.round(box.mean(axis=0) / 200).astype(int))[0]: solid for solid, box, _ in cnc._things(found["glb_bytes"]).values() if solid.volume() < 1.2e5}
+    solids = together(plan_, 3.175)
+    assert len(solids) == len(model) == 6
+    for name, solid in solids:
+        want = model[int(name.split()[1])]
+        # Only what a round bit leaves in square corners differs.
+        assert (solid - want).volume() + (want - solid).volume() < 12 * 5 * 0.215 * 1.6**2 + 0.002 * want.volume()
+
+
 def test_square_corners_would_clash(build, monkeypatch):
     found = build("stool")
     monkeypatch.setattr(cnc, "cleared", lambda loop, corners, bit, inside: loop)
