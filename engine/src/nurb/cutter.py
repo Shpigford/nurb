@@ -157,6 +157,12 @@ def _knife(stock):
     return bool(stock["kind"]) and stock["thick"] > stock["kind"].get("knife_over", math.inf)
 
 
+def said(mm, unit):
+    """A size as the machine's program shows it: decimals, never a fraction."""
+    text = f"{mm / sheets.INCH:.3f}" if unit == "in" else f"{mm:.2f}"
+    return text.rstrip("0").rstrip(".")
+
+
 # ---- the layout ----
 
 _kept, _made, _lock = {}, {}, threading.Lock()
@@ -214,7 +220,7 @@ def plan(rows, have):
             _cuttable(row, stock, unit)
         laid = _laid(stock)
         if isinstance(laid, dict):
-            raise Refused(f"{laid['name']} is {laser._across(laid, unit)}, and there is room for {laser._area_said(stock['room'], unit)} on the mat. Make it smaller, or in pieces that fit side by side.")
+            raise Refused(f"{laid['name']} is {_wide(laid, unit)}, and there is room for {laser._area_said(stock['room'], unit)} on the mat. Make it smaller, or in pieces that fit side by side.")
         for n, pieces in enumerate(laid, 1):
             out.append({
                 "stock": stock, "material": stock["material"], "mirrored": stock["kind"]["mirror"], "color": stock["color"], "size": [round(v, 3) for v in stock["room"]], "n": n, "of": len(laid),
@@ -229,7 +235,7 @@ def _thickness(stock, machine, unit):
     """Raises Refused for a sheet this machine can't cut, by what its maker says."""
     model, kind = machine["model"] or known()["any"], stock["kind"]
     name, sheet = machine["name"] or "A cutting machine", stock["material"]
-    size = lambda mm: f"{sheets.exact(mm, unit)} {unit}"  # noqa: E731
+    size = lambda mm: f"{said(mm, unit)} {unit}"  # noqa: E731
     if kind.get("no_joy") and model.get("joy"):
         raise Refused(f"Cricut doesn’t list {kind['name']} for the {model['name'].removeprefix('Cricut ')}. Use card or vinyl, or make it another way.")
     if _knife(stock) and machine["model"] and not model.get("knife"):
@@ -250,7 +256,7 @@ def _cuttable(row, stock, unit):
     kind = stock["kind"]
     key = json.dumps([row["bodies"], kind["thin"], kind["film"]])
     row["warn"], why = _judged(key)
-    say = lambda mm: f"{sheets.exact(mm, unit)} {unit}"  # noqa: E731
+    say = lambda mm: f"{said(mm, unit)} {unit}"  # noqa: E731
     if why == "loose":
         raise Refused(f"{row['name']} has {'pieces' if len(row['bodies']) > 2 else 'a piece'} that nothing holds, like the middle of a cut-out O. In {stock['material']} that falls out. Leave a bridge to it, or give each piece its own made().")
     if why == "thin":
@@ -286,6 +292,10 @@ def _judged(key):
     if film and any(_inside(a, b) for n, a in enumerate(bodies) for m, b in enumerate(bodies) if n != m):
         said.add("islands")
     return tuple(sorted(said)), None
+
+
+def _wide(row, unit):
+    return " × ".join(said(v, unit) for v in row["size"]) + f" {unit}"
 
 
 def _across(loop):
@@ -495,7 +505,7 @@ def filename(plan_, sheet, title):
 
 def drawing(sheet):
     """(wide, tall) of everything in a file, which is what the machine's program shows for it."""
-    points = [p for _, loops, _ in lines(sheet) for loop in loops for p in outlines.corners(loop, 0.01)]
+    points = [p for _, loops, _ in lines(sheet) for loop in loops for p in outlines.corners(loop, 0.0005)]
     xs, ys = zip(*points)
     return max(xs) - min(xs), max(ys) - min(ys)
 
@@ -519,7 +529,7 @@ def notes_of(plan_, sheet):
     """What to know about this mat, each once."""
     unit, stock, out = plan_["unit"], sheet["stock"], []
     for row in {p["letter"]: p["row"] for p in sheet["pieces"]}.values():
-        out += [SAID[why].format(name=row["name"], slim=f"{sheets.exact(stock['kind']['thin'][1], unit)} {unit}") for why in row["warn"]]
+        out += [SAID[why].format(name=row["name"], slim=f"{said(stock['kind']['thin'][1], unit)} {unit}") for why in row["warn"]]
     if note := stock["kind"].get("note"):
         out.append(note)
     if stock["kind"]["name"] == "sticky vinyl" and re.fullmatch(r"\W*", re.sub(rf"\b({'|'.join(known()['colors'])}|vinyl|matte|glossy|gloss|smart|cricut)\b", "", sheet["material"].lower())):
@@ -528,6 +538,57 @@ def notes_of(plan_, sheet):
         out.append(f"{sheet['material'][:1].upper() + sheet['material'][1:]} goes on last. Other iron-on doesn’t stick on top of it.")
     if _knife(stock):
         out.append("This needs the Knife Blade, in a Cricut Maker.")
+        line = known()["knife"]["line"]
+        for row in {p["letter"]: p["row"] for p in sheet["pieces"]}.values():
+            if _tight(json.dumps(row["bodies"]), line):
+                out.append(f"{row['name']} has a slot or a strip under {said(line, unit)} {unit} wide. Cricut says to keep those as thick as a pencil, so try one first.")
+    elif stock["thick"] > known()["deep"] + 0.05:
+        out.append(f"{said(stock['thick'], unit)} {unit} is thicker than Cricut’s Deep-Point Blade cuts, {said(known()['deep'], unit)} {unit}. Check that your machine lists this material, and try a small piece first.")
+    return out
+
+
+@functools.lru_cache(maxsize=400)
+def _tight(key, wide):
+    """Is there a slot or a strip narrower than this?"""
+    for b in json.loads(key):
+        whole = laser._solid([outlines.corners(b["outline"], 0.01)], "NonZero")
+        shape = whole
+        for hole in b["holes"]:
+            shape = shape - laser._solid([outlines.corners(hole, 0.01)], "NonZero")
+        x0, y0, x1, y1 = whole.bounds()
+        far = 2 * wide
+        around = laser._solid([[(x0 - far, y0 - far), (x1 + far, y0 - far), (x1 + far, y1 + far), (x0 - far, y1 + far)]], "NonZero") - whole
+        if laser._narrow(shape, wide, 1.5 * wide) or laser._narrow(around, wide, 1.5 * wide):
+            return True
+    return False
+
+
+def places(plan_, sheet):
+    """Where each piece on this mat goes on the one under it, measured from that one's left and top, as somebody
+    looks at the finished thing: the files alone can't say, since each color has a mat of its own."""
+    import numpy as np
+
+    unit, out = plan_["unit"], []
+    size = lambda mm: f"{said(abs(mm), unit)} {unit}"  # noqa: E731
+    for row in {p["letter"]: p["row"] for p in sheet["pieces"]}.values():
+        if len(row["pieces"]) > 1 or not sheet["stock"]["kind"]["film"]:
+            continue
+        under = None
+        for other in plan_["rows"]:
+            if other is row or len(other["pieces"]) > 1 or "at" not in other:
+                continue
+            on = np.linalg.inv(np.array(other["at"][0])) @ np.array(row["at"][0])
+            corners = (on @ np.array([[x, y, 0, 1] for x in (0, row["size"][0]) for y in (0, row["size"][1])]).T)[:3].T
+            low, high = corners.min(axis=0), corners.max(axis=0)
+            lifted = low[2] - other["thick"]
+            if on[2, 2] < 0.999 or abs(on[0, 0]) < 0.999 or not -0.05 < lifted < 1.0 or min(high[0], other["size"][0]) <= max(low[0], 0) or min(high[1], other["size"][1]) <= max(low[1], 0):
+                continue
+            if under is None or lifted < under[0]:
+                under = lifted, other, low[0], other["size"][1] - high[1]
+        if under:
+            _, other, left, top = under
+            says = lambda mm, edge, way: f"even with its {edge}" if abs(mm) < 0.05 else f"{size(mm)} {way} its {edge}" if mm > 0 else f"{size(mm)} past its {edge}"  # noqa: E731
+            out.append(f"{row['name']} goes on {other['name']}: {says(left, 'left side', 'in from')}, {says(top, 'top', 'down from')}.")
     return out
 
 
@@ -536,7 +597,7 @@ def shown(plan_):
     unit, machine = plan_["unit"], plan_["machine"]
     out = {**sizes_shown(unit, machine, plan_["stocks"]), "pieces": [], "sheets": []}
     for row in plan_["rows"]:
-        out["pieces"].append({"letter": row["letter"], "name": row["name"], "count": len(row["pieces"]), "size": " × ".join(sheets.exact(v, unit) for v in row["size"]), "material": row["material"]})
+        out["pieces"].append({"letter": row["letter"], "name": row["name"], "count": len(row["pieces"]), "size": " × ".join(said(v, unit) for v in row["size"]), "material": row["material"]})
     margin = _margin(machine)
     for sheet in plan_["sheets"]:
         tall = sheet["size"][1]
@@ -555,10 +616,10 @@ def shown(plan_):
             })
         wide, high = drawing(sheet)
         out["sheets"].append({
-            "number": sheet["number"], "material": sheet["material"], "color": sheet["color"], "mirrored": sheet["mirrored"], "pieces": pieces, "notes": notes_of(plan_, sheet),
+            "number": sheet["number"], "material": sheet["material"], "color": sheet["color"], "mirrored": sheet["mirrored"], "pieces": pieces, "notes": notes_of(plan_, sheet), "places": places(plan_, sheet),
             # The mat, the material in its corner, and where the pieces' own corner is on it, all in mm.
             "mat": [round(v, 2) for v in machine["mat"]], "lies": [round(v, 2) for v in sheet["stock"]["lies"]], "at": round(margin, 2),
             "folds": any(p["folds"] for p in pieces),
-            "selected": f"{sheets.measured(wide, unit)} × {sheets.measured(high, unit)} {unit}",
+            "selected": f"{said(wide, unit)} × {said(high, unit)} {unit}",
         })
     return out

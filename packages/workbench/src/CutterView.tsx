@@ -36,7 +36,7 @@ function Mat({ plan, at, picked, onPick }: { plan: CutterPlan; at: number; picke
     const watch = new ResizeObserver(fit)
     watch.observe(el)
     return () => watch.disconnect()
-  }, [across, tall, sheet.mirrored])
+  }, [across, tall, sheet.mirrored, sheet.places.length])
   const scale = width / across
   const lines = (long: number) => Array.from({ length: Math.ceil(long / INCH - 0.01) - 1 }, (_, i) => (i + 1) * INCH)
   return (
@@ -66,6 +66,7 @@ function Mat({ plan, at, picked, onPick }: { plan: CutterPlan; at: number; picke
       ) : null}
       <div ref={words} className="flex max-w-[560px] shrink-0 flex-col items-center gap-1.5 pb-1 text-center">
         {sheet.mirrored ? <p className="text-[13px] leading-[18px] font-medium text-ink">Your machine cuts this mirrored, so it reads the right way once it’s pressed on.</p> : null}
+        {sheet.places.map((where) => <p key={where} className="text-[13px] leading-[18px] text-ink">{where}</p>)}
       </div>
     </div>
   )

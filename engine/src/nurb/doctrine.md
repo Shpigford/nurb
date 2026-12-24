@@ -21,7 +21,9 @@ def dispenser(width=80.0, height=120.0, wall=2.0, draft=False):
     return polish(body, keep, 1.0)
 ```
 
-Every piece is a print unless `made()` says it is cut from sheet, bought or ordered: `read_guide(topic="ways-to-make")`, only for a job a print can't do, or when the person names another tool or material. For a stencil, sticker, shirt design or folded card, call `ask_tools(only_look=true)` first: it asks nobody, and with a cutting machine on the list `read_guide(topic="cutting-machine")` is the way.
+Every piece is a print unless `made()` says it is cut from sheet, bought or ordered: `read_guide(topic="ways-to-make")`, only for a job a print can't do, or when the person names another tool or material.
+
+**A stencil, sticker, shirt design or folded card:** call `ask_tools(only_look=true)` before you plan. It asks nobody. With a cutting machine on the list, make it there: `read_guide(topic="cutting-machine")`.
 
 Keyword defaults are the parameters. That one declaration feeds the agent, the CLI, the
 viewer, the tests, and any future configurator. Never add a parallel `PARAMS` dict; the

@@ -877,6 +877,8 @@ def _build_result(conn, project_id, part_row, base_url, tool, note, deadline, ex
         payload["laser"] = beam
     if payload.get("status") == "ok" and (blade := _cutter(conn, run_id)):
         payload["cutting_machine"] = blade
+    elif writing and payload.get("status") == "ok" and (hint := _cut_instead(part_row, payload)):
+        payload["cutting_machine"] = hint
     if payload.get("status") == "ok" and (order := _order(conn, run_id)):
         payload["order"] = order
     if closed:
@@ -966,6 +968,16 @@ def _laser(conn, run_id):
         "note": "nurb checked the files against the design, and Make has them with the layout. They already allow for the width of the cut. Point there. Your last message carries what is in tell_the_person, "
                 "and says once to stay with the laser while it runs, with its venting on. Give no power or speed: the laser's own settings for that material have them." + (f" {none}" if laser.machine_of(have) is None else ""),
     }
+
+
+def _cut_instead(part, payload):
+    """A stencil or a sticker printed for somebody whose own machine cuts them better."""
+    from . import cutter
+
+    if not re.search(r"stencil|sticker|decal|iron_?on|greeting|gift_?tag", part["name"]) or (payload.get("stats") or {}).get("making"):
+        return None
+    mine = cutter.machine_of(owned.read())
+    return mine and {"note": f"This is a print, and the person has a {mine['name']}, which cuts thin sheet. Unless they asked for a print, make it there: read_guide(topic=\"cutting-machine\")."}
 
 
 def _cutter(conn, run_id):

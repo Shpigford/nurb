@@ -196,6 +196,35 @@ def test_layers_of_two_colors_line_up(build):
     assert all(piece["turned"] == 0 for s in plan_["sheets"] for piece in s["pieces"])
 
 
+def test_the_page_says_where_the_second_color_goes(build):
+    """Measured again from the triangles of the model, and not from what was read off it."""
+    found = build("shirt")
+    plan_ = plan(found)
+    said = {s["material"]: s["places"] for s in cutter.shown(plan_)["sheets"]}
+    assert said["yellow iron-on vinyl"] == []
+    (where,) = said["navy HTV"]
+    leaves, _ = instructions._leaves(found["glb_bytes"])
+    box = {}
+    for row in found["stats"]["_cutter"]:
+        points = np.concatenate([np.asarray(m.vertices) for _, m in leaves[row["pieces"][0]]["meshes"]])
+        box[row["name"]] = points.min(axis=0), points.max(axis=0)
+    left, top = box["Words"][0][0] - box["Sun"][0][0], box["Sun"][1][2] - box["Words"][1][2]
+    past, down = re.fullmatch(r"Words goes on Sun: ([\d.]+) mm past its left side, ([\d.]+) mm down from its top\.", where).groups()
+    assert (-float(past), float(down)) == pytest.approx((left, top), abs=0.06)
+
+
+def test_layers_are_never_turned(build):
+    found = build("heart", """
+@assembly
+def heart():
+    shape = make_face(Polyline((0, -60), (55, 5), (30, 40), (0, 20), (-30, 40), (-55, 5), (0, -60)))
+    return [made(extrude(shape, 0.2), "cutter", "Heart", material="red iron-on vinyl"), made(Pos(0, 0, 0.2) * extrude(Circle(12), 0.2), "cutter", "Dot", material="white iron-on vinyl")]
+""")
+    assert next(r for r in found["stats"]["_cutter"] if r["name"] == "Heart")["size"] == pytest.approx([110, 100], abs=1e-3)
+    said = [where for s in cutter.shown(plan(found))["sheets"] for where in s["places"]]
+    assert said == ["Dot goes on Heart: 43 mm in from its left side, 28 mm down from its top."]
+
+
 def test_folds_are_where_the_net_folds(build):
     row = build("gift_box")["stats"]["_cutter"][0]
     assert row["size"] == pytest.approx([140, 140], abs=1e-3)
@@ -498,3 +527,14 @@ def test_pieces_never_touch_the_mat_s_edge():
         _, _, (stock,) = cutter.stocks_of([{"material": "vinyl", "thick": 0.2}], have)
         for room, across, lies in zip(stock["room"], mat, stock["lies"]):
             assert room + 2 * margin <= across + 1e-6 and room + margin + cutter.EDGE <= max(lies, across) + 1e-6
+
+
+def test_a_printed_stencil_is_pointed_at_their_cutting_machine(tmp_path, monkeypatch):
+    from nurb import mcp_server, owned
+
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    assert mcp_server._cut_instead({"name": "crate_stencil"}, {}) is None
+    owned.add(tools=[{"name": "Cricut Joy Xtra"}])
+    assert "Cricut Joy Xtra" in mcp_server._cut_instead({"name": "crate_stencil"}, {})["note"]
+    assert mcp_server._cut_instead({"name": "crate_stencil"}, {"stats": {"making": {"printed": 0}}}) is None
+    assert mcp_server._cut_instead({"name": "cable_clip"}, {}) is None

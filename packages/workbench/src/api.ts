@@ -780,6 +780,8 @@ export interface CutterPlan extends CutterSizes {
     /** What the machine's program says it measures. */
     selected: string
     notes: string[]
+    /** Where each piece goes on the color under it, once it is cut. */
+    places: string[]
   }[]
 }
 

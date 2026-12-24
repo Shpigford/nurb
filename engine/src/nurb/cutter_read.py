@@ -67,10 +67,11 @@ def _along(piece, strip, at):
     return out
 
 
-def read(solid, around=(), frames=None):
+def read(solid, around=(), frames=None, upright=False):
     """What to cut, seen from the side people look at, or {"problem": why nurb can't say}:
     {size, thick, bodies: [{outline, holes}], scores: [[[u, v], [u, v]]], at}. `at` puts it back where it is
-    drawn. `around` is what else is in the design: a sticker's front is the side away from what it is on."""
+    drawn. `around` is what else is in the design: a sticker's front is the side away from what it is on. `upright`
+    keeps it the way it is drawn, so that layers lie on their mats as they lie on each other."""
     from .meshpart import Mesh
 
     if isinstance(solid, Mesh) or not hasattr(solid, "wrapped"):
@@ -78,7 +79,7 @@ def read(solid, around=(), frames=None):
     found = checks.kept(solid, "cutter", lambda: _read(solid.moved(solid.location.inverse())))
     if "problem" in found:
         return found
-    return _seen(found, solid.location, around, {} if frames is None else frames)
+    return _seen(found, solid.location, around, {} if frames is None else frames, upright)
 
 
 def _read(solid):
@@ -239,7 +240,7 @@ def _run_on(one, other, gap):
     return [[a[0] + way[0] * low, a[1] + way[1] * low], [a[0] + way[0] * high, a[1] + way[1] * high]]
 
 
-def _seen(found, location, around, frames):
+def _seen(found, location, around, frames, upright):
     """The same piece from its front and the right way up, with its corner at (0, 0)."""
     import numpy as np
 
@@ -248,14 +249,14 @@ def _seen(found, location, around, frames):
     at = panels._matrix(location) @ found["at"]
     front = found["front"] or _front(found, at, at[:3, 2], around)
     # A copy lies on the mat like the first one, however it is turned in the design, or it would be another piece.
-    key = id(found), front
+    key = id(found), front, upright
     if key not in frames:
-        frames[key] = _framed(found, at, front)
+        frames[key] = _framed(found, at, front, upright)
     size, bodies, lines, frame = frames[key]
     return {"size": list(size), "thick": found["thick"], "bodies": bodies, "scores": lines, "at": at @ frame}
 
 
-def _framed(found, at, front):
+def _framed(found, at, front, upright):
     """(size, bodies, folds, where this frame is in the flat reading) for a piece seen from its front."""
     import numpy as np
 
@@ -276,7 +277,7 @@ def _framed(found, at, front):
     spin = math.atan2(-(seen[:3, 0] @ up), seen[:3, 1] @ up)
     bodies, lines, box = turned(spin)
     area = lambda box: (box[2] - box[0]) * (box[3] - box[1])  # noqa: E731
-    if len(bodies) == 1:
+    if len(bodies) == 1 and not upright:
         # One shape drawn on a slant lies along its own sides when that takes less of the sheet.
         own = (-1 if front < 0 else 1) * found["turn"]
         near = own + math.pi / 2 * round((spin - own) / (math.pi / 2))
@@ -364,8 +365,11 @@ def survey(found, obstacles=()):
         if hasattr(thing, "wrapped"):
             box = thing.bounding_box()
             near.append((of_it, (thing, kind, np.array(tuple(box.min)), np.array(tuple(box.max)))))
+    from .cutter import judge
+
+    film = lambda one: judge(one["made"].material).get("kind", {}).get("film", False)  # noqa: E731
     frames = {}
-    return {one["piece"]: read(one["solid"], [row for of_it, row in near if of_it is not one], frames) for one in mine}
+    return {one["piece"]: read(one["solid"], [row for of_it, row in near if of_it is not one], frames, film(one)) for one in mine}
 
 
 def alike(a, b):
