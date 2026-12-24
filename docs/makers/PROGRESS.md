@@ -348,7 +348,8 @@ Paper, the nurb product design file, page 89: "Phase 6 · Make, the CNC router".
 - A part comes with `unit: "in"` when nothing in it is printed and Make says its sizes in inches. Cards, Design and Compare write it as a tape reads, to the nearest sixteenth. A design with any print stays in mm.
 - A screw through one panel into the wall is something to buy. Either its name says so ("wall screw", "into the stud") or the wall is drawn with `obstacle(..., "Wall")`. A screw drawn as scenery that goes through a piece into the wall is listed too. Assemble puts them in last.
 - The size of a design is the box round what is made or bought for it (`builder.own_box`): not the wall, stud or phone drawn beside it, and not a screw that ends up in the wall. Cards, Design, Move, Compare, shared links, the phones and the agent all read it.
-- **Not covered:** the sizes to change in Design are in mm. A source can hold inches as plain numbers (`width=30.0`, times 25.4 inside), and nothing says which unit a size is in, so turning every box into inches would show 30 in as 1.18 in. It needs the build to say the unit of each size first. The phones show mm.
+- Each size in a design with nothing to print is said in the unit Make uses. `units.py` proves from the source which unit a number is in, by following it into a shape that takes mm: as it is, or times 25.4 once on every way. What it can't follow it doesn't say, because a wrong unit is worse than none. It never builds. `saidIn` in `paramsState.ts` shows and takes it, fractions too, and the number in the source stays until somebody types a new one. The agent gets the same words as `person_sees`.
+- **Not covered:** a size nurb isn't certain about reads as it did, in mm. So do the sizes of a design with any print, even one written in inches, the sizes that moved in History when the source is in mm, and the phones.
 
 ---
 

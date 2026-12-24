@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react"
-import { Icon, cue, decimals, rangeFor, tidy, typedNumber, paramWords, type Param } from "@nurb/ui"
+import { Icon, cue, decimals, rangeFor, tidy, typedNumber, paramWords, saidIn, type Param } from "@nurb/ui"
 
 /** Travel before a press on the name counts as a drag rather than a click. */
 const DRAG_PX = 3
@@ -19,14 +19,15 @@ export function SizeTag({ param, value, onValue, onDrag }: {
   onDrag?: (active: boolean) => void
 }) {
   const range = rangeFor(param, param.kind === "int")
-  const step = param.kind === "int" ? 1 : Math.min(range.step, 10 ** -decimals(param.default as number))
+  const said = saidIn(param)
+  const step = param.kind === "int" ? 1 : said ? said.step : Math.min(range.step, 10 ** -decimals(param.default as number))
   // The rail's range is soft, so only a declared bound or zero stops a size.
   const floor = param.min ?? step
   const bound = (v: number) => Math.min(param.max ?? Infinity, Math.max(floor, v))
   // A drag and the arrows land on the grid; a typed number is kept as typed.
-  const clamp = (v: number) => tidy(bound(v), step)
+  const clamp = (v: number) => (said ? said.snap(bound(v)) : tidy(bound(v), step))
   const places = Math.max(1, -Math.floor(Math.log10(step)), decimals(value))
-  const shown = value.toFixed(places)
+  const shown = said ? said.text(value) : value.toFixed(places)
   const [text, setText] = useState<string | null>(null)
   const input = useRef<HTMLInputElement>(null)
   const drag = useRef<{ id: number; x: number; y: number; from: number; dir: [number, number]; pxMm: number; moved: boolean } | null>(null)
@@ -63,10 +64,10 @@ export function SizeTag({ param, value, onValue, onDrag }: {
   }
 
   const commit = () => {
-    const parsed = typedNumber(text ?? "")
+    const parsed = said ? said.read(text ?? "") : typedNumber(text ?? "")
     setText(null)
     // Focusing and leaving the field is not an edit.
-    if (text === null || text === shown || !Number.isFinite(parsed)) return
+    if (text === null || text === shown || said?.same(text, value) || !Number.isFinite(parsed)) return
     const next = bound(param.kind === "int" ? Math.round(parsed) : parsed)
     if (next !== value) onValue(next)
   }
@@ -104,7 +105,8 @@ export function SizeTag({ param, value, onValue, onDrag }: {
       if (Math.hypot(dx, dy) < DRAG_PX) return
       held.moved = true
     }
-    const next = clamp(held.from + (dx * held.dir[0] + dy * held.dir[1]) / held.pxMm)
+    const by = (dx * held.dir[0] + dy * held.dir[1]) / held.pxMm / (said ? param.mm! : 1)
+    const next = said && Math.abs(by) < step / 2 ? held.from : clamp(held.from + by)
     if (next === value) return
     onValue(next)
     const now = Date.now()
@@ -157,11 +159,11 @@ export function SizeTag({ param, value, onValue, onDrag }: {
           onBlur={commit}
           onKeyDown={onKey}
           inputMode="decimal"
-          aria-label={`${name} in mm`}
+          aria-label={`${name} in ${said?.unit === "in" ? "inches" : "mm"}`}
           style={{ width: `${Math.max(shown.length, (text ?? "").length, 3) + 0.5}ch` }}
           className="mono-value h-full rounded-[2px] border-0 bg-transparent p-0 text-right font-medium text-ink focus:bg-raised focus:outline-1 focus:outline-accent"
         />
-        <span className="text-muted">mm</span>
+        <span className="text-muted">{said?.unit ?? "mm"}</span>
       </span>
       <button type="button" className={`${arrow} border-l border-line`} title={`Make ${name} bigger (shift for ten steps)`} aria-label={`Increase ${name}`} onClick={(e) => nudge(e.shiftKey ? 10 : 1)}>
         <Icon name="plus" />

@@ -29,7 +29,7 @@ from mcp.server import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
-from . import __version__, callouts, db, designs, edit, engine_run, family, fit_tests, guide, labels, library_story, machines, objects, owned, plate, raster, reduce, requirements, revision_compare, showing, sketch, spec as spec_module, trials, variants, workshop
+from . import __version__, callouts, db, designs, edit, engine_run, family, fit_tests, guide, labels, library_story, machines, objects, owned, plate, raster, reduce, requirements, revision_compare, sheets, showing, sketch, spec as spec_module, trials, units, variants, workshop
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -310,15 +310,19 @@ def _agent_stats(stats):
     return {**stats, "polish": trimmed}
 
 
-def _controls(conn, project_id, part_name, params):
+def _controls(conn, project_id, part, params, stats=None):
     """What the person can set beside the part, and the sizes the plan fixed, which show locked. Only a real object's size locks (one measured, or a
     published standard); a size the person asked for stays theirs to change. The workbench draws
     the same split, so a closing message names exactly these."""
-    fixed = spec_module.locked(spec_module.current(conn, project_id, part_name))
+    fixed = spec_module.locked(spec_module.current(conn, project_id, part["name"]))
+    said = units.shown(part["source"], stats, units.design(stats, lambda: db.said_by_person(conn, part["id"])))
     names = [p["name"] for p in params]
     return {
         "settings": [n for n in names if n not in fixed],
         "set_by_plan": [n for n in names if n in fixed],
+        # The number in the source and the one on the person's screen, for a closing message to say the second.
+        **({"person_sees": {p["name"]: f"{sheets.exact(p['value'] * said[p['name']]['mm'], said[p['name']]['unit'])} {said[p['name']]['unit']}"
+                            for p in params if p["name"] in said and type(p.get("value")) in (int, float)}} if said else {}),
     }
 
 
@@ -422,7 +426,7 @@ def _build(conn, project_id, part_row, base_url, deadline, saved=False):
     payload["stats"] = _agent_stats(result["stats"])
     payload["fit_note"] = _fit_note(payload["stats"])
     if result["params"]:
-        payload.update(_controls(conn, project_id, part_row["name"], result["params"]))
+        payload.update(_controls(conn, project_id, part_row, result["params"], result["stats"]))
     links, image = [], None
     if result["glb_bytes"] is not None:
         payload.update(_labels_of(conn, part_row["id"], {"id": run_id, "glb": result["glb_bytes"], "stats": result["stats"]}))
