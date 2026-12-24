@@ -65,7 +65,7 @@ function Mat({ plan, at, picked, onPick }: { plan: CutterPlan; at: number; picke
         </div>
       ) : null}
       <div ref={words} className="flex max-w-[560px] shrink-0 flex-col items-center gap-1.5 pb-1 text-center">
-        {sheet.mirrored ? <p className="text-[13px] leading-[18px] font-medium text-ink">Cut mirrored, so it reads the right way once it’s pressed on.</p> : null}
+        {sheet.mirrored ? <p className="text-[13px] leading-[18px] font-medium text-ink">Your machine cuts this mirrored, so it reads the right way once it’s pressed on.</p> : null}
       </div>
     </div>
   )
@@ -74,9 +74,10 @@ function Mat({ plan, at, picked, onPick }: { plan: CutterPlan; at: number; picke
 /** What to do once the file is open in the machine's own program, in the order it runs, and the size to check. */
 function Program({ sheet }: { sheet: CutterPlan["sheets"][number] }) {
   const rows: [string, string][] = [
-    ...(sheet.folds ? [["Blue lines", "Score"], ["The rest", "Cut"], ["All of it", "Attach"]] as [string, string][] : []),
+    ...(sheet.folds ? [["Blue lines", "Score"], ["The rest", "Cut"]] as [string, string][] : []),
+    ...(sheet.attach ? [["Everything", "Attach"] as [string, string]] : []),
     ["Size, all selected", sheet.selected],
-    ["Mirror", sheet.mirrored ? "Off, it’s done" : "Off"],
+    ["Mirror", sheet.mirrored ? "On" : "Off"],
   ]
   return (
     <section aria-label="In your machine’s program" className="px-1">
@@ -89,6 +90,8 @@ function Program({ sheet }: { sheet: CutterPlan["sheets"][number] }) {
           </div>
         ))}
       </dl>
+      {/* Cricut doesn't say how it works out a file's size, so the person checks it once. */}
+      <p className="pt-1 text-xs leading-4 text-muted">If the size there is different, type this one in.</p>
     </section>
   )
 }

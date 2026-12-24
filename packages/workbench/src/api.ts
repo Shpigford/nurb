@@ -769,7 +769,7 @@ export interface CutterPlan extends CutterSizes {
     number: number
     material: string
     color: string
-    /** Iron-on: it lies face down, so it is drawn the wrong way round. */
+    /** Iron-on: the machine's program turns it over, so it is drawn here the way it lies on the mat. The file is not. */
     mirrored: boolean
     /** The mat, the material in its corner, and how far in from that corner the pieces' own page starts. */
     mat: [number, number]
@@ -777,6 +777,8 @@ export interface CutterPlan extends CutterSizes {
     at: number
     pieces: { letter: string; path: string; /** Lines to fold on, open. */ folds: string; /** x, y, wide, tall. */ box: [number, number, number, number] }[]
     folds: boolean
+    /** Letters and folds, which move apart on the mat unless they are attached. */
+    attach: boolean
     /** What the machine's program says it measures. */
     selected: string
     notes: string[]

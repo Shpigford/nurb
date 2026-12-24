@@ -1,5 +1,5 @@
 """What a cutting machine cuts is the design: each file, read by libraries that did not write it, has every shape
-where the model has it, turned over for iron-on. Anything that differs, on purpose here, gives no file."""
+where the model has it. Anything that differs, on purpose here, gives no file."""
 
 import io
 import json
@@ -44,7 +44,7 @@ def gift_box(side=60.0, tall=40.0):
 def stencil():
     plate = extrude(RectangleRounded(150, 60, 5), 0.25)
     letters = extrude(Text("BOX", 34, font_style=FontStyle.BOLD), 1, both=True)
-    for x in (-37, 0):
+    for x in (-26, 0):
         letters -= Pos(x, 0, 0) * Box(3, 60, 5)
     return made(plate - letters, "cutter", "Stencil", material="stencil film")
 """,
@@ -132,7 +132,7 @@ def silhouettes(found, name):
 
 @pytest.mark.parametrize("name", DESIGNS)
 def test_the_file_is_the_model(name, build):
-    """Read by svgelements and held by shapely against the triangles on screen, at true size, mirrored or not."""
+    """Read by svgelements and held by shapely against the triangles on screen, at true size."""
     import shapely
     from shapely import affinity
 
@@ -146,8 +146,6 @@ def test_the_file_is_the_model(name, build):
         for (key, shape), piece in zip(shapes.items(), sheet["pieces"]):
             assert shapely.box(0, 0, *size).buffer(0.001).contains(shape)
             drawn = silhouettes(found, piece["row"]["name"])[0]
-            if sheet["mirrored"]:
-                drawn = affinity.scale(drawn, -1, 1, origin=(0, 0))
             back = affinity.rotate(shape, -piece["turned"], origin=(0, 0))
             back = affinity.translate(back, drawn.bounds[0] - back.bounds[0], drawn.bounds[1] - back.bounds[1])
             assert back.symmetric_difference(drawn).area < 0.03 * drawn.length
@@ -158,17 +156,21 @@ def test_the_file_is_the_model(name, build):
                 assert a.distance(b) > 0.9 * cutter.GAP
 
 
-def test_iron_on_is_cut_mirrored_and_vinyl_is_not(build):
-    """The hole in a P is left of its middle when it reads right."""
-    for material, mirrored in (("red iron-on vinyl", True), ("Siser HTV", True), ("red vinyl", False)):
-        found = build("p", one('extrude(Pos(0, 0) * Text("L", 60), 0.2)', material))
-        plan_ = plan(found)
-        assert plan_["sheets"][0]["mirrored"] is mirrored and cutter.shown(plan_)["sheets"][0]["mirrored"] is mirrored
-        _, shapes, _ = seen(plan_["sheets"][0]["file"])
-        shape = shapes["A"]
-        x0, _, x1, _ = shape.bounds
-        assert (shape.centroid.x > (x0 + x1) / 2) is mirrored
-        assert ("mirrored" in cutter.filename(plan_, plan_["sheets"][0], "P")) is mirrored
+def test_iron_on_is_shown_mirrored_and_its_file_reads_right(build):
+    """Design Space turns iron-on over by itself, so a file that already was would come out backward."""
+    import shapely
+
+    for material, mirrored in (("red iron-on vinyl", True), ("Siser HTV", True), ("red vinyl", False), ("Infusible Ink sheet", True), ("65 lb cardstock", False)):
+        plan_ = plan(build("p", one('extrude(Text("L", 60), 0.2)', material)))
+        page = cutter.shown(plan_)["sheets"][0]
+        assert page["mirrored"] is mirrored
+        shape = seen(plan_["sheets"][0]["file"])[1]["A"]
+        # The foot of an L is on its right.
+        assert shape.centroid.x < (shape.bounds[0] + shape.bounds[2]) / 2
+        points = [tuple(map(float, p.split())) for p in re.findall(r"[ML]([\d. ]+)", page["pieces"][0]["path"])]
+        on_page = shapely.Polygon(points)
+        assert (on_page.centroid.x > (on_page.bounds[0] + on_page.bounds[2]) / 2) is mirrored
+        assert on_page.bounds[::2] == pytest.approx(shape.bounds[::2], abs=0.02)
 
 
 def test_a_label_reads_right_on_the_side_it_is_on(build):
@@ -317,11 +319,37 @@ def test_a_fold_in_the_wrong_place_is_refused(how, build):
         cutter.proved(broken, sheet)
 
 
-def test_iron_on_that_was_not_turned_over_is_refused(build, monkeypatch):
-    sheet = next(s for s in plan(build("shirt"))["sheets"] if s["material"] == "navy HTV")
-    monkeypatch.setattr(cutter, "drawn", lambda row, mirrored: (row["bodies"], row["scores"]))
-    with pytest.raises(sheets.Refused, match="no file yet"):
-        cutter.proved(cutter.write(sheet["size"], cutter.lines(sheet), sheet["color"]), sheet)
+def test_a_hole_is_a_hole_by_either_rule(build):
+    """Programs differ in how they fill a path, and Cricut doesn't say which way it does."""
+    sheet = plan(build("canister"))["sheets"][0]
+    row = _row(sheet["file"], "A")
+    subs = re.findall(r"M[^M]+", re.search(r' d="([^"]+)"', row)[1])
+    turned = [run for run in cutter.read(sheet["file"])["pieces"][0]]
+    ways = [np.sign(outlines.area([list(p) for p in run])) for run in turned]
+    assert len(subs) == len(turned) and set(ways) == {1.0, -1.0}
+    same = outlines.turned_over([list(p) for p in turned[ways.index(-1.0)]], 0.0)
+    back = "M" + "L".join(f"{-x * cutter.PX:.4f} {(sheet['size'][1] - y) * cutter.PX:.4f}" for x, y in same) + "Z"
+    broken = sheet["file"].decode().replace(subs[ways.index(-1.0)], back).encode()
+    with pytest.raises(sheets.Refused, match="filled in"):
+        cutter.proved(broken, sheet)
+
+
+@pytest.mark.parametrize("tool, body, material, why", [
+    ("Cricut Joy", "Box(60, 40, 1.5)", "craft foam", "doesn’t list craft foam for the Joy"),
+    ("Cricut Explore 3", "Box(60, 40, 2)", "chipboard", "only a Cricut Maker"),
+    ("Cricut Maker 3", "Box(60, 40, 2) - Cylinder(5, 9)", "chipboard", "Knife Blade cuts"),
+    ("Cricut Maker 3", "Box(60, 40, 2)", "chipboard", None),
+    ("Cricut Maker", "Box(60, 40, 3)", "basswood", "cuts up to 2.4"),
+    ("Cricut Explore Air 2", "Box(60, 40, 3)", "craft foam", "cuts up to 2"),
+    ("Cricut Joy", "Box(200, 120, 0.2)", "vinyl", "room for"),
+])
+def test_what_each_machine_can_cut(tool, body, material, why, build):
+    found, have = build("one", one(body, material)), {"tools": [{"name": tool}], "materials": []}
+    if why is None:
+        assert "Knife Blade" in " ".join(cutter.shown(plan(found, have))["sheets"][0]["notes"])
+        return
+    with pytest.raises(sheets.Refused, match=why):
+        plan(found, have)
 
 
 def test_a_piece_that_is_not_the_model_is_refused(build):
@@ -404,9 +432,9 @@ def test_the_page_gets_the_mat_and_the_file(bench):
 
 
 def test_pieces_never_touch_the_mat_s_edge():
-    margin = cutter.known()["margin"] * 25.4
     for mat in ((304.8, 304.8), (304.8, 609.6), (114.3, 165.1)):
         have = {"tools": [{"name": "Cricut", "takes": f"{mat[0]} x {mat[1]} mm"}], "materials": [{"name": "vinyl", "sheet": "8.5 x 11 in"}]}
+        margin = cutter._margin({"mat": mat})
         _, _, (stock,) = cutter.stocks_of([{"material": "vinyl", "thick": 0.2}], have)
         for room, across, lies in zip(stock["room"], mat, stock["lies"]):
             assert room + 2 * margin <= across + 1e-6 and room + margin + cutter.EDGE <= max(lies, across) + 1e-6

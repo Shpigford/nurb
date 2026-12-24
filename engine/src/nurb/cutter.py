@@ -2,13 +2,15 @@
 SVG for each mat.
 
 Plain Python, for the serve. A build says what each piece is (`cutter_read.py`). This decides what the material
-needs, turns iron-on over, lays the pieces out with `nest.py` and writes the file. Then `proved` opens the
+needs, lays the pieces out with `nest.py` and writes the file. Then `proved` opens the
 finished file and holds every line in it against the design. When anything differs there is no file.
 
 A drag blade follows its line and takes nothing away, so nothing here is moved by the width of a cut. Unlike a
 laser file, a piece is one filled shape and not lines: Design Space keeps the shapes of one path together, so
-the letters of a label stay where they are, and it gives each color a mat of its own. Where each rule comes from
-is in docs/makers/CUTTERS.md.
+the letters of a label stay where they are, and it gives each color a mat of its own. Iron-on is cut mirrored, and
+the file is not: Design Space turns its Mirror on for iron-on by itself, and a file already turned over would
+come out backward. So the page shows the mat mirrored and says Mirror is on. Where each rule comes from is in
+docs/makers/CUTTERS.md.
 """
 
 import functools
@@ -23,7 +25,9 @@ import xml.etree.ElementTree as ET
 from . import laser, outlines, sheets
 
 Refused = sheets.Refused
-PX = laser.PX
+# Cricut doesn't say how it works out a size. Silhouette says 72 to the inch, and so do people who tried it with
+# Cricut, so that is what the numbers are, over a page that says its size in inches for a program that reads it.
+PX = 72 / 25.4
 # Between two pieces, and from a piece to the end of a sheet that is smaller than the mat.
 GAP = 3.0
 EDGE = 3.0
@@ -100,7 +104,7 @@ def stocks_of(rows, have):
     machine = machine_of(have) or {"name": None, "mat": tuple(v * sheets.INCH for v in known()["mat"]), "said": None, "guess": True, "model": None}
     # Mats are sold in inches everywhere.
     machine["said"] = machine["said"] or " × ".join(f"{v / sheets.INCH:g}" for v in machine["mat"]) + " in"
-    margin = known()["margin"] * sheets.INCH
+    margin = _margin(machine)
     stocks = []
     for row in rows:
         if "thick" not in row:
@@ -122,21 +126,25 @@ def stocks_of(rows, have):
         lies = max(ways, key=lambda s: (round(math.prod(max(0.0, v) for v in room(s))), s[0] >= s[1]))
         stock["lies"] = [min(a, b) for a, b in zip(lies, machine["mat"])]
         stock["room"] = [max(0.0, v) for v in room(lies)]
+        if _knife(stock):
+            stock["room"] = [min(v, known()["knife"]["wide"] * sheets.INCH) for v in stock["room"]]
     _colors(stocks)
     return unit, machine, stocks
+
+
+def _margin(machine):
+    """What the blade can't reach at the edge of a mat: 1/4 in, and half that on the small mats of a Joy."""
+    return known()["small"] * sheets.INCH / (2 if min(machine["mat"]) < 10 * sheets.INCH else 1)
+
+
+def _knife(stock):
+    """Does this need the Knife Blade, which only a Maker takes?"""
+    return bool(stock["kind"]) and stock["thick"] > stock["kind"].get("knife_over", math.inf)
 
 
 # ---- the layout ----
 
 _kept, _made, _lock = {}, {}, threading.Lock()
-
-
-def drawn(row, mirrored):
-    """(bodies, folds) of a piece as the blade goes, from the back when it is cut mirrored."""
-    if not mirrored:
-        return row["bodies"], row["scores"]
-    over = lambda loop: outlines.turned_over(loop, row["size"][0])  # noqa: E731
-    return [{"outline": over(b["outline"]), "holes": [over(h) for h in b["holes"]]} for b in row["bodies"]], [[[row["size"][0] - x, y] for x, y in line] for line in row["scores"]]
 
 
 def _around(bodies):
@@ -156,7 +164,7 @@ def _laid(stock):
     from . import nest
 
     rows = stock["rows"]
-    around = [_around(drawn(row, stock["kind"]["mirror"])[0]) for row in rows]
+    around = [_around(row["bodies"]) for row in rows]
     # The corners of a round piece lie a hair inside it.
     counts, size = [len(row["pieces"]) for row in rows], [v - 2 * HAIR for v in stock["room"]]
     key = hashlib.sha256(json.dumps([around, counts, size, GAP]).encode()).hexdigest()
@@ -203,9 +211,17 @@ def plan(rows, have):
 
 
 def _thickness(stock, machine, unit):
-    most = (machine["model"] or known()["any"])["thick"]
+    """Raises Refused for a sheet this machine can't cut, by what its maker says."""
+    model, kind = machine["model"] or known()["any"], stock["kind"]
+    name, sheet = machine["name"] or "A cutting machine", stock["material"]
+    size = lambda mm: f"{sheets.exact(mm, unit)} {unit}"  # noqa: E731
+    if kind.get("no_joy") and model.get("joy"):
+        raise Refused(f"Cricut doesn’t list {kind['name']} for the {model['name'].removeprefix('Cricut ')}. Use card or vinyl, or make it another way.")
+    if _knife(stock) and machine["model"] and not model.get("knife"):
+        raise Refused(f"{sheet[:1].upper() + sheet[1:]} {size(stock['thick'])} thick needs a Knife Blade, which only a Cricut Maker takes. Use a thinner sheet, or make it another way.")
+    most = max(model["thick"], 2.4 if _knife(stock) else 0)
     if stock["thick"] > most + 0.05:
-        raise Refused(f"{stock['material'][:1].upper() + stock['material'][1:]} is drawn {sheets.exact(stock['thick'], unit)} {unit} thick, and {machine['name'] or 'a cutting machine at home'} cuts up to {sheets.exact(most, unit)} {unit}. Use a thinner sheet, or make it another way.")
+        raise Refused(f"{sheet[:1].upper() + sheet[1:]} is drawn {size(stock['thick'])} thick, and {name} cuts up to {size(most)}. Use a thinner sheet, or make it another way.")
 
 
 def _shape(row):
@@ -224,6 +240,10 @@ def _cuttable(row, stock, unit):
         raise Refused(f"{row['name']} has {'pieces' if len(row['bodies']) > 2 else 'a piece'} that nothing holds, like the middle of a cut-out O. In {stock['material']} that falls out. Leave a bridge to it, or give each piece its own made().")
     if why == "thin":
         raise Refused(f"{row['name']} has a place thinner than {say(kind['thin'][0])}, which tears when a blade goes round it. Make it at least {say(kind['thin'][1])}.")
+    if _knife(stock):
+        least = known()["knife"]["least"]
+        if any(min(_across(loop)) < least - 0.05 for b in row["bodies"] for loop in (b["outline"], *b["holes"])):
+            raise Refused(f"{row['name']} has a shape or a hole under {say(least)}, and that’s the least a Knife Blade cuts in {stock['material']}. Make it bigger, or use a thinner sheet.")
     if why == "touch":
         raise Refused(f"{row['name']} has shapes that run into each other, so the blade would cut one inside the other. Join them into one with +.")
 
@@ -277,10 +297,16 @@ def lines(sheet):
     for piece in sheet["pieces"]:
         row = piece["row"]
         seen[row["letter"]] = many = seen.get(row["letter"], 0) + 1
-        bodies, folds = drawn(row, sheet["mirrored"])
         put = lambda loop, piece=piece: laser.placed(loop, piece["turned"], piece["x"], piece["y"])  # noqa: E731
-        out.append((row["letter"] + (f"{many}" if many > 1 else ""), [put(loop) for b in bodies for loop in (b["outline"], *b["holes"])], [put(line) for line in folds]))
+        out.append((row["letter"] + (f"{many}" if many > 1 else ""), [_wound(put(loop), left) for b in row["bodies"] for loop, left in ((b["outline"], True), *((h, False) for h in b["holes"]))], [put(line) for line in row["scores"]]))
     return out
+
+
+def _wound(loop, left):
+    """A loop that runs to the left, or to the right for a hole, so it is a hole by either rule a program fills by."""
+    if (outlines.area(loop) > 0) == left:
+        return loop
+    return [[-p[0], p[1], *([-p[2], p[3], p[4], -p[5]] if len(p) > 2 else [])] for p in outlines.turned_over(loop, 0.0)]
 
 
 def write(size, pieces, color):
@@ -288,7 +314,7 @@ def write(size, pieces, color):
     wide, tall = size
     rows = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{wide / sheets.INCH:.5f}in" height="{tall / sheets.INCH:.5f}in" viewBox="0 0 {wide * PX:.4f} {tall * PX:.4f}">']
     for name, loops, folds in pieces:
-        rows.append(f'<path id="{name}" fill="{color}" fill-rule="evenodd" stroke="none" d="{"".join(laser._d(loop, tall) for loop in loops)}"/>')
+        rows.append(f'<path id="{name}" fill="{color}" fill-rule="evenodd" stroke="none" d="{"".join(laser._d(loop, tall, PX) for loop in loops)}"/>')
         if folds:
             d = "".join("M" + "L".join(f"{x * PX:.4f} {(tall - y) * PX:.4f}" for x, y in line) for line in folds)
             rows.append(f'<path id="{name}-score" fill="none" stroke="{SCORE}" stroke-width="1" d="{d}"/>')
@@ -345,7 +371,7 @@ def read(data):
 
 def proved(data, sheet):
     """Raises Refused unless this finished file is the pieces of the design, and nothing else: every shape and hole
-    at its size and place, turned over when it should be, nothing cut twice and nothing past what the blade reaches."""
+    at its size and place, the way it reads, nothing cut twice and nothing past what the blade reaches."""
     import numpy as np
 
     try:
@@ -361,6 +387,8 @@ def proved(data, sheet):
     if len(found["pieces"]) != len(wanted):
         raise laser._wrong("it has another number of pieces")
     whole = [laser._solid(runs) for runs in found["pieces"]]
+    if any(not laser._same(one, laser._solid(runs, "NonZero"), AGREE) for one, runs in zip(whole, found["pieces"])):
+        raise laser._wrong("a hole would be filled in")
     for k, (runs, piece) in enumerate(zip(found["pieces"], wanted)):
         row, name = piece["row"], piece["row"]["name"]
         every = [np.array(run) for run in runs]
@@ -372,7 +400,7 @@ def proved(data, sheet):
         # Worked out from the design again, point by point, and not from the lines that were written.
         a = math.radians(piece["turned"])
         turn = np.array([[math.cos(a), math.sin(a)], [-math.sin(a), math.cos(a)]])
-        lie = lambda points: (np.array(points) * ([-1, 1] if sheet["mirrored"] else [1, 1]) + ([row["size"][0], 0] if sheet["mirrored"] else [0, 0])) @ turn + [piece["x"], piece["y"]]  # noqa: B023, E731
+        lie = lambda points: np.array(points) @ turn + [piece["x"], piece["y"]]  # noqa: B023, E731
         want = laser._solid([lie(outlines.corners(loop, 0.002)) for b in row["bodies"] for loop in (b["outline"], *b["holes"])])
         if not laser._same(whole[k], want, AGREE) or abs(whole[k].area() - want.area()) > 0.02 + 0.002 * want.area():
             raise laser._wrong(f"{name} doesn’t come out the way it is drawn")
@@ -447,7 +475,7 @@ def made(stats, findings, glb, have):
 
 def filename(plan_, sheet, title):
     same = sheet["of"] > 1
-    return f"{title}, {sheet['material']}{f' {sheet['n']}' if same else ''}{', mirrored' if sheet['mirrored'] else ''}.svg".replace("/", "-").replace('"', "")
+    return f"{title}, {sheet['material']}{f' {sheet['n']}' if same else ''}.svg".replace("/", "-").replace('"', "")
 
 
 def drawing(sheet):
@@ -477,8 +505,14 @@ def notes_of(plan_, sheet):
     unit, stock, out = plan_["unit"], sheet["stock"], []
     for row in {p["letter"]: p["row"] for p in sheet["pieces"]}.values():
         out += [SAID[why].format(name=row["name"], slim=f"{sheets.exact(stock['kind']['thin'][1], unit)} {unit}") for why in row["warn"]]
-    if note := judge(sheet["material"])["say"]:
+    if note := stock["kind"].get("note"):
         out.append(note)
+    if stock["kind"]["name"] == "sticky vinyl" and re.fullmatch(r"\W*", re.sub(rf"\b({'|'.join(known()['colors'])}|vinyl|matte|glossy|gloss|smart|cricut)\b", "", sheet["material"].lower())):
+        out.append("This is for sticky vinyl. If yours is iron-on, say so in the chat, because that’s cut mirrored.")
+    if stock["kind"].get("top") and any(s["kind"]["mirror"] for s in plan_["stocks"] if s is not stock):
+        out.append(f"{sheet['material'][:1].upper() + sheet['material'][1:]} goes on last. Other iron-on doesn’t stick on top of it.")
+    if _knife(stock):
+        out.append("This needs the Knife Blade, in a Cricut Maker.")
     return out
 
 
@@ -488,12 +522,17 @@ def shown(plan_):
     out = {**sizes_shown(unit, machine, plan_["stocks"]), "pieces": [], "sheets": []}
     for row in plan_["rows"]:
         out["pieces"].append({"letter": row["letter"], "name": row["name"], "count": len(row["pieces"]), "size": " × ".join(sheets.exact(v, unit) for v in row["size"]), "material": row["material"]})
-    margin = known()["margin"] * sheets.INCH
+    margin = _margin(machine)
     for sheet in plan_["sheets"]:
         tall = sheet["size"][1]
         pieces = []
         for piece, (_, loops, folds) in zip(sheet["pieces"], lines(sheet)):
             xs, ys = zip(*(p for loop in loops for p in outlines.corners(loop)))
+            if sheet["mirrored"]:
+                # As it lies on the mat once the machine's program has turned it over, which it does piece by piece.
+                over = min(xs) + max(xs)
+                loops = [outlines.turned_over(loop, over) for loop in loops]
+                folds = [[[over - x, y] for x, y in line] for line in folds]
             pieces.append({
                 "letter": piece["letter"], "path": laser._svg(loops, tall),
                 "folds": "".join(f"M{a[0]:.2f} {tall - a[1]:.2f}L{b[0]:.2f} {tall - b[1]:.2f}" for a, b in folds),
@@ -505,6 +544,8 @@ def shown(plan_):
             # The mat, the material in its corner, and where the pieces' own corner is on it, all in mm.
             "mat": [round(v, 2) for v in machine["mat"]], "lies": [round(v, 2) for v in sheet["stock"]["lies"]], "at": round(margin, 2),
             "folds": any(p["folds"] for p in pieces),
+            # Shapes that have to keep their places: letters, and folds on their net.
+            "attach": any(p["folds"] for p in pieces) or any(len(p["row"]["bodies"]) > 1 for p in sheet["pieces"]),
             "selected": f"{sheets.measured(wide, unit)} × {sheets.measured(high, unit)} {unit}",
         })
     return out

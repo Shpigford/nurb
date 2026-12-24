@@ -1,4 +1,44 @@
-{"margin":0.25,"mat":[12,12],"any":{"thick":2.4},"machines":[],"cant":[],"colors":{},"spare":[],"kinds":[
-{"name":"iron-on","words":"iron|htv","mirror":true,"film":true,"thin":[0.4,1.0]},
-{"name":"vinyl","words":"vinyl","mirror":false,"film":true,"thin":[0.4,1.0]},
-{"name":"card","words":"card","mirror":false,"film":false,"thin":[0.8,1.5]}]}
+{
+ "about": "What makers of home cutting machines publish, read on 23 December 2026. Sources and dates are in docs/makers/CUTTERS.md. nurb never fetches any of it. `thin` is nurb's own guess, in mm: the least that holds together, and what is fiddly, because Cricut publishes no least for its standard blade.",
+ "mat": [12, 12],
+ "small": 0.25,
+ "any": {"thick": 2.0},
+ "knife": {"least": 19.05, "wide": 10.5},
+ "machines": [
+  {"name": "Cricut Joy Xtra", "words": "joy.?xtra", "mat": [8.5, 12], "thick": 1.65, "joy": true},
+  {"name": "Cricut Joy", "words": "\\bjoy\\b", "mat": [4.5, 12], "thick": 1.65, "joy": true},
+  {"name": "Cricut Venture", "words": "venture", "mat": [24, 12], "thick": 2.0},
+  {"name": "Cricut Maker 5", "words": "maker.?5", "mat": [12, 12], "thick": 3.0, "knife": true},
+  {"name": "Cricut Maker", "words": "\\bmaker\\b", "mat": [12, 12], "thick": 2.4, "knife": true},
+  {"name": "Cricut Explore", "words": "explore", "mat": [12, 12], "thick": 2.0}
+ ],
+ "cant": [
+  {"name": "acrylic or metal sheet", "words": "acrylic sheet|plexi|perspex|\\bacrylic\\b(?! (felt|paint))|alumin|steel|brass|copper sheet|sheet metal|\\bmetal\\b(?!lic)", "why": "Some can engrave those, not cut them. Use another material, or make it another way."},
+  {"name": "boards", "words": "\\bmdf\\b|\\bosb\\b|\\bpine\\b|\\boak\\b|melamine|\\b(1/4|3/8|1/2|5/8|3/4)[ -]*(in|inch|\")?[ -]*(ply|birch|board)", "why": "Use a saw or a laser, or make it another way."},
+  {"name": "flooring, siding or pipe", "words": "floor|siding|fenc|pipe|glass sheet|ceramic|\\btile\\b", "why": "Use another material, or make it another way."},
+  {"name": "food", "words": "fondant|icing|frosting|chocolate|gum ?paste", "why": "Cricut says its machines aren’t food safe."},
+  {"name": "printed designs from nurb", "words": "printable|print then cut|sublimation", "why": "nurb’s files only cut, and a printed picture has to be lined up with its print in the machine’s own program."}
+ ],
+ "kinds": [
+  {"name": "infusible ink", "words": "infusible", "mirror": true, "film": true, "thin": [0.4, 1.0], "color": "#B34B7D"},
+  {"name": "iron-on for the top", "words": "(glitter|foil|holo|glow|reflect|sportflex|sport flex).*(iron.?on|\\bhtv\\b|heat.?transfer|heat.?press)|(iron.?on|\\bhtv\\b|heat.?transfer).*(glitter|foil|holo|glow|reflect|sportflex)", "mirror": true, "film": true, "thin": [0.5, 1.2], "color": "#C9A227", "top": true},
+  {"name": "iron-on", "words": "iron.?on|\\bhtv\\b|heat.?transfer|heat.?press|easyweed|easy weed|everyday iron", "mirror": true, "film": true, "thin": [0.4, 1.0], "color": "#B3452F"},
+  {"name": "window cling", "words": "cling", "mirror": false, "film": true, "thin": [0.5, 1.2], "color": "#8FB8CC", "note": "To read it from outside a window it’s stuck inside of, turn Mirror on."},
+  {"name": "sticky vinyl", "words": "vinyl|sticker|decal|oracal|\\b(651|631)\\b", "mirror": false, "film": true, "thin": [0.4, 1.0], "color": "#3E5C8A"},
+  {"name": "sticky stencil", "words": "adhesive.*stencil|stencil.*adhesive", "mirror": false, "film": true, "thin": [0.4, 1.0], "color": "#7FA7C9"},
+  {"name": "stencil sheet", "words": "stencil|mylar|acetate|transparen|polyester film|\\bpetg?\\b", "mirror": false, "film": false, "thin": [1.0, 2.0], "color": "#7FA7C9"},
+  {"name": "thick chipboard", "words": "chip.?board|gr[ae]y.?board|book.?board", "mirror": false, "film": false, "thin": [1.0, 2.0], "color": "#A98E6B", "knife_over": 0.8, "no_joy": true},
+  {"name": "thin wood", "words": "bass.?wood|balsa|wood veneer|veneer|thin wood", "mirror": false, "film": false, "thin": [1.0, 3.0], "color": "#D9B98A", "knife_over": 0.7, "no_joy": true},
+  {"name": "craft foam", "words": "foam|\\beva\\b", "mirror": false, "film": false, "thin": [2.0, 4.0], "color": "#5BA6A0", "no_joy": true},
+  {"name": "felt", "words": "\\bfelt\\b", "mirror": false, "film": false, "thin": [2.0, 4.0], "color": "#8C6BAE", "no_joy": true},
+  {"name": "fabric", "words": "fabric|cotton|canvas|denim|linen|burlap|fleece", "mirror": false, "film": false, "thin": [2.0, 4.0], "color": "#7C8FB5", "no_joy": true, "note": "Fabric needs its backing or a Rotary Blade, and shapes at least 3/4 in across."},
+  {"name": "leather", "words": "leather|suede", "mirror": false, "film": false, "thin": [1.0, 2.5], "color": "#8A5A3B"},
+  {"name": "magnet sheet", "words": "magnet", "mirror": false, "film": false, "thin": [1.0, 2.5], "color": "#4B5563"},
+  {"name": "card or paper", "words": "card|paper|kraft|vellum|poster.?board|bristol|corrugated|\\b\\d+ ?(lb|gsm)\\b", "mirror": false, "film": false, "thin": [0.8, 1.5], "color": "#C8A878"},
+  {"name": "cork", "words": "\\bcork\\b", "mirror": false, "film": false, "thin": [2.0, 4.0], "color": "#C19A6B", "no_joy": true}
+ ],
+ "colors": {
+  "rose gold": "#C98B7A", "navy": "#1F2A52", "teal|turquoise|aqua": "#1E8C8C", "maroon|burgundy|wine": "#6D1F2E", "light blue|sky blue|baby blue": "#7DB4E0", "black": "#1B1D21", "white": "#F7F8F9", "cream|ivory": "#F1E8D2", "silver": "#A9B0B8", "gray|grey|charcoal": "#6F7680", "gold": "#D09A1E", "yellow": "#F2C230", "orange": "#E8792B", "red": "#C62F2F", "pink": "#E58AA8", "magenta": "#C2307F", "purple|violet|lavender|lilac": "#7A4FA3", "blue": "#2B62C4", "mint": "#9AD3B9", "lime": "#93C13D", "olive": "#6E7434", "green": "#2F8A4C", "brown|kraft": "#8D6240", "tan|beige": "#CDB08A"
+ },
+ "spare": ["#2B7A78", "#C2577A", "#5B6CB8", "#B8862B", "#5E8F3A", "#8C4A9E"]
+}

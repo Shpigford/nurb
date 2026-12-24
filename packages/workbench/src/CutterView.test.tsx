@@ -17,7 +17,7 @@ const sizes = {
   unit: "mm", machine: { name: "Cricut", mat: "12 × 12 in", guess: true },
   stocks: [{ material: "navy iron-on vinyl", color: "#1F2A52", sheet: "12 × 12 in", sheet_guess: true }, { material: "gold iron-on vinyl", color: "#E0A526", sheet: "12 × 24 in", sheet_guess: false }],
 }
-const mat = { mat: [304.8, 304.8], lies: [304.8, 304.8], at: 6.35, mirrored: true, folds: false, notes: [] as string[] }
+const mat = { mat: [304.8, 304.8], lies: [304.8, 304.8], at: 6.35, mirrored: true, folds: false, attach: false, notes: [] as string[] }
 const plan = {
   ...sizes,
   pieces: [{ letter: "A", name: "Letters", count: 1, size: "148 × 38", material: "navy iron-on vinyl" }, { letter: "B", name: "Sun", count: 1, size: "140 × 140", material: "gold iron-on vinyl" }],
@@ -50,10 +50,10 @@ function Cutter({ shown = 0 }: { shown?: number }) {
 }
 const card = () => screen.getByRole("complementary", { name: "Make" })
 
-it("says iron-on is mirrored already, and to leave Mirror off", async () => {
+it("shows iron-on mirrored, and says to have Mirror on", async () => {
   render(<Cutter />)
-  expect(await screen.findByText(/Cut mirrored, so it reads the right way/)).toBeInTheDocument()
-  expect(card()).toHaveTextContent("MirrorOff, it’s done")
+  expect(await screen.findByText(/cuts this mirrored, so it reads the right way/)).toBeInTheDocument()
+  expect(card()).toHaveTextContent("MirrorOn")
   expect(card()).toHaveTextContent("Size, all selected148 × 38 mm")
   expect(screen.queryByText("Blue lines")).toBeNull()
 })
@@ -67,10 +67,12 @@ it("saves the file of the mat that is showing", async () => {
 })
 
 it("says nothing about mirroring for vinyl, and what the blue lines are for", async () => {
-  answers["/cutter"] = { plan: { ...plan, sheets: [{ ...plan.sheets[0], mirrored: false, folds: true }] } }
+  answers["/cutter"] = { plan: { ...plan, sheets: [{ ...plan.sheets[0], mirrored: false, folds: true, attach: true }] } }
   render(<Cutter />)
   expect(await screen.findByText("Blue lines")).toBeInTheDocument()
-  expect(screen.queryByText(/Cut mirrored/)).toBeNull()
+  expect(card()).toHaveTextContent("Blue linesScoreThe restCutEverythingAttach")
+  expect(card()).toHaveTextContent("MirrorOff")
+  expect(screen.queryByText(/cuts this mirrored/)).toBeNull()
 })
 
 it("keeps the size of their mat", async () => {
