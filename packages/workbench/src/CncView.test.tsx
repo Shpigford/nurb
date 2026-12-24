@@ -13,14 +13,14 @@ const making: Making = {
   ],
 }
 const part = { id: "p", name: "stool", title: null, params: [], overrides: {}, build: { id: "r", status: "ok", stats: { making } } } as unknown as Part
-const stock = { material: "3/4 in plywood", thick: 18, said: "0.703", sheet: "24 × 30 in", sheet_guess: false, measured: "0.703" as string | null, differs: false }
-const machine = { name: "X-Carve", area: "29-1/2 × 29-1/2 in", guess: false, bit: "0.25", bit_guess: true, room: "0.01" }
+const stock = { material: "3/4 in plywood", thick: 18, said: "0.7", sheet: "24 × 30 in", sheet_guess: false, measured: "0.703" as string | null, differs: false }
+const machine = { name: "X-Carve", area: "29-1/2 × 29-1/2 in", guess: false, program: null as string | null, models: null as string[] | null, bit: "1/4", bit_guess: true, room: "0.01" }
 const sizes = { unit: "in", machine, stocks: [stock] }
 const plan = {
   ...sizes,
   joined: true,
-  pieces: [{ letter: "A", name: "Top", count: 1, size: "14 × 10", material: stock.material }, { letter: "B", name: "Leg", count: 2, size: "10 × 8-7/16", material: stock.material }],
-  sheets: [{ number: 1, material: stock.material, size: [750, 609], selected: "26.128 × 20.99 in", notes: ["Leg has a strip less than 0.197 in wide, which breaks easily."], kinds: ["pocket", "drill", "inside", "outside"], deep: "0.25 in", pieces: [{ letter: "A", path: "M0 0L10 0L10 10Z", pocket: "M1 1L2 1L2 2Z", box: [0, 0, 120, 80], label: [60, 40, 30] }] }],
+  pieces: [{ letter: "A", name: "Top", count: 1, size: "14 × 10", about: "14 × 10", material: stock.material }, { letter: "B", name: "Leg", count: 2, size: "10 × 8-7/16", about: "10 × 8-7/16", material: stock.material }],
+  sheets: [{ number: 1, thick: 18, material: stock.material, size: [750, 609], selected: "26.128 × 20.99 in", notes: ["Leg has a strip less than 0.197 in wide, which breaks easily."], kinds: ["pocket", "drill", "inside", "outside"], deep: "0.25 in", pieces: [{ letter: "A", path: "M0 0L10 0L10 10Z", pocket: "M1 1L2 1L2 2Z", box: [0, 0, 120, 80], label: [60, 40, 30] }] }],
 }
 let answers: Record<string, unknown>
 let sent: { url: string; body: Record<string, unknown> }[]
@@ -49,9 +49,9 @@ const program = () => screen.findByRole("region", { name: "In your CAM program" 
 
 it("says what to set for each line, that tabs are theirs to add, and that nurb makes no toolpaths", async () => {
   render(<Cnc />)
-  expect(await program()).toHaveTextContent("In your CAM programGray pocketsClear 0.25 in deepSmall holesDrillSlots and holesInside the lineOutlinesOutside the line, lastDepth of bothAll the way throughSize, all selected26.128 × 20.99 in")
+  expect(await program()).toHaveTextContent("In your CAM programClearthe gray pockets, 0.25 in deepDrillthe small holesCut insidethe slots and holesCut outsidethe outlines, lastCut depthAll the way through, 0.703 inCheck the size26.128 × 20.99 in with all of it selected")
   expect(card()).toHaveTextContent("Leg has a strip less than 0.197 in wide")
-  expect(card()).toHaveTextContent("Add holding tabs, and keep clamps out of the bit’s way. Your program makes the toolpaths: nurb gives no G-code, feeds or speeds.")
+  expect(card()).toHaveTextContent("Add holding tabs, and keep clamps clear of the bit. nurb gives no feeds or speeds: your CAM program sets them.")
   fireEvent.click(screen.getByText("Download CNC file"))
   await vi.waitFor(() => expect(saved).toHaveBeenCalledWith("Stool.svg", expect.anything()))
   expect(sent.at(-1)!.body).toMatchObject({ sheet: 1 })
@@ -60,21 +60,35 @@ it("says what to set for each line, that tabs are theirs to add, and that nurb m
 it("lists only what the file has, and no room or thickness warning when nothing joins", async () => {
   answers["/cnc"] = { plan: { ...plan, joined: false, stocks: [{ ...stock, measured: null }], sheets: [{ ...plan.sheets[0], kinds: ["outside"], deep: null }] } }
   render(<Cnc />)
-  expect(await program()).toHaveTextContent(/^In your CAM programOutlinesOutside the lineDepthAll the way throughSize/)
-  expect(screen.queryByLabelText("Room in joints")).toBeNull()
-  expect(screen.queryByText(/Nobody has measured it/)).toBeNull()
+  expect(await program()).toHaveTextContent(/^In your CAM programCut outsidethe outlinesCut depthAll the way throughCheck the size/)
+  expect(card()).not.toHaveTextContent("Gap in the joints")
+  expect(card()).toHaveTextContent("Thickness, not measured")
+  expect(screen.queryByText("How thick is it really?")).toBeNull()
 })
 
-it("keeps the bit and the room in joints", async () => {
+it("asks for the bit, and keeps the gap in the joints", async () => {
+  const sizesSent = () => sent.filter((one) => one.url.endsWith("/sheets/size")).map((one) => one.body)
+  const { unmount } = render(<Cnc />)
+  expect(await screen.findByRole("group", { name: "How wide is your bit?" })).toHaveTextContent("Until you say, it uses 1/4 in.")
+  fireEvent.click(screen.getByText("1/8 in"))
+  await vi.waitFor(() => expect(sizesSent().at(-1)).toMatchObject({ kind: "bit", size: "1/8 in" }))
+  await vi.waitFor(() => expect(screen.getByLabelText("Another width")).toBeEnabled())
+  fireEvent.change(screen.getByLabelText("Another width"), { target: { value: "0.2" } })
+  fireEvent.blur(screen.getByLabelText("Another width"))
+  await vi.waitFor(() => expect(sizesSent().at(-1)).toMatchObject({ kind: "bit", size: "0.2 in" }))
+  unmount()
+  answers["/cnc"] = { plan: { ...plan, machine: { ...machine, bit_guess: false } } }
   render(<Cnc />)
-  await program()
-  for (const [label, value, kind] of [["Bit width", "0.125", "bit"], ["Room in joints", "0.015", "room"]]) {
-    const box = within(card()).getByLabelText(label)
-    fireEvent.change(box, { target: { value } })
-    fireEvent.blur(box)
-    await vi.waitFor(() => expect(sent.filter((one) => one.url.endsWith("/sheets/size")).at(-1)?.body).toMatchObject({ kind, size: `${value} in` }))
-    await vi.waitFor(() => expect(within(card()).getByLabelText(label)).toBeEnabled())
-  }
+  fireEvent.click(await screen.findByRole("button", { name: /^Gap in the joints: 0.01 in/ }))
+  fireEvent.change(screen.getByLabelText("Gap in the joints"), { target: { value: "0.015" } })
+  fireEvent.keyDown(screen.getByLabelText("Gap in the joints"), { key: "Enter" })
+  await vi.waitFor(() => expect(sizesSent().at(-1)).toMatchObject({ kind: "room", size: "0.015 in" }))
+})
+
+it("gives no depth in numbers for a sheet nobody measured", async () => {
+  answers["/cnc"] = { plan: { ...plan, stocks: [{ ...stock, measured: null }] } }
+  render(<Cnc />)
+  expect(await program()).toHaveTextContent("Cut depthAll the way throughCheck")
 })
 
 it("gives no file and no size when a check fails", async () => {
@@ -83,7 +97,16 @@ it("gives no file and no size when a check fails", async () => {
   expect(await screen.findByText(/Top has a slot 0.2 in wide/)).toBeInTheDocument()
   expect(screen.queryByText("Download CNC file")).toBeNull()
   // Another bit is often the way out, so its box stays.
-  expect(within(card()).getByLabelText("Bit width")).toBeEnabled()
+  expect(within(card()).getByText("1/8 in")).toBeEnabled()
   fireEvent.click(screen.getByText("Sort it out in the chat"))
   expect(onAsk).toHaveBeenCalledWith(expect.stringContaining("What can I do instead?"))
+})
+
+it("says a bit is a guess and lets it be typed when a refusal turns on it, though the router is unknown", async () => {
+  answers["/cnc"] = { refused: ["Top has a slot 0.2 in wide, and a 1/4 in bit needs 0.275 in or more."], ...sizes, machine: { ...machine, name: null, guess: true, models: ["Shapeoko 4 XL"] } }
+  render(<Cnc />)
+  expect(await screen.findByRole("group", { name: "How much can it cut at once?" })).toBeInTheDocument()
+  expect(within(card()).getAllByRole("group")).toHaveLength(1)
+  expect(card()).toHaveTextContent("Bit, a guess")
+  expect(within(card()).getByRole("button", { name: /^Bit: 1\/4 in/ })).toHaveAttribute("aria-disabled", "false")
 })

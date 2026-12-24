@@ -3,16 +3,19 @@ import clsx from "clsx";
 import { Icon, useBeside, type ToolModel } from "@nurb/ui";
 import { NOT_LISTED } from "./toolsDraft";
 
-/** A model to pick, by its name or by typing the start of it. "Not listed" is always in sight at the end. */
-export default function ModelPicker({ label, models, value, onChange, buttonRef, wide = false }: {
+/** A model to pick, by its name or by typing the start of it. "Not listed" is always in sight at the end, unless the page has its own place for that. */
+export default function ModelPicker({ label, models, value, onChange, buttonRef, wide = false, disabled, listed = false }: {
   label: string;
-  models: ToolModel[];
+  models: Pick<ToolModel, "name" | "label">[];
   /** A model's name, NOT_LISTED, or "" before anybody chose. */
   value: string;
   onChange: (value: string) => void;
   buttonRef?: (button: HTMLButtonElement | null) => void;
   /** Fills its column, and so does its list. */
   wide?: boolean;
+  disabled?: boolean;
+  /** Only what is on the list can be picked here. */
+  listed?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [at, setAt] = useState(0);
@@ -22,7 +25,7 @@ export default function ModelPicker({ label, models, value, onChange, buttonRef,
   const id = useId();
   useBeside(list, button, open, { align: "left", gap: 4 });
 
-  const names = [...models.map((model) => model.label), "Not listed"];
+  const names = [...models.map((model) => model.label), ...(listed ? [] : ["Not listed"])];
   const chosen = value === NOT_LISTED ? models.length : models.findIndex((model) => model.name === value);
   const show = () => {
     typed.current = { text: "", when: 0 };
@@ -100,6 +103,7 @@ export default function ModelPicker({ label, models, value, onChange, buttonRef,
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? id : undefined}
+        disabled={disabled}
         onClick={() => (open ? setOpen(false) : show())}
         onKeyDown={(event) => {
           if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
@@ -128,7 +132,7 @@ export default function ModelPicker({ label, models, value, onChange, buttonRef,
           className="chrome fixed z-40 flex flex-col rounded-[6px] border border-panel-edge bg-ground shadow-[0_2px_6px_#182a4a1f,0_24px_56px_#182a4a33] in-data-[theme=dark]:shadow-[0_2px_6px_#00000066,0_24px_56px_#00000099] outline-none"
         >
           <div className="flex max-h-[226px] min-h-0 flex-col overflow-y-auto p-1">{models.map((_, index) => option(index))}</div>
-          <div className="mx-1 shrink-0 border-t border-line py-1">{option(models.length)}</div>
+          {listed ? null : <div className="mx-1 shrink-0 border-t border-line py-1">{option(models.length)}</div>}
         </div>
       ) : null}
     </>

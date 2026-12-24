@@ -1,6 +1,6 @@
 import { expect, it } from "vitest"
 import type { Owned, OwnedTool } from "./api"
-import { drawingOf, inOrder } from "./toolKinds"
+import { drawingOf, inOrder, materialOf } from "./toolKinds"
 import { draftOf, NOT_LISTED, NOTHING, rebase, rowsOf } from "./toolsDraft"
 
 const reach = (a: string, b: string) => ({ in: a, mm: b })
@@ -63,7 +63,8 @@ it("never saves a guess somebody looked at and left alone", () => {
 })
 
 it("gives each tool its drawing, and lists machines first", () => {
-  expect(["Table saw", "xTool P2", "Cricut Maker 4", "Shapeoko 4 XL", "DeWalt bandsaw", "Trim router", "Sander"].map(drawingOf)).toEqual(["table-saw", "laser-cutter", "cricut", "cnc-machine", "band-saw", "router", "other"])
+  expect(["Table saw", "xTool P2", "Cricut Maker 4", "Shapeoko 4 XL", "DeWalt bandsaw", "Trim router", "Sander", "DeWalt table saw", "Skilsaw", "Hole saw"].map(drawingOf)).toEqual(["table-saw", "laser-cutter", "cricut", "cnc-machine", "band-saw", "router", "other", "table-saw", "circular-saw", "other"])
+  expect(["3/16 in mild steel", "5052 aluminum", "3/4 in plywood", "Oak board"].map(materialOf)).toEqual(["metal", "metal", "plywood", "board"])
   const tools = [{ name: "Sander" }, { name: "Table saw" }, { name: "Drill" }, { name: "Shapeoko 4 XL", is: "CNC machine" }, { name: "xTool P2", is: "Laser cutter" }]
   expect(inOrder(tools, owned([]).common).map((tool) => tool.name)).toEqual(["xTool P2", "Shapeoko 4 XL", "Table saw", "Drill", "Sander"])
 })

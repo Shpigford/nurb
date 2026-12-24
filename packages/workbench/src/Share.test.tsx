@@ -21,6 +21,16 @@ function answering(body: unknown, status = 200, review = manifest) {
 afterEach(() => vi.unstubAllGlobals())
 
 describe("ShareMenu", () => {
+  it("has the 3D model of a design with nothing to print, and of no other", async () => {
+    const onModel = vi.fn(async () => {})
+    const { rerender } = render(<ShareMenu partId="p1" share={null} values={{}} onModel={onModel} />)
+    await userEvent.click(screen.getByRole("button", { name: "Share" }))
+    await userEvent.click(screen.getByRole("button", { name: "Download STEP" }))
+    expect(onModel).toHaveBeenCalled()
+    rerender(<ShareMenu partId="p1" share={null} values={{}} />)
+    expect(screen.queryByRole("button", { name: "Download STEP" })).toBeNull()
+  })
+
   it("makes a link at the values on the sliders", async () => {
     const fetchMock = answering({ share })
     render(<ShareMenu partId="p1" share={null} values={{ width: 30 }} />)

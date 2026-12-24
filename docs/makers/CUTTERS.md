@@ -210,6 +210,7 @@ Judgement [I]: do not ship the mm viewBox. Write the coordinates themselves at 7
 
 ## What nurb does with it
 
+- Make names Design Space for a Cricut, from UPLOAD in section 1, and "In your machine's program" for any other machine.
 - The numbers in a file are 72 to the inch, and its page says its size in inches. The page in Make gives the size the machine's program should show, because Cricut doesn't say how it works one out.
 - One filled path for each piece, holes the other way round from their outline, no transform, text, group or metadata. One color for each material, and never the same color for two.
 - The file is never mirrored. Make shows iron-on the way it lies on the mat, says the file isn't mirrored, and asks the person to check Mirror on a Cricut, or to turn it on for another machine.

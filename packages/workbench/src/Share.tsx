@@ -17,6 +17,7 @@ export function ShareMenu({
   values,
   onCopy,
   onOpenLink,
+  onModel,
 }: {
   partId: string
   buildId?: string
@@ -26,6 +27,8 @@ export function ShareMenu({
   /** The desktop copies through its own clipboard; a browser uses the page's. */
   onCopy?: (text: string) => Promise<void>
   onOpenLink?: (url: string) => void
+  /** Saves the design as a STEP file, for a part that is cut from files and has no print menu with it. */
+  onModel?: () => Promise<void>
 }) {
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState<"share" | "stop" | null>(null)
@@ -217,6 +220,12 @@ export function ShareMenu({
                   </section>
                 )}
                 {error ? <p role="alert" className="text-[13px] leading-[19px] text-fail">{error}</p> : null}
+                {onModel ? (
+                  <section className="flex items-center justify-between gap-3 border-t border-line-soft pt-3">
+                    <p className="min-w-0 text-[13px] leading-[18px] text-ink-soft">The 3D model, for another CAD program</p>
+                    <Button size="sm" title="Download the design as a STEP file" onClick={() => void onModel().catch(() => {})}>Download STEP</Button>
+                  </section>
+                ) : null}
               </div>
             </div>,
             document.body

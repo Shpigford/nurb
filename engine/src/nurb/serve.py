@@ -3293,7 +3293,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 plan = sheets_of(run, say=True)
             except sheets.Refused as why:
                 cut = json.loads(run["stats"] or "{}").get("_cut") or []
-                return {"refused": str(why).split("\n"), **cutlist.sizes_shown(*sheets.stocks_of(cut, owned.read()))}
+                return {"refused": str(why).split("\n"), **cutlist.sizes_shown(*sheets.stocks_of(cut, have := owned.read()), sheets.saw_of(have))}
             if plan is None:
                 raise _Refused(409, "Nothing in this design is cut from sheet.")
             return {"plan": cutlist.shown(plan)}
@@ -3498,9 +3498,23 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         def work(conn):
             _, _, run = cut_run(conn, request, sent)
-            return ordered.shown(*order_of(run))
+            return {**ordered.shown(*order_of(run)), "glb_url": f"/api/parts/{request.path_params['part_id']}/order/{run['id']}.glb"}
 
         return await acted(work)
+
+    async def part_order_glb(request):
+        """The ordered pieces of one build lying flat, for the stage. Not a file to cut from."""
+
+        def work(conn):
+            run = conn.execute("SELECT r.* FROM build_runs r JOIN part_revisions v ON v.id = r.revision_id WHERE r.id = ? AND v.part_id = ?", (request.path_params["run_id"], request.path_params["part_id"])).fetchone()
+            rows = json.loads(run["stats"] or "{}").get("_order") if run is not None else None
+            if not rows or run["glb"] is None:
+                raise _Refused(404, "The design changed, and that piece is no longer in it.")
+            return rows, run["glb"]
+
+        rows, glb = await query(work)
+        body = await anyio.to_thread.run_sync(lambda: ordered.laid(rows, glb))
+        return Response(body, media_type="model/gltf-binary", headers={"Cache-Control": "private, max-age=86400"})
 
     def order_of(run, name=None):
         """(unit, rows) of what a build orders, each checked. With `name`, that one row or a refusal."""
@@ -3517,27 +3531,44 @@ def _routes(conn, lock, server, token, pid, lent=None):
         return unit, rows
 
     async def part_order_file(request):
-        """One ordered piece as the DXF to upload, or as a page at true size."""
+        """One ordered piece as the DXF to upload, or as a page at true size. Without a name, the pages of every piece in one file."""
         sent = await body_of(request)
-        name = word(sent, "name", "name must be the piece to save")
         paper = sent.get("paper")
+        name = None if paper and "name" not in sent else word(sent, "name", "name must be the piece to save")
         if paper is not None and paper not in cutlist.PAPERS:
             raise _Refused(400, "Choose letter or a4.")
 
         def work(conn):
             part, _, run = cut_run(conn, request, sent)
             unit, row = order_of(run, name)
-            if paper is None:
-                return ordered.filename(row, unit), row["file"]
             title = part["title"] or part["name"].replace("_", " ").capitalize()
+            if name is None:
+                body, left = None, []
+                for one in row:
+                    try:
+                        page = None if "refused" in one else on_paper(one, title, unit, paper)
+                    except _Refused as why:
+                        left.append(why.said)  # one too big for paper doesn't keep the others from it
+                        continue
+                    body = cutlist.before(body, page) if body and page else body or page
+                if body is None:
+                    raise _Refused(409, " ".join(left or [one["refused"] for one in row]))
+                return f"{title} on paper.pdf", body, " ".join(left)
+            if paper is None:
+                return ordered.filename(row, unit), row["file"], ""
+            return f"{row['name']} on paper.pdf", on_paper(row, title, unit, paper), ""
+
+        def on_paper(row, title, unit, paper):
             try:
-                return f"{row['name']} on paper.pdf", true_size.pdf(row, row["outer"], row["inner"], title, ordered.line(row, unit), paper, [(u, v, wide, f"{kind} {sheets.exact(wide, unit)} {unit}") for u, v, wide, kind in ordered.mouths(row)])
+                return true_size.pdf(row, row["outer"], row["inner"], title, ordered.line(row, unit), paper, [(u, v, wide, f"{kind} {sheets.exact(wide, unit)} {unit}") for u, v, wide, kind in ordered.mouths(row)])
             except sheets.Refused as why:
                 raise _Refused(409, str(why)) from None
 
-        filename, body = await query(work)
+        filename, body, left = await query(work)
         # A name can have what no file name can.
         headers = {"Content-Disposition": _named(re.sub(r'[/\\:]', "-", filename).replace('"', "'")), "Cache-Control": "no-store"}
+        if left:
+            headers["X-Nurb-Left-Out"] = urllib.parse.quote(left)
         return Response(body, media_type="application/pdf" if paper else "image/vnd.dxf", headers=headers)
 
     async def part_sheet_size(request):
@@ -3546,8 +3577,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
         sent = await body_of(request)
         kind = sent.get("kind")
         size = word(sent, "size", "size must be text, like 0.703 in", most=40)
-        if kind not in ("blade", "thickness", "sheet", "kerf", "area", "mat", "bit", "room", "reach") or not size:
-            raise _Refused(400, "Send blade, thickness, sheet, kerf, area, mat, bit, room or reach, and its size.")
+        if kind not in ("blade", "saw", "rip", "thickness", "sheet", "kerf", "area", "mat", "bit", "room", "reach", "model") or not size:
+            raise _Refused(400, "Send blade, saw, rip, thickness, sheet, kerf, area, mat, bit, room or reach, and its size, or model and its name.")
 
         def work(conn):
             part, values, run = cut_run(conn, request, sent)
@@ -3559,6 +3590,30 @@ def _routes(conn, lock, server, token, pid, lent=None):
                     owned.add(tools=[{"name": used["name"] if used else "Saw", "blade": size}])
                     db.changed("tools", "tools", None)
                     return {"saved": True}
+                if kind == "saw":
+                    if size not in ("Table saw", "Circular saw", "Jigsaw", "Hand saw"):
+                        raise _Refused(400, "Choose a saw from the list.")
+                    # A blade width typed before that was kept under "Saw", and it is this one's.
+                    plain = next((t["name"] for t in have["tools"] if sheets.PLAIN_SAW.fullmatch(t["name"])), None)
+                    if plain and not any(t["name"].casefold() == size.casefold() for t in have["tools"]):
+                        owned.change("tools", plain, {"name": size})
+                    else:
+                        owned.add(tools=[{"name": size}])
+                    db.changed("tools", "tools", None)
+                    return {"saved": True}
+                if kind == "rip":
+                    if len(owned.sizes(size)[1]) > 1:
+                        raise _Refused(400, "The widest cut is one size, like 24 in or 600 mm.")
+                    owned.add(tools=[{"name": (sheets.saw_of(have) or {}).get("name") or "Table saw", "takes": size}])
+                    db.changed("tools", "tools", None)
+                    return {"saved": True}
+                if kind == "model":
+                    way, name = {"laser": (laser, "Laser cutter"), "cnc": (cnc, "CNC machine"), "cutter": (cutter, "Cricut")}.get(sent.get("way"), (None, None))
+                    if not way or size not in owned.models_of(name):
+                        raise _Refused(400, "Choose a model from the list.")
+                    owned.pick_model((way.machine_of(have) or {}).get("name"), size, shown_in(sent))
+                    db.changed("tools", "tools", None)
+                    return {"saved": True}
                 if kind == "area":
                     owned.add(tools=[{"name": (laser.machine_of(have) or {}).get("name") or "Laser cutter", "takes": size}])
                     db.changed("tools", "tools", None)
@@ -3568,7 +3623,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
                     db.changed("tools", "tools", None)
                     return {"saved": True}
                 if kind == "mat":
-                    owned.add(tools=[{"name": (cutter.machine_of(have) or {}).get("name") or "Cricut", "takes": size}])
+                    # Not "Cricut": a Cricut turns iron-on over by itself, and on another machine the person has to.
+                    owned.add(tools=[{"name": (cutter.machine_of(have) or {}).get("name") or "Cutting machine", "takes": size}])
                     db.changed("tools", "tools", None)
                     return {"saved": True}
                 material = word(sent, "material", "material must be text")
@@ -5124,6 +5180,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/parts/{part_id}/cutter", endpoint=answering(part_cutter), methods=["POST"]),
         Route("/api/parts/{part_id}/cutter/file", endpoint=answering(part_cutter_file), methods=["POST"]),
         Route("/api/parts/{part_id}/order", endpoint=answering(part_order), methods=["POST"]),
+        Route("/api/parts/{part_id}/order/{run_id}.glb", endpoint=answering(part_order_glb)),
         Route("/api/parts/{part_id}/order/file", endpoint=answering(part_order_file), methods=["POST"]),
         Route("/api/parts/{part_id}/sheets/pdf", endpoint=answering(part_cut_list), methods=["POST"]),
         Route("/api/parts/{part_id}/sheets/size", endpoint=answering(part_sheet_size), methods=["POST"]),
@@ -5341,7 +5398,7 @@ def run(port=None):
                 allow_origins=DESKTOP_ORIGINS,
                 allow_methods=["*"],
                 allow_headers=["*"],
-                expose_headers=["Content-Disposition", "X-Nurb-Print-Settings"],
+                expose_headers=["Content-Disposition", "X-Nurb-Print-Settings", "X-Nurb-Left-Out"],
             ),
             Middleware(SameOrigin),
         ],

@@ -690,7 +690,10 @@ export interface SheetStock {
 
 export interface SheetSizes {
   unit: "in" | "mm"
+  /** The width of the cut, and whose it is. */
   blade: { said: string; guess: boolean; saw: string | null }
+  /** The saw to show, by its drawing. No name while nobody has said which one they have. */
+  saw: { name: string | null; kind: string; takes: string | null }
   stocks: SheetStock[]
 }
 
@@ -700,12 +703,22 @@ export interface SheetPlan extends SheetSizes {
   sheets: {
     number: number
     material: string
+    thick: number
     /** In mm: along the grain, and across it. */
     size: [number, number]
     pieces: { letter: string; u: number; v: number; along: number; across: number; size: string }[]
     /** Where the cuts across the whole sheet go, in mm from its left end. */
     cuts: number[]
-    caption: string
+    /** How far each of them is from the left end, or from the cut before it, as the printed page says it. */
+    across: string[]
+    /** Which other cuts there are. `trims` is by letter. */
+    rips: boolean
+    lengths: boolean
+    trims: string[]
+    /** Is there a cut that a small table saw can't take? */
+    wide: boolean
+    /** The board that the last cut across leaves whole, from `at` mm to the end. */
+    left: { at: number; size: string } | null
     notes: string[]
   }[]
 }
@@ -715,10 +728,19 @@ export function fetchSheets(partId: string, values: Params, signal?: AbortSignal
   return post(partUrl(partId, "sheets"), { values }, signal)
 }
 
-/** Keeps a thickness, blade width, sheet size, width of a laser’s cut, its cutting area a cutting machine's mat, or a CNC router's bit, room in joints or reach on the person's list. For a thickness it also answers with
+/** Keeps a thickness, a saw, its blade width and widest cut, sheet size, width of a laser’s cut, its cutting area a cutting machine's mat, or a CNC router's bit, room in joints or reach on the person's list. For a thickness it also answers with
  * the size in the design to change, or none when no one size sets it. */
-export function setSheetSize(partId: string, values: Params, sent: { kind: "thickness" | "blade" | "sheet" | "kerf" | "area" | "mat" | "bit" | "room" | "reach"; size: string; material?: string; saw?: string | null }): Promise<{ saved: true; param?: string | null; value?: number | null; /** The design stopped building at that thickness. */ broke?: boolean }> {
+export function setSheetSize(partId: string, values: Params, sent: { kind: "thickness" | "blade" | "saw" | "rip" | "sheet" | "kerf" | "area" | "mat" | "bit" | "room" | "reach" | "model"; size: string; material?: string; saw?: string | null; /** Whose model it is, with its name as the size. */ way?: "laser" | "cnc" | "cutter"; /** The unit Make showed when it was picked. */ shown_in?: "in" | "mm" }): Promise<{ saved: true; param?: string | null; value?: number | null; /** The design stopped building at that thickness. */ broke?: boolean }> {
   return post(partUrl(partId, "sheets/size"), { values, ...sent })
+}
+
+/** The machine on the person's list: the program its maker names for it, or null when nurb has no page that says one,
+ * and the models to pick from while nobody knows which it is. */
+interface OwnMachine {
+  name: string | null
+  guess: boolean
+  program: string | null
+  models: string[] | null
 }
 
 /** One material the laser cuts, and what the person has said about theirs. */
@@ -731,17 +753,20 @@ export interface LaserStock extends SheetStock {
 export interface LaserSizes {
   unit: "in" | "mm"
   /** What it reaches, and whether nurb guessed it. */
-  laser: { name: string | null; area: string; guess: boolean }
+  laser: OwnMachine & { area: string }
   /** The materials nurb makes a file for. One it refuses is left out. */
   stocks: LaserStock[]
 }
 
 /** The pieces laid out for the laser. Paths are in mm, seen from above, with y down. */
 export interface LaserPlan extends LaserSizes {
-  pieces: { letter: string; name: string; count: number; size: string; material: string; engraved: boolean }[]
+  /** Does something go into something, so that the thickness has to be right? */
+  joined: boolean
+  pieces: { letter: string; name: string; count: number; size: string; /** The size to tell it by, in fractions or whole mm. */ about: string; material: string; engraved: boolean }[]
   sheets: {
     number: number
     material: string
+    thick: number
     size: [number, number]
     pieces: { letter: string; path: string; engraved: string; /** x, y, wide, tall. */ box: [number, number, number, number]; /** The middle of its biggest clear place, and how far that is from any line. */ label: [number, number, number] }[]
     /** What each color in the file is for, in the order to burn them. */
@@ -772,7 +797,7 @@ export async function exportLaser(partId: string, values: Params, what: { sheet:
 export interface CncSizes {
   unit: "in" | "mm"
   /** How far the router reaches and how wide its bit is, and whether nurb guessed each. */
-  machine: { name: string | null; area: string; guess: boolean; bit: string; bit_guess: boolean; /** How much looser than drawn a joint is. */ room: string }
+  machine: OwnMachine & { area: string; bit: string; bit_guess: boolean; /** How much looser than drawn a joint is. */ room: string }
   stocks: { material: string; thick: number; said: string; measured: string | null; differs: boolean; sheet: string; sheet_guess: boolean }[]
 }
 
@@ -780,10 +805,11 @@ export interface CncSizes {
 export interface CncPlan extends CncSizes {
   /** Does something fit into something, so that its corners are cleared? */
   joined: boolean
-  pieces: { letter: string; name: string; count: number; size: string; material: string }[]
+  pieces: { letter: string; name: string; count: number; size: string; about: string; material: string }[]
   sheets: {
     number: number
     material: string
+    thick: number
     size: [number, number]
     pieces: { letter: string; path: string; pocket: string; /** x, y, wide, tall. */ box: [number, number, number, number]; /** Where the letter goes, and the room there. */ label: [number, number, number] }[]
     /** The kinds of line in the file, in the order to cut them. */
@@ -815,14 +841,14 @@ export async function exportCnc(partId: string, values: Params, sheet: number): 
 export interface CutterSizes {
   unit: "in" | "mm"
   /** The mat they have, and whether nurb guessed it. */
-  machine: { name: string | null; mat: string; guess: boolean }
+  machine: OwnMachine & { mat: string }
   /** Each material, with the color it has on the mat and in the file. */
   stocks: { material: string; color: string; sheet: string; sheet_guess: boolean }[]
 }
 
 /** The pieces laid out on a cutting machine's mat. Paths are in mm, seen from above, with y down. */
 export interface CutterPlan extends CutterSizes {
-  pieces: { letter: string; name: string; count: number; size: string; material: string }[]
+  pieces: { letter: string; name: string; count: number; size: string; about: string; material: string }[]
   sheets: {
     number: number
     /** Whether the person's machine is a Cricut, whose program turns iron-on over by the material picked in it. */
@@ -881,7 +907,11 @@ export interface OrderPiece {
   material: string
   /** Why there is no file for it. The rest is missing then. */
   refused?: string
+  /** The same in a few words, when there are some. */
+  short?: string
   size?: string
+  /** The size to tell it by, rounded and without its unit. */
+  about?: string
   thick?: string
   /** What the file can't say, like a countersink to ask for. */
   notes?: string[]
@@ -893,16 +923,21 @@ export interface OrderPiece {
   other?: string[]
   /** What nobody publishes, so nobody checked it. */
   unknown?: string[]
-  /** The day somebody read those limits: "23 Dec 2026". */
+  /** The day somebody read those limits: "23 Dec 2026", and as "2026-12-23". */
   read?: string
+  read_on?: string
+  /** All of that in parts. "unlisted" is a material or a thickness a service doesn't have, "no_limits" one nobody
+   * has limits for, with its name as the text, and "thickness" a piece whose material says another one. */
+  answers?: { is: "fits" | "wrong" | "unlisted" | "unknown" | "no_limits" | "thickness"; service: string | null; text: string }[]
 }
 
-export function fetchOrder(partId: string, values: Params, signal?: AbortSignal): Promise<{ unit: "in" | "mm"; pieces: OrderPiece[] }> {
+export function fetchOrder(partId: string, values: Params, signal?: AbortSignal): Promise<{ unit: "in" | "mm"; pieces: OrderPiece[]; /** All of them lying flat, for the stage. */ glb_url?: string }> {
   return post(partUrl(partId, "order"), { values }, signal)
 }
 
-/** One ordered piece as the DXF to upload, or with `paper` as a PDF at true size. */
-export async function exportOrder(partId: string, values: Params, name: string, paper?: "letter" | "a4"): Promise<{ blob: Blob; filename: string }> {
+/** One ordered piece as the DXF to upload, or with `paper` as a PDF at true size. Paper without a name is every piece in
+ * one PDF, and `left` says why one is not in it. */
+export async function exportOrder(partId: string, values: Params, { name, paper }: { name?: string; paper?: "letter" | "a4" }): Promise<{ blob: Blob; filename: string; left: string | null }> {
   const res = await fetch(base + partUrl(partId, "order/file"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -913,7 +948,8 @@ export async function exportOrder(partId: string, values: Params, name: string, 
   // A name in other letters comes beside a plain one that has lost them.
   const full = /filename\*=UTF-8''([^;]+)/.exec(header)?.[1]
   const filename = full ? decodeURIComponent(full) : /filename="([^"]+)"/.exec(header)?.[1]
-  return { blob: await res.blob(), filename: filename ?? (paper ? "on paper.pdf" : "piece.dxf") }
+  const left = res.headers.get("X-Nurb-Left-Out")
+  return { blob: await res.blob(), filename: filename ?? (paper ? "on paper.pdf" : "piece.dxf"), left: left && decodeURIComponent(left) }
 }
 
 /** One thing a part prints as, and how it lies on the bed. */

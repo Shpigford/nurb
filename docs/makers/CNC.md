@@ -22,6 +22,15 @@ No program can be told outside or inside by an SVG, so the person sets it. A DXF
 
 VCarve Desktop stops at jobs of 24 × 24 in. Somebody who uses it can type that as their cutting area.
 
+## The program each router goes with
+
+Make writes the program's name only when the maker's own page says so, and "In your CAM program" for every other router. Both pages were read on 23 December 2026.
+
+| Router | Program | Source |
+|---|---|---|
+| Shapeoko, Nomad | Carbide Create | "Carbide Create Core is included with every Shapeoko and Nomad CNC machine" ([Carbide 3D, no date on the page](https://carbide3d.com/carbidecreate/core-vs-pro/)) |
+| X-Carve, X-Carve Pro | Easel | "Easel and Easel Pro will remain fully compatible with X-Carve machines" ([Inventables, 10 December 2024](https://www.inventables.com/blogs/inventables-blogs/saying-goodbye-to-x-carve-a-new-chapter-for-inventables)). The Pro "connects directly to Easel" ([Easel, no date](https://easel.com/partners/machines/inventables-x-carve-pro)) |
+
 ## The bit
 
 - **1/4 in (6.35 mm) until somebody types theirs.** Shapeoko ships with one ([page](https://carbide3d.com/shapeoko/value/)).

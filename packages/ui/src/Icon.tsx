@@ -54,6 +54,7 @@ export type IconName =
   | "layers"
   | "turn"
   | "eye-slash"
+  | "not-checked"
   | "focus"
   | "sidebar"
   | "chevron-right"
@@ -75,6 +76,13 @@ const PATHS: Record<IconName, ReactNode> = {
     <>
       <path d="m10.718,3.694c-.854-1.743-2.646-2.944-4.718-2.944-2.899,0-5.25,2.351-5.25,5.25,0,2.899,2.351,5.25,5.25,5.25,2.34,0,4.322-1.531,5-3.646" />
       <polyline points="7.75 3.75 10.75 3.75 10.75 .75" />
+    </>
+  ),
+  // The set has no circle with a line in it at 12px, so this is its circle with one.
+  "not-checked": (
+    <>
+      <circle cx="6" cy="6" r="5.25" />
+      <line x1="3.75" y1="6" x2="8.25" y2="6" />
     </>
   ),
   // The set has no struck-out eye at 12px, so this is its eye with a line through it.

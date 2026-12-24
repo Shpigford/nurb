@@ -204,6 +204,28 @@ def change(kind, name, raw, shown_in=None):
     return _write(have)
 
 
+PLAIN = re.compile(r"(my |a |the )?(laser( cutter| engraver)?|cnc( machine| router)?|router|cricut|cutting machine|vinyl cutter)", re.I)
+
+
+def pick_model(plain, model, shown_in=None):
+    """The model of a machine Make asked about. It takes the place of a row that only said "Laser cutter" or the start
+    of its name, with what is known about it. A name somebody gave says more than that, so it stays beside the model.
+    `shown_in` is the unit Make showed, kept like the setup keeps its own."""
+    have = read(editing=True)
+    at = _find(have["tools"], plain) if plain else None
+    row = have["tools"][at] if at is not None else {}
+    if row and not PLAIN.fullmatch(row["name"]) and row["name"].casefold() not in model.casefold():
+        row = {}
+    known = _find(have["tools"], model)
+    if not row or known == at:
+        return have if known is not None else add(tools=[{"name": model}], shown_in=shown_in)
+    if known is None:
+        return change("tools", row["name"], {"name": model}, shown_in=shown_in)
+    # They have that one by its name already, so the plain row was the same machine.
+    kept = {key: value for key, value in row.items() if key in KINDS["tools"] and key not in have["tools"][known]}
+    return add(tools=[{"name": model, **kept}], remove=[row["name"]], shown_in=shown_in)
+
+
 def only_sold_as(row):
     """Is this thickness the one already in the material's name, and so not a measured one?"""
     text = str(row.get("thickness") or "").strip()

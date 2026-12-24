@@ -1,5 +1,9 @@
 {
  "read": "2026-12-23",
+ "programs": [
+  {"name": "Carbide Create", "words": "shapeoko|\\bnomad\\b", "source": "https://carbide3d.com/carbidecreate/core-vs-pro/"},
+  {"name": "Easel", "words": "x-?\\s?carve", "source": "https://www.inventables.com/blogs/inventables-blogs/saying-goodbye-to-x-carve-a-new-chapter-for-inventables"}
+ ],
  "area": [750, 750],
  "bit": 6.35,
  "room": 0.254,

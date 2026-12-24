@@ -355,8 +355,8 @@ def _things(glb):
     return out
 
 
-def _filled(row, shape, low, things, bought=True):
-    """Is something else in the design where this much of the sheet is, from `low` up to its top?"""
+def _filled(row, shape, low, things, bought=True, least=None):
+    """Is something else in the design where this much of the sheet is, from `low` up to its top? By a fiftieth of it, or `least` mm³."""
     import numpy as np
 
     if shape.is_empty() or shape.area() < 1e-4:
@@ -369,7 +369,7 @@ def _filled(row, shape, low, things, bought=True):
         for other, (solid, its, shop) in things.items():
             if other == place or (shop and not bought) or (its[0] > box[1] - 1e-3).any() or (its[1] < box[0] + 1e-3).any():
                 continue
-            if solid is None or (solid ^ stands).volume() > 0.02 * much:
+            if solid is None or (solid ^ stands).volume() > (0.02 * much if least is None else least):
                 return True
     return False
 
@@ -731,10 +731,22 @@ def drawing(sheet):
     return max(xs) - min(xs), max(ys) - min(ys)
 
 
+def _bit_said(mm, unit):
+    """A bit the way it is sold, 1/4, or as it measures."""
+    text = sheets.exact(mm, unit)
+    return text if "/" in text else sheets.measured(mm, unit)
+
+
 def sizes_shown(unit, machine, stocks):
+    from . import owned
+
+    # "Shapeoko 4" can be any of three sizes, so that is still to ask. A model nurb only has a guess for is not.
+    plain, model = lambda text: re.sub(r"[^a-z0-9]", "", (text or "").lower()), _model(machine["name"])  # noqa: E731
+    ask = machine["guess"] and not (model and plain(model["name"]) in plain(machine["name"]))
     return {
         "unit": unit,
-        "machine": {"name": machine["name"], "area": machine["said"], "guess": machine["guess"], "bit": sheets.measured(machine["bit"], unit), "bit_guess": machine["bit_guess"], "room": sheets.measured(machine["room"], unit)},
+        "machine": {"name": machine["name"], "area": machine["said"], "guess": machine["guess"], "bit": _bit_said(machine["bit"], unit), "bit_guess": machine["bit_guess"], "room": sheets.measured(machine["room"], unit),
+                    "program": sheets.program_of(known(), machine["name"]), "models": owned.models_of("CNC machine") if ask else None},
         "stocks": [{
             "material": s["material"], "thick": s["thick"], "said": sheets.measured(s["thick"], unit),
             "measured": s.get("measured_said") and sheets.measured(s["measured"], unit), "differs": bool(s.get("differs")), "sheet": s["sheet_said"], "sheet_guess": s["sheet_guess"],
@@ -781,7 +793,7 @@ def shown(plan_):
     unit = plan_["unit"]
     out = {**sizes_shown(unit, plan_["machine"], plan_["stocks"]), "joined": plan_["joined"], "pieces": [], "sheets": []}
     for row in plan_["rows"]:
-        out["pieces"].append({"letter": row["letter"], "name": row["name"], "count": len(row["pieces"]), "size": " × ".join(sheets.exact(v, unit) for v in row["size"]), "material": row["material"]})
+        out["pieces"].append({"letter": row["letter"], "name": row["name"], "count": len(row["pieces"]), "size": " × ".join(sheets.exact(v, unit) for v in row["size"]), "about": " × ".join(sheets.about(v, unit) for v in row["size"]), "material": row["material"]})
     for sheet in plan_["sheets"]:
         tall = sheet["size"][1]
         pieces = []
@@ -800,7 +812,7 @@ def shown(plan_):
         kinds = {kind for kind, *_ in lines(sheet)}
         wide, high = drawing(sheet)
         out["sheets"].append({
-            "number": sheet["number"], "material": sheet["material"], "size": sheet["size"], "pieces": pieces, "notes": notes_of(plan_, sheet),
+            "number": sheet["number"], "material": sheet["material"], "thick": sheet["thick"], "size": sheet["size"], "pieces": pieces, "notes": notes_of(plan_, sheet),
             "kinds": [kind for kind in GROUPS if kind in kinds], "deep": sheet["deep"] and f"{sheets.measured(sheet['deep'], unit)} {unit}",
             "through": f"{sheets.measured(sheet['thick'], unit)} {unit}", "selected": f"{sheets.measured(wide, unit)} × {sheets.measured(high, unit)} {unit}",
         })
