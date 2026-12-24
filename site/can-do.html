@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>What you can design for 3D printing · nurb</title>
-<meta name="description" content="Hinges, springs, printed threads, magnets, Gridfinity bins, QR codes and more, and pieces for a saw, a laser, a Cricut or a CNC router. Describe what you need and nurb designs it.">
-<meta property="og:title" content="What you can design for 3D printing · nurb">
-<meta property="og:description" content="Hinges, springs, printed threads, magnets, Gridfinity bins, QR codes and more, and pieces for a saw, a laser, a Cricut or a CNC router. Describe what you need and nurb designs it.">
+<title>What you can make with a saw, a laser or a 3D printer · nurb</title>
+<meta name="description" content="Furniture with a cut list, laser-cut boxes, vinyl, CNC pieces, and printed hinges, springs, threads and Gridfinity bins. Describe what you need, and nurb designs it for the tools you own.">
+<meta property="og:title" content="What you can make with a saw, a laser or a 3D printer · nurb">
+<meta property="og:description" content="Furniture with a cut list, laser-cut boxes, vinyl, CNC pieces, and printed hinges, springs, threads and Gridfinity bins. Describe what you need, and nurb designs it for the tools you own.">
 <meta property="og:url" content="https://nurb.app/can-do">
 <meta property="og:image" content="https://nurb.app/og.png">
 <meta name="twitter:card" content="summary_large_image">
@@ -26,7 +26,7 @@
   .field input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: none; font: 22px/28px var(--sans); color: var(--ink); }
   .field input::placeholder { color: var(--faint); }
   .field input::-webkit-search-cancel-button { -webkit-appearance: none; }
-  .field .count { font: 500 12px/14px var(--mono); letter-spacing: .09em; text-transform: uppercase; color: var(--muted); white-space: nowrap; }
+  .field .count { font-size: 15px; line-height: 20px; color: var(--muted); white-space: nowrap; }
   .jump { display: flex; flex-wrap: wrap; gap: 8px 28px; font-size: 15px; line-height: 20px; }
   .jump a { color: var(--ink-soft); }
   .jump a:hover { color: var(--ink); }
@@ -41,9 +41,11 @@
   .featured h2 { font-size: 28px; line-height: 32px; letter-spacing: -.022em; }
   .tiles { display: flex; flex-wrap: wrap; gap: 32px 24px; }
   .tile { display: flex; flex-direction: column; gap: 12px; width: calc((100% - 48px) / 3); }
-  .tile .pic { display: flex; align-items: center; justify-content: center; aspect-ratio: 4 / 3; border-radius: 10px; background: var(--stage); }
-  .tile .pic img { width: 82%; height: auto; }
-  .tile b { font-size: 17px; line-height: 24px; font-weight: 600; }
+  .tile .pic { display: flex; align-items: center; justify-content: center; min-height: 0; aspect-ratio: 4 / 3; border-radius: 10px; background: var(--stage); }
+  .tile .pic img { width: 82%; height: 84%; object-fit: contain; }
+  .tile b { font-size: 17px; line-height: 24px; font-weight: 600; text-decoration: underline; text-decoration-color: var(--panel-edge); text-underline-offset: 4px; }
+  .tile:hover b { text-decoration-color: var(--accent); }
+  .tile small { display: block; margin-top: 2px; font-size: 15px; line-height: 22px; color: var(--ink-soft); }
   .tile q { display: block; margin-top: 2px; font-size: 15px; line-height: 22px; color: var(--muted); }
 
   .section { display: flex; gap: 48px; padding-top: 24px; border-top: 1px solid var(--line); scroll-margin-top: 24px; }
@@ -113,13 +115,13 @@
   </header>
   <div class="wrap">
     <div class="copy">
-      <h1>What nurb can do</h1>
-      <p class="lede">A long list, and it is still not everything. If you can describe the part, ask for it.</p>
+      <h1>What you can make</h1>
+      <p class="lede">A long list, and it is still not everything. If you can describe it, ask for it.</p>
     </div>
     <div class="find">
       <label class="field">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
-        <input id="q" type="search" placeholder="Search springs, hinges, threads, QR codes…" autocomplete="off" spellcheck="false" aria-label="Search what nurb can do">
+        <input id="q" type="search" placeholder="Cut lists, hinges, engraving…" autocomplete="off" spellcheck="false" aria-label="Search what you can make">
         <span class="count" id="count"></span>
       </label>
       <nav class="jump" id="jump" aria-label="Sections"></nav>
@@ -142,7 +144,14 @@
 
   <section class="featured" id="featured">
     <h2>A few to start from</h2>
-    <div class="tiles" id="tiles"></div>
+    <div class="tiles">
+      <a class="tile" href="/"><picture class="pic"><source media="(prefers-color-scheme: dark)" srcset="pictures/lamp-dark.webp"><img src="pictures/lamp.webp" alt="" width="1370" height="1286" loading="lazy"></picture><span><b>Desk lamp</b><q>An adjustable desk lamp I’d be proud to have on my desk</q><small>Table saw, laser, 3D printer</small></span></a>
+      <a class="tile" href="/woodworking"><picture class="pic"><source media="(prefers-color-scheme: dark)" srcset="pictures/console-dark-small.webp"><img src="pictures/console-small.webp" alt="" width="880" height="656" loading="lazy"></picture><span><b>Record console</b><q>A record console for our living room</q><small>Circular saw, drill</small></span></a>
+      <a class="tile" href="/laser-cutting"><picture class="pic"><source media="(prefers-color-scheme: dark)" srcset="pictures/tea-chest-dark-small.webp"><img src="pictures/tea-chest-small.webp" alt="" width="700" height="723" loading="lazy"></picture><span><b>Tea chest</b><q>A little tea chest for the kitchen counter with six small drawers</q><small>Laser cutter</small></span></a>
+      <a class="tile" href="/woodworking"><picture class="pic"><img src="pictures/bench.webp" alt="" width="1370" height="890" loading="lazy"></picture><span><b>Hall bench</b><q>A bench for our front hall that people will ask about</q><small>Circular saw, drill</small></span></a>
+      <a class="tile" href="/3d-printing"><picture class="pic"><img src="pictures/planters.webp" alt="" width="1442" height="732" loading="lazy"></picture><span><b>Herb planters</b><q>A set of wall planters for my kitchen herbs, printed on my 3D printer and nothing else</q><small>3D printer</small></span></a>
+      <a class="tile" href="/3d-printing"><picture class="pic"><source media="(prefers-color-scheme: dark)" srcset="can-do/slide-lid-box-dark.png"><img src="can-do/slide-lid-box.png" alt="" width="480" height="360" loading="lazy"></picture><span><b>Box with a sliding lid</b><q>A box for my SD cards with a lid that slides off</q><small>3D printer</small></span></a>
+    </div>
   </section>
 
   <div class="list" id="list"></div>
@@ -150,7 +159,7 @@
   <section class="band">
     <div>
       <h2>Not on the list? Ask anyway.</h2>
-      <p>nurb makes plenty that isn't here: describe the part, and it works it out.</p>
+      <p>nurb makes plenty that isn’t here. Describe it, and nurb works it out.</p>
     </div>
     <a class="btn" href="/#start">Download nurb</a>
   </section>
@@ -189,15 +198,11 @@
       el('li', {}, el('b', { textContent: item.name }), el('span', { textContent: item.line })))));
 
   fetch('can-do.json').then((r) => r.json()).then((list) => {
+    // The app keeps the order of the file. Here the tools the menu speaks of come first.
+    list.sections.sort((a, b) => (b.id === 'make') - (a.id === 'make'));
     const haystack = new Map(list.items.map((item) => [item, [item.name, item.line, ...item.words].flatMap(tokens)]));
     const hit = (item, q) => haystack.get(item).some((t) => t.startsWith(q) || t.startsWith(stem(q)));
     const inSection = (items, id) => items.filter((item) => item.section === id);
-
-    $('tiles').append(...list.featured.map((f) => el('div', { className: 'tile' },
-      el('picture', { className: 'pic' },
-        el('source', { media: '(prefers-color-scheme: dark)', srcset: f.picture.replace('.png', '-dark.png') }),
-        el('img', { src: f.picture, alt: '', width: 480, height: 360, loading: 'lazy' })),
-      el('div', {}, el('b', { textContent: f.item }), el('q', { textContent: f.ask })))));
 
     $('jump').append(...list.sections.map((s) =>
       el('a', { href: `#${s.id}` }, `${s.name} `, el('span', { textContent: inSection(list.items, s.id).length }))));

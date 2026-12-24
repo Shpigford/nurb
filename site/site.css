@@ -271,6 +271,55 @@ figure figcaption b, .cap b { color: var(--ink); }
   .sec .cols { grid-template-columns: minmax(0, 1fr); }
   .big-btn { width: 100%; }
 }
+/* ---- what moves under the pointer ---- */
+/* One workshop: a tape measure under the menu's links, and screws that hold the buttons.
+   All of it is painted beside the words, so no word and no click ever waits for it or moves. */
+/* The tape pulls out from the left with its hook ahead, and the marks come with it. It snaps back. */
+@media (min-width: 901px) {
+  .site-head nav a { position: relative; }
+  .site-head nav a::after {
+    content: ""; position: absolute; left: 0; right: 100%; top: calc(100% + 4px); height: 7px; border-right: 2px solid var(--accent); opacity: 0; pointer-events: none;
+    background:
+      linear-gradient(var(--accent) 0 0) right top / 100% 1.5px no-repeat,
+      linear-gradient(90deg, transparent 29px, var(--accent) 0) right -2px top / 30px 6px repeat-x,
+      linear-gradient(90deg, transparent 5px, var(--accent) 0) right -2px top / 6px 3.5px repeat-x;
+    transition: right .11s cubic-bezier(.6, 0, 1, .6), opacity 0s .11s;
+  }
+  .site-head nav a:focus-visible::after { top: calc(100% + 7px); right: 0; opacity: 1; transition: right .24s cubic-bezier(.2, .85, .3, 1); }
+}
+@media (min-width: 901px) and (hover: hover) {
+  .site-head nav a:hover::after { right: 0; opacity: 1; transition: right .24s cubic-bezier(.2, .85, .3, 1); }
+}
+
+/* Two screws hold a button. Each starts at its own angle, and they turn until the slots line up, the way a careful maker leaves them. */
+.btn:not(.sm) { --head: #ffd9ce; --slot: #b5371a; --size: 9px; --edge: 7px; position: relative; }
+.btn:not(.sm, .big-btn) { --size: 8px; --edge: 5px; }
+.btn.head-get { --head: color-mix(in srgb, var(--on-ink) 70%, var(--ink)); --slot: var(--ink); --size: 6px; --edge: 4px; }
+.btn:not(.sm)::before, .btn:not(.sm)::after {
+  content: ""; position: absolute; top: calc(50% - var(--size) / 2); left: var(--edge); width: var(--size); height: var(--size); border-radius: 50%; opacity: 0; pointer-events: none;
+  background: linear-gradient(90deg, transparent 40%, var(--slot) 40% 60%, transparent 60%), var(--head);
+  transform: rotate(-100deg); transition: transform .14s ease-in, opacity .14s;
+}
+.btn:not(.sm)::after { left: auto; right: var(--edge); transform: rotate(-55deg); }
+.btn:not(.sm):focus-visible::before, .btn:not(.sm):focus-visible::after { opacity: 1; transform: none; transition: transform .28s cubic-bezier(.3, 0, .2, 1), opacity .06s; }
+@media (hover: hover) {
+  .btn:not(.sm):hover::before, .btn:not(.sm):hover::after { opacity: 1; transform: none; transition: transform .28s cubic-bezier(.3, 0, .2, 1), opacity .06s; }
+}
+
+/* "The screws are on you.": one rolls out from behind the full stop, once around, and comes to rest. */
+.price.screws { position: relative; }
+.price.screws::after {
+  content: ""; position: absolute; left: 100%; bottom: 6px; width: 11px; height: 11px; margin-left: -9px; border-radius: 50%; opacity: 0; pointer-events: none;
+  background: linear-gradient(90deg, transparent 42%, #2b3038 42% 58%, transparent 58%), #98a2b1; box-shadow: inset 0 0 0 1px #6b7583;
+  transition: transform .16s ease-in, opacity .05s .11s;
+}
+@media (hover: hover) {
+  .price.screws:hover::after { opacity: 1; transform: translateX(35px) rotate(1turn); transition: transform .42s cubic-bezier(.25, 1.3, .5, 1), opacity .05s; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .site-head nav a::after, .btn::before, .btn::after, .price.screws::after { transition: none !important; }
+}
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
 }
