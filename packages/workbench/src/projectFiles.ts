@@ -117,7 +117,9 @@ export async function runWork(jobs: Work[], destination: Destination, signal: Ab
   const free = (filename: string, { folder, design, shared }: Work) => {
     const taken = (name: string) => used.has(`${folder ?? ""}/${name}`.toLowerCase())
     const whose = safeName(`${design}, ${filename}`)
-    let name = design && (shared || taken(filename)) ? whose : filename
+    // Two designs with one name: saying it twice tells nobody which is which, and a number does.
+    const said = design && filename.toLowerCase().startsWith(safeName(design).toLowerCase())
+    let name = design && !said && (shared || taken(filename)) ? whose : filename
     const dot = name.lastIndexOf(".")
     const [stem, end] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ""]
     for (let n = 2; taken(name); n++) name = `${stem} ${n}${end}`

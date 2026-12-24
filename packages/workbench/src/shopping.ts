@@ -25,8 +25,10 @@ export function shopping(designs: Part[], saved: HardwareItem[] | null): ToBuy[]
     if (row) rows.set(key, { ...row, count: row.count + count, have: row.have || more.have, note: row.note ?? more.note })
     else rows.set(key, { name, count, ...more })
   }
+  // A bottle drawn in the design is still "some": nobody can say how many it takes.
+  const some = /\b(glue|epoxy|adhesive)$/i
   const mine = new Set((saved ?? []).map((item) => same(item.name)))
-  for (const design of designs) for (const row of makingOf(design)?.rows ?? []) if (row.how === "bought") add(row.name, row.count, { have: mine.has(same(row.name)) })
+  for (const design of designs) for (const row of makingOf(design)?.rows ?? []) if (row.how === "bought") add(row.name, some.test(row.name) ? 0 : row.count, { have: mine.has(same(row.name)) })
   for (const item of totalHardware(designs.map((design) => design.build?.stats?.hardware))) add(item.name, item.count, { have: !!saved && owned(item, saved), note: item.note })
   // What is still to buy comes first, and glue, which has no number, after what does.
   return [...rows.values()].sort((a, b) => Number(a.have) - Number(b.have) || Number(!a.count) - Number(!b.count))

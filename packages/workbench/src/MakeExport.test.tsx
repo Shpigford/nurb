@@ -192,3 +192,10 @@ it("never lets one file take the place of another", async () => {
   expect(new TextEncoder().encode(long).length).toBeLessThanOrEqual(220)
   expect(long.endsWith(" cut list.pdf")).toBe(true)
 })
+
+it("numbers the files of two designs with one name", async () => {
+  const write = vi.fn(async () => {})
+  const job = () => ({ name: "Birdhouse cut list", folder: "Cut with the saw", design: "Birdhouse", history: {}, make: async () => ({ blob: new Blob(["x"]), filename: "Birdhouse cut list.pdf" }) })
+  await runWork([job(), job()], { write, finish: async () => "" }, new AbortController().signal, () => {}, () => {}, true)
+  expect(write.mock.calls.map((call) => (call as unknown[])[0])).toEqual(["Birdhouse cut list.pdf", "Birdhouse cut list 2.pdf"])
+})

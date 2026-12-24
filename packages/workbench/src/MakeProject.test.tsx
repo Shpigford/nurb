@@ -101,7 +101,7 @@ it("keeps a plan it has, and asks again only for the design that changed", async
 
 it("adds up the same thing across designs and never counts a piece of an assembly again", () => {
   const M3 = { kind: "screw" as const, size: "M3", length: 8, head: "socket" as const, name: "M3 × 8 mm socket-head screw" }
-  const cart = design("cart", [row("bought", "#8 x 2 in flat-head wood screw", 4), row("bought", "Wood glue", 0)], 1, { uses: ["foot"] }, { stats: { hardware: [{ ...M3, count: 4 }] } })
+  const cart = design("cart", [row("bought", "#8 x 2 in flat-head wood screw", 4), row("bought", "Wood glue", 1)], 1, { uses: ["foot"] }, { stats: { hardware: [{ ...M3, count: 4 }] } })
   const foot = design("foot", null, 0, { assembly: "cart" }, { stats: { hardware: [{ ...M3, count: 1 }] } })
   const box = design("box", null, 0, {}, { stats: { hardware: [{ ...M3, count: 2 }] } })
   const rows = shopping([design("shelf", PANELS), cart, box], [{ ...M3, count: 0 }])
