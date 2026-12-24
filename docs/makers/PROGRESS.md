@@ -342,24 +342,39 @@ Paper, the nurb product design file, page 89: "Phase 6 · Make, the CNC router".
 ---
 
 ### After the phases: Tools in the library
-**Status:** In progress (#885). The engine side is done. The sidebar, the setup, the chat card and the Settings page are being designed again, so don't build on how they look now.
+**Status:** Built (#885), waiting for the pick between three designs. Every surface follows the drawings on the Paper page "Tools, designed".
 
-- [x] One Tools section in the library's sidebar (`desktop/src/Tools.tsx`), where a 3D printer is a tool like the others: a row for each printer with what it is doing, then the other tools in one line. It says "Set up" until somebody saves tools, says they only have a printer, or closes the setup.
-- [x] The setup, "What do you make things with?": a 3D printer first, the common tools in two groups, a box for anything else, and "Which one?" for a printer, a laser, a Cricut or a CNC.
-- [x] The same "Which one?" in Settings and on the chat card, from one component (`ToolPicker.tsx`) and one list (`owned.common`, made from `lasers.json`, `cutters.json` and `cnc.json`).
+- [x] One Tools section in the library's sidebar (`desktop/src/Tools.tsx`), where a 3D printer is a tool like the others: a row for each printer with what it is doing, then a row for each tool with its drawing.
+- [x] The setup, "What do you make things with?" (`ToolsSetup.tsx`): ten tools to tick, a row for the model of each machine, and a box for anything else.
+- [x] The chat card (`ToolsCard.tsx`) with the same drawings. What was answered stays in the chat, with a way to change it.
+- [x] Settings, Tools and materials (`ToolsSetting.tsx`): a drawing and the size for each row, and a row opens in place.
+- [x] The empty library (`EmptyLibrary.tsx`) asks until nurb knows a tool or a printer. The finished parts (`starterPicks.ts`) and the chat's ideas (`libraryIdeas.ts`) follow what is ticked.
+
+One list feeds all of them, `owned.common`, made from `lasers.json`, `cutters.json` and `cnc.json`. The drawings are in `packages/workbench/src/tool-pictures/`, each made for one size.
 
 #### Decisions Made
 - **Picking a model saves its name and no size.** Make reads the size from the model, and whether nurb is sure of it. Only a size somebody typed is saved, so a guess never turns into a fact. `test_every_model_on_the_list_is_the_one_make_uses` holds every name to the model it was picked as.
 - **A Cricut's mat is never sure**, because people own more than one.
 - **Closing the setup is not an answer.** The library stops offering it (`dismissed`), and a chat may still ask once, when a job needs more than a printer. "I only have a printer" counts as asked.
 - **Nobody is assumed to have a printer.** The setup and the chat card ask when none is saved, and `workshop.json` keeps the answer as `printer`. Somebody who has none gets `has_3d_printer: false` and `NO_PRINTER_NOTE` with their list. A printer's model stays with the printers (`machines.py`).
-- **Materials stay out of the setup.** They are in Settings, one click behind the row.
+- **Materials stay out of the setup.** They are in Settings.
 - **The agent gets a known model's size too**, with where it comes from (`takes_from`), so it can design inside it.
+
+- **Somebody with a printer never sees the library's question**, and with only a printer they keep the ten starters in their order.
+- **A starter shows only when they have every tool it needs.** The engine says which (`needs`, `nice`); one that doesn't say is a print.
+- **An open setup takes in what was saved somewhere else meanwhile** (`rebase` in `toolsDraft.ts`), and keeps only what the person changed in it.
 
 #### Evidence
 - **The signed app**, from main with every phase in it, opened a library made by 1.43.1 with a connected printer (made-up address and code). An xTool P2 and a Shapeoko 4 XL were set up from the sidebar with no size typed.
 - **Real designs on that app's engine:** a slotted stool by GPT-6.3 Astra and a tea box with dividers by Claude Opus 5.6. Make used 32 × 16 in and 23-5/8 × 12 in and called neither a guess. The CNC file and both laser files were saved from the app and measure what Make says.
 - **Without a printer:** a coat rack came out as a pine board with bought hooks and nothing printed. "I'll print it at the library" got a print.
+
+### After the phases: projects with nothing to print
+**Status:** Completed
+- `nothingPrints` in the workbench's `api.ts` says when every design in a project is cut, ordered or bought. Then there is no print plate and no "Compare a print", Export has STEP only, and a problem is to fix "before you make it". One print anywhere in the project, or a design that hasn't built yet, keeps everything as it was.
+- A part comes with `unit: "in"` when nothing in it is printed and Make says its sizes in inches. Cards, Design and Compare write it as a tape reads, to the nearest sixteenth. A design with any print stays in mm.
+- A screw through one panel into the wall is something to buy. Either its name says so ("wall screw", "into the stud") or the wall is drawn with `obstacle(..., "Wall")`. A screw drawn as scenery that goes through a piece into the wall is listed too. Assemble puts them in last.
+- **Not covered:** the size still counts a wall or a stud drawn beside the design, for prints too. The sizes to change in Design are in mm. The phones show mm.
 
 ---
 

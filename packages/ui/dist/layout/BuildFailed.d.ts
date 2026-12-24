@@ -21,8 +21,10 @@ export declare function BuildFailedBanner({ open, revision, shownRevision, error
     /** Drafts a request for a fix in the chat. */
     onAsk?: () => void;
 }): import("react").JSX.Element;
-export declare function ProblemsBanner({ problems, highlight, onHighlight, onAsk, }: {
+export declare function ProblemsBanner({ problems, unprinted, highlight, onHighlight, onAsk, }: {
     problems: Finding[];
+    /** Nothing in the project is printed, so there is no print to fix it before. */
+    unprinted?: boolean;
     highlight?: number | null;
     onHighlight?: (index: number | null) => void;
     /** Drafts a request for a fix in the chat. */

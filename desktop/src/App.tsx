@@ -408,8 +408,8 @@ function App() {
 
   useLive((event) => {
     // The library's part count and built time move on a build, not only on a
-    // project event, so both refetch the list.
-    if (event.kind === "project" || event.kind === "part" || event.kind === "build") void loadProjects();
+    // project event, so both refetch the list. The tools somebody has say if a size is in inches.
+    if (event.kind === "tools" || event.kind === "project" || event.kind === "part" || event.kind === "build") void loadProjects();
   });
 
   useEffect(() => writeProject(projectId), [projectId]);

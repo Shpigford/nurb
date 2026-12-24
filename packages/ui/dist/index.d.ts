@@ -56,7 +56,7 @@ export { default as ProjectCard } from './ProjectCard';
 export type { ProjectCardProject } from './ProjectCard';
 export { default as EmptyShelf } from './EmptyShelf';
 export { default as EmptyProject } from './EmptyProject';
-export { relativeTime, formatBbox, initials } from './format';
+export { relativeTime, formatBbox, inches, initials } from './format';
 export { default as Stage, StageColumn, StageEmpty } from './layout/Stage';
 export { default as HardwareList, plainRow, totalHardware } from './layout/HardwareList';
 export type { HardwareListProps } from './layout/HardwareList';

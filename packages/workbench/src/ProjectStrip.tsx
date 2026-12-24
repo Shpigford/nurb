@@ -1,7 +1,7 @@
 import clsx from "clsx"
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type KeyboardEvent, type RefObject } from "react"
 import { Icon, Menu, useIsDark, type MenuItem } from "@nurb/ui"
-import { absolute, type Part } from "./api"
+import { absolute, nothingPrints, type Part } from "./api"
 import { spokenName } from "./cards"
 import DeletePartDialog from "./DeletePartDialog"
 import NameField from "./NameField"
@@ -51,6 +51,7 @@ function ProjectStrip({ project, parts, view, plate, added, actions }: {
   const [deleting, setDeleting] = useState<string | null>(null)
   const active = useMemo(() => parts.filter((p) => !p.archived), [parts])
   const tree = useMemo(() => partTree(active), [active])
+  const prints = !nothingPrints(parts)
   const open = view.kind === "part" ? parts.find((p) => p.name === view.name) ?? null : null
   // An archived part is in none of the project's lists, so it stands by itself.
   const { path, beside } = useMemo(
@@ -113,7 +114,7 @@ function ProjectStrip({ project, parts, view, plate, added, actions }: {
   const plateNote = plate ? <span className={plate.warn ? "text-warn" : "text-muted"}>{plate.text}</span> : undefined
   const places: MenuItem[] = [
     { label: "Overview", icon: "folder", checked: view.kind === "overview", onSelect: () => go({ kind: "overview" }) },
-    { label: "Print plate", icon: "box", checked: view.kind === "plate", trailing: plateNote, onSelect: () => go({ kind: "plate" }) },
+    ...(prints ? [{ label: "Print plate", icon: "box" as const, checked: view.kind === "plate", trailing: plateNote, onSelect: () => go({ kind: "plate" }) }] : []),
     ...tree.map(({ part, depth }, i) => ({
       label: spokenName(part),
       depth,
@@ -202,18 +203,20 @@ function ProjectStrip({ project, parts, view, plate, added, actions }: {
           </div>
         ) : open?.archived ? null : (
           <>
-            <TileButton on={view.kind === "plate"} className="px-2.5" onClick={() => go({ kind: "plate" })}>
-              <Icon name="box" className={view.kind === "plate" ? "text-ink" : "text-ink-soft"} />
-              Print plate
-              {plateNote && view.kind === "plate" ? <span className="font-normal">{plateNote}</span> : null}
-            </TileButton>
+            {prints ? (
+              <TileButton on={view.kind === "plate"} className="px-2.5" onClick={() => go({ kind: "plate" })}>
+                <Icon name="box" className={view.kind === "plate" ? "text-ink" : "text-ink-soft"} />
+                Print plate
+                {plateNote && view.kind === "plate" ? <span className="font-normal">{plateNote}</span> : null}
+              </TileButton>
+            ) : null}
             {view.kind === "new" ? (
               <TileButton on className="px-2.5" onClick={() => {}}>
                 <Icon name="plus" />
                 New part
               </TileButton>
             ) : null}
-            {beside.length ? <Rule /> : null}
+            {beside.length && (prints || view.kind === "new") ? <Rule /> : null}
           </>
         )}
         <div

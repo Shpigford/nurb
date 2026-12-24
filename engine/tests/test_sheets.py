@@ -407,6 +407,92 @@ def board():
     assert "tipping" not in rules(build("board", tmp_path_factory, board.replace("{wall}", ' + [obstacle(box(0, 18, 0, 40, 90, 900), "Wall stud")]')))
 
 
+SHELF = plywood.START + """
+@assembly
+def shelf():
+    job = Job("18 mm plywood")
+    job.panel("Rail", box(0, 0, 0, 600, 18, 80))
+    job.panel("Shelf", box(0, -200, 80, 600, 218, 18))
+    for x in (100, 500):
+        job.fix(Pos(x, 9, 98) * DOWN, "Shelf", "Rail")
+    wall = []
+    for x in (150, 450):
+        item = Pos(x, 0, 40) * Rot(90, 0, 0) * screw(76.2, 3.0)
+        job.panels["Rail"][0] -= item
+        wall.append(item)
+    return job.all() + {wall}
+"""
+STUDS = '[obstacle(box(130, 30, -100, 40, 90, 400), "Wall stud"), obstacle(box(430, 30, -100, 40, 90, 400), "Wall stud")]'
+
+
+def bought(found):
+    return {row["name"]: row["count"] for row in found["stats"]["making"]["rows"] if row["how"] == "bought"}
+
+
+@pytest.mark.parametrize("wall, called", [
+    ('[made(s, "bought", "1/4 × 3 in lag screw") for s in wall] + ' + STUDS, "1/4 × 3 in lag screw"),
+    # Its name is enough when no wall is drawn.
+    ('[made(s, "bought", "1/4 × 3 in wall screw") for s in wall]', "1/4 × 3 in wall screw"),
+    # Drawn with the wall, and still something to go and buy.
+    ('[obstacle(s, "1/4 × 3 in lag screw") for s in wall] + ' + STUDS, "1/4 × 3 in lag screw"),
+    ('[obstacle(s, "1/4 × 3 in screw, into the stud") for s in wall]', "1/4 × 3 in screw, into the stud"),
+])
+def test_a_screw_into_the_wall_is_something_to_buy(wall, called, tmp_path_factory):
+    found = build("shelf", tmp_path_factory, SHELF.replace("{wall}", wall))
+    assert not [f for f in found["findings"] if f["severity"] == "fail"], found["findings"]
+    assert bought(found) == {"#8 × 2 in wood screw": 2, called: 2} and plan_of(found)
+    steps = instructions.assembly_plan(found["glb_bytes"], "Shelf", str, ())
+    assert {"name": called, "count": 2, "how": "bought"} in steps[0]["needs"]["things"]
+    # It goes in last, when the shelf is held up to the wall.
+    assert steps[-2]["uses"] == [called] and "in its place" in steps[-2]["text"]
+
+
+def test_a_screw_that_holds_nothing_is_still_found_and_none_is_made_up(tmp_path_factory):
+    lost = build("shelf", tmp_path_factory, SHELF.replace("{wall}", '[made(s, "bought", "1/4 × 3 in lag screw") for s in wall]'))
+    assert rules(lost)["screw_hold"] == "fail"
+    # Not one in the wall already, one that only lies on the shelf, or a thing with a screw's word in its name.
+    for thing in (
+        'obstacle(Pos(300, 60, 300) * Rot(90, 0, 0) * screw(76.2, 3.0), "Old lag screw")',
+        'obstacle(Pos(150, -20, 101.7) * Rot(90, 0, 0) * screw(120, 3.0), "Old lag screw")',
+        'obstacle(Pos(150, 0, 40) * Rot(90, 0, 0) * screw(76.2, 3.0), "Nail polish bottle")',
+    ):
+        found = build("shelf", tmp_path_factory, SHELF.replace("{wall}", f"[{thing}] + {STUDS}"))
+        assert bought(found) == {"#8 × 2 in wood screw": 2}, thing
+
+
+@pytest.mark.parametrize("change, rule", [
+    # Too short to hold in the wall, and down behind the shelf beside the wall and not into it.
+    ({"screw(76.2, 3.0)": "screw(35.0, 3.0)"}, "screw_hold"),
+    ({"Pos(x, 0, 40) * Rot(90, 0, 0)": "Pos(x, 9, 40)", 'Rail", box(0, 0, 0, 600, 18, 80)': 'Rail", box(0, 0, 0, 600, 29, 80)'}, "screw_hold"),
+    # A cabinet on the wall is not the wall.
+    ({"Wall stud": "Wall cabinet"}, "screw_hold"),
+])
+def test_only_a_screw_well_into_the_wall_holds(change, rule, tmp_path_factory):
+    source = SHELF.replace("{wall}", '[made(s, "bought", "lag screw") for s in wall] + ' + STUDS)
+    for was, now in change.items():
+        assert was in source
+        source = source.replace(was, now)
+    assert rules(build("shelf", tmp_path_factory, source)).get(rule) == "fail"
+
+
+def test_a_shelf_brings_its_wall_into_a_bigger_assembly(tmp_path):
+    (tmp_path / "parts").mkdir()
+    (tmp_path / "parts" / "shelf.py").write_text(SHELF.replace("{wall}", '[made(s, "bought", "1/4 × 3 in lag screw") for s in wall] + ' + STUDS), encoding="utf-8")
+    (tmp_path / "parts" / "room.py").write_text('from nurb import *\n\n@assembly\ndef room():\n    return Pos(0, 0, 300) * Rot(0, 0, 90) * use("shelf")\n', encoding="utf-8")
+    forget()
+    found = engine_run._build_in_process(tmp_path, "room", defer_render=True)
+    assert found["error"] is None and "screw_hold" not in rules(found) and bought(found)["1/4 × 3 in lag screw"] == 2
+
+
+def test_a_screw_drawn_once_for_every_pose_builds(tmp_path_factory):
+    source = SHELF.replace("@assembly", "LAG = Pos(300, 0, 40) * Rot(90, 0, 0) * screw(76.2, 3.0)\n\n@assembly").replace("def shelf():", 'def shelf(turn=0.0):\n    drive("turn", (0, 20), step=10)')
+    wall = '[obstacle(LAG, "1/4 × 3 in lag screw"), obstacle(box(280, 30, -100, 40, 90, 400), "Wall stud"), Pos(0, -900, turn) * made(Box(40, 40, 40), "bought", "Weight")]'
+    source = source.replace("    return job.all()", '    job.panels["Rail"][0] -= LAG\n    return job.all()').replace("{wall}", wall)
+    found = build("shelf", tmp_path_factory, source)
+    assert not [f for f in found["findings"] if f["severity"] == "fail"], found["findings"]
+    assert bought(found)["1/4 × 3 in lag screw"] == 1
+
+
 def test_a_mirrored_panel_is_not_the_same_panel(tmp_path_factory):
     found = build("pair", tmp_path_factory, """from nurb import *
 
@@ -459,6 +545,27 @@ def test_the_sheet_follows_the_thickness_and_the_blade(bench):
     assert ask("sheets/size", kind="blade", size="10 in").status_code == 400
     got = ask("sheets/pdf", paper="a4")
     assert got.status_code == 200 and cutlist.read(got.content)["panels"]["A"][1:] == ("36", "30")
+
+
+def test_the_card_says_its_size_in_what_make_says_it_in(bench):
+    client, part, conn = bench
+    project = conn.execute("SELECT project_id FROM parts WHERE id = ?", (part,)).fetchone()[0]
+    db.create_part(conn, project, "clip", "from nurb import *\n\n@part\ndef clip():\n    return Box(20, 10, 5)\n")
+
+    def units():
+        whole = {p["name"]: p.get("unit") for p in client.get(f"/api/projects/{project}").json()["parts"]}
+        cards = {p["name"]: p.get("unit") for p in client.get("/api/parts?view=cards").json()["parts"]}
+        assert whole == cards
+        return whole
+
+    assert units() == {"bookcase": None, "clip": None}
+    for row in db.parts_of(conn, project):
+        engine_run.run_build(conn, row["id"])
+    assert units() == {"bookcase": "in", "clip": None}
+    assert client.post(f"/api/parts/{part}/sheets", json={"values": {}}).json()["plan"]["unit"] == "in"
+    # What the person chose in Settings counts here as it does in Make.
+    owned.set_units("mm")
+    assert units() == {"bookcase": None, "clip": None}
 
 
 def test_a_thickness_the_design_can_not_take_leaves_it_as_it_was(bench):
