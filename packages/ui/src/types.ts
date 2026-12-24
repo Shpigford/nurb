@@ -230,6 +230,8 @@ export interface ToolsAsk {
   offered: string[]
   /** The printers already set up, by name. */
   printers: string[]
+  /** What they said they can use, once it is answered. */
+  tools?: string[]
 }
 
 /** The tools ticked and typed, or that the person would rather not say. */

@@ -14,7 +14,7 @@ export type Draft = { ticked: string[]; choices: Record<string, Choice>; other: 
 export const parts = (text: string) => text.split(",").map((name) => name.trim()).filter(Boolean);
 
 /** The saved tools on their tiles. A second one of a kind has no tile left, so it is in the typed ones. */
-export function saved(owned: Owned) {
+export function saved(owned: Pick<Owned, "tools" | "common">) {
   const kept: Record<string, OwnedTool> = {};
   const typed: string[] = [];
   for (const tool of owned.tools) {
@@ -30,7 +30,7 @@ export const sides = (reach = ""): [string, string] => {
   return [a, b];
 };
 
-function choiceOf(tool: OwnedTool, units: "in" | "mm"): Choice {
+export function choiceOf(tool: OwnedTool, units: "in" | "mm"): Choice {
   if (tool.model) return { ...NONE, model: tool.model };
   if (!tool.takes) return NONE;
   return { model: NOT_LISTED, size: sides(tool.reach?.[units]) };
@@ -47,7 +47,7 @@ export function draftOf(owned: Owned, printers: PrinterProfile[]): Draft {
 }
 
 /** What the engine gets: names, and what changed about a machine. A tool nobody touched keeps its name and its sizes. */
-export function rowsOf(draft: Draft, owned: Owned) {
+export function rowsOf(draft: Draft, owned: Pick<Owned, "tools" | "common" | "units">) {
   const { kept, typed } = saved(owned);
   const units = toolUnits(owned.units);
   const rows = owned.common.filter((tool) => draft.ticked.includes(tool.name)).map((tool) => {

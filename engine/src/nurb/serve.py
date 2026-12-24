@@ -440,7 +440,7 @@ def _message_payload(conn, row, payload):
     if payload.get("type") == "designs":
         return {"type": "designs", "designs": payload["designs"], "part_name": payload.get("part_name")}
     if payload.get("type") == "tools":
-        return {key: payload.get(key) for key in ("type", "state", "offered", "printers")}
+        return {key: payload.get(key) for key in ("type", "state", "offered", "printers", "tools")}
     if payload.get("type") == "ask":
         ask = payload["ask"]
         kept = ("name", "measure", "why", "unit", "guess_mm", "state", "value_mm")

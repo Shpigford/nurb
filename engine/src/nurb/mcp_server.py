@@ -2481,6 +2481,7 @@ def answer_tools(conn, project_id, card_id, answer_id, tools=(), other="", skip=
         return {"say": card["say"]}
     if card["state"] != "open":
         raise LookupError("That question was already answered. Your tools are in Settings, Tools and materials.")
+    kept = []
     if skip:
         say = "I skipped the question about my tools."
     else:
@@ -2493,7 +2494,7 @@ def answer_tools(conn, project_id, card_id, answer_id, tools=(), other="", skip=
             say = f"I can use: {', '.join(kept)}. I don't have a 3D printer." if kept else "I don't have a 3D printer or other tools."
         else:
             say = f"Besides my printer, I can use: {', '.join(kept)}." if kept else "I only have a 3D printer."
-    _settle_tools(conn, card_id, state="skipped" if skip else "answered", answer_id=answer_id, say=say)
+    _settle_tools(conn, card_id, state="skipped" if skip else "answered", answer_id=answer_id, say=say, tools=kept)
     return {"say": say}
 
 

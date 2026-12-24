@@ -1387,7 +1387,8 @@ function App() {
                 feature={feature?.of === pickedOf ? feature.text : null}
                 onFeatureDone={() => setFeature(null)}
                 onAgent={chooseAgent}
-                onSignIn={signInAgent}
+                onPrinters={() => setSettingsSection("printers")}
+              onSignIn={signInAgent}
                 parts={chatParts}
                 onStage={stagePart}
                 onOpenPart={showPart}
@@ -1408,6 +1409,7 @@ function App() {
               defaultAgent={defaultAgent}
               agents={chatAgents}
               onAgent={chooseAgent}
+              onPrinters={() => setSettingsSection("printers")}
               onSignIn={signInAgent}
               onLibraryPart={(id) => void libraryStarted(id)}
             />

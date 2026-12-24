@@ -19,6 +19,9 @@ const DRAWN: Record<string, string> = {
   "CNC machine": "cnc-machine",
 };
 
+/** A name for a narrow row. The drawing beside it already says Cricut. */
+export const shortName = (name: string) => name.replace(/^Cricut (?=\S)/, "");
+
 export function drawingOf(name: string): string {
   const exact = Object.keys(DRAWN).find((tool) => tool.toLowerCase() === name.trim().toLowerCase());
   if (exact) return DRAWN[exact];
@@ -37,14 +40,22 @@ export function tileOf(tool: OwnedTool, common: CommonTool[]): string | undefine
   return tool.is === "Cricut" && !/cricut/i.test(tool.name) ? undefined : tool.is;
 }
 
-/** The machines first, then the order of the setup, then what somebody typed. */
+/** What says most about somebody first: their machines, then the big tools, then what most people have, then what they typed. */
+const TELLING = ["Laser cutter", "Cricut", "CNC machine", "Table saw", "Circular saw", "Jigsaw", "Drill", "Router", "Hand saw"];
+
 export function inOrder(tools: OwnedTool[], common: CommonTool[]): OwnedTool[] {
-  const names = common.map((one) => one.name);
-  const machines = ["Laser cutter", "Cricut", "CNC machine"];
   const place = (tool: OwnedTool) => {
-    const tile = tileOf(tool, common);
-    if (!tile) return Infinity;
-    return machines.includes(tile) ? machines.indexOf(tile) - machines.length : names.indexOf(tile);
+    const at = TELLING.indexOf(tileOf(tool, common) ?? "");
+    return at < 0 ? Infinity : at;
   };
   return [...tools].sort((a, b) => (place(a) === place(b) ? 0 : place(a) - place(b)));
+}
+
+/** The drawing of a sheet, by its name. */
+export function materialOf(name: string): string {
+  if (/\b(ply|mdf)\b|plywood|hardboard/i.test(name)) return "plywood";
+  if (/acrylic|polycarbonate/i.test(name)) return "acrylic";
+  if (/vinyl|iron.?on|\bhtv\b/i.test(name)) return "vinyl";
+  if (/card|paper/i.test(name)) return "card";
+  return "board";
 }

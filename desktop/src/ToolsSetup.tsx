@@ -4,9 +4,10 @@ import clsx from "clsx";
 import { Button, ConfirmDialog, duration, ease, Icon, PRINTER, toolUnits, type CommonTool } from "@nurb/ui";
 import { addFirstPrinter, dismissTools, removePrinter, setUpTools, type Owned, type PrinterProfile } from "@nurb/workbench/api";
 import ModelPicker from "@nurb/workbench/ModelPicker";
+import { field, link, Reach, Tick } from "@nurb/workbench/ToolFields";
 import ToolPicture from "@nurb/workbench/ToolPicture";
 import { drawingOf } from "@nurb/workbench/toolKinds";
-import { NOT_LISTED, NONE, parts, rowsOf, saved, sides, type Choice, type Draft } from "@nurb/workbench/toolsDraft";
+import { NOT_LISTED, NONE, parts, rowsOf, saved, type Choice, type Draft } from "@nurb/workbench/toolsDraft";
 
 const OUT = ease.out as [number, number, number, number];
 
@@ -26,23 +27,11 @@ function Tile({ name, at, ticked, onChange }: { name: string; at: number; ticked
       <ToolPicture tool={drawingOf(name)} size={96} className="self-center" />
       <span className="flex items-center justify-between gap-1">
         <span className="text-[13px] leading-[18px] font-medium whitespace-nowrap text-ink">{name}</span>
-        {/* Drawn here, because macOS takes the box off a ticked one while the window is behind another. */}
-        <span className="relative grid size-4 shrink-0 place-items-center text-ground">
-          <input
-            type="checkbox"
-            checked={ticked}
-            onChange={(event) => onChange(event.target.checked)}
-            className="absolute inset-0 appearance-none rounded-[3px] bg-ground shadow-[inset_0_0_0_1.5px_var(--color-faint)] outline-none checked:bg-ink checked:shadow-none"
-          />
-          {ticked ? <Icon name="check" className="pointer-events-none relative size-2.5" /> : null}
-        </span>
+        <Tick checked={ticked} onChange={onChange} />
       </span>
     </label>
   );
 }
-
-const link = "chrome -mb-px shrink-0 border-b border-panel-edge text-[13px] leading-[18px] font-medium text-ink-soft hover:border-ink-soft hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
-const box = "h-8 rounded-[4px] border border-line bg-ground px-[11px] text-[13px] leading-[18px] text-ink placeholder:text-muted hover:border-panel-edge focus:border-accent focus:outline-none";
 
 function Row({ label, first, children }: { label: string; first: boolean; children: ReactNode }) {
   return (
@@ -139,12 +128,6 @@ export default function ToolsSetup({ owned, printers, draft, setDraft, atPrinter
       );
     }
     const choice = draft.choices[tool.name] ?? NONE;
-    const model = tool.models?.find((one) => one.name === choice.model);
-    // A size somebody typed for this very model stays theirs.
-    const own = kept[tool.name]?.model === choice.model && choice.model ? kept[tool.name] : undefined;
-    const reach = (own ?? model)?.reach?.[units];
-    const unsure = tool.name !== PRINTER && (own ?? model)?.sure === false;
-    const boxes = (choice.model === NOT_LISTED || choice.typing) && tool.name !== PRINTER;
     return (
       <>
         <ModelPicker
@@ -154,35 +137,8 @@ export default function ToolsSetup({ owned, printers, draft, setDraft, atPrinter
           onChange={(next) => choose(tool.name, { model: next, size: choice.typing ? ["", ""] : choice.size })}
           buttonRef={tool.name === PRINTER ? (button) => { printerPicker.current = button; } : undefined}
         />
-        {reach && !boxes ? (
-          <>
-            <span className="min-w-0 truncate text-[13px] leading-[18px] text-ink-soft">
-              {tool.name === PRINTER ? "Prints" : "Cuts"} up to {reach}
-            </span>
-            {unsure ? <button type="button" aria-label={`Change how much the ${tool.name} cuts`} className={link} onClick={() => choose(tool.name, { ...choice, size: sides(reach), typing: true })}>Change</button> : null}
-          </>
-        ) : null}
-        {boxes ? (
-          <span className="flex items-center gap-2 text-[13px] leading-[18px] text-ink-soft">
-            Cuts up to
-            {([0, 1] as const).map((side) => (
-              <span key={side} className="contents">
-                {side ? <span aria-hidden="true">×</span> : null}
-                <input
-                  aria-label={`${tool.name}, ${side ? "other side" : "one side"} in ${units === "in" ? "inches" : "millimeters"}`}
-                  autoComplete="off"
-                  autoFocus={choice.typing && !side}
-                  maxLength={12}
-                  value={choice.size[side]}
-                  onChange={(event) => choose(tool.name, { ...choice, size: side ? [choice.size[0], event.target.value] : [event.target.value, choice.size[1]] })}
-                  className={clsx(box, units === "in" ? "w-14" : "w-16")}
-                />
-              </span>
-            ))}
-            {units}
-          </span>
-        ) : null}
-        {tool.name === PRINTER && !model && onFind ? <button type="button" className={link} onClick={onFind}>Find a Bambu on your network</button> : null}
+        <Reach tool={tool} choice={choice} own={kept[tool.name]} units={units} onChange={(next) => choose(tool.name, next)} />
+        {tool.name === PRINTER && (!choice.model || choice.model === NOT_LISTED) && onFind ? <button type="button" className={link} onClick={onFind}>Find a Bambu on your network</button> : null}
       </>
     );
   };
@@ -235,7 +191,7 @@ export default function ToolsSetup({ owned, printers, draft, setDraft, atPrinter
                   placeholder="Band saw, sander, heat gun…"
                   value={draft.other}
                   onChange={(event) => change({ other: event.target.value })}
-                  className={clsx(box, "min-w-0 flex-1")}
+                  className={clsx(field, "min-w-0 flex-1")}
                 />
               </Row>
             </div>

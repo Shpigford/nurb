@@ -36,10 +36,8 @@ import {
   Menu,
   NewItemsPill,
   SizeCard,
-  ToolsCard,
   SpecCard,
   askedSizes,
-  askedTools,
   photoDescription,
   cue,
   useIsDark,
@@ -53,6 +51,8 @@ import {
   settledDesigns,
 } from "@nurb/ui";
 import { featureChip, joinSpots, splitSpots, spotPlace } from "@nurb/workbench/spot";
+import ToolsCard, { askedTools, SettledTools, settledTools } from "@nurb/workbench/ToolsCard";
+import ToolsSetupHost from "./ToolsSetupHost";
 import { addFirstPrinter, fetchOwned, restoreToMessage, type Owned } from "@nurb/workbench/api";
 import { NextSteps, useNextSteps } from "@nurb/workbench/nextSteps";
 import {
@@ -272,7 +272,8 @@ function Turn({ mine, note, by, named, n, since, text, goBack, fromLibrary, chil
 function isWork(message: Message): boolean {
   const payload = message.payload;
   // The card for a size stands at the end of the conversation, not where it was asked.
-  if (payload?.type === "step" || payload?.type === "build" || payload?.type === "ask" || payload?.type === "tools") return true;
+  if (payload?.type === "step" || payload?.type === "build" || payload?.type === "ask") return true;
+  if (payload?.type === "tools") return !settledTools(payload);
   // A size first written down is already in the plan's table; only a change is news.
   return payload?.type === "measurement" && !changedSize(payload.measurement);
 }
@@ -415,11 +416,11 @@ function Said({ text }: { text: string }) {
   );
 }
 
-const hasCard = ({ payload }: Message) => payload?.type === "spec" || payload?.type === "measurement" || payload?.type === "designs";
+const hasCard = ({ payload }: Message) => payload?.type === "spec" || payload?.type === "measurement" || payload?.type === "designs" || settledTools(payload);
 
-function Stored({ projectId, message, silent, note, tight, named, n, since, goBack, onChoose }: { projectId: string; message: Message; /** Only its card: the words are folded away, or on the page already. */ silent: boolean; note: boolean; tight: boolean; named: boolean; n?: number; since?: number; goBack?: GoBack; onChoose?: (design: DesignOption) => void }) {
+function Stored({ projectId, message, silent, note, tight, named, n, since, goBack, onChoose, onSetup }: { projectId: string; message: Message; /** Only its card: the words are folded away, or on the page already. */ silent: boolean; note: boolean; tight: boolean; named: boolean; n?: number; since?: number; goBack?: GoBack; onChoose?: (design: DesignOption) => void; onSetup: () => void }) {
   const payload = message.payload;
-  const says = !silent && Boolean(message.content || message.files?.length);
+  const says = !silent && payload?.type !== "tools" && Boolean(message.content || message.files?.length);
   if (!says && !hasCard(message)) return null;
   return (
     <div className={clsx("flex flex-col gap-4", tight && says && "-mt-2.5")}>
@@ -442,6 +443,7 @@ function Stored({ projectId, message, silent, note, tight, named, n, since, goBa
       )}
       {payload?.type === "measurement" && <MeasurementCard measurement={payload.measurement} />}
       {payload?.type === "designs" && <DesignsCard designs={payload.designs} onChoose={onChoose} />}
+      {payload?.type === "tools" && <SettledTools ask={payload} onSetup={onSetup} />}
     </div>
   );
 }
@@ -467,6 +469,7 @@ function Chat({
   feature,
   onFeatureDone,
   onAgent,
+  onPrinters,
   onSignIn,
   parts,
   onStage,
@@ -506,6 +509,8 @@ function Chat({
   onFeatureDone?: () => void;
   // Picking an agent before anything is said makes it the new default.
   onAgent: (id: string) => void;
+  /** Opens the printers in Settings. */
+  onPrinters: () => void;
   onSignIn: (agent: string) => Promise<boolean>;
   // The project's parts, so a card for another part can show its name and picture.
   parts?: ChatPart[];
@@ -752,6 +757,7 @@ function Chat({
   const toolsAsked = useMemo(() => askedTools(messages), [messages]);
   // The models to pick from, read only while the card is up. Without them the names can still be ticked.
   const [owned, setOwned] = useState<Owned | null>(null);
+  const [settingUp, setSettingUp] = useState(false);
   useEffect(() => {
     if (toolsAsked?.id) fetchOwned().then(setOwned, () => {});
   }, [toolsAsked?.id]);
@@ -1388,6 +1394,7 @@ function Chat({
             n={numbers.get(message.id)}
             since={sinceOf.get(message.id)}
             goBack={goBackTo(message)}
+            onSetup={() => setSettingUp(true)}
             onChoose={message.id === openChoice ? (design) => send(`Use ${design.method}`, Promise.resolve([])) : undefined}
           />
         </Fragment>
@@ -1830,7 +1837,8 @@ function Chat({
           />
         )}
         <SizeCard asks={sizes} onAnswer={answerCard} onPhoto={photoOfSize} wait={busy ? `You can answer when ${SPEAKER} is done.` : null} />
-        <ToolsCard ask={toolsAsked} common={owned ? [owned.printer, ...owned.common] : undefined} units={owned?.units} onAnswer={answerCard} wait={busy ? `You can answer when ${SPEAKER} is done.` : null} />
+        <ToolsCard ask={toolsAsked} owned={owned} onAnswer={answerCard} wait={busy} />
+        {settingUp ? <ToolsSetupHost onPrinters={onPrinters} onClose={() => setSettingUp(false)} /> : null}
         {/* The pill rides the end of the transcript, so a reply that lands while
             the user is reading further up is an offer rather than a jump. */}
         <div className="sticky bottom-2 z-10 h-0">

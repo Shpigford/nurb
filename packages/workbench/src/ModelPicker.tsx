@@ -4,13 +4,15 @@ import { Icon, useBeside, type ToolModel } from "@nurb/ui";
 import { NOT_LISTED } from "./toolsDraft";
 
 /** A model to pick, by its name or by typing the start of it. "Not listed" is always in sight at the end. */
-export default function ModelPicker({ label, models, value, onChange, buttonRef }: {
+export default function ModelPicker({ label, models, value, onChange, buttonRef, wide = false }: {
   label: string;
   models: ToolModel[];
   /** A model's name, NOT_LISTED, or "" before anybody chose. */
   value: string;
   onChange: (value: string) => void;
   buttonRef?: (button: HTMLButtonElement | null) => void;
+  /** Fills its column, and so does its list. */
+  wide?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [at, setAt] = useState(0);
@@ -47,7 +49,7 @@ export default function ModelPicker({ label, models, value, onChange, buttonRef 
     return () => document.removeEventListener("pointerdown", outside);
   }, [open]);
   useEffect(() => {
-    if (open) document.getElementById(`${id}-${at}`)?.scrollIntoView({ block: "nearest" });
+    if (open) document.getElementById(`${id}-${at}`)?.scrollIntoView?.({ block: "nearest" });
   }, [open, at, id]);
 
   const onKeyDown = (event: KeyboardEvent) => {
@@ -105,7 +107,8 @@ export default function ModelPicker({ label, models, value, onChange, buttonRef 
           show();
         }}
         className={clsx(
-          "chrome flex h-8 w-[230px] shrink-0 cursor-default items-center gap-2 rounded-[4px] border bg-ground px-[11px] text-left text-[13px] leading-[18px] focus-visible:border-accent focus-visible:outline-none",
+          "chrome flex h-8 shrink-0 cursor-default items-center gap-2 rounded-[4px] border bg-ground px-[11px] text-left text-[13px] leading-[18px] focus-visible:border-accent focus-visible:outline-none",
+          wide ? "w-full" : "w-[230px]",
           open ? "border-accent" : "border-line hover:border-panel-edge",
         )}
       >
@@ -121,7 +124,8 @@ export default function ModelPicker({ label, models, value, onChange, buttonRef 
           aria-label={`${label} models`}
           aria-activedescendant={`${id}-${at}`}
           onKeyDown={onKeyDown}
-          className="chrome fixed z-10 flex w-[230px] flex-col rounded-[6px] border border-panel-edge bg-ground shadow-[0_2px_6px_#182a4a1f,0_24px_56px_#182a4a33] in-data-[theme=dark]:shadow-[0_2px_6px_#00000066,0_24px_56px_#00000099] outline-none"
+          style={{ width: button.current?.offsetWidth }}
+          className="chrome fixed z-40 flex flex-col rounded-[6px] border border-panel-edge bg-ground shadow-[0_2px_6px_#182a4a1f,0_24px_56px_#182a4a33] in-data-[theme=dark]:shadow-[0_2px_6px_#00000066,0_24px_56px_#00000099] outline-none"
         >
           <div className="flex max-h-[226px] min-h-0 flex-col overflow-y-auto p-1">{models.map((_, index) => option(index))}</div>
           <div className="mx-1 shrink-0 border-t border-line py-1">{option(models.length)}</div>

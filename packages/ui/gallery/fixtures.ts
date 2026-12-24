@@ -221,10 +221,3 @@ export const libraryParts: PartCardPart[] = [
   { id: "p11", name: "Nozzle tray", bbox: [90, 60, 16], status: "unbuilt", revision: null, builtAt: null },
   { id: "p12", name: "Cable comb", bbox: [70, 14, 10], status: "built", revision: 8, builtAt: BUILT(72) },
 ]
-
-export const toolsCommon = [
-  ...["Drill", "Hand saw", "Jigsaw", "Circular saw", "Table saw"].map((name) => ({ name, group: "Saws and drills" })),
-  { name: "Laser cutter", group: "Machines that cut from a file", takes: "Cutting area", models: [{ name: "xTool P2", label: "xTool P2 or P2S", reach: { in: "23-5/8 × 12 in", mm: "600 × 305 mm" }, sure: true }] },
-  { name: "Cricut", group: "Machines that cut from a file", takes: "Mat size", models: [{ name: "Cricut Maker 5", label: "Cricut Maker 5", reach: { in: "12 × 12 in", mm: "304.8 × 304.8 mm" }, sure: false }] },
-  { name: "CNC machine", group: "Machines that cut from a file", takes: "Cutting area", bit: true, models: [{ name: "Nomad 3", label: "Nomad 3", reach: { in: "8 × 8 in", mm: "203 × 203 mm" }, sure: true }] },
-]

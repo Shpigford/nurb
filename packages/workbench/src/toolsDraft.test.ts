@@ -64,5 +64,5 @@ it("never saves a guess somebody looked at and left alone", () => {
 it("gives each tool its drawing, and lists machines first", () => {
   expect(["Table saw", "xTool P2", "Cricut Maker 4", "Shapeoko 4 XL", "DeWalt bandsaw", "Trim router", "Sander"].map(drawingOf)).toEqual(["table-saw", "laser-cutter", "cricut", "cnc-machine", "band-saw", "router", "other"])
   const tools = [{ name: "Sander" }, { name: "Table saw" }, { name: "Drill" }, { name: "Shapeoko 4 XL", is: "CNC machine" }, { name: "xTool P2", is: "Laser cutter" }]
-  expect(inOrder(tools, owned([]).common).map((tool) => tool.name)).toEqual(["xTool P2", "Shapeoko 4 XL", "Drill", "Table saw", "Sander"])
+  expect(inOrder(tools, owned([]).common).map((tool) => tool.name)).toEqual(["xTool P2", "Shapeoko 4 XL", "Table saw", "Drill", "Sander"])
 })

@@ -6,9 +6,8 @@ import { useLive } from "@nurb/workbench/live";
 import { usePrinters } from "@nurb/workbench/printerStatus";
 import Printers, { ConnectDialog, PrinterRow } from "./Printers";
 import ToolPicture from "@nurb/workbench/ToolPicture";
-import ToolsSetup from "./ToolsSetup";
-import { draftOf, type Draft } from "@nurb/workbench/toolsDraft";
-import { drawingOf, inOrder } from "@nurb/workbench/toolKinds";
+import ToolsSetupHost from "./ToolsSetupHost";
+import { drawingOf, inOrder, shortName } from "@nurb/workbench/toolKinds";
 
 const FEW = 6;
 const SHOWN = 4;
@@ -16,12 +15,10 @@ const SHOWN = 4;
 /** The rail's tools: each printer with what it is doing, then the others, a row each. Before anything is saved it
  *  shows what it is for, quietly enough to stay. */
 export default function Tools({ onPrinters }: { /** Opens the printers in Settings. */ onPrinters: () => void }) {
-  const { printers, canDiscover } = usePrinters();
+  const { printers } = usePrinters();
   const [connecting, setConnecting] = useState<string | null>(null);
   const [owned, setOwned] = useState<Owned | null>(null);
   const [opened, setOpened] = useState<"grid" | "printer" | null>(null);
-  // Kept while Settings is open from the setup, so nothing ticked is lost on the way.
-  const [draft, setDraft] = useState<Draft | null>(null);
   const [all, setAll] = useState(false);
   const section = useRef<HTMLElement>(null);
   const plus = useRef<HTMLButtonElement>(null);
@@ -40,25 +37,20 @@ export default function Tools({ onPrinters }: { /** Opens the printers in Settin
   const nothing = owned && !lane && !tools.length;
   const limit = useRoom(section, `${rows.length} ${printers.length} ${many}`);
 
-  const open = (at: "grid" | "printer" = "grid") => {
-    if (!owned) return;
-    setDraft(draft ?? draftOf(owned, printers));
-    setOpened(at);
-  };
+  const open = () => setOpened("grid");
   const close = (saved: boolean) => {
     setOpened(null);
-    setDraft(null);
     // The plus is new after the first save, so it is found once it is drawn.
     if (saved) requestAnimationFrame(() => plus.current?.focus());
   };
-  const connect = connecting === "new" ? undefined : printers.find((printer) => printer.id === connecting);
+  const connect = printers.find((printer) => printer.id === connecting);
 
   if (!owned && !printers.length) return null;
   return (
     <section ref={section} aria-label="Tools" style={{ maxHeight: limit }} className="flex min-h-0 shrink-0 flex-col border-t border-line">
       <div className="flex h-[35px] shrink-0 items-center justify-between pr-2 pl-4">
         <h2 className="text-[13px] leading-[18px] font-semibold text-ink">Tools</h2>
-        {nothing ? null : <IconButton ref={plus} icon="plus" label="Add or change tools" aria-haspopup="dialog" className="size-6 text-muted" onClick={() => open()} />}
+        {nothing ? null : <IconButton ref={plus} icon="plus" label="Add or change tools" aria-haspopup="dialog" className="size-6 text-muted" onClick={open} />}
       </div>
       {nothing ? (
         <div className="flex flex-col gap-2.5 px-4 pb-6">
@@ -66,16 +58,16 @@ export default function Tools({ onPrinters }: { /** Opens the printers in Settin
             {["hand-saw", "3d-printer", "laser-cutter"].map((tool) => <ToolPicture key={tool} tool={tool} size={56} />)}
           </div>
           <p className="text-[12px] leading-[17px] text-ink-soft">nurb designs for what you have.</p>
-          <Button aria-haspopup="dialog" className="h-8 w-full" onClick={() => open()}>Add your tools</Button>
+          <Button aria-haspopup="dialog" className="h-8 w-full" onClick={open}>Add your tools</Button>
         </div>
       ) : (
         <div className="min-h-0 overflow-y-auto pb-2">
           <Printers printers={printers} onConnect={setConnecting} onManage={onPrinters} />
-          {unnamed ? <PrinterRow name="3D printer" line={<span className="truncate text-accent-ink">Choose model</span>} title="Choose its model" onClick={() => open("printer")} /> : null}
+          {unnamed ? <PrinterRow name="3D printer" line={<span className="truncate text-accent-ink">Choose model</span>} title="Choose its model" onClick={() => setOpened("printer")} /> : null}
           <div className={clsx(lane && rows.length > 0 && "pt-[3px]")}>
             {rows.map((tool) => (
-              <Row key={tool.name} title={`Change ${tool.name}`} lane={lane} picture={<ToolPicture tool={drawingOf(tool.name)} size={28} />} onClick={() => open()}>
-                {tool.name}
+              <Row key={tool.name} title={`Change ${tool.name}`} lane={lane} picture={<ToolPicture tool={drawingOf(tool.name)} size={28} />} onClick={open}>
+                {shortName(tool.name)}
               </Row>
             ))}
             {many ? (
@@ -86,23 +78,8 @@ export default function Tools({ onPrinters }: { /** Opens the printers in Settin
           </div>
         </div>
       )}
-      {opened && owned && draft ? (
-        <ToolsSetup
-          owned={owned}
-          printers={printers}
-          draft={draft}
-          setDraft={setDraft}
-          atPrinter={opened === "printer"}
-          onFind={canDiscover ? () => setConnecting("new") : undefined}
-          onManage={() => {
-            setOpened(null);
-            onPrinters();
-          }}
-          take={setOwned}
-          close={close}
-        />
-      ) : null}
-      {connecting && (connect || connecting === "new") ? (
+      {opened ? <ToolsSetupHost atPrinter={opened === "printer"} onPrinters={onPrinters} onClose={close} /> : null}
+      {connect ? (
         <ConnectDialog printer={connect} printers={printers.filter((p) => p.id && p.status !== undefined)} close={() => setConnecting(null)} />
       ) : null}
     </section>
