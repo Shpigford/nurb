@@ -539,9 +539,12 @@ def assembly(fn):
             from . import wood
 
             # Drawn with the wall, a screw through one of the pieces is still something to buy.
+            bought = {}
             for s in wood.wall_screws([s for s in solids if id(s) in rec.obstacles], solids):
-                del rec.obstacles[id(s)]
-                s._nurb_made = making.Made("bought", s.label)
+                # On a copy: the file may hand the same solid to obstacle() again.
+                bought[id(s)] = copy.copy(s)
+                bought[id(s)]._nurb_made = making.Made("bought", s.label)
+            solids = [bought.get(id(s), s) for s in solids]
         returned = {id(s) for s in solids}
         for h in rec.hinges.values():
             if id(h.solid) not in returned:

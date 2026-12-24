@@ -29,7 +29,9 @@ SPLITS = 12.0
 FASTENS = re.compile(r"\b(screw|bolt|nail|rivet|dowel|brad|lag|confirmat)s?\b", re.I)
 WOOD_SCREW = re.compile(r"\b(screw|lag|confirmat)s?\b", re.I)
 # What a design is drawn against that a screw can hold it to.
-WALL = re.compile(r"\b(wall|studs?|joists?|masonry|brick|concrete)\b", re.I)
+WALL = re.compile(r"\b(wall|studs?|joists?|masonry|brick|concrete)$", re.I)
+# A name that is a screw, and not a bottle of nail polish.
+SCREW_ITSELF = re.compile(r"\b(screw|bolt|nail|lag)s?( *$|,| (into|in|for|to|through)\b)", re.I)
 NOT_WOOD = re.compile(r"\b(machine|cap|set|thumb) screws?\b|^\s*M\d", re.I)
 # A wood screw's gauge as its shank, in mm.
 GAUGE = {4: 2.84, 5: 3.18, 6: 3.51, 7: 3.84, 8: 4.17, 9: 4.5, 10: 4.83, 12: 5.49, 14: 6.15}
@@ -129,32 +131,60 @@ def _line(solid):
 
 
 def _walls(obstacles):
-    return [thing for thing in obstacles if hasattr(thing, "wrapped") and WALL.search(getattr(thing, "label", "")) and not FASTENS.search(thing.label)]
+    return [thing for thing in obstacles if hasattr(thing, "wrapped") and WALL.search(getattr(thing, "label", ""))]
 
 
-def _around(solid, screw):
-    """Does this screw go into this solid, or through a hole in it? One that stops in front of it doesn't."""
+def _every_wall(shape):
+    """The walls an assembly is drawn on, with the ones its smaller assemblies were, where they are now."""
+    scene = getattr(shape, "_nurb_scene", None)
+    if scene is None:
+        return []
+    inner = [wall.moved(solid.location) for solid in [*(h.solid for h in scene.hinges), *scene.statics] for wall in _every_wall(solid)]
+    return _walls(scene.obstacles) + inner
+
+
+def _within(solid, screw):
+    """Where along a screw, in mm from its head, this solid is all round it: the solid itself, or a hole through it.
+    A solid that is only beside the screw is not."""
     from build123d import Vector
 
-    low, high = np.minimum(screw["head"], screw["tip"]) - screw["r"] - 1, np.maximum(screw["head"], screw["tip"]) + screw["r"] + 1
+    low, high = np.minimum(screw["head"], screw["tip"]) - screw["r"] - 2, np.maximum(screw["head"], screw["tip"]) + screw["r"] + 2
     if not _near(solid.bounding_box(), low, high):
-        return False
+        return []
     along = screw["tip"] - screw["head"]
-    way = along / np.linalg.norm(along)
-    spots = [screw["head"] + along * t for t in np.linspace(0.05, 1, 40)]
-    # A wall is often drawn with no hole for the screw, and the distance is to its faces.
-    return any(_beside(solid, spot, way, screw["r"] + 1.0) for spot in spots) or any(body.is_inside(Vector(*map(float, spot))) for body in solid.solids() for spot in spots)
+    length = float(np.linalg.norm(along))
+    way = along / length
+    side = np.cross(way, (1, 0, 0) if abs(way[0]) < 0.9 else (0, 1, 0))
+    side /= np.linalg.norm(side)
+    over = np.cross(way, side)
+    ring = [(side * math.cos(a) + over * math.sin(a)) * (screw["r"] + 1.0) for a in np.arange(8) * math.pi / 4 + 0.2]
+    bodies = solid.solids()
+
+    def inside(point):
+        return any(body.is_inside(Vector(*map(float, point))) for body in bodies)
+
+    out = []
+    for far in np.arange(0.5, length, max(1.0, length / 60)):
+        spot = screw["head"] + way * far
+        if inside(spot) or sum(inside(spot + by) for by in ring) > 4:
+            out.append(float(far))
+    return out
 
 
 def into_wall(screw, walls):
-    """Does this screw hold the design to the wall: by its name, or because it ends in one that is drawn?"""
-    return bool(making.WALL_SCREW.search(screw["name"])) or any(_around(wall, screw) for wall in walls)
+    """Does this screw hold the design to the wall? It has to go far enough into one that is drawn, or say so in its
+    name when none is."""
+    if not walls:
+        return bool(making.WALL_SCREW.search(screw["name"]))
+    length = float(np.linalg.norm(screw["tip"] - screw["head"]))
+    starts = [there[0] for wall in walls if (there := _within(wall, screw))]
+    return bool(starts) and length - min(starts) >= max(9.5, 5 * screw["r"])
 
 
 def wall_screws(obstacles, solids):
     """The screws a design draws with the wall, and not as something to buy, that go through one of its own pieces
     into the wall. A bolt that is only in the wall is already there."""
-    drawn = [thing for thing in obstacles if hasattr(thing, "wrapped") and FASTENS.search(getattr(thing, "label", ""))]
+    drawn = [thing for thing in obstacles if hasattr(thing, "wrapped") and SCREW_ITSELF.search(getattr(thing, "label", ""))]
     if not drawn:
         return []
     walls = _walls(obstacles)
@@ -163,7 +193,7 @@ def wall_screws(obstacles, solids):
     for thing in drawn:
         line = _line(thing)
         screw = line and {"name": thing.label, **line}
-        if screw and into_wall(screw, walls) and any(_around(piece, screw) for piece in pieces):
+        if screw and into_wall(screw, walls) and any(_within(piece, screw) for piece in pieces):
             out.append(thing)
     return out
 
@@ -198,7 +228,7 @@ class Shop:
         scene = getattr(shape, "_nurb_scene", None)
         # What it is drawn against, like the wall it hangs on.
         self.against = [getattr(thing, "label", "") for thing in scene.obstacles] if scene else []
-        self.walls = _walls(scene.obstacles) if scene else []
+        self.walls = _every_wall(shape)
         self.cut = {one["piece"]: every[one["piece"]] for one in found if one["piece"] in every}
         self.solids = {one["piece"]: one["solid"] for one in found}
         self.made = {one["piece"]: one["made"] for one in found}

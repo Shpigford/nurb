@@ -94,7 +94,7 @@ export function useProject(projectId: string | null): {
     // The list of tools somebody has changes no design, only the unit the size of an unprinted one is said in.
     if (event.kind === "tools" && !project?.parts.some(unprinted)) return
     // An engine that came back has forgotten what it was checking. A bench change has no project either.
-    if (!event.project_id && event.kind !== "workshop") setEarly({})
+    if (!event.project_id && event.kind !== "workshop" && event.kind !== "tools") setEarly({})
     // A reconnect arrives with no project, so it refetches too. So does a bench
     // change, because it can move the printer this project prices against.
     if (!event.project_id || event.kind === "workshop" || event.project_id === projectId) reload()

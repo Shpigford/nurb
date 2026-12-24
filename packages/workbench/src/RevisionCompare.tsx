@@ -167,7 +167,7 @@ function Differences({ data, unit, history, from, to, current }: {
           ))}
         </>
       ) : <p>These shapes can be viewed separately. Material changes couldn’t be measured.</p>}
-      {before.size_mm && after.size_mm && size(before.size_mm) !== size(after.size_mm) ? (
+      {before.size_mm && after.size_mm && size(before.size_mm, unit) !== size(after.size_mm, unit) ? (
         <p>Size in {unit ? "inches" : "mm"}<br /><span className="mono-value">{size(before.size_mm, unit)} → {size(after.size_mm, unit)}</span></p>
       ) : null}
     </div>

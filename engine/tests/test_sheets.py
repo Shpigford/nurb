@@ -450,9 +450,47 @@ def test_a_screw_into_the_wall_is_something_to_buy(wall, called, tmp_path_factor
 def test_a_screw_that_holds_nothing_is_still_found_and_none_is_made_up(tmp_path_factory):
     lost = build("shelf", tmp_path_factory, SHELF.replace("{wall}", '[made(s, "bought", "1/4 × 3 in lag screw") for s in wall]'))
     assert rules(lost)["screw_hold"] == "fail"
-    # Not the ones in the wall already, or a wall with none drawn.
-    there = '[obstacle(Pos(300, 60, 300) * Rot(90, 0, 0) * screw(76.2, 3.0), "Old lag screw")] + ' + STUDS
-    assert bought(build("shelf", tmp_path_factory, SHELF.replace("{wall}", there))) == {"#8 × 2 in wood screw": 2}
+    # Not one in the wall already, one that only lies on the shelf, or a thing with a screw's word in its name.
+    for thing in (
+        'obstacle(Pos(300, 60, 300) * Rot(90, 0, 0) * screw(76.2, 3.0), "Old lag screw")',
+        'obstacle(Pos(150, -20, 101.7) * Rot(90, 0, 0) * screw(120, 3.0), "Old lag screw")',
+        'obstacle(Pos(150, 0, 40) * Rot(90, 0, 0) * screw(76.2, 3.0), "Nail polish bottle")',
+    ):
+        found = build("shelf", tmp_path_factory, SHELF.replace("{wall}", f"[{thing}] + {STUDS}"))
+        assert bought(found) == {"#8 × 2 in wood screw": 2}, thing
+
+
+@pytest.mark.parametrize("change, rule", [
+    # Too short to hold in the wall, and down behind the shelf beside the wall and not into it.
+    ({"screw(76.2, 3.0)": "screw(35.0, 3.0)"}, "screw_hold"),
+    ({"Pos(x, 0, 40) * Rot(90, 0, 0)": "Pos(x, 9, 40)", 'Rail", box(0, 0, 0, 600, 18, 80)': 'Rail", box(0, 0, 0, 600, 29, 80)'}, "screw_hold"),
+    # A cabinet on the wall is not the wall.
+    ({"Wall stud": "Wall cabinet"}, "screw_hold"),
+])
+def test_only_a_screw_well_into_the_wall_holds(change, rule, tmp_path_factory):
+    source = SHELF.replace("{wall}", '[made(s, "bought", "lag screw") for s in wall] + ' + STUDS)
+    for was, now in change.items():
+        assert was in source
+        source = source.replace(was, now)
+    assert rules(build("shelf", tmp_path_factory, source)).get(rule) == "fail"
+
+
+def test_a_shelf_brings_its_wall_into_a_bigger_assembly(tmp_path):
+    (tmp_path / "parts").mkdir()
+    (tmp_path / "parts" / "shelf.py").write_text(SHELF.replace("{wall}", '[made(s, "bought", "1/4 × 3 in lag screw") for s in wall] + ' + STUDS), encoding="utf-8")
+    (tmp_path / "parts" / "room.py").write_text('from nurb import *\n\n@assembly\ndef room():\n    return Pos(0, 0, 300) * Rot(0, 0, 90) * use("shelf")\n', encoding="utf-8")
+    forget()
+    found = engine_run._build_in_process(tmp_path, "room", defer_render=True)
+    assert found["error"] is None and "screw_hold" not in rules(found) and bought(found)["1/4 × 3 in lag screw"] == 2
+
+
+def test_a_screw_drawn_once_for_every_pose_builds(tmp_path_factory):
+    source = SHELF.replace("@assembly", "LAG = Pos(300, 0, 40) * Rot(90, 0, 0) * screw(76.2, 3.0)\n\n@assembly").replace("def shelf():", 'def shelf(turn=0.0):\n    drive("turn", (0, 20), step=10)')
+    wall = '[obstacle(LAG, "1/4 × 3 in lag screw"), obstacle(box(280, 30, -100, 40, 90, 400), "Wall stud"), Pos(0, -900, turn) * made(Box(40, 40, 40), "bought", "Weight")]'
+    source = source.replace("    return job.all()", '    job.panels["Rail"][0] -= LAG\n    return job.all()').replace("{wall}", wall)
+    found = build("shelf", tmp_path_factory, source)
+    assert not [f for f in found["findings"] if f["severity"] == "fail"], found["findings"]
+    assert bought(found)["1/4 × 3 in lag screw"] == 1
 
 
 def test_a_mirrored_panel_is_not_the_same_panel(tmp_path_factory):
