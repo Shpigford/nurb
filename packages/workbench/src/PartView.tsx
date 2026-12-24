@@ -54,6 +54,7 @@ import {
   type FontChoice,
   type ViewerAnchor,
   type ViewerSize,
+  inches,
 } from "@nurb/ui"
 import { FitMeasurements } from "./FitMeasurements"
 import { EarlierChats } from "./Transcript"
@@ -77,6 +78,7 @@ import {
   deleteView,
   assembles,
   makingOf,
+  nothingPrints,
   type Making,
   unprinted,
   exportInstructions,
@@ -479,7 +481,10 @@ export default function PartView({
   }, [hasChoice])
   const partAdded = seenParts?.id === project?.id && activeParts.some((p) => !seenParts?.ids.has(p.id))
   // The folder's own views: its overview, or its print plate. Choosing a part leaves both.
-  const [plateOpen, setPlateOpen] = useState(false)
+  const [plateAsked, setPlateOpen] = useState(false)
+  // Asked of the parts, so nobody is left on a bed that the last print has gone from.
+  const noPrints = useMemo(() => nothingPrints(parts), [parts])
+  const plateOpen = plateAsked && !noPrints
   useEffect(() => {
     if (partName || libraryOpen || newPart) setPlateOpen(false)
   }, [partName, libraryOpen, newPart])
@@ -583,6 +588,8 @@ export default function PartView({
   useEffect(() => setHighlight(null), [shownBuild?.id])
   // What polish() kept, from the same run as the findings, so it goes when that run does.
   const polished = shownBuild?.stats?.polish as { asked: number; kept: number; sharp: SharpEdge[] } | undefined
+  // Another revision on the stage may be a print, and those are in mm.
+  const unit = shownBuild?.stats?.making?.printed === 0 ? part?.unit : undefined
   const failedBuild = !viewing && build?.status === "error"
   const checkingSizes = !!part?.checking_sizes
   // Described and not written yet: the person's words are all there is.
@@ -898,6 +905,7 @@ export default function PartView({
   const onPrint = open === "print" && canPrint
   const canAssemble = canPrint && assembles(part)
   const making = makingOf(part)
+  const partUnprinted = unprinted(part)
   // The whole project's, so the header says one thing from piece to piece.
   const mixed = !!making || activeParts.some((p) => makingOf(p))
   const onAssemble = open === "assemble" && canAssemble
@@ -1172,7 +1180,8 @@ export default function PartView({
   // A run with no box (failed, or still going) keeps the last good model on screen, so
   // its handles stay too: a drag that breaks the build must still be able to drag back.
   const lastGood = useRef<{ part: string; revision: string | null; box: [number, number, number]; values: Params } | null>(null)
-  const runBox = build?.stats?.bbox as [number, number, number] | undefined
+  // The box the page draws, screws in the wall and all, because a handle stands on it.
+  const runBox = (build?.stats?.drawn_bbox ?? build?.stats?.bbox) as [number, number, number] | undefined
   const shown = useRef(new Map<string, boolean>())
   if (part && runBox) {
     const was = lastGood.current
@@ -1667,7 +1676,7 @@ export default function PartView({
               key={part.id + ":" + part.revision_id + ":" + part.build?.id}
               ref={openHistory}
               partId={part.id}
-              canComparePrint={part.can_compare_print}
+              canComparePrint={part.can_compare_print && !partUnprinted && !part.makes}
               onAsk={part.archived || viewing ? undefined : ask}
               revision={part.revision ?? 0}
               viewing={viewing}
@@ -1735,7 +1744,7 @@ export default function PartView({
       ) : null}
 
       {part && viewing && history.comparing ? (
-        <RevisionCompare key={viewing.id} partId={part.id} view={viewing} current={part.revision ?? 0} history={history} camera={camera} strip={strip} />
+        <RevisionCompare key={viewing.id} partId={part.id} view={viewing} current={part.revision ?? 0} unit={part.unit} history={history} camera={camera} strip={strip} />
       ) : folderBoard && project ? (
         plateOpen ? (
           <PlateView
@@ -2079,7 +2088,8 @@ export default function PartView({
             onTool={startTool}
             section={section}
             setSection={setSection}
-            size={(position && playback?.track.sizes?.[playback.frame]) || (shownBuild?.stats?.bbox as [number, number, number] | undefined)}
+            // Moved, nothing says how far the drawn screws reach, so there is no number to type then.
+            size={position && build?.stats?.drawn_bbox ? undefined : (position && playback?.track.sizes?.[playback.frame]) || ((shownBuild?.stats?.drawn_bbox ?? shownBuild?.stats?.bbox) as [number, number, number] | undefined)}
             apart={apart}
             setApart={setApart}
             measured={{ text: measurement ? measureReadout(measurement, stands).main : undefined, half: !!measurement && !measurement.second }}
@@ -2132,7 +2142,7 @@ export default function PartView({
               <span className="flex min-w-[140px] flex-col">
                 <span className="text-label whitespace-nowrap text-ink">Archived</span>
                 <span className="text-caption truncate text-muted">
-                  {inFolder ? "Hidden from this project and its print plate" : "Hidden from your library"}
+                  {inFolder ? noPrints ? "Hidden from this project" : "Hidden from this project and its print plate" : "Hidden from your library"}
                 </span>
               </span>
               <Button variant="outline" size="sm" onClick={() => void archivePart(part.id, false).catch(stageFail)}>
@@ -2254,6 +2264,7 @@ export default function PartView({
               />
               <ProblemsBanner
                 problems={failedBuild || !settingsShown ? [] : problems}
+                unprinted={partUnprinted}
                 highlight={highlight}
                 onHighlight={setHighlight}
                 onAsk={askForFix}
@@ -2309,6 +2320,7 @@ export default function PartView({
                   kept={polished.kept}
                   placed={polished.sharp.length}
                   shown={sharpShown}
+                  unprinted={partUnprinted}
                   onToggle={() => setSharpShown((v) => !v)}
                 />
               ) : null}
@@ -2367,7 +2379,7 @@ export default function PartView({
           }
           print={
             <>
-              <PartSize stats={stats} building={rebuilding} now={position ? playback?.track.sizes?.[playback.frame] : undefined} room={motionRoom(motion, stats?.size_mm)} onChooseJoint={onPointAt && !viewing && !part.params.some((p) => p.name === "joint") ? () => ask?.(CHOOSE_JOINT) : undefined} />
+              <PartSize stats={stats} unit={unit} building={rebuilding} now={position ? playback?.track.sizes?.[playback.frame] : undefined} room={motionRoom(motion, stats?.size_mm, unit)} onChooseJoint={onPointAt && !viewing && !part.params.some((p) => p.name === "joint") ? () => ask?.(CHOOSE_JOINT) : undefined} />
               {part.side && !viewing ? <p className="border-b border-line-soft px-3.5 py-2 text-xs leading-4 text-ink-soft">Prints lying on another side. See Print.</p> : null}
               <div className="flex flex-col gap-3 border-t border-line-soft px-3 py-2.5 empty:hidden">
               {part && project && !viewing && !part.archived ? (
@@ -2396,8 +2408,8 @@ export default function PartView({
                   {history.restoring ? "Restoring…" : `Restore ${rev(viewing.revision).toLowerCase()}`}
                 </Button>
               ) : (
-                <Button variant="accent" size="md" className="flex-1" disabled={!canPrint} title={making ? "See what to cut, print and buy" : "Lay it on your printer’s bed and get the file"} onClick={() => openPrint()}>
-                  {making ? "Make this" : "Print this part"}
+                <Button variant="accent" size="md" className="flex-1" disabled={!canPrint} title={making || part.makes ? partUnprinted ? "See what to cut, order and buy" : "See what to cut, print and buy" : "Lay it on your printer’s bed and get the file"} onClick={() => openPrint()}>
+                  {making || part.makes ? "Make this" : "Print this part"}
                 </Button>
               )}
             </div>
@@ -2480,17 +2492,18 @@ function madeByHand({ kind, across, center, axis, at }: Selected, edits: MadeByH
 }
 
 /** What a part needs around it to move: its height where that is what grows, or its footprint too. */
-function motionRoom(motion: MotionTrack[] | undefined, size: [number, number, number] | undefined): { text: string; title: string } | undefined {
+function motionRoom(motion: MotionTrack[] | undefined, size: [number, number, number] | undefined, unit?: "in"): { text: string; title: string } | undefined {
   const rooms = (motion ?? []).flatMap((track) => (track.room ? [track.room] : []))
   if (!rooms.length || !size) return
   const [x, y, z] = [0, 1, 2].map((k) => Math.max(...rooms.map((room) => room[k])))
   const swings = motion!.some((track) => "axis" in track)
-  const mm = (v: number) => String(Math.round(v * 10) / 10)
+  const said = (v: number) => (unit ? inches(v) : String(Math.round(v * 10) / 10))
   // Rounded up: a shelf set to exactly this height should clear it.
-  const up = (v: number) => String(Math.ceil(v * 10 - 1e-6) / 10)
-  const text = z > size[2] + 0.5 ? `Needs ${up(z)} mm of height to ${swings ? "swing" : "move"}`
-    : x > size[0] + 0.5 || y > size[1] + 0.5 ? `Needs ${up(x)} × ${up(y)} mm to move` : null
-  return text ? { text, title: `Passes through ${mm(x)} × ${mm(y)} × ${mm(z)} mm on the way` } : undefined
+  const up = (v: number) => (unit ? inches((Math.ceil((v / 25.4) * 16 - 1e-6) / 16) * 25.4) : String(Math.ceil(v * 10 - 1e-6) / 10))
+  const of = unit ?? "mm"
+  const text = z > size[2] + 0.5 ? `Needs ${up(z)} ${of} of height to ${swings ? "swing" : "move"}`
+    : x > size[0] + 0.5 || y > size[1] + 0.5 ? `Needs ${up(x)} × ${up(y)} ${of} to move` : null
+  return text ? { text, title: `Passes through ${said(x)} × ${said(y)} × ${said(z)} ${of} on the way` } : undefined
 }
 
 // The part's name in the header, which is also where it is renamed: click it, type,

@@ -351,9 +351,9 @@ def test_one_project_has_one_unit():
     assert ordered.made({"making": {"rows": [row, beside]}}, [], b"", NOTHING)[0] == "in"
     assert ordered.made({"making": {"rows": [row]}}, [], b"", NOTHING)[0] == "mm"
     # Nobody said which, and 228.6 × 114.3 mm is 9 × 4-1/2 in.
-    assert ordered._unit([{"size": [228.6, 114.3]}], ["brass"], NOTHING) == "in"
-    assert ordered._unit([{"size": [228.6, 114.3]}], ["3 mm brass"], NOTHING) == "mm"
-    assert ordered._unit([{"size": [203.0, 101.5]}], ["brass"], NOTHING) == "mm"
+    assert ordered.unit_of([{"size": [228.6, 114.3]}], ["brass"], NOTHING) == "in"
+    assert ordered.unit_of([{"size": [228.6, 114.3]}], ["3 mm brass"], NOTHING) == "mm"
+    assert ordered.unit_of([{"size": [203.0, 101.5]}], ["brass"], NOTHING) == "mm"
 
 
 def test_the_size_on_every_client_is_the_one_in_the_file(build):

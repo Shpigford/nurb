@@ -827,7 +827,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
         raise ValueError("this part prints in one piece and needs no hardware, so there is nothing to put together")
 
     # What holds it to the wall goes in last, because screws from behind can't be reached once it hangs there.
-    hung = [item for item in bought.values() if item["fastens"] and (re.search(r"\bwall (screw|anchor|plug)", item["name"], re.I) or any(_reaches(item, blocks[i]["meshes"]) for i in wall))]
+    hung = [item for item in bought.values() if item["fastens"] and (making.WALL_SCREW.search(item["name"]) or any(_reaches(item, blocks[i]["meshes"]) for i in wall))]
     if len(hung) == sum(item["fastens"] for item in bought.values()) and len(leaves) < 2:
         hung = []
     inside, joins, last = {}, [item for item in bought.values() if not any(item is one for one in hung)], []

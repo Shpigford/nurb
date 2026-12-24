@@ -44,8 +44,21 @@ export function relativeTime(iso: string | null | undefined, now = Date.now()): 
   return `${months}mo ago`
 }
 
-export function formatBbox(bbox?: number[] | null): string | null {
+// 28-9/16: to the nearest sixteenth, as the cut list says it. What is too small for that to be
+// near enough, like a sheet's thickness, is said in decimals.
+export function inches(mm: number): string {
+  const size = mm / 25.4
+  const near = [16, 64].find((parts) => Math.abs(Math.round(size * parts) / parts - size) <= (parts === 16 ? size * 0.005 : 0.0004))
+  if (!near) return String(Number(size.toFixed(mm < 1.6 ? 4 : 3)))
+  const whole = Math.floor(Math.round(size * near) / near)
+  let [over, under] = [Math.round(size * near) - whole * near, near]
+  while (over && over % 2 === 0) [over, under] = [over / 2, under / 2]
+  return [whole || !over ? whole : null, over ? `${over}/${under}` : null].filter((part) => part !== null).join("-")
+}
+
+export function formatBbox(bbox?: number[] | null, unit: "in" | "mm" = "mm"): string | null {
   if (!bbox || bbox.length !== 3) return null
+  if (unit === "in") return bbox.map(inches).join(" × ")
   return bbox.map((n) => Math.round(n * 10) / 10).join(" × ")
 }
 
