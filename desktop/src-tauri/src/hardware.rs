@@ -278,7 +278,7 @@ pub(crate) fn summary(report: &Value) -> Option<(String, String)> {
     let mut notes = Vec::new();
     if added > 0 {
         let noun = if added == 1 { "size" } else { "sizes" };
-        notes.push(format!("Added {added} {noun} to Settings → Hardware."));
+        notes.push(format!("Added {added} {noun} to Settings → Materials and hardware."));
     }
     if duplicates > 0 {
         notes.push(format!("{duplicates} already saved."));

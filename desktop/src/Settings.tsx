@@ -1,51 +1,34 @@
 import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from "react";
-import { applicationFolder as folderOf, desktopPlatform, isMac } from "./platform";
+import clsx from "clsx";
+import { isMac } from "./platform";
 import WindowControls, { drawsWindowControls } from "./WindowControls";
 import ExecutionPermissions from "./ExecutionPermissions";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { openFileDialog } from "./dialogs";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   Button,
   FloatingHeader,
   HeaderCell,
   HeaderDivider,
-  HeaderStack,
   Icon,
   LoadingButton,
   PanelStrip,
   Stage,
-  AddPrinterDialog,
-  EditPrinterDialog,
-  bedLine,
   cue,
   readSoundPrefs,
   readThemeChoice,
-  SegmentedControl,
   setSoundEnabled,
   setSoundVolume,
   setThemeChoice,
-  type CustomPrinterInput,
   type ThemeChoice,
   Lockup,
 } from "@nurb/ui";
 import {
-  addCustomSlicer,
-  addPrinter,
-  createCustomPrinter,
   fetchHardware,
   fetchOwned,
   fetchPrinters,
-  removeCustomSlicer,
-  removePrinter,
-  resetPrinter,
-  setDefaultPrinter,
-  slicerName,
-  updateCustomSlicer,
-  updatePrinter,
+  setUnits,
   type Owned,
-  type PrinterProfile,
-  type Slicer,
   type SyncStatus,
   type Workshop,
 } from "@nurb/workbench/api";
@@ -59,7 +42,8 @@ import About from "./About";
 import PhonesSetting from "./PhonesSetting";
 import { onPhones, readPhones, type PhonesState } from "./phones";
 import SyncSetting from "./SyncSetting";
-import HardwareSetting from "./HardwareSetting";
+import MaterialsSetting from "./MaterialsSetting";
+import { Choices, said, Setting, SettingPage, Switch } from "./SettingRows";
 import ToolsSetting from "./ToolsSetting";
 import { useLive } from "@nurb/workbench/live";
 import type { HardwareItem } from "@nurb/ui";
@@ -75,19 +59,28 @@ type SettingsAgent = {
   detail: string | null;
 };
 
-export type SettingsSection = "agents" | "printers" | "tools" | "hardware" | "phones" | "connect" | "general" | "about";
+export type SettingsSection = "tools" | "materials" | "agents" | "connect" | "phones" | "general" | "about";
+/** What opens Settings: a page, or the hardware, which is the second thing on its page. */
+export type SettingsLink = SettingsSection | "hardware";
 
-// The nav at the left, in the order a new user meets them.
-const SECTIONS: { id: SettingsSection; label: string }[] = [
-  { id: "agents", label: "Agents" },
-  { id: "printers", label: "Printers" },
-  { id: "tools", label: "Tools and materials" },
-  { id: "hardware", label: "Hardware" },
-  { id: "phones", label: "Devices" },
-  { id: "connect", label: "Connect" },
-  { id: "general", label: "General" },
-  { id: "about", label: "About" },
+// The nav at the left: what you make things with, who designs them, and the app itself.
+const SECTIONS: { id: SettingsSection; label: string }[][] = [
+  [
+    { id: "tools", label: "Tools" },
+    { id: "materials", label: "Materials and hardware" },
+  ],
+  [
+    { id: "agents", label: "Agents" },
+    { id: "connect", label: "Connect another agent" },
+    { id: "phones", label: "Devices" },
+  ],
+  [
+    { id: "general", label: "General" },
+    { id: "about", label: "About" },
+  ],
 ];
+
+const UNITS = [{ value: "as", label: "As I write them" }, { value: "in", label: "Inches" }, { value: "mm", label: "Millimeters" }];
 
 export type AboutInfo = {
   appVersion: string;
@@ -114,8 +107,8 @@ type Props = {
   onSyncStatus: (status: SyncStatus) => void;
   // False while this computer uses another one's engine, whose sync folder is its own.
   ownEngine: boolean;
-  // Which section opens first, so the printer row in the rail lands on Printers.
-  initialSection?: SettingsSection;
+  // What opens first, so the printer row in the rail lands on Tools.
+  initialSection?: SettingsLink;
   onSignIn: (id: string) => Promise<boolean>;
   onGeminiKey: (key: string | null) => Promise<void>;
   onSignOut: (id: string) => Promise<void>;
@@ -123,16 +116,6 @@ type Props = {
   onHome: () => void;
   onClose: () => void;
 };
-
-// A section title and the line under it, the pair every block on this screen opens with.
-function SectionHead({ title, note }: { title: string; note?: string }) {
-  return (
-    <div className="flex flex-col gap-1">
-      <h2 className="font-display text-[17px] leading-[22px] tracking-tight text-ink">{title}</h2>
-      {note ? <p className="text-[13.5px] leading-[18px] text-muted">{note}</p> : null}
-    </div>
-  );
-}
 
 export default function Settings({
   agents,
@@ -152,7 +135,7 @@ export default function Settings({
   onHome,
   onClose,
 }: Props) {
-  const [section, setSection] = useState<SettingsSection>(initialSection);
+  const [section, setSection] = useState<SettingsSection>(initialSection === "hardware" ? "materials" : initialSection);
   const [soundPrefs, setSoundPrefs] = useState(readSoundPrefs);
   const [theme, setTheme] = useState(readThemeChoice);
   const textSize = useTextSize();
@@ -170,13 +153,8 @@ export default function Settings({
   // The bench. Every mutation answers with the whole list, so the rows update in place.
   const [workshop, setWorkshop] = useState<Workshop | null>(null);
   const printers = workshop?.machines ?? workshop?.printers ?? [];
-  const [addingPrinter, setAddingPrinter] = useState(false);
-  const [editingPrinter, setEditingPrinter] = useState<PrinterProfile | null>(null);
-  const [printerBusy, setPrinterBusy] = useState(false);
-  const [printerError, setPrinterError] = useState<string | null>(null);
-  const [slicerForm, setSlicerForm] = useState<{ id: string | null; label: string; path: string } | null>(null);
-  const [slicerBusy, setSlicerBusy] = useState(false);
-  const [slicerError, setSlicerError] = useState<string | null>(null);
+  const [workshopError, setWorkshopError] = useState("");
+  const [unitsError, setUnitsError] = useState("");
   const [hardware, setHardware] = useState<HardwareItem[] | null>(null);
   const [hardwareError, setHardwareError] = useState("");
   const [hardwareRevision, refreshHardware] = useState(0);
@@ -186,12 +164,12 @@ export default function Settings({
   useEffect(() => {
     let live = true;
     fetchHardware().then(
-      (said) => {
+      (got) => {
         if (!live) return;
-        setHardware(said.hardware);
+        setHardware(got.hardware);
         setHardwareError("");
       },
-      (e) => { if (live) setHardwareError(String(e)); },
+      (e) => { if (live) setHardwareError(said(e)); },
     );
     return () => { live = false; };
   }, [hardwareRevision]);
@@ -199,13 +177,15 @@ export default function Settings({
   const [ownedError, setOwnedError] = useState("");
   const loadOwned = useCallback(() => {
     fetchOwned().then(
-      (said) => { setOwned(said); setOwnedError(""); },
-      (e) => setOwnedError(String(e)),
+      (got) => { setOwned(got); setOwnedError(""); },
+      (e) => setOwnedError(said(e)),
     );
   }, []);
   useEffect(loadOwned, [loadOwned]);
   // A tool saved from a chat, and an engine that came back.
   useLive((event) => { if (event.kind === "tools" || event.kind === "workshop" || !event.id) loadOwned(); });
+  // A printer added in the setup, in the sidebar or by an agent.
+  useLive((event) => { if (event.kind === "workshop" || !event.id) loadWorkshop(); });
   // Null until the shell has read its list, which leaves the section out of the nav.
   const [phones, setPhones] = useState<PhonesState | null>(null);
   // One object so the rows read from a single non-null value.
@@ -214,21 +194,18 @@ export default function Settings({
   const signedIn = agents.filter((agent) => agent.loggedIn).length;
   const counts: Partial<Record<SettingsSection, string>> = {
     agents: agentStatusState === "ready" ? `${signedIn}/${agents.length}` : undefined,
-    printers: workshop ? String(printers.length) : undefined,
-    tools: owned ? String(owned.tools.length + owned.materials.length + owned.printers.length) : undefined,
-    hardware: hardware ? String(hardware.length) : undefined,
+    tools: owned && workshop ? String(printers.length + owned.tools.length) : undefined,
+    materials: owned && hardware ? String(owned.materials.length + hardware.length) : undefined,
     phones: phones?.phones.length ? String(phones.phones.length) : undefined,
   };
 
-  useEffect(() => {
-    let live = true;
-    fetchPrinters()
-      .then((said) => live && setWorkshop(said))
-      .catch((e) => live && setPrinterError(e instanceof Error ? e.message : String(e)));
-    return () => {
-      live = false;
-    };
+  const loadWorkshop = useCallback(() => {
+    fetchPrinters().then(
+      (got) => { setWorkshop(got); setWorkshopError(""); },
+      (e) => setWorkshopError(said(e)),
+    );
   }, []);
+  useEffect(loadWorkshop, [loadWorkshop]);
 
   useEffect(() => {
     let live = true;
@@ -239,66 +216,6 @@ export default function Settings({
       void off.then((stop) => stop());
     };
   }, []);
-
-  const printerAction = async (run: () => Promise<Workshop>) => {
-    setPrinterBusy(true);
-    setPrinterError(null);
-    try {
-      setWorkshop(await run());
-      setAddingPrinter(false);
-      setEditingPrinter(null);
-    } catch (e) {
-      setPrinterError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setPrinterBusy(false);
-    }
-  };
-
-  const slicerAction = async (run: () => Promise<Workshop>) => {
-    setSlicerBusy(true);
-    setSlicerError(null);
-    try {
-      setWorkshop(await run());
-      setSlicerForm(null);
-    } catch (e) {
-      setSlicerError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setSlicerBusy(false);
-    }
-  };
-
-  const chooseSlicerApp = async () => {
-    setSlicerError(null);
-    try {
-      const picked = await openFileDialog({
-        title: "Choose a slicer application",
-        defaultPath: isMac ? "/Applications" : undefined,
-        filters: isMac
-          ? [{ name: "Applications", extensions: ["app"] }]
-          : desktopPlatform === "windows"
-            ? [{ name: "Executables", extensions: ["exe"] }]
-            : undefined,
-      });
-      if (typeof picked !== "string" || !picked) return;
-      const base = picked.split(/[\\/]/).filter(Boolean).pop() ?? "";
-      const inferred = base.replace(/\.(app|exe|appimage)$/i, "");
-      setSlicerForm((prev) =>
-        prev ? { ...prev, path: picked, label: prev.label.trim() ? prev.label : inferred } : prev
-      );
-    } catch (e) {
-      setSlicerError(e instanceof Error ? e.message : String(e));
-    }
-  };
-
-  const slicerChoices = (workshop?.slicers ?? [])
-    .filter((s) => !s.missing)
-    .map((s) => ({ name: s.name, label: slicerName(s.name, s.label) }));
-
-  const slicerLabelOf = (id?: string | null) => {
-    if (!id) return null;
-    const found = workshop?.slicers.find((s) => s.name === id);
-    return slicerName(id, found?.label);
-  };
 
   const copy = (key: string, text: string) => {
     writeText(text).then(() => {
@@ -368,13 +285,16 @@ export default function Settings({
               <button
                 type="button"
                 onClick={onClose}
-                className="chrome text-label flex h-full items-center gap-2 px-4 text-muted transition-colors hover:text-ink"
+                className="chrome text-label flex h-full items-center px-4 text-muted transition-colors hover:text-ink"
               >
-                <Icon name="chevron-left" />
                 Library
               </button>
               <HeaderDivider />
-              <HeaderStack label="nurb" value="Settings" />
+              <span aria-current="page" className="chrome text-label relative flex h-full items-center px-4 text-ink">
+                Settings
+                <span className="absolute inset-x-0 bottom-0 h-0.5 bg-accent" />
+              </span>
+              <HeaderDivider />
             </>
           }
         />
@@ -387,41 +307,39 @@ export default function Settings({
           <div className="flex min-h-0 flex-1">
             <nav
               aria-label="Settings sections"
-              className="flex w-[212px] shrink-0 flex-col gap-0.5 border-r border-line-soft px-2.5 py-3.5"
+              className="flex w-[212px] shrink-0 flex-col gap-0.5 border-r border-line-soft p-2.5"
             >
-              {SECTIONS.filter((entry) => entry.id !== "phones" || phones).map((entry) => {
-                const selected = entry.id === section;
-                return (
-                  <button
-                    type="button"
-                    key={entry.id}
-                    aria-current={selected ? "page" : undefined}
-                    onClick={() => setSection(entry.id)}
-                    className={`flex h-[30px] w-full shrink-0 cursor-default items-center gap-2 rounded-[3px] px-2.5 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent ${
-                      selected ? "bg-raised" : "hover:bg-raised/60"
-                    }`}
-                  >
-                    <span className="text-label min-w-0 flex-1 truncate text-left text-ink">
-                      {entry.label}
-                    </span>
-                    {entry.id === "general" && syncStatus?.problems.length ? (
-                      <span className="size-1.5 shrink-0 rounded-full bg-fail" aria-label="Sync needs attention" />
-                    ) : null}
-                    {counts[entry.id] ? (
-                      <span className="text-caption shrink-0 text-muted">{counts[entry.id]}</span>
-                    ) : null}
-                  </button>
-                );
-              })}
+              {SECTIONS.map((group) => (
+                <div key={group[0].id} className="flex flex-col gap-0.5 not-first:mt-3">
+                  {group.filter((entry) => entry.id !== "phones" || phones).map((entry) => {
+                    const selected = entry.id === section;
+                    return (
+                      <button
+                        type="button"
+                        key={entry.id}
+                        aria-current={selected ? "page" : undefined}
+                        onClick={() => setSection(entry.id)}
+                        className={clsx(
+                          "chrome flex h-[30px] w-full shrink-0 cursor-default items-center gap-2 rounded-[3px] px-2.5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent",
+                          selected ? "bg-raised" : "hover:bg-raised/60",
+                        )}
+                      >
+                        <span className="text-label min-w-0 flex-1 truncate text-left text-ink">{entry.label}</span>
+                        {entry.id === "general" && syncStatus?.problems.length ? (
+                          <span className="size-1.5 shrink-0 rounded-full bg-fail" aria-label="Sync needs attention" />
+                        ) : null}
+                        {counts[entry.id] ? <span className="shrink-0 text-[13px] leading-[18px] text-muted">{counts[entry.id]}</span> : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              ))}
             </nav>
 
-            <div className="min-w-0 flex-1 overflow-y-auto">
+            <div key={section} className="min-w-0 flex-1 overflow-y-auto">
               {section === "agents" ? (
-                <section className="flex flex-col gap-3.5 px-7 py-5.5">
-                  <SectionHead
-                    title="Agents"
-                    note="The agent does the modeling. Sign in once; it stays signed in until you sign out."
-                  />
+                <SettingPage title="Agents" note="The agent does the modeling. Sign in once; it stays signed in until you sign out.">
+                  <div className="flex flex-col gap-3.5">
                   {agentStatusState === "loading" && (
                     <p className="text-label text-muted" role="status">
                       Checking agents
@@ -601,298 +519,26 @@ export default function Settings({
                       {signInError}
                     </p>
                   )}
-                </section>
+                  </div>
+                </SettingPage>
               ) : null}
 
               {section === "tools" ? (
-                <section className="flex flex-col gap-7 px-7 py-6">
-                  <div className="flex flex-col gap-[3px]">
-                    <h2 className="font-display text-[17px] leading-6 text-ink">Tools and materials</h2>
-                    <p className="text-[13px] leading-5 text-ink-soft">nurb uses these when it picks how to make each piece.</p>
-                  </div>
-                  {owned && <ToolsSetting owned={owned} take={setOwned} here={ownEngine} onPrinters={() => setSection("printers")} />}
-                  {ownedError && <p role="alert" className="text-fail">{ownedError}</p>}
-                </section>
+                <ToolsSetting owned={owned} workshop={workshop} take={setOwned} takeWorkshop={setWorkshop} here={ownEngine} error={workshopError || ownedError} />
               ) : null}
 
-              {section === "hardware" ? (
-                <section className="flex flex-col gap-3.5 px-7 py-5.5">
-                  <HardwareSetting agents={agents} checking={agentStatusState === "loading"} onAgents={() => setSection("agents")} items={hardware} take={setHardware} />
-                  {hardwareError && <p role="alert" className="text-fail">{hardwareError}</p>}
-                </section>
-              ) : null}
-
-              {section === "printers" ? (
-                <section className="flex flex-col gap-3.5 px-7 py-5.5">
-                  <SectionHead
-                    title="Printers"
-                    note="Give each printer a name and set its nozzle. New parts use the default printer. Your other tools are in Tools and materials."
-                  />
-                  <div className="flex flex-col">
-                    {printers.map((printer, index) => {
-                      const preferred = slicerLabelOf(printer.slicer_app);
-                      const id = printer.id ?? printer.name;
-                      const name = printer.id ? printer.name : printer.label;
-                      return (
-                        <div
-                          className={`flex h-12 shrink-0 items-center gap-3 ${
-                            index === printers.length - 1 ? "" : "border-b border-line-soft"
-                          }`}
-                          key={id}
-                        >
-                          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                            <span className="flex items-center gap-2">
-                              <span title={name} className="truncate text-[13.5px] font-medium leading-4 text-ink">{name}</span>
-                              {printer.custom ? (
-                                <span className="shrink-0 rounded-[2px] border border-line px-1 text-caption text-muted">
-                                  Custom
-                                </span>
-                              ) : printer.customized ? (
-                                <span className="shrink-0 rounded-[2px] border border-line px-1 text-caption text-muted">
-                                  Customized
-                                </span>
-                              ) : null}
-                            </span>
-                            <span className="truncate text-caption text-muted tabular-nums">
-                              {printer.nozzle && `${printer.nozzle} mm nozzle · `}{name !== printer.label && `${printer.label} · `}{bedLine(printer.bed)} mm{preferred ? ` · ${preferred}` : ""}
-                            </span>
-                          </div>
-                          <div className="flex w-28 shrink-0 justify-end">
-                            {printer.default ? (
-                              <span className="flex items-center gap-1 rounded-[2px] border border-line px-1.5 py-0.5 text-caption text-muted">
-                                <Icon name="check" />
-                                Default
-                              </span>
-                            ) : (
-                              <button
-                                type="button"
-                                disabled={printerBusy}
-                                aria-label={`Make ${name} default`}
-                                onClick={() => void printerAction(() => setDefaultPrinter(id))}
-                                className="chrome text-caption text-muted transition-colors hover:text-ink disabled:opacity-50"
-                              >
-                                Make default
-                              </button>
-                            )}
-                          </div>
-                          <div className="flex w-10 shrink-0 justify-end">
-                            <button
-                              type="button"
-                              disabled={printerBusy}
-                              aria-label={`Edit ${name}`}
-                              onClick={() => {
-                                setPrinterError(null);
-                                setEditingPrinter(printer);
-                              }}
-                              className="chrome text-caption text-muted transition-colors hover:text-ink disabled:opacity-50"
-                            >
-                              Edit
-                            </button>
-                          </div>
-                          <div className="flex w-14 shrink-0 justify-end">
-                            <button
-                              type="button"
-                              disabled={printerBusy}
-                              aria-label={`Remove ${name}`}
-                              onClick={() => void printerAction(() => removePrinter(id))}
-                              className="chrome text-caption text-faint transition-colors hover:text-fail disabled:opacity-50"
-                            >
-                              Remove
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                    {workshop && printers.length === 0 ? (
-                      <p className="text-[13.5px] leading-[18px] text-muted">No printers yet.</p>
-                    ) : null}
-                  </div>
-                  <button
-                    type="button"
-                    className="chrome text-label self-start text-accent-ink transition-colors hover:text-accent"
-                    onClick={() => {
-                      setPrinterError(null);
-                      setAddingPrinter(true);
-                    }}
-                  >
-                    + Add a printer
-                  </button>
-                  {printerError && !addingPrinter && !editingPrinter ? (
-                    <p className="text-label text-fail" role="alert">
-                      {printerError}
-                    </p>
-                  ) : null}
-
-                  <div className="h-px bg-line-soft" />
-
-                  <div className="flex flex-col gap-3">
-                    <div className="flex items-start justify-between gap-6">
-                      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                        <span className="text-caption text-muted">
-                          Slicers
-                        </span>
-                        {workshop?.slicers.length ? (
-                          workshop.slicers.map((found: Slicer) => (
-                            <div key={found.name + found.path} className="flex items-center justify-between gap-3">
-                              <span className="flex min-w-0 items-center gap-1.5 text-label text-ink">
-                                <span className={found.missing ? "text-warn" : "text-pass"}>
-                                  <Icon name={found.missing ? "warning" : "check"} />
-                                </span>
-                                <span className="truncate">
-                                  {slicerName(found.name, found.label)} · in {folderOf(found.path)}
-                                </span>
-                                {found.custom ? (
-                                  <span className="shrink-0 rounded-[2px] border border-line px-1 text-caption text-muted">
-                                    {found.missing ? "Not found" : found.slices ? "Custom" : "Opens 3MF"}
-                                  </span>
-                                ) : null}
-                              </span>
-                              {found.custom ? (
-                                <span className="flex shrink-0 items-center gap-3">
-                                  <button
-                                    type="button"
-                                    disabled={slicerBusy}
-                                    onClick={() => {
-                                      setSlicerError(null);
-                                      setSlicerForm({
-                                        id: found.name,
-                                        label: slicerName(found.name, found.label),
-                                        path: found.path,
-                                      });
-                                    }}
-                                    className="chrome text-caption text-muted transition-colors hover:text-ink disabled:opacity-50"
-                                  >
-                                    Edit
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={slicerBusy}
-                                    onClick={() => void slicerAction(() => removeCustomSlicer(found.name))}
-                                    className="chrome text-caption text-faint transition-colors hover:text-fail disabled:opacity-50"
-                                  >
-                                    Remove
-                                  </button>
-                                </span>
-                              ) : null}
-                            </div>
-                          ))
-                        ) : (
-                          <span className="flex items-center gap-1.5 text-label text-ink">
-                            <span className="text-warn">
-                              <Icon name="warning" />
-                            </span>
-                            No slicer found
-                          </span>
-                        )}
-                      </div>
-                      {workshop?.slicers.length ? (
-                        <p className="w-[220px] shrink-0 text-right text-[12px] leading-4 text-muted">
-                          Each printer uses its preferred slicer, or the one that has its profile. Prusa printers use
-                          PrusaSlicer.
-                        </p>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            openUrl("https://github.com/SoftFever/OrcaSlicer/releases").catch(() => {})
-                          }
-                          className="chrome w-[220px] shrink-0 text-right text-[12px] leading-4 text-muted underline underline-offset-2 transition-colors hover:text-ink"
-                        >
-                          Install OrcaSlicer, or PrusaSlicer for a Prusa, and weight and print time appear. Downloads work either way.
-                        </button>
-                      )}
-                    </div>
-
-                    {slicerForm ? (
-                      <form
-                        className="flex flex-col gap-2.5 rounded-[4px] border border-line p-3.5"
-                        onSubmit={(event) => {
-                          event.preventDefault();
-                          const payload = { label: slicerForm.label.trim(), path: slicerForm.path.trim() };
-                          void slicerAction(() =>
-                            slicerForm.id
-                              ? updateCustomSlicer(slicerForm.id, payload)
-                              : addCustomSlicer(payload)
-                          );
-                        }}
-                      >
-                        <div className="flex flex-wrap items-end gap-2">
-                          <label className="flex w-40 shrink-0 flex-col gap-1">
-                            <span className="text-caption text-muted">
-                              Name
-                            </span>
-                            <input
-                              className="h-8 w-full rounded-[3px] border border-line bg-ground px-2 text-[13px] text-ink outline-none focus:border-accent"
-                              placeholder="e.g. Elegoo Slicer"
-                              value={slicerForm.label}
-                              onChange={(e) => setSlicerForm({ ...slicerForm, label: e.target.value })}
-                              autoFocus
-                            />
-                          </label>
-                          <label className="flex min-w-0 flex-1 flex-col gap-1">
-                            <span className="text-caption text-muted">
-                              Application path
-                            </span>
-                            <div className="flex items-center gap-1.5">
-                              <input
-                                className="h-8 min-w-0 flex-1 rounded-[3px] border border-line bg-ground px-2 font-mono text-[11px] text-ink outline-none focus:border-accent"
-                                placeholder={isMac ? "/Applications/ElegooSlicer.app" : "Path to slicer executable"}
-                                value={slicerForm.path}
-                                onChange={(e) => setSlicerForm({ ...slicerForm, path: e.target.value })}
-                              />
-                              <Button
-                                type="button"
-                                onClick={() => void chooseSlicerApp().catch(() => {})}
-                              >
-                                Choose…
-                              </Button>
-                            </div>
-                          </label>
-                        </div>
-                        <div className="flex items-center justify-between gap-3">
-                          <span className="text-[12px] leading-4 text-muted">
-                            OrcaSlicer forks also report weight and print time; any slicer app opens 3MF exports.
-                          </span>
-                          <div className="flex shrink-0 items-center gap-2">
-                            <button
-                              type="button"
-                              className="chrome text-label h-8 px-2 text-muted transition-colors hover:text-ink"
-                              onClick={() => {
-                                setSlicerForm(null);
-                                setSlicerError(null);
-                              }}
-                            >
-                              Cancel
-                            </button>
-                            <button
-                              type="submit"
-                              disabled={slicerBusy || !slicerForm.label.trim() || !slicerForm.path.trim()}
-                              className="chrome text-label h-8 rounded-[3px] bg-accent px-3.5 text-on-accent transition-colors hover:bg-accent-hover disabled:bg-raised disabled:text-muted"
-                            >
-                              {slicerForm.id ? "Save" : "Add"}
-                            </button>
-                          </div>
-                        </div>
-                      </form>
-                    ) : (
-                      <button
-                        type="button"
-                        className="chrome text-label self-start text-accent-ink transition-colors hover:text-accent"
-                        onClick={() => {
-                          setSlicerError(null);
-                          setSlicerForm({ id: null, label: "", path: "" });
-                        }}
-                      >
-                        + Add a custom slicer
-                      </button>
-                    )}
-                    {slicerError ? (
-                      <p className="text-label text-fail" role="alert">
-                        {slicerError}
-                      </p>
-                    ) : null}
-                  </div>
-                </section>
+              {section === "materials" ? (
+                <MaterialsSetting
+                  owned={owned}
+                  take={setOwned}
+                  items={hardware}
+                  takeHardware={setHardware}
+                  atHardware={initialSection === "hardware"}
+                  agents={agents}
+                  checking={agentStatusState === "loading"}
+                  onAgents={() => setSection("agents")}
+                  errors={[...new Set([ownedError, hardwareError].filter(Boolean))]}
+                />
               ) : null}
 
               {section === "phones" && phones ? <PhonesSetting state={phones} /> : null}
@@ -900,18 +546,28 @@ export default function Settings({
               {section === "about" && about ? <About {...about} onCheckUpdates={onCheckUpdates} /> : null}
 
               {section === "general" ? (
-                <section className="flex flex-col gap-3.5 px-7 py-5.5">
-                  <SectionHead title="General" note="How nurb behaves on this computer." />
+                <SettingPage title="General" note="How nurb behaves on this computer.">
                   <ExecutionPermissions />
-                  <div className="flex flex-col gap-2.5 border-y border-line-soft py-2.5">
-                    <div className="flex items-center justify-between gap-6 border-b border-line-soft pb-2.5">
-                      <div className="flex min-w-0 flex-col gap-0.5">
-                        <span className="text-label text-ink">Appearance</span>
-                        <span className="text-[13.5px] leading-[18px] text-muted">
-                          System matches your computer's light or dark setting.
-                        </span>
-                      </div>
-                      <SegmentedControl
+                  <div className="flex flex-col">
+                    {owned ? (
+                      <Setting
+                        title="Sizes"
+                        note="On cut lists, and for how much your machines take. A size you typed stays as you wrote it."
+                        below={unitsError ? <p role="alert" className="pt-1.5 text-[13px] leading-[18px] text-fail">{unitsError}</p> : null}
+                      >
+                        <Choices
+                          label="Sizes"
+                          options={UNITS}
+                          value={owned.units ?? "as"}
+                          onValueChange={(value) => {
+                            setUnitsError("");
+                            setUnits(value === "as" ? null : (value as "in" | "mm")).then(setOwned, (e) => setUnitsError(said(e)));
+                          }}
+                        />
+                      </Setting>
+                    ) : null}
+                    <Setting title="Appearance" note="System matches your computer’s light or dark setting.">
+                      <Choices
                         label="Appearance"
                         options={[
                           { value: "system", label: "System" },
@@ -924,156 +580,71 @@ export default function Settings({
                           syncWindowTheme();
                           setTheme(value as ThemeChoice);
                         }}
-                        className="shrink-0"
                       />
-                    </div>
-                    <div className="flex items-center justify-between gap-6 border-b border-line-soft pb-2.5">
-                      <div className="flex min-w-0 flex-col gap-0.5">
-                        <span className="text-label text-ink">Text size</span>
-                        <span className="text-[13.5px] leading-[18px] text-muted">
-                          Makes the chat, menus and labels bigger. Your part is not resized.
-                        </span>
-                      </div>
-                      <SegmentedControl
+                    </Setting>
+                    <Setting title="Text size" note="Makes the chat, menus and labels bigger. Your part is not resized.">
+                      <Choices
                         label="Text size"
                         options={TEXT_SIZES.map((size) => ({ value: String(size), label: `${Math.round(size * 100)}%` }))}
                         value={String(textSize)}
                         onValueChange={(value) => setTextSize(Number(value))}
-                        className="shrink-0"
                       />
-                    </div>
-                    <div className="flex items-center justify-between gap-6">
-                      <div className="flex min-w-0 flex-col gap-0.5">
-                        <span className="text-label text-ink">Sounds</span>
-                        <span className="text-[13.5px] leading-[18px] text-muted">
-                          Short cues when a build finishes, a link is copied, or something needs you.
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={soundPrefs.enabled}
-                        aria-label="Play sounds"
-                        onClick={() => toggleSound(!soundPrefs.enabled)}
-                        className={`flex h-[18px] w-8 shrink-0 items-center rounded-full px-0.5 transition-colors ${
-                          soundPrefs.enabled ? "justify-end bg-accent" : "justify-start bg-line"
-                        }`}
-                      >
-                        <span className="size-3.5 shrink-0 rounded-full bg-white" />
-                      </button>
-                    </div>
-                    {soundPrefs.enabled ? (
-                      <div className="flex items-center gap-3">
-                        <span className="text-label w-12 shrink-0 text-muted">Volume</span>
-                        <input
-                          type="range"
-                          min={0}
-                          max={1}
-                          step={0.05}
-                          value={soundPrefs.volume}
-                          aria-label="Volume"
-                          onChange={(event) => changeVolume(Number(event.target.value))}
-                          style={{ "--pct": soundPrefs.volume } as CSSProperties}
-                          className="param-slider grow"
-                        />
-                      </div>
-                    ) : null}
-                    {spaceMouse.seen ? (
-                      <div className="flex flex-col gap-2.5 border-t border-line-soft pt-2.5">
-                        <div className="flex items-center justify-between gap-6">
-                          <div className="flex min-w-0 flex-col gap-0.5">
-                            <span className="text-label text-ink">SpaceMouse</span>
-                            <span className="text-[13.5px] leading-[18px] text-muted">
-                              Turns, moves and zooms the view. The right button fits the part in view, and the left one goes back to the starting view, unless 3Dconnexion's software gives them another job.
-                            </span>
-                          </div>
-                          <button
-                            type="button"
-                            role="switch"
-                            aria-checked={spaceMouse.on}
-                            aria-label="Use the SpaceMouse"
-                            onClick={() => turnSpaceMouse(!spaceMouse.on)}
-                            className={`flex h-[18px] w-8 shrink-0 items-center rounded-full px-0.5 transition-colors ${
-                              spaceMouse.on ? "justify-end bg-accent" : "justify-start bg-line"
-                            }`}
-                          >
-                            <span className="size-3.5 shrink-0 rounded-full bg-white" />
-                          </button>
+                    </Setting>
+                    <Setting
+                      title="Sounds"
+                      note="Short cues when a build finishes, a link is copied, or something needs you."
+                      below={soundPrefs.enabled ? (
+                        <div className="flex items-center gap-3 pt-2.5">
+                          <span className="text-label w-12 shrink-0 text-ink-soft">Volume</span>
+                          <input
+                            type="range"
+                            min={0}
+                            max={1}
+                            step={0.05}
+                            value={soundPrefs.volume}
+                            aria-label="Volume"
+                            onChange={(event) => changeVolume(Number(event.target.value))}
+                            style={{ "--pct": soundPrefs.volume } as CSSProperties}
+                            className="param-slider grow"
+                          />
                         </div>
-                        {spaceMouse.on ? (
-                          <>
-                        <div className="flex items-center justify-between gap-6">
-                          <div className="flex min-w-0 flex-col gap-0.5">
-                            <span className="text-label text-ink">SpaceMouse speed</span>
-                            <span className="text-[13.5px] leading-[18px] text-muted">
-                              How fast the part follows the cap.
-                            </span>
-                          </div>
-                          <SegmentedControl
+                      ) : null}
+                    >
+                      <Switch label="Play sounds" on={soundPrefs.enabled} onChange={() => toggleSound(!soundPrefs.enabled)} />
+                    </Setting>
+                    {spaceMouse.seen ? (
+                      <Setting title="SpaceMouse" note="Turns, moves and zooms the view. The right button fits the part in view, and the left one goes back to the starting view, unless 3Dconnexion's software gives them another job.">
+                        <Switch label="Use the SpaceMouse" on={spaceMouse.on} onChange={() => turnSpaceMouse(!spaceMouse.on)} />
+                      </Setting>
+                    ) : null}
+                    {spaceMouse.seen && spaceMouse.on ? (
+                      <>
+                        <Setting title="SpaceMouse speed" note="How fast the part follows the cap.">
+                          <Choices
                             label="SpaceMouse speed"
                             options={SPEEDS.map(({ value, label }) => ({ value: String(value), label }))}
                             value={String(spaceMouse.speed)}
                             onValueChange={(value) => setSpaceMouse({ speed: Number(value) })}
-                            className="shrink-0"
                           />
-                        </div>
-                        <div className="flex items-center justify-between gap-6">
-                          <div className="flex min-w-0 flex-col gap-0.5">
-                            <span className="text-label text-ink">Reverse the SpaceMouse</span>
-                            <span className="text-[13.5px] leading-[18px] text-muted">
-                              The part follows your hand. Turn this on to move the camera instead.
-                            </span>
-                          </div>
-                          <button
-                            type="button"
-                            role="switch"
-                            aria-checked={spaceMouse.reverse}
-                            aria-label="Reverse the SpaceMouse"
-                            onClick={() => setSpaceMouse({ reverse: !spaceMouse.reverse })}
-                            className={`flex h-[18px] w-8 shrink-0 items-center rounded-full px-0.5 transition-colors ${
-                              spaceMouse.reverse ? "justify-end bg-accent" : "justify-start bg-line"
-                            }`}
-                          >
-                            <span className="size-3.5 shrink-0 rounded-full bg-white" />
-                          </button>
-                        </div>
-                          </>
-                        ) : null}
-                      </div>
+                        </Setting>
+                        <Setting title="Reverse the SpaceMouse" note="The part follows your hand. Turn this on to move the camera instead.">
+                          <Switch label="Reverse the SpaceMouse" on={spaceMouse.reverse} onChange={() => setSpaceMouse({ reverse: !spaceMouse.reverse })} />
+                        </Setting>
+                      </>
                     ) : null}
                     {crashReports !== null ? (
-                      <div className="flex items-center justify-between gap-6 border-t border-line-soft pt-2.5">
-                        <div className="flex min-w-0 flex-col gap-0.5">
-                          <span className="text-label text-ink">Crash reports</span>
-                          <span className="text-[13.5px] leading-[18px] text-muted">
-                            When nurb itself breaks, send the error to the nurb developers so it gets fixed. After an update to the CAD engine, also send a count of how many of your parts still build. Your parts and chats are not attached, though an error's own text can mention one by name.
-                          </span>
-                        </div>
-                        <button
-                          type="button"
-                          role="switch"
-                          aria-checked={crashReports}
-                          aria-label="Send crash reports"
-                          onClick={() => toggleCrashReports(!crashReports)}
-                          className={`flex h-[18px] w-8 shrink-0 items-center rounded-full px-0.5 transition-colors ${
-                            crashReports ? "justify-end bg-accent" : "justify-start bg-line"
-                          }`}
-                        >
-                          <span className="size-3.5 shrink-0 rounded-full bg-white" />
-                        </button>
-                      </div>
+                      <Setting title="Crash reports" note="When nurb itself breaks, send the error to the nurb developers so it gets fixed. After an update to the CAD engine, also send a count of how many of your parts still build. Your parts and chats are not attached, though an error's own text can mention one by name.">
+                        <Switch label="Send crash reports" on={crashReports} onChange={() => toggleCrashReports(!crashReports)} />
+                      </Setting>
                     ) : null}
                     {ownEngine ? <SyncSetting status={syncStatus} onChange={onSyncStatus} /> : null}
                   </div>
-                </section>
+                </SettingPage>
               ) : null}
 
               {section === "connect" ? (
-                <section className="flex flex-col gap-4 px-7 py-5.5">
-                  <SectionHead
-                    title="Connect another agent"
-                    note="An agent outside nurb can open and build your parts at this address. Keep nurb open while you use it."
-                  />
+                <SettingPage title="Connect another agent" note="An agent outside nurb can open and build your parts at this address. Keep nurb open while you use it.">
+                  <div className="flex flex-col gap-4">
                   {!connect ? (
                     <p className="text-label text-muted">Starting the engine</p>
                   ) : (
@@ -1120,56 +691,14 @@ export default function Settings({
                       </div>
                     </>
                   )}
-                </section>
+                  </div>
+                </SettingPage>
               ) : null}
 
             </div>
           </div>
         </div>
       </div>
-      {addingPrinter && workshop ? (
-        <AddPrinterDialog
-          catalogue={workshop.catalogue}
-          slicers={slicerChoices}
-          busy={printerBusy}
-          error={printerError}
-          onAdd={(name) => void printerAction(() => addPrinter(name))}
-          onCreateCustom={(input: CustomPrinterInput) => {
-            if (!input.label) return;
-            void printerAction(() =>
-              createCustomPrinter({
-                label: input.label!,
-                bed: input.bed,
-                slicer: input.slicer,
-                slicer_app: input.slicer_app,
-              })
-            );
-          }}
-          onClose={() => {
-            setAddingPrinter(false);
-            setPrinterError(null);
-          }}
-        />
-      ) : null}
-      {editingPrinter && workshop ? (
-        <EditPrinterDialog
-          printer={editingPrinter}
-          sharedModel={!!editingPrinter.profile && printers.some((p) => p.id !== editingPrinter.id && p.profile === editingPrinter.profile)}
-          slicers={slicerChoices}
-          busy={printerBusy}
-          error={printerError}
-          onSave={(input) => void printerAction(() => updatePrinter(editingPrinter.id ?? editingPrinter.name, input))}
-          onReset={
-            !editingPrinter.custom && editingPrinter.customized
-              ? () => void printerAction(() => resetPrinter(editingPrinter.id ?? editingPrinter.name))
-              : undefined
-          }
-          onClose={() => {
-            setEditingPrinter(null);
-            setPrinterError(null);
-          }}
-        />
-      ) : null}
     </Stage>
   );
 }

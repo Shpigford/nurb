@@ -2536,7 +2536,7 @@ def answer_tools(conn, project_id, card_id, answer_id, tools=(), other="", skip=
     if card.get("answer_id") == answer_id:
         return {"say": card["say"]}
     if card["state"] != "open":
-        raise LookupError("That question was already answered. Your tools are in Settings, Tools and materials.")
+        raise LookupError("That question was already answered. Your tools are in Settings, Tools.")
     kept = []
     if skip:
         say = "I skipped the question about my tools."

@@ -92,7 +92,7 @@ export default function About({
 
   return (
     <>
-      <section className="flex flex-col gap-4.5 px-7 pt-5.5 pb-7">
+      <section className="flex flex-col gap-4.5 px-7 pt-6 pb-7">
         <Lockup size="about" />
         <div className="font-mono text-[11px] leading-4 tracking-[0.02em] text-muted uppercase">
           {versionLine}
@@ -116,8 +116,8 @@ export default function About({
 
       <div className="h-px bg-line-soft" />
 
-      <section className="flex flex-col gap-3 px-7 py-5.5">
-        <h2 className="font-display text-[17px] leading-[22px] tracking-tight text-ink">Links</h2>
+      <section className="flex flex-col gap-3 px-7 py-6">
+        <h2 className="font-display text-[17px] leading-6 text-ink">Links</h2>
         <div className="flex flex-col">
           <LinkRow label="nurb.app" hint="Guides and changelog" href="https://nurb.app" />
           <LinkRow label="GitHub issues" hint="Tell us what broke" href="https://github.com/Shpigford/nurb/issues" />
@@ -129,7 +129,7 @@ export default function About({
 
       <section className="flex flex-col gap-3.5 px-7 pt-5.5 pb-7.5">
         <div className="flex flex-col gap-1">
-          <h2 className="font-display text-[17px] leading-[22px] tracking-tight text-ink">Licenses</h2>
+          <h2 className="font-display text-[17px] leading-6 text-ink">Licenses</h2>
           <p className="text-[13.5px] leading-[18px] text-muted">
             nurb links the OCCT kernel and ships uv; their licenses are below.
           </p>

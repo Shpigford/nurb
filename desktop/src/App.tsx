@@ -57,7 +57,7 @@ import Setup from "./Setup";
 import HeaderTabs, { type TabView } from "./HeaderTabs";
 import WindowControls from "./WindowControls";
 import { addTab, closeTab, keepProjects, openTab, readTabs, renameInTabs, settleActive, stepTab, writeTabs, type Tab, type Tabs } from "./tabs";
-import Settings, { type AboutInfo, type SettingsSection } from "./Settings";
+import Settings, { type AboutInfo, type SettingsLink } from "./Settings";
 import { broughtOver, importV1Folders, notBroughtOver } from "./v1Import";
 import { readEngine } from "./phones";
 
@@ -197,7 +197,7 @@ function App() {
   }, [defaultAgent]);
 
   const [about, setAbout] = useState<AboutInfo | null>(null);
-  const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(null);
+  const [settingsSection, setSettingsSection] = useState<SettingsLink | null>(null);
   const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null);
   // The project panel (sheet 31), opened over whatever screen asked for it.
   const [projectPanel, setProjectPanel] = useState<{ id: string; name: string } | null>(null);
@@ -1325,7 +1325,7 @@ function App() {
           pickedFeature={feature?.of === pickedOf ? feature.text : null}
           onPickFeature={(text) => setFeature(text === null ? null : { of: pickedOf, text })}
           onPartRenamed={(was, name) => projectId && partRenamed(projectId, was, name)}
-          onManagePrinters={() => setSettingsSection("printers")}
+          onManagePrinters={() => setSettingsSection("tools")}
           onManageHardware={() => setSettingsSection("hardware")}
           onSaveFile={saveToDownloads}
           onChooseExportFolder={chooseExportFolder}
@@ -1386,7 +1386,7 @@ function App() {
                 feature={feature?.of === pickedOf ? feature.text : null}
                 onFeatureDone={() => setFeature(null)}
                 onAgent={chooseAgent}
-                onPrinters={() => setSettingsSection("printers")}
+                onPrinters={() => setSettingsSection("tools")}
               onSignIn={signInAgent}
                 parts={chatParts}
                 onStage={stagePart}
@@ -1411,7 +1411,7 @@ function App() {
               defaultAgent={defaultAgent}
               agents={chatAgents}
               onAgent={chooseAgent}
-              onPrinters={() => setSettingsSection("printers")}
+              onPrinters={() => setSettingsSection("tools")}
               onSignIn={signInAgent}
               onLibraryPart={(id) => void libraryStarted(id)}
             />
@@ -1447,7 +1447,7 @@ function App() {
           }}
           syncProblem={Boolean(syncStatus?.problems.length)}
           onSettings={() => setSettingsSection(syncStatus?.problems.length ? "general" : "agents")}
-          onPrinters={() => setSettingsSection("printers")}
+          onPrinters={() => setSettingsSection("tools")}
           onOpenProject={(id, name) => setProjectPanel({ id, name })}
           tabs={headerTabs}
         />

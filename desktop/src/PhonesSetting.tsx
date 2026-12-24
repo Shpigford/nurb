@@ -23,9 +23,9 @@ function UsingAnother({ engine }: { engine: EngineState }) {
   const [stopping, setStopping] = useState(false);
   const ok = engine.link === "online" || engine.link === "connecting";
   return (
-    <section className="flex flex-col gap-3.5 px-7 py-5.5">
+    <section className="flex flex-col gap-3.5 px-7 py-6">
       <div className="flex flex-col gap-1">
-        <h2 className="font-display text-[17px] leading-[22px] tracking-tight text-ink">Phones and computers</h2>
+        <h2 className="font-display text-[17px] leading-6 text-ink">Phones and computers</h2>
         <p className="text-[13.5px] leading-[18px] text-pretty text-muted">
           This computer uses the nurb on {engine.name}. Parts are made and kept there, and your chats run here. Keep {engine.name} awake with nurb open. Devices paired with this computer are paused until you return to its own library.
         </p>
@@ -192,9 +192,9 @@ function OwnDevices({ state }: { state: PhonesState }) {
   const problem = error ?? trouble(state);
 
   return (
-    <section className="flex flex-col gap-3.5 px-7 py-5.5">
+    <section className="flex flex-col gap-3.5 px-7 py-6">
       <div className="flex flex-col gap-1">
-        <h2 className="font-display text-[17px] leading-[22px] tracking-tight text-ink">Phones and computers</h2>
+        <h2 className="font-display text-[17px] leading-6 text-ink">Phones and computers</h2>
         <p className="text-[13.5px] leading-[18px] text-pretty text-muted">
           Make and see parts on an iPhone, an iPad or another computer, wherever you are. Keep this computer awake with nurb running for print alerts and remote access. While one is paired, closing or quitting nurb leaves it running in the system tray or menu bar. Quit it for good from there.
         </p>

@@ -3978,7 +3978,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             if not wanted:
                 return {
                     "kind": "profile",
-                    "error": "No slicer profile is set for this printer. Checks use its bed size; add a slicer profile in Settings → Printers for print time and weight.",
+                    "error": "No slicer profile is set for this printer. Checks use its bed size; add a slicer profile in Settings → Tools for print time and weight.",
                     "profiles": _printers(),
                 }
             # A Prusa slices in PrusaSlicer when it is here, the same slicer it opens in,
