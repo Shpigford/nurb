@@ -59,6 +59,18 @@ export function filesFor(
   })
 }
 
+/** A name from the engine as every disk takes it: no slashes, and not too long, with its end kept. */
+export function safeName(filename: string) {
+  const dot = filename.lastIndexOf(".")
+  const clean = (text: string) => text.normalize("NFC").replace(/[\\/:*?"<>|\u0000-\u001f]/g, "-").replace(/\s+/g, " ")
+  const end = clean(dot > 0 ? filename.slice(dot) : "")
+  const chars = Array.from(clean(dot > 0 ? filename.slice(0, dot) : filename).replace(/^[. ]+/, ""))
+  const tail = chars.slice(-60)
+  const head = chars.slice(0, -60)
+  while (head.length && new TextEncoder().encode([...head, ...tail].join("") + end).length > 220) head.pop()
+  return ([...head, ...tail].join("") || "File") + end
+}
+
 export function browserDestination(folder: string, save: (filename: string, blob: Blob) => Promise<unknown>): Destination {
   const files: Record<string, Uint8Array> = {}
   return {
@@ -67,7 +79,7 @@ export function browserDestination(folder: string, save: (filename: string, blob
     },
     async finish() {
       const names = Object.keys(files)
-      if (names.length === 1) await save(names[0], new Blob([new Uint8Array(files[names[0]])]))
+      if (names.length === 1) await save(names[0].split("/").pop()!, new Blob([new Uint8Array(files[names[0]])]))
       else {
         const { zipSync } = await import("three/addons/libs/fflate.module.js")
         await save(fileStem(folder) + ".zip", new Blob([new Uint8Array(zipSync(files, { level: 0 }))], { type: "application/zip" }))
@@ -79,15 +91,48 @@ export function browserDestination(folder: string, save: (filename: string, blob
 
 export async function runExport(id: string, jobs: Job[], destination: Destination, signal: AbortSignal,
   progress: (text: string) => void, remember: (history: Record<string, string>) => void, desktop: boolean) {
+  return runWork(jobs.map(job => ({
+    name: job.name, folder: job.printer, history: job.history,
+    make: async (signal: AbortSignal) => ({ blob: await exportProjectFile(id, job.file, signal), filename: job.name }),
+  })), destination, signal, progress, remember, desktop)
+}
+
+/** One file to save. The name is what it's called while it is worked on, and the file brings its own. */
+export type Work = {
+  name: string
+  folder?: string
+  /** Goes in front of a file name that is taken. */
+  design?: string
+  /** Two designs give a file this name, so each of them says whose it is. */
+  shared?: boolean
+  history: Record<string, string>
+  make: (signal: AbortSignal) => Promise<{ blob: Blob; filename: string }>
+}
+
+export async function runWork(jobs: Work[], destination: Destination, signal: AbortSignal,
+  progress: (text: string) => void, remember: (history: Record<string, string>) => void, desktop: boolean, missed?: string) {
   const history = {}
   const errors: string[] = []
+  const used = new Set<string>()
+  const free = (filename: string, { folder, design, shared }: Work) => {
+    const taken = (name: string) => used.has(`${folder ?? ""}/${name}`.toLowerCase())
+    const whose = safeName(`${design}, ${filename}`)
+    // Two designs with one name: saying it twice tells nobody which is which, and a number does.
+    const said = design && filename.toLowerCase().startsWith(safeName(design).toLowerCase())
+    let name = design && !said && (shared || taken(filename)) ? whose : filename
+    const dot = name.lastIndexOf(".")
+    const [stem, end] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ""]
+    for (let n = 2; taken(name); n++) name = `${stem} ${n}${end}`
+    used.add(`${folder ?? ""}/${name}`.toLowerCase())
+    return name
+  }
   for (const [i, job] of jobs.entries()) {
     if (signal.aborted) break
     progress(`${i + 1} / ${jobs.length} · ${job.name}`)
     try {
-      const blob = await exportProjectFile(id, job.file, signal)
+      const { blob, filename } = await job.make(signal)
       if (signal.aborted) break
-      await destination.write(job.name, blob, job.printer)
+      await destination.write(free(filename, job), blob, job.folder)
       if (desktop) remember(job.history)
       else Object.assign(history, job.history)
     } catch (error) {
@@ -100,5 +145,5 @@ export async function runExport(id: string, jobs: Job[], destination: Destinatio
     result = await destination.finish()
     if (!desktop) remember(history)
   }
-  return [result, ...errors].filter(Boolean).join("\n")
+  return [result, errors.length ? missed : "", ...errors].filter(Boolean).join("\n")
 }

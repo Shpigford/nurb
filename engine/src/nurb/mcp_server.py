@@ -1514,7 +1514,7 @@ def propose_export(conn, args, base_url):
     except ValueError as exc:
         raise Refused(str(exc)) from None
     _record(conn, project["id"], "propose_export", None, proposal["summary"], {"proposal": proposal})
-    return _ok({"review": "Open Export in the project overview and review the suggestion. No files written."})
+    return _ok({"review": "Open Export in the project overview and review the suggestion, under Print settings when the project also has pieces that aren't printed. No files written."})
 
 
 def export_plate(conn, args, base_url, lent):

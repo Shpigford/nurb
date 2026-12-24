@@ -1,5 +1,7 @@
 import { HardwareItem } from '../types';
 export declare function onHand(item: HardwareItem, saved: HardwareItem[]): boolean;
+/** Is it surely in the person's saved hardware? A kind nobody can save is never called theirs. */
+export declare const owned: (item: HardwareItem, saved: HardwareItem[]) => boolean;
 export interface HardwareListProps {
     items: HardwareItem[];
     /** The person's saved hardware. Null or empty marks nothing: they have not said what they own. */

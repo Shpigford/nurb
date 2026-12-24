@@ -921,8 +921,11 @@ export default function PartView({
   const [sheet, showSheet] = useState<Cut | null>(FIRST_CUT)
   // The sheets by their tabs, once somebody has seen how many it takes, for beside the plates.
   const [sheets, setSheets] = useState<CutTab[] | null>(null)
+  // The tool somebody came for from the project's overview, until its design is open.
+  const cutFor = useRef<{ part: string; cut: Cut } | null>(null)
   useEffect(() => {
-    showSheet(FIRST_CUT)
+    showSheet(cutFor.current?.part === part?.name && cutFor.current ? cutFor.current.cut : FIRST_CUT)
+    cutFor.current = null
     setSheets(null)
   }, [part?.id])
   // The design is off the stage, with its tools and its keys.
@@ -1774,7 +1777,8 @@ export default function PartView({
             }}
           />
         ) : (
-          <StageColumn>
+          // The panel at its edge has a shadow, which needs the room beside it.
+          <StageColumn className="overflow-visible!">
             <div className="relative z-10 flex flex-col items-center px-6 *:mt-4 empty:hidden">{working}</div>
             <FolderOverview
               key={project.id}
@@ -1796,6 +1800,14 @@ export default function PartView({
               saved={project.hardware ?? null}
               onManageHardware={onManageHardware}
               onPlate={onSelectPart && (() => showFolderView({ kind: "plate" }))}
+              onMake={onSelectPart && ((name, way) => {
+                cutFor.current = { part: name, cut: { way: way === "ordered" ? "order" : way, n: 0 } }
+                openPrint()
+                onSelectPart(name)
+              })}
+              onCopy={onCopyText}
+              printer={!!bedOf(project)}
+              plateKey={JSON.stringify([buildKey, project.printer, project.plate ?? null])}
               onSettings={onOpenProject}
             />
           </StageColumn>

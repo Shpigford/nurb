@@ -279,6 +279,8 @@ def _build_in_process(
         # Pieces are what prints apart: a chain that prints joined is one, however many links move.
         scene = getattr(shape, "_nurb_scene", None)
         stats["assembles"] = bool(hardware or stats.get("joint") or (scene and len(set(scene.places)) > 1))
+        if scene:
+            stats["prints"] = len({place for _, place in builder.printing(scene)})
         # Only a build that calls made() says anything here. Without it, everything is printed.
         if ways := making.leaves(shape):
             cut = wood.survey(ways, scene.obstacles if scene else ())

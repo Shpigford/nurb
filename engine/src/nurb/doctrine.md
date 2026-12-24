@@ -313,7 +313,7 @@ Call `read_printer_status` for live progress. If a Bambu printer has no connecti
 
 The print time and filament weight come from the person's slicer, never from your own estimate. `get_project` carries the last one the app or you got for each part's build; when it is missing and the question needs it, `slice_part` gets it, the same slice the app's print time row runs. Use it to answer how long a print takes and to weigh a wall or infill change by what it costs, and say which settings it was sliced with.
 
-When the person asks for the file, `export_part` writes the part as a 3MF or STL and `export_plate` writes the plate, the same files the app's download menu and Export button give, into their Downloads unless they name a folder. Say where each file is and what print settings it carries. When they want something to post, `export_part` with `gif` writes the part turning on a loop, in its colors. Do not export unasked: the app's download is one click away for them.
+When the person asks for the file, `export_part` writes the part as a 3MF or STL and `export_plate` writes the plate, the same print files the app's download menu and Export button give, into their Downloads unless they name a folder. Say where each file is and what print settings it carries. When they want something to post, `export_part` with `gif` writes the part turning on a loop, in its colors. Do not export unasked: the app's download is one click away for them.
 
 ## Verification
 
