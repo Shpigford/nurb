@@ -38,7 +38,7 @@ nurb reads each panel off its solid, lays them on the person's sheets and gives 
 
 - Every size that depends on the plywood comes from its one parameter: a shelf between two sides is `width - 2 * plywood`. Panels that join touch exactly.
 - A panel is a straight or round outline, round holes, flat-bottomed grooves and straight slanted edges. No free curves or bent pieces. Only draw a groove if they have a router or a table saw.
-- Write sizes the way they do. In inches, pick sizes on a sixteenth.
+- In the chat, sizes are in the person's own units, on a sixteenth for inches. In the code, every size is in mm, like `width=762.0` for 30 in, and Design shows it in inches.
 - The grain runs along a panel's longest side. Pass `grain="short"` when it should run the other way, and `grain="any"` for a piece nobody sees.
 - A screw into plywood's edge goes in the middle of it, 25 mm or more from the end, with 25 mm or more in the second piece. Screws from two sides of a corner need different heights, or they meet.
 - A drawer, or anything else that goes together by itself first, is an assembly of its own, placed with `use()`. Assemble then builds it before the rest.
