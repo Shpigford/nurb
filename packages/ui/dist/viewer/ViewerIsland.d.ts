@@ -125,6 +125,8 @@ export interface ViewerIslandProps {
     trail?: boolean;
     /** Printer bed [width, depth] in mm; otherwise sized to the part. */
     bed?: [number, number] | null;
+    /** Not something a printer makes, so it stands on a floor that runs past it instead of on a bed. */
+    openFloor?: boolean;
     /** The geometry is already where it prints on the bed, and these areas of it, [x0, y0, x1, y1]
      * from its middle, are the printer's own. Undefined centres the part, as for one copy. */
     keptClear?: [number, number, number, number][];

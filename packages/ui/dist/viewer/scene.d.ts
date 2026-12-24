@@ -35,6 +35,11 @@ export declare const HIGHLIGHT_OPACITY = 0.62;
  * so a gridfinity plate is the same call with 42.
  */
 export declare function plate([w, d]: [number, number], pitch?: number): Group;
+/**
+ * The floor under something no printer makes: the same grid without a bed's edge or middle, which
+ * runs well past `reach`, the farthest corner of what stands on it, and fades out. The squares grow with it.
+ */
+export declare function floor(reach: number, pitch?: number): Group;
 /** Areas of the bed the printer uses itself, [x0, y0, x1, y1] from its middle, as flat shade under the grid. */
 export declare function keptClear(areas: [number, number, number, number][]): Group;
 /** The purge line is one first-layer bead wide, the way a printer actually lays it. */

@@ -68,7 +68,7 @@ export function Line({ picture, name, note, children }: { picture: ReactNode; na
         <span className="text-[14px] leading-5 font-medium break-words text-ink">{name}</span>
         {note ? <span className={clsx("text-[13px] leading-[18px]", note.missing ? "text-muted" : "text-ink-soft")}>{note.text}</span> : null}
       </div>
-      <div className="-ml-1 flex shrink-0 items-center gap-8">{children}</div>
+      <div className="-ml-2.5 flex shrink-0 items-center gap-8">{children}</div>
     </div>
   );
 }

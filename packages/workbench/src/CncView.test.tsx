@@ -107,6 +107,6 @@ it("says a bit is a guess and lets it be typed when a refusal turns on it, thoug
   render(<Cnc />)
   expect(await screen.findByRole("group", { name: "How much can it cut at once?" })).toBeInTheDocument()
   expect(within(card()).getAllByRole("group")).toHaveLength(1)
-  expect(card()).toHaveTextContent("Bit, a guess")
-  expect(within(card()).getByRole("button", { name: /^Bit: 1\/4 in/ })).toHaveAttribute("aria-disabled", "false")
+  expect(card()).toHaveTextContent("Bit width, a guess")
+  expect(within(card()).getByRole("button", { name: /^Bit width: 1\/4 in/ })).toHaveAttribute("aria-disabled", "false")
 })

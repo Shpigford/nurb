@@ -157,22 +157,22 @@ function Material({ known, stock, silent, warning, busy, stale, writing, said, o
       rows.push(<Row key="thickness" label={stock.measured === null ? "Thickness, not measured" : "Thickness, measured"}><Value label="Thickness" value={stock.said} unit={unit} busy={busy} onSize={thickness} /></Row>)
     }
   }
-  rows.push(<Row key="sheet" label={stock.sheet_guess ? "Sheet, if yours is" : "Sheet"}><Value label="Sheet" value={stock.sheet} busy={busy} onSize={(size) => onSize({ kind: "sheet", size, material })} /></Row>)
+  rows.push(<Row key="sheet" label={stock.sheet_guess ? "Sheet size, a guess" : "Sheet size"}><Value label="Sheet" value={stock.sheet} busy={busy} onSize={(size) => onSize({ kind: "sheet", size, material })} /></Row>)
   if (stock.kerf !== undefined) {
     const kerf = (size: string) => onSize({ kind: "kerf", size, material })
     if (question === "kerf") {
       ask("kerf", (
-        <Ask title="How much does your laser cut away?" controls={
+        <Ask title="How wide does your laser cut?" controls={
           <div className="flex gap-2">
             <Button className="h-8 px-[11px]" disabled={writing} onClick={onTest}>Download fit test</Button>
-            <Answer label="Your laser cuts away" unit={unit} busy={busy} className="w-[98px]" onSize={kerf} />
+            <Answer label="Width of the cut" unit={unit} busy={busy} className="w-[98px]" onSize={kerf} />
           </div>
         }>
-          Cut the fit test, with its blue numbers scored, then type the number under the tightest slot that takes the tab. Until then, nurb uses {stock.kerf} {unit}.
+          Cut the fit test, with its blue numbers scored, then type the number under the tightest slot the tab still fits in. Until then, nurb uses {stock.kerf} {unit}.
         </Ask>
       ), true)
     } else {
-      rows.push(<Row key="kerf" label={stock.kerf_guess ? "Your laser cuts away, a guess" : "Your laser cuts away"}><Value label="Your laser cuts away" value={stock.kerf} unit={unit} busy={busy} more={fitTest} onSize={kerf} /></Row>)
+      rows.push(<Row key="kerf" label={stock.kerf_guess ? "Width of the cut, a guess" : "Width of the cut"}><Value label="Width of the cut" value={stock.kerf} unit={unit} busy={busy} more={fitTest} onSize={kerf} /></Row>)
     }
   }
   if (bit) {
@@ -185,11 +185,11 @@ function Material({ known, stock, silent, warning, busy, stale, writing, said, o
             <Answer label="Another width" unit={unit} placeholder="Other" busy={busy} className="min-w-0 flex-1" onSize={width} />
           </div>
         }>
-          nurb clears the corners for it. Until you say, it uses {bit.said} {unit}.
+          A round bit can’t cut a sharp inside corner, so nurb widens the ones another piece fits into. Until you say, it uses {bit.said} {unit}.
         </Ask>
       ), true)
     } else {
-      rows.push(<Row key="bit" label={bit.guess ? "Bit, a guess" : "Bit"}><Value label="Bit" value={bit.said} unit={unit} busy={busy} onSize={width} /></Row>)
+      rows.push(<Row key="bit" label={bit.guess ? "Bit width, a guess" : "Bit width"}><Value label="Bit width" value={bit.said} unit={unit} busy={busy} onSize={width} /></Row>)
     }
     if (joined && question !== "bit") rows.push(<Row key="room" label="Gap in the joints"><Value label="Gap in the joints" value={bit.room} unit={unit} busy={busy} onSize={(size) => onSize({ kind: "room", size })} /></Row>)
   }
