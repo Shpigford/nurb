@@ -130,7 +130,7 @@ export default function PrintView({
   floorGrid?: boolean
   /** Open with as many copies as the plate holds. */
   fill?: boolean
-  /** The sheets that pieces are cut from, by saw and by laser, as tabs in front of the plates. */
+  /** The sheets that pieces are cut from, by saw, by laser and on a mat, as tabs in front of the plates. */
   beforePlates?: { sheets: string[]; onShow: (sheet: number) => void }
   /** What the page says at the top of the stage: the assembly's strip, an agent at work. */
   notices?: ReactNode
@@ -432,7 +432,7 @@ export default function PrintView({
           ) : null}
           {making ? (
             <>
-              {beforePlates ? null : <MadeSections making={making} count={count} ways={["sheet", "laser"]} />}
+              {beforePlates ? null : <MadeSections making={making} count={count} ways={["sheet", "laser", "cutter"]} />}
               <MadeSections making={making} count={count} ways={["loose"]} />
             </>
           ) : null}

@@ -131,6 +131,7 @@ import type { CopiesPrinter } from "./Copies"
 import AssembleView from "./AssembleView"
 import MakeView from "./Making"
 import PrintView, { PlateTabs } from "./PrintView"
+import CutterView, { cutterRows, useCutter } from "./CutterView"
 import LaserView, { laserRows, useLaser } from "./LaserView"
 import SheetView, { sheetRows, useSheets } from "./SheetView"
 
@@ -900,7 +901,7 @@ export default function PartView({
   const mixed = !!making || activeParts.some((p) => makingOf(p))
   const onAssemble = open === "assemble" && canAssemble
   // Make opens on the sheet, because the cutting comes first. Null is the plates.
-  const cuts = onPrint && sheetRows(making).length + laserRows(making).length > 0
+  const cuts = onPrint && sheetRows(making).length + laserRows(making).length + cutterRows(making).length > 0
   const [sheet, showSheet] = useState<Cut | null>(FIRST_CUT)
   // The sheets by their tabs, once somebody has seen how many it takes, for beside the plates.
   const [sheets, setSheets] = useState<CutTab[] | null>(null)
@@ -2530,27 +2531,30 @@ function hiddenNote(pieces: Piece[], hidden: number[]): string {
   return `${hidden.length} ${hidden.length === 1 ? "piece" : "pieces"} hidden`
 }
 
-/** Which sheet is on the stage: by saw or by laser, and which of those, from 0. No way is whichever comes first. */
-type Cut = { way?: "sheet" | "laser"; n: number }
+/** Which sheet is on the stage: by saw, by laser or on a cutting machine's mat, and which of those, from 0. No way is whichever comes first. */
+type Cut = { way?: "sheet" | "laser" | "cutter"; n: number }
 type CutTab = Cut & { label: string }
 const FIRST_CUT: Cut = { n: 0 }
 
-/** "Sheet 1", "Sheet 2", "Laser": what is cut by saw and then by laser, each sheet by its tab. */
-const sheetTabs = (making: Making, sawn = 1, burned = 1): CutTab[] => [
+/** "Sheet 1", "Sheet 2", "Laser", "Mat": what is cut by saw, by laser and then on a mat, each by its tab. */
+const sheetTabs = (making: Making, sawn = 1, burned = 1, mats = 1): CutTab[] => [
   ...(sheetRows(making).length ? Array.from({ length: sawn }, (_, n) => ({ way: "sheet" as const, n, label: `Sheet ${n + 1}` })) : []),
   ...(laserRows(making).length ? Array.from({ length: burned }, (_, n) => ({ way: "laser" as const, n, label: burned > 1 ? `Laser ${n + 1}` : "Laser" })) : []),
+  ...(cutterRows(making).length ? Array.from({ length: mats }, (_, n) => ({ way: "cutter" as const, n, label: mats > 1 ? `Mat ${n + 1}` : "Mat" })) : []),
 ]
 
 /** The sheets with their tabs. The print plates have one tab here, and count themselves once they are open. */
 function SheetMake({ shown, onShow, onSheets, ...rest }: Omit<ComponentProps<typeof SheetView>, "sheets" | "tabs" | "shown"> & { shown: Cut; onShow: (cut: Cut | null) => void; onSheets: (tabs: CutTab[]) => void }) {
   const sheets = useSheets(rest.part, rest.values, sheetRows(rest.making).length > 0)
   const laser = useLaser(rest.part, rest.values, laserRows(rest.making).length > 0)
+  const cutter = useCutter(rest.part, rest.values, cutterRows(rest.making).length > 0)
   const count = (found: { plan: { sheets: unknown[] } } | object | null) => (found && "plan" in found ? found.plan.sheets.length : 1)
-  const all = sheetTabs(rest.making, count(sheets.found), count(laser.found))
+  const all = sheetTabs(rest.making, count(sheets.found), count(laser.found), count(cutter.found))
   useEffect(() => onSheets(all), [all.map((tab) => tab.label).join()])
   // The one somebody chose, or the last of its kind when there are fewer now.
   const mine = all.filter((tab) => tab.way === (shown.way ?? all[0].way))
   const on = mine[Math.min(shown.n, mine.length - 1)] ?? all[0]
   const tabs = <PlateTabs plates={[...all.map(({ label }) => ({ label })), ...(rest.making.printed ? [{ label: "Plates" }] : [])]} shown={all.indexOf(on)} onShow={(i) => onShow(all[i] ?? null)} />
+  if (on.way === "cutter") return <CutterView {...rest} cutter={cutter} shown={on.n} tabs={tabs} />
   return on.way === "sheet" ? <SheetView {...rest} sheets={sheets} shown={on.n} tabs={tabs} /> : <LaserView {...rest} laser={laser} shown={on.n} tabs={tabs} />
 }

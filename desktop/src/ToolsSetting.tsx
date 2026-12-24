@@ -6,16 +6,17 @@ type Kind = "tools" | "materials";
 type Row = OwnedTool & OwnedMaterial;
 type Field = { key: keyof Row; label: string; placeholder: string; width: string };
 
+const CUTTER = /cricut|silhouette|cameo|scan ?n ?cut|cutting machine|vinyl cutter/i;
 const LASER = /laser|glowforge|xtool|\bk40\b|omtech|ortur|atomstack|sculpfun|falcon|gweike/i;
 
 // Which sizes are worth keeping about a tool. One nurb doesn't know may have either.
 function facts(name: string, common: Owned["common"], row?: Row): Field[] {
   const known = common.find((tool) => tool.name.toLowerCase() === name.trim().toLowerCase());
   const blade = known ? known.blade : /saw/i.test(name);
-  const takes = known ? known.takes : LASER.test(name) ? "Cutting area" : "Biggest piece";
+  const takes = known ? known.takes : LASER.test(name) ? "Cutting area" : CUTTER.test(name) ? "Mat size" : "Biggest piece";
   return [
     ...(blade || row?.blade ? [{ key: "blade" as const, label: "Blade width", placeholder: "1/8 in", width: "w-32" }] : []),
-    ...(takes || row?.takes ? [{ key: "takes" as const, label: takes ?? "Biggest piece", placeholder: takes === "Widest cut" ? "24 in" : "12 x 24 in", width: "w-40" }] : []),
+    ...(takes || row?.takes ? [{ key: "takes" as const, label: takes ?? "Biggest piece", placeholder: takes === "Widest cut" ? "24 in" : takes === "Mat size" ? "12 x 12 in" : "12 x 24 in", width: "w-40" }] : []),
   ];
 }
 

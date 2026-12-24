@@ -200,7 +200,7 @@ function page(id, meta, sharedAt, origin) {
       <div><span class="cap">DEEP</span><b>${size[1]}<small> mm</small></b></div>
       <div><span class="cap">TALL</span><b>${size[2]}<small> mm</small></b></div>
     </div>` : ""}
-    ${[["sheet", "CUT THESE"], ["laser", "CUT THESE ON A LASER"], ["ordered", "ORDER THESE"], ["loose", "OTHER PIECES"]].map(([how, title]) => {
+    ${[["sheet", "CUT THESE"], ["laser", "CUT THESE ON A LASER"], ["cutter", "CUT THESE ON A CUTTING MACHINE"], ["ordered", "ORDER THESE"], ["loose", "OTHER PIECES"]].map(([how, title]) => {
       const rows = made.filter((row) => row.how === how);
       return rows.length ? `<div class="can need">
       <span class="cap">${title}</span>

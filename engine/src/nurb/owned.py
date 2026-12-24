@@ -24,7 +24,7 @@ COMMON = (
     {"name": "Circular saw", "blade": True},
     {"name": "Table saw", "blade": True, "takes": "Widest cut"},
     {"name": "Laser cutter", "takes": "Cutting area"},
-    {"name": "Cricut", "takes": "Biggest sheet"},
+    {"name": "Cricut", "takes": "Mat size"},
     {"name": "CNC machine", "takes": "Biggest sheet"},
 )
 KINDS = {"tools": ("blade", "takes"), "materials": ("thickness", "sheet", "kerf")}
