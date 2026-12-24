@@ -49,7 +49,7 @@ export default function PrinterRows({ workshop, owned, take, here, open, setOpen
         return (
           <Line key={key} picture="3d-printer" name={name} note={{ text: aboutPrinter(printer, workshop, owned) }}>
             {printers.length < 2 ? null : printer.default ? (
-              <span className="flex items-center gap-2 text-[13px] leading-[18px] text-ink-soft"><Icon name="check" />Default</span>
+              <span className="flex items-center gap-2 text-[13px] leading-[18px] font-medium text-ink-soft"><Icon name="check" />Default</span>
             ) : (
               <RowAction disabled={busy} aria-label={`Make ${name} the default`} onClick={() => void makeDefault(printer)} className="not-focus-visible:not-group-hover:not-group-has-focus-visible:opacity-0">Make default</RowAction>
             )}
