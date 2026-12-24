@@ -221,6 +221,8 @@ def test_first_release_uploads_to_a_draft_then_publishes_and_moves_the_feed(tmp_
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert logs["npm"].read_text(encoding="utf-8").count("tauri build") == 2
+    # The page the engine serves is built before the wheel that carries it.
+    assert "packages/workbench" in logs["npm"].read_text(encoding="utf-8").split("tauri build")[0]
     assert f"push origin refs/tags/{TAG}" in logs["git"].read_text(encoding="utf-8")
     calls = gh_calls(logs)
     create = next(i for i, c in enumerate(calls) if c.startswith(f"release create {TAG} "))

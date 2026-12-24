@@ -292,6 +292,11 @@ fi
 echo "🔨 Building nurb desktop v$VERSION for Apple silicon and Intel (signed + notarized)..."
 ARTIFACTS="$(mktemp -d)"
 
+# Git ignores the built page the engine serves in a browser, so the one in this checkout is
+# from whenever somebody last built it, and the wheel takes it as it is. The Windows and Linux
+# builds make their own.
+(cd .. && npm ci && npm run build --workspace packages/workbench)
+
 for target in aarch64-apple-darwin x86_64-apple-darwin; do
   arch="${target%%-*}"
   if [ "$arch" = "aarch64" ]; then
