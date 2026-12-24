@@ -1856,13 +1856,12 @@
    "type": "object",
    "additionalProperties": false,
    "required": [
-    "project_id",
     "they_said"
    ],
    "properties": {
     "project_id": {
      "type": "string",
-     "description": "From list_projects or create_project."
+     "description": "From list_projects or create_project. Leave it out in the library, when no project is meant: the list is read and nobody is asked."
     },
     "they_said": {
      "type": "string",
@@ -1886,13 +1885,10 @@
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
-   "required": [
-    "project_id"
-   ],
    "properties": {
     "project_id": {
      "type": "string",
-     "description": "From list_projects or create_project."
+     "description": "From list_projects or create_project. Leave it out in the library, when no project is meant: the list is for all projects."
     },
     "tools": {
      "type": "array",

@@ -349,7 +349,8 @@ Paper, the nurb product design file, page 89: "Phase 6 · Make, the CNC router".
 - [x] The chat card (`ToolsCard.tsx`) with the same drawings. What was answered stays in the chat, with a way to change it.
 - [x] Settings, Tools and materials (`ToolsSetting.tsx`): a drawing and the size for each row, and a row opens in place.
 - [x] The empty library (`EmptyLibrary.tsx`) asks until nurb knows a tool or a printer. The finished parts (`starterPicks.ts`) and the chat's ideas (`libraryIdeas.ts`) follow what is ticked.
-- [x] New part offers the same finished parts, from the same code (`useStarters.ts`).
+- [x] New part offers every finished part their tools can make, best matches first, from the same code (`useStarters.ts`). The empty library shows up to ten of them.
+- [x] The library chat reads the list and keeps a tool named there, without a project. It never shows the card.
 
 One list feeds all of them, `owned.common`, made from `lasers.json`, `cutters.json` and `cnc.json`. The drawings are in `packages/workbench/src/tool-pictures/`, each made for one size.
 

@@ -2392,6 +2392,11 @@ NOTHING_AT_ALL_NOTE = (
     "it still takes, even a screwdriver. If they mention a tool, keep it with save_tools."
 )
 NO_TOOLS_YET_NOTE = "nurb does not know their tools yet, so call ask_tools now, with they_said empty, before you plan how to cut anything."
+NO_PROJECT_NOTE = (
+    "No tools are on their list yet, and there is no card to ask with outside a project. When they ask about their tools, say that "
+    "and that they can add them under Tools in the library, or name them here: keep what they name with save_tools. For a new "
+    "design, call ask_tools with its project_id when their answer changes how it is made."
+)
 # What the list says about a printer, which is a tool like the others.
 PRINTER_NOTES = {
     True: "Their 3D printer counts as one of their tools.",
@@ -2407,11 +2412,13 @@ ASKED_TOOLS_NOTE = (
 )
 
 
-def _can_use(have, looking=False):
+def _can_use(have, looking=False, project=True):
     """The list, and what to do with it. An empty `printers` alone would read as having none."""
     printer = owned.has_printer(have)
     if have["tools"]:
         note = TOOLS_NOTE
+    elif not project:
+        note = NO_PROJECT_NOTE
     elif have["asked"] or not looking:
         note = NOTHING_AT_ALL_NOTE if printer is False else ONLY_PRINTER_NOTE
     else:
@@ -2449,9 +2456,16 @@ def _close_tool_cards(conn, project_id, part=ALL_CHATS, before=math.inf):
             _settle_tools(conn, card["id"], state="dropped")
 
 
+def _tools_project(conn, args):
+    """The project this is for, or None in the library's own chat, which belongs to no project."""
+    return None if args.get("project_id") in (None, "", db.LIBRARY_CHAT) else _project(conn, args["project_id"])
+
+
 def ask_tools(conn, args, base_url):
-    project = _project(conn, args["project_id"])
+    project = _tools_project(conn, args)
     have = owned.read()
+    if project is None:
+        return _ok(_can_use(have, project=False))
     if have["tools"]:
         return _ok(_can_use(have))
     if args.get("only_look"):
@@ -2462,8 +2476,7 @@ def ask_tools(conn, args, base_url):
             return _ok({"asked": True, "note": ASKED_TOOLS_NOTE})
         # They wrote something else instead, which is an answer too. A phone has no card to tap.
         _close_tool_cards(conn, project["id"], part)
-    # Closing the setup is not an answer, but it is one more reason for the library's own chat not to ask.
-    if have["asked"] or (have["dismissed"] and project["id"] == db.LIBRARY_CHAT):
+    if have["asked"]:
         return _ok(_can_use(have))
     if args["they_said"].strip():
         # Nobody should have to answer a card with what they just wrote.
@@ -2486,7 +2499,7 @@ def ask_tools(conn, args, base_url):
 
 
 def save_tools(conn, args, base_url):
-    project = _project(conn, args["project_id"])
+    project = _tools_project(conn, args)
     tools, materials, remove = (args.get(key) or [] for key in ("tools", "materials", "remove"))
     # Sheet is never quite the size it is sold as, so that size is not something anybody measured.
     sold = [row["name"] for row in materials if owned.only_sold_as(row)]
@@ -2497,14 +2510,16 @@ def save_tools(conn, args, base_url):
         have = owned.add(tools, materials, remove, printer=True if said_printer is None and not (tools or materials or remove) else said_printer)
     except (ValueError, OSError) as exc:
         raise Refused(str(exc)) from None
-    _close_tool_cards(conn, project["id"], _ask_part(conn, project["id"]))
+    if project:
+        _close_tool_cards(conn, project["id"], _ask_part(conn, project["id"]))
     said = [row["name"] for row in [*tools, *materials]] + [f"{name} removed" for name in remove]
     if said_printer is not None or not said:
         said.append("no 3D printer" if said_printer is False else "a 3D printer" if said else "only a printer")
-    _record(conn, project["id"], "save_tools", args.get("note"), f"your tools: {', '.join(said)}", {})
+    if project:
+        _record(conn, project["id"], "save_tools", args.get("note"), f"your tools: {', '.join(said)}", {})
     db.changed("tools", "tools", None)
-    reply = _can_use(have)
-    if not have["tools"] and not have["asked"]:
+    reply = _can_use(have, project=project is not None)
+    if project and not have["tools"] and not have["asked"]:
         reply["note"] = f"Saved. {PRINTER_NOTES[owned.has_printer(have)]} {NO_TOOLS_YET_NOTE}"
     if sold:
         reply["note"] += f" The thickness of {', '.join(sold)} is the size it is sold as, so it was not kept: nobody has measured it."

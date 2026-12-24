@@ -495,3 +495,24 @@ def test_there_is_one_list_of_models(conn):
         assert all(module.machine_of({"tools": [{"name": name}]})["model"] for name in names)
     assert {"Glowforge Pro", "xTool P2S"} <= set(owned.models_of("Laser cutter")) and {"Cricut Maker 4", "Cricut Joy 2"} <= set(owned.models_of("Cricut"))
     assert owned.models_of("Drill") == []
+
+
+def test_the_library_chat_reads_the_list_and_keeps_a_tool_without_a_project(conn, project):
+    empty = call(conn, "ask_tools", they_said="")
+    assert empty["tools"] == [] and "no card to ask with" in empty["note"]
+    assert not owned.read()["asked"], "looking there leaves the one question for a design that needs it"
+    saved = call(conn, "save_tools", tools=[{"name": "xTool P2"}])
+    assert saved["tools"][0]["takes_mm"] == [600.0, 305.0] and owned.read()["tools"] == [{"name": "xTool P2"}]
+    for said in ({}, {"only_look": True}, {"project_id": db.LIBRARY_CHAT}):
+        assert [row["name"] for row in call(conn, "ask_tools", they_said="", **said)["tools"]] == ["xTool P2"]
+    assert conn.execute("SELECT COUNT(*) FROM messages").fetchone()[0] == 0
+    assert mcp_server.dispatch(conn, "ask_tools", {"project_id": "gone", "they_said": ""}, "").is_error
+
+
+def test_the_library_chat_never_gets_a_card(conn, project):
+    for said in ({}, {"project_id": db.LIBRARY_CHAT}):
+        call(conn, "ask_tools", they_said="I have a drill", **said)
+    call(conn, "save_tools", materials=[{"name": "3/4 in plywood"}])
+    assert conn.execute("SELECT COUNT(*) FROM messages").fetchone()[0] == 0 and not owned.read()["asked"]
+    call(conn, "ask_tools", project_id=project, they_said="")
+    assert len(cards(conn, project)) == 1

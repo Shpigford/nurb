@@ -4,7 +4,7 @@ import { knownOf, type StarterPick } from "./starterPicks"
 import { useOwned } from "./useOwned"
 import { pictureOf, useStarters } from "./useStarters"
 
-/** The finished parts New part offers, the same ones as the empty library, each a card that opens as the person's own part.
+/** The finished parts New part offers, every one their tools can make, each a card that opens as the person's own part.
  * `onPick` does the opening and settles when the part is up, or throws to say why not. */
 export default function Starters({ onPick }: { onPick: (pick: StarterPick) => Promise<void> }) {
   const dark = useIsDark()

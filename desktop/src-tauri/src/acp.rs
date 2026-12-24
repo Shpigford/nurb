@@ -874,7 +874,8 @@ async fn tools_first(app: &tauri::AppHandle) -> Option<&'static str> {
 
 pub(crate) const LIBRARY_CONTEXT: &str = "Context: nurb library. You are in the desktop library, with no part selected. \
     Use list_printers for the person's printers, read_printer_status for live progress, list_projects and get_project for their parts. \
-    Answer questions without creating or changing anything. When asked to make a new part, \
+    When they ask what they can make things with, read the list with ask_tools, and keep a tool or material they say they have with save_tools, both without a project_id. \
+    Answer questions without creating or changing anything else. When asked to make a new part, \
     call create_project once and first, before you read the guide or ask about a size, then use its returned id with \
     sketch_part, write_part_source and run_build. The app opens the part at once and keeps what you both say here in its own chat. Use only the nurb tools, never shell commands or files. \
     Read read_guide before designing. Speak plainly to a hobbyist who makes things, without code, paths or URLs.";
@@ -3087,6 +3088,7 @@ mod tests {
     fn acp_context_keeps_agents_inside_nurb_tools_and_bundled_python() {
         let library = super::acp_context(crate::turns::LIBRARY, true, None);
         assert!(library.contains("list_printers") && library.contains("create_project"));
+        assert!(library.contains("ask_tools") && library.contains("save_tools"));
         assert!(!library.contains("nurb project"));
         let with_mcp = super::acp_context("box", true, None);
         assert!(with_mcp.starts_with("Context: nurb project \"box\". "));

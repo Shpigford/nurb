@@ -34,7 +34,7 @@ export default function EmptyLibrary({ question, have, onPick, onDescribe }: {
     return () => watch.disconnect();
   }, []);
   const width = Math.min(768, room);
-  const picks = useStarters(have);
+  const picks = useStarters(have, true);
   return (
     <div ref={box} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto pb-4">
       <div style={{ width, marginLeft: (room - width) / 2 }} className="flex flex-col">

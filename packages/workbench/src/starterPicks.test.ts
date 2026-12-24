@@ -8,7 +8,7 @@ const SAW = ["Table saw", "Circular saw"]
 const row = (name: string, needs?: string[][], nice?: string[]) => ({ name, title: name, picture_url: "", needs, nice })
 const prints = ["tag", "sign", "bin", "tray"].map((name) => row(name, [[PRINTER]]))
 const all = [...prints, row("stool", [SAW, ["Drill"]], [PRINTER]), row("box", [["Laser cutter"]]), row("planter", [SAW, ["Drill"]]), row("catch", [["CNC machine"]]), row("gift", [["Cricut"]])]
-const shown = (have: Record<string, string> | null) => pickStarters(all, have).map(({ starter, line }) => `${starter.name}: ${line}`)
+const shown = (have: Record<string, string> | null) => pickStarters(all, have, true).map(({ starter, line }) => `${starter.name}: ${line}`)
 
 test("somebody who only prints sees today's starters in today's order, with nothing under them", () => {
   expect(shown({ [PRINTER]: "X1C" })).toEqual(["tag: ", "sign: ", "bin: ", "tray: "])
@@ -83,4 +83,15 @@ test("the chat names what it plans for", () => {
   expect(say({ "CNC machine": "Shapeoko 4 XL", Drill: "Drill" }).sentence).toMatch(/planned for your Shapeoko 4 XL\.$/)
   expect(say({}).sentence).toBe("Say what you want to make, and it opens as a new part.")
   expect(say({ [PRINTER]: "X1C", "Laser cutter": "xTool P2" }, { connected: true }).tries).toEqual(["What can I make from scrap plywood?", "A drawer cabinet for screws", "What’s printing right now?"])
+})
+
+test("New part offers every starter their tools can make, and the empty library a few", () => {
+  const more = [...all, ...["birdhouse", "crate"].map((name) => row(name, [SAW, ["Drill"]])), ...["cup", "coasters"].map((name) => row(name, [["Laser cutter"]]))]
+  const every = { [PRINTER]: "X1C", "Table saw": "Table saw", Drill: "Drill", "Laser cutter": "xTool P2", Cricut: "Maker 4", "CNC machine": "Shapeoko 4 XL" }
+  const names = pickStarters(more, every).map((one) => one.starter.name)
+  expect([...names].sort()).toEqual(more.map((one) => one.name).sort())
+  expect(names[0]).toBe("stool")
+  expect(pickStarters(more, every, true).map((one) => one.starter.name)).toEqual(names.slice(0, 10))
+  expect([pickStarters(more, null).length, pickStarters(more, null, true).length]).toEqual([more.length, 7])
+  expect(pickStarters(more, { [PRINTER]: "X1C" }).map((one) => one.starter.name)).toEqual(["tag", "sign", "bin", "tray"])
 })

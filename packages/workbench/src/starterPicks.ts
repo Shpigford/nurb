@@ -48,8 +48,8 @@ export type StarterPick = {
 }
 
 /** The starters for what somebody has: the ones that combine the most ways of making first, then a turn for each way.
- *  With null nobody knows yet, so there is something for everybody. */
-export function pickStarters(starters: Starter[], have: Have | null): StarterPick[] {
+ *  With null nobody knows yet, so there is something for everybody. All of them, or a `short` choice for the empty library. */
+export function pickStarters(starters: Starter[], have: Have | null, short = false): StarterPick[] {
   const onlyPrints = have !== null && Object.keys(have).every((tool) => tool === PRINTER)
   const rows = starters.flatMap((starter) => {
     const nice = starter.nice ?? []
@@ -70,5 +70,5 @@ export function pickStarters(starters: Starter[], have: Have | null): StarterPic
   const turns = Array.from({ length: Math.max(0, ...lanes.map((lane) => lane.length)) }, (_, at) => lanes.flatMap((lane) => lane[at] ?? [])).flat()
   // Two rows under the question when it is a mix. Prints alone are all there.
   const few = have === null && lanes.filter((lane) => lane.length).length > 1
-  return [...most, ...turns].slice(0, few ? 7 : 10).map(({ starter, line, without }) => ({ starter, line, without }))
+  return [...most, ...turns].slice(0, !short ? undefined : few ? 7 : 10).map(({ starter, line, without }) => ({ starter, line, without }))
 }
