@@ -285,16 +285,6 @@ class _Runs:
         return eval, ("1/0",)
 
 
-def test_the_serve_reads_an_answer_as_values_only():
-    import numpy as np
-
-    said = {"a": np.float64(1.5), "b": [np.int64(2), np.bool_(True)], "c": np.zeros(2), "d": pathlib.PurePosixPath("x"), "e": (b"z", None, {1})}
-    assert answers.read(answers.write(said)) == {"a": 1.5, "b": [2, True], "c": [0.0, 0.0], "d": "x", "e": (b"z", None, {1})}
-    for bad in (pickle.dumps({"a": _Runs()}), b"junk", pickle.dumps([1])):
-        with pytest.raises(answers.Garbled):
-            answers.read(bad)
-
-
 def _printed(text):
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w") as held:

@@ -57,12 +57,14 @@ class _FakeConnection:
         pass
 
 
-def test_the_serve_keeps_only_the_reply_that_matches_its_request():
+def test_the_serve_keeps_only_the_reply_that_matches_its_request(monkeypatch):
     from nurb import engine_run
 
     worker = engine_run._EngineWorker()
     worker.connection = _FakeConnection()
     worker.process = type("Alive", (), {"is_alive": lambda self: True})()
+    # Keep the stub connection: a real settle would start a worker and replace it.
+    monkeypatch.setattr(worker, "_settle", lambda root: None)
     result = worker.run({"op": "build", "scratch_root": "/tmp/x"}, timeout=5)
     # The reply whose token does not match this request is dropped; the matching one is kept.
     assert result["stats"]["bbox"] == [9, 9, 9]
