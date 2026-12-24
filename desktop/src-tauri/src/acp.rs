@@ -850,6 +850,28 @@ fn updated_note(engine: &str) -> String {
     )
 }
 
+/// Says that a list exists and never what is on it: the agent sees that only when it asks.
+const TOOLS_FIRST: &str = "This person has a saved tools list. For a new design, read it with ask_tools \
+    (they_said empty, only_look true) before your first sketch, so the sketch already shows how it will be made.";
+
+fn has_tools(list: &serde_json::Value) -> bool {
+    list["tools"].as_array().is_some_and(|tools| !tools.is_empty())
+}
+
+/// Someone with only a printer, or no list, gets no line and the sketch stays the first thing.
+async fn tools_first(app: &tauri::AppHandle) -> Option<&'static str> {
+    use tauri::Manager;
+    let handle = app.clone();
+    let list = tauri::async_runtime::spawn_blocking(move || {
+        let serve = handle.state::<crate::supervisor::Supervisor>().ensure()?;
+        crate::supervisor::ask(serve.port, "/api/tools")
+    })
+    .await
+    .ok()?
+    .ok()?;
+    has_tools(&list).then_some(TOOLS_FIRST)
+}
+
 pub(crate) const LIBRARY_CONTEXT: &str = "Context: nurb library. You are in the desktop library, with no part selected. \
     Use list_printers for the person's printers, read_printer_status for live progress, list_projects and get_project for their parts. \
     Answer questions without creating or changing anything. When asked to make a new part, \
@@ -899,6 +921,10 @@ pub(crate) async fn prompt(
         .state::<crate::sessions::SessionStore>()
         .engine_changed(&session_id, &engine)
         .then(|| updated_note(&engine));
+    let updated = match (updated, tools_first(app).await) {
+        (Some(updated), Some(tools)) => Some(format!("{updated} {tools}")),
+        (updated, tools) => updated.or(tools.map(String::from)),
+    };
     if let Some(driver) = app.state::<crate::claude::Drivers>().get(&session_id) {
         app.state::<crate::sessions::SessionStore>().record(
             &session_id,
@@ -3048,6 +3074,13 @@ mod tests {
         assert!(full_access_mode(AgentKind::Codex, Some(&plain)).is_none());
         assert!(full_access_mode(AgentKind::Codex, None).is_none());
         assert!(full_access_mode(AgentKind::Claude, Some(&offered)).is_none());
+    }
+
+    #[test]
+    fn only_a_saved_tool_puts_the_list_before_the_sketch() {
+        assert!(super::has_tools(&serde_json::json!({ "tools": [{ "name": "Table saw" }], "materials": [] })));
+        assert!(!super::has_tools(&serde_json::json!({ "tools": [], "materials": [{ "name": "Plywood" }] })));
+        assert!(!super::has_tools(&serde_json::json!({})));
     }
 
     #[test]

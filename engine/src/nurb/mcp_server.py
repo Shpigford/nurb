@@ -2367,7 +2367,8 @@ def ask_measurement(conn, args, base_url):
 TOOLS_NOTE = (
     "Before you design, think it over once: would a second one of these, the printer included, make this easier to build, "
     "stronger or nicer to use? If yes, design it that way, unless the person said how they want it made: "
-    "read_guide(topic=\"ways-to-make\"). No printer here means nothing is printed. When the right tool is missing, "
+    "read_guide(topic=\"ways-to-make\"). If one way is best but a second tool would really add something, end with that as "
+    "one idea. No printer here means nothing is printed. Sheet and boards can be bought. When the right tool is missing, "
     "find another way with what is here. Do not ask for this list again: when they mention another tool or "
     "material, or the measured thickness of a sheet, keep it with save_tools. Keep the list out of the part's "
     "source, card and plan, which a shared link carries."
