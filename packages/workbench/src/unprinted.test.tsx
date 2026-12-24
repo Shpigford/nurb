@@ -96,14 +96,18 @@ it("goes by the open part in a project that also has prints", () => {
   expect(screen.getByText("Compare a print")).toBeVisible()
 })
 
-it("doesn't offer to print a wooden part that has not built yet", () => {
-  const failed = (makes?: boolean): Part => ({ ...clip, makes, build: { ...clip.build!, status: "error", error: "A side is too short.", glb_url: null, shown_revision: null, findings: [], stats: {} } })
-  show([failed(true)], "clip")
-  expect(screen.getByRole("button", { name: "Make this" })).toBeDisabled()
-  expect(screen.queryByText("Print this part")).toBeNull()
+it("has nothing to press before there is a part to make, and then the right words", () => {
+  const failed: Part = { ...shelf, build: { ...shelf.build!, status: "error", error: "A side is too short.", glb_url: null, shown_revision: null, findings: [], stats: {} } }
+  for (const part of [failed, { ...shelf, build: null }]) {
+    show([part], "shelf")
+    expect(screen.queryByRole("button", { name: /^(Print this part|Make this)$/ })).toBeNull()
+    cleanup()
+  }
+  show([shelf], "shelf")
+  expect(screen.getByRole("button", { name: "Make this" })).toBeEnabled()
   cleanup()
-  show([failed()], "clip")
-  expect(screen.getByRole("button", { name: "Print this part" })).toBeDisabled()
+  show([clip], "clip")
+  expect(screen.getByRole("button", { name: "Print this part" })).toBeEnabled()
 })
 
 it("carries inches to a card only when the engine says so", () => {
