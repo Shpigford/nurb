@@ -16,6 +16,9 @@ struct PartScreen: View {
     @State private var problem: String?
     @State private var findings: [Finding] = []
     @State private var hardware: [HardwareRow] = []
+    /// Some of it is cut, ordered or bought, and whether anything is printed at all.
+    @State private var mixed = false
+    @State private var unprinted = false
     @State private var printSettings: [String] = []
     @State private var steps: [NextStep] = []
     /// The replies whose next steps were already answered, by picking one or by writing.
@@ -72,7 +75,6 @@ struct PartScreen: View {
     private var conversation: Conversation? { state.conversation.flatMap { $0.chat == chat ? $0 : nil } }
     private var busy: Bool { conversation?.busy ?? (state.working[chat] != nil) }
     private var agent: Agent? { state.agent == nil ? nil : conversation?.agent ?? state.agent }
-    private var agentName: String { agent?.label ?? "Your agent" }
     private var unsent: [Outgoing] { state.outbox.messages.filter { $0.chat == chat } }
     private var beside: Bool { width == .regular || height == .compact }
 
@@ -109,7 +111,7 @@ struct PartScreen: View {
         }
         .toolbar {
             if let part, part.glb != nil, state.ops.contains("part.file") {
-                ToolbarItem(placement: .topBarTrailing) { ShareMenu(part: part, slicer: slicer, handoff: handoff, open: openInSlicer) }
+                ToolbarItem(placement: .topBarTrailing) { ShareMenu(part: part, slicer: slicer, printed: !unprinted, handoff: handoff, open: openInSlicer) }
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Show the whole part", systemImage: "viewfinder") { placed = false }
@@ -286,7 +288,7 @@ struct PartScreen: View {
             VStack(spacing: 0) {
                 Theme.line.frame(height: 1)
                 if checking, let part {
-                    ScrollView { Checks(part: part, findings: findings, hardware: hardware, printSettings: printSettings) }
+                    ScrollView { Checks(part: part, findings: findings, hardware: hardware, mixed: mixed, printSettings: printSettings) }
                 } else if let conversation {
                     TalkView(
                         conversation: conversation, part: part, edit: edit, again: again,
@@ -314,7 +316,7 @@ struct PartScreen: View {
                             .accessibilityIdentifier("out-of-reach")
                     }
                     Composer(
-                        placeholder: busy ? "Add something for \(agentName)" : part == nil || part?.state == .draft ? "Say more about it" : "Ask for a change",
+                        placeholder: busy ? "Add something for \(Agent.speaker)" : part == nil || part?.state == .draft ? "Say more about it" : "Ask for a change",
                         text: $text, photos: $photos, files: files, spots: $spots, scan: $scan, scanning: $scanning, focus: $writing,
                         stop: conversation?.busy == true ? { state.stop(chat) } : nil, taking: $taking, send: submit)
                 }
@@ -341,9 +343,9 @@ struct PartScreen: View {
     }
 
     private var headline: String {
-        if needed > 0 { return needed == 1 ? "\(agentName) needs a size" : "\(agentName) needs \(needed) sizes" }
-        if busy { return part?.glb == nil ? "\(agentName) is designing this" : "\(agentName) is working on this" }
-        if let part { return part.headline }
+        if needed > 0 { return needed == 1 ? "\(Agent.speaker) needs a size" : "\(Agent.speaker) needs \(needed) sizes" }
+        if busy { return part?.glb == nil ? "\(Agent.speaker) is designing this" : "\(Agent.speaker) is working on this" }
+        if let part { return mixed && part.state == .built && part.verdict != .fail ? "Ready to make" : part.headline }
         return unsent.isEmpty ? "Not made yet" : "Not sent yet"
     }
 
@@ -373,7 +375,7 @@ struct PartScreen: View {
                             .accessibilityIdentifier("headline")
                     }
                     if busy, part?.glb == nil {
-                        Text(state.alerting ? "You can close nurb. Your \(UIDevice.current.model) tells you when it's ready." : "It can take several minutes. You can close nurb.")
+                        Text(state.alerting ? "You can close the app. Your \(UIDevice.current.model) tells you when it's ready." : "It can take several minutes. You can close the app.")
                             .font(Theme.text(15, .subheadline))
                             .foregroundStyle(Theme.inkSoft)
                             .multilineTextAlignment(.leading)
@@ -381,7 +383,7 @@ struct PartScreen: View {
                         // The card needs the line more than this does.
                         EmptyView()
                     } else if needed > 0, part?.size == nil {
-                        Text(needed == 1 ? "Measure it, or let \(agentName) guess." : "Measure them, or let \(agentName) guess.")
+                        Text(needed == 1 ? "Measure it, or let \(Agent.speaker) guess." : "Measure them, or let \(Agent.speaker) guess.")
                             .font(Theme.text(15, .subheadline))
                             .foregroundStyle(Theme.inkSoft)
                             .multilineTextAlignment(.leading)
@@ -552,7 +554,9 @@ struct PartScreen: View {
         if part.state != .built { (hardware, printSettings) = ([], []) }
         if part.state != .built, part.state != .failed { steps = [] }
         guard part.state == .built || part.state == .failed || part.checks > 0, let detail = try? await state.detail(of: part), !Task.isCancelled else { return }
-        (findings, hardware, slicer) = (detail.findings.filter { $0.severity == "fail" }, detail.hardware ?? [], state.ops.contains("part.open") ? detail.slicer : nil)
+        (findings, hardware) = (detail.findings.filter { $0.severity == "fail" }, detail.hardware ?? [])
+        (mixed, unprinted) = (detail.mixed, detail.unprinted)
+        slicer = state.ops.contains("part.open") && !unprinted ? detail.slicer : nil
         printSettings = part.state == .built ? detail.printSettings ?? [] : []
         steps = detail.nextSteps ?? []
     }
@@ -598,13 +602,14 @@ private struct Checks: View {
     let part: Part
     let findings: [Finding]
     let hardware: [HardwareRow]
+    let mixed: Bool
     var printSettings: [String] = []
     @Environment(AppState.self) private var state
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             if findings.isEmpty, part.state == .built {
-                Text("Nothing to fix before printing.").font(Theme.text(16, .callout)).foregroundStyle(Theme.inkSoft).padding(.top, 16)
+                Text(mixed ? "Nothing to fix." : "Nothing to fix before printing.").font(Theme.text(16, .callout)).foregroundStyle(Theme.inkSoft).padding(.top, 16)
             }
             if !findings.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
@@ -640,22 +645,18 @@ private struct Checks: View {
             }
             if !hardware.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("Hardware").font(Theme.text(14, .footnote).weight(.semibold)).foregroundStyle(Theme.muted).padding(.bottom, 4)
-                    ForEach(hardware, id: \.self) { item in
-                        row(line: true) {
-                            HStack(alignment: .top, spacing: 12) {
-                                Circle().fill(Color(UIColor(hex: item.kind == "insert" ? 0x9a6f22 : 0x3f444c))).frame(width: 8, height: 8).padding(.top, 7)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(item.name).font(Theme.text(16, .callout)).foregroundStyle(Theme.ink)
-                                    if let note = item.note {
-                                        Text(note).font(Theme.text(14, .footnote)).foregroundStyle(Theme.muted)
-                                    }
-                                }
-                                Spacer()
-                                Text("× \(item.count)").font(Theme.text(16, .callout)).monospacedDigit().foregroundStyle(Theme.inkSoft)
+                    Text(mixed ? "What you'll need" : "Hardware").font(Theme.text(14, .footnote).weight(.semibold)).foregroundStyle(Theme.muted).padding(.bottom, 4)
+                    if mixed {
+                        ForEach(HardwareRow.Way.allCases, id: \.self) { way in
+                            let rows = hardware.filter { $0.way == way }
+                            if !rows.isEmpty {
+                                Text(way.rawValue).font(Theme.text(16, .callout).weight(.semibold)).foregroundStyle(Theme.ink).padding(.top, 12).padding(.bottom, 8)
+                                    .accessibilityAddTraits(.isHeader)
+                                needs(rows, dots: false)
                             }
                         }
-                        .accessibilityElement(children: .combine)
+                    } else {
+                        needs(hardware, dots: true)
                     }
                 }
                 .accessibilityIdentifier("hardware")
@@ -682,6 +683,28 @@ private struct Checks: View {
         .padding(.horizontal, 20)
         .padding(.bottom, 16)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// A dot is a screw or an insert in its metal's color, which a panel is not.
+    private func needs(_ rows: [HardwareRow], dots: Bool) -> some View {
+        ForEach(rows, id: \.self) { item in
+            row(line: true) {
+                HStack(alignment: .top, spacing: 12) {
+                    if dots {
+                        Circle().fill(Color(UIColor(hex: item.kind == "insert" ? 0x9a6f22 : 0x3f444c))).frame(width: 8, height: 8).padding(.top, 7)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(item.name).font(Theme.text(16, .callout)).foregroundStyle(Theme.ink)
+                        if let note = item.note {
+                            Text(note).font(Theme.text(14, .footnote)).foregroundStyle(Theme.muted)
+                        }
+                    }
+                    Spacer()
+                    Text("× \(item.count)").font(Theme.text(16, .callout)).monospacedDigit().foregroundStyle(Theme.inkSoft)
+                }
+            }
+            .accessibilityElement(children: .combine)
+        }
     }
 
     private func row(line: Bool, @ViewBuilder _ content: () -> some View) -> some View {

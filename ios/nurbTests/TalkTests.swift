@@ -143,14 +143,22 @@ import simd
         #expect(again.file(ref) == nil)
     }
 
-    private func now(said: String = "[]", text: String = "") throws -> ChatNow {
+    private func now(said: String = "[]", text: String = "", phase: String = "working", doing: String = "null") throws -> ChatNow {
         let json = """
-            {"chat":"c","agent":{"id":"claude","label":"Claude","maker":"Anthropic"},"phase":"working","doing":null,"quiet_s":3,
+            {"chat":"c","agent":{"id":"claude","label":"Claude","maker":"Anthropic"},"phase":"\(phase)","doing":\(doing),"quiet_s":3,
              "current":{"id":"m","text":"a clip","photos":1,"mine":true},"queue":[],"returned":["z"],
              "questions":[{"id":3,"title":"May I?","options":[{"optionId":"y","name":"Yes","kind":"allow_once"}]}],
              "trouble":null,"retry":false,"said":\(said),"text":"\(text)","notes":[],"later":1}
             """
         return try JSONDecoder.nurb.decode(ChatNow.self, from: Data(json.utf8))
+    }
+
+    @Test func nurbSpeaksAndTheModelIsNamedOnlyWhenItStarts() throws {
+        #expect(try now().words(quiet: 3) == "nurb is thinking")
+        #expect(try now().words(quiet: 130) == "nurb is thinking (2 min)")
+        #expect(try now(text: "Th").words(quiet: 3) == "nurb is answering")
+        #expect(try now(doing: #""building the part""#).words(quiet: 3) == "nurb is building the part")
+        #expect(try now(phase: "starting").words(quiet: 3) == "Starting Claude")
     }
 
     /// The transcript can wait behind a build, and the words must not blink out meanwhile.

@@ -6,6 +6,6 @@ A hole or rounded edge you add by hand on your computer now shows as a small not
 
 What you said in the library chat shows with the part it made.
 
-The demo has three new parts.
+The demo has three new parts, and replies are signed nurb, whichever AI you use.
 
-All but the demo needs nurb 1.43 or later on your computer.
+The rest needs nurb 1.43 or later on your computer.

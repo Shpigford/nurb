@@ -6,6 +6,18 @@ import java.util.Locale
 
 fun JSONObject.stringOrNull(key: String): String? = if (isNull(key)) null else optString(key).takeIf { it.isNotEmpty() }
 /** A row for something the person did to the part on the computer, like a hole added by hand. The computer signs it "You", and nobody said it. */
+/** What to cut, order and buy, from `part.get`, under the computer's words for each. A print-only part has one group, its hardware. */
+val JSONObject.needs: List<Pair<String, List<JSONObject>>> get() {
+    val rows = optJSONArray("hardware")?.objects() ?: return emptyList()
+    if (!mixed) return if (rows.isEmpty()) emptyList() else listOf("Hardware" to rows)
+    val ways = rows.groupBy { when (it.optString("kind")) { "sheet" -> "Cut"; "ordered" -> "Order"; "loose" -> "Other pieces"; else -> "Buy" } }
+    return listOf("Cut", "Order", "Buy", "Other pieces").mapNotNull { way -> ways[way]?.let { way to it } }
+}
+/** Some of it is cut, ordered or bought instead of printed. */
+val JSONObject.mixed get() = optJSONArray("hardware")?.objects()?.any { it.optString("kind") in setOf("sheet", "ordered", "bought", "loose") } == true
+/** Nothing in it is printed, so there is no print file. The computer offers the file first whenever there is one, unless something has to be fixed. */
+val JSONObject.unprinted get() = mixed && optJSONArray("next_steps")?.objects()?.none { it.optString("id") in setOf("print_file", "fix") } == true
+
 val JSONObject.did get() = !optBoolean("mine") && stringOrNull("agent") == "You"
 fun JSONArray.objects(): List<JSONObject> = (0 until length()).mapNotNull { optJSONObject(it) }
 fun JSONArray.strings(): List<String> = (0 until length()).mapNotNull { optString(it).takeIf(String::isNotEmpty) }
