@@ -753,8 +753,11 @@ export async function exportOrder(partId: string, values: Params, name: string, 
     body: JSON.stringify({ values, name, paper }),
   })
   if (!res.ok) throw await refusal(res, "The file did not finish.")
-  const named = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")
-  return { blob: await res.blob(), filename: named?.[1] ?? (paper ? "on paper.pdf" : "piece.dxf") }
+  const header = res.headers.get("Content-Disposition") ?? ""
+  // A name in other letters comes beside a plain one that has lost them.
+  const full = /filename\*=UTF-8''([^;]+)/.exec(header)?.[1]
+  const filename = full ? decodeURIComponent(full) : /filename="([^"]+)"/.exec(header)?.[1]
+  return { blob: await res.blob(), filename: filename ?? (paper ? "on paper.pdf" : "piece.dxf") }
 }
 
 /** One thing a part prints as, and how it lies on the bed. */

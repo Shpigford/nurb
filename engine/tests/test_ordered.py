@@ -159,12 +159,12 @@ def test_letters_read_right_and_the_countersunk_side_is_up(build):
     [(u, _, _)] = dxf.read(sign["file"])["rounds"]
     assert u == pytest.approx(205, abs=0.01)
     shown = ordered.shown(*rows(build("sunk")))["pieces"][0]
-    assert shown["notes"][0].startswith("1 hole opens out to 11 mm for a screw head. The file has only the plain hole")
+    assert shown["notes"][0].startswith("1 hole has a countersink 11 mm wide. The file has only the plain hole")
     _, [sunk] = rows(build("sunk"))
-    [(u, v, wide)] = ordered.mouths(sunk)
+    [(u, v, wide, _)] = ordered.mouths(sunk)
     # The ring on the page is round the hole it belongs to.
     assert wide == pytest.approx(11) and min(math.dist((u, v), hole[:2]) for hole in dxf.read(sunk["file"])["rounds"] if hole[2] < 3) < 1e-3
-    assert true_size.pdf(sunk, sunk["outer"], sunk["inner"], "Test", "", "a4", [(u, v, wide, "11 mm")]).startswith(b"%PDF")
+    assert true_size.pdf(sunk, sunk["outer"], sunk["inner"], "Test", "", "a4", [(u, v, wide, "Countersink 11 mm")]).startswith(b"%PDF")
     assert sorted(2 * r for *_, r in dxf.read(rows(build("sunk"))[1][0]["file"])["rounds"]) == pytest.approx([5, 8])
 
 
@@ -213,6 +213,8 @@ SPOILED = {
     "the header says nothing": lambda doc, space: doc.header.__setitem__("$INSUNITS", 0),
     "the outline is open": lambda doc, space: setattr(_line(space), "closed", False),
     "its corners are flat": _flat,
+    # The ends of a side stay on the model's own corners, where facets alone would let a shallow arc pass.
+    "its sides bow out": lambda doc, space: _line(space).set_points([(x, y, b or 0.01) for x, y, b in _line(space).get_points("xyb")], format="xyb"),
     "a stray line": lambda doc, space: space.add_line((0, 0), (10, 10)),
     "a word": lambda doc, space: space.add_text("Vise plate"),
     "a hole outside": lambda doc, space: space.add_circle((400, 0), 5),
@@ -452,3 +454,78 @@ def test_a_cut_list_still_refuses_a_free_curve(build):
     assert panels.read(extrude(Ellipse(60, 30), 4))["curved"]
     found = build("oval", '\n@part\ndef oval():\n    return made(extrude(Ellipse(60, 30), 4), "sheet", "Oval", material="plywood")\n')
     assert any(f["rule"] == "panel_flat" and "free curve" in f["message"] for f in found["findings"])
+
+
+def test_curves_of_every_kind_get_a_file(build):
+    for body in (
+        "extrude(make_face(Spline([(0, 0), (60, -20), (100, 10), (70, 40), (40, 25), (-10, 40)], periodic=True)), 3)",
+        "extrude(make_face(Spline([(0, 0), (270, -90), (450, 45), (315, 180), (180, 112), (-45, 180)], periodic=True)), 3)",
+        "extrude(make_face([Spline((0, 100), (75, 112), (150, 100), (225, 88), (300, 100)), Polyline((300, 100), (300, 0), (0, 0), (0, 100))]), 3)",
+        "extrude(Rectangle(900, 300) - Text('CSUS', 200), 6)",
+    ):
+        [row] = rows(build("one", one(body)))[1]
+        assert "file" in row, (body, row["refused"])
+
+
+def test_a_hole_opened_out_is_called_what_it_is(build):
+    note = lambda body: ordered.shown(*rows(build("one", one(body))))["pieces"][0]["notes"][0]  # noqa: E731
+    assert note("Box(80, 60, 6) - Cylinder(2.7, 20) - Pos(0, 0, 1.5) * Cylinder(5, 3)").startswith("1 hole has a counterbore 10 mm wide. ")
+    cone = "Box(80, 60, 6) - Cylinder(2.7, 20) - Pos(0, 0, 2) * Cone(2.7, 4.7, 2) - Pos(0, 0, -2) * Cone(4.7, 2.7, 2)"
+    assert "and not all from one side" in note(cone)
+    _, [row] = rows(build("one", one(cone)))
+    assert [m[3] for m in ordered.mouths(row)] == ["Countersink"]
+
+
+@pytest.mark.parametrize("material, thick, said", [
+    ("0.125 inch aluminium", 6.35, "its material says 0.125 inch"),
+    ("3/16 in mild steel", 3.175, "its material says 3/16 in"),
+    ("16 ga steel", 3.0, "A gauge is another thickness"),
+    ("1/8 in 5052 aluminum", 3.175, None),
+    ("3 mm steel", 3.0, None),
+])
+def test_a_material_that_names_another_thickness_is_a_warning(material, thick, said):
+    told = ordered._apart_from_its_name(material, thick, "in")
+    assert (told is None) if said is None else said in told
+
+
+def test_a_pointed_corner_is_no_thin_strip(build):
+    found = judged(build, "extrude(make_face(Polyline((0, 0), (120, 0), (0, 56), (0, 0))), 3.175)", "5052 aluminum")
+    assert found["fits"] == ["SendCutSend", "OSH Cut"] and not found["wrong"]
+
+
+def test_the_words_people_use_for_metal():
+    assert services._listed('1/8" 6061-T6') == ("aluminum", "6061")
+    assert services._listed("AR400 steel") is None and services._listed("AR 500 plate steel") is None
+    assert services._listed("stainless 304, 2 mm") == ("stainless", "304")
+
+
+def test_two_plates_and_a_plate_a_are_three_things(build):
+    found = build("trio", """
+@assembly
+def trio():
+    a = Box(60, 40, 3) - Cylinder(3, 9)
+    b = Box(60, 40, 3) - Pos(10, 5) * Cylinder(3, 9)
+    c = Box(50, 50, 3)
+    return [made(a, "ordered", "Plate", material="steel"), made(Pos(0, 0, 20) * b, "ordered", "Plate", material="steel"), made(Pos(0, 0, 40) * c, "ordered", "Plate A", material="steel")]
+""")
+    listed = rows(found)[1]
+    assert sorted(row["name"] for row in listed) == ["Plate A", "Plate B", "Plate C"] and all("file" in row for row in listed)
+
+
+def test_a_name_no_file_can_have_still_saves(conn, client):
+    project = db.create_project(conn, "Names")
+    db.create_part(conn, project, "names", """from nurb import *
+
+@assembly
+def names():
+    return [
+        made(Box(60, 40, 3), "ordered", 'Left/Right "big" plate', material="mild steel"),
+        made(Pos(0, 0, 9) * Box(50, 40, 3), "ordered", "Пластина", material="сталь 3 mm"),
+    ]
+""")
+    part = db.parts_of(conn, project)[0]["id"]
+    named = lambda name, **sent: client.post(f"/api/parts/{part}/order/file", json={"values": {}, "name": name, **sent}).headers["content-disposition"]  # noqa: E731
+    assert "filename=\"Left-Right 'big' plate, mild steel, 3 mm thick.dxf\"" in named('Left/Right "big" plate')
+    assert "filename=\"Left-Right 'big' plate on paper.pdf\"" in named('Left/Right "big" plate', paper="a4")
+    assert "filename*=UTF-8''%D0%9F" in named("Пластина")
+    assert ordered.line({"material": "сталь 3 mm", "thick": 3.0, "size": [50, 40], "sunk": []}, "mm") == "3 mm thick, 50 × 40 mm. Seen from its front."

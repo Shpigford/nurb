@@ -18,9 +18,9 @@ INCH = sheets.INCH
 KINDS = (
     ("stainless", r"stainless|\binox\b"),
     ("galvanized", r"galvani[sz]ed|\bg90\b"),
-    (None, r"spring steel|tool steel|harden|\bar ?500\b|\b10[79]5\b|\b41[34]0\b|\ba?corten\b|weathering|bronze"),
+    (None, r"spring steel|tool steel|harden|\bar ?\d{3}\b|\b10[79]5\b|\b41[34]0\b|\ba?corten\b|weathering|bronze"),
     ("steel", r"steel|\ba36\b"),
-    ("aluminum", r"alumini?um"),
+    ("aluminum", r"alumini?um|\b(1100|2024|5052|6061|6063|7075)\b"),
     ("brass", r"brass"),
     ("copper", r"copper"),
     ("titanium", r"titanium"),
@@ -140,7 +140,7 @@ def _instead(service, kind, thick):
 
 
 def _called(material):
-    material = re.sub(r"^\s*\d[\d\-/.]*[\s-]*(in|mm|\"|″)(\s+thick)?\s+", "", material, flags=re.I)
+    material = re.sub(r"^\s*[\d.][\d\-/.]*[\s-]*(inches|inch|in|mm|\"|″)(\s+thick)?\s+", "", material, flags=re.I)
     return material[0].lower() + material[1:] if material[1:2].islower() else material
 
 

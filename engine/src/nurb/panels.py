@@ -114,7 +114,8 @@ def _described(solid):
     out["curved"], out["_free"] = bool(free), free
     if plain:  # its own face is the footprint, and nothing else is on it to describe
         out.pop("_edge"), out.pop("_free"), out.pop("_slopes", None)
-        if abs(plain.area * thick - laid.volume) > max(LEAST, SHARE * laid.volume):
+        # The kernel only estimates both for free curves. That its sides are upright is what proves it.
+        if abs(plain.area * thick - laid.volume) > 0.02 * laid.volume:
             raise _Cannot("it isn't flat and one thickness, so it can't be cut from sheet")
     else:
         _prove(laid, out)
@@ -144,7 +145,7 @@ def _straight_down(laid, level, thick):
     if all(f.geom_type in (GeomType.PLANE, GeomType.CYLINDER, GeomType.CONE) for f in faces):
         return None
     top = [f for f in level if abs(f.center().Z - thick) < 1e-3]
-    if len(level) != 2 or len(top) != 1 or abs(level[0].area - level[1].area) > 1e-3:
+    if len(level) != 2 or len(top) != 1 or abs(level[0].area - level[1].area) > 0.02 * level[0].area:
         return None
     for f in faces:
         if f.geom_type == GeomType.PLANE:
@@ -214,10 +215,13 @@ def _traced(wire, free):
 
     loop = _loop(wire)
     if any(e.geom_type not in (GeomType.LINE, GeomType.CIRCLE) for e in wire.edges()):
-        face = Face(Wire(wire.edges()))
-        if abs(abs(outlines.area(loop)) - face.area) > 2 * outlines.FIT * wire.length + 1e-3:
+        import numpy as np
+
+        # Point by point and not by area, which the kernel only estimates for a free curve.
+        points = np.array([tuple(e @ (k / 60))[:2] for e in wire.edges() for k in range(61)])
+        if outlines.between(points, loop, 0.1).max() > 4 * outlines.FIT:
             raise _Cannot("part of its outline is a curve nurb can't follow")
-        free.append((loop, face))
+        free.append((loop, Face(Wire(wire.edges()))))
     return loop
 
 
