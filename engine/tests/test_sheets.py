@@ -324,6 +324,19 @@ def test_a_panel_that_only_stands_there_is_named(tmp_path_factory):
     assert "panel_loose" not in rules(build("bookcase", tmp_path_factory))  # its shelves are in grooves
 
 
+@pytest.mark.parametrize("at,said", [
+    ("box(500, 0, 0, 95, 95, 18)", False),  # flat on the ground beside the box, like a coaster by its holder
+    ("box(500, 0, 60, 95, 95, 18)", True),  # in the air
+    ("box(500, 0, 0, 18, 95, 95)", True),  # on its edge
+    ("box(150, 100, 0, 95, 95, 18)", True),  # inside the frame, where it should have met something
+])
+def test_a_piece_that_lies_beside_the_rest_needs_nothing_to_hold_it(at, said, tmp_path_factory):
+    frame = ["box(0, 0, 0, 400, 18, 120)", "box(0, 282, 0, 400, 18, 120)", "box(0, 18, 0, 18, 264, 120)", "box(382, 18, 0, 18, 264, 120)"]
+    source = "\n    ".join(f'job.panel("Side|{n}", {panel})' for n, panel in enumerate(frame)) + f'\n    job.panel("Lid", {at})'
+    found = build("one", tmp_path_factory, ONE.replace("BODY", source))
+    assert ("touches nothing" in " ".join(f["message"] for f in found["findings"])) == said
+
+
 def test_a_screw_without_a_head_is_named(tmp_path_factory):
     bare = 'pin = Pos(9, 100, 25.4) * Cylinder(2.1, 50.8); job.panels["Base"][0] -= pin; job.panels["Side"][0] -= pin; job.metal.append(made(pin, "bought", "#8 × 2 in flat head wood screw"))'
     assert rules(build("two", tmp_path_factory, two(x=0, z=18, more=bare, extra="")))["screw_size"] == "warn"
@@ -735,6 +748,8 @@ def one():
     'job.panel("Top", box(0, 0, 0, 800, 500, 18) - box(250, 125, -1, 300, 250, 30) - box(230, 105, 12, 340, 290, 10))',
     'job.panel("Top", box(0, 0, 0, 800, 500, 18) - box(200, 100, 12, 400, 300, 10) - box(300, 150, 6, 100, 100, 20))',
     'job.panel("Top", box(0, 0, 0, 800, 500, 18) - box(200, -1, 12, 20, 502, 10) - box(-1, 200, 9, 802, 20, 10))',
+    # Countersinks, thousands of slivers each: the biggest triangle of this board is on its long edge.
+    'b = box(0, 0, 0, 530, 100, 18)\n    for x in range(25, 520, 30):\n        for y in (10, 90):\n            b -= Pos(x, y, 9) * Cylinder(2.25, 30) + Pos(x, y, 17) * Cone(2.1, 4.15, 2.05)\n    job.panel("Board", b)',
     # Names the page has no letters for, or that read as a count.
     'job.panel("棚板", box(0, 0, 0, 600, 300, 18))',
     'job.panel("Shelf ×2", box(0, 0, 0, 600, 300, 18))',

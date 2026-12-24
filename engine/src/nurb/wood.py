@@ -568,6 +568,24 @@ def facing(a, b, within=ROOM, held=None):
     return out
 
 
+def _on_the_ground(here, touching):
+    """What lies flat on the ground next to the rest, like coasters beside their holder: nothing has to hold it.
+    One inside what is joined, like the bottom of a box cut too small, isn't beside it."""
+    ground = min(box.min.Z for box in here.boxes.values())
+    joined = [here.boxes[p] for p, others in touching.items() if others]
+    if not joined:
+        return set()
+    low, high = np.min([tuple(box.min) for box in joined], axis=0), np.max([tuple(box.max) for box in joined], axis=0)
+    out = set()
+    for piece, others in touching.items():
+        box = here.boxes[piece]
+        (x0, y0, z0), (x1, y1, z1) = tuple(box.min), tuple(box.max)
+        flat = z0 - ground < 0.5 and z1 - z0 < min(x1 - x0, y1 - y0)
+        if not others and flat and (x1 <= low[0] or x0 >= high[0] or y1 <= low[1] or y0 >= high[1]):
+            out.add(piece)
+    return out
+
+
 def _meeting(here):
     """Do the pieces a screw holds touch, is a panel left standing by itself, and what room is there beside it?"""
     out, said = [], set()
@@ -614,8 +632,9 @@ def _meeting(here):
         more = f", and {len(close) - 1} more pairs like it" if len(close) > 1 else ""
         out.append(_say("panels_meet", _warn(), f"{a} and {b} are {gap:.2f} mm apart{more}. If they should touch, a size is wrong. If one slides past the other, leave it", f"{a} and {b} almost touch, with {gap:.1f} mm between them{more}", value=round(gap, 2)))
     out += _loose(here, touching)
+    lying = _on_the_ground(here, touching)
     for piece, others in touching.items():
-        if piece in here.flat and not others and len(here.solids) > 1:
+        if piece in here.flat and not others and len(here.solids) > 1 and piece not in lying:
             solid, box = here.solids[piece], here.boxes[piece]
             low, high = np.array(tuple(box.min)) - 1, np.array(tuple(box.max)) + 1
             if not any(q != piece and _near(here.boxes[q], low, high) and solid.distance_to(here.solids[q]) <= 1.0 for q in here.solids):

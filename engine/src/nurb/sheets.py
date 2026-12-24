@@ -634,13 +634,17 @@ def _model(glb, listed=()):
         area = np.linalg.norm(normal, axis=1)
         keep = area > 1e-9
         normal, area = normal[keep] / area[keep, None], area[keep] / 2
-        face = normal[np.argmax((np.abs(normal @ normal.T) > 0.99999) @ area if len(area) < 4000 else area)]
+        # A few countersinks are thousands of slivers. Every triangle against every other is too many then, and
+        # the biggest ones say which way the panel lies. The biggest one alone can be on its edge.
+        most = np.argsort(area, kind="stable")[-4000:]
+        normal, area = normal[most], area[most]
+        face = normal[np.argmax((np.abs(normal @ normal.T) > 0.99999) @ area)]
         # Of its sides, the way most of their area looks. A slanted one counts by where it leans.
         side = np.abs(normal @ face) < 0.99
         ways, much = normal[side] - np.outer(normal[side] @ face, face), area[side]
         ways /= np.linalg.norm(ways, axis=1)[:, None]
-        flat = np.abs(ways @ ways.T) if len(ways) < 4000 else None
-        way = ways[np.argmax((flat > 0.99999) @ much + (flat < 1e-4) @ much if flat is not None else much)]
+        flat = np.abs(ways @ ways.T)
+        way = ways[np.argmax((flat > 0.99999) @ much + (flat < 1e-4) @ much)]
         other = np.cross(face, way)
         across = sorted((float(np.ptp(points @ way)), float(np.ptp(points @ other))), reverse=True)
         volume = float(abs(sum(np.einsum("ij,ij->i", m.triangles[:, 0], np.cross(m.triangles[:, 1], m.triangles[:, 2])).sum() for _, m in leaf["meshes"])) / 6)

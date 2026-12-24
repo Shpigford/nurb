@@ -3775,28 +3775,33 @@ def _routes(conn, lock, server, token, pid, lent=None):
         return await acted(forget)
 
     async def starters_list(request):
-        """The finished parts New part offers to start from."""
+        """The finished parts New part offers to start from. With `all`, the ones for other tools too, and what each one takes."""
         from . import starters
 
-        return JSONResponse({"starters": [{**s, "picture_url": f"/starters/{s['name']}.png"} for s in starters.listed()]})
+        rows = starters.listed(everything=request.query_params.get("all") == "1")
+        return JSONResponse({"starters": [{**s, "picture_url": f"/starters/{s['name']}.png"} for s in rows]})
 
     async def starter_picture(request):
         from . import starters
 
         try:
-            png = starters.picture(request.path_params["name"], dark=request.query_params.get("theme") == "dark")
+            png = starters.picture(request.path_params["name"], dark=request.query_params.get("theme") == "dark", without=request.query_params.getlist("without"))
         except KeyError:
             return PlainTextResponse("no starter", status_code=404)
         return Response(png, media_type="image/png", headers={"Cache-Control": "max-age=86400"})
 
     async def project_starter(request):
-        """A starter written into a project as a new part, built the way the agent's first write is."""
+        """A starter written into a project as a new part, built the way the agent's first write is.
+        `without` lists the nice-to-have tools the person doesn't have."""
         from . import starters
 
         sent = await body_of(request)
         name = word(sent, "name", "name must be one of the starters")
-        if name not in starters.STARTERS:
+        if name not in starters.TITLES:
             raise _Refused(400, f"there is no starter called {name!r}")
+        without = sent.get("without") or []
+        if not isinstance(without, list):
+            raise _Refused(400, "without must be a list of tools")
 
         def work(conn):
             project_id = request.path_params["project_id"]
@@ -3811,11 +3816,17 @@ def _routes(conn, lock, server, token, pid, lent=None):
             # In a folder an unfinished part belongs to its own conversation.
             draft = None if project["folder"] else db.draft_of(conn, project_id)
             if draft is not None:
-                db.adopt_draft(conn, draft["id"], part_name, starters.source(name))
+                db.adopt_draft(conn, draft["id"], part_name, starters.source(name, without))
                 part_id = draft["id"]
             else:
-                part_id = db.create_part(conn, project_id, part_name, starters.source(name))
-            conn.execute("UPDATE parts SET title = ? WHERE id = ?", (starters.STARTERS[name], part_id))
+                part_id = db.create_part(conn, project_id, part_name, starters.source(name, without))
+            conn.execute("UPDATE parts SET title = ? WHERE id = ?", (starters.TITLES[name], part_id))
+            # After the part itself, which names the project they make together.
+            for placed, title, source in starters.placed(name, without):
+                if placed not in taken:
+                    placed_id = db.create_part(conn, project_id, placed, source)
+                    conn.execute("UPDATE parts SET title = ? WHERE id = ?", (title, placed_id))
+                    db.changed("part", placed_id, project_id)
             db.changed("part", part_id, project_id)
             engine_run.run_build(conn, part_id)
             return {"part": part_name}

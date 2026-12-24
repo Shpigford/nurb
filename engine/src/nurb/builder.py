@@ -741,6 +741,8 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
             mesh = to_mesh(body, tolerance, up)
             if of and of[0] is not None:
                 mesh.metadata["body"] = of[0]
+            if making.of(shape):
+                mesh.metadata["how"] = making.of(shape).how
             out.add_geometry(mesh, node_name=name, geom_name=name)
         if shown or board:
             # What show_with() put beside the part is scenery, the same node an obstacle uses.
@@ -853,7 +855,7 @@ def node_name(color, i):
         return "part"
     if color == "text":
         return "text"
-    return f"color-{color[1:]}-{i}"
+    return f"color-{color[1:].lower()}-{i}"
 
 
 def write_stl(shape, target):

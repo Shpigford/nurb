@@ -6,7 +6,7 @@ import pytest
 import trimesh
 from build123d import Box, Cylinder, Pos
 
-from nurb import add_color, add_text, builder, edit, engine_run, raster
+from nurb import add_color, add_text, builder, edit, engine_run, making, raster
 from nurb.color import bodies, coloring, moved, slot, slots
 
 
@@ -81,6 +81,13 @@ def test_anything_done_after_add_color_drops_the_colors():
 def test_the_viewer_gets_one_node_per_body_named_by_its_color():
     scene = trimesh.load(io.BytesIO(builder.to_glb(tv())), file_type="glb")
     assert sorted(scene.geometry) == ["color-1a1a1a-1", "color-e8704a-0", "color-f2e8d5-2"]
+
+
+def test_a_color_read_off_a_material_reaches_the_viewer():
+    # The viewer knows a color by its small letters, and shows anything else in the part's own orange.
+    card = making.made(Box(60, 40, 0.3), "cutter", "Card", material="teal 65 lb cardstock")
+    scene = trimesh.load(io.BytesIO(builder.to_glb(card)), file_type="glb")
+    assert list(scene.geometry) == ["color-1e8c8c-0"]
 
 
 def test_the_3mf_puts_each_color_on_its_own_filament_and_shares_a_repeated_one(tmp_path):
