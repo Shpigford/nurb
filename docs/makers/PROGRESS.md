@@ -341,6 +341,25 @@ Paper, the nurb product design file, page 89: "Phase 6 · Make, the CNC router".
 
 ---
 
+### Starters for every maker
+**Status:** Built, not offered yet
+
+Five finished parts for people who own other tools: a step stool, a bolt box, a planter, a catch-all tray and a gift box. GPT-6.3 Astra designed them through nurb from a brief and several rounds of changes. They are stored like today's ten, in `engine/src/nurb/starter_parts/`, and `test_starters.py` builds each at several sizes and thicknesses.
+
+- **Nobody sees them yet.** `GET /api/starters` still gives today's ten.
+- **[STARTERS.md](STARTERS.md)** has the data for the library screen: which tools each one needs, and how the step stool differs for somebody without a printer.
+- **The foot is a part of its own**, in `starter_parts/parts/`, because only a part placed with `use()` is printed.
+- **The gift box's picture** shows the folded box beside the flat card, which alone doesn't say what it is.
+
+Found on the way, and fixed: a panel with many countersinks got no cut list, and card and vinyl were drawn in orange in the app, whatever color their name says.
+
+Not covered:
+- Nobody has built one.
+- nurb never mentions glue, and the bolt box, gift box, stool and planter need it. The planter also wants its cut edges sealed.
+- A panel's page doesn't say which edge is up when its two copies were read from opposite ends, like the sides of the stool and the walls of the planter. The pictures in Assemble do show it.
+
+---
+
 ## Before makers can be announced
 - **The shop test:** somebody builds one plywood project from a cut list, and cuts one jointed box on a laser and one on a CNC router.
 - **Open a file in each program:** Glowforge, LightBurn, xTool Studio, Design Space, Easel, Carbide Create and VCarve. Everything nurb knows about them is from their documents.

@@ -70,6 +70,7 @@ SHADOW = (0xEE, 0xF2, 0xF8)
 SHADOW_DARK = (0x0E, 0x12, 0x18)
 GHOST = (0x8B, 0x95, 0xA6)
 GHOST_EDGE = (0x4B, 0x55, 0x66)
+GHOST_EDGE_DARK = (0xA9, 0xB4, 0xC6)  # on a dark page, where the darker stroke disappears
 GHOST_ALPHA = 0.42
 GHOST_BEHIND = 0.16
 LABEL = (0x4B, 0x55, 0x66)
@@ -104,11 +105,11 @@ def render(glb_bytes, width=WIDTH, height=HEIGHT, view=None, cut=None, shadow=SH
     return encode_png(frame(glb_bytes, view, width, height, ghost=False, cut=cut, shadow=shadow))
 
 
-def frame(glb_bytes, view=None, width=WIDTH, height=HEIGHT, ghost=True, cut=None, shadow=SHADOW):
+def frame(glb_bytes, view=None, width=WIDTH, height=HEIGHT, ghost=True, cut=None, shadow=SHADOW, ghost_edge=GHOST_EDGE):
     """The picture as an (h, w, 4) uint8 array, which is what both PNG paths render."""
     mesh, scenery = _split(glb_bytes)
     direction = _direction(view)
-    out = _frame(*_sliced(mesh, cut, direction), scenery if ghost else None, width, height, direction, shadow)
+    out = _frame(*_sliced(mesh, cut, direction), scenery if ghost else None, width, height, direction, shadow, ghost_edge=ghost_edge)
     _spent(mesh, scenery)
     return out
 
@@ -269,7 +270,7 @@ def _camera(verts, view, width, height):
     return project, scale
 
 
-def _frame(mesh, cap_normal, ghost, width, height, view, shadow=SHADOW, bounds=None):
+def _frame(mesh, cap_normal, ghost, width, height, view, shadow=SHADOW, bounds=None, ghost_edge=GHOST_EDGE):
     ss = SUPERSAMPLE
     w, h = width * ss, height * ss
     if _face_count(mesh, ghost) > MAX_FACES:
@@ -305,7 +306,7 @@ def _frame(mesh, cap_normal, ghost, width, height, view, shadow=SHADOW, bounds=N
     stroke_width = max(1, int(round(1.2 * ss)))
     color[_stroke_mask(pts, depth, strokes, depth_px, stroke_width, scale)] = (*EDGE, 255)
     if ghost is not None:
-        color = _ghost_over(color, ghost, project, view, depth_px, stroke_width, scale)
+        color = _ghost_over(color, ghost, project, view, depth_px, stroke_width, scale, ghost_edge)
 
     # The shadow is an ellipse drawn ON the floor (the part's lowest z) around
     # its footprint, then sent through the same camera, so it lies at the
@@ -474,7 +475,7 @@ def _fill_polygon(canvas, xs, ys, color):
                 canvas[py, ia : ib + 1, 3] = 255
 
 
-def _ghost_over(color, ghost, project, view, part_depth, stroke_width, scale):
+def _ghost_over(color, ghost, project, view, part_depth, stroke_width, scale, stroke):
     """The payload composited over the part's picture as a see-through grey.
 
     Depth-tested against the part: where the ghost is nearer it reads at
@@ -499,7 +500,7 @@ def _ghost_over(color, ghost, project, view, part_depth, stroke_width, scale):
     alpha = np.where(nearer, GHOST_ALPHA, GHOST_BEHIND)
     alpha = np.where(edge, np.where(nearer, 0.85, 0.35), alpha)
     alpha = np.where(painted, alpha, 0.0)[..., None]
-    src = np.where(edge[..., None], np.array(GHOST_EDGE, dtype=np.float64), np.array(GHOST, dtype=np.float64))
+    src = np.where(edge[..., None], np.array(stroke, dtype=np.float64), np.array(GHOST, dtype=np.float64))
     src = np.broadcast_to(src, (h, w, 3))
     dst = color.astype(np.float64)
     dst_a = dst[..., 3:4] / 255.0
