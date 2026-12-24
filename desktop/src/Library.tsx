@@ -5,7 +5,7 @@ import Tools from "./Tools";
 import { useOwned } from "@nurb/workbench/useOwned";
 import { isMac, shortcut } from "./platform";
 import WindowControls from "./WindowControls";
-import { haveOf, knownOf, tickedOf } from "@nurb/workbench/starterPicks";
+import { haveOf, knownOf, reachOf, tickedOf, tickedReach } from "@nurb/workbench/starterPicks";
 import { usePrinters } from "@nurb/workbench/printerStatus";
 import { answered, NOTHING, saveTools, unsaved } from "@nurb/workbench/toolsDraft";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -672,6 +672,7 @@ export default function Library({
             <EmptyLibrary
               question={asking ? { owned: owned!, printers, draft: ticks, setDraft: setTicks, onDone: saveTicks, onFind: () => setFinding(true), onManage: onPrinters } : undefined}
               have={have}
+              reach={!owned ? {} : asking ? tickedReach(ticks, owned) : reachOf(owned)}
               onPick={({ starter, without }) => onStartFrom(starter.name, without)}
               onDescribe={describe}
             />

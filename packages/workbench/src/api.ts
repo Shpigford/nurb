@@ -1599,6 +1599,8 @@ export type Starter = {
   needs?: string[][]
   /** Tools that make it better and can be missing. */
   nice?: string[]
+  /** The smallest machine it fits on, both ways in mm, by the tool. */
+  area?: Record<string, [number, number]>
 }
 
 /** All of them, the ones for other tools than a printer too. */

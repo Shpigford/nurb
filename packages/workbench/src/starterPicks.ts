@@ -1,10 +1,12 @@
-import { PRINTER } from "@nurb/ui"
+import { PRINTER, toolUnits } from "@nurb/ui"
 import type { Owned, Starter } from "./api"
 import { both, shortName, tileOf } from "./toolKinds"
-import type { Draft } from "./toolsDraft"
+import { NOT_LISTED, sides, type Draft } from "./toolsDraft"
 
 /** The tools somebody has: each kind, and the name they know theirs by. */
 export type Have = Record<string, string>
+/** How far their machines reach, both ways in mm. One nurb knows no size of isn't here. */
+export type Reach = Record<string, [number, number]>
 
 const WOOD = "wood"
 const MACHINES = [PRINTER, "Laser cutter", "Cricut", "CNC machine"]
@@ -22,6 +24,20 @@ export function haveOf(owned: Pick<Owned, "tools" | "common" | "printers" | "has
   return have
 }
 
+const inMm = ([a, b]: [string, string], unit = 1): [number, number] => [Number(a) * unit, Number(b) * unit]
+
+export function reachOf(owned: Pick<Owned, "tools" | "common">): Reach {
+  const reach: Reach = {}
+  const seen = new Set<string>()
+  for (const tool of owned.tools) {
+    const tile = tileOf(tool, owned.common)
+    if (!tile || seen.has(tile)) continue
+    seen.add(tile)
+    if (tool.reach) reach[tile] = inMm(sides(tool.reach.mm))
+  }
+  return reach
+}
+
 /** What the starters go by: the saved tools, or null while nobody said. A printer nobody was asked about may be there,
  *  so its prints stay. An engine from before the tools has starters to print. */
 export function knownOf(owned: Owned | null): Have | null {
@@ -36,6 +52,22 @@ export function tickedOf(draft: Draft, common: Owned["common"]): Have {
   }))
 }
 
+/** The same for tools that are ticked and not saved yet, with a size they typed before the model's own. */
+export function tickedReach(draft: Draft, { common, unit }: Pick<Owned, "common" | "unit">): Reach {
+  return Object.fromEntries(draft.ticked.flatMap((tool) => {
+    const choice = draft.choices[tool]
+    const listed = common.find((one) => one.name === tool)?.models?.find((one) => one.name === choice?.model)?.reach
+    const typed = choice && (choice.typing || choice.model === NOT_LISTED)
+    const size = typed ? inMm(choice.size, toolUnits(unit) === "in" ? 25.4 : 1) : listed && inMm(sides(listed.mm))
+    // Half typed, or a fraction, says nothing yet.
+    return size && size.every((side) => side > 0) ? [[tool, size]] : []
+  }))
+}
+
+/** Is their machine big enough, either way round? One without a size may be. */
+const fits = (least?: [number, number], reach?: [number, number]) =>
+  !least || !reach || (Math.max(...reach) >= Math.max(...least) && Math.min(...reach) >= Math.min(...least))
+
 const small = (name: string) => (/^[A-Z][a-z]/.test(name) && name !== "Cricut" ? name[0].toLowerCase() + name.slice(1) : name)
 const anyOf = (tools: string[]) => (tools.length > 1 && tools.every((tool) => /saw$/i.test(tool)) ? "Saw" : tools.join(" or "))
 
@@ -47,15 +79,15 @@ export type StarterPick = {
   without: string[]
 }
 
-/** The starters for what somebody has: the ones that combine the most ways of making first, then a turn for each way.
+/** The starters for what somebody has and their machines have room for: the ones that combine the most ways of making first, then a turn for each way.
  *  With null nobody knows yet, so there is something for everybody. All of them, or a `short` choice for the empty library. */
-export function pickStarters(starters: Starter[], have: Have | null, short = false): StarterPick[] {
+export function pickStarters(starters: Starter[], have: Have | null, short = false, reach: Reach = {}): StarterPick[] {
   const onlyPrints = have !== null && Object.keys(have).every((tool) => tool === PRINTER)
   const rows = starters.flatMap((starter) => {
     const nice = starter.nice ?? []
     const needs = [...(starter.needs ?? [[PRINTER]]), ...nice.filter((tool) => !have || have[tool]).map((tool) => [tool])]
     const used = needs.map((any) => (have ? any.find((tool) => have[tool]) : any[0]))
-    if (used.some((tool) => !tool)) return []
+    if (used.some((tool) => !tool || (have && !fits(starter.area?.[tool], reach[tool])))) return []
     const said = needs.map((any, at) => {
       const name = have ? have[used[at]!] : anyOf(any)
       // Their own name for a machine keeps its capitals.

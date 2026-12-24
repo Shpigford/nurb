@@ -1,7 +1,7 @@
 import { expect, test } from "vitest"
 import { PRINTER } from "@nurb/ui"
 import { libraryIdeas } from "./libraryIdeas"
-import { haveOf, knownOf, pickStarters } from "./starterPicks"
+import { haveOf, knownOf, pickStarters, reachOf, tickedReach, type Reach } from "./starterPicks"
 import { pictureOf } from "./useStarters"
 
 const SAW = ["Table saw", "Circular saw"]
@@ -89,6 +89,28 @@ test("the chat names what it plans for", () => {
   expect(say({ "CNC machine": "Shapeoko 4 XL", Drill: "Drill" }).sentence).toMatch(/planned for your Shapeoko 4 XL\.$/)
   expect(say({}).sentence).toBe("Say what you want to make, and it opens as a new part.")
   expect(say({ [PRINTER]: "X1C", "Laser cutter": "xTool P2" }, { connected: true }).tries).toEqual(["What can I make from scrap plywood?", "A drawer cabinet for screws", "What’s printing right now?"])
+})
+
+test("a starter shows only where their machine has room for it", () => {
+  const tray = [{ ...row("catch", [["CNC machine"]]), area: { "CNC machine": [320, 210] as [number, number] } }]
+  const offered = (reach: Reach) => pickStarters(tray, { "CNC machine": "CNC machine" }, false, reach).length
+  expect(offered({ "CNC machine": [300, 180] })).toBe(0)
+  expect(offered({ "CNC machine": [406, 406] })).toBe(1)
+  // Either way round, and a machine nobody gave a size may be big enough.
+  expect(offered({ "CNC machine": [210, 320] })).toBe(1)
+  expect(offered({})).toBe(1)
+  expect(pickStarters(tray, null)).toHaveLength(1)
+})
+
+test("how far a machine reaches comes from the saved tools, or from what is ticked and typed", () => {
+  const common = [{ name: "CNC machine", models: [{ name: "Genmitsu 3018", label: "", reach: { in: "11-3/4 × 7 in", mm: "300 × 180 mm" } }] }]
+  const reach = { in: "11-3/4 × 7 in", mm: "300 × 180 mm" }
+  expect(reachOf({ common, tools: [{ name: "Genmitsu 3018", is: "CNC machine", reach }, { name: "Drill" }] })).toEqual({ "CNC machine": [300, 180] })
+  const ticked = (choice: { model: string; size: [string, string]; typing?: boolean }) => tickedReach({ ticked: ["CNC machine", "Drill"], choices: { "CNC machine": choice }, other: "" }, { common, unit: "in" })
+  expect(ticked({ model: "Genmitsu 3018", size: ["", ""] })).toEqual({ "CNC machine": [300, 180] })
+  expect(ticked({ model: "not listed", size: ["10", "20"] })).toEqual({ "CNC machine": [254, 508] })
+  expect(ticked({ model: "not listed", size: ["10", ""] })).toEqual({})
+  expect(ticked({ model: "", size: ["", ""] })).toEqual({})
 })
 
 test("New part offers every starter their tools can make, and the empty library a few", () => {

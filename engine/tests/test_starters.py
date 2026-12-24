@@ -1,5 +1,6 @@
 """The starters New part offers: finished parts that build clean, and open as a part of the person's own."""
 
+import json
 import re
 import threading
 
@@ -30,6 +31,33 @@ def test_the_tools_a_starter_takes_go_by_the_names_a_person_ticks():
     known = {starters.PRINTER, *(tool["name"] for tool in owned.COMMON)}
     for row in starters.listed(everything=True):
         assert row["needs"] and {tool for any_of in row["needs"] for tool in any_of} | set(row["nice"]) <= known
+
+
+@pytest.mark.parametrize("name", [name for name, row in starters.MAKERS.items() if row["needs"][0][0] in ("Laser cutter", "Cricut", "CNC machine")])
+def test_a_starter_says_the_smallest_machine_that_make_gives_a_file_for(name, tmp_path):
+    from nurb import cnc, cutter, laser, sheets
+
+    ways = {"Laser cutter": ("_laser", laser.plan), "Cricut": ("_cutter", cutter.plan), "CNC machine": ("_cnc", lambda rows, have: cnc.plan(rows, have, {}))}
+    (tool, least), = starters.MAKERS[name]["area"].items()
+    kind, plan = ways[tool]
+    (tmp_path / "parts").mkdir()
+    (tmp_path / "parts" / f"{name}.py").write_text(starters.source(name), encoding="utf-8")
+    rows = json.dumps(engine_run._build_in_process(tmp_path, name, {}, defer_render=True)["stats"][kind])
+
+    def refused(**row):
+        try:
+            plan(json.loads(rows), {"tools": [row], "materials": []})
+        except sheets.Refused:
+            return True
+        return False
+
+    models = next(one["models"] for one in owned.common() if one["name"] == tool)
+    for model in models:
+        reach = sorted(float(side) for side in model["reach"]["mm"].removesuffix(" mm").split(" × "))
+        fits = all(a >= b for a, b in zip(reach, sorted(least)))
+        assert refused(name=model["name"]) == (not fits), model
+    assert not refused(name=tool, takes=f"{least[0]} x {least[1]} mm")
+    assert refused(name=tool, takes=f"{least[0] - 3} x {least[1] - 3} mm")
 
 
 # Thinner and thicker sheet than the design starts from, and other sizes a person might want.
