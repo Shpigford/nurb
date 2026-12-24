@@ -205,7 +205,7 @@ export default function Settings({
   }, []);
   useEffect(loadOwned, [loadOwned]);
   // A tool saved from a chat, and an engine that came back.
-  useLive((event) => { if (event.kind === "tools" || !event.id) loadOwned(); });
+  useLive((event) => { if (event.kind === "tools" || event.kind === "workshop" || !event.id) loadOwned(); });
   // Null until the shell has read its list, which leaves the section out of the nav.
   const [phones, setPhones] = useState<PhonesState | null>(null);
   // One object so the rows read from a single non-null value.
@@ -215,7 +215,7 @@ export default function Settings({
   const counts: Partial<Record<SettingsSection, string>> = {
     agents: agentStatusState === "ready" ? `${signedIn}/${agents.length}` : undefined,
     printers: workshop ? String(printers.length) : undefined,
-    tools: owned ? String(owned.tools.length + owned.materials.length) : undefined,
+    tools: owned ? String(owned.tools.length + owned.materials.length + owned.printers.length) : undefined,
     hardware: hardware ? String(hardware.length) : undefined,
     phones: phones?.phones.length ? String(phones.phones.length) : undefined,
   };
@@ -605,9 +605,12 @@ export default function Settings({
               ) : null}
 
               {section === "tools" ? (
-                <section className="flex flex-col gap-3.5 px-7 py-5.5">
-                  <SectionHead title="Tools and materials" note="nurb uses these when it picks how to make each piece. 3D printers are in Printers. The list is kept with your library. The AI sees it only when it asks for it." />
-                  {owned && <ToolsSetting owned={owned} take={setOwned} />}
+                <section className="flex flex-col gap-7 px-7 py-6">
+                  <div className="flex flex-col gap-[3px]">
+                    <h2 className="font-display text-[17px] leading-6 text-ink">Tools and materials</h2>
+                    <p className="text-[13px] leading-5 text-ink-soft">nurb uses these when it picks how to make each piece.</p>
+                  </div>
+                  {owned && <ToolsSetting owned={owned} take={setOwned} here={ownEngine} onPrinters={() => setSection("printers")} />}
                   {ownedError && <p role="alert" className="text-fail">{ownedError}</p>}
                 </section>
               ) : null}
@@ -623,7 +626,7 @@ export default function Settings({
                 <section className="flex flex-col gap-3.5 px-7 py-5.5">
                   <SectionHead
                     title="Printers"
-                    note="Give each printer a name and set its nozzle. New parts use the default printer. Saws, lasers and the rest are in Tools and materials."
+                    note="Give each printer a name and set its nozzle. New parts use the default printer. Your other tools are in Tools and materials."
                   />
                   <div className="flex flex-col">
                     {printers.map((printer, index) => {
