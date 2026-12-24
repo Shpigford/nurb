@@ -28,7 +28,9 @@ export function drawingOf(name: string): string {
   if (CUTTER.test(name)) return "cricut";
   if (CNC.test(name)) return "cnc-machine";
   if (LASER.test(name)) return "laser-cutter";
-  if (/band ?saw/i.test(name)) return "band-saw";
+  // As the engine reads them for Make, in sheets.saw_of.
+  const saw = [/table ?saw/i, /circular ?saw|track ?saw|skil ?saw/i, /jig ?saw/i, /hand ?saw|pull ?saw|panel ?saw/i, /band ?saw/i].findIndex((words) => words.test(name));
+  if (saw >= 0) return ["table-saw", "circular-saw", "jigsaw", "hand-saw", "band-saw"][saw];
   if (/router/i.test(name)) return "router";
   return "other";
 }
@@ -54,6 +56,7 @@ export function inOrder(tools: OwnedTool[], common: CommonTool[]): OwnedTool[] {
 /** The drawing of a sheet, by its name. */
 export function materialOf(name: string): string {
   if (/\b(ply|mdf)\b|plywood|hardboard/i.test(name)) return "plywood";
+  if (/steel|alumini?um|brass|copper|titanium/i.test(name)) return "metal";
   if (/acrylic|polycarbonate/i.test(name)) return "acrylic";
   if (/vinyl|iron.?on|\bhtv\b/i.test(name)) return "vinyl";
   if (/card|paper/i.test(name)) return "card";

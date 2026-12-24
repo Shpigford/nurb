@@ -1,9 +1,10 @@
 import clsx from "clsx"
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react"
-import { Button, Icon, StageBuilding, StageColumn, StageWaiting, useBeside } from "@nurb/ui"
+import { useRef, useState, type ReactNode } from "react"
+import { Button, StageBuilding, StageColumn, StageWaiting } from "@nurb/ui"
 import { activity } from "./activity"
 import type { setSheetSize } from "./api"
 import { AlsoNeeded, Answer, Ask, MakeAside, Named, PieceList, Row, Said, StageSays, Steps, Value, Warning, field, heading, link, many as counted, section, soft, united, upper, useWhenFree, type MakeProps } from "./MakeParts"
+import ModelPicker from "./ModelPicker"
 import { useSizes } from "./sizes"
 
 /** The person's machine, as the engine knows it. */
@@ -63,83 +64,6 @@ export type Step = [what: string, set: string]
 
 type Size = Parameters<typeof setSheetSize>[2]
 const message = (failure: unknown, fallback: string) => (failure instanceof Error ? failure.message : fallback)
-
-/** A model to pick from the ones nurb knows, by its name or by typing the start of it. */
-function Models({ label, models, busy, onPick }: { label: string; models: string[]; busy: boolean; onPick: (model: string) => void }) {
-  const [at, setAt] = useState<number | null>(null)
-  const button = useRef<HTMLButtonElement>(null)
-  const list = useRef<HTMLDivElement>(null)
-  const typed = useRef({ text: "", when: 0 })
-  const id = useId()
-  const open = at !== null
-  useBeside(list, button, open, { align: "left", gap: 4 })
-  useEffect(() => {
-    if (!open) return
-    list.current?.focus({ preventScroll: true })
-    const outside = (event: PointerEvent) => {
-      if (!list.current?.contains(event.target as Node) && !button.current?.contains(event.target as Node)) setAt(null)
-    }
-    document.addEventListener("pointerdown", outside)
-    return () => document.removeEventListener("pointerdown", outside)
-  }, [open])
-  useEffect(() => {
-    if (at !== null) document.getElementById(`${id}-${at}`)?.scrollIntoView?.({ block: "nearest" })
-  }, [at, id])
-  const close = () => {
-    setAt(null)
-    button.current?.focus({ preventScroll: true })
-  }
-  const pick = (index: number) => {
-    close()
-    onPick(models[index])
-  }
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (at === null) return
-    const last = models.length - 1
-    const moves: Record<string, number> = { ArrowDown: Math.min(at + 1, last), ArrowUp: Math.max(at - 1, 0), Home: 0, End: last, PageDown: Math.min(at + 7, last), PageUp: Math.max(at - 7, 0) }
-    const now = Date.now()
-    if (event.key in moves) setAt(moves[event.key])
-    else if (event.key === "Enter" || (event.key === " " && now - typed.current.when > 700)) pick(at)
-    else if (event.key === "Escape") close()
-    else if (event.key === "Tab") return close()
-    else if (event.key.length === 1 && !event.metaKey && !event.ctrlKey && !event.altKey) {
-      const text = (now - typed.current.when > 700 ? "" : typed.current.text) + event.key.toLowerCase()
-      typed.current = { text, when: now }
-      // "p2" finds the xTool P2 too, because people know the model better than its maker.
-      const starts = models.findIndex((name) => name.toLowerCase().startsWith(text))
-      const found = starts >= 0 ? starts : models.findIndex((name) => name.toLowerCase().includes(` ${text}`))
-      if (found >= 0) setAt(found)
-    } else return
-    event.preventDefault()
-    event.stopPropagation()
-  }
-  return (
-    <>
-      <button ref={button} type="button" aria-label={`${label} model`} aria-haspopup="listbox" aria-expanded={open} aria-controls={open ? id : undefined} disabled={busy}
-        onClick={() => setAt(open ? null : 0)}
-        onKeyDown={(event) => {
-          if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return
-          event.preventDefault()
-          setAt(0)
-        }}
-        className={clsx(field, "chrome flex w-full items-center justify-between px-[11px] focus-visible:border-accent", open ? "border-accent" : "hover:border-panel-edge")}>
-        <span className="text-muted">Choose a model</span>
-        <Icon name="chevron-down" className="text-muted" />
-      </button>
-      {open ? (
-        <div ref={list} id={id} role="listbox" tabIndex={-1} aria-label={`${label} models`} aria-activedescendant={`${id}-${at}`} onKeyDown={onKeyDown}
-          className="chrome fixed z-30 flex max-h-[242px] w-[246px] flex-col overflow-y-auto rounded-[6px] border border-panel-edge bg-ground p-1 shadow-[0_2px_6px_#182a4a1f,0_24px_56px_#182a4a33] outline-none in-data-[theme=dark]:shadow-[0_2px_6px_#00000066,0_24px_56px_#00000099]">
-          {models.map((name, i) => (
-            <div key={name} id={`${id}-${i}`} role="option" aria-selected={i === at} onPointerMove={() => setAt(i)} onClick={() => pick(i)}
-              className={clsx("flex h-[30px] shrink-0 items-center rounded-[3px] px-2 text-[13px] leading-[18px] text-ink", i === at && "bg-raised")}>
-              <span className="truncate">{name}</span>
-            </div>
-          ))}
-        </div>
-      ) : null}
-    </>
-  )
-}
 
 /** Width and depth, sent together once both are there. */
 function Area({ unit, busy, onSize }: { unit: string; busy: boolean; onSize: (size: string) => Promise<void> }) {
@@ -392,7 +316,7 @@ export default function MachineMake<S extends Sheet>({ tool, known, listed, erro
             <section aria-label={tool.called} className={section}>
               <Ask title={tool.area.title} controls={
                 <>
-                  <Models label={tool.called} models={unknown} busy={busy} onPick={(model) => void setSize({ kind: "model", size: model, way: tool.way, shown_in: known.unit })} />
+                  <ModelPicker wide listed label={tool.called} models={unknown.map((name) => ({ name, label: name }))} value="" disabled={busy} onChange={(model) => void setSize({ kind: "model", size: model, way: tool.way, shown_in: known.unit })} />
                   <Area unit={tool.way === "cutter" ? "in" : known.unit} busy={busy} onSize={(size) => setSize({ kind: tool.area.kind, size })} />
                 </>
               }>{tool.area.ask}</Ask>

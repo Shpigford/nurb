@@ -407,7 +407,7 @@ One list feeds all of them, `owned.common`, made from `lasers.json`, `cutters.js
 - Astra rarely offers an idea. A reminder at the start of the first build's answer reached it in 10 designs and gave one idea, so it was left out.
 
 ### Make's panel, designed
-**Status:** Waiting for the maintainer's yes on the design
+**Status:** Completed (#888)
 
 #### What changed
 - [x] One panel for the laser, the CNC router and the cutting machine (`MakePanel.tsx`): the machine, the pieces, the material, the other program, and the download. Each view keeps only its drawing and its words.
@@ -427,7 +427,7 @@ One list feeds all of them, `owned.common`, made from `lasers.json`, `cutters.js
 - **Warnings stay in the list and fade at the edge** when there is more below, so a small window doesn't hide one without a sign.
 
 ### The saw and ordered parts, in the same design
-**Status:** Waiting for the maintainer's yes on the design
+**Status:** Completed (#888)
 
 #### What changed
 - [x] The saw's panel starts with the saw, then the pieces, the sheet, what to do at the saw, what to buy and the cut list. It asks which saw it is, the real thickness, the blade and, for a wide cut on a table saw, how wide it goes, one at a time, and never keeps the page back.
@@ -445,6 +445,7 @@ One list feeds all of them, `owned.common`, made from `lasers.json`, `cutters.js
 - **The hole-to-hole distance is not checked either** where a service has no hole-to-edge limit, so the page says both.
 - **A cut list that is refused keeps the sheet's sizes to change**, because another sheet size can be what brings it back.
 - **A blade width typed before anybody said which saw it is** is kept as "Saw", and goes to the saw they pick.
+- **One list of models, and one picker.** Make and the setup both use `owned.models_of` and `ModelPicker.tsx`.
 - **Sets on the plates don't multiply the order**, the same as they never multiplied the cut list.
 
 ### After the phases: glue
