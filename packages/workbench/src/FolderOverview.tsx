@@ -149,6 +149,8 @@ export default function FolderOverview({
           {nested ? (
             <SegmentedControl
               label="Which parts to show"
+              // Equal segments shrink under the long label when the header runs short of room.
+              fit
               options={[
                 // The cards an assembly stands for are its pieces; this hides them.
                 { value: "top", label: `Without assembly pieces · ${top.length}` },
