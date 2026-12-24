@@ -777,8 +777,6 @@ export interface CutterPlan extends CutterSizes {
     at: number
     pieces: { letter: string; path: string; /** Lines to fold on, open. */ folds: string; /** x, y, wide, tall. */ box: [number, number, number, number] }[]
     folds: boolean
-    /** Letters and folds, which move apart on the mat unless they are attached. */
-    attach: boolean
     /** What the machine's program says it measures. */
     selected: string
     notes: string[]

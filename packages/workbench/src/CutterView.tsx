@@ -10,7 +10,7 @@ const message = (failure: unknown, fallback: string) => (failure instanceof Erro
 const heading = "text-label font-semibold text-ink"
 const INCH = 25.4
 // The same in the dark, so black vinyl and white vinyl both show on it.
-const MAT = { ground: "#D5E0E8", sheet: "#E6EDF2", line: "#BECCD7", edge: "#9FB1C0" }
+const MAT = { ground: "#D5E0E8", sheet: "#E6EDF2", line: "#CCD8E1", edge: "#9FB1C0" }
 
 export const cutterRows = (making: Making | null) => making?.rows.filter((one) => one.how === "cutter") ?? []
 
@@ -74,10 +74,9 @@ function Mat({ plan, at, picked, onPick }: { plan: CutterPlan; at: number; picke
 /** What to do once the file is open in the machine's own program, in the order it runs, and the size to check. */
 function Program({ sheet }: { sheet: CutterPlan["sheets"][number] }) {
   const rows: [string, string][] = [
-    ...(sheet.folds ? [["Blue lines", "Score"], ["The rest", "Cut"]] as [string, string][] : []),
-    ...(sheet.attach ? [["Everything", "Attach"] as [string, string]] : []),
-    ["Size, all selected", sheet.selected],
+    ...(sheet.folds ? [["Blue lines", "Score"], ["The rest", "Cut"], ["Everything", "Attach"]] as [string, string][] : []),
     ["Mirror", sheet.mirrored ? "On" : "Off"],
+    ["Size, all selected", sheet.selected],
   ]
   return (
     <section aria-label="In your machine’s program" className="px-1">

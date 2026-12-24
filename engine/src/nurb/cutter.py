@@ -559,8 +559,6 @@ def shown(plan_):
             # The mat, the material in its corner, and where the pieces' own corner is on it, all in mm.
             "mat": [round(v, 2) for v in machine["mat"]], "lies": [round(v, 2) for v in sheet["stock"]["lies"]], "at": round(margin, 2),
             "folds": any(p["folds"] for p in pieces),
-            # Shapes that have to keep their places: letters, and folds on their net.
-            "attach": any(p["folds"] for p in pieces) or any(len(p["row"]["bodies"]) > 1 for p in sheet["pieces"]),
             "selected": f"{sheets.measured(wide, unit)} × {sheets.measured(high, unit)} {unit}",
         })
     return out

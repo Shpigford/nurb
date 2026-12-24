@@ -17,7 +17,7 @@ const sizes = {
   unit: "mm", machine: { name: "Cricut", mat: "12 × 12 in", guess: true },
   stocks: [{ material: "navy iron-on vinyl", color: "#1F2A52", sheet: "12 × 12 in", sheet_guess: true }, { material: "gold iron-on vinyl", color: "#E0A526", sheet: "12 × 24 in", sheet_guess: false }],
 }
-const mat = { mat: [304.8, 304.8], lies: [304.8, 304.8], at: 6.35, mirrored: true, folds: false, attach: false, notes: [] as string[] }
+const mat = { mat: [304.8, 304.8], lies: [304.8, 304.8], at: 6.35, mirrored: true, folds: false, notes: [] as string[] }
 const plan = {
   ...sizes,
   pieces: [{ letter: "A", name: "Letters", count: 1, size: "148 × 38", material: "navy iron-on vinyl" }, { letter: "B", name: "Sun", count: 1, size: "140 × 140", material: "gold iron-on vinyl" }],
@@ -67,7 +67,7 @@ it("saves the file of the mat that is showing", async () => {
 })
 
 it("says nothing about mirroring for vinyl, and what the blue lines are for", async () => {
-  answers["/cutter"] = { plan: { ...plan, sheets: [{ ...plan.sheets[0], mirrored: false, folds: true, attach: true }] } }
+  answers["/cutter"] = { plan: { ...plan, sheets: [{ ...plan.sheets[0], mirrored: false, folds: true }] } }
   render(<Cutter />)
   expect(await screen.findByText("Blue lines")).toBeInTheDocument()
   expect(card()).toHaveTextContent("Blue linesScoreThe restCutEverythingAttach")
