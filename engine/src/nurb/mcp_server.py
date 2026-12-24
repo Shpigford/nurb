@@ -2362,32 +2362,62 @@ def ask_measurement(conn, args, base_url):
 # ------------------------------------------------------------------ what the person can use
 #
 # Asked once for the whole computer, with a card in the chat, and only when an agent wants
-# more than a printer for a job. The list never comes with get_project, so a job that only
-# prints never sends it to a model.
+# more than a printer for a job. An agent looks at the list before it plans anything new.
 
 TOOLS_NOTE = (
-    "Use only these and the printer, and prefer the printer when both work. When the right tool is missing, "
+    "Before you design, think it over once: would a second one of these make this easier to build, stronger or nicer to "
+    "use? If yes, design it that way, unless the person said how they want it made: "
+    "read_guide(topic=\"ways-to-make\"). If one way is best but a second tool would really add something, end with that as "
+    "one idea. Sheet and boards can be bought. When the right tool is missing, "
     "find another way with what is here. Do not ask for this list again: when they mention another tool or "
     "material, or the measured thickness of a sheet, keep it with save_tools. Keep the list out of the part's "
     "source, card and plan, which a shared link carries."
 )
-NO_PRINTER_NOTE = (
-    "They said they have no 3D printer, so print nothing, unless they say in the chat that they can, like at a library: what they say there wins. Use only these, and what a shop sells or cuts to size. Do not ask for this "
-    "list again: when they mention another tool or material, or the measured thickness of a sheet, keep it with save_tools. "
-    "Keep the list out of the part's source, card and plan, which a shared link carries."
+NOTHING_LISTED_NOTE = (
+    "No tools are on their list yet. When a print does what they asked for, print it and don't ask about tools. "
+    "When they want wood or metal, or a print can't do it well, call ask_tools without only_look before you plan how to make it."
 )
 ONLY_PRINTER_NOTE = (
-    "nurb asked once, and they named no tools besides the printer. Do not ask again. Design it for the printer, "
+    "nurb asked once, and they named no tools. Do not ask again. Design it for a printer, "
     "with parts from a shop where it needs them, say in one plain line what that way cannot do, and name any tool "
     "it still takes, even a screwdriver. "
     "If they mention a tool, keep it with save_tools."
 )
-NO_TOOLS_YET_NOTE = "Saved. nurb does not know their tools yet, so call ask_tools now, with they_said empty, before you plan how to cut anything."
+NOTHING_AT_ALL_NOTE = (
+    "nurb asked once, and they named no tools. Do not ask again. Use what a shop sells or cuts to size, and name any tool "
+    "it still takes, even a screwdriver. If they mention a tool, keep it with save_tools."
+)
+NO_TOOLS_YET_NOTE = "nurb does not know their tools yet, so call ask_tools now, with they_said empty, before you plan how to cut anything."
+# What the list says about a printer, which is a tool like the others.
+PRINTER_NOTES = {
+    True: "Their 3D printer counts as one of their tools.",
+    False: "They said they have no 3D printer, so print nothing, unless they say in the chat that they can, like at a library: what they say there wins.",
+    None: "Whether they have a 3D printer is not known, because they never said. Never take that for a no: design as if "
+    "they may have one, and what a printer does best, like a small hook or a holder, is a print. When the design depends on it, "
+    "ask in one line, and keep a yes or a no with save_tools.",
+}
 ASKED_TOOLS_NOTE = (
     "The person has a card on their screen with the common tools to tick. Say in one sentence why this job is better "
     "with more than a printer, then end your turn without building or listing the tools yourself. Their answer is their "
     "next message, already saved. If they talk to you outside the nurb app, ask them there and keep it with save_tools."
 )
+
+
+def _can_use(have, looking=False):
+    """The list, and what to do with it. An empty `printers` alone would read as having none."""
+    printer = owned.has_printer(have)
+    if have["tools"]:
+        note = TOOLS_NOTE
+    elif have["asked"] or not looking:
+        note = NOTHING_AT_ALL_NOTE if printer is False else ONLY_PRINTER_NOTE
+    else:
+        note = NO_TOOLS_YET_NOTE if printer is False else NOTHING_LISTED_NOTE
+    return {
+        "printers": [row["name"] for row in machines.read().values()],
+        "has_3d_printer": "not known" if printer is None else printer,
+        **owned.for_agent(have),
+        "note": f"{PRINTER_NOTES[printer]} {note}",
+    }
 
 
 def _tool_cards(conn, project_id, part=ALL_CHATS):
@@ -2418,9 +2448,9 @@ def ask_tools(conn, args, base_url):
     project = _project(conn, args["project_id"])
     have = owned.read()
     if have["tools"]:
-        return _ok({**owned.for_agent(have), "note": NO_PRINTER_NOTE if owned.no_printer(have) else TOOLS_NOTE})
+        return _ok(_can_use(have))
     if args.get("only_look"):
-        return _ok({**owned.for_agent(have), "note": "Nothing but a printer is on their list. Print it, and don't ask about tools."})
+        return _ok(_can_use(have, looking=True))
     part = _ask_part(conn, project["id"])
     if waiting := _tool_cards(conn, project["id"], part):
         if waiting[-1]["sequence_number"] > _last_said(conn, project["id"]):
@@ -2429,12 +2459,12 @@ def ask_tools(conn, args, base_url):
         _close_tool_cards(conn, project["id"], part)
     # Closing the setup is not an answer, but it is one more reason for the library's own chat not to ask.
     if have["asked"] or (have["dismissed"] and project["id"] == db.LIBRARY_CHAT):
-        return _ok({**owned.for_agent(have), "note": NO_PRINTER_NOTE if owned.no_printer(have) else ONLY_PRINTER_NOTE})
+        return _ok(_can_use(have))
     if args["they_said"].strip():
         # Nobody should have to answer a card with what they just wrote.
         raise Refused(
             "They already told you, so there is no card. Keep it with save_tools, with no tools when they only have a "
-            "printer, and go on. If those words are not about the tools they have, call this again with they_said empty."
+            "printer and printer false when they have none, and go on. If those words are not about the tools they have, call this again with they_said empty."
         )
     if _open_asks(conn, project["id"]):
         raise Refused("The person has a card for a size to answer first. Call this again when they have.")
@@ -2457,17 +2487,23 @@ def save_tools(conn, args, base_url):
     sold = [row["name"] for row in materials if owned.only_sold_as(row)]
     materials = [{k: v for k, v in row.items() if k != "thickness" or row["name"] not in sold} for row in materials]
     try:
-        have = owned.add(tools, materials, remove)
+        said_printer = args.get("printer")
+        # Sending nothing at all is how "I only have a printer" is kept.
+        have = owned.add(tools, materials, remove, printer=True if said_printer is None and not (tools or materials or remove) else said_printer)
     except (ValueError, OSError) as exc:
         raise Refused(str(exc)) from None
     _close_tool_cards(conn, project["id"], _ask_part(conn, project["id"]))
-    said = ", ".join([row["name"] for row in [*tools, *materials]] + [f"{name} removed" for name in remove])
-    _record(conn, project["id"], "save_tools", args.get("note"), f"your tools: {said or 'only a printer'}", {})
+    said = [row["name"] for row in [*tools, *materials]] + [f"{name} removed" for name in remove]
+    if said_printer is not None or not said:
+        said.append("no 3D printer" if said_printer is False else "a 3D printer" if said else "only a printer")
+    _record(conn, project["id"], "save_tools", args.get("note"), f"your tools: {', '.join(said)}", {})
     db.changed("tools", "tools", None)
-    note = (NO_PRINTER_NOTE if owned.no_printer(have) else TOOLS_NOTE) if have["tools"] else ONLY_PRINTER_NOTE if have["asked"] else NO_TOOLS_YET_NOTE
+    reply = _can_use(have)
+    if not have["tools"] and not have["asked"]:
+        reply["note"] = f"Saved. {PRINTER_NOTES[owned.has_printer(have)]} {NO_TOOLS_YET_NOTE}"
     if sold:
-        note += f" The thickness of {', '.join(sold)} is the size it is sold as, so it was not kept: nobody has measured it."
-    return _ok({**owned.for_agent(have), "note": note})
+        reply["note"] += f" The thickness of {', '.join(sold)} is the size it is sold as, so it was not kept: nobody has measured it."
+    return _ok(reply)
 
 
 def answer_tools(conn, project_id, card_id, answer_id, tools=(), other="", skip=False):
@@ -2485,15 +2521,17 @@ def answer_tools(conn, project_id, card_id, answer_id, tools=(), other="", skip=
     if skip:
         say = "I skipped the question about my tools."
     else:
-        # A card from before nurb asked about the printer took one for granted.
+        # A card from before nurb asked about the printer says nothing about one.
         printer = owned.told_printer(tools, other) if owned.PRINTER in card["offered"] else None
         have = owned.add(owned.ticked(tools, other), printer=printer)
         db.changed("tools", "tools", None)
         kept = [row["name"] for row in have["tools"]]
-        if printer is False:
-            say = f"I can use: {', '.join(kept)}. I don't have a 3D printer." if kept else "I don't have a 3D printer or other tools."
-        else:
-            say = f"Besides my printer, I can use: {', '.join(kept)}." if kept else "I only have a 3D printer."
+        mine = f"I can use: {', '.join(kept)}."
+        say = {
+            True: f"Besides my printer, {mine}" if kept else "I only have a 3D printer.",
+            False: f"{mine} I don't have a 3D printer." if kept else "I don't have a 3D printer or other tools.",
+            None: mine if kept else "I have no other tools to name.",
+        }[owned.has_printer(have)]
     _settle_tools(conn, card_id, state="skipped" if skip else "answered", answer_id=answer_id, say=say, tools=kept)
     return {"say": say}
 

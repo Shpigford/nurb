@@ -339,11 +339,10 @@ fn shown(row: &Value, room: &mut usize) -> Option<Value> {
             let offered: Vec<_> = payload["offered"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
             out["mine"] = json!(false);
             let names = offered.join(", ").to_lowercase().replace("cnc", "CNC").replace("cricut", "Cricut").replace("3d", "3D");
-            // The printer is on the list only when none is saved.
-            out["text"] = json!(if offered.contains(&"3D printer") {
-                format!("What can you use for this? For example: {names}. Answer in your own words. nurb asks this once.")
+            out["text"] = json!(if payload["printers"].as_array().is_some_and(|saved| !saved.is_empty()) {
+                format!("What can you use for this, besides your printer? For example: {names}. Answer in your own words, or say you only have a printer. nurb asks this once.")
             } else {
-                format!("What can you use for this, besides a printer? For example: {names}. Answer in your own words, or say you only have a printer. nurb asks this once.")
+                format!("What can you use for this? For example: {names}. Answer in your own words. nurb asks this once.")
             });
             out["agent"] = row["agent"].as_str().map_or(Value::Null, |agent| json!(label(agent)));
             out["files"] = json!([]);
@@ -459,11 +458,13 @@ mod tests {
     fn a_question_about_tools_is_one_to_answer_in_words() {
         let row = json!({ "id": "1", "sequence_number": 1, "role": "assistant", "content": null, "agent": "claude", "payload": { "type": "tools", "state": "open", "offered": ["Hand saw", "CNC machine"] } });
         let said = history(&json!({ "messages": [row] }), 0, &[]);
-        assert!(said["rows"][0]["text"].as_str().unwrap().contains("For example: hand saw, CNC machine."));
+        assert!(said["rows"][0]["text"].as_str().unwrap().starts_with("What can you use for this? For example: hand saw, CNC machine."));
         assert_eq!((&said["rows"][0]["mine"], &said["rows"][0]["agent"], &said["asks"]), (&json!(false), &json!("Claude"), &json!([])));
         let row = json!({ "id": "1", "sequence_number": 1, "role": "assistant", "content": null, "agent": "claude", "payload": { "type": "tools", "state": "open", "offered": ["3D printer", "Hand saw"] } });
         let said = history(&json!({ "messages": [row] }), 0, &[]);
         assert_eq!(said["rows"][0]["text"], "What can you use for this? For example: 3D printer, hand saw. Answer in your own words. nurb asks this once.");
+        let row = json!({ "id": "1", "sequence_number": 1, "role": "assistant", "content": null, "agent": "claude", "payload": { "type": "tools", "state": "open", "offered": ["Hand saw"], "printers": ["X1C"] } });
+        assert!(history(&json!({ "messages": [row] }), 0, &[])["rows"][0]["text"].as_str().unwrap().starts_with("What can you use for this, besides your printer?"));
     }
 
     #[test]

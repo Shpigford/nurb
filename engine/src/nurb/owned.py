@@ -172,8 +172,8 @@ def add(tools=(), materials=(), remove=(), printer=None):
         if kind is None:
             raise ValueError(f"{name!r} is not on the list.")
         del have[kind][_find(have[kind], name)]
-    # Plywood in the garage says nothing about a saw, so a material alone leaves the question open.
-    told = bool(tools) or not (materials or remove)
+    # Plywood in the garage says nothing about a saw, and neither does having no printer, so those leave the question open.
+    told = bool(tools) or not (materials or remove or printer is False)
     return _write({**have, "asked": have["asked"] or told, "printer": have["printer"] if printer is None else printer})
 
 
@@ -268,11 +268,11 @@ def told_printer(tools, other):
     return PRINTER in tools or bool(typed and not typed[1])
 
 
-def no_printer(have):
-    """They were asked, and have none."""
+def has_printer(have):
+    """True, or False when they were asked and left it unticked or said so. None when nobody knows, which is never a no."""
     from . import machines
 
-    return have["printer"] is False and not machines.read()
+    return True if machines.read() else have["printer"]
 
 
 # ---- the machines nurb knows by their model ----
@@ -359,6 +359,4 @@ def for_agent(have):
                 said["takes_mm"] = [round(side, 1) for side in found["mm"]]
                 said["takes_from"] = "what its maker publishes" if found["sure"] else "a guess from its model, so ask before a piece needs all of it"
             out[kind].append(said)
-    if no_printer(have):
-        out["has_3d_printer"] = False
     return out

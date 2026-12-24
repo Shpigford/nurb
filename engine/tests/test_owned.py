@@ -340,7 +340,7 @@ def test_a_printer_is_a_tool_to_tick_when_none_is_saved(conn, project, tools, ot
     assert mcp_server.answer_tools(conn, project, cards(conn, project)[0][0], "a1", tools, other)["say"] == says
     assert owned.read()["printer"] is has
     later = call(conn, "ask_tools", project_id=project, they_said="")
-    assert later.get("has_3d_printer") is (None if has else False) and ("print nothing" in later["note"]) is not has
+    assert later["has_3d_printer"] is has and ("print nothing" in later["note"]) is not has
 
 
 def test_no_answer_never_counts_as_no_printer(conn, project):
@@ -348,7 +348,7 @@ def test_no_answer_never_counts_as_no_printer(conn, project):
     call(conn, "ask_tools", project_id=project, they_said="")
     mcp_server.answer_tools(conn, project, cards(conn, project)[0][0], "a1", skip=True)
     assert owned.read()["printer"] is None
-    assert "has_3d_printer" not in call(conn, "ask_tools", project_id=project, they_said="")
+    assert call(conn, "ask_tools", project_id=project, they_said="")["has_3d_printer"] == "not known"
 
 
 def test_a_saved_printer_is_not_asked_about(conn, project):
@@ -358,9 +358,77 @@ def test_a_saved_printer_is_not_asked_about(conn, project):
     payload = json.loads(conn.execute("SELECT payload FROM messages WHERE id = ?", (card,)).fetchone()["payload"])
     assert payload["offered"][0] == "Drill" and payload["printers"] == ["X1C"]
     assert mcp_server.answer_tools(conn, project, card, "a1", ["Drill"])["say"] == "Besides my printer, I can use: Drill."
-    assert owned.read()["printer"] is None and "has_3d_printer" not in call(conn, "ask_tools", project_id=project, they_said="")
+    assert owned.read()["printer"] is None and call(conn, "ask_tools", project_id=project, they_said="")["has_3d_printer"] is True
 
 
 def test_every_printer_to_pick_can_be_added(conn):
     assert len(owned.printer()["models"]) == len(checks.shipped_profiles())
     workshop.add_workshop_printer(owned.printer()["models"][0]["name"])
+
+
+def test_the_list_says_whether_there_is_a_printer(conn, project, monkeypatch):
+    owned.add(tools=[{"name": "Table saw"}])
+    look = lambda: call(conn, "ask_tools", project_id=project, they_said="", only_look=True)  # noqa: E731
+    assert look()["printers"] == [] and look()["has_3d_printer"] == "not known"
+    monkeypatch.setattr(mcp_server.machines, "read", lambda: {"a": {"name": "P1S"}})
+    assert look()["printers"] == ["P1S"] and look()["has_3d_printer"] is True
+
+
+def _page(conn, sent):
+    _, routes, _ = serve._routes(conn, threading.Lock(), None, "t", 0)
+    with TestClient(Starlette(routes=routes)) as page:
+        assert page.post("/api/tools", json=sent).status_code == 200
+
+
+def _card(*answer, **more):
+    def answered(conn, project):
+        call(conn, "ask_tools", project_id=project, they_said="")
+        mcp_server.answer_tools(conn, project, cards(conn, project)[0][0], "a1", *answer, **more)
+
+    return answered
+
+
+def _saved(**said):
+    return lambda conn, project: call(conn, "save_tools", project_id=project, **said)
+
+
+DRILL = [{"name": "Drill"}]
+
+
+@pytest.mark.parametrize("told, has", [
+    pytest.param(_card(["Drill"]), False, id="card, unticked"),
+    pytest.param(lambda conn, project: _page(conn, {"kind": "setup", "tools": ["Drill"], "other": ""}), False, id="setup, unticked"),
+    pytest.param(_card(["3D printer", "Drill"]), True, id="card, ticked without a model"),
+    pytest.param(lambda conn, project: _page(conn, {"kind": "setup", "tools": ["3D printer", "Drill"], "other": ""}), True, id="setup, ticked without a model"),
+    pytest.param(_card(skip=True), "not known", id="skipped"),
+    pytest.param(lambda conn, project: _page(conn, {"kind": "dismiss"}), "not known", id="Not now"),
+    pytest.param(_saved(tools=DRILL), "not known", id="a tool saved in the chat"),
+    pytest.param(lambda conn, project: _page(conn, {"kind": "tools", "name": None, "row": {"name": "Drill"}}), "not known", id="a tool added in Settings"),
+    pytest.param(_saved(tools=DRILL, printer=False), False, id="said they have none"),
+    pytest.param(_saved(tools=DRILL, printer=True), True, id="said they have one"),
+    pytest.param(_saved(), True, id="said they only have a printer"),
+])
+def test_only_an_answer_makes_it_no_printer(conn, project, told, has):
+    told(conn, project)
+    for said in (call(conn, "ask_tools", project_id=project, they_said="", only_look=True), call(conn, "save_tools", project_id=project, tools=DRILL)):
+        assert said["has_3d_printer"] == has and said["printers"] == []
+        assert ("print nothing" in said["note"]) is (has is False)
+        assert ("Never take that for a no" in said["note"]) is (has == "not known")
+
+
+def test_having_no_printer_leaves_the_question_about_tools_open(conn, project):
+    saved = call(conn, "save_tools", project_id=project, printer=False)
+    looked = call(conn, "ask_tools", project_id=project, they_said="", only_look=True)
+    for said in (saved, looked):
+        assert "print nothing" in said["note"] and "call ask_tools now" in said["note"]
+    call(conn, "ask_tools", project_id=project, they_said="")
+    assert len(cards(conn, project)) == 1
+
+
+@pytest.mark.parametrize("tools, says", [(["Drill"], "I can use: Drill."), ([], "I have no other tools to name.")])
+def test_a_card_that_never_named_a_printer_takes_none_for_granted(conn, project, tools, says):
+    call(conn, "ask_tools", project_id=project, they_said="")
+    [(card, _)] = cards(conn, project)
+    conn.execute("UPDATE messages SET payload = json_remove(payload, '$.offered[0]') WHERE id = ?", (card,))
+    assert mcp_server.answer_tools(conn, project, card, "a1", tools)["say"] == says
+    assert owned.read()["printer"] is None

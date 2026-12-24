@@ -1851,7 +1851,7 @@
  {
   "name": "ask_tools",
   "title": "Ask what the person can use",
-  "description": "Read the tools and sheet materials the person has besides a printer, such as a saw, a drill or plywood. Call it only when a job is better with more than a printer, before you plan. The first time, it puts a card on their screen instead.",
+  "description": "Read what the person can make things with: printers, tools such as a saw or a drill, and sheet materials. Call it with only_look before you plan anything new. Without only_look, the first time puts a card on their screen instead: only when their answer changes the design.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -1870,7 +1870,7 @@
     },
     "only_look": {
      "type": "boolean",
-     "description": "True to read the list without ever asking them, for a job a printer can do too."
+     "description": "True to read the list without ever asking them."
     }
    }
   },
@@ -1882,7 +1882,7 @@
  {
   "name": "save_tools",
   "title": "Save tools and materials the person has",
-  "description": "Keep tools and sheet materials the person said they own, for all projects. Asking for a plywood stool is not owning plywood. Send none when they say they only have a printer.",
+  "description": "Keep tools and sheet materials the person said they own, for all projects. Asking for a plywood stool is not owning plywood. Send none when they say they only have a printer, and printer false when they say they have none.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -1956,6 +1956,10 @@
       "type": "string"
      },
      "description": "Names of tools or materials they no longer have."
+    },
+    "printer": {
+     "type": "boolean",
+     "description": "Whether they have a 3D printer, only when they said so. Naming other tools says nothing about one."
     },
     "note": {
      "type": "string",

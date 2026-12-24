@@ -2,8 +2,7 @@
 
 Served by the `read_guide` tool. This file is the core every part needs, and the how-to for each feature lives in its own topic under `topics/`, which `read_guide(topic=...)` returns. Together they are the single source; harness files point at them rather than repeating them.
 
-These are standing rules for FDM-printed parts, and several are vetoes rather than
-preferences. Most of them are physics, so they outlive any particular CAD kernel. The
+These are standing rules, and several are vetoes rather than preferences. What they say about printing is only for FDM-printed pieces. Most of them are physics, so they outlive any particular CAD kernel. The
 ones that are specific to OCCT are marked as such and were measured, not reasoned.
 
 ## The part contract
@@ -21,9 +20,7 @@ def dispenser(width=80.0, height=120.0, wall=2.0, draft=False):
     return polish(body, keep, 1.0)
 ```
 
-Every piece is a print unless `made()` says it is cut from sheet, bought or ordered: `read_guide(topic="ways-to-make")`, only for a job a print can't do, or when the person names another tool or material.
-
-**A stencil, sticker, shirt design or folded card:** call `ask_tools(only_look=true)` before you plan. It asks nobody. With a cutting machine on the list, make it there: `read_guide(topic="cutting-machine")`.
+**Before you plan anything new, call `ask_tools(they_said="", only_look=true)`.** It lists what the person can make things with, and asks nobody. With tools on it, or when they want wood, metal or something a print can't do, `read_guide(topic="ways-to-make")` says how to choose and combine. Every piece is a print unless `made()` says it is cut, bought or ordered.
 
 Keyword defaults are the parameters. That one declaration feeds the agent, the CLI, the
 viewer, the tests, and any future configurator. Never add a parallel `PARAMS` dict; the

@@ -22,10 +22,11 @@ export function haveOf(owned: Pick<Owned, "tools" | "common" | "printers" | "has
   return have
 }
 
-/** What the starters go by: the saved tools, or null while nobody said. An engine from before the tools has starters to print. */
+/** What the starters go by: the saved tools, or null while nobody said. A printer nobody was asked about may be there,
+ *  so its prints stay. An engine from before the tools has starters to print. */
 export function knownOf(owned: Owned | null): Have | null {
   if (!owned) return { [PRINTER]: PRINTER }
-  return owned.tools.length || owned.printers.length || owned.has_printer ? haveOf(owned) : null
+  return owned.tools.length || owned.printers.length || owned.has_printer ? { ...haveOf(owned), ...(owned.printers.length || owned.has_printer !== null ? {} : { [PRINTER]: PRINTER }) } : null
 }
 
 export function tickedOf(draft: Draft, common: Owned["common"]): Have {

@@ -357,7 +357,7 @@ One list feeds all of them, `owned.common`, made from `lasers.json`, `cutters.js
 - **Picking a model saves its name and no size.** Make reads the size from the model, and whether nurb is sure of it. Only a size somebody typed is saved, so a guess never turns into a fact. `test_every_model_on_the_list_is_the_one_make_uses` holds every name to the model it was picked as.
 - **A Cricut's mat is never sure**, because people own more than one.
 - **Closing the setup is not an answer.** The library stops offering it (`dismissed`), and a chat may still ask once, when a job needs more than a printer. "I only have a printer" counts as asked.
-- **Nobody is assumed to have a printer.** The setup and the chat card ask when none is saved, and `workshop.json` keeps the answer as `printer`. Somebody who has none gets `has_3d_printer: false` and `NO_PRINTER_NOTE` with their list. A printer's model stays with the printers (`machines.py`).
+- **Nobody is assumed to have a printer.** The setup and the chat card ask when none is saved, and `workshop.json` keeps the answer as `printer`. Only that answer is a no (`owned.has_printer`): a skipped card, "Not now", a tool saved in a chat and a tool added in Settings leave it not known. A printer's model stays with the printers (`machines.py`).
 - **Materials stay out of the setup.** They are in Settings.
 - **The agent gets a known model's size too**, with where it comes from (`takes_from`), so it can design inside it.
 
@@ -379,6 +379,28 @@ One list feeds all of them, `owned.common`, made from `lasers.json`, `cutters.js
 - A screw through one panel into the wall is something to buy. Either its name says so ("wall screw", "into the stud") or the wall is drawn with `obstacle(..., "Wall")`. A screw drawn as scenery that goes through a piece into the wall is listed too. Assemble puts them in last.
 - The size of a design is the box round what is made or bought for it (`builder.own_box`): not the wall, stud or phone drawn beside it, and not a screw that ends up in the wall. Cards, Design, Move, Compare, shared links, the phones and the agent all read it.
 - **Not covered:** the sizes to change in Design are in mm. A source can hold inches as plain numbers (`width=30.0`, times 25.4 inside), and nothing says which unit a size is in, so turning every box into inches would show 30 in as 1.18 in. It needs the build to say the unit of each size first. The phones show mm.
+
+---
+
+### After the phases: which tools go into a design
+**Status:** Completed (#883)
+
+#### What it does
+- **A saved tools list is an invitation.** The agent asks itself once whether a second tool makes the thing easier to build, stronger or nicer, and designs it that way on a yes. When one way is best, it may end with one concrete idea. A no, "all wood" and "just print it" hold for the project.
+- **No list yet:** the ordinary way, and `ask_tools` once for wood or anything a print can't do well.
+- **The list says whether there is a printer:** yes, no or not known. Nothing is printed only on a no, which takes an answer: asked and left unticked, or said in the chat (`save_tools`, `printer`). Otherwise the agent designs as if there may be one, and asks when it matters.
+- **The app adds one line to a turn when a tool is saved** (`TOOLS_FIRST` in `acp.rs`): read the list before the first sketch. It says that a list exists and never what is on it.
+- What the app tells an AI about the person no longer assumes a 3D printer.
+
+#### Evidence, real turns by GPT-6.3 Astra at Medium and Claude Opus 5.6
+- **With a full list,** cart, planter, parts box and "use whatever I've got" twice and a stool once: Claude built a mix in 5 of 9 and offered one in the other 4. Astra built a mix in 2 of 9, both for "whatever I've got", and offered none. Before, neither combined anything in 18 designs.
+- **Without a list,** a cart, a shelf, a stool and a planter: 7 of 8 asked about tools, before 5 of 8.
+- **A chisel rack without a printer:** plywood 8 of 8. Before, both printed it.
+- **Twelve plain print requests** came out as prints, without a word about other tools, as before.
+- **The first sketch** comes about 3 to 4 seconds later for somebody with a list, and no later for anybody else.
+
+#### Known gap
+- Astra rarely offers an idea. A reminder at the start of the first build's answer reached it in 10 designs and gave one idea, so it was left out.
 
 ---
 

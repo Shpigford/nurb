@@ -4,7 +4,7 @@ covers: flat pieces cut on the person's own CNC router, like an X-Carve or a Sha
 
 ## Pieces for a CNC router
 
-Use `made(piece, "cnc", name, material=...)` only when a CNC router is on their list and flat pieces from thick sheet suit the job. A small part still prints better, thin card or vinyl isn't for a router, and straight boards alone are quicker on a saw.
+Use `made(piece, "cnc", name, material=...)` only when a CNC router is on their list and flat pieces from thick sheet suit the job. With a printer, a small part still prints better, thin card or vinyl isn't for a router, and straight boards alone are quicker on a saw.
 
 - A piece is flat, one thickness, with square edges, cut from above. The thickness is one parameter, from their list or measured.
 - Pockets go into one face, all to one depth: `panel -= Pos(0, 0, sheet) * Box(80, 40, 2 * 6.0)`. That covers grooves and recesses. No bevels, countersinks or 3D carving.

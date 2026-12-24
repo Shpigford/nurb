@@ -53,7 +53,8 @@ test("its picture leaves out what that tool would make", () => {
 test("nobody is taken for somebody who prints before they said so", () => {
   const owned = { common: [], tools: [], printers: [], has_printer: null } as never as Parameters<typeof knownOf>[0] & object
   expect(knownOf(owned)).toBeNull()
-  expect(knownOf({ ...owned, tools: [{ name: "Band saw" }] })).toEqual({})
+  expect(knownOf({ ...owned, tools: [{ name: "Band saw" }] })).toEqual({ [PRINTER]: PRINTER })
+  expect(knownOf({ ...owned, has_printer: false, tools: [{ name: "Band saw" }] })).toEqual({})
   expect(knownOf({ ...owned, has_printer: true })).toEqual({ [PRINTER]: PRINTER })
   expect(knownOf(null)).toEqual({ [PRINTER]: PRINTER })
 })

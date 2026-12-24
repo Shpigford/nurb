@@ -7,7 +7,7 @@ import Tools from "./Tools";
 import { useOwned } from "@nurb/workbench/useOwned";
 import { isMac, shortcut } from "./platform";
 import WindowControls from "./WindowControls";
-import { knownOf, tickedOf } from "@nurb/workbench/starterPicks";
+import { haveOf, knownOf, tickedOf } from "@nurb/workbench/starterPicks";
 import { usePrinters } from "@nurb/workbench/printerStatus";
 import { answered, NOTHING, saveTools, unsaved } from "@nurb/workbench/toolsDraft";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -783,7 +783,7 @@ export default function Library({
       </StageColumn>
       {/* Hidden rather than unmounted: a turn that is making a part still opens it. */}
       <div ref={chatColumn} className={chatOpen ? "flex" : "hidden"} onContextMenu={(event) => event.stopPropagation()}>
-        {chat(() => showChat(false), libraryIdeas({ have, saved: !asking, printers: printers.length, connected }), keepTicks)}
+        {chat(() => showChat(false), libraryIdeas({ have: asking || !owned ? have : haveOf(owned), saved: !asking, printers: printers.length, connected }), keepTicks)}
       </div>
       {finding ? <ConnectDialog printers={printers.filter((p) => p.id && p.status !== undefined)} close={() => setFinding(false)} /> : null}
 
