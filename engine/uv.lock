@@ -360,6 +360,15 @@ wheels = [
 ]
 
 [[package]]
+name = "dxfgrabber"
+version = "1.0.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/01/f9/33f2c36f49b24ffae6d7be973f347d8846040a42c38634e8e96aa93b2d32/dxfgrabber-1.0.1.zip", hash = "sha256:329ddb5fa5a11c0fd4b83b14615686c62924a323ccf4ef2e7bc5771788d220a1", size = 114274, upload-time = "2020-01-01T05:53:46.971Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/b9/23/54940748d3887e9f0939d839fac2699b9b3fb36d650ee93515f78cbe4d2a/dxfgrabber-1.0.1-py2.py3-none-any.whl", hash = "sha256:b54c6f93178551af5241dc0fe31bdb3a3ac61deb064bbcc5a0cebf769d74899a", size = 34595, upload-time = "2020-01-01T05:53:44.859Z" },
+]
+
+[[package]]
 name = "execnet"
 version = "2.1.2"
 source = { registry = "https://pypi.org/simple" }
@@ -771,6 +780,7 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "dxfgrabber" },
     { name = "pytest" },
     { name = "pytest-xdist" },
     { name = "zxing-cpp" },
@@ -790,6 +800,7 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "dxfgrabber", specifier = ">=1.0.1" },
     { name = "pytest", specifier = ">=8.0" },
     { name = "pytest-xdist", specifier = ">=3.8.0" },
     { name = "zxing-cpp", specifier = ">=3.2.1" },

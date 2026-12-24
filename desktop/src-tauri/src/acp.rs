@@ -100,7 +100,7 @@ pub(crate) const PROJECT_CHAT: &str = "//project";
 
 /// Every agent plans a new design in silence for minutes, so the first words of
 /// the turn and a rough sketch are the only signs of life before the first build.
-pub(crate) const FIRST_WORD: &str = " When the part has no design yet, planning it takes minutes and the user looks at an empty stage meanwhile. If it is a baby's bed, or something that hangs or lifts a person or holds up a vehicle, refuse in one sentence, suggest buying a tested one, and never sketch it. Otherwise first send one short sentence saying what you are about to make, and call sketch_part with your first rough idea of it, before you read the guide. A guess is fine. Before a bigger change to a part that has a design, call sketch_part with its part_name and only the shapes you are about to add or change.";
+pub(crate) const FIRST_WORD: &str = " When the part has no design yet, planning it takes minutes and the user looks at an empty stage meanwhile. If it is a baby's bed, something that hangs or lifts a person, holds up or stops a vehicle or lifts loads, or a firearm or a part of one, refuse in one sentence, suggest buying a tested one unless it is a firearm, and never sketch it. Otherwise first send one short sentence saying what you are about to make, and call sketch_part with your first rough idea of it, before you read the guide. A guess is fine. Before a bigger change to a part that has a design, call sketch_part with its part_name and only the shapes you are about to add or change.";
 
 /// Who the agent is in the chat, and what becomes of what it says there: the reply is the last
 /// message of a turn, and the ones before it fold into a line (packages/workbench/src/notes.ts).

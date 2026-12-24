@@ -205,6 +205,32 @@ def _sheet_rows(found, cut):
     return out
 
 
+def _flat_size(solid):
+    """The size of an ordered piece, the one in its file when it has one."""
+    from . import panels
+
+    read = panels.read(solid)
+    if "problem" in read:
+        return size(solid)
+    return {"size": [round(v, 1) for v in read["size"]], "thick": round(read["thick"], 2)}
+
+
+def _shapes(found):
+    """{piece: a number for its outline} for what is ordered: two plates can weigh the same with holes in other places."""
+    from . import panels
+
+    kinds, out = [], {}
+    for one in found:
+        if one["made"] is None or one["made"].how != "ordered":
+            continue
+        read = panels.read(one["solid"])
+        n = None if "problem" in read else next((n for n, kind in enumerate(kinds) if panels.alike(kind, read)), len(kinds))
+        if n == len(kinds):
+            kinds.append(read)
+        out[one["piece"]] = n
+    return out
+
+
 def told(found, cut=None):
     """What the GLB says about each piece that is not a plain print: {piece: fields}. `cut` is
     `wood.survey` of the same pieces, for who has it already."""
@@ -212,6 +238,7 @@ def told(found, cut=None):
     from .lettered import letter
 
     lettered = _sheet_rows(found, wood.survey(found) if cut is None else cut)
+    shapes = _shapes(found)
     out = {}
     for one in found:
         mark, solid = one["made"], one["solid"]
@@ -223,15 +250,16 @@ def told(found, cut=None):
         if mark.how == "sheet":
             row.update(material=mark.material, **lettered[one["piece"]])
         elif mark.how == "ordered":
-            row.update(material=mark.material, volume=round(solid.volume, 0), area=round(solid.area if hasattr(solid, "area") else solid.trimesh.area, 0), **size(solid))
+            row.update(material=mark.material, volume=round(solid.volume, 0), area=round(solid.area if hasattr(solid, "area") else solid.trimesh.area, 0), shape=shapes[one["piece"]], **_flat_size(solid))
         out[one["piece"]] = row
     rows = [{**row, "label": row["called"]} for row in out.values()]
     # Two of one thing to buy are the same however they are drawn.
-    letter(rows, lambda a, b: a["how"] == "bought" == b["how"] or all(a.get(k) == b.get(k) for k in ("how", "material", "letter", "size", "thick", "volume", "area")))
+    letter(rows, lambda a, b: a["how"] == "bought" == b["how"] or all(a.get(k) == b.get(k) for k in ("how", "material", "letter", "size", "thick", "volume", "area", "shape")))
     for row, of_it in zip(out.values(), rows):
         row["called"] = of_it["label"]
         row.pop("volume", None)
         row.pop("area", None)
+        row.pop("shape", None)
     return out
 
 

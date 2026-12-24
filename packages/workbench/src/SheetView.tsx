@@ -5,6 +5,7 @@ import { activity } from "./activity"
 import { exportCutList, fetchSheets, setSheetSize, type Making, type Part, type SheetPlan, type SheetSizes } from "./api"
 import { useLive } from "./live"
 import { MadeSections } from "./Making"
+import { OrderSections, type OrderActions } from "./Order"
 
 type Sheets = { plan: SheetPlan } | ({ refused: string[] } & SheetSizes)
 const message = (failure: unknown, fallback: string) => (failure instanceof Error ? failure.message : fallback)
@@ -164,7 +165,7 @@ function SizeBox({ label, value, unit, wide, disabled, onSize }: { label: string
 }
 
 /** Make, on the sheet: the panels where they are cut from, beside the list, the plywood and the page to print. */
-export default function SheetView({ ref, part, making, values, building, sheets, shown, tabs, hardware, savedHardware, onManageHardware, notices, save, onApply, onAsk, onCopy, onStep, onDesign }: {
+export default function SheetView({ ref, part, making, values, building, sheets, shown, tabs, hardware, savedHardware, onManageHardware, notices, save, onApply, onAsk, onOpenLink, onCopy, onStep, onDesign }: OrderActions & {
   ref?: Ref<HTMLDivElement>
   part: Part
   making: Making
@@ -178,11 +179,8 @@ export default function SheetView({ ref, part, making, values, building, sheets,
   savedHardware: HardwareItem[] | null
   onManageHardware?: () => void
   notices?: ReactNode
-  save: (filename: string, blob: Blob) => Promise<string | void>
   /** Saves a size into the design. */
   onApply: (values: Params) => Promise<void>
-  /** Starts a message in the chat. */
-  onAsk?: (text: string) => void
   onCopy?: (text: string) => Promise<unknown> | void
   /** Saves the design as a STEP file, when nothing in it is printed and Print has no menu for that. */
   onStep?: () => Promise<void>
@@ -353,7 +351,8 @@ export default function SheetView({ ref, part, making, values, building, sheets,
               ) : null}
             </section>
           ) : null}
-          <MadeSections making={making} ways={["ordered", "loose"]} />
+          <OrderSections part={part} making={making} values={values} building={building} save={save} onAsk={onAsk} onOpenLink={onOpenLink} />
+          <MadeSections making={making} ways={["loose"]} />
           {buy.length ? (
             <section className="border-b border-line-soft px-4 py-3 last:border-b-0">
               <div className="flex items-baseline justify-between pb-1">
