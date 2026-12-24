@@ -43,12 +43,15 @@ def print_in_place(*bodies, gap=MOVING):
         )
     whole = Compound(children=solids)
     whole._nurb_in_place = float(gap)
-    whole._nurb_hinges = _hinges(solids, JOINTS.get() or [])
+    made = JOINTS.get() or []
+    whole._nurb_hinges, lost = _hinges(solids, made)
+    if lost:
+        whole._nurb_still = [f"{lost} of the {len(made)} hinges drawn here {'joins' if lost == 1 else 'join'} no two of these bodies in a way that can swing, so {'it is' if lost == 1 else 'they are'} neither checked nor shown moving. A body has to stay where add_hinge() left it"]
     return whole
 
 
 def _hinges(solids, made):
-    """Each hinge that joins two of these bodies: its axis and travel, and which bodies swing.
+    """(each hinge that joins two of these bodies: its axis and travel, and which bodies swing; how many do not).
 
     A body that was moved after add_hinge has no knuckle where the hinge was drawn, and one
     that is hinged all the way round a loop cannot swing by itself. Neither is a motion."""
@@ -58,10 +61,11 @@ def _hinges(solids, made):
         held = [i for i, s in enumerate(solids) if all(s.is_inside(Vector(*p)) for p in points)]
         return held[0] if len(held) == 1 else None
 
-    links = []
+    links, lost = [], 0
     for hinge in made:
         fixed, moving = (owner([p for o, p in hinge["knuckles"] if o == who]) for who in ("fixed", "moving"))
         if fixed is None or moving is None or fixed == moving:
+            lost += 1
             continue
         # Two hinges on one line, as at both ends of a lid, are one motion.
         twin = next((k for k in links if {k["fixed"], k["moving"]} == {fixed, moving} and _same_line(k, hinge)), None)
@@ -79,6 +83,7 @@ def _hinges(solids, made):
             more = bool(near - swings)
             swings |= near
         if link["fixed"] in swings:
+            lost += 1
             continue
         lo, hi = link["through"]
         out.append(dict(
@@ -87,7 +92,7 @@ def _hinges(solids, made):
             # Held by no hinge, a captive peg or a chain: it can go along with either side.
             loose=sorted(set(range(len(solids))) - {e for k in links for e in (k["fixed"], k["moving"])}),
         ))
-    return out
+    return out, lost
 
 
 def _same_line(a, b):

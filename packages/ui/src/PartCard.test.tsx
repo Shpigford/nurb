@@ -37,6 +37,14 @@ describe("PartCard", () => {
     expect(screen.getByText("Garage wall")).toBeTruthy()
   })
 
+  it("talks about printing only when everything in it is printed", () => {
+    render(<PartCard part={{ ...built, status: "fix" }} onOpen={() => {}} />)
+    expect(screen.getByLabelText("Needs a fix before printing")).toBeTruthy()
+    cleanup()
+    render(<PartCard part={{ ...built, status: "fix", mixed: true }} onOpen={() => {}} />)
+    expect(screen.getByLabelText("Needs a fix before you make it")).toBeTruthy()
+  })
+
   it("says Failed instead of a revision", () => {
     render(<PartCard part={{ ...built, status: "failed" }} onOpen={() => {}} />)
     expect(screen.getByText("Failed").className).toContain("text-warn")

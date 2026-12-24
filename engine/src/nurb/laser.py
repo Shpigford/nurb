@@ -30,7 +30,6 @@ COLORS = {"engrave": "#000000", "score": "#0000FF", "inside": "#FF0000", "outsid
 PX = 96 / 25.4
 # The width of the cut nobody measured. Glowforge's staff said 0.2 to 0.56, LightBurn's own example is 0.185.
 KERF = 0.2
-WIDEST = 1.0
 # Between two finished pieces, and from a piece to the end of the sheet or of where the laser reaches.
 GAP = 3.0
 EDGE = 3.0

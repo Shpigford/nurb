@@ -13,13 +13,6 @@ export function verdictOf(build: PartBuild | null | undefined): Verdict {
   return "pass"
 }
 
-export function verdictCaption(verdict: Verdict, build: PartBuild | null | undefined): string {
-  if (verdict === "none") return build?.checking ? "Checking for problems" : "Not built yet"
-  if (build && build.status === "error") return "Build failed"
-  if (verdict === "pass") return "Ready to print"
-  return "Needs a fix before printing"
-}
-
 export function verdictDot(verdict: Verdict): string {
   if (verdict === "fail") return "bg-fail"
   if (verdict === "pass") return "bg-pass"

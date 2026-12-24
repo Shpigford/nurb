@@ -2,6 +2,7 @@ import { Matrix4, Vector2, Vector3, Camera, Group, Mesh } from 'three';
 export type MotionTrack = {
     name: string;
     at: number;
+    /** What moves, by its number in the build. The stand-ins that move come after the last piece. */
     pieces: number[];
     positions: number[];
     states: ("clear" | "joint" | "near" | "touch" | "contact" | "catch" | "overlap")[];
@@ -53,7 +54,8 @@ export declare function dragVector(track: MotionTrack, piece: number, point: Vec
 /**
  * Where a hand would take hold of what moves, at every position, in the part's own mm: a point just
  * past the far edge of the moving piece. Following it is what a drag does, whether it turns or slides.
- * With it, the meshes of that piece, which the handle keeps clear of.
+ * With it, the meshes of that piece, which the handle keeps clear of. A stand-in can be hidden, so the
+ * handle is on one only when nothing else moves.
  */
 export declare function handlePath(track: MotionTrack, group: Group): {
     path: Vector3[];
