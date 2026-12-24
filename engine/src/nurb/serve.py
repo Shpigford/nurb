@@ -3491,8 +3491,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
         sent = await body_of(request)
         kind = sent.get("kind")
         size = word(sent, "size", "size must be text, like 0.703 in", most=40)
-        if kind not in ("blade", "thickness", "sheet", "kerf", "area", "mat", "bit", "room", "reach") or not size:
-            raise _Refused(400, "Send blade, thickness, sheet, kerf, area, mat, bit, room or reach, and its size.")
+        if kind not in ("blade", "thickness", "sheet", "kerf", "area", "mat", "bit", "room", "reach", "model") or not size:
+            raise _Refused(400, "Send blade, thickness, sheet, kerf, area, mat, bit, room or reach, and its size, or model and its name.")
 
         def work(conn):
             part, values, run = cut_run(conn, request, sent)
@@ -3502,6 +3502,20 @@ def _routes(conn, lock, server, token, pid, lent=None):
                     saws = [t for t in have["tools"] if "saw" in t["name"].lower()]
                     used = next((t for t in saws if t["name"] == sent.get("saw")), None) or next((t for t in saws if t.get("blade")), None) or next(iter(saws), None)
                     owned.add(tools=[{"name": used["name"] if used else "Saw", "blade": size}])
+                    db.changed("tools", "tools", None)
+                    return {"saved": True}
+                if kind == "model":
+                    way = {"laser": laser, "cnc": cnc, "cutter": cutter}.get(sent.get("way"))
+                    if not way or size not in [m["name"] for m in way.known()["machines"]]:
+                        raise _Refused(400, "Choose a model from the list.")
+                    mine = (way.machine_of(have) or {}).get("name")
+                    if mine and mine.casefold() != size.casefold() and any(t["name"].casefold() == size.casefold() for t in have["tools"]):
+                        # They have that one by its name already, so the plain row was the same machine.
+                        owned.add(remove=[mine])
+                    elif mine:
+                        owned.change("tools", mine, {"name": size})
+                    else:
+                        owned.add(tools=[{"name": size}])
                     db.changed("tools", "tools", None)
                     return {"saved": True}
                 if kind == "area":

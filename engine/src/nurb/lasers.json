@@ -1,6 +1,9 @@
 {
  "about": "What nurb knows about home lasers and what may go in one. Read on the day in `read` from the makers' own pages; the quotes are in docs/makers/LASERS.md. nurb never fetches any of it.",
  "read": "2026-12-23",
+ "programs": [
+  {"name": "xTool Studio", "words": "\\bxtool\\b", "source": "https://support.xtool.com/article/2909"}
+ ],
  "machines": [
   {
    "name": "Glowforge Aura",

@@ -341,6 +341,26 @@ Paper, the nurb product design file, page 89: "Phase 6 · Make, the CNC router".
 
 ---
 
+### Make's panel, designed
+**Status:** Waiting for the maintainer's yes on the design
+
+#### What changed
+- [x] One panel for the laser, the CNC router and the cutting machine (`MakePanel.tsx`): the machine, the pieces, the material, the other program, and the download. Each view keeps only its drawing and its words.
+- [x] A size nurb knows is text, and a click turns it into a field in the same place. What nurb doesn't know is one question at a time: the machine, then the thickness, the laser's cut and the bit.
+- [x] No file until the machine is known, by its model or its size. A model picked in Make replaces "Laser cutter" on the person's list.
+- [x] The program is named from the maker's own page (`programs` in `lasers.json`, `cnc.json` and `cutters.json`).
+- [x] Tabs for sheets and mats, with a drawing of the tool when the tools differ. Print plates and plywood on their own keep theirs.
+- [x] The STEP file is in the header's Share menu for a design with nothing to print. The cut list and ordered parts keep their own button.
+
+#### Decisions Made
+- **The files didn't change.** All 56 files of the sample designs, for ten different lists of tools, are byte for byte what they were.
+- **Pieces show sixteenths or whole mm**, because that is to tell them apart. The exact size is on hover, and the size to check keeps its decimals.
+- **A depth in numbers only for a measured sheet.** Otherwise the CNC says "All the way through" and nothing more, because a nominal number can leave the pieces uncut.
+- **A laser asks for the thickness only when something goes into something.** `laser._joined` looks in every slot, hole and notch.
+- **Warnings stay in the list and fade at the edge** when there is more below, so a small window doesn't hide one without a sign.
+
+---
+
 ## Before makers can be announced
 - **The shop test:** somebody builds one plywood project from a cut list, and cuts one jointed box on a laser and one on a CNC router.
 - **Open a file in each program:** Glowforge, LightBurn, xTool Studio, Design Space, Easel, Carbide Create and VCarve. Everything nurb knows about them is from their documents.

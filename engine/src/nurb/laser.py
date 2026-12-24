@@ -596,6 +596,23 @@ def _of_the_model(rows, glb, burned="engraving"):
                 raise _wrong(f"the {burned} on {row['name']} isn’t where the design has it")
 
 
+def _joined(rows, glb):
+    """Does another piece go into a slot, a hole or a notch of one of these? Then the thickness has to be right."""
+    from scipy.spatial import ConvexHull
+
+    from . import cnc
+
+    things = cnc._things(glb)
+    for row in rows:
+        outline, holes = cuts(row)
+        around = outlines.corners(outline, 0.01)
+        hull = _solid([[around[k] for k in ConvexHull(around).vertices]], "NonZero")
+        gaps = (hull - _solid([around], "NonZero")).decompose() + [_solid([outlines.corners(hole, 0.01)], "NonZero") for hole in holes]
+        if any(cnc._filled(row, gap, 0.0, things, bought=False) for gap in gaps):
+            return True
+    return False
+
+
 def made(stats, findings, glb, have):
     """The checked plan with the file of each sheet, or Refused with everything in the way."""
     if wrong := sheets.refused_by(findings, "laser_flat"):
@@ -613,6 +630,7 @@ def made(stats, findings, glb, have):
     for sheet in out["sheets"]:
         sheet["file"] = write(sheet["size"], lines(sheet))
         proved(sheet["file"], sheet)
+    out["joined"] = _joined(out["rows"], glb)
     with _lock:
         _made[key] = out
         for old in list(_made)[:-8]:
@@ -747,7 +765,9 @@ def _clear(inside, holes):
 def sizes_shown(unit, laser, stocks):
     return {
         "unit": unit,
-        "laser": {"name": laser["name"], "area": laser["said"], "guess": laser["guess"]},
+        "laser": {"name": laser["name"], "area": laser["said"], "guess": laser["guess"], "program": sheets.program_of(known(), laser["name"], laser.get("model")),
+                  # Asked for, because nobody knows what it reaches.
+                  "models": [m["name"] for m in known()["machines"]] if laser["guess"] else None},
         "stocks": [{
             "material": s["material"], "thick": s["thick"], "said": sheets.measured(s["thick"], unit),
             "measured": s.get("measured_said") and sheets.measured(s["measured"], unit), "differs": bool(s.get("differs")),
@@ -774,9 +794,9 @@ def notes_of(plan_, sheet):
 def shown(plan_):
     """What Make shows, with every size in words."""
     unit = plan_["unit"]
-    out = {**sizes_shown(unit, plan_["laser"], plan_["stocks"]), "pieces": [], "sheets": []}
+    out = {**sizes_shown(unit, plan_["laser"], plan_["stocks"]), "joined": plan_["joined"], "pieces": [], "sheets": []}
     for row in plan_["rows"]:
-        out["pieces"].append({"letter": row["letter"], "name": row["name"], "count": len(row["pieces"]), "size": " × ".join(sheets.exact(v, unit) for v in row["size"]), "material": row["material"], "engraved": bool(row["engraved"])})
+        out["pieces"].append({"letter": row["letter"], "name": row["name"], "count": len(row["pieces"]), "size": " × ".join(sheets.exact(v, unit) for v in row["size"]), "about": " × ".join(sheets.about(v, unit) for v in row["size"]), "material": row["material"], "engraved": bool(row["engraved"])})
     for sheet in plan_["sheets"]:
         tall = sheet["size"][1]
         pieces = []
@@ -795,7 +815,7 @@ def shown(plan_):
         kinds = {kind for kind, *_ in lines(sheet)}
         wide, high = drawing(sheet)
         out["sheets"].append({
-            "number": sheet["number"], "material": sheet["material"], "size": sheet["size"], "pieces": pieces, "notes": notes_of(plan_, sheet),
+            "number": sheet["number"], "material": sheet["material"], "thick": sheet["thick"], "size": sheet["size"], "pieces": pieces, "notes": notes_of(plan_, sheet),
             "colors": [{"kind": kind, "color": COLORS[kind]} for kind in COLORS if kind in kinds],
             "selected": f"{sheets.measured(wide, unit)} × {sheets.measured(high, unit)} {unit}",
         })

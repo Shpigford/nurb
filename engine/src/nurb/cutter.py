@@ -516,7 +516,8 @@ def drawing(sheet):
 def sizes_shown(unit, machine, stocks):
     return {
         "unit": unit,
-        "machine": {"name": machine["name"], "mat": machine["said"], "guess": machine["guess"]},
+        "machine": {"name": machine["name"], "mat": machine["said"], "guess": machine["guess"], "program": sheets.program_of(known(), machine["name"], (machine["model"] or {}).get("name")),
+                    "models": [m["name"] for m in known()["machines"]] if machine["guess"] and not machine["model"] else None},
         "stocks": [{"material": s["material"], "color": s["color"], "sheet": s["sheet_said"], "sheet_guess": s["sheet_guess"]} for s in stocks if s["kind"]],
     }
 
@@ -603,7 +604,7 @@ def shown(plan_):
     unit, machine = plan_["unit"], plan_["machine"]
     out = {**sizes_shown(unit, machine, plan_["stocks"]), "pieces": [], "sheets": []}
     for row in plan_["rows"]:
-        out["pieces"].append({"letter": row["letter"], "name": row["name"], "count": len(row["pieces"]), "size": " × ".join(said(v, unit) for v in row["size"]), "material": row["material"]})
+        out["pieces"].append({"letter": row["letter"], "name": row["name"], "count": len(row["pieces"]), "size": " × ".join(said(v, unit) for v in row["size"]), "about": " × ".join(sheets.about(v, unit) for v in row["size"]), "material": row["material"]})
     margin = _margin(machine)
     for sheet in plan_["sheets"]:
         tall = sheet["size"][1]

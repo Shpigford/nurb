@@ -1,5 +1,8 @@
 {
  "about": "What makers of home cutting machines publish, read on 23 December 2026. Sources and dates are in docs/makers/CUTTERS.md. nurb never fetches any of it. `thin` is nurb's own guess, in mm: the least that holds together, and what is fiddly, because Cricut publishes no least for its standard blade.",
+ "programs": [
+  {"name": "Design Space", "words": "cricut", "source": "https://help.cricut.com/hc/en-us/articles/360009556313-How-to-upload-images-into-Design-Space"}
+ ],
  "mat": [12, 12],
  "small": 0.25,
  "any": {"thick": 2.0},

@@ -14,11 +14,12 @@ const making: Making = {
 }
 const part = { id: "p", name: "box", title: null, params: [], overrides: {}, build: { id: "r", status: "ok", stats: { making } } } as unknown as Part
 const stock = { material: "1/8 in birch plywood", thick: 3, said: "3", sheet: "300 × 300 mm", sheet_guess: false, measured: "3" as string | null, differs: false, kerf: "0.2", kerf_guess: true }
-const sizes = { unit: "mm", laser: { name: "Glowforge", area: "495 × 279 mm", guess: false }, stocks: [stock] }
+const sizes = { unit: "mm", laser: { name: "xTool P2", area: "600 × 305 mm", guess: false, program: "xTool Studio" as string | null, models: null as string[] | null }, stocks: [stock] }
 const plan = {
   ...sizes,
-  pieces: [{ letter: "A", name: "Bottom", count: 1, size: "120 × 80", material: stock.material, engraved: true }, { letter: "B", name: "Side", count: 2, size: "80 × 60", material: stock.material, engraved: false }],
-  sheets: [{ number: 1, material: stock.material, size: [300, 279], selected: "163.2 × 266.2 mm", notes: ["Side has a strip only 0.8 mm wide."], colors: [{ kind: "engrave", color: "#000000" }, { kind: "inside", color: "#FF0000" }, { kind: "outside", color: "#FF00FF" }], pieces: [{ letter: "A", path: "M0 0L10 0L10 10Z", engraved: "M1 1L2 1L2 2Z", box: [0, 0, 120, 80], label: [60, 40, 30] }] }],
+  joined: true,
+  pieces: [{ letter: "A", name: "Bottom", count: 1, size: "120.4 × 80", about: "120 × 80", material: stock.material, engraved: true }, { letter: "B", name: "Side", count: 2, size: "80 × 60", about: "80 × 60", material: stock.material, engraved: false }],
+  sheets: [{ number: 1, thick: 3, material: stock.material, size: [300, 279], selected: "163.2 × 266.2 mm", notes: ["Side has a strip only 0.8 mm wide."], colors: [{ kind: "engrave", color: "#000000" }, { kind: "inside", color: "#FF0000" }, { kind: "outside", color: "#FF00FF" }], pieces: [{ letter: "A", path: "M0 0L10 0L10 10Z", engraved: "M1 1L2 1L2 2Z", box: [0, 0, 120, 80], label: [60, 40, 30] }] }],
 }
 let answers: Record<string, unknown>
 let sent: { url: string; body: Record<string, unknown> }[]
@@ -39,37 +40,38 @@ afterEach(() => vi.unstubAllGlobals())
 
 const onApply = vi.fn(async () => {})
 const onAsk = vi.fn()
-function Laser() {
-  const laser = useLaser(part, {}, true)
-  return <LaserView part={part} making={making} values={{}} building={false} laser={laser} shown={0} tabs={null} hardware={[]} savedHardware={null} save={saved} onApply={onApply} onAsk={onAsk} onDesign={() => {}} />
+function Laser({ build = {} }: { build?: object }) {
+  const mine = { ...part, build: { ...part.build, ...build } } as Part
+  const laser = useLaser(mine, {}, true)
+  return <LaserView part={mine} making={making} values={{}} building={false} laser={laser} shown={0} tabs={null} hardware={[]} savedHardware={null} save={saved} onApply={onApply} onAsk={onAsk} onDesign={() => {}} />
 }
 const card = () => screen.getByRole("complementary", { name: "Make" })
 
 it("says what each color is, how big it should come out, and to stay with it", async () => {
   render(<Laser />)
   expect(await screen.findByText("Download laser file")).toBeEnabled()
-  expect(card()).toHaveTextContent("Cut theseABottom120 × 80BSide ×280 × 60")
-  expect(screen.getByRole("region", { name: "In your laser’s program" })).toHaveTextContent("BlackEngraveRedCut firstMagentaCut lastSize, all selected163.2 × 266.2 mmKerfLeave at 0")
+  expect(card()).toHaveTextContent("Cut 3 piecesmmABottom120 × 80BSide ×280 × 60")
+  expect(screen.getByRole("region", { name: "In xTool Studio" })).toHaveTextContent("Engravethe black shapesCut firstthe red linesCut lastthe magenta linesSet kerfto 0Check the size163.2 × 266.2 mm with all of it selected")
   expect(card()).toHaveTextContent("Side has a strip only 0.8 mm wide.")
-  expect(card()).toHaveTextContent("Stay with the laser the whole time it runs, with its venting on.")
+  expect(card()).toHaveTextContent("Stay with the laser while it runs, with its venting on.")
   fireEvent.click(screen.getByText("Download laser file"))
   await vi.waitFor(() => expect(saved).toHaveBeenCalledWith("Box.svg", expect.anything()))
   expect(sent.at(-1)!.body).toMatchObject({ sheet: 1 })
 })
 
 it("lists only the colors the file has", async () => {
-  answers["/laser"] = { plan: { ...plan, sheets: [{ ...plan.sheets[0], colors: [{ kind: "outside", color: "#FF00FF" }] }] } }
+  answers["/laser"] = { plan: { ...plan, laser: { ...plan.laser, name: "Glowforge", program: null }, sheets: [{ ...plan.sheets[0], colors: [{ kind: "outside", color: "#FF00FF" }] }] } }
   render(<Laser />)
-  expect(await screen.findByRole("region", { name: "In your laser’s program" })).toHaveTextContent(/^In your laser’s programMagentaCutSize/)
+  expect(await screen.findByRole("region", { name: "In your laser’s program" })).toHaveTextContent(/^In your laser’s programCutthe magenta linesSet kerfto 0/)
 })
 
 it("offers the fit test while the cut is a guess, and keeps the number that fits", async () => {
   render(<Laser />)
-  expect(await screen.findByText(/A guess\. Cut the fit test/)).toBeInTheDocument()
+  expect(await screen.findByText(/Cut the fit test, with its blue numbers scored/)).toBeInTheDocument()
   fireEvent.click(screen.getByText("Download fit test"))
   await vi.waitFor(() => expect(sent.find((one) => one.url.endsWith("/laser/file"))?.body).toMatchObject({ test: "1/8 in birch plywood" }))
   await vi.waitFor(() => expect(saved).toHaveBeenCalled())
-  const box = within(card()).getByLabelText("Width of the cut")
+  const box = within(card()).getByLabelText("Your laser cuts away")
   fireEvent.change(box, { target: { value: "0.15" } })
   fireEvent.blur(box)
   await vi.waitFor(() => expect(sent.find((one) => one.url.endsWith("/sheets/size"))?.body).toMatchObject({ kind: "kerf", size: "0.15 mm", material: "1/8 in birch plywood" }))
@@ -81,7 +83,73 @@ it("gives no file, no size and no fit test for a material that must not go in a 
   expect(await screen.findByText("nurb won’t make a laser file for PVC or vinyl.")).toBeInTheDocument()
   expect(screen.queryByText("Download laser file")).toBeNull()
   expect(screen.queryByText("Download fit test")).toBeNull()
-  expect(card()).not.toHaveTextContent(/\d × \d/)
+  expect(within(card()).getByRole("region", { name: "Pieces" })).not.toHaveTextContent(/\d × \d/)
   fireEvent.click(screen.getByText("Sort it out in the chat"))
   expect(onAsk).toHaveBeenCalledWith(expect.stringContaining("What can I do instead?"))
+})
+
+const change = async (label: string, value: string) => {
+  fireEvent.click(await within(card()).findByRole("button", { name: new RegExp(`^${label}: `) }))
+  const box = within(card()).getByLabelText(label)
+  fireEvent.change(box, { target: { value } })
+  fireEvent.keyDown(box, { key: "Enter" })
+}
+const sizesSent = () => sent.filter((one) => one.url.endsWith("/sheets/size")).map((one) => one.body)
+
+it("shows what it knows as text, and a click changes it in place", async () => {
+  answers["/laser"] = { plan: { ...plan, stocks: [{ ...stock, kerf_guess: false }] } }
+  render(<Laser />)
+  await screen.findByText("Download laser file")
+  expect(within(card()).queryByRole("textbox")).toBeNull()
+  expect(within(card()).queryByRole("group")).toBeNull()
+  await change("Sheet", "24 x 12 in")
+  await vi.waitFor(() => expect(sizesSent()).toMatchObject([{ kind: "sheet", size: "24 x 12 in", material: stock.material }]))
+  const thickness = within(card()).getByRole("button", { name: /^Thickness: 3 mm/ })
+  await vi.waitFor(() => expect(thickness).toHaveAttribute("aria-disabled", "false"))
+  fireEvent.click(thickness)
+  fireEvent.change(within(card()).getByLabelText("Thickness"), { target: { value: "9" } })
+  fireEvent.keyDown(within(card()).getByLabelText("Thickness"), { key: "Escape" })
+  expect(within(card()).getByRole("button", { name: /^Thickness: 3 mm/ })).toHaveFocus()
+  expect(sizesSent()).toHaveLength(1)
+  fireEvent.click(within(card()).getByRole("button", { name: /^Your laser cuts away/ }))
+  expect(within(card()).getByText("Download fit test")).toBeInTheDocument()
+})
+
+it("asks for one thing at a time, the thickness before the width of the cut", async () => {
+  answers["/laser"] = { plan: { ...plan, stocks: [{ ...stock, measured: "3.2", differs: true }] } }
+  const { unmount } = render(<Laser />)
+  expect(await screen.findByRole("group", { name: "Yours is 3.2 mm thick" })).toHaveTextContent("These joints are drawn for 3 mm, so they won’t go together.")
+  expect(within(card()).getAllByRole("group")).toHaveLength(1)
+  expect(card()).toHaveTextContent("Your laser cuts away, a guess")
+  fireEvent.click(screen.getByText("Use 3.2 mm"))
+  await vi.waitFor(() => expect(sizesSent()).toMatchObject([{ kind: "thickness", size: "3.2 mm" }]))
+  unmount()
+  answers["/laser"] = { plan: { ...plan, stocks: [{ ...stock, measured: null }] } }
+  render(<Laser />)
+  expect(await screen.findByRole("group", { name: "How thick is it really?" })).toBeInTheDocument()
+})
+
+it("asks which laser it is before it gives a file", async () => {
+  answers["/laser"] = { plan: { ...plan, laser: { name: null, area: "495 × 279 mm", guess: true, program: null, models: ["Glowforge", "xTool P2"] } } }
+  render(<Laser />)
+  expect(await screen.findByText("Download laser file")).toBeDisabled()
+  expect(card()).toHaveTextContent("Laser cutterModel not known")
+  expect(card()).not.toHaveTextContent("Set kerf")
+  fireEvent.change(screen.getByLabelText("Width"), { target: { value: "400" } })
+  fireEvent.change(screen.getByLabelText("Depth"), { target: { value: "300" } })
+  fireEvent.keyDown(screen.getByLabelText("Depth"), { key: "Enter" })
+  await vi.waitFor(() => expect(sizesSent()).toMatchObject([{ kind: "area", size: "400 x 300 mm" }]))
+  await vi.waitFor(() => expect(screen.getByLabelText("Laser cutter model")).toBeEnabled())
+  fireEvent.click(screen.getByLabelText("Laser cutter model"))
+  fireEvent.keyDown(screen.getByRole("listbox"), { key: "p" })
+  fireEvent.keyDown(screen.getByRole("listbox"), { key: "Enter" })
+  await vi.waitFor(() => expect(sizesSent().at(-1)).toMatchObject({ kind: "model", size: "xTool P2", way: "laser" }))
+})
+
+it("keeps only the machine and the pieces when the last change failed", async () => {
+  render(<Laser build={{ status: "error" }} />)
+  expect(await screen.findByRole("alert")).toHaveTextContent("The last change didn’t build. This list is for the design before it.")
+  expect(await screen.findByText("Fix it in Design")).toBeEnabled()
+  expect(card()).not.toHaveTextContent("Thickness")
+  expect(screen.queryByText("Download laser file")).toBeNull()
 })

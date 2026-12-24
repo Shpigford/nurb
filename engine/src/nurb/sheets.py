@@ -85,6 +85,18 @@ def exact(mm, unit):
     return measured(mm, unit)
 
 
+def about(mm, unit):
+    """A size to tell a piece by, never one to cut to: sixteenths or whole mm, and finer for something small."""
+    if unit == "in":
+        return said(rounded(mm, INCH / 16), "in", INCH / 16) if mm >= INCH / 2 else exact(mm, "in")
+    return said(rounded(mm, 1.0), "mm", 1.0) if mm >= 10 else said(rounded(mm, 0.1), "mm", 0.1)
+
+
+def program_of(known, *names):
+    """The program that goes with a machine, or None where its maker's own page doesn't name one."""
+    return next((p["name"] for p in known["programs"] if any(re.search(p["words"], name or "", re.I) for name in names)), None)
+
+
 def heard(text, unit):
     """The mm in a size this module wrote. The other half of `said`, on purpose not made from it."""
     found = re.fullmatch(r"(?:(\d+)-)?(\d+)/(\d+)|(\d+(?:\.\d+)?)", text.strip())

@@ -65,6 +65,8 @@
   --color-accent-hover: #f0421f;
   --color-accent-ink: #d6380e;
   --color-accent-wash: #ffede8;
+  /* A tile somebody ticked. */
+  --color-picked: #e5f0fb;
   --color-pass: #00a45a;
   --color-pass-wash: #e2f7ed;
   --color-warn: #e08700;
@@ -134,6 +136,7 @@
 
   --color-accent-ink: #ff7a5c;
   --color-accent-wash: #3a1c15;
+  --color-picked: #222d3b;
   --color-pass: #2bc27a;
   --color-pass-wash: #10281d;
   --color-warn: #f0a024;

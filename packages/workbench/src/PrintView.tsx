@@ -5,6 +5,7 @@ import { activity } from "./activity"
 import { absolute, exportColorPlate, exportCopies, fetchPrintBed, makingOf, setPrintSide, slicePrintBed, slicerName, type Part, type PrintBed, type PrintPiece, type SliceResult } from "./api"
 import { printTime, spokenName } from "./cards"
 import { CopiesOptions, CopiesStepper, FillingBar, useCopies, type CopiesPrinter } from "./Copies"
+import MakeTabs from "./MakeTabs"
 import { MadeSections } from "./Making"
 import { OrderSections, type OrderActions } from "./Order"
 import { progressLine, progressWords, type Progress } from "./progress"
@@ -131,7 +132,7 @@ export default function PrintView({
   /** Open with as many copies as the plate holds. */
   fill?: boolean
   /** The sheets that pieces are cut from, by saw, by router, by laser and on a mat, as tabs in front of the plates. */
-  beforePlates?: { sheets: string[]; onShow: (sheet: number) => void }
+  beforePlates?: { sheets: { label: string; tool: string }[]; /** Some are cut from a file, so each tab has its tool's drawing. */ drawn: boolean; onShow: (sheet: number) => void }
   /** What the page says at the top of the stage: the assembly's strip, an agent at work. */
   notices?: ReactNode
   slicer: Slicer | null
@@ -344,6 +345,9 @@ export default function PrintView({
   }, [sent])
   // The sheet's own tab has the list of what to buy.
   const beside = beforePlates ? [] : bed?.beside ?? []
+  const beforeTabs = beforePlates ? [...beforePlates.sheets, ...(plates.length ? plates : [{ label: "Plate 1" }])] : []
+  const beforeShown = (beforePlates?.sheets.length ?? 0) + Math.max(0, at)
+  const showBefore = (i: number) => (beforePlates && i < beforePlates.sheets.length ? beforePlates.onShow(i) : (several ? copies.show : show)(i - (beforePlates?.sheets.length ?? 0)))
 
   return (
     <>
@@ -390,12 +394,10 @@ export default function PrintView({
           <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-col items-center gap-2 *:pointer-events-auto">
             {notices}
             <StageBuilding open={!!glbUrl && (building || (busy && !several))} label={(progress && progressLine(progress, named)) ?? (building ? undefined : "Laying it on the bed")} />
-            {beforePlates ? (
-              <PlateTabs
-                plates={[...beforePlates.sheets.map((label) => ({ label })), ...(plates.length ? plates : [{ label: "Plate 1" }])]}
-                shown={beforePlates.sheets.length + Math.max(0, at)}
-                onShow={(i) => (i < beforePlates.sheets.length ? beforePlates.onShow(i) : (several ? copies.show : show)(i - beforePlates.sheets.length))}
-              />
+            {beforePlates?.drawn ? (
+              <MakeTabs tabs={beforeTabs.map(({ label }, i) => ({ label, tool: beforePlates.sheets[i]?.tool ?? "3d-printer" }))} shown={beforeShown} onShow={showBefore} />
+            ) : beforePlates ? (
+              <PlateTabs plates={beforeTabs} shown={beforeShown} onShow={showBefore} />
             ) : (
               <PlateTabs plates={plates} shown={at} onShow={several ? copies.show : show} />
             )}

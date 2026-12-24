@@ -9,7 +9,7 @@ import re
 import numpy as np
 import pytest
 
-from nurb import engine_run, guide, instructions, laser, making, nest, outlines, owned, sheets
+from nurb import cnc, cutter, engine_run, guide, instructions, laser, making, nest, outlines, owned, sheets
 from test_making import forget
 
 NOTHING = {"tools": [], "materials": []}
@@ -682,7 +682,7 @@ def test_sizes_typed_in_make_reach_the_file(bench):
     assert ask("sheets/size", kind="kerf", size="1/8 in", material="1/8 in birch plywood").status_code == 400
     assert ask("sheets/size", kind="area", size="200 x 150 mm").json()["saved"]
     found = ask("laser").json()["plan"]
-    assert found["laser"] == {"name": "Laser cutter", "area": "200 × 150 mm", "guess": False} and len(found["sheets"]) > 1
+    assert found["laser"] == {"name": "Laser cutter", "area": "200 × 150 mm", "guess": False, "program": None, "models": None} and len(found["sheets"]) > 1
     # A measured thickness goes through the design, and every joint is as deep as the sheet.
     now = ask("sheets/size", kind="thickness", size="3.2 mm", material="1/8 in birch plywood").json()
     assert (now["param"], now["value"]) == ("sheet", 3.2)
@@ -691,6 +691,48 @@ def test_sizes_typed_in_make_reach_the_file(bench):
     assert {round(row["thick"], 4) for row in stats["_laser"]} == {3.2}
     bottom = next(row for row in stats["_laser"] if row["name"] == "Bottom")
     assert {round(min(p[0], bottom["size"][0] - p[0]), 3) for p in bottom["outline"]} >= {0.0, 3.2}
+
+
+def test_a_model_picked_in_make_is_the_laser_from_then_on(bench):
+    ask, *_ = bench
+    assert "xTool P2" in ask("laser").json()["plan"]["laser"]["models"]
+    before = ask("laser/file", sheet=1).content
+    assert ask("sheets/size", kind="model", way="laser", size="A laser").status_code == 400
+    assert ask("sheets/size", kind="model", way="saw", size="xTool P2").status_code == 400
+    assert ask("sheets/size", kind="model", way="laser", size="xTool P2").json()["saved"]
+    found = ask("laser").json()["plan"]["laser"]
+    assert (found["name"], found["guess"], found["program"], found["models"]) == ("xTool P2", False, "xTool Studio", None)
+    assert ask("laser/file", sheet=1).content != before  # A bigger page, because it reaches further.
+    # Another pick replaces it, and what is known about it stays.
+    owned.change("tools", "xTool P2", {"name": "Laser cutter"})
+    assert ask("sheets/size", kind="model", way="laser", size="Glowforge").json()["saved"]
+    assert [t["name"] for t in owned.read()["tools"]] == ["Glowforge"]
+    # Somebody who has it by its name already doesn't get it twice.
+    owned.add(tools=[{"name": "Laser cutter", "takes": "200 x 150 mm"}])
+    assert ask("sheets/size", kind="model", way="laser", size="Glowforge").json()["saved"]
+    assert [t["name"] for t in owned.read()["tools"]] == ["Glowforge"]
+
+
+def test_only_a_design_that_goes_together_asks_for_the_thickness(build):
+    assert laser.shown(plan(build("box")))["joined"] and laser.shown(plan(build("crate")))["joined"]
+    assert not laser.shown(plan(build("sign")))["joined"] and not laser.shown(plan(build("gear")))["joined"]
+
+
+def test_a_program_is_named_only_with_its_makers_page():
+    for module in (laser, cnc, cutter):
+        for row in module.known()["programs"]:
+            assert row["source"].startswith("https://") and row["name"]
+    named = lambda module, name: sheets.program_of(module.known(), name)  # noqa: E731
+    assert named(laser, "xTool S1") == "xTool Studio" and named(laser, "Glowforge") is None and named(laser, "OMTech K40+") is None
+    assert named(cnc, "Shapeoko 4 XL") == named(cnc, "Nomad 3") == "Carbide Create" and named(cnc, "X-Carve Pro 4x4") == "Easel" and named(cnc, "LongMill MK2 30x30") is None
+    assert named(cutter, "Cricut Maker 3") == "Design Space" and named(cutter, "Silhouette Cameo 5") is None and named(cutter, None) is None
+
+
+def test_a_size_to_tell_a_piece_by():
+    about = lambda mm, unit: sheets.about(mm, unit)  # noqa: E731
+    assert [about(v, "mm") for v in (120.4, 119.95, 10.2, 4.56)] == ["120", "120", "10", "4.6"]
+    assert [about(v * 25.4, "in") for v in (11.63, 5.303, 0.862, 14)] == ["11-5/8", "5-5/16", "7/8", "14"]
+    assert about(3.175, "in") == "1/8"
 
 
 def test_the_agent_hears_what_the_person_sees(bench):

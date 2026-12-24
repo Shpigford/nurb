@@ -20,6 +20,17 @@ Color doesn't choose cut, score or engrave in LightBurn or xTool, and a stroke a
 
 LightBurn and xTool have a kerf setting of their own, which would allow for the cut a second time, and with the holes on another layer than the outline it would do it the wrong way round. So the page says to leave it at 0.
 
+## The program each laser goes with
+
+Make writes "In xTool Studio" for an xTool, and "In your laser's program" for every other laser. A program is named only when the maker's own page says so.
+
+| Laser | Program | Source |
+|---|---|---|
+| Any xTool | xTool Studio | "xTool Studio supports all xTool devices and is the recommended software for all users" ([xTool, 17 May 2026](https://support.xtool.com/article/2909), read 23 December 2026) |
+
+- **Glowforge** is not named: its help pages answered nurb's reader with an error on that day. Its [specifications](https://glowforge.com/b/tech-specs/craft) only say "web-based software".
+- **OMTech K40+** is not named: OMTech lists two programs for it, LaserGRBL and LightBurn.
+
 ## The width of the cut
 
 No maker publishes it by material. nurb starts from 0.2 mm (0.008 in) and calls it a guess until somebody types the number from the fit test. Glowforge's staff said 0.008 to 0.022 in ([2015](https://community.glowforge.com/t/what-is-the-cut-width-of-the-laser/220)). LightBurn's own example measures 0.185 mm ([tutorial](https://docs.lightburnsoftware.com/latest/Learn/Projects/laser-cut-dinosaur/)). xTool's example is 0.1 mm ([4 Sep 2025](https://support.xtool.com/article/2426)).

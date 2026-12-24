@@ -103,7 +103,8 @@ def _name(raw):
     name = " ".join(str(raw or "").split())
     if not name or len(name) > LIMIT:
         raise ValueError(f"Give it a name of up to {LIMIT} characters.")
-    return name[0].upper() + name[1:]
+    # "xTool" is how its maker writes it.
+    return name if re.match(r"[a-z]+[A-Z]", name) else name[0].upper() + name[1:]
 
 
 def _clean(kind, raw):
