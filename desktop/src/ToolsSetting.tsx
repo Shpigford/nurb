@@ -273,7 +273,7 @@ export default function ToolsSetting({ owned, take, here, onPrinters }: {
         />
         {error ? <p role="alert" className="text-[13px] leading-[18px] text-fail">{error}</p> : null}
         <p className="pt-3.5 text-[13px] leading-[18px] text-ink-soft">
-          Your tools and materials stay on {here ? "this computer" : "the computer that has your library"}. The AI sees them only when it asks.
+          nurb keeps this list on {here ? "this computer" : "the computer that has your library"} and tells your AI that there is one. Your AI reads it when it plans something new or you ask about it. When a design is built, your AI also sees what matters for it from the list, like a thickness you measured.
         </p>
       </section>
       {setup ? <ToolsSetupHost onPrinters={onPrinters} onClose={() => setSetup(false)} /> : null}
