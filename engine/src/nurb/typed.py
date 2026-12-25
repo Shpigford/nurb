@@ -86,6 +86,10 @@ def _save(conn, part_of, name, value, was, *, variant=None, trying=None, undo=Fa
         if now == value:
             return {"revision_id": part["current_revision_id"], "change": None}
         change = {"name": name, "from": now, "to": value, "variant": variant}
+        # One number of a pair is said with the other: 3 × 2 to 4 × 2.
+        beside = held.get({"x": f"{name[:-1]}y", "y": f"{name[:-1]}x"}.get(name[-1])) if name[-2:] in ("_x", "_y") else None
+        if type(beside) is int and type(now) is int:
+            change["beside"] = beside
         made = _made_here(conn, part, change) if undo else None
         # What was there before was fine to have, whatever its checks said.
         there = made and (made.get("revision") == part["current_revision_id"] if variant else conn.execute(

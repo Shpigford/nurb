@@ -53,6 +53,7 @@ import { featureChip, joinSpots, splitSpots, spotPlace } from "@nurb/workbench/s
 import ToolsCard, { askedTools, SettledTools, settledTools } from "@nurb/workbench/ToolsCard";
 import ToolsSetupHost from "./ToolsSetupHost";
 import { addFirstPrinter, restoreToMessage } from "@nurb/workbench/api";
+import SizesCard, { sizesLast } from "@nurb/workbench/SizesCard";
 import { ChangeLine, changeLines, newestOf } from "@nurb/workbench/SavedChange";
 import { NextSteps, useNextSteps } from "@nurb/workbench/nextSteps";
 import {
@@ -415,11 +416,11 @@ function Said({ text }: { text: string }) {
   );
 }
 
-const hasCard = ({ payload }: Message) => payload?.type === "spec" || payload?.type === "measurement" || payload?.type === "designs" || settledTools(payload);
+const hasCard = ({ payload }: Message) => payload?.type === "spec" || payload?.type === "measurement" || payload?.type === "designs" || payload?.type === "sizes" || settledTools(payload);
 
 function Stored({ projectId, message, silent, note, tight, named, n, since, goBack, onChoose, onSetup }: { projectId: string; message: Message; /** Only its card: the words are folded away, or on the page already. */ silent: boolean; note: boolean; tight: boolean; named: boolean; n?: number; since?: number; goBack?: GoBack; onChoose?: (design: DesignOption) => void; onSetup: () => void }) {
   const payload = message.payload;
-  const says = !silent && payload?.type !== "tools" && Boolean(message.content || message.files?.length);
+  const says = !silent && payload?.type !== "tools" && payload?.type !== "sizes" && Boolean(message.content || message.files?.length);
   if (!says && !hasCard(message)) return null;
   return (
     <div className={clsx("flex flex-col gap-4", tight && says && "-mt-2.5")}>
@@ -442,6 +443,7 @@ function Stored({ projectId, message, silent, note, tight, named, n, since, goBa
       )}
       {payload?.type === "measurement" && <MeasurementCard measurement={payload.measurement} />}
       {payload?.type === "designs" && <DesignsCard designs={payload.designs} onChoose={onChoose} />}
+      {payload?.type === "sizes" && <SizesCard partId={payload.part_id} />}
       {payload?.type === "tools" && <SettledTools ask={payload} onSetup={onSetup} />}
     </div>
   );
@@ -464,6 +466,8 @@ function Chat({
   agents,
   hidden,
   seed,
+  say,
+  onSaid,
   onSeed,
   feature,
   onFeatureDone,
@@ -503,6 +507,9 @@ function Chat({
   // Text waiting for the composer, from a viewer nudge. Prefilled when the column
   // is visible, never sent; onSeed reports it landed so the owner clears it.
   seed?: string | null;
+  /** A sentence the person has already sent, by pressing Enter on a size over the part. */
+  say?: { id: number; text: string } | null;
+  onSaid?: () => void;
   onSeed?: () => void;
   /** The feature picked on the part, as a sentence. It goes with the next message, and another pick replaces it. */
   feature?: string | null;
@@ -972,6 +979,22 @@ function Chat({
     });
   };
 
+  // Sent once, however often this renders. With nobody signed in it waits in the box, under the way to connect one.
+  const lastSay = useRef(0);
+  const [sizeWaits, setSizeWaits] = useState(false);
+  useEffect(() => {
+    if (hidden || !say || lastSay.current === say.id) return;
+    lastSay.current = say.id;
+    onSaid?.();
+    if (!signedOut) return void send(say.text, Promise.resolve([]));
+    setSizeWaits(true);
+    const box = inputRef.current;
+    if (!box) return;
+    box.value = restoreDraftText(say.text, box.value);
+    grow();
+    box.focus();
+  });
+
   const attach = async () => {
     try {
       const picked = await openFileDialog({ multiple: true, title: "Attach files" });
@@ -1242,6 +1265,8 @@ function Chat({
 
   // Several messages from one speaker read as one reply, named once.
   let speaker = "";
+  // Whether the entry before was a changed size, which this one then shares a border with.
+  let afterChange = false;
   const startsRun = (who: string, fromLibrary = false) => {
     const before = speaker;
     speaker = `${who} ${fromLibrary}`;
@@ -1271,7 +1296,7 @@ function Chat({
 
   // The conversation in order: what was said, and the cards that carry meaning. The
   // tool calls in between are how it got there, and stay off the page.
-  const flow: ({ kind: "stored"; message: Message } | { kind: "live"; item: Item; index: number })[] = [];
+  let flow: ({ kind: "stored"; message: Message } | { kind: "live"; item: Item; index: number })[] = [];
   const changed = changeLines(ordered);
   const newestChange = newestOf(ordered, changed);
   for (const message of ordered) if (!settled.has(message.id) && changed.get(message.id) !== null && (message.content || !isWork(message))) flow.push({ kind: "stored", message });
@@ -1286,6 +1311,12 @@ function Chat({
     }
     flow.push({ kind: "live", item, index });
   });
+
+  flow = sizesLast(flow, (entry) =>
+    entry.kind === "live" ? (entry.item.kind === "agent" ? "agent" : null)
+      : entry.message.payload?.type === "sizes" ? "sizes"
+      : entry.message.role === "user" ? "person"
+      : entry.message.role === "assistant" && entry.message.content ? "agent" : null);
 
   // Every message has its number, also one that is folded away or on the page once for two.
   const folds = new Map<string, { count: number; numbers: number[] }>();
@@ -1368,9 +1399,12 @@ function Chat({
         speaker = "";
         afterNote = false;
         const change = changed.get(message.id);
-        if (change) return <ChangeLine key={message.id} message={message} change={change} last={newestChange.has(message.id)} />;
+        const joined = afterChange;
+        afterChange = !!change;
+        if (change) return <div key={message.id} className={joined ? "-mt-4" : undefined}><ChangeLine message={message} change={change} last={newestChange.has(message.id)} joined={joined} /></div>;
         return <p key={message.id} className="text-caption text-muted select-text">{message.content}</p>;
       }
+      afterChange = false;
       const mine = message.role === "user";
       const fromLibrary = Boolean(message.from_library);
       const { line, silent, note, tight } = mine
@@ -1701,10 +1735,12 @@ function Chat({
           />
         )}
         {/* Nothing said yet and the agent is known to be signed out: ask before the first message bounces. */}
-        {!said && !busy && !restoring && !trouble && signedOut && (
+        {(!said || sizeWaits) && !busy && !restoring && !trouble && signedOut && (
           <div className="flex flex-col items-start gap-2 rounded-[6px] border border-panel-edge p-3">
             <p className="text-chat text-muted">
-              {isOwn
+              {sizeWaits
+                ? "Connect an AI to change this size."
+                : isOwn
                 ? "Choose which model to use to start."
                 : isOpencode
                   ? "Connect a provider in OpenCode with opencode auth login in your terminal, then come back here."

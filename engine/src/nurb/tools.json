@@ -2914,6 +2914,34 @@
   }
  },
  {
+  "name": "show_sizes",
+  "title": "List the sizes the person can change",
+  "description": "Put a list of all of the part's sizes in the chat, where the person can click each number and type another. Call it when they ask what they can change, what sizes the part has or how to change one you don't know. Never call it on your own, and never to say what you changed.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id",
+    "part_name"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "From list_projects or create_project."
+    },
+    "part_name": {
+     "type": "string",
+     "pattern": "^[a-z][a-z0-9_]*$",
+     "description": "The part's name: a Python identifier, lowercase snake_case, no leading underscore."
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false
+  }
+ },
+ {
   "name": "save_view",
   "title": "Save a view of the part",
   "description": "Save a named camera view with the part, so the person can jump to the detail you mean from the camera menu. Use it once a build passes and the part has a detail worth a close look, such as a latch, a hinge or a cable exit. A plain part needs none. Up to 3 of yours per part. An existing name of yours is moved. After an edit moves the detail, save the view again at its new place.",

@@ -256,3 +256,25 @@ def test_a_size_is_kept_when_the_build_after_it_never_comes(conn, part, client, 
     with pytest.raises(RuntimeError):
         put(client, part, "width", 20, 30)
     assert sizes(conn, part)["width"] == 30 and events(conn, part)[-1]["change"]["to"] == 30
+
+
+def test_the_list_of_sizes_is_a_card_with_words_for_whoever_has_none(conn, part, client):  # noqa: F811
+    failed, said = call(conn, "show_sizes", dict(project_id=part["project_id"], part_name="tray"))
+    assert not failed and said["shown"] and said["sizes"]["width"] == 20 and "not repeat" in said["note"]
+    put(client, part, "width", 20, 30)
+    listed = client.get(f"/api/projects/{part['project_id']}").json()["messages"][0]
+    # Only which part: the page reads the numbers as they are when somebody looks.
+    assert listed["payload"] == {"type": "sizes", "part_id": part["id"], "tool": "show_sizes"}
+    assert listed["content"] == "Width 20, depth 10, height 4, count 2, inner 6."
+    assert call(conn, "show_sizes", dict(project_id=part["project_id"], part_name="lid"))[0]
+    db.create_part(conn, part["project_id"], "ball", "from nurb import *\n\n@part\ndef ball():\n    return Sphere(5)\n")
+    assert call(conn, "show_sizes", dict(project_id=part["project_id"], part_name="ball"))[1]["shown"] is False
+
+
+def test_one_number_of_a_pair_is_kept_with_the_other(conn, client):  # noqa: F811
+    project = db.create_project(conn, "Box")
+    source = "from nurb import *\n\n@part\ndef box(grid_x=3, grid_y=2):\n    return Box(10 * grid_x, 10 * grid_y, 5)\n"
+    box = dict(id=db.create_part(conn, project, "box", source), project_id=project)
+    engine_run.run_build(conn, box["id"])
+    assert put(client, box, "grid_x", 3, 4)["change"]["beside"] == 2
+    assert put(client, box, "grid_x", 4, 3, undo=True)["change"] and now(conn, box)["source"] == source
