@@ -148,6 +148,34 @@ def test_a_size_that_does_not_build_names_the_nearest_that_does(conn, part, clie
     assert sizes(conn, part)["width"] == 20 and len(db.list_revisions(conn, part["id"])) == 1
 
 
+def test_a_preview_does_not_take_the_nearest_size_away(conn, part, client, monkeypatch):  # noqa: F811
+    sample, turns = trials._sample, []
+
+    def off(*args, **kwargs):
+        if len(turns) < 2:
+            turns.append(1)
+            trials.cancel(part["id"])
+        return sample(*args, **kwargs)
+
+    monkeypatch.setattr(trials, "_sample", off)
+    near = client.post(f"/api/parts/{part['id']}/size/nearest", json={"name": "width", "was": 20, "value": 90, "grid": 1})
+    assert 58 <= near.json()["value"] <= 60
+
+
+def test_words_and_layouts_are_saved_like_sizes(conn, client):  # noqa: F811
+    project = db.create_project(conn, "Sign")
+    source = 'from nurb import *\n\n@part\ndef sign(name="Otto", grid: Layout = "AB/AC", round=False):\n    return Box(40, 40, 5)\n'
+    sign = dict(id=db.create_part(conn, project, "sign", source), project_id=project)
+    engine_run.run_build(conn, sign["id"])
+    assert put(client, sign, "name", "Otto", 'Mi"lo')["change"]["to"] == 'Mi"lo'
+    assert put(client, sign, "round", False, True)["change"]
+    assert put(client, sign, "grid", "AB/AC", "AB/CD")["change"]
+    assert [e["content"] for e in events(conn, sign)] == ["Saved by hand: Name “Otto” to “Mi\"lo”.", "Saved by hand: Round off to on.", "Saved by hand: Grid changed."]
+    for name, was, value in (("grid", "AB/CD", "AB/AC"), ("round", True, False), ("name", 'Mi"lo', "Otto")):
+        assert put(client, sign, name, was, value, undo=True)["change"]
+    assert now(conn, sign)["source"] == source
+
+
 def test_a_fixed_size_still_holds(conn, part, client):  # noqa: F811
     dims = [dict(name="width", value_mm=20, how="measured with calipers", source="measured", provisional=False)]
     params = [dict(name="width", kind="float", default=20.0, description="How wide")]

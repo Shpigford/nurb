@@ -3,6 +3,8 @@ import clsx from "clsx"
 import Icon from "../Icon"
 import type { FontChoice } from "../types"
 
+// How many the short list in the card shows before all of them.
+const SHORT = 6
 // Past this many fonts the list gets a row of kinds to narrow it by.
 const GROUP_AT = 9
 
@@ -68,6 +70,8 @@ export default function FontPicker({
   value,
   sample,
   onValue,
+  compact = false,
+  onOpen,
 }: {
   id: string
   options: string[]
@@ -76,8 +80,19 @@ export default function FontPicker({
   /** The words drawn in each font: the part's own text, or the font's name when there is none. */
   sample: string
   onValue: (value: string) => void
+  /** In the print card: a field in the second column of its row, and the list under the whole row, a few fonts first. */
+  compact?: boolean
+  onOpen?: (open: boolean) => void
 }) {
-  const [open, setOpen] = useState(false)
+  const [open, setOpenOnly] = useState(false)
+  const [all, setAll] = useState(!compact)
+  const said = useRef(onOpen)
+  said.current = onOpen
+  const setOpen = (next: boolean) => {
+    setOpenOnly(next)
+    if (!next) setAll(!compact)
+    said.current?.(next)
+  }
   const [kind, setKind] = useState<string | null>(null)
   const [query, setQuery] = useState("")
   const root = useRef<HTMLDivElement>(null)
@@ -87,7 +102,15 @@ export default function FontPicker({
   const kinds = useMemo(() => [...new Set(offered.map((f) => f.kind))], [offered])
   const grouped = offered.length >= GROUP_AT && kinds.length > 1
   const wanted = query.trim().toLowerCase()
-  const shown = offered.filter((f) => (!grouped || !kind || f.kind === kind) && (!wanted || f.name.toLowerCase().includes(wanted)))
+  const every = offered.filter((f) => (!grouped || !kind || f.kind === kind) && (!wanted || f.name.toLowerCase().includes(wanted)))
+  // The chosen one first, then the first of each kind of lettering, so the short list shows how different they are.
+  const short = useMemo(() => {
+    const usable = offered.filter((f) => !f.error)
+    const firsts = usable.filter((f, i) => usable.findIndex((o) => o.kind === f.kind) === i)
+    return [...new Set([...usable.filter((f) => f.name === value), ...firsts, ...usable])].slice(0, SHORT)
+    // Held while it is open: a pick must not move the rows under the pointer.
+  }, [offered, open])
+  const shown = all ? every : short
   const current = fonts.find((f) => f.name === value)
   // A font this computer lacks draws in Standard, so the preview shows what the part does.
   const missing = fonts.length > 0 && !current
@@ -98,7 +121,7 @@ export default function FontPicker({
   useEffect(() => {
     if (!open) return
     // The panel scrolls, so the list may open below its fold: bring the whole of it in.
-    root.current?.scrollIntoView?.({ block: "nearest" })
+    ;(compact ? list.current?.parentElement : root.current)?.scrollIntoView?.({ block: "nearest" })
     list.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus({ preventScroll: true })
     const away = (e: PointerEvent) => {
       if (!root.current?.contains(e.target as Node)) setOpen(false)
@@ -131,27 +154,28 @@ export default function FontPicker({
   }
 
   return (
-    <div ref={root} className="flex flex-col gap-1.5">
+    <div ref={root} className={compact ? "contents" : "flex flex-col gap-1.5"}>
       <button
         id={id}
         type="button"
         aria-haspopup="listbox"
         aria-expanded={open}
-        onClick={() => setOpen((was) => !was)}
+        onClick={() => setOpen(!open)}
         className={clsx(
-          "flex w-full items-center gap-2 rounded-control border bg-raised px-2 py-1 text-left outline-none transition-colors focus-visible:border-accent",
+          "flex w-full items-center gap-2 rounded-control border text-left outline-none transition-colors focus-visible:border-accent",
+          compact ? "h-8 px-2" : "bg-raised px-2 py-1",
           open ? "border-accent" : "border-line hover:border-ink-soft"
         )}
       >
-        <span className="min-w-0 flex-1 truncate text-lg leading-7 text-ink" style={faceStyle(missing ? "Standard" : value, current)}>
+        <span className={clsx("min-w-0 flex-1 truncate text-ink", compact ? "text-[17px] leading-7" : "text-lg leading-7")} style={faceStyle(missing ? "Standard" : value, current)}>
           {words(value)}
         </span>
         <span className="max-w-[60%] shrink-0 truncate text-xs text-muted">{missing ? `Not installed: ${value}` : value}</span>
         <Icon name={open ? "chevron-up" : "chevron-down"} className="shrink-0 text-muted" />
       </button>
       {open ? (
-        <div className="flex flex-col overflow-hidden rounded-control border border-line bg-ground" onKeyDown={onListKey}>
-          {grouped ? (
+        <div className={clsx("flex flex-col overflow-hidden border border-line bg-ground", compact ? "col-span-2 rounded-content" : "rounded-control")} onKeyDown={onListKey}>
+          {grouped && all ? (
             <input
               type="search"
               value={query}
@@ -161,7 +185,7 @@ export default function FontPicker({
               className="border-b border-line-soft bg-transparent px-3 py-2 text-sm text-ink outline-none placeholder:text-muted"
             />
           ) : null}
-          {grouped ? (
+          {grouped && all ? (
             <div role="group" aria-label="Kind of lettering" className="flex flex-wrap gap-0.5 border-b border-line-soft p-1.5">
               {[null, ...kinds].map((k) => (
                 <button
@@ -179,11 +203,11 @@ export default function FontPicker({
               ))}
             </div>
           ) : null}
-          <div ref={list} role="listbox" aria-labelledby={`${id}-label`} className="flex max-h-72 flex-col overflow-y-auto p-1">
+          <div ref={list} role="listbox" aria-labelledby={`${id}-label`} className={clsx("flex flex-col overflow-y-auto p-1", compact ? "max-h-[212px]" : "max-h-72")}>
             {shown.length === 0 ? <p className="px-2 py-3 text-sm text-muted">No font is called that.</p> : null}
             {shown.map((font, i) => {
               const chosen = font.name === value
-              const first = font.kind === "installed" && shown[i - 1]?.kind !== "installed" && i > 0
+              const first = all && font.kind === "installed" && shown[i - 1]?.kind !== "installed" && i > 0
               return (
                 <div key={font.name} role="presentation" className="flex flex-col">
                   {first ? (
@@ -209,20 +233,33 @@ export default function FontPicker({
                       chosen ? "bg-raised" : !font.error && "hover:bg-raised"
                     )}
                   >
-                    <span className="flex min-w-0 flex-1 flex-col">
-                      <Preview name={font.name} font={font} className={clsx("truncate text-xl leading-8", font.error ? "text-muted" : "text-ink")}>
+                    <span className={clsx("flex min-w-0 flex-1", compact && !font.error ? "items-center justify-between gap-2" : "flex-col")}>
+                      <Preview name={font.name} font={font} className={clsx("truncate", compact ? "text-[17px] leading-[22px]" : "text-xl leading-8", font.error ? "text-muted" : "text-ink")}>
                         {words(font.name)}
                       </Preview>
-                      <span className={clsx("text-xs leading-4", chosen ? "font-medium text-ink-soft" : "text-muted")}>
+                      <span className={clsx("text-xs leading-4", compact && "shrink-0", chosen ? "font-medium text-ink-soft" : "text-muted")}>
                         {font.error ? `${font.name} · can't be used: ${font.error}` : font.name}
                       </span>
                     </span>
-                    <span className="flex w-3.5 shrink-0 justify-center text-accent">{chosen ? <Icon name="check" /> : null}</span>
+                    {compact ? null : <span className="flex w-3.5 shrink-0 justify-center text-accent">{chosen ? <Icon name="check" /> : null}</span>}
                   </div>
                 </div>
               )
             })}
           </div>
+          {!all && offered.length > shown.length ? (
+            <button
+              type="button"
+              onClick={() => {
+                setAll(true)
+                list.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus()
+              }}
+              className="mx-1 flex h-8 items-center justify-between border-t border-line-soft px-2 text-xs text-ink-soft hover:text-ink focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+            >
+              All {offered.length} fonts
+              <Icon name="chevron-right" />
+            </button>
+          ) : null}
         </div>
       ) : null}
     </div>

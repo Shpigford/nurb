@@ -25,11 +25,8 @@ export interface ParamRailProps {
     hand?: ReactNode;
     /** The change is made and only says so, above the settings. */
     handDone?: boolean;
-    /** What is wrong with the part, for the print card to say while the card that explains it is folded. */
-    problem?: {
-        text: string;
-        onShow: () => void;
-    } | null;
+    /** What is wrong with the part, at the top of the print card. */
+    problem?: ReactNode;
     /** The print card's rows, over its button. */
     print?: ReactNode;
     actions: ReactNode;

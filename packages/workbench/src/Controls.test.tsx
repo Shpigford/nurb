@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import App from "./App"
@@ -106,7 +106,7 @@ describe("sizes", { timeout: 15000 }, () => {
 
     // The panel opens on the declared defaults and takes the run's overrides a
     // moment later; a drag before that would be measuring the wrong start.
-    await waitFor(() => expect(screen.getByLabelText("ribs value")).toHaveValue("6"), { timeout: 5000 })
+    await waitFor(() => expect(within(screen.getByRole("group", { name: "Part sizes" })).getByLabelText("ribs value")).toHaveValue("6"), { timeout: 5000 })
     const wall = screen.getByLabelText("Wall")
     vi.useFakeTimers()
     typed(wall, "3")
@@ -120,27 +120,27 @@ describe("sizes", { timeout: 15000 }, () => {
   })
 
   it("builds nothing while a size is held, and nothing at all when it goes back", async () => {
-    state = withPart({ params: [{ name: "ribs", kind: "int", default: 2, max: 8 }] })
+    state = withPart({ params: [{ name: "wall", kind: "float", default: 2 }] })
     install({ "POST /api/parts/part-lid/params": () => ({ build: base.build }) })
     render(<App />)
-    const ribs = await screen.findByLabelText("Ribs")
+    const wall = await screen.findByLabelText("Wall")
     await act(async () => {})
     vi.useFakeTimers()
-    slideTo(ribs, "pointerdown")
-    slideTo(ribs, "pointermove", 3)
+    slideTo(wall, "pointerdown")
+    slideTo(wall, "pointermove", 3)
     act(() => void vi.advanceTimersByTime(3000))
     expect(sent("/params")).toHaveLength(0)
-    expect(screen.getByText("Ribs 5")).toBeInTheDocument()
+    expect(screen.getByText("Wall 2.3")).toBeInTheDocument()
     expect(screen.getByText("Let go to see the new shape")).toBeInTheDocument()
-    slideTo(ribs, "pointermove", 0)
+    slideTo(wall, "pointermove", 0)
     fireEvent.pointerUp(document.body) // let go outside the panel
     act(() => void vi.advanceTimersByTime(3000))
     expect(sent("/params")).toHaveLength(0)
-    expect(screen.queryByText(/^Ribs \d/)).toBeNull()
+    expect(screen.queryByText(/^Wall \d/)).toBeNull()
   })
 
   it("flushes on release and keeps just the latest drag behind a slow build", async () => {
-    state = withPart({ params: [{ name: "ribs", kind: "int", default: 2, max: 8 }] })
+    state = withPart({ params: [{ name: "wall", kind: "float", default: 2 }] })
     let finish!: () => void
     const slow = new Promise<void>((resolve) => { finish = resolve })
     install({ "POST /api/parts/part-lid/params": async () => {
@@ -148,20 +148,20 @@ describe("sizes", { timeout: 15000 }, () => {
       return { build: base.build }
     } })
     render(<App />)
-    const ribs = await screen.findByLabelText("Ribs")
+    const wall = await screen.findByLabelText("Wall")
     await act(async () => {})
     vi.useFakeTimers()
     for (let press = 0; press < 3; press++) {
-      slideTo(ribs, "pointerdown")
-      slideTo(ribs, "pointermove", 1)
-      slideTo(ribs, "pointerup", 1)
+      slideTo(wall, "pointerdown")
+      slideTo(wall, "pointermove", 1)
+      slideTo(wall, "pointerup", 1)
       expect(sent("/params")).toHaveLength(1)
       act(() => void vi.advanceTimersByTime(300))
     }
     await act(async () => finish())
     expect(sent("/params").map((c) => c.body)).toEqual([
-      { values: { ribs: 3 }, expected_revision_id: "r1", attempt: expect.any(String) },
-      { values: { ribs: 5 }, expected_revision_id: "r1", attempt: expect.any(String) },
+      { values: { wall: 2.1 }, expected_revision_id: "r1", attempt: expect.any(String) },
+      { values: { wall: 2.3 }, expected_revision_id: "r1", attempt: expect.any(String) },
     ])
     // Nobody waits for the checks of the size that was left, and only that one is named.
     const called = sent("/params/call-off").map((c) => c.body)
@@ -944,7 +944,7 @@ describe("download", () => {
 })
 
 describe("rail rows", () => {
-  it("shows a failure at the top of the rail and keeps a warning out of the person's view", async () => {
+  it("says a failure at the top of the print card and keeps a warning out of the person's view", async () => {
     state = withPart({
       build: {
         ...base.build!,
@@ -958,7 +958,7 @@ describe("rail rows", () => {
     install()
     render(<App />)
 
-    await screen.findByText("Fix before printing")
+    await userEvent.click(await screen.findByRole("button", { name: "1 problem to fix" }))
     expect(screen.getByText("You asked for a 25 mm seat. It measures 24.6 mm.")).toBeInTheDocument()
     expect(screen.queryByText("chamfer to 45° for support-free")).toBeNull()
     expect(screen.queryByRole("button", { name: /CHECKS/ })).toBeNull()
@@ -997,13 +997,12 @@ it("reveals the grouped control and links it to the current holes without a buil
   install()
   render(<App />)
   const viewer = await screen.findByTestId("viewer")
-  expect(screen.queryByLabelText("hole_diameter value")).toBeNull()
   fireEvent.click(viewer)
   const field = await screen.findByLabelText("hole_diameter value")
   expect(field).toHaveFocus()
   expect(field).toHaveAccessibleDescription("Sizes 2 through holes. mm")
   expect(viewer).toHaveAttribute("data-active", "hole_diameter")
-  const pilot = screen.getByLabelText("pilot value")
+  const pilot = screen.getByRole("textbox", { name: "Pilot in mm" }).parentElement!
   fireEvent.pointerOver(pilot)
   expect(viewer).toHaveAttribute("data-active", "pilot")
   fireEvent.pointerOut(pilot)

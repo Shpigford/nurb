@@ -435,6 +435,10 @@ interface Holder {
   /** Whether the person has moved the camera, so a new free box keeps their view. */
   touched: boolean
   covers: Cover[]
+  /** The part stands beside a tall card, not behind it. */
+  beside?: boolean
+  /** Look out for this card changing size. */
+  watch?: (card: HTMLElement) => void
   /** Whether any piece is hidden, which takes the marks that sat on it away too. */
   hiding: boolean
   lastW: number
@@ -1382,6 +1386,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
   const purged = useRef(false)
   const anchorEls = useRef<(HTMLDivElement | null)[]>([])
   const sizeEls = useRef<(HTMLDivElement | null)[]>([])
+  const watched = useRef(new WeakSet<HTMLElement>())
   const lineEls = useRef<(SVGGElement | null)[]>([])
   const tagRef = useRef<HTMLDivElement>(null)
   const pieceEl = useRef<HTMLDivElement>(null)
@@ -1395,6 +1400,14 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
   labelsRef.current = labels
   const anchors = props.anchors ?? []
   const sizes = props.sizes ?? []
+  // A card can come after the viewer, and grow. Each is watched once.
+  useEffect(() => {
+    for (const { current } of props.covers ?? []) {
+      if (!current || watched.current.has(current) || !holderRef.current?.watch) continue
+      watched.current.add(current)
+      holderRef.current.watch(current)
+    }
+  })
   const anchorKey = [...anchors.map((a) => `${a.key}@${a.point.join(",")}`), ...sizes.map((s) => `${s.key}@${s.axis}`)].join("|")
 
   // Position the editor before its name field takes focus, including when
@@ -1682,6 +1695,14 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       const to = box?.width && box.height
         ? { left: box.left - own.left, top: box.top - own.top, width: box.width, height: box.height }
         : { left: 0, top: 0, width: h.lastW, height: h.lastH }
+      // A card that takes a good part of the height would stand in front of the part, so the part moves over beside it.
+      // It stays there until the card is clearly small again, and a row coming or going never moves it back and forth.
+      const beside = (latest.current.covers ?? []).flatMap(({ current }) => {
+        const card = current?.getBoundingClientRect()
+        return card?.width && card.height > to.height * (h.beside ? 0.28 : 0.34) ? [card.left - own.left - 16 - to.left] : []
+      })
+      h.beside = beside.length > 0
+      if (box) to.width = Math.max(to.width / 2, Math.min(to.width, ...beside))
       if (box) {
         container.style.setProperty("--free-left", `${to.left}px`)
         container.style.setProperty("--free-bottom", `${h.lastH - to.top - to.height}px`)
@@ -1700,6 +1721,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       if (container.clientWidth === h.lastW && container.clientHeight === h.lastH) refit(false)
     }) : null
     if (free) freeWatch?.observe(free)
+    h.watch = (card) => freeWatch?.observe(card)
 
     const reportCamera = h.report = () => {
       h.camTimer = null

@@ -52,15 +52,12 @@ describe("ParamRail", () => {
     expect(screen.queryByRole("button", { name: "Part settings" })).toBeNull()
   })
 
-  it("says a problem on the print card only while the card that explains it is folded", () => {
-    const onShow = vi.fn()
-    const problem = { text: "1 problem to fix", onShow }
-    const { rerender } = render(<ParamRail params={sizes} actions={download} problem={problem} />)
-    expect(screen.queryByText("1 problem to fix")).toBeNull()
-    rerender(<ParamRail params={sizes} actions={download} problem={problem} folded />)
+  it("says what is wrong at the top of the print card, open or folded", () => {
+    const { rerender } = render(<ParamRail params={sizes} print={<div>SIZE</div>} actions={download} problem={<p>1 problem to fix</p>} />)
+    const print = within(screen.getByRole("region", { name: "Print" }))
+    expect(print.getByText("1 problem to fix").compareDocumentPosition(print.getByText("SIZE"))).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    rerender(<ParamRail params={sizes} actions={null} problem={<p>1 problem to fix</p>} folded />)
     expect(screen.getByText("1 problem to fix")).toBeVisible()
-    fireEvent.click(screen.getByRole("button", { name: "Show" }))
-    expect(onShow).toHaveBeenCalledOnce()
   })
 
   it("scrolls what is over the button, so the button stays in reach", () => {

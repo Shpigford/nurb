@@ -255,6 +255,10 @@ describe("sizes in the chat", () => {
   it("makes one line of a size set again and again, and none of one that was put back", () => {
     expect(lines([change("a", "width", 100, 110, 0), change("b", "width", 110, 120, 5), change("c", "depth", 70, 80, 9)])).toEqual(["Width 100 → 120 mm", "Depth 70 → 80 mm"])
     expect(lines([change("a", "width", 100, 110, 0), change("b", "depth", 70, 80, 5), change("c", "depth", 80, 70, 9, true), change("d", "width", 110, 100, 12, true)])).toEqual([])
+    // Taken back one step at a time, the line follows, and goes with the last one.
+    const two = [change("a", "width", 100, 110, 0), change("b", "width", 110, 120, 5), change("c", "width", 120, 110, 8, true)]
+    expect(lines(two)).toEqual(["Width 100 → 110 mm"])
+    expect(lines([...two, change("d", "width", 110, 100, 9, true)])).toEqual([])
     // Later is another time, and a new number after an Undo is no part of it.
     expect(lines([change("a", "width", 100, 110, 0), change("b", "width", 110, 120, 500)])).toHaveLength(2)
     expect(lines([change("a", "width", 88, 95, 0, true), change("b", "width", 95, 85, 5)])).toEqual(["Width 88 → 95 mm", "Width 95 → 85 mm"])

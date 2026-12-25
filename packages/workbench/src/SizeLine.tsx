@@ -2,7 +2,7 @@ import { Fragment, useLayoutEffect, useRef, useState, type KeyboardEvent } from 
 import clsx from "clsx"
 import { Button, decimals, readSize, rangeFor, saidIn, tidy, unitOf, type Param } from "@nurb/ui"
 import type { Axis } from "./sizeHandles"
-import { lineText, nameOf, valueSaid, type TypedRow } from "./useTypedSizes"
+import { lineText, nameOf, valueSaid, wasSaid, type TypedRow } from "./useTypedSizes"
 
 /** One of the three numbers. Without `param` nothing here can say which size drives it, so it is only read. */
 export interface LineSize {
@@ -93,11 +93,13 @@ export default function SizeLine({ sizes, unit, fading, onPoint, onTyping, onSav
 }
 
 /** One number that can be typed in. It is a text field all along, so Tab, screen readers and undo know what it is. */
-export function SizeField({ param, value, shown, bad, onOpen, onPoint, onTyping, onSave }: {
+export function SizeField({ param, value, shown, label, bad, onOpen, onPoint, onTyping, onSave }: {
   param: Param
   value: number
   /** What it reads at rest, which can say less than it holds. */
   shown?: string
+  /** What to call it, where its own name says too little. */
+  label?: string
   bad?: boolean
   onOpen?: (on: boolean) => void
   onPoint?: (on: boolean) => void
@@ -179,7 +181,7 @@ export function SizeField({ param, value, shown, bad, onOpen, onPoint, onTyping,
         inputMode={param.kind === "int" ? "numeric" : "text"}
         autoComplete="off"
         spellCheck={false}
-        aria-label={`${nameOf(param)}${words === "mm" ? " in mm" : words === "in" ? " in inches" : words === "°" ? " in degrees" : ""}`}
+        aria-label={label ?? `${nameOf(param)}${words === "mm" ? " in mm" : words === "in" ? " in inches" : words === "°" ? " in degrees" : ""}`}
         aria-invalid={bad || undefined}
         style={{ width: `calc(${Math.max(reads.length, 1)}ch + ${typing ? 14 : 0}px)` }}
         onPointerDown={(event) => {
@@ -219,13 +221,13 @@ export function SizeRow({ row, onUndo, onUse, onAgain }: { row: TypedRow | null;
         <div className="border-b border-line px-3.5">
           <div className={clsx("flex min-h-9 items-center gap-2", row.kind === "note" && "py-2")}>
             <span className={clsx("min-w-0 flex-1", row.kind === "held" ? "font-semibold text-fail" : "text-muted")}>
-              {row.kind === "saved" ? `${nameOf(row.param)} was ${valueSaid(row.param, row.from)}`
+              {row.kind === "saved" ? wasSaid(row.param, row.from)
                 : row.kind === "held" ? "Not saved yet"
                 : row.kind === "lost" ? "Not saved. Try again."
                 : row.text}
             </span>
             {row.kind === "saved" || row.kind === "held" ? (
-              <button type="button" onClick={onUndo} title={`Put ${nameOf(row.param).toLowerCase()} back to ${valueSaid(row.param, row.from)}`} className={link}>Undo</button>
+              <button type="button" onClick={onUndo} title={row.param.kind === "layout" ? "Put it back the way it was" : `Put ${nameOf(row.param).toLowerCase()} back to ${valueSaid(row.param, row.from)}`} className={link}>Undo</button>
             ) : row.kind === "lost" ? (
               <button type="button" onClick={onAgain} className={link}>Try again</button>
             ) : null}
