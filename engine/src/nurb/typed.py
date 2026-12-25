@@ -104,7 +104,9 @@ def _save(conn, part_of, name, value, was, *, variant=None, trying=None, undo=Fa
         now_row, now_held = _held(conn, part_of(), variant, params)
         if tuple(now_row) != tuple(row) or now_held != held:
             continue
-        did = f"{_name(name).capitalize()} {_said(now)} to {_said(value)}"
+        # A layout is a drawing in letters, which says nothing as a before and after.
+        drawn = any(p["name"] == name and p["kind"] == "layout" for p in params)
+        did = f"{_name(name).capitalize()} " + ("changed" if drawn else f"{_said(now)} to {_said(value)}")
         # The size, the plan that follows it and the line that can undo it land together, whatever happens next.
         with db.transaction(conn):
             plan = plans = None
@@ -156,7 +158,7 @@ def nearest(conn, part, name, value, was, *, grid=None, variant=None):
     points = [round(n * step, 6) for n in range(first, math.ceil(high / step)) if low < n * step < high]
     if value < was:
         points.reverse()  # from what works to what does not
-    best, bottom, top = None, 0, len(points) - 1
+    best, bottom, top, off = None, 0, len(points) - 1, 0
     while bottom <= top:
         middle = (bottom + top) // 2
         point = int(points[middle]) if whole else points[middle]
@@ -166,7 +168,13 @@ def nearest(conn, part, name, value, was, *, grid=None, variant=None):
                 trials.check(conn, part, {name: point}, source=source, known=True, advise=False)
             else:
                 trials.check(conn, part, held | {name: point}, variant=variant, known=True, advise=False, standing=held)
-        except (trials.Overtaken, trials.TimedOut):
+        except trials.Overtaken:
+            # Another build called it off, like the preview of this same size. That is no answer about the point.
+            now = conn.execute("SELECT current_revision_id FROM parts WHERE id=?", (part["id"],)).fetchone()
+            off += 1
+            if off > TRIES or now is None or now["current_revision_id"] != part["current_revision_id"]:
+                return None
+        except trials.TimedOut:
             return None
         except trials.Refused:
             top = middle - 1

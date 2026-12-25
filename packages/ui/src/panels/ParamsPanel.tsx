@@ -404,7 +404,7 @@ export function SizeRow(props: SizeProps) {
 }
 
 // A count: one less, the number, one more. The number can still be typed.
-function Stepper({ id, param, value, narrow, onValue }: { id: string; param: Param; value: number; narrow?: boolean; onValue: (value: number) => void }) {
+export function Stepper({ id, param, value, narrow, wide, onValue }: { id: string; param: Param; value: number; narrow?: boolean; wide?: boolean; onValue: (value: number) => void }) {
   const min = param.min ?? ((param.default as number) >= 1 ? 1 : (param.default as number) >= 0 ? 0 : -Infinity)
   const max = param.max ?? Infinity
   const field = useNumberField({ value, int: true, step: 1, param, floor: min, onValue })
@@ -421,7 +421,7 @@ function Stepper({ id, param, value, narrow, onValue }: { id: string; param: Par
     </button>
   )
   return (
-    <span className={clsx("flex h-7 shrink-0 items-center rounded-[4px] border border-line focus-within:border-accent", narrow ? "w-[66px]" : "w-[74px]")}>
+    <span className={clsx("flex h-7 shrink-0 items-center rounded-[4px] border border-line focus-within:border-accent", narrow ? "w-[66px]" : wide ? "w-24" : "w-[74px]")}>
       {button(-1)}
       <input
         id={id}
@@ -560,7 +560,7 @@ function TextRow({
   )
 }
 
-function TextBox({ id, value, label, className, onValue }: { id: string; value: string; label?: string; className: string; onValue: (value: string) => void }) {
+export function TextBox({ id, value, label, className, onValue }: { id: string; value: string; label?: string; className: string; onValue: (value: string) => void }) {
   const before = useRef(value)
   return (
     <input
@@ -587,7 +587,7 @@ function TextBox({ id, value, label, className, onValue }: { id: string; value: 
 
 // Settings the part numbers, under the one name they share: a box each, or a button each
 // for on and off.
-function NumberedRow({ run, prefix, values, dirty, holes, onSizeHighlight, onValue, onReset }: {
+export function NumberedRow({ run, prefix, values, dirty, holes, onSizeHighlight, onValue, onReset }: {
   run: Numbered
   prefix: string
   values: Params

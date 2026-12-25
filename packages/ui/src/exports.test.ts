@@ -33,8 +33,6 @@ it.each([
   "ChatPanel",
   "ParamRail",
   "RailDisclosure",
-  "BuildFailedBanner",
-  "ProblemsBanner",
   "StageNotice",
   "UpdateCard",
   "LoadingButton",

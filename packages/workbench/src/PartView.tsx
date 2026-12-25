@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react"
 import { createPortal } from "react-dom"
 import {
-  BuildFailedBanner,
-  ProblemsBanner,
   Button,
   EmptyProject,
   SharpEdges,
@@ -52,7 +50,6 @@ import {
   type Selected,
   type SharpEdge,
   type SavedChange,
-  type ValueChange,
   type HandSpot,
   type FontChoice,
   type ViewerAnchor,
@@ -112,10 +109,12 @@ import { ShowPointer, foundThere, useFollowing, useShownFrame } from "./followin
 import { activity } from "./activity"
 import { loadCamera, saveCamera } from "./camera"
 import { LabelEditor, LabelTag } from "./Labels"
+import Choices from "./Choices"
+import Trouble, { type Wrong } from "./Trouble"
 import { SizeTag } from "./SizeTag"
 import SizeLine, { SizeRow, limitOf, type LineSize } from "./SizeLine"
 import { ChangesContext } from "./SavedChange"
-import { inUnit, lineText, nameOf as sizeName, useTypedSizes } from "./useTypedSizes"
+import { inUnit, lineText, moveSaid, valueSaid, nameOf as sizeName, useTypedSizes } from "./useTypedSizes"
 import { sizeHandles, type Axis } from "./sizeHandles"
 import { changedParams, shows, sizeChange } from "./sizeChange"
 import { aloneIn, besideProject } from "./partTree"
@@ -1178,7 +1177,7 @@ export default function PartView({
   // What a person picks leads the card, and the sizes wait behind a row under it. With nothing
   // to pick, the card is the sizes.
   const { choices } = useMemo(() => splitParams(draggable), [draggable])
-  const choosing = choices.length > 0 || !!part?.variants?.length
+  const choosing = !!part?.variants?.length
   // The variant last picked or saved, so of two that hold the same values the title names that one.
   const [preferred, setPreferred] = useState<{ part: string; name: string | null } | null>(null)
   const variants = useMemo(() => typed.patch.variants(part?.variants ?? []), [part?.variants, typed.patch])
@@ -1206,6 +1205,9 @@ export default function PartView({
   const lastGood = useRef<{ part: string; revision: string | null; box: [number, number, number]; values: Params } | null>(null)
   // The box the page draws, screws in the wall and all, because a handle stands on it.
   const runBox = (build?.stats?.drawn_bbox ?? build?.stats?.bbox) as [number, number, number] | undefined
+  // Opened on a size that doesn't build, the page starts from the shape the engine still has.
+  const shownBox = build?.undo?.bbox
+  if (part && !runBox && shownBox && lastGood.current?.part !== part.id) lastGood.current = { part: part.id, revision: part.revision_id, box: shownBox, values: build!.undo!.values }
   const shown = useRef(new Map<string, boolean>())
   if (part && runBox) {
     const was = lastGood.current
@@ -1224,17 +1226,23 @@ export default function PartView({
   const bending = currentBuild && build.stats.bending && part?.params.every(
     (p) => (values[p.name] ?? p.default) === (part.overrides?.[p.name] ?? p.default)
   ) ? build.stats.bending : undefined
-  // What went wrong has its place in the card too, so a part that has something wrong keeps it.
-  const nothingToSet = !viewing && !draggable.length && !part?.variants?.length && !pinned.length && !polished && !failedBuild && !problems.length && !buildError &&
-    !bending && !snaps.length && !springs.length && !pegboard.length && !channels.length && !part?.fixed_copy && !project?.measurements.some((m) => m.fit_family && part?.measures?.includes(m.name))
+  // A typed size that is not saved has its own row over the button.
+  const settled = useMemo(() => typed.patch.params(draggable), [draggable, typed.patch])
+  const told = typed.row && (typed.row.kind === "held" || typed.row.kind === "lost") ? typed.row.param.name : null
+  // The choices are in the print card, which saves them itself. One left unsaved from before still says so here.
+  const choiceNames = useMemo(() => new Set(choices.map((p) => p.name)), [choices])
+  const [trying, setTrying] = useState<Set<string>>(new Set())
+  useEffect(() => setTrying(new Set()), [part?.id])
+  const rest = useMemo(() => {
+    const dirty = dirtyValues(settled, values)
+    return settled.filter((p) => !choiceNames.has(p.name) || (p.name in dirty && !trying.has(p.name) && !currentPicked))
+  }, [settled, values, choiceNames, trying, currentPicked])
+  const nothingToSet = !viewing && !rest.length && !part?.variants?.length && !pinned.length && !polished && !bending && !snaps.length && !springs.length && !pegboard.length && !channels.length && !part?.fixed_copy && !project?.measurements.some((m) => m.fit_family && part?.measures?.includes(m.name))
   // Folded, the stage runs on under the button and beside the print card.
   const settingsShown = settingsOpen && !nothingToSet
   const sizesShown = settingsShown && (sizesOpen || !choosing)
   // Folded, the card still says what is not saved, unless a saved variant holds exactly that.
-  // A typed size that is not saved has its own row over the button.
-  const settled = useMemo(() => typed.patch.params(draggable), [draggable, typed.patch])
-  const told = typed.row && (typed.row.kind === "held" || typed.row.kind === "lost") ? typed.row.param.name : null
-  const unsaved = !viewing && !currentPicked && Object.keys(dirtyValues(settled, values)).some((name) => name !== told)
+  const unsaved = !viewing && !currentPicked && Object.keys(dirtyValues(rest, values)).some((name) => name !== told)
   const said = note ?? saveError
   const settingsPending = !viewing && (unsaved || !!said)
   // What a folded card said is read in a moment, and then it is a button again.
@@ -1421,6 +1429,8 @@ export default function PartView({
   const owner = holes?.length ? `${part?.id}:${runId}` : null
   const [size, setSize] = useState<{ owner: string | null; focus?: string; hover?: string; reveal?: { param: string } }>({ owner })
   if (size.owner !== owner) setSize({ owner })
+  const highlightSize = (source: "focus" | "hover", name?: string) =>
+    setSize((prior) => (source === "focus" ? { owner, focus: name } : { owner, focus: prior.focus, hover: name }))
   const faces = !ready
     ? undefined : stats?.face_controls?.filter((f) => draggable.some((p) => p.name === f.param))
 
@@ -1438,9 +1448,9 @@ export default function PartView({
       const refused = typed.row?.kind === "held" && told === param.name && (typed.row.limit || failedBuild) ? (typed.row.to as number) : null
       const value = refused ?? ((values[param.name] ?? param.default) as number)
       // The line says one unit, and so does the number typed in it, whatever the design counts in.
-      return { axis, mm, param: inUnit(param, unit), value, bad: refused !== null }
+      return { axis, mm, param: inUnit(param, unit), value, bad: refused !== null || (failedBuild && !!build?.undo?.changed.some((move) => move.name === param.name)) }
     })
-  }, [plain, measures, draggable, matched, values, unit, told, typed.row, failedBuild])
+  }, [plain, measures, draggable, matched, values, unit, told, typed.row, failedBuild, build?.undo])
   const [pointed, setPointed] = useState<Axis | null>(null)
   const [typing, setTyping] = useState<{ axis: Axis; value: number } | null>(null)
   const onTyping = useCallback((axis: Axis | null, value: number | null) => setTyping(axis && value !== null ? { axis, value } : null), [])
@@ -1464,6 +1474,32 @@ export default function PartView({
       ),
     }
   }, [lineOn?.axis, lineOn?.param?.name, lineMm, unit])
+  const shownPart = useRef(part?.id)
+  shownPart.current = part?.id
+  /** A choice is on the part before it is saved, so what it was is what the part holds. */
+  const saveChoice = (param: Param, value: Params[string]) => {
+    const variant = currentPicked?.name ?? standing.current
+    if (!part) return
+    const from = typed.holds(part, param.name, variant)
+    if (from === undefined) return
+    const next = { ...values, [param.name]: value }
+    const own = part?.params.find((p) => p.name === param.name)
+    if (!variant && value === own?.default) delete next[param.name]
+    if (shownPart.current === part.id) tryValues(next, false)
+    if (from === value) return
+    const { [param.name]: _, ...trying } = variant ? {} : dirtyValues(settled, values)
+    if (variant) setPreferred({ part: part!.id, name: variant })
+    typed.save(part, param, from, value, variant, trying)
+  }
+  // The saved variant somebody is on, also while a word of it is being typed and nothing is equal to it.
+  const standing = useRef<string | null>(null)
+  const stood = variants.find((v) => v.name === standing.current)
+  if (currentPicked) standing.current = currentPicked.name
+  else if (!trying.size || !stood || settled.some((p) => !trying.has(p.name) && (values[p.name] ?? p.default) !== (stood.values[p.name] ?? p.default))) standing.current = null
+  const tryChoice = (name: string, value: Params[string]) => {
+    if (!trying.has(name)) setTrying(new Set(trying).add(name))
+    tryValues({ ...values, [name]: value })
+  }
   const saveTyped = (param: Param, value: number) => {
     const { name } = param
     const own = part?.params.find((p) => p.name === name)
@@ -1477,7 +1513,7 @@ export default function PartView({
     if (!variant && value === own.default) delete next[name]
     if (variant) setPreferred({ part: part!.id, name: variant })
     const { [name]: _, ...trying } = variant ? {} : dirtyValues(settled, values)
-    typed.save(param, from, value, variant, trying)
+    typed.save(part!, param, from, value, variant, trying)
     tryValues(next, false)
   }
   // What was put back is what shows, so a change to a saved variant brings that one up.
@@ -1489,7 +1525,12 @@ export default function PartView({
     if (variant) setPreferred({ part: part!.id, name: variant })
     tryValues(next, false)
   }
-  const undoTyped = () => typed.undo(currentPicked ? {} : dirtyValues(settled, values))
+  const flushChoices = useRef(() => {})
+  const undoTyped = () => {
+    flushChoices.current()
+    return typed.undo(currentPicked ? {} : dirtyValues(settled, values))
+  }
+  typed.onOwed.current = undoTyped
   const changes = useMemo(() => ({
     parts,
     undo: (of: Part, change: SavedChange) => {
@@ -1559,23 +1600,34 @@ export default function PartView({
   const seconds = buildSeconds(build) || Number(build?.stats?.ms ?? 0) / 1000 || null
 
   const foldChat = useMemo(() => (overview ? null : { fold: () => setChatHidden(true), keys: keyHint("⌘\\") }), [overview, setChatHidden])
-  // Folding the card takes the reason a part won't print out of sight, so the print card says it.
-  // A typed size that failed says why over the size line, where it was typed.
-  const trouble = viewing || (failedBuild && (typed.saving || typed.row?.kind === "held"))
+  // What is wrong stands at the top of the print card. A typed size that failed is said there and nowhere else.
+  const failedSize = typed.row?.kind === "held" && failedBuild ? typed.row : null
+  const wrong: Wrong | null = viewing || (failedBuild && typed.saving)
     ? null
-    : failedBuild
-      ? { text: build?.undo ? "These values don’t build" : "The part did not build", onShow: () => setSettingsOpen(true) }
-      : problems.length > 0
+    : failedSize
+      ? {
+          kind: "build", title: failedSize.param.kind === "float" || failedSize.param.kind === "int" ? "That size doesn’t build" : "That doesn’t build", why: failedSize.why,
+          changes: [moveSaid(inUnit(failedSize.param, part?.unit), failedSize.from, failedSize.to)],
+          onUndo: undoTyped,
+          use: failedSize.near === undefined ? undefined : { say: `Use ${valueSaid(failedSize.param, failedSize.near)}`, onUse: () => saveTyped(failedSize.param, failedSize.near!) },
+        }
+      : failedBuild
         ? {
-            text: `${problems.length} ${problems.length === 1 ? "problem" : "problems"} to fix`,
-            onShow: () => {
-              setSettingsOpen(true)
-              setHighlight(0)
-            },
+            kind: "build",
+            title: build?.undo ? (build.undo.changed.length === 1 ? "That size doesn’t build" : "These values don’t build") : `${rev(part?.revision ?? 0)} did not build`,
+            why: build?.error,
+            showing: build?.shown_revision != null && build.shown_revision !== part?.revision ? `Showing ${rev(build.shown_revision).toLowerCase()}, the last one that built.` : undefined,
+            changes: (build?.undo?.changed ?? []).map((move) => {
+              const param = part?.params.find((p) => p.name === move.name)
+              return param ? moveSaid(param, move.from, move.to) : { name: words(move.name), said: "Changed" }
+            }),
+            onUndo: build?.undo ? () => onParamsChange(build.undo!.values) : undefined,
           }
-        : buildError
-          ? { text: "That size didn’t rebuild", onShow: () => setSettingsOpen(true) }
-          : null
+        : problems.length > 0
+          ? { kind: "problems", problems, highlight, onHighlight: setHighlight }
+          : buildError && !typed.saving
+            ? { kind: "build", title: "That size didn’t rebuild", why: buildError, changes: [] }
+            : null
 
   const clicked = tool === null || tool === "apart" ? pieces.find((p) => p.index === chosen && !hidden.includes(p.index)) : undefined
   const copies = clicked ? pieces.filter((p) => p.part === clicked.part) : []
@@ -2332,7 +2384,7 @@ export default function PartView({
             setSettingsOpen(!folded)
             if (folded) setNote(null)
           }}
-          problem={trouble}
+          problem={wrong ? <Trouble key={part.id} wrong={wrong} onAsk={askForFix} /> : null}
           variantPicker={
             viewing || variants.length === 0 ? undefined : (
               <VariantPicker
@@ -2342,6 +2394,9 @@ export default function PartView({
                 // A variant holds every value, so picking one replaces the sliders whole.
                 onPick={(variant) => {
                   setPreferred({ part: part.id, name: variant?.name ?? null })
+                  // Whatever was being tried on the one before is no part of this one.
+                  setTrying(new Set())
+                  standing.current = null
                   onParamsChange(variant ? { ...variant.values } : {})
                 }}
                 onDelete={(name) => {
@@ -2364,26 +2419,6 @@ export default function PartView({
               </>
             ) : (
             <>
-              {/* With the card folded the print card says these, and its Show opens them. */}
-              <BuildFailedBanner
-                open={failedBuild && settingsShown}
-                revision={part?.revision ?? 0}
-                shownRevision={build?.shown_revision ?? null}
-                error={failedBuild ? build?.error : null}
-                changes={build?.undo?.changed.map((move) => {
-                  const said = (value: ValueChange["from"]) => sizeSaid(part?.params.find((p) => p.name === move.name), value) ?? value
-                  return { ...move, from: said(move.from), to: said(move.to) }
-                })}
-                onUndo={() => build?.undo && onParamsChange(build.undo.values)}
-                onAsk={askForFix}
-              />
-              <ProblemsBanner
-                problems={failedBuild || !settingsShown ? [] : problems}
-                unprinted={partUnprinted}
-                highlight={highlight}
-                onHighlight={setHighlight}
-                onAsk={askForFix}
-              />
               {part.fixed_copy && settingsShown && (
                 <p className="px-4 py-3 text-[13px] leading-[19px] text-muted">
                   Fixed-size copy. The original size controls weren’t shared.
@@ -2400,20 +2435,16 @@ export default function PartView({
                 top={top}
                 details={details}
                 // Folded, it only says what is not saved, and a typed size has said that over the button.
-                params={settingsShown || !told ? settled : settled.filter((p) => p.name !== told)}
+                params={settingsShown || !told ? rest : rest.filter((p) => p.name !== told)}
                 holes={holes}
                 revealSize={size.reveal}
-                onSizeHighlight={(source, name) => setSize((prior) =>
-                  source === "focus" ? { owner, focus: name } : { owner, focus: prior.focus, hover: name }
-                )}
+                onSizeHighlight={highlightSize}
                 values={values}
                 onChange={onParamsChange}
                 onHold={onHold}
                 onApply={onApply}
                 stats={stats}
                 artwork={artwork}
-                // While the banner is open it carries the reason; this is for a rebuild that never answered.
-                error={failedBuild ? null : buildError}
                 note={said}
                 variants={part.variants}
                 fonts={fonts}
@@ -2495,9 +2526,25 @@ export default function PartView({
           }
           print={
             <>
+              {viewing || !part || part.archived || part.fixed_copy || project?.needs_approval ? null : (
+                <Choices
+                  key={part.id}
+                  partId={part.id}
+                  unit={part.unit}
+                  choices={choices}
+                  values={values}
+                  fonts={fonts}
+                  artwork={artwork}
+                  stats={stats}
+                  flush={flushChoices}
+                  onHighlight={highlightSize}
+                  onTry={tryChoice}
+                  onSave={saveChoice}
+                />
+              )}
               {viewing ? null : (
                 <SizeRow
-                  row={typed.row}
+                  row={failedSize ? null : typed.row}
                   onUndo={undoTyped}
                   onUse={saveTyped}
                   onAgain={() => typed.again(currentPicked ? {} : dirtyValues(settled, values))}

@@ -86,16 +86,14 @@ it("speaks of making and not of printing on the part's own page", () => {
 })
 
 it("goes by the open part in a project that also has prints", () => {
-  // Folded, the settings say only that there is a problem.
-  vi.stubGlobal("localStorage", { getItem: (key: string) => (key === "nurb.part-settings-open" ? "true" : null), setItem: () => {} })
   show([shelf, clip], "shelf")
   expect(screen.getByText("Print plate")).toBeVisible()
-  expect(screen.getByText("Fix before you make it")).toBeInTheDocument()
+  expect(screen.getByRole("button", { name: "1 problem to fix" })).toBeVisible()
   fireEvent.click(screen.getByRole("button", { name: /History/ }))
   expect(screen.queryByText("Compare a print")).toBeNull()
   cleanup()
   show([shelf, clip], "clip")
-  expect(screen.getByText("Fix before printing")).toBeInTheDocument()
+  expect(screen.getByRole("button", { name: "1 problem to fix" })).toBeVisible()
   fireEvent.click(screen.getByRole("button", { name: /History/ }))
   expect(screen.getByText("Compare a print")).toBeVisible()
 })

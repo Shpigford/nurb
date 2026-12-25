@@ -96,7 +96,7 @@ export interface PartBuild {
   /** Why it did not build, in one sentence for the person. */
   error: string | null
   /** The slider moves that broke it, and the values that built. Absent when a slider did not cause it. */
-  undo?: { values: Params; changed: ValueChange[] } | null
+  undo?: { values: Params; changed: ValueChange[]; /** The size of that shape, as it is drawn. */ bbox?: [number, number, number] | null } | null
   findings: Finding[]
   stats: { bending?: BendingReport; face_controls?: FaceControl[]; hole_controls?: HoleControl[]; object_fit?: { insert: string | null; access: string[] | null; spans?: PocketSpan[] }; bbox?: [number, number, number]; volume?: number; ms?: number; hardware?: HardwareItem[]; snaps?: SnapRow[]; springs?: SpringRow[]; pegboard?: PegboardRow[]; channel?: ChannelRow[]; print_settings?: string[]; gridfinity?: boolean; making?: Making; [key: string]: unknown }
   glb_url: string | null

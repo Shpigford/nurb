@@ -877,6 +877,7 @@ def _part_build(conn, project_id, part, run):
     if not ok and shown is not None and (ways := json.loads(shown["stats"]).get("making")):
         stats["making"] = ways
     results = requirements.current(conn, part, run, stats)
+    undo = _undo(run, shown)
     return {
         "id": run["id"],
         "status": run["status"],
@@ -884,7 +885,8 @@ def _part_build(conn, project_id, part, run):
         "started_at": run["started_at"],
         "finished_at": run["finished_at"],
         "error": None if ok else failures.said(run["error"]),
-        "undo": _undo(run, shown),
+        # With the size of the shape on screen, which is where those values stand.
+        "undo": undo and {**undo, "bbox": (was := json.loads(shown["stats"])).get("drawn_bbox") or was.get("bbox")},
         # With the face: the viewer glows the guilty triangles from it.
         "findings": [*findings, *requirements.notices(results)],
         **({"requirements": results} if results else {}),

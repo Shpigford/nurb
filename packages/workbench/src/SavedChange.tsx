@@ -32,7 +32,7 @@ export function changeLines(messages: Message[]): Map<string, SavedChange | null
     const at = Date.parse(message.created_at ?? "")
     const part = message.part ?? null
     const last = open.at(-1)
-    if (last && last.part === part && last.change.name === change.name && last.change.variant === change.variant && last.change.to === change.from && !last.change.undo && (!change.undo || last.change.from === change.to) && !(at - last.at > AGAIN_MS)) {
+    if (last && last.part === part && last.change.name === change.name && last.change.variant === change.variant && last.change.to === change.from && (change.undo || !last.change.undo) && !(at - last.at > AGAIN_MS)) {
       open.pop()
       lines.set(last.id, null)
       const whole = { ...change, from: last.change.from }
@@ -51,6 +51,7 @@ export function changeLines(messages: Message[]): Map<string, SavedChange | null
 export function changeSaid(param: Param | undefined, change: SavedChange): string {
   const of = param ?? ({ name: change.name, kind: typeof change.to === "number" ? "int" : "str", default: change.from } as Param)
   const [from, to] = [valueSaid(of, change.from), valueSaid(of, change.to)]
+  if (of.kind === "layout" || from.length + to.length > 60) return `${change.variant ? `${change.variant}: ` : ""}${nameOf(of)} changed`
   const unit = / (mm|in)$/.exec(to)?.[0]
   return `${change.variant ? `${change.variant}: ` : ""}${nameOf(of)} ${unit && from.endsWith(unit) ? from.slice(0, -unit.length) : from} → ${to}`
 }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { inches, saidIn, unitOf, type Param, type Params, type SavedChange, type Variant } from "@nurb/ui"
+import { FILAMENTS, inches, saidIn, unitOf, words, type Param, type Params, type SavedChange, type Variant } from "@nurb/ui"
 import { nearestSize, saveSize, type Part, type SizeSaved } from "./api"
 
 type Value = SavedChange["to"]
@@ -23,15 +23,33 @@ interface Done {
 interface Moving extends Done {
   /** What the page can still read of this size while it catches up: what it was, and each number this page saved since. */
   seen: Value[]
+  /** It is still what the page shows. Not once the person has gone on to other values, while it is saved all the same. */
+  shown: boolean
 }
 
 /** "28-9/16 in", "120 mm", "3" or "on", in the size's own unit. */
 export function valueSaid(param: Param, value: Value): string {
   if (typeof value === "boolean") return value ? "on" : "off"
-  if (typeof value !== "number") return String(value)
+  if (param.kind === "color") return FILAMENTS.find((f) => f.hex === String(value).toLowerCase())?.name ?? String(value).toUpperCase()
+  if (typeof value !== "number") return param.kind === "artwork" ? words(value) : value.trim() || "empty"
   const said = saidIn(param)
   if (said) return `${said.text(value)} ${said.unit}`
   return param.kind === "float" ? `${+value.toFixed(3)} mm` : String(value)
+}
+
+/** "Arm thickness", "2 → 3.2 mm" */
+export function moveSaid(param: Param, from: Value, to: Value): { name: string; said: string } {
+  const [was, now] = [valueSaid(param, from), valueSaid(param, to)]
+  const unit = / (mm|in)$/.exec(now)?.[0]
+  const said = `${unit && was.endsWith(unit) ? was.slice(0, -unit.length) : was} → ${now}`
+  return { name: nameOf(param), said: param.kind === "layout" || said.length > 26 ? "Changed" : said }
+}
+
+/** "Font was Heavy", or "Letters changed" where the old value or the name makes no sentence. */
+export function wasSaid(param: Param, value: Value): string {
+  const [name, old] = [nameOf(param), valueSaid(param, value)]
+  const many = /[^s]s$/.test(name) && !/(us|is)$/.test(name)
+  return param.kind === "layout" || many || old.length > 28 ? `${name} changed` : `${name} was ${old}`
 }
 
 /** A size as the card says it: a design whose card is in inches takes and says its lengths in them, also where it counts in mm. */
@@ -65,11 +83,15 @@ export function useTypedSizes(part: Part | null, onShow: (name: string, value: V
   // What the part holds by this page's own saves, until the page reads the part again.
   const mine = useRef(new Map<string, { value: Value; seen: Value[] }>())
   const turn = useRef(0)
+  // An Undo asked for while something is still being saved comes right after it.
+  const owed = useRef(0)
+  const onOwed = useRef(() => {})
   const partId = part?.id
 
   useEffect(() => {
     turn.current++
     done.current = []
+    owed.current = 0
     mine.current = new Map()
     setRow(null)
     setMoving([])
@@ -122,7 +144,7 @@ export function useTypedSizes(part: Part | null, onShow: (name: string, value: V
     setMoving((was) => {
       const before = was.find((m) => m.param.name === name && m.variant === variant)
       const seen = [...(before ? [...before.seen, before.to] : mine.current.get(key)?.seen ?? []), change.from, held(of, name, variant) ?? change.from]
-      return [...was.filter((m) => m !== before), { ...change, seen }]
+      return [...was.filter((m) => m !== before), { ...change, seen, shown: true }]
     })
     if (!undo) setRow(null)
     const slow = setTimeout(() => here() && setWaiting(true), 1000)
@@ -142,7 +164,13 @@ export function useTypedSizes(part: Part | null, onShow: (name: string, value: V
       clearTimeout(slow)
       busy.current--
       if (!here()) return
-      if (!busy.current) setWaiting(false)
+      if (!busy.current) {
+        setWaiting(false)
+        if (owed.current) {
+          owed.current--
+          setTimeout(() => here() && onOwed.current(), 0)
+        }
+      }
       // Another number for this size is already on its way, and it has the last word.
       if (answer && !("refused" in answer)) {
         ours.current.add(answer.revision_id)
@@ -177,9 +205,14 @@ export function useTypedSizes(part: Part | null, onShow: (name: string, value: V
   }, [])
 
   /** Put a size in the part. `trying` is everything else on the page that is not saved. */
-  const save = useCallback((param: Param, from: Value, to: Value, variant: string | null, trying: Params) => {
-    send({ param, from, to, variant }, trying)
+  const save = useCallback((of: Part, param: Param, from: Value, to: Value, variant: string | null, trying: Params) => {
+    if (latest.current?.id === of.id) return send({ param, from, to, variant }, trying)
+    // The page has gone on to another part, and this one still gets its last change.
+    void saveSize(of.id, { name: param.name, was: from, value: to, variant, trying }).catch(() => {})
   }, [send])
+
+  /** What the part holds of one setting, by the page's own saves where it has not read them yet. */
+  const holds = useCallback((of: Part, name: string, variant: string | null) => (latest.current?.id === of.id ? saved(latest.current, name, variant) : held(of, name, variant)), [])
 
   /** Send again what never got an answer. */
   const again = useCallback((trying: Params) => {
@@ -189,10 +222,9 @@ export function useTypedSizes(part: Part | null, onShow: (name: string, value: V
     send(row, row.variant === null ? rest : {})
   }, [row, send])
 
-  /** The settings card moved these sizes itself, so what it shows is what counts. */
+  /** The page shows other values now, so none of these lies over them. */
   const release = useCallback((next: Params) => {
-    const taken = (name: string, to: Value) => name in next && next[name] !== to
-    setMoving((was) => (was.some((m) => taken(m.param.name, m.to)) ? was.filter((m) => !taken(m.param.name, m.to)) : was))
+    setMoving((was) => (was.some((m) => m.shown && next[m.param.name] !== m.to) ? was.map((m) => (next[m.param.name] === m.to ? m : { ...m, shown: false })) : was))
     setRow((was) => (was && (was.kind === "held" || was.kind === "lost") && next[was.param.name] !== was.to ? null : was))
   }, [])
 
@@ -203,7 +235,10 @@ export function useTypedSizes(part: Part | null, onShow: (name: string, value: V
       show.current(row.param.name, row.from, row.variant)
       return true
     }
-    if (busy.current) return true
+    if (busy.current) {
+      owed.current++
+      return true
+    }
     const of = latest.current
     for (let last = done.current.pop(); of && last; last = done.current.pop()) {
       const now = saved(of, last.param.name, last.variant)
@@ -243,11 +278,11 @@ export function useTypedSizes(part: Part | null, onShow: (name: string, value: V
         const its = moving.filter((m) => m.variant === v.name)
         return its.length ? { ...v, values: { ...v.values, ...Object.fromEntries(its.map((m) => [m.param.name, m.to])) } } : v
       }),
-      values: Object.fromEntries(moving.map((m) => [m.param.name, m.to])) as Params,
+      values: Object.fromEntries(moving.filter((m) => m.shown).map((m) => [m.param.name, m.to])) as Params,
     }
   }, [moving])
 
-  return { row, setRow, waiting, saving: moving.length > 0, save, again, release, undo, putBack, patch }
+  return { row, setRow, onOwed, holds, waiting, saving: moving.length > 0, save, again, release, undo, putBack, patch }
 }
 
 export const nameOf = (param: Param) => {

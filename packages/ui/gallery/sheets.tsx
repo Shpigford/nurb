@@ -8,7 +8,6 @@ import {
   EmptyProject,
   EmptyShelf,
   ExportMenu,
-  ProblemsBanner,
   FloatingHeader,
   HeaderCell,
   HeaderDivider,
@@ -30,7 +29,6 @@ import {
   StageColumn,
   StageEmpty,
   StageNotice,
-  BuildFailedBanner,
   ViewerIsland,
   type BuildEvent,
   type ExportFormat,
@@ -475,13 +473,6 @@ function BuiltSheet({ desktop, dirty, exportOpen, failed, disclosuresOpen }: Bui
       <ParamRail
         params={() => (
           <>
-            {failed ? <BuildFailedBanner revision={5} shownRevision={4} /> : null}
-            <ProblemsBanner
-              problems={failed ? [] : flaggedFindings.filter((f) => f.severity === "fail")}
-              highlight={highlight}
-              onHighlight={setHighlight}
-              onAsk={() => {}}
-            />
             <ParamsPanel
               params={railParams}
               values={values}
