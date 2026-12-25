@@ -29,7 +29,7 @@ from mcp.server import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
-from . import __version__, callouts, db, designs, edit, engine_run, family, fit_tests, guide, labels, library_story, machines, objects, owned, plate, raster, reduce, requirements, revision_compare, sheets, showing, sketch, spec as spec_module, trials, units, variants, workshop
+from . import __version__, callouts, db, designs, edit, engine_run, family, fit_tests, guide, labels, library_story, machines, objects, owned, plate, raster, reduce, requirements, revision_compare, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, workshop
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -2695,6 +2695,11 @@ def _keep_hand_edits(before, source, args):
         )
 
 
+def _keep_typed_sizes(conn, part, source):
+    if said := typed.keep(conn, part, source):
+        raise Refused(said)
+
+
 def _hand_edits(conn, before, part_row, run_id):
     """Where each change made by hand sits after a write, and what moved or changed size."""
     row = conn.execute("SELECT stats FROM build_runs WHERE id=?", (run_id,)).fetchone()
@@ -2817,6 +2822,7 @@ def write_part_source(conn, args, base_url, deadline=None):
         return _ok({"changed": False, "note": "source unchanged from the current revision"})
     else:
         _keep_hand_edits(row["source"], source, args)
+        _keep_typed_sizes(conn, row, source)
         late = guard()
         db.add_revision(conn, row["id"], source, card_md=row["card_md"], note=args.get("note"))
     row = _part(conn, project["id"], name)
@@ -2855,6 +2861,7 @@ def edit_part_source(conn, args, base_url, deadline=None):
     # A plain replace, never re.sub: backslashes and \0 are ordinary text in Python source.
     source = row["source"].replace(old, args["new_string"], 1)
     _keep_hand_edits(row["source"], source, args)
+    _keep_typed_sizes(conn, row, source)
     late = _guard_source(conn, project["id"], name, source, deadline)
     db.add_revision(
         conn,

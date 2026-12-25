@@ -51,6 +51,7 @@ import {
   type Section,
   type Selected,
   type SharpEdge,
+  type SavedChange,
   type ValueChange,
   type HandSpot,
   type FontChoice,
@@ -112,7 +113,10 @@ import { activity } from "./activity"
 import { loadCamera, saveCamera } from "./camera"
 import { LabelEditor, LabelTag } from "./Labels"
 import { SizeTag } from "./SizeTag"
-import { sizeHandles } from "./sizeHandles"
+import SizeLine, { SizeRow, limitOf, type LineSize } from "./SizeLine"
+import { ChangesContext } from "./SavedChange"
+import { inUnit, lineText, nameOf as sizeName, useTypedSizes } from "./useTypedSizes"
+import { sizeHandles, type Axis } from "./sizeHandles"
 import { changedParams, shows, sizeChange } from "./sizeChange"
 import { aloneIn, besideProject } from "./partTree"
 import FolderOverview from "./FolderOverview"
@@ -426,7 +430,7 @@ export default function PartView({
   // Kept with its part: the first render of another part must not see this one's view.
   const [view, setView] = useState<{ part: string; camera: CameraState | null } | null>(null)
 
-  const [values, setValues] = useState<Params>({})
+  const [shownValues, setValues] = useState<Params>({})
   const { building, setBuilding, buildError, setBuildError, sendParams, cancelDrag, hold, holding, pending } = useParamBuild()
   const editId = useRef(0)
   // The size last moved, which is the one the stage names while it is held.
@@ -525,6 +529,10 @@ export default function PartView({
         ? "Nothing on it"
         : `${plateLaid.plates} ${plateLaid.plates === 1 ? "plate" : "plates"}`
   const plateNote = useMemo(() => (plateText ? { text: plateText, warn: plateText === "Does not fit" } : null), [plateText])
+  // Sizes typed over the button, which are saved at once. Until the page has read them back it goes by what was typed.
+  const typed = useTypedSizes(part, (name, value, variant) => showValue.current(name, value, variant))
+  const showValue = useRef<(name: string, value: Params[string], variant: string | null) => void>(() => {})
+  const values = useMemo(() => (Object.keys(typed.patch.values).length ? { ...shownValues, ...typed.patch.values } : shownValues), [shownValues, typed.patch])
   const build = part?.build ?? null
   const hardware = build?.stats?.hardware ?? []
   const snaps = build?.stats?.snaps ?? []
@@ -708,8 +716,9 @@ export default function PartView({
     }
   }, [runId])
 
-  const onParamsChange = useCallback(
-    (next: Params) => {
+  // `seen` says the preview is only about the revision on the page. A size being saved makes a new one as it goes.
+  const tryValues = useCallback(
+    (next: Params, seen = true) => {
       editId.current++
       setValues(next)
       setNote(null)
@@ -721,10 +730,15 @@ export default function PartView({
       moved.current = changed[0]
       // Let typing settle longer than a numeric nudge. A switch is one click.
       const kinds = changed.map((key) => typeof (next[key] ?? values[key]))
-      sendParams(partId, next, kinds.includes("string") ? 250 : kinds.includes("number") ? 75 : 0, part.revision_id)
+      sendParams(partId, next, kinds.includes("string") ? 250 : kinds.includes("number") ? 75 : 0, seen ? part.revision_id : undefined)
     },
     [part?.id, part?.revision_id, sendParams, values]
   )
+
+  const onParamsChange = useCallback((next: Params) => {
+    typed.release(next)
+    tryValues(next)
+  }, [tryValues, typed.release])
 
   const onHold = useCallback(
     (on: boolean) => hold(on, (next) => changedParams(part?.params ?? [], next, part?.overrides ?? {}).length === 0),
@@ -1167,7 +1181,7 @@ export default function PartView({
   const choosing = choices.length > 0 || !!part?.variants?.length
   // The variant last picked or saved, so of two that hold the same values the title names that one.
   const [preferred, setPreferred] = useState<{ part: string; name: string | null } | null>(null)
-  const variants = part?.variants ?? []
+  const variants = useMemo(() => typed.patch.variants(part?.variants ?? []), [part?.variants, typed.patch])
   const currentPicked = useMemo(
     () => currentVariant(unlocked, values, variants, preferred?.part === part?.id ? preferred?.name : null),
     [unlocked, values, variants, preferred, part?.id]
@@ -1217,7 +1231,10 @@ export default function PartView({
   const settingsShown = settingsOpen && !nothingToSet
   const sizesShown = settingsShown && (sizesOpen || !choosing)
   // Folded, the card still says what is not saved, unless a saved variant holds exactly that.
-  const unsaved = !viewing && !currentPicked && Object.keys(dirtyValues(draggable, values)).length > 0
+  // A typed size that is not saved has its own row over the button.
+  const settled = useMemo(() => typed.patch.params(draggable), [draggable, typed.patch])
+  const told = typed.row && (typed.row.kind === "held" || typed.row.kind === "lost") ? typed.row.param.name : null
+  const unsaved = !viewing && !currentPicked && Object.keys(dirtyValues(settled, values)).some((name) => name !== told)
   const said = note ?? saveError
   const settingsPending = !viewing && (unsaved || !!said)
   // What a folded card said is read in a moment, and then it is a button again.
@@ -1327,6 +1344,8 @@ export default function PartView({
     const mod = event.metaKey || event.ctrlKey
     if (mod && !event.altKey && !event.shiftKey && event.key === "\\" && chat) {
       setChatHidden(!chatHidden)
+    } else if (mod && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "z" && !away && !viewing) {
+      if (!undoTyped()) return
     } else if (mod || event.altKey || away) {
       // The rest are about the design, and something else is on the stage.
       return
@@ -1405,7 +1424,82 @@ export default function PartView({
   const faces = !ready
     ? undefined : stats?.face_controls?.filter((f) => draggable.some((p) => p.name === f.param))
 
+  // The size line over the button. A number can be typed in where one size is known to be that number, and it is the
+  // same number on the line and in the box the page draws.
+  const measures = stats?.size_mm ?? matched?.box
+  const plain = viewing || !part || part.archived || part.fixed_copy || !!stats?.finished_bbox || !!position || !!project?.needs_approval
+  const lineSizes = useMemo<LineSize[] | null>(() => {
+    if (plain || !measures) return null
+    const known = sizeHandles(draggable, matched?.values ?? {}, matched?.box)
+    return (["x", "y", "z"] as const).map((axis, i) => {
+      const mm = measures[i]
+      const param = known.find((h) => h.axis === axis && matched && lineText(matched.box[i]) === lineText(mm) && Math.abs(matched.box[i] - mm) < 0.05)?.param
+      if (!param) return { axis, mm }
+      const refused = typed.row?.kind === "held" && told === param.name && (typed.row.limit || failedBuild) ? (typed.row.to as number) : null
+      const value = refused ?? ((values[param.name] ?? param.default) as number)
+      // The line says one unit, and so does the number typed in it, whatever the design counts in.
+      return { axis, mm, param: inUnit(param, unit), value, bad: refused !== null }
+    })
+  }, [plain, measures, draggable, matched, values, unit, told, typed.row, failedBuild])
+  const [pointed, setPointed] = useState<Axis | null>(null)
+  const [typing, setTyping] = useState<{ axis: Axis; value: number } | null>(null)
+  const onTyping = useCallback((axis: Axis | null, value: number | null) => setTyping(axis && value !== null ? { axis, value } : null), [])
+  useEffect(() => {
+    setPointed(null)
+    setTyping(null)
+  }, [part?.id, viewing?.id, plain])
+  const lineOn = !lineSizes || picking || apart ? undefined : lineSizes.find((s) => s.param && s.axis === (typing?.axis ?? pointed))
+  const lineMm = lineOn && (typing ? typing.value : lineOn.value!) * (lineOn.param!.mm ?? 1)
+  const lineAt = useMemo<ViewerSize | null>(() => {
+    if (!lineOn || lineMm === undefined) return null
+    return {
+      key: `line:${lineOn.axis}`,
+      axis: lineOn.axis,
+      line: true,
+      node: (
+        <div className="pointer-events-none! flex h-[26px] items-center gap-2 rounded-[4px] border border-ink bg-ground px-2 text-[13px] leading-[18px] font-medium whitespace-nowrap text-ink">
+          {sizeName(lineOn.param!)}
+          <span className="mono-value">{lineText(lineMm, unit)} <span className="font-normal text-muted">{unit ?? "mm"}</span></span>
+        </div>
+      ),
+    }
+  }, [lineOn?.axis, lineOn?.param?.name, lineMm, unit])
+  const saveTyped = (param: Param, value: number) => {
+    const { name } = param
+    const own = part?.params.find((p) => p.name === name)
+    if (!own) return
+    const from = (values[name] ?? own.default) as number
+    if (value === from) return typed.setRow(null)
+    const over = limitOf(param, value)
+    if (over) return typed.setRow({ kind: "held", param, from, to: value, why: over.why, near: over.near, limit: true, variant: currentPicked?.name ?? null })
+    const variant = currentPicked?.name ?? null
+    const next = { ...values, [name]: value }
+    if (!variant && value === own.default) delete next[name]
+    if (variant) setPreferred({ part: part!.id, name: variant })
+    const { [name]: _, ...trying } = variant ? {} : dirtyValues(settled, values)
+    typed.save(param, from, value, variant, trying)
+    tryValues(next, false)
+  }
+  // What was put back is what shows, so a change to a saved variant brings that one up.
+  showValue.current = (name, value, variant) => {
+    const own = part?.params.find((p) => p.name === name)
+    const its = variant === null ? undefined : variants.find((v) => v.name === variant)?.values
+    const next = { ...(its ?? (currentPicked ? {} : values)), [name]: value }
+    if (variant === null && own?.default === value) delete next[name]
+    if (variant) setPreferred({ part: part!.id, name: variant })
+    tryValues(next, false)
+  }
+  const undoTyped = () => typed.undo(currentPicked ? {} : dirtyValues(settled, values))
+  const changes = useMemo(() => ({
+    parts,
+    undo: (of: Part, change: SavedChange) => {
+      const own = of.params.find((p) => p.name === change.name)
+      if (own) void typed.putBack(of, inUnit(own, of.unit), change)
+    },
+  }), [parts, typed.putBack])
+
   const sizes = useMemo<ViewerSize[]>(() => {
+    if (lineAt) return [lineAt]
     // Only with the sizes open, which the person asked for. Nothing on the model brings one up.
     if (viewing || picking || apart || !sizesShown || sizesHidden) return []
     return sizeHandles(draggable, matched?.values ?? {}, matched?.box).map(({ param, axis }) => ({
@@ -1424,16 +1518,18 @@ export default function PartView({
         />
       ),
     }))
-  }, [draggable, matched, sizesShown, sizesHidden, viewing, picking, apart, values, onParamsChange, onHold])
+  }, [draggable, matched, sizesShown, sizesHidden, viewing, picking, apart, values, onParamsChange, onHold, lineAt])
 
   // While a size is held and until its shape lands, the stage draws where it is going.
-  const changing = (holding || rebuilding) && !!glbUrl && !viewing && !picking && !apart
+  const going = typing && lineSizes?.find((s) => s.axis === typing.axis)?.param
+  const heading = useMemo(() => (going && typing ? { ...values, [going.name]: typing.value } : values), [going?.name, typing, values])
+  const changing = (holding || rebuilding || !!going) && !!glbUrl && !viewing && !picking && !apart
   const change = useMemo(
     () =>
       changing
         ? sizeChange({
             params: part?.params ?? [],
-            values,
+            values: heading,
             built: matched?.values ?? {},
             box: matched?.box,
             stats,
@@ -1441,7 +1537,7 @@ export default function PartView({
             shown: shown.current,
           })
         : null,
-    [changing, part?.params, values, matched, stats, draggable]
+    [changing, part?.params, heading, matched, stats, draggable]
   )
   // The number, when no tag on the part is already showing it. It is in mm when it is known
   // to move a side or a hole; anything else can be an angle or a count.
@@ -1464,7 +1560,8 @@ export default function PartView({
 
   const foldChat = useMemo(() => (overview ? null : { fold: () => setChatHidden(true), keys: keyHint("⌘\\") }), [overview, setChatHidden])
   // Folding the card takes the reason a part won't print out of sight, so the print card says it.
-  const trouble = viewing
+  // A typed size that failed says why over the size line, where it was typed.
+  const trouble = viewing || (failedBuild && (typed.saving || typed.row?.kind === "held"))
     ? null
     : failedBuild
       ? { text: build?.undo ? "These values don’t build" : "The part did not build", onShow: () => setSettingsOpen(true) }
@@ -1733,7 +1830,7 @@ export default function PartView({
         <>
           <div hidden={chatHidden} className={chatHidden ? undefined : viewing ? "hidden lg:contents" : "contents"}>
             <FoldChatContext.Provider value={foldChat}>
-              <NextStepsContext value={nextSteps}>{chat}</NextStepsContext>
+              <NextStepsContext value={nextSteps}><ChangesContext value={changes}>{chat}</ChangesContext></NextStepsContext>
             </FoldChatContext.Provider>
           </div>
           {chatHidden && !history.comparing ? (
@@ -2241,7 +2338,7 @@ export default function PartView({
               <VariantPicker
                 variants={variants}
                 current={currentPicked}
-                dirty={Object.keys(dirtyValues(draggable, values)).length > 0}
+                dirty={Object.keys(dirtyValues(settled, values)).length > 0}
                 // A variant holds every value, so picking one replaces the sliders whole.
                 onPick={(variant) => {
                   setPreferred({ part: part.id, name: variant?.name ?? null })
@@ -2302,7 +2399,8 @@ export default function PartView({
                 variant={currentPicked?.name}
                 top={top}
                 details={details}
-                params={draggable}
+                // Folded, it only says what is not saved, and a typed size has said that over the button.
+                params={settingsShown || !told ? settled : settled.filter((p) => p.name !== told)}
                 holes={holes}
                 revealSize={size.reveal}
                 onSizeHighlight={(source, name) => setSize((prior) =>
@@ -2397,7 +2495,15 @@ export default function PartView({
           }
           print={
             <>
-              <PartSize stats={stats} unit={unit} building={rebuilding} now={position ? playback?.track.sizes?.[playback.frame] : undefined} room={motionRoom(motion, stats?.size_mm, unit)} onChooseJoint={onPointAt && !viewing && !part.params.some((p) => p.name === "joint") ? () => ask?.(CHOOSE_JOINT) : undefined} />
+              {viewing ? null : (
+                <SizeRow
+                  row={typed.row}
+                  onUndo={undoTyped}
+                  onUse={saveTyped}
+                  onAgain={() => typed.again(currentPicked ? {} : dirtyValues(settled, values))}
+                />
+              )}
+              <PartSize stats={stats} unit={unit} building={rebuilding} line={lineSizes ? <SizeLine sizes={lineSizes} unit={unit} fading={typed.waiting || (rebuilding && !lineSizes.some((s) => s.param))} onPoint={setPointed} onTyping={onTyping} onSave={(axis, value) => saveTyped(lineSizes.find((s) => s.axis === axis)!.param!, value)} /> : undefined} now={position ? playback?.track.sizes?.[playback.frame] : undefined} room={motionRoom(motion, stats?.size_mm, unit)} onChooseJoint={onPointAt && !viewing && !part.params.some((p) => p.name === "joint") ? () => ask?.(CHOOSE_JOINT) : undefined} />
               {part.side && !viewing ? <p className="border-b border-line-soft px-3.5 py-2 text-xs leading-4 text-ink-soft">Prints lying on another side. See Print.</p> : null}
               <div className="flex flex-col gap-3 border-t border-line-soft px-3 py-2.5 empty:hidden">
               {part && project && !viewing && !part.archived ? (

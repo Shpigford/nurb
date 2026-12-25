@@ -865,6 +865,11 @@ def test_a_design_that_mixes_wood_and_prints_says_its_size_as_its_wood_is_said(b
     assert {name: parts[name].get("unit") for name in ("stool", "foot", "knob")} == {"stool": "in", "foot": None, "knob": None}
     # A size can shape the print, so its box reads as it did.
     assert "unit" not in parts["stool"]["params"][0]
+    # One the design counts in inches is no number of mm.
+    engine_run.run_build(conn, db.create_part(conn, project, "bench", "from nurb import *\n\n@assembly\ndef bench(width=30.0, tall=18.0):\n"
+        "    return [made(Box(width * IN, 200, tall), 'sheet', 'Seat', material='3/4 in plywood'), Pos(0, 0, -20) * use('foot')]\n"))
+    rows = next(p for p in client.get(f"/api/projects/{project}").json()["parts"] if p["name"] == "bench")["params"]
+    assert [(r["name"], r.get("unit"), r.get("mm")) for r in rows] == [("width", "in", 25.4), ("tall", None, None)]
 
 
 def test_each_size_comes_with_the_unit_it_is_said_in(bench):

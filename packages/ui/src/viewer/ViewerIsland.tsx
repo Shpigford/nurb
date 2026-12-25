@@ -113,6 +113,8 @@ export interface ViewerAnchor {
 export interface ViewerSize {
   key: string
   axis: "x" | "y" | "z"
+  /** Drawn as a measuring line beside the edge, with the node in its middle, and not only the node. */
+  line?: boolean
   node: ReactNode
 }
 
@@ -1169,7 +1171,7 @@ export function sizeSpot(
   camera: PerspectiveCamera,
   w: number,
   ht: number
-): { edge: [number, number]; out: [number, number]; dir: [number, number]; pxPerMm: number } | null {
+): { edge: [number, number]; out: [number, number]; dir: [number, number]; pxPerMm: number; line: [number, number][] } | null {
   const i = { x: 0, y: 1, z: 2 }[axis]
   const others = [0, 1, 2].filter((j) => j !== i)
   const lo = box.min.toArray()
@@ -1179,7 +1181,7 @@ export function sizeSpot(
     return { x: ((v.x + 1) / 2) * w, y: ((1 - v.y) / 2) * ht, z: v.z, world: mesh.localToWorld(new Vector3(p[0], p[1], p[2])) }
   }
   const center = screen([(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2])
-  let best: { a: ReturnType<typeof screen>; b: ReturnType<typeof screen>; mid: ReturnType<typeof screen>; score: number } | null = null
+  let best: { a: ReturnType<typeof screen>; b: ReturnType<typeof screen>; mid: ReturnType<typeof screen>; score: number; ends: [number[], number[]] } | null = null
   for (const u of [lo, hi]) {
     for (const v of [lo, hi]) {
       const end = (t: number[]) => {
@@ -1196,7 +1198,7 @@ export function sizeSpot(
       // The up axis wants the rightmost edge; a flat one the bottom edge nearest the camera.
       // For a flat axis `v` is the z of the edge, so only the bottom edges compete.
       const score = axis === "z" ? mid.x : v === lo ? -mid.world.distanceTo(camera.position) : -Infinity
-      if (!best || score > best.score) best = { a, b, mid, score }
+      if (!best || score > best.score) best = { a, b, mid, score, ends: [end(lo), end(hi)] }
     }
   }
   if (!best) return null
@@ -1211,6 +1213,20 @@ export function sizeSpot(
     dx = -dx
     dy = -dy
   }
+  // Where a measuring line runs: beside the edge on the bed, or for the up axis off to the side that shows more of it.
+  // The way there is the part's own, so the line and the edge keep one perspective.
+  const middle = best.ends[0].map((p, k) => (p + best!.ends[1][k]) / 2)
+  const sideways = (k: number) => {
+    const p = [...middle]
+    p[k] += Math.sign(middle[k] - (lo[k] + hi[k]) / 2) * extent * 0.1
+    const at = screen(p)
+    return { k, away: Math.hypot(at.x - best!.mid.x, at.y - best!.mid.y), right: at.x - best!.mid.x }
+  }
+  const ways = (axis === "z" ? [0, 1] : [axis === "x" ? 1 : 0]).map(sideways)
+  const way = ways.sort((a, b) => b.right - a.right)[0]
+  const off = (Math.sign(middle[way.k] - (lo[way.k] + hi[way.k]) / 2) * extent * 0.1 * LINE_GAP) / Math.max(way.away, 0.5)
+  const beside = best.ends.map((p) => p.map((v, k) => (k === way.k ? v + off : v)))
+  const line = [best.ends[0], beside[0], beside[1], best.ends[1]].map(screen).map((p) => [p.x, p.y] as [number, number])
   // The way off the edge, away from the middle of the part, so the tag never sits on it.
   let ox = best.mid.x - center.x
   let oy = best.mid.y - center.y
@@ -1222,8 +1238,12 @@ export function sizeSpot(
     out: [ox, oy],
     dir: [dx, dy],
     pxPerMm: length / extent,
+    line,
   }
 }
+
+/** From the edge to the line that measures it, in px. */
+const LINE_GAP = 40
 
 /** Room between a clicked piece and what stands beside it, in px. */
 const PIECE_GAP = 14
@@ -1362,6 +1382,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
   const purged = useRef(false)
   const anchorEls = useRef<(HTMLDivElement | null)[]>([])
   const sizeEls = useRef<(HTMLDivElement | null)[]>([])
+  const lineEls = useRef<(SVGGElement | null)[]>([])
   const tagRef = useRef<HTMLDivElement>(null)
   const pieceEl = useRef<HTMLDivElement>(null)
   const handleEl = useRef<HTMLButtonElement>(null)
@@ -1575,6 +1596,8 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       }
       for (const [i, size] of (latest.current.sizes ?? []).entries()) {
         const el = sizeEls.current[i]
+        const drawn = lineEls.current[i]
+        if (drawn) drawn.style.visibility = "hidden"
         if (!el) continue
         // Mid-change a tag stands on the edge it is moving, not the one it left.
         const spot = !mesh || !h.localBox || h.explode ? null
@@ -1592,6 +1615,24 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         const [ox, oy] = spot.out
         const hw = el.offsetWidth / 2
         const hh = el.offsetHeight / 2
+        if (size.line && drawn) {
+          const [a, b, c, d] = spot.line
+          const [back, across, forth] = drawn.querySelectorAll("line")
+          for (const [el, p, q] of [[back, a, b], [across, b, c], [forth, c, d]] as const) {
+            el.setAttribute("x1", String(p[0])), el.setAttribute("y1", String(p[1]))
+            el.setAttribute("x2", String(q[0])), el.setAttribute("y2", String(q[1]))
+          }
+          drawn.querySelectorAll("circle").forEach((dot, n) => {
+            dot.setAttribute("cx", String([b, c][n][0]))
+            dot.setAttribute("cy", String([b, c][n][1]))
+          })
+          drawn.style.visibility = "visible"
+          // In the middle of its line, and off the panels.
+          const { left, top, width, height } = h.free
+          const at = offPanels(h.covers, Math.max(left + 4, Math.min((b[0] + c[0]) / 2 - hw, left + width - 2 * hw - 4)), Math.max(top + 4, Math.min((b[1] + c[1]) / 2 - hh, top + height - 2 * hh - 4)), 2 * hw, 2 * hh)
+          el.style.transform = `translate(${at[0]}px, ${at[1]}px)`
+          continue
+        }
         const reach = SIZE_GAP + Math.min(ox ? hw / Math.abs(ox) : Infinity, oy ? hh / Math.abs(oy) : Infinity)
         const x = spot.edge[0] + ox * reach - hw
         const y = spot.edge[1] + oy * reach - hh
@@ -2518,6 +2559,19 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
           {anchor.node}
         </div>
       ))}
+      {sizes.some((size) => size.line) ? (
+        <svg aria-hidden="true" className="pointer-events-none absolute inset-0 z-10 size-full text-ink" stroke="currentColor" strokeWidth={1.5}>
+          {sizes.map((size, i) => (
+            <g key={size.key} ref={(el) => { lineEls.current[i] = el }} style={{ visibility: "hidden" }}>
+              <line opacity={0.45} strokeWidth={1.25} />
+              <line />
+              <line opacity={0.45} strokeWidth={1.25} />
+              <circle r={2.5} fill="currentColor" stroke="none" />
+              <circle r={2.5} fill="currentColor" stroke="none" />
+            </g>
+          ))}
+        </svg>
+      ) : null}
       {sizes.map((size, i) => (
         <div
           key={size.key}

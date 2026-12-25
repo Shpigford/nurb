@@ -50,6 +50,16 @@ export interface Param {
   pose?: boolean
 }
 
+/** One setting a person changed and the part kept, with what it was. `variant` is the saved set of sizes it is in. */
+export interface SavedChange {
+  name: string
+  from: number | boolean | string
+  to: number | boolean | string
+  variant: string | null
+  /** It put an earlier one back. */
+  undo?: boolean
+}
+
 /** A font a part can name, as the serve lists it at /api/fonts: one nurb ships, or one installed on this computer. */
 export interface FontChoice {
   name: string
@@ -264,7 +274,9 @@ export interface DesignOption {
 // `tool` names the tool call that wrote the row, so a transcript can match a
 // live step to the row that replaces it.
 export type MessagePayload =
-  | { type: "build"; build: BuildEvent; tool?: string }
+  | { type: "build"; build: BuildEvent; tool?: string; change?: SavedChange }
+  /** The same, before the build of it is in. */
+  | { type: "change"; tool?: string; change: SavedChange }
   | { type: "spec"; spec: Spec; model?: string; effort?: string; tool?: string }
   | { type: "measurement"; measurement: Measurement; tool?: string }
   | { type: "ask"; ask: SizeAsk; tool?: string }

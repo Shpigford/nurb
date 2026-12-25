@@ -53,6 +53,7 @@ import { featureChip, joinSpots, splitSpots, spotPlace } from "@nurb/workbench/s
 import ToolsCard, { askedTools, SettledTools, settledTools } from "@nurb/workbench/ToolsCard";
 import ToolsSetupHost from "./ToolsSetupHost";
 import { addFirstPrinter, restoreToMessage } from "@nurb/workbench/api";
+import { ChangeLine, changeLines, newestOf } from "@nurb/workbench/SavedChange";
 import { NextSteps, useNextSteps } from "@nurb/workbench/nextSteps";
 import {
   activity,
@@ -1271,7 +1272,9 @@ function Chat({
   // The conversation in order: what was said, and the cards that carry meaning. The
   // tool calls in between are how it got there, and stay off the page.
   const flow: ({ kind: "stored"; message: Message } | { kind: "live"; item: Item; index: number })[] = [];
-  for (const message of ordered) if (!settled.has(message.id) && (message.content || !isWork(message))) flow.push({ kind: "stored", message });
+  const changed = changeLines(ordered);
+  const newestChange = newestOf(ordered, changed);
+  for (const message of ordered) if (!settled.has(message.id) && changed.get(message.id) !== null && (message.content || !isWork(message))) flow.push({ kind: "stored", message });
   items.forEach((item, index) => {
     if (item.kind === "step") return;
     // The prose between two thoughts moves into the transcript when it lands, which
@@ -1364,6 +1367,8 @@ function Chat({
         // What the person did on the part. Nobody said it, so nobody signs it, and whoever speaks next is named again.
         speaker = "";
         afterNote = false;
+        const change = changed.get(message.id);
+        if (change) return <ChangeLine key={message.id} message={message} change={change} last={newestChange.has(message.id)} />;
         return <p key={message.id} className="text-caption text-muted select-text">{message.content}</p>;
       }
       const mine = message.role === "user";

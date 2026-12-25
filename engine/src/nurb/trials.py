@@ -11,7 +11,13 @@ _active = {}
 
 
 class Refused(ValueError):
-    pass
+    """`message` is what was wrong, without what to do about it."""
+
+    message = None
+
+
+class Overtaken(Refused):
+    """The part moved on during the check, which says nothing about the size."""
 
 
 class TimedOut(Refused):
@@ -75,7 +81,8 @@ def _neighbors(params, values, locked):
     yield {}
 
 
-def _sample(conn, part, values, plan, deadline, cancelled, source, variant, *, files=None, verify=None):
+def _sample(conn, part, values, plan, deadline, cancelled, source, variant, *, files=None, verify=None, wrong=None):
+    """One build and what its checks say. `wrong` takes every failure, where the answer names the first."""
     # Materialize under the store lock so an edit cannot change the inputs
     # while this sample waits for the kernel. Never lend the worker the store.
     with materialize.trial_folder(part["project_id"]) as folder:
@@ -96,7 +103,7 @@ def _sample(conn, part, values, plan, deadline, cancelled, source, variant, *, f
             root, part["name"], None if source is not None else values, bool(plan), deadline, cancelled
         )
     if cancelled():
-        raise Refused("The part changed during the check. Check the new size again.")
+        raise Overtaken("The part changed during the check. Check the new size again.")
     if result is None or result["timed_out"] or time.monotonic() >= deadline:
         raise TimedOut("The size check ran out of time. Try again.")
     sample = {"values": values}
@@ -113,10 +120,15 @@ def _sample(conn, part, values, plan, deadline, cancelled, source, variant, *, f
         if plan:
             results = requirements.evaluate(plan, result["values"], result["findings"])
             sample["requirements"] = results
-            for check in results:
-                if "metric" in check and check["status"] != "pass" and requirements.binds(check):
-                    sample.update(rule=check["id"], message=next(requirements.notices([check]))["message"])
-                    return sample
+            missed = [(c["id"], _off(c), next(requirements.notices([c]))["message"]) for c in results
+                      if "metric" in c and c["status"] != "pass" and requirements.binds(c)]
+            if wrong is not None:
+                wrong += missed
+        if wrong is not None:
+            wrong += [(f["rule"], 0, f["message"]) for f in result["findings"] if f["severity"] == "fail"]
+        if plan and missed:
+            sample.update(rule=missed[0][0], message=missed[0][2])
+            return sample
         if files:
             # A chat edit can still need print repairs. Only the protected brief gates it.
             return sample
@@ -131,6 +143,23 @@ def _sample(conn, part, values, plan, deadline, cancelled, source, variant, *, f
         if any(actual.get(k) != v for k, v in values.items()):
             sample["check_preview"] = True
     return sample
+
+
+def _off(check):
+    """How far a missed size is from what was asked, or nothing to compare."""
+    actual, target = check.get("actual"), check.get("target")
+    return abs(actual - target) if type(actual) in (int, float) and type(target) in (int, float) else 0
+
+
+def _new_trouble(before, now):
+    """What `now` says went wrong that `before` did not: another check, one more of the same, or a fixed size further off."""
+    left = list(before)
+    for rule, off, message in now:
+        match = next((b for b in left if b[0] == rule and off <= b[1] + 1e-6), None)
+        if match is None:
+            return message
+        left.remove(match)
+    return None
 
 
 def _advice(params, values, samples):
@@ -150,8 +179,12 @@ def _advice(params, values, samples):
     return f"Try {changes}. That combination passed." if changes else "Reset to the saved values."
 
 
-def check(conn, part, values, *, explore=False, source=None, deadline=None, variant=None, verify=None, seconds=SECONDS):
-    """Always check the exact choice. Search nearby on failure or by explicit request."""
+def check(conn, part, values, *, explore=False, source=None, deadline=None, variant=None, verify=None, seconds=SECONDS,
+          known=False, anyway=False, standing=None, advise=True):
+    """Always check the exact choice. Search nearby on failure or by explicit request.
+
+    With `known`, what already failed at the saved values (`standing`, for a variant) refuses nothing: only a failure
+    the change brings does. `anyway` passes whatever the checks say, for putting back what was there."""
     deadline = min(deadline if deadline is not None else math.inf, time.monotonic() + seconds)
     params = db.params_of(conn, part["id"])
     locked = spec.locked(spec.current(conn, part["project_id"], part["name"]))
@@ -162,20 +195,34 @@ def check(conn, part, values, *, explore=False, source=None, deadline=None, vari
     def cancelled():
         return _active.get(key) is not token
 
-    def build(point, rewritten=None):
+    def build(point, rewritten=None, wrong=None):
         result = _sample(conn, part, point, parent[1], deadline, cancelled, rewritten, variant if point else None,
-                         verify=verify if rewritten is not None else None)
+                         verify=verify if rewritten is not None else None, wrong=wrong)
         if cancelled() or _parent(conn, part) != parent:
-            raise Refused("The part changed during the check. Check the new size again.")
+            raise Overtaken("The part changed during the check. Check the new size again.")
         return result
 
     samples = []
     try:
         for point in (values, *_neighbors(params, values, locked)):
-            result = build(point, source if not samples else None)
+            wrong = []
+            result = build(point, source if not samples else None, wrong)
             if result.pop("check_preview", False):
-                result = build(point)
+                wrong = []
+                result = build(point, None, wrong)
+            if not samples and "rule" in result and (known or anyway):
+                before, new = [], None
+                if not anyway:
+                    new = result["message"]
+                    if result["rule"] != "build" and build(standing or {}, None, before).get("rule") != "build":
+                        new = _new_trouble(before, wrong)
+                if new is None:
+                    del result["rule"], result["message"]
+                else:
+                    result["message"] = new
             samples.append(result)
+            if "rule" in result and not (explore or advise and not known):
+                break
             if not explore and "rule" not in result and len(samples) == 1:
                 return None if variant else result
         first = samples[0]
@@ -189,7 +236,9 @@ def check(conn, part, values, *, explore=False, source=None, deadline=None, vari
                     and first["rule"] == "build" and not samples[-1]["values"]
                     and samples[-1].get("rule") == "build"):
                 return {"warning": "Saved for repair. These values and the defaults both failed to build."}
-            raise Refused(f"Not saved. {first['message']} {first['advice']}")
+            refusal = Refused(f"Not saved. {first['message']} {first['advice']}")
+            refusal.message = first["message"]
+            raise refusal
         return {"revision_id": part["current_revision_id"], "samples": samples, "passed": "rule" not in first}
     finally:
         if _active.get(key) is token:

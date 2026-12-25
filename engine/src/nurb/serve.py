@@ -29,7 +29,7 @@ import uuid
 from dataclasses import dataclass
 
 from . import bambu, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, cnc, cutlist, cutter, db, edit, engine_run, failures, family, fit_tests, labels, laser, library_story, machines, making, materialize, mcp_server, nest, next_steps, og, ordered, owned, plate, print_compare, progress, reports, sandbox, saved_beds, share, share_dependencies, shared, sheets, showing, sketch, spec, sync, trials, true_size, turntable, units, variants, workshop
+from . import __version__, cnc, cutlist, cutter, db, edit, engine_run, failures, family, fit_tests, labels, laser, library_story, machines, making, materialize, mcp_server, nest, next_steps, og, ordered, owned, plate, print_compare, progress, reports, sandbox, saved_beds, share, share_dependencies, shared, sheets, showing, sketch, spec, sync, trials, true_size, turntable, typed, units, variants, workshop
 from .lettered import letter
 from .platform_support import migrate_windows_home, take_lock
 
@@ -443,7 +443,9 @@ def _message_payload(conn, row, payload):
             build = _build_event(
                 conn, run, row["project_id"], payload.get("part_name"), payload.get("summary")
             )
-            return {"type": "build", "build": build}
+            return {"type": "build", "build": build, **({"change": payload["change"]} if payload.get("change") else {})}
+    if payload.get("change"):
+        return {"type": "change", "change": payload["change"]}
     if payload.get("type") == "spec_pinned":
         plan = payload.get("spec")
         for dim in (plan or {}).get("dimensions", []):
@@ -2707,6 +2709,26 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 "skipped": skipped,
                 "build": build,
             }
+
+        return await acted(work)
+
+    async def part_size(request):
+        """Save one size somebody typed, or put it back: `was` is what they saw there, and `variant` the saved set of
+        sizes it belongs to. `refused` says why nothing was saved, and `why` which kind of no it is."""
+        sent = await body_of(request)
+        name, variant = word(sent, "name", "name must be a size on this part"), word(sent, "variant", "variant must be a saved name") or None
+
+        def work(conn):
+            part = _part_row(conn, request.path_params["part_id"])
+            if part["archived"]:
+                raise _Refused(409, "This part is archived. Unarchive it to change it.")
+            value, was = (_values(conn, part, {name: sent.get(key)})[name] for key in ("value", "was"))
+            if request.url.path.endswith("/nearest"):
+                grid = sent.get("grid")
+                return {"value": typed.nearest(conn, part, name, value, was, variant=variant,
+                                               grid=grid if type(grid) in (int, float) and 0 < grid < 1e6 else None)}
+            return typed.save(conn, lambda: _part_row(conn, part["id"]), name, value, was, variant=variant, undo=sent.get("undo") is True,
+                              trying=lambda now: _values(conn, now, sent.get("trying")))
 
         return await acted(work)
 
@@ -5167,6 +5189,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
         # Keep the original routes for installed clients. Both use the same checks.
         Route("/api/parts/{part_id}/checked/apply", endpoint=answering(part_apply), methods=["POST"]),
         Route("/api/parts/{part_id}/checked/variants", endpoint=answering(part_variant_save), methods=["POST"]),
+        Route("/api/parts/{part_id}/size", endpoint=answering(part_size), methods=["POST"]),
+        Route("/api/parts/{part_id}/size/nearest", endpoint=answering(part_size), methods=["POST"]),
         Route("/api/parts/{part_id}/apply", endpoint=answering(part_apply), methods=["POST"]),
         Route("/api/parts/{part_id}/variants", endpoint=answering(part_variant_save), methods=["POST"]),
         Route("/api/parts/{part_id}/variants/{name:path}", endpoint=answering(part_variant_delete), methods=["DELETE"]),

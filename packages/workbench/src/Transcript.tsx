@@ -2,6 +2,7 @@ import clsx from "clsx"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { AssistantMarkdown, DesignsCard, Icon, IconButton, MeasurementCard, SizeCard, SpecCard, askedSizes, changedSize, photoDescription, settledDesigns, type Message } from "@nurb/ui"
 import ToolsCard, { askedTools, SettledTools, settledTools } from "./ToolsCard"
+import { ChangeLine, changeLines, newestOf } from "./SavedChange"
 import { SPEAKER, entryOf, steps, tell } from "./notes"
 
 // Tool calls, the builds they ran, and sizes first written down (the plan lists those)
@@ -55,6 +56,8 @@ export default function Transcript({ messages }: { messages: Message[] }) {
   const turns = new Map<string, string[]>()
   for (const [id, turn] of notes) turns.set(turn, [...(turns.get(turn) ?? []), id])
   const settled = settledDesigns(messages)
+  const lines = useMemo(() => changeLines(messages), [messages])
+  const newest = useMemo(() => newestOf(messages, lines), [messages, lines])
 
   useEffect(() => {
     const el = scroller.current
@@ -71,7 +74,7 @@ export default function Transcript({ messages }: { messages: Message[] }) {
       {messages.length === 0 ? (
         <p className="text-caption text-muted">Nothing here yet. Ask your agent to build a part.</p>
       ) : null}
-      {messages.filter((message) => shown(message) && !settled.has(message.id) && !(repeats.has(message.id) && !hasCard(message))).map((message) => {
+      {messages.filter((message) => shown(message) && lines.get(message.id) !== null && !settled.has(message.id) && !(repeats.has(message.id) && !hasCard(message))).map((message) => {
         const turn = notes.get(message.id)
         const open = turn !== undefined && opened.has(turn)
         const first = turn !== undefined && turns.get(turn)![0] === message.id
@@ -92,7 +95,9 @@ export default function Transcript({ messages }: { messages: Message[] }) {
           ) : null}
           {message.content && message.payload?.type !== "tools" && !repeats.has(message.id) ? (
             message.role === "event" ? (
-              <p className="text-caption text-muted">{message.content}</p>
+              lines.has(message.id) ? (
+                lines.get(message.id) ? <ChangeLine message={message} change={lines.get(message.id)!} last={newest.has(message.id)} /> : null
+              ) : <p className="text-caption text-muted">{message.content}</p>
             ) : message.role === "user" ? (
               <p className="text-chat relative ml-8 rounded-content bg-raised px-3 py-2 text-ink"><span className="sr-only">You: </span>{message.content}</p>
             ) : turn !== undefined ? (
