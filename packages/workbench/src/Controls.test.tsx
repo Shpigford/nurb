@@ -1030,7 +1030,7 @@ it("shows size tags only while the sizes are open, and never from a click on the
   install()
   render(<App />)
   const viewer = await screen.findByTestId("viewer")
-  const tags = () => screen.queryAllByLabelText(/ in mm$/).map((tag) => tag.getAttribute("aria-label"))
+  const tags = () => screen.queryAllByLabelText(/^[a-z].* in mm$/).map((tag) => tag.getAttribute("aria-label"))
   fireEvent.click(viewer)
   expect(tags()).toEqual([])
   await userEvent.click(screen.getByRole("button", { name: "Part settings" }))

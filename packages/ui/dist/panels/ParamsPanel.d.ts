@@ -69,8 +69,10 @@ export declare const FILAMENTS: {
 }[];
 export default function ParamsPanel({ holes, revealSize, onSizeHighlight, params, folded, variant, open, onOpen, top, details, values, onChange, onHold, onApply, stats, error, note, artwork, variants, onSaveVariant, fonts, }: ParamsPanelProps): import("react").JSX.Element | null;
 /** How big the part is, and in how many pieces it prints. */
-export declare function PartSize({ stats, unit, building, now, room, onChooseJoint }: {
+export declare function PartSize({ stats, unit, building, now, room, line, onChooseJoint }: {
     stats?: BuildStats | null;
+    /** The size line with numbers to type in, in place of the plain one. */
+    line?: ReactNode;
     /** What the size is said in: mm unless it says inches. */
     unit?: "in";
     /** A rebuild is on its way, so these are the numbers of the shape still on the stage. */

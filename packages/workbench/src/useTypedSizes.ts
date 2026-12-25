@@ -1,0 +1,259 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { inches, saidIn, unitOf, type Param, type Params, type SavedChange, type Variant } from "@nurb/ui"
+import { nearestSize, saveSize, type Part, type SizeSaved } from "./api"
+
+type Value = SavedChange["to"]
+
+/** What the row over the size line says. */
+export type TypedRow =
+  | { kind: "saved"; param: Param; from: Value }
+  /** It is not in the part. With `limit` nobody tried to build it, because the size can't be that. */
+  | { kind: "held"; param: Param; from: Value; to: Value; variant: string | null; why: string; near?: number; limit?: boolean }
+  | { kind: "lost"; param: Param; from: Value; to: Value; variant: string | null }
+  | { kind: "note"; text: string }
+
+interface Done {
+  param: Param
+  from: Value
+  to: Value
+  variant: string | null
+}
+
+/** A size on its way into the part, or in it before the page has read that it is. */
+interface Moving extends Done {
+  /** What the page can still read of this size while it catches up: what it was, and each number this page saved since. */
+  seen: Value[]
+}
+
+/** "28-9/16 in", "120 mm", "3" or "on", in the size's own unit. */
+export function valueSaid(param: Param, value: Value): string {
+  if (typeof value === "boolean") return value ? "on" : "off"
+  if (typeof value !== "number") return String(value)
+  const said = saidIn(param)
+  if (said) return `${said.text(value)} ${said.unit}`
+  return param.kind === "float" ? `${+value.toFixed(3)} mm` : String(value)
+}
+
+/** A size as the card says it: a design whose card is in inches takes and says its lengths in them, also where it counts in mm. */
+export const inUnit = (param: Param, unit?: "in"): Param => (unit === "in" && param.kind === "float" && !param.unit && unitOf(param) === "mm" ? { ...param, unit, mm: param.mm ?? 1 } : param)
+
+/** The finest step an answer is offered in, in the size's own numbers. */
+const gridOf = (param: Param) => saidIn(param)?.step
+
+const held = (part: Part, name: string, variant: string | null): Value | undefined => {
+  const own = part.params.find((p) => p.name === name)?.default
+  return variant === null ? own : (part.variants?.find((v) => v.name === variant)?.values[name] as Value | undefined) ?? own
+}
+
+/**
+ * Sizes that are saved the moment they are typed. One at a time for a part and in the order they were typed, so none
+ * is lost, and each says what it was, so nothing the agent did since is either. A part that is left while its size is
+ * on the way still gets it.
+ */
+export function useTypedSizes(part: Part | null, onShow: (name: string, value: Value, variant: string | null) => void) {
+  const [row, setRow] = useState<TypedRow | null>(null)
+  const [moving, setMoving] = useState<Moving[]>([])
+  const [waiting, setWaiting] = useState(false)
+  const latest = useRef(part)
+  latest.current = part
+  const show = useRef(onShow)
+  show.current = onShow
+  const done = useRef<Done[]>([])
+  const ours = useRef(new Set<string | null>())
+  const queue = useRef(Promise.resolve())
+  const busy = useRef(0)
+  // What the part holds by this page's own saves, until the page reads the part again.
+  const mine = useRef(new Map<string, { value: Value; seen: Value[] }>())
+  const turn = useRef(0)
+  const partId = part?.id
+
+  useEffect(() => {
+    turn.current++
+    done.current = []
+    mine.current = new Map()
+    setRow(null)
+    setMoving([])
+    setWaiting(false)
+  }, [partId])
+
+  // A revision from somebody else: what the row says is about a part that is no longer there.
+  const seen = useRef(part?.revision_id)
+  useEffect(() => {
+    if (seen.current === part?.revision_id) return
+    seen.current = part?.revision_id
+    if (!busy.current) foreign()
+  }, [part?.revision_id])
+  /** When the revision on the page is not one of these saves, what the page reads is all that counts. */
+  const foreign = () => {
+    if (ours.current.has(latest.current?.revision_id ?? null)) return false
+    mine.current = new Map()
+    setMoving([])
+    setRow(null)
+    return true
+  }
+
+  // The page has read what was saved, or something newer, so it can speak for itself again.
+  useEffect(() => {
+    if (!part) return
+    setMoving((was) => {
+      const left = was.filter((m) => {
+        const now = held(part, m.param.name, m.variant)
+        return now !== m.to && now !== undefined && m.seen.includes(now)
+      })
+      return left.length === was.length ? was : left
+    })
+  }, [part?.params, part?.variants])
+
+  const saved = (of: Part, name: string, variant: string | null) => {
+    const base = held(of, name, variant)
+    const own = mine.current.get(`${variant}:${name}`)
+    return own && base !== undefined && own.seen.includes(base) ? own.value : base
+  }
+
+  const send = useCallback((change: Done, trying: Params, undo = false) => {
+    const of = latest.current
+    if (!of) return
+    const { param, to, variant } = change
+    const { name } = param
+    const mineTurn = turn.current
+    const here = () => turn.current === mineTurn
+    const key = `${variant}:${name}`
+    if (!busy.current++) ours.current.add(of.revision_id)
+    setMoving((was) => {
+      const before = was.find((m) => m.param.name === name && m.variant === variant)
+      const seen = [...(before ? [...before.seen, before.to] : mine.current.get(key)?.seen ?? []), change.from, held(of, name, variant) ?? change.from]
+      return [...was.filter((m) => m !== before), { ...change, seen }]
+    })
+    if (!undo) setRow(null)
+    const slow = setTimeout(() => here() && setWaiting(true), 1000)
+    const drop = () => setMoving((was) => was.filter((m) => m.param.name !== name || m.variant !== variant || m.to !== to))
+    queue.current = queue.current.then(async () => {
+      const was = (here() ? saved(latest.current?.id === of.id ? latest.current : of, name, variant) : change.from) ?? change.from
+      const asked = { name, value: to, was, variant, trying, undo }
+      const wrote = mine.current.get(key)?.seen ?? []
+      let answer: SizeSaved | null = null
+      try {
+        answer = await saveSize(of.id, asked)
+        // The part has a number this page put there itself, so nobody else's is written over.
+        if (!undo && "refused" in answer && answer.why === "moved" && answer.now !== undefined && wrote.includes(answer.now)) answer = await saveSize(of.id, { ...asked, was: answer.now })
+      } catch {
+        // No answer at all, which the row says.
+      }
+      clearTimeout(slow)
+      busy.current--
+      if (!here()) return
+      if (!busy.current) setWaiting(false)
+      // Another number for this size is already on its way, and it has the last word.
+      if (answer && !("refused" in answer)) {
+        ours.current.add(answer.revision_id)
+        mine.current.set(key, { value: to, seen: [...wrote, was, to] })
+        if (!undo && answer.change) done.current.push({ param, from: answer.change.from, to, variant })
+        // Somebody else changed the part after it. What it says now is on its way to the page.
+        if (!busy.current && latest.current?.revision_id !== answer.revision_id && foreign()) return
+        if (undo) setRow(null)
+        else if (answer.change) setRow({ kind: "saved", param, from: answer.change.from })
+        else drop()
+        return
+      }
+      if (!answer || answer.why === "slow") {
+        setRow({ kind: "lost", param, from: was, to, variant })
+        drop()
+        return
+      }
+      if (answer.why === "moved") {
+        const text = answer.now === undefined ? answer.refused : `${nameOf(param)} is ${valueSaid(param, answer.now)} now, so ${undo ? "nothing was undone" : "it was not changed"}.`
+        drop()
+        setRow({ kind: "note", text })
+        if (answer.now !== undefined) show.current(name, answer.now, variant)
+        return
+      }
+      drop()
+      setRow({ kind: "held", param, from: was, to, variant, why: answer.refused })
+      if (answer.why === "check" && typeof to === "number" && typeof was === "number") {
+        const near = await nearestSize(of.id, { ...asked, grid: gridOf(param) }).catch(() => null)
+        if (here() && near !== null) setRow((now) => (now?.kind === "held" && now.param.name === name && now.to === to ? { ...now, near } : now))
+      }
+    })
+  }, [])
+
+  /** Put a size in the part. `trying` is everything else on the page that is not saved. */
+  const save = useCallback((param: Param, from: Value, to: Value, variant: string | null, trying: Params) => {
+    send({ param, from, to, variant }, trying)
+  }, [send])
+
+  /** Send again what never got an answer. */
+  const again = useCallback((trying: Params) => {
+    if (row?.kind !== "lost") return
+    const { [row.param.name]: _, ...rest } = trying
+    show.current(row.param.name, row.to, row.variant)
+    send(row, row.variant === null ? rest : {})
+  }, [row, send])
+
+  /** The settings card moved these sizes itself, so what it shows is what counts. */
+  const release = useCallback((next: Params) => {
+    const taken = (name: string, to: Value) => name in next && next[name] !== to
+    setMoving((was) => (was.some((m) => taken(m.param.name, m.to)) ? was.filter((m) => !taken(m.param.name, m.to)) : was))
+    setRow((was) => (was && (was.kind === "held" || was.kind === "lost") && next[was.param.name] !== was.to ? null : was))
+  }, [])
+
+  /** Take the last one back. False when there is nothing left to take back. */
+  const undo = useCallback((trying: Params): boolean => {
+    if (row?.kind === "held" || row?.kind === "lost") {
+      setRow(null)
+      show.current(row.param.name, row.from, row.variant)
+      return true
+    }
+    if (busy.current) return true
+    const of = latest.current
+    for (let last = done.current.pop(); of && last; last = done.current.pop()) {
+      const now = saved(of, last.param.name, last.variant)
+      // It was put back some other way, in the chat or in History.
+      if (now === last.from) continue
+      if (now !== last.to) {
+        setRow({ kind: "note", text: `${nameOf(last.param)} is ${now === undefined ? "gone" : valueSaid(last.param, now)} now, so nothing was undone.` })
+        return true
+      }
+      const { [last.param.name]: _, ...rest } = trying
+      show.current(last.param.name, last.from, last.variant)
+      send({ ...last, from: last.to, to: last.from }, rest, true)
+      return true
+    }
+    return false
+  }, [row, send])
+
+  /** Put back a change the chat tells of, on this part or another one of the project. */
+  const putBack = useCallback(async (of: Part, param: Param, change: SavedChange) => {
+    if (latest.current?.id === of.id) {
+      const now = saved(of, param.name, change.variant)
+      if (now !== change.to) return setRow({ kind: "note", text: `${nameOf(param)} is ${now === undefined ? "gone" : valueSaid(param, now)} now, so nothing was undone.` })
+      const { [param.name]: _, ...rest } = of.overrides ?? {}
+      show.current(param.name, change.from, change.variant)
+      return send({ param, from: change.to, to: change.from, variant: change.variant }, change.variant === null ? rest : {}, true)
+    }
+    const { [param.name]: _, ...trying } = of.overrides ?? {}
+    await saveSize(of.id, { name: change.name, was: change.to, value: change.from, variant: change.variant, trying, undo: true }).catch(() => {})
+  }, [send])
+
+  const patch = useMemo(() => {
+    const own = new Map(moving.filter((m) => m.variant === null).map((m) => [m.param.name, m.to]))
+    return {
+      /** The part's settings as they are about to be, so nothing on the page calls a size unsaved while it is being saved. */
+      params: (params: Param[]) => (own.size ? params.map((p) => (own.has(p.name) ? { ...p, default: own.get(p.name)! } : p)) : params),
+      variants: (variants: Variant[]) => variants.map((v) => {
+        const its = moving.filter((m) => m.variant === v.name)
+        return its.length ? { ...v, values: { ...v.values, ...Object.fromEntries(its.map((m) => [m.param.name, m.to])) } } : v
+      }),
+      values: Object.fromEntries(moving.map((m) => [m.param.name, m.to])) as Params,
+    }
+  }, [moving])
+
+  return { row, setRow, waiting, saving: moving.length > 0, save, again, release, undo, putBack, patch }
+}
+
+export const nameOf = (param: Param) => {
+  const name = param.name.replace(/_(mm|deg|degrees)$/, "").replace(/_/g, " ").trim()
+  return name.charAt(0).toUpperCase() + name.slice(1)
+}
+
+/** A number of the size line as it reads there: to a tenth of a mm, or to a sixteenth of an inch. */
+export const lineText = (mm: number, unit?: "in") => (unit === "in" ? inches(mm) : String(Math.round(mm * 10) / 10))

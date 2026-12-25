@@ -1,4 +1,4 @@
-import type { CommonTool, MotionTrack, NamedView, ExportFormat, Finding, HardwareItem, FaceControl, HoleControl, Message, Param, Params, FontChoice, Sketch, Spec, ValueChange, Variant } from "@nurb/ui"
+import type { CommonTool, MotionTrack, NamedView, ExportFormat, Finding, HardwareItem, FaceControl, HoleControl, Message, Param, Params, FontChoice, Sketch, SavedChange, Spec, ValueChange, Variant } from "@nurb/ui"
 
 export interface ProjectSummary {
   id: string
@@ -584,6 +584,38 @@ async function checkedSave<T>(partId: string, action: "apply" | "variants", body
 
 export function applyParams(partId: string, values: Params, expected?: string | null, trying?: Params): Promise<ApplyResult> {
   return checkedSave(partId, "apply", { values, expected_revision_id: expected, ...(trying && { trying }) })
+}
+
+export type SizeSaved =
+  | { revision_id: string; change: SavedChange | null }
+  /** "check" is a size that breaks something, "moved" one that is no longer what it was, "tied" one worked out from another. */
+  | { refused: string; why: "check" | "moved" | "tied" | "slow"; now?: SavedChange["from"] }
+
+export interface SizeAsked {
+  name: string
+  value: SavedChange["to"]
+  was: SavedChange["from"]
+  variant?: string | null
+  /** Everything else on the page that is not saved. */
+  trying?: Params
+  undo?: boolean
+}
+
+/** Save one size on the part as it is by then. It says what it was, so nothing else has to have stood still. */
+export async function saveSize(partId: string, asked: SizeAsked): Promise<SizeSaved> {
+  try {
+    return await post(partUrl(partId, "size"), asked)
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404 && error.message === "Not Found") {
+      return { refused: "Update nurb on the computer building this part, so it can save sizes from here.", why: "tied" }
+    }
+    throw error
+  }
+}
+
+/** The size closest to one that was refused that does work, or null. It takes a few builds. */
+export async function nearestSize(partId: string, asked: SizeAsked & { grid?: number }): Promise<number | null> {
+  return (await post<{ value: number | null }>(partUrl(partId, "size/nearest"), asked)).value
 }
 
 /** Save the slider values under a name on the part, replacing a variant of that name. */

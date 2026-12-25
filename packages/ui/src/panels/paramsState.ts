@@ -96,6 +96,16 @@ export function saidIn(param: Pick<Param, "kind" | "default" | "unit" | "mm">): 
   }
 }
 
+/** What was typed for a size, in the size's own numbers: "4 in" and "4-1/2 in" too where that is mm. NaN for anything else, also
+ * for a fraction that doesn't say what of. */
+export function readSize(param: Param, text: string): number {
+  const said = saidIn(param)
+  if (said) return said.read(text)
+  const plain = typedNumber(text)
+  if (Number.isFinite(plain) || isCount(param) || unitOf(param) !== "mm" || !/(in|inch|inches|"|″|”)\s*$/i.test(text)) return plain
+  return +heardMm(text, "mm").toFixed(6)
+}
+
 /** "28-9/16 in", or null for a size that is said as it is written. */
 export function sizeSaid(param: Pick<Param, "kind" | "default" | "unit" | "mm"> | undefined, value: unknown): string | null {
   const said = param && saidIn(param)
