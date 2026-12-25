@@ -1,10 +1,21 @@
+import clsx from "clsx"
 import { createContext, useContext } from "react"
-import type { Message, Param, SavedChange } from "@nurb/ui"
+import type { Message, Param, Params, SavedChange } from "@nurb/ui"
 import type { Part } from "./api"
-import { inUnit, nameOf, valueSaid } from "./useTypedSizes"
+import { inUnit, nameOf, bothSaid } from "./useTypedSizes"
 
 /** The parts as they are now and the way to put a size back, for the lines in the chat. Without one a line only says what changed. */
-export const ChangesContext = createContext<{ parts: Part[]; undo: (part: Part, change: SavedChange) => void } | null>(null)
+export const ChangesContext = createContext<Changes | null>(null)
+
+export interface Changes {
+  parts: Part[]
+  undo: (part: Part, change: SavedChange) => void
+  /** What a part's settings are now, as the page shows them. */
+  values: (part: Part) => Params
+  save: (part: Part, param: Param, value: number) => void
+  /** Where a size that can't be changed comes from, or null for one that can. */
+  fixed: (part: Part, name: string) => { said: string; again?: () => void } | null
+}
 
 /** One size set again within this long is one line. The history groups by the same time. */
 const AGAIN_MS = 120_000
@@ -50,14 +61,18 @@ export function changeLines(messages: Message[]): Map<string, SavedChange | null
 /** "Width 100 → 120 mm" */
 export function changeSaid(param: Param | undefined, change: SavedChange): string {
   const of = param ?? ({ name: change.name, kind: typeof change.to === "number" ? "int" : "str", default: change.from } as Param)
-  const [from, to] = [valueSaid(of, change.from), valueSaid(of, change.to)]
+  const [from, to] = bothSaid(of, change.from, change.to)
+  if (change.beside !== undefined && /_[xy]$/.test(change.name)) {
+    const pair = (n: SavedChange["to"]) => (change.name.endsWith("_x") ? `${n} × ${change.beside}` : `${change.beside} × ${n}`)
+    return `${change.variant ? `${change.variant}: ` : ""}${nameOf({ ...of, name: change.name.slice(0, -2) })} ${pair(change.from)} → ${pair(change.to)}`
+  }
   if (of.kind === "layout" || from.length + to.length > 60) return `${change.variant ? `${change.variant}: ` : ""}${nameOf(of)} changed`
   const unit = / (mm|in)$/.exec(to)?.[0]
   return `${change.variant ? `${change.variant}: ` : ""}${nameOf(of)} ${unit && from.endsWith(unit) ? from.slice(0, -unit.length) : from} → ${to}`
 }
 
 /** A size the person changed, in the chat. The newest line about a size can put it back. */
-export function ChangeLine({ message, change, last }: { message: Message; change: SavedChange; last: boolean }) {
+export function ChangeLine({ message, change, last, joined }: { message: Message; change: SavedChange; last: boolean; /** The line before it is one of these too, and they share a border. */ joined?: boolean }) {
   const changes = useContext(ChangesContext)
   const part = changes?.parts.find((p) => p.name === message.part)
   const param = part?.params.find((p) => p.name === change.name)
@@ -66,7 +81,7 @@ export function ChangeLine({ message, change, last }: { message: Message; change
   // Put back some other way, there is nothing left to undo.
   const back = (its ? its[change.name] : param?.default) === change.from
   return (
-    <div className="flex items-center gap-3 border-y border-line py-2 text-[13px] leading-[18px] text-muted">
+    <div className={clsx("flex items-center gap-3 border-line py-2 text-[13px] leading-[18px] text-muted", joined ? "border-b" : "border-y")}>
       <span className="min-w-0 flex-1 break-words select-text">{said}</span>
       {last && !back && changes && part && param && !part.archived && (change.variant === null || its) ? (
         <button

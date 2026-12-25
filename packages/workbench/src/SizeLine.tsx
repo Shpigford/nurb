@@ -1,10 +1,10 @@
-import { Fragment, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react"
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react"
 import clsx from "clsx"
 import { Button, decimals, readSize, rangeFor, saidIn, tidy, unitOf, type Param } from "@nurb/ui"
 import type { Axis } from "./sizeHandles"
 import { lineText, nameOf, valueSaid, wasSaid, type TypedRow } from "./useTypedSizes"
 
-/** One of the three numbers. Without `param` nothing here can say which size drives it, so it is only read. */
+/** One of the three numbers. Without `param` it is only read. */
 export interface LineSize {
   axis: Axis
   /** What the part measures along it, in mm. */
@@ -12,8 +12,18 @@ export interface LineSize {
   /** The size that is this number, said in the line's unit, and what it is set to. */
   param?: Param
   value?: number
+  /** No size of the design is this number, so `param` only stands for it and the agent has to redraw the part. */
+  ask?: boolean
   /** There is no shape at this number, or it is past what the size can be. */
   bad?: boolean
+}
+
+/** What somebody is typing, for the part to show where it is going. */
+export interface Typing {
+  param: Param
+  value: number
+  axis?: Axis
+  ask?: boolean
 }
 
 const HINT_KEY = "nurb.size-hint"
@@ -44,56 +54,116 @@ export function limitOf(param: Param, value: number): { why: string; near?: numb
 }
 
 /**
- * The part's size over the button, where a number that a size drives can be typed in. One click takes the whole
- * number, Enter or leaving it saves, Escape puts it back and Tab goes on to the next.
+ * The part's size over the button, where a number can be typed in. One click takes the whole number, Enter or leaving
+ * it saves, and Escape puts it back. Tab goes on to the next number, then through the sizes that are not on the line,
+ * one at a time in its place, and then to the button.
  */
-export default function SizeLine({ sizes, unit, fading, onPoint, onTyping, onSave }: {
+export default function SizeLine({ sizes, others = [], unit, fading, called = "part", onPoint, onTyping, onSave }: {
   sizes: LineSize[]
+  /** The rest of the design's sizes, in its own order. */
+  others?: { param: Param; value: number }[]
   unit?: "in"
   fading?: boolean
+  /** What the part is, for "nurb will redraw the clip for this". */
+  called?: string
   /** The number under the pointer, for the part to show what it measures. */
   onPoint: (axis: Axis | null) => void
-  /** Where the number being typed would put it, or null when nobody types. */
-  onTyping: (axis: Axis | null, value: number | null) => void
-  onSave: (axis: Axis, value: number) => void
+  onTyping: (typing: Typing | null) => void
+  onSave: (param: Param, value: number, ask?: Axis) => void
 }) {
   const [open, setOpen] = useState<Axis | null>(null)
   const [hint, setHint] = useState(false)
+  // Which of the others stands in the line's place, and the number on the line to go back to.
+  const [inside, setInside] = useState<string | null>(null)
+  const [back, setBack] = useState<Axis | null>(null)
+  const at = others.findIndex((o) => o.param.name === inside)
+  const other = others[at]
+  const last = [...sizes].reverse().find((s) => s.param)?.axis
+  const root = useRef<HTMLDivElement>(null)
+  /** On to what comes after the line. The field that had the keyboard is gone by then, so the browser can't tell. */
+  const goOn = () => {
+    const next = [...(root.current?.closest("section")?.querySelectorAll<HTMLElement>("button, input, select, a[href]") ?? [])]
+      .find((el) => root.current!.compareDocumentPosition(el) === Node.DOCUMENT_POSITION_FOLLOWING && !el.hasAttribute("disabled"))
+    setInside(null)
+    next?.focus()
+    return !!next
+  }
+  const goTo = (name: string | null) => {
+    setInside(name)
+    setBack(null)
+  }
   return (
-    <div>
-      {open && hint ? <p className="pb-[9px] text-xs leading-4 text-muted">Enter to change it, Tab for the next size</p> : null}
-      <div role="group" aria-label="Size of the part" className={clsx("mono-value flex h-4 items-center gap-[7px] transition-opacity", fading && !open && "opacity-50")}>
-        {sizes.map((size, i) => (
-          <Fragment key={size.axis}>
-            {i > 0 ? <span aria-hidden="true" className="font-normal text-muted">×</span> : null}
-            {size.param && typeof size.value === "number" ? (
-              <SizeField
-                param={size.param}
-                value={size.value}
-                shown={lineText(size.value * (size.param.mm ?? 1), unit)}
-                bad={size.bad}
-                onOpen={(on) => {
-                  setOpen((was) => (on ? size.axis : was === size.axis ? null : was))
-                  // Tab goes from one to the next without closing the line, so that is still the same time.
-                  if (on && open === null) setHint(hintLeft())
-                }}
-                onPoint={(on) => onPoint(on ? size.axis : null)}
-                onTyping={(value) => onTyping(value === null ? null : size.axis, value)}
-                onSave={(value) => onSave(size.axis, value)}
-              />
-            ) : (
-              <span className="text-ink">{lineText(size.mm, unit)}</span>
-            )}
-          </Fragment>
-        ))}
-        <span className="font-normal text-muted">{unit ?? "mm"}</span>
-      </div>
+    <div ref={root}>
+      {(open || other) && hint ? <p className="pb-[9px] text-xs leading-4 text-muted">Enter to change it, Tab for the next size</p> : null}
+      {other ? (
+        <div role="group" aria-label="Size inside the part" className="mono-value flex h-4 items-center gap-[7px]">
+          <span className="min-w-0 truncate font-sans text-[12.5px] leading-4 font-normal text-ink-soft">{nameOf(other.param)}</span>
+          <SizeField
+            key={other.param.name}
+            focused
+            param={other.param}
+            value={other.value}
+            onOpen={(on) => !on && setInside((now) => (now === other.param.name ? null : now))}
+            onTab={(before) => {
+              const next = others[at + (before ? -1 : 1)]
+              if (next) goTo(next.param.name)
+              else if (before && last) {
+                setInside(null)
+                setBack(last)
+              } else if (!before) return goOn()
+              else return false
+              return true
+            }}
+            onTyping={(value) => onTyping(value === null ? null : { param: other.param, value })}
+            onSave={(value) => onSave(other.param, value)}
+          />
+          <span aria-hidden="true" className="font-normal text-muted">{unitOf(other.param)}</span>
+        </div>
+      ) : (
+        <div role="group" aria-label="Size of the part" className={clsx("mono-value flex h-4 items-center gap-[7px] transition-opacity", fading && !open && "opacity-50")}>
+          {sizes.map((size, i) => {
+            const { param, value, axis, ask } = size
+            return (
+              <Fragment key={axis}>
+                {i > 0 ? <span aria-hidden="true" className="font-normal text-muted">×</span> : null}
+                {param && typeof value === "number" ? (
+                  <SizeField
+                    focused={back === axis}
+                    param={param}
+                    value={value}
+                    shown={lineText(value * (param.mm ?? 1), unit)}
+                    bad={size.bad}
+                    onOpen={(on) => {
+                      setOpen((was) => (on ? axis : was === axis ? null : was))
+                      // Tab goes from one to the next without closing the line, so that is still the same time.
+                      if (on && open === null) setHint(hintLeft())
+                      if (!on) setBack(null)
+                    }}
+                    onTab={(before) => {
+                      if (before || axis !== last || !others.length) return false
+                      goTo(others[0].param.name)
+                      return true
+                    }}
+                    onPoint={(on) => onPoint(on ? axis : null)}
+                    onTyping={(typed) => onTyping(typed === null ? null : { param, value: typed, axis, ask })}
+                    onSave={(typed) => onSave(param, typed, ask ? axis : undefined)}
+                  />
+                ) : (
+                  <span className="text-ink">{lineText(size.mm, unit)}</span>
+                )}
+              </Fragment>
+            )
+          })}
+          <span className="font-normal text-muted">{unit ?? "mm"}</span>
+        </div>
+      )}
+      {sizes.some((s) => s.ask && s.axis === open) ? <p role="status" className="pt-[9px] text-xs leading-4 text-muted">nurb will redraw the {called} for this</p> : null}
     </div>
   )
 }
 
 /** One number that can be typed in. It is a text field all along, so Tab, screen readers and undo know what it is. */
-export function SizeField({ param, value, shown, label, bad, onOpen, onPoint, onTyping, onSave }: {
+export function SizeField({ param, value, shown, label, bad, focused, onOpen, onTab, onPoint, onTyping, onSave }: {
   param: Param
   value: number
   /** What it reads at rest, which can say less than it holds. */
@@ -101,7 +171,11 @@ export function SizeField({ param, value, shown, label, bad, onOpen, onPoint, on
   /** What to call it, where its own name says too little. */
   label?: string
   bad?: boolean
+  /** Take the keyboard as it appears. */
+  focused?: boolean
   onOpen?: (on: boolean) => void
+  /** Tab was pressed, backward with Shift. True when somebody else has taken care of where it goes. */
+  onTab?: (before: boolean) => boolean
   onPoint?: (on: boolean) => void
   onTyping: (value: number | null) => void
   onSave: (value: number) => void
@@ -118,6 +192,10 @@ export function SizeField({ param, value, shown, label, bad, onOpen, onPoint, on
   useLayoutEffect(() => {
     if (typing) input.current?.select()
   }, [typing])
+
+  useEffect(() => {
+    if (focused) input.current?.focus()
+  }, [focused])
 
   const read = (typed: string): number | null => {
     if (typed.trim() === own || saidIn(param)?.same(typed, value)) return value
@@ -141,7 +219,12 @@ export function SizeField({ param, value, shown, label, bad, onOpen, onPoint, on
   }
   const onKey = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.nativeEvent.isComposing) return
-    if (event.key === "Enter" || event.key === "Escape") {
+    if (event.key === "Tab" && onTab) {
+      // Saved first, because going on takes this field away.
+      close(true)
+      if (onTab(event.shiftKey)) event.preventDefault()
+      else left.current = true
+    } else if (event.key === "Enter" || event.key === "Escape") {
       event.preventDefault()
       event.stopPropagation()
       close(event.key === "Enter")

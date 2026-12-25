@@ -112,7 +112,8 @@ import { LabelEditor, LabelTag } from "./Labels"
 import Choices from "./Choices"
 import Trouble, { type Wrong } from "./Trouble"
 import { SizeTag } from "./SizeTag"
-import SizeLine, { SizeRow, limitOf, type LineSize } from "./SizeLine"
+import SizeLine, { SizeRow, limitOf, type LineSize, type Typing } from "./SizeLine"
+import { numbersOf } from "./SizesCard"
 import { ChangesContext } from "./SavedChange"
 import { inUnit, lineText, moveSaid, valueSaid, nameOf as sizeName, useTypedSizes } from "./useTypedSizes"
 import { sizeHandles, type Axis } from "./sizeHandles"
@@ -306,6 +307,7 @@ export default function PartView({
   onChooseExportFolder,
   onSuggestExportSettings,
   onPointAt,
+  onSay,
   pickedFeature,
   onPickFeature,
   onOpenInSlicer,
@@ -380,6 +382,8 @@ export default function PartView({
   onSaveFile?: (filename: string, blob: Blob) => Promise<string | void>
   /** Puts a sentence naming a clicked spot on the part into this part's chat. */
   onPointAt?: (text: string) => void
+  /** Sends a sentence to this part's agent, as the person who wrote it. The served page has nobody to send it to. */
+  onSay?: (text: string) => void
   /** The sentence about the feature clicked on the part, which the chat holds for the next message.
    * The host clears it when that message goes, and the light on the part goes with it. */
   pickedFeature?: string | null
@@ -1444,21 +1448,31 @@ export default function PartView({
     return (["x", "y", "z"] as const).map((axis, i) => {
       const mm = measures[i]
       const param = known.find((h) => h.axis === axis && matched && lineText(matched.box[i]) === lineText(mm) && Math.abs(matched.box[i] - mm) < 0.05)?.param
-      if (!param) return { axis, mm }
+      if (!param) {
+        // A size the plan has fixed is not for the agent to get around, and without a chat there is nobody to ask.
+        const fixed = matched && sizeHandles((part?.params ?? []).filter((p) => locked.has(p.name)), matched.values, matched.box).some((h) => h.axis === axis)
+        if (fixed || !onSay) return { axis, mm }
+        const asked = inUnit({ name: { x: "width", y: "depth", z: "height" }[axis], kind: "float", default: mm }, unit)
+        return { axis, mm, ask: true, param: asked, value: unit ? mm : Math.round(mm * 10) / 10 }
+      }
       const refused = typed.row?.kind === "held" && told === param.name && (typed.row.limit || failedBuild) ? (typed.row.to as number) : null
       const value = refused ?? ((values[param.name] ?? param.default) as number)
       // The line says one unit, and so does the number typed in it, whatever the design counts in.
       return { axis, mm, param: inUnit(param, unit), value, bad: refused !== null || (failedBuild && !!build?.undo?.changed.some((move) => move.name === param.name)) }
     })
-  }, [plain, measures, draggable, matched, values, unit, told, typed.row, failedBuild, build?.undo])
+  }, [plain, measures, draggable, matched, values, unit, told, typed.row, failedBuild, build?.undo, part?.params, locked, !onSay])
   const [pointed, setPointed] = useState<Axis | null>(null)
-  const [typing, setTyping] = useState<{ axis: Axis; value: number } | null>(null)
-  const onTyping = useCallback((axis: Axis | null, value: number | null) => setTyping(axis && value !== null ? { axis, value } : null), [])
+  const [typing, setTyping] = useState<Typing | null>(null)
+  // The sizes that are neither on the line nor in a row of their own over it, for Tab.
+  const others = useMemo(() => {
+    const placed = new Set([...choices.map((p) => p.name), ...(lineSizes ?? []).flatMap((s) => (s.param && !s.ask ? [s.param.name] : []))])
+    return numbersOf(draggable).filter((p) => !placed.has(p.name)).map((p) => ({ param: inUnit(p, unit), value: (values[p.name] ?? p.default) as number }))
+  }, [draggable, choices, lineSizes, values, unit])
   useEffect(() => {
     setPointed(null)
     setTyping(null)
   }, [part?.id, viewing?.id, plain])
-  const lineOn = !lineSizes || picking || apart ? undefined : lineSizes.find((s) => s.param && s.axis === (typing?.axis ?? pointed))
+  const lineOn = !lineSizes || picking || apart ? undefined : lineSizes.find((s) => s.param && s.axis === (typing ? typing.axis : pointed))
   const lineMm = lineOn && (typing ? typing.value : lineOn.value!) * (lineOn.param!.mm ?? 1)
   const lineAt = useMemo<ViewerSize | null>(() => {
     if (!lineOn || lineMm === undefined) return null
@@ -1517,6 +1531,11 @@ export default function PartView({
     tryValues(next, false)
   }
   // What was put back is what shows, so a change to a saved variant brings that one up.
+  const askForSize = (param: Param, value: number, axis: Axis) => {
+    if (value <= 0) return
+    setChatHidden(false)
+    onSay?.(`Make it ${valueSaid(param, value)} ${{ x: "wide", y: "deep", z: "high" }[axis]}.`)
+  }
   showValue.current = (name, value, variant) => {
     const own = part?.params.find((p) => p.name === name)
     const its = variant === null ? undefined : variants.find((v) => v.name === variant)?.values
@@ -1537,7 +1556,30 @@ export default function PartView({
       const own = of.params.find((p) => p.name === change.name)
       if (own) void typed.putBack(of, inUnit(own, of.unit), change)
     },
-  }), [parts, typed.putBack])
+    values: (of: Part) => (of.id === part?.id ? values : of.overrides ?? {}),
+    save: (of: Part, param: Param, value: number) => {
+      if (of.id === part?.id) return saveNumber.current(param, value)
+      const own = of.params.find((p) => p.name === param.name)
+      if (!own) return
+      const { [param.name]: _, ...trying } = of.overrides ?? {}
+      typed.save(of, param, own.default, value, null, trying)
+    },
+    fixed: (of: Part, name: string) => {
+      const plan = project?.spec?.part_name === of.name ? project.spec.dimensions.find((d) => d.name === name) : undefined
+      const kept = of.set_by_plan ? of.set_by_plan.includes(name) : !!plan && ["measured", "standard"].includes(dimensionSource(plan))
+      if (!kept) return null
+      const how = plan?.how?.trim()
+      // Often it is only "calipers".
+      const said = how && plan && dimensionSource(plan) === "measured" && !/measured/i.test(how) ? `Measured: ${how}` : how
+      return {
+        said: said ? `${said.charAt(0).toUpperCase()}${said.slice(1).replace(/\.$/, "")}.` : "Fixed by the plan.",
+        ...(onSay && plan && dimensionSource(plan) === "measured" ? { again: () => onSay(`I want to measure the ${name.replace(/_/g, " ")} again.`) } : {}),
+      }
+    },
+  }), [parts, typed.putBack, typed.save, values, part?.id, project?.spec, onSay])
+
+  const saveNumber = useRef(saveTyped)
+  saveNumber.current = saveTyped
 
   const sizes = useMemo<ViewerSize[]>(() => {
     if (lineAt) return [lineAt]
@@ -1562,12 +1604,15 @@ export default function PartView({
   }, [draggable, matched, sizesShown, sizesHidden, viewing, picking, apart, values, onParamsChange, onHold, lineAt])
 
   // While a size is held and until its shape lands, the stage draws where it is going.
-  const going = typing && lineSizes?.find((s) => s.axis === typing.axis)?.param
+  const going = typing && !typing.ask ? typing.param : null
   const heading = useMemo(() => (going && typing ? { ...values, [going.name]: typing.value } : values), [going?.name, typing, values])
   const changing = (holding || rebuilding || !!going) && !!glbUrl && !viewing && !picking && !apart
   const change = useMemo(
     () =>
-      changing
+      typing?.ask && typing.axis && !viewing && !picking && !apart
+        ? // Asked of the agent: how big the whole part is to be, and nothing of how it gets there.
+          { outline: { [typing.axis]: typing.value * (typing.param.mm ?? 1) } }
+        : changing
         ? sizeChange({
             params: part?.params ?? [],
             values: heading,
@@ -1578,7 +1623,7 @@ export default function PartView({
             shown: shown.current,
           })
         : null,
-    [changing, part?.params, heading, matched, stats, draggable]
+    [changing, part?.params, heading, matched, stats, draggable, typing, viewing, picking, apart]
   )
   // The number, when no tag on the part is already showing it. It is in mm when it is known
   // to move a side or a hole; anything else can be an angle or a count.
@@ -2550,7 +2595,7 @@ export default function PartView({
                   onAgain={() => typed.again(currentPicked ? {} : dirtyValues(settled, values))}
                 />
               )}
-              <PartSize stats={stats} unit={unit} building={rebuilding} line={lineSizes ? <SizeLine sizes={lineSizes} unit={unit} fading={typed.waiting || (rebuilding && !lineSizes.some((s) => s.param))} onPoint={setPointed} onTyping={onTyping} onSave={(axis, value) => saveTyped(lineSizes.find((s) => s.axis === axis)!.param!, value)} /> : undefined} now={position ? playback?.track.sizes?.[playback.frame] : undefined} room={motionRoom(motion, stats?.size_mm, unit)} onChooseJoint={onPointAt && !viewing && !part.params.some((p) => p.name === "joint") ? () => ask?.(CHOOSE_JOINT) : undefined} />
+              <PartSize stats={stats} unit={unit} building={rebuilding} line={lineSizes ? <SizeLine sizes={lineSizes} unit={unit} fading={typed.waiting || (rebuilding && !lineSizes.some((s) => s.param))} others={others} called={part ? spokenName(part).toLowerCase() : undefined} onPoint={setPointed} onTyping={setTyping} onSave={(param, value, ask) => (ask ? askForSize(param, value, ask) : saveTyped(param, value))} /> : undefined} now={position ? playback?.track.sizes?.[playback.frame] : undefined} room={motionRoom(motion, stats?.size_mm, unit)} onChooseJoint={onPointAt && !viewing && !part.params.some((p) => p.name === "joint") ? () => ask?.(CHOOSE_JOINT) : undefined} />
               {part.side && !viewing ? <p className="border-b border-line-soft px-3.5 py-2 text-xs leading-4 text-ink-soft">Prints lying on another side. See Print.</p> : null}
               <div className="flex flex-col gap-3 border-t border-line-soft px-3 py-2.5 empty:hidden">
               {part && project && !viewing && !part.archived ? (

@@ -110,6 +110,9 @@ describe("the size line", { timeout: 15000 }, () => {
     await userEvent.click(field("Depth in mm"))
     await userEvent.tab()
     expect(field("Height in mm")).toHaveFocus()
+    // The wall is not on the line, so it comes next, and then the button.
+    await userEvent.tab()
+    expect(within(screen.getByRole("group", { name: "Size inside the part" })).getByRole("textbox", { name: "Wall in mm" })).toHaveFocus()
     await userEvent.tab()
     expect(sent).toEqual([])
     expect(field("Width in mm")).toHaveValue("100")

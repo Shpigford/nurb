@@ -222,6 +222,8 @@ function App() {
   };
   // The feature lit on the part, which the chat holds for the next message. It belongs to that part.
   const [feature, setFeature] = useState<{ of: string; text: string } | null>(null);
+  // What a size typed over the part asks of the agent. It goes out as a message at once.
+  const [saying, setSaying] = useState<{ projectId: string; id: number; text: string } | null>(null);
   const [composerSeed, setComposerSeed] = useState<{ projectId: string; text: string } | null>(null);
   const [partChatHidden, setPartChatHidden] = useState(conversationHidden);
   const [showAddAgent, setShowAddAgent] = useState(false);
@@ -1352,6 +1354,7 @@ function App() {
               : undefined
           }
           onPointAt={(text) => projectId && setComposerSeed({ projectId, text })}
+          onSay={projectId ? (text) => setSaying({ projectId, id: Date.now(), text }) : undefined}
           pickedFeature={feature?.of === pickedOf ? feature.text : null}
           onPickFeature={(text) => setFeature(text === null ? null : { of: pickedOf, text })}
           onPartRenamed={(was, name) => projectId && partRenamed(projectId, was, name)}
@@ -1413,6 +1416,8 @@ function App() {
                 hidden={!chatVisible}
                 seed={chatVisible && composerSeed?.projectId === projectId ? composerSeed.text : null}
                 onSeed={() => setComposerSeed(null)}
+                say={chatVisible && saying?.projectId === projectId ? saying : null}
+                onSaid={() => setSaying(null)}
                 feature={feature?.of === pickedOf ? feature.text : null}
                 onFeatureDone={() => setFeature(null)}
                 onAgent={chooseAgent}

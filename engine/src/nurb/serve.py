@@ -452,6 +452,8 @@ def _message_payload(conn, row, payload):
             if key := dim.get("callout"):
                 dim["drawing"] = callouts.find(conn, row["project_id"], key, preview=True)
         return {"type": "spec", "spec": plan}
+    if payload.get("type") == "sizes":
+        return {"type": "sizes", "part_id": payload["part_id"]}
     if payload.get("type") == "designs":
         return {"type": "designs", "designs": payload["designs"], "part_name": payload.get("part_name")}
     if payload.get("type") == "tools":

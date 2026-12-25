@@ -1,6 +1,7 @@
 import clsx from "clsx"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { AssistantMarkdown, DesignsCard, Icon, IconButton, MeasurementCard, SizeCard, SpecCard, askedSizes, changedSize, photoDescription, settledDesigns, type Message } from "@nurb/ui"
+import SizesCard, { sizesLast } from "./SizesCard"
 import ToolsCard, { askedTools, SettledTools, settledTools } from "./ToolsCard"
 import { ChangeLine, changeLines, newestOf } from "./SavedChange"
 import { SPEAKER, entryOf, steps, tell } from "./notes"
@@ -25,6 +26,8 @@ function Payload({ message }: { message: Message }) {
       return <MeasurementCard measurement={payload.measurement} />
     case "designs":
       return <DesignsCard designs={payload.designs} />
+    case "sizes":
+      return <SizesCard partId={payload.part_id} />
     case "tools":
       return <SettledTools ask={payload} />
   }
@@ -69,19 +72,24 @@ export default function Transcript({ messages }: { messages: Message[] }) {
     return () => cancelAnimationFrame(frame)
   }, [messages.length])
 
+  const rows = sizesLast(
+    messages.filter((message) => shown(message) && lines.get(message.id) !== null && !settled.has(message.id) && !(repeats.has(message.id) && !hasCard(message))),
+    (message) => (message.payload?.type === "sizes" ? "sizes" : message.role === "user" ? "person" : message.role === "assistant" && message.content ? "agent" : null)
+  )
   return (
     <div ref={scroller} className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
       {messages.length === 0 ? (
         <p className="text-caption text-muted">Nothing here yet. Ask your agent to build a part.</p>
       ) : null}
-      {messages.filter((message) => shown(message) && lines.get(message.id) !== null && !settled.has(message.id) && !(repeats.has(message.id) && !hasCard(message))).map((message) => {
+      {rows.map((message, i) => {
+        const joined = !!lines.get(message.id) && i > 0 && !!lines.get(rows[i - 1].id)
         const turn = notes.get(message.id)
         const open = turn !== undefined && opened.has(turn)
         const first = turn !== undefined && turns.get(turn)![0] === message.id
         // A folded note is still in the page, and takes no room there.
         const folded = turn !== undefined && !open && !first && !hasCard(message)
         return (
-        <div key={message.id} className={clsx("flex flex-col gap-1.5", folded && "-mt-3")}>
+        <div key={message.id} className={clsx("flex flex-col gap-1.5", (folded || joined) && "-mt-3")}>
           {first ? (
             <button
               type="button"
@@ -93,10 +101,10 @@ export default function Transcript({ messages }: { messages: Message[] }) {
               {steps(turns.get(turn)!.length)}
             </button>
           ) : null}
-          {message.content && message.payload?.type !== "tools" && !repeats.has(message.id) ? (
+          {message.content && message.payload?.type !== "tools" && message.payload?.type !== "sizes" && !repeats.has(message.id) ? (
             message.role === "event" ? (
               lines.has(message.id) ? (
-                lines.get(message.id) ? <ChangeLine message={message} change={lines.get(message.id)!} last={newest.has(message.id)} /> : null
+                lines.get(message.id) ? <ChangeLine message={message} change={lines.get(message.id)!} last={newest.has(message.id)} joined={joined} /> : null
               ) : <p className="text-caption text-muted">{message.content}</p>
             ) : message.role === "user" ? (
               <p className="text-chat relative ml-8 rounded-content bg-raised px-3 py-2 text-ink"><span className="sr-only">You: </span>{message.content}</p>

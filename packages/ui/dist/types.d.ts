@@ -48,6 +48,8 @@ export interface SavedChange {
     variant: string | null;
     /** It put an earlier one back. */
     undo?: boolean;
+    /** The other number of a pair, for `grid_x` or `grid_y`. */
+    beside?: number;
 }
 /** A font a part can name, as the serve lists it at /api/fonts: one nurb ships, or one installed on this computer. */
 export interface FontChoice {
@@ -284,6 +286,12 @@ export type MessagePayload = {
     type: "change";
     tool?: string;
     change: SavedChange;
+}
+/** All sizes of a part, to change one by typing. Only which part: the numbers are the part's own. */
+ | {
+    type: "sizes";
+    part_id: string;
+    tool?: string;
 } | {
     type: "spec";
     spec: Spec;
