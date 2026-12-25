@@ -1,7 +1,7 @@
 import { createContext, useContext } from "react"
 import type { Message, Param, SavedChange } from "@nurb/ui"
 import type { Part } from "./api"
-import { inUnit, nameOf, valueSaid } from "./useTypedSizes"
+import { inUnit, nameOf, bothSaid } from "./useTypedSizes"
 
 /** The parts as they are now and the way to put a size back, for the lines in the chat. Without one a line only says what changed. */
 export const ChangesContext = createContext<{ parts: Part[]; undo: (part: Part, change: SavedChange) => void } | null>(null)
@@ -50,7 +50,7 @@ export function changeLines(messages: Message[]): Map<string, SavedChange | null
 /** "Width 100 → 120 mm" */
 export function changeSaid(param: Param | undefined, change: SavedChange): string {
   const of = param ?? ({ name: change.name, kind: typeof change.to === "number" ? "int" : "str", default: change.from } as Param)
-  const [from, to] = [valueSaid(of, change.from), valueSaid(of, change.to)]
+  const [from, to] = bothSaid(of, change.from, change.to)
   if (of.kind === "layout" || from.length + to.length > 60) return `${change.variant ? `${change.variant}: ` : ""}${nameOf(of)} changed`
   const unit = / (mm|in)$/.exec(to)?.[0]
   return `${change.variant ? `${change.variant}: ` : ""}${nameOf(of)} ${unit && from.endsWith(unit) ? from.slice(0, -unit.length) : from} → ${to}`

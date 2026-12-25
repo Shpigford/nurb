@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type DragEvent, type KeyboardEvent, type ReactNode } from "react"
 import clsx from "clsx"
-import { FILAMENTS, FontPicker, Icon, LayoutEditor, NumberedRow, SegmentedControl, Stepper, TextBox, choiceRows, compartments, countName, isCount, numberedRows, parseLayout, unitOf, words, type ArtworkSource, type BuildStats, type FontChoice, type Param, type Params } from "@nurb/ui"
+import { FILAMENTS, FontPicker, Icon, LayoutEditor, NumberedRow, SegmentedControl, Stepper, TextBox, choiceRows, colorName, compartments, countName, isCount, numberedRows, parseLayout, unitOf, words, type ArtworkSource, type BuildStats, type FontChoice, type Param, type Params } from "@nurb/ui"
 import { SizeField } from "./SizeLine"
 import { inUnit, nameOf } from "./useTypedSizes"
 
@@ -31,8 +31,6 @@ const fieldsFor = (params: Param[]) => {
   const longest = Math.max(0, ...params.filter((p) => p.kind === "layout" || (p.kind !== "bool" && typeof p.default === "string")).map((p) => (p.kind === "layout" ? 12 : labelOf(p).length)))
   return FIELDS[longest <= 7 ? 0 : longest <= 11 ? 1 : 2]
 }
-
-const colorName = (hex: string) => FILAMENTS.find((f) => f.hex === hex.toLowerCase())?.name ?? hex.toUpperCase()
 
 /**
  * What a person picks on this part, over its size: words, fonts, colors, counts, switches and options. Nothing here is
@@ -201,7 +199,7 @@ export default function Choices({ partId, unit, choices, values, fonts = [], art
         <Line key={param.name} id={field} label={label} param={param} fields={fields}>
           <Opener id={field} open={on} label={label} onToggle={toggle}>
             <span className="size-3.5 shrink-0 rounded-[2px] border border-ink/20" style={{ background: String(value) }} />
-            <span className="min-w-0 flex-1 truncate">{colorName(String(value))}</span>
+            <span title={String(value).toUpperCase()} className="min-w-0 flex-1 truncate">{colorName(String(value))}</span>
           </Opener>
           {on ? <Colors label={label} value={String(value)} onPick={(v) => { onSave(param, v); shut() }} onDrag={(v) => settle(param, v)} onClose={shut} /> : null}
         </Line>
@@ -353,6 +351,41 @@ function Box({ onClose, onDrop, className, children }: { onClose: () => void; on
 
 const swatchRow = "flex h-7 min-w-0 items-center gap-2 rounded-control px-1.5 text-left text-xs text-ink transition-colors hover:bg-raised focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
 
+/** The code of a color that is none of the eight, to read and to type. */
+function ColorCode({ label, value, onPick }: { label: string; value: string; onPick: (hex: string) => void }) {
+  const [text, setText] = useState<string | null>(null)
+  const done = () => {
+    const [, code] = /^\s*#?([0-9a-f]{6}|[0-9a-f]{3})\s*$/i.exec(text ?? "") ?? []
+    setText(null)
+    if (!code) return
+    const hex = `#${code.length === 3 ? [...code].map((c) => c + c).join("") : code}`.toLowerCase()
+    if (hex !== value.toLowerCase()) onPick(hex)
+  }
+  return (
+    <input
+      value={text ?? value.toUpperCase()}
+      aria-label={`${label}, color code`}
+      title="The color's code, like #1F2A44"
+      spellCheck={false}
+      autoComplete="off"
+      maxLength={9}
+      onFocus={(e) => e.currentTarget.select()}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={done}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          e.preventDefault()
+          e.currentTarget.blur()
+        } else if (e.key === "Escape" && text !== null) {
+          e.preventDefault()
+          setText(null)
+        }
+      }}
+      className="mono-value h-[22px] w-[68px] shrink-0 rounded-control border border-line bg-ground px-1.5 text-ink outline-none focus:border-accent"
+    />
+  )
+}
+
 function Colors({ label, value, onPick, onDrag, onClose }: { label: string; value: string; onPick: (hex: string) => void; onDrag: (hex: string) => void; onClose: () => void }) {
   const own = !FILAMENTS.some((f) => f.hex === value.toLowerCase())
   return (
@@ -367,11 +400,14 @@ function Colors({ label, value, onPick, onDrag, onClose }: { label: string; valu
             </button>
           )
         })}
-        <label className={clsx(swatchRow, "relative col-span-2 cursor-pointer focus-within:outline-2 focus-within:-outline-offset-2 focus-within:outline-accent", own && "bg-raised")}>
+        <div className="col-span-2 flex items-center gap-1">
+        <label className={clsx(swatchRow, "relative flex-1 cursor-pointer focus-within:outline-2 focus-within:-outline-offset-2 focus-within:outline-accent", own && "bg-raised")}>
           <span className="size-3.5 shrink-0 rounded-[2px] border border-ink/20" style={{ background: own ? value : "conic-gradient(#e53935, #fdd835, #43a047, #1e88e5, #8e24aa, #e53935)" }} />
           Any other color
           <input type="color" autoFocus={own} value={value.toLowerCase()} onChange={(e) => onDrag(e.target.value)} aria-label={`${label}, any other color`} className="absolute inset-0 cursor-pointer opacity-0" />
         </label>
+        <ColorCode label={label} value={value} onPick={onPick} />
+        </div>
       </div>
     </Box>
   )

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { FILAMENTS, inches, saidIn, unitOf, words, type Param, type Params, type SavedChange, type Variant } from "@nurb/ui"
+import { colorName, inches, saidIn, unitOf, words, type Param, type Params, type SavedChange, type Variant } from "@nurb/ui"
 import { nearestSize, saveSize, type Part, type SizeSaved } from "./api"
 
 type Value = SavedChange["to"]
@@ -30,16 +30,22 @@ interface Moving extends Done {
 /** "28-9/16 in", "120 mm", "3" or "on", in the size's own unit. */
 export function valueSaid(param: Param, value: Value): string {
   if (typeof value === "boolean") return value ? "on" : "off"
-  if (param.kind === "color") return FILAMENTS.find((f) => f.hex === String(value).toLowerCase())?.name ?? String(value).toUpperCase()
+  if (param.kind === "color") return colorName(String(value))
   if (typeof value !== "number") return param.kind === "artwork" ? words(value) : value.trim() || "empty"
   const said = saidIn(param)
   if (said) return `${said.text(value)} ${said.unit}`
   return param.kind === "float" ? `${+value.toFixed(3)} mm` : String(value)
 }
 
+/** Both values, by their codes where two colors have one name. */
+export function bothSaid(param: Param, from: Value, to: Value): [string, string] {
+  const said: [string, string] = [valueSaid(param, from), valueSaid(param, to)]
+  return param.kind === "color" && said[0] === said[1] ? [String(from).toUpperCase(), String(to).toUpperCase()] : said
+}
+
 /** "Arm thickness", "2 → 3.2 mm" */
 export function moveSaid(param: Param, from: Value, to: Value): { name: string; said: string } {
-  const [was, now] = [valueSaid(param, from), valueSaid(param, to)]
+  const [was, now] = bothSaid(param, from, to)
   const unit = / (mm|in)$/.exec(now)?.[0]
   const said = `${unit && was.endsWith(unit) ? was.slice(0, -unit.length) : was} → ${now}`
   return { name: nameOf(param), said: param.kind === "layout" || said.length > 26 ? "Changed" : said }

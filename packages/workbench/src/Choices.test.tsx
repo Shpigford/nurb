@@ -93,6 +93,21 @@ it("saves a pick at once: a color by its name, a switch, an option and a number 
   expect(saved).toEqual([["plate_color", "#2a5bb8"], ["border", true], ["style", "cut in"], ["grid_x", 4]])
 })
 
+it("says any color by the nearest plain name, and takes a typed code as it is", async () => {
+  render(card([{ ...COLOR, default: "#1f2a44" }]))
+  const color = screen.getByRole("button", { name: /Plate/ })
+  expect(color).toHaveTextContent("Navy")
+  await userEvent.click(color)
+  const code = screen.getByRole("textbox", { name: "Plate, color code" })
+  expect(code).toHaveValue("#1F2A44")
+  await userEvent.clear(code)
+  await userEvent.type(code, "nonsense{Enter}")
+  expect(saved).toEqual([])
+  await userEvent.clear(code)
+  await userEvent.type(code, "0f3a5c{Enter}")
+  expect(saved).toEqual([["plate_color", "#0f3a5c"]])
+})
+
 it("closes an open list with Escape and saves nothing", async () => {
   render(card([COLOR]))
   await userEvent.click(screen.getByRole("button", { name: /Plate/ }))
