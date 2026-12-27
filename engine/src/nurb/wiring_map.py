@@ -100,7 +100,9 @@ def _left(way):
 def cord(record, join):
     """(the thing it goes into, the thing outside) for a plug from something nobody has to see, like a USB charger."""
     (a, _), (b, _) = join["pairs"][0]
-    unseen = [d for d in (a, b) if "piece" not in record["devices"][d] and "face" not in record["devices"][d]]
+    # What has other wires too, like the cable of a driver, is in the middle of things and no charger.
+    joined = [{d for pair in other["pairs"] for d, _ in pair} for other in record["joins"]]
+    unseen = [d for d in (a, b) if "piece" not in record["devices"][d] and "face" not in record["devices"][d] and sum(d in ends for ends in joined) == 1]
     return ((b, a) if unseen == [a] else (a, b)) if join["kind"] == "plug" and len(unseen) == 1 else None
 
 

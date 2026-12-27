@@ -249,6 +249,8 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
         <span className="text-label font-normal text-muted tabular-nums">{closing ? doneLine(count) : numbered ? `Step ${step.heading} of ${count}` : step.groups ? "Before you start" : step.heading}</span>
         {mine ? mine.button : trying && motor ? (
           <MotorButton ref={next} trying={trying} motor={motor} onHums={() => onStep(at + 1)} />
+        ) : checking?.update ? (
+          <Button ref={next} variant="accent" size="md" onClick={checking.update}>Update the board</Button>
         ) : checking?.fault ? (
           <Button variant="ink" size="md" onClick={() => onStep(Math.max(0, steps.findIndex((s) => s.wire !== undefined && step.check?.wires?.includes(s.wire))))}>Show me the wires</Button>
         ) : checking?.skip ? (

@@ -9,6 +9,7 @@ import json
 import math
 import pathlib
 import random
+import re
 import threading
 import types
 
@@ -16,7 +17,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from nurb import board_bench, circuit, db, engine_run, instructions, part_face, raster, wiring_case, wiring_picture, wiring_steps, wiring_words
+from nurb import board_bench, board_story, circuit, db, engine_run, instructions, part_face, raster, wiring_case, wiring_picture, wiring_steps, wiring_words
 from nurb.canvas import Canvas, box
 from nurb.electronics import back, component, ground, io, need, out, pad, supply, switch
 from nurb.wiring_map import Map, Place
@@ -397,6 +398,56 @@ def test_the_caption_says_which_row_when_a_name_is_in_more_than_one():
     assert "column" not in wiring_words.captions(laid("busy"), 1)[0]
 
 
+def water(**parts):
+    """A Pico with a pump on its driver and a soil sensor, from the parts that the guide hands an agent."""
+    names = {}
+    exec(re.search(r"```python\n(.*?)```", (pathlib.Path(circuit.__file__).parent / "topics" / "electronics-parts.md").read_text(encoding="utf-8"), re.S)[1], names)  # noqa: S102
+    things = {"pico": names["PICO"], "driver": names["DRIVER"], "pump": names["PUMP"], "soil": names["SOIL"], "cable": names["DRIVER_CABLE"], "charger": names["CHARGER"], **parts}
+    made = table(things, ["cable.red pico.VSYS red", "cable.black pico.GND black", "cable.white pico.GP15 white", "soil.VCC pico.3V3 red", "soil.GND pico.GND black", "soil.AOUT pico.GP26 blue", "pump.red driver.OUT+ red", "pump.black driver.OUT- black"])
+    for unseen in ("cable", "charger"):
+        del made["devices"][unseen]["piece"]
+    made["joins"][2]["signal"], made["joins"][5]["signal"] = "pump", "soil"
+    plug = lambda *pairs: {"kind": "plug", "pairs": [[a.split("."), b.split(".")] for a, b in pairs]}  # noqa: E731
+    made["joins"] = [plug(("cable.red plug", "driver.VIN"), ("cable.black plug", "driver.GND"), ("cable.white plug", "driver.SIG")), *made["joins"], plug(("charger.USB", "pico.USB"), ("charger.GND", "pico.USB GND"))]
+    return circuit.clean(json.loads(json.dumps({**made, "programs": {"pico": "water"}})))
+
+
+def test_a_pin_the_design_does_not_use_is_still_counted():
+    map_ = Map(water())
+    said = [wiring_words.captions(map_, n)[0] for n in (2, 5, 7)]
+    assert said == ["VSYS, second from the top", "3V3, between EN and VREF", "GP26, between GP27 and RUN"]
+
+
+def test_a_cable_between_two_parts_is_no_charger():
+    made = water()
+    steps = wiring_steps.of(made)
+    assert list(steps.map.cords) == [10] and "plug into the motor driver" in wiring_words.title(steps.map, 1)
+
+
+def test_what_nobody_sees_is_bought_too():
+    assert [(name.split(",")[0], many) for name, many in wiring_steps.of(water()).unseen()] == [("Cable for the driver", 1), ("USB charger", 1), ("Jumper wire", 3)]
+
+
+def test_sockets_in_one_block_take_a_jumper_wire_each():
+    map_ = Map(water())
+    assert wiring_words.title(map_, 7) == "Blue wire of the soil sensor: onto the pin marked GP26."
+    assert "Use a jumper wire." in wiring_words.sentence(map_, 7) and "blue wire’s hole in the block" in wiring_words.sentence(map_, 7)
+    assert "jumper" not in wiring_words.sentence(map_, 2)
+
+
+def test_the_loose_wire_is_the_sensors_and_never_the_pumps():
+    told = circuit.told(water())
+    assert [join["n"] for join in told["joins"] if join.get("drives")] == [4]
+    assert board_story.loose_wire(told)["color"] == "blue"
+
+
+def test_a_sensor_that_feels_water_is_dipped_whatever_the_shop_calls_it():
+    odd = component("DFRobot SEN0193", {"VCC": need(3.3), "GND": ground(), "AOUT": out(3.0, analog=True)}, SAID, feels=("water", 2.6, 1.2))
+    steps = wiring_steps.of(water(soil=odd))
+    n = next(n for n, it in steps.tests.items() if it["test"] == "feel")
+    assert "dip the tip in water" in wiring_words.check(steps.map, n, "feel", "pico")["states"]["first"][0]
+
+
 def test_twelve_servos_never_cross():
     ways = [w.way() for ws in laid("robot").wires.values() for w in ws if w.flat]
     assert len(ways) == 12
@@ -588,6 +639,17 @@ def test_a_box_whose_wires_come_out_at_the_front_is_closed_from_behind():
     uses = [name for s in steps for name in s["uses"]]
     assert "Submersible pump with a meter of tube" in uses  # the list keeps the name the shop has
     assert {"Sensor cable, three wires, 200 mm", "Soil sensor, with a plug"} <= {*next(s for s in steps if "into the soil." in s["text"])["uses"]}
+
+
+def test_what_lies_in_the_box_is_in_it_before_it_closes():
+    found = built(HERE / "wired" / "boxed", "waterer")
+    made = circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"])))
+    steps = instructions.assembly_plan(found["glb_bytes"], "Waterer", lambda n: n.capitalize(), hardware=[], wired=wiring_steps.of(made))
+    said = [s["text"] for s in steps]
+    at = {words: next(n for n, text in enumerate(said) if words in text) for words in ("small board into", "pump driver into", "Close it")}
+    assert at["small board into"] < at["pump driver into"] < at["Close it"], said
+    assert not any(text.startswith("Add the") for text in said), said
+    assert "USB charger" in [row["name"] for row in steps[0]["needs"]["things"]] and "Not in the picture: 1 USB charger and 3 jumper wires" in str(steps[0]["groups"]).replace("Jumper", "jumper"), steps[0]["groups"]
 
 
 def test_the_usb_plug_is_drawn_where_it_goes_into_the_closed_box():

@@ -20,6 +20,7 @@ beforeEach(() => {
   asked = []
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     if (url.endsWith("/board")) return new Response(JSON.stringify({ board: { state: board, says: "The engine's own words." } }))
+    if (url.endsWith("/update")) return asked.push("update"), (board = "ready"), new Response(JSON.stringify({ copy: null }))
     if (url.endsWith("/rest")) return asked.push("rest"), new Response("{}")
     asked.push(JSON.parse(String(init?.body)).step)
     const next = answers.length > 1 ? answers.shift()! : answers[0]
@@ -98,4 +99,21 @@ it("sees the cable come out, and believes the person when it can't", async () =>
   expect(result.current!.done).toBe(false)
   await wait(21_000)
   expect(result.current).toMatchObject({ line: ["Is it out?", ""], done: true })
+})
+
+it("updates a new board right there, and asks it nothing before", async () => {
+  board = "needs_python"
+  answers = [read(null)]
+  const { result } = open(FEEL)
+  await wait(100)
+  expect(result.current).toMatchObject({ look: 1, done: false, here: false })
+  expect(result.current!.line[0]).toContain("needs an update first")
+  await wait(30_000)
+  expect(result.current!.skip).toBe(false)
+  expect(asked).toEqual([])
+  await act(async () => result.current!.update!())
+  await wait(100)
+  expect(asked.slice(0, 2)).toEqual(["update", "first"])
+  expect(result.current).toMatchObject({ line: ["Air.", ""], here: true })
+  expect(result.current!.update).toBeUndefined()
 })

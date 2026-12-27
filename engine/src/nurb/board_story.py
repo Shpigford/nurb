@@ -111,13 +111,14 @@ class Story:
 
 def loose_wire(told):
     """The wire a sensor's reading comes in by, as {"n", "color"}: the one that is loose when a board reads nothing."""
-    return next((join for join in told["joins"] if join["kind"] == "wire" and join.get("signal")), None)
+    return next((join for join in told["joins"] if join["kind"] == "wire" and join.get("signal") and not join.get("drives")), None)
 
 
 def words(what, values, told, at):
     """What nurb writes in the chat when it happens, or None. `told` is the design's circuit, `at` the time on the clock."""
     if what == FIRST:
-        return f"First drink, {at}. The plant said nothing. The box smiled."
+        smiled = " The box smiled." if any(device.get("screen") for device in told["devices"]) else ""
+        return f"First drink, {at}. The plant said nothing.{smiled}"
     if what == LOOSE and (wire := loose_wire(told)):
         read = number(values.get(wire["signal"]))
         color = f"the {wire['color']} wire" if wire.get("color") else "its signal wire"

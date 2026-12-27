@@ -968,7 +968,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
              "things": [{"name": _spoken(label), "count": beside.count(label)} for label in shown] + [{"name": _spoken(name), "count": 0} for name in bring]}
     if mixed:
         overview, pages, needs["pieces"], buy = _ways(every, sawn, beamed, bladed, routed, painted)
-        needs["things"] = buy + needs["things"] + [{"name": name, "count": many} for name, many, _ in (wired.brought() if wired else ())]
+        needs["things"] = buy + [{"name": name, "count": many} for name, many in (wired.unseen() if wired else ())] + needs["things"] + [{"name": name, "count": many} for name, many, _ in (wired.brought() if wired else ())]
         first, *more = _with_hardware((plan[0][0], " ".join(["Get these ready.", *said[1:]]), overview, (), ()), hardware, items, inside, shown, bring)
         plan = [first, *pages, *more]
     else:
@@ -1057,6 +1057,10 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
         plan[-1]["careful"] = True
     if mixed:
         plan[0]["groups"] = [{"title": label, "text": words} for _, _, label, words in _grouped(every, sawn, beamed, bladed, routed)]
+        if wired and (more := [{"kind": "bought", "name": _inside_a_sentence(name)} for name, many in wired.unseen() for _ in range(many)]):
+            for group in plan[0]["groups"]:
+                if group["title"] == "Buy these":
+                    group["text"] += f" Not in the picture: {_many(more)}."
         for step in plan:
             if step["heading"].isdigit() and (use := (wired and hex_key(name for *_, name in step["hardware"])) or tools_for(name for *_, name in step["hardware"])):
                 step["use"] = use

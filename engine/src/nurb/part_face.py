@@ -32,7 +32,7 @@ LIGHTS = {"white": "#f3d68a", "red": "#e0382b", "green": "#35b56a", "blue": "#4a
 TERMINALS = {"green": "#2f9e57", "orange": "#e2bd7c", "black": "#30363d", "blue": "#2b62b8"}
 GOLD, SILVER, DARK, HOLE = "#c9a45c", "#cfd5da", "#15181c", "#0d0f12"
 SIDES = {"left": (-1, 0), "right": (1, 0), "top": (0, -1), "bottom": (0, 1)}
-FREE = ("pin", "socket", "hole", "screw", "clamp", "bare")  # the ends of single wires, and any other `end` is a plug's kind
+FREE = ("pin", "socket", "block", "hole", "screw", "clamp", "bare")  # the ends of single wires, and any other `end` is a plug's kind
 OWN = ("lead", "cable", "socket")  # wires that come with the part, so they lie there loose before their turn
 MOST, FAR = 400, 400  # pieces, and mm
 
@@ -226,6 +226,7 @@ class Face:
         self.light = recipe["color"] in ("white", "yellow", "cream", "silver", "gray")
         self.pins, self.ends, self.outs, self.rows, self.colors = {}, {}, {}, {}, {}
         self.says = {}  # what is printed beside a pin, where that isn't its name in the design
+        self.others = {}  # {row: [(place, what is printed there)]} of the pins that the design has no name for
         self.stands_for = {}  # {"GND 2": "GND"}, for a name that is there more than once
         self.taken = {p for piece in recipe["pieces"] for p in (piece.get("pins") or piece.get("names") or ())}
         self.boxes, self.words, self.wrong, self.outside, self.which = [], [], [], [], None
@@ -256,6 +257,7 @@ class Face:
         """Where a wire ends. A name that is there twice gets a number: GND, GND 2."""
         says, name = name, piece["pins"][i] if "pins" in piece else name
         if not name:
+            self.others.setdefault(self.now, []).append(((x, y), says))
             return
         key, n = name, 2
         while key in self.pins or (n > 2 and key in self.taken):

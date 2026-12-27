@@ -166,6 +166,7 @@ class Desk:
         self.stories = {}  # board number -> what it has told lately
         self.theirs = {}  # board number -> whether somebody else's code is on it
         self.differs = {}  # (board number, version on it, version here) -> the numbers that differ
+        self.there = 0  # when a board was last plugged in: somebody who just pulled the cable hasn't waited for it
         self.looks = 0  # how often nurb has looked for boards, so somebody can wait for the next time
         self.tried = {}  # project -> what the last test of a wire came to, for the page
 
@@ -209,7 +210,7 @@ class Desk:
             if others := [f.name for f in found]:
                 why = next((f" {known['why_not']}" for f in found if "why_not" in (known := BOARDS.get(f.board, {}))), "")
                 return {"state": "other_board", "says": f"This is a {others[0]}.{why} The design is for a {name}.", "board": name, **({"why_not": why.strip()} if why else {}), **extra}
-            waited = time.monotonic() - since > PATIENT
+            waited = time.monotonic() - max(since, self.there) > PATIENT
             return {"state": "no_board", "says": (STILL_NO_BOARD if waited else NO_BOARD).format(name), "board": name, **({"waited": True} if waited else {}), **extra}
         if len(mine) > 1:
             return {"state": "two_boards", "says": f"Two {name}s are plugged in. Unplug the one you don't mean.", "board": name, **extra}
@@ -402,6 +403,8 @@ class Desk:
         with self.lock:
             self.looks += 1
             self.found, self.has, self.theirs = found, has, theirs
+            if found:
+                self.there = time.monotonic()
             kinds = {program["board"] for program, _, _ in self.wanted.values()}
             stopped = self.stopped
         mine = [b for b in found if any(fits(kind, b.board) for kind in kinds) and b.mode == "python" and b.drive]

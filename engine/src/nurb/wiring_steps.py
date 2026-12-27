@@ -10,6 +10,7 @@ import re
 import numpy as np
 
 from . import board_bench, board_finding, wiring_case, wiring_words
+from .circuit import _jumper
 from .part_face import short, wire_colors
 from .wiring_case import _span
 from .wiring_map import Map
@@ -127,6 +128,17 @@ class Table:
 
     def brought(self):
         return wiring_words.brought(self.map)
+
+    def unseen(self):
+        """[(what the design wires without showing it, like a cable or a charger, how many)]: somebody has to get these too."""
+        count = {}
+        for device in self.record["devices"].values():
+            if "piece" not in device:
+                count[device["name"]] = count.get(device["name"], 0) + 1
+        for join in self.record["joins"]:
+            if name := _jumper(self.record, join):
+                count[name] = count.get(name, 0) + 1
+        return list(count.items())
 
     def _join(self, n):
         return {"text": wiring_words.title(self.map, n), "more": wiring_words.sentence(self.map, n), "pictures": [(Drawn(self, n), None, "")], "wire": n, **({"draws": True} if len(self.map.wires.get(n, ())) == 1 else {}),

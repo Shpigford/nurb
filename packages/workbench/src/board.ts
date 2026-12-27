@@ -98,7 +98,8 @@ export function split(said: string): [string, string] {
   return at < 0 ? [says, ""] : [says.slice(0, at + 1), says.slice(at + 2)]
 }
 
-const minutes = (seconds: number) => (seconds < 90 ? plural(seconds, "second") : plural(Math.round(seconds / 60), "minute"))
+const minutes = (seconds: number) =>
+  seconds < 90 ? plural(seconds, "second") : seconds < 5400 ? plural(Math.round(seconds / 60), "minute") : `about ${plural(Math.round(seconds / 3600), "hour")}`
 export const plural = (count: number, word: string) => `${Number(count.toFixed(1))} ${word}${count === 1 ? "" : "s"}`
 
 /** What the step for the code says and offers. */
@@ -236,7 +237,7 @@ export function triedWords(board: BoardState, circuit: Circuit): { big: string; 
 }
 
 /** The wire a sensor's reading comes in by. */
-export const signalWire = (circuit: Circuit) => circuit.joins.find((join) => join.kind === "wire" && join.signal)
+export const signalWire = (circuit: Circuit) => circuit.joins.find((join) => join.kind === "wire" && join.signal && !join.drives)
 
 const things = (join: Circuit["joins"][number]) => [...new Set(join.pairs[0].map((end) => end.split(".")[0]))].sort().join()
 

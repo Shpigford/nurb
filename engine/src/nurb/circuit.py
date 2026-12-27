@@ -22,12 +22,14 @@ DOES = ("supply", "need", "ground", "io", "out", "back", "switch", "pad", "selec
 OHMS = ("pulls_up",)
 VOLTS, CURRENT = ("volts", "low", "high", "reads"), ("gives", "takes", "peak", "limit")  # in V and in mA
 # How a pin is held. These take a single wire, and every other word is the kind of a plug, like "usb-c", which only fits its own kind.
-LOOSE = ("pin", "socket", "hole", "screw", "clamp", "bare")
+# A "block" is several sockets in one housing, so it never goes onto pins that aren't neighbors.
+LOOSE = ("pin", "socket", "block", "hole", "screw", "clamp", "bare")
 END = re.compile(r"[a-z][a-z0-9-]{1,19}")
 DIRECT = [{"pin", "socket"}, {"bare", "screw"}, {"bare", "clamp"}, {"pin", "screw"}]
 JUMPER = [
     ({"pin"}, "Jumper wire, socket to socket"), ({"socket"}, "Jumper wire, pin to pin"),
     ({"pin", "clamp"}, "Jumper wire, socket to pin"), ({"socket", "screw"}, "Jumper wire, pin to pin"), ({"socket", "clamp"}, "Jumper wire, pin to pin"),
+    ({"block", "pin"}, "Jumper wire, pin to socket"), *(({"block", other}, "Jumper wire, pin to pin") for other in ("block", "socket", "screw", "clamp")),
     ({"screw"}, "Jumper wire, pin to pin"), ({"clamp"}, "Jumper wire, pin to pin"), ({"screw", "clamp"}, "Jumper wire, pin to pin"),
 ]
 CALLED = re.compile(r"[a-z][a-z0-9_]{0,59}")
@@ -479,6 +481,12 @@ def _jumper(record, join):
     return None if None in ends else _wire_for(*ends)
 
 
+def _drives(w, join):
+    """Whether a wire turns something on, like the one to a pump's driver. The other signals bring in what a sensor reads."""
+    ends = [tuple(end) for pair in join["pairs"] for end in pair]
+    return any(it["does"] == "switch" and any((s[0], it.get("by")) in w.net_of.get(x, ()) for x in ends) for s, it in w.pins.items())
+
+
 def _powered(w, say):
     """Every rail gets power, has its way back to what feeds it, and shares a ground with what it talks to."""
     lost = set()
@@ -662,7 +670,7 @@ def _signals(w, programs, say):
 def told(record, code=None, looked=None):
     """What the page, Assemble, the phones and an agent read, and nothing else: plain values. `code` is {program: source},
     and `looked` what the pages say that its numbers are from: see `quotes.check`."""
-    result = check(record)
+    result, wired = check(record), _Wired(record)
     said = [row for d, name in record["programs"].items() if name in (code or {}) for row in programs.check(name, code, result["signals"][d], record["devices"][d].get("runs"))]
     findings = result["findings"] + quotes.check(record, looked) + [row for n, row in enumerate(said) if row not in said[:n]]
     return {
@@ -680,7 +688,7 @@ def told(record, code=None, looked=None):
         ],
         "joins": [
             {"n": n, **join, "pairs": [[f"{a[0]}.{a[1]}", f"{b[0]}.{b[1]}"] for a, b in join["pairs"]],
-             **({"wire": name} if (name := _jumper(record, join)) else {})}
+             **({"wire": name} if (name := _jumper(record, join)) else {}), **({"drives": True} if join.get("signal") and _drives(wired, join) else {})}
             for n, join in enumerate(record["joins"], 1)
         ],
         "programs": [{"device": d, "runs": record["devices"][d].get("runs"), "code": name, "signals": result["signals"][d], **({} if code is None or name in code else {"missing": True})} for d, name in record["programs"].items()],
@@ -743,6 +751,7 @@ def of_project(conn, project_id):
 # For an agent, beside a finding it may have no way to look up: how to go on, so no project ends there.
 WAYS_OUT = {
     "current_unknown": "Can't look it up? Take a part that has its number. read_guide(topic=\"electronics-parts\") has a pump, a small motor, a motor driver and boards to copy. If the person owns this one, ask what is printed on it, and design with the known one meanwhile.",
+    "peak": "For one small pump or motor this is fine as it is, and no reason for a second supply: take a charger of 2.4 A or more, and start it softly, over half a second, with pwmio.",
     "peak_unknown": "The driver in read_guide(topic=\"electronics-parts\") carries 1500 mA, five times what a motor of 300 mA draws.",
     "other_board": "Take a Pico, or a CLUE if they have one: read_guide(topic=\"electronics-parts\") has both.",
 }

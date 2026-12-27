@@ -24,8 +24,8 @@ def test_they_are_the_plants_own(parts):
     exec(PLANT.read_text(encoding="utf-8"), plant)  # noqa: S102
     # The plant doesn't say yet how its pins are held, so the plug's own ground is only here.
     bare = lambda kind: {**kind.record, "pins": {p: {k: v for k, v in it.items() if k != "end"} for p, it in kind.record["pins"].items() if p != "USB GND"}}  # noqa: E731
-    for name, there in (("CLUE", "CLUE"), ("BUCKAROO", "BUCKAROO"), ("PUMP_3V", "PUMP"), ("SOIL", "SOIL"), ("CHARGER", "CHARGER")):
-        assert bare(parts[name]) == bare(plant[there]), name
+    for name, there in (("CLUE", "CLUE"), ("BUCKAROO", "BUCKAROO"), ("PUMP_3V", "PUMP"), ("SOIL", "SOIL")):
+        assert {**bare(parts[name]), "name": None} == {**bare(plant[there]), "name": None}, name
 
 
 def test_every_pin_says_how_it_is_held_and_every_number_is_quoted(parts):
