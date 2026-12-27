@@ -599,7 +599,7 @@ class _Refused(Exception):
 @dataclass
 class _Bed:
     """A part's Print view: what `engine_run.print_geometry` laid out, and what it was laid
-    out from. With one color to a plate it is also what `slice_part` prices."""
+    out from. With plates of their own for a color or a nozzle it is also what `slice_part` prices."""
 
     key: str
     version: str
@@ -608,8 +608,75 @@ class _Bed:
     meta: dict
     price: dict | None = None
 
+    def finer_on(self):
+        """The nozzle small letters have plates of their own for, or None."""
+        finer = self.made.get("finer")
+        return finer["nozzle"] if finer and finer["on"] else None
+
+    def asked(self, nozzle=None):
+        """What `engine_run.print_geometry` was asked for this bed, and for everything one nozzle prints."""
+        return {"by_color": self.meta["by_color"], "finer": self.meta["finer"], "nozzle": nozzle if self.by_nozzle() else None}
+
+    def by_nozzle(self):
+        """One file for each nozzle, however many plates that is, which the slicer lays out."""
+        return bool(self.finer_on()) and not self.meta["by_color"]
+
+    def files(self):
+        """[(the plate's number, or None for all of a nozzle's, the nozzle)] for each file it comes to."""
+        nozzles = [p.get("nozzle") for p in self.made["plates"]]
+        return [(None, n) for n in dict.fromkeys(nozzles)] if self.by_nozzle() else list(enumerate(nozzles))
+
     def plates(self):
-        return [(i, 1) for i in range(len(self.made["plates"]))]
+        return [(file, 1) for file in self.files()]
+
+
+def _slicing_job(profile, wanted, preferred, material, nozzle, own_process=None, own_filament=None, *, finer=False):
+    """How to slice for one printer with one nozzle: {job, settings, multicolor, layer, slicer}. `finer`
+    is a nozzle that printer does not usually have on, so the person's own print preset is not for it.
+    Raises `slicing.Unavailable`."""
+    from . import checks, slicing
+
+    # A Prusa slices in PrusaSlicer when it is here, the same slicer it opens in,
+    # because Prusa's own profiles are the ones its owner prints with.
+    preset = checks.profiles().get(profile, {}).get("prusaslicer")
+    # A saved preset lives in Bambu Studio or OrcaSlicer, so naming one slices there.
+    prusa = (slicing.prusaslicer(preferred=preferred) if preferred else slicing.prusaslicer()) if preset and not (own_process or own_filament) else None
+    if prusa:
+        preset = slicing.prusa_nozzle(preset, nozzle)
+        presets = slicing.prusa_presets(prusa, preset, LAYER, material)
+
+        def job(model, gcode, _colors, tuned, arrange):
+            return slicing.prusa_run(model, gcode, prusa, presets, settings=tuned, arrange=arrange)
+
+        return {"job": job, "multicolor": False, "layer": presets[1][1].get("layer_height"), "slicer": "PrusaSlicer",
+                "settings": f"{profile} {nozzle} nozzle / {presets[1][0]} / {presets[2][0]}"}
+    exe = slicing.app(printer=wanted, nozzle=nozzle, preferred=preferred) if preferred else slicing.app(printer=wanted, nozzle=nozzle)
+    if exe is None:
+        raise slicing.Unavailable(
+            f"PrusaSlicer only slices Prusa printers here. Print time for {wanted} "
+            "comes out of OrcaSlicer or Bambu Studio, both free."
+        )
+    bundle = slicing.vendors(exe)
+    if bundle is None:
+        # The app is here and its own profiles are not: a broken install.
+        raise slicing.Unavailable(f"found {slicing.label(exe)} but not its profile bundle")
+    machine = slicing.machine(bundle, wanted, nozzle)
+    process, filament = slicing.profiles_for(machine, LAYER, material)
+    process = slicing.own_preset(exe, "process", own_process, machine) or process
+    if finer:
+        filament = slicing.finer_filament(exe, own_filament, machine) if own_filament else filament
+    else:
+        filament = slicing.own_preset(exe, "filament", own_filament, machine) or filament
+
+    def job(model, gcode, colors, tuned, arrange):
+        return slicing.run(model, gcode, machine, process, filament, exe, settings=tuned, colors=colors, arrange=arrange)
+
+    # A saved preset's name need not say its layer height, so the row reads
+    # it from the settings, never out of a name the person wrote.
+    layer = slicing.layer_height(process)
+    named = f"{process.stem} ({layer}mm)" if own_process and layer else process.stem
+    return {"job": job, "multicolor": True, "layer": layer, "slicer": slicing.label(exe),
+            "settings": f"{profile} {nozzle} nozzle / {named} / {filament.stem} / {slicing.PLATE}"}
 
 
 def _part_row(conn, part_id):
@@ -1183,7 +1250,9 @@ def _part_entry(conn, project_id, part, grouping=({}, {})):
                                          any(p.get("kind") == "color" for p in params),
                                          making=(build or {}).get("stats", {}).get("making"),
                                          sizes=sum(units.is_size(p) and p.get("name") not in poses for p in params) + sum(map(units.is_size, loose)),
-                                         words=[p["name"] for p in params if p.get("kind") == "str" and p.get("default")]),
+                                         words=[p["name"] for p in params if p.get("kind") == "str" and p.get("default")],
+                                         bolder=any(f.get("rule") == "text" and " too " in f.get("message", "") for f in (build or {}).get("findings") or ())
+                                         and plate.only_bolder(conn, part["project_id"])),
         # What the plate and the overview add up: the part as it prints, at its defaults.
         "default_slice": json.loads(priced) if (priced := db.default_slice(conn, part["current_revision_id"])) else None,
         "fixed_copy": part["source"] == share.fixed_source(part["name"]),
@@ -3006,10 +3075,11 @@ def _routes(conn, lock, server, token, pid, lent=None):
             run = _run_for(conn, part, now)
             if run["glb"] is None:
                 raise _Refused(409, failures.said(run["error"]))
-            return engine_run.part_identity(conn, part_id), now, json.dumps([part_id, by_color, fill_key(conn, part, now, None)])
+            finer = plate.finer_of(conn, part["project_id"])
+            return engine_run.part_identity(conn, part_id), now, finer, json.dumps([part_id, by_color, finer, fill_key(conn, part, now, None)])
 
         try:
-            identity, now, key = await query(prepare)
+            identity, now, finer, key = await query(prepare)
             # Asked twice at once, for the plates and for their price, it is still one layout.
             async with one_bed:
                 bed = next((b for b in beds.values() if b.key == key), None)
@@ -3017,12 +3087,12 @@ def _routes(conn, lock, server, token, pid, lent=None):
                     def work():
                         made = saved_beds.find(key)
                         if made is None:
-                            made = engine_run.print_geometry(identity, overrides=now or None, by_color=by_color)
+                            made = engine_run.print_geometry(identity, overrides=now or None, by_color=by_color, finer=finer)
                             saved_beds.keep(key, made)
                         return made
 
                     made = await anyio.to_thread.run_sync(work)
-                    bed = _Bed(key, db.new_id(), made, identity, {"values": now})
+                    bed = _Bed(key, db.new_id(), made, identity, {"values": now, "by_color": by_color, "finer": finer})
                     beds[bed.version] = bed
                     for old in list(beds)[:-FILLS_KEPT]:
                         beds.pop(old, None)
@@ -3037,9 +3107,10 @@ def _routes(conn, lock, server, token, pid, lent=None):
         bed = await bed_of(part_id, sent.get("values"), sent.get("by_color") is True)
         def ids(conn):
             project_id = _part_row(conn, part_id)["project_id"]
-            return {row["name"]: (row["id"], row["title"] or row["name"].replace("_", " ").capitalize()) for row in db.parts_of(conn, project_id)}
+            offered = bool(bed.made.get("finer")) and plate.offers_finer(conn, project_id)
+            return offered, {row["name"]: (row["id"], row["title"] or row["name"].replace("_", " ").capitalize()) for row in db.parts_of(conn, project_id)}
 
-        named = await query(ids)
+        offered, named = await query(ids)
         # Called what the assembly steps call it.
         makes = {(p["make"], p["name"]): {**p, "label": named.get(p["name"], (None, p["name"]))[1]} for p in bed.made["pieces"] if "make" in p}
         letter([makes[n] for n in sorted(makes)], lambda a, b: (a["make"], a["name"]) == (b["make"], b["name"]))
@@ -3048,8 +3119,10 @@ def _routes(conn, lock, server, token, pid, lent=None):
             # A piece is laid on another side by its own part's id.
             "pieces": [{**piece, "id": named.get(piece["name"], (part_id, None))[0], "label": makes[piece["make"], piece["name"]]["label"] if "make" in piece else piece["piece"]} for piece in bed.made["pieces"]],
             "price": bed.price,
+            "finer": {**bed.made["finer"], "offered": offered} if bed.made.get("finer") else None,
+            "files": len(bed.files()),
             "plates": [
-                {"pieces": p["pieces"], "colors": p["colors"], "glb_url": f"/api/parts/{part_id}/print/{bed.version}/{i}.glb"}
+                {"pieces": p["pieces"], "colors": p["colors"], "nozzle": p.get("nozzle"), "glb_url": f"/api/parts/{part_id}/print/{bed.version}/{i}.glb"}
                 for i, p in enumerate(bed.made["plates"])
             ],
         }, headers={"Cache-Control": "no-store"})
@@ -3062,15 +3135,16 @@ def _routes(conn, lock, server, token, pid, lent=None):
         return Response(bed.made["plates"][index]["glb"], media_type="model/gltf-binary", headers={"Cache-Control": "no-store"})
 
     async def part_print_export(request):
-        """One color's plate as a 3MF. The whole part goes out through `part_export`."""
+        """One color's plate, or all of one nozzle's, as a 3MF. The whole part goes out through `part_export`."""
         sent = await body_of(request)
-        bed = await bed_of(request.path_params["part_id"], sent.get("values"), True)
-        index = sent.get("plate")
-        if not isinstance(index, int) or isinstance(index, bool) or not 0 <= index < len(bed.made["plates"]):
+        bed = await bed_of(request.path_params["part_id"], sent.get("values"), sent.get("by_color") is not False)
+        files, index = bed.files(), sent.get("plate")
+        if not isinstance(index, int) or isinstance(index, bool) or not 0 <= index < len(files):
             raise _Refused(400, "plate must be the plate's number, counting from 0")
+        number, nozzle = files[index]
         try:
             made = await anyio.to_thread.run_sync(lambda: engine_run.print_geometry(
-                bed.identity, overrides=bed.meta["values"] or None, by_color=True, want="3mf", plate=index,
+                bed.identity, overrides=bed.meta["values"] or None, want="3mf", plate=number, **bed.asked(nozzle),
             ))
         except ValueError as exc:
             raise _Refused(409, str(exc)) from None
@@ -3080,16 +3154,132 @@ def _routes(conn, lock, server, token, pid, lent=None):
         return Response(made["bytes"], media_type=EXPORTS["3mf"], headers=headers)
 
     async def part_print_slice(request):
-        """What every color's plate costs together."""
+        """What every color's plate, or every nozzle's, costs together."""
         sent = await body_of(request)
         part_id = request.path_params["part_id"]
-        bed = await bed_of(part_id, sent.get("values"), True)
+        bed = await bed_of(part_id, sent.get("values"), sent.get("by_color") is not False)
         if bed.price is None:
             price = await slice_part(part_id, bed)
             if price["kind"] != "slice":
                 return JSONResponse(price)
             bed.price = price
         return JSONResponse(bed.price)
+
+    # What the offer of a finer nozzle says, by what it is about, newest last. Seconds to make again.
+    finer_offers = {}
+    one_offer = asyncio.Lock()
+
+    async def finer_offer(project_id, key, geometry):
+        """How much longer the small pieces take through the finer nozzle, and the smallest of their letters
+        drawn with each. None when no slicer can say, and then nothing is offered."""
+
+        def prepare(conn):
+            from . import checks, slicing
+
+            block = mcp_server.printer_block(db.get_project(conn, project_id)["printer_toml"])
+            choice, finer = machines.resolve(block), plate.finer_of(conn, project_id)
+            model = checks.profiles().get(choice["profile"]) or {}
+            if finer is None or not model.get("slicer"):
+                return None
+            setup = choice["profile"], model["slicer"], model.get("slicer_app") or None, (block.get("material") or "PLA").upper()
+            try:
+                return (_slicing_job(*setup, finer["now"], block.get("process"), block.get("filament")),
+                        _slicing_job(*setup, finer["size"], None, block.get("filament"), finer=True), finer)
+            except slicing.Unavailable:
+                return None
+
+        def work(usual, small, finer):
+            from . import slicing, toolpaths
+
+            with tempfile.TemporaryDirectory() as scratch:
+                def through(made, slicer, name, arrange):
+                    # The lock for one slice at a time, so a price somebody waits for goes in between.
+                    with one_slicer:
+                        return sliced(made, slicer, name, arrange)
+
+                def sliced(made, slicer, name, arrange):
+                    model = pathlib.Path(scratch) / f"{name}.3mf"
+                    model.write_bytes(made["bytes"])
+                    gcode = model.with_suffix(".gcode")
+                    colors = made["colors"] if slicer["multicolor"] else None
+                    try:
+                        return slicer["job"](model, gcode, colors, made["tuned"]["settings"], arrange)[0][0], gcode
+                    except slicing.Unavailable:
+                        # The same way out as for a price: the time without the changes of filament.
+                        return (slicer["job"](model, gcode, None, made["tuned"]["settings"], arrange)[0][0], gcode) if colors and arrange else (None, None)
+
+                # The whole print against the whole print: small parts take less time beside
+                # the rest than on a plate of their own, so by themselves they promise too little.
+                took = []
+                for nozzle, slicer in (("all", usual), (finer["now"], usual), (finer["size"], small)):
+                    made = geometry("slice", finer, nozzle)
+                    took.append(through(made, slicer, f"file{len(took)}", True)[0] if made["bytes"] else 0)
+                if None in took:
+                    return None
+                pictures, close = None, geometry("closeup", finer, None)
+                if close.get("window"):
+                    drawn = [through(close, slicer, name, False)[1] for slicer, name in ((usual, "one_usual"), (small, "one_small"))]
+                    if all(drawn):
+                        made = [toolpaths.picture(g.read_text(encoding="utf-8", errors="replace"), close["window"], close["colors"] if s["multicolor"] else None, close["piece"]) for g, s in zip(drawn, (usual, small))]
+                        pictures = [f"data:image/png;base64,{base64.b64encode(p).decode()}" for p in made] if all(made) else None
+            return {"longer": slicing.longer(took[1] + took[2] - took[0]), "pictures": pictures}
+
+        async with one_offer:
+            if key not in finer_offers:
+                said, ready = None, await query(prepare)
+                if ready:
+                    try:
+                        said = await anyio.to_thread.run_sync(lambda: work(*ready))
+                    except Exception:  # an offer that can't be made is no offer, and never an error on the page
+                        said = None
+                finer_offers[key] = said
+                for old in list(finer_offers)[:-FILLS_KEPT]:
+                    finer_offers.pop(old, None)
+        return JSONResponse({"offer": finer_offers[key]}, headers={"Cache-Control": "no-store"})
+
+    async def part_finer(request):
+        """What the offer in a part's Print view says. The page asks once the plates and the price are there."""
+        sent = await body_of(request)
+        bed = await bed_of(request.path_params["part_id"], sent.get("values"), False)
+        return await finer_offer(bed.identity[1], bed.key, lambda want, finer, nozzle: engine_run.print_geometry(
+            bed.identity, overrides=bed.meta["values"] or None, want=want, finer=finer, nozzle=nozzle,
+        ))
+
+    async def project_finer(request):
+        """The same for the project's print plate, for the project's own printer."""
+        project_id = request.path_params["project_id"]
+        plan = await query(lambda conn: plate.inputs(conn, project_id))
+        chosen = plan.groups.get(plan.default) or []
+
+        def key(conn):
+            runs = [[p["id"], p["current_revision_id"], p["card_md"]] for p in db.parts_of(conn, project_id)]
+            return json.dumps([project_id, chosen, runs, db.get_project(conn, project_id)["printer_toml"], plate.finer_of(conn, project_id)], default=str)
+
+        return await finer_offer(project_id, await query(key), lambda want, finer, nozzle: engine_run.plate_geometry(
+            plan.database, project_id, chosen, plan.names, fmt=want, finer=finer, nozzle=nozzle,
+        ))
+
+    async def project_finer_choice(request):
+        """A yes to that offer, a no for good, or everything back on one nozzle."""
+        sent = await body_of(request)
+        project_id = request.path_params["project_id"]
+        choice, count = sent.get("choice"), sent.get("count")
+        if choice not in ("yes", "no", "back"):
+            raise _Refused(400, "choice must be yes, no or back")
+        some = f"{count} small part{'' if count == 1 else 's'}" if isinstance(count, int) and not isinstance(count, bool) and 0 < count < 1000 else "the small parts"
+
+        def work(conn):
+            finer = plate.finer_of(conn, project_id)
+            if choice == "no":
+                plate.decline_finer(conn, project_id)
+            else:
+                plate.change(conn, project_id, finer=choice == "yes")
+            if finer:
+                said = f"You put {some} on a plate for the {finer['size']} nozzle." if choice == "yes" else f"You kept everything on the {finer['now']} nozzle." if choice == "no" else f"You put everything back on the {finer['now']} nozzle."
+                db.add_message(conn, project_id, "event", said, {}, part=word(sent, "part", "part must be a part's name") or None)
+            return {"choice": choice}
+
+        return await acted(work)
 
     async def part_prints(request):
         part_id = request.path_params["part_id"]
@@ -4127,50 +4317,10 @@ def _routes(conn, lock, server, token, pid, lent=None):
                     "error": "No slicer profile is set for this printer. Checks use its bed size; add a slicer profile in Settings → Tools for print time and weight.",
                     "profiles": _printers(),
                 }
-            # A Prusa slices in PrusaSlicer when it is here, the same slicer it opens in,
-            # because Prusa's own profiles are the ones its owner prints with.
-            preset = checks.profiles().get(profile, {}).get("prusaslicer")
-            # A saved preset lives in Bambu Studio or OrcaSlicer, so naming one slices there.
-            prusa = (slicing.prusaslicer(preferred=preferred) if preferred else slicing.prusaslicer()) if preset and not (own_process or own_filament) else None
             try:
-                if prusa:
-                    preset = slicing.prusa_nozzle(preset, nozzle)
-                    presets = slicing.prusa_presets(prusa, preset, LAYER, material)
-
-                    def job(model, gcode, _colors, tuned, arrange):
-                        return slicing.prusa_run(model, gcode, prusa, presets, settings=tuned, arrange=arrange)
-
-                    settings = f"{profile} {nozzle} nozzle / {presets[1][0]} / {presets[2][0]}"
-                    layer = presets[1][1].get("layer_height")
-                else:
-                    exe = slicing.app(printer=wanted, nozzle=nozzle, preferred=preferred) if preferred else slicing.app(printer=wanted, nozzle=nozzle)
-                    if exe is None:
-                        raise slicing.Unavailable(
-                            f"PrusaSlicer only slices Prusa printers here. Print time for {wanted} "
-                            "comes out of OrcaSlicer or Bambu Studio, both free."
-                        )
-                    bundle = slicing.vendors(exe)
-                    if bundle is None:
-                        # The app is here and its own profiles are not: a broken install.
-                        return {
-                            "kind": "profile",
-                            "error": f"found {slicing.label(exe)} but not its profile bundle",
-                        }
-                    machine = slicing.machine(bundle, wanted, nozzle)
-                    process, filament = slicing.profiles_for(machine, LAYER, material)
-                    process = slicing.own_preset(exe, "process", own_process, machine) or process
-                    filament = slicing.own_preset(exe, "filament", own_filament, machine) or filament
-
-                    def job(model, gcode, colors, tuned, arrange):
-                        return slicing.run(
-                            model, gcode, machine, process, filament, exe, settings=tuned, colors=colors, arrange=arrange
-                        )
-
-                    # A saved preset's name need not say its layer height, so the row reads
-                    # it from the settings, never out of a name the person wrote.
-                    layer = slicing.layer_height(process)
-                    named = f"{process.stem} ({layer}mm)" if own_process and layer else process.stem
-                    settings = f"{profile} {nozzle} nozzle / {named} / {filament.stem} / {slicing.PLATE}"
+                usual = _slicing_job(profile, wanted, preferred, material, nozzle, own_process, own_filament)
+                finer = isinstance(fill, _Bed) and fill.finer_on()
+                small = _slicing_job(profile, wanted, preferred, material, finer, None, own_filament, finer=True) if finer else None
             except slicing.Unavailable as exc:
                 # The machines ride along: what fixes this is choosing a different one,
                 # not pressing the same button again.
@@ -4190,13 +4340,12 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 identity = engine_run.part_identity(conn, part["id"])
             except ValueError as exc:
                 return {"kind": "build", "error": str(exc)}
-            slicer = "PrusaSlicer" if prusa else slicing.label(exe)
-            return run["id"], identity, overrides, job, settings, profile, prusa is None, layer, print_choice(conn, part["project_id"]), slicer
+            return run["id"], identity, overrides, usual, small, profile, print_choice(conn, part["project_id"])
 
         prepared = await query(work)
         if isinstance(prepared, dict):
             return prepared
-        run_id, identity, overrides, job, settings, profile, multicolor, layer, choice, slicer = prepared
+        run_id, identity, overrides, usual, small, profile, choice = prepared
 
         def sliced():
             from . import slicing
@@ -4209,23 +4358,29 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 if fill and fill.version != version:
                     return {"kind": "build", "error": "The plate changed while it was being sliced."}
                 for plate, times in plates:
+                    slicer = usual
+                    if isinstance(fill, _Bed):
+                        plate, at = plate
+                        slicer = small if small and at == fill.finer_on() else usual
+
                     def geometry(multicolor):
-                        if plate is None:
+                        if fill is None:
                             return engine_run.slice_geometry(
                                 identity, overrides=overrides, profile=profile, multicolor=multicolor,
                             )
                         made = (
-                            engine_run.print_geometry(identity, overrides=overrides, by_color=True, want="slice", plate=plate)
+                            engine_run.print_geometry(identity, overrides=overrides, want="slice", plate=plate, **fill.asked(at))
                             if isinstance(fill, _Bed) else engine_run.copies_geometry(identity, "slice", overrides=overrides, plate=plate)
                         )
                         return made["bytes"], made["filename"], made["colors"] if multicolor else None, made["tuned"]
 
                     try:
-                        data, filename, colors, tuned = geometry(multicolor)
+                        data, filename, colors, tuned = geometry(slicer["multicolor"])
                     except ValueError as exc:
                         return {"kind": "build", "error": str(exc)}
                     model = pathlib.Path(scratch) / filename
                     model.write_bytes(data)
+                    job = slicer["job"]
                     try:
                         try:
                             (took, used), _ = job(model, model.with_suffix(".gcode"), colors, tuned["settings"], arrange)
@@ -4255,9 +4410,9 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 # The machine alone on the row, because with two printers in the
                 # workshop that is the one word that changes how the number reads.
                 "profile": profile,
-                "settings": f"{settings} / {', '.join(tuned['notes'])}",
-                "layer": layer,
-                "slicer": slicer,
+                "settings": f"{usual['settings']} / {', '.join(tuned['notes'])}",
+                "layer": usual["layer"],
+                "slicer": usual["slicer"],
             }
 
         payload = await anyio.to_thread.run_sync(sliced)
@@ -4808,6 +4963,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         for old in list(kept)[:-PLATE_VERSIONS]:
             del kept[old]
         drawn = plate.summary(plan, layouts)
+        drawn["offers_finer"] = await query(lambda conn: plate.offers_finer(conn, project_id))
         for shown in drawn["plates"]:
             mid, i = shown["machine_id"], shown["index"]
             if mid in openers:
@@ -4904,13 +5060,13 @@ def _routes(conn, lock, server, token, pid, lent=None):
     async def project_plate_export(request):
         """One plate as a 3MF, with print settings when the project can have them."""
         sent = await body_of(request)
-        body, filename, note = await export_plate(request.path_params["project_id"], sent.get("plate", 0), sent.get("machine_id"))
+        body, filename, note = await export_plate(request.path_params["project_id"], sent.get("plate", 0), sent.get("machine_id"), sent.get("nozzle"))
         headers = {"Content-Disposition": f'attachment; filename="{filename}"', "Cache-Control": "no-store"}
         if note:
             headers["X-Nurb-Print-Settings"] = " ".join(note.split())
         return Response(body, media_type=EXPORTS["3mf"], headers=headers)
 
-    async def export_plate(project_id, index, machine_id=None):
+    async def export_plate(project_id, index, machine_id=None, nozzle=None):
         """(bytes, filename, note): one plate as a 3MF, for the page and export_plate."""
         if index != "all" and (not isinstance(index, int) or isinstance(index, bool)):
             raise _Refused(400, 'plate must be the plate\'s number, counting from 0, or "all" for the slicer to arrange')
@@ -4932,7 +5088,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             body, filename, note = await anyio.to_thread.run_sync(
                 lambda: engine_run.plate_geometry(
                     plan.database, project_id, plan.groups[machine_id], plan.names, split=plan.settings["split"],
-                    fmt="3mf", plate=index, name=name, target=plan.target(machine_id), finer=plan.finer(machine_id),
+                    fmt="3mf", plate=index, name=name, target=plan.target(machine_id), finer=plan.finer(machine_id), nozzle=nozzle if isinstance(nozzle, str) else None,
                 )
             )
         except ValueError as exc:
@@ -5322,6 +5478,9 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/parts/{part_id}/print/{version}/{index:int}.glb", endpoint=part_print_glb),
         Route("/api/parts/{part_id}/print/export", endpoint=answering(part_print_export), methods=["POST"]),
         Route("/api/parts/{part_id}/print/slice", endpoint=answering(part_print_slice), methods=["POST"]),
+        Route("/api/parts/{part_id}/print/finer", endpoint=answering(part_finer), methods=["POST"]),
+        Route("/api/projects/{project_id}/plate/finer", endpoint=answering(project_finer), methods=["POST"]),
+        Route("/api/projects/{project_id}/plate/finer/choice", endpoint=answering(project_finer_choice), methods=["POST"]),
         Route("/api/parts/{part_id}/slice", endpoint=answering(part_slice), methods=["POST"]),
         Route("/api/parts/{part_id}/copies", endpoint=answering(copies_read)),
         Route("/api/parts/{part_id}/copies", endpoint=answering(copies_ask), methods=["POST"]),

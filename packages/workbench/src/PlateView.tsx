@@ -1,7 +1,8 @@
 import clsx from "clsx"
 import { Fragment, useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react"
 import { Button, EmptyProject, Icon, Menu, PanelStrip, StageColumn, ViewerIsland } from "@nurb/ui"
-import { absolute, exportPlate, fetchPlate, setPlate, slicerName, type Part, type PlateChoice, type PlateItem, type PlateLayout } from "./api"
+import { absolute, exportPlate, fetchPlate, fetchProjectFiner, setPlate, slicerName, type Part, type PlateChoice, type PlateItem, type PlateLayout } from "./api"
+import { FinerNozzleOffer, TwoNozzles, useFinerOffer } from "./FinerNozzle"
 import { progressText, usePrinters } from "./printerStatus"
 import { useLive } from "./live"
 import { activity } from "./activity"
@@ -152,15 +153,27 @@ export default function PlateView({
     change({ parts: keep })
   }
 
+  // Small letters through a finer nozzle, for the project's own printer.
+  const mine = layout?.project_machine_id ?? ""
+  const found = layout?.finer?.[mine]
+  const finer = found ? { nozzle: found.nozzle, now: found.now, count: Object.values(found.pieces).reduce((sum, n) => sum + n, 0) } : null
+  const twoNozzles = !!finer && !!layout?.settings.finer
+  const ownPlates = groups.get(mine) ?? []
+  const offers = !!finer && !!layout?.offers_finer && !twoNozzles
+  const offer = useFinerOffer(offers, !busy, plates[0]?.glb_url ?? "", () => fetchProjectFiner(projectId))
+  const laidAgain = () => setRefresh((n) => n + 1)
+  const nozzleOf = (p: (typeof plates)[number]) => (twoNozzles && p.nozzle && ownPlates.some((q) => q.nozzle !== p.nozzle) && (p.machine_id ?? "") === mine ? p.nozzle : null)
+
   const exportOne = async (p: typeof single, open: boolean, arrange = false) => {
     const opener = openerFor(p)
     const index = arrange ? "all" : p.index ?? plates.indexOf(p)
-    const label = multi ? printerName(p.machine_id ?? "") : index !== "all" && plates.length > 1 ? `plate ${index + 1}` : "the plate"
-    const id = `plate-${projectId}-${p.machine_id}-${index}-${Date.now()}`
+    const nozzle = nozzleOf(p)
+    const label = nozzle ? `the file for the ${nozzle} nozzle` : multi ? printerName(p.machine_id ?? "") : index !== "all" && plates.length > 1 ? `plate ${index + 1}` : "the plate"
+    const id = `plate-${projectId}-${p.machine_id}-${index}-${nozzle}-${Date.now()}`
     const title = open && opener ? `Opening ${label} in ${opener.name}` : `Downloading ${label}`
     activity({ id, title, tone: "working" })
     try {
-      const { blob, filename, note } = await exportPlate(projectId, index, p.machine_id)
+      const { blob, filename, note } = await exportPlate(projectId, index, p.machine_id, nozzle)
       if (open && opener && onOpenInSlicer) {
         await onOpenInSlicer(filename, blob, opener.app)
         activity({ id, title, detail: note ? `Saved to Downloads. ${note}` : "Saved to Downloads", tone: "done" })
@@ -234,7 +247,7 @@ export default function PlateView({
                           <button key={i} type="button" role="tab" aria-selected={i === current}
                             onClick={() => setShown({ ...shown, [mid]: i })}
                             className={clsx("text-label shrink-0 rounded-[4px] px-3 py-1.5 focus-visible:outline-2 focus-visible:outline-accent", i === current ? "bg-ink text-ground" : "text-ink-soft hover:bg-raised")}>
-                            Plate {i + 1}
+                            Plate {i + 1}{twoNozzles && mid === mine && group[i].nozzle === finer?.nozzle ? ` · ${finer.nozzle} nozzle` : ""}
                           </button>
                         ))}
                       </div>
@@ -325,6 +338,13 @@ export default function PlateView({
             )
           })}
         </ul>
+        {finer && (offers || twoNozzles) ? (
+          <div className="shrink-0 border-t border-line *:border-b-0">
+            {offers
+              ? <FinerNozzleOffer finer={finer} offer={offer} all={finer.count === ownPlates.reduce((sum, p) => sum + p.pieces.length, 0)} projectId={projectId} onChosen={laidAgain} />
+              : <TwoNozzles finer={finer} nozzles={ownPlates.map((p) => p.nozzle)} projectId={projectId} onChosen={laidAgain} />}
+          </div>
+        ) : null}
         {fillable.length > 0 ? (
           <div className="border-t border-line px-4 py-3">
             <Menu
@@ -366,7 +386,7 @@ export default function PlateView({
           ) : null}
           <div className="flex flex-col gap-2">
             <Button variant="accent" size="md" icon="download" disabled={blocked} onClick={() => void exportAll()}>
-              {plates.length > 1 ? `Download ${plates.length} plates` : "Download 3MF"}
+              {plates.length > 1 ? `Download ${plates.length} ${twoNozzles ? "files" : "plates"}` : "Download 3MF"}
             </Button>
             {groups.size <= 1 && opener && onOpenInSlicer ? (
               // Arranged, the whole set goes, hanging pieces too: the slicer finds them room.
@@ -376,7 +396,7 @@ export default function PlateView({
                 disabled={arranges ? busy || plates.length === 0 : blocked}
                 onClick={() => void exportOne(plates[selected], true, arranges)}
               >
-                {!arranges && plates.length > 1 ? `Open plate ${selected + 1} in ${opener.name}` : `Open in ${opener.name}`}
+                {nozzleOf(plates[selected]) && plates.length === 2 ? `Open the ${plates[selected].nozzle} file in ${opener.name}` : !arranges && plates.length > 1 ? `Open plate ${selected + 1} in ${opener.name}` : `Open in ${opener.name}`}
               </Button>
             ) : null}
           </div>

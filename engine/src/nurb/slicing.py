@@ -1718,3 +1718,15 @@ def spoken(seconds):
     if days:
         return f"{days}d {hours}h {minutes:02d}m"
     return f"{hours}h {minutes:02d}m" if hours else f"{minutes}m"
+
+
+def longer(seconds):
+    """How much longer a print takes, no closer than anybody could promise: "about 1½ hours"."""
+    minutes = seconds / 60
+    if minutes < 7.5:
+        return "a few minutes"
+    if minutes < 52.5:
+        return f"about {5 * round(minutes / 5)} minutes"
+    halves = max(2, round(minutes / 30))
+    whole, half = divmod(halves, 2)
+    return f"about {whole}{'½' if half else ''} hour{'' if halves == 2 else 's'}"
