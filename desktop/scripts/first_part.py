@@ -291,7 +291,8 @@ def main(app):
         mine = {f"{what} {path}" for pid, what, path in found if pid in workers}
         caught = {f"file-read-data {secret}", f"file-write-create {outside}"}
         if missed := sorted(caught - mine):
-            raise SystemExit("the system log did not show a refusal it should have, so this check cannot see the others:\n" + "\n".join(missed))
+            shown = sorted({line[line.index("Sandbox: "):] for line in (root / "refused.log").read_text(errors="replace").splitlines() if "Sandbox: " in line})
+            raise SystemExit("the system log did not show a refusal it should have, so this check cannot see the others:\n" + "\n".join(missed) + f"\nworkers {sorted(workers)}, and it showed:\n" + "\n".join(shown[:60]))
         expected = {
             # Naming the two planted files in an error looks up the folder they are in, and them.
             *(f"file-read-metadata {path}" for path in (secret.parent, secret, outside)),
