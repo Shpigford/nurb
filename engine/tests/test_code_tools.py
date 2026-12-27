@@ -99,6 +99,29 @@ def test_what_the_boards_python_cannot_read(line, fine):
     assert found == [] if fine else rules(found) == [("fail", "code_broken")] and "a board's Python has no" in found[0]["plain"]
 
 
+@pytest.mark.parametrize("line, lacks", [
+    ("from adafruit_clue import clue", "adafruit_clue"), ("import neopixel", "neopixel"), ("import adafruit_display_text.label", "adafruit_display_text"),
+    ("import dataclasses", "dataclasses"), ("from itertools import chain", "itertools"), ("import asyncio", "asyncio"), ("import helper", "helper"), ("import machine", "machine"),
+    ("import time, board, displayio, vectorio, terminalio, analogio, pwmio, watchdog, microcontroller", None), ("import json, math, random, re, struct, os, sys", None), ("from micropython import const", None),
+    ("from adafruit_bus_device.i2c_device import I2CDevice", None), ("import adafruit_pixelbuf, neopixel_write", None), ("import wiring", None), ("import mine", None),
+])
+def test_what_a_board_does_not_have(line, lacks):
+    found = programs.check("one", {"one": line + "\n", "mine": "x = 1\n"})
+    assert rules(found) == ([("fail", "not_on_board")] if lacks else [])
+    assert not lacks or f"imports {lacks}." in found[0]["plain"]
+
+
+def test_what_the_guide_shows_is_heard(monkeypatch):
+    import re
+
+    from nurb import guide
+    from nurb.board_listen import Listener
+
+    monkeypatch.setenv("NURB_ELECTRONICS", "1")
+    line = re.search(r'`print\("(nurb [^"]+)"\)`', guide.topic_text("electronics"))[1]
+    assert Listener().feed(line.encode() + b"\r\n") == [{"is": "values", "values": {"soil": "1.42", "state": "happy"}}]
+
+
 def test_the_other_ways_to_take_a_name_from_wiring():
     for text in ("import wiring as w\nw.SOIL, w.PUMP\n", "from wiring import SOIL, PUMP as P\n", "import helper\nimport wiring\nwiring.SOIL\n"):
         assert programs.check("one", {"one": text, "helper": "import wiring\nwiring.PUMP\n"}, SIGNALS) == []
