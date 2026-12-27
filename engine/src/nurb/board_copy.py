@@ -30,13 +30,15 @@ import shutil
 import time
 import zlib
 
-from . import programs
-from .board_finding import Trouble, about
+from . import board_kept, programs
+from .board_finding import Trouble, about, by_hand, fits
 from .platform_support import patiently
 
 OURS = re.compile(r"[a-z][a-z0-9_]{0,59}\.(?:py|mpy|bmp)")
 FOLDER = re.compile(r"nurb_[0-9a-f]{8}[b-z]?")  # with a letter when somebody changed the first one
-STARTER = "# Put here by nurb. The program is in the folder {0}.\nprint('nurb rev={1}')\nimport sys\nsys.path.insert(0, '/{0}')\nimport {2}\n"
+# After a reset it waits a moment, in which nurb can stop it: nurb restarts a board at the end of a copy, and a program
+# that waters or feeds at its start would do that twice.
+STARTER = "# Put here by nurb. The program is in the folder {0}.\nimport supervisor\nimport sys\nimport time\nif supervisor.runtime.run_reason is supervisor.RunReason.STARTUP:\n    time.sleep(3)\nprint('nurb rev={1}')\nsys.path.insert(0, '/{0}')\nimport {2}\n"
 IS_STARTER = re.compile(re.escape(STARTER).replace(r"\{0\}", "(nurb_[0-9a-f]{8}[b-z]?)", 1).replace(r"\{0\}", "nurb_[0-9a-f]{8}[b-z]?").replace(r"\{1\}", "[0-9a-f]{8}").replace(r"\{2\}", "[a-z][a-z0-9_]{0,59}"))
 PART = "nurb.new"
 # What a board runs by itself besides code.py. They go when nurb's code comes, after a copy is kept.
@@ -49,17 +51,16 @@ REPLUG = "Unplug the board and plug it in again."
 
 RAW = b"raw REPL; CTRL-B to exit\r\n>"
 STOPPED = "The board stopped answering. Unplug it, plug it in again and try once more."
-BY_BUTTON = "Press the small button on its back. When the light blinks yellow, press it once more. Then try again."
 
 
 def closed():
     return Trouble("closed", "nurb may not open the board's drive. Allow it when your computer asks. On a Mac it's in System Settings, Privacy & Security, Files & Folders.")
 
 
-def on_drive(wrong):
+def on_drive(wrong, board=None):
     """What a failed read or write on the board's drive means."""
     if wrong.errno == errno.EROFS or getattr(wrong, "winerror", None) == 19:
-        return Trouble("read_only", f"The board has locked its drive, so nurb can't put code on it. {BY_BUTTON}")
+        return Trouble("read_only", f"The board has locked its drive, so nurb can't put code on it. {by_hand(board, 'to_safe')}")
     if wrong.errno == errno.ENOSPC:
         return Trouble("full", "The board's drive is full. Other files are on it.")
     if isinstance(wrong, PermissionError):
@@ -80,7 +81,7 @@ def _until(wire, words, seconds):
     return got
 
 
-def quiet(wire):
+def quiet(wire, board=None):
     """Stop the running program and hold the board in its raw REPL. A program may catch the first stop, so they come one by one."""
     for _ in range(5):
         wire.write(b"\x03")
@@ -93,7 +94,7 @@ def quiet(wire):
         wire.write(b"\x01")
         if _until(wire, [RAW], 1).endswith(RAW):
             return
-    raise Trouble("busy", f"The board doesn't answer. {BY_BUTTON}")
+    raise Trouble("busy", f"The board doesn't answer. {by_hand(board, 'to_safe')}")
 
 
 def _answer(wire, got, seconds):
@@ -127,6 +128,10 @@ def ask(wire, code, seconds=5):
 WHO = """\
 import board, microcontroller, os, supervisor
 d = microcontroller.watchdog
+try:
+ d.mode = None
+except Exception:
+ pass
 m = str(getattr(d, 'mode', None))
 s = str(getattr(supervisor.runtime, 'safe_mode_reason', None))
 n = os.statvfs('/')
@@ -238,12 +243,13 @@ def readable(wire, folder, files):
             raise Trouble("code_broken", f"The board can't read {f'line {at[-1]} of ' if at else ''}{name.removesuffix('.py')}, so what ran before runs on. It says: {said}")
 
 
-def who(wire):
-    """What the board says of itself: {board, uid, dog, safe, size}. `size` is of its storage, and `dog` is the seconds of a watchdog that can't be switched off, or None."""
+def who(wire, board=None):
+    """What the board says of itself: {board, uid, dog, safe, size}. `size` is of its storage. A watchdog that can be switched off is
+    off after this, and `dog` is the seconds of a watchdog that can't be switched off, or None."""
     said, _ = ask(wire, WHO)
     found = re.search(r"^nurb-who (\S+) ([0-9A-F]+) (\w+) ([0-9.]+) (\w+) (\d+)$", said, re.M)
     if not found:
-        raise Trouble("busy", f"The board doesn't say what it is. {BY_BUTTON}")
+        raise Trouble("busy", f"The board doesn't say what it is. {by_hand(board, 'to_safe')}")
     board, uid, mode, seconds, safe, size = found.groups()
     return {"board": board, "uid": uid, "dog": float(seconds) if mode == "RESET" else None, "safe": safe not in ("NONE", "None"), "size": int(size)}
 
@@ -356,6 +362,7 @@ def keep(drive, into):
     def stop(wrong):
         raise wrong
 
+    into.mkdir(parents=True, exist_ok=True, mode=0o700)
     for folder, inside, names in os.walk(drive, onerror=stop):
         top = pathlib.Path(folder) == drive
         inside[:] = [d for d in inside if not d.startswith(".") and d != "System Volume Information" and not (top and FOLDER.fullmatch(d) and _whole(drive / d))]
@@ -370,6 +377,7 @@ def keep(drive, into):
             if len(data) != path.stat().st_size or to.read_bytes() != data:
                 raise OSError(errno.EIO, "the copy differs")
             n += 1
+    board_kept.close(into)
     return n
 
 
@@ -421,7 +429,7 @@ def _remove(drive, name):
 # ---------------------------------------------------------------- all of it
 
 
-def put(wire, drive, files, entry, board, uid, backup, reopen, say=lambda words, press=None: None, hear=lambda data: None):
+def put(wire, drive, files, entry, board, uid, backup, reopen, say=lambda words, press=None, done=None: None, hear=lambda data: None):
     """Put {name: bytes} on the board and start `entry`.
 
     `board` is the kind the design is for, `uid` the number of the very board that is meant, `backup` a folder that doesn't exist yet, `reopen(wire, seconds)` waits
@@ -437,43 +445,46 @@ def put(wire, drive, files, entry, board, uid, backup, reopen, say=lambda words,
         raise closed() from None
     if says is None or says["mode"] != "python":
         raise Trouble("gone", "The board's drive isn't there. Plug it in again and try once more.")
-    say("Stopping what runs now")
-    quiet(wire)
+    say("Stopping what runs now", done=0.0)
+    quiet(wire, says["board"])
     kept = 0
     try:
-        it = who(wire)
+        it = who(wire, says["board"])
         # The number could be on a copy of the board's files, on another drive. Its size couldn't.
         size = shutil.disk_usage(drive).total
         if says["uid"] != it["uid"] or says["board"] != it["board"] or abs(size - it["size"]) > it["size"] // 50:
             raise Trouble("two_boards", "nurb isn't sure that this drive belongs to this board, so it wrote nothing. Unplug other boards and drives, then try again.")
         if it["uid"] != uid:
             raise Trouble("swapped", "Another board was plugged in meanwhile, so nurb wrote nothing. Try again with the board you mean.")
-        if it["board"] != board:
+        if not fits(board, it["board"]):
             raise Trouble("other_board", "This is another board than the one in the design.")
         with held(wire):
             code, part = _read(drive / "code.py"), _read(drive / PART)
             others = [n for n in STARTS if _read(drive / n) is not None]
             theirs = [d for d in (code, part) if d is not None and not _is_starter(d)]
             if theirs or others:
-                say("Keeping a copy of what is on the board")
+                say("Keeping a copy of what is on the board", done=0.05)
                 kept = keep(drive, backup)
             folder = _place(drive, rev, files)
             starter = STARTER.format(folder.name, rev, entry).encode()
             if not folder.exists():
                 if shutil.disk_usage(drive).free < sum(map(len, files.values())) + SPARE:
                     raise Trouble("full", "The board's drive is full. Other files are on it.")
-                say("Copying the code")
                 folder.mkdir()
                 _tidy(drive, folder.name)
+                whole, there = sum(map(len, files.values())) or 1, 0
                 for name in sorted(files):
+                    say("Copying the code", done=0.2 + 0.4 * there / whole)
                     _write(folder, name, files[name])
+                    there += len(files[name])
                 _flush(folder)
             _write(drive, PART, starter)
             _flush(drive)
-        say("Checking that it arrived")
+        say("Checking that it arrived", done=0.6)
         arrived(wire, {**{f"{folder.name}/{n}": d for n, d in files.items()}, PART: starter})
         readable(wire, folder.name, files)
         importable(wire, files)
+        say("Checking that it arrived", done=0.8)
         # Both versions are whole on the board, so whichever one code.py names from here on may run.
         with held(wire):
             patiently(lambda: os.replace(drive / PART, drive / "code.py"))
@@ -488,12 +499,12 @@ def put(wire, drive, files, entry, board, uid, backup, reopen, say=lambda words,
                 _tidy(drive, path.name)
             _flush(drive)
     except (OSError, Trouble) as wrong:
-        trouble = on_drive(wrong) if isinstance(wrong, OSError) else wrong
+        trouble = on_drive(wrong, says["board"]) if isinstance(wrong, OSError) else wrong
         with contextlib.suppress(Trouble):
             quiet(wire)
             run(wire)
         raise trouble from None
-    say("Starting")
+    say("Starting", done=0.95)
     hard = it["safe"] or any(n != "code.txt" for n in others)
     return start(wire, rev, it["dog"], hard, reopen, say, hear), rev, kept
 
@@ -524,7 +535,7 @@ def bite(wire, dog, reopen, say):
     return reopen(wire, 180)
 
 
-def start(wire, rev, dog, hard, reopen, say=lambda words, press=None: None, hear=lambda data: None):
+def start(wire, rev, dog, hard, reopen, say=lambda words, press=None, done=None: None, hear=lambda data: None):
     """Start the board anew and wait until it says that it runs this version."""
     if dog is not None:
         wire = bite(wire, dog, reopen, say)
@@ -546,4 +557,4 @@ def start(wire, rev, dog, hard, reopen, say=lambda words, press=None: None, hear
             while time.monotonic() < end:
                 hear(wire.read(0.1))
             return wire
-    raise Trouble("not_running", "The code is on the board, and it didn't start. Press the board's small button once.")
+    raise Trouble("not_running", "The code is on the board, and it didn't start. Unplug the board and plug it in again.")

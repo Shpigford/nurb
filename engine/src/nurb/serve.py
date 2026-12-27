@@ -986,6 +986,12 @@ def _page_stats(conn, part, stats):
     return {**{k: v for k, v in stats.items() if not k.startswith("_")}, **({"circuit": wired} if wired else {})}
 
 
+def _drawn(run):
+    """The run whose picture this one has. Looked at again by a newer nurb, a design most often looks the same, and a page
+    that already shows it has nothing to load."""
+    return json.loads(run["stats"]).get("_drawn_as", run["id"]) if '"_drawn_as"' in run["stats"] else run["id"]
+
+
 def _part_build(conn, project_id, part, run):
     from . import requirements
 
@@ -1021,11 +1027,11 @@ def _part_build(conn, project_id, part, run):
         "slice": _result(shown, "slice") if shown else None,
         # A failed build keeps the last good geometry on screen, the way v1 dimmed the
         # mesh in place; the URLs point at that run while the status says why.
-        "glb_url": _glb_url(project_id, part["name"], shown["id"]) if shown else None,
+        "glb_url": _glb_url(project_id, part["name"], _drawn(shown)) if shown else None,
         **({"motion": stats["_motion"]} if ok and stats.get("_motion") else {}),
         "label_features": ok and bool(stats.get("_features")),
-        "render_url": _render_url(project_id, part["name"], shown["id"]) if shown else None,
-        "thumbnail_url": _thumbnail_url(project_id, part["name"], shown["id"]) if shown else None,
+        "render_url": _render_url(project_id, part["name"], _drawn(shown)) if shown else None,
+        "thumbnail_url": _thumbnail_url(project_id, part["name"], _drawn(shown)) if shown else None,
         "shown_revision": db.revision_ordinal(conn, shown["revision_id"]) if shown else None,
         "stale": run["revision_id"] != part["current_revision_id"]
         or (shown is not None and shown["id"] != run["id"]),
@@ -1280,7 +1286,7 @@ def _share_of(conn, part_id, run):
     row = conn.execute("SELECT * FROM shares WHERE part_id = ?", (part_id,)).fetchone()
     if row is None:
         return None
-    current = run is not None and run["id"] == row["run_id"]
+    current = run is not None and (run["id"] == row["run_id"] or row["run_id"] in json.loads(run["stats"]).get("_again", ()))
     if (
         not current
         and run is not None
@@ -1313,7 +1319,7 @@ def _card_entry(conn, project_id, part, grouping):
             and not any(f.get("severity") == "fail" for f in json.loads(run["findings"] or "[]")),
             # And whether what it needs is making, not only printing.
             "stats": {"bbox": stats.get("bbox"), **({"making": stats["making"]} if stats.get("making") else {})},
-            "thumbnail_url": _thumbnail_url(project_id, part["name"], shown["id"]) if shown else None,
+            "thumbnail_url": _thumbnail_url(project_id, part["name"], _drawn(shown)) if shown else None,
         }
     return {
         "id": part["id"],
@@ -5665,7 +5671,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         return run
 
     if lent is not None:
-        lent.update(slice=lend(slice_part), export_part=lend(export_part), export_plate=lend(export_plate))
+        lent.update(slice=lend(slice_part), export_part=lend(export_part), export_plate=lend(export_plate), board=desk)
     return manager, routes, events
 
 

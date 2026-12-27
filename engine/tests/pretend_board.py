@@ -23,7 +23,7 @@ from nurb.board_finding import Port, Trouble
 
 UID = "4C5E1A2B3D4F6071"
 # What a CLUE has besides the modules below, as far as the programs here use it.
-BUILT_IN = {"struct", "displayio", "terminalio", "vectorio", "watchdog"}
+BUILT_IN = {"struct", "displayio", "neopixel_write", "terminalio", "vectorio", "watchdog"}
 PRESS = b"\r\nPress any key to enter the REPL. Use CTRL-D to reload.\r\n"
 OUT = "Adafruit CircuitPython {} on 2026-11-30; Adafruit CLUE nRF52840 Express with nRF52840\r\nBoard ID:{}\r\nUID:{}\r\n"
 
@@ -44,9 +44,10 @@ class Reset(BaseException):
 class Board:
     """`wire()` gives the line to it. `plugged` goes False when somebody pulls the cable."""
 
-    def __init__(self, folder, dog=None, late=0.0, deaf=False, safe=False, board="clue_nrf52840_express", uid=UID, speaks=b"nurb soil=1.42 state=happy\r\n"):
+    def __init__(self, folder, dog=None, dog_goes=False, late=0.0, deaf=False, safe=False, board="clue_nrf52840_express", uid=UID, speaks=b"nurb soil=1.42 state=happy\r\n"):
         self.folder, self.board, self.uid = pathlib.Path(folder), board, uid
         self.late, self.deaf, self.safe, self.speaks = late, deaf, safe, speaks
+        self.dog_goes = dog_goes  # a Pico's watchdog can be switched off
         self.arms = dog  # seconds of the RESET watchdog the old program sets
         self.dog, self.fed = dog, time.monotonic()
         self.out, self.mode, self.line, self.job, self.stop = b"", "running", b"", None, False
@@ -244,7 +245,23 @@ class Board:
             if not any(n == name or n.startswith(name + "/") for n in self.has()):
                 raise OSError(2, path)
 
-        dog = types.SimpleNamespace(feed=feed, mode="watchdog.WatchDogMode.RESET" if self.dog else None, timeout=self.dog)
+        class Dog:
+            timeout = self.dog
+
+            def feed(self):
+                feed()
+
+            @property
+            def mode(self):
+                return "watchdog.WatchDogMode.RESET" if board.dog else None
+
+            @mode.setter
+            def mode(self, value):
+                if board.dog and not board.dog_goes:
+                    raise RuntimeError("WatchDogTimer cannot be deinitialized once mode is set to RESET")
+                board.dog = None
+
+        dog = Dog()
         reason = "supervisor.SafeModeReason." + ("USER" if self.safe else "NONE")
         made = {
             "microcontroller": dict(watchdog=dog, reset=reset, cpu=types.SimpleNamespace(uid=bytes.fromhex(self.uid))),
