@@ -179,7 +179,32 @@ fn write_stamp(paths: &Paths, stamp: &Stamp) -> Result<(), String> {
     std::fs::write(paths.stamp(), json).map_err(|e| format!("could not record install: {e}"))
 }
 
+/// Whether a program is only for the other kind of Mac. After the Intel nurb on an Apple chip has
+/// brought the right one, the Python and Node it installed still run, translated, until macOS stops
+/// doing that. The file says it in its first bytes, so nothing has to run to find out.
+fn for_other_mac(program: &std::path::Path) -> bool {
+    use std::io::Read;
+
+    let mut head = [0u8; 8];
+    cfg!(target_os = "macos")
+        && std::fs::File::open(program).and_then(|mut file| file.read_exact(&mut head)).is_ok()
+        && other_chip(head, std::env::consts::ARCH)
+}
+
+/// Mach-O for one chip begins with this magic number and then the chip.
+fn other_chip(head: [u8; 8], ours: &str) -> bool {
+    let chip = match head {
+        [0xcf, 0xfa, 0xed, 0xfe, 0x07, 0, 0, 1] => "x86_64",
+        [0xcf, 0xfa, 0xed, 0xfe, 0x0c, 0, 0, 1] => "aarch64",
+        _ => return false,
+    };
+    chip != ours
+}
+
 fn venv_runs(paths: &Paths, code: &str) -> bool {
+    if for_other_mac(&paths.venv_python()) {
+        return false;
+    }
     paths.python_command()
         .args(["-c", code])
         .env("PYTHONUTF8", "1")
@@ -246,6 +271,9 @@ fn chat_runtime_ok(paths: &Paths) -> bool {
 /// Says which component failed and why, so a broken install surfaces as an
 /// actionable message on the setup screen instead of a dead end (issue #157).
 fn chat_runtime_check(paths: &Paths) -> Result<(), String> {
+    if for_other_mac(&paths.node_bin()) {
+        return Err("the chat runtime is for another kind of Mac".into());
+    }
     let mut node = crate::process::command(paths.node_bin());
     node.arg("--version");
     probe_version(node, paths.data(), NODE_VERSION, HEALTH_TIMEOUT)
@@ -615,6 +643,7 @@ fn run(
         stamp.adapters = adapter_pins();
         stamp.adapter_lock = res.adapter_lock_hash.clone();
         write_stamp(paths, &stamp)?;
+        crate::own_model::bring_along(app.state::<Launcher>().inner());
     }
     Ok(())
 }
@@ -693,6 +722,11 @@ fn provision_parts(
     channel: &Channel<ProvisionEvent>,
 ) -> Result<(), String> {
     stage(channel, "python");
+    if for_other_mac(&paths.venv_python()) && paths.python_dir().exists() {
+        // uv would find that one and could take it again.
+        patiently(|| std::fs::remove_dir_all(paths.python_dir()))
+            .map_err(|e| format!("could not clear the old Python: {e}"))?;
+    }
     let mut install = uv(paths)?;
     install.args(["python", "install", PYTHON_VERSION]);
     // uv would also link python3.x into ~/.local/bin, the person's own PATH.
@@ -1032,7 +1066,7 @@ mod tests {
 
     use super::{
         chat_runtime_check, chat_runtime_ok, clear_env, env_reusable, failure_message, file_hash,
-        install_nurb, occt_version, parts_import, parts_ok, pick_wheel, probe_version, read_stamp, uv,
+        for_other_mac, install_nurb, occt_version, other_chip, parts_import, parts_ok, pick_wheel, probe_version, read_stamp, uv,
         wheel_version, write_stamp, Provisioner, Resources, Stamp, NPM_CI_ARGS, PROBE_ID,
         PYTHON_VERSION, WARMUP_IMPORT,
     };
@@ -1251,6 +1285,41 @@ mod tests {
         std::fs::write(site.join("nurb/__init__.py"), init).unwrap();
         std::fs::write(site.join("nurb/serve.py"), "").unwrap();
         site
+    }
+
+    const INTEL: [u8; 8] = [0xcf, 0xfa, 0xed, 0xfe, 0x07, 0, 0, 1];
+    const APPLE: [u8; 8] = [0xcf, 0xfa, 0xed, 0xfe, 0x0c, 0, 0, 1];
+
+    #[test]
+    fn a_program_says_which_mac_it_is_for() {
+        assert!(other_chip(INTEL, "aarch64") && other_chip(APPLE, "x86_64"));
+        assert!(!other_chip(INTEL, "x86_64") && !other_chip(APPLE, "aarch64"));
+        // One file for both kinds, and a script.
+        assert!(!other_chip([0xca, 0xfe, 0xba, 0xbe, 0, 0, 0, 2], "aarch64"));
+        assert!(!other_chip(*b"#!/bin/s", "aarch64"));
+        assert!(!for_other_mac(std::path::Path::new("/no/such/program")));
+    }
+
+    /// The Intel nurb on an Apple chip has brought the right one. What it installed would still
+    /// run, so nothing but the file itself says that it has to go.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn python_and_node_for_another_kind_of_mac_are_never_used() {
+        let paths = Paths::new(scratch_dir("other-mac"));
+        let _ = std::fs::remove_dir_all(paths.data());
+        for (program, runs) in [(paths.venv_python(), "/usr/bin/true"), (paths.node_bin(), "/usr/bin/true")] {
+            std::fs::create_dir_all(program.parent().unwrap()).unwrap();
+            std::os::unix::fs::symlink(runs, &program).unwrap();
+        }
+        assert!(super::venv_runs(&paths, ""));
+        let foreign = if cfg!(target_arch = "aarch64") { INTEL } else { APPLE };
+        for program in [paths.venv_python(), paths.node_bin()] {
+            std::fs::remove_file(&program).unwrap();
+            std::fs::write(&program, foreign).unwrap();
+        }
+        assert!(!super::venv_runs(&paths, ""));
+        assert!(chat_runtime_check(&paths).unwrap_err().contains("another kind of Mac"));
+        std::fs::remove_dir_all(paths.data()).unwrap();
     }
 
     fn scratch_dir(name: &str) -> std::path::PathBuf {
