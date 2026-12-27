@@ -254,13 +254,13 @@ export function liveWords(board: BoardState, circuit: Circuit): LiveWords {
   const state = values.state
   if (board.state === "working") return { big: [codeScreen(board).big], small: codeScreen(board).small }
   if (board.state === "newer_here" || board.state === "changed_there") {
-    // Somebody else's code is looked at first, in the step that asks.
-    if (board.ask) return { big: [`The ${name} still has the code from before.`], small: "The new code has a question for you first.", offer: "look" }
     if (board.blocked) return { big: ["Your change isn’t ready for the board."], small: curly(board.blocked), offer: "fix" }
     const changing = each !== null && board.changes?.some(([was]) => was === each)
+    const still = changing ? `The box still waters for ${plural(each, "second")}.` : `The ${name} still has the code from before.`
+    if (board.ask) return { big: [still], small: board.ask === "keyboard" ? "Your change is ready. It acts as a keyboard, so look at it before it goes on." : "Your change is ready. This code came from somebody else, so look at it before it goes on.", offer: "look" }
     if (board.last) return { big: [split(board.last.says)[0]], small: split(board.last.says)[1], offer: "put" }
     if (board.state === "changed_there") return { big: [`Somebody changed the code on the ${name} itself.`], small: "nurb leaves that where it is, and puts its own beside it.", offer: "put" }
-    return { big: [changing ? `The box still waters for ${plural(each, "second")}.` : `The ${name} still has the code from before.`], small: "Your change is ready, but not on the board yet.", offer: "put" }
+    return { big: [still], small: "Your change is ready, but not on the board yet.", offer: "put" }
   }
   if (board.state === "stopped") {
     const [big, small] = split(board.says)

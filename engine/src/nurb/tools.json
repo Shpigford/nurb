@@ -1635,7 +1635,7 @@
     },
     "was": {
      "type": "string",
-     "description": "For a change somebody will notice on the thing itself: what it is and what it was, in their words, like \"Seconds per drink was 2\". The chat shows it with Undo."
+     "description": "For a change somebody will notice on the thing itself: what it is and what it was, in a few of their words, like \"Seconds per drink was 2\". The chat shows it with Undo."
     }
    }
   },
