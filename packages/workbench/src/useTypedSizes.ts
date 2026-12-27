@@ -34,7 +34,8 @@ export function valueSaid(param: Param, value: Value): string {
   if (typeof value !== "number") return param.kind === "artwork" ? words(value) : value.trim() || "empty"
   const said = saidIn(param)
   if (said) return `${said.text(value)} ${said.unit}`
-  return param.kind === "float" ? `${+value.toFixed(3)} mm` : String(value)
+  const unit = param.kind === "float" ? unitOf(param) : ""
+  return `${+value.toFixed(3)}${unit === "mm" ? " mm" : unit}`
 }
 
 /** Both values, by their codes where two colors have one name. */
@@ -64,8 +65,14 @@ export const inUnit = (param: Param, unit?: "in"): Param => (unit === "in" && pa
 /** The finest step an answer is offered in, in the size's own numbers. */
 const gridOf = (param: Param) => saidIn(param)?.step
 
+/** A size of the part, or a shared setting none of its sizes stands for. */
+export const sizeOf = (part: Part, name: string): Param | undefined => part.params.find((p) => p.name === name) ?? part.shared?.find((p) => p.name === name)
+
+/** Only a shared file has it, so no build of this part can be asked for with it. */
+export const onlyShared = (name: string) => name.includes(".")
+
 const held = (part: Part, name: string, variant: string | null): Value | undefined => {
-  const own = part.params.find((p) => p.name === name)?.default
+  const own = sizeOf(part, name)?.default
   return variant === null ? own : (part.variants?.find((v) => v.name === variant)?.values[name] as Value | undefined) ?? own
 }
 
@@ -130,7 +137,7 @@ export function useTypedSizes(part: Part | null, onShow: (name: string, value: V
       })
       return left.length === was.length ? was : left
     })
-  }, [part?.params, part?.variants])
+  }, [part?.params, part?.shared, part?.variants])
 
   const saved = (of: Part, name: string, variant: string | null) => {
     const base = held(of, name, variant)
@@ -150,7 +157,7 @@ export function useTypedSizes(part: Part | null, onShow: (name: string, value: V
     setMoving((was) => {
       const before = was.find((m) => m.param.name === name && m.variant === variant)
       const seen = [...(before ? [...before.seen, before.to] : mine.current.get(key)?.seen ?? []), change.from, held(of, name, variant) ?? change.from]
-      return [...was.filter((m) => m !== before), { ...change, seen, shown: true }]
+      return [...was.filter((m) => m !== before), { ...change, seen, shown: !onlyShared(name) }]
     })
     if (!undo) setRow(null)
     const slow = setTimeout(() => here() && setWaiting(true), 1000)
@@ -295,11 +302,14 @@ export function useTypedSizes(part: Part | null, onShow: (name: string, value: V
     }
   }, [moving])
 
-  return { row, setRow, onOwed, holds, waiting, saving: moving.length > 0, save, again, release, undo, putBack, renamed, patch }
+  /** The shared size on its way, whose parts are all being checked. */
+  const checking = waiting ? moving.find((m) => m.variant === null && m.param.shared?.plain)?.param ?? null : null
+
+  return { row, setRow, onOwed, holds, waiting, checking, saving: moving.length > 0, save, again, release, undo, putBack, renamed, patch }
 }
 
 export const nameOf = (param: Param) => {
-  const name = param.name.replace(/_(mm|deg|degrees)$/, "").replace(/_/g, " ").trim()
+  const name = (onlyShared(param.name) ? param.name.slice(param.name.indexOf(".") + 1).toLowerCase() : param.name).replace(/_(mm|deg|degrees)$/, "").replace(/_/g, " ").trim()
   return name.charAt(0).toUpperCase() + name.slice(1)
 }
 

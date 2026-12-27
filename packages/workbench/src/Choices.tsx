@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type DragEvent, type KeyboardEvent, type ReactNode } from "react"
 import clsx from "clsx"
 import { FILAMENTS, FontPicker, Icon, LayoutEditor, NumberedRow, SegmentedControl, Stepper, TextBox, choiceRows, colorName, compartments, countName, isCount, numberedRows, parseLayout, unitOf, words, type ArtworkSource, type BuildStats, type FontChoice, type Param, type Params } from "@nurb/ui"
-import { SizeField } from "./SizeLine"
+import { SharedNote, SizeField } from "./SizeLine"
 import { inUnit, nameOf } from "./useTypedSizes"
 
 type Value = Params[string]
@@ -36,7 +36,7 @@ const fieldsFor = (params: Param[]) => {
  * What a person picks on this part, over its size: words, fonts, colors, counts, switches and options. Nothing here is
  * saved with a button. A pick saves at once, words when the field is left, and a count when it has rested.
  */
-export default function Choices({ partId, unit, choices, values, fonts = [], artwork, stats, flush, onHighlight, onTry, onSave }: {
+export default function Choices({ partId, unit, choices, values, fonts = [], artwork, stats, shared, onLight, flush, onHighlight, onTry, onSave }: {
   partId: string
   unit?: "in"
   choices: Param[]
@@ -44,6 +44,9 @@ export default function Choices({ partId, unit, choices, values, fonts = [], art
   fonts?: FontChoice[]
   artwork?: ArtworkSource
   stats?: BuildStats | null
+  /** What a pick does to other parts, and those parts while somebody points at that. */
+  shared?: (param: Param) => { said: string; parts: string[] } | null
+  onLight?: (parts: string[]) => void
   /** Set to what saves anything still resting at once, for an Undo that comes right after it. */
   flush?: { current: () => void }
   /** A size in the row is pointed at or typed in, for the part to show its holes. */
@@ -249,7 +252,10 @@ export default function Choices({ partId, unit, choices, values, fonts = [], art
   const shown = folds && !open ? rows.slice(0, FIRST) : rows
   return (
     <div role="group" aria-label="Choices" className={clsx("chrome flex flex-col gap-2.5 border-b border-line px-3.5", rows.length === 1 && !box ? "py-1" : "py-3")}>
-      {shown.map(row)}
+      {shown.map((item) => {
+        const note = shared && inRow(item).map(shared).find(Boolean)
+        return note ? <div key={inRow(item)[0].name}>{row(item)}<SharedNote note={note} onLight={onLight} /></div> : row(item)
+      })}
       {folds ? (
         <button
           type="button"

@@ -281,8 +281,10 @@ const LENGTH = /(^|_)(width|height|depth|length|wall|thick|thickness|diameter|ra
 export function unitOf(param: Param): string {
   const said = saidIn(param)
   if (said) return said.unit
-  if (LENGTH.test(param.name) || param.name.endsWith("_mm")) return "mm"
-  return ANGLE.test(param.name) ? "°" : PLAIN.test(param.name) ? "" : "mm"
+  // A shared setting is "system.WALL_ANGLE".
+  const name = param.name.slice(param.name.indexOf(".") + 1).toLowerCase()
+  if (LENGTH.test(name) || name.endsWith("_mm")) return "mm"
+  return ANGLE.test(name) ? "°" : PLAIN.test(name) ? "" : "mm"
 }
 
 const bareName = (param: Pick<Param, "name" | "kind">) =>

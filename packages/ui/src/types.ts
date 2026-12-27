@@ -48,6 +48,8 @@ export interface Param {
   mm?: number
   /** It only drives a motion, and never changes a shape: Move and the handle on the part are for that. */
   pose?: boolean
+  /** It comes from a setting several parts share. `plain` is that setting itself, and typing it changes all of `parts`. */
+  shared?: { file: string; name: string; plain: boolean; parts: string[] }
 }
 
 /** One setting a person changed and the part kept, with what it was. `variant` is the saved set of sizes it is in. */
@@ -58,6 +60,8 @@ export interface SavedChange {
   variant: string | null
   /** It put an earlier one back. */
   undo?: boolean
+  /** It is a setting these parts share, and all of them changed. */
+  shared?: { file: string; name: string; parts: string[] }
   /** The other number of a pair, for `grid_x` or `grid_y`. */
   beside?: number
 }

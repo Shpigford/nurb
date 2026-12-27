@@ -3,7 +3,8 @@ import clsx from "clsx"
 import { Icon, choiceRows, unitOf, type Param } from "@nurb/ui"
 import type { Part } from "./api"
 import { ChangesContext, type Changes } from "./SavedChange"
-import { SizeField } from "./SizeLine"
+import { SharedNote, SizeField } from "./SizeLine"
+import { sharedSaid } from "./sharedSizes"
 import { inUnit, nameOf, valueSaid } from "./useTypedSizes"
 
 /** Every number of the part a person can set, in the design's own order. What only drives a motion is Move's. */
@@ -17,16 +18,26 @@ export default function SizesCard({ partId }: { partId: string }) {
   const numbers = numbersOf(part.params)
   const counts = numbers.filter((p) => p.kind === "int")
   const rows = choiceRows([...numbers.filter((p) => p.kind !== "int"), ...counts])
-  if (!rows.length) return null
+  const shared = part.shared ?? []
+  if (!rows.length && !shared.length) return null
   return (
     <ul aria-label={`Sizes of ${part.title ?? nameOf({ name: part.name } as Param)}`} className="chrome rounded-content border border-line py-[5px]">
       {rows.map((row) => <Row key={Array.isArray(row) ? row[0].name : row.name} row={row} part={part} changes={changes} />)}
+      {shared.length ? (
+        <li className={rows.length ? "mt-[5px] border-t border-line pt-[5px]" : undefined}>
+          <p className="px-3 py-1 text-xs leading-4 text-muted">Shared by several parts</p>
+          <ul aria-label="Shared by several parts">
+            {shared.map((param) => <Row key={param.name} row={param} part={part} changes={changes} />)}
+          </ul>
+        </li>
+      ) : null}
     </ul>
   )
 }
 
 function Row({ row, part, changes }: { row: Param | [Param, Param]; part: Part; changes: Changes }) {
   const [open, setOpen] = useState(false)
+  const [typing, setTyping] = useState(false)
   const why = useId()
   const pair = Array.isArray(row)
   const params = (pair ? row : [row]).map((p) => inUnit(p, part.unit))
@@ -58,18 +69,22 @@ function Row({ row, part, changes }: { row: Param | [Param, Param]; part: Part; 
         ) : null}
       </li>
     )
+  const note = params.map((p) => sharedSaid(p, part, changes.parts)).find(Boolean) ?? null
   return (
-    <li className={clsx(line, "hover:bg-raised")}>
-      <span title={params[0].description} className="min-w-0 flex-1 truncate text-ink">{name}</span>
-      <span className="mono-value flex items-center gap-[7px]">
-        {params.map((param, i) => (
-          <span key={param.name} className="contents">
-            {i ? <span aria-hidden="true" className="font-normal text-muted">×</span> : null}
-            <SizeField label={pair ? `${name} ${i ? "deep" : "across"}` : undefined} param={param} value={at(param)} onTyping={() => {}} onSave={(value) => changes.save(part, param, value)} />
-          </span>
-        ))}
-        {!pair && unitOf(params[0]) && params[0].kind === "float" ? <span aria-hidden="true" className="font-normal text-muted">{unitOf(params[0])}</span> : null}
-      </span>
+    <li className="hover:bg-raised">
+      <div className={line}>
+        <span title={params[0].description} className="min-w-0 flex-1 truncate text-ink">{name}</span>
+        <span className="mono-value flex items-center gap-[7px]">
+          {params.map((param, i) => (
+            <span key={param.name} className="contents">
+              {i ? <span aria-hidden="true" className="font-normal text-muted">×</span> : null}
+              <SizeField label={pair ? `${name} ${i ? "deep" : "across"}` : undefined} param={param} value={at(param)} onOpen={setTyping} onTyping={() => {}} onSave={(value) => changes.save(part, param, value)} />
+            </span>
+          ))}
+          {!pair && unitOf(params[0]) && params[0].kind === "float" ? <span aria-hidden="true" className="font-normal text-muted">{unitOf(params[0])}</span> : null}
+        </span>
+      </div>
+      {typing ? <SharedNote note={note} className="px-3 pb-1.5" /> : null}
     </li>
   )
 }

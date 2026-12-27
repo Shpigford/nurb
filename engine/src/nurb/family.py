@@ -211,7 +211,8 @@ def check(conn, project, files, users, deadline, known=False):
                 db._check_name(name, kind)
                 target = root if kind == "module" else root / "parts"
                 (target / f"{name}.py").write_text(source, encoding="utf-8")
-            for part in users:
+            # A piece before what places it, so the one it does not work for is named.
+            for part in sorted(users, key=lambda p: bool(shared.placed(p["source"]))):
                 built, done = _trial(root, part, before[1][part["id"]], deadline, now)
                 if built:
                     defaults[part["id"]] = built
