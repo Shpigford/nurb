@@ -1,11 +1,11 @@
 import { useEffect, useRef } from "react"
-import { apiBase, resolveBase, type EarlyShape, type PrinterStatus } from "./api"
+import { apiBase, resolveBase, type BoardState, type EarlyShape, type PrinterStatus } from "./api"
 import type { Show } from "./following"
 import type { Progress } from "./progress"
 
 export interface LiveEvent {
   /** "workshop" is the bench itself: a printer added, removed or made the default. */
-  kind: "project" | "part" | "build" | "message" | "workshop" | "tools" | "library_project" | "sketch" | "shape" | "show" | "show_over" | "show_stopped" | "progress"
+  kind: "project" | "part" | "build" | "message" | "workshop" | "tools" | "library_project" | "sketch" | "shape" | "show" | "show_over" | "show_stopped" | "progress" | "board"
   id: string
   status?: PrinterStatus | null
   project_id: string
@@ -15,6 +15,8 @@ export interface LiveEvent {
   show?: Show | null
   /** With "progress": what the engine is doing for the part whose code name is the id, or null once it is done. */
   progress?: Progress | null
+  /** With "board": the hobby board of the project whose id this is, or null when nobody asked for it lately. */
+  board?: BoardState | null
 }
 
 type Listener = (event: LiveEvent) => void
@@ -145,7 +147,8 @@ export function useLive(onEvent: (event: LiveEvent) => void) {
   latest.current = onEvent
   // Live readings go to usePrinters only, and the engine's progress to useProgress. They
   // never invalidate geometry or slicer settings, and progress comes many times a second.
+  // So does what a board on the desk says, and it changes nothing in the library either.
   useEffect(() => subscribe((event) => {
-    if (!("status" in event) && event.kind !== "progress") latest.current(event)
+    if (!("status" in event) && event.kind !== "progress" && event.kind !== "board") latest.current(event)
   }), [])
 }
