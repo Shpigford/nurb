@@ -230,7 +230,7 @@ def test_a_plug_lies_at_its_socket_the_right_way_round(colors):
     assert wiring_words.title(map_, 1) == "Push the sensor cable’s plug into the soil sensor."
     edge = min(colors, key=lambda c: cable.pin(c)[1])
     assert wiring_words.sentence(map_, 1) == f"It goes in with the {edge} wire at the top, as in the picture. Push it in until it clicks."
-    assert wiring_words.captions(map_, 2)[1] == "Black wire of the sensor cable"
+    assert wiring_words.captions(map_, 2)[1] == "The loose end of the black wire"
     assert picture(map_, 1, 700, 460).pixels(1).any()
 
 
@@ -390,10 +390,10 @@ def test_a_wire_leaves_the_names_round_its_pin_in_sight():
 
 def test_the_caption_says_which_row_when_a_name_is_in_more_than_one():
     map_ = Map(expander())
-    assert wiring_words.captions(map_, 1)[0] == "3V3, between GP8 and VREF, in the outer left row"
-    assert wiring_words.captions(map_, 2)[0] == "GP1, between VREF and GP10, in the second row from the left"
-    assert wiring_words.captions(Map(expander(2)), 2)[0].endswith(", in the right row")
-    assert "row" not in wiring_words.captions(laid("busy"), 1)[0]
+    assert wiring_words.captions(map_, 1)[0] == "3V3, between GP8 and VREF, in the outer left column"
+    assert wiring_words.captions(map_, 2)[0] == "GP1, between VREF and GP10, in the second column from the left"
+    assert wiring_words.captions(Map(expander(2)), 2)[0].endswith(", in the right column")
+    assert "column" not in wiring_words.captions(laid("busy"), 1)[0]
 
 
 def test_twelve_servos_never_cross():

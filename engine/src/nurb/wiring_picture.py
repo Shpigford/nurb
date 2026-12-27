@@ -300,6 +300,24 @@ class Scene:
                 c.line(line, COPPER[0], k * 0.6 * view.scale)
             way = _cut(way, out + (1.2 if place.kind(pin) == "screw" else 0))
         self._tube(c, view, way, wire.colors[0], k, halo)
+        if self.socketed(wire) and place.kind(pin) == "post":
+            (x, y), (ox, oy) = place.pin(pin), place.leaves(pin)
+            self._socket(c, view, (x + ox * out, y + oy * out), (ox, oy), place.height(pin), halo, 3.0)
+
+    def socketed(self, wire):
+        """Does this wire end in a little socket of its own, for one pin?"""
+        return self.map.places[wire.tail[0]].device["pins"].get(wire.tail[1], {}).get("end") == "socket"
+
+    def _socket(self, c, view, at, out, z, halo=None, long=9.0):
+        """That socket on its pin, with its wire going this way out of its back."""
+        (x, y), (ox, oy) = at, out
+        line = poly([view.at(x + ox * t, y + oy * t, z) for t in (-1.35, long)], False)
+        if halo:
+            c.line(poly([view.at(x + ox * t, y + oy * t, z) for t in (-1.95, long)], False), halo, 3.95 * view.scale, flat=True)
+        c.line(line, "#59626d", 2.75 * view.scale, flat=True)
+        c.line(line, "#15181c", 2.45 * view.scale, flat=True)
+        if long > 5:
+            c.line(poly([view.at(x + ox * t, y + oy * t, z) for t in (2.6, 5.4)], False), "#59626d", 0.8 * view.scale, flat=True)
 
     def _copper(self, c, view, place, pin, k, out=0.0):
         """The bare end of a wire, wound round its screw."""
@@ -487,6 +505,11 @@ def picture(map_, step, width, height, dark=False, words=True, bare=False):
         kind = place.kind(pin)
         high, turn = _seen(place, pin)
         scale = R / ACROSS[kind]
+        if place is place_t and scene.socketed(wire):
+            _loose_end(c, scene, wire, to, R)
+            c.line(ring(*to, R), look["ink"], 2)
+            _caption(c, look, words, to, R, width)
+            continue
         with c.inside(ring(*to, R)):
             c.fill(ring(*to, R), look["lens"])
             near = View(scale, (*at, place.height(pin) if high < 90 else 0), to, high, turn - place.turn)
@@ -498,10 +521,25 @@ def picture(map_, step, width, height, dark=False, words=True, bare=False):
         c.line(ring(*to, R), look["ink"], 2)
         if place is place_h:
             _hand(c, near, place, pin, kind, look, R)
-        if words:
-            half = wide(words, 13) / 2 + 12
-            c.text(min(max(to[0], half), width - half), to[1] + R + 21, words, 13, look["ink"])
+        _caption(c, look, words, to, R, width)
     return c
+
+
+def _caption(c, look, words, to, R, width):
+    if words:
+        half = wide(words, 13) / 2 + 12
+        c.text(min(max(to[0], half), width - half), to[1] + R + 21, words, 13, look["ink"])
+
+
+def _loose_end(c, scene, wire, to, R):
+    """The end of a wire as it lies in the hand: a little black socket, its opening to the front."""
+    look, view = scene.look, View(R / 11.5, (0, 0), to)
+    with c.inside(ring(*to, R)):
+        c.fill(ring(*to, R), look["lens"])
+        scene._tube(c, view, [(t, 2.6 * math.sin((t - 2) / 5) if t > 2 else 0.0, 0) for t in (i / 2 for i in range(4, 28))], wire.colors[0], 1.9)
+        scene._socket(c, view, (-6.3, 0), (1, 0), 0)
+        a, b = view.at(-7.65, 0)
+        c.fill(box(a, b - 0.5 * view.scale, 1.5 * view.scale, view.scale), "#8f949a")
 
 
 def loose(map_, steps, width, height, dark=False):

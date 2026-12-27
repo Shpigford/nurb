@@ -240,7 +240,7 @@ def _among(map_, end):
 
 
 def _which_row(map_, end):
-    """", in the second row from the left", on a board that has a pin of this name in more than one row."""
+    """", in the second column from the left", on a board that has a pin of this name in more than one."""
     place, name = map_.places[end[0]], printed(map_, end)
     rows = {}
     for p, row in place.face.rows.items():
@@ -252,11 +252,11 @@ def _which_row(map_, end):
     down = max(spots[place.face.rows[end[1]]][1]) - min(spots[place.face.rows[end[1]]][1]) > max(spots[place.face.rows[end[1]]][0]) - min(spots[place.face.rows[end[1]]][0])
     order = sorted(spots, key=lambda n: float(np.mean(spots[n][0 if down else 1])))
     i, many = order.index(place.face.rows[end[1]]), len(order)
-    first, last = ("left", "right") if down else ("top", "bottom")
+    first, last, line = ("left", "right", "column") if down else ("top", "bottom", "row")
     near, side = (i, first) if i <= many - 1 - i else (many - 1 - i, last)
     if near == 0:
-        return f", in the {side if many == 2 else f'outer {side}'} row"
-    return f", in the {ORDER[near]} row from the {side}" if near < 3 else f", in row {near + 1} from the {side}"
+        return f", in the {side if many == 2 else f'outer {side}'} {line}"
+    return f", in the {ORDER[near]} {line} from the {side}" if near < 3 else f", in {line} {near + 1} from the {side}"
 
 
 def captions(map_, n):
@@ -291,7 +291,7 @@ def captions(map_, n):
         several = sum(d["name"] == map_.record["devices"][wire.tail[0]]["name"] for d in map_.record["devices"].values()) > 1
         here = f"The cable with “{name}” on it" if several else f"The {name}’s cable"
     elif tail == "socket":
-        here = f"{color} wire of the {name}" if cable(map_.places[wire.tail[0]].device) else f"{color} comes from {start}"
+        here = f"The loose end of the {wire.colors[0]} wire" if cable(map_.places[wire.tail[0]].device) else f"{color} comes from {start}"
     else:
         here = f"{_big(which)}, on the {name}" if (which := hole(map_, wire.tail)) else f"From {start} on the {name}"
     return there, here

@@ -158,7 +158,8 @@ class Table:
         """The code goes on once every wire is in, and before the motor that it runs is tried."""
         name = board_finding.called(self.record["devices"][next(iter(self.record["programs"]))].get("runs"))
         what = "when to water" if any("pump" in device["name"].lower() for device in self.record["devices"].values()) else "what to do"
-        return {"text": "Put the code on the board.", "more": f"The code tells the {name} {what}. It’s made for exactly these wires.", "pictures": [(Boards(self), None, "")], "code": True}
+        return {"text": "Put the code on the board.", "more": f"The code tells the {name} {what}. It’s made for exactly these wires.", "pictures": [(Boards(self), None, "")], "code": True,
+                "on_paper": f"Plug the {name} into your computer and open this step in nurb. It has the button for that."}
 
     def _named(self, leaves):
         """A step for a name on each of many things that look the same, before anybody has to know which one the left knee is."""
