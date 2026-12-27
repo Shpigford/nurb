@@ -41,7 +41,7 @@ def pump(said):
 
 
 def test_the_plants_own_program_drinks_a_little_at_a_time():
-    said = weeks.run(job({"thirsty": CODE["thirsty"], "watering": CODE["watering"]}))
+    said = weeks.run(job({"thirsty": CODE["thirsty"], **CODE}))
     assert said["ended"] == "over" and said["stops"] == [] and said["days"] == 1
     assert 2 <= pump(said)["longest"] < 2.01 and 0 < pump(said)["most_times_a_day"] <= 7
 
@@ -327,7 +327,7 @@ def test_nobody_elses_program_runs_before_the_yes(conn, tmp_path, monkeypatch, p
     assert may(theirs) == asked  # and what came by another way is another program
 
     ours = db.create_project(conn, "Ours")
-    for name in ("watering", "thirsty"):
+    for name in ("memory", "watering", "thirsty"):
         save(conn, ours, name, CODE[name])
     assert may(ours) is None
     # As if it had come by sync: the same rows, and nothing on this computer that says it was written here.
@@ -348,7 +348,7 @@ def test_the_week_comes_in_the_background_and_again_when_the_program_changes(con
     monkeypatch.setattr(crew, "memory", lambda: (16, 9))
     monkeypatch.setattr(db, "listeners", [lambda *event: heard.append(event)])
     project_id = db.create_project(conn, "Ours")
-    for name in ("watering", "thirsty"):
+    for name in ("memory", "watering", "thirsty"):
         save(conn, project_id, name, CODE[name])
     look = lambda: weeks.looked(conn, {"id": "an assembly", "project_id": project_id}, record(), "clue", "thirsty", SIGNALS)  # noqa: E731
 
@@ -371,7 +371,7 @@ def test_the_week_comes_in_the_background_and_again_when_the_program_changes(con
 def test_the_same_words_in_another_program_say_nothing_about_who_wrote_it(conn, monkeypatch):
     monkeypatch.setattr(sys, "platform", "win32")
     ours, theirs = db.create_project(conn, "Ours"), db.create_project(conn, "By sync")
-    for name in ("watering", "thirsty"):
+    for name in ("memory", "watering", "thirsty"):
         save(conn, ours, name, CODE[name])
         db.create_part(conn, theirs, name, CODE[name], kind=db.CODE_KIND)
     assert weeks.may_run(conn, ours, "thirsty", SIGNALS)[1] is None
@@ -394,7 +394,7 @@ def held(conn, monkeypatch):
     monkeypatch.setattr(weeks, "run", run)
     monkeypatch.setattr(crew, "memory", lambda: (16, 9))
     project_id = db.create_project(conn, "Ours")
-    for name in ("watering", "thirsty"):
+    for name in ("memory", "watering", "thirsty"):
         save(conn, project_id, name, CODE[name])
     yield project_id, lambda part="one": weeks.looked(conn, {"id": part, "project_id": project_id}, record(), "clue", "thirsty", SIGNALS), stopped, go, started
     go.set()

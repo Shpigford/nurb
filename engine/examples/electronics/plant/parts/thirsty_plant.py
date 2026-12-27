@@ -75,7 +75,7 @@ def thirsty_plant(pot_height=120.0, jar_height=80.0):
     wire((pump, "red"), (pump_board, "MOTOR+"), "red", how="press the tab, push the wire in", through=back)
     wire((pump, "black"), (pump_board, "MOTOR-"), "black", how="press the tab, push the wire in", through=back)
     plug(charger, clue, {"USB": "USB", "GND": "GND"}, how="Any USB charger will do")
-    runs(clue, "thirsty", most={"pump": (3, 7)})
+    runs(clue, "thirsty", most={"pump": (3, 6)})
     water(pump, holds=("glass", glass_ml), catches=("saucer", saucer_ml))
     room(clue, "above", 30, "For the USB plug and its bend")
     room(clue, "behind", 12, "For the cables", at=(38, 6))

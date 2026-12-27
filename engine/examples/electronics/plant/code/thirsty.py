@@ -2,7 +2,6 @@
 
 One press on the right cheek (B): one small drink, or go on after a stop. Both cheeks for 3 seconds: learn the sensor again.
 """
-import struct
 import time
 
 import analogio
@@ -16,12 +15,16 @@ import vectorio
 import watchdog
 
 import wiring
+from memory import Memory
 from watering import MAX_DAY, PULSE, SOAK, Plant
 
 PINK, WHITE, BLACK, BLUE = 0xFF8FA3, 0xFFFFFF, 0x000000, 0x58B4F0
 
 pump = pwmio.PWMOut(wiring.PUMP, frequency=20000, duty_cycle=0)     # off before anything else can fail
 soil = analogio.AnalogIn(wiring.SOIL)
+
+# What the sensor said in the air and in water, stopped, how long ago each drink was, and all drinks ever.
+memory, NEVER = Memory(microcontroller.nvm, "ffB6sH"), b"\xff" * 6
 
 
 def button(pin):
@@ -119,28 +122,33 @@ def learn():
         face("lost", "I feel no", "difference")
         time.sleep(4)
         return learn()
-    microcontroller.nvm[0:14] = struct.pack("<4sffBB", b"soil", air, wet, 0, 0)
-    return air, wet
+    memory.write(air, wet, 0, NEVER, drinks())
+    return kept()
 
 
-def learned():
-    mark, air, wet, used, stopped = struct.unpack("<4sffBB", bytes(microcontroller.nvm[0:14]))
-    if mark not in (b"soil", b"none") or drinks() == 65535:     # another program was here, so this box never drank
-        microcontroller.nvm[14:16] = bytes(2)
-    if mark == b"soil":
-        return air, wet, min(used, MAX_DAY), stopped == 1
-    air, wet = learn()
-    return air, wet, 0, False
+def kept():
+    """What it learned and what it drank, or None before it learned anything."""
+    if memory.said is None or memory.said[0] == memory.said[1]:
+        return None
+    air, wet, stopped, ago, _ = memory.said
+    return air, wet, [n for n in ago if n != 255], stopped == 1
 
 
-def keep(used, stopped):
-    if microcontroller.nvm[12] != used or microcontroller.nvm[13] != stopped:
-        microcontroller.nvm[12:14] = bytes((used, stopped))
+def keep(ago, stopped):
+    memory.write(memory.said[0], memory.said[1], int(stopped), bytes(ago) + NEVER[len(ago):], drinks())
 
 
-def drinks():
-    """All drinks of this box, ever."""
-    return struct.unpack("<H", bytes(microcontroller.nvm[14:16]))[0]
+def forget():
+    memory.write(0, 0, 0, NEVER, drinks())
+
+
+def drinks(more=0):
+    """All drinks of this box, ever. drinks(1) counts one more, once it is over: one that a power cut stopped was none."""
+    ever = memory.said[4] if memory.said else 0
+    if more:
+        ever = min(ever + more, 65535)
+        memory.write(*memory.said[:4], ever)
+    return ever
 
 
 def tell(plant, v, state, drank, on="off"):
@@ -159,12 +167,13 @@ def drink(seconds, plant, v):
         time.sleep(max(0, seconds - 0.5))
     finally:
         pump.duty_cycle = 0
-    microcontroller.nvm[14:16] = struct.pack("<H", min(drinks() + 1, 65534))      # one that a power cut stopped was none
+    drinks(1)
 
 
 def run():
-    air, wet, used, stopped = learned()
-    plant = Plant(air, wet, wet + 0.6 * (air - wet), used, stopped, keep)
+    air, wet, ago, stopped = kept() or learn()
+    plant = Plant(air, wet, wet + 0.6 * (air - wet), ago, stopped, keep)
+    began = time.monotonic()                    # a new copy of the code doesn't set the clock back
     dog = microcontroller.watchdog
     dog.timeout = 8                             # stops a loop that never ends. Not a frozen chip: against that, the glass holds less than the saucer
     dog.mode = watchdog.WatchDogMode.RAISE      # never RESET: that can't be switched off, and would cut into a copy from the computer
@@ -172,11 +181,11 @@ def run():
     told, was = None, True
     while True:
         dog.feed()
-        now, v = time.monotonic(), volts()
+        now, v = time.monotonic() - began, volts()
         if not right.value and not left.value:
             held = held or now
             if now - held > 3:
-                microcontroller.nvm[0:4] = b"none"
+                forget()
                 microcontroller.reset()
         else:
             held = 0

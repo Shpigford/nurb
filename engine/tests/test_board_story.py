@@ -2,7 +2,6 @@
 
 import builtins
 import pathlib
-import struct
 import sys
 import types
 
@@ -138,7 +137,7 @@ def plant(monkeypatch):
         raise Stop
 
     font = types.SimpleNamespace(bitmap=None, get_bounding_box=lambda: (6, 12), get_glyph=lambda n: types.SimpleNamespace(tile_index=n))
-    nvm = bytearray(16)
+    nvm = bytearray(8192)
     for name, has in {
         "time": dict(sleep=sleep, monotonic=lambda: at.now),
         "analogio": dict(AnalogIn=Analog), "digitalio": dict(DigitalInOut=Pin, Pull=types.SimpleNamespace(UP=1)), "pwmio": dict(PWMOut=Pwm),
@@ -151,13 +150,16 @@ def plant(monkeypatch):
         module = types.ModuleType(name)
         module.__dict__.update(has)
         monkeypatch.setitem(sys.modules, name, module)
-    watering = types.ModuleType("watering")
-    exec((CODE / "watering.py").read_text(), watering.__dict__)
-    monkeypatch.setitem(sys.modules, "watering", watering)
+    for name in ("watering", "memory"):
+        module = types.ModuleType(name)
+        exec((CODE / f"{name}.py").read_text(), module.__dict__)
+        monkeypatch.setitem(sys.modules, name, module)
+    learned = bytearray(b"\xff" * 8192)
+    module.Memory(learned, "ffB6sH").write(2.6, 1.2, 0, b"\xff" * 6, 0)
 
-    def go(until, plan, kept=struct.pack("<4sffBBH", b"soil", 2.6, 1.2, 0, 0, 0)):
+    def go(until, plan, kept=bytes(learned)):
         at.now, at.ran, at.plan, at.until, lines = 0.0, 0.0, lambda t: {"A": True, "B": True, **plan(t)}, until, []
-        nvm[:16] = kept
+        nvm[:] = kept
         pins.update(plan(0))
         said = lambda *words: lines.append((at.now, " ".join(map(str, words))))  # noqa: E731
         try:
@@ -186,9 +188,9 @@ def test_the_plant_tells_its_first_drink_and_its_own_numbers(plant):
 def test_the_plant_tells_a_loose_wire_and_what_it_waits_for(plant):
     got = plant(120, lambda t: {"soil": 0.0})
     assert got.news == [LOOSE] and got.ran == 0
-    new = plant(60, lambda t: {"soil": 2.7}, b"\xff" * 16)
+    new = plant(60, lambda t: {"soil": 2.7}, b"\xff" * 8192)
     assert new.facts == {"state": "learning air"} and new.ran == 0
-    done = plant(200, lambda t: {"soil": 2.7 if t < 5 else 1.1 if t < 12 else 1.3, "B": not (3 < t < 3.5 or 9 < t < 9.5)}, b"\xff" * 16)
+    done = plant(200, lambda t: {"soil": 2.7 if t < 5 else 1.1 if t < 12 else 1.3, "B": not (3 < t < 3.5 or 9 < t < 9.5)}, b"\xff" * 8192)
     assert done.facts["state"] == "happy" and done.facts["drinks"] == "0"
 
 

@@ -170,13 +170,13 @@ def test_the_other_ways_to_take_a_name_from_wiring():
 
 
 def test_writing_reading_and_a_small_edit(conn, project, wired):
-    for name in ("watering", "thirsty"):
+    for name in ("memory", "watering", "thirsty"):
         said = call(conn, "write_code", project, name=name, source=CODE[name])
     assert said["changed"] and said["passed"] and said["findings"] == []
     assert said["runs_on"] == [{"design": "thirsty_plant", "board": "clue", "program": "thirsty", "wiring": ["PUMP", "SOIL"]}]
 
     whole = call(conn, "get_project", project)
-    assert whole["programs"] == [{"name": n, "characters": len(CODE[n])} for n in ("thirsty", "watering")]
+    assert whole["programs"] == [{"name": n, "characters": len(CODE[n])} for n in ("memory", "thirsty", "watering")]
     assert [part["name"] for part in whole["parts"]] == ["cube"]
     one = call(conn, "get_project", project, part_name="thirsty")["parts"][0]
     assert (one["kind"], one["source"]) == ("code", CODE["thirsty"]) and "last_build" not in one
@@ -188,6 +188,7 @@ def test_writing_reading_and_a_small_edit(conn, project, wired):
 
 
 def test_a_helper_is_checked_with_the_program_that_imports_it(conn, project, wired):
+    call(conn, "write_code", project, name="memory", source=CODE["memory"])
     call(conn, "write_code", project, name="watering", source=CODE["watering"])
     call(conn, "write_code", project, name="thirsty", source=CODE["thirsty"])
     said = call(conn, "write_code", project, name="watering", source=CODE["watering"] + "\nimport wiring\nwiring.LAMP\n")

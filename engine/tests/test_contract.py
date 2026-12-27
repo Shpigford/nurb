@@ -28,6 +28,12 @@ def conn(tmp_path, monkeypatch):
     conn.close()
 
 
+def test_every_tool_is_there_once():
+    """A merge can leave a tool twice without a conflict, and one of the two is then an older one."""
+    names = [tool["name"] for tool in json.loads(TOOLS_FILE.read_text(encoding="utf-8"))]
+    assert sorted(names) == sorted(set(names))
+
+
 @pytest.mark.anyio
 @pytest.mark.parametrize("electronics", ["", "1"])
 async def test_the_served_tools_are_the_file(conn, monkeypatch, electronics):
