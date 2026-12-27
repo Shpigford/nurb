@@ -260,6 +260,7 @@ def test_the_whole_plant(conn, tmp_path, monkeypatch):
     design = next(row for row in db.parts_of(conn, project) if row["name"] == "thirsty_plant")
     assert BUILD(conn, design["id"])[1]["error"] is None
     [told] = circuit.of_project(conn, project)
+    assert told["programs"][0].pop("week")["state"] == "waiting"  # somebody else's, so nurb doesn't try it before the yes
     assert told["programs"] == [{"device": "clue", "runs": CLUE, "code": "thirsty", "signals": SIGNALS}] and not [f for f in told["findings"] if f["severity"] == "fail"]
     assert (folder.checkout(conn, project, tmp_path / "out") / "code" / "wiring.py").read_text(encoding="utf-8") == programs.wiring_py(SIGNALS)
 

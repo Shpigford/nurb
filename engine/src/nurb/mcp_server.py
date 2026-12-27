@@ -29,7 +29,7 @@ from mcp.server import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
-from . import __version__, callouts, circuit, consent, db, designs, edit, engine_run, family, fit_tests, guide, inside, labels, library_story, machines, needed, objects, owned, pages, plate, programs, raster, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, workshop
+from . import __version__, callouts, circuit, consent, db, designs, edit, engine_run, family, fit_tests, guide, inside, labels, library_story, machines, needed, objects, owned, pages, plate, programs, raster, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, weeks, workshop
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -3225,6 +3225,7 @@ def _code_answer(conn, project_id, name, **said):
         "runs_on": [{"design": part, "board": program["device"], "program": program["code"], "wiring": sorted(s.upper() for s in program["signals"])} for part, program, _ in boards],
         "findings": [row for n, row in enumerate(found) if row not in found[:n]],
         "passed": not any(row["severity"] == "fail" for row in found),
+        **({"week": weeks_said} if (weeks_said := [program["week"]["say"] for _, program, _ in boards if "week" in program]) else {}),
         **({} if boards else {"note": f'No built design runs this yet, so nurb only read it. An assembly says so with runs(board, "{name}").'}),
     })
 
@@ -3245,12 +3246,15 @@ def _save_code(conn, project, name, source, note, tool, was=None):
             raise Refused(f"{name} is a part or a shared file in this project; pick another name for the program")
         if any(path["path"].lower() == f"{programs.FOLDER}/{name}.py" for path in db.project_files_of(conn, project["id"])):
             raise Refused(f"this project already keeps a file code/{name}.py; pick another name for the program")
-        db.create_part(conn, project["id"], name, source, kind=db.CODE_KIND)
+        weeks.wrote(db.create_part(conn, project["id"], name, source, kind=db.CODE_KIND), source)
     elif row["source"] == source:
         return _code_answer(conn, project["id"], name, changed=False)
     else:
         with consent.from_here(conn, project["id"]):
             now = db.add_revision(conn, row["id"], source, note=note)
+        # A change to a text that came from another computer doesn't make the rest of it this one's.
+        if tool == "write_code" or weeks.written_here(row["id"], row["source"]):
+            weeks.wrote(row["id"], source)
         if was:  # something they notice, so they can take it back in the chat
             change = {"type": "code_change", "program_id": row["id"], "revision": now, "was": was}
     _record(conn, project["id"], tool, note, f"Saved the program {name}", {"program": name, **change})
