@@ -26,7 +26,11 @@ let bed: PrintBed
 let sides: unknown[]
 let exported: unknown[]
 let asked: { by_color: boolean }[]
+let chosen: unknown[]
+let offer: () => Promise<Response>
 beforeEach(() => {
+  chosen = []
+  offer = async () => new Response(JSON.stringify({ offer: null }))
   bed = laid()
   sides = []
   exported = []
@@ -34,6 +38,11 @@ beforeEach(() => {
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     const body = init?.body ? JSON.parse(String(init.body)) : null
     const reply = (value: unknown) => new Response(JSON.stringify(value))
+    if (url.endsWith("/print/finer")) return offer()
+    if (url.endsWith("/finer/choice")) {
+      chosen.push(body)
+      return reply({})
+    }
     if (url.endsWith("/print/slice")) return reply({ kind: "slice", seconds: 2700, grams: 26, slicer: "BambuStudio" })
     if (url.endsWith("/print/export")) {
       exported.push(body)
@@ -259,5 +268,62 @@ describe("the words", () => {
     expect(howToPrint("PrusaSlicer", true, false).steps).toContain("Press Slice now.")
     expect(howToPrint("OrcaSlicer", false, true).steps).toEqual(["Open the file in OrcaSlicer.", "Check that the filament matches what’s in your printer.", "Turn on supports.", "Press Slice plate.", "Press Print plate."])
     expect(howToPrint(null, false, false).title).toBe("How to print it")
+  })
+})
+
+describe("A finer nozzle for small letters", () => {
+  const three = [piece({ name: "body", label: "Body" }), piece({ name: "tag", label: "Tag" }), piece({ name: "tag", label: "Tag" })]
+  const finer = { nozzle: "0.2", now: "0.4", on: false, offered: true, pieces: [1, 2] }
+  const said = { offer: { longer: "about 1½ hours", pictures: ["data:image/png;base64,a", "data:image/png;base64,b"] } }
+  const priced = { sliceStatus: { state: "succeeded" as const, grams: 26, seconds: 2700, slicer: "BambuStudio" } }
+  const small = { part: { ...part, name: "bed", uses: ["body", "tag"], build: { ...part.build!, findings: [{ rule: "text", label: "lettering", severity: "warn", message: "tag: letters are too small", where: null }] } } as unknown as Part }
+
+  it("waits for the price, keeps its room, and then makes one offer", async () => {
+    let answer: (r: Response) => void = () => {}
+    offer = vi.fn(() => new Promise<Response>((r) => (answer = r)))
+    bed = laid({ pieces: three, finer })
+    const { rerender } = show({ sliceStatus: { state: "queued" } })
+    const room = await screen.findByRole("region", { name: "Sharper letters" })
+    expect(offer).not.toHaveBeenCalled()
+    expect(screen.getByRole("button", { name: "Download 3MF" })).toBeEnabled()
+    rerender(<PrintView part={part} named={(n) => n} values={{}} building={false} printer={{ key: "p1s", name: "Bambu Lab P1S" }} slice={null} {...priced} hardware={[]} savedHardware={null} save={save} slicer={null} onExport={onExport} onDesign={() => {}} />)
+    await waitFor(() => expect(offer).toHaveBeenCalledTimes(1))
+    expect(screen.queryByRole("button", { name: "No thanks" })).toBeNull()
+    answer(new Response(JSON.stringify(said)))
+    expect(await screen.findByRole("heading", { name: /2 small parts come out sharper\s*with a 0.2 nozzle/ })).toBeInTheDocument()
+    expect(screen.getByRole("region", { name: "Sharper letters" })).toBe(room)
+    expect(room).toHaveTextContent("On their own plate they take about 1½ hours longer, with one nozzle change.")
+    expect(screen.getAllByRole("img", { name: /nozzle draws them/ })).toHaveLength(2)
+    await userEvent.click(screen.getByRole("button", { name: "No thanks" }))
+    expect(chosen).toEqual([{ choice: "no", count: 2, part: "lid" }])
+  })
+
+  it("offers nothing when nobody can say how long it takes", async () => {
+    bed = laid({ pieces: three, finer })
+    show(priced)
+    await screen.findByTestId("viewer")
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Sharper letters" })).toBeNull())
+  })
+
+  it("says which plate takes which nozzle, and hands over a file for each", async () => {
+    bed = laid({
+      pieces: three, files: 2, finer: { ...finer, on: true, offered: false },
+      plates: [{ pieces: [0], colors: [null], nozzle: "0.4", glb_url: "/a.glb" }, { pieces: [], colors: [null], nozzle: "0.4", glb_url: "/b.glb" }, { pieces: [1, 2], colors: [null], nozzle: "0.2", glb_url: "/c.glb" }],
+    })
+    show({ ...priced, ...small, ...bambu })
+    expect(await screen.findByRole("tab", { name: "Plate 3 · 0.2 nozzle" })).toBeInTheDocument()
+    const nozzles = screen.getByRole("region", { name: "Nozzles" })
+    expect(nozzles).toHaveTextContent("Two nozzlesPlates 1 and 20.4 nozzlePlate 3, small parts0.2 nozzleUse plain filament on plate 3.")
+    // The letters print through the 0.2, so nothing is wrong with them here.
+    expect(screen.queryByText(/too small/)).toBeNull()
+    await userEvent.click(screen.getByRole("button", { name: "Download 2 files" }))
+    await waitFor(() => expect(exported).toEqual([{ values: {}, plate: 0, by_color: false }, { values: {}, plate: 1, by_color: false }]))
+    await userEvent.click(screen.getByRole("tab", { name: "Plate 3 · 0.2 nozzle" }))
+    await userEvent.click(screen.getByRole("button", { name: "Open the 0.2 file in Bambu Studio" }))
+    await waitFor(() => expect(exported.at(-1)).toEqual({ values: {}, plate: 1, by_color: false }))
+    expect(await screen.findByText("Put the 0.2 nozzle on your printer.")).toBeInTheDocument()
+    expect(screen.getByText("Then change to the 0.4 nozzle and open its file from here. Bambu Studio gives it a window of its own.")).toBeInTheDocument()
+    await userEvent.click(screen.getByRole("button", { name: "Put them back on one nozzle" }))
+    expect(chosen).toEqual([{ choice: "back", count: 2, part: "bed" }])
   })
 })

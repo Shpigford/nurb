@@ -128,6 +128,8 @@ def edit_machine(key, changes):
         if size not in checks.NOZZLES:
             raise ValueError(f"Choose a nozzle size in mm from {', '.join(checks.NOZZLES)}.")
         row["nozzle"] = size
+    if "offer_finer" in changes:
+        row["offer_finer"] = bool(changes.pop("offer_finer"))
     if changes:
         save_custom_printer(changes, key=row["profile"])
     _write_toml_tables(machines.machine_file(), rows)

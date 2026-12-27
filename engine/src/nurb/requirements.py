@@ -119,7 +119,7 @@ def input_digest(conn, part):
         pending.extend(shared.cut(sibling["source"]))
     for query in (
         "SELECT printer_toml FROM projects WHERE id=?",
-        "SELECT name, current_revision_id FROM parts WHERE project_id=? AND kind!='part' ORDER BY name",
+        "SELECT name, current_revision_id FROM parts WHERE project_id=? AND kind NOT IN ('part', 'code') ORDER BY name",
         "SELECT name, value, unit, how, provisional, value_changed_at FROM measurements WHERE project_id=? ORDER BY name",
         "SELECT id, path, updated_at, length(content) FROM project_files WHERE project_id=? ORDER BY path",
     ):

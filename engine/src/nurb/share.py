@@ -7,6 +7,7 @@ sits on either end; the token handed back at upload is the only thing that can r
 or delete the link, and it stays in the sharer's database.
 """
 
+import ast
 import base64
 import io
 import json
@@ -17,7 +18,7 @@ import urllib.error
 import urllib.request
 import uuid
 
-from . import db, fit_tests, making, share_dependencies
+from . import db, fit_tests, making, programs, share_dependencies
 from .platform_support import portable_component, relative_file
 
 # Overridable so a test, or a local copy of the site, can stand in for nurb.app.
@@ -26,6 +27,8 @@ FORMAT = 1
 # A part that calls made(). A nurb from before made() refuses it and says to update, where
 # format 1 would land a part that fails every build.
 MIXED = 2
+# A design with electronics, and the programs its boards run. A nurb from before them says to update.
+WIRED = 3
 NEWER = "this link was shared from a newer nurb. Update nurb, then open it again."
 # The files a share carries, and nothing else: the site refuses any other name.
 FILES = ("part.json", "part.glb", "part.stl", "part.3mf", "part.png", "og.png")
@@ -107,8 +110,12 @@ def bundle(conn, part, run, values):
         raise Incomplete(f"Cannot include {issues[0]}.")
     ways = stats.get("making")
     mixed = ways or any(making.says_so(one) for one in (source, *(m["source"] for m in modules), *(p["source"] for p in parts)))
+    sources = [source, *(m["source"] for m in modules), *(p["source"] for p in parts)]
+    code = {row["name"]: row["source"] for row in db.programs_of(conn, part["project_id"])}
+    # Only what this design runs on its boards. wiring.py stays: it is written again from the wires.
+    carried = list(dict.fromkeys(name for one in sources for name in programs.needed(one, code)))
     return {
-        "format": MIXED if mixed else FORMAT,
+        "format": WIRED if carried or any(_has_electronics(one) for one in sources) else MIXED if mixed else FORMAT,
         "name": part["name"],
         "title": part["title"],
         **({"making": ways} if ways else {}),
@@ -124,6 +131,7 @@ def bundle(conn, part, run, values):
         "card_md": part["card_md"],
         "modules": modules,
         "parts": parts,
+        **({"programs": [{"name": name, "source": code[name]} for name in carried]} if carried else {}),
         "files": [
             {"path": row["path"], "content": base64.b64encode(row["content"]).decode(), "executable": bool(row["executable"])}
             for row in files
@@ -135,6 +143,17 @@ def bundle(conn, part, run, values):
             for how, provisional in [fit_tests.portable(dict(row))]
         ],
     }
+
+
+def _has_electronics(source):
+    """Does this source use the words of nurb.electronics, which an older nurb doesn't have?"""
+    if "electronics" not in source:
+        return False
+    return any(
+        isinstance(n, ast.ImportFrom) and (n.module == "nurb.electronics" or n.module == "nurb" and any(a.name == "electronics" for a in n.names))
+        or isinstance(n, ast.Import) and any(a.name == "nurb.electronics" for a in n.names)
+        for n in ast.walk(ast.parse(source))
+    )
 
 
 def picture(glb):
@@ -222,7 +241,7 @@ def peek(link):
     """What the app shows before opening a link: the part's name, its picture, and how
     many numbers come with it. Nothing is copied or built yet."""
     shared = fetch(link)
-    if shared.get("format") not in (FORMAT, MIXED):
+    if shared.get("format") not in (FORMAT, MIXED, WIRED):
         raise ShareError(NEWER)
     png = _request("GET", f"{HOST}/s/{share_id(link)}/part.png", raw=True)
     return {
@@ -237,7 +256,7 @@ def peek(link):
 
 def land(conn, shared):
     """A shared bundle as a new part in this library. Returns (project id, part name)."""
-    if not isinstance(shared, dict) or shared.get("format") not in (FORMAT, MIXED):
+    if not isinstance(shared, dict) or shared.get("format") not in (FORMAT, MIXED, WIRED):
         raise ShareError(NEWER)
     name, source = shared.get("name"), shared.get("source")
     if not isinstance(name, str) or not db.PART_NAME.match(name) or not portable_component(name) or not isinstance(source, str):
@@ -272,6 +291,21 @@ def land(conn, shared):
             raise strange
     names += [p["name"] for p in parts]
     if len({n.casefold() for n in names}) != len(names) or name.casefold() in {n.casefold() for n in names}:
+        raise strange
+    # A stranger's code for a board. It is kept as text like the rest, and nurb runs none of it.
+    code = shared.get("programs") or []
+    if not isinstance(code, list):
+        raise strange
+    for program in code:
+        if (
+            not isinstance(program, dict)
+            or programs.name_problem(program.get("name"))
+            or not portable_component(program["name"])
+            or not isinstance(program.get("source"), str)
+            or len(program["source"]) > programs.LIMIT
+        ):
+            raise strange
+    if len({program["name"] for program in code}) != len(code):
         raise strange
     files = []
     paths = set()
@@ -318,6 +352,8 @@ def land(conn, shared):
             db.add_project_file(conn, project_id, path, content)
         for module in modules:
             db.create_part(conn, project_id, module["name"], module["source"], kind=module["kind"])
+        for program in code:
+            db.create_part(conn, project_id, program["name"], program["source"], kind=db.CODE_KIND, note=db.CAME_IN)
         for row in rows:
             # Again on the way in, for a link shared before fit tests stayed behind.
             how, provisional = fit_tests.portable(row)

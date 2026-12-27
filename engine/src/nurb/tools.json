@@ -1559,6 +1559,91 @@
   }
  },
  {
+  "name": "write_code",
+  "title": "Write a program for a board",
+  "description": "Save the complete source of a program that runs on a board in this project, in the board's own language (CircuitPython). A design says which board runs it with runs(board, \"name\"). It takes its pins from wiring, a file nurb writes from the design's wires: import wiring, then wiring.SOIL for the wire with signal=\"soil\". nurb never runs a program: the answer is a check of its text and its wires, without a build. Read one with get_project's part_name, and use list_revisions and restore_revision with its name as part_name. For a fix prefer edit_code.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id",
+    "name",
+    "source"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "From list_projects or create_project."
+    },
+    "name": {
+     "type": "string",
+     "pattern": "^[a-z][a-z0-9_]*$",
+     "description": "The program's name without .py: the one runs(board, \"name\") says, or that another program imports."
+    },
+    "source": {
+     "type": "string",
+     "description": "The complete source of the program."
+    },
+    "note": {
+     "type": "string",
+     "description": "Plain words for the transcript: what this change is for."
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": true
+  },
+  "_meta": {
+   "anthropic/maxResultSizeChars": 100000
+  }
+ },
+ {
+  "name": "edit_code",
+  "title": "Edit a program for a board",
+  "description": "Replace one exact snippet of a program that runs on a board and save it as a new revision. old_string must appear exactly once. Nothing is built and nothing runs: the answer is a check of its text and its wires.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id",
+    "name",
+    "old_string",
+    "new_string"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "From list_projects or create_project."
+    },
+    "name": {
+     "type": "string",
+     "pattern": "^[a-z][a-z0-9_]*$",
+     "description": "The program's name without .py: the one runs(board, \"name\") says, or that another program imports."
+    },
+    "old_string": {
+     "type": "string",
+     "description": "The exact text to replace, matching the current source byte for byte (indentation included)."
+    },
+    "new_string": {
+     "type": "string",
+     "description": "The replacement text."
+    },
+    "note": {
+     "type": "string",
+     "description": "Plain words for the transcript: what this change is for."
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": true
+  },
+  "_meta": {
+   "anthropic/maxResultSizeChars": 100000
+  }
+ },
+ {
   "name": "run_build",
   "title": "Build the part",
   "description": "Build the current source again without changing it and run every check. Every write_part_source and edit_part_source already builds, so this is only for a rebuild of unchanged source. Returns status, findings, guides (the topic to read before fixing a finding, when one answers it), stats, values and set_by_plan (what the design keeps as values, for you, and the sizes the plan fixed), and inspect (the inspect report: findings resolved to faces, the edges polish left sharp with their midpoints, the largest faces, the concave edges). The passed flag covers print checks only. Read requirements separately for each requested measurement. Only pass proves a match. A passing build also returns one picture, the part from four angles (iso, back, top, under), and a link to the full-size iso render; the other views are MCP resources under nurb://render/.",

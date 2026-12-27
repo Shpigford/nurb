@@ -28,6 +28,7 @@ BOARDS = {
         "sketch": (0x239A, 0x8071),  # with a program from Arduino on it, as it leaves the factory
         "loader": (0x239A, 0x0071),
         "loader_id": "nRF52840-CLUE-revA",
+        "held_low": ("board.P0", "board.P1", "board.P2"),  # resistors pull these to 0 V, so one with nothing on it reads 0
     },
 }
 
@@ -180,6 +181,9 @@ def about(drive):
             version = _number(text, r"CircuitPython (\d+)\.(\d+)\.(\d+)")
             return {"mode": "python", "board": board[1], "version": version, "uid": uid[1].upper() if uid else None}
     if text := _start_of(drive, "INFO_UF2.TXT"):
+        # A loader's drive is made up as it is read, and holds these three. A stick with more on it is somebody's own.
+        if {n.upper() for n in os.listdir(drive) if not n.startswith(".")} - {"INFO_UF2.TXT", "INDEX.HTM", "CURRENT.UF2", "SYSTEM VOLUME INFORMATION"}:
+            return None
         its = re.search(r"^Board-ID:\s*(\S{1,80})\s*$", text, re.M)
         if its and text.startswith("UF2 Bootloader"):
             board = next((b for b, known in BOARDS.items() if known["loader_id"] == its[1]), None)

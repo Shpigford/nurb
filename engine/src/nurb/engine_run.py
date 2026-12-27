@@ -897,6 +897,7 @@ def _plate_in_process(
     profile=None,
     target=None,
     finer=None,
+    nozzle=None,
     tolerance=0.1,
     database_path=None,
     project_id=None,
@@ -914,6 +915,8 @@ def _plate_in_process(
 
     `finer` is {"now", "size", "on"} from `plate.Plan.finer`, or None. On, the small pieces whose letters
     need it stand on plates of their own, after the others, for a finer nozzle (see `fine`).
+    `nozzle` with `plate="all"` is the whole set of that one. "slice" and "closeup" are those small
+    pieces alone, as in `_print_in_process`, for the offer to print them that way.
     """
     import tempfile
 
@@ -968,12 +971,17 @@ def _plate_in_process(
         i for i, (row, solid) in enumerate(pieces)
         if finer and fine.sharper(solid, _part_material(root, sources[row], machine), finer["now"], finer["size"])
     }
+    if fmt in ("slice", "closeup"):
+        return _one_nozzle(root, name, _through([p for _, p in pieces], better, fmt, nozzle, finer), replace(machine, up=orient.Z_UP), kit, fmt, nozzle, finer)
     sets = [(None, pieces)]
     if better and finer["on"]:
         rest = [p for i, p in enumerate(pieces) if i not in better]
         sets = ([(None, rest)] if rest else []) + [(finer["size"], [pieces[i] for i in sorted(better)])]
-    if plate == "all" and len(sets) > 1:
-        raise ValueError("These plates print with two nozzle sizes. Export them one at a time.")
+    both = len(sets) > 1
+    if plate == "all" and both:
+        sets = [s for s in sets if (s[0] or finer["now"]) == nozzle]
+        if not sets:
+            raise ValueError("These plates print with two nozzle sizes. Export them one nozzle at a time.")
 
     def rows(split):
         return [(nozzle, placed) for nozzle, group in sets for placed in builder.plates(group, bed, split=split, front=front)]
@@ -985,13 +993,13 @@ def _plate_in_process(
             "bed": [bed[0], bed[1]],
             # The slicer that can take the whole set and arrange it onto its own plates,
             # which packs tighter than rows; None when the plates go out one file each.
-            "arranger": kit["label"] if kit and len(sets) == 1 else None,
+            "arranger": kit["label"] if kit else None,
             "oversize": oversize,
             "broken": broken,
             # How many plates splitting would take, which the overflow offer names.
             "needed": len(laid) if split else len(rows(True)),
             # What a finer nozzle would print sharper: how many pieces of each row.
-            "finer": {"nozzle": finer["size"], "pieces": dict(collections.Counter(pieces[i][0] for i in sorted(better)))} if better else None,
+            "finer": {"nozzle": finer["size"], "now": finer["now"], "pieces": dict(collections.Counter(pieces[i][0] for i in sorted(better)))} if better else None,
             # Pieces per part, so keeping what fits can count whole sets of an assembly.
             "pieces": {row: len(built) for row, built in shapes.items()},
             "plates": [
@@ -1035,7 +1043,6 @@ def _plate_in_process(
 
     heights = pauses(chosen)
     with tempfile.TemporaryDirectory() as scratch:
-        both = len(sets) > 1
         output = pathlib.Path(scratch) / (f"{name}_{nozzle or finer['now']}mm_nozzle.3mf" if both else f"{name}.3mf")
         builder.write_3mf(by_filament, output, colors, heights)
         finish, note = _print_finish(root, chosen, plate_machine, colors, slot_materials, pauses=heights, target=target, nozzle=nozzle)
@@ -1199,18 +1206,20 @@ def _beside(shape):
 
 def _print_in_process(
     scratch_root, part_name, overrides=None, database_path=None, project_id=None,
-    by_color=False, plate=None, want="glb", tolerance=0.1,
+    by_color=False, plate=None, want="glb", tolerance=0.1, finer=None, nozzle=None,
 ):
     """One part's Print view: what goes on the bed, how each piece lies there and whether it
     needs supports, laid out in rows on as many plates as that takes.
 
-    `by_color` gives each color plates of its own. As "3mf", the one plate numbered `plate`
-    as the file to print; as "slice", the same with what an estimate slices it with. Only
-    plates split by color come out this way: the whole part has its own export.
+    `by_color` gives each color plates of its own, and `finer`, as in `_plate_in_process`, small
+    letters theirs. As "3mf", the one plate numbered `plate` as the file to print, or everything
+    one `nozzle` prints ("all" for one nozzle for everything), for the slicer to arrange; as "slice", the same with what an estimate
+    slices it with; as "closeup", one small piece for `toolpaths.picture`. Only plates split this
+    way come out here: the whole part has its own export.
     """
     import tempfile
 
-    from . import slicing
+    from . import fine, slicing
     from .color import bodies, placed_bodies, slot, slots
     from .printsettings import carried
 
@@ -1223,7 +1232,7 @@ def _print_in_process(
         split = getattr(shape, "_nurb_pieces", None)
         prints = builder.printing(scene) if scene else []
         modeled = [(i.solid, builder.lies(i)) for i, _ in prints] if scene else [(s, ctx) for s in split or [shape]]
-        seen, rows = {}, []
+        seen, rows, materials = {}, [], []
         # Which of the pieces with its name each one is, counted the way the assembly steps count them.
         makes, made = {}, {}
         for place, name, leaf in builder.printed_parts(shape) if scene else ():
@@ -1257,11 +1266,12 @@ def _print_in_process(
             else:
                 called = {"make": 0}
             rows.append((flat, {**seen[alike], **called}))
+            materials.append(its.material or ctx.material)
         _prints.clear()
         # Only said where the person can pick: whether the pieces print together, as assembled.
         choice = {"in_place": scene.whole is not None} if inplace.can_choose(shape) else {}
-        _prints[key] = (rows, replace(ctx, up=orient.Z_UP), _beside(shape), choice)
-    rows, ctx, beside, choice = _prints[key]
+        _prints[key] = (rows, replace(ctx, up=orient.Z_UP), _beside(shape), choice, materials)
+    rows, ctx, beside, choice, materials = _prints[key]
     solids = [solid for solid, _ in rows]
     found = [[c for c, _ in bodies(s) or [(None, s)]] for s in solids]
     palette = slots([c for colors in found for c in colors])
@@ -1270,10 +1280,16 @@ def _print_in_process(
         groups.setdefault(frozenset(slot(palette, c) for c in colors), []).append(i)
     kit, _ = _slicer(root, ctx.material)
     front = kit["front"] if kit else 0.0
+    better = [i for i, solid in enumerate(solids) if finer and fine.sharper(solid, materials[i], finer["now"], finer["size"])]
+    if want == "closeup" or nozzle is not None:
+        return _one_nozzle(root, part_name, _through(solids, better, want, nozzle, finer), ctx, kit, want, nozzle, finer)
+    small = set(better) if finer and finer["on"] else set()
     laid = [
-        (sorted(used), placed)
+        (size, sorted(used), placed)
+        for size, own in ((None, [i for i in range(len(solids)) if i not in small]), (finer and finer["size"], sorted(small)))
         for used, members in (groups.items() if by_color else [(frozenset().union(*groups), range(len(solids)))])
-        for placed in builder.plates([(i, solids[i]) for i in members], ctx.bed, split=True, front=front)
+        for placed in builder.plates([(i, solids[i]) for i in members if i in own], ctx.bed, split=True, front=front)
+        if placed
     ]
     if want == "glb":
         laid = laid if rows else []
@@ -1284,6 +1300,8 @@ def _print_in_process(
             "pieces": [row for _, row in rows],
             "beside": beside,
             **choice,
+            # The pieces a finer nozzle prints sharper, and whether they have plates of their own for it.
+            "finer": {"nozzle": finer["size"], "now": finer["now"], "on": finer["on"], "pieces": better} if better else None,
             # How many sets of plates one color each would give: 1 is nothing to split. A piece in
             # two colors needs both on its plate, so a part with one cannot be split at all.
             "colors": len(groups) if all(len(used) == 1 for used in groups) else 1,
@@ -1291,14 +1309,16 @@ def _print_in_process(
                 {
                     "pieces": [i for i, _ in placed],
                     "colors": [palette[n - 1] for n in used],
+                    "nozzle": size or (finer["now"] if finer else None),
                     "glb": _bed_glb(placed, rows, tolerance),
                 }
-                for used, placed in laid
+                for size, used, placed in laid
             ],
         }
     if plate is None or not 0 <= plate < len(laid):
         raise ValueError("That plate is out of date. Open Print again.")
-    chosen = [solid for _, solid in laid[plate][1]]
+    size, _, placed = laid[plate]
+    chosen = [solid for _, solid in placed]
     if not all(builder.on_plate(s, ctx.bed) for s in chosen):
         raise ValueError(PLATE_TOO_FULL)
     from .magnets import pauses
@@ -1309,11 +1329,71 @@ def _print_in_process(
         by_filament, colors = builder.by_filament(chosen)
         if want == "slice":
             builder.write_3mf(by_filament, output, colors)
-            tuned = dict(zip(("settings", "notes"), slicing.tuned(chosen, ctx, own=checks.presets(root)[0])))
+            tuned = dict(zip(("settings", "notes"), slicing.tuned(chosen, ctx, own=None if size else checks.presets(root)[0])))
             return {"bytes": output.read_bytes(), "filename": output.name, "colors": colors, "tuned": tuned}
         builder.write_3mf(by_filament, output, colors, heights)
-        finish, note = _print_finish(root, chosen, ctx, colors, pauses=heights)
+        finish, note = _print_finish(root, chosen, ctx, colors, pauses=heights, nozzle=size)
         count = f"{len(chosen)} {'part' if len(chosen) == 1 else 'parts'} on this plate"
+        return {"bytes": output.read_bytes(), "filename": output.name, "note": ", ".join(n for n in (count, note) if n), "finish": finish}
+
+
+def _through(solids, better, want, nozzle, finer):
+    """What one nozzle prints: the small letters for the finer one, the rest for the usual one, and
+    "all" of it when there is only that."""
+    small = want == "closeup" or nozzle == finer["size"]
+    return [s for i, s in enumerate(solids) if nozzle == "all" or (i in better) == small]
+
+
+def _one_nozzle(root, name, solids, machine, kit, want, nozzle, finer):
+    """Everything one nozzle prints as one file, which the slicer lays out on as many plates as it
+    needs, or one small piece in the middle of the bed for the picture of its letters."""
+    import tempfile
+
+    from build123d import Pos
+
+    from . import fine, nest, slicing
+    from .color import moved
+    from .magnets import pauses
+
+    window = piece = None
+    if want == "closeup":
+        found = fine.closest(solids)
+        if found is None:
+            return {"window": None}
+        i, window = found
+        solids = [solids[i]]
+    if not solids:
+        if want == "slice":
+            return {"bytes": None}
+        raise ValueError(NOTHING_ON_PLATE)
+    filaments = builder.by_filament(solids)[1] or [None]
+    bed = nest.bed_of(machine.bed, kit["machine"] if kit else None, len(filaments))
+    if window:
+        box = solids[0].bounding_box()
+        step = (bed.origin[0] - box.center().X, bed.origin[1] - box.center().Y)
+        solids = [moved(solids[0], Pos(*step, -box.min.Z))]
+        window = tuple(round(at + step[n % 2], 3) for n, at in enumerate(window))
+        piece = tuple(round(at + step[n % 2], 3) for n, at in enumerate((box.min.X, box.min.Y, box.max.X, box.max.Y)))
+    else:
+        (placed,) = builder.plates(list(enumerate(solids)), machine.bed, front=kit["front"] if kit else 0.0)
+        labels = [getattr(s, "label", "") for s in solids]
+        solids = [solid for _, solid in placed]
+        for solid, label in zip(solids, labels):
+            solid.label = label
+    heights = pauses(solids)
+    own = None if nozzle == finer["size"] else checks.presets(root)[0]
+    with tempfile.TemporaryDirectory() as scratch:
+        output = pathlib.Path(scratch) / f"{name}_{nozzle or finer['size']}mm_nozzle.3mf"
+        by_filament, colors = builder.by_filament(solids)
+        if want in ("slice", "closeup"):
+            builder.write_3mf(by_filament, output, colors)
+            settings, notes = slicing.tuned(solids, machine, own=own)
+            # A two-nozzle printer refuses two filaments from the command line unless the tower stands where both reach.
+            settings = {**settings, **{f"wipe_tower_{axis}": [f"{at:g}"] for axis, at in zip("xy", bed.tower)}}
+            return {"bytes": output.read_bytes(), "filename": output.name, "colors": colors, "tuned": {"settings": settings, "notes": notes}, "window": window, "piece": piece}
+        builder.write_3mf(by_filament, output, colors, heights)
+        finish, note = _print_finish(root, solids, machine, colors, pauses=heights, nozzle=nozzle if nozzle == finer["size"] else None)
+        count = f"{len(solids)} {'part' if len(solids) == 1 else 'parts'} for the {nozzle} mm nozzle"
         return {"bytes": output.read_bytes(), "filename": output.name, "note": ", ".join(n for n in (count, note) if n), "finish": finish}
 
 
@@ -2470,7 +2550,7 @@ def part_identity(conn, part_id):
     return database_path, row["project_id"], row["name"]
 
 
-def plate_geometry(database_path, project_id, items, part_names, *, split=False, fmt="glb", plate=None, name="plate", target=None, finer=None):
+def plate_geometry(database_path, project_id, items, part_names, *, split=False, fmt="glb", plate=None, name="plate", target=None, finer=None, nozzle=None):
     """A folder's print plate, laid out in the worker; see `_plate_in_process`.
 
     As "3mf", (bytes, filename, note) with print settings embedded when the project can
@@ -2482,6 +2562,7 @@ def plate_geometry(database_path, project_id, items, part_names, *, split=False,
         "profile": target["profile"] if target else None,
         "target": target,
         "finer": finer,
+        "nozzle": nozzle,
         "scratch_root": None,
         "database_path": database_path,
         "project_id": project_id,
@@ -2497,7 +2578,7 @@ def plate_geometry(database_path, project_id, items, part_names, *, split=False,
     result = _on_worker(request, timeout)
     if result.get("error"):
         raise ValueError(result["error"])
-    if fmt == "glb":
+    if fmt != "3mf":
         return result
     data, note = result["bytes"], result["note"]
     if result["finish"]:
@@ -2529,13 +2610,14 @@ def copies_geometry(identity, want, *, overrides=None, plate=()):
     return result
 
 
-def print_geometry(identity, *, overrides=None, by_color=False, want="glb", plate=None):
+def print_geometry(identity, *, overrides=None, by_color=False, want="glb", plate=None, finer=None, nozzle=None):
     """One part's Print view, from the worker: see `_print_in_process`. A "3mf" comes back
     with its print settings embedded when the project can have them."""
     database_path, project_id, part_name = identity
     result = _on_worker({
         "op": "print", "scratch_root": None, "database_path": database_path, "project_id": project_id,
         "part_name": part_name, "overrides": overrides, "by_color": by_color, "want": want, "plate": plate,
+        "finer": finer, "nozzle": nozzle,
     }, BUILD_TIMEOUT_SECONDS)
     if result.get("error"):
         raise ValueError(result["error"])
@@ -2726,7 +2808,7 @@ def prepare_fits(conn, part):
 def _tracked_inputs(conn, row):
     track = prepare_fits(conn, row) or conn.execute(
         "SELECT 1 FROM parts p JOIN part_revisions r ON r.id=p.current_revision_id"
-        " WHERE p.project_id=? AND (p.id=? OR p.kind!='part') AND instr(r.source, 'check_bending') LIMIT 1",
+        " WHERE p.project_id=? AND (p.id=? OR p.kind NOT IN ('part', 'code')) AND instr(r.source, 'check_bending') LIMIT 1",
         (row["project_id"], row["id"]),
     ).fetchone()
     return requirements.input_digest(conn, row) if track else None

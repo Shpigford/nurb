@@ -1064,22 +1064,52 @@ export interface PrintBed {
   in_place?: boolean
   /** How many sets of plates one color each comes to. */
   colors: number
-  plates: { pieces: number[]; colors: (string | null)[]; glb_url: string }[]
+  plates: { pieces: number[]; colors: (string | null)[]; nozzle?: string | null; glb_url: string }[]
+  /** How many files the plates come to when they go out apart: one for each color or nozzle. */
+  files?: number
+  /** The pieces a finer nozzle prints sharper. Null when it would change nothing. */
+  finer?: { nozzle: string; now: string; on: boolean; offered: boolean; pieces: number[] } | null
   price: SliceResult | null
+}
+
+/** A finer nozzle for small letters: which, how many pieces it helps, and whether they have it. */
+export interface FinerNozzle {
+  nozzle: string
+  now: string
+  count: number
+}
+
+/** How much longer that takes, and the smallest letters drawn with each nozzle, the usual one first. */
+export interface FinerOffer {
+  longer: string
+  pictures: [string, string] | null
+}
+
+export function fetchPartFiner(partId: string, values: Params): Promise<{ offer: FinerOffer | null }> {
+  return post(partUrl(partId, "print/finer"), { values })
+}
+
+export function fetchProjectFiner(projectId: string): Promise<{ offer: FinerOffer | null }> {
+  return post(projectUrl(projectId, "plate/finer"), {})
+}
+
+/** Yes, no for good, or back on one nozzle. For the whole project, its plate and each part's Print. */
+export function chooseFiner(projectId: string, choice: "yes" | "no" | "back", count: number, part?: string): Promise<unknown> {
+  return post(projectUrl(projectId, "plate/finer/choice"), { choice, count, part })
 }
 
 export function fetchPrintBed(partId: string, values: Params, byColor: boolean, signal?: AbortSignal): Promise<PrintBed> {
   return post(partUrl(partId, "print"), { values, by_color: byColor }, signal)
 }
 
-/** What every color's plate costs together. */
-export function slicePrintBed(partId: string, values: Params): Promise<SliceResult> {
-  return post(partUrl(partId, "print/slice"), { values })
+/** What every color's plate, or every nozzle's, costs together. */
+export function slicePrintBed(partId: string, values: Params, byColor: boolean): Promise<SliceResult> {
+  return post(partUrl(partId, "print/slice"), { values, by_color: byColor })
 }
 
-/** One color's plate as a 3MF. */
-export function exportColorPlate(partId: string, values: Params, plate: number) {
-  return file(partUrl(partId, "print/export"), { values, plate })
+/** One of the files as a 3MF: a color's plate, or everything one nozzle prints. */
+export function exportPrintFile(partId: string, values: Params, plate: number, byColor: boolean) {
+  return file(partUrl(partId, "print/export"), { values, plate, by_color: byColor })
 }
 
 /** Where a change by hand can go, once nurb has worked it out, or why it can't. */
@@ -1229,6 +1259,10 @@ export interface PlateLayout {
   split: boolean
   /** The plate's settings this layout was made from, exactly as the project carries them. */
   settings: { parts: Record<string, PlateChoice>; split: boolean; finer?: boolean }
+  /** By printer, how many pieces of each row a finer nozzle prints sharper. */
+  finer?: Record<string, { nozzle: string; now: string; pieces: Record<string, number> }>
+  /** Whether that may still be offered: never after a no. */
+  offers_finer?: boolean
   /** How many plates the set takes once split. */
   needed: number
   items: PlateItem[]
@@ -1236,6 +1270,7 @@ export interface PlateLayout {
     pieces: PlatePiece[]
     glb_url: string | null
     machine_id?: string
+    nozzle?: string | null
     index?: number
     bed?: [number, number]
     arranger?: string | null
@@ -1262,12 +1297,13 @@ export function setPlate(
 export async function exportPlate(
   projectId: string,
   plate: number | "all",
-  machine_id?: string
+  machine_id?: string,
+  nozzle?: string | null
 ): Promise<{ blob: Blob; filename: string; note: string | null }> {
   const res = await fetch(base + projectUrl(projectId, "plate/export"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ plate, machine_id }),
+    body: JSON.stringify({ plate, machine_id, ...(nozzle ? { nozzle } : {}) }),
   })
   if (!res.ok) throw await refusal(res, "The download did not finish.")
   const named = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")

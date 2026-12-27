@@ -37,6 +37,10 @@ ICLOUD = re.compile(r"^\.([0-9a-f]{32})\.nurblib\.icloud\Z")
 # A computer that has not written its copy in this long was most likely replaced. Its
 # copy still merges, but it is not named as synced and never asks for attention.
 RETIRED = 30 * 24 * 3600
+# Added to the version of a snapshot that holds a program for a board. A nurb from before programs has the
+# same database and couldn't build that project, so it is told to update, as for a new database. A library
+# without one still syncs with it.
+WITH_PROGRAMS = 1000
 
 # Rows that share one of these with a row of another id are the same thing made on two
 # computers. Parts are named by a person, so a clash there is theirs to settle; the
@@ -173,7 +177,7 @@ def status():
 
 
 def _mark_stale(table, row, stale):
-    if table in ("measurements", "project_files") or (table == "parts" and row["kind"] != "part"):
+    if table in ("measurements", "project_files") or (table == "parts" and row["kind"] not in ("part", db.CODE_KIND)):
         stale.add(row["project_id"])
 
 
@@ -294,6 +298,8 @@ def push(conn, lock=None):
         target = root / f"{device}{SUFFIX}"
         schema = len(db.MIGRATIONS)
         with guard:
+            if conn.execute("SELECT 1 FROM parts WHERE kind = ?", (db.CODE_KIND,)).fetchone():
+                schema += WITH_PROGRAMS
             writes = conn.execute("SELECT n FROM changes").fetchone()[0]
             if saved.get("pushed") == [writes, schema] and target.exists():
                 return
@@ -320,6 +326,9 @@ def push(conn, lock=None):
                 out.execute("CREATE TABLE main.snapshot (device TEXT, name TEXT, written_at TEXT)")
                 out.execute("INSERT INTO main.snapshot VALUES (?, ?, ?)", (device, computer_name(), db.now()))
                 out.execute("COMMIT")
+                # Read from what was written: a program can land after the look above.
+                held = out.execute("SELECT 1 FROM main.parts WHERE kind = ?", (db.CODE_KIND,)).fetchone()
+                schema = len(db.MIGRATIONS) + (WITH_PROGRAMS if held else 0)
                 out.execute("DETACH live")
                 out.execute(f"PRAGMA user_version = {schema}")
             os.replace(scratch, target)
@@ -363,6 +372,8 @@ def _check(remote, snapshot):
         raise Waiting(f"The copy in {snapshot.name} has not finished arriving. Sync tries it again next time.")
     # Two versions never merge: a newer one's rows may mean something this one cannot
     # read, and upgrading an older copy here would stamp its rows as new.
+    if version >= WITH_PROGRAMS:
+        version -= WITH_PROGRAMS
     if version > len(db.MIGRATIONS):
         raise Waiting(f"{name} runs a newer nurb. Update nurb on this computer to sync with it.", again=False)
     if version < len(db.MIGRATIONS):
@@ -533,6 +544,9 @@ def _put(conn, table, key, columns, row, exists, problems):
     if table == "parts":
         project = conn.execute("SELECT name FROM projects WHERE id = ?", (row["project_id"],)).fetchone()
         where = f" in {project['name']}" if project else ""
+        if row["kind"] == db.CODE_KIND:
+            problems.append(f"A program called {row['name']} was made{where} on two computers. Each computer keeps its own.")
+            return 0
         problems.append(
             f"A part called {row['title'] or row['name']} was made{where} on two computers. Rename one of them and it will sync."
         )

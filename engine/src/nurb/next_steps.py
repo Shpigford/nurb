@@ -54,9 +54,9 @@ def _colors(colored, assembly):
                    "color, and tell me how many filaments it needs."}
 
 
-def offered(part, revision, build, uses, fit_test=False, colored=False, making=None, sizes=0, words=()):
+def offered(part, revision, build, uses, fit_test=False, colored=False, making=None, sizes=0, words=(), bolder=False):
     """The steps for one part, the most useful first. `making` is what its build says is not printed, `sizes` how
-    many sizes it has, and `words` the names of its values that are text."""
+    many sizes it has, `words` the names of its values that are text, and `bolder` whether its letters are too small for the nozzle."""
     if build is None or not build["finished_at"] or part["source"] is None or part["archived"]:
         return []
     problems = [f for f in build["findings"] if f.get("severity") == "fail"]
@@ -76,6 +76,9 @@ def offered(part, revision, build, uses, fit_test=False, colored=False, making=N
         what = ordered[0] if len(ordered) == 1 else "ordered pieces"
         steps.append({"id": "at_home", "label": "Make it at home" if len(ordered) == 1 else "Make them at home",
                       "say": f"Show me the best way to make the {what} at home instead of ordering {'it' if len(ordered) == 1 else 'them'}, step by step, with what to buy."})
+    if bolder:
+        steps.append({"id": "bolder", "label": "Make the small letters bolder",
+                      "say": f"Make the small letters on {_spoken(part)} big or bold enough for my nozzle, and keep the look."})
     if uses:
         steps.append({"id": "pull_apart", "label": "Pull it apart"})
     if build.get("motion"):

@@ -34,10 +34,10 @@ def manifest(bundle):
     sample = fingerprint(payload(bundle))
     enabled = os.getenv("NURB_PREVIEW_SAMPLE") == sample and bool(os.getenv("NURB_PREVIEW_HOST"))
     return {
-        "digest": fingerprint([sample, bundle["title"], bundle["card_md"], bundle["parts"], engine_digest()]),
+        "digest": fingerprint([sample, bundle["title"], bundle["card_md"], bundle["parts"], engine_digest(), *bundle.get("programs", [])]),
         "engine": engine_digest(),
         "inputs": bundle["params"],
-        "helpers": [m["name"] for m in bundle["modules"] + bundle["parts"]],
+        "helpers": [m["name"] for m in bundle["modules"] + bundle["parts"] + bundle.get("programs", [])],
         "files": [f["path"] for f in bundle["files"]],
         "measurements": [f"{m['name']} {m['value']} {m['unit']}" for m in bundle["measurements"]],
         "preview": enabled,

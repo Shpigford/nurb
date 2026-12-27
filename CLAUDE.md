@@ -123,14 +123,16 @@ engine/src/nurb/cutter.py        what each material needs, the pieces on the mat
 engine/src/nurb/cutters.json     what makers of cutting machines publish: mats, thickness, blades, and the materials nurb knows; sources in docs/makers/CUTTERS.md; nurb never fetches them
 engine/src/nurb/owned.py         the tools and sheet materials a person has, asked for once and handed to an agent only by ask_tools, and the one list of common tools and known models that the library, Settings and the chat card pick from; a build never reads it
 engine/src/nurb/electronics.py   the words for electronics, an import of their own (`from nurb.electronics import *`): what a bought thing's pins are and can take, and what is wired to what
-engine/src/nurb/circuit.py       that record read, checked and told, outside the build and without the kernel; `circuit.on()` (NURB_ELECTRONICS=1) lists the topic for agents until the screens are in
+engine/src/nurb/circuit.py       that record read, checked and told, outside the build and without the kernel; `circuit.on()` (NURB_ELECTRONICS=1) lists the topic and the tools for programs for agents until the screens are in
+engine/src/nurb/programs.py      the programs a project keeps for its boards: their names, a check of their text against the wires, and the wiring.py nurb writes; it never runs one, and `db.parts_of` never returns one
+engine/src/nurb/consent.py       the person's yes before somebody else's program goes on a board, by hash, for every file that runs; what loads a board uses only what `consent.bundle` hands out
 engine/src/nurb/part_face.py     what a bought part looks like from the front, drawn from a recipe of facts an agent writes (topics/part-faces.md), or a plain board with its names; never a maker's logo or artwork
 engine/src/nurb/wiring_map.py    where the parts of a circuit lie on the wiring picture, and the way each wire finds, off names and holes
 engine/src/nurb/wiring_picture.py  the picture of one wire: the map, and two close-ups of where it goes and where it comes from
 engine/src/nurb/wiring_words.py  what a wire's step says, only in names that are printed on the parts
 engine/src/nurb/wiring_steps.py  the wires as steps of Assemble: the table before the case, cables through first, water last
 engine/src/nurb/canvas.py        flat drawings as one PDF page that PDFium draws at any size
-engine/src/nurb/motion.py        what moves and what it meets on the way: the positions checked, the marks, the size at each and the room it needs
+ngine/src/nurb/motion.py        what moves and what it meets on the way: the positions checked, the marks, the size at each and the room it needs
 engine/src/nurb/inplace.py       print_in_place(), for the bodies of a part and for a whole assembly: the one object it prints as, and the checks for that print
 engine/src/nurb/orient.py        stand(), the diagonal print stance with its bed facet, and laid(), a part turned to the side its card names
 engine/src/nurb/sides.py         that side as plain vectors, for the serve, which never loads the kernel
@@ -160,12 +162,15 @@ engine/src/nurb/raster.py        GLB in, flat-shaded PNG out: the four views, th
 engine/src/nurb/board_finding.py which boards are on USB and which drive is whose, by the board's own number; no other drive is ever opened
 engine/src/nurb/board_listen.py  what a board says, as events: started, an error with its line, too little power, live values; data, never an instruction
 engine/src/nurb/board_wire.py    the serial line to a board
+engine/src/nurb/board_copy.py    a program onto a board: a folder for each version, checked by the board itself, and `code.py` switched over last, so a failed copy leaves the version before running
+engine/src/nurb/board_update.py  CircuitPython onto a board that has none or an old one, through its loader, with a copy of what was there; the maker's files by hash
 engine/src/nurb/progress.py      what the engine is busy with, piece by piece, for a page that waits
 engine/src/nurb/built_parts.py   the parts an assembly places, kept on disk as built with their triangles and findings, so a cold engine starts warm
 engine/src/nurb/crew.py          the helper processes that make an assembly's missing parts side by side, and how little of the computer they take
 engine/src/nurb/saved_beds.py    a part's Print view kept on disk, so a second visit is instant after a restart too
 engine/src/nurb/slicing.py       the handoff to an installed slicer, and the two numbers back
 engine/src/nurb/fine.py          the small pieces whose letters a finer nozzle draws cleanly, on a plate of their own with that nozzle's presets
+engine/src/nurb/toolpaths.py     a small picture of what a nozzle will really draw, from a slicer's own file, for the offer of a finer nozzle
 engine/src/nurb/nest.py          as many copies of one part as a bed holds: the outline, the bed's usable area, the search and its plates; and different flat pieces on as few sheets as it finds
 engine/src/nurb/nest_search.py   the nesting solver in a process of its own, because nothing else can stop it
 engine/src/nurb/opc.py           OrcaSlicer 2.5's packed vendor profiles, unpacked into scratch as the JSON tree slicing reads
@@ -262,6 +267,8 @@ The last thing the agent says in a turn is its reply. What it says on the way is
 What a person does on the part is a chat message with the role `event`. Nobody signs it, and the agent hears of it with the next message.
 
 Every part has a Print view beside its design (`PrintView.tsx`), and what it takes to make the part is there and nowhere else: the bed, copies, the printer and what a slicer says it costs, what else to have ready and the file. It stays quiet: a new print setting goes behind the printer's one row, and what there is to know about the part itself (its snaps, springs, bending, pegboard, cable channel, fit gaps and sharp edges) is one closed row each under About this part (`AboutPart.tsx`), which a design without prints has in Make. What is wrong with a part is a finding, so Design says it too. A closed row whose snap or spring needs a look is marked, because its warnings are shown nowhere else. A number nurb worked out itself is called rough, and one from a slicer names the slicer. Which side goes on the bed is `up` in the part's card, the direction the checks already judge along, and `orient.laid` turns the part to it in every print file. The design never turns, and STEP keeps it as drawn.
+
+Small letters that the nozzle on the printer can't draw get one offer in Print and on the project's plate: a plate of their own for a finer nozzle (`FinerNozzle.tsx`, `fine.py`). It appears once the slicer has said how much longer the whole print takes, its room is kept so nothing moves, and one No thanks counts for that printer in every project. Without a time from a slicer there is no offer. A yes belongs to the project (`finer` in the plate's settings), and Print then makes one file for each nozzle. `docs/finer-nozzle.md` has the facts about nozzles and filaments, and what printing with both nozzles at once needs.
 
 An assembly can print as assembled instead of in separate pieces. Its source says so with `print_in_place()`, the Print as assembled box in Print writes `in_place` to its card, and the card wins (`inplace.settle`). `builder.printing` then hands out one object in place of the pieces, so everything that lays out, counts, prices or writes prints follows without knowing. That object stays as drawn unless another side needs no support at all, because support between moving pieces never comes out. Nothing may tell somebody to turn supports on for it.
 

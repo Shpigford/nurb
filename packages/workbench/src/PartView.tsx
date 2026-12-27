@@ -2108,6 +2108,8 @@ export default function PartView({
           savedHardware={savedHardware}
           onManageHardware={onManageHardware}
           about={about}
+          projectId={projectId ?? ""}
+          plateKey={JSON.stringify(project?.plate ?? null)}
           progress={progress}
           expected={pieces.filter((piece) => !unprinted(parts.find((p) => p.name === piece.part)))}
           floorGrid={!gridHidden}
