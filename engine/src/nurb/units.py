@@ -28,7 +28,20 @@ KNOWN = {"nurb", "build123d", "math", "typing", "__future__", "functools", "iter
 RESIZES = re.compile(r"scale|transform_(geometry|shape)", re.I)
 # A whole number is a count, unless its name is a length's.
 LENGTH = re.compile(r"(^|_)(width|height|depth|length|thick|thickness|diameter|radius)$")
+# A number that isn't a length, by its name. The page decides the same way (`isLength` in paramsState.ts).
+_MEASURED = re.compile(r"(^|_)(width|height|depth|length|wall|floor|thick|thickness|diameter|radius|gap|clearance|size|hole|bore|pitch|spacing|offset|reach|angle|mm|deg|degrees)$")
+_LONG = re.compile(r"(^|_)(width|height|depth|length|wall|thick|thickness|diameter|radius|gap|clearance|spacing|offset|mm)$")
+_OTHER = re.compile(r"(^|_)(angle|deg|degrees|turn|tilt|twist|lean|rotation|ratio|factor|scale|percent|fraction|density|roughness|taper|curl)(_|$)")
 MOST = 40  # ways one name can go, before it is too tangled to say anything
+
+
+def is_size(row):
+    """Whether a value of the design is a size in mm or inches, which a person types themselves. A count, an angle, a word
+    or a color is asked for in the chat."""
+    kind, default, name = row.get("kind"), row.get("default"), row["name"].rpartition(".")[2].lower()
+    if kind not in ("int", "float") or isinstance(default, bool) or not isinstance(default, (int, float)):
+        return False
+    return (kind == "float" or bool(_MEASURED.search(name))) and (bool(_LONG.search(name)) or not _OTHER.search(name))
 
 
 def design(stats, materials_said):

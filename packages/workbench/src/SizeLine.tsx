@@ -206,13 +206,12 @@ export function SharedNote({ note, onLight, className }: { note: { said: string;
 }
 
 /** One number that can be typed in. It is a text field all along, so Tab, screen readers and undo know what it is. */
-export function SizeField({ param, value, shown, label, bad, focused, onOpen, onTab, onPoint, onTyping, onSave }: {
+export function SizeField({ param, value, shown, bad, focused, onOpen, onTab, onPoint, onTyping, onSave }: {
   param: Param
   value: number
   /** What it reads at rest, which can say less than it holds. */
   shown?: string
   /** What to call it, where its own name says too little. */
-  label?: string
   bad?: boolean
   /** Take the keyboard as it appears. */
   focused?: boolean
@@ -307,7 +306,7 @@ export function SizeField({ param, value, shown, label, bad, focused, onOpen, on
         inputMode={param.kind === "int" ? "numeric" : "text"}
         autoComplete="off"
         spellCheck={false}
-        aria-label={label ?? `${nameOf(param)}${words === "mm" ? " in mm" : words === "in" ? " in inches" : words === "°" ? " in degrees" : ""}`}
+        aria-label={`${nameOf(param)}${words === "mm" ? " in mm" : words === "in" ? " in inches" : words === "°" ? " in degrees" : ""}`}
         aria-invalid={bad || undefined}
         style={{ width: `calc(${Math.max(reads.length, 1)}ch + ${typing ? 14 : 0}px)` }}
         onPointerDown={(event) => {

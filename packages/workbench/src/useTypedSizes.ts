@@ -226,8 +226,6 @@ export function useTypedSizes(part: Part | null, tried: { current: Set<string> }
     return saveSize(of.id, { name: param.name, was: from, value: to, variant, trying }).then((answer) => ("refused" in answer ? answer.refused : null), () => "Try again.")
   }, [send])
 
-  /** What the part holds of one setting, by the page's own saves where it has not read them yet. */
-  const holds = useCallback((of: Part, name: string, variant: string | null) => (latest.current?.id === of.id ? saved(latest.current, name, variant) : held(of, name, variant)), [])
 
   /** Send again what never got an answer. */
   const again = useCallback((trying: Params) => {
@@ -308,7 +306,7 @@ export function useTypedSizes(part: Part | null, tried: { current: Set<string> }
   /** The shared size on its way, whose parts are all being checked. */
   const checking = waiting ? moving.find((m) => m.variant === null && m.param.shared?.plain)?.param ?? null : null
 
-  return { row, setRow, onOwed, holds, waiting, checking, saving: moving.length > 0, save, again, release, undo, putBack, renamed, patch }
+  return { row, setRow, onOwed, waiting, checking, saving: moving.length > 0, save, again, release, undo, putBack, renamed, patch }
 }
 
 export const nameOf = (param: Param) => {

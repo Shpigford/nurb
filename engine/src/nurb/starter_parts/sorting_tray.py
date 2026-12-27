@@ -5,7 +5,7 @@ from nurb import *
 
 @part
 def sorting_tray(
-    layout: Annotated[Layout, Main] = "AAB/CDB/EEB",
+    layout: Layout = "AAB/CDB/EEB",
     space_width: Annotated[float, Group("Space it fills")] = 162.0,
     space_depth: Annotated[float, Group("Space it fills")] = 112.0,
     clearance: Annotated[float, Group("Space it fills")] = 1.0,

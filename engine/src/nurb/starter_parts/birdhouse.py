@@ -2,7 +2,7 @@ from nurb import *
 from math import sqrt, tan, radians
 
 @assembly
-def birdhouse(floor_size=101.6, entrance: Annotated[float, Main]=28.575, entrance_height=152.4, plywood=18.25625):
+def birdhouse(floor_size=101.6, entrance: float=28.575, entrance_height=152.4, plywood=18.25625):
     """Chickadee and wren house with a swing-out right side.
 
     floor_size: Inside width and depth of the nesting space.

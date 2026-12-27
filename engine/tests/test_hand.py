@@ -398,7 +398,7 @@ def test_an_edit_has_to_fit_at_the_saved_sizes_and_variants_too(conn, client):
     out = by_hand(client, part, size=5.0, values={"thickness": 12.0}, kind="round", at=[0, -25, 12])
     assert out["size"] is True and "not at the part's saved sizes" in out["refused"] and current(conn, part)["source"] == source
     client.post(f"/api/parts/{part}/variants", json={"name": "Thin", "values": {"thickness": 1.2}})
-    assert "saved variant Thin" in by_hand(client, part, size=2.0, kind="round", at=[0, -25, 3])["refused"]
+    assert "in Thin" in by_hand(client, part, size=2.0, kind="round", at=[0, -25, 3])["refused"]
 
 
 def test_an_edit_has_to_fit_wherever_an_assembly_places_the_part(conn, client):

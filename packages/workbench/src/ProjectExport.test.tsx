@@ -79,7 +79,7 @@ it("lets the desktop drag from the backdrop and title without making the form dr
 it("exports the reviewed machines and variants once each without changing the plate", async () => {
   await open()
   click("Use chat suggestion · Stronger bins")
-  fireEvent.click(screen.getByLabelText("Include saved variants"))
+  fireEvent.click(screen.getByLabelText("Include saved sizes"))
   click("Export 3 files")
   await screen.findByText("Saved")
   expect(choose).toHaveBeenCalledTimes(1)

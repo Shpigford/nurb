@@ -814,7 +814,7 @@ def _values(conn, part, values):
         return {}
     rows = _params_of(conn, part)
     if not rows:
-        raise _Refused(400, f"build {part['name']} once before changing its parameters")
+        raise _Refused(400, f"build {part['name']} once before changing it")
     try:
         return edit.typed_values(rows, values, part["name"])
     except ValueError as exc:
@@ -1138,7 +1138,8 @@ def _part_entry(conn, project_id, part, grouping=({}, {})):
         "next_steps": next_steps.offered(part, revision, build, uses, fit_tests.is_coupon(part),
                                          any(p.get("kind") == "color" for p in params),
                                          making=(build or {}).get("stats", {}).get("making"),
-                                         sizes=sum(p.get("kind") in ("int", "float") and p.get("name") not in poses for p in params) + len(loose)),
+                                         sizes=sum(units.is_size(p) and p.get("name") not in poses for p in params) + sum(map(units.is_size, loose)),
+                                         words=[p["name"] for p in params if p.get("kind") == "str" and p.get("default")]),
         # What the plate and the overview add up: the part as it prints, at its defaults.
         "default_slice": json.loads(priced) if (priced := db.default_slice(conn, part["current_revision_id"])) else None,
         "fixed_copy": part["source"] == share.fixed_source(part["name"]),
@@ -1321,13 +1322,6 @@ def _project(conn, project_id, part=None):
             }
             for entry in rows
             if entry["kind"] == "module"
-        ],
-        # Logos and drawings kept with the project, for an artwork parameter's picker. The
-        # version is the file's, so a replaced logo's picture is never a cached old one.
-        "artwork": [
-            {"name": f["path"][len("artwork/") :].rsplit(".", 1)[0], "version": hashlib.sha1(f["content"]).hexdigest()[:12]}
-            for f in files
-            if f["path"].startswith("artwork/") and f["path"].rsplit(".", 1)[-1] in ("svg", "png")
         ],
         "messages": [_message(conn, message, numbers.get(message["id"])) for message in messages],
     }
@@ -1973,7 +1967,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
     async def project_artwork(request):
         """Keep a logo or drawing with the project as artwork, from a path on this computer
-        or, from a page, a file name and its bytes.
+        or, from another one, a file name and its bytes.
 
         Answers with the words for the agent and a picture of the outlines it became,
         so the agent sees what a part will get. Traced off the database lock.
@@ -1988,8 +1982,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
             file = pathlib.Path(path).expanduser()
             filename = file.name
         else:
-            # A page has no paths: the panel sends the file it was handed, and it becomes
-            # a new tile rather than replacing a drawing of the same name.
+            # An app that uses this engine from another computer has the file there, so it
+            # sends the bytes, and says whether they replace a drawing of the same name.
             if not filename or pathlib.PurePosixPath(filename).name != filename:
                 raise _Refused(400, "send path, or filename and data")
             try:
@@ -2019,29 +2013,6 @@ def _routes(conn, lock, server, token, pid, lent=None):
             )
 
         return await acted(work)
-
-    async def artwork_picture(request):
-        """A kept logo or drawing as the outlines a part gets, for the panel's picker.
-        The page names the file's version, so the picture can be cached for good."""
-        from . import drawings
-
-        project_id, name = request.path_params["project_id"], request.path_params["name"]
-
-        def read(conn):
-            return conn.execute(
-                "SELECT path, content FROM project_files WHERE project_id = ? AND path IN (?, ?)",
-                (project_id, f"artwork/{name}.svg", f"artwork/{name}.png"),
-            ).fetchone()
-
-        row = await query(read)
-        if row is None:
-            return PlainTextResponse("no artwork", status_code=404)
-        kind = row["path"].rsplit(".", 1)[-1]
-        try:
-            png = await anyio.to_thread.run_sync(lambda: drawings.picture(drawings._cached(row["content"], kind), edge=240))
-        except Exception:  # a file that came in with a folder and never opened
-            return PlainTextResponse("no artwork", status_code=404)
-        return Response(png, media_type="image/png", headers={"Cache-Control": "max-age=31536000, immutable"})
 
     async def mesh_describe(request):
         """A mesh file attached to a chat, as its size in words and a four-view picture.
@@ -2852,7 +2823,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 return moved
             full = mcp_server._part(conn, part["project_id"], part["name"])
             saved_sizes = [("at the part's saved sizes", {}), *(
-                (f"in the saved variant {v['name']}", v["values"]) for v in variants.of(full["card_md"], _params_of(conn, part)))]
+                (f"in {v['name']}", v["values"]) for v in variants.of(full["card_md"], _params_of(conn, part)))]
             placed = _grouping(conn, part["project_id"])[1]
             done = engine_run.by_hand(conn, part, "write", made=made, size=size, stay=stay, saved=saved_sizes,
                                       assemblies=[name for name, uses in placed.items() if part["name"] in uses])
@@ -4653,36 +4624,6 @@ def _routes(conn, lock, server, token, pid, lent=None):
         db.changed("workshop", "workshop", None)
         return JSONResponse(_workshop())
 
-    async def fonts_read(request):
-        """Every font add_text draws with, by kind, for a picker that previews them: the
-        shipped ones, then the ones installed on this computer. An installed font a build
-        found it cannot draw carries the reason, so the picker can grey it out."""
-        from urllib.parse import quote
-
-        from . import installed_fonts
-        from .text import FONTS
-
-        def mine():
-            judged = installed_fonts.known(db.home())
-            return [
-                {"name": name, "kind": "installed", "weight": font.weight, **({"error": judged[name]["error"]} if "error" in judged.get(name, {}) else {})}
-                for name, font in installed_fonts.installed().items()
-            ]
-
-        return JSONResponse({"fonts": [
-            {"name": name, "kind": face.kind, "stroke": face.stroke, "url": f"/api/fonts/{quote(name)}/file"}
-            for name, face in FONTS.items()
-        ] + await anyio.to_thread.run_sync(mine)})
-
-    async def font_file(request):
-        """A font's file, so the page can draw a name in it before anything is built."""
-        from .text import FONTS, font_file
-
-        name = request.path_params["name"]
-        if name not in FONTS:
-            return JSONResponse({"error": f"no font named {name!r}"}, status_code=404)
-        return Response(font_file(name).read_bytes(), media_type="font/ttf", headers={"Cache-Control": "max-age=86400"})
-
     async def hardware_read(request):
         """The screws, inserts, nuts, magnets and O-rings saved for this computer."""
         return JSONResponse({"hardware": workshop.saved_hardware()})
@@ -5236,7 +5177,6 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/mesh", endpoint=answering(mesh_describe), methods=["POST"]),
         Route("/api/projects/{project_id}/objects", endpoint=answering(project_object), methods=["POST"]),
         Route("/api/projects/{project_id}/artwork", endpoint=answering(project_artwork), methods=["POST"]),
-        Route("/api/projects/{project_id}/artwork/{name}.png", endpoint=artwork_picture, methods=["GET"]),
         Route("/api/projects/{project_id}/export", endpoint=answering(project_export), methods=["GET", "POST"]),
         Route("/api/projects/{project_id}/export/check", endpoint=answering(check_export_settings), methods=["POST"]),
         Route("/api/export-presets", endpoint=answering(export_presets)),
@@ -5267,8 +5207,6 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/slicers", endpoint=answering(slicers_add), methods=["POST"]),
         Route("/api/slicers/{slicer_id}", endpoint=answering(slicers_update), methods=["PATCH"]),
         Route("/api/slicers/{slicer_id}", endpoint=answering(slicers_remove), methods=["DELETE"]),
-        Route("/api/fonts", endpoint=answering(fonts_read)),
-        Route("/api/fonts/{name}/file", endpoint=font_file),
         Route("/api/tools", endpoint=answering(tools_read)),
         Route("/api/tools", endpoint=answering(tools_change), methods=["POST"]),
         Route("/api/hardware", endpoint=answering(hardware_read)),

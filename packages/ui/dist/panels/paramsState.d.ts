@@ -32,7 +32,6 @@ export declare function sizeSaid(param: Pick<Param, "kind" | "default" | "unit" 
 export declare function decimals(value: number): number;
 export declare function tidy(value: number, step: number): number;
 export declare function adjustable(param: Param): boolean;
-export declare const TEXT_MAX = 200;
 export declare function dirtyValues(params: Param[], values: Params): Params;
 /** The saved variant the page is standing on, if any: every adjustable parameter
  * reads what that variant saved, or its default where the variant is silent. Two can
@@ -41,33 +40,12 @@ export declare function dirtyValues(params: Param[], values: Params): Params;
 export declare function currentVariant(params: Param[], values: Params, variants: Variant[], prefer?: string | null): Variant | null;
 /** A whole number that counts something. */
 export declare const isCount: (p: Pick<Param, "name" | "kind">) => boolean;
-/**
- * What a person picks on a part, apart from how big its details are: counts, options, on and
- * off, words and colors, and whatever the part marks as main. Every other number is a size.
- */
-export declare const choicesOf: (rows: Param[]) => Param[];
-/** "Brackets" for bracket_count: beside a stepper, the word count says nothing. A word that
+/** "Brackets" for bracket_count. A word that
  * takes more than an s keeps its count. */
 export declare function countName(name: string): string;
-/** The choices as rows: grid_x and grid_y, one after the other, share one. */
-export declare function choiceRows(choices: Param[]): (Param | [Param, Param])[];
-/** Settings the part numbers, such as tag_01 to tag_05, as one row with a small box for each. */
-export interface Numbered {
-    /** What they share: "Tag". */
-    label: string;
-    /** Each with its number, written as the part writes it: "01". */
-    items: {
-        number: string;
-        param: Param;
-    }[];
-}
-/**
- * Puts a numbered run in one row, where its first setting stood. Only when it is plain: the
- * same name but for one number at the end, the same kind of setting, and numbers that count
- * up from 0 or 1 with none missing. So `m3` and `m4` stay apart, and so does a lone `tag_01`.
- */
-export declare function numberedRows<T extends Param | [Param, Param]>(rows: T[]): (T | Numbered)[];
 /** Every number in a part is in mm unless its name says otherwise. */
 export declare function unitOf(param: Param): string;
+/** A size in mm or inches, and not a count, an angle or a ratio. Those are asked for in the chat. */
+export declare const isLength: (param: Param) => boolean;
 /** A setting's name as a person reads it. The unit is left to the box beside it: shelf_01_mm is "Shelf 01". */
 export declare const paramWords: (param: Pick<Param, "name" | "kind">) => string;

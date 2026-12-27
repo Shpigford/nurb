@@ -23,8 +23,8 @@ from typing import Annotated
 FONTS_DIR = pathlib.Path(__file__).parent / "fonts"
 
 # The fonts a person picks from: the one place their names, files, kinds and strokes
-# live, read by `add_text`, the `text` check, the `Font` parameter's picker and the
-# serve's /api/fonts. Each is the boldest weight its family has, because a regular
+# live, read by `add_text`, the `text` check, the `Font` parameter and the
+# guides. Each is the boldest weight its family has, because a regular
 # stroke is too thin to print at the sizes labels come in, and each is SIL OFL 1.1 with
 # its license beside it in fonts/. Each was swept over every ordered pair of letters
 # and of digits for a solid that is valid and a mesh that closes (tests/test_text.py

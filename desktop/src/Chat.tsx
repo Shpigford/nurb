@@ -1866,6 +1866,7 @@ function Chat({
               dropSteps();
               // What the page can answer itself never waits for the agent.
               if (step.run) step.run();
+              else if (step.start) putInComposer(step.start);
               else if (step.say) send(step.say, Promise.resolve([]));
             }}
           />

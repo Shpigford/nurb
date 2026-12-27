@@ -107,15 +107,13 @@ it("leaves such a number alone where there is nobody to ask, or the plan has fix
   expect(within(line()).getByRole("textbox", { name: "Depth in mm" })).toBeVisible()
 })
 
-it("lists every size in the chat with the numbers as they are now, and saves one from there", async () => {
+it("lists the sizes in the chat and no counts, with the numbers as they are now, and saves one from there", async () => {
   show(box([100, 70, 40]))
   expect(screen.queryByText("Width 100, wall 2.4.")).toBeNull()
-  expect(list().getAllByRole("listitem").map((row) => row.textContent)).toEqual(["Widthmm", "Wallmm", "Depthmm", "Heightmm", "Cornermm", "Grid×"])
+  expect(list().getAllByRole("listitem").map((row) => row.textContent)).toEqual(["Widthmm", "Wallmm", "Depthmm", "Heightmm", "Cornermm"])
   await userEvent.click(list().getByRole("textbox", { name: "Corner in mm" }))
   await userEvent.keyboard("8{Enter}")
-  await userEvent.click(list().getByRole("textbox", { name: "Grid deep" }))
-  await userEvent.keyboard("4{Enter}")
-  await waitFor(() => expect(sent.map((s) => [s.name, s.value])).toEqual([["corner", 8], ["grid_y", 4]]))
+  await waitFor(() => expect(sent.map((s) => [s.name, s.value])).toEqual([["corner", 8]]))
   expect(list().getByRole("textbox", { name: "Corner in mm" })).toHaveValue("8")
 })
 

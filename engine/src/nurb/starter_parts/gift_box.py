@@ -2,9 +2,9 @@ from nurb import *
 
 @assembly
 def gift_box(
-    width: Annotated[float, Main, "Across the front of the box."] = 76.2,
-    depth: Annotated[float, Main, "From the front to the lid hinge."] = 76.2,
-    height: Annotated[float, Main, "From the base to the rim."] = 50.8,
+    width: Annotated[float, "Across the front of the box."] = 76.2,
+    depth: Annotated[float, "From the front to the lid hinge."] = 76.2,
+    height: Annotated[float, "From the base to the rim."] = 50.8,
 ):
     """A folding gift box.
     width: Across the front of the box.

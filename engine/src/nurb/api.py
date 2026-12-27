@@ -81,27 +81,27 @@ def shadowed_names():
 SAID = {
     "FilamentColor": (
         "FilamentColor",
-        'Annotate a filament parameter, `body_color: FilamentColor = "#e8704a"`, to show swatches in the viewer.',
+        'Annotate a filament parameter, `body_color: FilamentColor = "#e8704a"`, so another color is one edit.',
     ),
     "Font": (
         "Font",
-        'Annotate a font parameter, `font: Font = "Standard"`, to show a picker of every font `add_text` draws with: the ones nurb ships and the ones installed on this computer.',
+        'Annotate a font parameter, `font: Font = "Standard"`, which takes every font `add_text` draws with: the ones nurb ships and the ones installed on this computer.',
     ),
     "Artwork": (
         "Artwork",
-        'Annotate a parameter that names project artwork, `logo: Artwork = "logo"`, and the viewer shows the drawing with a way to swap it.',
+        'Annotate a parameter that names project artwork, `logo: Artwork = "logo"`, so another drawing is one edit.',
     ),
     "Layout": (
         "Layout",
-        'Annotate a compartment layout, `layout: Layout = "AAB/CDB"`, and the viewer shows it as a grid the person splits and merges.',
+        'Annotate a compartment layout, `layout: Layout = "AAB/CDB"`, so another split is one edit.',
     ),
     "Literal": (
         'Literal["raised", "flush"]',
-        'Annotate a parameter with its options, `style: Literal["raised", "flush"] = "raised"`, and the viewer shows a picker.',
+        'Annotate a parameter with its options, `style: Literal["raised", "flush"] = "raised"`, and any other value is refused.',
     ),
     "Annotated": (
         "Annotated[float, Group(\"Size\")]",
-        "Carries Group and Main on a parameter, alongside a Literal or FilamentColor when it has one.",
+        "Carries a Group or a description on a parameter, alongside a Literal or FilamentColor when it has one.",
     ),
     "Group": (
         'Group("Size")',
@@ -113,7 +113,7 @@ SAID = {
     ),
     "Main": (
         "Main",
-        'Show a parameter first, above the groups, `text: Annotated[str, Main] = "NURB"`. The rest fold under their groups or "More".',
+        'Older parts mark a parameter with it. It changes nothing any more, so leave it out of new ones.',
     ),
 }
 

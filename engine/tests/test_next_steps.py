@@ -7,10 +7,10 @@ from nurb import edit, next_steps
 SOURCE = "from nurb import *\n\n@part\ndef aa_battery_box(wall=2.4, cells=8, lid=True, name='A'):\n    return Box(1, 1, 1)\n"
 
 
-def offered(status="ok", findings=(), uses=(), source=SOURCE, revision=2, fit_test=False, colored=False, sizes=0, **build):
+def offered(status="ok", findings=(), uses=(), source=SOURCE, revision=2, fit_test=False, colored=False, sizes=0, words=(), **build):
     part = {"name": "aa_battery_box", "title": None, "source": source, "archived": 0}
     run = {"status": status, "findings": list(findings), "finished_at": "now", "stale": False, **build}
-    return next_steps.offered(part, revision, run, list(uses), fit_test, colored, sizes=sizes)
+    return next_steps.offered(part, revision, run, list(uses), fit_test, colored, sizes=sizes, words=words)
 
 
 def ids(steps):
@@ -70,3 +70,12 @@ def test_a_change_is_named_by_the_size_that_moved():
     assert edit.changed(SOURCE.replace("True", "2"), SOURCE) == "Lid on"
     more = after.replace("cells=8", "cells=10").replace("True", "False").replace("'A'", "'B'")
     assert edit.changed(SOURCE, more) == "Wall 2.4 to 3, cells 8 to 10, lid off and 1 more"
+
+
+def test_a_part_with_words_on_it_offers_to_change_them():
+    """The message box gets the start of it, and a phone sends the whole sentence."""
+    step = lambda words, **more: next((s for s in offered(words=words, **more) if s["id"] == "words"), None)  # noqa: E731
+    assert step(["text"])["label"] == "Change the words" and step(["name"])["label"] == "Change the name"
+    assert step(["name"])["start"] == "Make it say " and step(["name"])["say"] == "I want to change the name on it."
+    assert step([]) is None and step(["text"], fit_test=True) is None
+    assert [s["id"] for s in offered(words=["text"], sizes=3)] == ["print_file", "words", "colors", "sizes"]

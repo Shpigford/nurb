@@ -60,13 +60,13 @@ def keyhole(front, seat_x, seat_width, throat_width):
 
 @part
 def holder_needle_files(
-    bracket_count: Annotated[int, Main] = 2,
+    bracket_count: int = 2,
     item_height: Annotated[float, Group("Back plate")] = 28.0,
     item_depth: Annotated[float, Group("Back plate")] = 6.0,
     ledge_depth: Annotated[float, Group("Ledge")] = 15.5,
     ledge_height: Annotated[float, Group("Ledge")] = 6.0,
-    clip_count: Annotated[int, Main] = 4,
-    clip_pitch: Annotated[float, Main] = 14.0,
+    clip_count: int = 4,
+    clip_pitch: float = 14.0,
     seat_width: Annotated[float, Group("Clips")] = 3.5,
     throat_width: Annotated[float, Group("Clips")] = 2.9,
     pocket_inset: Annotated[float, Group("Clips")] = 3.5,

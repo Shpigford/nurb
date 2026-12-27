@@ -38,6 +38,21 @@ def _part_function(tree, what):
     raise EditError(f"no @part function in {what}")
 
 
+def only_values(before, after):
+    """Whether two sources are one design that keeps other values."""
+
+    def bare(source):
+        tree = ast.parse(source)
+        args = _part_function(tree, "it").args
+        args.defaults, args.kw_defaults = [None] * len(args.defaults), [None if node is None else 0 for node in args.kw_defaults]
+        return ast.dump(tree)
+
+    try:
+        return before != after and bare(before) == bare(after)
+    except (EditError, SyntaxError, ValueError):
+        return False
+
+
 def _defaults(fn):
     """Parameter name -> the AST node of its default, for those that have one."""
     out = {}
@@ -252,7 +267,7 @@ def typed_values(params, values, part_name):
             typed[name] = value
             continue
         if kind not in ("int", "float"):
-            raise ValueError(f"{name} cannot be changed from the panel")
+            raise ValueError(f"{name} cannot be changed here")
         wants = "a whole number" if kind == "int" else "a number"
         try:
             number = int(value) if kind == "int" else float(value)

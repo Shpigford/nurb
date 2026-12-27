@@ -1,4 +1,4 @@
-import type { CommonTool, MotionTrack, NamedView, ExportFormat, Finding, HardwareItem, FaceControl, HoleControl, Message, Param, Params, FontChoice, Sketch, SavedChange, Spec, ValueChange, Variant } from "@nurb/ui"
+import type { CommonTool, MotionTrack, NamedView, ExportFormat, Finding, HardwareItem, FaceControl, HoleControl, Message, Param, Params, Sketch, SavedChange, Spec, ValueChange, Variant } from "@nurb/ui"
 
 export interface ProjectSummary {
   id: string
@@ -189,6 +189,8 @@ export interface NextStep {
   id: string
   label: string
   say?: string
+  /** The start of a message, put in the message box for the person to finish. */
+  start?: string
 }
 
 /** A part's public link. `current` is false once the part has built again since. */
@@ -354,8 +356,6 @@ export interface Project {
   /** How many of each plate row go on the print plate, by row key, and whether it is split. */
   plate?: { parts: Record<string, PlateChoice>; split: boolean }
   parts: Part[]
-  /** Logos and drawings kept with the project; the version changes when the file does. */
-  artwork?: { name: string; version: string }[]
   /** The family's shared files (system.py and the like) and the parts that import each. */
   shared?: { name: string; used_by: string[] }[]
   messages: (Message & { project_chat?: boolean })[]
@@ -1323,39 +1323,6 @@ async function file(url: string, body: unknown): Promise<{ blob: Blob; filename:
 
 export function slicePart(partId: string): Promise<SliceResult> {
   return post(partUrl(partId, "slice"), {})
-}
-
-let shipped: Promise<FontChoice[]> | null = null
-
-/**
- * The fonts a part can name, asked once a page: the shipped ones change only with an
- * engine upgrade, and a font installed meanwhile shows on the next open. A failure
- * answers no fonts, so a font choice falls back to its plain list, and asks again next time.
- */
-export function fetchFonts(): Promise<FontChoice[]> {
-  shipped ??= get<{ fonts: FontChoice[] }>("/api/fonts").then(
-    (said) => said.fonts,
-    () => {
-      shipped = null
-      return []
-    }
-  )
-  // Made reachable on each ask, since a restarted engine can come back on another port.
-  return shipped.then((fonts) => fonts.map((font) => (font.url ? { ...font, url: absolute(font.url) } : font)))
-}
-
-/** The outlines a part gets from a kept logo or drawing, as a picture. */
-export function artworkPicture(projectId: string, art: { name: string; version: string }): string {
-  return base + projectUrl(projectId, `artwork/${encodeURIComponent(art.name)}.png?v=${art.version}`)
-}
-
-/** Keep a logo or drawing with the project; answers the name a part reads it by. */
-export async function addArtwork(projectId: string, file: File): Promise<string> {
-  const bytes = new Uint8Array(await file.arrayBuffer())
-  let binary = ""
-  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
-  const kept = await post<{ name: string }>(projectUrl(projectId, "artwork"), { filename: file.name, data: btoa(binary) })
-  return kept.name
 }
 
 export function fetchPrinters(printer?: string | null): Promise<Workshop> {

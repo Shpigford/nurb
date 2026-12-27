@@ -1,4 +1,4 @@
-// Pure logic for a part's sizes and choices: step sizes inferred from defaults and
+// Pure logic for a part's sizes: step sizes inferred from defaults and
 // the diff against what is saved. Free of React and the DOM so a plain runner can drive it.
 
 import { inches, words } from "../format"
@@ -135,9 +135,6 @@ export function adjustable(param: Param): boolean {
   return ADJUSTABLE.has(param.kind)
 }
 
-// Longest text the engine takes for one parameter (serve.TEXT_MAX).
-export const TEXT_MAX = 200
-
 // The values that differ from the part's declared defaults: exactly what Apply
 // writes back. Sending only the diff means an untouched panel sends {}.
 export function dirtyValues(params: Param[], values: Params): Params {
@@ -168,72 +165,11 @@ const DIMENSION = /(^|_)(width|height|depth|length|wall|floor|thick|thickness|di
 /** A whole number that counts something. */
 export const isCount = (p: Pick<Param, "name" | "kind">) => p.kind === "int" && !DIMENSION.test(p.name)
 
-/**
- * What a person picks on a part, apart from how big its details are: counts, options, on and
- * off, words and colors, and whatever the part marks as main. Every other number is a size.
- */
-export const choicesOf = (rows: Param[]): Param[] => rows.filter((p) => adjustable(p) && (p.main || (p.kind === "int" ? isCount(p) : p.kind !== "float")))
-
-/** "Brackets" for bracket_count: beside a stepper, the word count says nothing. A word that
+/** "Brackets" for bracket_count. A word that
  * takes more than an s keeps its count. */
 export function countName(name: string): string {
   const one = name.replace(/_count$/, "")
   return one === name || /(s|x|z|ch|sh|th|f|fe|foot|man|[^aeiou]y)$/.test(one) ? name : `${one}s`
-}
-
-/** The choices as rows: grid_x and grid_y, one after the other, share one. */
-export function choiceRows(choices: Param[]): (Param | [Param, Param])[] {
-  const rows: (Param | [Param, Param])[] = []
-  for (const p of choices) {
-    const last = rows[rows.length - 1]
-    if (last && !Array.isArray(last) && last.kind === "int" && p.kind === "int" && last.name.endsWith("_x") && p.name === `${last.name.slice(0, -1)}y`)
-      rows[rows.length - 1] = [last, p]
-    else rows.push(p)
-  }
-  return rows
-}
-
-/** Settings the part numbers, such as tag_01 to tag_05, as one row with a small box for each. */
-export interface Numbered {
-  /** What they share: "Tag". */
-  label: string
-  /** Each with its number, written as the part writes it: "01". */
-  items: { number: string; param: Param }[]
-}
-
-const NUMBERED_KINDS = new Set(["str", "bool", "int", "float"])
-
-/**
- * Puts a numbered run in one row, where its first setting stood. Only when it is plain: the
- * same name but for one number at the end, the same kind of setting, and numbers that count
- * up from 0 or 1 with none missing. So `m3` and `m4` stay apart, and so does a lone `tag_01`.
- */
-export function numberedRows<T extends Param | [Param, Param]>(rows: T[]): (T | Numbered)[] {
-  const runs = new Map<string, Numbered>()
-  const runOf = new Map<T, Numbered>()
-  for (const row of rows) {
-    if (Array.isArray(row) || !NUMBERED_KINDS.has(row.kind)) continue
-    const [, stem, number] = /^(\D*[^\d_])_?(\d+)$/.exec(bareName(row)) ?? []
-    if (!stem) continue
-    const key = [stem, row.kind, isCount(row), unitOf(row)].join()
-    const run = runs.get(key) ?? { label: words(stem), items: [] }
-    runs.set(key, run)
-    run.items.push({ number, param: row })
-    runOf.set(row, run)
-  }
-  for (const run of runs.values()) run.items.sort((a, b) => Number(a.number) - Number(b.number))
-  const plain = ({ items }: Numbered) => {
-    const first = Number(items[0].number)
-    return items.length > 1 && first <= 1 && items.every((item, i) => Number(item.number) === first + i)
-  }
-  const placed = new Set<Numbered>()
-  return rows.flatMap((row): (T | Numbered)[] => {
-    const run = runOf.get(row)
-    if (!run || !plain(run)) return [row]
-    if (placed.has(run)) return []
-    placed.add(run)
-    return [run]
-  })
 }
 
 const ANGLE = /(^|_)(angle|deg|degrees|turn|tilt|twist|lean|rotation)(_|$)/
@@ -249,6 +185,9 @@ export function unitOf(param: Param): string {
   if (LENGTH.test(name) || name.endsWith("_mm")) return "mm"
   return ANGLE.test(name) ? "°" : PLAIN.test(name) ? "" : "mm"
 }
+
+/** A size in mm or inches, and not a count, an angle or a ratio. Those are asked for in the chat. */
+export const isLength = (param: Param) => (param.kind === "int" || param.kind === "float") && typeof param.default === "number" && !isCount(param) && ["mm", "in"].includes(unitOf(param))
 
 const bareName = (param: Pick<Param, "name" | "kind">) =>
   param.kind === "int" || param.kind === "float" ? param.name.replace(/_(mm|deg|degrees)$/, "") : param.name

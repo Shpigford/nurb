@@ -19,7 +19,7 @@ Gears, racks and print-in-place sets are where a part stops being a shape and st
 
 **A printed pin is a weld waiting to break.** A pin standing upright is a stack of layer welds, and a pin that takes a shock across its axis snaps at the weld nearest its root on the first hard pull. Make a loaded pin 5mm or more across, print it lying down so the load runs along its strands, or replace it with a length of filament or a steel pin. A coupling that carries a sudden load wants a broad shape, lobes or a hex that seats by gravity, never a thin drive dog.
 
-**`drive(param, through, step)` makes one slider move the whole mechanism.** A hinge moves one solid about one axis; a gear train moves every gear at once, each by its own rule, and the assembly already writes those rules when it poses each gear from the parameter. So the parameter is the joint:
+**`drive(param, through, step)` moves the whole mechanism at once.** A hinge moves one solid about one axis; a gear train moves every gear at once, each by its own rule, and the assembly already writes those rules when it poses each gear from the parameter. So the parameter is the joint:
 
 ```python
 @assembly
@@ -29,6 +29,6 @@ def gearbox(turn=0.0):
     return [sun * use("sun"), ring * use("ring"), *[p * use("planet") for p in planets]]
 ```
 
-The sweep calls the assembly again at every step of `through` and checks every pair whose placement relative to each other changed, so it finds the angle where two teeth clash and names the pair. The slider spans exactly `through`. Return the same solids in the same order at every value. A step bigger than a tooth can jump a clash, so keep it under a third of a tooth on the fastest gear: `360 / teeth / 3` degrees.
+The sweep calls the assembly again at every step of `through` and checks every pair whose placement relative to each other changed, so it finds the angle where two teeth clash and names the pair. Move spans exactly `through`. Return the same solids in the same order at every value. A step bigger than a tooth can jump a clash, so keep it under a third of a tooth on the fastest gear: `360 / teeth / 3` degrees.
 
 **`print_in_place(*bodies, gap=0.3)` is several bodies on purpose.** A gear cartridge, a captive hinge or a chain prints already assembled, and that is a set of bodies the one-piece rule would otherwise refuse. The declaration names the gap, and the check holds every pair to it and puts every body on the bed. The gap is measured square to the surfaces, and a helical flank leans away from the pitch circle, so meshing teeth need three times the gap as `backlash`: 0.9 for the 0.3 default. If a pair still comes up short, the check names it and the distance. Herringbone teeth are what hold a planet captive in its ring, top and bottom, with nothing else. To show the set turning, or to print it in several colors, place each gear as its own part in an assembly and return them through the same call: see `read_guide(topic="assemblies")`.

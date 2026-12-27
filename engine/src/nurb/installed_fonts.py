@@ -98,7 +98,7 @@ def installed():
 
 
 # Where the judgements live, which the worker is told. Every project's worker shares them,
-# so the picker reads one note per font however many projects have drawn with it.
+# so each font is judged once however many projects have drawn with it.
 folder = None
 
 # The worker's own copy of the faces it draws with, set per project. A copied face is only
@@ -153,7 +153,7 @@ def prepared(name):
 
 def judged(name):
     """{"stroke": narrowest stroke per em} for a font that draws, {"error": why} for one that
-    does not. The note is kept in the shared cache, so the picker reads it once judged."""
+    does not. The note is kept in the shared cache, so the next build reads it."""
     font = installed()[name]
     note = cache_dir() / f"{_key(name, font)}.json"
     # Another project's worker can write the shared cache, so a link is not followed and a
@@ -175,22 +175,6 @@ def judged(name):
     partial = note.with_suffix(f".json.{os.getpid()}")
     partial.write_text(json.dumps(said))
     partial.replace(note)
-    return said
-
-
-def known(root):
-    """The judgement of every installed family a build has drawn with, by name, for the picker."""
-    folder = cache_dir(root)
-    said = {}
-    for name, font in installed().items():
-        try:
-            note = folder / f"{_key(name, font)}.json"
-            # Part code can write here, so a link is not followed and only a judgement is taken.
-            if note.is_file() and not note.is_symlink():
-                read = json.loads(note.read_text())
-                said[name] = {"stroke": float(read["stroke"])} if "stroke" in read else {"error": UNPRINTABLE}
-        except (OSError, ValueError, TypeError, KeyError):
-            continue
     return said
 
 

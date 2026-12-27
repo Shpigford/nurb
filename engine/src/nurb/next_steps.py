@@ -50,13 +50,13 @@ def _colors(colored, assembly):
                 "say": "Suggest three other color schemes for this part, set the one you like best, and list the others."}
     return {"id": "colors", "label": "Suggest colors",
             "say": "Suggest colors for a multi-color print of this part. First re-read the nurb guide's rule on color, "
-                   "then split the part into regions that each print in their own filament, give each a color I can "
-                   "change, and tell me how many filaments it needs."}
+                   "then split the part into regions that each print in their own filament, give each its own "
+                   "color, and tell me how many filaments it needs."}
 
 
-def offered(part, revision, build, uses, fit_test=False, colored=False, making=None, sizes=0):
-    """The steps for one part, the most useful first. `making` is what its build says is not printed, and `sizes` how
-    many numbers a person can set."""
+def offered(part, revision, build, uses, fit_test=False, colored=False, making=None, sizes=0, words=()):
+    """The steps for one part, the most useful first. `making` is what its build says is not printed, `sizes` how
+    many sizes it has, and `words` the names of its values that are text."""
     if build is None or not build["finished_at"] or part["source"] is None or part["archived"]:
         return []
     problems = [f for f in build["findings"] if f.get("severity") == "fail"]
@@ -91,6 +91,11 @@ def offered(part, revision, build, uses, fit_test=False, colored=False, making=N
     listed = [{"id": "sizes", "label": SIZES, "say": SIZES}] if sizes > 1 and not fit_test else []
     if making and not making["printed"] and not uses:
         return [*steps, *listed][:MOST]
+    if words and not fit_test:
+        name = len(words) == 1 and re.search(r"(^|_)name(_|$)", words[0])
+        # `start` waits in the message box for the rest. A phone sends `say`.
+        steps.append({"id": "words", "label": "Change the name" if name else "Change the words", "start": "Make it say ",
+                      "say": f"I want to change the {'name' if name else 'words'} on it."})
     if len(steps) == 1 and not fit_test:
         steps.append({"id": "copies", "label": "Print several copies"})
     # Asked for in the chat, so it is offered there. A test print is one color on purpose.

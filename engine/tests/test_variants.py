@@ -1,12 +1,13 @@
 """Variants: named sets of slider values on a part, saved into its card."""
 
 import io
+import json
 import zipfile
 
 import pytest
 import trimesh
 
-from nurb import checks, db, variants
+from nurb import checks, db, engine_run, variants
 from test_plate import a_folder, call, client, conn  # noqa: F401  (fixtures)
 
 CARD = """# Hook
@@ -47,7 +48,7 @@ def test_saving_again_replaces_the_values_in_place_and_keeps_accepted_findings()
 def test_deleting_takes_the_variants_accepted_findings_too():
     out = variants.delete(CARD, "wide")
     assert checks.settings_of(out) == {"accepted": {"sliver": 2}}
-    with pytest.raises(variants.VariantError, match="no variant called wide"):
+    with pytest.raises(variants.VariantError, match="no saved size called wide"):
         variants.delete(out, "wide")
 
 
@@ -148,7 +149,7 @@ def test_the_plate_prints_one_part_at_several_variants(conn, client):  # noqa: F
     assert model.count("<item ") == 4 and 'name="tile (Small)"' in model and 'name="tile (Large)"' in model
 
     refused = client.post(f"/api/projects/{project_id}/plate", json={"parts": {f"{tile['id']}/Huge": {}}})
-    assert refused.status_code == 400 and "no variant called" in refused.text
+    assert refused.status_code == 400 and "no saved size called" in refused.text
     refused = client.post(f"/api/projects/{project_id}/plate", json={"parts": {tile["id"]: None}})
     assert refused.status_code == 400 and "stays listed" in refused.text
 
@@ -190,7 +191,7 @@ def test_the_agent_saves_lists_and_plates_a_variant(conn):  # noqa: F811
     assert laid["parts"] == [{"part_name": "tile", "count": 0, "on": True}]
 
     failed, said = call(conn, "delete_variant", {"project_id": project_id, "part_name": "tile", "name": "nope"})
-    assert failed and "no variant called nope" in said
+    assert failed and "no saved size called nope" in said
     failed, _ = call(conn, "delete_variant", {"project_id": project_id, "part_name": "tile", "name": "0.6 nozzle"})
     assert not failed
 
@@ -222,3 +223,23 @@ def test_the_agent_tools_still_work_after_a_build_that_failed(conn):  # noqa: F8
     call(conn, "write_part_source", {"project_id": project_id, "part_name": "tile", "source": "from nurb import *\n\n@part\ndef tile(size=40.0):\n    raise ValueError('boom')\n"})
     failed, saved = call(conn, "save_variant", {"project_id": project_id, "part_name": "tile", "name": "Big", "values": {"size": 50}})
     assert not failed, saved
+
+
+def test_a_change_in_the_chat_goes_into_the_saved_size_on_the_screen(conn):  # noqa: F811
+    project_id = db.create_project(conn, "sign")
+    part_id = db.create_part(conn, project_id, "sign", "from nurb import *\n\n@part\ndef sign(width=40.0, holes=2, lid=True):\n    return Box(width, 10 * holes, 5 if lid else 3)\n")
+    engine_run.run_build(conn, part_id)
+    at = {"project_id": project_id, "part_name": "sign"}
+    call(conn, "save_variant", {**at, "name": "Wide", "values": {"width": 60, "holes": 3}})
+    lidless = {**at, "old_string": "lid=True", "new_string": "lid=False"}
+    engine_run.run_build(conn, part_id, overrides={"width": 60.0, "holes": 3, "lid": True})
+    failed, said = call(conn, "edit_part_source", lidless)
+    assert failed and "looking at Wide" in said and "save_variant" in said
+    # Only what was asked for changes, and what the person looks at changes with it.
+    failed, saved = call(conn, "save_variant", {**at, "name": "Wide", "values": {"lid": False}})
+    assert not failed and saved["values"] == {"width": 60.0, "holes": 3, "lid": False}
+    assert json.loads(db.latest_run(conn, part_id)["overrides"]) == saved["values"]
+    # A change to the design itself is one for every size, and so is any edit once the part's own sizes are on.
+    assert not call(conn, "edit_part_source", {**at, "old_string": "else 3", "new_string": "else 4"})[0]
+    engine_run.run_build(conn, part_id)
+    assert not call(conn, "edit_part_source", lidless)[0]

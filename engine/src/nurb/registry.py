@@ -20,17 +20,11 @@ class PartDef:
     artworks: set = field(default_factory=set)
     layouts: set = field(default_factory=set)
     fonts: set = field(default_factory=set)
-    groups: dict = field(default_factory=dict)
-    main: set = field(default_factory=set)
 
 
 @dataclass(frozen=True)
 class Group:
-    """Puts a parameter under a heading in the panel: `Annotated[float, Group("Size")]`.
-
-    Metadata on the keyword default rather than a list kept beside the signature, so
-    adding a parameter cannot leave it out of a table nobody remembered to edit.
-    """
+    """Says what a parameter belongs to, for whoever reads the source: `Annotated[float, Group("Size")]`."""
 
     name: str
 
@@ -40,8 +34,7 @@ class _Main:
         return "Main"
 
 
-# The parameters a person changes on almost every print: `Annotated[str, Main]`. They
-# lead the panel, and the rest fold away under their groups or "More".
+# Older parts mark parameters with it. Nothing reads it any more, and they still have to load.
 Main = _Main()
 
 
@@ -115,30 +108,6 @@ def parameter_controls(fn, params):
     return choices, colors, fonts, artworks, layouts
 
 
-def parameter_layout(fn, params):
-    """Which heading each parameter sits under, and which ones lead the panel.
-
-    Read off `Group` and `Main` in the same `Annotated` that carries a choice or a
-    color, so the signature stays the one declaration. A part that tags nothing gets
-    empty answers and the panel it always had.
-    """
-    try:
-        hints = typing.get_type_hints(fn, include_extras=True)
-    except Exception:
-        hints = getattr(fn, "__annotations__", {})
-    groups, main = {}, set()
-    for name in params:
-        hint = hints.get(name)
-        if typing.get_origin(hint) is not typing.Annotated:
-            continue
-        for tag in typing.get_args(hint)[1:]:
-            if isinstance(tag, Group):
-                groups[name] = tag.name
-            elif tag is Main:
-                main.add(name)
-    return groups, main
-
-
 def param_docs(fn, params):
     """Per-parameter descriptions, read off `name: text` lines in the docstring.
 
@@ -189,7 +158,7 @@ def part(fn):
     """Mark a function as a part.
 
     The function's keyword defaults are the part's parameters. That's the whole
-    convention -- one declaration feeds the CLI, the viewer sliders and the tests.
+    convention -- one declaration feeds the CLI, the viewer and the tests.
 
     An optional `draft` parameter is passed by the runtime, not the caller: when
     it's True the part should skip its polish pass (chamfers, fillets) so the
@@ -197,7 +166,6 @@ def part(fn):
     """
     params, accepts_draft = declared(fn)
     choices, colors, fonts, artworks, layouts = parameter_controls(fn, params)
-    groups, main = parameter_layout(fn, params)
     fn._nurb = PartDef(
         fn=fn,
         name=fn.__name__,
@@ -207,8 +175,6 @@ def part(fn):
         choices=choices,
         colors=colors,
         fonts=fonts,
-        groups=groups,
-        main=main,
         artworks=artworks,
         layouts=layouts,
     )

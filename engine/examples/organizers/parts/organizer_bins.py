@@ -5,7 +5,7 @@ from nurb import *
 
 @part
 def organizer_bins(
-    layout: Annotated[Layout, Main] = "AB/CC/DE/FF",
+    layout: Layout = "AB/CC/DE/FF",
     height: Annotated[float, Group("Size")] = 45.0,
     scoop: Annotated[float, Group("Walls")] = 6.0,
     wall: Annotated[float, Group("Walls")] = 1.6,

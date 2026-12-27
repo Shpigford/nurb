@@ -94,7 +94,7 @@ def test_a_bad_layout_is_a_refusal_naming_the_parameter():
 def test_the_panel_sees_a_layout_and_the_server_checks_it():
     params = builder.build(starters.path("sorting_tray"))[1]
     row = next(p for p in params if p["name"] == "layout")
-    assert row["kind"] == "layout" and row.get("main")
+    assert row["kind"] == "layout"
     assert typed_values(params, {"layout": "AB/CD"}, "sorting_tray") == {"layout": "AB/CD"}
     with pytest.raises(ValueError, match="not a rectangle"):
         typed_values(params, {"layout": "ABA"}, "sorting_tray")

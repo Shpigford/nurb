@@ -859,7 +859,7 @@ def text(shape, ctx):
                 "raised letters are on the bed face, so the part stands on them; "
                 "turn the part so the text faces up, or use flush or engraved",
                 plain="raised letters are on the side that sits on the bed, so the part would stand on them. "
-                "Pick Flush or Engraved, or ask for the part to be turned over so the text faces up",
+                "Ask for flush or engraved letters, or for the part to be turned over so the text faces up",
             )
         )
     # A font's stroke is its narrowest, a crossbar or a script's hairline, which holds at
@@ -871,7 +871,7 @@ def text(shape, ctx):
                 WARN,
                 f"{lettered.missing!r} is not a font nurb ships or one installed on this computer, so the letters are drawn in Standard",
                 plain=f"{lettered.missing} isn't installed on this computer, so the letters are drawn in Standard. "
-                "Install it to see them as they were designed, or pick another font",
+                "Install it to see them as they were designed, or ask for another font",
             )
         )
     floor = ctx.min_wall * TEXT_LINES / WALL_LINES if lettered.typed else ctx.min_wall
@@ -882,7 +882,7 @@ def text(shape, ctx):
     if lettered.typed:
         plain = (
             f"the {lettered.font} letters are too small to print cleanly. Make them at least {need:.1f}mm, "
-            "shorten the text so it has room to grow, or pick a font with thicker strokes"
+            "shorten the text so it has room to grow, or use a font with thicker strokes"
         )
     elif lettered.font == "the QR code":
         plain = f"the QR code's squares are too small to print cleanly. Make it at least {need:.0f}mm across, or shorten what it says"

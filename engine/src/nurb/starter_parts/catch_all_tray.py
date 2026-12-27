@@ -7,9 +7,9 @@ def rounded(x, y, z, r):
 
 @part
 def catch_all_tray(
-    length: Annotated[float, Main] = 279.4,
-    width: Annotated[float, Main] = 177.8,
-    wood_thickness: Annotated[float, Main] = 19.05,
+    length: float = 279.4,
+    width: float = 177.8,
+    wood_thickness: float = 19.05,
     pocket_depth=12.7,
     wall=9.525,
 ):

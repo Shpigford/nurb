@@ -1124,8 +1124,8 @@ def test_one_part_of_a_set_prints_in_its_own_material(conn):
     assert "no part called" in message(call(conn, "set_printer", {"project_id": project_id, "part_name": "nope", "material": "pla"}))
 
 
-def test_a_build_names_the_controls_the_person_sees(conn):
-    # A size the person asked for stays a slider; only a real object's size shows locked.
+def test_a_build_names_its_values_and_the_sizes_the_plan_fixed(conn):
+    # A size the person asked for stays theirs to change; only a real object's size shows locked.
     project_id = new_project(conn)
     holder = (
         "from nurb import *\n\n\n@part\ndef holder(height=150.0, phone_width=71.5, wall=2.0):\n"
@@ -1144,7 +1144,7 @@ def test_a_build_names_the_controls_the_person_sees(conn):
         "conventions": {"expose_params": True, "parameter_style": "plain words"},
     }))
     body = payload(call(conn, "write_part_source", {"project_id": project_id, "part_name": "holder", "source": holder}))
-    assert body["settings"] == ["height", "wall"]
+    assert body["values"] == ["height", "wall"]
     assert body["set_by_plan"] == ["phone_width"]
 
     from nurb import serve, spec
@@ -1158,7 +1158,7 @@ def test_a_build_names_the_controls_the_person_sees(conn):
     spec.pin(conn, project_id, {**plan, "part_name": "base", "dimensions": [dims[0]]})
     rebuilt = payload(call(conn, "run_build", {"project_id": project_id, "part_name": "holder"}))
     assert rebuilt["set_by_plan"] == ["phone_width", "wall"]
-    assert rebuilt["settings"] == ["height"]
+    assert rebuilt["values"] == ["height"]
     page = serve._project(conn, project_id)
     assert page["spec"]["part_name"] == "base"
     assert page["parts"][0]["set_by_plan"] == rebuilt["set_by_plan"]

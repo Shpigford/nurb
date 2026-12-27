@@ -165,7 +165,7 @@ def change(conn, project_id, parts=None, split=None):
             raise PlateError(400, f"no part {part_id!r} on this plate")
         row = by_id[part_id]
         if variant and variants.find(row["card_md"], variant) is None:
-            raise PlateError(400, f"{row['name']} has no variant called {variant!r}")
+            raise PlateError(400, f"{row['name']} has no saved size called {variant!r}")
         if wanted is None:
             if not variant:
                 raise PlateError(400, f"{row['name']} at its defaults stays listed: set its count to 0 or leave it off instead")

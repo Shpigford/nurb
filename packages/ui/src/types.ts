@@ -37,12 +37,6 @@ export interface Param {
   description?: string
   /** A choice's options, in the order the part declared them. */
   options?: string[]
-  /** A choice over nurb's fonts; GET /api/fonts has each one's kind and file. */
-  font?: boolean
-  /** The heading the part put it under, `Annotated[float, Group("Size")]`. */
-  group?: string
-  /** One the person changes on nearly every print, `Annotated[str, Main]`: shown first. */
-  main?: boolean
   /** What to say this size in, and how many mm one of its numbers is. Only where the engine is certain, in a design with nothing to print. */
   unit?: "in" | "mm"
   mm?: number
@@ -64,19 +58,6 @@ export interface SavedChange {
   shared?: { file: string; name: string; parts: string[] }
   /** The other number of a pair, for `grid_x` or `grid_y`. */
   beside?: number
-}
-
-/** A font a part can name, as the serve lists it at /api/fonts: one nurb ships, or one installed on this computer. */
-export interface FontChoice {
-  name: string
-  /** What kind of lettering it is, which the picker groups by: sans, block, script..., or "installed". */
-  kind: string
-  /** Where a shipped font's file is, reachable from the page. An installed font has none: the page draws it by name. */
-  url?: string
-  /** The weight an installed font draws in, so its preview matches the part. */
-  weight?: number
-  /** Why an installed font cannot be used, once a build has found that it does not draw. */
-  error?: string
 }
 
 /** Current slider values keyed by parameter name. */

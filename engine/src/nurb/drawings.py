@@ -354,8 +354,8 @@ def keep(conn, project_id, name, kind, data):
 
 
 def free_name(conn, project_id, name, data):
-    """`name`, or the next `name_2`, `name_3` when another drawing has it. A file added
-    from the panel is a new tile; replacing one that other parts use is the agent's call.
+    """`name`, or the next `name_2`, `name_3` when another drawing has it. A file nobody
+    said replaces it is a new drawing.
     The same file added again keeps the name it already has."""
     from . import db
 

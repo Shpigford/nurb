@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { readSize, adjustable, decimals, typedNumber, dirtyValues, numberedRows, choicesOf, paramWords, sliderRange, tidy } from "./paramsState"
+import { readSize, adjustable, decimals, typedNumber, dirtyValues, isLength, paramWords, sliderRange, tidy } from "./paramsState"
 import type { Param } from "../types"
 
 const width: Param = { name: "width", kind: "float", default: 40.0 }
@@ -8,18 +8,6 @@ const flag: Param = { name: "flag", kind: "bool", default: false }
 const name: Param = { name: "label", kind: "str", default: "x" }
 
 describe("paramsState", () => {
-  it("groups only a plain numbered run of one kind", () => {
-    const rows = (names: string[], kind: Param["kind"] = "bool") =>
-      numberedRows(names.map((name): Param => ({ name, kind, default: 1 }))).map((row) => ("items" in row ? `${row.label} ${row.items.map((i) => i.number).join(" ")}` : (row as Param).name))
-    expect(rows(["tag_01", "active_01", "tag_02", "active_02", "lid"])).toEqual(["Tag 01 02", "Active 01 02", "lid"])
-    expect(rows(["row2", "row0", "row1"])).toEqual(["Row 0 1 2"])
-    expect(rows(["shelf_1_mm", "shelf_2_mm"], "float")).toEqual(["Shelf 1 2"])
-    // A gap, a start that is no first one, one alone, a second number, or a kind with a tall row of its own.
-    for (const apart of [["leg_1", "leg_3"], ["m3", "m4"], ["tag_01"], ["cell_1_1", "cell_1_2"]]) expect(rows(apart)).toEqual(apart)
-    expect(rows(["ink_1", "ink_2"], "color")).toEqual(["ink_1", "ink_2"])
-    expect(numberedRows([{ name: "a_1", kind: "bool", default: true }, { name: "a_2", kind: "str", default: "" }] as Param[])).toHaveLength(2)
-  })
-
   it("leaves a size's unit to its box", () => {
     expect(paramWords({ name: "drawer_mm", kind: "float" })).toBe("Drawer")
     expect(paramWords({ name: "lid_deg", kind: "int" })).toBe("Lid")
@@ -82,13 +70,14 @@ describe("paramsState", () => {
 })
 
 
-it("offers whatever a person picks, in a group or not, and leaves the sizes out", () => {
+it("calls only a length a size, and never a count, an angle, a ratio or a word", () => {
   const rows: Param[] = [
-    { name: "width", kind: "float", default: 40, group: "Size" }, { name: "phone_width", kind: "float", default: 70, main: true },
-    { name: "text", kind: "str", default: "NURB", group: "Text" }, { name: "lid", kind: "bool", default: true, group: "Lid" },
-    { name: "hole_count", kind: "int", default: 4 }, { name: "wall_mm", kind: "int", default: 3 },
+    { name: "width", kind: "float", default: 40 }, { name: "text", kind: "str", default: "NURB" }, { name: "lid", kind: "bool", default: true },
+    { name: "hole_count", kind: "int", default: 4 }, { name: "wall_mm", kind: "int", default: 3 }, { name: "lean_angle", kind: "float", default: 10 },
+    { name: "taper", kind: "float", default: 0.5 }, { name: "corner", kind: "float", default: 6 }, { name: "system.CLEARANCE", kind: "float", default: 0.2 },
+    { name: "lid_deg", kind: "int", default: 90 }, { name: "ink", kind: "color", default: "#1a1a1a" },
   ]
-  expect(choicesOf(rows).map((p) => p.name)).toEqual(["phone_width", "text", "lid", "hole_count"])
+  expect(rows.filter(isLength).map((p) => p.name)).toEqual(["width", "wall_mm", "corner", "system.CLEARANCE"])
 })
 
 it("reads a typed size with a comma or a unit, and nothing else", () => {
