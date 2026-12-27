@@ -1,6 +1,6 @@
 ---
 name: release
-description: Cut a full nurb release, one version across the engine and the desktop app. Bumps every version and workspace pin and writes the changelog into one release PR, riding the current branch when work is in flight, then after the merge runs the desktop build and uploads the DMGs and the update feed to GitHub Releases. Use when the user says "release", "cut a release", "ship it as X.Y.Z", or "push a release".
+description: Cut a full nurb release, one version across the engine and the desktop app. Bumps every version and workspace pin in a release PR and writes the changelog in a draft PR of its own, then after the release PR merges runs the desktop build, uploads the DMGs and the update feed to GitHub Releases, and merges the changelog. Use when the user says "release", "cut a release", "ship it as X.Y.Z", or "push a release".
 ---
 
 # Releasing nurb
@@ -22,7 +22,7 @@ git fetch origin main --tags
 
 The updater key check matters most: without `~/.tauri/nurb-desktop.key` shipped apps cannot update, and generating a fresh key would strand every existing install. If it is missing, stop and tell the user; never regenerate it. The `gh` login must be able to write to Shpigford/nurb; the script checks that before it builds.
 
-Start from up-to-date origin/main. One PR is the release: if the current branch has work in flight, the bump and changelog ride that branch and its PR becomes the release PR. Only cut a fresh branch when the workspace is clean and the release is just collecting already-merged work.
+Start from up-to-date origin/main. The release PR holds only the version bump, on a fresh branch, so work in flight merges before it. The changelog waits in a draft PR of its own, because nurb.app must not announce a version nobody can download yet.
 
 ## Step 1: Pick the version
 
@@ -52,11 +52,11 @@ then, using the SemVer spelling:
 
 Run `npm install --package-lock-only` at the repository root after those edits, so `package-lock.json` records the new package version and both pins. A stale exact pin makes a clean `npm ci` look for the unpublished package on npm instead of linking the workspace.
 
-Then write the changelog into the same PR: run /changelog for the pending version. Pre-merge there is no tag yet, so it draws from the PRs merged since the last tag plus this branch's own changes, dated today.
+Then write the changelog on a second branch from main and open it as a draft PR: run /changelog for the pending version, and commit the entry there, not in the release PR. Pre-merge there is no tag yet, so it draws from the PRs merged since the last tag, dated today. Start its commit messages with `[CF-Pages-Skip]`, and leave that out of the merge commit, because the site has to update then. It merges in Step 4.
 
-Check the pictures in the same PR. `site/pictures/app-window*.webp` is the app on the home page (2624 wide, light and dark), `site/shots/` holds the app on `/3d-printing`, and `site/linux-app.jpg` and `site/windows-app.jpg` (2880 wide) are taken on those systems from CI's installers. Ship each at twice the widest size it shows at or more, cropped from a 2x capture and never enlarged. The other files in `site/pictures/`, `.github/readme/` and the link previews `site/og*.png` are drawings of real designs and don't change with a release. Every picture of the app is a capture of the real app, not a drawing. When the release changes how the workspace looks, recapture: a `tauri build --debug` bundle run with `NURB_DESKTOP_DATA=<scratch dir>` and `NURB_TEST_HOOK_PORT=<free port>`, `size:1440x900` and `eval:document.documentElement.dataset.theme='light'` through the hook, parts built by real chat turns, then `screencapture -x -o -l <window id>` with the window in front, so its traffic lights are in color. Never store a theme choice in the debug app: it shares WebKit storage with the installed app.
+Check the pictures too. New ones, and any other website change for the release, go in a PR of their own that merges right after the changelog. `site/pictures/app-window*.webp` is the app on the home page (2624 wide, light and dark), `site/shots/` holds the app on `/3d-printing`, and `site/linux-app.jpg` and `site/windows-app.jpg` (2880 wide) are taken on those systems from CI's installers. Ship each at twice the widest size it shows at or more, cropped from a 2x capture and never enlarged. The other files in `site/pictures/`, `.github/readme/` and the link previews `site/og*.png` are drawings of real designs and don't change with a release. Every picture of the app is a capture of the real app, not a drawing. When the release changes how the workspace looks, recapture: a `tauri build --debug` bundle run with `NURB_DESKTOP_DATA=<scratch dir>` and `NURB_TEST_HOOK_PORT=<free port>`, `size:1440x900` and `eval:document.documentElement.dataset.theme='light'` through the hook, parts built by real chat turns, then `screencapture -x -o -l <window id>` with the window in front, so its traffic lights are in color. Never store a theme choice in the debug app: it shares WebKit storage with the installed app.
 
-Prove the agreement before pushing: `cd engine && uv run pytest tests/test_version.py -q`, then run `npm ci --ignore-scripts` at the repository root to prove a clean workspace install. Commit the bump, lockfile, changelog and hero images together with a plain-sentence message, push, and open the PR against main with the release summary as the body (what shipped, in user-visible terms). Then stop and hand the merge to the user.
+Prove the agreement before pushing: `cd engine && uv run pytest tests/test_version.py -q`, then run `npm ci --ignore-scripts` at the repository root to prove a clean workspace install. Commit the bump and the lockfiles together with a plain-sentence message, push, and open the PR against main with the release summary as the body (what shipped, in user-visible terms). Then stop and hand the merge to the user.
 
 ## Step 3: After the merge
 
@@ -89,6 +89,8 @@ curl -sL https://github.com/Shpigford/nurb/releases/download/desktop-latest/late
 ```
 
 Then check the pin for Windows' signed files. In the release commit's `windows` run, the "Assemble the portable CAD runtime" step says how many files it had to sign. If that is not 0, run `node desktop/scripts/signed-runtime.mjs pin X.Y.Z` and open a small PR with the changed JSON file, so the next release ships the same signed files. `desktop/WINDOWS.md` says why.
+
+Once the script said "Done" and all six probes pass, mark the changelog PR ready and merge it, then merge the website changes for the release. Check that the entry is live on nurb.app/changelog.
 
 Report with the release URL and what is now true: desktop users see the one-click update at next launch, new downloads from the site carry the new version, and the site's changelog names what changed. If any probe disagrees, say which channel is not live yet instead of calling the release done.
 
