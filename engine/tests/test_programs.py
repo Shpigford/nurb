@@ -1,11 +1,12 @@
 """A project keeps the programs for its boards: nothing of one is lost or mixed up, and none is ever run."""
 
 import contextlib
+import json
 import sqlite3
 
 import pytest
 
-from nurb import db, engine_run, family, folder, materialize, mcp_server, programs, requirements, saved_sizes, sync
+from nurb import db, engine_run, family, folder, materialize, mcp_server, programs, publication, requirements, saved_sizes, share, sync
 
 CUBE = "from nurb import *\n\n\n@part\ndef cube(size=10.0):\n    return Box(size, size, size)\n"
 # Running or importing this anywhere fails the test that holds it.
@@ -161,6 +162,22 @@ def test_a_part_leaves_a_project_with_a_copy_of_only_the_programs_it_runs(conn):
     assert set(code(conn, project)) == {"thirsty", "watering", "other"}
 
 
+def test_a_strangers_program_stays_a_strangers(conn, tmp_path):
+    project, part, ids = plant(conn)
+    assert not db.came_in(conn, ids["thirsty"])
+    back, _ = folder.import_folder(conn, folder.checkout(conn, project, tmp_path / "Plant"))
+    db.approve_project(conn, back)
+    program = db.programs_of(conn, back)[0]
+    db.add_revision(conn, program["id"], WATERING, note="Water less")
+    assert db.came_in(conn, program["id"])
+    # Also as a copy in another project.
+    moving = db.parts_of(conn, back)[0]
+    db.add_revision(conn, moving["id"], CUBE + '\ndef told(clue):\n    runs(clue, "thirsty")\n')
+    target = db.create_project(conn, "Balcony", folder=True)
+    db.move_part(conn, moving["id"], target)
+    assert [db.came_in(conn, row["id"]) for row in db.programs_of(conn, target)] == [True]
+
+
 def test_a_different_program_of_the_same_name_stops_the_move(conn):
     project, part, _ = plant(conn, folder=False)
     target = db.create_project(conn, "Balcony", folder=True)
@@ -265,13 +282,68 @@ def test_a_synced_program_rebuilds_nothing(two, monkeypatch):
 
 def test_which_programs_a_design_needs():
     have = {"thirsty": THIRSTY, "watering": WATERING, "other": ""}
-    assert programs.needed('runs(clue, "thirsty")', have) == (["thirsty", "watering"], [])
-    assert programs.needed('runs(clue, program="gone")', have) == ([], ["gone"])
-    assert programs.needed("runs(clue, name)", have) == ([], [])
-    assert programs.needed("def broken(", have) == ([], [])
+    assert programs.needed('runs(clue, "thirsty")', have) == ["thirsty", "watering"]
+    assert programs.needed('runs(clue, program="gone")', have) == []
+    assert programs.needed("runs(clue, name)", have) == []
+    assert programs.needed("def broken(", have) == []
 
 
 @pytest.mark.parametrize("source, said", [("def x(:\n", "line 1"), ("x = " + "(" * 5000, "nested|line 1"), ("#" * (programs.LIMIT + 1), "characters long"), ("a\0b", "null")])
 def test_a_program_that_cannot_be_read_says_why(source, said):
     with pytest.raises(ValueError, match=said):
         programs.parse(source)
+
+
+RUNS = CUBE.replace("    return", '    runs(None, "thirsty")\n    return') + "\n\ndef runs(board, name):\n    pass\n"
+
+
+def shared(conn, project, part):
+    run_id, _ = engine_run.run_build(conn, part)
+    run = conn.execute("SELECT * FROM build_runs WHERE id = ?", (run_id,)).fetchone()
+    row = next(r for r in db.parts_of(conn, project) if r["id"] == part)
+    return json.loads(json.dumps(share.bundle(conn, row, run, {})))
+
+
+def test_a_share_carries_the_programs_the_design_runs_and_no_other(conn, monkeypatch):
+    project, part, ids = plant(conn)
+    db.create_part(conn, project, "other", "PASSWORD = 1\n", kind=db.CODE_KIND)
+    # Nothing in this design runs one, so what is shared is what it always was.
+    plain = shared(conn, project, part)
+    assert plain["format"] == 1 and "programs" not in plain
+
+    db.add_revision(conn, part, RUNS)
+    sent = shared(conn, project, part)
+    assert sent["format"] == 3 and [p["name"] for p in sent["programs"]] == ["thirsty", "watering"]
+    review = publication.manifest(sent)
+    assert review["helpers"] == ["thirsty", "watering"]
+    sent["programs"][0]["source"] += "#"
+    assert publication.manifest(sent)["digest"] != review["digest"]
+    sent["programs"][0]["source"] = THIRSTY
+
+    landed, name = share.land(conn, sent)
+    assert code(conn, landed) == {"thirsty": THIRSTY, "watering": WATERING}
+    # It waits for the person, as everything a stranger sent does. A build of it later still runs no program.
+    assert db.get_project(conn, landed)["needs_approval"] and all(db.came_in(conn, row["id"]) for row in db.programs_of(conn, landed))
+    db.approve_project(conn, landed)
+    opened = next(r for r in db.parts_of(conn, landed) if r["name"] == name)
+    assert engine_run.run_build(conn, opened["id"])[1]["error"] is None
+
+    # What a nurb that knows formats 1 and 2 says.
+    monkeypatch.setattr(share, "WIRED", 2)
+    with pytest.raises(share.ShareError, match="Update nurb"):
+        share.land(conn, sent)
+
+
+@pytest.mark.parametrize("programs_sent", [
+    [{"name": "boot", "source": "X = 1"}], [{"name": "wiring", "source": "X = 1"}], [{"name": "../../x", "source": "X = 1"}], [{"name": "thirsty"}],
+    [{"name": "thirsty", "source": ""}] * 2, [{"name": "thirsty", "source": "#" * (programs.LIMIT + 1)}], ["thirsty"], {"name": "thirsty"},
+])
+def test_a_strange_program_in_a_link_opens_nothing(conn, programs_sent):
+    with pytest.raises(share.ShareError, match="does not recognise"):
+        share.land(conn, {"format": 3, "name": "cube", "source": CUBE, "programs": programs_sent})
+    assert conn.execute("SELECT COUNT(*) FROM projects").fetchone()[0] == 0
+
+
+def test_a_design_with_electronics_asks_an_older_nurb_to_update():
+    assert share._has_electronics("from nurb import *\nfrom nurb.electronics import *\n")
+    assert not share._has_electronics('from nurb import *\n"""A box for electronics."""\n')

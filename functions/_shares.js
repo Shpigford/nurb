@@ -70,12 +70,13 @@ export async function readUpload(request) {
   } catch {
     return { error: "part.json is not JSON" };
   }
-  // Format 2 says how each piece is made, and one with no prints has no print files.
-  const unprinted = meta?.format === 2 && meta.making?.printed === 0;
+  // From format 2 on it says how each piece is made, and one with no prints has no print files.
+  const unprinted = meta?.format >= 2 && meta.making?.printed === 0;
   for (const name of Object.keys(FILES)) {
     if (!files[name]?.length && !(unprinted && PRINTS.includes(name))) return { error: `${name} is missing` };
   }
-  if (![1, 2].includes(meta?.format) || typeof meta.name !== "string" || typeof meta.source !== "string") {
+  // Format 3 has electronics, with the programs its boards run. They are only stored here.
+  if (![1, 2, 3].includes(meta?.format) || typeof meta.name !== "string" || typeof meta.source !== "string") {
     return { error: "part.json is not a nurb part" };
   }
   // The page renders these, so their shapes are checked here rather than trusted there.
