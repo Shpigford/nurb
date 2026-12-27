@@ -1,0 +1,257 @@
+"""The parts of a big assembly made by several processes, and ahead of time: the same result, and nobody in the way."""
+
+import json
+import threading
+import time
+
+import pytest
+
+from nurb import answers, crew, db, engine_run
+from test_big_assembly import PARTS, stored  # noqa: F401
+
+
+@pytest.fixture(autouse=True)
+def alone():
+    engine_run._stop_all()
+    engine_run._warmed = engine_run._open_part = None
+    yield
+    engine_run._stop_all()
+
+
+def forget(project):
+    """What an update leaves of the kept parts: nothing."""
+    import shutil
+
+    engine_run._stop_all()
+    shutil.rmtree(db.home() / "scratch" / f"{project}.work", ignore_errors=True)
+
+
+def result(conn, part):
+    run = db.latest_run(conn, part)
+    return run["glb"], run["findings"], run["inspect_report"], {k: v for k, v in json.loads(run["stats"]).items() if k not in ("ms", "_build_key", "_shape")}
+
+
+@pytest.fixture
+def pieces(monkeypatch):
+    """Every part a helper made, as (name, what it answered)."""
+    made, run = [], engine_run._EngineWorker.run
+
+    def seen(self, request, timeout):
+        out = run(self, request, timeout)
+        if request.get("op") == "piece":
+            made.append((request["part_name"], out.get("made")))
+        return out
+
+    monkeypatch.setattr(engine_run._EngineWorker, "run", seen)
+    return made
+
+
+def again(conn, part):
+    """The same part built from nothing."""
+    conn.execute("DELETE FROM build_runs")
+    engine_run.run_build(conn, part)
+    return result(conn, part)
+
+
+def test_helpers_change_nothing_but_the_time(stored, monkeypatch, pieces):  # noqa: F811
+    conn, project, part = stored
+    monkeypatch.setattr(crew, "size", lambda: 0)
+    engine_run.run_build(conn, part)
+    one = result(conn, part)
+    assert pieces == []
+    forget(project)
+    monkeypatch.setattr(crew, "size", lambda: 2)
+    assert again(conn, part) == one
+    assert pieces and all(name == made for name, made in pieces) and {name for name, _ in pieces} <= set(PARTS)
+
+
+def test_a_helper_that_dies_costs_nothing_but_time(stored, monkeypatch):  # noqa: F811
+    conn, project, part = stored
+    monkeypatch.setattr(crew, "size", lambda: 0)
+    engine_run.run_build(conn, part)
+    one = result(conn, part)
+    forget(project)
+    monkeypatch.setattr(crew, "size", lambda: 2)
+    settle = engine_run._EngineWorker._settle
+
+    def dying(self, root):
+        settle(self, root)
+        if self is not engine_run._WORKER:
+            self.ending = True
+            self.process.kill()
+
+    monkeypatch.setattr(engine_run._EngineWorker, "_settle", dying)
+    assert again(conn, part) == one
+
+
+def test_a_part_that_does_not_build_says_so_with_helpers_too(stored, monkeypatch):  # noqa: F811
+    conn, _, part = stored
+    monkeypatch.setattr(crew, "size", lambda: 2)
+    wheel = next(p for p in db.parts_of(conn, stored[1]) if p["name"] == "wheel")
+    db.add_revision(conn, wheel["id"], PARTS["wheel"].replace("return Cylinder", "raise ValueError('no such wheel')\n    return Cylinder"))
+    _, made = engine_run.run_build(conn, part)
+    assert made["glb_bytes"] is None and "no such wheel" in made["error"]
+
+
+def test_an_assembly_that_measures_a_part_gets_the_real_one(stored, monkeypatch):  # noqa: F811
+    """On the dry run a missing part is a block, whose size may lead somewhere the real one doesn't."""
+    conn, project, part = stored
+    monkeypatch.setattr(crew, "size", lambda: 2)
+    source = """from nurb import *
+
+@assembly
+def rack():
+    plate = use("plate")
+    wide = plate.bounding_box().size.X
+    return [plate, Pos(0, 0, 30) * use("plate", wide=wide - 10), Pos(0, 0, 60) * use("pin"), Pos(0, 0, 90) * use("wheel")]
+"""
+    db.add_revision(conn, part, source)
+    _, made = engine_run.run_build(conn, part)
+    assert made["error"] is None and made["stats"]["bbox"][0] == 80
+    helped = result(conn, part)
+    forget(project)
+    monkeypatch.setattr(crew, "size", lambda: 0)
+    assert again(conn, part) == helped
+
+
+SLOW = "from nurb import *\nimport time\n\n@part\ndef {0}():\n    time.sleep({1})\n    return Box(9, 9, 9)\n"
+
+
+@pytest.fixture
+def slow(tmp_path, monkeypatch):
+    monkeypatch.setenv("NURB_HOME", str(tmp_path))
+    monkeypatch.setattr(crew, "size", lambda: 2)
+    conn = db.connect()
+    project = db.create_project(conn, "slow")
+    for i in range(6):
+        db.create_part(conn, project, f"p{i}", SLOW.format(f"p{i}", 0.6))
+    part = db.create_part(conn, project, "all", "from nurb import *\n\n@assembly\ndef all(lift=0.0):\n    return [Pos(i * 20, 0, lift if i == 5 else 0) * use(f\"p{i}\") for i in range(6)]\n")
+    yield conn, project, part
+    conn.close()
+
+
+def test_a_build_with_helpers_stops_at_once(slow):
+    conn, _, part = slow
+    ended = []
+
+    def build():
+        mine = db.connect()
+        try:
+            engine_run.run_build(mine, part, attempt="stop me")
+        except engine_run.Unwanted:
+            ended.append(time.monotonic())
+        finally:
+            mine.close()
+
+    thread = threading.Thread(target=build)
+    thread.start()
+    wait_for(lambda: engine_run._WORKER.crew.making)
+    began = time.monotonic()
+    engine_run.stop("stop me")
+    thread.join(10)
+    assert ended and ended[0] - began < 3 and not engine_run._WORKER.crew.waiting
+
+
+def test_what_is_warmed_steps_aside_and_is_used(slow, monkeypatch):
+    """Somebody opens an assembly after an update and changes a value while nurb is still getting it ready."""
+    conn, project, part = slow
+    engine_run.run_build(conn, part)
+    forget(project)
+    hushed = []
+    monkeypatch.setattr(crew, "quiet", lambda process, on: hushed.append(on))
+    engine_run.want_warm(part)
+    done = []
+
+    def warm():
+        mine = db.connect()
+        done.append(engine_run.warm_open(mine))
+        mine.close()
+
+    thread = threading.Thread(target=warm)
+    thread.start()
+    wait_for(lambda: engine_run._WORKER.crew.making)
+    assert True in hushed and False not in hushed
+    _, made = engine_run.run_build(conn, part, overrides={"lift": 3.0})
+    assert made["error"] is None and made["stats"]["bbox"][2] == 12 and hushed[-1] is False
+    thread.join(10)
+    # It was called off, so it is still to be done, and then there is nothing left.
+    assert done == [True] and engine_run._open_part == part
+    assert engine_run.warm_open(conn) is True and engine_run._open_part is None
+    engine_run.want_warm(part)
+    assert engine_run.warm_open(conn) is False
+
+
+def test_a_build_of_an_older_nurb_counts_again_once_this_one_comes_to_the_same(stored, monkeypatch):  # noqa: F811
+    conn, project, part = stored
+    engine_run.run_build(conn, part)
+    runs = conn.execute("SELECT COUNT(*) FROM build_runs").fetchone()[0]
+    forget(project)
+    monkeypatch.setattr(crew, "quiet", lambda *a: None)
+    monkeypatch.setattr(engine_run, "_engine", lambda: "a newer nurb")
+    assert engine_run.stored_build(conn, dict(id=part)) is None
+    events = []
+    monkeypatch.setattr(db, "listeners", [lambda *event: events.append(event)])
+    engine_run.want_warm(part)
+    assert engine_run.warm_open(conn)
+    # Nothing new is stored and no page hears of anything.
+    assert engine_run.stored_build(conn, dict(id=part)) is not None
+    assert conn.execute("SELECT COUNT(*) FROM build_runs").fetchone()[0] == runs and events == []
+    # What comes out different does not count.
+    monkeypatch.setattr(engine_run, "_engine", lambda: "a third one")
+    conn.execute("UPDATE build_runs SET findings='[{}]'")
+    engine_run._warmed = None
+    engine_run.want_warm(part)
+    engine_run.warm_open(conn)
+    assert engine_run.stored_build(conn, dict(id=part)) is None
+
+
+def test_a_quiet_process_becomes_an_ordinary_one_again():
+    import os
+    import subprocess
+    import sys
+
+    process = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    try:
+        if sys.platform == "linux":
+            level = lambda: os.sched_getscheduler(process.pid)  # noqa: E731
+        elif sys.platform == "darwin":
+            level = lambda: int(subprocess.run(["ps", "-o", "pri=", "-p", str(process.pid)], capture_output=True, text=True).stdout)  # noqa: E731
+        else:
+            level = lambda: None  # noqa: E731
+        before = level()
+        crew.quiet(process, True)
+        assert level() != before or before is None
+        crew.quiet(process, False)
+        assert level() == before
+        crew.lower(process)
+        if sys.platform != "win32":
+            assert os.getpriority(os.PRIO_PROCESS, process.pid) == 10
+    finally:
+        process.kill()
+        process.wait()
+
+
+def test_only_an_assembly_somebody_may_build_is_warmed(stored, monkeypatch):  # noqa: F811
+    conn, project, part = stored
+    monkeypatch.setattr(engine_run, "_on_worker", lambda *a: pytest.fail("it ran"))
+    plate = next(p for p in db.parts_of(conn, project) if p["name"] == "plate")
+    for one in (plate["id"], part, "gone"):  # a part, an assembly that was never built, and nothing
+        engine_run.want_warm(one)
+        assert engine_run.warm_open(conn) is False
+
+
+def test_a_worker_can_only_ask_for_parts_of_its_own_project(tmp_path):
+    (tmp_path / "parts").mkdir()
+    (tmp_path / "parts" / "pin.py").write_text("")
+    fine = {"file": "f", "part_name": "pin", "overrides": {"a": 1, "b": (1.0, "x")}, "draft": False, "hinged": True, "scratch_root": "/elsewhere"}
+    assert answers.pieces([fine], tmp_path) == [{k: v for k, v in fine.items() if k != "scratch_root"}]
+    for wrong in ({"part_name": "../pin"}, {"part_name": "other"}, {"overrides": {"a": object()}}, {"overrides": [1]}, {"file": 3}):
+        with pytest.raises(answers.Garbled):
+            answers.pieces([fine | wrong], tmp_path)
+
+
+def wait_for(there, seconds=20):
+    until = time.monotonic() + seconds
+    while not there():
+        assert time.monotonic() < until
+        time.sleep(0.02)

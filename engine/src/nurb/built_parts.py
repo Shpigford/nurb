@@ -187,13 +187,17 @@ def keep(built):
         except Exception:  # not every record of a build can be written down
             _written[key] = None
             continue
-        with contextlib.suppress(OSError):  # a full disk costs the next start and nothing else
-            file = _file(key)
+        file = _file(key)
+        part = file.with_suffix(f".{os.getpid()}")
+        try:
             file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-            part = file.with_suffix(f".{os.getpid()}")
             part.write_bytes(data.getbuffer())
             part.replace(file)
-            wrote = True
+        except OSError:  # a full disk, or on Windows another worker that reads it now. It costs time and nothing else
+            with contextlib.suppress(OSError):
+                part.unlink()
+            continue
+        wrote = True
         _written[key] = now
     if wrote:
         _make_room()

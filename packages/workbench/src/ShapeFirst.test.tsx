@@ -37,6 +37,16 @@ beforeEach(() => {
   })
 })
 
+it("tells the engine which part is open, once", async () => {
+  const opened: string[] = []
+  vi.stubGlobal("fetch", (url: string) => (url.endsWith("/open") && opened.push(url), Promise.resolve(new Response("{}", { status: 404 }))))
+  const { rerender } = render(page(at("b1", 80)))
+  await act(async () => {})
+  rerender(page(at("b2", 90)))
+  await act(async () => {})
+  expect(opened).toEqual([`/api/parts/${plate.id}/open`])
+})
+
 it("draws where a size is going until the shape lands, then says it is checking", async () => {
   const { rerender } = render(page(at("b1", 80)))
   const field = await screen.findByRole("textbox", { name: "Width in mm" })

@@ -1471,8 +1471,12 @@ def _piece(root, path, overrides, draft, hinged):
 
 def _piece_in_process(scratch_root, part_name, overrides, draft, hinged, **_):
     """In a helper: make one part and write it down. The answer only says that it is over."""
+    from nanocct.OSD import OSD_ThreadPool
+
     from . import built_parts
 
+    # The kernel meshes on every core there is, and half of that buys nothing. A few of these run side by side.
+    OSD_ThreadPool.DefaultPool_s(2)
     assemblies = sys.modules["nurb.assembly"]
     root = pathlib.Path(scratch_root).resolve()
     _piece(root, assemblies._sibling(root, part_name), overrides, draft, hinged)
@@ -1713,7 +1717,10 @@ class _EngineWorker:
         root, kits = request["scratch_root"], []
         try:
             self._settle(root)
-            self.hush(hushed)
+            if request.get("op") == "piece":
+                crew.lower(self.process)
+            else:
+                self.hush(hushed)
             nonce = secrets.token_hex(8)
             with self.talking:
                 self.trying, self.stop_by = (attempt, self.trying[1] + 1), math.inf
@@ -2310,14 +2317,22 @@ def warm_open(conn):
 
     if there() == _warmed:
         return False
+    overrides = json.loads(run["overrides"]) or None
+    key = _key_now(conn, row, overrides)
     with own_work():
         result = _on_worker(dict(op="build", scratch_root=None, database_path=database, project_id=row["project_id"], part_name=row["name"],
-                                 revision_id=row["current_revision_id"], overrides=json.loads(run["overrides"]) or None, defer_render=True,
+                                 revision_id=row["current_revision_id"], overrides=overrides, defer_render=True,
                                  quiet=True, attempt=db.new_id()), BUILD_TIMEOUT_SECONDS)
     if result.get("unwanted") and _open_part is None:
         _open_part = part_id  # again, once nobody waits
         return True
     _warmed = there()
+    stored = conn.execute("SELECT * FROM build_runs WHERE id = ?", (run["id"],)).fetchone()
+    if (stored is not None and stored["glb"] == result["glb_bytes"] and json.loads(stored["findings"]) == result["findings"]
+            and stored["revision_id"] == row["current_revision_id"] and _reusable(conn, row, result) and _key_now(conn, row, overrides) == key):
+        # Another nurb stored it, and this one comes to the same. So it stands for a build of this one from now on.
+        with db.transaction(conn):
+            conn.execute("UPDATE build_runs SET stats=json_set(stats, '$._build_key', ?) WHERE id=?", (key, stored["id"]))
     return True
 
 
@@ -2632,11 +2647,14 @@ def _tracked_inputs(conn, row):
     return requirements.input_digest(conn, row) if track else None
 
 
+def _key_now(conn, row, overrides):
+    return _build_key(conn, row, overrides, None, requirements.snapshot(conn, row, overrides), _tracked_inputs(conn, row))
+
+
 def stored_build(conn, part, overrides=None):
     """What was stored of this part as it stands, at these sizes or its own, or None when it has to be built."""
     row = _part_row(conn, part["id"])
-    plan = requirements.snapshot(conn, row, overrides)
-    stored = _stored(conn, row["current_revision_id"], _build_key(conn, row, overrides, None, plan, _tracked_inputs(conn, row)))
+    stored = _stored(conn, row["current_revision_id"], _key_now(conn, row, overrides))
     return stored and _result_of(stored)
 
 

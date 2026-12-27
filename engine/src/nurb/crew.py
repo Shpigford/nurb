@@ -28,6 +28,26 @@ def size():
     return max(0, min(5, cores // 3, memory // 6))
 
 
+def lower(process):
+    """Let everything else on this computer go before a process, for good. It still gets on while the rest is busy."""
+    try:
+        if sys.platform == "win32":
+            _windows(process.pid, 0x4000)
+        else:
+            os.setpriority(os.PRIO_PROCESS, process.pid, 10)
+    except (AttributeError, OSError):
+        pass  # it only runs at the ordinary priority then
+
+
+def _windows(pid, level):
+    kernel = ctypes.WinDLL("kernel32")
+    kernel.OpenProcess.restype = ctypes.c_void_p
+    handle = kernel.OpenProcess(0x0200, False, pid)
+    if handle:
+        kernel.SetPriorityClass(ctypes.c_void_p(handle), level)
+        kernel.CloseHandle(ctypes.c_void_p(handle))
+
+
 def quiet(process, on):
     """Let a process have only what nobody else wants of this computer, or make it an ordinary one again."""
     pid = getattr(process, "pid", None)
@@ -38,12 +58,7 @@ def quiet(process, on):
             # PRIO_DARWIN_PROCESS and PRIO_DARWIN_BG: the slow cores, and the disk after everybody else.
             ctypes.CDLL(None).setpriority(4, pid, 0x1000 if on else 0)
         elif sys.platform == "win32":
-            kernel = ctypes.WinDLL("kernel32")
-            kernel.OpenProcess.restype = ctypes.c_void_p
-            handle = kernel.OpenProcess(0x0200, False, pid)
-            if handle:
-                kernel.SetPriorityClass(ctypes.c_void_p(handle), 0x40 if on else 0x20)
-                kernel.CloseHandle(ctypes.c_void_p(handle))
+            _windows(pid, 0x40 if on else 0x20)
         else:
             for thread in os.listdir(f"/proc/{pid}/task"):
                 os.sched_setscheduler(int(thread), os.SCHED_IDLE if on else os.SCHED_OTHER, os.sched_param(0))
@@ -68,7 +83,8 @@ class Crew:
         with self.there:
             self.waiting = collections.deque(r for r in requests if r["file"] not in self.making)
             self.gone = False
-            for _ in range(min(size(), len(self.waiting) - 1) - len(self.helpers) if len(self.waiting) >= FEWEST else 0):
+            most = min((size() + 1) // 2 if self.quietly else size(), len(self.waiting) - 1)
+            for _ in range(most - len(self.helpers) if len(self.waiting) >= FEWEST else 0):
                 helper = self.hire()
                 self.helpers.append(helper)
                 threading.Thread(target=self._work, args=(helper,), daemon=True).start()
@@ -77,7 +93,9 @@ class Crew:
     def next(self):
         """What the worker does now: `take` this file's part, or wait while the helpers have `making` in hand."""
         with self.there:
-            return {"take": self.waiting.popleft()["file"] if self.waiting else None,
+            # Ahead of time the worker itself has next to nothing of the computer, so it leaves them to its helpers.
+            mine = self.waiting and not (self.quietly and self.helpers)
+            return {"take": self.waiting.popleft()["file"] if mine else None,
                     "making": [*self.making], "waiting": [r["file"] for r in self.waiting]}
 
     def rest(self):
@@ -86,11 +104,9 @@ class Crew:
             self.waiting.clear()
 
     def hush(self, on):
+        """Work ahead of time, with half the helpers, or for somebody who waits."""
         with self.there:
             self.quietly = on
-            helpers = [*self.helpers]
-        for helper in helpers:
-            quiet(helper.process, on)
 
     def leave(self):
         with self.there:
@@ -111,7 +127,7 @@ class Crew:
                     file = request["file"]
                     self.making[file] = helper
                 try:
-                    helper.run({k: v for k, v in request.items() if k != "file"} | {"quiet": self.quietly}, 240)
+                    helper.run({k: v for k, v in request.items() if k != "file"}, 240)
                 finally:
                     with self.there:
                         self.making.pop(file, None)
