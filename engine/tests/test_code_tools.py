@@ -58,16 +58,29 @@ def test_the_plant_fits_its_wires():
     ("wiring.PUMP", "wiring.WATER", [("fail", "not_wired"), ("warn", "unused_wire")]),
     ("analogio.AnalogIn(wiring.SOIL)", "None", [("warn", "unused_wire")]),
     ("wiring.SOIL", "board.P1", [("warn", "pin_in_code"), ("warn", "unused_wire")]),
-    ("def color(value):", "def color(value:", [("fail", "not_readable")]),
+    ("def color(value):", "def color(value:", [("fail", "code_broken")]),
+    ("import wiring", "import usb_hid\nimport wiring", [("fail", "acts_as_keyboard")]),
+    ("import wiring", "import storage, wiring", [("warn", "touches_drive")]),
+    ("WatchDogMode.RAISE", "WatchDogMode.RESET", [("fail", "watchdog_reset")]),
     ("import wiring", "from wiring import *", [("fail", "not_wired")]),
 ])
 def test_a_fault_put_in_on_purpose_is_found(was, now, found):
     assert was in CODE["thirsty"]
     code = {**CODE, "thirsty": CODE["thirsty"].replace(was, now, 1)}
-    if was == "import wiring":  # everything at once can't be followed, and is said
+    if "*" in now:  # everything at once can't be followed, and is said
         assert rules(programs.check("thirsty", code, SIGNALS)) == [("warn", "all_of_wiring")]
     else:
         assert rules(programs.check("thirsty", code, SIGNALS)) == found
+
+
+@pytest.mark.parametrize("signals", [{"soil": "board.P1\nimport os"}, {"soil": "print(1)"}, {"so il": "board.P1"}, {"soil\n": "board.P1"}])
+def test_only_a_pin_gets_into_the_file_with_the_pins(signals):
+    with pytest.raises(ValueError, match="not a pin"):
+        programs.wiring_py(signals)
+
+
+def test_a_fault_in_a_helper_is_found_with_the_program():
+    assert rules(programs.check("thirsty", {**CODE, "watering": CODE["watering"] + "import usb_hid\n"}, SIGNALS)) == [("fail", "acts_as_keyboard")]
 
 
 def test_the_other_ways_to_take_a_name_from_wiring():

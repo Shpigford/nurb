@@ -17,6 +17,11 @@ FOLDER = "code"
 # Written by nurb from the wires, so nobody else writes it.
 WIRING = "wiring"
 WIRING_MARK = "# Written by nurb from the wires"
+# The only way a pin may be called: nurb writes it into a file that runs on the board.
+PIN = re.compile(r"board\.[A-Za-z_][A-Za-z0-9_]{0,30}")
+SIGNAL = re.compile(r"[a-z][a-z0-9_]{0,30}")
+# With these a board is more to the computer than a drive and a line of text: it can type.
+USB = {"usb_cdc", "usb_hid", "usb_host", "usb_midi"}
 # What a board starts by itself or reads its settings from, and what comes with its language.
 # A program under one of these names would run in its place, or hide it from every other.
 TAKEN = sys.stdlib_module_names | {
@@ -119,7 +124,8 @@ def _names_of_wiring(tree):
 
 
 def check(name, code, signals=None):
-    """What is wrong with a program, by its text alone: no shape is built and nothing runs.
+    """What is wrong with a program, by its text alone: no shape is built and nothing runs. It finds mistakes, and is
+    no wall against somebody who hides something: that wall is the person's yes (see consent.py).
 
     `code` is {name: source}, all of the project's. `signals` is {signal: pin} as the wires of the board it
     runs on say it, and None while no design runs it on one: then there is nothing to hold it against."""
@@ -133,11 +139,18 @@ def check(name, code, signals=None):
         try:
             tree = parse(code[one])
         except ValueError as exc:
-            say("fail", "not_readable", f"The program {one} can't run: {exc}.")
+            say("fail", "code_broken", f"{one}.py can't run: {exc}.")
             whole = False
             continue
         names, all_of_them = _names_of_wiring(tree)
         used, every = used | names, every or all_of_them
+        brings = {name.split(".")[0] for name in imports(code[one])}
+        if brings & USB:
+            say("fail", "acts_as_keyboard", f"{one}.py lets the board act as a keyboard or another USB device. That needs the person's yes.")
+        if brings & {"storage", "supervisor"}:
+            say("warn", "touches_drive", f"{one}.py can lock or restart the board.")
+        if any(isinstance(n, ast.Attribute) and n.attr == "RESET" and "WatchDogMode" in {getattr(n.value, "id", None), getattr(n.value, "attr", None)} for n in ast.walk(tree)):
+            say("fail", "watchdog_reset", f"{one}.py uses a watchdog that can't be switched off. Use RAISE.")
         own |= {
             n.attr for n in ast.walk(tree)
             if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == "board" and re.fullmatch(r"(P|D|A|GP|IO)\d+", n.attr)
@@ -159,5 +172,8 @@ def check(name, code, signals=None):
 
 def wiring_py(signals):
     """The file nurb puts beside a board's programs, so that none of them has to name a pin."""
+    for signal, pin in signals.items():
+        if not SIGNAL.fullmatch(signal) or not PIN.fullmatch(pin):
+            raise ValueError(f"not a pin: {signal!r} {pin!r}")
     pins = "".join(f"{signal.upper()} = {pin}\n" for signal, pin in sorted(signals.items()))
     return f"{WIRING_MARK} in the design. A change here is lost.\nimport board\n\n{pins}"

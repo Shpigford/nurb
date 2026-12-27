@@ -1,6 +1,6 @@
 """The plant's face and its watering, for the CLUE. Only what CircuitPython has built in, so nothing else is copied.
 
-Right cheek (B): water now, or go on after a stop. Both cheeks for 3 seconds: learn the sensor again.
+One press on the right cheek (B): one small drink, or go on after a stop. Both cheeks for 3 seconds: learn the sensor again.
 """
 import struct
 import time
@@ -108,24 +108,29 @@ def learn():
     face("thirsty", "Sensor in the air", "then right cheek")
     wait_for(right)
     air = volts()
-    face("drinking", "Sensor in water", "then right cheek")
+    face("drinking", "Dip to the line", "then right cheek")      # above its line the sensor isn't waterproof
     wait_for(right)
     wet = volts()
     if air - wet < 0.3 or wet < 0.5:
         face("lost", "I feel no", "difference")
         time.sleep(4)
         return learn()
-    microcontroller.nvm[0:12] = struct.pack("<4sff", b"soil", air, wet)
+    microcontroller.nvm[0:14] = struct.pack("<4sffBB", b"soil", air, wet, 0, 0)
     return air, wet
 
 
 def learned():
-    mark, air, wet = struct.unpack("<4sff", bytes(microcontroller.nvm[0:12]))
-    return (air, wet) if mark == b"soil" else learn()
+    mark, air, wet, used, stopped = struct.unpack("<4sffBB", bytes(microcontroller.nvm[0:14]))
+    return (air, wet, min(used, 6), stopped == 1) if mark == b"soil" else (*learn(), 0, False)
+
+
+def keep(used, stopped):
+    if microcontroller.nvm[12] != used or microcontroller.nvm[13] != stopped:
+        microcontroller.nvm[12:14] = bytes((used, stopped))
 
 
 def drink(seconds):
-    """Softly up to full speed in half a second, so the start never asks for a big current."""
+    """Up to full speed in half a second, which keeps the start gentle."""
     try:
         for step in range(1, 26):
             pump.duty_cycle = 65535 * step // 25
@@ -136,12 +141,13 @@ def drink(seconds):
 
 
 def run():
-    air, wet = learned()
-    plant = Plant(air, wet, wet + 0.6 * (air - wet))
+    air, wet, used, stopped = learned()
+    plant = Plant(air, wet, wet + 0.6 * (air - wet), used, stopped, keep)
     dog = microcontroller.watchdog
-    dog.timeout = 8                             # if the code hangs, it is stopped, and the board starts again below
+    dog.timeout = 8                             # stops a loop that never ends. Not a frozen chip: against that, the glass holds less than the saucer
     dog.mode = watchdog.WatchDogMode.RAISE      # never RESET: that can't be switched off, and would cut into a copy from the computer
     held = said = 0
+    was = True
     while True:
         dog.feed()
         now, v = time.monotonic(), volts()
@@ -152,10 +158,10 @@ def run():
                 microcontroller.reset()
         else:
             held = 0
-            if not right.value:
-                plant.button()
+            if was and not right.value and (small := plant.press(now)):
                 face("drinking", "Slurp!")
-                drink(1.0)
+                drink(small)
+        was = right.value
         seconds, state = plant.step(now, v)
         if seconds:
             face("drinking", "Slurp!")
