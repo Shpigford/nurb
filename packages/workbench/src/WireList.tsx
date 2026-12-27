@@ -22,15 +22,19 @@ function Piece({ colors, edge }: { colors: string[]; edge: string }) {
   )
 }
 
-/** Every wire, what it comes from and where it goes. The ones before `next` are in, and `now` is this step's. */
-export default function WireList({ groups, now, next }: { groups: WireGroup[]; now?: number; next: number }) {
+/**
+ * Every wire, what it comes from and where it goes. The ones before `next` are in. `now` is this step's, or several at
+ * once: somebody who looks for a loose one looks at wires that are in, so those keep their check.
+ */
+export default function WireList({ groups, now, next }: { groups: WireGroup[]; now?: number | number[]; next: number }) {
+  const these = now === undefined ? [] : [now].flat()
   return groups.map(({ title, rows }) => (
     <div key={title} className="border-line-soft px-2.5 py-3 not-first:border-t">
       <h2 className="text-label px-1.5 pb-1 font-semibold text-ink">{title}</h2>
       <ul className="flex flex-col">
         {rows.map((row, i) => {
-          const current = row.n === now
-          const done = !current && row.n < next
+          const current = these.includes(row.n)
+          const done = row.n < next
           return (
             <li key={i} aria-current={current ? "step" : undefined} className={clsx("flex min-h-6 items-center gap-2.5 rounded-sm px-1.5 text-[13px] leading-[18px]", current ? "bg-raised font-semibold text-ink" : done ? "text-ink-soft" : "text-muted")}>
               <Piece colors={row.colors} edge={row.edge} />

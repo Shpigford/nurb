@@ -8,6 +8,7 @@ import json
 import math
 import pathlib
 import threading
+import types
 
 import numpy as np
 import pytest
@@ -224,7 +225,7 @@ def test_the_words_are_the_ones_printed_on_the_parts():
     assert "MOTOR+" not in json.dumps(wiring_words.rows(m))
     r = laid("robot")
     assert wiring_words.title(r, 11) == "Push the back right knee onto 10." and wiring_words.sentence(r, 11) == "Orange next to the number, brown at the edge of the board."
-    assert wiring_words.captions(r, 11) == ("On 10, third in its group", "The cable with “back right knee” on it")
+    assert wiring_words.captions(r, 11) == ("On 10, third in its group, brown at the edge", "The cable with “back right knee” on it")
     assert [g["title"] for g in wiring_words.rows(r)] == ["Front left", "Front right", "Back left", "Back right", "5 V supply"]
 
 
@@ -266,6 +267,21 @@ def test_the_hole_that_stays_empty_is_dark_and_the_other_has_its_wire():
     assert at("-").max() < 40  # empty
     red, green, blue = at("+")
     assert red > 150 and green < 120  # the red wire
+
+
+def test_every_servo_plug_has_the_right_names_beside_its_rows():
+    m = laid("robot")
+    driver = m.places["driver"]
+    for wires in m.wires.values():
+        if wires[0].flat:
+            assert wires[0].colors == ["orange", "red", "brown"]
+            # Never the V+ of the pins at the side, which is as high as the row of the signals.
+            assert wiring_picture.row_names(driver, [head[1] for _, head in wires[0].pins]) == ["PWM", "V+", "GND"]
+    bare = part_face.of({"name": "Plain driver", "pins": {}, "face": part_face.clean({"size": [30, 20], "pieces": [
+        {"piece": "pins", "names": ["0"], "from": [10, 12], "to": [10, 12], "header": True}, {"piece": "pins", "names": [""], "pins": ["0+"], "from": [10, 14.5], "to": [10, 14.5], "header": True},
+        {"piece": "word", "at": [20, 12.6], "says": "V+"}]})})
+    place = types.SimpleNamespace(face=bare, device={"pins": {"0": {}, "0+": {}}}, beside=lambda p: ["0"])
+    assert wiring_picture.row_names(place, ["0", "0+"]) is None  # then the colors have their names
 
 
 def test_mine_is_blue():
