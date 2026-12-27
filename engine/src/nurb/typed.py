@@ -11,7 +11,7 @@ import math
 import threading
 import time
 
-from . import db, edit, engine_run, family, shared, spec, trials, variants
+from . import checks, db, edit, engine_run, family, materialize, shared, spec, trials, variants
 
 # How often a save starts over because the part moved on under it, before it says so.
 TRIES = 6
@@ -115,7 +115,7 @@ def _setting(conn, part, link):
     return source, next((s["value"] for s in shared.settings(source) if s["name"] == link["name"]), None)
 
 
-def _save_shared(conn, part, link, name, value, was, trying, undo):
+def _save_shared(conn, part, link, name, value, was, trying, undo, attempt=None):
     """Save a size several parts share: every one of them is checked first, and all change or none does. None when the
     project moved on meanwhile."""
     said = _name(link["name"].lower())
@@ -133,7 +133,9 @@ def _save_shared(conn, part, link, name, value, was, trying, undo):
     edits = [dict(file=link["file"], name=link["name"], before=now, value=value)]
     try:
         family.save(conn, part["project_id"], {link["file"]: new}, f"{'Put' if undo else 'Set'} {said} {'back ' if undo else ''}to {_said(value)}.",
-                    None, edits=edits, typed=True)
+                    None, edits=edits, typed=True, attempt=attempt)
+    except (trials.Stopped, engine_run.Unwanted):
+        return {"refused": "Stopped.", "why": "stopped"}
     except family.Blocked as exc:
         here = exc.part["id"] == part["id"]
         return {"refused": exc.message if here else f"{family._title(exc.part)}: {exc.message[:1].upper()}{exc.message[1:]}", "why": "check"}
@@ -153,6 +155,12 @@ def _save_shared(conn, part, link, name, value, was, trying, undo):
     return {"revision_id": part["current_revision_id"], "change": change}
 
 
+def saving(part_id):
+    """Whether a size of this part is being saved now. Its check goes on whatever the page shows meanwhile."""
+    lock = _saving.get(part_id)
+    return lock is not None and lock.locked()
+
+
 def save(conn, part_of, *args, typed=(), **kwargs):
     # A second save of the same part waits for the first, or each would call the other's check off.
     with engine_run._taken(_saving.setdefault(part_of()["id"], threading.Lock())):
@@ -163,17 +171,20 @@ def save(conn, part_of, *args, typed=(), **kwargs):
         return answer
 
 
-def _save(conn, part_of, name, value, was, *, variant=None, trying=None, undo=False):
+def _save(conn, part_of, name, value, was, *, variant=None, trying=None, undo=False, attempt=None):
     """Save one size. `part_of` reads the part's row and `trying` types what else is on the page and not saved.
 
     Returns {"revision_id", "change"} or {"refused", "why"}: "check" is a size that breaks something, "moved" one that
-    is no longer what the person saw, "tied" one the part works out from something else, and "slow" no answer in time.
+    is no longer what the person saw, "tied" one the part works out from something else, "slow" no answer in time, and
+    "stopped" that somebody stopped `attempt`.
+
+    A size is built once: the build that is checked is on the page as soon as it has a shape, and it is the one stored.
     """
     for _ in range(TRIES):
         part = part_of()
         link = _shared(conn, part, name) if variant is None else None
         if link and link["plain"]:
-            if answer := _save_shared(conn, part, link, name, value, was, trying, undo):
+            if answer := _save_shared(conn, part, link, name, value, was, trying, undo, attempt):
                 return answer
             continue
         params = db.params_of(conn, part["id"])
@@ -203,49 +214,80 @@ def _save(conn, part_of, name, value, was, *, variant=None, trying=None, undo=Fa
         # What was there before was fine to have, whatever its checks said.
         there = made and conn.execute("SELECT 1 FROM part_revisions WHERE part_id=? AND source=?" + (" AND id=?" if variant else ""),
                                       (part["id"], source, *([made.get("revision")] if variant else []))).fetchone()
+        # What else is on the page and not saved is not in the build that is checked, so that needs one of its own.
+        others = trying(part) if trying and variant is None else None
+        shown = held | {name: value} if variant else {name: value}
+        run_id, on_shape = (None, None) if others else engine_run.announcing(conn, part, shown)
+        # Everything the build reads that a save of another size, an agent or Settings can change meanwhile.
+        inputs = lambda: (materialize.digest(conn, part["project_id"]), checks.settings_digest())  # noqa: E731
+        before_it, built, kept = inputs(), [], False
+        checking = dict(known=True, anyway=bool(there), seconds=engine_run.BUILD_TIMEOUT_SECONDS, made=built, attempt=attempt, on_shape=on_shape)
         try:
             if variant is None:
-                trial = trials.check(conn, part, {name: value}, source=source, known=True, anyway=bool(there))
+                trial = trials.check(conn, part, {name: value}, source=source, **checking)
             else:
-                trials.check(conn, part, held | {name: value}, variant=variant, known=True, anyway=bool(there), standing=held)
+                trials.check(conn, part, shown, variant=variant, standing=held, **checking)
+            now_row, now_held = _held(conn, part_of(), variant, params)
+            if tuple(now_row) != tuple(row) or now_held != held:
+                continue
+            kept = bool(run_id) and inputs() == before_it
         except trials.Overtaken:
             continue
         except trials.TimedOut:
             return {"refused": "Checking this size took too long.", "why": "slow"}
+        except (trials.Stopped, engine_run.Unwanted):
+            return {"refused": "Stopped.", "why": "stopped"}
         except trials.Refused as exc:
+            if run_id and built and built[0]:
+                # It stays on the page for as long as somebody looks at it, with what is wrong with it.
+                for param in built[0]["params"]:
+                    param["default"] = now if param["name"] == name and variant is None else param["default"]
+                engine_run.store_checked(conn, part["id"], built[0], shown, run_id, again=False)
+                engine_run.SHAPES.pop(run_id, None)
+                tried(conn, run_id, [name])
             return {"refused": exc.message or str(exc), "why": "check"}
-        now_row, now_held = _held(conn, part_of(), variant, params)
-        if tuple(now_row) != tuple(row) or now_held != held:
-            continue
+        finally:
+            if run_id and not kept:
+                engine_run.drop_shape(run_id, part["project_id"])
         # A layout is a drawing in letters, which says nothing as a before and after.
         drawn = any(p["name"] == name and p["kind"] == "layout" for p in params)
         did = f"{_name(name).capitalize()} " + ("changed" if drawn else f"{_said(now)} to {_said(value)}")
         # The size, the plan that follows it and the line that can undo it land together, whatever happens next.
-        with db.transaction(conn):
-            plan = plans = None
-            if variant is None:
-                before = _newest_plan(conn, part)
-                mine = made and made.get("plans")
-                if mine and mine[1] == before:
-                    # The plan followed that size, and nothing has touched it since.
-                    plan = json.loads(conn.execute("SELECT spec FROM pinned_specs WHERE id=?", (mine[0],)).fetchone()["spec"])
-                    spec.pin(conn, part["project_id"], plan)
+        try:
+            with db.transaction(conn):
+                plan = plans = None
+                if variant is None:
+                    before = _newest_plan(conn, part)
+                    mine = made and made.get("plans")
+                    if mine and mine[1] == before:
+                        # The plan followed that size, and nothing has touched it since.
+                        plan = json.loads(conn.execute("SELECT spec FROM pinned_specs WHERE id=?", (mine[0],)).fetchone()["spec"])
+                        spec.pin(conn, part["project_id"], plan)
+                    else:
+                        plan = spec.follow(conn, part["project_id"], part["name"], {name: value}, trial.get("requirements", []))
+                    plans = [before, _newest_plan(conn, part)] if plan else None
+                    revision_id = db.add_revision(conn, part["id"], source, card_md=row["card_md"], note=f"Applied {_name(name)} by hand")
                 else:
-                    plan = spec.follow(conn, part["project_id"], part["name"], {name: value}, trial.get("requirements", []))
-                plans = [before, _newest_plan(conn, part)] if plan else None
-                revision_id = db.add_revision(conn, part["id"], source, card_md=row["card_md"], note=f"Applied {_name(name)} by hand")
-            else:
-                revision_id = db.edit_card(conn, part["id"], lambda card: variants.save(card, variant, held | {name: value}),
-                                           note=f"Applied {_name(name)} in {variant} by hand")
-            payload = {"tool": "apply_params", "part_name": part["name"], "change": change | ({"undo": True} if undo else {}), "revision": revision_id, **({"plans": plans} if plans else {})}
-            message_id = db.add_message(conn, part["project_id"], "event",
-                                        f"{'Undone' if undo else 'Saved'} by hand{f' in {variant}' if variant else ''}: {did}.", payload, part=part["name"])
-            if plan:
-                # The last plan card in the conversation reads as the current plan.
-                db.add_message(conn, part["project_id"], "assistant", None,
-                               {"tool": "apply_params", "summary": f"updated the plan for {part['name']}", "type": "spec_pinned", "spec": plan}, part=part["name"])
-        overrides = held | {name: value} if variant else trying(part_of()) if trying else None
-        run_id, _ = engine_run.run_build(conn, part["id"], overrides=overrides or None)
+                    revision_id = db.edit_card(conn, part["id"], lambda card: variants.save(card, variant, held | {name: value}),
+                                               note=f"Applied {_name(name)} in {variant} by hand")
+                payload = {"tool": "apply_params", "part_name": part["name"], "change": change | ({"undo": True} if undo else {}), "revision": revision_id, **({"plans": plans} if plans else {})}
+                message_id = db.add_message(conn, part["project_id"], "event",
+                                            f"{'Undone' if undo else 'Saved'} by hand{f' in {variant}' if variant else ''}: {did}.", payload, part=part["name"])
+                if plan:
+                    # The last plan card in the conversation reads as the current plan.
+                    db.add_message(conn, part["project_id"], "assistant", None,
+                                   {"tool": "apply_params", "summary": f"updated the plan for {part['name']}", "type": "spec_pinned", "spec": plan}, part=part["name"])
+                if kept:
+                    engine_run.store_checked(conn, part["id"], built[0], shown if variant else None, run_id)
+        except BaseException:
+            if run_id:
+                engine_run.drop_shape(run_id, part["project_id"])  # nothing was saved, so the page goes back
+            raise
+        if kept:
+            engine_run.SHAPES.pop(run_id, None)  # the same shape is in the store now, under the same id
+        if not kept:
+            overrides = shown if variant else trying(part_of()) if trying else None
+            run_id, _ = engine_run.run_build(conn, part["id"], overrides=overrides or None)
         run = conn.execute("SELECT status, findings FROM build_runs WHERE id=?", (run_id,)).fetchone()
         with db.transaction(conn):
             conn.execute("UPDATE messages SET payload=json_set(payload, '$.run_id', ?, '$.summary', ?) WHERE id=?",
@@ -294,20 +336,40 @@ def only_tried(conn, part, run):
     return [name for name in base if now[name] != base[name]]
 
 
-def let_go(conn, part_of):
+# Parts whose saved sizes are still to be brought back, with the build that has to be the newest one still.
+_owed = {}
+
+
+def let_go(conn, part_of, only=None):
     """Back to what is saved, once nobody looks at the part any more. Only sizes that were typed or picked go; one left
-    unsaved by an older nurb was left there on purpose, and the page says so. True when there was one."""
+    unsaved by an older nurb was left there on purpose, and the page says so. True when there was one.
+
+    What was built at those sizes before is taken back as it is. Where it has to be built nobody waits for it: it steps
+    aside, and the background builder brings it back later (`owed`), unless the part has a newer build than `only` by then."""
     with engine_run._taken(_saving.setdefault(part_of()["id"], threading.Lock())):
         part = part_of()
         run = db.latest_run(conn, part["id"], summary=True)
         names = not_saved(conn, part, run)
-        if not names:
+        if not names or only not in (None, run["id"]):
             return False
         now, base = _standing(conn, part, run, names)
         own = {p["name"]: p["default"] for p in json.loads(run["params"]) or db.params_of(conn, part["id"])}
         settled = {k: base[k] if k in names else v for k, v in now.items()}
-        engine_run.run_build(conn, part["id"], overrides={k: v for k, v in settled.items() if base != own or v != own[k]} or None)
-        return True
+        overrides = {k: v for k, v in settled.items() if base != own or v != own[k]} or None
+    # Not under that lock, or a size typed on this part meanwhile would wait for all of it.
+    try:
+        with engine_run.own_work():
+            engine_run.run_build(conn, part["id"], overrides=overrides, attempt=db.new_id())
+    except engine_run.Unwanted:
+        _owed[part["id"]] = run["id"]
+        db.changed("part", part["id"], part["project_id"])  # which wakes the background builder
+        return False
+    return True
+
+
+def owed():
+    """The next part whose saved sizes are to be brought back, as (part id, the build it is about), or None."""
+    return _owed.popitem() if _owed else None
 
 
 def left_over(conn):

@@ -107,11 +107,21 @@ def _bodies(shape):
     return [shape, *(body for _, body in bodies(shape) or []), *shape.solids()]
 
 
+def _plain(value):
+    """Whether a value says all of itself in its repr, which is all that a file is known by."""
+    return isinstance(value, (bool, int, float, str, type(None))) or isinstance(value, (tuple, list)) and all(map(_plain, value))
+
+
+def _goes_on_disk(key):
+    # A copy of the project that a size is checked in is gone after that, so nothing is ever read back for it.
+    return _plain(key[2]) and not (key[4] and pathlib.Path(key[4]).parent.name.endswith(".trials"))
+
+
 def find(key):
     """(shape, measurements it read) as `assembly._built` holds them, or None."""
     from . import builder, checks
 
-    if folder is None:
+    if folder is None or not _goes_on_disk(key):
         return None
     file = _file(key)
     try:
@@ -153,7 +163,7 @@ def keep(built):
         del _written[gone]
     wrote = False
     for key, (shape, read) in list(built.items()):
-        if _written.get(key, ()) is None:
+        if _written.get(key, ()) is None or not _goes_on_disk(key):
             continue
         try:
             meshes, answers = [], []

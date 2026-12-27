@@ -105,7 +105,7 @@ import Trouble, { type Wrong } from "./Trouble"
 import SizeLine, { SizeRow, limitOf, type LineSize, type Typing } from "./SizeLine"
 import { numbersOf } from "./SizesCard"
 import { ChangesContext } from "./SavedChange"
-import { inUnit, lineText, moveSaid, onlyShared, sizeOf, valueSaid, nameOf as sizeName, useTypedSizes } from "./useTypedSizes"
+import { builtOnce, inUnit, lineText, moveSaid, onlyShared, sizeOf, valueSaid, nameOf as sizeName, useTypedSizes } from "./useTypedSizes"
 import { inParts, partsSaid, sharedSaid } from "./sharedSizes"
 import { LooseNotice, looseIn, looseSaid, looseSizeSaid, type Loose } from "./NotSaved"
 import { sideCalled, sizeHandles, type Axis } from "./sizeHandles"
@@ -416,7 +416,7 @@ export default function PartView({
   const [view, setView] = useState<{ part: string; camera: CameraState | null } | null>(null)
 
   const [shownValues, setValues] = useState<Params>({})
-  const { building, setBuilding, buildError, setBuildError, sendParams, cancelBuild, pending } = useParamBuild()
+  const { building: trialing, setBuilding, buildError, setBuildError, sendParams, cancelBuild, stopBuild, pending } = useParamBuild()
   const editId = useRef(0)
   // The size last moved, for the view to hold still while it is compared with where it was.
   const moved = useRef<string | null>(null)
@@ -508,8 +508,13 @@ export default function PartView({
   const tried = useRef(new Set<string>())
   const looseNow = useRef<string[]>([])
   // Sizes typed over the button, which are saved at once. Until the page has read them back it goes by what was typed.
-  const typed = useTypedSizes(part, tried, (name, value, variant) => showValue.current(name, value, variant))
-  const showValue = useRef<(name: string, value: Params[string], variant: string | null) => void>(() => {})
+  const typed = useTypedSizes(part, tried, (...shown) => showValue.current(...shown), (name, value, variant) => {
+    const own = part?.params.find((p) => p.name === name)
+    setValues(({ [name]: _, ...rest }) => (variant === null && own?.default === value ? rest : { ...rest, [name]: value }))
+  })
+  // A size that is saved has one build, which nurb checks, shows and stores.
+  const building = trialing || typed.sending
+  const showValue = useRef<(name: string, value: Params[string], variant: string | null, saved?: boolean) => void>(() => {})
   const values = useMemo(() => (Object.keys(typed.patch.values).length ? { ...shownValues, ...typed.patch.values } : shownValues), [shownValues, typed.patch])
   const build = part?.build ?? null
   const hardware = build?.stats?.hardware ?? []
@@ -718,8 +723,9 @@ export default function PartView({
   }, [runId])
 
   // `seen` says the preview is only about the revision on the page. A size being saved makes a new one as it goes.
+  // With `saved`, the save that is on its way builds these values, and nothing else has to.
   const tryValues = useCallback(
-    (next: Params, seen = true) => {
+    (next: Params, seen = true, saved = false) => {
       editId.current++
       setValues(next)
       setNote(null)
@@ -728,9 +734,15 @@ export default function PartView({
       // Nothing moved, so there is nothing to build or slice.
       if (!partId || changed.length === 0) return
       moved.current = changed[0]
+      if (saved) {
+        cancelBuild()
+        setBuilding(false)
+        setBuildError(null)
+        return
+      }
       sendParams(partId, next, 75, seen ? part.revision_id : undefined, [...tried.current].filter((name) => name in next))
     },
-    [part?.id, part?.revision_id, sendParams, values]
+    [part?.id, part?.revision_id, sendParams, cancelBuild, setBuilding, setBuildError, values]
   )
 
   const onParamsChange = useCallback((next: Params) => {
@@ -1453,7 +1465,7 @@ export default function PartView({
     if (variant) setPreferred({ part: part!.id, name: variant })
     const { [name]: _, ...others } = variant ? {} : dirtyValues(settled, values)
     typed.save(part!, param, from, value, variant, others)
-    tryValues(next, false)
+    tryValues(next, false, builtOnce(own, others))
   }
   // What was put back is what shows, so a change to a saved variant brings that one up.
   const askForSize = (param: Param, value: number, axis: Axis) => {
@@ -1462,7 +1474,7 @@ export default function PartView({
     const { word } = sideCalled(axis, (lineSizes ?? []).flatMap((s) => (s.param && s.axis !== axis ? [s.param.name] : [])))
     onSay?.(`Make it ${valueSaid(param, value)} ${word}.`)
   }
-  showValue.current = (name, value, variant) => {
+  showValue.current = (name, value, variant, saved = false) => {
     // No build of this part takes it. Every part that does is built by the save.
     if (onlyShared(name)) return
     tried.current.add(name)
@@ -1471,7 +1483,7 @@ export default function PartView({
     const next = { ...(its ?? (currentPicked || standing.current ? {} : values)), [name]: value }
     if (variant === null && own?.default === value) delete next[name]
     if (variant) setPreferred({ part: part!.id, name: variant })
-    tryValues(next, false)
+    tryValues(next, false, saved)
   }
   // What the page is at and the part is not, against the saved size it stands on or its own.
   const standsOn = variants.find((v) => v.name === (currentPicked?.name ?? standing.current))
@@ -1509,6 +1521,13 @@ export default function PartView({
   const looseHere = looseOf(looseNames.filter((name) => !left.includes(name)))
   looseNow.current = notSaved
   const looseAway = <LooseNotice loose={looseOf(notSaved)} />
+  const stopNow = () => {
+    typed.stop()
+    if (!trialing) return
+    stopBuild()
+    // A shape whose checks were running goes, and the values follow the build that is back then.
+    if (!checking) setValues(part?.overrides ?? {})
+  }
   const undoTyped = () => {
     return typed.undo(currentPicked || standing.current ? {} : dirtyValues(settled, values))
   }
@@ -2184,7 +2203,7 @@ export default function PartView({
             onCamera={viewing ? undefined : onCamera}
             // The model on screen is the one before the change until the new one lands. With the
             // change drawn over it, it already reads as that, and fading would hide both.
-            className={`transition-opacity duration-300 ${rebuilding && !change ? "opacity-45" : ""}`}
+            className={`transition-opacity duration-300 ${rebuilding && !change ? "opacity-75" : ""}`}
           />
           </div>
         ) : (
@@ -2364,7 +2383,8 @@ export default function PartView({
           ) : null}
           {working}
           <StageBuilding
-            open={!viewing && ((rebuilding && !!glbUrl) || checking || checkingSizes)}
+            open={!viewing && ((rebuilding && !!glbUrl) || typed.sending || checking || checkingSizes)}
+            onStop={building && !!glbUrl ? stopNow : undefined}
             expected={rebuilding ? seconds : null}
             label={checkingSizes ? "Still checking sizes" : checking && !rebuilding ? progress && progress.doing !== "waiting" ? progressLine(progress, nameOf) : "Checking for problems" : progress ? progressLine(progress, nameOf) : undefined}
           />

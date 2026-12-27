@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { colorName, inches, saidIn, unitOf, words, type Param, type Params, type SavedChange, type Variant } from "@nurb/ui"
 import { spokenName } from "./cards"
-import { nearestSize, saveSize, type Part, type SizeSaved } from "./api"
+import { nearestSize, saveSize, stopAttempt, type Part, type SizeSaved } from "./api"
 
 type Value = SavedChange["to"]
 
@@ -19,6 +19,9 @@ interface Done {
   to: Value
   variant: string | null
 }
+
+/** Whether what a save checks is what the page shows: not with other values on the page, nor for a size other parts share. */
+export const builtOnce = (param: Param | undefined, others: Params) => !param?.shared?.plain && !Object.keys(others).length
 
 /** A size on its way into the part, or in it before the page has read that it is. */
 interface Moving extends Done {
@@ -82,7 +85,14 @@ const held = (part: Part, name: string, variant: string | null): Value | undefin
  * is lost, and each says what it was, so nothing the agent did since is either. A part that is left while its size is
  * on the way still gets it.
  */
-export function useTypedSizes(part: Part | null, tried: { current: Set<string> }, onShow: (name: string, value: Value, variant: string | null) => void) {
+export function useTypedSizes(
+  part: Part | null,
+  tried: { current: Set<string> },
+  /** `saved` says the save on its way builds it, so the page doesn't have to. */
+  onShow: (name: string, value: Value, variant: string | null, saved?: boolean) => void,
+  /** The page goes back to what it showed before a size that was stopped, which needs no build. */
+  onBack: (name: string, value: Value, variant: string | null) => void
+) {
   const [row, setRow] = useState<TypedRow | null>(null)
   const [moving, setMoving] = useState<Moving[]>([])
   const [waiting, setWaiting] = useState(false)
@@ -90,10 +100,16 @@ export function useTypedSizes(part: Part | null, tried: { current: Set<string> }
   latest.current = part
   const show = useRef(onShow)
   show.current = onShow
+  const back = useRef(onBack)
+  back.current = onBack
   const done = useRef<Done[]>([])
   const ours = useRef(new Set<string | null>())
   const queue = useRef(Promise.resolve())
-  const busy = useRef(0)
+  const busy = useRef({ saves: 0 })
+  const [sending, setSending] = useState(false)
+  // The save the engine is on, and for each size the last one asked for, which is the only one that counts.
+  const flying = useRef<{ part: string; key: string; attempt: string } | null>(null)
+  const newest = useRef(new Map<string, string>())
   // What the part holds by this page's own saves, until the page reads the part again.
   const mine = useRef(new Map<string, { value: Value; seen: Value[] }>())
   const turn = useRef(0)
@@ -104,12 +120,18 @@ export function useTypedSizes(part: Part | null, tried: { current: Set<string> }
 
   useEffect(() => {
     turn.current++
+    // What the last part is still saving goes on by itself, and nothing here waits for it.
+    queue.current = Promise.resolve()
+    busy.current = { saves: 0 }
+    flying.current = null
     done.current = []
     owed.current = 0
     mine.current = new Map()
+    newest.current = new Map()
     setRow(null)
     setMoving([])
     setWaiting(false)
+    setSending(false)
   }, [partId])
 
   // A revision from somebody else: what the row says is about a part that is no longer there.
@@ -117,7 +139,7 @@ export function useTypedSizes(part: Part | null, tried: { current: Set<string> }
   useEffect(() => {
     if (seen.current === part?.revision_id) return
     seen.current = part?.revision_id
-    if (!busy.current) foreign()
+    if (!busy.current.saves) foreign()
   }, [part?.revision_id])
   /** When the revision on the page is not one of these saves, what the page reads is all that counts. */
   const foreign = () => {
@@ -154,7 +176,13 @@ export function useTypedSizes(part: Part | null, tried: { current: Set<string> }
     const mineTurn = turn.current
     const here = () => turn.current === mineTurn
     const key = `${variant}:${name}`
-    if (!busy.current++) ours.current.add(of.revision_id)
+    const attempt = crypto.randomUUID()
+    newest.current.set(key, attempt)
+    // The same size again: the value before it is wanted by nobody now, so its work ends here.
+    if (flying.current?.part === of.id && flying.current.key === key) void stopAttempt(of.id, flying.current.attempt).catch(() => {})
+    const mineBusy = busy.current
+    if (!mineBusy.saves++) ours.current.add(of.revision_id)
+    setSending(true)
     setMoving((was) => {
       const before = was.find((m) => m.param.name === name && m.variant === variant)
       const seen = [...(before ? [...before.seen, before.to] : mine.current.get(key)?.seen ?? []), change.from, held(of, name, variant) ?? change.from]
@@ -166,21 +194,25 @@ export function useTypedSizes(part: Part | null, tried: { current: Set<string> }
     queue.current = queue.current.then(async () => {
       const was = (here() ? saved(latest.current?.id === of.id ? latest.current : of, name, variant) : change.from) ?? change.from
       const typed = Object.keys(trying).filter((other) => tried.current.has(other))
-      const asked = { name, value: to, was, variant, trying, undo, ...(typed.length && { typed }) }
+      const asked = { name, value: to, was, variant, trying, undo, attempt, ...(typed.length && { typed }) }
       const wrote = mine.current.get(key)?.seen ?? []
+      const wanted = () => !here() || newest.current.get(key) === attempt
       let answer: SizeSaved | null = null
+      if (here()) flying.current = { part: of.id, key, attempt }
       try {
-        answer = await saveSize(of.id, asked)
+        answer = wanted() ? await saveSize(of.id, asked) : { refused: "", why: "stopped" }
         // The part has a number this page put there itself, so nobody else's is written over.
         if (!undo && "refused" in answer && answer.why === "moved" && answer.now !== undefined && wrote.includes(answer.now)) answer = await saveSize(of.id, { ...asked, was: answer.now })
       } catch {
         // No answer at all, which the row says.
       }
       clearTimeout(slow)
-      busy.current--
+      if (flying.current?.attempt === attempt) flying.current = null
+      mineBusy.saves--
       if (!here()) return
-      if (!busy.current) {
+      if (!mineBusy.saves) {
         setWaiting(false)
+        setSending(false)
         if (owed.current) {
           owed.current--
           setTimeout(() => here() && onOwed.current(), 0)
@@ -192,15 +224,25 @@ export function useTypedSizes(part: Part | null, tried: { current: Set<string> }
         mine.current.set(key, { value: to, seen: [...wrote, was, to] })
         if (!undo && answer.change) done.current.push({ param, from: answer.change.from, to, variant })
         // Somebody else changed the part after it. What it says now is on its way to the page.
-        if (!busy.current && latest.current?.revision_id !== answer.revision_id && foreign()) return
+        if (!busy.current.saves && latest.current?.revision_id !== answer.revision_id && foreign()) return
         if (undo) setRow(null)
         else if (answer.change) setRow({ kind: "saved", param, from: answer.change.from, variant })
         else drop()
         return
       }
+      if (answer?.why === "stopped") {
+        // Stopped by the person. One that gave way to a newer value of the same size leaves the page to that.
+        if (newest.current.has(key) && !wanted()) return
+        if (undo) done.current.push({ param, from: to, to: was, variant })
+        drop()
+        back.current(name, was, variant)
+        return
+      }
       if (!answer || answer.why === "slow") {
         setRow({ kind: "lost", param, from: was, to, variant })
         drop()
+        // Nothing was built at it, so the numbers say what the model on the stage is.
+        if (builtOnce(param, trying)) back.current(name, was, variant)
         return
       }
       if (answer.why === "moved") {
@@ -226,13 +268,20 @@ export function useTypedSizes(part: Part | null, tried: { current: Set<string> }
     return saveSize(of.id, { name: param.name, was: from, value: to, variant, trying }).then((answer) => ("refused" in answer ? answer.refused : null), () => "Try again.")
   }, [send])
 
+  /** End what is being saved, and everything waiting behind it. The page goes back to what the part has. */
+  const stop = useCallback(() => {
+    newest.current.clear()
+    owed.current = 0
+    if (flying.current) void stopAttempt(flying.current.part, flying.current.attempt).catch(() => {})
+  }, [])
 
   /** Send again what never got an answer. */
   const again = useCallback((trying: Params) => {
     if (row?.kind !== "lost") return
     const { [row.param.name]: _, ...rest } = trying
-    show.current(row.param.name, row.to, row.variant)
-    send(row, row.variant === null ? rest : {})
+    const others = row.variant === null ? rest : {}
+    show.current(row.param.name, row.to, row.variant, builtOnce(row.param, others))
+    send(row, others)
   }, [row, send])
 
   /** The page shows other values now, so none of these lies over them. */
@@ -248,7 +297,7 @@ export function useTypedSizes(part: Part | null, tried: { current: Set<string> }
       show.current(row.param.name, row.from, row.variant)
       return true
     }
-    if (busy.current) {
+    if (busy.current.saves) {
       owed.current++
       return true
     }
@@ -262,7 +311,7 @@ export function useTypedSizes(part: Part | null, tried: { current: Set<string> }
         return true
       }
       const { [last.param.name]: _, ...rest } = trying
-      show.current(last.param.name, last.from, last.variant)
+      show.current(last.param.name, last.from, last.variant, builtOnce(last.param, rest))
       send({ ...last, from: last.to, to: last.from }, rest, true)
       return true
     }
@@ -274,9 +323,9 @@ export function useTypedSizes(part: Part | null, tried: { current: Set<string> }
     if (latest.current?.id === of.id) {
       const now = saved(of, param.name, change.variant)
       if (now !== change.to) return setRow({ kind: "note", text: `${nameOf(param)} is ${now === undefined ? "gone" : valueSaid(param, now)} now, so nothing was undone.` })
-      const { [param.name]: _, ...rest } = of.overrides ?? {}
-      show.current(param.name, change.from, change.variant)
-      return send({ param, from: change.to, to: change.from, variant: change.variant }, change.variant === null ? rest : {}, true)
+      const { [param.name]: _, ...rest } = change.variant === null ? of.overrides ?? {} : {}
+      show.current(param.name, change.from, change.variant, builtOnce(param, rest))
+      return send({ param, from: change.to, to: change.from, variant: change.variant }, rest, true)
     }
     const { [param.name]: _, ...trying } = of.overrides ?? {}
     const answer = await saveSize(of.id, { name: change.name, was: change.to, value: change.from, variant: change.variant, trying, undo: true }).catch(() => ({ refused: "Try again." }))
@@ -306,7 +355,7 @@ export function useTypedSizes(part: Part | null, tried: { current: Set<string> }
   /** The shared size on its way, whose parts are all being checked. */
   const checking = waiting ? moving.find((m) => m.variant === null && m.param.shared?.plain)?.param ?? null : null
 
-  return { row, setRow, onOwed, waiting, checking, saving: moving.length > 0, save, again, release, undo, putBack, renamed, patch }
+  return { row, setRow, onOwed, waiting, checking, saving: moving.length > 0, sending, stop, save, again, release, undo, putBack, renamed, patch }
 }
 
 export const nameOf = (param: Param) => {

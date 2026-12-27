@@ -20,7 +20,7 @@ vi.mock("@nurb/ui", async (importOriginal) => {
   }
 })
 
-type Sent = { name: string; value: number; was: number; variant: string | null; trying: Record<string, unknown>; undo: boolean }
+type Sent = { name: string; value: number; was: number; variant: string | null; trying: Record<string, unknown>; undo: boolean; attempt: string }
 const base = part("lid", "/glb/p2/lid.glb?run=1")
 const box = (size: [number, number, number]) => ({ ...base.build!, stats: { bbox: size } })
 const plain: Partial<Part> = {
@@ -35,6 +35,12 @@ const plain: Partial<Part> = {
 let state: Project
 let sent: Sent[]
 let answer: (asked: Sent) => unknown
+/** Attempts the page stopped, and what a save that was stopped is told. */
+let stops: string[]
+const stopped = async (asked: Sent) => {
+  await waitFor(() => expect(stops).toContain(asked.attempt))
+  return { refused: "Stopped.", why: "stopped" }
+}
 
 const withPart = (over: Partial<Part>) => project("p2", "Second", [{ ...base, ...plain, ...over }])
 const field = (name: string) => screen.getByRole("textbox", { name })
@@ -64,6 +70,7 @@ const put = async (name: string, text: string, key = "{Enter}") => {
 
 beforeEach(() => {
   sent = []
+  stops = []
   const kept = new Map<string, string>()
   vi.stubGlobal("localStorage", { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => void kept.set(key, value) })
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} })
@@ -73,6 +80,7 @@ beforeEach(() => {
     if (url === "/api/projects") return Response.json({ projects: summaries })
     if (url === "/api/projects/p2") return Response.json(state)
     if (url === "/api/parts/part-lid/params") return Response.json({ build: base.build })
+    if (url === "/api/parts/part-lid/params/call-off") return stops.push(JSON.parse(String(init!.body)).attempt), Response.json({ called_off: true })
     if (url === "/api/parts/part-lid/size/nearest") return Response.json({ value: 34 })
     if (url !== "/api/parts/part-lid/size") return new Response("nothing here", { status: 404 })
     const asked = JSON.parse(String(init!.body)) as Sent
@@ -96,7 +104,7 @@ describe("the size line", { timeout: 15000 }, () => {
     expect(sent).toEqual([])
     await userEvent.keyboard("{Enter}")
     expect(await line().findByText("Width was 100 mm")).toBeVisible()
-    expect(sent).toEqual([{ name: "width", value: 120, was: 100, variant: null, trying: {}, undo: false }])
+    expect(sent).toEqual([{ name: "width", value: 120, was: 100, variant: null, trying: {}, undo: false, attempt: expect.any(String) }])
     expect(field("Width in mm")).toHaveValue("120")
     await userEvent.click(line().getByRole("button", { name: "Undo" }))
     await waitFor(() => expect(sent).toHaveLength(2))
@@ -143,6 +151,28 @@ describe("the size line", { timeout: 15000 }, () => {
     expect(sent).toHaveLength(8)
   })
 
+  it("stops a size in one click and puts the old one back", async () => {
+    await start()
+    answer = stopped
+    await put("Width in mm", "120")
+    await userEvent.click(await screen.findByRole("button", { name: "Stop" }))
+    await waitFor(() => expect(field("Width in mm")).toHaveValue("100"))
+    expect(stops).toEqual([sent[0].attempt])
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Stop" })).toBeNull())
+    expect(line().queryByText(/Not saved|was/)).toBeNull()
+  })
+
+  it("ends the work on a size when it is typed again, and saves only the last", async () => {
+    await start()
+    const told = answer
+    answer = (asked) => (asked.value === 103 ? told(asked) : stopped(asked))
+    for (const n of ["101", "102", "103"]) await put("Width in mm", n)
+    await line().findByText("Width was 100 mm")
+    expect(sent.every((s) => s.was === 100)).toBe(true)
+    expect(stops).toEqual(sent.slice(0, -1).map((s) => s.attempt))
+    expect(field("Width in mm")).toHaveValue("103")
+  })
+
   it("never writes over a size somebody else set, and says so", async () => {
     await start()
     await put("Width in mm", "120")
@@ -182,7 +212,7 @@ describe("the size line", { timeout: 15000 }, () => {
     await start({ variants: [{ name: "Tall", values: tall, dropped: [] }], overrides: tall, build: box([100, 70, 130]) })
     await put("Width in mm", "120")
     await line().findByText("Width was 100 mm")
-    expect(sent).toEqual([{ name: "width", value: 120, was: 100, variant: "Tall", trying: {}, undo: false }])
+    expect(sent).toEqual([{ name: "width", value: 120, was: 100, variant: "Tall", trying: {}, undo: false, attempt: expect.any(String) }])
   })
 
   it("saves only the typed size, and says what else is not saved", async () => {

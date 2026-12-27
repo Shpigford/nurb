@@ -30,8 +30,9 @@ beforeEach(() => {
   viewer.change = undefined
   sent = []
   vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
-    if (!url.endsWith("/params")) return Promise.resolve(new Response("{}", { status: 404 }))
-    sent.push(JSON.parse(String(init!.body)).values)
+    if (!url.endsWith("/params") && !url.endsWith("/size")) return Promise.resolve(new Response("{}", { status: 404 }))
+    const { values, name, value } = JSON.parse(String(init!.body))
+    sent.push(values ?? { [name]: value })
     return new Promise((resolve) => { answer = resolve })
   })
 })
@@ -48,13 +49,15 @@ it("draws where a size is going until the shape lands, then says it is checking"
   fireEvent.keyDown(field, { key: "Enter" })
   expect(await screen.findByText("Rebuilding")).toBeInTheDocument()
   expect(viewer.change).toEqual({ outline: { x: 90 } })
+  // The save builds it, and nothing else does.
+  expect(sent).toEqual([{ width: 90 }])
 
   rerender(page(at("b2", 90, { checking: true }, { width: 90 })))
   expect(viewer.change).toBeNull()
   expect(await screen.findByText("Checking for problems")).toBeInTheDocument()
 
   const done = at("b2", 90, {}, { width: 90 })
-  await act(async () => answer(new Response(JSON.stringify({ build: done.build }))))
+  await act(async () => answer(new Response(JSON.stringify({ revision_id: "r2", change: { name: "width", from: 80, to: 90, variant: null } }))))
   rerender(page(done))
   await expect.poll(() => screen.queryByText("Checking for problems")).toBeNull()
 })

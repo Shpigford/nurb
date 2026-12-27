@@ -1,7 +1,9 @@
 """A size typed on the page is saved at once, and nothing else is lost by it."""
 
+import contextlib
 import json
 import threading
+import time
 
 import pytest
 
@@ -254,7 +256,7 @@ def test_undo_outlives_a_restart(conn, part, client, tmp_path):  # noqa: F811
 def test_a_size_is_kept_when_the_build_after_it_never_comes(conn, part, client, monkeypatch):  # noqa: F811
     monkeypatch.setattr(engine_run, "run_build", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("quit")))
     with pytest.raises(RuntimeError):
-        put(client, part, "width", 20, 30)
+        put(client, part, "width", 20, 30, trying={"height": 9})  # which the checked build does not have
     assert sizes(conn, part)["width"] == 30 and events(conn, part)[-1]["change"]["to"] == 30
 
 
@@ -290,3 +292,188 @@ def test_the_background_builder_leaves_a_revision_somebody_else_got_to(conn, par
     db.add_revision(conn, part["id"], SOURCE, note="Nobody has built this one")
     assert engine_run.run_build(conn, part["id"], unbuilt=True)[0]
     assert db.latest_run(conn, part["id"])["overrides"] == "{}"
+
+
+def trips(monkeypatch):
+    """Every build that reaches the worker, as (where it was built, its values)."""
+    seen, real = [], engine_run._EngineWorker.run
+
+    def run(self, request, timeout):
+        seen.append(("copy" if request.get("database_path") is None else "part", request.get("overrides")))
+        return real(self, request, timeout)
+
+    monkeypatch.setattr(engine_run._EngineWorker, "run", run)
+    return seen
+
+
+def test_a_size_is_built_once_and_is_on_the_page_before_its_checks(conn, part, client, monkeypatch):  # noqa: F811
+    seen, shapes = trips(monkeypatch), []
+    monkeypatch.setattr(db, "listeners", [lambda kind, row, of: kind == "shape" and shapes.append((row, dict(engine_run.SHAPES.get(row) or {})))])
+    saved = put(client, part, "width", 20, 30)
+    assert seen == [("copy", None)]
+    run = db.latest_run(conn, part["id"])
+    assert run["revision_id"] == saved["revision_id"] and run["overrides"] == "{}" and json.loads(run["stats"])["bbox"][0] == 30
+    # The page hears of it as a try of the revision it has, and the stored build has the same id.
+    row, shape = shapes[0]
+    assert (row, shape["revision_id"], shape["overrides"]) == (run["id"], part["current_revision_id"], {"width": 30.0})
+    assert not engine_run.SHAPES
+    # What was stored is what a build of the part as it stands gives.
+    kept = {k: run[k] for k in ("glb", "findings", "params", "inspect_report")}
+    conn.execute("DELETE FROM build_runs WHERE id=?", (run["id"],))
+    engine_run.run_build(conn, part["id"])
+    again = db.latest_run(conn, part["id"])
+    assert {k: again[k] for k in kept} == kept
+    assert engine_run.stored_build(conn, part)["glb_bytes"] == kept["glb"]
+
+
+def test_a_refused_size_is_built_once_and_stays_on_the_page(conn, part, client, monkeypatch):  # noqa: F811
+    seen = trips(monkeypatch)
+    said = put(client, part, "width", 20, 80)
+    assert said["why"] == "check" and "lid" in said["refused"] and seen == [("copy", None)]
+    run = db.latest_run(conn, part["id"])
+    assert run["status"] == "error" and json.loads(run["overrides"]) == {"width": 80.0} and typed.not_saved(conn, part, run) == ["width"]
+    width = next(p for p in json.loads(run["params"]) if p["name"] == "width")
+    assert (width["default"], width["value"]) == (20.0, 80.0) and sizes(conn, part)["width"] == 20
+
+
+@pytest.mark.parametrize("when", ["waiting", "building"])
+def test_one_click_stops_a_size_and_the_part_stays_as_it_was(conn, part, client, when):  # noqa: F811
+    slow = SOURCE.replace("    if width > 60:", "    import time\n    time.sleep(30 if width == 31 else 0)\n    if width > 60:")
+    db.add_revision(conn, part["id"], slow)
+    engine_run.run_build(conn, part["id"])
+    before, answer = db.latest_run(conn, part["id"])["id"], {}
+    asking = threading.Thread(target=lambda: answer.update(put(client, part, "width", 20, 31, attempt=when)))
+    line = engine_run._LINES[engine_run._request_room(dict(project_id=part["project_id"], database_path="here"))]
+    with line if when == "waiting" else contextlib.nullcontext():
+        asking.start()
+        wait_for(lambda: any(engine_run._ASKED.values()) and (when == "waiting" or engine_run._WORKER.trying[0] == when))
+        began = time.monotonic()
+        assert client.post(f"/api/parts/{part['id']}/params/call-off", json={"attempt": when, "stop": True}).json() == {"called_off": True}
+        asking.join(15)
+    assert answer == {"refused": "Stopped.", "why": "stopped"} and time.monotonic() - began < 10
+    assert sizes(conn, part)["width"] == 20 and db.latest_run(conn, part["id"])["id"] == before and not engine_run.SHAPES
+    assert put(client, part, "width", 20, 30)["change"]["to"] == 30
+
+
+def test_nurbs_own_work_steps_aside(conn, part):  # noqa: F811
+    """A build nobody waits for stops where it is when somebody asks for one, and says so to be started again."""
+    slow = db.create_part(conn, part["project_id"], "slow", "from nurb import *\nimport time\nfrom nurb import progress\n\n@part\ndef slow():\n"
+                          "    for i in range(100):\n        time.sleep(0.1)\n        progress.say('building', 'slow')\n    return Box(9, 9, 9)\n")
+    ended = []
+    home = conn.execute("PRAGMA database_list").fetchone()["file"]
+
+    def behind():
+        mine = db.connect(home)
+        try:
+            with engine_run.own_work():
+                engine_run.run_build(mine, slow, attempt="own")
+        except engine_run.Unwanted:
+            ended.append(True)
+        finally:
+            mine.close()
+
+    thread = threading.Thread(target=behind)
+    thread.start()
+    wait_for(lambda: engine_run.PROGRESS)
+    began = time.monotonic()
+    engine_run.run_build(conn, part["id"], overrides={"width": 33.0})
+    thread.join(5)
+    assert time.monotonic() - began < 6 and ended == [True]
+
+
+def test_one_project_never_waits_for_another(conn, part):  # noqa: F811
+    """Somebody opens Print in one tab while a big assembly builds in the next one."""
+    other = db.create_project(conn, "Rack")
+    rack = db.create_part(conn, other, "tray", "from nurb import *\nimport time\n\n@part\ndef tray():\n    time.sleep(12)\n    return Box(9, 9, 9)\n")
+    home = conn.execute("PRAGMA database_list").fetchone()["file"]
+    ended = []
+
+    def big():
+        mine = db.connect(home)
+        ended.append(engine_run.run_build(mine, rack)[1])
+        mine.close()
+
+    thread = threading.Thread(target=big)
+    thread.start()
+    wait_for(lambda: engine_run._ON_IT)
+    engine_run.print_geometry(engine_run.part_identity(conn, part["id"]))
+    engine_run.run_build(conn, part["id"], overrides={"width": 31.0})
+    assert not ended, "the small one waited"
+    thread.join(60)
+    # Each has its own part of that name, whichever worker made it.
+    assert ended[0]["stats"]["bbox"] == [9, 9, 9] and json.loads(db.latest_run(conn, part["id"])["stats"])["bbox"] == [31, 10, 4]
+    assert not any(engine_run._ASKED.values()) and not engine_run._OWN
+
+
+def test_leaving_a_part_brings_its_saved_sizes_back_without_a_build(conn, part, client, monkeypatch):  # noqa: F811
+    """Leaving the tab of a big assembly with a size nurb refused built all of it again, and whoever came next waited."""
+    saved = db.latest_run(conn, part["id"])
+    put(client, part, "width", 20, 80)
+    engine_run._stop_all()
+    seen = trips(monkeypatch)
+    assert client.post(f"/api/parts/{part['id']}/params/let-go", json={}).json() == {"let_go": True}
+    now_at = db.latest_run(conn, part["id"])
+    assert seen == [] and now_at["overrides"] == "{}" and now_at["glb"] == saved["glb"]
+
+
+def wait_for(there, seconds=10):
+    until = time.monotonic() + seconds
+    while not there():
+        assert time.monotonic() < until
+        time.sleep(0.02)
+
+
+def test_a_setting_that_changes_during_the_check_is_in_what_is_stored(conn, part, client, monkeypatch):  # noqa: F811
+    """The build that was checked read the old one, so it may not stand for the part as it is now."""
+    seen, said = trips(monkeypatch), {"now": "old"}
+    monkeypatch.setattr(typed.checks, "settings_digest", lambda: said["now"])
+    real = engine_run.trial_build
+    monkeypatch.setattr(engine_run, "trial_build", lambda *a, **k: (real(*a, **k), said.update(now="new"))[0])
+    assert put(client, part, "width", 20, 30)["change"]
+    assert seen == [("copy", None), ("part", None)]
+    assert engine_run.stored_build(conn, part) is not None
+    said["now"] = "old"
+    assert engine_run.stored_build(conn, part) is None
+
+
+def test_a_save_that_cannot_be_written_takes_its_shape_off_the_page(conn, part, monkeypatch):  # noqa: F811
+    shapes = []
+    monkeypatch.setattr(db, "listeners", [lambda kind, row, of: kind == "shape" and shapes.append(row in engine_run.SHAPES)])
+    monkeypatch.setattr(db, "add_message", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("the disk is full")))
+    with pytest.raises(RuntimeError):
+        typed.save(conn, lambda: now(conn, part), "width", 30.0, 20.0)
+    assert shapes == [True, False] and not engine_run.SHAPES and sizes(conn, part)["width"] == 20
+
+
+def test_a_stop_while_the_worker_starts_is_not_lost(conn, part, client, monkeypatch):  # noqa: F811
+    settle = engine_run._EngineWorker._settle
+
+    def slow(self, root):
+        settle(self, root)
+        engine_run.stop("early")  # nothing is on the worker yet, so there is nothing to tell
+
+    monkeypatch.setattr(engine_run._EngineWorker, "_settle", slow)
+    assert put(client, part, "width", 20, 30, attempt="early") == {"refused": "Stopped.", "why": "stopped"}
+    assert sizes(conn, part)["width"] == 20
+
+
+def test_saved_sizes_that_had_to_wait_are_brought_back_later(conn, part, client, monkeypatch):  # noqa: F811
+    put(client, part, "width", 20, 80)
+    refused = db.latest_run(conn, part["id"])["id"]
+    real = engine_run.run_build
+    monkeypatch.setattr(engine_run, "run_build", lambda *a, **k: (_ for _ in ()).throw(engine_run.Unwanted("busy")))
+    assert not typed.let_go(conn, lambda: now(conn, part))
+    monkeypatch.setattr(engine_run, "run_build", real)
+    assert typed.owed() == (part["id"], refused) and typed.owed() is None
+    # Somebody tried another size by then, and is looking at it.
+    put(client, part, "width", 20, 81)
+    assert not typed.let_go(conn, lambda: now(conn, part), only=refused)
+    assert json.loads(db.latest_run(conn, part["id"])["overrides"]) == {"width": 81.0}
+    assert typed.let_go(conn, lambda: now(conn, part)) and db.latest_run(conn, part["id"])["overrides"] == "{}"
+
+
+def test_opening_a_part_never_starts_a_worker_that_is_starting(monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(engine_run, "_WORKER", SimpleNamespace(process=None, busy=True, _start=lambda: pytest.fail("started twice")))
+    engine_run.warm()

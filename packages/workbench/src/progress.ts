@@ -33,7 +33,7 @@ export function progressWords({ doing, name }: Progress, named: (name: string) =
   const it = name ? named(name) : null
   switch (doing) {
     case "waiting":
-      return it ? `Waiting for ${it} to finish` : "Waiting for another part to finish"
+      return it ? `Finishing ${it} first` : "Getting ready"
     case "starting":
       return "Starting the engine"
     case "building":

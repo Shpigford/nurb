@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import type { Params } from "@nurb/ui"
-import { buildWithParams, callOffParams } from "./api"
+import { buildWithParams, callOffParams, stopAttempt } from "./api"
 
 type Edit = { partId: string; values: Params; revision?: string | null; typed?: string[] }
 
@@ -22,6 +22,13 @@ export function useParamBuild() {
     timer.current = null
   }, [])
   useEffect(() => cancelBuild, [cancelBuild])
+
+  /** End the build on its way, and the one waiting behind it. */
+  const stopBuild = useCallback(() => {
+    if (current.current && sent.current) void stopAttempt(sent.current.partId, sent.current.attempt).catch(() => {})
+    cancelBuild()
+    setBuilding(false)
+  }, [cancelBuild])
 
   const flush = useCallback(async () => {
     if (timer.current !== null) clearTimeout(timer.current)
@@ -63,7 +70,7 @@ export function useParamBuild() {
   }, [flush])
 
   return {
-    building, setBuilding, buildError, setBuildError, sendParams, cancelBuild,
+    building, setBuilding, buildError, setBuildError, sendParams, cancelBuild, stopBuild,
     pending: () => !!(current.current || queued.current),
   }
 }
