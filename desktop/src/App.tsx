@@ -650,7 +650,8 @@ function App() {
 
   const findUpdate = useCallback(async () => {
     if (!canUpdate || !import.meta.env.PROD || found.current) return found.current?.update ?? null;
-    const next = await check();
+    const info = await invoke<PlatformCapabilities>("platform_info").catch(() => null);
+    const next = await check(info?.updateTarget ? { target: info.updateTarget } : undefined);
     if (next && !found.current) {
       found.current = { update: next, ready: next.download().then(() => true, () => false) };
       setUpdate(next);
