@@ -141,3 +141,17 @@ def tests(record):
             for d in {y[0] for y in wired.on(s, "back") if devices[y[0]].get("motor")}:
                 out[last_of(d)] = {"device": x[0], "pin": it["code"], "test": "nudge", "says": f"{devices[d]['name']} runs for half a second. Listen for it."}
     return out
+
+
+def suspects(record, n, why):
+    """The numbers of the wires to look at after a test at wire `n` said `why`, the likeliest first, or []."""
+    it = tests(record).get(n)
+    if it is None or why in ("works", "same", "nothing"):
+        return []
+    # What the test is about hangs on wire n and isn't the board or the driver between.
+    ends = {end[0] for pair in record["joins"][n - 1]["pairs"] for end in pair}
+    pins = {(d, p): one["does"] for d, kind in record["devices"].items() for p, one in kind["pins"].items()}
+    thing = next((d for d in sorted(ends) if d != it["device"] and any(does in ("out", "back") for (e, _), does in pins.items() if e == d)), None)
+    mine = [(k, join) for k, join in enumerate(record["joins"], 1) if any(end[0] == thing for pair in join["pairs"] for end in pair)]
+    signal = [k for k, join in mine if any(pins[tuple(end)] == "out" for pair in join["pairs"] for end in pair)]
+    return signal if why == "plus" else signal + [k for k, _ in mine if k not in signal]
