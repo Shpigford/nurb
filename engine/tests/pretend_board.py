@@ -1,7 +1,7 @@
 """A pretend CircuitPython board, as difficult as a real one.
 
 It behaves as CircuitPython 11.0.1's source says (main.c, pyexec.c, reload.c, the nordic watchdog):
-it stops on Ctrl-C, holds a raw REPL, starts again 0.75 s after a write unless a REPL holds it, and
+it stops on Ctrl-C, holds a raw REPL, waits in safe mode after its watchdog has bitten, starts again 0.75 s after a write unless a REPL holds it, and
 has a watchdog that a soft restart doesn't clear. It starts what code.py says. The lines nurb sends really run, in Python, against
 pretend modules. And it has what makes a real one hard: `late` seconds until a write of the
 computer's reaches it, a cable that can be pulled at any file operation, and a deaf program.
@@ -49,6 +49,8 @@ class Board:
         self.dog, self.fed = dog, time.monotonic()
         self.out, self.mode, self.line, self.job, self.stop = b"", "running", b"", None, False
         self.restarts, self.ran, self.plugged, self.life = 0, [], True, 0
+        self.size = None  # of its storage: the same as the drive's, when not set
+        self.volts, self.motor, self.motor_ran = lambda: 1.42, 0, 0.0  # what its pins read, and the motor on one
         self.lock = threading.RLock()
         self.seen = [(0.0, self._disk())]
         self.first = self._program()[1]
@@ -76,7 +78,7 @@ class Board:
             if self.dog and time.monotonic() - self.fed > self.dog:
                 self.restarts += 1
                 self.dog = None
-                self._reset()
+                self._reset(safe=True)  # with USB plugged in it runs nothing after that: port.c
 
     def has(self):
         until = time.monotonic() - self.late
@@ -108,12 +110,12 @@ class Board:
             self.dog, self.fed = self.dog or self.arms, time.monotonic()
         self.out += b"\x1b]0;\xf0\x9f\x90\x8dcode.py | 11.0.1\x1b\\\r\n" + name.encode() + b" output:\r\n"
         if what.startswith("nurb_"):
-            self.out += f"nurb rev={what[5:]}\r\n".encode() + self.speaks
+            self.out += f"nurb rev={what[5:13]}\r\n".encode() + self.speaks
 
-    def _reset(self):
+    def _reset(self, safe=False):
         """A hard restart: the line is cut, and what it says before somebody listens again is lost."""
         self.life += 1
-        self.stop, self.job, self.safe = True, None, False
+        self.stop, self.job, self.safe = True, None, safe
         self.out = b""
         self._start()
         self.out = b""
@@ -191,6 +193,7 @@ class Board:
 
         def nap(seconds):
             end = time.monotonic() + seconds
+            self.motor_ran += seconds if self.motor else 0
             while time.monotonic() < end:
                 if self.stop or self.life != life:
                     raise KeyboardInterrupt
@@ -205,27 +208,63 @@ class Board:
                 raise OSError(2, name)
             return io.BytesIO(data)
 
+        board = self
+
+        class PWM:
+            def __init__(self, pin, frequency, duty_cycle):
+                board.motor = duty_cycle
+
+            def __setattr__(self, name, value):
+                board.motor = value
+
+            def deinit(self):
+                board.motor = 0
+
+        class Analog:
+            reference_voltage = 3.3
+            value = property(lambda self: int(board.volts() / 3.3 * 65535))
+
+            def __init__(self, pin):
+                pass
+
+            def deinit(self):
+                pass
+
+        class Digital:
+            value = property(lambda self: not board.volts() < 0.5)
+            switch_to_input = deinit = lambda self, *_: None
+
+            def __init__(self, pin):
+                pass
+
         dog = types.SimpleNamespace(feed=feed, mode="watchdog.WatchDogMode.RESET" if self.dog else None, timeout=self.dog)
         reason = "supervisor.SafeModeReason." + ("USER" if self.safe else "NONE")
         made = {
             "microcontroller": dict(watchdog=dog, reset=reset, cpu=types.SimpleNamespace(uid=bytes.fromhex(self.uid))),
-            "board": dict(board_id=self.board),
+            "board": dict(board_id=self.board, P0=0, P1=1, P2=2),
+            "pwmio": dict(PWMOut=PWM), "analogio": dict(AnalogIn=Analog), "digitalio": dict(DigitalInOut=Digital, Pull=types.SimpleNamespace(UP=1)),
             "supervisor": dict(runtime=types.SimpleNamespace(safe_mode_reason=reason)),
-            "binascii": dict(crc32=binascii.crc32), "sys": {}, "os": {},
+            "binascii": dict(crc32=binascii.crc32),
+            "os": dict(sync=lambda: None, statvfs=lambda path: (1, 1, self.size or shutil.disk_usage(self.folder).total)),
             "time": dict(sleep=nap, monotonic=time.monotonic),
         }
         return {k: types.SimpleNamespace(**v) for k, v in made.items()}, opened
 
     def _run(self, code, life):
         have, opened = self.modules(life)
-        said, wrong = io.StringIO(), b""
+        wrong = b""
+
+        def tell(*words):
+            with self.lock:
+                if self.life == life:
+                    self.out += " ".join(map(str, words)).encode() + b"\r\n"
 
         def bring(name, *_, **__):
             if name not in have:
                 raise ImportError(name)
             return have[name]
 
-        own = {**vars(builtins), "__import__": bring, "open": opened, "print": lambda *a: builtins.print(*a, file=said)}
+        own = {**vars(builtins), "__import__": bring, "open": opened, "print": tell}
         try:
             exec(compile(code, "<stdin>", "exec"), {"__builtins__": own})
         except Reset:
@@ -239,7 +278,7 @@ class Board:
             wrong = f"Traceback (most recent call last):\r\n{type(exc).__name__}: {exc}\r\n".encode()
         with self.lock:
             if self.life == life:
-                self.out += said.getvalue().replace("\n", "\r\n").encode() + b"\x04" + wrong + b"\x04>"
+                self.out += b"\x04" + wrong + b"\x04>"
                 self.job = None
 
 

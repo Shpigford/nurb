@@ -9,7 +9,7 @@ import urllib.error
 import pytest
 from pretend_board import UID, Board, fill
 
-from nurb import board_copy, board_update
+from nurb import board_update
 from nurb.board_finding import Found, Port, Trouble
 
 CLUE = "clue_nrf52840_express"
@@ -52,8 +52,6 @@ class Desk:
     def enter(self, device=None):
         if device and not self.knocks:
             return
-        # The loader doesn't feed a watchdog, so one that is still on would cut the update short.
-        assert not (self.board and self.board.dog)
         self.mode = "loader"
         shutil.rmtree(self.boot, ignore_errors=True)
         self.boot.mkdir()
@@ -148,11 +146,27 @@ def test_a_program_from_arduino_is_kept_too(tmp_path, monkeypatch):
     assert it.update()[1] == 1 and (tmp_path / "kept/program.uf2").read_bytes() == SKETCH
 
 
-def test_a_watchdog_is_gone_before_the_loader_gets_the_board(tmp_path, monkeypatch):
-    it = desk(monkeypatch, tmp_path, dog=0.5)
-    first = it.board
-    assert it.update()[0].version == (11, 0, 1)
-    assert first.restarts == 1 and (tmp_path / "kept/code.py").read_text() == "print('from 2023')"
+def test_a_drive_that_shows_up_late_is_waited_for_and_one_that_never_does_stops_it(tmp_path, monkeypatch):
+    import dataclasses
+
+    it = desk(monkeypatch, tmp_path)
+    real, looks = it.look, {"n": 0}
+
+    def late():
+        looks["n"] += 1
+        found = real()
+        return dataclasses.replace(found, drive=None) if looks["n"] < 4 and found.mode == "python" else found
+
+    it.look = late
+    assert it.update()[1] == 2 and (tmp_path / "kept/code.py").exists()
+    (tmp_path / "never").mkdir()
+    it = desk(monkeypatch, tmp_path / "never")
+    never = it.look
+    it.look = lambda: dataclasses.replace(never(), drive=None)
+    monkeypatch.setattr(board_update.time, "monotonic", (lambda real: lambda: real() * 20)(board_update.time.monotonic))
+    with pytest.raises(Trouble) as wrong:
+        it.update()
+    assert wrong.value.why == "no_drive" and it.mode == "python"
 
 
 def test_only_the_makers_own_file_is_taken(tmp_path, monkeypatch):
@@ -179,11 +193,3 @@ def test_a_board_nurb_has_no_file_for():
     with pytest.raises(Trouble) as wrong:
         board_update.update("raspberry_pi_pico", None, None, None, None)
     assert wrong.value.why == "unknown_board"
-
-
-def test_an_empty_program_replaces_all_that_starts(tmp_path):
-    board = Board(fill(tmp_path / "d", code="old", boot="old"))
-    wire = board.wire()
-    board_copy.quiet(wire)
-    board_copy.empty(wire, board.folder)
-    assert (board.folder / "code.py").read_bytes() == board_copy.EMPTY and not (board.folder / "boot.py").exists()

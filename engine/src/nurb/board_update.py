@@ -9,8 +9,10 @@ that vanishes is how it looks when it worked.
   so), so the loader is updated first. One older than 0.4.0 can't update itself, and nurb says so.
 - The files come from their maker, over https, only when somebody has asked for this. nurb knows their
   size and hash, and takes no others.
-- The loader doesn't start anything until it has every block, so a pulled cable leaves a board that
-  waits in its loader for another try.
+- The loader writes as it goes, so a cable pulled in the middle can leave a board that doesn't show
+  itself any more. Its loader is still there: two quick presses on the button bring it back, and the
+  update starts over. nurb says so wherever that can be.
+- A watchdog that is still on doesn't matter here: every loader from 0.4.0 on feeds it.
 """
 
 import contextlib
@@ -105,9 +107,14 @@ def update(board, look, wire_to, backup, files, say=lambda words, press=None: No
     if now is None:
         raise Trouble("gone", f"The {name} isn't plugged in.")
     kept = 0
-    if now.mode == "python" and now.drive:
+    if now.mode == "python":
+        # Its files are never left behind unsaved only because the drive is slow to show up.
+        now = now if now.drive else wait(lambda f: f.mode != "python" or f.drive, 20)
+        if now is None:
+            raise Trouble("no_drive", f"nurb sees the {name}, and not its drive, so it can't keep a copy of what is on it. {board_copy.BY_BUTTON}")
+    if now.mode == "python":
         say("Keeping a copy of what is on the board")
-        kept = _keep_files(now, wire_to, backup, wait)
+        kept = _keep_files(now, wire_to, backup)
     for turn in range(4):
         found = _loader(now, wait, name, say)
         if not found.drive:
@@ -132,7 +139,7 @@ def update(board, look, wire_to, backup, files, say=lambda words, press=None: No
             now = _back(wait, name, say, by_hand)
         if not first and now.mode == "python" and now.version == known["python"]["version"]:
             return now, kept
-    raise Trouble("not_updated", f"The update of the {name} didn't work. Nothing is broken: unplug it, plug it in again and try once more.")
+    raise Trouble("not_updated", f"The update of the {name} didn't work. {TWICE.format(name)} Then try once more.")
 
 
 def _back(wait, name, say, seconds):
@@ -140,28 +147,18 @@ def _back(wait, name, say, seconds):
     say(f"Waiting for the {name}", TWICE.format(name))
     found = wait(lambda f: True, seconds)
     if found is None:
-        raise Trouble("gone", f"The {name} didn't come back. Unplug it, plug it in again and try once more.")
+        raise Trouble("gone", f"The {name} didn't come back. {TWICE.format(name)} Then try once more.")
     return found
 
 
-def _keep_files(found, wire_to, backup, wait):
-    """Copy the files, and leave the board without a watchdog that would cut the update short."""
-    wire = dog = None
+def _keep_files(found, wire_to, backup):
+    wire = None
+    with contextlib.suppress(Trouble):
+        # Best without its program writing at the same time. One that can't be stopped can still be copied.
+        wire = wire_to(found.port)
+        board_copy.quiet(wire)
     try:
-        with contextlib.suppress(Trouble):
-            # Best without its program writing at the same time. One that can't be stopped can still be copied.
-            wire = wire_to(found.port)
-            board_copy.quiet(wire)
-            dog = board_copy.who(wire)["dog"]
-        kept = board_copy.keep(found.drive, backup)
-        if dog is not None and dog <= board_copy.LONG_DOG:
-            board_copy.empty(wire, found.drive)
-            with contextlib.suppress(Trouble):
-                end = time.monotonic() + dog + 10
-                while time.monotonic() < end:
-                    wire.read(0.1)
-            wait(lambda f: f.mode == "python", 20)
-        return kept
+        return board_copy.keep(found.drive, backup)
     except OSError as wrong:
         if (trouble := board_copy.on_drive(wrong)).why == "gone":
             trouble = Trouble("gone", "nurb couldn't copy what is on the board, so it changed nothing. Plug it in again and try once more.")

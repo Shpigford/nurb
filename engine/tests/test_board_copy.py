@@ -57,17 +57,29 @@ def test_the_next_version_replaces_the_one_before(tmp_path):
     assert set(on(board)) == {"code.py", "helper.py", *(f"{TWO}/{n}" for n in NEXT)}
 
 
-def test_what_a_person_changed_in_nurbs_folder_is_never_lost(tmp_path):
+def test_what_a_person_changed_in_nurbs_folder_stays(tmp_path):
     board = Board(fill(tmp_path / "d"))
     go(board, tmp_path)
-    mine = "PULSE = 3  # my own"
-    (board.folder / ONE / "watering.py").write_text(mine)
+    mine = board.folder / ONE / "watering.py"
+    mine.write_text("PULSE = 3  # my own")
     assert board_copy.running(board.folder) == (ONE[5:], False)
+    go(board, tmp_path, backup="second")
+    assert mine.read_text() == "PULSE = 3  # my own", "the same version goes into a folder of its own"
+    assert board.ran[-1] == f"{ONE}b" and has(board, f"{ONE}b", CODE) and board_copy.running(board.folder) == (ONE[5:], True)
+    go(board, tmp_path, NEXT, backup="third")
+    assert mine.exists() and not (board.folder / f"{ONE}b").exists()
+
+
+def test_a_hidden_file_or_one_with_nurbs_own_name_is_not_lost(tmp_path):
+    board = Board(fill(tmp_path / "d"))
+    (board.folder / "nurb.new").write_text("mine")
+    (board.folder / "._code.py").write_text("mine too")
+    go(board, tmp_path)
+    assert (tmp_path / "kept/nurb.new").read_text() == "mine" and (board.folder / "._code.py").read_text() == "mine too"
+    (board.folder / ONE / ".notes").write_text("water the fern")
+    (board.folder / ONE / "._wiring.py").write_bytes(b"\0\x05\x16\x07 from a Mac")
     go(board, tmp_path, NEXT, backup="second")
-    assert (board.folder / ONE / "watering.py").read_text() == mine, "another version leaves it where it is"
-    go(board, tmp_path, CODE, backup="third")
-    assert (tmp_path / "third" / ONE / "watering.py").read_text() == mine, "the same version writes over it, so it is kept first"
-    assert has(board, ONE, CODE)
+    assert (board.folder / ONE / ".notes").exists()
 
 
 def test_what_would_run_in_its_place_goes_and_the_board_starts_fresh(tmp_path):
@@ -85,7 +97,7 @@ def test_a_watchdog_nothing_can_switch_off(tmp_path, monkeypatch, late):
     monkeypatch.setattr(board_copy, "_write", lambda *a: (board_copy.time.sleep(0.25), real(*a)))  # a slow drive
     board = Board(fill(tmp_path / "d", code="old"), dog=0.5, late=late)
     go(board, tmp_path)
-    assert board.restarts == 1, "it bit once, after the copy, and is gone"
+    assert board.restarts == 2, "it bit once after the copy, and the board was started again out of safe mode"
     assert board.ran[-1] == ONE and board.dog is None
 
 
@@ -118,10 +130,11 @@ def test_a_cable_pulled_at_any_moment_never_leaves_a_mix(tmp_path, monkeypatch):
         board = Board(board.folder)
         runs = board_copy.running(board.folder)
         assert runs in ((ONE[5:], True), (TWO[5:], True)), after
-        assert board.ran == [f"nurb_{runs[0]}"]
+        assert [ran[:13] for ran in board.ran] == [f"nurb_{runs[0]}"]
         go(board, tmp_path, NEXT, backup=f"again{after}")
-        assert board.ran[-1] == TWO and has(board, TWO, NEXT) and board_copy.PART not in on(board)
-        if not gone and not (board.folder / ONE).exists() and board.ran[0] == TWO:
+        # What was cut off in the middle doesn't look like nurb's any more, so it stays, and the version goes beside it.
+        assert board.ran[-1][:13] == TWO and has(board, board.ran[-1], NEXT) and board_copy.PART not in on(board)
+        if not gone:
             break
     assert 6 < after < 59
 
@@ -172,6 +185,52 @@ def test_a_locked_or_full_drive_changes_nothing_and_the_old_program_goes_on(tmp_
     assert on(board)["code.py"] == b"old" and board.mode == "running" and set(board.ran) == {"old"}
 
 
+def test_a_copy_of_the_boards_files_on_another_drive_is_not_the_board(tmp_path):
+    board = Board(fill(tmp_path / "d", code="old"))
+    board.size = 2_067_968
+    said("two_boards", board, tmp_path)
+    assert on(board) == {"code.py": b"old"}
+
+
+def test_a_very_slow_watchdog_goes_with_the_power(tmp_path, monkeypatch):
+    monkeypatch.setattr(board_copy, "LONG_DOG", 1)
+    board = Board(fill(tmp_path / "d", code="old"), dog=30)
+    asked = []
+
+    def say(words, press=None):
+        if press:
+            asked.append(press)
+            board.dog = None
+            board._reset()
+
+    go(board, tmp_path, say=say)
+    assert asked == ["Unplug the board and plug it in again."] and board.ran[-1] == ONE
+
+
+def test_windows_holds_a_file_for_a_moment(tmp_path, monkeypatch):
+    real, tries = board_copy.os.replace, {"n": 0}
+
+    def held_open(a, b):
+        tries["n"] += 1
+        if tries["n"] < 3:
+            raise PermissionError(13, "in use")
+        real(a, b)
+
+    def again_and_again(act):
+        for _ in range(5):
+            try:
+                return act()
+            except PermissionError:
+                pass
+        raise AssertionError
+
+    monkeypatch.setattr(board_copy, "patiently", again_and_again)
+    monkeypatch.setattr(board_copy.os, "replace", held_open)
+    board = Board(fill(tmp_path / "d"))
+    go(board, tmp_path)
+    assert tries["n"] == 3 and board.ran[-1] == ONE
+
+
 def test_a_program_that_doesnt_stop(tmp_path, monkeypatch):
     quick = board_copy._until
     monkeypatch.setattr(board_copy, "_until", lambda w, words, s: quick(w, words, min(s, 0.03)))
@@ -212,10 +271,15 @@ class Says(Line):
         return got
 
 
-def test_an_answer_counts_only_whole_and_in_order():
-    assert board_copy.ask(Says(b"OK1.42\r\n\x04\x04>"), "") == ("1.42\n", "")
-    assert board_copy.ask(Says(b"OK\x04NameError: x\r\n\x04>"), "") == ("", "NameError: x\n")
-    for bad in (b"OK\x04\x04", b"noise OK\x04\x04>", b"OK\x04", b"", b"OK" + b"x" * 200_000):
+def test_an_answer_counts_only_whole_in_order_and_for_what_was_asked(monkeypatch):
+    def ask(answer):
+        monkeypatch.setattr(board_copy, "_asked", iter([7]))
+        return board_copy.ask(Says(answer), "", 0.05)
+
+    assert ask(b"OKnurb-7\r\n1.42\r\n\x04\x04>") == ("1.42\n", "")
+    assert ask(b"OKnurb-7\r\n\x04NameError: x\r\n\x04>") == ("", "NameError: x\n")
+    assert ask(b"OKnurb-6\r\nold\r\n\x04\x04>OKnurb-7\r\nnew\r\n\x04\x04>") == ("new\n", ""), "a late answer to what was asked before"
+    for bad in (b"OKnurb-7\r\n\x04\x04", b"noise OKnurb-7\r\n\x04\x04>", b"OK\x04", b"", b"OKold\r\n\x04\x04>", b"OK" + b"x" * 200_000):
         with pytest.raises(Trouble) as wrong:
-            board_copy.ask(Says(bad), "", 0.05)
+            ask(bad)
         assert wrong.value.why == "busy"
