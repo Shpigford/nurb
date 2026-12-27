@@ -30,7 +30,7 @@ def joined(**hinge):
         held.append(hinge)
 
 
-def print_in_place(*bodies, gap=MOVING):
+def print_in_place(*bodies, gap=MOVING, tabs=False):
     """Bodies that print together already assembled, at least `gap` mm apart everywhere.
 
     Every body stands on the bed, because one that starts in the air has nothing to
@@ -39,6 +39,8 @@ def print_in_place(*bodies, gap=MOVING):
 
     In an assembly it takes the placed pieces, and they print together where they stand,
     each in its own color. A piece may stand on another, a gap above it.
+
+    `tabs=True` says the small spots where they touch are there to be broken off.
     """
     from build123d import Compound, Solid
 
@@ -50,12 +52,13 @@ def print_in_place(*bodies, gap=MOVING):
             f"{MOVING}mm or more, the fits table's moving pair"
         )
     if (rec := drawing()) is not None:
-        return rec.print_together(bodies, float(gap))
+        return rec.print_together(bodies, float(gap), bool(tabs))
     solids = [s for b in bodies for s in ([b] if isinstance(b, Solid) else b.solids())]
     if len(solids) < 2:
         raise ValueError("print_in_place() needs two or more bodies; one body is an ordinary part")
     whole = Compound(children=solids)
     whole._nurb_in_place = float(gap)
+    whole._nurb_tabs = bool(tabs)
     made = JOINTS.get() or []
     whole._nurb_hinges, lost = _hinges(solids, made)
     if lost:
@@ -173,7 +176,10 @@ def findings(shape, ctx, meshes=None):
                     where=tuple(round(v, 2) for v in body.center()),
                 )
             )
-    for i, j, overlap, near in _too_close(parts, gap, meshes or _Meshes()):
+    meshes = meshes or _Meshes()
+    for i, j, overlap, near in _too_close(parts, gap, meshes):
+        if getattr(shape, "_nurb_tabs", False) and _spots(parts[i], parts[j], meshes):
+            continue
         centre = (parts[i].center() + parts[j].center()) * 0.5
         said = "overlap" if overlap else f"are {near:.2f}mm apart"
         found.append(
@@ -221,6 +227,32 @@ def _too_close(parts, gap, meshes):
                 yield i, j, overlap, near
 
 
+# A tab somebody breaks off is no wider than this where it touches. Faces that lie on each other,
+# edges and tight pins all came out at 10 mm or more, and real tabs under 1.
+SPOT = 2.5
+
+
+def _spots(one, other, meshes):
+    """In how many small, separate spots two pieces touch, or 0 when they lie on each other
+    anywhere: one is pushed a hair into the other each way, and what they share is where."""
+    import math
+
+    a, b = (meshes(piece.solids()[0]) for piece in (one, other))
+    found = []
+    for push in ((0, 0, 0), *(tuple(0.05 * way * (k == axis) for k in range(3)) for axis in range(3) for way in (1, -1))):
+        for spot in (a ^ b.translate(push)).decompose():
+            box = spot.bounding_box()
+            low, high = box[:3], box[3:]
+            if spot.volume() < 1e-5:
+                continue
+            if max(h - l for l, h in zip(low, high)) > SPOT:
+                return 0
+            middle = [(l + h) / 2 for l, h in zip(low, high)]
+            if all(math.dist(middle, seen) > 0.3 for seen in found):
+                found.append(middle)
+    return len(found)
+
+
 # ---- an assembly that prints as one object ----
 
 
@@ -230,6 +262,7 @@ class Pieces:
 
     pieces: tuple
     gap: float
+    tabs: bool = False  # the small spots where they touch are meant to break off
 
     def __deepcopy__(self, memo):
         return self  # a move of the whole makes a new one, in `moved`
@@ -247,13 +280,13 @@ def pieces_of(shape):
     return getattr(shape, "_nurb_set", None)
 
 
-def _joined(pieces, gap):
+def _joined(pieces, gap, tabs=False):
     import copy
 
     from build123d import Compound
 
     out = Compound(children=[copy.copy(piece) for _, piece in pieces])
-    out._nurb_set = Pieces(tuple(pieces), gap)
+    out._nurb_set = Pieces(tuple(pieces), gap, tabs)
     return out
 
 
@@ -262,7 +295,7 @@ def moved(shape, location):
     from .color import moved as piece_moved
 
     held = pieces_of(shape)
-    out = _joined([(name, piece_moved(piece, location)) for name, piece in held.pieces], held.gap)
+    out = _joined([(name, piece_moved(piece, location)) for name, piece in held.pieces], held.gap, held.tabs)
     out.label = shape.label
     if hasattr(shape, "_nurb_print"):
         out._nurb_print = shape._nurb_print
@@ -308,7 +341,7 @@ def settle(shape, ctx, path):
         count[name] = count.get(name, 0) + 1
         if names.count(name) > 1:
             found[i] = f"{name} {count[name]}", found[i][1]
-    whole = _joined(found, scene.in_place or MOVING)
+    whole = _joined(found, scene.in_place or MOVING, scene.tabs)
     if any(getattr(carried(piece), "supports", False) for _, piece in found):
         whole._nurb_print = Print(supports=True)
     if ctx.in_place and not scene.in_place and not _says_side(path):
@@ -363,7 +396,6 @@ def judge(shape, ctx, only=None):
     """The checks for an assembly printed in place, as the one print it is. Each piece's own
     build has the rest: walls, slivers, hardware."""
     from . import checks
-    from .assembly import _Meshes
     from .checks import FAIL, WARN, Finding
     from .sides import Z_UP
 
@@ -374,20 +406,7 @@ def judge(shape, ctx, only=None):
     parts = held.bodies()
     found = []
     if wanted("in_place"):
-        said = set()
-        for i, j, overlap, near in _too_close([body for _, body in parts], held.gap, _Meshes()):
-            a, b = parts[i][0], parts[j][0]
-            how = "overlap" if overlap else "touch" if near < 0.02 else f"are {near:.2g} mm apart"
-            if (a, b, how) in said:
-                continue
-            said.add((a, b, how))
-            ends = "would print as one piece" if overlap else "would print stuck together" if near < 0.02 else "could print stuck together"
-            centre = (parts[i][1].center() + parts[j][1].center()) * 0.5
-            found.append(Finding(
-                "in_place", FAIL if overlap else WARN,
-                f"{a} and {b} {how}, so they {ends}. They need {held.gap:g} mm between them",
-                value=near, where=tuple(round(v, 2) for v in centre),
-            ))
+        found += _touching(parts, held)
     for name in ("build_volume", "stability"):
         if wanted(name):
             found += checks.RULES[name](shape, ctx)
@@ -402,6 +421,50 @@ def judge(shape, ctx, only=None):
     return found
 
 
+def _touching(parts, held):
+    """Pieces that would fuse, one finding for each way they do, naming the pairs."""
+    from .assembly import _Meshes
+    from .checks import FAIL, WARN, Finding
+
+    kinds, meshes = {}, _Meshes()
+    for i, j, overlap, near in _too_close([body for _, body in parts], held.gap, meshes):
+        count = _spots(parts[i][1], parts[j][1], meshes) if near < 0.02 else 0
+        if count and held.tabs:
+            continue
+        kind = "spots" if count else "overlap" if overlap else "touch" if near < 0.02 else "close"
+        kinds.setdefault(kind, []).append((i, j, near, count))
+    found = []
+    for kind in ("overlap", "touch", "close", "spots"):
+        if not (rows := kinds.get(kind)):
+            continue
+        pairs = list(dict.fromkeys(f"{parts[i][0]} and {parts[j][0]}" for i, j, *_ in rows))
+        apart = sorted({f"{near:.2g}" for *_, near, _ in rows}, key=float)
+        how = f"are {' to '.join(dict.fromkeys((apart[0], apart[-1])))} mm apart" if kind == "close" else kind
+
+        if kind == "spots":  # which pieces, because a tab is nobody's mistake to look for
+            pairs = list(dict.fromkeys(parts[k][0] for i, j, *_ in rows for k in (i, j)))
+
+        def said(names):
+            if kind == "spots":
+                n = sum(count for *_, count in rows)
+                return f"{names} touch in {f'{n} small spots' if n > 1 else 'one small spot'}. That's right for tabs you break off, otherwise leave {held.gap:g} mm"
+            ends = {"overlap": "would print as one piece", "touch": "would print stuck together", "close": "could print stuck together"}[kind]
+            return f"{names} {how}, so they {ends}. They need {held.gap:g} mm between them"
+
+        i, j, near, _ = rows[0]
+        centre = (parts[i][1].center() + parts[j][1].center()) * 0.5
+        few = pairs if len(pairs) < 4 else [*pairs[:2], f"{len(pairs) - 2} more {'pieces' if kind == 'spots' else 'pairs'}"]
+        found.append(Finding(
+            "in_place", FAIL if kind == "overlap" else WARN, said(_listed(pairs)), plain=said(_listed(few)),
+            value=near, where=tuple(round(v, 2) for v in centre),
+        ))
+    return found
+
+
+def _listed(names):
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])}, and {names[-1]}"
+
+
 def _hanging(shape, ctx):
     """All of `_unsupported`, worked out once for a print: the side, the checks and Print ask in turn."""
     from .checks import once
@@ -411,6 +474,8 @@ def _hanging(shape, ctx):
 
 def _unsupported(shape, ctx):
     """What would print over nothing, piece by piece, with the tops of the other pieces to land on."""
+    from functools import partial
+
     from . import checks
 
     parts = pieces_of(shape).bodies()
@@ -428,7 +493,7 @@ def _unsupported(shape, ctx):
         drooping = False
         for rule in ("overhang", "floating"):
             # A corner of an underside that droops is that underside again.
-            for f in [] if drooping else getattr(checks, rule)(checks.judged(body), ctx, bed, getattr(beneath, rule)):
+            for f in [] if drooping else getattr(checks, rule)(checks.judged(body), ctx, bed, partial(getattr(beneath, rule), body)):
                 drooping = drooping or f.severity == checks.FAIL
                 yield replace(f, message=f"{name}: {f.message}", plain=f"{name}: {f.said}")
 
@@ -490,6 +555,18 @@ class _Beneath:
             out |= ((under > -0.05) & (under <= DROP)).any(axis=1)
         return out
 
+    def _within(self, triangles, points):
+        """Whether each point is inside a closed body: an odd number of its walls are above it."""
+        import numpy as np
+
+        low, high = points.min(axis=0), points.max(axis=0)
+        near = triangles[(triangles.max(axis=1) >= low).all(axis=1) & (triangles.min(axis=1)[:, :2] <= high[:2]).all(axis=1)]
+        out = np.zeros(len(points), dtype=int)
+        for start in range(0, len(near), 2000):
+            # A hair to the side, so no point is on the edge two triangles share.
+            out += (self._heights(near[start : start + 2000], points[:, :2] + (3.7e-5, 7.1e-5)) > points[:, 2:3]).sum(axis=1)
+        return out % 2 == 1
+
     def lands(self, body):
         """Whether the lowest of this body stands on another."""
         import numpy as np
@@ -504,7 +581,7 @@ class _Beneath:
         points = points[np.unique(np.round(points[:, :2] * 2), axis=0, return_index=True)[1]]
         return any(self.on(points[start : start + 200]).any() for start in range(0, len(points), 200))
 
-    def floating(self, spot):
+    def floating(self, body, spot):
         """Whether a low point of this body stands on another, or a ledge's width beside where it does."""
         import numpy as np
 
@@ -512,7 +589,7 @@ class _Beneath:
         around = np.stack([np.cos(turn), np.sin(turn), np.zeros(8)], axis=1)
         return bool(self.on(self.axes @ np.array(tuple(spot)) + np.concatenate([around * by for by in (0, 0.05, self.ledge / 2, self.ledge)])).any())
 
-    def overhang(self, face):
+    def overhang(self, body, face):
         """Whether what is below this underside carries it: on the way to it from any spot is
         a bridge this printer spans, or a ledge too short to droop."""
         import numpy as np
@@ -537,7 +614,16 @@ class _Beneath:
         if not carried.any():
             return False
         shape = len(xs), len(ys)
-        there, carried = there.reshape(shape), carried.reshape(shape)
+        there, carried, z = there.reshape(shape), carried.reshape(shape), z.reshape(shape)
+        # Where the face ends against its own piece, that end is held as well: an arm from its
+        # hub to a piece it rests on is a bridge.
+        beside = np.full(shape, np.nan)
+        for to, of in ((slice(None, -1), slice(1, None)), (slice(1, None), slice(None, -1))):
+            for a, b in (((to, slice(None)), (of, slice(None))), ((slice(None), to), (slice(None), of))):
+                beside[a] = np.where(there[a] | ~there[b], beside[a], z[b])
+        ends = ~np.isnan(beside)
+        if ends.any():
+            carried[ends] |= self._within(self.triangles[id(body)], np.column_stack([grid.reshape(*shape, 2)[ends], beside[ends] - 0.1]))
         fine = carried.copy()
         for axis in (0, 1):
             ways = [self._reach(there, carried, axis, back) * pitch[axis] for back in (False, True)]

@@ -172,6 +172,44 @@ def test_pieces_that_would_fuse_are_named_with_the_room_they_need():
     assert judged(base, ("Lid", Pos(0, 0, 6.3) * Box(40, 40, 4))) == []
 
 
+def tabbed(z):
+    """A lid held off what is below it by four small tabs."""
+    lid = Pos(0, 0, z + 2.3) * Box(40, 40, 4)
+    for x, y in ((-15, -15), (15, -15), (-15, 15), (15, 15)):
+        lid += Pos(x, y, z + 0.15) * Box(0.8, 0.8, 0.3)
+    return lid
+
+
+@pytest.mark.parametrize("sunk", [0, 0.1])
+def test_small_spots_are_told_apart_from_faces_and_can_be_meant(sunk):
+    pieces = [("Base", Pos(0, 0, 2) * Box(40, 40, 4)), ("Lid", tabbed(4 - sunk)), ("Cap", tabbed(8.3 - 2 * sunk))]
+    said = judged(*pieces)
+    assert [(f.rule, f.severity) for f in said if f.rule == "in_place"] == [("in_place", "warn")]
+    assert said[0].said == "Base, Lid, and Cap touch in 8 small spots. That's right for tabs you break off, otherwise leave 0.3 mm"
+    assert inplace._touching(pieces, inplace.Pieces(tuple(pieces), 0.3, tabs=True)) == []
+
+
+def test_a_real_face_is_no_tab_even_when_tabs_are_meant():
+    pieces = [("Base", Pos(0, 0, 2) * Box(40, 40, 4)), ("Rail", Pos(0, 0, 6) * Box(1, 40, 4)), ("Pin", Pos(0, 0, 4) * Box(3, 3, 9))]
+    said = inplace._touching(pieces, inplace.Pieces(tuple(pieces), 0.3, tabs=True))
+    assert [f.severity for f in said] == ["fail", "warn"] and "print stuck together" in said[1].message
+
+
+def test_pairs_with_one_finding_are_one_line():
+    base = "Base", Pos(0, 0, 2) * Box(100, 40, 4)
+    blocks = [(f"Block {n}", Pos(20 * n - 50, 0, 6.1 + n / 50) * Box(10, 10, 4)) for n in range(5)]
+    (said,) = [f for f in judged(base, *blocks) if f.rule == "in_place"]
+    assert said.said == "Base and Block 0, Base and Block 1, and 3 more pairs are 0.1 to 0.18 mm apart, so they could print stuck together. They need 0.3 mm between them"
+    assert "Base and Block 4" in said.message
+
+
+def test_a_part_can_mean_its_tabs_too():
+    base = Pos(0, 0, 2) * Box(40, 40, 4)
+    for tabs, rules in ((False, ["in_place"]), (True, [])):
+        shape = inplace.print_in_place(base, tabbed(4), tabs=tabs)
+        assert [f.rule for f in inplace.findings(shape, checks.Context()) if "above the bed" not in f.message] == rules
+
+
 def test_a_piece_with_nothing_under_it_says_so():
     base = "Base", Pos(0, 0, 2) * Box(40, 40, 4)
     said = judged(base, ("Lid", Pos(0, 0, 14) * Box(40, 40, 4)))
@@ -186,6 +224,10 @@ def test_an_underside_is_carried_only_where_another_piece_is_close_below():
     # A beam over two posts is a bridge, up to what the printer spans.
     posts = [(f"Post {x}", Pos(x, 0, 5) * Box(4, 10, 10)) for x in (-12, 12)]
     assert judged(*posts, ("Beam", Pos(0, 0, 12.3) * Box(28, 10, 4))) == []
+    # An arm from its own hub to a post is held at both ends, and one that reaches past nothing isn't.
+    hub = Pos(0, 0, 7) * Box(6, 10, 14) + Pos(12, 0, 12) * Box(24, 10, 4)
+    assert judged(("Arm", hub), ("Post", Pos(20, 0, 4.85) * Box(6, 10, 9.7))) == []
+    assert [f.rule for f in judged(("Arm", hub), ("Post", Pos(40, 0, 4.85) * Box(6, 10, 9.7)))] == ["overhang"]
     far = [(f"Post {x}", Pos(x, 0, 5) * Box(4, 10, 10)) for x in (-30, 30)]
     assert [f.rule for f in judged(*far, ("Beam", Pos(0, 0, 12.3) * Box(64, 10, 4)))] == ["overhang"]
 

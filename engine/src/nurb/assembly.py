@@ -115,6 +115,7 @@ class Scene:
     moving: list | None = field(default=None, repr=False)
     still: list = field(default_factory=list, repr=False)  # what Move leaves out, in words for the agent
     in_place: float | None = None  # the gap print_in_place() asked for, when the source says it prints in place
+    tabs: bool = False  # and that where they touch in small spots, those break off
     whole: object = field(default=None, repr=False)  # the PrintInstance it prints as in place: see `inplace.settle`
     settled: str = ""  # the settings `whole` was worked out with
 
@@ -147,12 +148,12 @@ class _Recorder:
     uses: set = field(default_factory=set)  # resolved paths use() has built
     instances: list = field(default_factory=list)  # flattened printable bill of materials
     glued: list = field(default_factory=list)  # (solids, the glue or None) as glued() was called
-    in_place: tuple | None = None  # (gap, pieces) as print_in_place() was called
+    in_place: tuple | None = None  # (gap, tabs, pieces) as print_in_place() was called
 
-    def print_together(self, pieces, gap):
+    def print_together(self, pieces, gap, tabs):
         if self.in_place is not None:
             raise ValueError("Call print_in_place() once, with every piece that prints.")
-        self.in_place = gap, _flatten(pieces)
+        self.in_place = gap, tabs, _flatten(pieces)
         return list(pieces)
 
 
@@ -626,7 +627,7 @@ def assembly(fn):
         comp = Compound(children=[copy.copy(s) for s in solids])
         comp._nurb_scene = scene
         if rec.in_place is not None:
-            scene.in_place, pieces = rec.in_place
+            scene.in_place, scene.tabs, pieces = rec.in_place
             if {id(s) for s in pieces} - set(rec.obstacles) != set(at):
                 raise ValueError("Return what print_in_place() returned, with every printed piece in it. If something goes on later, make an assembly of the pieces that print together and place it here with use()")
             if making.leaves(comp) is not None:
