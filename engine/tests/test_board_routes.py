@@ -84,6 +84,34 @@ def test_the_plant_goes_on_the_board_and_is_heard(page, monkeypatch):
     assert page.get(page.at).json()["board"]["ask"] == "project"
 
 
+def test_the_page_hears_what_the_code_can_do_what_was_there_and_what_the_board_tells(page):
+    now = until(page, "ready")
+    assert now["theirs"] is True and now["board"] == "CLUE"
+    said = page.get(page.at).json()
+    assert said["asks"]["hash"] == now["hash"] and "Turn the submersible pump on and off" in said["asks"]["can"]
+    assert [one["name"] for one in said["asks"]["code"]] == ["thirsty", "watering"], "nurb's own file is no question"
+    x, y = said["picture"]["plug"]
+    assert 0 < x < said["picture"]["size"][0] and 0 < y < said["picture"]["size"][1] and said["picture"]["screen"]
+    assert page.get(said["picture"]["url"]).content[:4] == b"\x89PNG"
+    page.post(f"{page.at}/yes", json={"hash": now["hash"]})
+    page.table.board.speaks = b"nurb soil=2.20 state=thirsty each=2.0 drinks=0 drank=0.0\r\n"
+    page.post(f"{page.at}/load", json={})
+    now = until(page, "running")
+    assert now["heard"] and page.get(page.at).json()["asks"] is None
+    page.table.board.out += b"nurb soil=2.20 state=drinking each=2.0 drinks=1 drank=2.0\r\n"
+    end = time.monotonic() + 5
+    while not (story := page.get(page.at).json()["board"]["story"])["drinks"]:
+        assert time.monotonic() < end
+        time.sleep(0.05)
+    assert [it["is"] for it in story["happened"]] == ["woke", "drink"] and story["name"] == "soil"
+    chat = [dict(row) for row in page.conn.execute("SELECT * FROM messages WHERE project_id=? AND content LIKE 'First drink%'", (page.project,))]
+    assert len(chat) == 1 and chat[0]["part"] == "thirsty_plant" and "agent" not in json.loads(chat[0]["payload"])
+    # Less water: the board still has the other number, and nurb says which.
+    row = next(r for r in db.programs_of(page.conn, page.project) if r["name"] == "watering")
+    db.add_revision(page.conn, row["id"], row["source"].replace("PULSE = 2.0", "PULSE = 1.0"))
+    assert until(page, "newer_here")["changes"] == [[2.0, 1.0]]
+
+
 def test_its_wires_are_tested_one_by_one(page):
     tests = page.get(page.at).json()["tests"]
     assert {n: (it["test"], it["pin"]) for n, it in tests.items()} == {"4": ("feel", "board.P1"), "6": ("nudge", "board.P2")}
@@ -100,6 +128,7 @@ def test_its_wires_are_tested_one_by_one(page):
 def test_nobody_sees_any_of_it_yet(page, monkeypatch, tmp_path):
     monkeypatch.delenv("NURB_ELECTRONICS")
     page.table.board = Board(fill(tmp_path / "other"))
+    assert page.get(page.at + "/picture.png").status_code == 404
     for path in ("", "/load", "/update", "/yes", "/test", "/rest"):
         sent = {"hash": "x", "wire": 4}
         assert (page.post(page.at + path, json=sent) if path else page.get(page.at)).status_code == 404
