@@ -354,16 +354,41 @@ def test_helpers_that_are_told_to_go_make_room_at_once():
         _stop = end
 
     first, second = crew.Crew(Helper), crew.Crew(Helper)
+    before = threading.active_count()
     parts = [{"file": str(i), "folder": None} for i in range(4)]
     try:
         first.want(parts, 2)
         assert len(crew._hired) == 2
+        wait_for(lambda: len(first.making) == 2)
+        old = first.helpers
         first.leave()
         second.want(parts, 2)
         assert len(second.helpers) == 2
+        second.leave()
+        # The same crew again, for the same parts: it waits for nothing the old helpers had in hand.
+        first.want(parts, 2)
+        assert len(first.helpers) == 2 and not {*first.helpers} & {*old}
+        wait_for(lambda: len(first.making) == 2)
+        assert len(first.waiting) == 2
     finally:
+        first.leave()
         second.leave()
         gone.set()
+    wait_for(lambda: threading.active_count() <= before)
+
+
+def test_a_helper_ended_while_it_starts_is_not_waited_for(tmp_path, monkeypatch):
+    monkeypatch.setenv("NURB_HOME", str(tmp_path))
+    (tmp_path / "parts").mkdir()
+    (tmp_path / "parts" / "p.py").write_text(SLOW.format("p", 30))
+    helper, said = engine_run._EngineWorker(), []
+    ask = {"op": "piece", "scratch_root": str(tmp_path), "part_name": "p", "overrides": {}, "draft": False, "hinged": False}
+    thread = threading.Thread(target=lambda: said.append(helper.run(ask, 240)))
+    thread.start()
+    wait_for(lambda: helper.trying[1])  # it was asked, and can't have begun
+    helper.end()
+    thread.join(10)
+    assert said and said[0]["error"]
 
 
 @pytest.mark.parametrize("total, free, cores, helpers", [

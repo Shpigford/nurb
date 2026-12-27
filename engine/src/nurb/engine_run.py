@@ -1747,6 +1747,9 @@ class _EngineWorker:
                     with self.talking:
                         self._call_off(self.trying[1])
                 if not self.connection.poll(max(0, min(deadline - now, self.stop_by - now, 0.5))):
+                    # On Windows the pipe stays open when a process is ended before it took over its end of it.
+                    if self.process is None or not self.process.is_alive() and not self.connection.poll(0):
+                        raise EOFError
                     continue
                 result = answers.read(self.connection.recv_bytes())
                 if not isinstance(result, dict) or result.get("n") != nonce:

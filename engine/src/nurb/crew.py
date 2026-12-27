@@ -133,7 +133,6 @@ class Crew:
         self.helpers = []
         self.alone = set()  # files of parts that cannot be handed over: one drawn in an installed font, or a gear
         self.quietly = False
-        self.gone = False
 
     def want(self, requests, most):
         """These parts are missing, in the order the assembly places them. One a helper is on already stays with it.
@@ -145,7 +144,6 @@ class Crew:
                     _done(request)
                 else:
                     self.waiting.append(request)
-            self.gone = False
             here = min((most + 1) // 2 if self.quietly else most, len(self.waiting) - 1)
             for _ in range(min(here - len(self.helpers), most - len(_hired))):
                 helper = self.hire()
@@ -183,8 +181,9 @@ class Crew:
     def leave(self):
         self._drop()
         with self.there:
-            self.gone = True
-            helpers = [*self.helpers]
+            # None of them is this crew's from here on, nor what it has in hand: the next build may come before they end.
+            helpers, self.helpers = self.helpers, []
+            self.making.clear()
             _hired.difference_update(helpers)  # ending one takes a while, and the next build wants its place now
             self.there.notify_all()
         for helper in helpers:
@@ -194,7 +193,7 @@ class Crew:
         try:
             while True:
                 with self.there:
-                    if not self.there.wait_for(lambda: self.gone or self.waiting, IDLE) or self.gone:
+                    if not self.there.wait_for(lambda: helper not in self.helpers or self.waiting, IDLE) or helper not in self.helpers:
                         break
                     request = self.waiting.popleft()
                     file = request["file"]
@@ -205,10 +204,12 @@ class Crew:
                         self.alone.add(file)
                 finally:
                     with self.there:
-                        self.making.discard(file)
+                        if helper in self.helpers:
+                            self.making.discard(file)
                     _done(request)
         finally:
             with self.there:
-                self.helpers.remove(helper)
+                if helper in self.helpers:
+                    self.helpers.remove(helper)
             _hired.discard(helper)
             helper._stop()
