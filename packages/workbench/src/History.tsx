@@ -188,7 +188,7 @@ function HistoryGroup({
           className="flex min-w-0 flex-1 items-center gap-2.5 py-1.5 pl-2 text-left focus-visible:outline-none"
         >
           <span className="flex h-[36px] w-12 shrink-0 items-center justify-center overflow-hidden rounded-[3px] bg-raised">
-            {url ? <img src={dark ? `${url}&theme=dark` : url} alt="" loading="lazy" className="size-full object-contain p-0.5" /> : null}
+            {url ? <img src={dark ? `${url}&theme=dark` : url} alt="" loading="lazy" className="size-full object-contain p-0.5" /> : shown.program ? <span className="text-muted"><Icon name="file" /></span> : null}
           </span>
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span className="flex items-center gap-2">
@@ -201,10 +201,10 @@ function HistoryGroup({
               <span className="text-caption ml-auto shrink-0 text-muted">{relativeTime(shown.created_at)}</span>
             </span>
             <span className="flex items-center gap-1.5">
-              <Dot status={shown.status} />
+              {shown.program ? null : <Dot status={shown.status} />}
               <span className="text-caption truncate text-ink-soft">
                 {[
-                  shown.program ? null : rev(shown.revision),
+                  shown.program ? paramWords({ name: shown.program } as Param) : rev(shown.revision),
                   steps.length > 1 ? `${steps.length} edits` : null,
                   steps[0].message ? `Message ${steps[0].message}` : null,
                   shown.status === "ok" ? null : STATUS_WORD[shown.status],
@@ -243,8 +243,8 @@ function HistoryGroup({
                   isOn(step) ? "bg-accent-wash" : "hover:bg-raised"
                 )}
               >
-                <Dot status={step.status} />
-                <span className="text-caption w-11 shrink-0 text-ink">{rev(step.revision)}</span>
+                {step.program ? null : <Dot status={step.status} />}
+                {step.program ? null : <span className="text-caption w-11 shrink-0 text-ink">{rev(step.revision)}</span>}
                 <span className="truncate text-[12px] leading-4 text-ink-soft">{changeOf(step) ?? STATUS_WORD[step.status]}</span>
                 <span className="text-caption ml-auto shrink-0 text-muted">{relativeTime(step.created_at)}</span>
               </button>

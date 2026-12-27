@@ -1637,7 +1637,7 @@ def _users_of_program(conn, project_id, name):
     return runs, imported
 
 
-def rename_program(conn, program_id, new, note=None):
+def rename_program(conn, program_id, new):
     """Call a program something else, everywhere the project says its name, or change nothing. Returns the ids of the parts that changed."""
     _check_name(new, CODE_KIND)
     with transaction(conn):
@@ -1650,9 +1650,9 @@ def rename_program(conn, program_id, new, note=None):
         conn.execute("UPDATE parts SET name = ? WHERE id = ?", (new, program_id))
         add_revision(conn, program_id, conn.execute("SELECT r.source FROM parts p JOIN part_revisions r ON r.id = p.current_revision_id WHERE p.id = ?", (program_id,)).fetchone()[0], note=f"Renamed from {old}")
         for user in runs:
-            add_revision(conn, user["id"], programs.with_new_name(user["source"], old, new, design=True), card_md=user["card_md"], note=note or said)
+            add_revision(conn, user["id"], programs.with_new_name(user["source"], old, new, design=True), card_md=user["card_md"], note=said)
         for user in imported:
-            add_revision(conn, user["id"], programs.with_new_name(user["source"], old, new, design=False), note=note or said)
+            add_revision(conn, user["id"], programs.with_new_name(user["source"], old, new, design=False), note=said)
     return [user["id"] for user in runs]
 
 
@@ -2126,14 +2126,23 @@ def program_change(program, revision, first):
     return f"Code: {name}, first version" if first else f"Code: {name} changed"
 
 
+_FOLLOWED = re.compile(r"[a-z][a-z0-9_]* renamed to [a-z][a-z0-9_]*")
+
+
 def with_programs(conn, part, entries):
     """The design's history with the versions of its programs in it, message by message, newest first."""
     blocks = []
     lists = [entries]
+    said = {row["note"] for row in entries}
     for program in programs_run_by(conn, part):
-        rows = list_revisions(conn, program["id"])
-        for at, row in enumerate(rows):
-            row.update(program=program["name"], status="ok", change=program_change(program, row, at + 1 == len(rows)))
+        every = list_revisions(conn, program["id"])
+        # A new name is one thing somebody did, though each text that says it got a version of its own.
+        rows = [
+            row for row in every
+            if not _FOLLOWED.fullmatch(note := row["note"] or "") and not (note.startswith("Renamed from ") and f"{note[13:]} renamed to {program['name']}" in said)
+        ]
+        for row in rows:
+            row.update(program=program["name"], status="ok", change=program_change(program, row, row is every[-1]))
         by_group = {row["group"]: row for row in reversed(rows)}
         for row in rows:
             row["group_change"] = by_group[row["group"]]["change"]

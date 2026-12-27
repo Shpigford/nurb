@@ -3205,7 +3205,7 @@ def rename_code(conn, args, base_url):
     project, row = _the_program(conn, args)
     old, new = row["name"], args["new_name"]
     try:
-        changed = db.rename_program(conn, row["id"], new, args.get("note"))
+        changed = db.rename_program(conn, row["id"], new)
     except ValueError as exc:
         raise Refused(f"Nothing was renamed: {exc}.".replace("..", ".")) from None
     users = {user["id"] for one in changed for user in importers(conn, project, one)}

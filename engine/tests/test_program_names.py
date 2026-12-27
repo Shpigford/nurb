@@ -233,3 +233,12 @@ def test_a_programs_versions_stand_in_the_history_of_the_design_that_runs_it(con
     monkeypatch.delenv("NURB_ELECTRONICS")
     assert not any(row.get("program") for row in client.get(f"/api/parts/{part}/revisions").json()["revisions"])
     assert client.get(f"/api/parts/{part}/revisions/{first}").status_code == 404
+
+
+def test_a_new_name_is_one_row_in_history(conn, plant, client):  # noqa: F811
+    part = design(conn, plant)["id"]
+    said = lambda: [row["change"] for row in client.get(f"/api/parts/{part}/revisions").json()["revisions"] if "renamed" in (row["change"] or "")]  # noqa: E731
+    call(conn, "rename_code", plant, name="watering", new_name="when", note="A better word")
+    assert said() == ["Code: when renamed from watering"]
+    call(conn, "rename_code", plant, name="thirsty", new_name="drinks")
+    assert said() == ["thirsty renamed to drinks", "Code: when renamed from watering"]
