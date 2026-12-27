@@ -2065,7 +2065,8 @@ def _telling(request):
 
     def tell(what):
         now = time.monotonic()
-        if what and said[0] == what["doing"] and now - said[1] < 0.1:
+        # A count that got to 0 is the last word on it, and nothing may come after it for a while.
+        if what and what["done"] != 0 and said[0] == what["doing"] and now - said[1] < 0.1:
             return
         said[:] = what and what["doing"], now
         if what:

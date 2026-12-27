@@ -345,9 +345,10 @@ def test_the_first_build_of_a_new_worker_is_used_again(stored):
     (lambda b: b.Cylinder(20, 5), False),
     (lambda b: b.Sphere(5), False),
     (lambda b: b.Box(9, 9, 2) - b.Cylinder(0.1, 9), False),
-    (lambda b: b.Cone(6, 0.5, 0.2), False),
+    (lambda b: b.Cone(6, 0.5, 0.2), True),
+    (lambda b: b.Box(20, 20, 6) - b.Pos(0, 0, 2.86) * b.Cone(4.4, 5.08, 0.28) - b.Cylinder(4.4, 9), True),
     (lambda b: b.Box(9, 9, 2) - b.Cylinder(0.3, 9), True),
-], ids=["holes", "cone", "chamfers", "wide", "ball", "pinhole", "flat cone", "smallest"])
+], ids=["holes", "cone", "chamfers", "wide", "ball", "pinhole", "flat cone", "countersink", "smallest"])
 def test_a_finer_mesh_is_left_out_only_where_it_is_the_same(make, tight):
     import build123d as b
     import numpy as np
@@ -386,7 +387,7 @@ def test_the_page_hears_what_the_engine_is_doing(stored, monkeypatch):
     said = [what for *_, what in heard if what]
     # How many of its parts are still to be made, and then none.
     left = [(w["done"], w["total"]) for w in said if w["doing"] == "updating"]
-    assert left[0] == (4, 4) and left[-1][0] <= 1 and left == sorted(left, reverse=True)
+    assert left[0] == (4, 4) and left[-1][0] == 0 and left == sorted(left, reverse=True)
     assert {"updating", "turning"} <= {w["doing"] for w in said}
     assert all(1 <= w["done"] <= w["total"] for w in said if w["done"])
     assert heard[-1][2] is None and not engine_run.PROGRESS
