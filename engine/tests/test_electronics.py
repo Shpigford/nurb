@@ -109,6 +109,31 @@ def arm():
     assert said["joins"][0]["through"] == "back wall" and said["joins"][0]["through_piece"] == "1"
 
 
+def test_the_wires_and_a_name_for_a_whole_plug_come_out_of_a_build(tmp_path):
+    source = '''from nurb import *
+from nurb.electronics import *
+HERE = [("test", "test")]
+BOARD = component("Board", {"USB": need(5.0), "GND": ground(end="pin", count=2), "3V": supply(3.3, gives=100, fed=["USB"], converter=True, end="pin"), "D1": io(3.3, code="board.D1", end="pin"), "D2": io(3.3, code="board.D2", end="pin")}, HERE, runs="x")
+EYE = component("Eye", {"V": need(3.3, takes=1, end="pin"), "G": ground(end="pin"), "CS": io(3.3, end="pin"), "DC": io(3.3, end="pin")}, HERE)
+
+@assembly
+def eyes(two=True):
+    board = device(BOARD, Pos(0, 0, 20) * Box(30, 20, 2), called="board")
+    eye = device(EYE, Box(20, 20, 3), called="eye")
+    wire((board, "3V"), (eye, "V"), "red")
+    wire((board, "GND"), (eye, "G"), "black")
+    plug(board, eye, {"D1": "CS", "D2": "DC"}, signals={"D1": "eye_cs", "D2": "eye_dc"})
+    runs(board, "look")
+    return [board, eye]
+'''
+    found = build(project(tmp_path, eyes=source), "eyes")
+    assert found["error"] is None, found["traceback"]
+    said = circuit.told(circuit.clean(found["stats"]["_circuit"]))
+    assert said["programs"][0]["signals"] == {"eye_cs": "board.D1", "eye_dc": "board.D2"}
+    assert [join.get("wire") for join in said["joins"]] == ["Jumper wire, socket to socket"] * 2 + [None]
+    assert {"how": "bought", "name": "Jumper wire, socket to socket", "count": 2} in found["stats"]["making"]["rows"]
+
+
 def test_the_plant_builds_prints_and_is_read_by_everybody(conn):
     project_id, _ = folder.import_folder(conn, PLANT)
     row = next(r for r in db.parts_of(conn, project_id) if r["name"] == "thirsty_plant")
@@ -156,5 +181,5 @@ def test_agents_hear_of_it_only_when_it_is_on(conn, monkeypatch):
     monkeypatch.setenv("NURB_ELECTRONICS", "1")
     assert "- electronics:" in guide.index()
     text = guide.topic_text("electronics")
-    assert "component(name, pins" in text and "takes=None, peak=None" in text and len(text) < 10000
+    assert "component(name, pins" in text and "takes=None, peak=None" in text and len(text) < 13000
     assert all(name in electronics.__all__ for name in guide.topics()["electronics"][0])
