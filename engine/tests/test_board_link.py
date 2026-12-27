@@ -187,7 +187,7 @@ def test_there_is_no_other_way_onto_a_board():
                 for call in ast.walk(fn):
                     if isinstance(call, ast.Call) and ast.unparse(call.func) in ("board_copy.put", "consent.bundle", "self._put", "self._goes", "_send", "_write", "wants"):
                         calls.setdefault(ast.unparse(call.func), set()).add((path.name, fn.name))
-    assert calls["board_copy.put"] == {("board_link.py", "_put")} and calls["self._put"] == {("board_link.py", "load")}
+    assert calls["board_copy.put"] == {("board_link.py", "_put")} and {who for who in calls["self._put"] if who[0].startswith("board_")} == {("board_link.py", "load")}
     assert ("board_link.py", "_goes") in calls["wants"] and calls["self._goes"] == {("board_link.py", "load")} and ("board_link.py", "wants") in calls["consent.bundle"]
     calls = {name: {(file, fn) for file, fn in who if name in ("wants", "consent.bundle", "board_copy.put") or file.startswith("board_")} for name, who in calls.items()}
     assert calls["_send"] == {("board_update.py", "update")}
@@ -301,6 +301,50 @@ def test_a_board_that_restarts_before_nurb_holds_it_gets_a_second_try(desk, libr
     time.sleep(0.25)
     desk.load(project, "person")
     assert until(desk, project, "running")["values"]
+
+
+def test_nothing_a_board_does_ends_the_listening(desk, library, monkeypatch):
+    _, project, *_ = library
+    desk.load(project, "person")
+    until(desk, project, "running")
+    thread, real, left = desk.thread, desk.table.board.wire, [3]
+
+    def odd():
+        if left[0]:
+            left[0] -= 1
+            raise RuntimeError("what nobody thought of")
+        return real()
+
+    desk.wire_to = lambda port: odd()
+    desk._let_go()
+    end = time.monotonic() + 8
+    while left[0] or desk.wire is None:
+        assert time.monotonic() < end
+        desk.state(project)
+        time.sleep(0.05)
+    assert desk.thread is thread and thread.is_alive()
+
+
+def test_a_chat_that_cant_be_written_never_ends_the_listening(library, tmp_path):
+    def full(*_):
+        raise OSError(28, "no space left")
+
+    table = Table(tmp_path)
+    it = board_link.Desk(library[2], look=table.look, wire=lambda port: table.board.wire(), news=full)
+    try:
+        it.table = table
+        it.load(library[1], "person")
+        thread = it.thread
+        for n in range(3):
+            table.board.out += b"nurb soil=0.00 state=a wire is loose\r\nnurb soil=1.40 state=happy\r\n"
+            until(it, library[1], "running")
+        end = time.monotonic() + 5
+        while it.state(library[1]).get("values", {}).get("soil") != "1.40":
+            assert time.monotonic() < end
+            time.sleep(0.05)
+        assert it.thread is thread and thread.is_alive()
+    finally:
+        it.close()
 
 
 def test_running_is_said_only_after_the_programs_own_first_line(desk, library):
@@ -438,3 +482,36 @@ def test_a_pico_from_the_cable_to_running_code_in_one_press(desk, library, monke
     now = until(desk, project, "running")
     assert now["board"] == "Pico" and now["version"] == "11.0.1" and pico.presses == []
     assert (done["copy"] is not None) == (mode == "python")
+
+
+def test_two_versions_of_one_program_wait_for_the_chat(desk, library):
+    conn, project, *_ = library
+    db.create_part(conn, project, "thirsty_0a1b2c3d", CODE + "\n# the other one\n", kind=db.CODE_KIND)
+    now = until(desk, project, "ready")
+    assert "Say in the chat which one counts first." in now["blocked"] and "ask" not in now
+    with pytest.raises(Trouble) as wrong:
+        desk.load(project, "person")
+    assert wrong.value.why == "blocked" and (desk.table.board.folder / "code.py").read_text() == "print('mine')"
+
+
+def test_nobody_waits_for_the_board_while_a_chat_message_waits_for_the_library(library, tmp_path):
+    held, seen = threading.Event(), threading.Event()
+
+    def slow(*_):
+        seen.set()
+        held.wait(5)
+
+    table = Table(tmp_path)
+    it = board_link.Desk(library[2], look=table.look, wire=lambda port: table.board.wire(), news=slow)
+    try:
+        it.load(library[1], "person")
+        end = time.monotonic() + 5
+        while not seen.is_set():
+            assert time.monotonic() < end
+            table.board.out += b"nurb soil=0.00 state=a wire is loose\r\n"
+            time.sleep(0.05)
+        assert it.hands.acquire(timeout=1)
+        it.hands.release()
+    finally:
+        held.set()
+        it.close()

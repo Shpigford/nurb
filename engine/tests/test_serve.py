@@ -44,7 +44,9 @@ def home(tmp_path, monkeypatch):
 
 
 def tool_names():
-    return sorted(tool["name"] for tool in json.loads(TOOLS_JSON.read_text(encoding="utf-8")) if tool["name"] not in ("write_code", "edit_code", "look_at_board", "try_on_board", "load_board"))
+    from nurb import mcp_server
+
+    return sorted(tool["name"] for tool in json.loads(TOOLS_JSON.read_text(encoding="utf-8")) if tool["name"] not in mcp_server.ELECTRONICS_TOOLS)
 
 
 def free_port():

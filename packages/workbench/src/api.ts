@@ -1,4 +1,4 @@
-import type { CommonTool, MotionTrack, NamedView, ExportFormat, Finding, HardwareItem, FaceControl, HoleControl, Message, Param, Params, Sketch, SavedChange, Spec, ValueChange, Variant } from "@nurb/ui"
+import type { CommonTool, MotionTrack, NamedView, ExportFormat, Finding, HardwareItem, FaceControl, HoleControl, InsideLook, Message, Param, Params, Sketch, SavedChange, Spec, ValueChange, Variant, Vec3 } from "@nurb/ui"
 
 export interface ProjectSummary {
   id: string
@@ -98,7 +98,7 @@ export interface PartBuild {
   /** The slider moves that broke it, and the values that built. Absent when a slider did not cause it. */
   undo?: { values: Params; changed: ValueChange[]; /** The size of that shape, as it is drawn. */ bbox?: [number, number, number] | null } | null
   findings: Finding[]
-  stats: { bending?: BendingReport; face_controls?: FaceControl[]; hole_controls?: HoleControl[]; object_fit?: { insert: string | null; access: string[] | null; spans?: PocketSpan[] }; bbox?: [number, number, number]; volume?: number; ms?: number; hardware?: HardwareItem[]; snaps?: SnapRow[]; springs?: SpringRow[]; pegboard?: PegboardRow[]; channel?: ChannelRow[]; print_settings?: string[]; gridfinity?: boolean; making?: Making; [key: string]: unknown }
+  stats: { bending?: BendingReport; face_controls?: FaceControl[]; hole_controls?: HoleControl[]; object_fit?: { insert: string | null; access: string[] | null; spans?: PocketSpan[] }; bbox?: [number, number, number]; volume?: number; ms?: number; hardware?: HardwareItem[]; snaps?: SnapRow[]; springs?: SpringRow[]; pegboard?: PegboardRow[]; channel?: ChannelRow[]; print_settings?: string[]; gridfinity?: boolean; making?: Making; circuit?: { devices: { called: string; piece?: string; runs?: string | null }[]; joins: { pairs: string[][]; through?: string }[] }; inside?: boolean; [key: string]: unknown }
   glb_url: string | null
   render_url: string | null
   // One view on a transparent ground, for a library card.
@@ -163,6 +163,8 @@ export interface Part {
   checking_sizes?: boolean
   /** The agent's rough shape, until a build takes its place. Older engines send none. */
   sketch?: Sketch | null
+  /** What an electronics project takes, until there is a shape. */
+  needed?: WhatItTakes
   /** The slicer's price for the current revision at its defaults, which is how the plate prints it. */
   default_slice?: SliceResult | null
   labels?: PartLabel[]
@@ -409,6 +411,8 @@ export interface RevisionEntry {
   thumbnail_url: string | null
   /** The one saved size it is about, when it changed no design. `deleted` when that size went with it. */
   variant?: { name: string; deleted: boolean }
+  /** The program it is a version of: what a board of this design runs. The design didn't change. */
+  program?: string
 }
 
 /** One value an earlier build was made at. `value` differs from `default` when a drag moved it. */
@@ -465,11 +469,14 @@ export interface RevisionView {
   /** The values that run was built at. */
   params: RevisionParam[]
   variant?: RevisionEntry["variant"]
+  program?: string
 }
 
 export interface RestoreResult {
   /** The saved size that came back, when it was one. */
   variant?: string
+  /** The program that came back, when it was one. */
+  program?: string
   revision_id: string
   revision: number
   build: PartBuild
@@ -496,6 +503,12 @@ export function resolveBase(): Promise<string> | null {
 }
 
 /** A root-relative url from the server, made reachable from wherever the page runs. */
+/** What a project takes, in the rows the stage shows. The pictures are the engine's, with their size in px. */
+export interface WhatItTakes {
+  id: string
+  groups: { title: string; things: { name: string; note: string; url: string; width: number; height: number }[] }[]
+}
+
 export function absolute(url: string): string {
   return base && url.startsWith("/") ? base + url : url
 }
@@ -1168,7 +1181,20 @@ export interface AssemblyStep {
   /** The step's number, or what the page is: Parts, Hardware, Done. */
   heading: string
   text: string
-  pictures: { url: string; label: string }[]
+  /** A second, smaller sentence: how the hands do it. */
+  more?: string
+  /** `fits` for one that is drawn to the room it gets: ask for it with `w` and `h`. */
+  pictures: { url: string; label: string; fits?: boolean }[]
+  /** The number of the wire this step connects, as `AssemblyPlan.wires` has it. */
+  wire?: number
+  /** Its one wire can be drawn onto the picture: `fetchWay` has the way. */
+  draws?: boolean
+  /** What a wiring picture shows, in words. */
+  says?: string
+  /** The step that puts the code on the board. The page has its own picture and button for it. */
+  code?: boolean
+  /** What nurb checks on the real board before the next step. */
+  check?: WireCheck
   hardware: { url: string; count: number; name: string }[]
   /** The names of what goes on in this step, as `AssemblyPlan.needs` and the hardware list say them. */
   uses: string[]
@@ -1194,10 +1220,72 @@ export interface AssemblyPlan {
   title: string
   steps: AssemblyStep[]
   needs: { pieces: Needed[]; things: Needed[] }
+  /** Every wire of a thing with electronics, under the part it comes from. */
+  wires?: WireGroup[]
+  /** Why there are no steps: a check of the wiring fails. */
+  trouble?: string
+}
+
+/** A step where nurb looks at the board on the desk: a sensor feels, a motor runs for a moment, the cable comes out. */
+export interface WireCheck {
+  test: "feel" | "pressed" | "nudge" | "unplug"
+  /** The wire that made the test possible, for `testWire`. */
+  wire?: number
+  /** Wires to look at when it fails. */
+  wires?: number[]
+  /** What each picture of the step shows: the USB plug out or in, or the sensor in water. */
+  looks: ("out" | "in" | "water")[]
+  /** A line and a smaller one for each state. */
+  states: Record<string, [string, string]>
+  /** The words over the readings before and after, for a sensor that feels water. */
+  wet?: [string, string]
+  /** The button that runs a motor. */
+  run?: string
+}
+
+/** A motor that a person can run for half a second, and what to say meanwhile. */
+export interface Motor {
+  wire: number
+  /** "Run the pump" */
+  run: string
+  states: Record<string, [string, string]>
+}
+
+export interface WireGroup {
+  title: string
+  rows: { n: number; colors: string[]; edge: string; name: string; to: string }[]
+}
+
+/** What to look at when some wires may be loose. */
+export interface LooseWires {
+  title: string
+  more: string
+  /** What the picture shows, in words. */
+  says: string
+  /** The picture, for `WiringPicture`. */
+  url: string
+  /** Every wire of the design, for `WireList`. */
+  wires: WireGroup[]
+  /** The motor these wires go to, to try it again. */
+  motor?: Motor
+}
+
+/** `wires` are numbers as the design counts its wires from 1: what a wire test and a finding of the board give. */
+export function fetchLooseWires(partId: string, wires: number[], closed: boolean, signal?: AbortSignal): Promise<LooseWires> {
+  return post(partUrl(partId, "wiring"), { wires, closed }, signal)
 }
 
 export function fetchSteps(partId: string, values: Params, signal?: AbortSignal): Promise<AssemblyPlan> {
   return post(partUrl(partId, "steps"), { values }, signal)
+}
+
+/** What is inside the case, measured on the build with this id. */
+export interface Inside extends InsideLook {
+  lines: { from: Vec3; to: Vec3; says: string; why: string; short?: boolean }[]
+}
+
+export function fetchInside(partId: string, values: Params): Promise<Inside> {
+  return post(partUrl(partId, "inside"), { values })
 }
 
 /** One row on a folder's print plate: a part at its defaults or at one variant, and
@@ -2097,9 +2185,112 @@ export interface BoardState {
   /** With "working": how much is done, from 0 to 1. It never goes back. */
   progress?: number
   /** What the last test of a wire came to, for ten minutes. `wires` are the ones to look at, the likeliest first; after a motor's test they are for a "no, I heard nothing". */
-  tried?: { test: "feel" | "nudge" | "pressed"; wire: number; why: string | null; says: string; wires: number[] }
+  tried?: { by: "person" | "agent"; at: number; test: "feel" | "nudge" | "pressed"; wire: number; why: string | null; says: string; wires: number[] }
   /** With "needs_python": a program that is on the board now can't be copied and will be gone. `says` tells it. */
   loses?: boolean
+  /** With "other_board": why nurb puts nothing on that one, when there is more to say than that it is another. */
+  why_not?: string
   /** Why the last attempt failed. */
   last?: { why: string; says: string }
+  /** With "no_board": nurb has looked for a while. */
+  waited?: boolean
+  /** With "ready": a program is on the board that nurb didn't put there. A copy of it is kept first. */
+  theirs?: boolean
+  /** With "newer_here": the numbers in the code that differ, as [on the board, here]. */
+  changes?: [number, number][]
+  story?: BoardStory
+}
+
+/** What a board has told lately. Times are in seconds, and a point without a value is where nurb stopped hearing it. */
+export interface BoardStory {
+  since: number | null
+  /** What the curve is of, as the program calls it. */
+  name: string | null
+  points: [number, number | null][]
+  happened: { at: number; is: "woke" | "drink" | "learned"; first?: boolean; seconds?: number; was?: number; now?: number }[]
+  drinks: number[]
+}
+
+/** The question before somebody else's code goes on a board. The yes is to `hash`. */
+export interface BoardAsks {
+  hash: string
+  can: string[]
+  code: { name: string; text: string }[]
+}
+
+/** What nurb can test once a wire is in, by the wire's number. */
+export type BoardTests = Record<string, { device: string; pin: string; test: "feel" | "nudge" | "pressed"; says: string }>
+
+export interface BoardAnswer {
+  board: BoardState | null
+  tests: BoardTests
+  asks: BoardAsks | null
+  picture: BoardPicture | null
+}
+
+/** The boards as they are wired. All in millimeters from the picture's left top corner. */
+export interface BoardPicture {
+  url: string
+  size: [number, number]
+  boards: [number, number, number, number]
+  /** Where the cable goes in, at the top of the board with the code. */
+  plug: [number, number]
+  screen: [number, number, number, number] | null
+}
+
+/** Asking keeps nurb looking for the board for half a minute. */
+export const fetchBoard = (projectId: string) => get<BoardAnswer>(projectUrl(projectId, "board"))
+export const sayYesToCode = (projectId: string, hash: string) => post<unknown>(projectUrl(projectId, "board/yes"), { hash })
+/** `copy` is where what was on the board before is kept. An old board is updated first. */
+export const putOnBoard = (projectId: string) => post<{ rev: string; copy: string | null; stopped: string | null }>(projectUrl(projectId, "board/load"), {})
+/** `test` is the one that is meant: a wire can have another number by now, and a motor never runs by mistake. */
+export const testWire = (projectId: string, wire: number, test: WireTest["test"], step: "first" | "changed" = "first") => post<WireTest>(projectUrl(projectId, "board/test"), { wire, test, step })
+/** Takes back one change to a program, when it is the last one. */
+export const undoCode = (projectId: string, programId: string, revision: string, part?: string | null) => post<unknown>(projectUrl(projectId, `code/${encodeURIComponent(programId)}/undo`), { revision, ...(part ? { part } : {}) })
+/** The tests are over, so the board's own program runs again. */
+export const restBoard = (projectId: string) => post<unknown>(projectUrl(projectId, "board/rest"), {})
+
+/** A design's wires and programs, as the engine tells them. */
+export interface Circuit {
+  /** `piece` is its number in the assembly, for one that is drawn. */
+  devices: { called: string; name: string; piece?: string; runs?: string | null; /** Of its glass, in mm. */ screen?: [number, number]; pins: { pin: string; does: string }[] }[]
+  joins: { n: number; kind: "wire" | "plug"; pairs: [string, string][]; color?: string; how?: string; signal?: string }[]
+  programs: { device: string; code: string; signals: Record<string, string>; week?: PretendWeek }[]
+}
+
+/** What the program does in a pretend week, which nurb runs on this computer in the background. */
+export interface PretendWeek {
+  state: "running" | "done" | "cant" | "waiting"
+  /** What came of it, in one sentence for the person. */
+  short: string
+  /** With "waiting": "yes" when it is tried as soon as somebody says yes to this code. */
+  why?: string
+}
+
+/** The electronics of a design with a program for a board, or null for every other design. */
+export function circuitOf(part: Pick<Part, "build"> | null | undefined): Circuit | null {
+  const circuit = (part?.build?.stats as { circuit?: Circuit } | null | undefined)?.circuit
+  return circuit?.programs?.length ? circuit : null
+}
+
+/** What a test of one wire on the real board found. `why` is null where plain code has no answer. */
+export interface WireTest {
+  test: "feel" | "pressed" | "nudge"
+  why: "nothing" | "zero" | "plus" | "jumps" | "works" | "same" | "down" | null
+  says: string
+  volts?: { low: number; middle: number; high: number }
+  /** What the sensor read, about ten times a second. */
+  readings?: number[]
+}
+
+/** The way of a wire on its picture, from its own end to where it goes, a line for each of its colors. */
+export interface WireWay {
+  lines: { d: string; color: string; edge?: string }[]
+  width: number
+}
+
+export async function fetchWay(url: string): Promise<WireWay> {
+  const res = await fetch(url)
+  if (!res.ok) throw new Error(`${url} answered ${res.status}`)
+  return (await res.json()) as WireWay
 }

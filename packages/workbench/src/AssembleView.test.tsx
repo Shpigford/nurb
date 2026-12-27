@@ -37,7 +37,7 @@ afterEach(() => vi.unstubAllGlobals())
 const box = { id: "p-box", name: "box", title: null, params: [], overrides: {}, revision: 1, uses: ["body", "lid"], build: { id: "r1", status: "ok", glb_url: "/box.glb", stats: { hardware: screws } } } as unknown as Part
 const onInstructions = vi.fn(async () => {})
 const view = (over: Partial<ComponentProps<typeof AssembleView>> = {}) => (
-  <AssembleView part={box} named={(n) => n[0].toUpperCase() + n.slice(1)} values={{}} building={false} hardware={screws} savedHardware={null}
+  <AssembleView part={box} projectId="p1" named={(n) => n[0].toUpperCase() + n.slice(1)} values={{}} building={false} hardware={screws} savedHardware={null}
     onInstructions={onInstructions} onDesign={() => {}} {...over} />
 )
 const marked = () => screen.getAllByRole("listitem").filter((li) => li.getAttribute("aria-current") === "step").map((li) => li.textContent)

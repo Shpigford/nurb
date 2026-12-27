@@ -258,6 +258,8 @@ def test_a_forged_answer_has_to_add_up():
     good = {"case": "dry", "ended": "over", "why": "", "days": 1, "restarts": 0, "motors": {"pump": [[5, 2]]}, "stops": [], "soil": [[0.1, 300]]}
     asked = {"case": "dry", "days": 1, "motors": {"pump": 20}}
     assert weeks.clean(json.dumps(good).encode(), asked)["motors"]["pump"]["longest"] == 2
+    level = json.dumps({**good, "soil": [[0.0, 300]] * 9}).encode()
+    assert weeks._dried(weeks.clean(level, asked)) and not weeks._dried(weeks.clean(level, {**asked, "motors": {"pump": 0}}))
     for bad in ({"days": 0}, {"days": 9}, {"motors": {}}, {"motors": {"pump": [[5, 2], [6, 2]]}}, {"motors": {"pump": [[86399, 9]]}}, {"motors": {"pump": [[5, float("nan")]]}}, {"ended": "fine"}, {"case": "wire"}, {"restarts": True}, {"soil": [5]}):
         with pytest.raises(ValueError):
             weeks.clean(json.dumps({**good, **bad}).encode(), asked)
@@ -312,14 +314,17 @@ def test_nobody_elses_program_runs_before_the_yes(conn, tmp_path, monkeypatch, p
     monkeypatch.setattr(sys, "platform", platform)
     may = lambda project_id: weeks.may_run(conn, project_id, "thirsty", SIGNALS)[1]  # noqa: E731
     theirs, _ = folder.import_folder(conn, PLANT)
-    assert may(theirs) == "yes"
-    db.approve_project(conn, theirs)
-    assert may(theirs) == "yes"  # to build it is another question
-    consent.give(conn, theirs, "thirsty", SIGNALS, consent.bundle(conn, theirs, "thirsty", SIGNALS)["hash"])
     walls = platform == "darwin"
+    asked = "yes" if walls else "elsewhere"  # without walls no yes would change it, so nobody is told that one would
+    assert may(theirs) == asked
+    db.approve_project(conn, theirs)
+    assert may(theirs) == asked  # to build it is another question
+    consent.give(conn, theirs, "thirsty", SIGNALS, consent.bundle(conn, theirs, "thirsty", SIGNALS)["hash"])
     assert may(theirs) == (None if walls else "elsewhere")
     save(conn, theirs, "thirsty", None, "edit_code", old_string="0.05", new_string="0.06") if CODE["thirsty"].count("0.05") == 1 else save(conn, theirs, "thirsty", CODE["thirsty"] + "\n")
-    assert may(theirs) == "yes"  # it is another program now
+    assert may(theirs) == (None if walls else "elsewhere")  # what their own agent makes of a program that had a yes
+    db.add_revision(conn, {row["name"]: row["id"] for row in db.programs_of(conn, theirs)}["thirsty"], CODE["thirsty"] + "\nX = 1\n")
+    assert may(theirs) == asked  # and what came by another way is another program
 
     ours = db.create_project(conn, "Ours")
     for name in ("watering", "thirsty"):

@@ -191,9 +191,10 @@ def clean(said, job):
         motors[name] = {**added(runs), "runs": [[round(at), round(long, 2)] for at, long in runs[:60]]}
     need(isinstance(it.get("stops"), list) and len(it["stops"]) <= 20 and all(isinstance(s, list) and len(s) == 3 and s[1] in ("error", "ended", "hang") for s in it["stops"]))
     need(isinstance(it.get("soil"), list) and len(it["soil"]) <= 200 and all(isinstance(row, list) and len(row) == 2 for row in it["soil"]))
+    soil = it["soil"] if any(job["motors"].values()) else []  # without a pump's ml nothing is known of the water
     return {
         "case": it["case"], "ended": it["ended"], "why": text(it.get("why")), "days": round(until / DAY, 2), "restarts": number(it.get("restarts"), 1e6),
-        "motors": motors, "stops": [[number(at, longest), kind, text(why)] for at, kind, why in it["stops"]], "soil": [[number(wet, 1), number(glass, 1e4)] for wet, glass in it["soil"]],
+        "motors": motors, "stops": [[number(at, longest), kind, text(why)] for at, kind, why in it["stops"]], "soil": [[number(wet, 1), number(glass, 1e4)] for wet, glass in soil],
     }
 
 
@@ -312,6 +313,12 @@ def written_here(program_id, source):
     return _mark(program_id, source) in _marks()
 
 
+def rewritten(program_id, old, new):
+    """nurb wrote this text again, for a new name or as it was before. It is this computer's only when it was one before."""
+    if new != old and written_here(program_id, old):
+        wrote(program_id, new)
+
+
 def _ours(conn, project_id, files):
     rows = {row["name"]: row["id"] for row in db.programs_of(conn, project_id)}
     return all(one in rows and not db.came_in(conn, rows[one]) and written_here(rows[one], text) for one, text in files.items())
@@ -321,11 +328,11 @@ def may_run(conn, project_id, name, signals):
     """(the files to run, None), or (None, why nurb doesn't): "yes" when the person has to say yes to them first, "elsewhere"
     when it was written on another computer and this one has no walls to run it in."""
     said = consent.bundle(conn, project_id, name, signals)
-    if said["ask"]:
-        return None, "yes"
     files = {path.removesuffix(".py"): text for path, text in said["files"].items()}
     if sys.platform != "darwin" and not _ours(conn, project_id, {one: text for one, text in files.items() if one != programs.WIRING}):
-        return None, "elsewhere"
+        return None, "elsewhere"  # first, because no yes changes that
+    if said["ask"]:
+        return None, "yes"
     return files, None
 
 

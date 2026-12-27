@@ -23,7 +23,7 @@ def conn(tmp_path, monkeypatch):
     monkeypatch.setenv("NURB_ELECTRONICS", "1")
     # A program is only ever read: a build would be a mistake too.
     monkeypatch.setattr(engine_run, "run_build", lambda *_, **__: pytest.fail("a program was built"))
-    conn = db.connect(tmp_path / "x.db")
+    conn = db.connect(tmp_path / "x.db", check_same_thread=False)
     yield conn
     conn.close()
 
@@ -149,6 +149,21 @@ def test_what_the_guide_shows_is_heard(monkeypatch):
     assert Listener().feed(line.encode() + b"\r\n") == [{"is": "values", "values": {"soil": "1.42", "state": "happy"}}]
 
 
+def test_the_plant_asks_about_the_glass_before_the_sensor():
+    """An empty glass leaves the soil as dry as air, which feels like a sensor that fell out."""
+    names = {}
+    exec(CODE["watering"], names)  # nurb's own example
+    plant, now, said = names["Plant"](2.6, 1.2, 2.04), 0, []
+    for volts in [2.3] * 60 + [2.59] * 60:
+        said.append(plant.step(now, volts))
+        now += 60
+    assert sum(seconds for seconds, _ in said) == 6.0
+    assert {state for _, state in said[60:]} == {"stopped: is the glass empty?"}
+    # A loose wire can't be dry soil, so that is still said. And a sensor that fell out before any of this is.
+    assert "wire" in plant.step(now, 0.0)[1]
+    assert "out of the soil" in names["Plant"](2.6, 1.2, 2.04).step(0, 2.59)[1]
+
+
 def test_the_other_ways_to_take_a_name_from_wiring():
     for text in ("import wiring as w\nw.SOIL, w.PUMP\n", "from wiring import SOIL, PUMP as P\n", "import helper\nimport wiring\nwiring.SOIL\n"):
         assert programs.check("one", {"one": text, "helper": "import wiring\nwiring.PUMP\n"}, SIGNALS) == []
@@ -191,10 +206,31 @@ def test_a_program_goes_back_to_an_earlier_revision(conn, project):
     assert "has none" in call(conn, "list_revisions", project, part_name="watering", revision=1, compare_to=2)
 
 
+@pytest.mark.parametrize("line", [
+    'PASSWORD = "hunter22"', 'wifi_password: str = "hunter22"', 'ssid, password = "Home", "hunter22"', 'x = {"password": "hunter22"}', 'secrets["psk"] = b"hunter22"',
+    'def join(name, passwd="hunter22"): pass', 'wifi.radio.connect("Home", "hunter22")', 'radio.connect(ssid="Home", password="hunter" + "22")', 'self.api_key = f"hunter22"',
+])
+def test_a_password_in_a_program_is_never_saved_or_repeated(conn, project, line):
+    said = call(conn, "write_code", project, name="thirsty", source="import time\n" + line + "\n")
+    assert "Line 2 has a password in it" in said and "can't do Wi-Fi yet" in said and "hunter" not in said
+    assert db.programs_of(conn, project) == []
+    # One that came in with a folder or by sync can't go on a board.
+    [found] = [row for row in programs.check("x", {"x": line}) if row["rule"] == "no_wifi"]
+    assert found["severity"] == "fail" and "hunter" not in found["plain"]
+
+
+@pytest.mark.parametrize("line, asks", [
+    ("import wifi", True), ("from adafruit_requests import Session", True), ('import os\nos.getenv("CIRCUITPY_WIFI_SSID")', True), ('import os\nos.getenv("MY_PASSWORD")', True),
+    ('token = "ready"', False), ('key = "left"', False), ('password = ""', False), ("password = typed()", False), ('os.getenv("BRIGHTNESS")', False), ('ssid = "x"', False), ('print("password")', False), ("passed = 'yes'", False),
+])
+def test_a_program_that_asks_for_wifi_goes_on_no_board_yet(line, asks):
+    assert rules(programs.check("x", {"x": line})) == ([("fail", "no_wifi")] if asks else [])
+
+
 def test_what_is_refused_saves_nothing(conn, project):
     db.add_project_file(conn, project, "code/pump.py", b"")
     for name, source, why in (
-        ("wiring", "X = 1\n", "from the wires"), ("boot", "X = 1\n", "the board uses itself"), ("cube", "X = 1\n", "is a part"),
+        ("wiring", "X = 1\n", "from the wires"), ("boot", "X = 1\n", "Call it boot_program"), ("class", "X = 1\n", "a word of Python itself, so no other program could import it. Call it class_program"), ("cube", "X = 1\n", "is a part"),
         ("pump", "X = 1\n", "already keeps a file"), ("thirsty", "def x(:\n", "line 1"),
     ):
         assert why in call(conn, "write_code", project, name=name, source=source)

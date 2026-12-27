@@ -29,7 +29,7 @@ from mcp.server import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
-from . import __version__, callouts, circuit, db, designs, edit, engine_run, family, fit_tests, guide, labels, library_story, machines, objects, owned, pages, plate, programs, raster, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, weeks, workshop
+from . import __version__, callouts, circuit, consent, db, designs, edit, engine_run, family, fit_tests, guide, inside, labels, library_story, machines, needed, objects, owned, pages, plate, programs, raster, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, weeks, workshop
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -79,7 +79,7 @@ class Refused(Exception):
 LENT_TOOLS = {"slice_part", "export_part", "export_plate", "look_at_board", "try_on_board", "load_board"}
 
 # Tools for programs on boards. No agent is told of them until electronics has its screens (see `circuit.on`).
-CODE_TOOLS = {"write_code", "edit_code", "look_at_board", "try_on_board", "load_board"}
+ELECTRONICS_TOOLS = {"write_code", "edit_code", "rename_code", "delete_code", "choose_code", "show_things_needed", "show_inside", "look_at_board", "try_on_board", "load_board"}  # listed only while circuit.on()
 
 
 class Later:
@@ -816,6 +816,42 @@ def show(conn, args, base_url):
         "next": "It is on the person's screen, if they are looking at this part and following. "
                 + ("If your sentence says something else than build_found, correct it. " if measured else "")
                 + "Say what matters in your answer too.",
+    })
+
+
+def _unmeasured(record, seen):
+    """What keeps nurb from saying that all of it fits, or an empty string."""
+    if lost := [one for one in record.get("rooms", ()) if "mm" not in one and not one.get("open")]:
+        return f"the room {lost[0]['side']} {lost[0]['device']} was not measured"
+    if seen["lost"]:
+        return "nurb found no way for some wires, see wires_not_drawn"
+    if seen["missing"]:
+        return "a shape isn't the size of its face, see drawn_without_a_face"
+    return "" if record.get("rooms") else "the design asks for no room(), so nothing was measured that a plug or a cable needs"
+
+
+def show_inside(conn, args, base_url):
+    project = _project(conn, args["project_id"])
+    row = _part(conn, project["id"], args["part_name"])
+    run = row and db.latest_run(conn, row["id"], row["current_revision_id"]) if row and row["current_revision_id"] else None
+    if run is None or run["status"] != "ok" or run["glb"] is None:
+        raise Refused(f"{args['part_name']} has no finished build of what it is now. Call run_build first.")
+    record = json.loads(run["stats"] or "{}").get("_circuit")
+    seen = inside.kept(record, run["glb"]) if record else None
+    if seen is None:
+        raise Refused('nothing in this design says which way its boards look. Give each device() that sits in the case its front=, and room() for what needs space, as read_guide(topic="electronics-case") says.')
+    db.changed("inside", row["id"], project["id"])
+    overlaps = [f["message"] for f in json.loads(run["findings"] or "[]") if f.get("rule") == "pieces_overlap"]
+    return _ok({
+        "shown": True,
+        "measured": [f"{line['says']}. {line['why']}" for line in seen["lines"]],
+        "fits": "no" if overlaps or any(line.get("short") for line in seen["lines"])
+        else "not known: " + unknown if (unknown := _unmeasured(record, seen)) else "yes, as far as it is measured here",
+        **({"in_the_same_place": overlaps} if overlaps else {}),
+        **({"wires_not_drawn": seen["lost"], "about_them": "nurb found no way for these and can't prove that there is none. Where it names what stands in front of a pin, move that. Otherwise look once whether an opening is missing or too small, and if there is one, leave the design as it is and go on."} if seen["lost"] else {}),
+        **({"drawn_without_a_face": seen["missing"]} if seen["missing"] else {}),
+        "next": "The case is see-through on the person's screen, with the parts, the cables and these distances in it. Say in one or two sentences whether it all fits. "
+                "Say only what is measured here, and name what nobody publishes, once, if the design left room for it. Never ask them to check, try or measure it.",
     })
 
 
@@ -1951,7 +1987,8 @@ def create_project(conn, args, base_url):
     return _ok({
         "id": project_id,
         "name": name,
-        "next": f"{NEVER} For anything else, call sketch_part now, before the guide: a rough shape is on the person's screen while you plan.",
+        "next": f"{NEVER} For anything else, call sketch_part now, before the guide: a rough shape is on the person's screen while you plan."
+                + (f" {guide.ELECTRONICS_FIRST}" if circuit.on() else ""),
     })
 
 
@@ -1994,6 +2031,36 @@ def sketch_part(conn, args, base_url):
         "next": "It is on the person's screen. Go on with the design now, and send the whole sketch again only if the plan changes shape. "
                 "The first build takes its place." if shown is None else
                 "It is outlined on the part. Go on with the change now: the next build takes its place.",
+    })
+
+
+def show_things_needed(conn, args, base_url):
+    project = _project(conn, args["project_id"])
+    row = _to_sketch(conn, project, args.get("part_name"))
+    if row["current_revision_id"] is not None:
+        raise Refused(f"{row['name']} has a design already, and Make lists what it takes. This is for the first answer, before there is one.")
+    said, photos = [], False
+    rows = [dict(row) for row in conn.execute("SELECT content, payload FROM messages WHERE project_id = ? AND role = 'user'", (project["id"],))]
+    if db.library_call.get() and (asked := db.asked(conn, db.LIBRARY_CHAT)):
+        rows.append(dict(asked))  # what they just asked for there, and not what they once said about something else
+    for asked in rows:
+        said.append(asked["content"] or "")
+        photos = photos or any(needed.PHOTO.search(str(name)) for name in json.loads(asked["payload"] or "{}").get("files") or ())
+    have = owned.read()
+    saved = [(h[key], h["name"]) for h in workshop.saved_hardware() for key in ("name", "size")] + [(one["name"], one["name"]) for one in (*have["tools"], *have["materials"])]
+    try:
+        things, wrong = needed.checked(args["things"], said, photos, saved)
+    except needed.Refused as refused:
+        raise Refused(str(refused)) from None
+    # Whatever outline was up gives way to it, and the next sketch or build takes its place.
+    sketch.drop(row["id"])
+    _record(conn, project["id"], needed.TOOL, args.get("note"), "showed what it takes", {"things": things, "for_part": row["id"]})
+    db.changed("sketch", row["id"], project["id"])
+    return _ok({
+        "shown": [{"title": group["title"], "things": [one["name"] for _, one in group["things"]]} for group in needed.groups(things)],
+        **({"faces_to_fix": wrong} if wrong else {}),
+        "next": "It is on the person's screen, so don't list it in the chat. Now answer: what it will be, in two or three sentences, and at most one question. "
+                "With a question, end your turn. Without one, go on with sketch_part.",
     })
 
 
@@ -2943,10 +3010,11 @@ def write_part_source(conn, args, base_url, deadline=None):
                 draft = None
         else:
             draft = db.draft_of(conn, project["id"])
-        if draft is not None:
-            db.adopt_draft(conn, draft["id"], name, source, note=args.get("note"))
-        else:
-            db.create_part(conn, project["id"], name, source)
+        with consent.from_here(conn, project["id"]):
+            if draft is not None:
+                db.adopt_draft(conn, draft["id"], name, source, note=args.get("note"))
+            else:
+                db.create_part(conn, project["id"], name, source)
     elif row["source"] == source:
         if "design_id" in args:
             guard()
@@ -2963,7 +3031,8 @@ def write_part_source(conn, args, base_url, deadline=None):
         _keep_hand_edits(row["source"], source, args)
         _keep_typed_sizes(conn, row, source)
         late = guard()
-        db.add_revision(conn, row["id"], source, card_md=row["card_md"], note=args.get("note"))
+        with consent.from_here(conn, project["id"]):
+            db.add_revision(conn, row["id"], source, card_md=row["card_md"], note=args.get("note"))
     row = _part(conn, project["id"], name)
     if late:
         trials.unfinished(conn, [row["id"]])
@@ -3005,13 +3074,14 @@ def edit_part_source(conn, args, base_url, deadline=None):
     _keep_hand_edits(row["source"], source, args)
     _keep_typed_sizes(conn, row, source)
     late = _guard_source(conn, project["id"], name, source, deadline)
-    db.add_revision(
-        conn,
-        row["id"],
-        source,
-        card_md=row["card_md"],
-        note=args.get("note"),
-    )
+    with consent.from_here(conn, project["id"]):
+        db.add_revision(
+            conn,
+            row["id"],
+            source,
+            card_md=row["card_md"],
+            note=args.get("note"),
+        )
     row = _part(conn, project["id"], name)
     if late:
         trials.unfinished(conn, [row["id"]])
@@ -3160,14 +3230,17 @@ def _code_answer(conn, project_id, name, **said):
     })
 
 
-def _save_code(conn, project, name, source, note, tool):
+def _save_code(conn, project, name, source, note, tool, was=None):
     if problem := programs.name_problem(name):
         raise Refused(f"{problem}.")
     try:
         programs.parse(source)
     except ValueError as exc:
         raise Refused(f"Not saved. {name} does not parse: {exc}") from None
-    row = _program(conn, project["id"], name)
+    if line := programs.password_in(source):
+        # Once it is saved, it is in the history and on every computer that syncs.
+        raise Refused(f"Not saved. Line {line} has a password in it. {programs.NO_WIFI}. Leave it out, and tell the person that plainly.")
+    row, change = _program(conn, project["id"], name), {}
     if row is None:
         if any(other["name"] == name for other in db.parts_of(conn, project["id"])):
             raise Refused(f"{name} is a part or a shared file in this project; pick another name for the program")
@@ -3177,11 +3250,14 @@ def _save_code(conn, project, name, source, note, tool):
     elif row["source"] == source:
         return _code_answer(conn, project["id"], name, changed=False)
     else:
-        db.add_revision(conn, row["id"], source, note=note)
+        with consent.from_here(conn, project["id"]):
+            now = db.add_revision(conn, row["id"], source, note=note)
         # A change to a text that came from another computer doesn't make the rest of it this one's.
         if tool == "write_code" or weeks.written_here(row["id"], row["source"]):
             weeks.wrote(row["id"], source)
-    _record(conn, project["id"], tool, note, f"Saved the program {name}", {"program": name})
+        if was:  # something they notice, so they can take it back in the chat
+            change = {"type": "code_change", "program_id": row["id"], "revision": now, "was": was}
+    _record(conn, project["id"], tool, note, f"Saved the program {name}", {"program": name, **change})
     return _code_answer(conn, project["id"], name, changed=True)
 
 
@@ -3218,7 +3294,7 @@ def look_at_board(conn, args, base_url, lent):
 
 
 def try_on_board(conn, args, base_url, lent):
-    return _on_board(conn, args, lent, lambda desk, project: desk.test(project, args["wire"], "agent", step=args.get("step", "first"), moving=args.get("moving")))
+    return _on_board(conn, args, lent, lambda desk, project: desk.test(project, args["wire"], "agent", kind=args["test"], step=args.get("step", "first"), moving=args.get("moving")))
 
 
 def load_board(conn, args, base_url, lent):
@@ -3234,7 +3310,48 @@ def edit_code(conn, args, base_url):
     row = _program(conn, project["id"], args["name"])
     if row is None:
         raise Refused(f"no program called {args['name']}; call write_code first")
-    return _save_code(conn, project, args["name"], _replaced(row["source"], args), args.get("note"), "edit_code")
+    return _save_code(conn, project, args["name"], _replaced(row["source"], args), args.get("note"), "edit_code", (args.get("was") or "").strip()[:120] or None)
+
+
+def _the_program(conn, args):
+    project = _project(conn, args["project_id"])
+    row = _program(conn, project["id"], args["name"])
+    if row is None:
+        raise Refused(f"no program called {args['name']} in this project; call get_project")
+    return project["id"], row
+
+
+def rename_code(conn, args, base_url):
+    project, row = _the_program(conn, args)
+    old, new = row["name"], args["new_name"]
+    try:
+        changed = db.rename_program(conn, row["id"], new)
+    except ValueError as exc:
+        raise Refused(f"Nothing was renamed: {exc}.".replace("..", ".")) from None
+    users = {user["id"] for one in changed for user in importers(conn, project, one)}
+    engine_run.want_rebuild(sorted(users), project)
+    _record(conn, project, "rename_code", args.get("note"), f"Renamed the program {old} to {new}", {"program": new})
+    return _code_answer(conn, project, new, renamed=True, was=old)
+
+
+def delete_code(conn, args, base_url):
+    project, row = _the_program(conn, args)
+    try:
+        db.hide_program(conn, row["id"])
+    except ValueError as exc:
+        raise Refused(f"Not deleted: {exc}") from None
+    _record(conn, project, "delete_code", args.get("note"), f"Deleted the program {row['name']}", {"program": row["name"]})
+    return _ok({"deleted": row["name"], "note": "Its versions are kept: restore_to_message brings it back as it was at that message."})
+
+
+def choose_code(conn, args, base_url):
+    project, row = _the_program(conn, args)
+    try:
+        db.choose_program(conn, project, row["name"], args["keep"])
+    except ValueError as exc:
+        raise Refused(str(exc)) from None
+    _record(conn, project, "choose_code", args.get("note"), f"Chose which program {row['name']} counts", {"program": row["name"]})
+    return _code_answer(conn, project, row["name"], chosen=args["keep"])
 
 
 def _replaced(source, args):
@@ -3774,10 +3891,10 @@ def restore_revision(conn, args, base_url, deadline=None):
     if row["kind"] == db.CODE_KIND:
         if "parameter" in args or "comparison_key" in args:
             raise Refused("A program comes back whole: leave out parameter and comparison_key.")
-        source = db.get_revision(conn, row["id"], chosen["id"])["source"]
-        if source == row["source"]:
-            raise Refused(f"{row['name']} already says what it said in rev {chosen['ordinal']}")
-        db.add_revision(conn, row["id"], source, note=f"Restored rev {chosen['ordinal']}")
+        try:
+            db.restore_program(conn, row["id"], chosen["id"])
+        except ValueError as exc:
+            raise Refused(str(exc)) from None
         _record(conn, project["id"], "restore_revision", f"Restored rev {chosen['ordinal']} of {row['name']}.", f"Saved the program {row['name']}", {"program": row["name"]})
         return _code_answer(conn, project["id"], row["name"], restored=chosen["ordinal"])
     try:
@@ -3847,6 +3964,8 @@ HANDLERS = {
     "recover_part": recover_part,
     "create_project": create_project,
     "sketch_part": sketch_part,
+    "show_things_needed": show_things_needed,
+    "show_inside": show_inside,
     "read_guide": read_guide,
     "pin_spec": pin_spec,
     "amend_spec": amend_spec,
@@ -3863,6 +3982,9 @@ HANDLERS = {
     "apply_shared_settings": apply_shared_settings,
     "write_code": write_code,
     "edit_code": edit_code,
+    "rename_code": rename_code,
+    "delete_code": delete_code,
+    "choose_code": choose_code,
     "look_at_board": look_at_board,
     "try_on_board": try_on_board,
     "load_board": load_board,
@@ -3914,7 +4036,7 @@ def dispatch(conn, name, arguments, base_url, deadline=None, lent=None, unlocked
     `lent` is the serve's slice and export for the tools in LENT_TOOLS, and `unlocked`
     runs a Later's work with the caller's lock let go."""
     tool = BY_NAME.get(name)
-    if tool is None or name in CODE_TOOLS and not circuit.on():
+    if tool is None or name in ELECTRONICS_TOOLS and not circuit.on():
         return _error(f"unknown tool {name}")
     problem = _schema_error(tool, arguments)
     if problem:
@@ -4042,7 +4164,7 @@ def make_server(conn, base_url, lock=None, lent=None):
             return work()
 
     async def on_list_tools(ctx, params):
-        return types.ListToolsResult(tools=[tool for tool in TOOLS if tool.name not in CODE_TOOLS or circuit.on()])
+        return types.ListToolsResult(tools=[tool for tool in TOOLS if tool.name not in ELECTRONICS_TOOLS or circuit.on()])
 
     async def on_call_tool(ctx, params):
         deadline = time.monotonic() + TOOL_TIMEOUT_SECONDS - TOOL_SAFETY_SECONDS
@@ -4112,7 +4234,7 @@ def make_server(conn, base_url, lock=None, lent=None):
     return Server(
         "nurb",
         version=__version__,
-        instructions=INSTRUCTIONS.format(base_url=base_url),
+        instructions=INSTRUCTIONS.format(base_url=base_url) + (f" {guide.ELECTRONICS_FIRST}" if circuit.on() else ""),
         on_list_tools=on_list_tools,
         on_call_tool=on_call_tool,
         on_list_resources=on_list_resources,

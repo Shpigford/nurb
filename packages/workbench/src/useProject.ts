@@ -14,6 +14,7 @@ export function withShape(part: Part, id: string, shape: EarlyShape): Part {
     next_steps: [],
     // A sketch of a revision that has a shape now is answered.
     sketch: was && was.shown_revision === part.revision ? part.sketch : null,
+    needed: undefined,
     build: {
       id,
       status: "ok",
