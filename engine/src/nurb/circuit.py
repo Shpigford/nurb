@@ -14,7 +14,7 @@ import math
 import os
 import re
 
-from . import programs
+from . import programs, quotes
 
 FAIL, WARN = "fail", "warn"
 ORDER = {FAIL: 0, WARN: 1}
@@ -79,10 +79,10 @@ def clean(record):
         need(type(value) in (int, float) and math.isfinite(value) and 0 <= value <= most)
         return value
 
-    def linked(rows):
-        need(isinstance(rows, list) and len(rows) <= 50 and all(isinstance(row, (list, tuple)) and len(row) == 2 for row in rows))
-        rows = [[text(what), text(link, 1000)] for what, link in rows]
-        need(all(link_ok(link) for _, link in rows))
+    def linked(rows, quoted=False):
+        need(isinstance(rows, list) and len(rows) <= 50 and all(isinstance(row, (list, tuple)) and len(row) in ((2, 3) if quoted else (2,)) for row in rows))
+        rows = [[text(what), text(link, 1000), *(text(q, quotes.MOST) for q in quote)] for what, link, *quote in rows]
+        need(all(link_ok(row[1]) for row in rows))
         return rows
 
     def pin(it):
@@ -117,7 +117,7 @@ def clean(record):
         pins = {text(p, 60): pin(one) for p, one in it["pins"].items()}
         sources = it.get("sources")
         need(sources)
-        sources, proven = linked(sources), linked(it.get("proven", []))
+        sources, proven = linked(sources, quoted=True), linked(it.get("proven", []))
         groups = {k: [texts(g) for g in it[k]] for k in ("same", "one_of", "either") if isinstance(it.get(k), list) and len(it[k]) <= 200}
         need(all(one and all(p in pins for p in one) for g in groups.values() for one in g))
         need(all(p in pins for one in pins.values() for p in (*one.get("fed", ()), *(one[k] for k in ("by", "pulls_to") if k in one))))
@@ -610,11 +610,12 @@ def _signals(w, programs, say):
 # ---------------------------------------------------------------- what everybody reads
 
 
-def told(record, code=None):
-    """What the page, Assemble, the phones and an agent read, and nothing else: plain values. `code` is {program: source}."""
+def told(record, code=None, looked=None):
+    """What the page, Assemble, the phones and an agent read, and nothing else: plain values. `code` is {program: source},
+    and `looked` what the pages say that its numbers are from: see `quotes.check`."""
     result = check(record)
     said = [row for d, name in record["programs"].items() if name in (code or {}) for row in programs.check(name, code, result["signals"][d], record["devices"][d].get("runs"))]
-    findings = result["findings"] + [row for n, row in enumerate(said) if row not in said[:n]]
+    findings = result["findings"] + quotes.check(record, looked) + [row for n, row in enumerate(said) if row not in said[:n]]
     return {
         "version": 1,
         "devices": [
@@ -646,8 +647,10 @@ def code_of(conn, project_id):
 
 def of_part(conn, part, stats):
     """The circuit of one build of this part, or None for a design without one."""
+    from . import pages
+
     record = (stats or {}).get("_circuit")
-    return told(record, code_of(conn, part["project_id"])) if record else None
+    return told(record, code_of(conn, part["project_id"]), pages.looked(record, part["project_id"])) if record else None
 
 
 def of_project(conn, project_id):
@@ -671,8 +674,8 @@ NOTE = (
 )
 
 
-def brief(circuit):
-    """The same for an agent: a line for each join, and what is wrong."""
+def brief(circuit, opening=0):
+    """The same for an agent: a line for each join, and what is wrong. `opening` is how many pages nurb is still looking at."""
     lines = []
     for join in circuit["joins"]:
         pairs = join["pairs"]
@@ -690,5 +693,6 @@ def brief(circuit):
         "findings": circuit["findings"],
         **({"unsure": unsure} if unsure else {}),
         **({"note": NOTE} if circuit["findings"] else {}),
+        **({"sources": f"nurb is opening {opening} page{'s' if opening > 1 else ''} to find the words you quote. Call read_findings once more before you report."} if opening else {}),
         "guide": 'read_guide(topic="electronics")',
     }

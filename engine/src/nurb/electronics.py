@@ -13,7 +13,7 @@ import math
 import re
 from dataclasses import dataclass
 
-from . import circuit, making
+from . import circuit, making, quotes
 from .assembly import _recorder
 
 __all__ = ["component", "supply", "need", "ground", "io", "out", "back", "switch", "pad", "select", "device", "wire", "plug", "runs"]
@@ -125,7 +125,8 @@ def component(name, pins, sources, same=(), one_of=(), own=None, runs=None, moto
 
     name: what to ask for in the shop.
     pins: {"3V": supply(3.3, gives=600), "GND": ground()}, by the names printed on it.
-    sources: [("what it says", "https://...")], where each number was read. At least one.
+    sources: [("what it says", "https://...", "the words as they stand on that page")], where each number was read. At
+        least one. For what is printed on the thing itself, say that in place of the link and leave the words out.
     same: pins that are one piece of metal inside, like [("V+", "1+", "2+")]. Its grounds always are, unless `isolated`.
     one_of: needs of which one is enough, like [("USB", "BAT")].
     own: mA it draws for itself, like a board with its screen on.
@@ -145,15 +146,19 @@ def component(name, pins, sources, same=(), one_of=(), own=None, runs=None, moto
     if not isinstance(pins, dict) or not pins or not all(isinstance(p, str) and p.strip() and isinstance(it, Pin) for p, it in pins.items()):
         raise ValueError(f'{name} needs its pins, like pins={{"VCC": need(3.3), "GND": ground()}}')
     sources, proven = ([tuple(one) if isinstance(one, (tuple, list)) else (one,) for one in given or ()] for given in (sources, proven))
-    linked = lambda rows: all(len(one) == 2 and all(isinstance(s, str) and s.strip() for s in one) and circuit.link_ok(one[1]) for one in rows)  # noqa: E731
+    linked = lambda rows, most=2: all(2 <= len(one) <= most and all(isinstance(s, str) and s.strip() for s in one) and circuit.link_ok(one[1]) for one in rows)  # noqa: E731
     if not linked(proven):
         raise ValueError(f'{name}: proven names the motor and where its maker says so, like proven=[("Submersible pump, 3 V", "https://...")]')
     if own is not None and (type(own) not in (int, float) or not 0 <= own < math.inf):
         raise ValueError(f"{name}: own is how many mA it draws for itself, not {own!r}")
     if address is not None and (type(address) is not int or not 0 <= address <= 127):
         raise ValueError(f"{name}: address is its number on I2C, like 0x40, not {address!r}")
-    if not sources or not linked(sources):
+    if not sources or not linked(sources, 3):
         raise ValueError(f'{name} needs where its numbers come from, like sources=[("3.3 to 5.5 V, 5 mA", "https://...")]')
+
+    for one in sources:
+        if len(one) == 3 and (why := quotes.problem(one[2])):
+            raise ValueError(f"{name}: {why}")
 
     def groups(value, what):
         value = [list(one) for one in ([value] if value and isinstance(value[0], str) else value)]

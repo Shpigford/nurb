@@ -41,7 +41,7 @@ def plant(leave=(), **moved):
 def test_it_passes_and_needs_no_soldering_and_no_extra_wire():
     record = plant()
     said = circuit.told(record)
-    assert said["findings"] == [] and circuit.jumpers(record) == {}
+    assert circuit.check(record)["findings"] == [] and circuit.jumpers(record) == {}
     signals = said["programs"][0]["signals"]
     assert signals["pump"] == "board.GP22" and signals["soil_data"] == "board.GP4" and signals["screen_clk"] == "board.GP10" and len(signals) == 13
     # 370 mA for the pump, 40 for the screen, 250 kept free for the board, and the sensor through a converter.

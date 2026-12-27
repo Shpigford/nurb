@@ -12,14 +12,15 @@ The wires are part of the assembly's source, beside the shapes. nurb checks them
 from nurb.electronics import *
 
 CLUE = component("Adafruit CLUE (4500)", pins={
-    "USB": need(5.0, low=4.35, high=5.5), "BAT": need(4.5, low=3.0, high=6.0),
+    "USB": need(5.0, low=4.35, high=5.5), "BAT": need(low=3.0, high=6.0),
     "1": io(3.3, code="board.P1", analog=True, at=(14.3, 7)),
     "2": io(3.3, code="board.P2", at=(25.9, 7)),
     "3V": supply(3.3, gives=250, fed=["USB"], at=(37.4, 7)),
     "GND": ground(at=(47.4, 7)),
 }, one_of=[("USB", "BAT")], runs="clue_nrf52840_express",
-   sources=[("Pins and their names in code", "https://learn.adafruit.com/adafruit-clue/pinouts")],
-   unsure=["What the 3V pad may give: the regulator does 600 mA for the board and the wires together"])
+   sources=[("Power from 3 to 6 V", "https://learn.adafruit.com/adafruit-clue/pinouts", "Power the CLUE from any 3V-6V power source"),
+            ("Its regulator gives 3.3 V", "https://www.diodes.com/assets/Datasheets/AP2112.pdf", "fixed output voltage of 1.2V, 1.8V, 2.5V, 2.6V, or 3.3V")],
+   unsure=["What the 3V pad may give. nurb plans with 250 mA", "How far USB may be from 5 V. nurb plans with 4.35 to 5.5 V"])
 
 # in the assembly's own file, which imports nurb.electronics too
     clue = device(CLUE, at * board, called="clue")
@@ -33,6 +34,8 @@ CLUE = component("Adafruit CLUE (4500)", pins={
 ### What a thing is
 
 - **Look up every number and link where you read it:** the maker's page, datasheet or board file, never memory. **What you can't find, leave out** and put in `unsure`. A guessed limit makes a wrong check pass. Better: take a part whose maker says it.
+- **Quote the words with the number in them, copied letter by letter,** as the third part of the source. After a build nurb opens the link and looks for them, so words from memory fail. `not_in_source`: read the page again and copy the line, or correct the number. `source_closed`: take the maker's page or datasheet instead of a shop's. `no_quote`: a number nobody quotes. Quote it, or name the pin in `unsure` and say what you plan with.
+- What is printed on the thing itself has no link: `("5 V, 2.5 A", "printed on the charger")`.
 - **When a source gives two numbers for one thing, write the worse one:** the higher voltage or current that comes out, the lower one that it survives.
 - A pin's name is the one printed on the thing, `"3V"`, because that is what the person looks for. What code calls it is `code=`.
 - `need` takes power, and every one has to get it, unless it is `optional` or `one_of` several. `supply` gives it, and `fed` says which needs it comes in by. A buck or boost is `converter=True`. For what a board's 3V pin gives, stay well under its regulator's maximum.
