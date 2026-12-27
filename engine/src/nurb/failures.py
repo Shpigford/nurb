@@ -22,6 +22,7 @@ OURS = (
 _KNOWN = (
     (r"creating a chamfer", "A beveled edge doesn't fit. It needs a smaller bevel, or more room around it."),
     (r"creating a fillet", "A rounded edge doesn't fit. It needs a smaller radius, or more room around it."),
+    (r"^width and height must be > 2\*radius", "A rounded corner is too big for the shape it's on. It needs a smaller radius, or more room."),
     (r"offset distance is zero", "A wall or offset is set to zero. It needs a size above zero."),
     (
         r"zero norm|zero length|U1 == U2|division by zero|^A line requires two different points",

@@ -2979,6 +2979,8 @@ def _save_shared(conn, project, name, source, note, tool, base_url, deadline):
         raise Refused(f"{name} is a part in this project; pick another name for the shared file")
     if row and row["source"] == source:
         return _ok({"changed": False, "note": "source unchanged from the current revision"})
+    if row and (said := typed.keep_shared(conn, project["id"], name, row["source"], source)):
+        raise Refused(said)
     using = family.save(conn, project["id"], {name: source}, note, deadline)
     if not using:
         _record(conn, project["id"], tool, note, f"{name}.py saved; no part imports it yet", {"shared_file": name})

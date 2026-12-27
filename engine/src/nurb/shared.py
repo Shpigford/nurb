@@ -94,6 +94,111 @@ def set_setting(source, name, value):
     return "".join(lines)
 
 
+@functools.lru_cache(maxsize=1024)
+def _brought(source, modules):
+    """What the names in one file mean: ({name here: (shared file, its name)}, {name here: shared file})."""
+    names, files = {}, {}
+    for node in ast.walk(_tree(source)):
+        if isinstance(node, ast.ImportFrom) and node.module in modules and not node.level:
+            for alias in node.names:
+                if alias.name != "*":
+                    names[alias.asname or alias.name] = (node.module, alias.name)
+                    continue
+                own = _tree(dict(modules.items)[node.module]).body
+                for name in (n for row in own for n in _makes(row) if not n.startswith("_")):
+                    names[name] = (node.module, name)
+        elif isinstance(node, ast.Import):
+            files |= {alias.asname or alias.name: alias.name for alias in node.names if alias.name in modules}
+    return names, files
+
+
+class Modules:
+    """A project's shared files by name, in a shape that can be remembered by."""
+
+    def __init__(self, sources):
+        self.items = tuple(sorted((name, source or "") for name, source in sources.items()))
+        self.names = frozenset(name for name, _ in self.items)
+
+    def __contains__(self, name):
+        return name in self.names
+
+    def __hash__(self):
+        return hash(self.items)
+
+    def __eq__(self, other):
+        return self.items == other.items
+
+
+def _tree(source):
+    try:
+        return ast.parse(source or "")
+    except SyntaxError:
+        return ast.Module(body=[], type_ignores=[])
+
+
+def _makes(node):
+    """The names one line at the top of a file gives something to."""
+    if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
+        return [node.name]
+    return [n.id for n in ast.walk(node) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)]
+
+
+def _reads(node, names, files, here=None):
+    """What a piece of code uses from shared files, as {(file, name)}. `here` is the shared file it is in itself."""
+    out = set()
+    for n in ast.walk(node):
+        if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load):
+            out.add(names.get(n.id) or (here, n.id))
+        elif isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id in files:
+            out.add((files[n.value.id], n.attr))
+    return out
+
+
+def linked(source, modules):
+    """{size of the part: {"file", "name", "plain"}} for each default that comes from one shared setting. `plain` is a
+    default that is that setting and nothing else, so typing the size can only mean the setting."""
+    from . import edit
+
+    names, files = _brought(source, modules)
+    known = {(file, s["name"]) for file, text in modules.items for s in settings(text)}
+    try:
+        defaults = edit._defaults(edit._part_function(_tree(source), "it"))
+    except (edit.EditError, ValueError):
+        return {}
+    out = {}
+    for param, node in defaults.items():
+        used = _reads(node, names, files) & known
+        if len(used) == 1:
+            [(file, name)] = used
+            out[param] = {"file": file, "name": name, "plain": isinstance(node, (ast.Name, ast.Attribute))}
+    return out
+
+
+@functools.lru_cache(maxsize=1024)
+def _carried(modules, file, name):
+    """That setting, and everything in the shared files that is worked out from it."""
+    rows = []
+    for module, text in modules.items:
+        names, files = _brought(text, modules)
+        rows += [(set((module, n) for n in _makes(node)), _reads(node, names, files, module)) for node in _tree(text).body]
+    touched, more = {(file, name)}, True
+    while more:
+        more = False
+        for made, read in rows:
+            if read & touched and not made <= touched:
+                touched |= made
+                more = True
+    return touched
+
+
+def changed_by(parts, modules, file, name):
+    """Which of `parts`, {name: source}, are drawn with that setting, in their order. One that only places others counts
+    when nothing else does: a drawer of four trays is four trays."""
+    touched = _carried(modules, file, name)
+    using = [part for part, source in parts.items() if _reads(_tree(source), *_brought(source, modules)) & touched]
+    return [part for part in using if not placed(parts[part])] or using
+
+
 def pieces(source):
     """The public functions a shared file offers its parts, in file order."""
     try:
