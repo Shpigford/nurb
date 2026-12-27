@@ -3368,8 +3368,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
         """Only the program goes back, so nothing is built."""
         try:
             now = db.restore_program(conn, program["id"], revision_id)
-        except ValueError as exc:
-            raise _Refused(400, f"{exc}.") from None
+        except ValueError:
+            raise _Refused(400, "The code is already like that.") from None
         said = f"Restored rev {db.revision_ordinal(conn, revision_id)} of the program {program['name']}"
         db.add_message(conn, part["project_id"], "event", f"{said}.", {"tool": "restore_revision", "summary": said, "part_name": part["name"]}, part=part["name"])
         part = _part_row(conn, part["id"])
