@@ -539,10 +539,10 @@ export default function PartView({
         ? "Nothing on it"
         : `${plateLaid.plates} ${plateLaid.plates === 1 ? "plate" : "plates"}`
   const plateNote = useMemo(() => (plateText ? { text: plateText, warn: plateText === "Does not fit" } : null), [plateText])
-  // Sizes typed over the button, which are saved at once. Until the page has read them back it goes by what was typed.
   // Sizes typed or picked on this part, which are nobody's once it is left unless nurb saved them.
   const tried = useRef(new Set<string>())
   const looseNow = useRef<string[]>([])
+  // Sizes typed over the button, which are saved at once. Until the page has read them back it goes by what was typed.
   const typed = useTypedSizes(part, tried, (name, value, variant) => showValue.current(name, value, variant))
   const showValue = useRef<(name: string, value: Params[string], variant: string | null) => void>(() => {})
   const values = useMemo(() => (Object.keys(typed.patch.values).length ? { ...shownValues, ...typed.patch.values } : shownValues), [shownValues, typed.patch])
@@ -1485,6 +1485,7 @@ export default function PartView({
   const lineSizes = useMemo<LineSize[] | null>(() => {
     if (plain || !measures) return null
     const known = sizeHandles(draggable, matched?.values ?? {}, matched?.box)
+    const taken = known.map((h) => h.param.name)
     return (["x", "y", "z"] as const).map((axis, i) => {
       const mm = measures[i]
       const param = known.find((h) => h.axis === axis && matched && lineText(matched.box[i]) === lineText(mm) && Math.abs(matched.box[i] - mm) < 0.05)?.param
@@ -2708,7 +2709,7 @@ export default function PartView({
                   onAgain={() => typed.again(currentPicked ? {} : dirtyValues(settled, values))}
                 />
               )}
-              <PartSize stats={stats} unit={unit} building={rebuilding} line={lineSizes ? <SizeLine sizes={lineSizes} unit={unit} fading={typed.waiting || (rebuilding && !lineSizes.some((s) => s.param))} others={others} shared={shared} onLight={setLit} called={part ? spokenName(part).toLowerCase() : undefined} onPoint={setPointed} onTyping={setTyping} onSave={(param, value, ask) => (ask ? askForSize(param, value, ask) : saveTyped(param, value))} /> : undefined} now={position ? playback?.track.sizes?.[playback.frame] : undefined} room={motionRoom(motion, stats?.size_mm, unit)} onChooseJoint={onPointAt && !viewing && !part.params.some((p) => p.name === "joint") ? () => ask?.(CHOOSE_JOINT) : undefined} />
+              <PartSize stats={stats} unit={unit} building={rebuilding} line={lineSizes ? <SizeLine key={part?.id} fresh={currentBuild && !part?.archived} sizes={lineSizes} unit={unit} fading={typed.waiting || (rebuilding && !lineSizes.some((s) => s.param))} others={others} shared={shared} onLight={setLit} called={part ? spokenName(part).toLowerCase() : undefined} onPoint={setPointed} onTyping={setTyping} onSave={(param, value, ask) => (ask ? askForSize(param, value, ask) : saveTyped(param, value))} /> : undefined} now={position ? playback?.track.sizes?.[playback.frame] : undefined} room={motionRoom(motion, stats?.size_mm, unit)} onChooseJoint={onPointAt && !viewing && !part.params.some((p) => p.name === "joint") ? () => ask?.(CHOOSE_JOINT) : undefined} />
               {part.side && !viewing ? <p className="border-b border-line-soft px-3.5 py-2 text-xs leading-4 text-ink-soft">Prints lying on another side. See Print.</p> : null}
               <div className="flex flex-col gap-3 border-t border-line-soft px-3 py-2.5 empty:hidden">
               {part && project && !viewing && !part.archived ? (
