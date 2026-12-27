@@ -279,6 +279,8 @@ figure figcaption b, .cap b { color: var(--ink); }
 .cast .shade { position: absolute; z-index: -1; left: -16%; bottom: calc(-7% * var(--r)); width: 131.94%; max-width: none; height: auto; opacity: .5; pointer-events: none; }
 /* On a wall it falls to the right and down instead. */
 .cast.wall picture img { filter: drop-shadow(var(--off, 9px 11px) 7px var(--on-wall)); }
+/* A shade near the edge of the page ends there, and never makes the page wider. */
+main, .hero { overflow-x: clip; }
 :root { --on-wall: rgba(24, 42, 74, .22); }
 @media (prefers-color-scheme: dark) { :root { --on-wall: rgba(0, 0, 0, .6); } .cast .shade { opacity: .85; } }
 
