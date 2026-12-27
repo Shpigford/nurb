@@ -35,6 +35,14 @@ TAKEN = sys.stdlib_module_names | {
     "usb_cdc", "usb_hid", "usb_host", "usb_midi", "usb_video", "ustack", "vectorio", "warnings", "watchdog", "wifi", WIRING, "zlib",
 }
 
+# What CircuitPython 11.0.1 has of the modules a computer's Python comes with, by its own source.
+SMALLER = {
+    "__future__", "array", "atexit", "binascii", "builtins", "codeop", "collections", "errno", "gc", "getpass", "hashlib", "hmac", "io",
+    "ipaddress", "json", "locale", "math", "os", "platform", "random", "re", "select", "ssl", "struct", "sys", "time", "traceback", "warnings", "zlib",
+}
+# What a program can import besides the project's own. nurb puts no libraries on a board.
+BUILT_IN = (TAKEN - sys.stdlib_module_names | SMALLER | {"_bleio", "audiodelays", "audiofreeverb", "audiospeed", "spitarget"}) - {"boot", "code", "lib", "machine", "main", "safemode", "settings"}
+
 
 def name_problem(name):
     """Why a program can't have this name, or None."""
@@ -175,6 +183,8 @@ def check(name, code, signals=None):
         names, all_of_them = _names_of_wiring(tree)
         used, every = used | names, every or all_of_them
         brings = {name.split(".")[0] for name in imports(code[one])}
+        for lacks in sorted(brings - BUILT_IN - set(code)):
+            say("fail", "not_on_board", f"{one}.py imports {lacks}. That isn't built into a board, nurb puts no libraries on one, and the project has no program called that.")
         if brings & USB:
             say("fail", "acts_as_keyboard", f"{one}.py lets the board act as a keyboard or another USB device. That needs the person's yes.")
         if brings & {"storage", "supervisor"}:

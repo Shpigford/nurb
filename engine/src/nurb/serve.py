@@ -5706,7 +5706,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         return run
 
     if lent is not None:
-        lent.update(slice=lend(slice_part), export_part=lend(export_part), export_plate=lend(export_plate))
+        lent.update(slice=lend(slice_part), export_part=lend(export_part), export_plate=lend(export_plate), board=desk)
     return manager, routes, events
 
 

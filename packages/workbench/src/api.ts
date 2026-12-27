@@ -2109,8 +2109,8 @@ export async function comparePrint(partId: string, exportId: string, kind: strin
 export interface BoardState {
   state:
     | "no_board" | "other_board" | "two_boards" | "needs_python" | "old_python" | "closed" | "no_drive" | "locked"
-    | "ready" | "other_project" | "newer_here" | "changed_there" | "running" | "stopped" | "working" | "busy"
-  /** One plain sentence about it, and with "working" the step nurb is at. */
+    | "ready" | "other_project" | "newer_here" | "changed_there" | "starting" | "running" | "stopped" | "working" | "busy"
+  /** One plain sentence about it, and with "working" the step nurb is at. With "starting" the code is on the board and the program hasn't said a word of its own yet, so nobody knows whether it works. */
   says: string
   /** With "working": what the person has to do now, like pressing the board's button. */
   press?: string
@@ -2127,6 +2127,10 @@ export interface BoardState {
   values?: Record<string, string>
   ended?: boolean
   trouble?: { is: "error" | "safe_mode"; kind?: string; said: string; why?: string; at?: { file: string; line: number; in: string | null } | null }
+  /** With "working": how much is done, from 0 to 1. It never goes back. */
+  progress?: number
+  /** What the last test of a wire came to, for ten minutes. `wires` are the ones to look at, the likeliest first; after a motor's test they are for a "no, I heard nothing". */
+  tried?: { test: "feel" | "nudge" | "pressed"; wire: number; why: string | null; says: string; wires: number[] }
   /** Why the last attempt failed. */
   last?: { why: string; says: string }
   /** With "no_board": nurb has looked for a while. */
