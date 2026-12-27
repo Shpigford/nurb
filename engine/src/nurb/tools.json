@@ -414,6 +414,107 @@
   }
  },
  {
+  "name": "show_things_needed",
+  "title": "Show what the project takes",
+  "description": "Put pictures of what an electronics project takes on the stage, before any part of it exists: what the person has, what to get, and what is in every house. Call it in the first answer to a new project with a board, a motor, a sensor or lights in it, in place of sketch_part. Read read_guide(topic=\"electronics-start\") first. It stays until the first shape. Send the whole list again when it changes.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id",
+    "things"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "From list_projects or create_project."
+    },
+    "part_name": {
+     "type": "string",
+     "pattern": "^[a-z][a-z0-9_]*$",
+     "description": "Only when the project has other parts already and this is about one of them that has no design yet."
+    },
+    "things": {
+     "type": "array",
+     "minItems": 1,
+     "maxItems": 16,
+     "description": "Every single thing they need in their hands, the most important first. As few as will do.",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "name",
+       "note",
+       "where"
+      ],
+      "properties": {
+       "name": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 40,
+        "description": "What to ask for in the shop, short: \"Soft tube, 30 cm\", \"4 screws, M3 \u00d7 12\"."
+       },
+       "note": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 40,
+        "description": "What it does here, or the size that matters when they buy it: \"Switches the pump\", \"6 mm inside\"."
+       },
+       "where": {
+        "type": "string",
+        "enum": [
+         "have",
+         "get",
+         "house"
+        ],
+        "description": "have only when you know it from them. get for everything to buy, also when they may own it. house for what every home has, like a glass or a phone charger."
+       },
+       "known_from": {
+        "type": "string",
+        "maxLength": 200,
+        "description": "With have: their own words in this chat, exactly, or the name on the saved list, or \"photo\" for one they sent."
+       },
+       "drawing": {
+        "type": "string",
+        "enum": [
+         "tube",
+         "screws",
+         "usb_cable",
+         "glass",
+         "saucer",
+         "charger",
+         "battery_box",
+         "power_bank",
+         "wires",
+         "light_strip",
+         "led",
+         "button",
+         "speaker",
+         "magnets",
+         "jar",
+         "tape"
+        ],
+        "description": "The picture for a thing that is no board."
+       },
+       "face": {
+        "type": "object",
+        "description": "The picture for a board or another bought part: the recipe component() takes, from read_guide(topic=\"part-faces\")."
+       }
+      }
+     }
+    },
+    "note": {
+     "type": "string",
+     "description": "Plain words for the transcript: what this change is for."
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false
+  }
+ },
+ {
   "name": "read_guide",
   "title": "Read the guide",
   "description": "Read nurb's design doctrine, the part-file vocabulary and a build123d sheet. Call this once with no topic before writing any part source; it ends with an index of topics. Then call it with a topic before a part uses that feature or any helper the vocabulary marks with it.",
@@ -3098,6 +3199,34 @@
   },
   "annotations": {
    "readOnlyHint": false,
+   "destructiveHint": false
+  }
+ },
+ {
+  "name": "show_inside",
+  "title": "Show the inside of the case",
+  "description": "Make the case see-through on the person's screen, with the boards, the cables and the measured distances in it, and read those distances. Call it when they ask whether everything fits or what is inside, and once when a case with electronics is done. It works on the current build.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id",
+    "part_name"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "From list_projects or create_project."
+    },
+    "part_name": {
+     "type": "string",
+     "pattern": "^[a-z][a-z0-9_]*$",
+     "description": "The assembly with the electronics in it."
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": true,
    "destructiveHint": false
   }
  },

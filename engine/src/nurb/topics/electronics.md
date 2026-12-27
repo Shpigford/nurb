@@ -5,6 +5,8 @@ covers: things with a board, a motor, a sensor or lights in them: what to buy, h
 
 The wires are part of the assembly's source, and nurb checks them after every build, in `circuit`. What it finds says how to fix it. This page has the rest.
 
+A new wish starts with `read_guide(topic="electronics-start")`: what to say first, and which parts to choose.
+
 **Say no, and name what to use instead:** mains wiring (a finished USB charger, a smart plug), loose lithium cells and homemade packs (a power bank, a holder for AA or AAA), and anything somebody's safety hangs on. Start from USB power.
 
 ```python
@@ -21,11 +23,12 @@ CLUE = component("Adafruit CLUE (4500)", pins={
    unsure=["What the 3V pad may give. nurb plans with 250 mA"])
 
 # in the assembly's own file, which imports nurb.electronics too
-    clue = device(CLUE, at * board, called="clue")
+    clue = device(CLUE, at * board, called="clue", front="-Y")      # which way its printed side looks
     charger = device(CHARGER, called="charger")      # nothing to draw, still on the list to buy
     plug(charger, clue, {"USB": "USB", "GND": "GND"}, how="Plug it in last")
     wire((sensor, "AOUT"), (clue, "1"), "yellow", signal="soil", how="under the screw", through=back)
     runs(clue, "thirsty")
+    room(clue, "above", 30, "For the USB plug and its bend")
     return [clue, sensor, back]
 ```
 
@@ -48,6 +51,8 @@ CLUE = component("Adafruit CLUE (4500)", pins={
 - `color` is the color of the wire the person has. Change that word when theirs is another one.
 - `through` is the printed piece a cable runs through.
 - A pump: refuse a design where more water can come out than something catches, and hand both numbers over with `water(pump, holds=("glass", glass_ml), catches=("saucer", saucer_ml))`.
+
+**The case around it:** `read_guide(topic="electronics-case")`, for `front`, the room a plug needs and the look inside.
 
 ### The program on the board
 

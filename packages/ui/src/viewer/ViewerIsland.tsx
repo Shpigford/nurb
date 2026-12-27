@@ -42,6 +42,8 @@ import {
   explodePieces,
   frameBed,
   frameCamera,
+  frameScene,
+  isScene,
   sharpEdgeMark,
   glowMesh,
   glowOutline,
@@ -72,6 +74,7 @@ import {
 import { flowing, type Flow } from "./flow"
 import { lightScreen, type Screen } from "./screen"
 import { PieceOutline } from "./outline"
+import { caseOf, closeCase, insideGroup, openCase, placeRulers, type InsideLook, type Ruler } from "./inside"
 import { Studio } from "./light"
 import { leaveRenderer, takeRenderer } from "./renderer"
 import { SectionCut, type Section } from "./section"
@@ -204,6 +207,11 @@ export interface ViewerIslandProps {
   onSection?: (section: Section) => void
   /** Draw the part so what is inside it shows. */
   seeThrough?: boolean
+  /** While set, the case is see-through, only what is in it is drawn, and the camera is on it. `url` says where a picture is.
+   * "soon" keeps the camera there while a new model is measured. */
+  inside?: (InsideLook & { url: (path: string) => string }) | "soon" | null
+  /** Distances drawn as lines with words beside them, over the part. */
+  rulers?: Ruler<ReactNode>[]
   /** Views saved with the part, which the camera menu lists. */
   views?: NamedView[]
   /** Keeps the view on screen under a name. The menu offers it when this is given. */
@@ -247,6 +255,8 @@ const GRIDFINITY_PITCH = 42
 const GRIDFINITY_MS = 4000
 /** A notch of azimuth, enough to read as a new angle without losing the pose you had. */
 const NUDGE = Math.PI / 12
+/** How much of the stage an open case fills. */
+const CASE_FILL = [0.8, 0.83] as const
 const PURGE_DRAW = 1.8
 const PURGE_HOLD = 2
 const PURGE_OPACITY = 0.9
@@ -467,6 +477,9 @@ interface Holder {
   place: () => void
   /** The printed meshes' box in the part's own mm, where the size tags stand. */
   localBox: Box3 | null
+  /** The open case: what hangs in it, and where the camera stood before. */
+  inside: { group: Group; raf: number } | null
+  outside: { position: Vector3; target: Vector3 } | null
 }
 
 const sameCamera = (a: CameraState | null | undefined, b: CameraState | null | undefined) => {
@@ -773,6 +786,13 @@ function keepInView(h: Holder): void {
 function frameWhole(h: Holder): void {
   if (!h.controls) return
   if (h.keptClear && h.plateSize) frameBed(h.camera, h.controls, h.plateSize)
+  else frameHome(h)
+}
+
+/** All of it, from the side it is best seen from. */
+function frameHome(h: Holder): void {
+  if (!h.controls) return
+  if (h.part && isScene(h.part)) frameScene(h.camera, h.controls, h.part.children, h.box)
   else frameCamera(h.camera, h.controls, h.box)
 }
 
@@ -845,6 +865,49 @@ function drawChange(h: Holder, change: SizeChange | null | undefined): void {
   h.change.position.copy(h.part.position)
   h.root.add(h.change)
   showHardware(h)
+}
+
+/** Open the case of the part on the stage. The camera goes there the first time, and stays for the next model. */
+function lookInside(h: Holder, look: InsideLook & { url: (path: string) => string }): void {
+  const { part, controls } = h
+  if (!part || !controls) return
+  finishFade(h)
+  leaveInside(h)
+  const first = !h.outside
+  h.outside ??= standsAt(h)
+  const group = insideGroup(look, look.url, () => h.render())
+  group.position.copy(part.position)
+  h.root.add(group)
+  const held = (h.inside = { group, raf: 0 })
+  h.marks.visible = false
+  const start = performance.now()
+  const step = () => {
+    held.raf = 0
+    const p = !first || reducedMotion() ? 1 : Math.min(1, (performance.now() - start) / (duration.settle * 1000))
+    openCase(part, look, eased(p, ease.out))
+    h.render()
+    if (p < 1) held.raf = requestAnimationFrame(step)
+  }
+  step()
+  if (!first) return
+  const from = standsAt(h)
+  const box = new Box3(new Vector3(...look.box[0]), new Vector3(...look.box[1])).applyMatrix4(part.matrixWorld)
+  controls.stopMotion()
+  h.quiet = true
+  frameScene(h.camera, controls, caseOf(part, look), box, new Vector3(...look.from), CASE_FILL)
+  h.quiet = false
+  glide(h, from)
+}
+
+/** Take what hangs in the case away and make the part as it was. The camera stays where it is. */
+function leaveInside(h: Holder): void {
+  if (!h.inside) return
+  if (h.inside.raf) cancelAnimationFrame(h.inside.raf)
+  h.root.remove(h.inside.group)
+  h.inside.group.traverse((o) => ((o as Mesh).material as MeshStandardMaterial | undefined)?.map?.dispose())
+  disposeGroup(h.inside.group)
+  h.inside = null
+  if (h.part) closeCase(h.part)
 }
 
 /** Point the lens so the middle of the view is the middle of the free box, at the scale the box is drawn at. */
@@ -1400,6 +1463,8 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
   const [landed, setLanded] = useState(0)
   const [atView, setAtView] = useState<string | null>(null)
   const labelEls = useRef<(HTMLDivElement | null)[]>([])
+  const rulerLines = useRef<(SVGGElement | null)[]>([])
+  const rulerWords = useRef<(HTMLDivElement | null)[]>([])
   const labels = useMemo(() => sketchLabels(props.sketch), [props.sketch?.id])
   const labelsRef = useRef(labels)
   labelsRef.current = labels
@@ -1511,6 +1576,8 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       report: () => {},
       place: () => {},
       localBox: null,
+      inside: null,
+      outside: null,
     }
     holderRef.current = h
     ;(container as HTMLDivElement & { __nurbViewer?: Holder }).__nurbViewer = h
@@ -1658,6 +1725,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         const at = offPanels(h.covers, Math.max(left + 4, Math.min(x, left + width - 2 * hw - 4)), Math.max(top + 4, Math.min(y, top + height - 2 * hh - 4)), 2 * hw, 2 * hh)
         el.style.transform = `translate(${at[0]}px, ${at[1]}px)`
       }
+      placeRulers(latest.current.rulers ?? [], h.inside ? h.part : null, view, [h.lastW, h.lastH], h.free, typeof latest.current.inside === "object" ? latest.current.inside?.box ?? null : null, rulerLines.current, rulerWords.current)
       placePiece(h, latest.current.piece?.index, pieceEl.current)
       placeHandle(h, handleEl.current)
       placeMotion(h, latest.current.playback, motionEls.current, handleEl.current, marked)
@@ -1822,6 +1890,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
       dropPurge(h)
       for (const child of marks.children) disposeGroup(child)
       finishFade(h) // a group still dissolving is still geometry to give back
+      leaveInside(h)
       if (h.part) disposeGroup(h.part)
       if (h.sketch) disposeGroup(h.sketch)
       if (h.change) disposeGroup(h.change)
@@ -1929,6 +1998,10 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
           h.root.add(leaving)
           dissolve(h, leaving, part, !!latest.current.instantSwap)
         }
+        // What hung in the old model says nothing about this one. The page asks again and opens it anew.
+        const { inside: wanted } = latest.current
+        if (wanted && wanted !== "soon") lookInside(h, wanted)
+        else leaveInside(h)
         if (latest.current.follow) {
           beforeFollow(h, true)
           followTo(h, latest.current.follow, latest.current.onTurned)
@@ -2124,6 +2197,33 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
     h.render()
   }, [through])
 
+  // After the model, so a new one opens as it lands.
+  const inside = typeof props.inside === "string" ? props.inside : props.inside?.id
+  useEffect(() => {
+    const h = holderRef.current
+    if (!h || (glbUrl && h.loaded !== h.generation)) return
+    const { inside: look } = latest.current
+    if (look && look !== "soon") return lookInside(h, look)
+    if (!h.controls || (!h.inside && !h.outside)) return
+    leaveInside(h)
+    if (h.part) {
+      seeThrough(h.part, !!latest.current.seeThrough)
+      hide(h, h.part, latest.current.hiddenPieces ?? [])
+      showScenery(h.part, sceneryShown(latest.current))
+    }
+    if (h.outside && !look) {
+      const from = standsAt(h)
+      h.quiet = true
+      h.camera.position.copy(h.outside.position)
+      h.controls.target.copy(h.outside.target)
+      h.controls.update()
+      h.quiet = false
+      h.outside = null
+      glide(h, from)
+    }
+    h.render()
+  }, [inside])
+
   const nudgedFrom = useRef(settleKey)
   useEffect(() => {
     const h = holderRef.current
@@ -2289,7 +2389,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
     h.controls.stopMotion()
     unease(h)
     if (view === "home") {
-      frameCamera(h.camera, h.controls, h.box)
+      frameHome(h)
     } else {
       const distance = h.camera.position.distanceTo(h.controls.target)
       h.box.getCenter(h.controls.target)
@@ -2630,6 +2730,22 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
           onWheel={(e) => containerRef.current?.querySelector("canvas")?.dispatchEvent(new WheelEvent("wheel", e.nativeEvent))}
         >
           {size.node}
+        </div>
+      ))}
+      {props.rulers?.length ? (
+        <svg aria-hidden="true" className="pointer-events-none absolute inset-0 z-10 size-full text-ink" stroke="currentColor" strokeWidth={1.5}>
+          {props.rulers.map((ruler, i) => (
+            <g key={ruler.key} ref={(el) => { rulerLines.current[i] = el }} style={{ visibility: "hidden" }}>
+              <line />
+              <circle r={2.5} fill="currentColor" stroke="none" />
+              <circle r={2.5} fill="currentColor" stroke="none" />
+            </g>
+          ))}
+        </svg>
+      ) : null}
+      {props.rulers?.map((ruler, i) => (
+        <div key={ruler.key} ref={(el) => { rulerWords.current[i] = el }} className="pointer-events-none absolute top-0 left-0 z-10" style={{ visibility: "hidden" }}>
+          {ruler.node}
         </div>
       ))}
       {props.piece ? (

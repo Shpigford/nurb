@@ -129,6 +129,12 @@ def of(part_id, over=None):
     return held["sketch"]
 
 
+def drop(part_id):
+    """Take a part's sketch away, for something else that is shown in its place."""
+    with _lock:
+        _held.pop(part_id, None)
+
+
 def end_turn(turn, part_ids, asking):
     """A turn is over, so what it was about to do is not. It ends what it drew, and what
     was still up on the parts it was about. `asking` are the parts nobody has written yet

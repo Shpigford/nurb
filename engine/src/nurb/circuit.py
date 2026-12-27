@@ -23,7 +23,8 @@ VOLTS, CURRENT = ("volts", "low", "high"), ("gives", "takes", "peak", "limit")  
 CALLED = re.compile(r"[a-z][a-z0-9_]{0,59}")
 CODE = re.compile(r"board\.[A-Za-z_][A-Za-z0-9_]{0,30}")  # nurb writes it into a file that runs on the board, so nothing else
 SCHEME = re.compile(r"\s*[a-z][a-z0-9+.-]*:(?!\s)", re.I)
-MOST_DEVICES, MOST_PINS, MOST_JOINS = 100, 2000, 1000
+MOST_DEVICES, MOST_PINS, MOST_JOINS, MOST_ROOMS = 100, 2000, 1000, 50
+SIDES = ("above", "below", "left", "right", "in front", "behind")
 MOST_VOLTS = 30  # above this nurb doesn't help, and mains is far above it
 SURVIVES = 60  # a part may take more than nurb lets a design give it
 SLACK = 0.05  # V
@@ -92,6 +93,16 @@ def clean(record):
             out["at"] = list(it["at"])
         return out
 
+    def way(value):
+        need(isinstance(value, (list, tuple)) and len(value) == 3 and all(type(v) in (int, float) and math.isfinite(v) for v in value) and 0.99 < math.hypot(*value) < 1.01)
+        return list(value)
+
+    def room(it):
+        need(isinstance(it, dict) and it.get("device") in devices and "front" in devices[it["device"]] and it.get("side") in SIDES)
+        at = it.get("at", [])
+        need(isinstance(at, (list, tuple)) and len(at) in (0, 2 if it["side"] in ("in front", "behind") else 1) and all(type(v) in (int, float) and abs(v) <= 1e4 for v in at))
+        return {"device": it["device"], "side": it["side"], "needs": number(it.get("needs"), 1e4), "wide": number(it.get("wide"), 1e4), "why": text(it.get("why")), **({"at": list(at)} if at else {})}
+
     need(isinstance(record, dict) and all(isinstance(record.get(k), kind) for k, kind in (("devices", dict), ("joins", list), ("programs", dict))))
     need(len(record["devices"]) <= MOST_DEVICES and len(record["joins"]) <= MOST_JOINS)
     devices = {}
@@ -111,6 +122,7 @@ def clean(record):
             **({"face": part_face.clean(it["face"])} if "face" in it else {}),
             **({"size": [number(v, 1e5) for v in it["size"][:2]]} if isinstance(it.get("size"), (list, tuple)) and len(it["size"]) == 2 else {}),
             **{k: text(it[k], 60) for k in ("inside", "own_name") if k in it},
+            **{k: way(it[k]) for k in ("front", "top") if "front" in it and k in it},
             **({"proven": proven} if proven else {}),
             **({"own": number(it["own"], 1e6)} if "own" in it else {}),
             **({"address": number(it["address"], 127)} if type(it.get("address")) is int else {}),
@@ -137,7 +149,9 @@ def clean(record):
     waters = record.get("water", [])
     need(isinstance(waters, list) and len(waters) <= MOST_DEVICES and all(isinstance(row, dict) and isinstance(row.get("pump"), str) and row["pump"] in devices for row in waters))
     waters = [{"pump": row["pump"], **{k: [text(what, 40), number(ml, 1e6)] for k in ("holds", "catches") for what, ml in [pair(row.get(k))]}} for row in waters]
-    return {"devices": devices, "joins": joins, "programs": programs, **({"water": waters} if waters else {})}
+    rooms = record.get("rooms", [])
+    need(isinstance(rooms, list) and len(rooms) <= MOST_ROOMS)
+    return {"devices": devices, "joins": joins, "programs": programs, **({"water": waters} if waters else {}), **({"rooms": [room(one) for one in rooms]} if rooms else {})}
 
 
 def link_ok(link):
@@ -232,8 +246,21 @@ def check(record):
     _powered(w, say)
     budget = _current(w, say)
     signals = _signals(w, record["programs"], say)
+    for one in record.get("rooms", ()):
+        # `mm` is what nurb measured itself, on the shape the build gave (inside.measured).
+        if "mm" in one and one["mm"] < one["needs"] - 0.05:
+            say(WARN, "no_room", f"{_room_said(one['mm'])} mm {one['side']} {_side_of(one['side'])}{w.name(one['device'])}, and it needs {one['needs']:g}: {one['why'][0].lower() + one['why'][1:]}")
     found.sort(key=lambda f: ORDER[f["severity"]])
     return {"findings": found, "budget": budget, "signals": signals}
+
+
+def _room_said(mm):
+    """Rounded down from 10 mm on, so nobody is promised room that isn't there."""
+    return f"{round(mm, 1) if mm < 9.95 else int(mm + 0.05):g}"
+
+
+def _side_of(side):
+    return "of " if side in ("left", "right", "in front") else ""
 
 
 def _joined(w, net, say):
@@ -481,6 +508,7 @@ def told(record, code=None):
             for n, join in enumerate(record["joins"], 1)
         ],
         "programs": [{"device": d, "code": name, "signals": result["signals"][d], **({} if code is None or name in code else {"missing": True})} for d, name in record["programs"].items()],
+        **({"rooms": record["rooms"]} if record.get("rooms") else {}),
         "budget": result["budget"],
         "findings": sorted(findings, key=lambda row: ORDER[row["severity"]]),
     }
@@ -557,6 +585,7 @@ def brief(circuit):
         "say": SAY,
         **({"programs": circuit["programs"]} if circuit["programs"] else {}),
         "current_ma": circuit["budget"],
+        **({"rooms_mm": [f"{one['device']} {one['side']}: {_room_said(one['mm']) if 'mm' in one else 'not measured'}, needs {one['needs']:g}. {one['why']}" for one in circuit["rooms"]]} if circuit.get("rooms") else {}),
         "findings": circuit["findings"],
         **({"unsure": unsure} if unsure else {}),
         **({"faces": faces} if faces else {}),
