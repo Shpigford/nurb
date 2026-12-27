@@ -29,7 +29,7 @@ import uuid
 from dataclasses import dataclass
 
 from . import bambu, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, circuit, cnc, cutlist, cutter, db, edit, engine_run, failures, family, fit_tests, labels, laser, library_story, machines, making, materialize, mcp_server, nest, next_steps, og, ordered, owned, plate, print_compare, progress, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, sync, trials, true_size, turntable, typed, units, variants, workshop
+from . import __version__, circuit, cnc, cutlist, cutter, db, edit, engine_run, failures, family, fit_tests, labels, laser, library_story, machines, making, materialize, mcp_server, nest, next_steps, og, ordered, owned, pdfium, plate, print_compare, progress, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, sync, trials, true_size, turntable, typed, units, variants, workshop
 from .lettered import letter
 from .platform_support import HeldOpen, migrate_windows_home, patiently, take_lock
 
@@ -1558,6 +1558,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
     from starlette.routing import Mount, Route, WebSocketRoute, request_response
     from starlette.staticfiles import StaticFiles
     from starlette.websockets import WebSocketDisconnect
+
+    pdfium.one_at_a_time()
 
     class JSONResponse(responses.JSONResponse):
         def render(self, content):
