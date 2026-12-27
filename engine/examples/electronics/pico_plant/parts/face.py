@@ -28,8 +28,8 @@ def face(draft=False):
         body -= Pos(x, SCREEN_Y, -1) * Cylinder(4.8, 9, align=SEAT)
     # behind the little pot: the row of pins, with every name beside it, and the Pico's own button
     body -= Pos(0, (UNDER + 4.5 + MIDDLE + 13) / 2, -1) * extrude(RectangleRounded(53, MIDDLE + 13 - UNDER - 4.5, 3), 9)
-    # the USB plug goes in from the side
-    body -= block(W / 2 - 4, W, MIDDLE - 7, MIDDLE + 7, -1, 11.5)
+    # the USB plug goes in from the side, also when the box is closed. It is thicker than the port, so its way starts at the port
+    body -= block(26, W, MIDDLE - 7, MIDDLE + 7, -1, 11.5)
     # and the sensor's and the pump's cable come out there
     for x0, x1 in ((-W, -W / 2 + 4), (W / 2 - 4, W)):
         body -= block(x0, x1, PINS_Y - 5, PINS_Y + 5, -1, 5)
