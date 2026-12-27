@@ -267,6 +267,11 @@ def with_side(text, up):
     return _with_setting(text, "part", "up", f"[{', '.join(f'{v:g}' for v in up)}]" if up else None)
 
 
+def with_in_place(text, together):
+    """The card `text` with its settings block saying whether the assembly prints in place."""
+    return _with_setting(text, "part", "in_place", "true" if together else "false")
+
+
 def _with_setting(text, home, name, value):
     """The card `text` with `name` set to `value`, already written as TOML, in the table
     `home`, and gone from every other table; None takes it out.

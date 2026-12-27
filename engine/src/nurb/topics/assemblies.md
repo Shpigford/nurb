@@ -1,5 +1,5 @@
 functions: assembly, use, hinge, obstacle
-covers: showing several parts together, placed and moving: hinges swept for jams, obstacles, clearances in motion
+covers: showing several parts together, placed and moving, and printing them already put together, in several colors: hinges swept for jams, obstacles, clearances in motion
 
 ## Assemblies
 
@@ -21,6 +21,8 @@ exactly where the declared range does.
 **Previewing motion.** Take hold of the handle on the piece that moves, or press Move under the part, then drag a slide along its path or drag sideways to turn a piece. Drag across that direction to orbit the camera. You can also enter a position, or press Jam at a position to go to the overlap found there. The bar snaps to sampled poses, stopping at the first observed overlap in either direction from the built pose. An interference can fall between samples. A snap from `snap_arm` or `snap_ring` overlaps its catch on the way past, so that is shown as a snap and is not a jam. A mark on the slider shows the built position, and Done returns to it. The preview never changes a parameter or the print layout. For a coupled drive, place the same rigid parts in the same order at every step. A stand-in from `obstacle()` moves too when the assembly poses it from the same parameter: the stem of a switch with the key that presses it, a phone with the lid that holds it. Anything that moves in real use needs `drive()` or `hinge()`: a parameter that only poses the pieces is a size to the person, with no Move and no check of the travel. Whatever Move has to leave out is named in the build's `motion_note`, so read that and fix it. On paired devices, use the assembly findings or ask in chat where the first sampled overlap occurs.
 
 **Showing parts together is an assembly.** A part that redraws its siblings by calling the same shared shape functions is one model of several prints: it fails the one-piece rule, exports as one blob, and the library cannot tell it from a part. Place the siblings with `use(name, **params)`, pass the parameters they share, and add anything that is not printed, like the phone a stand holds, with `obstacle()`. That is for what is already there; what the person has to cut, buy or order is `made()`, in `read_guide(topic="ways-to-make")`. In a design with `made()` in it, an `obstacle()` that isn't a wall or a screw into one is never a step or on a list.
+
+**An assembly that prints already put together returns its pieces through `print_in_place`.** `return print_in_place(base, arm, pin)`, with every printed piece in it and any `obstacle()` beside it. It then prints as one object: each piece where you placed it, in its own color, standing the way you drew it, so draw it the way it prints. Keep 0.3mm between pieces that move, and rest each one on the bed or a gap above another. The checks judge it as that one print. Without the call every piece is laid flat by itself and put together by hand. To fit something afterwards, place that assembly in another one with `use()`. In Print the person can pick the other way, which the card keeps as `in_place` under `[part]` and which wins over the source.
 
 **The declared range is a claim, and the checks audit it** the way min_wall audits
 a wall: each hinge sweeps through it against everything else in the scene, and a
@@ -56,5 +58,5 @@ to engineer away. Read a jam before redesigning around it.
 
 One hinge sweeps at a time; the others hold their pose, which is the conservative
 reading of a mechanism you can only move one hand at a time. Printability rules stay
-off assemblies entirely: each part already answered them alone, and overhang measured
+off assemblies that are put together by hand: each part already answered them alone, and overhang measured
 on an assembled scene reports confident nonsense.

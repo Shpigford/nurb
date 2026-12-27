@@ -27,7 +27,7 @@ import time
 import traceback
 from dataclasses import replace
 
-from . import answers, builder, checks, db, edit, failures, fit_tests, hand, making, materialize, ordered, orient, pieces, probe, progress, raster, registry, reports, requirements, sandbox, wood
+from . import answers, builder, checks, db, edit, failures, fit_tests, hand, inplace, making, materialize, ordered, orient, pieces, probe, progress, raster, registry, reports, requirements, sandbox, wood
 from .polish import stats as polish_stats
 
 BUILD_TIMEOUT_SECONDS = 240
@@ -196,6 +196,7 @@ def _build_in_process(
         return result
 
     ctx, card_error = _context(root, path, profile, params)
+    inplace.settle(shape, ctx, path)
     # Read before anything rebuilds the shape: the steps ride on the part's own result.
     fit_steps = getattr(shape, "_nurb_fit_steps", None)
     bending = getattr(shape, "_nurb_bending", None)
@@ -278,7 +279,7 @@ def _build_in_process(
         # Whether the page offers Assemble: the same answer the steps would come to, known with the shape.
         # Pieces are what prints apart: a chain that prints joined is one, however many links move.
         scene = getattr(shape, "_nurb_scene", None)
-        stats["assembles"] = bool(hardware or stats.get("joint") or (scene and len(set(scene.places)) > 1))
+        stats["assembles"] = bool(hardware or stats.get("joint") or (scene and len({place for _, place in builder.printing(scene)} if builder.in_place(scene) else set(scene.places)) > 1))
         if scene:
             stats["prints"] = len({place for _, place in builder.printing(scene)})
         # Only a build that calls made() says anything here. Without it, everything is printed.
@@ -384,7 +385,7 @@ def _build_in_process(
     with checks.shared_spans():
         try:
             found = checks.run(shape, ctx, stop=_unwanted if early else None, triangles=triangles)
-            if tuple(ctx.up) != orient.Z_UP and not orient.fixed(shape):
+            if tuple(ctx.up) != orient.Z_UP and getattr(shape, "_nurb_scene", None) is None and not orient.fixed(shape):
                 found = checks.propped(found, ctx)
             scene = getattr(shape, "_nurb_scene", None)
             tracks = scene.tracks if scene else getattr(shape, "_nurb_tracks", None)
@@ -610,6 +611,7 @@ def _solid(scratch_root, part_name, overrides, profile, database_path, project_i
     shape, params, _ = held
     shape = copy.copy(shape)  # what is set on it below is about this use of it
     ctx = _context(root, path, profile, params)[0]
+    inplace.settle(shape, ctx, path)
     shape = pieces.apply(shape, plate_bed or ctx.bed)
     # `print_set` lays it on the side its card names.
     shape._nurb_side = ctx
@@ -1178,7 +1180,7 @@ def _print_in_process(
         # The pieces as modeled, in the order `print_set` lays them out.
         split = getattr(shape, "_nurb_pieces", None)
         prints = builder.printing(scene) if scene else []
-        modeled = [(i.solid, checks.card_or_default(i.path)) for i, _ in prints] if scene else [(s, ctx) for s in split or [shape]]
+        modeled = [(i.solid, builder.lies(i)) for i, _ in prints] if scene else [(s, ctx) for s in split or [shape]]
         seen, rows = {}, []
         # Which of the pieces with its name each one is, counted the way the assembly steps count them.
         makes, made = {}, {}
@@ -1208,13 +1210,16 @@ def _print_in_process(
             if split:
                 called = {"piece": f"Piece {i}" if joined else None}
             elif scene:
-                called = {"make": made.get(prints[i - 1][1], len(makes) + i)}
+                place = prints[i - 1][1]
+                called = {"make": made[place] if place in made else made.setdefault(alike, len(makes) + i)}
             else:
                 called = {"make": 0}
             rows.append((flat, {**seen[alike], **called}))
         _prints.clear()
-        _prints[key] = (rows, replace(ctx, up=orient.Z_UP), _beside(shape))
-    rows, ctx, beside = _prints[key]
+        # Only said where the person can pick: whether the pieces print together, as assembled.
+        choice = {"in_place": scene.whole is not None} if inplace.can_choose(shape) else {}
+        _prints[key] = (rows, replace(ctx, up=orient.Z_UP), _beside(shape), choice)
+    rows, ctx, beside, choice = _prints[key]
     solids = [solid for solid, _ in rows]
     found = [[c for c, _ in bodies(s) or [(None, s)]] for s in solids]
     palette = slots([c for colors in found for c in colors])
@@ -1236,6 +1241,7 @@ def _print_in_process(
             "arranger": kit["label"] if kit else None,
             "pieces": [row for _, row in rows],
             "beside": beside,
+            **choice,
             # How many sets of plates one color each would give: 1 is nothing to split. A piece in
             # two colors needs both on its plate, so a part with one cannot be split at all.
             "colors": len(groups) if all(len(used) == 1 for used in groups) else 1,
@@ -1279,7 +1285,7 @@ def _bed_glb(placed, rows, tolerance):
     for i, solid in placed:
         progress.say("drawing", rows[i][1]["name"], i + 1, len(rows))
         split = bodies(solid)
-        if alone and split is None and getattr(solid, "_nurb_in_place", None):
+        if alone and split is None and (getattr(solid, "_nurb_in_place", None) or inplace.pieces_of(solid)):
             for n, (tint, body) in enumerate(builder._tinted(solid)):
                 nodes[f"body-{n}-{tint}"] = [builder.to_mesh(body, tolerance)]
             continue

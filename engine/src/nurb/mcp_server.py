@@ -1295,7 +1295,7 @@ def choose_side(conn, part_row, up):
     new revision of its card, which the checks and every print file read. `up` is what
     points at the ceiling then, in the part's own axes. Returns the revision id, or None
     when it already lies that way."""
-    from . import card, checks, shared, sides
+    from . import card, checks, sides
 
     if up is not None:
         if not checks.is_direction(up):
@@ -1303,6 +1303,9 @@ def choose_side(conn, part_row, up):
         up = tuple(round(v, 6) + 0.0 for v in sides.unit(up))
         if math.dist(up, sides.Z_UP) < 1e-4:
             up = None
+    if up is None and card_in_place(part_row["card_md"]):
+        # Printed in place because somebody asked, it picks a side by itself until its card names one.
+        up = sides.Z_UP
     if part_row["source"] is None:
         raise Refused(f"{part_row['name']} has no design yet, so there is nothing to lay down")
     if card_side(part_row["card_md"]) == up:
@@ -1315,7 +1318,46 @@ def choose_side(conn, part_row, up):
         card_md = card.with_side(part_row["card_md"], up)
     except ValueError as exc:
         raise Refused(f"{part_row['name']}: {exc}") from None
-    note = "Prints on another side" if up else "Prints the way it was designed"
+    note = "Prints on another side" if up not in (None, sides.Z_UP) else "Prints the way it was designed"
+    return _printed_otherwise(conn, part_row, card_md, note)
+
+
+def card_in_place(card_md):
+    """Whether an assembly prints in place, as its card says, or None for what its source does."""
+    from . import checks
+
+    try:
+        block = checks.settings_of(card_md or "")
+    except ValueError:
+        return None
+    said = {**block.get("printer", {}), **block.get("part", {})}.get("in_place")
+    return said if isinstance(said, bool) else None
+
+
+def choose_in_place(conn, part_row, together):
+    """Print an assembly in place, as one object, or as separate pieces, as a new revision of
+    its card. Returns the revision id, or None when its card says so already."""
+    from . import card, checks
+
+    if not isinstance(together, bool):
+        raise Refused("in_place must be true or false")
+    if card_in_place(part_row["card_md"]) is together:
+        return None
+    with contextlib.suppress(ValueError):
+        for name, variant in checks.settings_of(part_row["card_md"] or "").get("variants", {}).items():
+            if "in_place" in {**variant.get("printer", {}), **variant.get("part", {})}:
+                raise Refused(f"The variant {name} says how it prints, so that is set in the part's card. Ask for it in the chat.")
+    try:
+        card_md = card.with_in_place(part_row["card_md"], together)
+    except ValueError as exc:
+        raise Refused(f"{part_row['name']}: {exc}") from None
+    return _printed_otherwise(conn, part_row, card_md, "Prints as assembled" if together else "Prints as separate pieces")
+
+
+def _printed_otherwise(conn, part_row, card_md, note):
+    """Save how a part goes on the bed, and have every assembly it is in built again."""
+    from . import shared
+
     revision = db.add_revision(conn, part_row["id"], part_row["source"], card_md=card_md, note=note)
     # An assembly prints its pieces, and those of the assemblies in it, so each says again
     # which of them need supports and what they cost.
