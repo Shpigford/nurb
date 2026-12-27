@@ -42,6 +42,8 @@ import {
   explodePieces,
   frameBed,
   frameCamera,
+  frameScene,
+  isScene,
   sharpEdgeMark,
   glowMesh,
   glowOutline,
@@ -767,6 +769,7 @@ function keepInView(h: Holder): void {
 function frameWhole(h: Holder): void {
   if (!h.controls) return
   if (h.keptClear && h.plateSize) frameBed(h.camera, h.controls, h.plateSize)
+  else if (h.part && isScene(h.part)) frameScene(h.camera, h.controls, h.part, h.box)
   else frameCamera(h.camera, h.controls, h.box)
 }
 

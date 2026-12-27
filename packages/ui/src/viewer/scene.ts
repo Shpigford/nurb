@@ -202,6 +202,36 @@ const spanOf = (box: Box3) => {
 const FILL = [0.8, 0.64] as const
 
 const ISO = new Vector3(0.7, -0.75, 0.6) // v1's VIEWS.iso
+/** From the front, a little to the left and not far up: how somebody sits before a thing on a table. */
+const SEATED = new Vector3(-0.375, -0.927, 0.364)
+const SCENE_FILL = [0.84, 0.78] as const
+
+/** A scene fills the stage. Measured at its own points, because the boxes round a pot, a plant and a glass reach well past them. */
+export function frameScene(camera: PerspectiveCamera, controls: OrbitControls, group: Object3D, box: Box3): void {
+  frameCamera(camera, controls, box, SEATED)
+  camera.updateMatrixWorld()
+  const points: Vector3[] = []
+  for (const child of group.children as Mesh[]) {
+    if (!child.isMesh || !child.visible || child.name === "target") continue
+    const at = child.geometry.getAttribute("position")
+    const step = Math.ceil(at.count / 600)
+    for (let i = 0; i < at.count; i += step) points.push(child.localToWorld(new Vector3().fromBufferAttribute(at, i)))
+  }
+  if (!points.length) return
+  const [across, up, back] = [0, 1, 2].map((column) => new Vector3().setFromMatrixColumn(camera.matrixWorld, column))
+  const tall = Math.tan(((camera.fov * Math.PI) / 180) / 2)
+  const [kx, ky] = [tall * camera.aspect * SCENE_FILL[0], tall * SCENE_FILL[1]]
+  // Where the camera has to stand so that the outermost points just touch the edges, each pair of edges by itself.
+  const edge = (axis: Vector3, k: number, side: 1 | -1) => Math.max(...points.map((p) => side * p.dot(axis) + k * p.dot(back)))
+  const [right, left, top, bottom] = [edge(across, kx, 1), edge(across, kx, -1), edge(up, ky, 1), edge(up, ky, -1)]
+  const x = (right - left) / 2
+  const y = (top - bottom) / 2
+  const away = Math.max((right + left) / 2 / kx, (top + bottom) / 2 / ky)
+  const mid = box.getCenter(new Vector3()).dot(back)
+  controls.target.set(0, 0, 0).addScaledVector(across, x).addScaledVector(up, y).addScaledVector(back, mid)
+  camera.position.copy(controls.target).addScaledVector(back, away - mid)
+  controls.update()
+}
 
 /** The whole box in view, as near as leaves room around it for tags and tools. `from` is the side to see it from. */
 export function frameCamera(camera: PerspectiveCamera, controls: OrbitControls, box: Box3, from = ISO): void {
@@ -404,9 +434,16 @@ export function buildPartGroup(gltfScene: Object3D, plane: Plane, pal: Palette):
     } else if (paint === "context") {
       // Scenery: what the part holds, the machine it mounts to, the wall behind it. In a color
       // of its own and see-through, because only the part being made is the part.
-      material.color.setHex(pal.context)
-      material.transparent = true
-      material.opacity = CONTEXT_OPACITY
+      const look = lookOf(src)
+      if (look?.color) material.color.set(look.color)
+      else material.color.setHex(pal.context)
+      if (look) mesh.userData.look = look
+      if (!look || look.clear) {
+        material.transparent = true
+        material.opacity = look ? CLEAR_OPACITY : CONTEXT_OPACITY
+      } else mesh.castShadow = mesh.receiveShadow = true
+      if (look?.clear) clearly(mesh)
+      if (look) outline(edgeOf(material.color.getHex(), look.clear ? CLEAR_EDGE : LOOK_EDGE))
       // A cut leaves it open rather than capped, because a scan is often not closed, so its inside is drawn.
       material.side = DoubleSide
     } else {
@@ -417,12 +454,39 @@ export function buildPartGroup(gltfScene: Object3D, plane: Plane, pal: Palette):
       mesh.castShadow = mesh.receiveShadow = true
       // A sculpted surface's creases are texture: outlined, they read as scratches.
       if (!src.userData.sculpted) outline(edgeOf(color))
+      if (lookOf(src)?.clear) {
+        mesh.userData.look = lookOf(src)
+        material.transparent = true
+        material.opacity = CLEAR_OPACITY
+        clearly(mesh)
+      }
     }
   }
   return group
 }
 
+/** What a design says a thing is made of, for looks alone: a color, and whether it is see-through like glass. */
+interface Look {
+  color?: string
+  clear?: boolean
+}
+const lookOf = (mesh: Object3D) => mesh.userData.look as Look | undefined
+
+/** Whether the design gave what is only shown colors of its own, which makes the whole of it a scene to look at. */
+export const isScene = (group: Object3D) => group.children.some((mesh) => mesh.name === "context" && !!lookOf(mesh))
+
 const CONTEXT_OPACITY = 0.9
+const CLEAR_OPACITY = 0.4
+const CLEAR_EDGE = 0.3
+const LOOK_EDGE = 0.25
+
+/** Glass: what is in it or behind it is drawn first, and shows through. */
+function clearly(mesh: Mesh<BufferGeometry, MeshStandardMaterial>) {
+  mesh.material.depthWrite = false
+  mesh.material.roughness = 0.2
+  mesh.castShadow = mesh.receiveShadow = false
+  mesh.renderOrder = 3
+}
 /** How much of a face is left when the part is see-through. Its edges stay, front and back. */
 const THROUGH = 0.16
 
@@ -430,7 +494,7 @@ const THROUGH = 0.16
 export function seeThrough(group: Object3D, on: boolean): void {
   for (const mesh of printed(group as Group) as Mesh<BufferGeometry, MeshStandardMaterial>[]) {
     const { material } = mesh
-    if (material.transparent === on) continue
+    if (material.transparent === on || lookOf(mesh)?.clear) continue
     material.transparent = on
     material.opacity = on ? THROUGH : 1
     material.depthWrite = !on
