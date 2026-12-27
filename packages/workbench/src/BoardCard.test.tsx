@@ -99,15 +99,15 @@ it("says what came of the pretend week, holds nobody up for it, and says before 
     const desk = { board: { state: "ready" as const, says: "", board: "CLUE", ...(ask ? { ask, hash: "a" } : {}) }, tests: {}, asks: ask ? { hash: "a", can: [], code: [] } : null, picture: null, putting: false, copy: null, put: () => {}, refresh: () => {} }
     return <><CodeStep desk={desk} circuit={{ ...plant, programs: [{ ...plant.programs[0], week }] }} projectId="p1" /><CodeButton desk={desk} onNext={() => {}} /></>
   }
-  const { rerender } = render(step({ state: "running", say: "2 of 7 done." }))
+  const { rerender } = render(step({ state: "running", short: "I’m running the code through a pretend week." }))
   expect(screen.getByText("nurb is still trying the code in a pretend week.")).toBeInTheDocument()
   expect(screen.getByRole("button", { name: "Put it on the board" })).toBeEnabled()
-  rerender(step({ state: "done", say: "The pump never ran for more than 2 seconds at a time." }))
-  expect(screen.getByText("The pump never ran for more than 2 seconds at a time.")).toBeInTheDocument()
-  rerender(step({ state: "waiting", why: "yes", say: "Somebody else wrote this code." }, "code"))
+  rerender(step({ state: "done", short: "In a pretend week, the pump never ran for more than 2 seconds at a time." }))
+  expect(screen.getByText("In a pretend week, the pump never ran for more than 2 seconds at a time.")).toBeInTheDocument()
+  rerender(step({ state: "waiting", why: "yes", short: "Somebody else wrote this code." }, "code"))
   expect(screen.getByText(/nurb also tries this code on this computer/)).toBeInTheDocument()
   // Where nurb never runs a stranger's code, it doesn't say that it will.
-  rerender(step({ state: "waiting", why: "elsewhere", say: "I don't run it on this one." }, "code"))
+  rerender(step({ state: "waiting", why: "elsewhere", short: "I don't run it on this one." }, "code"))
   expect(screen.queryByText(/nurb also tries/)).toBeNull()
 })
 

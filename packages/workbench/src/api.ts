@@ -1174,6 +1174,8 @@ export interface AssemblyStep {
   pictures: { url: string; label: string; fits?: boolean }[]
   /** The number of the wire this step connects, as `AssemblyPlan.wires` has it. */
   wire?: number
+  /** Its one wire can be drawn onto the picture: `fetchWay` has the way. */
+  draws?: boolean
   /** What a wiring picture shows, in words. */
   says?: string
   /** The step that puts the code on the board. The page has its own picture and button for it. */
@@ -2237,8 +2239,8 @@ export interface Circuit {
 /** What the program does in a pretend week, which nurb runs on this computer in the background. */
 export interface PretendWeek {
   state: "running" | "done" | "cant" | "waiting"
-  /** What came of it, in nurb's words. */
-  say: string
+  /** What came of it, in one sentence for the person. */
+  short: string
   /** With "waiting": "yes" when it is tried as soon as somebody says yes to this code. */
   why?: string
 }
@@ -2257,4 +2259,16 @@ export interface WireTest {
   volts?: { low: number; middle: number; high: number }
   /** What the sensor read, about ten times a second. */
   readings?: number[]
+}
+
+/** The way of a wire on its picture, from its own end to where it goes, a line for each of its colors. */
+export interface WireWay {
+  lines: { d: string; color: string; edge?: string }[]
+  width: number
+}
+
+export async function fetchWay(url: string): Promise<WireWay> {
+  const res = await fetch(url)
+  if (!res.ok) throw new Error(`${url} answered ${res.status}`)
+  return (await res.json()) as WireWay
 }

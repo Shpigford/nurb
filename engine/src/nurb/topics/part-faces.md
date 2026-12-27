@@ -40,7 +40,7 @@ SCREEN = component("Small screen, 0.96 in", pins={...}, sources=[...], face={
 | `usb` | `at`, `size`, `side`: top, bottom, left, right | May reach over the edge |
 | `plug` | `at`, `size`, `names` | A white socket with its cable. May reach over the edge |
 | `terminal` | `at`, `size`, `names`, `wires_from`: a side | `kind`: screw or spring. `color`: green, orange, black, blue |
-| `box` | `at`, `size` | Any other body: `color`, `name`, `corner`, `high` |
+| `box` | `at`, `size` | Any other body: `color`, `name`, `corner`, `high`. Under 0.5 high it is an area printed on the board, and a word can lie on it |
 | `light`, `small` | `at`: a list of centers | Tiny parts, two or three. A light has a `color` |
 | `antenna` · `line` · `word` | `at` · `from`, `to` · `at`, `says`, `high` | `turned`: True for a word that reads downward |
 | `lead` | `names`, `at`, `side` | Loose wires out of one cable, like a pump's |

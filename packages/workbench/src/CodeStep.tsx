@@ -60,7 +60,7 @@ export default function CodeStep({ desk, circuit, projectId, onShowFolder }: { d
   return (
     <div className="flex min-h-0 flex-1 flex-col items-center">
       {/* It says what the code did, and holds nobody up. */}
-      {week && !question ? <p className="-mt-2.5 self-start text-[13px] leading-[18px] text-pretty text-muted">{week.state === "running" ? "nurb is still trying the code in a pretend week." : week.say}</p> : null}
+      {week && !question ? <p className="-mt-2.5 self-start text-[13px] leading-[18px] text-pretty text-muted">{week.state === "running" ? "nurb is still trying the code in a pretend week." : week.short}</p> : null}
       {question ? null : <DeskPicture picture={desk?.picture ?? null} name={name} cable={cable} face={board?.state === "running" ? faceOf(circuit, board.values?.state) : null} className="min-h-[120px] w-full max-w-[620px] flex-1" />}
       <div className={question ? "my-auto flex w-full flex-col items-center gap-6 py-4" : "flex min-h-[152px] w-full shrink-0 flex-col items-center pt-4 [@media(max-height:760px)]:min-h-[104px]"}>
         <div role="status" className={question && question !== "project" ? "flex w-full max-w-[520px] flex-col gap-1" : "flex flex-col items-center gap-1 text-center"}>
