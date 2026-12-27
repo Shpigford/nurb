@@ -9,7 +9,7 @@ import time
 
 import pytest
 
-from nurb import circuit, consent, crew, db, folder, mcp_server, pages, programs, week_run, weeks
+from nurb import board_finding, circuit, consent, crew, db, folder, mcp_server, pages, programs, week_run, weeks
 
 PLANT = pathlib.Path(__file__).parents[1] / "examples" / "electronics" / "plant"
 CODE = {path.stem: path.read_text(encoding="utf-8") for path in (PLANT / "code").glob("*.py")}
@@ -22,7 +22,7 @@ def job(source, case="dry", days=1, board="clue_nrf52840_express", **more):
     files = source if isinstance(source, dict) else {"main_one": source}
     return {
         "case": case, "days": days, "files": {**files, "wiring": f"import board\nPUMP = board.{pump}\nSOIL = board.{soil}\n"}, "main": next(iter(files)),
-        "board": board, "watchdog": programs.WATCHDOG[board], "motors": {"pump": 20}, "buttons": ["P5", "P11"] if board.startswith("clue") else [], "chips": {},
+        "board": board, "watchdog": board_finding.BOARDS[board]["watchdog"], "motors": {"pump": 20}, "buttons": ["P5", "P11"] if board.startswith("clue") else [], "chips": {},
         "pins": {pump: {"switches": ["pump"]}, soil: {"water": {"dry": 2.6, "wet": 1.2}, "held_low": True}}, **more,
     }
 

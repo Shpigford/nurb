@@ -3155,7 +3155,7 @@ def _code_answer(conn, project_id, name, **said):
         "runs_on": [{"design": part, "board": program["device"], "program": program["code"], "wiring": sorted(s.upper() for s in program["signals"])} for part, program, _ in boards],
         "findings": [row for n, row in enumerate(found) if row not in found[:n]],
         "passed": not any(row["severity"] == "fail" for row in found),
-        **({"week": weeks_said} if (weeks_said := [program["week"]["say"] for _, program in boards if "week" in program]) else {}),
+        **({"week": weeks_said} if (weeks_said := [program["week"]["say"] for _, program, _ in boards if "week" in program]) else {}),
         **({} if boards else {"note": f'No built design runs this yet, so nurb only read it. An assembly says so with runs(board, "{name}").'}),
     })
 

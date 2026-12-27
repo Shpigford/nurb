@@ -61,7 +61,7 @@ CLUE = component("Adafruit CLUE (4500)", pins={
 
 ### The program on the board
 
-- Write it with `write_code` and change it with `edit_code`, in CircuitPython, under the name `runs(board, "name")` says. nurb checks its text against the wires at once and never runs it. Read one with `get_project` and `part_name`.
+- Write it with `write_code` and change it with `edit_code`, in CircuitPython, under the name `runs(board, "name")` says. nurb checks its text against the wires at once. Read one with `get_project` and `part_name`.
 - **Take every wired pin from `wiring`:** `import wiring`, then `wiring.SOIL` for the wire with `signal="soil"`. nurb writes that file from the wires, so never write a pin's number. A button or screen on the board itself is still `board.BUTTON_A`.
 - **Use only what is built into CircuitPython.** nurb puts no libraries on a board, so `adafruit_clue`, `neopixel` and most others from a tutorial aren't there. Draw with `displayio`, `vectorio` and `terminalio`. Read a sensor on I2C through `board.I2C()`, with the registers from its datasheet.
 - **Print one line every 10 seconds: `print("nurb soil=1.42 state=happy")`.** It starts with `nurb`, then lowercase names with their values, and is all the person sees live in nurb.
@@ -70,7 +70,7 @@ CLUE = component("Adafruit CLUE (4500)", pins={
 - For minutes and hours use `time.monotonic()`. It gets coarse after days, so anything shorter than a second needs `time.monotonic_ns()`.
 - Switch every motor off before anything else in the program can fail. Limit how long and how often it runs, also while a button is held and after a power cut.
 - A watchdog restarts a program that hangs. On a CLUE use the mode `RAISE`, and on a Pico `RESET` with at most 8 seconds: neither board can use the other one safely.
-- **nurb runs the program through a pretend week** when it switches a motor: with a loose wire, the sensor out of the soil, an empty glass, power cuts and held buttons. For that, say what is allowed with `runs(board, "name", most={"pump": (3, 7)})`, 3 seconds at a time and 7 times in any 24 hours, what a soil sensor gives with `feels=("water", in air, in water)`, and what a pump gives with `pumps=20` ml a second. It takes some minutes in the background. Read it in `circuit.programs` with `read_findings`, fix what it finds in the program and never the limit, and tell the person the sentence as it stands. It says what the code does. It never says that a plant will be fine.
+- **nurb runs a program that switches a motor through a pretend week,** also with a loose wire, the sensor out of the soil, an empty glass, power cuts and held buttons. Say what is allowed with `runs(board, "name", most={"pump": (3, 7)})`, 3 seconds at a time and 7 times in any 24 hours. Give a soil sensor `feels=("water", in air, in water)` and a pump `pumps=20`, in ml a second. It takes some minutes. Read it in `circuit.programs` with `read_findings`, fix the program and never the limit, and tell the person the sentence as it stands. It never says that a plant will be fine.
 - Put what can be tested without a board, like when to water, in a second program that the first one imports.
 
 ### What nurb found

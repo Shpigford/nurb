@@ -267,7 +267,7 @@ def plan(record, board):
         raise ValueError(f"{w.devices[board]['name']} has no pin that its language calls board.{gone[0]}")
     buttons = sorted({names[name] for name in buttons} | {names[name] for name in names if name.startswith("BUTTON_")})
     cases = ["dry", *(["wire", "fallen"] if water else []), *(["empty"] if any(motors.values()) else []), "power", *(["buttons"] if buttons else [])]
-    return {"board": runs, "watchdog": programs.WATCHDOG.get(runs), "pins": pins, "chips": chips, "motors": motors, "buttons": buttons}, cases
+    return {"board": runs, "watchdog": board_finding.BOARDS.get(runs, {}).get("watchdog"), "pins": pins, "chips": chips, "motors": motors, "buttons": buttons}, cases
 
 
 def _written():
