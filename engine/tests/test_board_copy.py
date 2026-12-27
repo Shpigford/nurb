@@ -18,8 +18,8 @@ ONE, TWO = f"nurb_{revision(CODE)}", f"nurb_{revision(NEXT)}"
 CLUE = "clue_nrf52840_express"
 
 
-def go(board, tmp_path, files=CODE, entry="thirsty", backup="kept", **more):
-    return put(board.wire(), board.folder, files, entry, CLUE, tmp_path / backup, again(board), **more)
+def go(board, tmp_path, files=CODE, entry="thirsty", backup="kept", uid=None, **more):
+    return put(board.wire(), board.folder, files, entry, CLUE, uid or board.uid, tmp_path / backup, again(board), **more)
 
 
 def on(board):
@@ -191,6 +191,12 @@ def test_a_locked_or_full_drive_changes_nothing_and_the_old_program_goes_on(tmp_
         patch.setattr(shutil, "disk_usage", lambda p: types.SimpleNamespace(free=100, total=2**21))
         said("full", board, tmp_path, backup="k2")
     assert on(board)["code.py"] == b"old" and board.mode == "running" and set(board.ran) == {"old"}
+
+
+def test_only_the_board_that_was_meant_gets_the_code(tmp_path):
+    board = Board(fill(tmp_path / "d", code="old"))
+    said("swapped", board, tmp_path, uid="BBBBBBBBBBBBBBBB")
+    assert on(board) == {"code.py": b"old"} and board.mode == "running"
 
 
 def test_a_copy_of_the_boards_files_on_another_drive_is_not_the_board(tmp_path):

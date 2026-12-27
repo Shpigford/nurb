@@ -382,10 +382,10 @@ def _remove(drive, name):
 # ---------------------------------------------------------------- all of it
 
 
-def put(wire, drive, files, entry, board, backup, reopen, say=lambda words, press=None: None, hear=lambda data: None):
+def put(wire, drive, files, entry, board, uid, backup, reopen, say=lambda words, press=None: None, hear=lambda data: None):
     """Put {name: bytes} on the board and start `entry`.
 
-    `board` is the kind the design is for, `backup` a folder that doesn't exist yet, `reopen(wire, seconds)` waits
+    `board` is the kind the design is for, `uid` the number of the very board that is meant, `backup` a folder that doesn't exist yet, `reopen(wire, seconds)` waits
     until the board has restarted and gives its new wire, and `hear` gets what the new program says. Returns
     (the wire, the revision, how many files of the person's were kept in `backup`)."""
     drive = pathlib.Path(drive)
@@ -407,6 +407,8 @@ def put(wire, drive, files, entry, board, backup, reopen, say=lambda words, pres
         size = shutil.disk_usage(drive).total
         if says["uid"] != it["uid"] or says["board"] != it["board"] or abs(size - it["size"]) > it["size"] // 50:
             raise Trouble("two_boards", "nurb isn't sure that this drive belongs to this board, so it wrote nothing. Unplug other boards and drives, then try again.")
+        if it["uid"] != uid:
+            raise Trouble("swapped", "Another board was plugged in meanwhile, so nurb wrote nothing. Try again with the board you mean.")
         if it["board"] != board:
             raise Trouble("other_board", "This is another board than the one in the design.")
         with held(wire):
