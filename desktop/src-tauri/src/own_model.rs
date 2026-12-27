@@ -371,6 +371,16 @@ fn check(choice: &Choice) -> Result<(), String> {
     }
 }
 
+/// Another kind of Mac needs another runner. Somebody who set up their own model keeps it: the
+/// choice and the key are where they were, so only the runner is fetched again.
+pub fn bring_along(launcher: &crate::env::Launcher) {
+    if home(launcher).join("runtime/node_modules/@opencode").is_dir() && !bin(launcher).is_file() {
+        if let Err(why) = install(launcher) {
+            eprintln!("[own model] {why}");
+        }
+    }
+}
+
 /// Downloads opencode for this platform, unless it is already here.
 fn install(launcher: &crate::env::Launcher) -> Result<(), String> {
     if bin(launcher).is_file() {
