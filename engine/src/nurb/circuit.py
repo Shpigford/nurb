@@ -242,9 +242,14 @@ def check(record):
     for one in record.get("rooms", ()):
         # `mm` is what nurb measured itself, on the shape the build gave (inside.measured).
         if "mm" in one and one["mm"] < one["needs"] - 0.05:
-            say(WARN, "no_room", f"{one['mm']:g} mm {one['side']} {_side_of(one['side'])}{w.name(one['device'])}, and it needs {one['needs']:g}: {one['why'][0].lower() + one['why'][1:]}")
+            say(WARN, "no_room", f"{_room_said(one['mm'])} mm {one['side']} {_side_of(one['side'])}{w.name(one['device'])}, and it needs {one['needs']:g}: {one['why'][0].lower() + one['why'][1:]}")
     found.sort(key=lambda f: ORDER[f["severity"]])
     return {"findings": found, "budget": budget, "signals": signals}
+
+
+def _room_said(mm):
+    """Rounded down from 10 mm on, so nobody is promised room that isn't there."""
+    return f"{round(mm, 1) if mm < 9.95 else int(mm + 0.05):g}"
 
 
 def _side_of(side):
@@ -565,7 +570,7 @@ def brief(circuit):
         "joins": lines,
         **({"programs": circuit["programs"]} if circuit["programs"] else {}),
         "current_ma": circuit["budget"],
-        **({"rooms_mm": [f"{one['device']} {one['side']}: {one.get('mm', 'not measured')}, needs {one['needs']:g}. {one['why']}" for one in circuit["rooms"]]} if circuit.get("rooms") else {}),
+        **({"rooms_mm": [f"{one['device']} {one['side']}: {_room_said(one['mm']) if 'mm' in one else 'not measured'}, needs {one['needs']:g}. {one['why']}" for one in circuit["rooms"]]} if circuit.get("rooms") else {}),
         "findings": circuit["findings"],
         **({"unsure": unsure} if unsure else {}),
         **({"faces": faces} if faces else {}),

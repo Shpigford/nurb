@@ -64,7 +64,7 @@ it("opens the case when the agent shows it, with the distances, and Done closes 
   render(view())
   expect(stage.props?.inside).toBeNull()
   await tell()
-  await waitFor(() => expect(stage.props?.inside?.case).toEqual(["0"]))
+  await waitFor(() => expect((stage.props?.inside as { case?: string[] } | null)?.case).toEqual(["0"]))
   expect(screen.getByText("9 mm above the CLUE")).toBeInTheDocument()
   expect(screen.getByText("It needs 30. For the USB plug")).toBeInTheDocument()
   fireEvent.click(screen.getByRole("button", { name: "Done" }))
@@ -75,7 +75,7 @@ it("opens the case when the agent shows it, with the distances, and Done closes 
 it("closes with Escape too", async () => {
   render(view())
   await tell()
-  await waitFor(() => expect(stage.props?.inside).toBeTruthy())
+  await waitFor(() => expect(typeof stage.props?.inside).toBe("object"))
   fireEvent.keyDown(window, { key: "Escape" })
   expect(stage.props?.inside).toBeNull()
 })
@@ -86,7 +86,7 @@ it("opens at a click on a board, and not on a sensor that hangs outside", async 
   await click(3)
   expect(asked).toEqual([])
   await click(2)
-  await waitFor(() => expect(stage.props?.inside).toBeTruthy())
+  await waitFor(() => expect(typeof stage.props?.inside).toBe("object"))
 })
 
 it("never asks for a design without electronics", async () => {

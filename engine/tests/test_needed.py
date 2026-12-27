@@ -124,3 +124,15 @@ def test_a_board_sold_by_a_name_alone_can_be_kept(conn, basil):
     _, kept = call(conn, "save_hardware", project_id=basil, kind="pump", size="3 V pump")
     assert [row["name"] for row in kept["hardware"]] == ["Bonsai Buckaroo", "3 V pump"]
     assert "short size or model" in call(conn, "save_hardware", project_id=basil, kind="sensor", size="moisture")[0]
+
+
+def test_what_they_have_is_said_of_the_thing_itself(conn, basil):
+    db.add_message(conn, basil, "user", "I have a glass", {})
+    assert "has to name this thing" in call(conn, "show_things_needed", project_id=basil, things=[thing("3 V pump", "have", known_from="glass")])[0]
+
+
+@pytest.mark.parametrize("name, ok", [("(USB) cable", True), ("...", False)])
+def test_a_name_can_never_break_the_page(conn, basil, name, ok):
+    wrong, _ = call(conn, "show_things_needed", project_id=basil, things=[thing(name)])
+    assert (wrong is None) == ok
+    assert bool(shown(conn, basil)) == ok

@@ -119,7 +119,7 @@ def _heads():
     """{slug: (header fields, body)} for every topic, in name order."""
     found = {}
     for path in sorted(TOPICS.glob("*.md")):
-        if path.stem in ("electronics", "electronics-start", "part-faces") and not circuit.on():
+        if (path.stem == "part-faces" or path.stem.startswith("electronics")) and not circuit.on():
             continue
         head, _, body = path.read_text(encoding="utf-8").partition("\n\n")
         fields = {key: value.strip() for key, _, value in (line.partition(":") for line in head.splitlines())}

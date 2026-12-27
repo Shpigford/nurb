@@ -14,8 +14,9 @@ import numpy as np
 from . import part_face
 from .canvas import Canvas, poly
 
-GRID = 5  # rays each way across the strip that has to be free
 FAR = 1000.0
+TOUCHES = 0.02  # mm: what lies on the part is there, and no free room
+MOST_POINTS = 20_000_000  # looked at to find the way of the cables, however fine a design's triangles are
 CELL, CLEAR = 1.2, 2.0  # mm: how finely the way of a cable is looked for, and what it keeps from every wall
 THICK = 0.75  # half a wire
 MOST_LINES = 3
@@ -71,9 +72,9 @@ class Frame:
         # A board that leans looks almost to the front: its own flat side says how much.
         near = normal @ front > 0.6
         flat = {}
-        for n, a in zip(np.round(normal[near], 2), area[near]):
-            flat[tuple(n)] = flat.get(tuple(n), 0) + a
-        self.out = _unit(max(flat, key=flat.get)) if flat else front
+        for n, a, exact in zip(np.round(normal[near], 2), area[near], normal[near]):
+            flat[tuple(n)] = flat.get(tuple(n), 0) + a * exact
+        self.out = _unit(max(flat.values(), key=np.linalg.norm)) if flat else front
         if self.out @ front > 0.9999:
             self.out = front
         self.up = _unit(top - (top @ self.out) * self.out)
@@ -129,38 +130,70 @@ def _hits(origins, way, triangles):
     return out
 
 
+def _reach(triangles, along, across, deep, wide, thick, start=None):
+    """The extent along one way of what stands in a strip: from the first of it after `start`, or without one to its
+    last. Triangles are cut off at the sides of the strip, so a rib thinner than any grid still counts."""
+    t = np.stack([triangles @ along, triangles @ across, triangles @ deep], axis=-1)
+    low, high = np.array([wide[0], thick[0]]) + 0.01, np.array([wide[1], thick[1]]) - 0.01
+    t = t[(t[..., 1:].max(axis=1) > low).all(axis=1) & (t[..., 1:].min(axis=1) < high).all(axis=1)]
+    if start is not None:
+        t = t[t[..., 0].max(axis=1) > start - TOUCHES]
+    first = t[..., 0].min(axis=1) if start is not None else -t[..., 0].max(axis=1)
+    best = np.inf
+    for i in np.argsort(first):
+        if first[i] >= best:
+            break
+        shape = [tuple(p) for p in t[i]]
+        for axis, side, at in ((1, 1, low[0]), (1, -1, high[0]), (2, 1, low[1]), (2, -1, high[1]), *(((0, 1, start - TOUCHES),) if start is not None else ())):
+            shape = _cut(shape, axis, side, at)
+        if shape:
+            best = min(best, min(p[0] for p in shape) if start is not None else -max(p[0] for p in shape))
+    return None if best == np.inf else best if start is not None else -best
+
+
+def _cut(shape, axis, side, at):
+    """The part of a flat shape on one side of a plane."""
+    out = []
+    for p, q in zip(shape, shape[1:] + shape[:1]):
+        a, b = side * (p[axis] - at), side * (q[axis] - at)
+        if a >= 0:
+            out.append(p)
+        if a * b < 0:
+            k = a / (a - b)
+            out.append(tuple(u + (v - u) * k for u, v in zip(p, q)))
+    return out
+
+
 def _free(frame, side, others, wide=12.0, at=()):
     """(how many mm are free beside a part on that side, from where, to where), or None when nothing is there."""
-    across = np.linspace(-wide / 2, wide / 2, GRID)
     x, y = at if len(at) == 2 else (at[0] if at and side in ("above", "below") else frame.w / 2, at[0] if at and side in ("left", "right") else frame.h / 2)
-    ways = {"above": (frame.up, x, 0), "below": (-frame.up, x, frame.h), "left": (-frame.right, 0, y), "right": (frame.right, frame.w, y), "in front": (frame.out, x, y), "behind": (-frame.out, x, y)}
-    way, x, y = ways[side]
-    flat = side in ("in front", "behind")
-    # Beside an edge the strip is as deep as the part is thick, and no deeper: what is behind the board isn't beside it.
-    thick = frame.piece.triangles.reshape(-1, 3) @ frame.out - frame.depth
-    deep = [0.0] if flat else np.linspace(max(-wide, float(thick.min())), 0.0, 3) - 0.01
-    origins = np.array([
-        frame.at(x + a, y + b) if flat else frame.at(x + a, y, b) if side in ("above", "below") else frame.at(x, y + a, b)
-        for a in across for b in (across if flat else deep)
-    ])
-    own = _hits(origins, way, frame.piece.triangles)
-    start = max(0.0, float(own[np.isfinite(own)].max())) if np.isfinite(own).any() else 0.0
-    if flat and not np.isfinite(own).any():
-        return None  # not over the part at all
-    found = _hits(origins + way * (start + 1e-4), way, others) if len(others) else np.full((1, 1), np.inf)
-    found = np.where(found >= 0, found, np.inf)
-    if found.size == 0 or not np.isfinite(found).any():
+    if side in ("in front", "behind"):
+        way, across, deep, middle = frame.out if side == "in front" else -frame.out, frame.right, frame.up, frame.at(x, y)
+        thick = middle @ deep - wide / 2, middle @ deep + wide / 2
+    else:
+        way, across, middle = {
+            "above": (frame.up, frame.right, frame.at(x, 0)), "below": (-frame.up, frame.right, frame.at(x, frame.h)),
+            "left": (-frame.right, frame.up, frame.at(0, y)), "right": (frame.right, frame.up, frame.at(frame.w, y)),
+        }[side]
+        # Beside an edge the strip is as deep as the part is thick, and no deeper: what is behind the board isn't beside it.
+        deep, back = frame.out, float((frame.piece.triangles.reshape(-1, 3) @ frame.out).min())
+        # A hair less, or the ledge its front or back rests on would be beside it.
+        inset = min(0.1, (frame.depth - back) / 4)
+        thick = max(frame.depth - wide, back) + inset, frame.depth - inset
+    strip = (middle @ across - wide / 2, middle @ across + wide / 2), thick
+    start = _reach(frame.piece.triangles, way, across, deep, *strip)
+    if start is None or not len(others):
         return None
-    ray, _ = np.unravel_index(np.argmin(found), found.shape)
-    middle = frame.at(x, y) + way * start
-    gap = float(found[ray].min())
-    if gap > FAR:
+    end = _reach(others, way, across, deep, *strip, start)
+    if end is None or end - start > FAR:
         return None
-    return gap, middle, middle + way * gap
+    gap = max(0.0, float(end - start))
+    begin = middle + way * (start - middle @ way)
+    return gap, begin, begin + way * gap
 
 
 def _said(mm):
-    return round(mm, 1) if mm < 10 else int(mm + 0.05)
+    return round(mm, 1) if mm < 9.95 else int(mm + 0.05)
 
 
 def _triangles(pieces):
@@ -184,7 +217,7 @@ def measured(record, glb):
         frame = frames.get(one["device"])
         others = _triangles(p for place, p in placed.items() if frame and place != frame.piece.place)
         found = frame and _free(frame, one["side"], others, one["wide"], one.get("at", ()))
-        out.append({**one, "mm": _said(found[0])} if found else one)
+        out.append({**one, "mm": round(found[0], 2)} if found else one)
     return out
 
 
@@ -203,7 +236,9 @@ def _joined(bounds):
 def _case(placed, boards):
     """The printed pieces around the boards: those that reach over one, and those that close them."""
     ours = {f.piece.place for f in boards}
-    made = {place: p for place, p in placed.items() if p.how != "bought" and place not in ours}
+    # A finished box from the shop is a case too, when a board is in it.
+    around = lambda p, f: (p.bounds[0] <= f.piece.bounds[0]).all() and (p.bounds[1] >= f.piece.bounds[1]).all()  # noqa: E731
+    made = {place: p for place, p in placed.items() if place not in ours and (p.how != "bought" or any(around(p, f) for f in boards))}
     around = {place for place, p in made.items() if any(_meets(p.bounds, (f.middle, f.middle), 0.5) for f in boards)}
     around = around or {place for place, p in made.items() if any(_meets(p.bounds, f.piece.bounds, 3) for f in boards)}
     if around:
@@ -368,7 +403,8 @@ class _Room:
         self.cell = max(CELL, float(np.max(box[1] - box[0])) / 110)
         self.shape = np.ceil((box[1] + grow - self.low) / self.cell).astype(int) + 1
         full = np.zeros(self.shape, dtype=bool)
-        full[tuple(self._cells(_sampled(solids, self.cell * 0.7)).T)] = True
+        for points in _sampled(solids, self.cell * 0.7):
+            full[tuple(self._cells(points).T)] = True
         self.room = distance_transform_edt(~full) * self.cell
         self.wall = wall
 
@@ -413,19 +449,19 @@ class _Room:
 
 
 def _sampled(triangles, step):
-    """Points all over the triangles, no more than `step` apart."""
-    out = []
+    """Points all over the triangles, no more than `step` apart, some at a time."""
     a, b, c = triangles[:, 0], triangles[:, 1] - triangles[:, 0], triangles[:, 2] - triangles[:, 0]
     long = np.maximum(np.linalg.norm(b, axis=1), np.maximum(np.linalg.norm(c, axis=1), np.linalg.norm(b - c, axis=1)))
     parts = np.clip(np.ceil(long / step).astype(int), 1, 400)
+    if (total := int(((parts + 1) * (parts + 2) // 2).sum())) > MOST_POINTS:
+        parts = np.maximum(1, (parts * math.sqrt(MOST_POINTS / total)).astype(int))
     for n in np.unique(parts):
         rows = parts == n
         u, v = np.meshgrid(np.arange(n + 1), np.arange(n + 1))
         ok = u + v <= n
         u, v = u[ok] / n, v[ok] / n
         for some in np.array_split(np.flatnonzero(rows), max(1, int(rows.sum()) * len(u) // 2_000_000)):
-            out.append((a[some, None] + b[some, None] * u[None, :, None] + c[some, None] * v[None, :, None]).reshape(-1, 3))
-    return np.concatenate(out) if out else np.zeros((0, 3))
+            yield (a[some, None] + b[some, None] * u[None, :, None] + c[some, None] * v[None, :, None]).reshape(-1, 3)
 
 
 def _cables(record, frames, placed, case, held, box, first):
@@ -453,20 +489,22 @@ def _cables(record, frames, placed, case, held, box, first):
         key = ("to", b) if b else ("out", through if through in case else None)
         if key not in ways:
             free = room.room >= THICK + 0.4
-            for *_, clear in starts.values():
-                free[tuple(room._cells(clear)[0])] = True
+            for *_, one in starts.values():
+                free[tuple(room._cells(one)[0])] = True
             if b:
                 goal = np.zeros(room.shape, dtype=bool)
                 goal[tuple(room._cells(starts[b][2])[0])] = True
                 ways[key] = (room.ways(goal, free & inner), None)
             else:
-                porch, goal, outward = _outside(grid, inner, box, placed[through].bounds if through in case else None, boards)
-                ways[key] = (room.ways(goal, free & (inner | porch)), outward)
-        found, outward = ways[key]
+                wall = placed[through].bounds if through in case else box
+                porch, goal, faces = _outside(grid, inner, wall, boards)
+                ways[key] = (room.ways(goal, free & (inner | porch)), (wall, faces))
+        found, exits = ways[key]
         way = found and _followed(room, found, clear)
         if way is None:
             lost.append(f"{join['color']} from {'.'.join(join['pairs'][0][0])} to {'.'.join(join['pairs'][0][1])}")
             continue
+        outward = None if b else _exit(way[-1], *exits)
         # Wires on one way lie side by side.
         bundle = taken.setdefault(key, {}).setdefault(other or a[0], len(taken[key]))
         nth = sum(1 for row in out if row["_key"] == key)
@@ -483,10 +521,16 @@ def _cables(record, frames, placed, case, held, box, first):
     return [{k: v for k, v in row.items() if k != "_key"} for row in out], lost
 
 
-def _outside(grid, inner, box, wall, boards):
-    """(the cells just outside the case behind the piece a cable goes through, the farthest of them, the way out)."""
-    middle, low, high = (boards[0] + boards[1]) / 2, *(wall if wall is not None else box)
-    if wall is not None:
+def _exit(last, wall, faces):
+    """The way out at the end of a cable: through the face of the wall it is farthest beyond."""
+    axis, sign = max(faces, key=lambda face: last[face[0]] - wall[1][face[0]] if face[1] > 0 else wall[0][face[0]] - last[face[0]])
+    return np.eye(3)[axis] * sign
+
+
+def _outside(grid, inner, wall, boards):
+    """(the cells just outside the case behind the piece a cable goes through, the farthest of them, the faces it may go through)."""
+    middle, (low, high) = (boards[0] + boards[1]) / 2, wall
+    if not ((low < middle) & (middle < high)).all():
         axis = int(np.argmin(high - low))
         sign = 1.0 if (low[axis] + high[axis]) / 2 >= middle[axis] else -1.0
         faces = [(axis, sign)]
@@ -499,8 +543,7 @@ def _outside(grid, inner, box, wall, boards):
         over = (beyond > -0.01) & (beyond < 6) & np.logical_and.reduce([(grid[..., i] > low[i]) & (grid[..., i] < high[i]) for i in others])
         porch |= over
         goal |= over & (beyond > 3)
-    axis, sign = faces[0]
-    return porch, goal, np.eye(3)[axis] * sign
+    return porch, goal, faces
 
 
 def _followed(room, found, start):

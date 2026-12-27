@@ -41,5 +41,5 @@ export function useInside({ partId, runId, able, values }: { partId: string | un
       })),
     [shown]
   )
-  return { look, rulers, open: () => partId && setOpen(partId), close: () => setOpen(null), on: !!look }
+  return { look, soon: on, rulers, open: () => partId && setOpen(partId), close: () => setOpen(null), on: !!look }
 }

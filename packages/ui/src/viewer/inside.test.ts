@@ -12,11 +12,11 @@ const node = (name: string, extra: object = {}) => {
 const look: InsideLook = {
   id: "r1",
   case: ["0"],
-  held: ["1.0"],
+  held: ["1"],
   beside: ["The plug"],
   box: [[-5, -5, -5], [5, 5, 5]],
   from: [0, -1, 0],
-  faces: [{ called: "clue", piece: "1.0", matrix: [1, 0, 0, 0, 0, 0, -1, 0, 0, -1, 0, 0, -5, -5, 5, 1], picture: [0, 0, 10, 10], picture_url: "/f.png", board: [[0, 0], [10, 0], [10, 10], [0, 10]], blocks: [] }],
+  faces: [{ called: "clue", piece: "1", matrix: [1, 0, 0, 0, 0, 0, -1, 0, 0, -1, 0, 0, -5, -5, 5, 1], picture: [0, 0, 10, 10], picture_url: "/f.png", board: [[0, 0], [10, 0], [10, 10], [0, 10]], blocks: [] }],
   cables: [{ color: "#e0382b", edge: "#000000", r: 0.75, points: [[0, 0, 0], [0, 5, 0], [0, 20, 0]] }],
 }
 const scene = () =>
@@ -75,4 +75,20 @@ it("never lays the words of two distances over each other", () => {
   const tops = words.map((el) => Number(/, (-?\d+)px/.exec(el.style.transform)![1])).sort((a, b) => a - b)
   expect(tops[1] - tops[0]).toBeGreaterThanOrEqual(50)
   expect(tops[2] - tops[1]).toBeGreaterThanOrEqual(50)
+})
+
+it("tells the case from the board when a smaller assembly draws both in one mesh", () => {
+  const both = node("part@box@2", { placed: [{ piece: "2.0", faces: 6 }, { piece: "2.1", faces: 6 }] })
+  const part = buildPartGroup(new Group().add(both), new Plane(new Vector3(0, 0, 1), 1e6), palette)
+  const mesh = part.children[0] as Mesh
+  mesh.geometry.clearGroups() // a build's own has none
+  const own = mesh.material
+  openCase(part, { ...look, case: ["2.0"], held: ["2.1"], faces: [] }, 1)
+  const [walls, board] = mesh.material as unknown as MeshStandardMaterial[]
+  expect(walls.opacity).toBeCloseTo(0.15)
+  expect(board.opacity).toBe(1)
+  expect(mesh.geometry.groups.map(({ start, count }) => [start, count])).toEqual([[0, 18], [18, 18]])
+  closeCase(part)
+  expect(mesh.material).toBe(own)
+  expect(mesh.geometry.groups).toEqual([])
 })

@@ -401,6 +401,8 @@ export function buildPartGroup(gltfScene: Object3D, plane: Plane, pal: Palette):
     src.updateWorldMatrix(true, false)
     mesh.applyMatrix4(src.matrixWorld)
     if (piece) mesh.userData.piece = piece
+    // Which pieces its triangles are, in their order.
+    if (src.userData.placed) mesh.userData.placed = src.userData.placed
     // Which body of a hinged part it is, for its motion to move.
     if (typeof src.userData.body === "number") mesh.userData.body = src.userData.body
     group.add(mesh)
@@ -438,7 +440,6 @@ export function buildPartGroup(gltfScene: Object3D, plane: Plane, pal: Palette):
       if (look?.color) material.color.set(look.color)
       else material.color.setHex(pal.context)
       if (look) mesh.userData.look = look
-      if (src.userData.placed) mesh.userData.placed = src.userData.placed
       if (!look || look.clear) {
         material.transparent = true
         material.opacity = look ? CLEAR_OPACITY : CONTEXT_OPACITY

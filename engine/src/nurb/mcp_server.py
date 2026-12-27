@@ -819,6 +819,15 @@ def show(conn, args, base_url):
     })
 
 
+def _unmeasured(record, seen):
+    """What keeps nurb from saying that all of it fits, or an empty string."""
+    if lost := [one for one in record.get("rooms", ()) if "mm" not in one]:
+        return f"nothing is {lost[0]['side']} {lost[0]['device']} to measure to"
+    if seen["missing"]:
+        return "a shape isn't the size of its face, see drawn_without_a_face"
+    return "" if record.get("rooms") else "the design asks for no room(), so nothing was measured that a plug or a cable needs"
+
+
 def show_inside(conn, args, base_url):
     project = _project(conn, args["project_id"])
     row = _part(conn, project["id"], args["part_name"])
@@ -828,13 +837,14 @@ def show_inside(conn, args, base_url):
     record = json.loads(run["stats"] or "{}").get("_circuit")
     seen = inside.kept(record, run["glb"]) if record else None
     if seen is None:
-        raise Refused('nothing in this design says which way its boards look. Give each device() that sits in the case its front=, and room() for what needs space, as read_guide(topic="electronics") says.')
+        raise Refused('nothing in this design says which way its boards look. Give each device() that sits in the case its front=, and room() for what needs space, as read_guide(topic="electronics-case") says.')
     db.changed("inside", row["id"], project["id"])
     overlaps = [f["message"] for f in json.loads(run["findings"] or "[]") if f.get("rule") == "pieces_overlap"]
     return _ok({
         "shown": True,
         "measured": [f"{line['says']}. {line['why']}" for line in seen["lines"]],
-        "fits": not overlaps and not any(line.get("short") for line in seen["lines"]),
+        "fits": "no" if overlaps or seen["lost"] or any(line.get("short") for line in seen["lines"])
+        else "not known: " + unknown if (unknown := _unmeasured(record, seen)) else "yes, as far as it is measured here",
         **({"in_the_same_place": overlaps} if overlaps else {}),
         **({"wires_without_a_way_out": seen["lost"]} if seen["lost"] else {}),
         **({"drawn_without_a_face": seen["missing"]} if seen["missing"] else {}),
@@ -2028,11 +2038,14 @@ def show_things_needed(conn, args, base_url):
     if row["current_revision_id"] is not None:
         raise Refused(f"{row['name']} has a design already, and Make lists what it takes. This is for the first answer, before there is one.")
     said, photos = [], False
-    for asked in conn.execute("SELECT content, payload FROM messages WHERE project_id IN (?, ?) AND role = 'user'", (project["id"], db.LIBRARY_CHAT if db.library_call.get() else project["id"])):
+    rows = [dict(row) for row in conn.execute("SELECT content, payload FROM messages WHERE project_id = ? AND role = 'user'", (project["id"],))]
+    if db.library_call.get() and (asked := db.asked(conn, db.LIBRARY_CHAT)):
+        rows.append(dict(asked))  # what they just asked for there, and not what they once said about something else
+    for asked in rows:
         said.append(asked["content"] or "")
         photos = photos or any(needed.PHOTO.search(str(name)) for name in json.loads(asked["payload"] or "{}").get("files") or ())
     have = owned.read()
-    saved = [h["name"] for h in workshop.saved_hardware()] + [h["size"] for h in workshop.saved_hardware()] + [one["name"] for one in (*have["tools"], *have["materials"])]
+    saved = [(h[key], h["name"]) for h in workshop.saved_hardware() for key in ("name", "size")] + [(one["name"], one["name"]) for one in (*have["tools"], *have["materials"])]
     try:
         things, wrong = needed.checked(args["things"], said, photos, saved)
     except needed.Refused as refused:

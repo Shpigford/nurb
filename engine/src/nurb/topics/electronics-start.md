@@ -41,4 +41,4 @@ Mains wiring, loose lithium cells, homemade battery packs, and anything somebody
 
 ### After the answer
 
-They answer, or you had no question: then sketch it with `sketch_part`, read `electronics`, `circuit-boards` and what else the case needs, and build. Don't ask again for what you can measure from a data sheet.
+They answer, or you had no question: then sketch it with `sketch_part`, read `electronics`, `electronics-case`, `circuit-boards` and what else the case needs, and build. Don't ask again for what you can measure from a data sheet.

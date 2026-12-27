@@ -1,4 +1,4 @@
-functions: component, supply, need, ground, io, out, back, switch, pad, select, device, wire, plug, runs, room
+functions: component, supply, need, ground, io, out, back, switch, pad, select, device, wire, plug, runs
 covers: things with a board, a motor, a sensor or lights in them: what to buy, how it is wired, and nurb's checks on the wiring
 
 ## Electronics in a design
@@ -56,15 +56,10 @@ CLUE = component("Adafruit CLUE (4500)", pins={
 - For a thing inside a smaller assembly, name it through that one: `wire((leg, "knee.SIG"), (driver, "S3"), "yellow")`. Placed four times, they become `leg_1_knee` to `leg_4_knee`.
 - **`color` is the color of the wire the person has.** Assemble names it and draws it. When theirs is another one, change that one word. The place stays what it was.
 - `through` is the printed piece a cable runs through. Assemble has it pushed through before the first wire is fastened, because what hangs on a cable is often thicker than its hole.
-- **Leave room for what sticks out, and say so:** a plug and its bend, a stack of wires behind a board, a finger at a button. `room(board, side, mm, why)` has nurb measure what there really is after every build, and warn with `no_room` when it is less. A straight USB plug with its bend takes about 30 mm, an angled one 15. One or two are enough: the ones that decide the size of the case.
 - Give each leg or arm a label of its own, `leg.label = "front left"`, and its servos are "front left knee" in the steps.
 - One wire is one call. In a long loop of the same plugs, use a `for`.
 
-### The look inside
-
-`show_inside` makes the case see-through on their screen, with the faces, the cables and the measured distances in it. Call it when they ask whether it all fits, and once when the case is done. It needs `front` on each device in the case, and the shape as big as the `size` of its face: a plain box that size will do. Something drawn on the screen of a board, eyes or a word in another color, shows there too. What the case is wired to is only seen when it is drawn, so draw the USB plug with its bend, `obstacle(add_color(plug, "#15181c"), "The USB cable")`, or leave it out.
-
-Answer from what it measured, in a sentence or two: "Yes. The boards, the plug and all five wires have room." Never say that something fits which nobody measured.
+**The case around it:** `read_guide(topic="electronics-case")`, for `front`, the room a plug needs and the look inside.
 
 ### The program on the board
 

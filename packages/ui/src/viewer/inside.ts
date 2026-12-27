@@ -107,11 +107,19 @@ export function insideGroup(look: InsideLook, url: (path: string) => string, dra
   return group
 }
 
-const placeOf = (mesh: Object3D) => (mesh.userData.piece ? String(mesh.userData.piece.index) : null)
-const among = (places: string[], place: string | null) => place !== null && places.some((one) => one.split(".")[0] === place)
+type Solid = Mesh<BufferGeometry, MeshStandardMaterial | MeshStandardMaterial[]>
+type Closed = { material: MeshStandardMaterial; receiveShadow: boolean; castShadow: boolean; renderOrder: number; planes: MeshStandardMaterial["clippingPlanes"]; split: boolean }
+
+/** The pieces a mesh draws, each with how many of its corners it takes. One of a smaller assembly can hold several of one color. */
+const leavesOf = (mesh: Object3D): { place: string; name?: string; corners: number }[] => {
+  const rows = mesh.userData.placed as { piece?: string; name?: string; faces: number }[] | undefined
+  if (rows?.length) return rows.map((row) => ({ place: row.piece ?? "", name: row.name, corners: row.faces * 3 }))
+  return [{ place: mesh.userData.piece ? String(mesh.userData.piece.index) : "", corners: Infinity }]
+}
 
 /** The meshes of the case itself. */
-export const caseOf = (part: Object3D, look: InsideLook) => part.children.filter((mesh) => mesh.name !== "context" && !isHardware(mesh.name) && among(look.case, placeOf(mesh)))
+export const caseOf = (part: Object3D, look: InsideLook) =>
+  part.children.filter((mesh) => mesh.name !== "context" && !isHardware(mesh.name) && leavesOf(mesh).some(({ place }) => look.case.includes(place)))
 
 /** How much of the case's faces is left, and of its edges. */
 const FACES = 0.15
@@ -122,63 +130,81 @@ const EDGES = 0.75
  * all of it back.
  */
 export function openCase(part: Object3D, look: InsideLook, much: number): void {
-  for (const mesh of part.children as Mesh<BufferGeometry, MeshStandardMaterial>[]) {
+  for (const mesh of part.children as Solid[]) {
     if (!mesh.isMesh) continue
-    const place = placeOf(mesh)
-    const inCase = mesh.name !== "context" && among(look.case, place)
-    const held = mesh.name === "context" ? look.beside.includes(mesh.userData.placed?.[0]?.name) : among(look.held, place)
-    mesh.visible = inCase || held
-    if (isHardware(mesh.name) || !(inCase || held)) continue
+    const leaves = leavesOf(mesh)
+    const kinds = leaves.map(({ place, name }) =>
+      isHardware(mesh.name) ? "gone" : mesh.name === "context" ? (look.beside.includes(name ?? "") ? "held" : "gone") : look.case.includes(place) ? "case" : look.held.includes(place) ? "held" : "gone"
+    )
+    mesh.visible = kinds.some((kind) => kind !== "gone")
+    if (!mesh.visible) continue
+    const inCase = kinds.every((kind) => kind === "case")
     if (!mesh.userData.closed) {
-      const { transparent, opacity, depthWrite, clippingPlanes, side } = mesh.material
-      mesh.userData.closed = { transparent, opacity, depthWrite, clippingPlanes, side, receiveShadow: mesh.receiveShadow, castShadow: mesh.castShadow }
-    }
-    if (inCase) {
-      mesh.material.transparent = true
-      mesh.material.opacity = 1 + (FACES - 1) * much
-      mesh.material.depthWrite = false
-      // The inside of its walls too, so it keeps the color it is printed in.
-      mesh.material.side = DoubleSide
-      mesh.receiveShadow = mesh.castShadow = false
-      mesh.renderOrder = 5
+      const own = mesh.material as MeshStandardMaterial
+      const split = leaves.length > 1
+      mesh.userData.closed = { material: own, receiveShadow: mesh.receiveShadow, castShadow: mesh.castShadow, renderOrder: mesh.renderOrder, planes: own.clippingPlanes, split } satisfies Closed
+      // Its own material is left alone, and every piece of the mesh gets one for as long as the case is open.
+      const materials = leaves.map(({ place }, i) => {
+        const material = own.clone()
+        material.clippingPlanes = [...(own.clippingPlanes ?? []), ...cutOf(mesh, look.faces.find((one) => one.piece === place))]
+        material.visible = kinds[i] !== "gone"
+        if (kinds[i] !== "case") return material
+        material.transparent = true
+        material.depthWrite = false
+        // The inside of its walls too, so it keeps the color it is printed in.
+        material.side = DoubleSide
+        return material
+      })
+      if (split) {
+        mesh.geometry.clearGroups()
+        let start = 0
+        leaves.forEach(({ corners }, i) => {
+          mesh.geometry.addGroup(start, corners, i)
+          start += corners
+        })
+      }
+      mesh.material = split ? materials : materials[0]
       for (const edge of mesh.children as Mesh<BufferGeometry, MeshStandardMaterial>[]) {
-        edge.material.transparent = true
-        edge.material.opacity = 1 + (EDGES - 1) * much
-        edge.renderOrder = 6
-      }
-      mesh.material.needsUpdate = true
-      continue
-    }
-    // Its own rough shape stands behind its face. What reaches out in front of the board is drawn by the face.
-    const told = look.faces.find((one) => one.piece.split(".")[0] === place)
-    if (told && !mesh.userData.closed.cut) {
-      mesh.userData.closed.cut = true
-      const m = told.matrix
-      const out = new Vector3(m[8], m[9], m[10]).negate()
-      const plane = new Plane().setFromNormalAndCoplanarPoint(out, new Vector3(m[12], m[13], m[14]).addScaledVector(out, BEHIND))
-      mesh.updateWorldMatrix(true, false)
-      const cut = plane.applyMatrix4(mesh.matrixWorld)
-      for (const { material } of [mesh, ...(mesh.children as Mesh<BufferGeometry, MeshStandardMaterial>[])]) {
-        material.clippingPlanes = [...(material.clippingPlanes ?? []), cut]
-        material.needsUpdate = true
+        edge.material.transparent = inCase
+        edge.material.clippingPlanes = materials[kinds.indexOf("held")]?.clippingPlanes ?? own.clippingPlanes
+        edge.renderOrder = inCase ? 6 : 0
+        edge.material.needsUpdate = true
       }
     }
+    const materials = ([] as MeshStandardMaterial[]).concat(mesh.material)
+    kinds.forEach((kind, i) => { if (kind === "case") materials[i].opacity = 1 + (FACES - 1) * much })
+    if (!inCase) continue
+    mesh.receiveShadow = mesh.castShadow = false
+    mesh.renderOrder = 5
+    for (const edge of mesh.children as Mesh<BufferGeometry, MeshStandardMaterial>[]) edge.material.opacity = 1 + (EDGES - 1) * much
   }
 }
 
+/** A part's own rough shape stands behind its painted face, so what reaches out in front of the board is cut off. */
+function cutOf(mesh: Object3D, told: InsideFace | undefined): Plane[] {
+  if (!told) return []
+  const m = told.matrix
+  const back = new Vector3(m[8], m[9], m[10]).negate()
+  mesh.updateWorldMatrix(true, false)
+  return [new Plane().setFromNormalAndCoplanarPoint(back, new Vector3(m[12], m[13], m[14]).addScaledVector(back, BEHIND)).applyMatrix4(mesh.matrixWorld)]
+}
+
 export function closeCase(part: Object3D): void {
-  for (const mesh of part.children as Mesh<BufferGeometry, MeshStandardMaterial>[]) {
+  for (const mesh of part.children as Solid[]) {
     if (!mesh.isMesh) continue
     mesh.visible = true
-    const was = mesh.userData.closed
+    const was = mesh.userData.closed as Closed | undefined
     if (!was) continue
     delete mesh.userData.closed
-    Object.assign(mesh.material, { transparent: was.transparent, opacity: was.opacity, depthWrite: was.depthWrite, clippingPlanes: was.clippingPlanes, side: was.side, needsUpdate: true })
+    for (const material of ([] as MeshStandardMaterial[]).concat(mesh.material)) material.dispose()
+    if (was.split) mesh.geometry.clearGroups()
+    mesh.material = was.material
     mesh.receiveShadow = was.receiveShadow
     mesh.castShadow = was.castShadow
-    mesh.renderOrder = 0
-    for (const { material } of mesh.children as Mesh<BufferGeometry, MeshStandardMaterial>[]) {
-      Object.assign(material, { transparent: false, opacity: 1, clippingPlanes: was.clippingPlanes, needsUpdate: true })
+    mesh.renderOrder = was.renderOrder
+    for (const edge of mesh.children as Mesh<BufferGeometry, MeshStandardMaterial>[]) {
+      Object.assign(edge.material, { transparent: false, opacity: 1, clippingPlanes: was.planes, needsUpdate: true })
+      edge.renderOrder = 0
     }
   }
 }

@@ -2202,7 +2202,7 @@ export default function PartView({
             onTurned={onTurned}
             posedBy={show?.id}
             seeThrough={through === part?.id}
-            inside={looking ? inside.look : null}
+            inside={looking ? inside.look : inside.soon && !show ? "soon" : null}
             rulers={looking ? inside.rulers : undefined}
             views={viewing ? undefined : part?.views}
             onSaveView={part && !viewing ? (view) => saveView(part.id, view) : undefined}

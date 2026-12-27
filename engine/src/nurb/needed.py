@@ -31,19 +31,21 @@ class Refused(ValueError):
 
 def checked(things, said, photos, saved):
     """[(thing as it is kept)], and what nurb sees wrong with the faces. `said` is what the person wrote in this chat,
-    `photos` whether they sent one, `saved` the names in Settings."""
+    `photos` whether they sent one, `saved` the names in Settings, each with its whole name."""
     if not 0 < len(things) <= MOST:
         raise Refused(f"Show 1 to {MOST} things. Leave out what comes with something else.")
-    heard, known = _plain(" \n ".join(said)), {_plain(name) for name in saved}
+    heard, known = _plain(" \n ".join(said)), {_plain(name): _plain(whole) for name, whole in saved}
     out, wrong = [], []
     for thing in things:
         name, where = " ".join(thing["name"].split()), thing["where"]
+        if not re.search(r"\w", name):
+            raise Refused("Give each thing the name to ask for in the shop.")
         if electronics.LOOSE.search(name) and "power bank" not in name.lower():
             raise Refused(f"{name}: nurb doesn't help with loose lithium cells or homemade battery packs. Use a USB power bank, or a finished holder for AA or AAA batteries.")
         if MAINS.search(name) and not FINISHED.search(name):
             raise Refused(f"{name}: nurb doesn't help with mains wiring. Use a finished USB charger or power supply, or a smart plug, and say so to the person.")
         if where == HAVE:
-            _known(name, _plain(thing.get("known_from", "")), heard, known, photos)
+            _known(name, _plain(f"{name} {thing['note']}"), _plain(thing.get("known_from", "")), heard, known, photos)
         row = {"name": name, "note": " ".join(thing["note"].split()), "where": where}
         if "face" in thing:
             try:
@@ -61,11 +63,18 @@ def _plain(text):
     return " ".join(re.sub(r"(?<!\d)\.|\.(?!\d)|[^\w.]+", " ", str(text).casefold()).split())
 
 
-def _known(name, source, heard, known, photos):
-    if source in known or (source == "photo" and photos) or (len(source) > 2 and source != "photo" and f" {source} " in f" {heard} "):
+def _words(text):
+    return {word.removesuffix("s") for word in text.split() if len(word) > 2}
+
+
+def _known(name, about, source, heard, known, photos):
+    if source == "photo" and photos:
+        return
+    told = known.get(source) or (source if len(source) > 2 and f" {source} " in f" {heard} " else "")
+    if _words(told) & _words(about):  # "I have a glass" says nothing about a pump
         return
     raise Refused(
-        f'{name}: nothing says that they have it. known_from is their own words in this chat, exactly, or a name from the saved list in get_project or ask_tools, or "photo" for one they sent. '
+        f'{name}: nothing says that they have it. known_from is their own words in this chat, exactly, or a name from the saved list in get_project or ask_tools, or "photo" for one they sent. It has to name this thing. '
         'Otherwise its where is "get", or "house" for a thing every home has.'
     )
 
@@ -107,7 +116,7 @@ def of(conn, part):
 def _face(thing):
     if "face" in thing:
         return part_face.of({"name": thing["name"], "pins": {}, "face": thing["face"]})
-    word = part_face.short(thing["name"])
+    word = part_face.short(thing["name"]) or thing["name"]
     word = word if len(word) <= 18 else word[:17].rstrip() + "…"
     return part_face.of({"name": word, "pins": {}, "face": part_face.clean({"size": [44, 28], "color": "gray", "corner": 3, "thick": 8, "pieces": [{"piece": "word", "says": word, "at": [22, 15.2], "high": min(3.4, 38 / len(word) / 0.56)}]})})
 

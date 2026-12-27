@@ -131,3 +131,59 @@ def test_a_board_in_a_smaller_assembly_turns_with_it(tmp_path):
 
 def test_what_reaches_into_the_case_stays_and_what_stands_behind_it_goes():
     assert inside.look(*box(beside=True))["beside"] == ["The plug"]
+
+
+def lying(*around):
+    """A board of 40 x 30 that lies flat with its front at Z = 0, and what stands around it."""
+    from nurb.builder import to_mesh
+
+    piece = inside.Piece("0", "Board", "bought")
+    piece.parts = [("part", np.asarray(to_mesh(Pos(0, 0, -0.8) * Box(40, 30, 1.6)).triangles, dtype=float))]  # noqa: F405
+    frame = inside.Frame("board", {**BOARD.record, "front": [0, 0, 1], "top": [0, 1, 0]}, piece)
+    return frame, np.concatenate([np.asarray(to_mesh(one).triangles, dtype=float) for one in around])
+
+
+def test_a_lid_that_touches_leaves_no_room():
+    assert inside._free(*lying(Pos(0, 0, 1.5) * Box(60, 50, 3))[:1], "in front", lying(Pos(0, 0, 1.5) * Box(60, 50, 3))[1])[0] == 0  # noqa: F405
+
+
+def test_a_thin_rib_counts_however_narrow_it_is():
+    frame, others = lying(Pos(0, 0, 11) * Box(60, 50, 2), Pos(1.5, 0, 6) * Box(0.3, 50, 8))  # noqa: F405
+    assert inside._free(frame, "in front", others)[0] == pytest.approx(2, abs=0.01)
+    assert inside._free(frame, "in front", others, 4, (30, 15))[0] == pytest.approx(10, abs=0.01)
+
+
+def test_a_board_that_leans_is_measured_along_its_own_front():
+    from nurb.builder import to_mesh
+
+    turn = Rot(20, 0, 0)  # noqa: F405
+    piece = inside.Piece("0", "Board", "bought")
+    piece.parts = [("part", np.asarray(to_mesh(turn * Pos(0, 0, -0.8) * Box(40, 30, 1.6)).triangles, dtype=float))]  # noqa: F405
+    frame = inside.Frame("board", {**BOARD.record, "front": [0, 0, 1], "top": [0, 1, 0]}, piece)
+    lid = np.asarray(to_mesh(turn * Pos(0, 0, 8) * Box(60, 60, 2)).triangles, dtype=float)  # noqa: F405
+    assert frame.face and inside._free(frame, "in front", lid)[0] == pytest.approx(7, abs=0.02)
+
+
+def test_enough_room_is_never_called_too_little_by_rounding():
+    record, glb = box(above=10.8, needs=10.5)
+    record["rooms"] = inside.measured(record, glb)
+    assert not [f for f in circuit.check(record)["findings"] if f["rule"] == "no_room"]
+    assert not inside.look(record, glb)["lines"][0].get("short")
+
+
+def test_a_bought_box_is_a_case_too():
+    record, glb = box()
+    placed, _ = inside._pieces(glb)
+    placed["0"].how = "bought"
+    assert inside._case(placed, list(inside._frames(record, placed).values())) == {"0"}
+
+
+def test_very_fine_triangles_are_looked_at_in_parts():
+    fine = np.tile(np.array([[[0, 0, 0], [100, 0, 0], [100, 0.1, 0]]], dtype=float), (20_000, 1, 1))
+    batches = [len(points) for points in inside._sampled(fine, 0.8)]
+    assert sum(batches) < 2 * inside.MOST_POINTS and max(batches) < 4_000_000
+
+
+def test_the_ledge_a_board_rests_on_is_not_beside_it():
+    frame, others = lying(Pos(0, 0, 2) * Box(40.8, 30.8, 4), Pos(21.4, 0, 0) * Box(2, 40, 8))  # noqa: F405
+    assert inside._free(frame, "right", others)[0] == pytest.approx(0.4, abs=0.01)
