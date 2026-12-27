@@ -145,5 +145,5 @@ def check(record, looked=None):
             if state == "missing":
                 found.append({"rule": "not_in_source", "severity": FAIL, "plain": f"The page doesn't say \"{quote[0]}\", which {kind['name']} quotes from {link}. Look again.", **where})
             elif state == "closed":
-                found.append({"rule": "source_closed", "severity": WARN, "plain": f"nurb couldn't open {link}, where the numbers of {kind['name']} are from. Take the maker's own page.", **where})
+                found.append({"rule": "source_closed", "severity": WARN, "plain": f"nurb couldn't read {link}, where numbers of {kind['name']} are from. Some sites don't let programs in. Take another page of the maker's, like the datasheet.", **where})
     return found
