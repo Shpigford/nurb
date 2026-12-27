@@ -3,6 +3,7 @@ import clsx from "clsx"
 import { Icon, choiceRows, unitOf, type Param } from "@nurb/ui"
 import type { Part } from "./api"
 import { ChangesContext, type Changes } from "./SavedChange"
+import { spokenName } from "./cards"
 import { SharedNote, SizeField } from "./SizeLine"
 import { sharedSaid } from "./sharedSizes"
 import { inUnit, nameOf, valueSaid } from "./useTypedSizes"
@@ -21,7 +22,8 @@ export default function SizesCard({ partId }: { partId: string }) {
   const shared = part.shared ?? []
   if (!rows.length && !shared.length) return null
   return (
-    <ul aria-label={`Sizes of ${part.title ?? nameOf({ name: part.name } as Param)}`} className="chrome rounded-content border border-line py-[5px]">
+    <ul aria-label={`Sizes of ${spokenName(part)}`} className="chrome rounded-content border border-line py-[5px]">
+      {part.id !== changes.open ? <li className="px-3 py-1 text-[12.5px] leading-[18px] font-semibold text-ink">{spokenName(part)}</li> : null}
       {rows.map((row) => <Row key={Array.isArray(row) ? row[0].name : row.name} row={row} part={part} changes={changes} />)}
       {shared.length ? (
         <li className={rows.length ? "mt-[5px] border-t border-line pt-[5px]" : undefined}>
@@ -38,6 +40,8 @@ export default function SizesCard({ partId }: { partId: string }) {
 function Row({ row, part, changes }: { row: Param | [Param, Param]; part: Part; changes: Changes }) {
   const [open, setOpen] = useState(false)
   const [typing, setTyping] = useState(false)
+  // What became of a size typed for a part that is not on the page, where nothing else says it.
+  const [said, setSaid] = useState<{ text: string; bad?: boolean } | null>(null)
   const why = useId()
   const pair = Array.isArray(row)
   const params = (pair ? row : [row]).map((p) => inUnit(p, part.unit))
@@ -69,6 +73,12 @@ function Row({ row, part, changes }: { row: Param | [Param, Param]; part: Part; 
         ) : null}
       </li>
     )
+  const save = (param: Param, value: number) => {
+    const answer = changes.save(part, param, value)
+    if (!answer) return
+    setSaid({ text: `Checking ${valueSaid(param, value)}…` })
+    void answer.then((refused) => setSaid(refused ? { text: `${valueSaid(param, value)} was not saved. ${refused}`, bad: true } : null))
+  }
   const note = params.map((p) => sharedSaid(p, part, changes.parts)).find(Boolean) ?? null
   return (
     <li className="hover:bg-raised">
@@ -79,13 +89,14 @@ function Row({ row, part, changes }: { row: Param | [Param, Param]; part: Part; 
           {params.map((param, i) => (
             <span key={param.name} className="contents">
               {i ? <span aria-hidden="true" className="font-normal text-muted">×</span> : null}
-              <SizeField label={pair ? `${name} ${i ? "deep" : "across"}` : undefined} param={param} value={at(param)} onOpen={setTyping} onTyping={() => {}} onSave={(value) => changes.save(part, param, value)} />
+              <SizeField label={pair ? `${name} ${i ? "deep" : "across"}` : undefined} param={param} value={at(param)} onOpen={setTyping} onTyping={() => {}} onSave={(value) => save(param, value)} />
             </span>
           ))}
           {!pair && unitOf(params[0]) && params[0].kind === "float" ? <span aria-hidden="true" className="font-normal text-muted">{unitOf(params[0])}</span> : null}
         </span>
       </div>
       {typing ? <SharedNote note={note} className="px-3 pb-1.5" /> : null}
+      {said ? <p role="status" className={clsx("px-3 pb-1.5 text-xs leading-4 break-words", said.bad ? "text-fail" : "text-muted")}>{said.text}</p> : null}
     </li>
   )
 }

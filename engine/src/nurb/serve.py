@@ -5444,7 +5444,7 @@ def build_unbuilt(wake, stop):
                     if conn.execute("SELECT 1 FROM parts WHERE id = ? AND archived = 0", (part_id,)).fetchone() is None:
                         continue
                 try:
-                    engine_run.run_build(conn, part_id)
+                    engine_run.run_build(conn, part_id, unbuilt=bool(next_part))
                 except Exception as exc:
                     print(f"  background build of {part_id} failed: {exc}", flush=True)
                     # An import holding the write lock past the busy timeout is not
