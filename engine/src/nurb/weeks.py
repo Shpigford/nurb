@@ -25,7 +25,7 @@ from . import board_finding, circuit, consent, crew, db, programs
 from .platform_support import patiently
 from .week_run import BOARDS
 
-VERSION = 1  # of what is pretended: another one runs everything again
+VERSION = 2  # of what is pretended: another one runs everything again
 RUNNER = pathlib.Path(__file__).with_name("week_run.py")
 MOST_MEMORY = 400_000_000  # bytes; the plant's own takes 30 MB
 MOST_ANSWER = 1_000_000  # bytes
