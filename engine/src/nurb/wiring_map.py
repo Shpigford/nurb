@@ -201,7 +201,7 @@ class Map:
             _, y0, x1, _ = self._bounds(self.hub)
             hangs = any(self.places[self.stand].kind(mine[1]) == "lead" for mine, _ in self._links(self.stand))
             self._face_to(self.stand, (-1, 0) if hangs else (0, -1))
-            self._put(self.stand, x1 + 42, y0 - 8)
+            self._move_to(self.stand, x1 + 42, y0 - 8)
             return
         others = [root for root in clusters if root != self.hub and root not in self.outside]
         many = {}
