@@ -133,6 +133,7 @@ def clean(record):
             **({"size": [number(v, 1e5) for v in it["size"][:2]]} if isinstance(it.get("size"), (list, tuple)) and len(it["size"]) == 2 else {}),
             **{k: text(it[k], 60) for k in ("inside", "own_name") if k in it},
             **({"proven": proven} if proven else {}),
+            **({"comes_with": [[text(what, 60), number(many, 999)] for what, many in map(pair, it["comes_with"])]} if isinstance(it.get("comes_with"), list) and len(it["comes_with"]) <= 20 else {}),
             **({"own": number(it["own"], 1e6)} if "own" in it else {}),
             **({"address": number(it["address"], 127)} if type(it.get("address")) is int else {}),
             **{k: True for k in ("motor", "diode", "always", "isolated") if it.get(k) is True},

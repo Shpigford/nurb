@@ -23,7 +23,9 @@ def _big(text):
 
 
 def _small(name):
-    """A name inside a sentence: "Soil sensor" is a soil sensor, and "CLUE" stays."""
+    """A name inside a sentence: "Soil sensor" is a soil sensor, and "CLUE" and "Bonsai Buckaroo" stay."""
+    if re.search(r" [A-Z][a-z]", name):
+        return name
     first = name.split(" ")[0]
     return name[:1].lower() + name[1:] if first[1:].islower() and " " in name or name[1:].islower() else name
 
@@ -174,7 +176,8 @@ def sentence(map_, n):
     if n in map_.stacked and map_.places[map_.stacked[n][0]].screwed:
         posts, later = _posts(map_, n)
         loose = f" Not tight yet: {number(later) if later < posts else 'all'} of them get{'s' if later == 1 else ''} a wire." if later else ""
-        return f"Put in the {number(posts)} screws.{loose}"
+        own = next((d for d in map_.stacked[n] if any("screw" in what.lower() for what, _ in map_.record["devices"][d].get("comes_with", ()))), None)
+        return f"Put in the {number(posts)} screws{f' that came with the {spoken(map_, own)}' if own else ''}.{loose}"
     wires = _wires(map_, n)
     if not wires or len(wires) > 1:
         return how
@@ -378,6 +381,17 @@ def tug(map_, steps, closed=True):
         "terminal": "Loosen its screw, push the bare end in, tighten.", "post": "Push it back on, all the way.",
     }.get(_kinds(map_, first)[1], "Push it back in, all the way.")
     return title, f"Unplug USB{f' and open the {through}' if through else ''} first. {'It' if one else 'One'} comes out? {fix}"
+
+
+def brought(map_):
+    """[(what to have ready that is in the package of something else, how many, the thing it comes with)]"""
+    count = {}
+    for called, device in map_.record["devices"].items():
+        for what, many in device.get("comes_with", ()):
+            key = f"{_big(what)}{'s' if many > 1 else ''} that came with the {spoken(map_, called)}"
+            count.setdefault(key, [0, []])
+            count[key] = [count[key][0] + many, [*count[key][1], called]]
+    return [(name, many, things) for name, (many, things) in count.items()]
 
 
 def rows(map_):
