@@ -1,5 +1,5 @@
 import clsx from "clsx"
-import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react"
 import { Button, useIsDark } from "@nurb/ui"
 import { absolute } from "./api"
 import type { ShownStep } from "./closing"
@@ -45,12 +45,14 @@ function load(src: string): { came: Promise<void>; stop: () => void } {
 const doneLine = (count: number) => (count > 1 ? `All ${count} steps done` : count ? "1 step done" : "Done")
 
 /** The steps for putting a part together, one at a time over the stage: the PDF's own pages. */
-export default function AssemblySteps({ steps, at, onStep, onRetry, className }: {
+export default function AssemblySteps({ steps, at, onStep, onRetry, own, className }: {
   steps: ShownStep[]
   at: number
   onStep: (at: number) => void
   /** Works the steps out again, and gives new `steps`. */
   onRetry: () => void
+  /** What a step shows under its title and its button at the right, in place of pictures and Next. */
+  own?: (step: ShownStep, next: () => void, button: Ref<HTMLButtonElement>) => { body: ReactNode; button: ReactNode } | null
   className?: string
 }) {
   const dark = useIsDark()
@@ -122,6 +124,7 @@ export default function AssemblySteps({ steps, at, onStep, onRetry, className }:
   const closing = step.closing
   const last = at >= steps.length - 1
   const several = step.pictures.length > 1
+  const mine = own?.(step, () => go(1), next)
   return (
     <section
       ref={panel}
@@ -169,7 +172,7 @@ export default function AssemblySteps({ steps, at, onStep, onRetry, className }:
             ))}
           </ul>
         ) : null}
-        {step.groups ? (
+        {mine ? mine.body : step.groups ? (
           <ul className="flex min-h-0 flex-1 flex-col divide-y divide-line-soft">
             {step.groups.map(({ title, text }, i) => (
               <li key={title} className="flex min-h-[150px] flex-1 items-center gap-8 py-4 max-[1100px]:gap-4">
@@ -200,7 +203,7 @@ export default function AssemblySteps({ steps, at, onStep, onRetry, className }:
       <footer className="flex h-14 shrink-0 items-center justify-between border-t border-line-soft px-3">
         <Button size="md" className="min-w-20" disabled={at === 0} onClick={() => go(-1)}>Back</Button>
         <span className="text-label font-normal text-muted tabular-nums">{closing ? doneLine(count) : numbered ? `Step ${step.heading} of ${count}` : step.groups ? "Before you start" : step.heading}</span>
-        <Button ref={next} variant={closing ? "outline" : "ink"} size="md" className={closing ? "px-[18px]! text-ink!" : "min-w-20"} onClick={() => (last ? onStep(0) : go(1))}>{last ? "Start over" : "Next"}</Button>
+        {mine ? mine.button : <Button ref={next} variant={closing ? "outline" : "ink"} size="md" className={closing ? "px-[18px]! text-ink!" : "min-w-20"} onClick={() => (last ? onStep(0) : go(1))}>{last ? "Start over" : "Next"}</Button>}
       </footer>
     </section>
   )

@@ -68,6 +68,7 @@ import {
   deleteVariant,
   deleteView,
   assembles,
+  circuitOf,
   makingOf,
   nothingPrints,
   type Making,
@@ -127,6 +128,8 @@ import { verdictOf } from "./verdict"
 import { useParamBuild } from "./useParamBuild"
 import type { CopiesPrinter } from "./Copies"
 import AssembleView from "./AssembleView"
+import { useBoard } from "./board"
+import BoardCard, { isAlive } from "./BoardCard"
 import MakeView from "./Making"
 import OrderView, { orderRows, useOrder } from "./Order"
 import PrintView from "./PrintView"
@@ -930,6 +933,8 @@ export default function PartView({
   const canPrint = !!part && !viewing && !noDesign && !!build?.glb_url
   const onPrint = open === "print" && canPrint
   const canAssemble = canPrint && assembles(part)
+  const circuit = viewing || part?.archived ? null : circuitOf(part)
+  const desk = useBoard(projectId, !!circuit)
   const making = makingOf(part)
   const partUnprinted = unprinted(part)
   // The whole project's, so the header says one thing from piece to piece.
@@ -2039,6 +2044,9 @@ export default function PartView({
           notices={<>{working}{stageError ? <StageNotice>{stageError}</StageNotice> : null}{looseAway}</>}
           onInstructions={() => runInstructions(part.name)}
           onDesign={() => setOpen("design")}
+          desk={desk}
+          projectId={projectId ?? undefined}
+          onAsk={part.archived ? undefined : ask}
         />
       ) : cuts && (sheet !== null || making?.printed === 0) ? (
         <SheetMake
@@ -2423,7 +2431,9 @@ export default function PartView({
 
       {/* Sheet 30: an empty project has no rail; the stage runs to the edge. So does a
        * part with no shape yet, which has nothing to change or download. */}
-      {part && !noDesign && !drawing && !(checking && !part.params.length) && !history.comparing && !away ? (
+      {circuit && desk && isAlive(desk.board) && !noDesign && !history.comparing && !away && !byHand.edit && !wrong ? (
+        <BoardCard ref={printCard} desk={desk} circuit={circuit} onWire={() => openAssemble()} onAsk={ask} />
+      ) : part && !noDesign && !drawing && !(checking && !part.params.length) && !history.comparing && !away ? (
         <PartRail
           printRef={printCard}
           handRef={handCard}

@@ -16,7 +16,7 @@ import vectorio
 import watchdog
 
 import wiring
-from watering import Plant
+from watering import MAX_DAY, PULSE, SOAK, Plant
 
 PINK, WHITE, BLACK, BLUE = 0xFF8FA3, 0xFFFFFF, 0x000000, 0x58B4F0
 
@@ -95,10 +95,14 @@ def face(mood, *lines):
     board.DISPLAY.root_group = g
 
 
-def wait_for(b):
-    """A whole press, let go again, so it doesn't count for what comes next."""
+def wait_for(b, state):
+    """A whole press, let go again, so it doesn't count for what comes next. nurb hears what it waits for."""
+    said = None
     for pressed in (False, True, False):
         while (not b.value) != pressed:
+            if said is None or time.monotonic() - said > 10:
+                said = time.monotonic()
+                print("nurb state=" + state)
             time.sleep(0.05)
         time.sleep(0.05)
 
@@ -106,10 +110,10 @@ def wait_for(b):
 def learn():
     """Two readings with the real sensor, kept on the board."""
     face("thirsty", "Sensor in the air", "then right cheek")
-    wait_for(right)
+    wait_for(right, "learning air")
     air = volts()
     face("drinking", "Dip to the line", "then right cheek")      # above its line the sensor isn't waterproof
-    wait_for(right)
+    wait_for(right, "learning water")
     wet = volts()
     if air - wet < 0.3 or wet < 0.5:
         face("lost", "I feel no", "difference")
@@ -121,6 +125,8 @@ def learn():
 
 def learned():
     mark, air, wet, used, stopped = struct.unpack("<4sffBB", bytes(microcontroller.nvm[0:14]))
+    if mark not in (b"soil", b"none") or drinks() == 65535:     # another program was here, so this box never drank
+        microcontroller.nvm[14:16] = bytes(2)
     if mark == b"soil":
         return air, wet, min(used, 6), stopped == 1
     air, wet = learn()
@@ -132,8 +138,21 @@ def keep(used, stopped):
         microcontroller.nvm[12:14] = bytes((used, stopped))
 
 
-def drink(seconds):
+def drinks():
+    """All drinks of this box, ever."""
+    return struct.unpack("<H", bytes(microcontroller.nvm[14:16]))[0]
+
+
+def tell(plant, v, state, drank):
+    """The one line nurb reads over USB: what it feels, what it does, and its own numbers, so nurb never has to guess them."""
+    print("nurb soil=%.2f state=%s air=%.2f wet=%.2f thirsty=%.2f each=%.1f wait=%d most=%d drinks=%d drank=%.1f" % (
+        v, state, plant.air, plant.wet, plant.thirsty, PULSE, SOAK, MAX_DAY, drinks(), drank))
+
+
+def drink(seconds, plant, v):
     """Up to full speed in half a second, which keeps the start gentle."""
+    microcontroller.nvm[14:16] = struct.pack("<H", min(drinks() + 1, 65534))
+    tell(plant, v, "drinking", seconds)
     try:
         for step in range(1, 26):
             pump.duty_cycle = 65535 * step // 25
@@ -149,8 +168,8 @@ def run():
     dog = microcontroller.watchdog
     dog.timeout = 8                             # stops a loop that never ends. Not a frozen chip: against that, the glass holds less than the saucer
     dog.mode = watchdog.WatchDogMode.RAISE      # never RESET: that can't be switched off, and would cut into a copy from the computer
-    held = said = 0
-    was = True
+    held = said = drank = 0
+    told, was = None, True
     while True:
         dog.feed()
         now, v = time.monotonic(), volts()
@@ -163,12 +182,14 @@ def run():
             held = 0
             if was and not right.value and (small := plant.press(now)):
                 face("drinking", "Slurp!")
-                drink(small)
+                drink(small, plant, v)
+                drank = small
         was = right.value
         seconds, state = plant.step(now, v)
         if seconds:
             face("drinking", "Slurp!")
-            drink(seconds)
+            drink(seconds, plant, v)
+            drank, state = seconds, "thirsty"       # it is over, and the water still has to spread
         elif state == "happy":
             face("happy")
         elif state == "thirsty":
@@ -181,9 +202,9 @@ def run():
             face("lost", "Is the glass", "empty?")
         else:
             face("lost", "Enough", "for today")
-        if now - said > 10:                     # one line nurb can read over USB
-            print("nurb soil=%.2f state=%s" % (v, state))
-            said = now
+        if now - said > 10 or state != told and now - said > 1:
+            tell(plant, v, state, drank)
+            said, told = now, state
         time.sleep(0.2)
 
 

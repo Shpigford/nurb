@@ -2,9 +2,11 @@ import clsx from "clsx"
 import { useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from "react"
 import { motion, useReducedMotion } from "motion/react"
 import { Button, duration, EmptyProject, HardwareList, plainRow, StageBuilding, StageColumn, StageWaiting, type HardwareItem, type Params } from "@nurb/ui"
-import { fetchSteps, type AssemblyPlan, type AssemblyStep, type Needed, type Part } from "./api"
+import { circuitOf, fetchSteps, type AssemblyPlan, type AssemblyStep, type Needed, type Part } from "./api"
 import AssemblySteps from "./AssemblySteps"
+import { withCode, type Desk } from "./board"
 import { withClosing, type ShownStep } from "./closing"
+import CodeStep, { CodeButton } from "./CodeStep"
 import { progressLine, progressWords, type Progress } from "./progress"
 
 /** The steps, worked out again whenever the part's build changes. The old ones stay until the new are here. */
@@ -86,7 +88,7 @@ function grouped(pieces: Needed[], title: string): { title: string; items: Neede
 const heading = "text-label px-4 pb-1.5 font-semibold text-ink"
 
 /** How do I put it together? One step at a time in place of the design, beside what the job takes. */
-export default function AssembleView({ ref, part, named, values, building, progress = null, expected = [], hardware, savedHardware, onManageHardware, notices, onInstructions, onDesign }: {
+export default function AssembleView({ ref, part, named, values, building, progress = null, expected = [], hardware, savedHardware, onManageHardware, notices, onInstructions, onDesign, desk = null, projectId, onAsk }: {
   ref?: Ref<HTMLDivElement>
   part: Part
   /** What the page calls a part, from its name. */
@@ -105,11 +107,19 @@ export default function AssembleView({ ref, part, named, values, building, progr
   /** Saves the steps as a PDF. */
   onInstructions: () => Promise<void>
   onDesign: () => void
+  /** The board on the desk, for a design with a program. */
+  desk?: Desk | null
+  projectId?: string
+  /** Writes a message in the chat for the person to send. */
+  onAsk?: (text: string) => void
 }) {
   const failed = part.build?.status === "error"
   const { plan, error, busy, refresh } = usePlan(part, values, failed)
   // With the page that closes them.
-  const steps = useMemo<ShownStep[]>(() => (plan ? withClosing(plan, hardware) : []), [plan, hardware])
+  const circuit = projectId ? circuitOf(part) : null
+  // nurb without electronics has no board to ask about.
+  const coded = desk ? circuit : null
+  const steps = useMemo<ShownStep[]>(() => (plan ? withCode(withClosing(plan, hardware), coded) : []), [plan, hardware, coded])
   const [at, setAt] = useState(0)
   const [placed, setPlaced] = useState<AssemblyPlan | null>(null)
   // Before the first of them is drawn, so the page never shows one step and jumps to another.
@@ -150,7 +160,10 @@ export default function AssembleView({ ref, part, named, values, building, progr
               <div className="pointer-events-none absolute inset-x-0 top-2 z-20 flex justify-center">
                 <StageBuilding open={building || busy} label={(progress && progressLine(progress, named)) ?? undefined} />
               </div>
-              <AssemblySteps steps={steps} at={at} onStep={go} onRetry={refresh} className={clsx("transition-opacity duration-300", (building || busy) && "opacity-45")} />
+              <AssemblySteps steps={steps} at={at} onStep={go} onRetry={refresh} own={(step, next, button) => (step.code && circuit ? {
+                body: <CodeStep desk={desk} circuit={circuit} projectId={projectId!} />,
+                button: <CodeButton ref={button} desk={desk} onNext={next} onFix={onAsk} />,
+              } : null)} className={clsx("transition-opacity duration-300", (building || busy) && "opacity-45")} />
             </motion.div>
           ) : error ? (
             <div role="alert" className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4">

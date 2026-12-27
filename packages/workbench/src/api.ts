@@ -2096,4 +2096,69 @@ export interface BoardState {
   trouble?: { is: "error" | "safe_mode"; kind?: string; said: string; why?: string; at?: { file: string; line: number; in: string | null } | null }
   /** Why the last attempt failed. */
   last?: { why: string; says: string }
+  /** With "no_board": nurb has looked for a while. */
+  waited?: boolean
+  /** With "ready": a program is on the board that nurb didn't put there. A copy of it is kept first. */
+  theirs?: boolean
+  /** The program has said something since nurb listens. Until then nobody knows more than that its files are on the board. */
+  heard?: boolean
+  /** With "newer_here": the numbers in the code that differ, as [on the board, here]. */
+  changes?: [number, number][]
+  story?: BoardStory
+  /** With "working": how much of the copy the board has, from 0 to 1. */
+  progress?: number
+}
+
+/** What a board has told lately. Times are in seconds, and a point without a value is where nurb stopped hearing it. */
+export interface BoardStory {
+  since: number | null
+  /** What the curve is of, as the program calls it. */
+  name: string | null
+  points: [number, number | null][]
+  happened: { at: number; is: "woke" | "drink" | "learned"; first?: boolean; seconds?: number; was?: number; now?: number }[]
+  drinks: number[]
+}
+
+/** The question before somebody else's code goes on a board. The yes is to `hash`. */
+export interface BoardAsks {
+  hash: string
+  can: string[]
+  code: { name: string; text: string }[]
+}
+
+/** What nurb can test once a wire is in, by the wire's number. */
+export type BoardTests = Record<string, { device: string; pin: string; test: "feel" | "nudge" | "pressed"; says: string }>
+
+export interface BoardAnswer {
+  board: BoardState | null
+  tests: BoardTests
+  asks: BoardAsks | null
+}
+
+export interface TestResult {
+  test: "feel" | "nudge" | "pressed"
+  why: string | null
+  says: string
+}
+
+/** Asking keeps nurb looking for the board for half a minute. */
+export const fetchBoard = (projectId: string) => get<BoardAnswer>(projectUrl(projectId, "board"))
+export const sayYesToCode = (projectId: string, hash: string) => post<unknown>(projectUrl(projectId, "board/yes"), { hash })
+/** `copy` is where what was on the board before is kept. An old board is updated first. */
+export const putOnBoard = (projectId: string) => post<{ rev: string; copy: string | null; stopped: string | null }>(projectUrl(projectId, "board/load"), {})
+export const testWire = (projectId: string, wire: number) => post<TestResult>(projectUrl(projectId, "board/test"), { wire })
+/** The tests are over, so the board's own program runs again. */
+export const endTests = (projectId: string) => post<unknown>(projectUrl(projectId, "board/rest"), {})
+
+/** A design's wires and programs, as the engine tells them. */
+export interface Circuit {
+  devices: { called: string; name: string; runs?: string | null; pins: { pin: string; does: string }[] }[]
+  joins: { n: number; kind: "wire" | "plug"; pairs: [string, string][]; color?: string; how?: string; signal?: string }[]
+  programs: { device: string; code: string; signals: Record<string, string> }[]
+}
+
+/** The electronics of a design with a program for a board, or null for every other design. */
+export function circuitOf(part: Pick<Part, "build"> | null | undefined): Circuit | null {
+  const circuit = (part?.build?.stats as { circuit?: Circuit } | null | undefined)?.circuit
+  return circuit?.programs?.length ? circuit : null
 }

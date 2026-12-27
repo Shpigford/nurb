@@ -1,0 +1,288 @@
+import { useCallback, useEffect, useRef, useState } from "react"
+import { ApiError, fetchBoard, putOnBoard, sayYesToCode, type BoardAnswer, type BoardState, type Circuit } from "./api"
+import type { ShownStep } from "./closing"
+import { subscribe } from "./live"
+
+/** The engine looks for a board for 30 seconds after somebody asked. */
+const ASK_AGAIN = 10_000
+
+export interface Desk extends BoardAnswer {
+  board: BoardState
+  /** This page has asked for the code to go on, and it isn't there yet. */
+  putting: boolean
+  /** Where what was on the board before is kept, right after it went. */
+  copy: string | null
+  put: () => void
+  refresh: () => void
+}
+
+/** The board on the desk for one project, or null: for a design without a program, and until nurb has looked. */
+export function useBoard(projectId: string | null, wired: boolean): Desk | null {
+  const [answer, setAnswer] = useState<{ of: string; it: BoardAnswer } | null>(null)
+  const [putting, setPutting] = useState(false)
+  const [copy, setCopy] = useState<string | null>(null)
+  const live = useRef(0)
+  const of = wired ? projectId : null
+
+  const refresh = useCallback(async () => {
+    if (!of) return
+    const mine = live.current
+    try {
+      const it = await fetchBoard(of)
+      if (mine === live.current) setAnswer({ of, it })
+    } catch (failure) {
+      // Electronics are off in this nurb, so there is nothing to ask again for.
+      if (mine === live.current && failure instanceof ApiError && failure.status === 404) live.current += 1
+    }
+  }, [of])
+
+  useEffect(() => {
+    if (!of) return
+    const mine = ++live.current
+    setPutting(false)
+    setCopy(null)
+    void refresh()
+    const timer = setInterval(() => mine === live.current && void refresh(), ASK_AGAIN)
+    const stop = subscribe((event) => {
+      if (event.kind !== "board" || event.project_id !== of || !event.board) return
+      const { board } = event
+      setAnswer((was) => (was?.of === of ? { of, it: { ...was.it, board } } : was))
+    })
+    return () => {
+      live.current += 1
+      clearInterval(timer)
+      stop()
+    }
+  }, [of, refresh])
+
+  const it = answer && answer.of === of ? answer.it : null
+  const board = it?.board
+  const asked = board?.ask === "code" || board?.ask === "keyboard" ? board.hash : null
+  // An event says that there is a question, and only the answer has what the code can do.
+  useEffect(() => {
+    if (asked && asked !== it?.asks?.hash) void refresh()
+  }, [asked, it?.asks?.hash, refresh])
+
+  const put = useCallback(async () => {
+    if (!of) return
+    setPutting(true)
+    setCopy(null)
+    try {
+      // The yes is to the code that was on the screen.
+      if (asked) await sayYesToCode(of, asked)
+      setCopy((await putOnBoard(of)).copy)
+    } catch {
+      // Why it failed comes with the state, and a yes to code that has changed since asks again.
+    }
+    await refresh()
+    setPutting(false)
+  }, [of, asked, refresh])
+
+  return it && board ? { ...it, board, putting, copy, put: () => void put(), refresh: () => void refresh() } : null
+}
+
+/** The engine writes plain apostrophes. */
+const curly = (text: string) => text.replace(/(\p{L})'(\p{L})/gu, "$1’$2")
+
+/** "The CLUE has locked its drive. Press the button." as what is said large and what is said below it. */
+export function split(said: string): [string, string] {
+  const says = curly(said)
+  const at = says.search(/[.!?] (?=\p{Lu})/u)
+  return at < 0 ? [says, ""] : [says.slice(0, at + 1), says.slice(at + 2)]
+}
+
+const minutes = (seconds: number) => (seconds < 90 ? plural(seconds, "second") : plural(Math.round(seconds / 60), "minute"))
+export const plural = (count: number, word: string) => `${Number(count.toFixed(1))} ${word}${count === 1 ? "" : "s"}`
+
+/** What the step for the code says and offers. */
+export interface CodeScreen {
+  big: string
+  small: string
+  /** The button at the right. "wait" is a Next nobody can press yet. */
+  offer: { do: "put"; label: string } | { do: "fix" } | { do: "next" } | { do: "wait"; label?: string }
+  /** The cable in the picture. */
+  cable: "in" | "missing"
+  progress?: number
+  /** The question about somebody else's code, in place of the picture. */
+  question?: "code" | "keyboard" | "project"
+}
+
+const PUT = "Put it on the board"
+
+export function codeScreen(board: BoardState | null, putting = false): CodeScreen {
+  const name = board?.board ?? "board"
+  const wait = { do: "wait" } as const
+  const missing = { cable: "missing", offer: wait } as const
+  const still = { cable: "in", offer: wait } as const
+  const put = (label = PUT) => ({ cable: "in", offer: { do: "put", label } }) as const
+  if (!board) return { big: "Looking for the board.", small: "", ...missing }
+  if (board.state === "working" || (putting && board.state !== "running")) {
+    const updating = /CircuitPython|updat|loader|ready$/i.test(board.says) || !!board.press
+    const step = board.state === "working" ? board.says : ""
+    const label = { ...still, offer: { do: "wait", label: "Putting it on…" }, progress: board.progress } as const
+    if (board.press) return { big: split(board.press)[0], small: split(board.press)[1], ...label }
+    if (updating) return { big: "Updating the board. Please leave the cable in.", small: `${step}. Its screen goes dark in between.`, ...label }
+    return { big: "Copying. Please leave the cable in.", small: "If it slips out, nothing breaks. You start again.", ...label }
+  }
+  const gone = board.last?.why === "gone"
+  switch (board.state) {
+    case "no_board":
+      if (gone) return { big: "The cable came out.", small: "Nothing is broken. Plug it in and try again.", ...missing }
+      return board.waited
+        ? { big: "nurb doesn’t see the board.", small: "Is its light or screen on? Then the cable carries no data. Take another one.\nIs it dark? Push the plug in all the way, or try another USB port.", ...missing }
+        : { big: `Plug the ${name} into this computer.`, small: "nurb sees it by itself.", ...missing }
+    case "two_boards":
+      return { big: "Two boards are plugged in.", small: "Unplug the one you don’t mean.", ...still }
+    case "other_board":
+      return { big: `This isn’t the ${name}.`, small: `The wires are made for a ${name}. Plug that one in, or ask in the chat.`, ...still }
+    case "busy":
+      return { big: board.says, small: "It goes on here as soon as that is done.", ...still }
+    case "no_drive":
+      return { big: `The ${name} isn’t ready yet.`, small: "This takes a few seconds. If it stays, unplug it and plug it in again.", ...still }
+    case "locked":
+      return { big: `The ${name} has locked its drive.`, small: "Press the small button on its back. When the light blinks yellow, press it once more.", ...still }
+    case "closed": {
+      return { big: "nurb may not open the board’s drive.", small: split(board.says)[1], ...still }
+    }
+  }
+  if (board.blocked) return { big: "This isn’t ready for the board yet.", small: curly(board.blocked), cable: "in", offer: { do: "fix" } }
+  if (board.ask) {
+    const old = board.theirs || board.state === "other_project" ? "nurb first saves a copy of what is on the board now." : ""
+    const question = board.ask
+    if (question === "project") return { big: "Somebody else made this project.", small: "Allow it to build first. Then nurb shows you what its code can do.", question, ...still }
+    return {
+      big: question === "keyboard" ? "This code acts as a keyboard." : "Somebody else wrote this code.",
+      small: [question === "keyboard" ? "Put it on only if you want that." : "Put it on only if you trust where it came from.", old].filter(Boolean).join(" "),
+      question,
+      ...put(),
+    }
+  }
+  if (board.last) {
+    const [big, small] = split(board.last.says)
+    if (gone) return { big: "It stopped halfway.", small: "Nothing is broken. Leave the cable in and try again.", ...put("Try again") }
+    if (board.last.why === "full") return { big: `The ${name} is full.`, small: "Other files are on its drive. Move some off it, then try again.", ...put("Try again") }
+    // Trying again brings the same answer until the code is another one.
+    if (board.last.why === "not_there" || board.last.why === "code_broken") return { big: "The code can’t run on this board yet.", small: curly(board.last.says), cable: "in", offer: { do: "fix" } }
+    return { big, small, ...put("Try again") }
+  }
+  switch (board.state) {
+    case "needs_python":
+    case "old_python":
+      return { big: `The ${name} needs an update first.`, small: "nurb first saves a copy of what is on it. Its screen goes dark in between.", ...put("Update, then put it on") }
+    case "ready":
+      if (board.theirs) return { big: "There’s other code on this board.", small: "nurb first saves a copy of it on this computer.", ...put("Save it, then put mine on") }
+      return { big: `The ${name} is here.`, small: "There’s nothing to install.", ...put() }
+    case "other_project":
+      return { big: `Another project’s code is on this ${name}.`, small: "It runs one project at a time. That project itself stays as it is.", ...put() }
+    case "changed_there":
+      return { big: `Somebody changed the code on the ${name} itself.`, small: "nurb leaves that where it is, and puts its own beside it.", ...put() }
+    case "newer_here":
+      return { big: `The ${name} still has the code from before.`, small: "Your change is ready, but not on the board yet.", ...put() }
+    case "stopped": {
+      const [big, small] = split(board.says)
+      if (board.trouble?.is === "error") return { big, small: "nurb can look at what it said and fix it.", cable: "in", offer: { do: "fix" } }
+      return { big, small, ...put("Start it again") }
+    }
+    default: {
+      const next = { cable: "in", offer: { do: "next" } } as const
+      const learning = LEARNING[board.values?.state ?? ""]
+      if (learning) return { big: "It’s on, and it wants to learn.", small: learning, ...next }
+      return board.heard
+        ? { big: "It’s on, and it’s awake.", small: `From now on the ${name} needs no computer, only power.`, ...next }
+        : { big: `The code is on the ${name}.`, small: "It runs whenever the board has power.", ...next }
+    }
+  }
+}
+
+const LEARNING: Record<string, string> = {
+  "learning air": "Hold the sensor in the air, then press the button marked B.",
+  "learning water": "Dip the tip into water, up to the white line, then press the button marked B.",
+}
+
+/** What the card beside the design says. */
+export interface LiveWords {
+  big: string[]
+  small: string
+  /** The number of the wire that is probably loose. */
+  wire?: number
+  offer?: "put" | "wire" | "fix"
+}
+
+const pumps = (circuit: Circuit) => circuit.devices.some((d) => /pump/i.test(d.name))
+const number = (text: string | undefined) => (text === undefined || !Number.isFinite(Number(text)) ? null : Number(text))
+
+/** The wire a sensor's reading comes in by. */
+export const signalWire = (circuit: Circuit) => circuit.joins.find((join) => join.kind === "wire" && join.signal)
+
+/** Every number in here is one the board said itself. */
+export function liveWords(board: BoardState, circuit: Circuit): LiveWords {
+  const name = board.board ?? "board"
+  const values = board.values ?? {}
+  const [each, wait, most] = [number(values.each), number(values.wait), number(values.most)]
+  const state = values.state
+  if (board.state === "working") return { big: [codeScreen(board).big], small: codeScreen(board).small }
+  if (board.state === "newer_here" || board.state === "changed_there") {
+    if (board.blocked) return { big: ["Your change isn’t ready for the board."], small: curly(board.blocked), offer: "fix" }
+    const changing = each !== null && board.changes?.some(([was]) => was === each)
+    if (board.last) return { big: [split(board.last.says)[0]], small: split(board.last.says)[1], offer: "put" }
+    if (board.state === "changed_there") return { big: [`Somebody changed the code on the ${name} itself.`], small: "nurb leaves that where it is, and puts its own beside it.", offer: "put" }
+    return { big: [changing ? `The box still waters for ${plural(each, "second")}.` : `The ${name} still has the code from before.`], small: "Your change is ready, but not on the board yet.", offer: "put" }
+  }
+  if (board.state === "stopped") {
+    const [big, small] = split(board.says)
+    return board.trouble?.is === "error" ? { big: [big], small: "nurb can look at what it said and fix it.", offer: "fix" } : { big: [big], small, offer: "put" }
+  }
+  if (!state) return { big: [board.heard ? "It’s on." : `The code is on the ${name}.`], small: board.heard ? "This code doesn’t tell nurb what it feels or does." : "nurb hasn’t heard from it yet." }
+  if (LEARNING[state]) return { big: ["It wants to know wet from dry."], small: LEARNING[state] }
+  if (state === "happy") {
+    const learned = board.story?.happened.at(-1)
+    return { big: ["All good. The soil is wet enough."], small: learned?.is === "learned" && learned.now !== undefined ? `From now on it waters for ${plural(learned.now, "second")}.` : "It drinks only when the soil gets dry." }
+  }
+  if (state === "thirsty") return { big: ["The soil is dry."], small: wait ? `It waits ${minutes(wait)} after each drink.` : "" }
+  if (state === "drinking") {
+    const now = number(values.drank) ?? each
+    return { big: ["The soil is dry.", now ? `Watering for ${plural(now, "second")}.` : "Watering."], small: wait ? `Then it waits ${minutes(wait)} and feels again.` : "" }
+  }
+  if (/wire/.test(state)) {
+    const wire = signalWire(circuit)
+    return { big: ["It can’t feel the soil."], small: `The ${wire?.color ? `${wire.color} ` : ""}wire is probably loose.${pumps(circuit) ? " The pump stays off." : ""}`, wire: wire?.n, offer: wire ? "wire" : undefined }
+  }
+  if (/out of the soil/.test(state)) return { big: ["The sensor is out of the soil."], small: "Push it back in, up to the white line." }
+  if (/glass/.test(state)) return { big: ["The soil stays dry."], small: "Is the glass empty? Fill it, then press the right cheek." }
+  if (/for today/.test(state)) return { big: ["Enough for today."], small: most ? `${COUNTS[most] ?? most} drinks a day is the most it gives.` : "" }
+  return { big: [state[0].toUpperCase() + state.slice(1)], small: `That’s what the ${name} says.` }
+}
+
+const COUNTS: Record<number, string> = { 1: "One", 2: "Two", 3: "Three", 4: "Four", 5: "Five", 6: "Six", 7: "Seven", 8: "Eight", 9: "Nine", 10: "Ten" }
+
+/** What happened, for the list. */
+export function happened(it: NonNullable<BoardState["story"]>["happened"][number]): string {
+  if (it.is === "woke") return "Woke up"
+  if (it.is === "drink") return it.first ? "First drink, ever" : it.seconds ? `Watered for ${plural(it.seconds, "second")}` : "Watered"
+  if (it.was === undefined || it.now === undefined) return "Got your change"
+  return it.now < it.was ? "Learned to water less" : "Learned to water more"
+}
+
+/** "8:00" */
+export function clock(seconds: number): string {
+  const at = new Date(seconds * 1000)
+  return `${at.getHours()}:${String(at.getMinutes()).padStart(2, "0")}`
+}
+
+/**
+ * The steps with the one that puts the code on the board: on the table, after the last wire and before the case. The wires
+ * that are left for the end are a plug into the wall, and come after it.
+ */
+export function withCode(steps: ShownStep[], circuit: Circuit | null): ShownStep[] {
+  if (!circuit || !steps.length) return steps
+  const wired = steps as (ShownStep & { wire?: number })[]
+  let last = wired.findIndex((step) => step.wire !== undefined)
+  if (last < 0) last = steps.reduce((at, step, n) => (/^\d+$/.test(step.heading) ? n : at), -1)
+  else for (let n = last; n < wired.length && (wired[n].wire !== undefined || wired[n + 1]?.wire !== undefined); n++) last = n
+  const code: ShownStep = { heading: "0", text: "Put the code on the board.", uses: [], pictures: [], hardware: [], code: true }
+  let number = 0
+  return [...steps.slice(0, last + 1), code, ...steps.slice(last + 1)].map((step) => (/^\d+$/.test(step.heading) ? { ...step, heading: String(++number) } : step))
+}
+
+/** What the code is for, in one sentence. */
+export const codeFor = (circuit: Circuit, name: string) => `The code tells the ${name} ${pumps(circuit) ? "when to water" : "what to do"}. It’s made for exactly these wires.`

@@ -1,0 +1,107 @@
+import type { Ref } from "react"
+import { Button, useIsDark } from "@nurb/ui"
+import type { BoardState, BoardStory, Circuit } from "./api"
+import { clock, happened, liveWords, plural, type Desk } from "./board"
+import { whatFailed } from "./CodeStep"
+
+const WIDE = 286
+const HIGH = 64
+/** Less than this is no curve yet. */
+const ENOUGH = 10 * 60
+
+const finite = (text: string | undefined) => (text === undefined || !Number.isFinite(Number(text)) ? null : Number(text))
+
+/** Whether the board is up with a program of this project, so its card has something to say. */
+export const isAlive = (board: BoardState | undefined) => !!board && (["running", "stopped", "newer_here", "changed_there"].includes(board.state) || (board.state === "working" && !!board.story))
+
+/** What the sensor read since nurb hears the board, with a drop for each drink. Wet is up, where the program says which way that is. */
+function Curve({ story, values }: { story: BoardStory; values: Record<string, string> }) {
+  const color = useIsDark() ? "#58b4f0" : "#2a7fc0"
+  const from = story.since!
+  const to = Math.max(story.points.at(-1)![0], from + 1)
+  const [air, wet, line] = [finite(values.air), finite(values.wet), finite(values.thirsty)]
+  const known = air !== null && wet !== null && air !== wet
+  const all = story.points.flatMap(([, v]) => (v === null ? [] : [v]))
+  const [low, high] = known ? [air, wet] : [Math.min(...all), Math.max(...all)]
+  const x = (at: number) => Math.min(Math.max((at - from) / (to - from), 0), 1) * WIDE
+  // Room for the drops below, and for the line's own width above.
+  const y = (v: number) => HIGH - 4 - (high === low ? 0.5 : Math.min(Math.max((v - low) / (high - low), 0), 1)) * (HIGH - 8)
+  const runs: [number, number][][] = [[]]
+  for (const [at, v] of story.points) v === null ? runs.push([]) : runs.at(-1)!.push([x(at), y(v)])
+  const drawn = runs.filter((run) => run.length > 1)
+  const path = (run: [number, number][]) => `M${run.map(([a, b]) => `${a.toFixed(1)} ${b.toFixed(1)}`).join("L")}`
+  const [lastX, lastY] = runs.at(-1)!.at(-1) ?? [WIDE, HIGH / 2]
+  return (
+    <svg viewBox={`0 0 ${WIDE} ${HIGH + 6}`} className="w-full" role="img" aria-label={`${story.name} since ${clock(from)}`}>
+      {drawn.map((run, n) => <path key={n} d={`${path(run)}L${run.at(-1)![0]} ${HIGH}L${run[0][0]} ${HIGH}Z`} fill={color} opacity=".1" />)}
+      {known && line !== null ? <path d={`M0 ${y(line)}H${WIDE}`} stroke="var(--color-panel-edge)" strokeDasharray="3 3" /> : null}
+      {drawn.map((run, n) => <path key={n} d={path(run)} fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round" />)}
+      {story.drinks.filter((at) => at >= from).map((at) => (
+        <path key={at} data-testid="drink" transform={`translate(${Math.min(Math.max(x(at), 4), WIDE - 4).toFixed(1)} ${HIGH - 1}) scale(.8)`} d="M0 -12C3.6 -7.4 5 -5.2 5 -3A5 5 0 0 1 -5 -3C-5 -5.2 -3.6 -7.4 0 -12Z" fill={color} />
+      ))}
+      <circle cx={Math.min(lastX, WIDE - 3.5)} cy={lastY} r="3.5" fill={color} />
+    </svg>
+  )
+}
+
+/** What the board of this design is up to, beside the design while its cable is in this computer. */
+export default function BoardCard({ ref, desk, circuit, onWire, onAsk }: {
+  ref?: Ref<HTMLElement>
+  desk: Desk
+  circuit: Circuit
+  /** Shows where a wire goes, by its number. */
+  onWire: (wire: number) => void
+  onAsk?: (text: string) => void
+}) {
+  const { board } = desk
+  const { big, small, wire, offer } = liveWords(board, circuit)
+  const story = board.story
+  const values = board.values ?? {}
+  const long = !!story?.since && story.points.at(-1)![0] - story.since >= ENOUGH
+  const asked = desk.putting || board.state === "working"
+  // What is wrong stands alone, so that the one thing to do about it is all there is to read.
+  const quiet = offer === "wire" || offer === "fix"
+  const section = "border-t border-line px-4"
+  return (
+    <aside ref={ref} aria-label="On the board" className="panel absolute right-0 bottom-0 z-10 flex max-h-full w-[320px] flex-col overflow-y-auto">
+      <div role="status" className="flex flex-col gap-1 px-4 pt-4 pb-3.5">
+        <p className="text-[17px] leading-6 font-semibold text-pretty text-ink">{big.map((line) => <span key={line} className="block">{line}</span>)}</p>
+        {small ? <p className="text-[13px] leading-[18px] text-pretty text-muted">{small}</p> : null}
+      </div>
+      {!quiet && story?.name ? (
+        <div className={`${section} flex flex-col gap-2 pt-3 pb-3.5`}>
+          <div className="flex items-baseline justify-between">
+            <h2 className="text-label text-ink">{story.name[0].toUpperCase() + story.name.slice(1).replace(/_/g, " ")}</h2>
+            {values.drinks !== undefined && long ? <span className="text-caption text-muted">{plural(story.drinks.length, "drink")}</span> : null}
+          </div>
+          {long ? (
+            <>
+              <Curve story={story} values={values} />
+              <div className="text-caption flex justify-between text-muted">
+                <span>{clock(story.since!)}</span>
+                {finite(values.thirsty) !== null ? <span>below the line it’s thirsty</span> : null}
+                <span>now</span>
+              </div>
+            </>
+          ) : <p className="text-[13px] leading-[18px] text-muted">Just woke up.</p>}
+        </div>
+      ) : null}
+      {offer ? (
+        <div className={quiet ? "px-4 pb-4" : `${section} py-3 pb-4`}>
+          {offer === "wire" ? <Button variant="accent" size="md" className="w-full" onClick={() => onWire(wire!)}>Show me the wire</Button>
+            : offer === "fix" ? onAsk ? <Button size="md" icon="chat" className="w-full" title="Writes the request in the chat for you to send" onClick={() => onAsk(whatFailed(board))}>Ask for a fix</Button> : null
+            : <Button variant="accent" size="md" className="w-full" disabled={asked} onClick={desk.put}>{asked ? "Putting it on…" : board.state === "stopped" ? "Start it again" : "Put it on the board"}</Button>}
+        </div>
+      ) : story?.happened.length ? (
+        <ul className={`${section} flex flex-col gap-1.5 pt-2.5 pb-3`} aria-label="What happened">
+          {[...story.happened].reverse().map((it) => (
+            <li key={`${it.at}${it.is}`} className="flex gap-3.5 text-[13px] leading-[18px] text-ink">
+              <span className="mono-value w-[38px] leading-[18px] font-normal text-muted">{clock(it.at)}</span>
+              {happened(it)}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </aside>
+  )
+}

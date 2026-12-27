@@ -6,6 +6,7 @@ part is built in, and everything here goes by its text alone. Standard library o
 """
 
 import ast
+import contextlib
 import re
 import sys
 
@@ -197,6 +198,44 @@ def check(name, code, signals=None):
         for spare in sorted(set(pins) - used):
             say("warn", "unused_wire", f"{spare.capitalize()} is wired, and the program never uses it.")
     return found
+
+
+# What a program can do with a module, in the words of the person who is asked about it. The first ones matter most.
+CAN = (
+    ({"usb_hid"}, "Type and click on this computer, as if it were a keyboard and a mouse"),
+    ({"usb_cdc", "usb_midi", "usb_host", "usb_video"}, "Talk to this computer through the cable"),
+    ({"wifi", "socketpool", "ssl", "cyw43", "hostnetwork", "mdns", "adafruit_requests", "adafruit_connection_manager"}, "Go online over Wi-Fi"),
+    ({"espnow"}, "Send radio messages to other boards"),
+    ({"_bleio", "adafruit_ble"}, "Talk over Bluetooth"),
+    ({"camera", "espcamera", "imagecapture"}, "Take pictures"),
+    ({"audiobusio"}, "Listen to its microphone or play sounds"),
+    ({"audioio", "audiopwmio", "synthio"}, "Play sounds"),
+    ({"displayio", "vectorio", "terminalio", "framebufferio"}, "Draw on its screen"),
+    ({"storage", "supervisor"}, "Lock its drive, so putting other code on takes a press on the board"),
+)
+HIDES = {"exec", "eval", "__import__"}
+
+
+def can(code, devices):
+    """What these programs can do on a board, as short lines for the question before a stranger's code goes on. It is read
+    from their text, so it finds what they say and not what somebody hides, and a program that could hide something says so."""
+    brings, hides = set(), False
+    for source in code.values():
+        brings |= set(imports(source))
+        with contextlib.suppress(ValueError):
+            hides = hides or any(isinstance(n, ast.Call) and getattr(n.func, "id", None) in HIDES for n in ast.walk(parse(source)))
+    said = [words for modules, words in CAN if brings & modules]
+    name = lambda d: re.split(r"[,(]", d["name"])[0].strip()  # noqa: E731
+    small = lambda n: n if n[:2].isupper() else n[:1].lower() + n[1:]  # noqa: E731
+    for d in devices:
+        does = {pin["does"] for pin in d["pins"]}
+        if not d.get("runs") and "back" in does:
+            said.append(f"Turn the {small(name(d))} on and off")
+        elif not d.get("runs") and "out" in does:
+            said.append(f"Read the {small(name(d))}")
+    if hides:
+        said.insert(0, "Do things that nurb can’t see by reading it")
+    return said
 
 
 def wiring_py(signals):

@@ -28,7 +28,7 @@ import urllib.parse
 import uuid
 from dataclasses import dataclass
 
-from . import bambu, board_link, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
+from . import bambu, board_link, board_story, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
 from . import __version__, board_finding, circuit, cnc, cutlist, cutter, db, edit, engine_run, failures, family, fit_tests, labels, laser, library_story, machines, making, materialize, mcp_server, nest, next_steps, og, ordered, owned, plate, print_compare, progress, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, sync, trials, true_size, turntable, typed, units, variants, workshop
 from .lettered import letter
 from .platform_support import HeldOpen, migrate_windows_home, patiently, take_lock
@@ -5309,7 +5309,14 @@ def _routes(conn, lock, server, token, pid, lent=None):
         with lock, engine_run.holding(lock):
             yield conn
 
-    desk = board_link.Desk(library, lambda project_id: fan_out("board", project_id, project_id))
+    def board_news(project_id, what, values):
+        """The two things a board does that belong in the chat, in nurb's own words and without an agent."""
+        with library() as conn:
+            told = next(iter(circuit.of_project(conn, project_id)), None)
+            if told and (words := board_story.words(what, values, told, time.strftime("%H:%M"))):
+                db.add_message(conn, project_id, "assistant", words, {"scoped": True, "board": what}, part=told["part"])
+
+    desk = board_link.Desk(library, lambda project_id: fan_out("board", project_id, project_id), news=board_news)
 
     async def on_desk(work, *args, **more):
         """One thing with the board that is plugged in. It can take a minute, so it never holds the library."""
@@ -5323,7 +5330,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
     async def project_board(request):
         """The board of a project's design as it is now. Asking keeps nurb looking for it, so a page asks again within half a minute."""
         project_id, device = request.path_params["project_id"], request.query_params.get("device") or None
-        return await on_desk(lambda: {"board": desk.state(project_id, device), "tests": desk.tests(project_id)})
+        return await on_desk(lambda: {"board": desk.state(project_id, device), "tests": desk.tests(project_id), "asks": desk.asks(project_id, device)})
 
     async def project_board_yes(request):
         sent = await body_of(request)
