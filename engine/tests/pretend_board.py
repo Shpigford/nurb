@@ -206,7 +206,7 @@ class Board:
             data = self.has().get(name.strip("/"))
             if data is None:
                 raise OSError(2, name)
-            return io.BytesIO(data)
+            return io.BytesIO(data) if "b" in mode else io.StringIO(data.decode())
 
         board = self
 
@@ -274,6 +274,8 @@ class Board:
             return
         except KeyboardInterrupt:
             wrong = b'Traceback (most recent call last):\r\n  File "<stdin>", line 7, in <module>\r\nKeyboardInterrupt: \r\n'
+        except SyntaxError as exc:
+            wrong = f'Traceback (most recent call last):\r\n  File "<stdin>", line 9, in <module>\r\n  File "{exc.filename}", line {exc.lineno}\r\nSyntaxError: invalid syntax\r\n'.encode()
         except Exception as exc:
             wrong = f"Traceback (most recent call last):\r\n{type(exc).__name__}: {exc}\r\n".encode()
         with self.lock:

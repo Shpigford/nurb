@@ -174,6 +174,31 @@ for n in %s:
 """
 
 
+READS = """\
+import microcontroller
+try:
+ microcontroller.watchdog.feed()
+except Exception:
+ pass
+try:
+ with open('/%s') as f:
+  compile(f.read(), %r, 'exec')
+except MemoryError:
+ pass
+"""
+
+
+def readable(wire, folder, files):
+    """Whether the board can read each program. Its Python knows less than a computer's, so only the board can say.
+    Nothing runs. A file too big to be read at once is left to the start."""
+    for name in sorted(n for n in files if n.endswith(".py")):
+        _, wrong = ask(wire, READS % (f"{folder}/{name}", name), 20)
+        if wrong and "Error" in wrong:
+            at = re.findall(rf'File "{re.escape(name)}", line (\d+)', wrong)
+            said = "".join(c for c in wrong.strip().splitlines()[-1] if c.isprintable())[:200]
+            raise Trouble("code_broken", f"The board can't read {f'line {at[-1]} of ' if at else ''}{name.removesuffix('.py')}, so what ran before runs on. It says: {said}")
+
+
 def who(wire):
     """What the board says of itself: {board, uid, dog, safe, size}. `size` is of its storage, and `dog` is the seconds of a watchdog that can't be switched off, or None."""
     said, _ = ask(wire, WHO)
@@ -406,6 +431,7 @@ def put(wire, drive, files, entry, board, backup, reopen, say=lambda words, pres
             _flush(drive)
         say("Checking that it arrived")
         arrived(wire, {**{f"{folder.name}/{n}": d for n, d in files.items()}, PART: starter})
+        readable(wire, folder.name, files)
         # Both versions are whole on the board, so whichever one code.py names from here on may run.
         with held(wire):
             patiently(lambda: os.replace(drive / PART, drive / "code.py"))

@@ -139,6 +139,14 @@ def test_a_cable_pulled_at_any_moment_never_leaves_a_mix(tmp_path, monkeypatch):
     assert 6 < after < 59
 
 
+def test_a_program_the_board_cant_read_never_replaces_one_that_works(tmp_path):
+    board = Board(fill(tmp_path / "d"))
+    go(board, tmp_path)
+    told = said("code_broken", board, tmp_path, files={**CODE, "watering.py": b"a = 1\nif a\n"})
+    assert "line 2 of watering" in told and "SyntaxError" in told
+    assert board.ran[-1] == ONE and board.mode == "running" and board_copy.running(board.folder) == (ONE[5:], True)
+
+
 def test_after_a_copy_that_fails_the_version_before_runs_on(tmp_path, monkeypatch):
     real = board_copy._write
     for on_file in CODE:
