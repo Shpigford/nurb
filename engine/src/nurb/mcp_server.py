@@ -823,6 +823,8 @@ def _unmeasured(record, seen):
     """What keeps nurb from saying that all of it fits, or an empty string."""
     if lost := [one for one in record.get("rooms", ()) if "mm" not in one and not one.get("open")]:
         return f"the room {lost[0]['side']} {lost[0]['device']} was not measured"
+    if seen["lost"]:
+        return "nurb found no way for some wires, see wires_not_drawn"
     if seen["missing"]:
         return "a shape isn't the size of its face, see drawn_without_a_face"
     return "" if record.get("rooms") else "the design asks for no room(), so nothing was measured that a plug or a cable needs"
@@ -843,10 +845,10 @@ def show_inside(conn, args, base_url):
     return _ok({
         "shown": True,
         "measured": [f"{line['says']}. {line['why']}" for line in seen["lines"]],
-        "fits": "no" if overlaps or seen["lost"] or any(line.get("short") for line in seen["lines"])
+        "fits": "no" if overlaps or any(line.get("short") for line in seen["lines"])
         else "not known: " + unknown if (unknown := _unmeasured(record, seen)) else "yes, as far as it is measured here",
         **({"in_the_same_place": overlaps} if overlaps else {}),
-        **({"wires_without_a_way_out": seen["lost"]} if seen["lost"] else {}),
+        **({"wires_not_drawn": seen["lost"], "about_them": "nurb found no way for these and can't prove that there is none. Where it names what stands in front of a pin, move that. Otherwise look once whether an opening is missing or too small, and if there is one, leave the design as it is and go on."} if seen["lost"] else {}),
         **({"drawn_without_a_face": seen["missing"]} if seen["missing"] else {}),
         "next": "The case is see-through on the person's screen, with the parts, the cables and these distances in it. Say in one or two sentences whether it all fits. "
                 "Say only what is measured here, and name what nobody publishes, once, if the design left room for it. Never ask them to check, try or measure it.",

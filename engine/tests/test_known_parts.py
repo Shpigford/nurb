@@ -32,7 +32,7 @@ def test_every_board_among_them_is_one_nurb_loads(parts):
 
 
 def test_every_pin_with_a_wire_is_on_its_face(parts):
-    for name in ("PICO", "DRIVER", "PUMP", "SOIL", "CLUE", "BUCKAROO"):
+    for name in ("PICO", "DRIVER", "MOTOR", "PUMP", "SOIL", "CLUE", "BUCKAROO"):
         record = parts[name].record
         face = part_face.of(record)
         assert set(record["pins"]) - {"USB", "VSYS", "BAT", "GND"} <= set(face.pins), name
@@ -56,4 +56,22 @@ def test_a_pico_waters_a_plant_with_them_and_no_check_fails(parts):
         return [pico, driver, pump, soil]
 
     found = circuit.check(circuit.clean(plant()._nurb_scene.circuit))["findings"]
+    assert [f["plain"] for f in found if f["severity"] == "fail"] == []
+
+
+def test_the_small_motor_runs_from_the_same_board(parts):
+    from nurb import Box, assembly
+    from nurb.electronics import device, plug, runs, wire
+
+    @assembly
+    def fan():
+        pico, driver, motor = (device(parts[n], Box(20, 5, 20), called=n.lower()) for n in ("PICO", "DRIVER", "MOTOR"))
+        charger = device(parts["CHARGER"], called="charger")
+        for a, b in (((driver, "VIN"), (pico, "VSYS")), ((driver, "GND"), (pico, "GND")), ((motor, "red"), (driver, "OUT+")), ((motor, "black"), (driver, "OUT-")), ((driver, "SIG"), (pico, "GP15"))):
+            wire(a, b, "red")
+        plug(charger, pico, {"USB": "USB", "GND": "GND"})
+        runs(pico, "fan")
+        return [pico, driver, motor]
+
+    found = circuit.check(circuit.clean(fan()._nurb_scene.circuit))["findings"]
     assert [f["plain"] for f in found if f["severity"] == "fail"] == []

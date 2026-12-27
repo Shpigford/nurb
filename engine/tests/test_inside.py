@@ -193,3 +193,20 @@ def test_a_side_with_nothing_there_is_open_and_not_unknown():
     record, glb = box()
     record["devices"]["board"]["piece"] = "0"  # the case alone, and nothing above it
     assert inside.measured(record, glb)[0]["open"] is True
+
+
+def test_a_wire_between_two_things_that_sit_close_is_still_drawn():
+    """A slot of 2.2 mm beside the board is narrower than the air a wire likes, and wide enough for it."""
+    @assembly  # noqa: F405
+    def case():
+        shell = Box(48.4, 34, 44) - Box(44.4, 30, 40) - Pos(8, 15, 12) * Rot(90, 0, 0) * Cylinder(4, 10)  # noqa: F405
+        board = device(BOARD, Pos(0, -4, 0) * Box(40, 1.6, 30), called="board", front="-Y")  # noqa: F405
+        lamp = device(LAMP, Pos(90, 40, 0) * Box(8, 8, 8), called="lamp")  # noqa: F405
+        shelf = Pos(0, -4, 0) * (Box(44.4, 6, 40) - Box(40, 7, 30) - Pos(21.1, 0, 0) * Box(2.2, 7, 30) - Pos(0, -3, -16) * Box(44, 4, 3))  # noqa: F405
+        wire((lamp, "A"), (board, "OUT"), "red", signal="lamp", through=shell)  # noqa: F405
+        return [shell, board, lamp, shelf]
+
+    made = case()
+    seen = inside.look(circuit.clean(json.loads(json.dumps(made._nurb_scene.circuit))), to_glb(made))
+    assert len(seen["cables"]) + len(seen["lost"]) == 1
+    assert not seen["lost"]

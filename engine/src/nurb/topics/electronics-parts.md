@@ -1,5 +1,5 @@
 functions:
-covers: boards, a pump, a motor driver and a soil sensor whose numbers were read at their makers and whose faces are drawn, to copy when you can't look a part up
+covers: boards, a pump, a small motor, a motor driver and a soil sensor whose numbers were read at their makers and whose faces are drawn, to copy when you can't look a part up
 
 ## Parts with their numbers
 
@@ -7,9 +7,10 @@ Every number here was read where its source says, so a design with these passes 
 
 - **The board:** nurb puts a program on a Pico, a Pico W and a CLUE, and on no other board yet. A Pico is the one to buy. Take it with its pins on, a "Pico H". The CLUE has a screen, buttons and sensors, and is often sold out: take it when they have one.
 - **The pump runs on 3 V,** so its power comes from `3V3` on a Pico or `3V` on a CLUE. It always lies under water, and takes a tube of 6 mm inside.
-- **What switches it:** the driver goes with any board, and with any motor that has a number of up to 300 mA. The Buckaroo is screwed onto a CLUE and switches it from pin 2.
+- **A small motor for a fan or a wheel** is made for 4.5 to 9 V, so its power comes from `VSYS` on a Pico or straight from the charger. Its maker says what it draws even when it's blocked, 500 mA. It has the size most toys use: 27.5 x 20 x 15 mm, with a 2 mm shaft.
+- **What switches it:** the driver goes with any board, and with any motor that has a number of up to 300 mA, and with the small motor. A motor without a board hangs on a button that carries its current. The Buckaroo is screwed onto a CLUE and switches it from pin 2.
 
-**When the person has another motor or pump, and nobody says what it draws:** ask what is printed on it, once. Don't wait for the answer: design with the pump from here and put it on the list, and say that theirs may do as soon as its number is known. The same goes for any part without a number. Never end with a design that fails a check because of one.
+**When the person has another motor or pump, and nobody says what it draws:** ask what is printed on it, once. Don't wait for the answer: design with the pump or the motor from here, put it on the list, and say that theirs may do as soon as its number is known. A motor from a toy often has the size of the one here, so it fits the same place. The same goes for any part without a number. Never end with a design that fails a check because of one.
 
 ```python
 from nurb.electronics import *
@@ -36,6 +37,14 @@ PICO = component(
         {"piece": "pins", "names": list(RIGHT), "pins": [p if p in USED else "" for p in RIGHT], "from": [19.39, 1.37], "to": [19.39, 49.63], "printed": False},
         {"piece": "usb", "at": [6.5, -1.3], "size": [8, 5.6], "side": "top"}, {"piece": "chip", "at": [7, 22], "size": [7, 7]},
     ]},
+)
+MOTOR = component(
+    "Small DC motor, 130 size (711)",
+    pins={"red": need(low=4.5, high=9.0, takes=250, peak=500), "black": back()},
+    motor=True, either=[("red", "black")],
+    sources=[("4.5 to 9 V, 250 mA with a load, 500 mA when it is blocked", "https://www.adafruit.com/product/711")],
+    face={"name": "Motor", "size": [27.5, 20], "color": "silver", "corner": 2, "thick": 15, "pieces": [
+        {"piece": "lead", "names": ["red", "black"], "at": [0, 10], "side": "left"}, {"piece": "word", "at": [15, 11.2], "says": "Motor", "high": 3.2}]},
 )
 DRIVER = component(
     "Adafruit MOSFET Driver (5648)",

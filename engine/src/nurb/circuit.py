@@ -562,7 +562,7 @@ def of_project(conn, project_id):
 
 # For an agent, beside a finding it may have no way to look up: how to go on, so no project ends there.
 WAYS_OUT = {
-    "current_unknown": "Can't look it up? Take a part that has its number. read_guide(topic=\"electronics-parts\") has a pump, a motor driver and boards to copy. If the person owns this one, ask what is printed on it, and design with the known one meanwhile.",
+    "current_unknown": "Can't look it up? Take a part that has its number. read_guide(topic=\"electronics-parts\") has a pump, a small motor, a motor driver and boards to copy. If the person owns this one, ask what is printed on it, and design with the known one meanwhile.",
     "peak_unknown": "The driver in read_guide(topic=\"electronics-parts\") carries 1500 mA, five times what a motor of 300 mA draws.",
     "other_board": "Take a Pico, or a CLUE if they have one: read_guide(topic=\"electronics-parts\") has both.",
 }

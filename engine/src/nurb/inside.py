@@ -488,22 +488,26 @@ def _cables(record, frames, placed, case, held, box, first):
         start, leaving, clear = starts[a]
         through = join.get("through_piece")
         key = ("to", b) if b else ("out", through if through in case else None)
-        if key not in ways:
-            free = room.room >= THICK + 0.4
-            for *_, one in starts.values():
-                free[tuple(room._cells(one)[0])] = True
-            if b:
-                goal = np.zeros(room.shape, dtype=bool)
-                goal[tuple(room._cells(starts[b][2])[0])] = True
-                ways[key] = (room.ways(goal, free & inner), None)
-            else:
-                wall = placed[through].bounds if through in case else box
-                porch, goal, faces = _outside(grid, inner, wall, boards)
-                ways[key] = (room.ways(goal, free & (inner | porch)), (wall, faces))
-        found, exits = ways[key]
-        way = found and _followed(room, found, clear)
+        # First with air all round it. Between connectors that sit close there is none, and a wire still goes there.
+        for tight in (False, True):
+            if (key, tight) not in ways:
+                free = room.room > 0 if tight else room.room >= THICK + 0.4
+                for *_, one in starts.values():
+                    free[tuple(room._cells(one)[0])] = True
+                if b:
+                    goal = np.zeros(room.shape, dtype=bool)
+                    goal[tuple(room._cells(starts[b][2])[0])] = True
+                    ways[key, tight] = (room.ways(goal, free & inner), None)
+                else:
+                    wall = placed[through].bounds if through in case else box
+                    porch, goal, faces = _outside(grid, inner, wall, boards)
+                    ways[key, tight] = (room.ways(goal, free & (inner | porch)), (wall, faces))
+            found, exits = ways[key, tight]
+            if (way := found and _followed(room, found, clear)) is not None:
+                break
         if way is None:
-            lost.append(f"{join['color']} from {'.'.join(join['pairs'][0][0])} to {'.'.join(join['pairs'][0][1])}")
+            shut = [said for end in (a, b) if end and (said := _shut(frames, placed, case | held, end, starts[end]))]
+            lost.append(f"{join['color']} from {'.'.join(join['pairs'][0][0])} to {'.'.join(join['pairs'][0][1])}{': ' if shut else ''}{', and '.join(shut)}")
             continue
         outward = None if b else _exit(way[-1], *exits)
         # Wires on one way lie side by side.
@@ -520,6 +524,17 @@ def _cables(record, frames, placed, case, held, box, first):
         core, edge = part_face.wire_colors(join["color"])
         out.append({"_key": key, "color": core, "edge": edge, "r": THICK, "points": [[round(float(v), 2) for v in p] for p in points]})
     return [{k: v for k, v in row.items() if k != "_key"} for row in out], lost
+
+
+def _shut(frames, placed, near, end, start):
+    """What stands so close in front of a pin that no wire gets to it, or None."""
+    at, way, _ = start
+    own = frames[end[0]].piece.place
+    for place in sorted(near - {own}):
+        hits = _hits(at[None], way, placed[place].triangles)
+        if (hits[hits > 0].min(initial=np.inf)) < 2 * THICK + 0.5:
+            return f"{(placed[place].name or 'something').replace('_', ' ')} stands right in front of {'.'.join(end)}"
+    return None
 
 
 def _exit(last, wall, faces):
