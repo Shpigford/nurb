@@ -404,6 +404,15 @@ def test_the_page_gets_the_wires_and_their_pictures(page, monkeypatch):
     for asked, size in (({"w": "598", "h": "400"}, (1196, 800)), ({}, (1432, 1300)), ({"w": "9999999999", "h": "-3"}, (1432, 1300)), ({"w": "1", "h": "99999"}, (480, 3200))):
         got = client.get(shot, params={"theme": "dark", **asked})
         assert Image.open(streams.BytesIO(got.content)).size == size
+    # The page draws the wire onto the map without it, along the way the picture has.
+    at = {"w": "700", "h": "640"}
+    way = client.get(shot.rsplit("/", 1)[0] + "/way", params=at).json()
+    assert [line["color"] for line in way["lines"]] == [part_face.WIRES["yellow"][0]]
+    whole, bare = (np.asarray(Image.open(streams.BytesIO(client.get(shot, params={**at, **more}).content)).convert("RGB")).astype(int) for more in ({}, {"bare": "1"}))
+    points = [tuple(float(v) for v in p.split()) for p in way["lines"][0]["d"][1:].split("L")]
+    x, y = points[len(points) // 2]
+    assert np.abs(whole[int(2 * y), int(2 * x)] - bare[int(2 * y), int(2 * x)]).max() > 60
+    assert client.get(said["steps"][0]["pictures"][0]["url"].rsplit("/", 1)[0] + "/way").status_code == 404
     # With the switch off, the same design has the steps it always had.
     monkeypatch.delenv("NURB_ELECTRONICS")
     off = client.post(url, json={}).json()

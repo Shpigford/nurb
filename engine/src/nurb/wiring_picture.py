@@ -399,8 +399,44 @@ def _turning(outline):
 # ---------------------------------------------------------------- the whole picture
 
 
-def picture(map_, step, width, height, dark=False, words=True):
-    """The picture of one step on a clear ground, `width` by `height` points. `words` are the ones under the close-ups."""
+def _layout(map_, width, height):
+    """Where the map and the two close-ups go in this much room."""
+    x0, y0, x1, y1 = map_.bounds()
+    tall = height > width * 0.86
+    if tall:
+        big, small = min(0.205 * height, 0.2 * width, 170), min(0.16 * height, 0.155 * width, 132)
+        area = (24, 8, width - 48, height - 2 * big - 74)
+        low = height - 34
+        spots = [(0.27 * width, low - big), (0.765 * width, low - small - (big - small) * 0.45)]
+    else:
+        big = min(0.3 * height, 0.195 * width)
+        small = min(0.175 * height, big * 0.62)
+        area = (20, 4, width - 2 * big - 50, height - 2 * small - 50)
+        spots = [(width - big - 22, height * 0.44), (0.17 * width, height - 32 - small)]
+    ax, ay, aw, ah = area
+    k = min(aw / (x1 - x0), ah / (y1 - y0))
+    view = View(k, ((x0 + x1) / 2, (y0 + y1) / 2), (ax + aw / 2, ay + ah / 2))
+    return view, k, tall, spots, big, small
+
+
+def way(map_, step, width, height):
+    """The way this step's wire takes on the picture of the same size, from its own end to where it goes, as an SVG path
+    for each of its colors. None for a step that joins something else."""
+    wires = map_.wires.get(step, [])
+    if len(wires) != 1:
+        return None
+    view, k, *_ = _layout(map_, width, height)
+    wire, points = wires[0], wires[0].way()
+    path = lambda pts: "M" + "L".join(f"{x:.1f} {y:.1f}" for x, y in (view.at(*p) for p in pts))  # noqa: E731
+    many = len(wire.colors)
+    big = 1.9 / 1.5
+    lines = [{"d": path(_beside(points, (i - (many - 1) / 2) * 1.02 * big)), "color": wire_colors(color)[0]} for i, color in enumerate(wire.colors)] if many > 1 else [{"d": path(points), "color": wire_colors(wire.colors[0])[0], "edge": wire_colors(wire.colors[0])[1]}]
+    return {"lines": lines, "width": round((0.98 * big if many > 1 else 1.9) * k, 2)}
+
+
+def picture(map_, step, width, height, dark=False, words=True, bare=False):
+    """The picture of one step on a clear ground, `width` by `height` points. `words` are the ones under the close-ups.
+    `bare` is the map as it was before this step's wire, for the page to draw the wire onto."""
     captions = wiring_words.captions(map_, step) if words else ("", "")
     c = Canvas(width, height)
     scene = Scene(map_, step, dark)
@@ -416,21 +452,14 @@ def picture(map_, step, width, height, dark=False, words=True):
         scene.draw(c, View(k, ((x0 + x1) / 2, (y0 + y1) / 2 - 13), (width / 2, height / 2)))
         _groups(c, map_, look, k, lambda x, y: ((x - (x0 + x1) / 2) * k + width / 2, (y - (y0 + y1) / 2 + 13) * k + height / 2))
         return c
+    if bare:
+        view, k, *_ = _layout(map_, width, height)
+        scene.now = []
+        scene.draw(c, view)
+        _groups(c, map_, look, k, view.at)
+        return c
     wire = wires[0]
-    tall = height > width * 0.86
-    if tall:
-        big, small = min(0.205 * height, 0.2 * width, 170), min(0.16 * height, 0.155 * width, 132)
-        area = (24, 8, width - 48, height - 2 * big - 74)
-        low = height - 34
-        spots = [(0.27 * width, low - big), (0.765 * width, low - small - (big - small) * 0.45)]
-    else:
-        big = min(0.3 * height, 0.195 * width)
-        small = min(0.175 * height, big * 0.62)
-        area = (20, 4, width - 2 * big - 50, height - 2 * small - 50)
-        spots = [(width - big - 22, height * 0.44), (0.17 * width, height - 32 - small)]
-    ax, ay, aw, ah = area
-    k = min(aw / (x1 - x0), ah / (y1 - y0))
-    view = View(k, ((x0 + x1) / 2, (y0 + y1) / 2), (ax + aw / 2, ay + ah / 2))
+    view, k, tall, spots, big, small = _layout(map_, width, height)
     place_h, place_t = map_.places[wire.head[0]], map_.places[wire.tail[0]]
     head, tail = _spot(map_, wire, True), _spot(map_, wire, False)
     a, b = view.at(*head), view.at(*(tail if place_t.kind(wire.tail[1]) == "lead" else place_t.pin(wire.tail[1])))

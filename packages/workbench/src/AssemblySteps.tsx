@@ -95,10 +95,14 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
   const go = (by: number) => {
     const to = at + by
     if (by > 0 && shut) return
+    setOnward(by > 0)
     if (to >= 0 && to < steps.length) onStep(to)
   }
   // How much room the wiring has here, for the pictures of the next wires.
   const room = useRef<{ w: number; h: number } | null>(null)
+  // Wires that drew themselves already. Going back and forth doesn't do it again.
+  const drawn = useRef(new Set<number>())
+  const [onward, setOnward] = useState(false)
   // The engine draws each picture when it is first asked for. The next steps' are asked for
   // while this one is read, one at a time, so going on shows them at once.
   useEffect(() => {
@@ -194,7 +198,7 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
         {step.pictures[0]?.fits ? (
           // To the edges of the panel, so the map has all the room there is.
           <div className={clsx("relative -mx-6 min-h-[200px] flex-1 max-[1100px]:-mx-4", !checking && "-mb-6 max-[1100px]:-mb-4")}>
-            <WiringPicture key={version.current.n} src={picture((step.pictures[checking?.look ?? 0] ?? step.pictures[0]).url)} alt={[step.text, step.says, step.more].filter(Boolean).join(" ")} failed={failed} onSize={(size) => (room.current = size)} onError={onLost} />
+            <WiringPicture key={version.current.n} src={picture((step.pictures[checking?.look ?? 0] ?? step.pictures[0]).url)} alt={[step.text, step.says, step.more].filter(Boolean).join(" ")} failed={failed} way={onward && step.draws && !drawn.current.has(step.wire!) ? absolute(step.pictures[0].url.replace(/[^/]+$/, "way")) : undefined} onDrawn={() => drawn.current.add(step.wire!)} onSize={(size) => (room.current = size)} onError={onLost} />
           </div>
         ) : step.groups ? (
           <ul className="flex min-h-0 flex-1 flex-col divide-y divide-line-soft">

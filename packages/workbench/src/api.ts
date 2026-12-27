@@ -1174,6 +1174,8 @@ export interface AssemblyStep {
   pictures: { url: string; label: string; fits?: boolean }[]
   /** The number of the wire this step connects, as `AssemblyPlan.wires` has it. */
   wire?: number
+  /** Its one wire can be drawn onto the picture: `fetchWay` has the way. */
+  draws?: boolean
   /** What a wiring picture shows, in words. */
   says?: string
   /** What nurb checks on the real board before the next step. */
@@ -2182,4 +2184,16 @@ export function testWire(projectId: string, wire: number, step: "first" | "chang
 /** The tests are over, so the board's own program runs again. */
 export function restBoard(projectId: string): Promise<unknown> {
   return post(projectUrl(projectId, "board/rest"), {})
+}
+
+/** The way of a wire on its picture, from its own end to where it goes, a line for each of its colors. */
+export interface WireWay {
+  lines: { d: string; color: string; edge?: string }[]
+  width: number
+}
+
+export async function fetchWay(url: string): Promise<WireWay> {
+  const res = await fetch(url)
+  if (!res.ok) throw new Error(`${url} answered ${res.status}`)
+  return (await res.json()) as WireWay
 }

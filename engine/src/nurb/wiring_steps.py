@@ -12,7 +12,7 @@ import numpy as np
 from . import board_bench, wiring_words
 from .part_face import short, wire_colors
 from .wiring_map import Map
-from .wiring_picture import check, loose, picture
+from .wiring_picture import check, loose, picture, way
 
 _kept = {}
 
@@ -33,8 +33,11 @@ class Drawn:
     def __init__(self, table, n):
         self.table, self.n = table, n
 
-    def pixels(self, width, height, dark=False, scale=2.0):
-        return picture(self.table.map, self.n, width, height, dark).pixels(scale)
+    def pixels(self, width, height, dark=False, scale=2.0, bare=False):
+        return picture(self.table.map, self.n, width, height, dark, bare=bare).pixels(scale)
+
+    def way(self, width, height):
+        return way(self.table.map, self.n, width, height)
 
 
 class Checked:
@@ -77,7 +80,7 @@ class Table:
         return loose(self.map, wires, width, height, dark).pixels(scale)
 
     def _join(self, n):
-        return {"text": wiring_words.title(self.map, n), "more": wiring_words.sentence(self.map, n), "pictures": [(Drawn(self, n), None, "")], "wire": n,
+        return {"text": wiring_words.title(self.map, n), "more": wiring_words.sentence(self.map, n), "pictures": [(Drawn(self, n), None, "")], "wire": n, **({"draws": True} if len(self.map.wires.get(n, ())) == 1 else {}),
                 "says": " ".join(f"{words}." for words in wiring_words.captions(self.map, n) if words)}
 
     def before(self, leaves):

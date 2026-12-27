@@ -854,12 +854,12 @@ def drawn(plan, title):
         return list(pool.map(draw, enumerate(plan, 1)))
 
 
-def picture(step, n, width, height, dark=False):
+def picture(step, n, width, height, dark=False, bare=False):
     """The nth picture of a step by itself, for the app: its pictures, then its hardware."""
     shots = [(glb, view, raster.SHADOW_DARK if dark else raster.SHADOW) for glb, view, _ in step["pictures"]] + [(glb, None, None) for glb, *_ in step["hardware"]]
     glb, view, shadow = shots[n]
     if hasattr(glb, "pixels"):  # the wiring, drawn to the page's own size
-        return glb.pixels(width / 2, height / 2, dark)
+        return glb.pixels(width / 2, height / 2, dark, **({"bare": True} if bare else {}))
     if not isinstance(glb, tuple):
         return raster.frame(glb, view, width, height, shadow=shadow)
     return raster.pointed_out(*glb, view, width, height, dark=dark)

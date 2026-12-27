@@ -3579,7 +3579,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 **({"groups": step["groups"]} if "groups" in step else {}),
                 **({"use": step["use"]} if "use" in step else {}),
                 **({"careful": True} if step.get("careful") else {}),
-                **{k: step[k] for k in ("more", "wire", "says", "check") if step.get(k)},
+                **{k: step[k] for k in ("more", "wire", "draws", "says", "check") if step.get(k)},
                 "heading": step["heading"], "text": step["text"], "uses": step["uses"],
                 "pictures": [{"url": f"{url}/{n}/{k}.png", "label": label, **({"fits": True} if hasattr(shot, "pixels") else {})} for k, (shot, _, label) in enumerate(step["pictures"])],
                 "hardware": [
@@ -3589,6 +3589,15 @@ def _routes(conn, lock, server, token, pid, lent=None):
             }
             for n, step in enumerate(steps) if not step.get("paper")
         ]})
+
+    async def part_step_way(request):
+        """The way of a step's wire on its picture of the same size, for the page to draw it once."""
+        params = request.path_params
+        steps = plans.get(params["run_id"], (None, []))[1]
+        if params["step"] >= len(steps) or not steps[params["step"]].get("draws"):
+            return JSONResponse({"error": "no wire is drawn here"}, status_code=404)
+        width, height = _asked_size(request)
+        return JSONResponse(steps[params["step"]]["pictures"][0][0].way(width / 2, height / 2))
 
     async def part_step_picture(request):
         from . import instructions, raster
@@ -3605,14 +3614,15 @@ def _routes(conn, lock, server, token, pid, lent=None):
         if big and hasattr(step["pictures"][params["picture"]][0], "pixels"):
             # One of the wiring lays itself out for the room it gets, and its words stay readable in it.
             width, height = _asked_size(request)
-        key = params["run_id"], params["step"], params["picture"], dark, width, height
+        bare = bool(step.get("draws")) and big and request.query_params.get("bare") == "1"
+        key = params["run_id"], params["step"], params["picture"], dark, width, height, bare
         async with one_picture:  # the page asks for the next ones ahead, and may ask for one twice
             body = step_pictures.get(key)
             if body is None and await request.is_disconnected():
                 return Response(status_code=204)  # went on to another step while this one waited
             if body is None:
                 try:
-                    body = await anyio.to_thread.run_sync(lambda: raster.encode_png(instructions.picture(step, params["picture"], width, height, dark)))
+                    body = await anyio.to_thread.run_sync(lambda: raster.encode_png(instructions.picture(step, params["picture"], width, height, dark, bare)))
                 except raster.Unrenderable as exc:
                     raise _Refused(409, str(exc)) from None
                 if plans.get(params["run_id"], (None, None))[1] is steps:  # not for a plan that was made again meanwhile
@@ -5590,6 +5600,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/parts/{part_id}/steps", endpoint=answering(part_steps), methods=["POST"]),
         Route("/api/parts/{part_id}/wiring", endpoint=answering(part_loose_wires), methods=["POST"]),
         Route("/api/parts/{part_id}/wiring/{run_id}/{wires}.png", endpoint=answering(part_loose_picture)),
+        Route("/api/parts/{part_id}/steps/{run_id}/{step:int}/way", endpoint=answering(part_step_way)),
         Route("/api/parts/{part_id}/steps/{run_id}/{step:int}/{picture:int}.png", endpoint=answering(part_step_picture)),
         Route("/api/parts/{part_id}/instructions", endpoint=answering(part_instructions), methods=["POST"]),
         Route("/api/parts/{part_id}/sheets", endpoint=answering(part_sheets), methods=["POST"]),

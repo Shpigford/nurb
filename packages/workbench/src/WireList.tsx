@@ -2,8 +2,8 @@ import { Icon, useIsDark } from "@nurb/ui"
 import clsx from "clsx"
 import type { WireGroup } from "./api"
 
-/** The black of a wire, which gets a light edge on a dark ground. */
-const BLACK = "#23282f"
+/** The edge of a wire. A black one gets a light edge on a dark ground. */
+export const edgeOn = (dark: boolean, color: string, edge: string) => (dark && color === "#23282f" ? "#97a3b1" : edge)
 
 /** A short piece of the wire, or of a flat cable with all its colors. */
 function Piece({ colors, edge }: { colors: string[]; edge: string }) {
@@ -14,7 +14,7 @@ function Piece({ colors, edge }: { colors: string[]; edge: string }) {
         colors.map((color, i) => <path key={i} d={`M1.5 ${5 + (i - (colors.length - 1) / 2) * 2.6}H20.5`} stroke={color} strokeWidth="2.6" />)
       ) : (
         <>
-          <path d="M3 5H19" stroke={dark && colors[0] === BLACK ? "#97a3b1" : edge} strokeWidth="5" strokeLinecap="round" />
+          <path d="M3 5H19" stroke={edgeOn(dark, colors[0], edge)} strokeWidth="5" strokeLinecap="round" />
           <path d="M3 5H19" stroke={colors[0]} strokeWidth="3.6" strokeLinecap="round" />
         </>
       )}
