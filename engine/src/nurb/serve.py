@@ -28,8 +28,8 @@ import urllib.parse
 import uuid
 from dataclasses import dataclass
 
-from . import bambu, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, circuit, cnc, cutlist, cutter, db, edit, engine_run, failures, family, fit_tests, labels, laser, library_story, machines, making, materialize, mcp_server, nest, next_steps, og, ordered, owned, pdfium, plate, print_compare, progress, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, sync, trials, true_size, turntable, typed, units, variants, workshop
+from . import bambu, board_link, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
+from . import __version__, board_finding, circuit, cnc, cutlist, cutter, db, edit, engine_run, failures, family, fit_tests, labels, laser, library_story, machines, making, materialize, mcp_server, nest, next_steps, og, ordered, owned, pdfium, plate, print_compare, progress, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, sync, trials, true_size, turntable, typed, units, variants, workshop
 from .lettered import letter
 from .platform_support import HeldOpen, migrate_windows_home, patiently, take_lock
 
@@ -5306,9 +5306,54 @@ def _routes(conn, lock, server, token, pid, lent=None):
             event["shape"] = _early_shape(row_id)
         if kind == "progress":
             event["progress"] = engine_run.PROGRESS.get((project_id, row_id))
+        if kind == "board":
+            event["board"] = board_link.SENT.get(row_id)
         if kind == "show":
             event["show"] = showing.SENT.get(row_id)
         loop.call_soon_threadsafe(deliver, event)
+
+    @contextlib.contextmanager
+    def library():
+        with lock, engine_run.holding(lock):
+            yield conn
+
+    desk = board_link.Desk(library, lambda project_id: fan_out("board", project_id, project_id))
+
+    async def on_desk(work, *args, **more):
+        """One thing with the board that is plugged in. It can take a minute, so it never holds the library."""
+        if not circuit.on():
+            raise _Refused(404, "no board here")
+        try:
+            return JSONResponse(await anyio.to_thread.run_sync(lambda: work(*args, **more)))
+        except board_finding.Trouble as wrong:
+            return JSONResponse({"error": wrong.plain, "why": wrong.why}, status_code=409)
+
+    async def project_board(request):
+        """The board of a project's design as it is now. Asking keeps nurb looking for it, so a page asks again within half a minute."""
+        project_id, device = request.path_params["project_id"], request.query_params.get("device") or None
+        return await on_desk(lambda: {"board": desk.state(project_id, device), "tests": desk.tests(project_id)})
+
+    async def project_board_yes(request):
+        sent = await body_of(request)
+        return await on_desk(desk.say_yes, request.path_params["project_id"], word(sent, "hash", "Say which code this yes is to."), word(sent, "device", "device is a word") or None)
+
+    async def project_board_load(request):
+        sent = await body_of(request)
+        return await on_desk(desk.load, request.path_params["project_id"], "person", word(sent, "device", "device is a word") or None)
+
+    async def project_board_update(request):
+        sent = await body_of(request)
+        return await on_desk(desk.update, request.path_params["project_id"], word(sent, "device", "device is a word") or None)
+
+    async def project_board_test(request):
+        sent = await body_of(request)
+        wire, moving, step = sent.get("wire"), sent.get("moving"), sent.get("step", "first")
+        if type(wire) is not int or type(moving) not in (int, type(None)) or step not in ("first", "changed", "moving"):
+            raise _Refused(400, "wire is a wire's number, and step is first, changed or moving")
+        return await on_desk(desk.test, request.path_params["project_id"], wire, "person", step=step, moving=moving)
+
+    async def project_board_rest(request):
+        return await on_desk(desk.rest)
 
     @contextlib.asynccontextmanager
     async def events():
@@ -5330,6 +5375,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             for fill in fills.values():
                 fill.halt()
             await readers.close()
+            await anyio.to_thread.run_sync(desk.close)
             running["loop"] = None
 
     async def ws(websocket):
@@ -5404,6 +5450,12 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/projects/{project_id}/plate", endpoint=answering(project_plate_set), methods=["POST"]),
         Route("/api/projects/{project_id}/plate/export", endpoint=answering(project_plate_export), methods=["POST"]),
         Route("/api/projects/{project_id}/plate/{index:int}.glb", endpoint=project_plate_glb),
+        Route("/api/projects/{project_id}/board", endpoint=answering(project_board)),
+        Route("/api/projects/{project_id}/board/yes", endpoint=answering(project_board_yes), methods=["POST"]),
+        Route("/api/projects/{project_id}/board/load", endpoint=answering(project_board_load), methods=["POST"]),
+        Route("/api/projects/{project_id}/board/update", endpoint=answering(project_board_update), methods=["POST"]),
+        Route("/api/projects/{project_id}/board/test", endpoint=answering(project_board_test), methods=["POST"]),
+        Route("/api/projects/{project_id}/board/rest", endpoint=answering(project_board_rest), methods=["POST"]),
         Route("/api/projects/{project_id}/system", endpoint=answering(project_system)),
         Route("/api/projects/{project_id}/settings", endpoint=answering(project_setting), methods=["POST"]),
         Route("/api/projects/{project_id}/asks", endpoint=answering(project_close_asks), methods=["POST"]),

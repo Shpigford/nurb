@@ -30,6 +30,7 @@ import shutil
 import time
 import zlib
 
+from . import programs
 from .board_finding import Trouble, about
 from .platform_support import patiently
 
@@ -186,6 +187,44 @@ try:
 except MemoryError:
  pass
 """
+
+
+LACKS = """\
+import os, sys
+def there(n):
+ for p in ('/', '/lib/'):
+  for e in ('', '.py', '.mpy'):
+   try:
+    os.stat(p + n + e)
+    return True
+   except OSError:
+    pass
+ was = sys.path[:]
+ sys.path[:] = ['.frozen']
+ try:
+  __import__(n)
+  return True
+ except ImportError:
+  return False
+ finally:
+  sys.path[:] = was
+for n in %s:
+ if not there(n):
+  print('nurb-lacks', n)
+"""
+
+
+def importable(wire, files):
+    """Whether the board has what the programs import. Only what is built into it is loaded to find out: a library
+    somebody put on it counts by its name, and none of its lines run."""
+    own = {n.rpartition(".")[0] for n in files}
+    for name in sorted(n for n in files if n.endswith(".py")):
+        names = [n for n in programs.imports(files[name].decode("utf-8", "replace")) if n not in own and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", n)]
+        said, wrong = ask(wire, LACKS % json.dumps(names), 10)
+        if wrong:
+            raise Trouble("busy", STOPPED)
+        if lacks := re.findall(r"^nurb-lacks (\w+)$", said, re.M):
+            raise Trouble("not_there", f"{name.removesuffix('.py').capitalize()} needs {lacks[0]}, which isn't on the board, so what ran before runs on.")
 
 
 def readable(wire, folder, files):
@@ -382,10 +421,10 @@ def _remove(drive, name):
 # ---------------------------------------------------------------- all of it
 
 
-def put(wire, drive, files, entry, board, backup, reopen, say=lambda words, press=None: None, hear=lambda data: None):
+def put(wire, drive, files, entry, board, uid, backup, reopen, say=lambda words, press=None: None, hear=lambda data: None):
     """Put {name: bytes} on the board and start `entry`.
 
-    `board` is the kind the design is for, `backup` a folder that doesn't exist yet, `reopen(wire, seconds)` waits
+    `board` is the kind the design is for, `uid` the number of the very board that is meant, `backup` a folder that doesn't exist yet, `reopen(wire, seconds)` waits
     until the board has restarted and gives its new wire, and `hear` gets what the new program says. Returns
     (the wire, the revision, how many files of the person's were kept in `backup`)."""
     drive = pathlib.Path(drive)
@@ -407,6 +446,8 @@ def put(wire, drive, files, entry, board, backup, reopen, say=lambda words, pres
         size = shutil.disk_usage(drive).total
         if says["uid"] != it["uid"] or says["board"] != it["board"] or abs(size - it["size"]) > it["size"] // 50:
             raise Trouble("two_boards", "nurb isn't sure that this drive belongs to this board, so it wrote nothing. Unplug other boards and drives, then try again.")
+        if it["uid"] != uid:
+            raise Trouble("swapped", "Another board was plugged in meanwhile, so nurb wrote nothing. Try again with the board you mean.")
         if it["board"] != board:
             raise Trouble("other_board", "This is another board than the one in the design.")
         with held(wire):
@@ -432,6 +473,7 @@ def put(wire, drive, files, entry, board, backup, reopen, say=lambda words, pres
         say("Checking that it arrived")
         arrived(wire, {**{f"{folder.name}/{n}": d for n, d in files.items()}, PART: starter})
         readable(wire, folder.name, files)
+        importable(wire, files)
         # Both versions are whole on the board, so whichever one code.py names from here on may run.
         with held(wire):
             patiently(lambda: os.replace(drive / PART, drive / "code.py"))
