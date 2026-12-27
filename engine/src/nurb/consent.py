@@ -3,11 +3,14 @@
 nurb never runs a program itself, but a board it is put on does, and a board can pretend to be a
 keyboard. So a program that came with a shared or imported project goes on a board only after the
 person approved the project and then said yes to exactly these files: every program it brings and
-the wiring.py nurb writes for it. The yes is to their contents, by hash. A change to any of them,
-here, by an agent or through sync, is asked about again. It is kept on this computer alone and
-never synced, because it is about the board on this desk.
+the wiring.py nurb writes for it. The yes is to their contents, by hash. What the person's own agent
+makes here out of files they said yes to needs no other one: the press that puts it on the board is
+enough. What another import or a sync brings was never said yes to, and neither is what an agent
+makes out of that. An agent brings an old version back only to one that had a yes. It is kept on this
+computer alone and never synced, because it is about the board on this desk.
 """
 
+import contextlib
 import hashlib
 import json
 import os
@@ -31,6 +34,43 @@ def _given():
     return [one for one in saved if isinstance(one, str)] if isinstance(saved, list) else []
 
 
+def _add(marks):
+    with _lock:
+        given = _given()
+        if new := [one for one in dict.fromkeys(marks) if one not in given]:
+            file = _file()
+            scratch = file.with_name(file.name + ".tmp")
+            scratch.write_text(json.dumps([*given, *new]), encoding="utf-8")
+            patiently(lambda: os.replace(scratch, file))
+
+
+def _mark(*what):
+    return hashlib.sha256(json.dumps(what).encode()).hexdigest()
+
+
+def _file_mark(project_id, name, source):
+    return _mark("file", project_id, name, source)
+
+
+def _design_mark(conn, project_id):
+    """The sources the wires come from. nurb writes wiring.py out of them, so nobody ever edits that file itself."""
+    return _mark("design", project_id, sorted((row["name"], row["source"] or "") for row in db.parts_of(conn, project_id)))
+
+
+@contextlib.contextmanager
+def from_here(conn, project_id):
+    """Around a change by the person's own agent on this computer: what it makes out of files that had a yes has one too.
+    Hold the library meanwhile, so that no sync lands in between and passes for the agent's."""
+    given = set(_given())
+    sources = lambda: {row["name"]: row["source"] for row in db.programs_of(conn, project_id)}  # noqa: E731
+    before = {n: source for n, source in sources().items() if _file_mark(project_id, n, source) in given} if given else {}
+    wires = bool(given) and _design_mark(conn, project_id) in given
+    yield
+    after = sources() if before else {}
+    marks = [_file_mark(project_id, n, after[n]) for n, source in before.items() if after.get(n) not in (None, source)]
+    _add([*marks, *([_design_mark(conn, project_id)] if wires else [])])
+
+
 def bundle(conn, project_id, name, signals):
     """What goes on a board to run this program, and what has to be asked first.
 
@@ -44,12 +84,22 @@ def bundle(conn, project_id, name, signals):
     files = {f"{one}.py": code[one] for one in group} | {f"{programs.WIRING}.py": programs.wiring_py(signals)}
     said = hashlib.sha256(json.dumps([project_id, name, sorted(files.items())]).encode()).hexdigest()
     keyboard = any(row["rule"] == "acts_as_keyboard" for row in programs.check(name, code))
+    given = set(_given())
+
+    def unseen():
+        """Whether something in there is somebody else's and never had a yes, nor came from what had one."""
+        if not any(db.came_in(conn, rows[one]["id"]) for one in group):
+            return False
+        if any(db.came_in(conn, rows[one]["id"]) and _file_mark(project_id, one, code[one]) not in given for one in group):
+            return True
+        return _file_mark(project_id, programs.WIRING, files[f"{programs.WIRING}.py"]) not in given and _design_mark(conn, project_id) not in given
+
     ask = None
     if engine_run.needs_approval(conn, project_id):
         ask = "project"
-    elif said not in _given():
+    elif said not in given:
         # One's own program needs no yes, unless the board would act as a keyboard: that is said out loud, always.
-        ask = "keyboard" if keyboard else "code" if any(db.came_in(conn, rows[one]["id"]) for one in group) else None
+        ask = "keyboard" if keyboard else "code" if unseen() else None
     return {"files": files, "hash": said, "ask": ask, "keyboard": keyboard}
 
 
@@ -60,10 +110,8 @@ def give(conn, project_id, name, signals, shown):
         raise ValueError("Approve the project first.")
     if now["hash"] != shown:
         raise ValueError("The program changed while you were looking. Look at it again.")
-    with _lock:
-        given = _given()
-        if shown not in given:
-            file = _file()
-            scratch = file.with_name(file.name + ".tmp")
-            scratch.write_text(json.dumps([*given, shown]), encoding="utf-8")
-            patiently(lambda: os.replace(scratch, file))
+    from . import circuit
+
+    # A design that arrived and isn't built yet has wires nobody has seen.
+    built = not any(told.get("stale") for told in circuit.of_project(conn, project_id))
+    _add([shown, *([_design_mark(conn, project_id)] if built else []), *(_file_mark(project_id, path.removesuffix(".py"), text) for path, text in now["files"].items())])

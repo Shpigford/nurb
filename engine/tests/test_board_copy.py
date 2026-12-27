@@ -323,3 +323,16 @@ def test_the_numbers_that_differ_are_ones_a_page_can_read(tmp_path):
     found = board_copy.numbers_changed(tmp_path, folder.name[5:], new)
     assert found == [[2.0, 1.0]] and json.dumps(found, allow_nan=False)
     assert board_copy.numbers_changed(tmp_path, "00000000", new) == []
+
+
+def test_a_watchdog_that_can_be_switched_off_is_and_nobody_waits_for_it(tmp_path):
+    board = Board(fill(tmp_path / "d", code="old"), dog=5, dog_goes=True)
+    before = board_copy.time.monotonic()
+    go(board, tmp_path)
+    assert board.restarts == 0 and board.dog is None and board_copy.time.monotonic() - before < 4 and board.ran[-1] == ONE
+
+
+def test_a_pico_w_takes_a_design_for_a_pico(tmp_path):
+    board = Board(fill(tmp_path / "d", board="raspberry_pi_pico_w"), board="raspberry_pi_pico_w")
+    put(board.wire(), board.folder, CODE, "thirsty", "raspberry_pi_pico", board.uid, tmp_path / "kept", again(board))
+    assert board.ran[-1] == ONE

@@ -32,7 +32,8 @@ def test_nothing_is_opened_without_a_board_and_no_other_drive_counts(tmp_path, m
     (stick / "boot_out.txt").write_text("my notes")
     copied = fill(tmp_path / "copied", uid="1234567890ABCDEF")
     assert board_finding.boards([CLUE], [Mount(str(stick)), Mount(str(copied))])[0].drive is None
-    monkeypatch.setattr(board_finding, "mounts", lambda: pytest.fail("looked at the drives"))
+    monkeypatch.setattr(board_finding, "mounts", lambda: [Mount(str(copied), label="COPIED")])
+    monkeypatch.setattr(board_finding, "about", lambda path: pytest.fail("opened a drive"))
     assert board_finding.boards([]) == []
 
 
@@ -59,6 +60,74 @@ def test_a_loader_counts_only_for_its_own_board_and_alone(tmp_path):
     assert board_finding.boards([CLUE], [drive])[0].drive is None, "a running board has no loader's drive"
 
 
+def rp2(folder, board="RPI-RP2", version="3.0"):
+    folder.mkdir()
+    (folder / "INFO_UF2.TXT").write_text(f"UF2 Bootloader v{version}\r\nModel: Raspberry Pi RP2\r\nBoard-ID: {board}\r\n", newline="")
+    (folder / "INDEX.HTM").write_text("<html></html>")
+    return folder
+
+
+def test_a_new_pico_is_a_drive_and_nothing_else(tmp_path):
+    drive = Mount(str(rp2(tmp_path / "RPI-RP2")), label="RPI-RP2", size=128 * 1024**2)
+    one, = board_finding.boards([], [drive])
+    assert (one.mode, one.board, one.name, one.drive, one.version) == ("loader", "raspberry_pi_pico", "Pico", drive.path, (3, 0, 0))
+    assert {f.board for f in board_finding.boards([CLUE], [drive])} == {"clue_nrf52840_express", "raspberry_pi_pico"}
+    two = Mount(str(rp2(tmp_path / "RPI-RP2 1")), label="RPI-RP2", size=128 * 1024**2)
+    assert [f.drive for f in board_finding.boards([], [drive, two])] == [None, None], "which of the two is meant?"
+    newer = Mount(str(rp2(tmp_path / "RP2350", "RP2350", "1.0")), label="RP2350", size=128 * 1024**2)
+    assert board_finding.boards([], [newer])[0].name == "Pico 2"
+
+
+@pytest.mark.parametrize("name", ["RPI-RP2", "RPI-RP2 1", "RPI-RP21"])
+def test_a_new_pico_is_found_through_each_systems_own_list(tmp_path, monkeypatch, name):
+    """From the text the system gives to the board, with nothing set by hand between."""
+    import shutil
+    import types
+
+    where = rp2(tmp_path / name)
+    monkeypatch.setattr(shutil, "disk_usage", lambda p: types.SimpleNamespace(total=134_193_152))
+    texts = {
+        "darwin": (board_finding._mac, f"/dev/disk9s1 on {where} (msdos, local, nodev, nosuid, noowners, fskit)\n"),
+        "linux": (board_finding._linux, f"/dev/sdb1 {str(where).replace(' ', chr(92) + '040')} vfat rw,nosuid 0 0\n"),
+    }
+    for read, text in texts.values():
+        listed = [board_finding.dataclasses.replace(m, size=board_finding._small(m.path)) for m in read(text)]
+        one, = board_finding.boards([], listed)
+        assert one.drive == str(where) and one.mode == "loader"
+
+
+def test_a_stick_with_a_picos_name_and_files_is_still_a_stick(tmp_path):
+    stick = rp2(tmp_path / "RPI-RP2")
+    for size in (1024**2, 32 * 1024**2, 64 * 1024**2):
+        assert board_finding.boards([], [Mount(str(stick), label="RPI-RP2", size=size)]) == []
+
+
+def test_without_a_board_only_a_drive_with_that_name_is_opened(tmp_path, monkeypatch):
+    opened = []
+    real = board_finding.about
+    monkeypatch.setattr(board_finding, "about", lambda path: opened.append(path) or real(path))
+    stick, big = Mount(str(tmp_path), label="HOLIDAY", size=2**21), Mount(str(tmp_path), label="CAMERA", size=120 * 1024**2)
+    assert board_finding.boards([], [stick, big]) == [] and opened == []
+    board_finding.boards([CLUE], [stick, big])
+    assert opened == [str(tmp_path)], "with a board on USB a small one may be its drive, and a big one never"
+    named = rp2(tmp_path / "mine")
+    (named / "photo.jpg").write_bytes(b"x")
+    assert board_finding.boards([], [Mount(str(named), label="RPI-RP2")]) == []
+
+
+def test_a_design_for_a_pico_runs_on_a_pico_w_and_on_nothing_else():
+    fits = board_finding.fits
+    assert fits("raspberry_pi_pico", "raspberry_pi_pico") and fits("raspberry_pi_pico", "raspberry_pi_pico_w")
+    assert not fits("raspberry_pi_pico_w", "raspberry_pi_pico") and not fits("raspberry_pi_pico", "raspberry_pi_pico2") and not fits("x", None)
+
+
+def test_every_board_says_what_to_do_by_hand():
+    for board in ("clue_nrf52840_express", "raspberry_pi_pico", "raspberry_pi_pico_w"):
+        for what in ("to_loader", "to_safe"):
+            assert board_finding.called(board) in board_finding.by_hand(board, what)
+    assert "small button" not in board_finding.by_hand("raspberry_pi_pico", "to_safe") and board_finding.by_hand("another", "to_safe").startswith("Unplug")
+
+
 def test_other_boards_are_named_and_other_serial_things_are_not_boards(tmp_path):
     pico = fill(tmp_path / "p", board="raspberry_pi_pico", uid=PICO.serial)
     one, = board_finding.boards([PICO], [Mount(str(pico))])
@@ -83,13 +152,15 @@ def test_the_lists_of_mac_and_linux():
 /dev/disk5s1 on /Volumes/Photos (exfat, local, nodev, nosuid, noowners)
 //me@server/share on /Volumes/share (smbfs, nodev, nosuid, mounted by me)
 """
-    assert board_finding._mac(mac) == [Mount("/Volumes/CIRCUITPY"), Mount("/Volumes/A (1) on it", True)]
+    assert board_finding._mac(mac) == [Mount("/Volumes/CIRCUITPY", label="CIRCUITPY"), Mount("/Volumes/A (1) on it", True, "A (1) on it")]
+    pico = "/dev/disk9s1 on /Volumes/RPI-RP2 (msdos, local, nodev, nosuid, noowners, fskit)\n"
+    assert [m.label for m in board_finding._mac(pico)] == ["RPI-RP2"]
     linux = """/dev/nvme0n1p1 /boot/efi vfat rw,relatime 0 0
 /dev/sda1 /media/me/MY\\040BOARD vfat rw,nosuid,nodev,flush 0 0
 /dev/sdb1 /run/media/me/CIRCUITPY vfat ro,nosuid 0 0
 tmpfs /tmp tmpfs rw 0 0
 """
-    assert board_finding._linux(linux) == [Mount("/boot/efi"), Mount("/media/me/MY BOARD"), Mount("/run/media/me/CIRCUITPY", True)]
+    assert board_finding._linux(linux) == [Mount("/boot/efi", label="efi"), Mount("/media/me/MY BOARD", label="MY BOARD"), Mount("/run/media/me/CIRCUITPY", True, "CIRCUITPY")]
 
 
 def test_a_big_drive_is_never_looked_at(monkeypatch, tmp_path):
@@ -123,3 +194,6 @@ def test_linux_mounts_only_the_boards_own_drive(tmp_path, monkeypatch):
     assert not board_finding.mount_by_hand(UID, tmp_path, run), "not again at once"
     assert not board_finding.mount_by_hand("AAAAAAAAAAAAAAAA", tmp_path, run)
     assert not board_finding.mount_by_hand("*", tmp_path, run)
+    assert not board_finding.mount_by_hand("RPI_RP2", tmp_path, run)
+    (tmp_path / "usb-RPI_RP2_E0C9125B0D9B-0_0-part1").touch()
+    assert board_finding.mount_by_hand("RPI_RP2", tmp_path, run) and asked[-1] == "usb-RPI_RP2_E0C9125B0D9B-0_0-part1"

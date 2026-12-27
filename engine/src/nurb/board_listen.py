@@ -90,6 +90,8 @@ class Listener:
 
 def plain(event, called):
     """One sentence for the person, for what plain code can know. `called` is what the board is called."""
+    if event["is"] == "error" and event["kind"] == "MemoryError":
+        return f"The program needs more memory than the {called} has."
     if event["is"] == "error":
         at = event["at"]
         where = f" in line {at['line']} of {at['file'].removesuffix('.py').lstrip('/')}" if at else ""
@@ -99,9 +101,9 @@ def plain(event, called):
             "power": f"The {called} got too little power and stopped. Use another charger or cable, or unplug the motor.",
             "hang": f"The program on the {called} got stuck, so the {called} stopped it.",
             "memory": f"The {called} ran out of memory.",
-            "button": f"The {called} was stopped with its button. Press the button once to start it again.",
+            "button": f"The {called} was stopped with its button. Unplug it and plug it in again.",
             "drive": f"The {called} can't read its own storage.",
-        }.get(event["why"], f"The {called} stopped to protect itself. Press the small button on its back once.")
+        }.get(event["why"], f"The {called} stopped to protect itself. Unplug it and plug it in again.")
     if event["is"] == "ended":
         return f"The program on the {called} came to its end."
     return None

@@ -21,7 +21,7 @@ from collections import deque
 from datetime import datetime
 
 from . import board_bench, board_copy, board_finding, board_kept, board_story, board_update, db
-from .board_finding import BOARDS, OLDEST, Trouble
+from .board_finding import BOARDS, OLDEST, Trouble, by_hand, fits, same_loader
 from .board_listen import Listener, plain
 from .platform_support import patiently
 
@@ -75,7 +75,7 @@ def wants(conn, project, device=None):
             goes = consent.bundle(conn, project, name, signals)
             files = {path: text.encode() for path, text in goes["files"].items()}
             # The keyboard is a question for the person, and consent asks it.
-            wrong = [f for f in (*told["findings"], *programs.check(name, code, signals)) if f["severity"] == "fail" and f["rule"] != "acts_as_keyboard"]
+            wrong = [f for f in (*told["findings"], *programs.check(name, code, signals, out["board"])) if f["severity"] == "fail" and f["rule"] != "acts_as_keyboard"]
             return {**out, "rev": board_copy.revision(files), "ask": goes["ask"], "hash": goes["hash"], "files": files, "blocked": wrong[0]["plain"] if wrong else None}
     return None
 
@@ -158,6 +158,7 @@ class Desk:
         self.thread = None
         self.closing = threading.Event()
         self.news = news  # what the board did that is worth a word in the chat
+        self.unsaid = []  # and what of it isn't written yet
         self.stories = {}  # board number -> what it has told lately
         self.theirs = {}  # board number -> whether somebody else's code is on it
         self.differs = {}  # (board number, version on it, version here) -> the numbers that differ
@@ -196,25 +197,30 @@ class Desk:
         if job:
             busy = {"state": "working", "says": job["step"], **({"press": job["press"]} if job["press"] else {}), **({"progress": job["progress"]} if job["progress"] is not None else {})}
             return busy if job["project"] == project else {"state": "busy", "says": "nurb is working on a board for another project."}
-        mine = [f for f in found if f.board == program["board"]]
+        mine = [f for f in found if fits(program["board"], f.board) or same_loader(program["board"], f)]
         extra = {"last": last} if last else {}
         if (tried := self.tried.get(project)) and time.monotonic() - tried[0] < 600:
             extra["tried"] = tried[1]
         if not mine:
             if others := [f.name for f in found]:
-                return {"state": "other_board", "says": f"This is a {others[0]}. The design is for a {name}.", "board": name, **extra}
+                why = next((f" {known['why_not']}" for f in found if "why_not" in (known := BOARDS.get(f.board, {}))), "")
+                return {"state": "other_board", "says": f"This is a {others[0]}.{why} The design is for a {name}.", "board": name, **({"why_not": why.strip()} if why else {}), **extra}
             waited = time.monotonic() - since > PATIENT
             return {"state": "no_board", "says": (STILL_NO_BOARD if waited else NO_BOARD).format(name), "board": name, **({"waited": True} if waited else {}), **extra}
         if len(mine) > 1:
             return {"state": "two_boards", "says": f"Two {name}s are plugged in. Unplug the one you don't mean.", "board": name, **extra}
         board = mine[0]
+        name = name if board.mode == "loader" else board.name
         if program["blocked"]:
             extra["blocked"] = program["blocked"]
         if program["ask"]:
             extra |= {"ask": program["ask"], "hash": program["hash"]}
         out = {"board": name, "version": ".".join(map(str, board.version)) if board.version else None, **extra}
         if board.mode != "python":
-            return {"state": "needs_python", "says": f"The {name} needs CircuitPython first, the software that runs your code. nurb puts it on together with your code, and keeps a copy of what is there now.", **out}
+            first = f"The {name} needs CircuitPython first, the software that runs your code. nurb puts it on together with your code"
+            if BOARDS[board.board].get("loses"):
+                return {"state": "needs_python", "says": f"{first}. If something else is on it now, that will be gone: nurb can't copy it. Every board with this chip looks the same here, so make sure that it is a {name}.", "loses": True, **out}
+            return {"state": "needs_python", "says": f"{first}, and keeps a copy of what is there now.", **out}
         if board.closed:
             return {"state": "closed", "says": board_copy.closed().plain, **out}
         if board.drive is None:
@@ -222,7 +228,7 @@ class Desk:
         if board.version is None or board.version < OLDEST:
             return {"state": "old_python", "says": f"The {name} has an old version of CircuitPython. nurb updates it first, and keeps a copy of what is on it.", **out}
         if board.read_only:
-            return {"state": "locked", "says": f"The {name} has locked its drive. {board_copy.BY_BUTTON}", **out}
+            return {"state": "locked", "says": f"The {name} has locked its drive. {by_hand(board.board, 'to_safe')}", **out}
         out["pressed"] = project in _known().get(board.uid, {"projects": []})["projects"]
         has = has.get(board.uid)
         if isinstance(has, Trouble):
@@ -314,7 +320,7 @@ class Desk:
         said = self.log(10) if state["state"] in ("starting", "running", "stopped", "newer_here", "changed_there") else []
         out["printed"] = [[ago, _printed(event)] for ago, event in said if event["is"] in ("values", "said")][-20:]
         out["wires"] = circuit_lines(told)
-        out["tests"] = {str(n): it["says"] for n, it in sorted(board_bench.tests(record).items())} if record else {}
+        out["tests"] = {str(n): {"test": it["test"], "says": it["says"]} for n, it in sorted(board_bench.tests(record).items())} if record else {}
         return out
 
     # ---- looking and listening
@@ -355,6 +361,12 @@ class Desk:
                     news = True
                 finally:
                     self.hands.release()
+            # Writing waits for the library, which a build can hold for long, so nobody waits for the board meanwhile.
+            while self.unsaid:
+                try:
+                    self.news(*self.unsaid.pop(0))
+                except Exception as wrong:  # a line in the chat is worth less than the board
+                    print(f"nurb: could not write what a board said into the chat: {wrong}", flush=True)
             for project in wanted if news else ():
                 with contextlib.suppress(KeyError):
                     state = self._state(project)
@@ -372,6 +384,8 @@ class Desk:
         for board in found:
             if board.mode == "python" and not board.drive and not board.closed:
                 board_finding.mount_by_hand(board.uid)
+        if not found:
+            board_finding.mount_by_hand("RPI_RP2")
         has, theirs = {}, {}
         for board in found:
             if board.mode == "python" and board.drive:
@@ -386,7 +400,7 @@ class Desk:
             self.found, self.has, self.theirs = found, has, theirs
             kinds = {program["board"] for program, _, _ in self.wanted.values()}
             stopped = self.stopped
-        mine = [b for b in found if b.board in kinds and b.mode == "python" and b.drive]
+        mine = [b for b in found if any(fits(kind, b.board) for kind in kinds) and b.mode == "python" and b.drive]
         one = mine[0] if len(mine) == 1 else None
         if self.wire and not any(b.uid == self.on for b in found):
             self._let_go()
@@ -418,12 +432,7 @@ class Desk:
             return True
         with self.lock:
             events, uid = self.heard.feed(data), self.on
-            news = self._tell_story(uid, [(time.time(), event) for event in events])
-        for one in news:
-            try:
-                self.news(*one)
-            except Exception as wrong:  # a line in the chat is worth less than the board
-                print(f"nurb: could not write what a board said into the chat: {wrong}", flush=True)
+            self.unsaid += self._tell_story(uid, [(time.time(), event) for event in events])
         return bool(events)
 
     def close(self):
@@ -452,7 +461,7 @@ class Desk:
 
     def _one(self, kind):
         """The one board of this kind that is plugged in, right now."""
-        mine = [f for f in self.find() if f.board == kind]
+        mine = [f for f in self.find() if fits(kind, f.board) or same_loader(kind, f)]
         name = board_finding.called(kind)
         if not mine:
             raise Trouble("no_board", STILL_NO_BOARD.format(name))
@@ -511,7 +520,10 @@ class Desk:
 
     def _backup(self, name):
         at = datetime.now().strftime("%Y-%m-%d %H.%M.%S")
-        return board_kept.folder() / f"{name} {at}"
+        try:
+            return board_kept.folder() / f"{name} {at}"
+        except OSError:
+            raise Trouble("no_copy", "nurb can't keep a private copy of what is on the board, so it changed nothing.") from None
 
     def load(self, project, by, device=None):
         """Put the project's program on its board and start it. `by` is "person", who pressed the button, or "agent".
@@ -571,7 +583,7 @@ class Desk:
             if board.drive is None:
                 raise board_copy.closed() if board.closed else Trouble("no_drive", f"The drive of the {name} isn't there. Unplug the {name}, plug it in again and try once more.")
             if board.read_only:
-                raise Trouble("read_only", f"The {name} has locked its drive. {board_copy.BY_BUTTON}")
+                raise Trouble("read_only", f"The {name} has locked its drive. {by_hand(board.board, 'to_safe')}")
             wire = None
             try:
                 wire = self.wire_to(board.port)
@@ -595,12 +607,15 @@ class Desk:
 
     def _updated(self, kind, backup, say):
         def look():
-            mine = [f for f in self.find() if f.board == kind]
+            mine = [f for f in self.find() if fits(kind, f.board) or same_loader(kind, f)]
+            if not mine:
+                board_finding.mount_by_hand("RPI_RP2")  # nobody else looks for its drive while nurb is at work
             if len(mine) > 1:
                 raise Trouble("two_boards", f"Two {board_finding.called(kind)}s are plugged in. Unplug the one you don't mean.")
             return mine[0] if mine else None
 
-        return board_update.update(kind, look, self.wire_to, backup, db.home() / "board-files", say)[0]
+        now = look()
+        return board_update.update(now.board if now and now.mode == "python" else kind, look, self.wire_to, backup, db.home() / "board-files", say)[0]
 
     def update(self, project, device=None):
         """Put today's CircuitPython on the board. Only a person's press comes here."""
@@ -659,7 +674,7 @@ class Desk:
             raise Trouble("no_test", "nurb has no test for this wire by itself.")
         if kind not in (None, it["test"]):
             # The wires were counted anew since the page asked, and a sensor's number may be a motor's by now.
-            raise Trouble("changed", "The wires have changed meanwhile. Look at them again.")
+            raise Trouble("changed", "The wires have changed meanwhile, so this number means another test now. Look at them again.")
         if wrong := next((f for f in told["findings"] if f["severity"] == "fail"), None):
             raise Trouble("blocked", wrong["plain"])
         kind = record["devices"][it["device"]].get("runs")

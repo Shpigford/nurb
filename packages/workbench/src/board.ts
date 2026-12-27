@@ -115,6 +115,7 @@ export interface CodeScreen {
 }
 
 const PUT = "Put it on the board"
+const GONE = "If something else is on it now, that will be gone: nurb can’t copy it."
 
 export function codeScreen(board: BoardState | null, putting = false): CodeScreen {
   const name = board?.board ?? "board"
@@ -128,7 +129,7 @@ export function codeScreen(board: BoardState | null, putting = false): CodeScree
     const step = board.state === "working" ? board.says : ""
     const label = { ...still, offer: { do: "wait", label: "Putting it on…" }, progress: board.progress } as const
     if (board.press) return { big: split(board.press)[0], small: split(board.press)[1], ...label }
-    if (updating) return { big: "Updating the board. Please leave the cable in.", small: `${step}. Its screen goes dark in between.`, ...label }
+    if (updating) return { big: "Updating the board. Please leave the cable in.", small: `${step}. It restarts in between.`, ...label }
     return { big: "Copying. Please leave the cable in.", small: "If it slips out, nothing breaks. You start again.", ...label }
   }
   const gone = board.last?.why === "gone"
@@ -141,7 +142,7 @@ export function codeScreen(board: BoardState | null, putting = false): CodeScree
     case "two_boards":
       return { big: "Two boards are plugged in.", small: "Unplug the one you don’t mean.", ...still }
     case "other_board":
-      return { big: `This isn’t the ${name}.`, small: `The wires are made for a ${name}. Plug that one in, or ask in the chat.`, ...still }
+      return { big: `This isn’t the ${name}.`, small: `${board.why_not ? `${curly(board.why_not)} ` : ""}The wires are made for a ${name}. Plug that one in, or ask in the chat.`, ...still }
     case "busy":
       return { big: board.says, small: "It goes on here as soon as that is done.", ...still }
     case "no_drive":
@@ -154,7 +155,7 @@ export function codeScreen(board: BoardState | null, putting = false): CodeScree
   }
   if (board.blocked) return { big: "This isn’t ready for the board yet.", small: curly(board.blocked), cable: "in", offer: { do: "fix" } }
   if (board.ask) {
-    const old = board.theirs || board.state === "other_project" ? "nurb first saves a copy of what is on the board now." : ""
+    const old = board.loses ? GONE : board.theirs || board.state === "other_project" ? "nurb first saves a copy of what is on the board now." : ""
     const question = board.ask
     if (question === "project") return { big: "Somebody else made this project.", small: "Allow it to build first. Then nurb shows you what its code can do.", question, ...still }
     return {
@@ -175,7 +176,7 @@ export function codeScreen(board: BoardState | null, putting = false): CodeScree
   switch (board.state) {
     case "needs_python":
     case "old_python":
-      return { big: `The ${name} needs an update first.`, small: "nurb first saves a copy of what is on it. Its screen goes dark in between.", ...put("Update, then put it on") }
+      return { big: `The ${name} needs an update first.`, small: board.loses ? `${GONE} Make sure that it really is a ${name}.` : "nurb first saves a copy of what is on it. It restarts in between.", ...put("Update, then put it on") }
     case "ready":
       if (board.theirs) return { big: "There’s other code on this board.", small: "nurb first saves a copy of it on this computer.", ...put("Save it, then put mine on") }
       return { big: `The ${name} is here.`, small: "There’s nothing to install.", ...put() }

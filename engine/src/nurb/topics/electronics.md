@@ -62,6 +62,7 @@ CLUE = component("Adafruit CLUE (4500)", pins={
 - **A program can't write files.** What it has to remember after a power cut goes in `microcontroller.nvm`, and only when it changes.
 - What gives no error and still goes wrong: a dictionary doesn't keep its order, so use a tuple of pairs. Catch `OSError`, because there is no `FileNotFoundError`. Text has no `zfill`, `ljust` or `title`. Write `deque((), 3)`. `time.monotonic()` gets coarse after days, so under a second use `time.monotonic_ns()`.
 - Switch every motor off before anything else can fail. Limit how long and how often it runs, also while a button is held and after a power cut.
+- A watchdog is `RAISE` on a CLUE, and on a Pico `RESET` with at most 8 seconds.
 
 ### What nurb found
 

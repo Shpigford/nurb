@@ -29,7 +29,7 @@ from mcp.server import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
-from . import __version__, callouts, circuit, db, designs, edit, engine_run, family, fit_tests, guide, inside, labels, library_story, machines, needed, objects, owned, plate, programs, raster, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, workshop
+from . import __version__, callouts, circuit, consent, db, designs, edit, engine_run, family, fit_tests, guide, inside, labels, library_story, machines, needed, objects, owned, plate, programs, raster, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, workshop
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -3008,10 +3008,11 @@ def write_part_source(conn, args, base_url, deadline=None):
                 draft = None
         else:
             draft = db.draft_of(conn, project["id"])
-        if draft is not None:
-            db.adopt_draft(conn, draft["id"], name, source, note=args.get("note"))
-        else:
-            db.create_part(conn, project["id"], name, source)
+        with consent.from_here(conn, project["id"]):
+            if draft is not None:
+                db.adopt_draft(conn, draft["id"], name, source, note=args.get("note"))
+            else:
+                db.create_part(conn, project["id"], name, source)
     elif row["source"] == source:
         if "design_id" in args:
             guard()
@@ -3028,7 +3029,8 @@ def write_part_source(conn, args, base_url, deadline=None):
         _keep_hand_edits(row["source"], source, args)
         _keep_typed_sizes(conn, row, source)
         late = guard()
-        db.add_revision(conn, row["id"], source, card_md=row["card_md"], note=args.get("note"))
+        with consent.from_here(conn, project["id"]):
+            db.add_revision(conn, row["id"], source, card_md=row["card_md"], note=args.get("note"))
     row = _part(conn, project["id"], name)
     if late:
         trials.unfinished(conn, [row["id"]])
@@ -3070,13 +3072,14 @@ def edit_part_source(conn, args, base_url, deadline=None):
     _keep_hand_edits(row["source"], source, args)
     _keep_typed_sizes(conn, row, source)
     late = _guard_source(conn, project["id"], name, source, deadline)
-    db.add_revision(
-        conn,
-        row["id"],
-        source,
-        card_md=row["card_md"],
-        note=args.get("note"),
-    )
+    with consent.from_here(conn, project["id"]):
+        db.add_revision(
+            conn,
+            row["id"],
+            source,
+            card_md=row["card_md"],
+            note=args.get("note"),
+        )
     row = _part(conn, project["id"], name)
     if late:
         trials.unfinished(conn, [row["id"]])
@@ -3209,15 +3212,15 @@ def _code_answer(conn, project_id, name, **said):
     """What a program is worth as it is now, held against the wires of every board that runs it. Builds nothing."""
     code = {row["name"]: row["source"] for row in db.programs_of(conn, project_id)}
     boards = [
-        (told["part"], program)
+        (told["part"], program, next(d.get("runs") for d in told["devices"] if d["called"] == program["device"]))
         for told in circuit.of_project(conn, project_id)
         for program in told["programs"]
         if program["code"] in code and name in programs.group(program["code"], code)
     ]
-    found = [row for _, program in boards for row in programs.check(program["code"], code, program["signals"])] or programs.check(name, code)
+    found = [row for _, program, kind in boards for row in programs.check(program["code"], code, program["signals"], kind)] or programs.check(name, code)
     return _ok({
         **said,
-        "runs_on": [{"design": part, "board": program["device"], "program": program["code"], "wiring": sorted(s.upper() for s in program["signals"])} for part, program in boards],
+        "runs_on": [{"design": part, "board": program["device"], "program": program["code"], "wiring": sorted(s.upper() for s in program["signals"])} for part, program, _ in boards],
         "findings": [row for n, row in enumerate(found) if row not in found[:n]],
         "passed": not any(row["severity"] == "fail" for row in found),
         **({} if boards else {"note": f'No built design runs this yet, so nurb only read it. An assembly says so with runs(board, "{name}").'}),
@@ -3241,7 +3244,8 @@ def _save_code(conn, project, name, source, note, tool, was=None):
     elif row["source"] == source:
         return _code_answer(conn, project["id"], name, changed=False)
     else:
-        now = db.add_revision(conn, row["id"], source, note=note)
+        with consent.from_here(conn, project["id"]):
+            now = db.add_revision(conn, row["id"], source, note=note)
         if was:  # something they notice, so they can take it back in the chat
             change = {"type": "code_change", "program_id": row["id"], "revision": now, "was": was}
     _record(conn, project["id"], tool, note, f"Saved the program {name}", {"program": name, **change})
@@ -3281,7 +3285,7 @@ def look_at_board(conn, args, base_url, lent):
 
 
 def try_on_board(conn, args, base_url, lent):
-    return _on_board(conn, args, lent, lambda desk, project: desk.test(project, args["wire"], "agent", step=args.get("step", "first"), moving=args.get("moving")))
+    return _on_board(conn, args, lent, lambda desk, project: desk.test(project, args["wire"], "agent", kind=args["test"], step=args.get("step", "first"), moving=args.get("moving")))
 
 
 def load_board(conn, args, base_url, lent):
