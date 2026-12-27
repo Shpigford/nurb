@@ -78,37 +78,52 @@
   .more .row { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px 32px; }
   .sec.more h2 { font-size: 34px; line-height: 42px; letter-spacing: -.025em; }
   .more { padding-bottom: 64px; }
-  /* Things stand on a board that runs the whole width. Every thing draws the board on to the right, and the list cuts it off. */
-  .things { list-style: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); column-gap: 32px; overflow-x: clip; --top: 240px; }
+  /* The things are drawn from a little above, so the shelf is too: a top that every base stands on, and a front edge.
+     Every thing that stands draws the board across the whole row, and the list cuts it off. */
+  .things { --deep: 128px; --edge: 9px; --gap: 11px; --top: 240px; --board: color-mix(in srgb, var(--stage) 74%, var(--paper)); --board-edge: #cfddec; list-style: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); column-gap: 32px; overflow-x: clip; isolation: isolate; }
   .things li { position: relative; display: grid; grid-row: span 2; grid-template-rows: subgrid; row-gap: 0; }
-  .things picture { position: relative; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 3px; }
-  .things picture::after { content: ""; position: absolute; left: 0; bottom: 0; width: 200vw; height: 3px; background: var(--panel-edge); }
-  .things img { width: min(var(--w), 100%, var(--top) * var(--r)); height: auto; }
-  .things li > div { grid-row: 2; padding: 12px 8px 56px 0; }
+  .stand { position: relative; display: flex; align-items: flex-end; justify-content: center; padding-bottom: calc(var(--edge) + var(--gap)); }
+  li:not(.hangs) > .stand::before { content: ""; position: absolute; z-index: -2; left: -100vw; bottom: 0; width: 200vw; height: calc(var(--deep) + var(--edge)); background: var(--board); }
+  /* The front edge comes after the shade, so no shade falls over it. */
+  li:not(.hangs) > .stand::after { content: ""; position: absolute; z-index: -1; left: -100vw; bottom: 0; width: 200vw; height: var(--edge); background: var(--board-edge); }
+  .thing { isolation: auto; width: min(var(--w), 100%, var(--top) * var(--r)); }
+  /* What belongs on a wall hangs above the board, and its shadow falls on the wall. */
+  .hangs .stand { padding-bottom: calc(var(--deep) + var(--edge) + 18px); }
+  /* Nothing but things on the wall in a row: no board, so no room for one. */
+  .things:not(:has(> li:not(.hangs))) .stand, .hangs:last-child:nth-child(4n + 1) .stand { padding-bottom: 18px; }
+  .words { grid-row: 2; padding: 12px 8px 56px 0; }
   .things h3 { font: 600 18px/26px var(--sans); letter-spacing: 0; }
   .things p { max-width: 540px; margin-top: 3px; font-size: 16px; line-height: 24px; color: var(--ink-soft); text-wrap: pretty; }
   .things small { display: block; margin-top: 3px; font-size: 15px; line-height: 22px; color: var(--muted); }
   .things h3 a { text-decoration: underline; text-decoration-color: var(--panel-edge); text-underline-offset: 4px; }
   .things h3 a::after { content: ""; position: absolute; inset: 0 0 56px; }
-  /* What has a page can be picked up: it leaves the board a little, and its place stays marked. */
-  .things img { transition: transform .14s ease-in; }
-  .things li:has(a:focus-visible) img { transform: translateY(-10px); transition: transform .22s cubic-bezier(.2, .9, .3, 1.2); }
+  /* What has a page can be picked up: it leaves the board or the wall a little, and its shadow stays where it was. */
+  .thing picture img { transition: transform .14s ease-in, filter .14s ease-in; }
+  .things li:has(a:focus-visible) picture img { transform: translateY(-10px); transition: transform .22s cubic-bezier(.2, .9, .3, 1.2); }
+  .things .hangs:has(a:focus-visible) picture img { --off: 13px 17px; transform: translate(-4px, -6px); transition: transform .22s ease-out, filter .22s ease-out; }
   .things li:has(a:focus-visible) h3 a { text-decoration-color: var(--accent); }
   @media (hover: hover) {
-    .things li:has(a:hover) img { transform: translateY(-10px); transition: transform .22s cubic-bezier(.2, .9, .3, 1.2); }
+    .things li:has(a:hover) picture img { transform: translateY(-10px); transition: transform .22s cubic-bezier(.2, .9, .3, 1.2); }
+    .things .hangs:has(a:hover) picture img { --off: 13px 17px; transform: translate(-4px, -6px); transition: transform .22s ease-out, filter .22s ease-out; }
     .things li:has(a:hover) h3 a { text-decoration-color: var(--accent); }
   }
   @media (max-width: 1080px) { .things { column-gap: 24px; } }
   @media (max-width: 900px) {
     .things { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 16px; }
-    .things li > div { padding-bottom: 36px; }
+    .things { --deep: 112px; --edge: 7px; --gap: 9px; }
+    .words { padding-bottom: 36px; }
+    .hangs:last-child:nth-child(4n + 1) .stand { padding-bottom: calc(var(--deep) + var(--edge) + 18px); }
+    .hangs:last-child:nth-child(2n + 1) .stand { padding-bottom: 18px; }
     .things h3 { font-size: 17px; line-height: 24px; }
     .things p { font-size: 15px; line-height: 22px; }
     .things small { font-size: 14px; line-height: 20px; }
     .things h3 a::after { bottom: 36px; }
   }
-  @media (max-width: 600px) { .things { --top: 150px; } .things img { width: min(var(--w), 150px, 100%, var(--top) * var(--r)); } }
-  @media (prefers-reduced-motion: reduce) { .things img { transition: none !important; } .things li img { transform: none !important; } }
+  @media (max-width: 600px) { .things { --top: 150px; --deep: 70px; --edge: 6px; --gap: 7px; } .thing { width: min(var(--w), 150px, 100%, var(--top) * var(--r)); } }
+  @media (prefers-reduced-motion: reduce) { .thing picture img { transition: none !important; transform: none !important; } }
+  @media (prefers-color-scheme: dark) {
+    .things { --board: #1b222c; --board-edge: #323c4a; }
+  }
   .flat { --top: 250px; }
 
   @media (min-width: 1181px) and (max-width: 1340px) {
@@ -256,10 +271,10 @@
     <a class="go" href="/can-do">Everything you can make</a>
   </div>
   <ul class="things flat">
-    <li style="--w:300px;--r:3.213"><picture><img src="/pictures/desk-shelf.webp" width="1658" height="516" loading="lazy" alt=""></picture><div><h3>Desk shelf</h3><p>Something that lifts my two monitors and clears up everything under them.</p><small>Saw and drill, laser cutter, 3D printer</small></div></li>
-    <li style="--w:170px;--r:0.601"><picture><source media="(prefers-color-scheme: dark)" srcset="/pictures/headphone-stand-dark.webp"><img src="/pictures/headphone-stand.webp" width="480" height="799" loading="lazy" alt=""></picture><div><h3>Headphone stand</h3><p>A headphone stand that looks like a small sculpture, even when it’s empty.</p><small>3D printer</small></div></li>
-    <li data-starter="phone_stand" style="--w:160px;--r:1.026"><picture><img src="/pictures/thing-phone-stand.webp" width="320" height="312" loading="lazy" alt=""></picture><div><h3>Phone stand</h3><p>A phone stand I can resize for my tablet.</p><small>3D printer · Starter</small></div></li>
-    <li data-starter="pencil_cup" style="--w:140px;--r:0.836"><picture><img src="/pictures/thing-pencil-cup.webp" width="300" height="359" loading="lazy" alt=""></picture><div><h3>Pencil cup</h3><p>A pencil cup with leaves cut out of the sides.</p><small>Laser cutter · Starter</small></div></li>
+    <li style="--w:300px;--r:3.213"><div class="stand"><div class="thing cast"><img class="shade" src="/pictures/shade/desk-shelf.webp" width="475" height="184" loading="lazy" alt=""><picture><img src="/pictures/desk-shelf.webp" width="1658" height="516" loading="lazy" alt=""></picture></div></div><div class="words"><h3>Desk shelf</h3><p>Something that lifts my two monitors and clears up everything under them.</p><small>Saw and drill, laser cutter, 3D printer</small></div></li>
+    <li style="--w:170px;--r:0.601"><div class="stand"><div class="thing cast"><img class="shade" src="/pictures/shade/headphone-stand.webp" width="475" height="190" loading="lazy" alt=""><picture><source media="(prefers-color-scheme: dark)" srcset="/pictures/headphone-stand-dark.webp"><img src="/pictures/headphone-stand.webp" width="480" height="799" loading="lazy" alt=""></picture></div></div><div class="words"><h3>Headphone stand</h3><p>A headphone stand that looks like a small sculpture, even when it’s empty.</p><small>3D printer</small></div></li>
+    <li data-starter="phone_stand" style="--w:160px;--r:1.026"><div class="stand"><div class="thing cast"><img class="shade" src="/pictures/shade/thing-phone-stand.webp" width="475" height="230" loading="lazy" alt=""><picture><img src="/pictures/thing-phone-stand.webp" width="320" height="312" loading="lazy" alt=""></picture></div></div><div class="words"><h3>Phone stand</h3><p>A phone stand I can resize for my tablet.</p><small>3D printer · Starter</small></div></li>
+    <li data-starter="pencil_cup" style="--w:140px;--r:0.836"><div class="stand"><div class="thing cast"><img class="shade" src="/pictures/shade/thing-pencil-cup.webp" width="475" height="237" loading="lazy" alt=""><picture><img src="/pictures/thing-pencil-cup.webp" width="300" height="359" loading="lazy" alt=""></picture></div></div><div class="words"><h3>Pencil cup</h3><p>A pencil cup with leaves cut out of the sides.</p><small>Laser cutter · Starter</small></div></li>
   </ul>
 </section>
 </main>
