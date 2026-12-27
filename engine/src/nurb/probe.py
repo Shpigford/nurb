@@ -51,11 +51,11 @@ def _droop(face, up):
     )
 
 
-def faces(shape, ctx, limit=None):
-    """Largest first. The report needs counts for all faces but details only for those shown."""
+def faces(shape, ctx):
+    """(a row for every face, largest first, where the bed is)."""
     up = Vector(*ctx.up).normalized()
-    key = ("inspect", shape.wrapped.Orientation(), tuple(up), limit)
-    return checks._remembered(shape, key, lambda: _faces(shape, up, limit))
+    key = ("inspect", shape.wrapped.Orientation(), tuple(up))
+    return checks._remembered(shape, key, lambda: _faces(shape, up))
 
 
 def _pieces(shape):
@@ -68,7 +68,29 @@ def _pieces(shape):
     return solids if sum(checks.kept(s, "faces", lambda s=s: len(s.faces())) for s in solids) == faces else None
 
 
-def _faces(shape, up, limit):
+class _Row(dict):
+    """One face. Where it is and which way it looks are worked out when somebody reads them: an assembly has
+    thousands of faces, and a report names a dozen."""
+
+    def __init__(self, up, **known):
+        super().__init__(known)
+        self.up = up
+
+    def __missing__(self, key):
+        face = self["face"]
+        if key == "center":
+            self[key] = face.center()
+        elif key in ("normal", "droop"):
+            try:
+                self["normal"], self["droop"] = face.normal_at(self["center"]), _droop(face, self.up)
+            except Exception:  # a face OCCT will not give a normal for still has an area
+                self["normal"] = self["droop"] = None
+        else:
+            raise KeyError(key)
+        return self[key]
+
+
+def _faces(shape, up):
     bed, _ = checks._span(shape, up)
     rows = []
     for solid in _pieces(shape) or [shape]:
@@ -79,24 +101,17 @@ def _faces(shape, up, limit):
             alone = checks.kept(solid, "areas", lambda: [(face.area, face.geom_type.name.lower()) for face in faces])
             low = checks._span(solid, up)[0]
         rows += [
-            {
-                "face": face,
-                "area": area,
+            _Row(
+                up,
+                face=face,
+                area=area,
                 # No face of a piece reaches lower than the piece does.
-                "grounded": low <= bed + 1e-4 and checks._span(face, up)[1] <= bed + 1e-4,
-                "kind": kind,
-            }
+                grounded=low <= bed + 1e-4 and checks._span(face, up)[1] <= bed + 1e-4,
+                kind=kind,
+            )
             for face, (area, kind) in zip(faces, alone)
         ]
     rows.sort(key=lambda r: -r["area"])
-    for row in rows[:limit]:
-        face = row["face"]
-        row["center"] = face.center()
-        try:
-            row["normal"] = face.normal_at(row["center"])
-            row["droop"] = _droop(face, up)
-        except Exception:  # a face OCCT will not give a normal for still has an area
-            row["normal"] = row["droop"] = None
     return rows, bed
 
 
@@ -240,7 +255,7 @@ def report(name, shape, ctx, findings, limit=12):
 
     if isinstance(shape, meshpart.Mesh):
         return meshpart.report(name, shape, ctx, findings)
-    rows, bed = faces(shape, ctx, None if findings else limit)
+    rows, bed = faces(shape, ctx)
     box = checks._box(shape) if getattr(shape, "_nurb_scene", None) is None else builder.own_box(shape)
     concave = _concave(shape)
     up = Vector(*ctx.up).normalized()
