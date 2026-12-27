@@ -19,6 +19,9 @@ WIRING = "wiring"
 WIRING_MARK = "# Written by nurb from the wires"
 # With these a board is more to the computer than a drive and a line of text: it can type.
 USB = {"usb_cdc", "usb_hid", "usb_host", "usb_midi"}
+# The watchdog mode for each board, from CircuitPython's own source. On the CLUE's chip nothing can switch RESET off. A
+# Pico's has no RAISE, so the program stops there with an error, and its RESET can be switched off. nurb says nothing of others.
+WATCHDOG = {"clue_nrf52840_express": "RAISE", **{f"raspberry_pi_pico{kind}": "RESET" for kind in ("", "_w", "2", "2_w")}}
 # What a board starts by itself or reads its settings from, and what comes with its language.
 # A program under one of these names would run in its place, or hide it from every other.
 TAKEN = sys.stdlib_module_names | {
@@ -150,12 +153,13 @@ def _too_new(tree, source):
     return sorted(found)
 
 
-def check(name, code, signals=None):
+def check(name, code, signals=None, board=None):
     """What is wrong with a program, by its text alone: no shape is built and nothing runs. It finds mistakes, and is
     no wall against somebody who hides something: that wall is the person's yes (see consent.py).
 
     `code` is {name: source}, all of the project's. `signals` is {signal: pin} as the wires of the board it
-    runs on say it, and None while no design runs it on one: then there is nothing to hold it against."""
+    runs on say it, and None while no design runs it on one: then there is nothing to hold it against. `board` is
+    what that board is, as its component says with runs=."""
     found, used, every, own = [], set(), False, set()
 
     def say(severity, rule, plain):
@@ -178,8 +182,11 @@ def check(name, code, signals=None):
             say("fail", "acts_as_keyboard", f"{one}.py lets the board act as a keyboard or another USB device. That needs the person's yes.")
         if brings & {"storage", "supervisor"}:
             say("warn", "touches_drive", f"{one}.py can lock or restart the board.")
-        if any(isinstance(n, ast.Attribute) and n.attr == "RESET" and "WatchDogMode" in {getattr(n.value, "id", None), getattr(n.value, "attr", None)} for n in ast.walk(tree)):
-            say("fail", "watchdog_reset", f"{one}.py uses a watchdog that can't be switched off. Use RAISE.")
+        modes = {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute) and "WatchDogMode" in {getattr(n.value, "id", None), getattr(n.value, "attr", None)}}
+        if WATCHDOG.get(board) == "RAISE" and "RESET" in modes:
+            say("fail", "watchdog_reset", f"{one}.py uses a watchdog that can't be switched off on this board. Use RAISE.")
+        elif WATCHDOG.get(board) == "RESET" and "RAISE" in modes:
+            say("fail", "watchdog_raise", f"{one}.py uses a watchdog mode this board doesn't have, so the program would stop there. Use RESET, which can be switched off on this board.")
         own |= {
             n.attr for n in ast.walk(tree)
             if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == "board" and re.fullmatch(r"(P|D|A|GP|IO)\d+", n.attr)

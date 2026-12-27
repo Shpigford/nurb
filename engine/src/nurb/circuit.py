@@ -19,6 +19,7 @@ from . import programs
 FAIL, WARN = "fail", "warn"
 ORDER = {FAIL: 0, WARN: 1}
 DOES = ("supply", "need", "ground", "io", "out", "back", "switch", "pad", "select")
+OHMS = ("pulls_up",)
 VOLTS, CURRENT = ("volts", "low", "high"), ("gives", "takes", "peak", "limit")  # in V and in mA
 CALLED = re.compile(r"[a-z][a-z0-9_]{0,59}")
 CODE = re.compile(r"board\.[A-Za-z_][A-Za-z0-9_]{0,30}")  # nurb writes it into a file that runs on the board, so nothing else
@@ -77,7 +78,8 @@ def clean(record):
         need(isinstance(it, dict) and it.get("does") in DOES)
         out = {"does": it["does"]}
         out.update({k: number(it[k], SURVIVES if k == "high" else MOST_VOLTS if k in VOLTS else 1e6) for k in (*VOLTS, *CURRENT) if k in it})
-        out.update({k: text(it[k]) for k in ("by", "bus", "code", "busy") if k in it})
+        out.update({k: text(it[k]) for k in ("by", "bus", "code", "busy", "pulls_to") if k in it})
+        out.update({k: number(it[k], 1e7) for k in OHMS if k in it})
         need("code" not in out or CODE.fullmatch(out["code"]))
         need("volts" in out or out["does"] not in ("supply", "io", "out"))
         if "fed" in it:
@@ -99,7 +101,7 @@ def clean(record):
         sources, proven = linked(sources), linked(it.get("proven", []))
         groups = {k: [texts(g) for g in it[k]] for k in ("same", "one_of", "either") if isinstance(it.get(k), list) and len(it[k]) <= 200}
         need(all(one and all(p in pins for p in one) for g in groups.values() for one in g))
-        need(all(p in pins for one in pins.values() for p in (*one.get("fed", ()), *([one["by"]] if "by" in one else ()))))
+        need(all(p in pins for one in pins.values() for p in (*one.get("fed", ()), *(one[k] for k in ("by", "pulls_to") if k in one))))
         devices[called(name)] = {
             "name": text(it.get("name")), "pins": pins, "sources": sources, "unsure": texts(it.get("unsure", [])), **groups,
             **({"runs": text(it["runs"])} if it.get("runs") else {}),
@@ -190,6 +192,20 @@ class _Wired:
     def grounds(self, d):
         return {self.net_of[x] for x in self.of_device(d, "ground") if x in self.net_of}
 
+    def pulled(self, x):
+        """The volts that resistors pull this signal up to here, or None when none do. On an I2C wire something always
+        does: a chip on a board of its own brings the resistors along, and unless it says otherwise they go to what feeds it, the
+        lowest when that is several: a servo board has another rail for its servos."""
+        it = self.pins[x]
+        fed = lambda rail: max((self.pins[s]["volts"] for s in self.on(rail, "supply")), default=0)  # noqa: E731
+        if "pulls_to" in it:
+            return fed((x[0], it["pulls_to"]))
+        if "pulls_up" in it:
+            return it["volts"]
+        if str(it.get("bus")).startswith("i2c.") and "code" not in it:
+            return min(filter(None, map(fed, self.of_device(x[0], "need"))), default=0)
+        return None
+
     def share(self, a, b):
         return a == b or bool(self.grounds(a) & self.grounds(b))
 
@@ -250,6 +266,13 @@ def _joined(w, net, say):
         other = (supplies or grounds)[0]
         say(FAIL, "signal_short", f"{w.pin(talks[0])} is a signal, and it is joined straight to {w.pin(other)}.", talks[0], other)
     top = max((pins[x].get("volts") or 0 for x in (*supplies, *talks)), default=0)
+    pulled = {x: volts for x in talks if (volts := w.pulled(x)) is not None}
+    for x in ios:
+        most = pins[x].get("high")
+        hot = [y for y, volts in pulled.items() if y[0] != x[0] and most is not None and volts > most + SLACK >= top]
+        if hot:
+            how = "through the resistors that pull its wire up" if {"pulls_up", "pulls_to"} & pins[hot[0]].keys() else "and nobody says where the resistors on its wire go, which is nearly always to that"
+            say(FAIL, "too_many_volts", f"{w.pin(x)} takes {most:g} V at most. {w.name(hot[0][0])} runs on {pulled[hot[0]]:g} V here, {how}. Feed it from {most:g} V, or take one that is made for both.", x, hot[0])
     for x in (*needs, *ios):
         most, normal = pins[x].get("high"), pins[x].get("volts")
         if most is not None and top > most + SLACK:
@@ -451,7 +474,7 @@ def _signals(w, programs, say):
 def told(record, code=None):
     """What the page, Assemble, the phones and an agent read, and nothing else: plain values. `code` is {program: source}."""
     result = check(record)
-    said = [row for d, name in record["programs"].items() if name in (code or {}) for row in programs.check(name, code, result["signals"][d])]
+    said = [row for d, name in record["programs"].items() if name in (code or {}) for row in programs.check(name, code, result["signals"][d], record["devices"][d].get("runs"))]
     findings = result["findings"] + [row for n, row in enumerate(said) if row not in said[:n]]
     return {
         "version": 1,
@@ -468,7 +491,7 @@ def told(record, code=None):
             {"n": n, **join, "pairs": [[f"{a[0]}.{a[1]}", f"{b[0]}.{b[1]}"] for a, b in join["pairs"]]}
             for n, join in enumerate(record["joins"], 1)
         ],
-        "programs": [{"device": d, "code": name, "signals": result["signals"][d], **({} if code is None or name in code else {"missing": True})} for d, name in record["programs"].items()],
+        "programs": [{"device": d, "runs": record["devices"][d].get("runs"), "code": name, "signals": result["signals"][d], **({} if code is None or name in code else {"missing": True})} for d, name in record["programs"].items()],
         "budget": result["budget"],
         "findings": sorted(findings, key=lambda row: ORDER[row["severity"]]),
     }

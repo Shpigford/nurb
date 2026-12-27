@@ -3149,7 +3149,7 @@ def _code_answer(conn, project_id, name, **said):
         for program in told["programs"]
         if program["code"] in code and name in programs.group(program["code"], code)
     ]
-    found = [row for _, program in boards for row in programs.check(program["code"], code, program["signals"])] or programs.check(name, code)
+    found = [row for _, program in boards for row in programs.check(program["code"], code, program["signals"], program.get("runs"))] or programs.check(name, code)
     return _ok({
         **said,
         "runs_on": [{"design": part, "board": program["device"], "program": program["code"], "wiring": sorted(s.upper() for s in program["signals"])} for part, program in boards],
