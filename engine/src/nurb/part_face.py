@@ -36,10 +36,15 @@ OWN = ("lead", "cable", "socket")  # wires that come with the part, so they lie 
 MOST, FAR = 400, 400  # pieces, and mm
 
 
+def color_in(word):
+    """The wire color a word names, like white in "white plug", or None."""
+    words = [SAME.get(w, w) for w in re.findall(r"[a-z]+", word.lower())]
+    return next((w for w in reversed(words) if w in WIRES), None)
+
+
 def wire_colors(word):
     """(its color, its edge). A word nurb doesn't know is gray, because a wrong color would mislead."""
-    words = [SAME.get(w, w) for w in re.findall(r"[a-z]+", word.lower())]
-    return WIRES[next((w for w in reversed(words) if w in WIRES), "gray")]
+    return WIRES[color_in(word) or "gray"]
 
 
 # ---------------------------------------------------------------- what a recipe may hold
@@ -139,7 +144,7 @@ def clean(recipe):
 
 def short(name):
     """"Submersible pump, 3 V (4546)" as people say it."""
-    return re.split(r"\s*[,(]", name)[0].strip()
+    return re.split(r"\s*[,(]", name)[0].strip() or name.strip()
 
 
 def plain(device, flip=False):
@@ -160,11 +165,13 @@ def plain(device, flip=False):
         return {"size": [w, h], "color": "plain", "corner": 1.5, "thick": 1.6, "pieces": [{"piece": "pins", "names": [p], "from": [x, h - y], "to": [x, h - y], "high": 1.5} for p, (x, y) in placed.items()]}
     power = [p for p in names if pins[p]["does"] in ("need", "supply", "ground")]
     left, right = (names, []) if len(names) <= 6 or len(power) == len(names) else (power, [p for p in names if p not in power])
+    if not left:
+        left, right = right, []
     if len(left) > 12:
         left, right = names[: (len(names) + 1) // 2], names[(len(names) + 1) // 2 :]
     h = max(20.0, max(len(left), len(right)) * 3.6 + 8)
     w = max(28.0, 10 + 1.1 * (max(map(len, left)) + max(map(len, right), default=0)), min(len(word), 24) * 1.3 + 4)
-    pieces = [{"piece": "word", "at": [w / 2, 3.6], "says": word, "high": 2.0}]
+    pieces = [{"piece": "word", "at": [w / 2, 3.6], "says": word, "high": min(2.0, (w - 2) / len(word) / 0.62)}]
     if flip:
         left, right = right, left
     for names, x in ((left, 2.6), (right, w - 2.6)):
@@ -199,6 +206,9 @@ class Face:
         self.color, self.ink = BOARDS[recipe["color"]]
         self.light = recipe["color"] in ("white", "yellow", "cream", "silver", "gray")
         self.pins, self.ends, self.outs, self.rows, self.colors = {}, {}, {}, {}, {}
+        self.says = {}  # what is printed beside a pin, where that isn't its name in the design
+        self.stands_for = {}  # {"GND 2": "GND"}, for a name that is there more than once
+        self.taken = {p for piece in recipe["pieces"] for p in (piece.get("pins") or piece.get("names") or ())}
         self.boxes, self.words, self.wrong, self.outside, self.which = [], [], [], [], None
         self.flat, self.top, self.stand = [], [], []
         for n, piece in enumerate(recipe["pieces"], 1):
@@ -225,12 +235,16 @@ class Face:
 
     def _pin(self, piece, i, name, x, y, kind, out):
         """Where a wire ends. A name that is there twice gets a number: GND, GND 2."""
-        name = piece["pins"][i] if "pins" in piece else name
+        says, name = name, piece["pins"][i] if "pins" in piece else name
         if not name:
             return
         key, n = name, 2
-        while key in self.pins:
+        while key in self.pins or (n > 2 and key in self.taken):
             key, n = f"{name} {n}", n + 1
+        if key != name:
+            self.stands_for[key] = name
+        if says and says != name:
+            self.says[key] = says
         self.pins[key], self.ends[key], self.outs[key], self.rows[key] = (x, y), kind, out, self.now
 
     def _write_name(self, says, x, y, high, align="middle", color=None, turned=False, room=True):
@@ -270,6 +284,8 @@ class Face:
         high = min(p.get("high", 1.6), step * 0.56) if up and n > 1 else min(p.get("high", 1.6), step * 0.86 / (longest * 0.62)) if n > 1 else p.get("high", 1.6)
         tilt = not up and high < 0.95 and printed
         way = self._nearest(sum(x for x, _ in spots) / n, sum(y for _, y in spots) / n, ("left", "right") if up else ("top", "bottom"))
+        if up and printed and p.get("names_go") == ("left" if way[0] < 0 else "right"):
+            way = (-way[0], way[1])  # a wire that left over the names would hide the one it goes to
         if header:
             strip = box(min(x0, x1) - 1.27, min(y0, y1) - 1.27, abs(x1 - x0) + 2.54, abs(y1 - y0) + 2.54, 0.25)
             posts = list(spots)
@@ -391,7 +407,6 @@ class Face:
         (x, y), (w, h), name = p["at"], p["size"], p.get("color", "black")
         color, high = BODIES[name], p.get("high", 3)
         over = x < 0 or y < 0 or x + w > self.w or y + h > self.h
-        self._box("box", x, y, w, h, over)
         path = box(x, y, w, h, p.get("corner", 0.5))
 
         def paint(c):
@@ -401,6 +416,10 @@ class Face:
                 c.fill(box(x + 0.2, y + 0.2, w - 0.4, h * 0.28, 0.3), "#ffffff", 0.1)
             self._named(c, p, x, y, w, h, "#2b3138" if name in LIGHT_BODIES else "#e9edf0")
 
+        if high < 0.5 and not over:  # an area printed on the board, and a word may lie on it
+            self.flat.append(paint)
+            return
+        self._box("box", x, y, w, h, over)
         self._on(path, high, mix(color, "#000000", 0.25), paint, "under" if over else "", low=0 if over else None)
 
     def _draw_round(self, p):
@@ -561,6 +580,8 @@ class Face:
                 say(f"The {kind} at {x:g}, {y:g} reaches over the edge. The board is {self.w:g} x {self.h:g}.")
         for i, a in enumerate(self.boxes):
             for b in self.boxes[i + 1 :]:
+                if {a[0], b[0]} <= {"box", "round"}:  # a servo's horn on its body: that is how a shape is built
+                    continue
                 if hit(a[1:5], b[1:5], 0.35):
                     say(f"The {a[0]} at {a[1]:g}, {a[2]:g} and the {b[0]} at {b[1]:g}, {b[2]:g} are in the same place.")
         for i, a in enumerate(self.words):
@@ -586,4 +607,9 @@ def of(device, wired=(), flip=False):
         if all(p in face.pins for p in wired):
             return face
         device = {k: v for k, v in device.items() if k != "face"}
+    face = _drawn(json.dumps(plain(device, flip), sort_keys=True))
+    if all(p in face.pins for p in wired):
+        return face
+    # A wire goes to a pin whose place nobody gave, so the places of the others are no help.
+    device = {**device, "pins": {p: {k: v for k, v in it.items() if k != "at"} for p, it in device["pins"].items()}}
     return _drawn(json.dumps(plain(device, flip), sort_keys=True))

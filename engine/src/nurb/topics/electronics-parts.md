@@ -6,9 +6,11 @@ covers: boards, a pump, a small motor, a motor driver and a soil sensor whose nu
 Every number here was read where its source says, so a design with these passes the checks. Copy what the project uses into its shared file and leave the rest out.
 
 - **The board:** nurb puts a program on a Pico, a Pico W and a CLUE, and on no other board yet. A Pico is the one to buy. Take it with its pins on, a "Pico H". The CLUE has a screen, buttons and sensors, and is often sold out: take it when they have one.
-- **The pump runs on 3 V,** so its power comes from `3V3` on a Pico or `3V` on a CLUE. It always lies under water, and takes a tube of 6 mm inside.
+- **The pump:** `PUMP` goes with a Pico, on `VSYS`, and comes with its tube. `PUMP_3V` goes with a CLUE and the Buckaroo, and takes a tube of 6 mm inside. A pump always lies under water.
 - **A small motor for a fan or a wheel** is made for 4.5 to 9 V, so its power comes from `VSYS` on a Pico or straight from the charger. Its maker says what it draws even when it's blocked, 500 mA. It has the size most toys use: 27.5 x 20 x 15 mm, with a 2 mm shaft.
-- **What switches it:** the driver goes with any board, and with any motor that has a number of up to 300 mA, and with the small motor. A motor without a board hangs on a button that carries its current. The Buckaroo is screwed onto a CLUE and switches it from pin 2.
+- **What switches it:** the driver goes with any board, and with any motor that has a number of up to 300 mA, and with the small motor. A motor without a board hangs on a button that carries its current. The Buckaroo is screwed onto a CLUE and switches a pump from pin 2.
+- **One pin holds one wire.** A Pico has a single `3V3`, so the sensor takes that and the driver takes `VSYS`. Its `GND` is there eight times.
+- **How they go together:** `plug(cable, driver, {"red plug": "VIN", "black plug": "GND", "white plug": "SIG"})`, then `wire((cable, "red"), (pico, "VSYS"), "red")` and so on, and last `plug(charger, pico, {"USB": "USB", "GND": "USB GND"})`.
 
 **When the person has another motor or pump, and nobody says what it draws:** ask what is printed on it, once. Don't wait for the answer: design with the pump or the motor from here, put it on the list, and say that theirs may do as soon as its number is known. A motor from a toy often has the size of the one here, so it fits the same place. The same goes for any part without a number. Never end with a design that fails a check because of one.
 
@@ -24,13 +26,18 @@ USED = (*GP, "VSYS", "3V3", "GND")
 PICO = component(
     "Raspberry Pi Pico H, with its pins already on",
     pins={
-        "USB": need(5.0, low=1.8, high=5.5), "VSYS": supply(5.0, gives=500, fed=["USB"]),
-        "3V3": supply(3.3, gives=300, fed=["USB"], converter=True), "GND": ground(),
-        **{p: io(3.3, code=f"board.{p}", analog=p in ("GP26", "GP27", "GP28")) for p in GP},
-        "GP4": io(3.3, code="board.GP4", bus="i2c.sda"), "GP5": io(3.3, code="board.GP5", bus="i2c.scl"),
+        "USB": need(5.0, low=1.8, high=5.5, end="usb-micro"), "USB GND": ground(end="usb-micro"), "VSYS": supply(5.0, gives=500, fed=["USB"], end="pin"),
+        "3V3": supply(3.3, gives=300, fed=["USB"], converter=True, end="pin"), "GND": ground(end="pin", count=8),
+        **{p: io(3.3, code=f"board.{p}", analog=p in ("GP26", "GP27", "GP28"), end="pin") for p in GP},
+        "GP4": io(3.3, code="board.GP4", bus="i2c.sda", end="pin"), "GP5": io(3.3, code="board.GP5", bus="i2c.scl", end="pin"),
     },
     runs="raspberry_pi_pico",
-    sources=[("3V3 gives 300 mA, and it runs from 1.8 to 5.5 V", SHEET)],
+    sources=[
+        ("What 3V3 gives", SHEET, "3V3 is the main 3.3 V supply to RP2040 and its I/O"),
+        ("How much of it", SHEET, "it is recommended to keep the load on this pin less than 300 mA"),
+        ("What it runs from", SHEET, "VSYS is the main system input voltage, which can vary in the allowed range 1.8 V to 5.5 V"),
+        ("The plug's 5 V", SHEET, "VBUS is the micro-USB input voltage, connected to micro-USB port pin 1. This is nominally 5 V"),
+    ],
     unsure=["How much VSYS may give. nurb plans with 500 mA"],
     face={"name": "Pico", "size": [21, 51], "color": "green", "corner": 1, "pieces": [
         {"piece": "pins", "names": list(LEFT), "pins": [p if p in USED else "" for p in LEFT], "from": [1.61, 1.37], "to": [1.61, 49.63], "printed": False},
@@ -40,31 +47,49 @@ PICO = component(
 )
 MOTOR = component(
     "Small DC motor, 130 size (711)",
-    pins={"red": need(low=4.5, high=9.0, takes=250, peak=500), "black": back()},
+    pins={"red": need(low=4.5, high=9.0, takes=250, peak=500, end="bare"), "black": back(end="bare")},
     motor=True, either=[("red", "black")],
-    sources=[("4.5 to 9 V, 250 mA with a load, 500 mA when it is blocked", "https://www.adafruit.com/product/711")],
+    sources=[("What it runs on", "https://www.adafruit.com/product/711", "from 4.5 to 9VDC instead of 1.5-4.5V"), ("What it draws, turning and blocked", "https://www.adafruit.com/product/711", "Loaded Current: 250 mA max"), ("Blocked", "https://www.adafruit.com/product/711", "Stall Current: 500mA max")],
     face={"name": "Motor", "size": [27.5, 20], "color": "silver", "corner": 2, "thick": 15, "pieces": [
         {"piece": "lead", "names": ["red", "black"], "at": [0, 10], "side": "left"}, {"piece": "word", "at": [15, 11.2], "says": "Motor", "high": 3.2}]},
 )
+DRIVER_PINS = "https://learn.adafruit.com/adafruit-mosfet-driver/pinouts"
 DRIVER = component(
     "Adafruit MOSFET Driver (5648)",
-    pins={"VIN": need(low=3.0, high=30), "GND": ground(), "SIG": io(3.3, high=20), "OUT+": pad(), "OUT-": switch(1500, by="SIG")},
+    pins={"VIN": need(low=3.0, high=30, end="ph3"), "GND": ground(end="ph3"), "SIG": io(3.3, high=20, reads=2.5, end="ph3"), "OUT+": pad(end="clamp"), "OUT-": switch(1500, by="SIG", peak=3000, end="clamp")},
     same=[("VIN", "OUT+")], diode=True,
-    sources=[("1.5 A, and 3 A for a moment", "https://www.adafruit.com/product/5648"), ("3 to 30 V, and on from 2.5 V", "https://learn.adafruit.com/adafruit-mosfet-driver/pinouts")],
+    sources=[("What it carries", "https://www.adafruit.com/product/5648", "1.5 Amps continuous draw, 3 Amp peak"), ("What it runs on", DRIVER_PINS, "It is rated for 3V to 30V"), ("What it takes as on", DRIVER_PINS, "The signal can be between 2.5V and 20V")],
+    unsure=["SIG takes what the board gives, here 3.3 V"],
     face={"name": "Motor driver", "size": [25.4, 17.7], "color": "black", "corner": 2.5, "pieces": [
         {"piece": "plug", "at": [-1.2, 4.6], "size": [7, 8.5], "names": ["GND", "V+", "In"], "pins": ["GND", "VIN", "SIG"]},
         {"piece": "terminal", "at": [16.5, 3.6], "size": [8, 10.5], "wires_from": "right", "names": ["+", "-"], "pins": ["OUT+", "OUT-"], "kind": "screw", "color": "black"},
         {"piece": "chip", "at": [10, 7], "size": [3, 3]},
     ], "guessed": ["which clamp is + and where the plug sits"]},
 )
+DRIVER_CABLE = component(
+    "Cable for the driver, JST PH 3-pin to female sockets (3894)",
+    pins={**{f"{c} plug": pad(end="ph3") for c in ("red", "black", "white")}, **{c: pad(end="socket") for c in ("red", "black", "white")}},
+    same=[(f"{c} plug", c) for c in ("red", "black", "white")],
+    sources=[("A plug on one end, three sockets on the other, 200 mm", "https://www.adafruit.com/product/3894", "This cable will let you turn a JST PH 3-pin cable port into 3 individual wires")],
+)
+PUMP_PAGE = "https://www.dfrobot.com/product-2321.html"
+PUMP = component(
+    "Submersible pump with a meter of tube, DFRobot FIT0800",
+    pins={"red": need(low=3.0, high=6.0, takes=370, end="bare"), "black": back(end="bare")},
+    motor=True, either=[("red", "black")],
+    sources=[("What it runs on", PUMP_PAGE, "Power Supply Voltage: DC 3-6V"), ("What it draws", PUMP_PAGE, "Current: 150~370mA")],
+    unsure=["How much it draws as it starts. The driver carries eight times what it draws while it runs, for a moment"],
+    face={"name": "Pump", "size": [44, 23.5], "color": "cream", "corner": 2.4, "thick": 23.5, "pieces": [
+        {"piece": "lead", "names": ["red", "black"], "at": [0, 11.8], "side": "left"}, {"piece": "word", "at": [20, 13], "says": "Pump", "high": 3.6}], "guessed": ["its size"]},
+)
 GUIDE = "https://learn.adafruit.com/adafruit-clue/pinouts"
 CLUE_BOARD = "https://github.com/adafruit/Adafruit-CLUE-PCB"
 BUCK_BOARD = "https://github.com/adafruit/Adafruit-Bonsai-Buckaroo-PCB"
-PUMP = component(
+PUMP_3V = component(
     "Submersible pump, 3 V (4546)",
-    pins={"red": need(3.0, takes=100), "black": back()},
+    pins={"red": need(3.0, takes=100, end="bare"), "black": back(end="bare")},
     motor=True, either=[("red", "black")],
-    sources=[("3 V and 100 mA", "https://www.adafruit.com/product/4546")],
+    sources=[("3 V and 100 mA", "https://www.adafruit.com/product/4546", "powered with 3V and draws 100mA")],
     unsure=["How much it draws as it starts. The code starts it softly"],
     face={
         "name": "Pump",
@@ -81,8 +106,8 @@ PUMP = component(
 )
 SOIL = component(
     "Capacitive soil sensor",
-    pins={"VCC": need(3.3, low=3.3, high=5.5, takes=5), "GND": ground(), "AOUT": out(3.0, analog=True)},
-    sources=[("3.3 to 5.5 V, 5 mA, gives 0 to 3.0 V. Said of DFRobot's version", "https://wiki.dfrobot.com/sen0193/")],
+    pins={"VCC": need(3.3, low=3.3, high=5.5, takes=5, end="socket"), "GND": ground(end="socket"), "AOUT": out(3.0, analog=True, end="socket")},
+    sources=[("3.3 to 5.5 V, 5 mA, gives 0 to 3.0 V. Said of DFRobot's version", "https://wiki.dfrobot.com/sen0193/", "Operating Voltage 3.3 ~ 5.5 VDC Output Voltage 0 ~ 3.0VDC Operating Current 5mA")],
     unsure=["Whether this copy works at 3.3 V"],
     face={
         "name": "Soil sensor",
@@ -100,17 +125,17 @@ SOIL = component(
 CLUE = component(
     "Adafruit CLUE (4500)",
     pins={
-        "USB": need(5.0, low=4.35, high=5.5), "BAT": need(4.5, low=3.0, high=6.0),
-        "0": io(3.3, code="board.P0", analog=True, at=(4.4, 7)),
-        "1": io(3.3, code="board.P1", analog=True, at=(14.3, 7)),
-        "2": io(3.3, code="board.P2", analog=True, at=(25.9, 7)),
-        "3V": supply(3.3, gives=250, fed=["USB"], at=(37.4, 7)),
-        "GND": ground(at=(47.4, 7)),
+        "USB": need(5.0, low=4.35, high=5.5, end="usb-micro"), "USB GND": ground(end="usb-micro"), "BAT": need(low=3.0, high=6.0),
+        "0": io(3.3, code="board.P0", analog=True, at=(4.4, 7), end="screw"),
+        "1": io(3.3, code="board.P1", analog=True, at=(14.3, 7), end="screw"),
+        "2": io(3.3, code="board.P2", analog=True, at=(25.9, 7), end="screw"),
+        "3V": supply(3.3, gives=250, fed=["USB"], at=(37.4, 7), end="screw"),
+        "GND": ground(at=(47.4, 7), end="screw"),
     },
     one_of=[("USB", "BAT")],
     runs="clue_nrf52840_express",
-    sources=[("Pins and what they are called in code", GUIDE), ("Where the pins sit, the regulator, the resistors that hold pins 0 to 2 at 0 V", CLUE_BOARD)],
-    unsure=["What the 3V pad may give. The regulator does 600 mA for the board and the wires together, and gets hot before that, so nurb plans with 250", "How much the board itself draws. nurb keeps 250 mA free for it"],
+    sources=[("Pins and what they are called in code. Power from 3 to 6 V", GUIDE, "Power the CLUE from any 3V-6V power source"), ("Its regulator gives 3.3 V", "https://www.diodes.com/assets/Datasheets/AP2112.pdf", "fixed output voltage of 1.2V, 1.8V, 2.5V, 2.6V, or 3.3V"), ("Where the pins sit, the regulator, the resistors that hold pins 0 to 2 at 0 V", CLUE_BOARD)],
+    unsure=["What the 3V pad may give. The regulator does 600 mA for the board and the wires together, and gets hot before that, so nurb plans with 250 mA", "How much the board itself draws. nurb keeps 250 mA free for it", "How far USB may be from 5 V. nurb plans with 4.35 to 5.5 V"],
     face={
         "name": "CLUE",
         "size": [51.4, 42], "color": "black", "corner": 2.6,
@@ -128,14 +153,15 @@ CLUE = component(
 BUCKAROO = component(
     "Adafruit Bonsai Buckaroo (4534)",
     pins={
-        "0": io(3.3, at=(4.4, 20.2)), "1": io(3.3, analog=True, at=(14.4, 20.2)), "2": io(3.3, at=(25.9, 20.2)),
-        "3V": need(3.3, low=3.0, high=3.6, at=(37.4, 20.2)), "GND": ground(at=(47.4, 20.2)),
-        "MOTOR+": pad(at=(43.4, 10), label="3V MOTOR"), "MOTOR-": switch(200, by="2", at=(43.4, 6), label="3V MOTOR"),
+        "0": pad(at=(4.4, 20.2), end="pin"), "1": pad(at=(14.4, 20.2), end="pin"), "2": io(3.3, at=(25.9, 20.2), end="pin"),
+        "3V": need(3.3, low=3.0, high=3.6, at=(37.4, 20.2), end="pin"), "GND": ground(at=(47.4, 20.2), end="pin"),
+        "MOTOR+": pad(at=(43.4, 10), end="clamp", label="3V MOTOR"), "MOTOR-": switch(200, by="2", at=(43.4, 6), end="clamp", label="3V MOTOR"),
     },
     diode=True,
     same=[("3V", "MOTOR+")],
     proven=[("Submersible pump, 3 V (4546)", "https://www.adafruit.com/product/4534")],
-    sources=[("The pump is switched by pin 2 through a BSS138, with a diode and a resistor that keeps it off", BUCK_BOARD), ("A BSS138 carries 200 mA", "https://www.diodes.com/assets/Datasheets/BSS138.pdf")],
+    sources=[("The pump is switched by pin 2 through a BSS138, with a diode and a resistor that keeps it off", BUCK_BOARD), ("A BSS138 carries 200 mA", "https://www.diodes.com/assets/Datasheets/BSS138.pdf", "Continuous ID 200 mA")],
+    unsure=["How far 3V may be from 3.3 V. nurb plans with 3.0 to 3.6 V"],
     face={
         "name": "Bonsai Buckaroo",
         "size": [51.4, 25.4], "color": "green", "corner": 2.6,
@@ -153,5 +179,5 @@ BUCKAROO = component(
         ],
     },
 )
-CHARGER = component("USB charger and a micro USB data cable", pins={"USB": supply(5.0, gives=1000), "GND": ground()}, sources=[("5 V, 1 A or more", "printed on the charger")])
+CHARGER = component("USB charger and a micro USB data cable", pins={"USB": supply(5.0, gives=1000, end="usb-micro"), "GND": ground(end="usb-micro")}, sources=[("5 V, 1 A or more", "printed on the charger")])
 ```
