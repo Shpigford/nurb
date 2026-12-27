@@ -4,6 +4,7 @@ Everything comes from the record. A name is the one printed on the part, never t
 nothing is said that nobody checked: what happens when a plug sits the wrong way round, for one.
 """
 
+import math
 import re
 
 from .part_face import OWN, short, wire_colors
@@ -269,6 +270,16 @@ def unplug(map_, n):
     then = f"Now it’s safe to add the {_small(thing(map_, wires[0].tail[0]))}." if wires else "Now it’s safe to go on."
     return {"text": "Unplug USB.", "more": "Always before you touch a wire.", "states": {
         "in": ["The board still has power.", "nurb sees when the cable is out."], "out": ["The cable is out. Go on.", then], "waited": ["Is the cable out? Then go on.", then]}}
+
+
+def fill(row):
+    """How full: all of what a pump can move has to fit where it ends up, whatever goes wrong. The two numbers are the
+    design's own, rounded to the safe side."""
+    (glass, holds), (saucer, catches) = row["holds"], row["catches"]
+    full, room = math.ceil(holds / 10) * 10, math.floor(catches / 10) * 10
+    if holds <= catches and full <= room:
+        return f"The {_small(glass)} can be full: it holds about {full} ml, and the {_small(saucer)} {room} ml."
+    return f"Pour at most {room} ml into the {_small(glass)}: that is all the {_small(saucer)} can hold."
 
 
 def good_and_loose(kind):

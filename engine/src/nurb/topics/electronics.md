@@ -1,4 +1,4 @@
-functions: component, supply, need, ground, io, out, back, switch, pad, select, device, wire, plug, runs
+functions: component, supply, need, ground, io, out, back, switch, pad, select, device, wire, plug, runs, water
 covers: things with a board, a motor, a sensor or lights in them: what to buy, how it is wired, and nurb's checks on the wiring
 
 ## Electronics in a design
@@ -54,6 +54,7 @@ CLUE = component("Adafruit CLUE (4500)", pins={
 - **`color` is the color of the wire the person has.** Assemble names it and draws it. When theirs is another one, change that one word. The place stays what it was.
 - `through` is the printed piece a cable runs through. Assemble has it pushed through before the first wire is fastened, because what hangs on a cable is often thicker than its hole.
 - Give each leg or arm a label of its own, `leg.label = "front left"`, and its servos are "front left knee" in the steps.
+- A pump: refuse a design where more water can come out than something catches, and hand both numbers over with `water(pump, holds=("glass", glass_ml), catches=("saucer", saucer_ml))`. Assemble tells the person how full to fill it, and says nothing about that without it.
 - One wire is one call. In a long loop of the same plugs, use a `for`.
 
 ### The program on the board

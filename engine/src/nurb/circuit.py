@@ -63,6 +63,10 @@ def clean(record):
         need(isinstance(value, str) and CALLED.fullmatch(value))
         return value
 
+    def pair(value):
+        need(isinstance(value, (list, tuple)) and len(value) == 2)
+        return value
+
     def number(value, most):
         need(type(value) in (int, float) and math.isfinite(value) and 0 <= value <= most)
         return value
@@ -130,7 +134,10 @@ def clean(record):
         })
     programs = {name: called(code) for name, code in record["programs"].items()}
     need(all(name in devices for name in programs))
-    return {"devices": devices, "joins": joins, "programs": programs}
+    waters = record.get("water", [])
+    need(isinstance(waters, list) and len(waters) <= MOST_DEVICES and all(isinstance(row, dict) and isinstance(row.get("pump"), str) and row["pump"] in devices for row in waters))
+    waters = [{"pump": row["pump"], **{k: [text(what, 40), number(ml, 1e6)] for k in ("holds", "catches") for what, ml in [pair(row.get(k))]}} for row in waters]
+    return {"devices": devices, "joins": joins, "programs": programs, **({"water": waters} if waters else {})}
 
 
 def link_ok(link):

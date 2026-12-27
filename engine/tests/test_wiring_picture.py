@@ -316,8 +316,30 @@ def test_the_table_comes_before_the_case_and_water_last():
     ]
     assert [s["wire"] for s in steps if "wire" in s] == [1, 2, 3, 4, 5, 6, 7]
     assert "No wire may sit under the rim." in steps[13]["more"]
+    assert steps[-1]["more"] == "The glass can be full: it holds about 190 ml, and the saucer 260 ml. The pump must always be under water."
     # Everything that has to be got is still used by one step, and the CLUE goes in only once.
     assert sum("Adafruit CLUE (4500)" in s["uses"] for s in steps) == 1
+
+
+def test_how_full_is_said_on_the_safe_side_or_not_at_all():
+    say = lambda holds, catches: wiring_words.fill({"holds": ["glass", holds], "catches": ["saucer", catches]})  # noqa: E731
+    assert say(187.1, 264.6) == "The glass can be full: it holds about 190 ml, and the saucer 260 ml."
+    assert say(300, 264.6) == "Pour at most 260 ml into the glass: that is all the saucer can hold."
+    assert say(262, 264) == "Pour at most 260 ml into the glass: that is all the saucer can hold."  # too close to call it full
+    dry = copy.deepcopy(DESIGNS["plant"]())
+    del dry["water"]
+    assert wiring_steps.of(dry).after()[-1]["more"] == "The pump must always be under water."
+    for wrong in ([{"pump": "nobody", "holds": ["glass", 1], "catches": ["saucer", 2]}], [{"pump": "pump", "holds": ["glass", float("nan")], "catches": ["saucer", 2]}], "water"):
+        with pytest.raises(ValueError):
+            circuit.clean({**DESIGNS["plant"](), "water": wrong})
+
+
+def test_the_case_closes_across_its_thin_side():
+    """Up and back are equally far from the boards in the plant, and the picture once showed them coming from above."""
+    steps = {s["text"]: s for s in plan(wiring_steps.of(DESIGNS["plant"]()))}
+    for text in ("Lay the boards into the face.", "Close it with the back. Fasten it with 4 screws."):
+        _, view, label = steps[text]["pictures"][0]
+        assert view[1] > 0 and label == "From the other side"
 
 
 def test_a_check_says_what_every_state_says():

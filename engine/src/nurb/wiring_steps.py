@@ -130,7 +130,8 @@ class Table:
         """What comes once the case is closed: the plug, and then the water."""
         out = [self._join(n) for n in self.map.cords]
         if any("submersible" in device["name"].lower() for device in self.record["devices"].values()):
-            out.append({"text": "Water, last.", "more": "The pump must always be under water.", "pictures": None})
+            how = [wiring_words.fill(row) for row in self.record.get("water", ())]
+            out.append({"text": "Water, last.", "more": " ".join([*how, "The pump must always be under water."]), "pictures": None})
         return out
 
     def _push(self, place, leaves):
