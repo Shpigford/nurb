@@ -9,10 +9,14 @@ import contextlib
 import functools
 import io
 import math
+import threading
 
 import numpy as np
 
 from . import letterhead
+
+# PDFium takes the whole process down when two threads draw at once.
+DRAWING = threading.Lock()
 
 ROUND = 0.5522847498  # how far a quarter circle's handles reach
 
@@ -223,7 +227,8 @@ class Canvas:
         """RGBA, `scale` pixels to a point, clear where nothing is drawn."""
         import pypdfium2
 
-        with pypdfium2.PdfDocument(self.pdf()) as doc:
+        pdf = self.pdf()
+        with DRAWING, pypdfium2.PdfDocument(pdf) as doc:
             return np.array(doc[0].render(scale=scale, fill_color=(255, 255, 255, 0), maybe_alpha=True, rev_byteorder=True).to_pil().convert("RGBA"))
 
 

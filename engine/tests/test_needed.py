@@ -109,3 +109,11 @@ def test_every_drawing_an_agent_can_name_is_drawn_and_as_big_as_it_says():
 def test_without_the_switch_there_is_no_such_tool(conn, basil, monkeypatch):
     monkeypatch.delenv("NURB_ELECTRONICS")
     assert "unknown tool" in call(conn, "show_things_needed", project_id=basil, things=[thing("Board")])[0]
+
+
+def test_a_page_that_asks_for_all_the_pictures_at_once_gets_them():
+    from concurrent.futures import ThreadPoolExecutor
+
+    rows = [thing(name, drawing=name) for name in needed.DRAWINGS] * 6
+    with ThreadPoolExecutor(8) as pool:
+        assert all(png.startswith(b"\x89PNG") for png in pool.map(needed.picture, rows))
