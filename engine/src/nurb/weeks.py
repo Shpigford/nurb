@@ -351,6 +351,10 @@ def _in(case):
     return f"With {WITH[case]}" if WITH[case] else "In an ordinary week"
 
 
+def _week(case):
+    return f"In a pretend week{f' with {WITH[case]}' if WITH[case] else ''}"
+
+
 def _dried(one):
     """Was the soil bone dry for a day while there was water in the glass?"""
     row = 0
@@ -362,15 +366,18 @@ def _dried(one):
 
 
 def tell(ran, most):
-    """{say, cases, findings} of the cases that ran. Every word of it follows from what happened in them. `most` is what the design
-    allows: {motor: [seconds at a time, times in a day]}."""
+    """{say, short, cases, findings} of the cases that ran. Every word of it follows from what happened in them. `say` is all of it,
+    for the agent. `short` is one sentence for the person: the worst that went wrong, or how long the motors ran. `most` is what the
+    design allows: {motor: [seconds at a time, times in a day]}."""
     done = [one for one in ran if one["ended"] in ("over", "hang")]
     not_done = [one for one in ran if one not in done]
     found, said = [], []
+    broke, dried, longests = [], [], []  # for `short`
     fail = lambda rule, plain, severity="fail": found.append({"rule": rule, "severity": severity, "plain": plain, "where": []})  # noqa: E731
     if not done:
         why = not_done[0]["why"]
-        return {"state": "cant", "say": f"I couldn't try this code: it {why.removeprefix('it ')}.", "cases": ran, "findings": []}
+        say = f"I couldn't try this code: it {why.removeprefix('it ')}."
+        return {"state": "cant", "say": say, "short": say, "cases": ran, "findings": []}
     tried = [WITH[one["case"]] for one in done if WITH[one["case"]]]
     also = "also with" if any(one["case"] == "dry" for one in done) else "with"
     said.append(f"I ran the code through a pretend week{f', {also} {_and(tried)}' if tried else ''}.")
@@ -380,29 +387,36 @@ def tell(ran, most):
         longest, day = max(m["longest"] for m in does.values()), max(m["most_seconds_a_day"] for m in does.values())
         if not longest:
             said.append(f"The {name} never ran.")
+            longests.append(f"the {name} never ran")
         else:
             said.append(f"The {name} never ran for more than {_seconds(longest)} at a time or {_seconds(day)} in a day.")
+            longests.append(f"the {name} never ran for more than {_seconds(longest)} at a time")
         if motor not in most:
             fail("no_limit", f"The design doesn't say how long the {name} may run, so nurb has nothing to hold the week against.", "warn")
             continue
         for case, m in does.items():
             if m["longest"] > most[motor][0] + 0.02:
                 fail("ran_too_long", f"{_in(case)} the {name} ran for {_seconds(m['longest'])} at a time in a pretend week, and the design allows {_seconds(most[motor][0])}.")
+                broke.append(f"{_week(case)}, the {name} ran for {_seconds(m['longest'])} at a time, and the design allows {_seconds(most[motor][0])}.")
             if m["most_times_a_day"] > most[motor][1]:
                 fail("ran_too_often", f"{_in(case)} the {name} ran {m['most_times_a_day']} times within a day of the pretend week, and the design allows {most[motor][1]}.")
+                broke.append(f"{_week(case)}, the {name} ran {m['most_times_a_day']} times within a day, and the design allows {most[motor][1]}.")
     for one in done:
         for at, kind, why in one["stops"][:1]:
             day = int(at // DAY) + 1
             how = {"error": "the code stopped with an error", "ended": "the code came to its end", "hang": "the code got stuck"}[kind]
             said.append(f"{_in(one['case'])}, {how} on day {day}.")
+            broke.append(f"{_week(one['case'])}, {how} on day {day}.")
             fail("week_stopped", f"{_in(one['case'])}, {how} on day {day} of a pretend week{f': {why}' if why else ''}.")
         if one["case"] in ("dry", "power", "buttons") and _dried(one):
             said.append(f"{_in(one['case'])}, the soil dried out although there was water in the glass.")
             fail("week_dried", f"{_in(one['case'])}, the soil of the pretend week dried out although there was water in the glass.", "warn")
+            dried.append(f"{_week(one['case'])}, the soil dried out although there was water.")
     if not_done:
         short = [f"{WITH[one['case']] or 'an ordinary week'} ({one['why']})" for one in not_done]
         said.append(f"I couldn't try {_and(short)}.")
-    return {"state": "done", "say": " ".join(said), "cases": ran, "findings": found}
+    fine = f"In a pretend week, {_and(longests)}." if longests else "The code ran through a pretend week without stopping."
+    return {"state": "done", "say": " ".join(said), "short": [*broke, *dried, fine][0], "cases": ran, "findings": found}
 
 
 NOTE = "The soil, the glass and the water a pump gives are made up. This says what the code does, not that a plant will be fine."
@@ -440,7 +454,8 @@ def _judged(conn, part, record, board, name, signals):
     try:
         planned = plan(record, board)
     except ValueError as why:
-        return {"state": "cant", "say": f"I couldn't try this code: {why}.", "findings": []}, None, None
+        say = f"I couldn't try this code: {why}."
+        return {"state": "cant", "say": say, "short": say, "findings": []}, None, None
     if planned is None:
         return None, None, None
     try:
@@ -448,7 +463,7 @@ def _judged(conn, part, record, board, name, signals):
     except ValueError:
         return None, None, None  # not written yet, or a wire without a name
     if files is None:
-        return {"state": "waiting", "why": why, "say": WAITS[why], "findings": []}, None, None
+        return {"state": "waiting", "why": why, "say": WAITS[why], "short": WAITS[why], "findings": []}, None, None
     job, cases = planned
     job = {**job, "files": files, "main": name, "days": DAYS}
     key = hashlib.sha256(json.dumps([VERSION, job, cases], sort_keys=True).encode()).hexdigest()[:32]
@@ -491,7 +506,7 @@ def _want(who, project_id, key, jobs):
             _worker = threading.Thread(target=_work, name="weeks", daemon=True)
             _worker.start()
         done = len(now["ran"])
-    return {"state": "running", "done": done, "of": len(jobs), "say": f"I'm running the code through a pretend week. {done} of {len(jobs)} done.", "findings": []}
+    return {"state": "running", "done": done, "of": len(jobs), "say": f"I'm running the code through a pretend week. {done} of {len(jobs)} done.", "short": "I'm running the code through a pretend week.", "findings": []}
 
 
 def _work():

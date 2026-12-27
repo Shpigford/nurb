@@ -162,6 +162,24 @@ def test_the_sentence_says_what_happened():
     assert weeks.tell([case("dry")], {"pump": [3, 7]})["say"] == "I ran the code through a pretend week. The pump never ran."
 
 
+def test_the_short_sentence_is_the_worst_that_went_wrong_or_how_long_the_pump_ran():
+    allowed, dry = {"pump": [3, 7]}, [[0.0, 300]] * 9
+    short = lambda *ran: weeks.tell(list(ran), allowed)["short"]  # noqa: E731
+    fine, dried = case("dry", [(0, 2.0), (700, 2.0)]), case("power", soil=dry)
+    stopped = case("wire", stops=[[90000, "error", "OSError: no (a.py line 3)"]])
+    assert short(fine, case("empty")) == "In a pretend week, the pump never ran for more than 2 seconds at a time."
+    assert short(case("dry")) == "In a pretend week, the pump never ran."
+    assert short(fine, dried) == "In a pretend week with power cuts, the soil dried out although there was water."
+    assert short(fine, dried, stopped) == "In a pretend week with a loose wire, the code stopped with an error on day 2."
+    assert short(case("dry", [(0, 40.0)]), stopped) == "In a pretend week, the pump ran for 40 seconds at a time, and the design allows 3 seconds."
+    assert short(case("dry", [(n * 100, 1.0) for n in range(9)])) == "In a pretend week, the pump ran 9 times within a day, and the design allows 7."
+    assert short(case("dry", ended="cant", why="uses wifi")) == "I couldn't try this code: it uses wifi."
+    still = {**case("dry"), "motors": {}}
+    assert short(still) == "The code ran through a pretend week without stopping."
+    two = {**fine, "motors": {**fine["motors"], "air_fan": fine["motors"]["pump"]}}
+    assert short(two) == "In a pretend week, the pump never ran for more than 2 seconds at a time and the air fan never ran for more than 2 seconds at a time."
+
+
 def test_what_goes_wrong_is_in_the_sentence_and_a_finding():
     dry = [[0.0, 300]] * 9
     said = weeks.tell([case("dry", [(0, 40.0)]), case("wire", stops=[[90000, "error", "OSError: no (a.py line 3)"]]), case("power", soil=dry), case("buttons", ended="cant", why="uses wifi")], {"pump": [3, 7]})
@@ -330,11 +348,8 @@ def test_the_week_comes_in_the_background_and_again_when_the_program_changes(con
     look = lambda: weeks.looked(conn, {"id": "an assembly", "project_id": project_id}, record(), "clue", "thirsty", SIGNALS)  # noqa: E731
 
     def finished():
-        for _ in range(500):
-            if (said := look())["state"] == "done":
-                return said
-            time.sleep(0.01)
-        pytest.fail(str(said))
+        until(lambda: look()["state"] == "done")
+        return look()
 
     first = look()
     assert first["state"] == "running" and first["of"] == 6
@@ -360,10 +375,11 @@ def test_the_same_words_in_another_program_say_nothing_about_who_wrote_it(conn, 
 
 @pytest.fixture
 def held(conn, monkeypatch):
-    """Weeks that start and wait to be let go: (look at one assembly, the runs that were stopped, let them go)."""
-    stopped, go = [], threading.Event()
+    """Weeks that start and wait to be let go: (the project, look at one assembly, the runs that were stopped, let them go, one has started)."""
+    stopped, go, started = [], threading.Event(), threading.Event()
 
     def run(job, stop=None):
+        started.set()
         while not go.wait(0.01):
             if stop.is_set():
                 stopped.append(job["files"]["thirsty"][-9:])
@@ -375,28 +391,29 @@ def held(conn, monkeypatch):
     project_id = db.create_project(conn, "Ours")
     for name in ("watering", "thirsty"):
         save(conn, project_id, name, CODE[name])
-    yield project_id, lambda part="one": weeks.looked(conn, {"id": part, "project_id": project_id}, record(), "clue", "thirsty", SIGNALS), stopped, go
+    yield project_id, lambda part="one": weeks.looked(conn, {"id": part, "project_id": project_id}, record(), "clue", "thirsty", SIGNALS), stopped, go, started
     go.set()
 
 
 def until(there):
-    for _ in range(500):
-        if there():
-            return
+    """Wait for it. The two minutes only end a test that would never end."""
+    end = time.monotonic() + 120
+    while not there():
+        assert time.monotonic() < end, "it never came"
         time.sleep(0.01)
-    pytest.fail("it never came")
 
 
 def test_a_program_that_has_to_wait_for_a_yes_stops_the_week_of_the_one_before(conn, held, monkeypatch):
-    project_id, look, stopped, _ = held
+    project_id, look, stopped, _, started = held
     assert look()["state"] == "running"
+    until(started.is_set)  # a week that is taken back before it starts has nothing to stop
     monkeypatch.setattr(weeks, "may_run", lambda *a: (None, "yes"))
     assert look()["state"] == "waiting"
     until(lambda: stopped)
 
 
 def test_two_assemblies_with_a_board_of_one_name_dont_stop_each_other(held):
-    _, look, stopped, go = held
+    _, look, stopped, go, _ = held
     assert look("one")["state"] == look("two")["state"] == look("one")["state"] == "running" and len(weeks._queue) == 2
     go.set()
     until(lambda: look("one")["state"] == look("two")["state"] == "done")
@@ -405,7 +422,7 @@ def test_two_assemblies_with_a_board_of_one_name_dont_stop_each_other(held):
 
 @pytest.mark.parametrize("spoilt", ["[]", "{", "[1]", '[{"case": "dry"}]', "[" * 5000])
 def test_a_kept_week_that_isnt_one_runs_again(held, spoilt):
-    _, look, _, go = held
+    _, look, _, go, _ = held
     go.set()
     until(lambda: look()["state"] == "done")
     [file] = weeks._file("x" * 32).parent.glob("*.json")
