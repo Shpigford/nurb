@@ -70,7 +70,7 @@ fn doing(entries: &[Entry]) -> Option<&'static str> {
         "set_label" | "delete_label" => "labeling the part",
         "show" => "pointing at the part",
         "save_view" | "delete_view" => "saving a view of the part",
-        "list_variants" | "save_variant" | "delete_variant" => "saving variants of the part",
+        "list_variants" | "save_variant" | "rename_variant" | "delete_variant" => "working on the part's saved sizes",
         "write_part_source" | "edit_part_source" | "write_shared_source" | "edit_shared_source" | "run_build" => "building the part",
         "export_document" => "drawing the pages",
         "reduce_filament" => "looking for a lighter version",

@@ -83,16 +83,18 @@ def tile_of(conn, project_id):
     return next(p for p in db.parts_of(conn, project_id) if p["name"] == "tile")
 
 
-def test_the_page_saves_lists_and_deletes_a_variant_without_a_new_revision(conn, client):  # noqa: F811
+def test_the_page_saves_lists_and_deletes_a_variant_and_no_build_goes_stale(conn, client):  # noqa: F811
     project_id = a_folder(conn)
     tile = tile_of(conn, project_id)
     saved = client.post(f"/api/parts/{tile['id']}/variants", json={"name": "Large", "values": {"size": 60}})
     assert saved.status_code == 200, saved.text
     assert saved.json() == {"name": "Large", "values": {"size": 60.0}}
     shown = next(p for p in client.get(f"/api/projects/{project_id}").json()["parts"] if p["name"] == "tile")
-    assert shown["variants"] == [{"name": "Large", "values": {"size": 60.0}, "dropped": []}]
-    # The card changed in place: no new revision, so the last build is not stale.
-    assert shown["revision"] == 1 and shown["build"]["stale"] is False
+    [large] = shown["variants"]
+    assert large.pop("thumbnail_url") != shown["own_thumbnail_url"]
+    assert large == {"name": "Large", "values": {"size": 60.0}, "dropped": []}
+    # A row of its own in the history, and the design is the same, so its build still holds.
+    assert shown["revision"] == 2 and shown["build"]["stale"] is False
 
     refused = client.post(f"/api/parts/{tile['id']}/variants", json={"name": "x", "values": {"nope": 1}})
     assert refused.status_code == 400 and "no parameter named nope" in refused.text
@@ -167,6 +169,7 @@ def test_the_agent_saves_lists_and_plates_a_variant(conn):  # noqa: F811
     project_id = a_folder(conn)
     failed, saved = call(conn, "save_variant", {"project_id": project_id, "part_name": "tile", "name": "0.6 nozzle", "values": {"size": 30}})
     assert not failed, saved
+    assert saved.pop("note") and saved.pop("size_mm") == [30.0, 30.0, 3.0]
     assert saved == {"part_name": "tile", "name": "0.6 nozzle", "values": {"size": 30.0}, "replaced": False}
     failed, listed = call(conn, "list_variants", {"project_id": project_id, "part_name": "tile"})
     assert listed == {"part_name": "tile", "variants": [{"name": "0.6 nozzle", "values": {"size": 30.0}}]}

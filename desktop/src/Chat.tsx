@@ -53,6 +53,7 @@ import { featureChip, joinSpots, splitSpots, spotPlace } from "@nurb/workbench/s
 import ToolsCard, { askedTools, SettledTools, settledTools } from "@nurb/workbench/ToolsCard";
 import ToolsSetupHost from "./ToolsSetupHost";
 import { addFirstPrinter, restoreToMessage } from "@nurb/workbench/api";
+import SavedSizeCard from "@nurb/workbench/SavedSizeCard";
 import SizesCard, { sizesLast } from "@nurb/workbench/SizesCard";
 import { ChangeLine, changeLines, newestOf } from "@nurb/workbench/SavedChange";
 import { NextSteps, useNextSteps } from "@nurb/workbench/nextSteps";
@@ -67,7 +68,7 @@ import {
 import { AttachmentDraft, foldDrafts, restoreDraftText, stashDraft, unstashDraft, type Draft } from "./chatDraft";
 import { useModelPicker, type ConfigRow } from "./useModelPicker";
 import { LIBRARY, isWorking, librarySide, useTurn, type Turn as Runner, type TurnMessage, type TurnStatus } from "./turns";
-import { SPEAKER, entryOf, span, steps as stepCount, tell, type Entry } from "@nurb/workbench/notes";
+import { SPEAKER, entryOf, isListed, span, steps as stepCount, tell, type Entry } from "@nurb/workbench/notes";
 import { titleCase } from "./parts";
 import { pathName } from "./paths";
 import { submitForm } from "./submitForm";
@@ -416,11 +417,11 @@ function Said({ text }: { text: string }) {
   );
 }
 
-const hasCard = ({ payload }: Message) => payload?.type === "spec" || payload?.type === "measurement" || payload?.type === "designs" || payload?.type === "sizes" || settledTools(payload);
+const hasCard = ({ payload }: Message) => payload?.type === "spec" || payload?.type === "measurement" || payload?.type === "designs" || isListed(payload) || settledTools(payload);
 
 function Stored({ projectId, message, silent, note, tight, named, n, since, goBack, onChoose, onSetup }: { projectId: string; message: Message; /** Only its card: the words are folded away, or on the page already. */ silent: boolean; note: boolean; tight: boolean; named: boolean; n?: number; since?: number; goBack?: GoBack; onChoose?: (design: DesignOption) => void; onSetup: () => void }) {
   const payload = message.payload;
-  const says = !silent && payload?.type !== "tools" && payload?.type !== "sizes" && Boolean(message.content || message.files?.length);
+  const says = !silent && payload?.type !== "tools" && !isListed(payload) && Boolean(message.content || message.files?.length);
   if (!says && !hasCard(message)) return null;
   return (
     <div className={clsx("flex flex-col gap-4", tight && says && "-mt-2.5")}>
@@ -444,6 +445,7 @@ function Stored({ projectId, message, silent, note, tight, named, n, since, goBa
       {payload?.type === "measurement" && <MeasurementCard measurement={payload.measurement} />}
       {payload?.type === "designs" && <DesignsCard designs={payload.designs} onChoose={onChoose} />}
       {payload?.type === "sizes" && <SizesCard partId={payload.part_id} />}
+      {payload?.type === "saved_size" && <SavedSizeCard partId={payload.part_id} name={payload.name} values={payload.values} size={payload.size_mm} />}
       {payload?.type === "tools" && <SettledTools ask={payload} onSetup={onSetup} />}
     </div>
   );
@@ -1314,7 +1316,7 @@ function Chat({
 
   flow = sizesLast(flow, (entry) =>
     entry.kind === "live" ? (entry.item.kind === "agent" ? "agent" : null)
-      : entry.message.payload?.type === "sizes" ? "sizes"
+      : isListed(entry.message.payload) ? "sizes"
       : entry.message.role === "user" ? "person"
       : entry.message.role === "assistant" && entry.message.content ? "agent" : null);
 

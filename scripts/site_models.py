@@ -2,12 +2,10 @@
 
     cd engine && uv run python ../scripts/site_models.py lamp lamp.glb ../site/models/lamp.model
     cd engine && uv run python ../scripts/site_models.py whale whale.glb ../site/models/whale.model
-    cd engine && uv run python ../scripts/site_models.py turntable lamp.glb ../site/models/desk-lamp.model
 
 The GLBs are what a build of the two designs exports. The camera, the tones and the strokes are the ones
 `nurb.raster` drew their still pictures with, so a drawing can start to move without a jump. The camera
-never turns, so a face or an edge that can never be seen is left out. A turntable is the exception: somebody
-can turn that design, so all of it goes in. It is framed put together, and `reach` is the box around each piece, to keep it all in view while it turns.
+never turns, so a face or an edge that can never be seen is left out.
 
 The file, gzipped because the host only squeezes text: a uint32 with the length of the JSON that follows, the JSON, then vertices (x, y, z, piece as
 int16), triangles (uint16 or uint32) and edges (two ends and the piece as int16, the normals of the two
@@ -43,7 +41,7 @@ def lamp_apart(k):
            21: (0, far - 8, high), 22: (0, far + 5, high), **{n: (0, far, high) for n in (28, 29, 30, 31, 32)},
            35: (0, -far - 22, high), 37: (0, -far - 22, high), 36: (0, far + 12, high), 38: (0, far + 12, high),
            33: (0, 0, high), 39: (0, 0, high + 26), "steel": (0, 0, high - 8), 40: (0, 0, high - 22), 41: (0, 0, high - 84), 34: (0, 0, high - 92)}
-    return (0, 0, 0) if k == "cable" else way[k]
+    return way[k]
 
 
 # What moves in the whale: a shaft turns (its row, and with or against the crank), a wave rocks, a follower or the whale rises.
@@ -52,18 +50,14 @@ WHALE = {**{n: "shaft 0 1" for n in ("steel", 10, 11, 12, 13, 14, 15, 17)}, 16: 
          43: "swim", 45: "swim", 25: "rise 0", 31: "rise 1", 37: "rise 2", 29: "rock 0", 35: "rock 1", 41: "rock 2"}
 
 
-def pieces(which, path, cable=False):
+def pieces(which, path):
     scene = trimesh.load(path, file_type="glb")
     for node in scene.graph.nodes_geometry:
-        drawn = cable and node.startswith("context@")
-        if node.startswith(("context", "hardware-bulb")) and not drawn:
+        if node.startswith(("context", "hardware-bulb")):
             continue
         transform, geometry = scene.graph[node]
         mesh = trimesh.Trimesh(scene.geometry[geometry].vertices, scene.geometry[geometry].faces, process=False).apply_transform(transform)
         mesh.merge_vertices()
-        if drawn:
-            yield "cable", mesh, (0x3A, 0x43, 0x50), (0x76, 0x80, 0x8F)
-            continue
         number = re.search(r"@(\d+)$", node)
         k = int(number[1]) if number else "steel"
         light = STEEL if k == "steel" else tuple(int(node[6 + i : 8 + i], 16) for i in (0, 2, 4))
@@ -114,18 +108,16 @@ def joined(meshes):
 
 
 def pack(which, source, out):
-    turntable, which = which == "turntable", "lamp" if which == "turntable" else which
     rows, points, faces, lines, normals = [], [], [], [], []
     count = 0
     corners = []
-    every = list(pieces(which, source, cable=turntable))
-    every_piece = every
+    every = list(pieces(which, source))
     still = [i for i, (k, *_) in enumerate(every) if which == "whale" and k not in WHALE]
     drawn = dict(zip(still, joined([every[i][1] for i in still]))) if still else {}
     for index, (k, mesh, light, dark) in enumerate(every):
         way = lamp_apart(k) if which == "lamp" else (0, 0, 0)
-        moves = WHALE.get(k, "") if which == "whale" else "cable" if k == "cable" else ""
-        turns = turntable or moves.startswith(("shaft", "rock"))
+        moves = WHALE.get(k, "") if which == "whale" else ""
+        turns = moves.startswith(("shaft", "rock"))
         corners.append(mesh.vertices + way)
         less = lighter(mesh, 0.15 if which == "lamp" else 0.8 if k == 45 else 0.4)
         # The whale itself is sculpted, so its creases are no lines.
@@ -138,21 +130,13 @@ def pack(which, source, out):
         lines.append(np.column_stack([ends.reshape(-1, 6), np.full(len(ends), index)]))
         normals.append(sides.reshape(-1, 6))
         rows.append({"light": light, "dark": dark, "edge": stroke(light, False), "darkEdge": stroke(dark, True), "apart": way, "moves": moves})
-    apart = np.vstack(corners)
-    every = np.vstack([mesh.vertices for _, mesh, *_ in every]) if turntable else apart
+    every = np.vstack(corners)
     x, y, z = every @ RIGHT, every @ UP, every @ VIEW
     # The still pictures were 1656 pixels in their longer direction, with a pixel of stroke around them.
     line = max(np.ptp(x), np.ptp(y)) / 1656
     step = 0.05
     head = {"right": RIGHT.tolist(), "up": UP.tolist(), "view": VIEW.tolist(), "step": step, "stroke": 1.5 * line, "pieces": rows,
             "box": [x.min() - line, y.min() - line, x.max() + line, y.max() + line], "deep": [z.min() - 60, z.max() + 60]}
-    if turntable:
-        # It turns about the middle of its own footprint, so it stays in the frame all the way around.
-        middle = (every.min(axis=0) + every.max(axis=0)) / 2
-        far = np.linalg.norm(apart - middle, axis=1).max()
-        head |= {"middle": middle[:2].tolist(), "deep": [middle @ VIEW - far, middle @ VIEW + far]}
-        for row, (_, mesh, *_) in zip(rows, every_piece):
-            row["reach"] = np.round(mesh.bounds, 1).tolist()
     points, faces, lines, normals = (np.vstack(one) for one in (points, faces, lines, normals))
     points[:, :3] /= step
     lines[:, :6] /= step
