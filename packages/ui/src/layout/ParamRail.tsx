@@ -27,8 +27,8 @@ export interface ParamRailProps {
   hand?: ReactNode
   /** The change is made and only says so, above the settings. */
   handDone?: boolean
-  /** What is wrong with the part, for the print card to say while the card that explains it is folded. */
-  problem?: { text: string; onShow: () => void } | null
+  /** What is wrong with the part, at the top of the print card. */
+  problem?: ReactNode
   /** The print card's rows, over its button. */
   print?: ReactNode
   actions: ReactNode
@@ -143,21 +143,9 @@ export default function ParamRail({
       </section>
 
       {/* Before the first build there is nothing to print and nothing to say about it. */}
-      <section ref={printRef} aria-label="Print" className={`panel mt-auto max-h-[70%] w-full shrink-0 flex-col overflow-hidden ${actions || (folded && problem) ? "flex" : "hidden"}`}>
-        <div className="min-h-0 overflow-y-auto">
-          {folded && problem ? (
-            <div className="flex h-[38px] items-center gap-2 border-b border-line-soft px-3.5">
-              <Icon name="warning" className="text-fail" />
-              <span className="text-label min-w-0 flex-1 truncate font-semibold text-ink">{problem.text}</span>
-              <button
-                type="button"
-                onClick={problem.onShow}
-                className="text-label rounded-[3px] text-accent-ink hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-              >
-                Show
-              </button>
-            </div>
-          ) : null}
+      <section ref={printRef} aria-label="Print" className={`panel mt-auto max-h-[calc(100%-56px)] w-full shrink-0 flex-col overflow-hidden ${actions || problem ? "flex" : "hidden"}`}>
+        <div className="min-h-0 overflow-y-auto" style={MORE_BELOW}>
+          {problem}
           {print}
         </div>
         {actions ? <div className="flex shrink-0 gap-2 px-3 pt-1.5 pb-3">{actions}</div> : null}

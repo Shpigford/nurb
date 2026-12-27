@@ -82,3 +82,13 @@ def test_the_tool_buttons_count_what_needs_that_tool_alone():
     things = re.findall(r'<li[^>]* data-tools="([^"]+)"', html)
     for tool, count in re.findall(r'data-tool="([^"]*)".*?(\d+) things</span>', html):
         assert int(count) == (things.count(tool) if tool else len(things)), tool or "Any tool"
+
+
+def test_the_site_offers_no_design_to_download():
+    """People look at the designs here and make their own in nurb. The only thing to download is nurb."""
+    design = {".pdf", ".dxf", ".3mf", ".stl", ".step", ".stp", ".glb", ".zip"}
+    files = [p for p in SITE.rglob("*") if p.suffix.lower() in design or (p.suffix == ".svg" and "vendor" not in p.relative_to(SITE).parts)]
+    assert not files, f"take these out of site/: {files}"
+    for page in PAGES:
+        html = (SITE / f"{page}.html").read_text(encoding="utf-8")
+        assert not re.search(r"<a [^>]*\bdownload\b[ =>]", html.replace("/latest/download/", "")), f"site/{page}.html offers a file"

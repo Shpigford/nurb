@@ -29,7 +29,7 @@ from mcp.server import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
-from . import __version__, callouts, db, designs, edit, engine_run, family, fit_tests, guide, labels, library_story, machines, objects, owned, plate, raster, reduce, requirements, revision_compare, sheets, showing, sketch, spec as spec_module, trials, units, variants, workshop
+from . import __version__, callouts, db, designs, edit, engine_run, family, fit_tests, guide, labels, library_story, machines, objects, owned, plate, raster, reduce, requirements, revision_compare, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, workshop
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -737,6 +737,29 @@ def _view_tool(conn, args, tool, work, said):
         raise Refused(str(exc)) from None
     _record(conn, project["id"], tool, args.get("note"), f"{said} {args['name'].strip()} on {row['name']}", {"part_name": row["name"]})
     return _ok({"views": [v["name"] for v in db.views_of(conn, row["id"])]})
+
+
+def show_sizes(conn, args, base_url):
+    """The part's sizes as a card in the chat. The card keeps only which part it is about, and the page reads the numbers
+    as they are when somebody looks. Its words are for whoever has no such card, like a phone."""
+    project = _project(conn, args["project_id"])
+    row = _part(conn, project["id"], args["part_name"])
+    if row is None or row["source"] is None:
+        raise Refused(f"no part called {args['part_name']} in this project")
+    params = [p for p in db.params_of(conn, row["id"]) if p.get("kind") in ("int", "float") and p.get("default") is not None]
+    if not params:
+        return _ok({"shown": False, "note": "This part has no sizes of its own, so there is no list. Say that they can tell you what to change, in their own words."})
+    said = units.shown(row["source"], json.loads((db.latest_ok_run(conn, row["id"]) or {"stats": "{}"})["stats"]), None)
+    now = edit._sizes(row["source"])
+    sizes = []
+    for p in params:
+        value = now.get(p["name"])
+        sizes.append((p["name"], p["default"] if value is None else value, said.get(p["name"], {}).get("mm") == units.INCH))
+    listed = ", ".join(f"{name.replace('_', ' ')} {value:g}{' in' if inches else ''}" for name, value, inches in sizes)
+    _record(conn, project["id"], "show_sizes", f"{listed[:1].upper()}{listed[1:]}.", f"listed the sizes of {row['name']}",
+            {"type": "sizes", "part_id": row["id"], "part_name": row["name"]})
+    return _ok({"shown": True, "sizes": {name: value for name, value, _ in sizes},
+                "note": "The list is on their screen, so do not repeat it. Say one short sentence, like: These. Click a number to change it, or just tell me."})
 
 
 def show(conn, args, base_url):
@@ -2695,6 +2718,11 @@ def _keep_hand_edits(before, source, args):
         )
 
 
+def _keep_typed_sizes(conn, part, source):
+    if said := typed.keep(conn, part, source):
+        raise Refused(said)
+
+
 def _hand_edits(conn, before, part_row, run_id):
     """Where each change made by hand sits after a write, and what moved or changed size."""
     row = conn.execute("SELECT stats FROM build_runs WHERE id=?", (run_id,)).fetchone()
@@ -2817,6 +2845,7 @@ def write_part_source(conn, args, base_url, deadline=None):
         return _ok({"changed": False, "note": "source unchanged from the current revision"})
     else:
         _keep_hand_edits(row["source"], source, args)
+        _keep_typed_sizes(conn, row, source)
         late = guard()
         db.add_revision(conn, row["id"], source, card_md=row["card_md"], note=args.get("note"))
     row = _part(conn, project["id"], name)
@@ -2855,6 +2884,7 @@ def edit_part_source(conn, args, base_url, deadline=None):
     # A plain replace, never re.sub: backslashes and \0 are ordinary text in Python source.
     source = row["source"].replace(old, args["new_string"], 1)
     _keep_hand_edits(row["source"], source, args)
+    _keep_typed_sizes(conn, row, source)
     late = _guard_source(conn, project["id"], name, source, deadline)
     db.add_revision(
         conn,
@@ -3600,6 +3630,7 @@ HANDLERS = {
     "measure_object": measure_object,
     "delete_label": delete_label,
     "show": show,
+    "show_sizes": show_sizes,
     "save_view": save_view,
     "delete_view": delete_view,
     "slice_part": slice_part,
@@ -3711,6 +3742,7 @@ INSTRUCTIONS = (
     "person looks at an empty stage until you do. "
     "When you check a detail of a built part, or the person asks where something is or how it works, call show: "
     "it points at the place on their screen with your sentence. Only for what you checked, with its real result. "
+    "When the person asks what they can change or which sizes a part has, call show_sizes, and never on your own. "
     "Call read_guide before writing any part: it carries the design rules and the "
     "vocabulary a part file gets, and a part written without it will be wrong. It ends "
     "with an index of topics, one per feature (magnets, hinges, text, gears and more): "

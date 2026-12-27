@@ -1817,6 +1817,8 @@ def _name_changes(entries, sources):
             end += 1
         steps = entries[start : end + 1]
         name = next((step["change"] for step in reversed(steps) if step["note"]), None)
+        if len(steps) > 1 and end + 1 < len(entries) and (size := _ONE_SIZE.match(steps[0]["note"] or "")):
+            name = _change(None, sources[end + 1], sources[start]) or f"{size[1][:1].upper()}{size[1][1:]} changed and put back"
         if name is None and end + 1 < len(entries):
             shown = next((at for at in range(start, end + 1) if entries[at]["status"] == "ok"), start)
             name = _change(None, sources[end + 1], sources[shown])
@@ -1828,6 +1830,9 @@ def _name_changes(entries, sources):
 # What a person did by hand rather than asked for: each is one step of its own, never
 # folded into the agent's work on a message.
 _BY_HAND = re.compile(r"^(Applied .* (from the sliders|by hand)|[\d.]+ mm hole by hand|Rounded [\d.]+ mm by hand|Restored rev \d+|Renamed from .*|.* renamed to .*|Set .* from the project panel)$")
+# One size set again and again is one thing somebody did, and its row opens to the steps.
+_ONE_SIZE = re.compile(r"^Applied (.*) by hand$")
+_AGAIN = datetime.timedelta(minutes=2)
 # An agent outside the app stores no messages, so a long pause also ends a turn.
 _TURN_GAP = datetime.timedelta(minutes=30)
 
@@ -1836,16 +1841,19 @@ def _group_by_turn(entries, turns):
     """Give each revision `group`: the id of the oldest revision made for the same chat
     message. One message usually takes the agent several edits and builds, and a person
     thinks in what they asked for, not in each edit."""
-    group, last_turn, last_at = None, None, None
+    group, last_turn, last_at, last_note = None, None, None, None
     for entry, turn in zip(reversed(entries), reversed(turns)):
         at = datetime.datetime.fromisoformat(entry["created_at"])
         by_hand = bool(_BY_HAND.match(entry["note"] or ""))
-        if by_hand or group is None or turn != last_turn or at - last_at > _TURN_GAP:
+        again = _ONE_SIZE.match(entry["note"] or "") and entry["note"] == last_note and at - last_at <= _AGAIN
+        if again:
+            pass
+        elif by_hand or group is None or turn != last_turn or at - last_at > _TURN_GAP:
             group = entry["id"]
         entry["group"] = group
         if by_hand:
             entry["prompt"] = entry["message"] = None
-        last_turn, last_at = (object() if by_hand else turn), at
+        last_turn, last_at, last_note = (object() if by_hand else turn), at, entry["note"]
 
 
 def get_revision(conn, part_id, revision_id):

@@ -476,6 +476,12 @@ mod tests {
     }
 
     #[test]
+    fn a_list_of_sizes_is_plain_words_on_a_phone() {
+        let row = json!({ "id": "1", "sequence_number": 1, "role": "assistant", "content": "Width 100, wall 2.4.", "agent": null, "payload": { "type": "sizes", "part_id": "p", "tool": "show_sizes" } });
+        assert_eq!(shown(&row, &mut 0).expect("a phone shows it")["text"], "Width 100, wall 2.4.");
+    }
+
+    #[test]
     fn pictures_stop_at_what_one_message_may_carry_and_the_newest_win() {
         let big = format!("data:image/jpeg;base64,{}", "A".repeat(PICTURES / 2 + 1));
         let row = |seq: u32| json!({ "id": seq.to_string(), "sequence_number": seq, "role": "user", "content": "", "files": ["a.jpg"], "thumbnails": [big] });

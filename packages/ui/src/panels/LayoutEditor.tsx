@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from "react"
 import clsx from "clsx"
+import Icon from "../Icon"
 import { words } from "../format"
 import type { Param } from "../types"
 import { closure, compartments, inside, join, MOST, parse, serialize, split, withCols, withRows, type Grid, type Span } from "./layoutGrid"
@@ -7,6 +8,9 @@ import { closure, compartments, inside, join, MOST, parse, serialize, split, wit
 // The plan's width inside the rail's 16px gutters, the tallest it may grow, and the gap
 // that stands for the walls between compartments.
 const WIDE = 256
+// In the print card, inside a box of its own.
+const COMPACT = 198
+const HINT_KEY = "nurb.layout-hint"
 const TALL = 220
 const GAP = 4
 
@@ -23,6 +27,7 @@ export default function LayoutEditor({
   reset,
   footprint,
   sizes,
+  compact = false,
   onValue,
 }: {
   param: Param
@@ -34,8 +39,21 @@ export default function LayoutEditor({
   footprint?: [number, number] | null
   /** Each compartment's inside size in mm, by name, measured by a build of this exact layout. */
   sizes?: Record<string, [number, number]> | null
+  /** In the print card, whose row already says the name and the count. */
+  compact?: boolean
   onValue: (value: string) => void
 }) {
+  // Said once, the first time somebody opens one there.
+  const [hint] = useState(() => {
+    if (!compact) return false
+    try {
+      const first = !localStorage.getItem(HINT_KEY)
+      localStorage.setItem(HINT_KEY, "1")
+      return first
+    } catch {
+      return false
+    }
+  })
   const grid = useMemo(() => parse(value), [value])
   const [picked, setPicked] = useState<Span | null>(null)
   const anchor = useRef<{ col: number; row: number } | null>(null)
@@ -47,8 +65,8 @@ export default function LayoutEditor({
   if (!grid) {
     // Written by hand into something the panel cannot draw: say so rather than guess.
     return (
-      <div className="flex flex-col gap-1.5 px-4">
-        <span className="text-caption text-muted">{words(param.name)}</span>
+      <div className={clsx("flex flex-col gap-1.5", compact ? "p-2" : "px-4")}>
+        {compact ? null : <span className="text-caption text-muted">{words(param.name)}</span>}
         <p className="text-xs leading-4 text-ink-soft">This layout cannot be drawn. Ask in the chat to fix it, or reset it.</p>
         {reset}
       </div>
@@ -58,7 +76,7 @@ export default function LayoutEditor({
   const cols = grid[0].length
   const rows = grid.length
   const [w, d] = footprint && footprint[0] > 0 && footprint[1] > 0 ? footprint : [cols, rows]
-  const scale = Math.min(WIDE / w, TALL / d)
+  const scale = Math.min((compact ? COMPACT : WIDE) / w, TALL / d)
   const width = Math.round(w * scale)
   const height = Math.round(d * scale)
   const cellW = (width - GAP) / cols
@@ -108,15 +126,15 @@ export default function LayoutEditor({
   }
 
   const counter = (label: string, count: number, set: (n: number) => Grid | null) => (
-    <div className="flex flex-1 items-center justify-between rounded-control border border-line px-1 py-0.5 text-sm text-ink-soft">
+    <div className={clsx("flex min-w-0 flex-1 items-center justify-between rounded-control border border-line text-ink-soft", compact ? "h-7 text-xs whitespace-nowrap" : "px-1 py-0.5 text-sm")}>
       <button
         type="button"
         aria-label={`Fewer ${label}`}
         disabled={count <= 1}
         onClick={() => commit(set(count - 1))}
-        className="size-6 rounded-control text-muted hover:bg-raised disabled:opacity-40"
+        className="size-6 shrink-0 rounded-control text-muted hover:bg-raised focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent disabled:opacity-40"
       >
-        −
+        {compact ? <Icon name="minus" className="mx-auto" /> : "−"}
       </button>
       <span className="tabular-nums">
         {count} {label}
@@ -126,16 +144,16 @@ export default function LayoutEditor({
         aria-label={`More ${label}`}
         disabled={count >= MOST}
         onClick={() => commit(set(count + 1))}
-        className="size-6 rounded-control text-muted hover:bg-raised disabled:opacity-40"
+        className="size-6 shrink-0 rounded-control text-muted hover:bg-raised focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent disabled:opacity-40"
       >
-        +
+        {compact ? <Icon name="plus" className="mx-auto" /> : "+"}
       </button>
     </div>
   )
 
   return (
-    <div className="flex flex-col gap-2 px-4" role="group" aria-label={`${words(param.name)}: ${all.length} compartments`}>
-      <div className="flex items-baseline justify-between gap-2">
+    <div className={clsx("flex flex-col gap-2", compact ? "p-2" : "px-4")} role="group" aria-label={`${words(param.name)}: ${all.length} compartments`}>
+      <div className={compact ? "hidden" : "flex items-baseline justify-between gap-2"}>
         <div className="flex min-w-0 items-center gap-1.5">
           <span title={param.description} className={clsx("text-caption min-w-0 truncate", dirty ? "font-medium text-ink" : "text-muted")}>
             {words(param.name)}
@@ -147,7 +165,7 @@ export default function LayoutEditor({
         </span>
       </div>
       <div className="flex flex-col items-center gap-1">
-        <span className="text-[11px] leading-3 text-faint">Back</span>
+        {compact ? null : <span className="text-[11px] leading-3 text-faint">Back</span>}
         <div
           ref={plan}
           data-testid="layout-plan"
@@ -158,7 +176,7 @@ export default function LayoutEditor({
           onKeyDown={(e) => {
             if (e.key === "Escape") setPicked(null)
           }}
-          className="relative touch-none select-none rounded-[6px] border-[1.5px] border-line bg-surface"
+          className={clsx("relative touch-none select-none rounded-[6px] border-[1.5px]", compact ? "border-transparent" : "border-line bg-surface")}
           style={{ width: width + 3, height: height + 3 }}
         >
           {all.map((c) => {
@@ -196,7 +214,7 @@ export default function LayoutEditor({
             )
           })}
         </div>
-        <span className="text-[11px] leading-3 text-faint">Front</span>
+        {compact ? null : <span className="text-[11px] leading-3 text-faint">Front</span>}
       </div>
       <div className="flex gap-1.5">
         <button
@@ -204,7 +222,7 @@ export default function LayoutEditor({
           disabled={!joinable}
           onClick={() => span && commit(join(grid, span))}
           className={clsx(
-            "flex-1 rounded-control py-1.5 text-sm font-medium transition-colors",
+            "flex-1 rounded-control font-medium transition-colors", compact ? "h-7 text-xs" : "py-1.5 text-sm",
             joinable ? "bg-ink text-ground hover:bg-ink-soft" : "border border-line text-muted"
           )}
         >
@@ -215,7 +233,7 @@ export default function LayoutEditor({
           disabled={!lone}
           onClick={() => lone && commit(split(grid, lone.name))}
           className={clsx(
-            "flex-1 rounded-control py-1.5 text-sm transition-colors",
+            "flex-1 rounded-control transition-colors", compact ? "h-7 text-xs" : "py-1.5 text-sm",
             lone ? "bg-ink font-medium text-ground hover:bg-ink-soft" : "border border-line text-muted"
           )}
         >
@@ -226,8 +244,9 @@ export default function LayoutEditor({
         {counter("across", cols, (n) => withCols(grid, n))}
         {counter("deep", rows, (n) => withRows(grid, n))}
       </div>
-      {pickedSize ? <p className="text-xs leading-4 text-muted tabular-nums">{pickedSize} mm inside</p> : null}
-      {!span ? <p className="text-xs leading-4 text-muted">Drag across compartments to pick them. Sizes are inside, in mm.</p> : null}
+      {pickedSize && !compact ? <p className="text-xs leading-4 text-muted tabular-nums">{pickedSize} mm inside</p> : null}
+      {hint && !span ? <p className="text-xs leading-4 text-muted">Drag across compartments to join them.</p> : null}
+      {!span && !compact ? <p className="text-xs leading-4 text-muted">Drag across compartments to pick them. Sizes are inside, in mm.</p> : null}
     </div>
   )
 }

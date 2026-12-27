@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { adjustable, decimals, typedNumber, dirtyValues, numberedRows, paramLayout, paramWords, sliderRange, tidy } from "./paramsState"
+import { readSize, adjustable, decimals, typedNumber, dirtyValues, numberedRows, paramLayout, paramWords, sliderRange, tidy } from "./paramsState"
 import type { Param } from "../types"
 
 const width: Param = { name: "width", kind: "float", default: 40.0 }
@@ -103,4 +103,13 @@ describe("paramLayout", () => {
 it("reads a typed size with a comma or a unit, and nothing else", () => {
   expect(["2.5", "2,5", " 2.5 mm ", "-4"].map(typedNumber)).toEqual([2.5, 2.5, 2.5, -4])
   expect(["", " ", "mm", "abc", "1,234.5"].map(typedNumber)).toEqual([NaN, NaN, NaN, NaN, NaN])
+})
+
+it("takes inches for a size in mm, and only where they are said", () => {
+  const width = { name: "width", kind: "float" as const, default: 100 }
+  expect(["4 in", "4-1/2 in", "4 1/2\"", "101,6", "101.6 mm", "120"].map((text) => readSize(width, text))).toEqual([101.6, 114.3, 114.3, 101.6, 101.6, 120])
+  expect(["4-1/2", "four", "", "in"].map((text) => readSize(width, text))).toEqual([NaN, NaN, NaN, NaN])
+  // Nobody has four inches of brackets, or an angle in them.
+  expect(readSize({ name: "bracket_count", kind: "int", default: 4 }, "4 in")).toBeNaN()
+  expect(readSize({ name: "lean_angle", kind: "float", default: 4 }, "4 in")).toBeNaN()
 })

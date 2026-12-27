@@ -15,6 +15,8 @@ const rack = made("rack", 0, { unit: "in" })
 const clip = made("clip", null)
 const cart = made("cart", 2)
 
+const size = () => screen.getByRole("group", { name: "Size of the part" }).textContent
+
 const requests: { format: string }[] = []
 
 beforeEach(() => {
@@ -74,26 +76,24 @@ it("speaks of making and not of printing on the part's own page", () => {
   fireEvent.click(screen.getByRole("button", { name: /History/ }))
   expect(screen.getByRole("dialog", { name: "Part history" })).toBeVisible()
   expect(screen.queryByText("Compare a print")).toBeNull()
-  expect(screen.getByText("30 × 8 × 13 in")).toBeVisible()
+  expect(size()).toBe("30×8×13in")
   cleanup()
   show([cart, rack], "cart")
   expect(screen.getByText("Print plate")).toBeVisible()
   fireEvent.click(screen.getByRole("button", { name: /History/ }))
   expect(screen.getByText("Compare a print")).toBeVisible()
-  expect(screen.getByText("762 × 203.2 × 330.2 mm")).toBeVisible()
+  expect(size()).toBe("762×203.2×330.2mm")
 })
 
 it("goes by the open part in a project that also has prints", () => {
-  // Folded, the settings say only that there is a problem.
-  vi.stubGlobal("localStorage", { getItem: (key: string) => (key === "nurb.part-settings-open" ? "true" : null), setItem: () => {} })
   show([shelf, clip], "shelf")
   expect(screen.getByText("Print plate")).toBeVisible()
-  expect(screen.getByText("Fix before you make it")).toBeInTheDocument()
+  expect(screen.getByRole("button", { name: "1 problem to fix" })).toBeVisible()
   fireEvent.click(screen.getByRole("button", { name: /History/ }))
   expect(screen.queryByText("Compare a print")).toBeNull()
   cleanup()
   show([shelf, clip], "clip")
-  expect(screen.getByText("Fix before printing")).toBeInTheDocument()
+  expect(screen.getByRole("button", { name: "1 problem to fix" })).toBeVisible()
   fireEvent.click(screen.getByRole("button", { name: /History/ }))
   expect(screen.getByText("Compare a print")).toBeVisible()
 })
@@ -114,11 +114,11 @@ it("has nothing to press before there is a part to make, and then the right word
 
 it("says the whole size in inches when only some of it is printed, and a print's in mm", () => {
   show([{ ...cart, unit: "in" }, clip], "cart")
-  expect(screen.getByText("30 × 8 × 13 in")).toBeVisible()
+  expect(size()).toBe("30×8×13in")
   cleanup()
   // An older revision that was only a print, under a design that is in inches now.
   show([{ ...clip, unit: "in" }], "clip")
-  expect(screen.queryByText("30 × 8 × 13 in")).toBeNull()
+  expect(size()).toBe("762×203.2×330.2mm")
 })
 
 it("carries inches to a card only when the engine says so", () => {

@@ -1,5 +1,6 @@
 import { ReactNode } from 'react';
 import { BuildStats, Param, Params, FontChoice, Variant } from '../types';
+import { Numbered } from './paramsState';
 export interface ParamsPanelProps {
     holes?: BuildStats["hole_controls"];
     revealSize?: {
@@ -63,14 +64,41 @@ interface SizeProps {
     onValue: (value: number) => void;
 }
 export declare function SizeRow(props: SizeProps): import("react").JSX.Element;
+export declare function Stepper({ id, param, value, narrow, wide, onValue }: {
+    id: string;
+    param: Param;
+    value: number;
+    narrow?: boolean;
+    wide?: boolean;
+    onValue: (value: number) => void;
+}): import("react").JSX.Element;
+export declare function TextBox({ id, value, label, className, onValue }: {
+    id: string;
+    value: string;
+    label?: string;
+    className: string;
+    onValue: (value: string) => void;
+}): import("react").JSX.Element;
+export declare function NumberedRow({ run, prefix, values, dirty, holes, onSizeHighlight, onValue, onReset }: {
+    run: Numbered;
+    prefix: string;
+    values: Params;
+    dirty: Params;
+    holes: ParamsPanelProps["holes"];
+    onSizeHighlight: ParamsPanelProps["onSizeHighlight"];
+    onValue: (name: string, value: number | boolean | string) => void;
+    onReset: (params: Param[]) => void;
+}): import("react").JSX.Element;
 export declare const FILAMENTS: {
     name: string;
     hex: string;
 }[];
 export default function ParamsPanel({ holes, revealSize, onSizeHighlight, params, folded, variant, open, onOpen, top, details, values, onChange, onHold, onApply, stats, error, note, artwork, variants, onSaveVariant, fonts, }: ParamsPanelProps): import("react").JSX.Element | null;
 /** How big the part is, and in how many pieces it prints. */
-export declare function PartSize({ stats, unit, building, now, room, onChooseJoint }: {
+export declare function PartSize({ stats, unit, building, now, room, line, onChooseJoint }: {
     stats?: BuildStats | null;
+    /** The size line with numbers to type in, in place of the plain one. */
+    line?: ReactNode;
     /** What the size is said in: mm unless it says inches. */
     unit?: "in";
     /** A rebuild is on its way, so these are the numbers of the shape still on the stage. */

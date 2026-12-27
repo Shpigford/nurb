@@ -92,6 +92,8 @@ export function entryOf(message: Message): Entry {
   const { id, role, content, payload } = message
   const text = content ?? ""
   if (role === "user") return { id, by: "person", text }
+  // A card somebody asked for. Its words are for whoever has no card.
+  if (payload?.type === "sizes") return { id, by: "work", text: "", asks: true }
   if (role === "assistant" && text) {
     if (message.by_app) return { id, by: "app", text }
     return { id, by: "agent", text, tool: Boolean(payload?.tool) }

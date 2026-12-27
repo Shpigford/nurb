@@ -27,6 +27,11 @@ def test_every_starter_file_is_listed():
     assert sorted(prints) == sorted(p.stem for p in starters.FOLDER.glob("parts/*.py"))
 
 
+def test_every_starter_can_be_named_in_a_link():
+    # What starterNamed in desktop/src/starterLink.ts reads.
+    assert [name for name in starters.TITLES if not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", name)] == []
+
+
 def test_the_tools_a_starter_takes_go_by_the_names_a_person_ticks():
     known = {starters.PRINTER, *(tool["name"] for tool in owned.COMMON)}
     for row in starters.listed(everything=True):

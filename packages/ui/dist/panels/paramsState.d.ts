@@ -24,6 +24,9 @@ export interface Said {
 }
 /** Null for a size that is said as it is written, which is every size of a printed design. */
 export declare function saidIn(param: Pick<Param, "kind" | "default" | "unit" | "mm">): Said | null;
+/** What was typed for a size, in the size's own numbers: "4 in" and "4-1/2 in" too where that is mm. NaN for anything else, also
+ * for a fraction that doesn't say what of. */
+export declare function readSize(param: Param, text: string): number;
 /** "28-9/16 in", or null for a size that is said as it is written. */
 export declare function sizeSaid(param: Pick<Param, "kind" | "default" | "unit" | "mm"> | undefined, value: unknown): string | null;
 export declare function decimals(value: number): number;

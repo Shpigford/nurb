@@ -43,6 +43,7 @@ import {
   saidIn,
   sizeSaid,
   typedNumber,
+  readSize,
   type Fold,
   type Numbered,
 } from "./paramsState"
@@ -223,7 +224,7 @@ function useNumberField({ value, int, step, param, floor = -Infinity, onValue }:
     editing.current = false
     // The box can say less than the size holds, like 0.705 for 17.9 mm, so what it said is no change.
     if (said?.same(text, value)) return setText(show())
-    const parsed = said ? said.read(text) : typedNumber(text)
+    const parsed = param ? readSize(param, text) : typedNumber(text)
     const next = within(int ? Math.round(parsed) : parsed)
     // Blur is a commit, so clicking in and out would rebuild the part, and slice it,
     // at the number it already had.
@@ -403,7 +404,7 @@ export function SizeRow(props: SizeProps) {
 }
 
 // A count: one less, the number, one more. The number can still be typed.
-function Stepper({ id, param, value, narrow, onValue }: { id: string; param: Param; value: number; narrow?: boolean; onValue: (value: number) => void }) {
+export function Stepper({ id, param, value, narrow, wide, onValue }: { id: string; param: Param; value: number; narrow?: boolean; wide?: boolean; onValue: (value: number) => void }) {
   const min = param.min ?? ((param.default as number) >= 1 ? 1 : (param.default as number) >= 0 ? 0 : -Infinity)
   const max = param.max ?? Infinity
   const field = useNumberField({ value, int: true, step: 1, param, floor: min, onValue })
@@ -420,7 +421,7 @@ function Stepper({ id, param, value, narrow, onValue }: { id: string; param: Par
     </button>
   )
   return (
-    <span className={clsx("flex h-7 shrink-0 items-center rounded-[4px] border border-line focus-within:border-accent", narrow ? "w-[66px]" : "w-[74px]")}>
+    <span className={clsx("flex h-7 shrink-0 items-center rounded-[4px] border border-line focus-within:border-accent", narrow ? "w-[66px]" : wide ? "w-24" : "w-[74px]")}>
       {button(-1)}
       <input
         id={id}
@@ -559,7 +560,7 @@ function TextRow({
   )
 }
 
-function TextBox({ id, value, label, className, onValue }: { id: string; value: string; label?: string; className: string; onValue: (value: string) => void }) {
+export function TextBox({ id, value, label, className, onValue }: { id: string; value: string; label?: string; className: string; onValue: (value: string) => void }) {
   const before = useRef(value)
   return (
     <input
@@ -586,7 +587,7 @@ function TextBox({ id, value, label, className, onValue }: { id: string; value: 
 
 // Settings the part numbers, under the one name they share: a box each, or a button each
 // for on and off.
-function NumberedRow({ run, prefix, values, dirty, holes, onSizeHighlight, onValue, onReset }: {
+export function NumberedRow({ run, prefix, values, dirty, holes, onSizeHighlight, onValue, onReset }: {
   run: Numbered
   prefix: string
   values: Params
@@ -1275,8 +1276,10 @@ export default function ParamsPanel({
 }
 
 /** How big the part is, and in how many pieces it prints. */
-export function PartSize({ stats, unit, building, now, room, onChooseJoint }: {
+export function PartSize({ stats, unit, building, now, room, line, onChooseJoint }: {
   stats?: BuildStats | null
+  /** The size line with numbers to type in, in place of the plain one. */
+  line?: ReactNode
   /** What the size is said in: mm unless it says inches. */
   unit?: "in"
   /** A rebuild is on its way, so these are the numbers of the shape still on the stage. */
@@ -1288,12 +1291,12 @@ export function PartSize({ stats, unit, building, now, room, onChooseJoint }: {
   /** Writes a request in the chat to offer the joint between a split part's pieces as a choice. */
   onChooseJoint?: () => void
 }) {
-  if (!stats?.size_mm) return null
+  if (!stats?.size_mm) return line ? <div className="chrome border-b border-line px-3.5 py-2">{line}</div> : null
   const split = stats.pieces && stats.pieces > 1 ? stats.pieces : null
   return (
-    <div className="chrome flex flex-col gap-0.5 border-b border-line-soft px-3.5 py-2 text-ink-soft">
+    <div className="chrome flex flex-col gap-0.5 border-b border-line px-3.5 py-2 text-ink-soft">
       {stats.finished_bbox ? <Dimensions label="Finished" size={stats.finished_bbox} unit={unit} /> : null}
-      <Dimensions label={stats.finished_bbox ? "With fins" : undefined} size={now ?? stats.size_mm} unit={unit} fading={building} />
+      {line ?? <Dimensions label={stats.finished_bbox ? "With fins" : undefined} size={now ?? stats.size_mm} unit={unit} fading={building} />}
       {room ? <span className="text-xs leading-4" title={room.title}>{room.text}</span> : null}
       {split ? (
         <span className="text-caption">

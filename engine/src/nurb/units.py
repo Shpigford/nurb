@@ -48,11 +48,14 @@ def design(stats, materials_said):
 
 def shown(source, stats, unit):
     """{parameter: {"unit", "mm"}} for the sizes the page says in another unit than their number is in, or names wrongly
-    without this: what to say it in, and how many mm one of its numbers is. Only for a design with nothing to print."""
+    without this: what to say it in, and how many mm one of its numbers is. Only for a design that isn't all printed."""
     from . import making
 
-    if not source or not making.nothing_printed(stats):
+    if not source:
         return {}
+    if not making.nothing_printed(stats):
+        # Beside prints a size in mm may shape one, so it reads as it is. One that is counted in inches can only be said in them.
+        return {name: {"unit": "in", "mm": mm} for name, mm in written(source).items() if mm != 1.0} if unit == "in" else {}
     # Whole inches can't take a size in mm, so they are always said as what they are.
     return {name: {"unit": unit or ("in" if type(edit._sizes(source)[name]) is int else "mm"), "mm": mm} for name, mm in written(source).items() if unit or mm != 1.0}
 

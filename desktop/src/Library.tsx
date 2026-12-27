@@ -8,7 +8,8 @@ import WindowControls from "./WindowControls";
 import { haveOf, knownOf, reachOf, tickedOf, tickedReach } from "@nurb/workbench/starterPicks";
 import { usePrinters } from "@nurb/workbench/printerStatus";
 import { answered, NOTHING, saveTools, unsaved } from "@nurb/workbench/toolsDraft";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import type { Ticked } from "./StarterLinkDialog";
 import { save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
@@ -82,6 +83,8 @@ type Removal = { project: ProjectSummary } | { part: LibraryPart };
 type Props = {
   /** Another screen is over the library, which stays mounted. */
   hidden: boolean;
+  /** Gets the tools ticked here and not saved yet, for a starter a link opens. */
+  tickedRef: RefObject<Ticked | null>;
   /** The library's conversation, handed the way to put its column away and what it says before anybody wrote in it. `seed` goes in its box, ready to send. */
   chat: (onClose: () => void, ideas: LibraryIdeas, onSend: () => void, seed: string | null, onSeed: () => void) => ReactNode;
   projects: ProjectSummary[];
@@ -135,6 +138,7 @@ type Props = {
 
 export default function Library({
   hidden,
+  tickedRef,
   chat,
   projects,
   allParts,
@@ -227,6 +231,7 @@ export default function Library({
   const asking = blank && Boolean(owned) && !owned!.tools.length && (!printer || answered(ticks));
   const ticked = ticks.ticked.length ? tickedOf(ticks, [owned!.printer, ...owned!.common]) : null;
   const have = asking ? ticked : knownOf(owned ?? null);
+  tickedRef.current = asking && ticked && answered(ticks) ? { have: ticked, reach: tickedReach(ticks, owned!) } : null;
   const connected = printers.some((one) => one.id && one.status);
   const savingTicks = useRef(false);
   const saveTicks = async () => {

@@ -53,6 +53,8 @@ import { openInSlicer, saveToDownloads } from "./downloads";
 import { isDraft, moveTargets } from "./parts";
 import ProjectPicker from "./ProjectPicker";
 import SharedPartDialog from "./SharedPartDialog";
+import { isStarterLink, starterNamed } from "./starterLink";
+import StarterLinkDialog, { type Ticked } from "./StarterLinkDialog";
 import Setup from "./Setup";
 import HeaderTabs, { type TabView } from "./HeaderTabs";
 import WindowControls from "./WindowControls";
@@ -220,6 +222,8 @@ function App() {
   };
   // The feature lit on the part, which the chat holds for the next message. It belongs to that part.
   const [feature, setFeature] = useState<{ of: string; text: string } | null>(null);
+  // What a size typed over the part asks of the agent. It goes out as a message at once.
+  const [saying, setSaying] = useState<{ projectId: string; id: number; text: string } | null>(null);
   const [composerSeed, setComposerSeed] = useState<{ projectId: string; text: string } | null>(null);
   const [partChatHidden, setPartChatHidden] = useState(conversationHidden);
   const [showAddAgent, setShowAddAgent] = useState(false);
@@ -975,18 +979,20 @@ function App() {
   }, [runImport]);
 
   // "Open in nurb" on a share page arrives as nurb://open/<id>. Rust holds the link
-  // until the engine is up; the dialog shows the part before anything is copied.
+  // until the engine is up; the dialog shows the part before anything is copied. A starter,
+  // nurb://starter/<name>, takes its turn in the same dialog.
   const [shared, setShared] = useState<{ link: string; peek: SharedPeek | null; error: string | null; busy: boolean } | null>(null);
   const sharedQueue = useRef<string[]>([]);
   // Set here rather than read off the last render: one link can be announced to two
   // listeners, and the one that finds nothing must not close what the other just opened.
-  const sharedOpen = useRef(false);
+  const sharedOpen = useRef<string | null>(null);
 
   const showNextShared = useCallback(() => {
     const link = sharedQueue.current.shift();
-    sharedOpen.current = link !== undefined;
+    sharedOpen.current = link ?? null;
     if (!link) return setShared(null);
     setShared({ link, peek: null, error: null, busy: false });
+    if (isStarterLink(link)) return;
     peekSharedPart(link).then(
       (peek) => setShared((now) => (now?.link === link ? { ...now, peek } : now)),
       (e: unknown) => setShared((now) => (now?.link === link ? { ...now, error: e instanceof Error ? e.message : String(e) } : now)),
@@ -1016,7 +1022,8 @@ function App() {
   const takeSharedLinks = useCallback(async () => {
     for (const link of await invoke<string[]>("take_open_links")) {
       if (link.startsWith("nurb://ask")) await askFromLink(link);
-      else sharedQueue.current.push(link);
+      // A second click on a starter that is already asked about would make a second copy.
+      else if (!isStarterLink(link) || ![sharedOpen.current, ...sharedQueue.current].includes(link)) sharedQueue.current.push(link);
     }
     if (!sharedOpen.current) showNextShared();
   }, [showNextShared, askFromLink]);
@@ -1034,6 +1041,28 @@ function App() {
       setShared((now) => (now?.link === link ? { ...now, busy: false, error: e instanceof Error ? e.message : String(e) } : now));
     }
   }, [shared, loadProjects, openPart, showNextShared]);
+
+  // Read when the dialog shows. Opening the part hides the library, which saves them; Cancel leaves them as ticks.
+  const tickedRef = useRef<Ticked | null>(null);
+  const openingStarter = useRef(false);
+  const openStarter = useCallback(async (link: string, name: string, without: string[]) => {
+    // The button is off only once the page has drawn again, and a click before that would make a second copy.
+    if (openingStarter.current) return;
+    openingStarter.current = true;
+    setShared((now) => (now?.link === link ? { ...now, busy: true } : now));
+    try {
+      await startFromStarter(name, undefined, without);
+      setSettingsSection(null);
+      setProjectPanel(null);
+      setPartChatHidden(false);
+      setShowArchived(false);
+      showNextShared();
+    } catch (e) {
+      setShared((now) => (now?.link === link ? { ...now, busy: false, error: e instanceof Error ? e.message : String(e) } : now));
+    } finally {
+      openingStarter.current = false;
+    }
+  }, [startFromStarter, showNextShared]);
 
   useEffect(() => {
     if (!served) return;
@@ -1325,6 +1354,7 @@ function App() {
               : undefined
           }
           onPointAt={(text) => projectId && setComposerSeed({ projectId, text })}
+          onSay={projectId ? (text) => setSaying({ projectId, id: Date.now(), text }) : undefined}
           pickedFeature={feature?.of === pickedOf ? feature.text : null}
           onPickFeature={(text) => setFeature(text === null ? null : { of: pickedOf, text })}
           onPartRenamed={(was, name) => projectId && partRenamed(projectId, was, name)}
@@ -1386,6 +1416,8 @@ function App() {
                 hidden={!chatVisible}
                 seed={chatVisible && composerSeed?.projectId === projectId ? composerSeed.text : null}
                 onSeed={() => setComposerSeed(null)}
+                say={chatVisible && saying?.projectId === projectId ? saying : null}
+                onSaid={() => setSaying(null)}
                 feature={feature?.of === pickedOf ? feature.text : null}
                 onFeatureDone={() => setFeature(null)}
                 onAgent={chooseAgent}
@@ -1405,6 +1437,7 @@ function App() {
       <div data-screen="library" hidden={screen !== "library"}>
         <Library
           hidden={screen !== "library"}
+          tickedRef={tickedRef}
           chat={(onClose, ideas, onSend, seed, onSeed) => served && (
             <LibraryChat
               ideas={ideas}
@@ -1507,7 +1540,22 @@ function App() {
         </div>
       ) : null}
 
-      {shared ? (
+      {shared && isStarterLink(shared.link) ? (
+        <StarterLinkDialog
+          key={shared.link}
+          name={starterNamed(shared.link)}
+          ticked={tickedRef.current}
+          error={shared.error}
+          busy={shared.busy}
+          onOpen={(name, without) => void openStarter(shared.link, name, without)}
+          onNewPart={() => {
+            showNextShared();
+            leaveOverlays();
+            void newPart();
+          }}
+          onCancel={showNextShared}
+        />
+      ) : shared ? (
         <SharedPartDialog
           key={shared.link}
           peek={shared.peek}

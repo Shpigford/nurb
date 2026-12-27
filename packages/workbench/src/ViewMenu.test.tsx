@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { fireEvent, render, screen } from "@testing-library/react"
+import { fireEvent, render, screen, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ChatPanel, type Finding, type Section, type Measurement, type Selected, type ViewerAnchor } from "@nurb/ui"
 import PartView, { conversationHidden } from "./PartView"
@@ -285,12 +285,11 @@ describe("the View menu", () => {
     expect(screen.getByRole("button", { name: "Chat" })).toBeVisible()
   })
 
-  it("moves a problem to the print card while the settings are folded, and back with Show", () => {
+  it("says a problem at the top of the print card, and marks its spot when it is picked", () => {
     render(<PartView project={bracket} partName="bracket" />)
-    expect(screen.getByText("1 problem to fix")).toBeVisible()
-    fireEvent.click(screen.getByRole("button", { name: "Show" }))
-    expect(screen.queryByText("1 problem to fix")).toBeNull()
-    expect(screen.getByRole("region", { name: "Part settings" })).toContainElement(screen.getByText("Fix before printing"))
+    const wrong = within(screen.getByRole("region", { name: "What is wrong" }))
+    fireEvent.click(wrong.getByRole("button", { name: "1 problem to fix", expanded: false }))
+    fireEvent.click(wrong.getAllByRole("button", { pressed: false })[0])
     expect(viewer()).toHaveAttribute("data-highlight", "0")
   })
 

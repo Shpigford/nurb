@@ -41,6 +41,8 @@ export interface ViewerAnchor {
 export interface ViewerSize {
     key: string;
     axis: "x" | "y" | "z";
+    /** Drawn as a measuring line beside the edge, with the node in its middle, and not only the node. */
+    line?: boolean;
     node: ReactNode;
 }
 export interface ViewerIslandProps {
@@ -203,6 +205,7 @@ export declare function sizeSpot(mesh: Object3D, box: Box3, axis: "x" | "y" | "z
     out: [number, number];
     dir: [number, number];
     pxPerMm: number;
+    line: [number, number][];
 } | null;
 export declare function ViewerIsland(props: ViewerIslandProps): JSX.Element;
 export default ViewerIsland;

@@ -1,7 +1,7 @@
 import { expect, test } from "vitest"
 import { PRINTER } from "@nurb/ui"
 import { libraryIdeas } from "./libraryIdeas"
-import { haveOf, knownOf, pickStarters, reachOf, tickedReach, type Reach } from "./starterPicks"
+import { haveOf, knownOf, pickOne, pickStarters, reachOf, tickedReach, type Reach } from "./starterPicks"
 import { pictureOf } from "./useStarters"
 
 const SAW = ["Table saw", "Circular saw"]
@@ -40,6 +40,17 @@ test("a starter is opened without the nice-to-have tool they lack", () => {
   expect(stool({ "Table saw": "Table saw", Drill: "Drill" })).toEqual([PRINTER])
   expect(stool({ "Table saw": "Table saw", Drill: "Drill", [PRINTER]: "X1C" })).toEqual([])
   expect(stool(null)).toEqual([])
+})
+
+test("one asked for by name opens for anybody, without the nice-to-have tool they lack", () => {
+  const stool = (have: Record<string, string> | null) => { const { line, without } = pickOne(all[4], have); return [line, without] }
+  expect(stool({ "Table saw": "Table saw", Drill: "Drill" })).toEqual(["Table saw, drill", [PRINTER]])
+  expect(stool(null)).toEqual(["Saw, drill and 3D printer", []])
+  // Neither of these has a card for it under New part.
+  expect(stool({ [PRINTER]: "X1C" })).toEqual(["Saw, drill and 3D printer", []])
+  expect(stool({ "Laser cutter": "xTool P2" })).toEqual(["Saw and drill", [PRINTER]])
+  const tray = { ...row("catch", [["CNC machine"]]), area: { "CNC machine": [317, 215] as [number, number] } }
+  expect(pickOne(tray, { "CNC machine": "Mine" }, { "CNC machine": [100, 100] }).without).toEqual([])
 })
 
 test("its picture leaves out what that tool would make", () => {

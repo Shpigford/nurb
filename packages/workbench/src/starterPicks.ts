@@ -79,6 +79,16 @@ export type StarterPick = {
   without: string[]
 }
 
+/** One starter somebody asked for by name, which opens whether or not they have the tools: set up as its card would be,
+ *  or without what they lack when there is no card, with every tool it takes. */
+export function pickOne(starter: Starter, have: Have | null, reach: Reach = {}): StarterPick {
+  const offered = pickStarters([starter], have, false, reach)[0]
+  if (offered) return offered
+  const without = (starter.nice ?? []).filter((tool) => have && !have[tool])
+  const needed = { ...starter, nice: starter.nice?.filter((tool) => !without.includes(tool)) }
+  return { starter, line: pickStarters([needed], null)[0].line, without }
+}
+
 /** The starters for what somebody has and their machines have room for: the ones that combine the most ways of making first, then a turn for each way.
  *  With null nobody knows yet, so there is something for everybody. All of them, or a `short` choice for the empty library. */
 export function pickStarters(starters: Starter[], have: Have | null, short = false, reach: Reach = {}): StarterPick[] {

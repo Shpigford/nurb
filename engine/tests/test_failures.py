@@ -81,12 +81,14 @@ def test_a_slider_that_breaks_a_build_is_named_and_can_be_undone(conn):
     engine_run.run_build(conn, part_id, overrides={"width": 50.0})
     assert page()["undo"] is None and page()["error"] is None
 
+    page_box = page()["stats"]["bbox"]
     run_id, _ = engine_run.run_build(conn, part_id, overrides={"width": 50.0, "wall": 0.5})
     broken = page()
     assert "shrank to nothing" in broken["error"]
     assert broken["undo"] == {
         "values": {"width": 50.0},
         "changed": [{"name": "wall", "from": 3.0, "to": 0.5}],
+        "bbox": page_box,
     }
     # The agent still reads the kernel's own words, and the line they came from.
     stored = conn.execute("SELECT error FROM build_runs WHERE id = ?", (run_id,)).fetchone()["error"]
