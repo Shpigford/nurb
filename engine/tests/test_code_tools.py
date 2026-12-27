@@ -10,6 +10,7 @@ from nurb import circuit, db, engine_run, folder, mcp_server, programs
 PLANT = pathlib.Path(__file__).parents[1] / "examples" / "electronics" / "plant" / "code"
 CODE = {path.stem: path.read_text(encoding="utf-8") for path in PLANT.glob("*.py")}
 SIGNALS = {"soil": "board.P1", "pump": "board.P2"}
+CLUE = "clue_nrf52840_express"
 CUBE = "from nurb import *\n\n\n@part\ndef cube(size=10.0):\n    return Box(size, size, size)\n"
 
 
@@ -30,7 +31,7 @@ def conn(tmp_path, monkeypatch):
 @pytest.fixture
 def wired(monkeypatch):
     """The plant's board, as its stored build would tell it."""
-    monkeypatch.setattr(circuit, "of_project", lambda conn, project: [{"part": "thirsty_plant", "programs": [{"device": "clue", "code": "thirsty", "signals": SIGNALS}]}])
+    monkeypatch.setattr(circuit, "of_project", lambda conn, project: [{"part": "thirsty_plant", "programs": [{"device": "clue", "runs": CLUE, "code": "thirsty", "signals": SIGNALS}]}])
 
 
 @pytest.fixture
@@ -51,7 +52,7 @@ def rules(rows):
 
 
 def test_the_plant_fits_its_wires():
-    assert programs.check("thirsty", CODE, SIGNALS) == []
+    assert programs.check("thirsty", CODE, SIGNALS, CLUE) == []
     names = {}
     exec(programs.wiring_py(SIGNALS).replace("import board", "class board: P1, P2 = 1, 2"), names)  # nurb's own text
     assert (names["SOIL"], names["PUMP"]) == (1, 2)
@@ -73,7 +74,17 @@ def test_a_fault_put_in_on_purpose_is_found(was, now, found):
     if "*" in now:  # everything at once can't be followed, and is said
         assert rules(programs.check("thirsty", code, SIGNALS)) == [("warn", "all_of_wiring")]
     else:
-        assert rules(programs.check("thirsty", code, SIGNALS)) == found
+        assert rules(programs.check("thirsty", code, SIGNALS, CLUE)) == found
+
+
+@pytest.mark.parametrize("board, mode, found", [
+    (CLUE, "RAISE", []), (CLUE, "RESET", ["watchdog_reset"]),
+    ("raspberry_pi_pico", "RESET", []), ("raspberry_pi_pico", "RAISE", ["watchdog_raise"]), ("raspberry_pi_pico2_w", "RAISE", ["watchdog_raise"]),
+    ("another_board", "RESET", []), (None, "RAISE", []),
+])
+def test_the_watchdog_a_board_has(board, mode, found):
+    code = {name: source.replace("WatchDogMode.RAISE", f"WatchDogMode.{mode}") for name, source in CODE.items()}
+    assert [row["rule"] for row in programs.check("thirsty", code, SIGNALS, board)] == found
 
 
 @pytest.mark.parametrize("signals", [{"soil": "board.P1\nimport os"}, {"soil": "print(1)"}, {"so il": "board.P1"}, {"soil\n": "board.P1"}])
@@ -174,7 +185,7 @@ def test_the_whole_plant(conn, tmp_path, monkeypatch):
     design = next(row for row in db.parts_of(conn, project) if row["name"] == "thirsty_plant")
     assert BUILD(conn, design["id"])[1]["error"] is None
     [told] = circuit.of_project(conn, project)
-    assert told["programs"] == [{"device": "clue", "code": "thirsty", "signals": SIGNALS}] and not [f for f in told["findings"] if f["severity"] == "fail"]
+    assert told["programs"] == [{"device": "clue", "runs": CLUE, "code": "thirsty", "signals": SIGNALS}] and not [f for f in told["findings"] if f["severity"] == "fail"]
     assert (folder.checkout(conn, project, tmp_path / "out") / "code" / "wiring.py").read_text(encoding="utf-8") == programs.wiring_py(SIGNALS)
 
     message = db.add_message(conn, project, "user", "call the pump a motor", {})

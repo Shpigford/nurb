@@ -132,7 +132,9 @@ engine/src/nurb/wiring_picture.py  the picture of one wire: the map, and two clo
 engine/src/nurb/wiring_words.py  what a wire's step says, only in names that are printed on the parts
 engine/src/nurb/wiring_steps.py  the wires as steps of Assemble: the table before the case, cables through first, water last
 engine/src/nurb/canvas.py        flat drawings as one PDF page that PDFium draws at any size
-ngine/src/nurb/motion.py        what moves and what it meets on the way: the positions checked, the marks, the size at each and the room it needs
+engine/src/nurb/quotes.py        every number of a bought thing against the words its source quotes, and those words against the page
+engine/src/nurb/pages.py         opens those pages after a build: only links written or approved on this computer, only public https; page_text.py reads what came back in a process of its own
+engine/src/nurb/motion.py        what moves and what it meets on the way: the positions checked, the marks, the size at each and the room it needs
 engine/src/nurb/inplace.py       print_in_place(), for the bodies of a part and for a whole assembly: the one object it prints as, and the checks for that print
 engine/src/nurb/orient.py        stand(), the diagonal print stance with its bed facet, and laid(), a part turned to the side its card names
 engine/src/nurb/sides.py         that side as plain vectors, for the serve, which never loads the kernel

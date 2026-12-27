@@ -15,7 +15,7 @@ from PIL import Image
 
 from nurb import circuit, db, engine_run, instructions, part_face, wiring_picture, wiring_steps, wiring_words
 from nurb.canvas import Canvas, box
-from nurb.electronics import component, ground, io, need, out, supply, switch
+from nurb.electronics import component, ground, io, need, out, pad, supply, switch
 from nurb.wiring_map import Map
 from nurb.wiring_picture import Scene, View, picture
 
@@ -253,6 +253,13 @@ def terminals():
     power = component("12 V supply", {"+": supply(12), "-": ground()}, SAID, face={"size": [34, 22], "color": "black", "thick": 14, "pieces": [{"piece": "terminal", "at": [31, 4], "size": [6, 14], "wires_from": "right", "names": ["+", "-"]}]})
     return table({"power": power, "strip": component("LED driver", pins, SAID, face=ends("spring", "left", ["-", "+"])), "fan": component("Fan driver", pins, SAID, face=ends("screw", "bottom", ["-", "+"]))},
                  ["power.+ strip.+ red", "power.- strip.- black", "power.+ fan.+ red"])
+
+
+def test_a_pin_says_what_is_printed_on_it_and_how_it_is_held():
+    relay = component("Relay board", {"A": pad(at=(3, 4), label="NO", end="screw", count=2), "GND": ground(label="G", end="pin")}, SAID)
+    pins = table({"relay": relay}, [])["devices"]["relay"]["pins"]
+    assert (pins["A"]["label"], pins["A"]["end"], pins["A"]["count"]) == ("NO", "screw", 2)
+    assert (pins["GND"]["label"], pins["GND"]["end"]) == ("G", "pin")
 
 
 def test_the_words_say_which_hole_when_it_matters():

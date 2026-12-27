@@ -50,7 +50,7 @@ def rules(record):
 def test_the_plant_passes():
     said = circuit.told(plant())
     assert said["findings"] == []
-    assert said["programs"] == [{"device": "clue", "code": "thirsty", "signals": {"soil": "board.P1", "pump": "board.P2"}}]
+    assert said["programs"] == [{"device": "clue", "runs": "clue_nrf52840_express", "code": "thirsty", "signals": {"soil": "board.P1", "pump": "board.P2"}}]
     # 100 for the pump, 5 for the sensor and 250 kept free for the board.
     assert said["budget"] == {
         "charger.USB": {"draws": 355, "peak": 355, "gives": 1000}, "clue.3V": {"draws": 105, "peak": 105, "gives": 250},
@@ -99,6 +99,7 @@ FAULTS = {
     "two outputs on one wire": (add(["second.AOUT > clue.1"], second=SOIL), "two_outputs"),
     "one signal on two pins": (add(["clue.0 > soil.AOUT"]), "two_pins"),
     "one name for two wires": (add([("second.AOUT > clue.0", "soil")], second=SOIL), "same_name"),
+    "two names on one wire": (add([("soil.AOUT > clue.1", "water")]), "two_names"),
     "two pumps on one switch, no name": (add(["other.black > buckaroo.MOTOR-"], other=PUMP), "name_it"),
     "a battery beside the charger": (add(["battery.+ > clue.3V"], battery=component("Battery", {"+": supply(3.3, gives=500), "-": ground()}, HERE)), "two_supplies"),
     "a pin the board uses": (pin("clue", "1", busy="the screen"), "busy_pin"),
@@ -178,7 +179,7 @@ def test_a_converter_passes_on_power_and_a_regulator_current():
     up = table({"a": gives(3.7, 700), "u": turns(3.7, 6.0, converter=True), "x": takes(600, 6.0)}, THROUGH)
     assert rules(up) == ["too_much_current"] and circuit.check(up)["budget"]["a.+"]["draws"] == 1145
     assert rules(table({"a": gives(12.0, 700), "u": turns(12.0, 5.0, converter=True), "x": takes(1000)}, THROUGH)) == []
-    assert rules(table({"a": gives(12.0, 700), "u": turns(12.0, 5.0), "x": takes(1000)}, THROUGH)) == ["too_much_current"]
+    assert rules(table({"a": gives(12.0, 700), "u": turns(12.0, 5.0), "x": takes(1000)}, THROUGH)) == ["too_much_current", "too_hot"]
     # Nothing but a converter makes more volts, whether the design says so or not.
     said = circuit.check(table({"a": gives(3.7, 700), "u": turns(3.7, 6.0), "x": takes(600, 6.0)}, THROUGH))
     assert said["budget"]["a.+"]["draws"] == 1145
@@ -190,7 +191,8 @@ def test_power_in_a_circle_is_said():
 
 def test_what_shares_a_bus():
     def chips(first, second, x, y):
-        chip = lambda at: component("Chip", {"V": need(3.3, high=5.5, takes=1), "G": ground(), "SDA": io(3.3, high=5.5, bus="i2c.sda"), "SCL": io(3.3, high=5.5, bus="i2c.scl")}, HERE, address=at)  # noqa: E731
+        pull = dict(pulls_up=10000, pulls_to="V")
+        chip = lambda at: component("Chip", {"V": need(3.3, high=5.5, takes=1), "G": ground(), "SDA": io(3.3, high=5.5, bus="i2c.sda", **pull), "SCL": io(3.3, high=5.5, bus="i2c.scl", **pull)}, HERE, address=at)  # noqa: E731
         return rules(table({"p": FIVE, "a": chip(first), "b": chip(second)}, ["p.+ > a.V", "p.+ > b.V", "p.- > a.G", "p.- > b.G", f"a.SDA > b.{x}", f"a.SCL > b.{y}"]))
 
     assert chips(0x40, 0x41, "SDA", "SCL") == []
@@ -200,6 +202,106 @@ def test_what_shares_a_bus():
     joins = ["p.+ > a.V", "p.+ > b.V", "p.- > a.G", "p.- > b.G"]
     assert rules(table({"p": FIVE, "a": serial, "b": serial}, [*joins, "a.TX > b.RX", "a.RX > b.TX"])) == []
     assert rules(table({"p": FIVE, "a": serial, "b": serial}, [*joins, "a.TX > b.TX"])) == ["crossed_bus"]
+
+
+PICO = component("Pico", {"USB": need(5.0), "GND": ground(), "3V3": supply(3.3, gives=300, fed=["USB"], converter=True), "VBUS": pad(),
+                          "GP4": io(3.3, code="board.GP4", bus="i2c.sda"), "GP22": io(3.3, code="board.GP22")}, HERE, same=[("USB", "VBUS")], runs="raspberry_pi_pico")
+
+
+@pytest.mark.parametrize("rail, says, found", [
+    ("VBUS", {}, ["too_many_volts", "no_pull_up"]),  # nobody says where they go, which is nearly always to what feeds it
+    ("VBUS", {"pulls_up": 10000, "pulls_to": "VIN"}, ["too_many_volts"]),
+    ("VBUS", {"pulls_up": 10000}, []),  # a board that makes its own 3.3 V, and says so
+    ("3V3", {}, ["no_pull_up"]), ("3V3", {"pulls_up": 10000, "pulls_to": "VIN"}, []),
+])
+def test_a_sensor_on_5_volts_never_reaches_a_3_volt_pin(rail, says, found):
+    sensor = component("Soil sensor", {"VIN": need(3.3, low=3.0, high=5.0, takes=5), "GND": ground(), "SDA": io(3.3, high=5.0, bus="i2c.sda", **says)}, HERE)
+    record = table({"a": FIVE, "pico": PICO, "soil": sensor}, ["a.+ > pico.USB", "a.- > pico.GND", f"pico.{rail} > soil.VIN", "pico.GND > soil.GND", "soil.SDA > pico.GP4"])
+    assert rules(record) == found
+    for one in [f for f in circuit.check(record)["findings"] if f["severity"] == "fail"]:
+        assert "3.3 V at most" in one["plain"] and "5 V" in one["plain"] and one["where"][0] == "pico.GP4"
+
+
+@pytest.mark.parametrize("volts, to, found", [(5.0, "3V3", ["too_many_volts"]), (3.3, "VBUS", ["too_many_volts"]), (3.3, "3V3", [])])
+def test_a_resistor_never_hides_what_drives_the_wire(volts, to, found):
+    chip = component("Chip", {"V": need(5.0, takes=1), "G": ground(), "UP": need(3.3, high=6.0, takes=0), "Q": out(volts, pulls_up=10000, pulls_to="UP")}, HERE)
+    joins = ["a.+ > pico.USB", "a.- > pico.GND", "pico.VBUS > chip.V", "pico.GND > chip.G", f"pico.{to} > chip.UP", "chip.Q > pico.GP22"]
+    assert rules(table({"a": FIVE, "pico": PICO, "chip": chip}, joins)) == found
+
+
+def held(a, b, wire=True):
+    """What nurb says of two pins held like this, and the wire it puts on the list."""
+    one, other = (component("Thing", {"1": pad(end=end), "2": pad(end=end)}, HERE) for end in (a, b))
+    record = table({"a": one, "b": other}, ["a.1 > b.1"] if wire else ["a.1 > b.1, a.2 > b.2"])
+    return rules(record), circuit.jumpers(record)
+
+
+@pytest.mark.parametrize("a, b, found, wire", [
+    ("pin", "socket", [], {}), ("bare", "clamp", [], {}), ("screw", "bare", [], {}), ("pin", "pin", [], {"Jumper wire, socket to socket": 1}),
+    ("clamp", "pin", [], {"Jumper wire, socket to pin": 1}), ("socket", "screw", [], {"Jumper wire, pin to pin": 1}),
+    ("hole", "socket", ["needs_soldering"], {}), ("bare", "pin", ["wont_fit"], {}), ("bare", "bare", ["wont_fit"], {}), ("qt", "pin", ["wont_fit"], {}), ("usb-c", "usb-c", ["wont_fit"], {}),
+])
+def test_what_joins_two_pins(a, b, found, wire):
+    assert held(a, b) == held(b, a) == (found, wire)
+    assert circuit.told(table({"a": component("Thing", {"1": pad(end=a)}, HERE), "b": component("Thing", {"1": pad(end=b)}, HERE)}, ["a.1 > b.1"]))["joins"][0].get("wire") == next(iter(wire), None)
+
+
+@pytest.mark.parametrize("a, b, found", [("usb-c", "usb-c", []), ("pin", "socket", []), ("usb-c", "usb-micro", ["wont_fit"]), ("pin", "pin", ["wont_fit"]), ("bare", "bare", ["wont_fit"])])
+def test_a_plug_fits_its_own_kind(a, b, found):
+    assert sorted(set(held(a, b, wire=False)[0])) == found
+
+
+def test_one_pin_holds_one_wire():
+    def wires(n, **more):
+        rail = component("Rail", {"1": pad(**more)}, HERE)
+        return rules(table({"rail": rail, **{f"x{k}": component("Thing", {"1": pad(end="socket")}, HERE) for k in range(n)}}, [f"rail.1 > x{k}.1" for k in range(n)]))
+
+    assert wires(1, end="pin") == wires(8, end="pin", count=8) == wires(2, end="screw") == wires(5) == []
+    assert wires(2, end="pin") == wires(9, end="pin", count=8) == wires(3, end="screw") == ["pin_full"]
+    # Two contacts of one plug on the same pin is no plug either.
+    one, other = component("Thing", {"1": pad(end="pin"), "2": pad(end="pin")}, HERE), component("Thing", {"1": pad(end="socket")}, HERE)
+    assert rules(table({"a": one, "b": other}, ["a.1 > b.1, a.2 > b.1"])) == ["pin_full"]
+
+
+def test_a_signal_has_to_be_strong_enough():
+    reads = component("Driver", {"IN": io(2.0, high=6.0, reads=2.5), "G": ground()}, HERE)
+    said = lambda drives: rules(table({"a": FIVE, "b": component("Board", {"V": need(5.0), "G": ground(), "Q": drives}, HERE, runs="x"), "c": reads}, ["a.+ > b.V", "a.- > b.G", "b.G > c.G", "b.Q > c.IN"]))  # noqa: E731
+    assert said(io(2.46, code="board.D1")) == said(io(1.8, high=3.3, analog=True, code="board.D1")) == said(out(2.4)) == ["too_weak"]
+    assert said(io(2.5, code="board.D1")) == said(io(3.3, code="board.D1")) == []
+
+
+@pytest.mark.parametrize("ohms, found", [((10000,), []), ((10000,) * 9, []), ((2200, 1500, 4700), ["pulls_too_hard"]), ((1e6,), ["pulls_too_little"])])
+def test_what_pulls_a_bus_up(ohms, found):
+    chip = lambda n, r: component("Chip", {"V": need(3.3, takes=1), "G": ground(), "SDA": io(3.3, bus="i2c.sda", pulls_up=r, pulls_to="V")}, HERE, address=n)  # noqa: E731
+    things = {"a": FIVE, "pico": PICO, **{f"c{n}": chip(n, r) for n, r in enumerate(ohms)}}
+    joins = ["a.+ > pico.USB", "a.- > pico.GND", *(j for n in range(len(ohms)) for j in (f"pico.3V3 > c{n}.V", f"pico.GND > c{n}.G", f"pico.GP4 > c{n}.SDA"))]
+    assert rules(table(things, joins)) == found
+
+
+def test_two_inputs_may_share_a_pin_and_it_is_said():
+    lamp = component("Lamp board", {"V": need(3.3, takes=1), "G": ground(), "IN": io(3.3)}, HERE)
+    joins = ["a.+ > pico.USB", "a.- > pico.GND", *(j for x in ("x", "y") for j in (f"pico.3V3 > {x}.V", f"pico.GND > {x}.G", f"pico.GP22 > {x}.IN"))]
+    [found] = circuit.check(table({"a": FIVE, "pico": PICO, "x": lamp, "y": lamp}, joins))["findings"]
+    assert (found["severity"], found["rule"]) == ("warn", "pin_twice")
+
+
+def test_a_small_regulator_gets_hot():
+    regulator = lambda **more: component("Regulator", {"in": need(12.0), "-": ground(), "out": supply(5.0, gives=2000, fed=["in"], **more)}, HERE)  # noqa: E731
+    said = lambda mA, **more: [(f["severity"], f["rule"]) for f in circuit.check(table({"a": gives(12.0, 2000), "u": regulator(**more), "x": takes(mA)}, THROUGH))["findings"]]  # noqa: E731
+    assert said(70) == said(300, converter=True) == said(300, watts=3) == []
+    assert said(300) == [("warn", "too_hot")] and said(300, watts=1) == [("fail", "too_hot")]
+
+
+def test_a_driver_carries_more_for_a_moment():
+    said = lambda **more: rules(table({"a": gives(5.0, 9000), "d": component("Driver", {"V": need(5.0, takes=1), "G": ground(), "IN": io(5.0), "M+": pad(), "M-": switch(400, "IN", **more)}, HERE, same=[("V", "M+")], diode=True),  # noqa: E731
+                                       "m": component("Motor", {"r": need(5.0, takes=300, peak=900), "b": back()}, HERE, motor=True)}, ["a.+ > d.V", "a.- > d.G", "d.M+ > m.r", "m.b > d.M-"]))
+    assert said() == ["too_much_current"] and said(peak=1000) == [] and said(peak=800) == ["too_much_current"]
+
+
+def test_a_motor_nobody_measured_counts_five_times_at_its_supply():
+    motor = component("Motor", {"r": need(5.0, takes=300), "b": back()}, HERE, motor=True, always=True)
+    said = circuit.check(table({"a": gives(5.0, 1000), "m": motor}, ["a.+ > m.r", "m.b > a.-"]))
+    assert [f["rule"] for f in said["findings"]] == ["peak"] and said["budget"]["a.+"]["peak"] == 1500
 
 
 def test_forty_modules_in_a_row_are_counted_once_and_fast():
@@ -224,7 +326,7 @@ def test_a_pin_tied_on_purpose_is_fine():
 
 SERVO = component("Servo", {"V+": need(5.0, low=4.8, high=6.0, takes=250, peak=900), "GND": ground(), "SIG": io(3.3, high=6.0)}, HERE)
 DRIVER = component("Servo driver", {
-    "VCC": need(3.3, low=3.0, high=5.5, takes=10), "GND": ground(), "SDA": io(3.3, high=5.5, bus="i2c.sda"), "V+": need(5.0, low=4.8, high=6.0),
+    "VCC": need(3.3, low=3.0, high=5.5, takes=10), "GND": ground(), "SDA": io(3.3, high=5.5, bus="i2c.sda", pulls_up=10000), "V+": need(5.0, low=4.8, high=6.0),
     **{f"{n}+": pad() for n in range(3)}, **{f"{n}-": ground() for n in range(3)}, **{f"S{n}": out(3.3) for n in range(3)},
 }, HERE, same=[("V+", "0+", "1+", "2+")])
 
@@ -262,6 +364,8 @@ def test_an_led_and_a_button_on_pins_are_fine():
     (lambda: component("Sensor", {"VCC": need(3.3)}, [("click", "javascript:alert(1)")]), "where its numbers come from"),
     (lambda: component("Driver", {"M-": switch(200, by="2")}, HERE), "'2'"),
     (lambda: io(3.3, code="board.P1\nimport os"), "like board.P1"),
+    (lambda: component("Sensor", {"SDA": io(3.3, pulls_up=10000, pulls_to="VIN")}, HERE), "pulls_to names 'VIN'"),
+    (lambda: io(3.3, pulls_up="10K"), "like 10000"),
     (lambda: component("Driver", {"V": need(3.3)}, HERE, proven=["my pump"]), "proven names the motor"),
 ])
 def test_a_thing_nurb_wont_take_says_what_to_do(make, said):
