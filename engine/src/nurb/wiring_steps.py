@@ -11,7 +11,7 @@ import numpy as np
 from . import wiring_words
 from .part_face import wire_colors
 from .wiring_map import Map
-from .wiring_picture import picture
+from .wiring_picture import loose, picture
 
 _kept = {}
 
@@ -47,6 +47,17 @@ class Table:
 
     def rows(self):
         return wiring_words.rows(self.map)
+
+    def loose(self, wires):
+        """What the page shows when these wires may be loose: {"title", "more", "says"}. Raises ValueError for a number that is no wire."""
+        if not wires or len(wires) > 12 or any(n not in self.map.wires for n in wires):
+            raise ValueError("this design has no such wire")
+        title, more = wiring_words.tug(self.map, wires)
+        kind = self.map.places[self.map.wires[wires[0]][0].head[0]].kind(self.map.wires[wires[0]][0].head[1])
+        return {"title": title, "more": more, "says": " ".join(f"{words}." for words in wiring_words.good_and_loose(kind))}
+
+    def loose_pixels(self, wires, width, height, dark=False, scale=2.0):
+        return loose(self.map, wires, width, height, dark).pixels(scale)
 
     def _join(self, n):
         return {"text": wiring_words.title(self.map, n), "more": wiring_words.sentence(self.map, n), "pictures": [(Drawn(self, n), None, "")], "wire": n,

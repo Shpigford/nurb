@@ -349,6 +349,21 @@ def test_the_page_gets_the_wires_and_their_pictures(page, monkeypatch):
     assert "wires" not in off and not any("wire" in s for s in off["steps"])
 
 
+def test_a_loose_wire_has_a_picture_of_its_own(page):
+    parts, client, conn = page
+    url = f"/api/parts/{parts['thirsty_plant']}"
+    assert client.post(f"{url}/steps", json={}).json()["steps"]
+    said = client.post(f"{url}/wiring", json={"wires": [5, 6]}).json()
+    assert said["title"] == "Tug both pump wires." and said["says"] == "Good: no copper to see. Loose: copper shows."
+    assert said["more"] == "Unplug USB and open the back first. One comes out? Press its tab, push the bare end in, let go."
+    got = client.get(said["url"], params={"w": "716", "h": "650", "theme": "dark"})
+    assert Image.open(streams.BytesIO(got.content)).size == (1432, 1300)
+    # A number that is no wire, or no number at all, is refused and never drawn.
+    for wires, status in (([], 404), ([99], 404), ([1], 404), (["5"], 400), ("5", 400), ([True], 400), ([5] * 50, 404)):
+        assert client.post(f"{url}/wiring", json={"wires": wires}).status_code == status, wires
+    assert client.get(said["url"].replace("5-6", "5-x-99")).status_code == 404
+
+
 def test_a_fault_in_the_wiring_stands_where_the_steps_were(page):
     parts, client, conn = page
     url = f"/api/parts/{parts['thirsty_plant']}/steps"
