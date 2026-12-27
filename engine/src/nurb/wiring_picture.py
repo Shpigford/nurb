@@ -9,7 +9,7 @@ import itertools
 import math
 
 from . import wiring_words
-from .canvas import Canvas, box, flattened, mix, poly, ring, spin
+from .canvas import Canvas, box, flattened, mix, poly, ring, spin, wide
 from .part_face import OWN, Item, wire_colors
 from .wiring_map import LEAD, Map
 
@@ -367,7 +367,7 @@ def picture(map_, step, width, height, dark=False, words=True):
         _groups(c, map_, look, k, lambda x, y: ((x - (x0 + x1) / 2) * k + width / 2, (y - (y0 + y1) / 2 + 13) * k + height / 2))
         return c
     wire = wires[0]
-    tall = height > width * 0.8
+    tall = height > width * 0.86
     if tall:
         big, small = min(0.205 * height, 0.2 * width, 170), min(0.16 * height, 0.155 * width, 132)
         area = (24, 8, width - 48, height - 2 * big - 74)
@@ -407,7 +407,8 @@ def picture(map_, step, width, height, dark=False, words=True):
         if place is place_h:
             _hand(c, near, place, pin, kind, look, R)
         if words:
-            c.text(to[0], to[1] + R + 21, words, 13, look["ink"])
+            half = wide(words, 13) / 2 + 12
+            c.text(min(max(to[0], half), width - half), to[1] + R + 21, words, 13, look["ink"])
     return c
 
 

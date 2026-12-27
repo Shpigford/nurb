@@ -124,6 +124,12 @@ engine/src/nurb/cutters.json     what makers of cutting machines publish: mats, 
 engine/src/nurb/owned.py         the tools and sheet materials a person has, asked for once and handed to an agent only by ask_tools, and the one list of common tools and known models that the library, Settings and the chat card pick from; a build never reads it
 engine/src/nurb/electronics.py   the words for electronics, an import of their own (`from nurb.electronics import *`): what a bought thing's pins are and can take, and what is wired to what
 engine/src/nurb/circuit.py       that record read, checked and told, outside the build and without the kernel; `circuit.on()` (NURB_ELECTRONICS=1) lists the topic for agents until the screens are in
+engine/src/nurb/part_face.py     what a bought part looks like from the front, drawn from a recipe of facts an agent writes (topics/part-faces.md), or a plain board with its names; never a maker's logo or artwork
+engine/src/nurb/wiring_map.py    where the parts of a circuit lie on the wiring picture, and the way each wire finds, off names and holes
+engine/src/nurb/wiring_picture.py  the picture of one wire: the map, and two close-ups of where it goes and where it comes from
+engine/src/nurb/wiring_words.py  what a wire's step says, only in names that are printed on the parts
+engine/src/nurb/wiring_steps.py  the wires as steps of Assemble: the table before the case, cables through first, water last
+engine/src/nurb/canvas.py        flat drawings as one PDF page that PDFium draws at any size
 engine/src/nurb/motion.py        what moves and what it meets on the way: the positions checked, the marks, the size at each and the room it needs
 engine/src/nurb/inplace.py       print_in_place(), for the bodies of a part and for a whole assembly: the one object it prints as, and the checks for that print
 engine/src/nurb/orient.py        stand(), the diagonal print stance with its bed facet, and laid(), a part turned to the side its card names

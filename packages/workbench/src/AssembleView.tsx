@@ -182,7 +182,7 @@ export default function AssembleView({ ref, part, named, values, building, progr
         </div>
       </StageColumn>
 
-      <aside ref={card} aria-label="What you need" className="panel z-10 flex max-h-full w-[288px] shrink-0 flex-col self-start overflow-hidden">
+      <aside ref={card} aria-label="What you need" className={clsx("panel z-10 flex max-h-full w-[288px] shrink-0 flex-col self-start overflow-hidden", plan?.wires && "max-[1280px]:w-[232px]")}>
         <div className="min-h-0 overflow-y-auto">
           {wiring ? <WireList groups={wiring} now={wire} next={next!} /> : null}
           {!wiring && pieces.length ? grouped(pieces, `Pieces of ${named(part.name)}`).map(({ title, items }) => (
