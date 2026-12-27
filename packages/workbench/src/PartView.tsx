@@ -258,6 +258,8 @@ function applyNote(result: ApplyResult, params: Param[], diff: Params): string {
   const written = result.written
   let note: string
   if (written.length === 0) {
+    // Why is all there is to say, when there is a why.
+    if (result.skipped.length) return result.skipped[0].why
     note = "Nothing to save."
   } else if (written.length === 1) {
     const name = written[0]

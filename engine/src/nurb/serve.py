@@ -2697,7 +2697,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 source, written, skipped = edit.apply_to_source(current["source"], values)
             except edit.EditError as exc:
                 raise _Refused(400, str(exc)) from None
-            skipped = [{"name": name, "why": why} for name, why in skipped]
+            skipped = [{"name": name, "why": typed.why_tied(conn, part, name)} for name, _ in skipped]
             if not written:
                 # Nothing moved off its default, so there is nothing to commit and
                 # nothing to rebuild. A revision here would be a diff of nothing.

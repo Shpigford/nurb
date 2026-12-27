@@ -94,6 +94,20 @@ def shared_sizes(conn, part):
     return links, loose
 
 
+def why_tied(conn, part, name):
+    """Why a size can't be written into this part's own design, for whoever is looking at it. None when it can."""
+    said = _name(name).capitalize()
+    link = _shared(conn, part, name)
+    if link and link["plain"]:
+        count = len(link["parts"])
+        return f"{said} is shared by {count} parts. Type it over the print button to change it in all of them." if count > 1 else (
+            f"{said} comes from a file this project shares. Type it over the print button to change it.")
+    if link:
+        shared_name = _name(link["name"].lower())
+        return f"{said} follows the shared {shared_name}, which is {_said(_setting(conn, part, link)[1])}. Change that one instead."
+    return f"{said} is worked out from other sizes in this design. Ask for it in the chat."
+
+
 def _setting(conn, part, link):
     """(the shared file's source, what the setting is now or None)"""
     row = next((r for r in db.parts_of(conn, part["project_id"]) if r["kind"] == "module" and r["name"] == link["file"]), None)
@@ -173,11 +187,9 @@ def _save(conn, part_of, name, value, was, *, variant=None, trying=None, undo=Fa
         if variant is None:
             source, _, skipped = edit.apply_to_source(source, {name: value})
             if link:
-                said = _name(link["name"].lower())
-                return {"refused": f"This follows the shared {said}, which is {_said(_setting(conn, part, link)[1])}. Change that one instead.",
-                        "why": "tied", "follows": f"{link['file']}.{link['name']}"}
+                return {"refused": why_tied(conn, part, name), "why": "tied", "follows": f"{link['file']}.{link['name']}"}
             if skipped:
-                return {"refused": f"{_name(name).capitalize()} {skipped[0][1]}", "why": "tied"}
+                return {"refused": why_tied(conn, part, name), "why": "tied"}
         if now != was and now != value:
             return {"refused": f"{_name(name).capitalize()} is {_said(now)} now, so nothing was changed.", "why": "moved", "now": now}
         if now == value:

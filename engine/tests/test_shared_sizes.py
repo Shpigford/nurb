@@ -127,9 +127,17 @@ def test_a_size_somebody_else_set_meanwhile_stays(conn, client, trays):  # noqa:
 def test_a_size_worked_out_from_a_shared_one_names_it(conn, client, trays):  # noqa: F811
     _, ids = trays
     tied = put(client, ids["spoon_tray"], "rim", 65, 70)
-    assert tied == {"refused": "This follows the shared height, which is 60. Change that one instead.", "why": "tied", "follows": "system.HEIGHT"}
+    assert tied == {"refused": "Rim follows the shared height, which is 60. Change that one instead.", "why": "tied", "follows": "system.HEIGHT"}
     assert put(client, ids["spoon_tray"], "system.WALL", 2, 3)["change"]["to"] == 3
     assert put(client, ids["spoon_tray"], "system.PEGS", 2, 2.5)["why"] == "tied"
+
+
+def test_saving_it_in_the_settings_panel_says_where_to_change_it(conn, client, trays):  # noqa: F811
+    _, ids = trays
+    said = client.post(f"/api/parts/{ids['spoon_tray']}/apply", json={"values": {"height": 70}}).json()
+    assert said["written"] == [] and said["skipped"] == [{"name": "height", "why": "Height is shared by 2 parts. Type it over the print button to change it in all of them."}]
+    both = client.post(f"/api/parts/{ids['spoon_tray']}/apply", json={"values": {"rim": 70, "width": 75}}).json()
+    assert both["written"] == ["width"] and both["skipped"][0]["why"].startswith("Rim follows the shared height")
 
 
 def test_a_saved_size_has_its_own_height(conn, client, trays):  # noqa: F811
