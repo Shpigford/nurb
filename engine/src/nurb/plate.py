@@ -108,9 +108,7 @@ class Plan:
         """{"now", "size", "on"}: the nozzle this printer has on, the finer one for small letters,
         and whether they get a plate of their own with it. None when there is no finer one."""
         own = machine_id == self.default
-        choice = machines.resolve(self.block) if own else self.printers[machine_id]
-        size = finer_nozzle(choice, self.block.get("filament") if own else None)
-        return size and {"now": choice["nozzle"], "size": size, "on": self.settings["finer"]}
+        return _finer(machines.resolve(self.block) if own else self.printers[machine_id], self.block.get("filament") if own else None, self.settings)
 
     def filename(self, project_name, machine_id, index):
         stem = db.part_name_from(project_name) or "plate"
@@ -144,6 +142,46 @@ def finer_nozzle(choice, filament=None):
     if size and filament and not (model.get("slicer") and slicing.takes(model["slicer"], size, filament, model.get("slicer_app"))):
         return None
     return size
+
+
+def _finer(choice, filament, settings):
+    size = finer_nozzle(choice, filament)
+    return size and {"now": choice["nozzle"], "size": size, "on": settings["finer"]}
+
+
+def finer_of(conn, project_id):
+    """`Plan.finer` for the project's own printer, which is what a part's Print view is for."""
+    block = machines.project_settings(db.get_project(conn, project_id)["printer_toml"] or "")
+    return _finer(machines.resolve(block), block.get("filament"), db.plate_of(conn, project_id))
+
+
+def _printer_row(conn, project_id):
+    rows = machines.read()
+    return rows, machines.resolve(machines.project_settings(db.get_project(conn, project_id)["printer_toml"] or ""), rows).get("machine_id")
+
+
+def offers_finer(conn, project_id):
+    """Whether the page may still offer it: never again for a printer somebody said no for."""
+    settings = db.plate_of(conn, project_id)
+    rows, key = _printer_row(conn, project_id)
+    return not settings["finer"] and not settings["declined"] and not (key and rows[key].get("offer_finer") is False)
+
+
+def only_bolder(conn, project_id):
+    """Whether letters too small for the nozzle have no other way left: no finer nozzle for this printer, or a no to it."""
+    finer = finer_of(conn, project_id)
+    return finer is None or not finer["on"] and not offers_finer(conn, project_id)
+
+
+def decline_finer(conn, project_id):
+    """No, for this printer in every project. A printer that is not in the workshop has only this project to keep it."""
+    from . import workshop
+
+    rows, key = _printer_row(conn, project_id)
+    if key:
+        workshop.edit_machine(key, {"offer_finer": False})
+    else:
+        db.set_plate(conn, project_id, {**db.plate_of(conn, project_id), "declined": True})
 
 
 def inputs(conn, project_id, machine_id=None):

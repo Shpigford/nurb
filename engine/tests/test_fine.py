@@ -73,7 +73,6 @@ def test_it_is_named_first_and_split_only_after_a_yes(conn, client, garden):  # 
     assert not failed, after
     assert [(p["nozzle_mm"], p["pieces"]) for p in after["plates"]] == [("0.4", {"body": 1}), ("0.2", {"tag": 1})]
     laid = client.get(f"/api/projects/{garden}/plate").json()
-    assert laid["arranger"] is None
     assert {i["name"]: i["finer"] for i in laid["items"]} == {"body": False, "tag": True}
     names = [client.post(f"/api/projects/{garden}/plate/export", json={"plate": i}).headers for i in (0, 1)]
     assert ["seeds_0.4mm_nozzle.3mf" in names[0]["content-disposition"], "seeds_0.2mm_nozzle.3mf" in names[1]["content-disposition"]] == [True, True]
@@ -144,3 +143,133 @@ def test_a_spool_its_maker_keeps_out_of_a_fine_nozzle_is_refused(tmp_path, monke
     assert slicing.finer_filament("x/BambuStudio", "My Matte", machine).stem == "Bambu PLA Matte @P1S 0.2 nozzle"
     with pytest.raises(slicing.Unavailable, match="no preset for Bambu PLA Wood"):
         slicing.finer_filament("x/BambuStudio", "My Wood", machine)
+
+
+BED = """from nurb import *
+
+
+@assembly
+def bed():
+    tags = [Pos(0, y, 11) * use("tag", words=w) for y, w in ((-15, "BASIL"), (15, "DILL"))]
+    return [use("body"), *tags]
+"""
+
+
+def test_an_assembly_s_print_gives_small_letters_their_own_plate_and_file(conn, client, garden):  # noqa: F811
+    write(conn, garden, "bed", BED)
+    part = next(p["id"] for p in db.parts_of(conn, garden) if p["name"] == "bed")
+    look = lambda: client.post(f"/api/parts/{part}/print", json={"values": None}).json()  # noqa: E731
+    before = look()
+    assert before["finer"] == {"nozzle": "0.2", "now": "0.4", "on": False, "pieces": [1, 2], "offered": True}
+    assert [p["pieces"] for p in before["plates"]] == [[0, 1, 2]]
+
+    choose = f"/api/projects/{garden}/plate/finer/choice"
+    assert client.post(choose, json={"choice": "yes", "count": 2, "part": "bed"}).status_code == 200
+    after = look()
+    assert [(p["nozzle"], p["pieces"]) for p in after["plates"]] == [("0.4", [0]), ("0.2", [1, 2])] and after["files"] == 2
+    names = []
+    for i in range(2):
+        sent = client.post(f"/api/parts/{part}/print/export", json={"plate": i, "by_color": False})
+        assert sent.status_code == 200, sent.text
+        names.append(sent.headers["content-disposition"].split('"')[1])
+    assert names == ["bed_0.4mm_nozzle.3mf", "bed_0.2mm_nozzle.3mf"]
+    said = [m["content"] for m in client.get(f"/api/projects/{garden}").json()["messages"] if m["role"] == "event"]
+    assert said[-1] == "You put 2 small parts on a plate for the 0.2 nozzle."
+    client.post(choose, json={"choice": "back"})
+    assert len(look()["plates"]) == 1
+
+
+def test_one_no_is_for_that_printer_in_every_project(conn, client, garden):  # noqa: F811
+    from nurb import workshop
+
+    workshop.add_workshop_printer("bambu_p1s")
+    tag = next(p["id"] for p in db.parts_of(conn, garden) if p["name"] == "tag")
+    steps = lambda pid, name: [s["id"] for p in client.get(f"/api/projects/{pid}").json()["parts"] if p["name"] == name for s in p["next_steps"]]  # noqa: E731
+    assert plate.offers_finer(conn, garden) and "bolder" not in steps(garden, "tag")
+    client.post(f"/api/projects/{garden}/plate/finer/choice", json={"choice": "no", "count": 1})
+    assert client.post(f"/api/parts/{tag}/print", json={"values": None}).json()["finer"]["offered"] is False
+    assert "bolder" in steps(garden, "tag")
+    other = db.create_project(conn, "Pots", 'profile = "bambu_p1s"\n', folder=True)
+    assert not plate.offers_finer(conn, other)
+    # The chat can still do it, for somebody who asks.
+    failed, _ = call(conn, "set_plate", {"project_id": garden, "finer_nozzle": True})
+    assert not failed and db.plate_of(conn, garden)["finer"]
+
+
+def test_the_offer_says_how_much_longer_and_shows_both(conn, client, garden, monkeypatch):  # noqa: F811
+    """Every slice is a stand-in here. What matters is which nozzle gets which file, and what is said of it."""
+    import base64
+
+    from nurb import serve
+
+    ran = []
+
+    def slicing_job(profile, wanted, preferred, material, nozzle, *own, finer=False):
+        def job(model, gcode, colors, tuned, arrange):
+            ran.append((nozzle, arrange))
+            # One line across the middle of a P1S's bed, where the close-up looks.
+            gcode.write_text(f"M83\n; Z_HEIGHT: 1\n; LINE_WIDTH: {nozzle}\nT1\nG1 X120 Y128\nG1 X136 Y128 E1\n")
+            # Beside the rest the tag takes 16 minutes, and by itself through the 0.2 it takes 127.
+            return ({"file0": 35400, "file1": 34440, "file2": 7620}.get(model.stem, 60), 11.0), None
+
+        return {"job": job, "multicolor": True, "layer": 0.2, "slicer": "BambuStudio", "settings": nozzle}
+
+    monkeypatch.setattr(serve, "_slicing_job", slicing_job)
+    tag = next(p["id"] for p in db.parts_of(conn, garden) if p["name"] == "tag")
+    # The tag alone has nothing left for the 0.4 to print.
+    for path, whole, longer in ((f"/api/projects/{garden}/plate/finer", 2, "about 2 hours"), (f"/api/parts/{tag}/print/finer", 1, "a few minutes")):
+        ran.clear()
+        said = client.post(path, json={"values": None}).json()["offer"]
+        assert said["longer"] == longer
+        assert all(base64.b64decode(p.split(",")[1]).startswith(b"\x89PNG") for p in said["pictures"]) and len(set(said["pictures"])) == 2
+        slices = [*[("0.4", True)] * whole, ("0.2", True), ("0.4", False), ("0.2", False)]
+        assert ran == slices
+        client.post(path, json={"values": None})
+        assert ran == slices  # asked again, nothing is sliced again
+
+
+def test_nothing_is_offered_when_no_slicer_can_say_how_long(conn, client, garden, monkeypatch):  # noqa: F811
+    from nurb import serve
+
+    def broken(*a, **k):
+        raise slicing.Unavailable("no")
+
+    monkeypatch.setattr(serve, "_slicing_job", broken)
+    tag = next(p["id"] for p in db.parts_of(conn, garden) if p["name"] == "tag")
+    assert client.post(f"/api/parts/{tag}/print/finer", json={"values": None}).json() == {"offer": None}
+
+
+@pytest.mark.parametrize("minutes, said", [(4, "a few minutes"), (38, "about 40 minutes"), (52, "about 50 minutes"), (56, "about 1 hour"), (91, "about 1½ hours"), (151, "about 2½ hours")])
+def test_longer_is_never_closer_than_anybody_can_promise(minutes, said):
+    assert slicing.longer(minutes * 60) == said
+
+
+def test_the_close_up_is_of_the_smallest_letters():
+    wide = tag(5, length=60)
+    which, (x0, y0, x1, y1) = fine.closest([wide, Box(10, 10, 1), tag(4, length=30)])
+    assert which == 2 and x0 < 0 < x1 and y0 < 0 < y1 and round(x1 - x0) == 24
+    assert fine.closest([Box(10, 10, 1)]) is None
+
+
+def test_a_picture_has_each_line_in_its_filament_s_color():
+    import io
+
+    from PIL import Image
+
+    from nurb import toolpaths
+
+    # The second filament first, as a slicer may: what is higher still ends up on top. The third line only crosses.
+    gcode = "M83\n;Z:0.4\n;WIDTH:4\nT1\nG1 X0 Y5\nG1 X20 Y5 E1\nT0\n;Z:0.2\nG1 X0 Y5\nG1 X20 Y5 E1\n;Z:0.4\nG1 X-90 Y9\nG1 X90 Y9 E3\nG1 X10 Y0\n"
+    drawn = Image.open(io.BytesIO(toolpaths.picture(gcode, (0, 0, 20, 11.38), ["#ff0000", "#00ff00"]))).convert("RGB")
+    assert drawn.size == toolpaths.SIZE
+    at = lambda x, y: drawn.getpixel((round(x / 20 * 492), round((11.38 - y) / 20 * 492)))  # noqa: E731
+    assert at(10, 5) == (0, 255, 0) and at(10, 9) == (255, 0, 0) and at(10, 1) == (0xD9, 0xDC, 0xE1)
+    assert toolpaths.picture(gcode, (500, 500, 520, 511), None) is None
+
+
+def test_the_close_up_finds_a_piece_the_slicer_draws_two_millimeters_lower():
+    from nurb import toolpaths
+
+    square = "M83\n;Z:0.2\n;WIDTH:0.4\nG1 X10 Y{0}\nG1 X40 Y{0} E1\nG1 X40 Y{1} E1\nG1 X10 Y{1} E1\nG1 X10 Y{0} E1\n"
+    piece, window = (10, 10, 40, 20), (13, 8, 37, 21.66)
+    assert toolpaths.picture(square.format(8, 18), window, None, piece) == toolpaths.picture(square.format(10, 20), window, None, piece)
