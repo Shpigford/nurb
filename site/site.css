@@ -271,6 +271,19 @@ figure figcaption b, .cap b { color: var(--ink); }
   .sec .cols { grid-template-columns: minmax(0, 1fr); }
   .big-btn { width: 100%; }
 }
+/* ---- where a drawn thing stands or hangs ---- */
+/* The shade is made from the thing's own shape (its picture is 1 wide, the shade 1.32 with 0.16 on each side and 0.07 below). */
+.cast { position: relative; display: block; isolation: isolate; }
+.cast picture { display: block; }
+.cast picture img { display: block; width: 100%; height: auto; }
+.cast .shade { position: absolute; z-index: -1; left: -16%; bottom: calc(-7% * var(--r)); width: 131.94%; max-width: none; height: auto; opacity: .5; pointer-events: none; }
+/* On a wall it falls to the right and down instead. */
+.cast.wall picture img { filter: drop-shadow(var(--off, 9px 11px) 7px var(--on-wall)); }
+/* A shade near the edge of the page ends there, and never makes the page wider. */
+main, .hero { overflow-x: clip; }
+:root { --on-wall: rgba(24, 42, 74, .22); }
+@media (prefers-color-scheme: dark) { :root { --on-wall: rgba(0, 0, 0, .6); } .cast .shade { opacity: .85; } }
+
 /* ---- what moves under the pointer ---- */
 /* One workshop: a tape measure under the menu's links, and screws that hold the buttons.
    All of it is painted beside the words, so no word and no click ever waits for it or moves. */
