@@ -1911,6 +1911,9 @@ def get_project(conn, args, base_url):
     if readings := photo_readings.latest(conn, project, part_name):
         payload["photo_readings"] = readings
         payload["photo_note"] = "Opening as seen in the original image, never a measurement. User corrections (user_opening) and the current request take priority."
+    if circuit.on() and (things := needed.last_shown(conn, project["id"])):
+        payload["things_shown"] = [f"{one['name']} ({one['note']}), {needed.WHERE[one['where']]}" for one in things]
+        payload["things_note"] = "The list that is on the person's screen. They may have ordered it, so design with exactly these."
     if part_name is None and kept:
         payload["programs"] = [{"name": row["name"], "characters": len(row["source"] or "")} for row in kept]
         payload["programs_note"] = "Programs that run on this project's boards. Read one with part_name, and change it with edit_code."
@@ -3261,7 +3264,23 @@ def _save_code(conn, project, name, source, note, tool, was=None):
     return _code_answer(conn, project["id"], name, changed=True)
 
 
+def _ready(conn, project, name):
+    """A program of nurb's own that is tried and tested, with the files it takes along. Returns what write_code answers."""
+    folder = pathlib.Path(__file__).parent / "ready" / name
+    if programs.name_problem(name) or not folder.is_dir():
+        raise Refused(f"nurb has no ready program {name}. It has {' and '.join(sorted(one.name for one in folder.parent.iterdir() if one.is_dir() and one.name.isalpha()))}: write any other one yourself.")
+    # What it imports comes first, so that it is whole when it is checked.
+    files = sorted(folder.glob("*.py"), key=lambda path: path.stem == name)
+    if held := [path.stem for path in files if (row := _program(conn, project["id"], path.stem)) and row["source"] != path.read_text(encoding="utf-8")]:
+        raise Refused(f"This project has its own {' and '.join(held)}, and nurb doesn't write over it. Change it with edit_code.")
+    for path in files:
+        said = _save_code(conn, project, path.stem, path.read_text(encoding="utf-8"), None, "write_code")
+    return said
+
+
 def write_code(conn, args, base_url):
+    if args["source"].strip() == "ready":
+        return _ready(conn, _project(conn, args["project_id"]), args["name"])
     return _save_code(conn, _project(conn, args["project_id"]), args["name"], args["source"], args.get("note"), "write_code")
 
 

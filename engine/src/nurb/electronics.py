@@ -13,10 +13,11 @@ import math
 import re
 from dataclasses import dataclass
 
-from . import circuit, making, part_face, quotes
+from . import circuit, color, making, part_face, quotes
 from .assembly import _recorder
+from .scenery import glass_of_water, potted_plant
 
-__all__ = ["component", "supply", "need", "ground", "io", "out", "back", "switch", "pad", "select", "device", "wire", "plug", "runs", "water", "room"]
+__all__ = ["component", "supply", "need", "ground", "io", "out", "back", "switch", "pad", "select", "device", "wire", "plug", "runs", "water", "room", "potted_plant", "glass_of_water"]
 
 SAFE = "nurb doesn't help with mains wiring or anything over 30 V. Use a finished power supply or USB charger that gives a low voltage, and describe only that side"
 LOOSE = re.compile(r"\b(18650|21700|26650|16340)\b|\b(loose|bare|single|raw)\b.*\b(li-?ion|li-?po|lithium)\b|\blithium(-ion)? cells?\b", re.I)
@@ -260,7 +261,7 @@ def device(kind, solid=None, *, called, front=None, top=None):
     """Put a bought thing with pins in the assembly. Returns the piece, to place and to give to wire().
 
     kind: what component() returned.
-    solid: its shape. Leave it out for something nobody has to see, like a USB charger, or a board that mount_board() already holds.
+    solid: its shape, in the color of its face unless it has one. Leave it out for something nobody has to see, like a USB charger, or a board that mount_board() already holds.
     called: a short name for this one, like "soil". Code calls a switched motor by it.
     front: which way the side with its printed names looks, in the assembly as you return it: "-Y" for a board that stands
         with its screen towards the person, "+Z" for one that lies flat. With it the look inside the case shows the
@@ -282,6 +283,9 @@ def device(kind, solid=None, *, called, front=None, top=None):
             raise ValueError(f"device(): {called!r} has no shape, so nothing of it looks to the front")
         said.devices[called] = kind.record
         return _Undrawn(called)
+    if (face := kind.record.get("face")) and color.coloring(solid) is None:
+        # Somebody recognizes a green board and a cream pump, and nobody a gray block.
+        solid = color.add_color(solid, part_face.BOARDS[face["color"]][0])
     out = making.made(solid, "bought", kind.name)
     out._nurb_called = called
     # How big it is from the front, for the picture of a thing nobody described: its two longest sides.
@@ -500,6 +504,13 @@ def _at(point):
     from build123d import Pos
 
     return Pos(*point)
+
+
+def looks(scene):
+    """What a person sees round the electronics: the names of what is only shown, and whether every printed piece still has nurb's own color."""
+    printed = [solid for solid in (*scene.statics, *(hinge.solid for hinge in scene.hinges)) if getattr(solid, "_nurb_instances", ())]
+    colored = any(one for solid in printed for one, *_ in color.placed_bodies(solid) or ())
+    return {"shown": [str(solid.label)[:60] for solid in scene.obstacles][:20], "plain": bool(printed) and not colored}
 
 
 def unseen(shape, hardware=()):

@@ -431,7 +431,9 @@ def test_what_nobody_sees_is_bought_too():
 def test_sockets_in_one_block_take_a_jumper_wire_each():
     map_ = Map(water())
     assert wiring_words.title(map_, 7) == "Blue wire of the soil sensor: onto the pin marked GP26."
-    assert "Use a jumper wire." in wiring_words.sentence(map_, 7) and "blue wire’s hole in the block" in wiring_words.sentence(map_, 7)
+    assert "Push its pin into the blue wire’s hole" in wiring_words.sentence(map_, 7) and wiring_words.captions(map_, 7)[1] == "A jumper wire into the blue wire’s hole"
+    block, single = (wiring_picture.picture(map_, n, 716, 700).pixels(1) for n in (7, 4))
+    assert block.shape == single.shape and not np.array_equal(block, single)
     assert "jumper" not in wiring_words.sentence(map_, 2)
 
 
@@ -612,7 +614,7 @@ def test_the_table_comes_before_the_case_and_water_before_the_plug():
     assert steps[4]["more"].endswith("Now tighten the other two too.") and steps[8]["more"].startswith("Press the tab of the empty hole")
     assert steps[15]["use"] == "2.5 mm hex key"
     assert steps[-1]["more"] == "Wipe up any drops first. Any USB charger will do."
-    assert steps[-2]["more"] == "Lift the jar lid for that. The glass can be full: it holds about 190 ml, and the saucer 260 ml. The pump must always be under water."
+    assert steps[-2]["more"] == "Lift the jar lid for that. Pour in at most 190 ml. If all of it ever ran out, the saucer would still catch it. The pump must always be under water."
     # Everything that has to be got is still used by one step, and the CLUE goes in only once.
     assert sum("Adafruit CLUE (4500)" in s["uses"] for s in steps) == 1
 
@@ -671,8 +673,11 @@ def test_the_boards_have_their_faces_in_the_3d_pictures_and_nowhere_else():
     shot, view, _ = next(it for it in buy["pictures"] if "Buckaroo" in it[2])
     green = lambda px: int(((px[..., 1] > 110) & (px[..., 0] < 60) & (px[..., 3] > 0)).sum())  # noqa: E731
     bare = instructions._scene([m for m in shot.meshes if m[0] != "picture"])
-    assert green(raster.frame(shot, view, 400, 300)) > 2000 > 50 > green(raster.frame(bare, view, 400, 300))
-    assert green(raster.frame(shot, tuple(-v for v in view), 400, 300)) == 0  # not on its back
+    painted, plain = raster.frame(shot, view, 400, 300), raster.frame(bare, view, 400, 300)
+    assert green(painted) > 2000 and green(plain) > 2000, "it is a green board without its face too"
+    assert (np.abs(painted.astype(int) - plain).max(axis=2) > 40).sum() > 1000
+    behind = tuple(-v for v in view)
+    assert np.array_equal(raster.frame(shot, behind, 400, 300), raster.frame(bare, behind, 400, 300))  # not on its back
     leaves, _ = instructions._leaves(built(PLANT, "thirsty_plant")["glb_bytes"])
     assert not any(name == "picture" for leaf in leaves.values() for name, _ in leaf["meshes"])  # nurb never measures with one
 
@@ -727,9 +732,9 @@ def test_the_screws_from_a_package_are_on_the_list_and_in_their_step():
 
 def test_how_full_is_said_on_the_safe_side_or_not_at_all():
     say = lambda holds, catches: wiring_words.fill({"holds": ["glass", holds], "catches": ["saucer", catches]})  # noqa: E731
-    assert say(187.1, 264.6) == "The glass can be full: it holds about 190 ml, and the saucer 260 ml."
-    assert say(300, 264.6) == "Pour at most 260 ml into the glass: that is all the saucer can hold."
-    assert say(262, 264) == "Pour at most 260 ml into the glass: that is all the saucer can hold."  # too close to call it full
+    assert say(187.1, 264.6) == "Pour in at most 190 ml. If all of it ever ran out, the saucer would still catch it."
+    assert say(300, 264.6) == "Pour in at most 260 ml. If all of it ever ran out, the saucer would still catch it."
+    assert say(262, 264) == "Pour in at most 260 ml. If all of it ever ran out, the saucer would still catch it."  # too close to call it full
     dry = copy.deepcopy(DESIGNS["plant"]())
     del dry["water"]
     assert [step["more"] for step in wiring_steps.of(dry).after()] == ["The pump must always be under water.", "Wipe up any drops first. Any USB charger will do."]

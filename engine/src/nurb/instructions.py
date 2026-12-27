@@ -1297,8 +1297,9 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None):
         # A tube whose other end is still free, or a cable that hangs out of the box, looks different until its step comes.
         gone = {id(mesh) for key in step.get("settles", ()) for _, mesh in loose.pop(key, ())}
         standing = [m for m in standing if id(m[1]) not in gone] + step.get("also", [])
-        looks = step.get("looks", {})
-        loose.update(looks)
+        looks, rests = step.get("looks", {}), step.get("rests", {})
+        loose.update({**looks, **rests})
+        standing += [m for meshes in rests.values() for m in meshes]  # there already, and not in the hand
         now = {**meshes_of, **{i: looks[i] for i in ids if i in looks}}
         if ids:
             now[ids[0]] = now[ids[0]] + [m for key, meshes in looks.items() if key not in ids for m in meshes]

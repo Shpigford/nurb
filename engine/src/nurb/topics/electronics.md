@@ -3,7 +3,7 @@ covers: things with a board, a motor, a sensor or lights in them: what to buy, h
 
 ## Electronics in a design
 
-The wires are part of the assembly's source, and nurb checks them after every build, in `circuit`. What it finds says how to fix it. This page has the rest.
+The wires are part of the assembly's source, and nurb checks them after every build, in `circuit`.
 
 A new wish starts with `read_guide(topic="electronics-start")`: what to say first, and which parts to choose.
 
@@ -34,7 +34,7 @@ CLUE = component("Adafruit CLUE (4500)", pins={
 
 ### What a thing is
 
-- **Look up every number and link where you read it:** the maker's page or datasheet, never memory. What you can't find, leave out and name in `unsure`: a guessed limit makes a wrong check pass. **When you can't look anything up, or a number is missing, take a part from `read_guide(topic="electronics-parts")`.** They have theirs. Of two numbers for one thing, write the worse one.
+- **Look up every number and link where you read it:** the maker's page or datasheet, never memory. What you can't find, leave out and name in `unsure`. **When you can't look anything up, or a number is missing, take a part from `read_guide(topic="electronics-parts")`.** They have theirs. Of two numbers for one thing, write the worse one.
 - **Quote the words with the number in them, copied letter by letter,** as the third part of the source. nurb opens the link and looks for them. `source_closed`: take the maker's datasheet instead. What is printed on the thing has no link: `("5 V, 2.5 A", "printed on the charger")`.
 - A pin's name is the one printed on the thing, `"3V"`. `code=` is what code calls it, and `label=` what is printed when the name differs. `face` is its picture: `read_guide(topic="part-faces")`.
 - A buck or boost is `converter=True`. A board's 3V pin gives well under its regulator's maximum. `io(3.3, high=5.5)` gives 3.3 V and survives 5.5. For I2C and serial add `bus="i2c.sda"`, `"i2c.scl"`, `"uart.tx"` or `"uart.rx"`, and the component's `address`.
@@ -55,7 +55,7 @@ CLUE = component("Adafruit CLUE (4500)", pins={
 
 ### The program on the board
 
-- `write_code` writes it and `edit_code` changes it, in CircuitPython. Pins come from `wiring`, which nurb writes: `wiring.SOIL` for `signal="soil"`. A button on the board itself is `board.BUTTON_A`.
+- `write_code` writes it and `edit_code` changes it, in CircuitPython. One that waters is ready: topic `electronics-plant`. Pins come from `wiring`, which nurb writes: `wiring.SOIL` for `signal="soil"`. A button on the board itself is `board.BUTTON_A`.
 - **Use only what is built into CircuitPython.** There are no libraries, so no `adafruit_clue` or `neopixel`. Draw with `displayio`, `vectorio` and `terminalio`. Read I2C through `board.I2C()`, with the datasheet's registers.
 - **Print one line every 10 seconds: `print("nurb soil=1.42 state=happy")`.** Lowercase names with values. It is all the person sees live.
 - **A program can't write files.** What has to survive a power cut goes in `microcontroller.nvm`, only when it changes.
@@ -67,8 +67,8 @@ CLUE = component("Adafruit CLUE (4500)", pins={
 
 ### What nurb found
 
-- `fail`: take another wire or part, and build again until none is left. Never change a limit to make it pass, and never end with one: `ways_out` says how. `warn`: say what it means for them.
+- `not_ready` is what is still open, after every build. **It isn't designed while a line is in it:** fix it and build again, the pretend week too. A plant that dries out there is a program to fix, never a warning to pass on.
+- `fail`: take another wire or part. Never change a limit to make it pass: `ways_out` says how. A `warn` that stays gets one sentence.
 - **Never ask the person to measure or test something for you.** When a number isn't published, choose a part or a design where it doesn't matter.
-- nurb doesn't check resistor values, which way code sets a pin, or a loose wire.
 
 **When it doesn't work on their desk,** look before you change code: `read_guide(topic="live-board")`.

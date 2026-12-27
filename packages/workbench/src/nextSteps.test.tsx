@@ -5,7 +5,7 @@ import type { MotionTrack, Playback } from "@nurb/ui"
 import type { NextStep, Part } from "./api"
 import PartView from "./PartView"
 import { useSweep } from "./MotionBar"
-import { NextSteps, useNextSteps } from "./nextSteps"
+import { NextSteps, onTheWay, pass, useNextSteps } from "./nextSteps"
 import { part, project } from "./fixtures"
 import { installSocket } from "./socket-stub"
 
@@ -118,4 +118,32 @@ it("offers colors in the chat", async () => {
   show([PRINT, { id: "colors", label: "Suggest colors", say: "Suggest colors for it." }], { params: [{ name: "body_color", kind: "color", default: "#1a1a1a" }] }, (text) => said.push(text))
   await userEvent.click(screen.getByRole("button", { name: /Suggest/ }))
   expect(said).toEqual(["Suggest colors for it."])
+})
+
+it("offers one step of the way at a time, and never one that is behind them", () => {
+  const steps = [{ id: "get_parts", label: "Get the parts", way: true }, { id: "print_file", label: "Print it", way: true }, { id: "assemble", label: "Put it together", way: true }, { id: "fits", label: "Does it all fit?" }]
+  const shown = (behind: string[], all = steps) => onTheWay(all, behind).map((step) => step.id)
+  expect(shown([])).toEqual(["get_parts", "fits"])
+  expect(shown(["get_parts"])).toEqual(["print_file", "fits"])
+  expect(shown([], steps.map((step) => (step.id === "print_file" ? { ...step, done: true } : step)))).toEqual(["assemble", "fits"])
+  expect(shown(["get_parts", "print_file", "assemble"])).toEqual(["assemble", "fits"])
+  const print = [{ id: "print_file", label: "Print this part" }, { id: "colors", label: "Suggest colors" }]
+  expect(onTheWay(print, [])).toEqual(print)
+})
+
+it("goes from the parts to the table, with the next step in sight in Make too", async () => {
+  const kept = new Map<string, string>()
+  vi.stubGlobal("localStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) })
+  const way = [{ id: "get_parts", label: "Get the parts", way: true }, { id: "print_file", label: "Print it", way: true }]
+  const button = (name: string) => within(screen.getByTestId("chat")).queryByRole("button", { name })
+  show(way)
+  expect(button("Print it")).toBeNull()
+  await userEvent.click(button("Get the parts")!)
+  // Make is open, and its own button is the way on.
+  expect(screen.getByRole("button", { name: "Download 3MF" })).toBeInTheDocument()
+  expect(button("Get the parts") ?? button("Print it")).toBeNull()
+  await userEvent.click(screen.getByRole("radio", { name: "Design" }))
+  expect(button("Print it")).toBeInTheDocument()
+  pass("a", "print_file")
+  expect([...kept.values()].at(-1)).toContain("print_file")
 })

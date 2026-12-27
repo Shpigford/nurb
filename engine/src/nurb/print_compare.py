@@ -11,6 +11,11 @@ import tempfile
 from . import checks, db, fit_tests, machines, requirements
 
 
+def printed(conn, project_id):
+    """Whether a print file of anything in this project was made here."""
+    return conn.execute("SELECT 1 FROM print_exports JOIN parts ON parts.id = print_exports.part_id WHERE parts.project_id = ? LIMIT 1", (project_id,)).fetchone() is not None
+
+
 def setup(conn, part):
     printer = db.get_project(conn, part["project_id"])["printer_toml"]
     return list(fit_tests.print_machine(conn, part, printer))

@@ -17,6 +17,7 @@ from .canvas import Canvas, bend, box, mix, poly, ring
 TOOL = "show_things_needed"
 MOST = 16
 HAVE, GET, HOUSE = "have", "get", "house"
+WHERE = {HAVE: "they have it", GET: "to get", HOUSE: "in every house"}
 COUNTS = ("", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten")
 MAINS = re.compile(r"\b(mains|live wire|(1[012]0|2[2-4]0)\s?-?v(olts?|ac)?)\b", re.I)
 FINISHED = re.compile(r"\b(charger|adapter|power supply|power bank|smart plug|plug pack)\b", re.I)
@@ -54,9 +55,16 @@ def checked(things, said, photos, saved):
                 raise Refused(f"{name}: {why}") from None
             wrong += [f"{name}: {one}" for one in _face(row).wrong]
         elif "drawing" in thing:
-            row["drawing"] = thing["drawing"]
+            row["drawing"] = _drawn_as(thing["drawing"], name)
         out.append(row)
     return out, wrong
+
+
+def _drawn_as(drawing, name):
+    """Loose wires are what an agent says of any cable, and somebody in a shop looks for a plug."""
+    if drawing != "wires":
+        return drawing
+    return "jumper_wires" if re.search(r"\bjumper", name, re.I) else "plug_to_sockets" if re.search(r"\bcable\b", name, re.I) else drawing
 
 
 def _plain(text):
@@ -95,6 +103,15 @@ def latest(conn, part):
         (part["project_id"], TOOL, part["id"]),
     ).fetchone()
     return (row["id"], json.loads(row["payload"])["things"]) if row else None
+
+
+def last_shown(conn, project_id):
+    """The newest list in a project, or None. The agent that designs is often another one than showed it."""
+    row = conn.execute(
+        "SELECT payload FROM messages WHERE project_id = ? AND json_extract(payload, '$.tool') = ? AND json_extract(payload, '$.things') IS NOT NULL ORDER BY sequence_number DESC LIMIT 1",
+        (project_id, TOOL),
+    ).fetchone()
+    return json.loads(row["payload"])["things"] if row else None
 
 
 def of(conn, part):
@@ -256,6 +273,42 @@ def _wires(c, dark):
         c.line(path, core, 2.4)
 
 
+def _strands(c, dark, colors, left, right):
+    """Wires between two ends, each drawn by its own function at the height of its wire."""
+    for n, color in enumerate(colors):
+        core, edge = part_face.wire_colors(color)
+        if dark and color == "black":
+            edge = "#97a3b1"
+        y = 5 + n * 7
+        close = 11 + (n - (len(colors) - 1) / 2) * 3 + (len(colors) - 3) * 3.5  # wires of one plug start side by side
+        ends = [close if end == "plug" else y for end in (left, right)]
+        path = [("m", (12, ends[0])), ("c", (28, ends[0] - 4, 44, ends[1] + 4, 60, ends[1]))]
+        c.line(path, edge, 2.6)
+        c.line(path, core, 2)
+        for end, x, out, at in ((left, 12, -1, ends[0]), (right, 60, 1, ends[1])):
+            if end != "plug":
+                c.fill(box(min(x, x + out * 10), at - 1.9, 10, 3.8, 0.4), "#2b3036" if not dark else "#59626d")
+            if end == "pin":
+                c.line(poly([(x + out * 10, at), (x + out * 15, at)], False), "#c9a45c", 1.1, flat=True)
+    tall = len(colors) * 3 + 3
+    for end, x in ((left, 3), (right, 60)):
+        if end == "plug":
+            c.fill(box(x, 11 + (len(colors) - 3) * 3.5 - tall / 2, 9, tall, 0.8), "#f4f1e8")
+            c.line(box(x, 11 + (len(colors) - 3) * 3.5 - tall / 2, 9, tall, 0.8), "#a4adb6", 0.4)
+
+
+def _plug_to_sockets(c, dark):
+    _strands(c, dark, ("black", "red", "white"), "plug", "socket")
+
+
+def _plug_to_plug(c, dark):
+    _strands(c, dark, ("black", "red", "blue", "yellow"), "plug", "plug")
+
+
+def _jumper_wires(c, dark):
+    _strands(c, dark, ("red", "black", "blue"), "pin", "socket")
+
+
 def _light_strip(c, dark):
     c.fill(box(1, 1, 100, 13, 1), "#f1f2f0")
     c.line(box(1, 1, 100, 13, 1), "#a4adb6", 0.4)
@@ -318,6 +371,7 @@ DRAWINGS = {  # what it is: (x, y, w, h of the drawing, how it is drawn). tools.
     "tube": ((-1, 0.5, 50, 36), _tube), "screws": ((1, 0.5, 47, 17.5), _screws), "usb_cable": ((0.5, 3, 109, 25), _usb_cable),
     "glass": ((2.5, 3, 37, 50), _glass), "saucer": ((1, 1, 74, 19), _dish), "charger": ((0.5, 0.5, 27, 35), _charger),
     "battery_box": ((0.5, 0.5, 78, 35), _battery_box), "power_bank": ((0.5, 0.5, 65, 35), _power_bank), "wires": ((1.5, 1.5, 63, 28), _wires),
+    "plug_to_sockets": ((2, 2, 69, 20), _plug_to_sockets), "plug_to_plug": ((2, 5, 68, 19), _plug_to_plug), "jumper_wires": ((-4, 2, 75, 20), _jumper_wires),
     "light_strip": ((0.5, 0.5, 101, 14), _light_strip), "led": ((2, 1, 16, 30), _led), "button": ((0, 2, 23, 19), _button),
     "speaker": ((0.5, 0.5, 39, 39), _speaker), "magnets": ((1.5, 3, 45, 15.5), _magnets), "jar": ((2, 1.5, 38, 52), _jar), "tape": ((1.5, 1.5, 37, 37), _tape),
 }

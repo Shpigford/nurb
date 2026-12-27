@@ -486,6 +486,9 @@
          "battery_box",
          "power_bank",
          "wires",
+         "plug_to_sockets",
+         "plug_to_plug",
+         "jumper_wires",
          "light_strip",
          "led",
          "button",
@@ -494,7 +497,7 @@
          "jar",
          "tape"
         ],
-        "description": "The picture for a thing that is no board."
+        "description": "The picture for a thing that is no board. A cable with a plug at one end and single sockets at the other is plug_to_sockets, and wires is bare wire."
        },
        "face": {
         "type": "object",
@@ -1683,7 +1686,7 @@
     },
     "source": {
      "type": "string",
-     "description": "The complete source of the program."
+     "description": "The complete source of the program. \"ready\" takes one of nurb's own by its name instead, with the files it needs: read_guide(topic=\"electronics-plant\")."
     },
     "note": {
      "type": "string",

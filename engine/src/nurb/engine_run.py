@@ -309,10 +309,10 @@ def _build_in_process(
                 stats["_order"] = ordered.rows(ways, order, told)
             stats["assembles"] = stats["assembles"] or len(ways) > 1
         if scene and scene.circuit is not None:
-            from .electronics import unseen
+            from .electronics import looks, unseen
 
             # Only the record. What it comes to is worked out outside the build, which can't be trusted to judge itself.
-            stats["_circuit"] = scene.circuit
+            stats["_circuit"] = {**scene.circuit, "looks": looks(scene)}
             if more := unseen(shape, hardware):
                 stats.setdefault("making", {"printed": stats["prints"], "rows": []})["rows"] += [{"how": "bought", "name": name, "count": count} for name, count in more.items()]
         if snaps:

@@ -29,6 +29,7 @@ import {
   type ProjectSummary,
   type SharedPeek,
   type SyncStatus,
+  circuitOf,
 } from "@nurb/workbench/api";
 import { reconnect, useLive } from "@nurb/workbench/live";
 import { useProject } from "@nurb/workbench/useProject";
@@ -525,6 +526,19 @@ function App() {
     if (seen?.id !== project.id || seen.folder || !project.folder || partName !== null) return;
     const first = project.messages.find((m) => m.part)?.part ?? project.parts.find((p) => !p.assembly)?.name;
     if (first) setPartName(first);
+  }, [project, partName]);
+
+  // The whole thing appears once its pieces are there. Somebody who watches one of them wants to see that, and not an empty box.
+  const seenWhole = useRef<{ id: string; names: string[] } | null>(null);
+  useEffect(() => {
+    if (!project) return;
+    const whole = project.parts.filter((p) => p.uses?.length && circuitOf(p)).map((p) => p.name);
+    const seen = seenWhole.current;
+    seenWhole.current = { id: project.id, names: whole };
+    if (seen?.id !== project.id || partName === null) return;
+    const mine = project.parts.find((p) => p.name === partName);
+    const next = project.parts.find((p) => whole.includes(p.name) && !seen.names.includes(p.name) && mine && p.uses?.includes(mine.name));
+    if (next) setPartName(next.name);
   }, [project, partName]);
 
   const activeDir = projectId ? dirs[projectId] ?? null : null;

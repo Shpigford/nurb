@@ -103,7 +103,7 @@ pub(crate) const PROJECT_CHAT: &str = "//project";
 const FIRST_WORD: &str = " When the part has no design yet, planning it takes minutes and the user looks at an empty stage meanwhile. If it is a baby's bed, something that hangs or lifts a person, holds up or stops a vehicle or lifts loads, or a firearm or a part of one, refuse in one sentence, suggest buying a tested one unless it is a firearm, and never sketch it. Otherwise first send one short sentence saying what you are about to make, and call sketch_part with your first rough idea of it, before you read the guide. A guess is fine. Before a bigger change to a part that has a design, call sketch_part with its part_name and only the shapes you are about to add or change.";
 
 /// A thing with electronics starts with what it takes, in place of a sketch. Behind the same switch as in the engine.
-const FIRST_THINGS: &str = " Something with a board, a motor, a sensor or lights in it starts another way when it is new: send that one short sentence, but no sketch and no question yet. Read read_guide(topic=\"electronics-start\"), call show_things_needed, and then answer.";
+const FIRST_THINGS: &str = " Something with a board, a motor, a sensor or lights in it starts another way when it is new. That is also every wish for a thing that notices, reminds, moves, lights up or does something by itself, like a plant that waters itself, so make it that from your first sentence on. Send that one short sentence, but no sketch and no question yet. Read read_guide(topic=\"electronics-start\"), call show_things_needed, and then answer.";
 
 pub(crate) fn first_word() -> String {
     let electronics = std::env::var("NURB_ELECTRONICS").is_ok_and(|on| on == "1");

@@ -136,3 +136,16 @@ def test_a_name_can_never_break_the_page(conn, basil, name, ok):
     wrong, _ = call(conn, "show_things_needed", project_id=basil, things=[thing(name)])
     assert (wrong is None) == ok
     assert bool(shown(conn, basil)) == ok
+
+
+def test_the_agent_that_designs_reads_the_list_that_was_shown(conn, basil):
+    """It is often another conversation than the one that chose the parts, and once it took another sensor."""
+    assert "things_shown" not in call(conn, "get_project", project_id=basil)[1]
+    assert call(conn, "show_things_needed", project_id=basil, things=[thing("Raspberry Pi Pico H"), thing("Drinking glass", "house")])[0] is None
+    _, seen = call(conn, "get_project", project_id=basil)
+    assert seen["things_shown"] == ["Raspberry Pi Pico H (What it does), to get", "Drinking glass (What it does), in every house"] and "exactly these" in seen["things_note"]
+
+
+def test_a_cable_is_never_drawn_as_loose_wires(conn, basil):
+    for name, drawing in (("Adafruit 3894 cable", "plug_to_sockets"), ("3 jumper wires", "jumper_wires"), ("Hook-up wire, red", "wires")):
+        assert needed.checked([thing(name, drawing="wires")], [], False, [])[0][0]["drawing"] == drawing

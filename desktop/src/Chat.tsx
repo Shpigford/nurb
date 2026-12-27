@@ -1865,7 +1865,8 @@ function Chat({
           <NextSteps
             steps={steps}
             onPick={(step) => {
-              dropSteps();
+              // The way to a finished thing goes on after a step of it: the next one takes its place.
+              if (!step.way) dropSteps();
               // What the page can answer itself never waits for the agent.
               if (step.run) step.run();
               else if (step.start) putInComposer(step.start);

@@ -26,6 +26,32 @@ export function useSteadySteps(steps: OfferedStep[]): OfferedStep[] {
   )
 }
 
+/** Where somebody is on the way from a design to a thing that works, kept on this computer like their place in Assemble. */
+const PLACE = "nurb.way."
+export const passed = (partId: string): string[] => {
+  try {
+    return JSON.parse(localStorage.getItem(PLACE + partId) ?? "[]")
+  } catch {
+    return []
+  }
+}
+export const pass = (partId: string, step: string) => {
+  try {
+    localStorage.setItem(PLACE + partId, JSON.stringify([...new Set([...passed(partId), step])]))
+  } catch {
+    // Without a place to keep it, the first step is offered again.
+  }
+}
+
+/** One step of the way at a time: the first that isn't behind them. The last one stays, because putting it together takes more than one evening. */
+export function onTheWay<Step extends NextStep>(steps: Step[], behind: string[]): Step[] {
+  const way = steps.filter((step) => step.way)
+  // Whoever has printed has the parts list behind them too.
+  const last = way.reduce((last, step, n) => (step.done || behind.includes(step.id) ? n : last), -1)
+  const now = way[Math.min(last + 1, way.length - 1)]
+  return steps.filter((step) => !step.way || step === now)
+}
+
 export function NextSteps({ steps, onPick }: { steps: OfferedStep[]; onPick: (step: OfferedStep) => void }) {
   if (steps.length === 0) return null
   return (

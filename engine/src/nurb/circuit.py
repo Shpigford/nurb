@@ -186,7 +186,10 @@ def clean(record):
     waters = [{"pump": row["pump"], **{k: [text(what, 40), number(ml, 1e6)] for k in ("holds", "catches") for what, ml in [pair(row.get(k))]}} for row in waters]
     rooms = record.get("rooms", [])
     need(isinstance(rooms, list) and len(rooms) <= MOST_ROOMS)
-    return {"devices": devices, "joins": joins, "programs": programs, **({"most": most} if most else {}), **({"water": waters} if waters else {}), **({"rooms": [room(one) for one in rooms]} if rooms else {})}
+    looks = record.get("looks", {})
+    need(isinstance(looks, dict) and isinstance(looks.get("shown", []), list) and len(looks.get("shown", [])) <= 20)
+    looks = {"looks": {"shown": [text(name, 60) for name in looks.get("shown", [])], "plain": looks.get("plain") is True}} if looks else {}
+    return {"devices": devices, "joins": joins, "programs": programs, **looks, **({"most": most} if most else {}), **({"water": waters} if waters else {}), **({"rooms": [room(one) for one in rooms]} if rooms else {})}
 
 
 def link_ok(link):
@@ -743,9 +746,31 @@ def told(record, code=None, looked=None):
         "programs": [{"device": d, "runs": record["devices"][d].get("runs"), "code": name, "signals": result["signals"][d], **({} if code is None or name in code else {"missing": True})} for d, name in record["programs"].items()],
         **({"rooms": record["rooms"]} if record.get("rooms") else {}),
         **({"ports": record["ports"]} if record.get("ports") else {}),
+        "to_do": unfinished(record),
         "budget": result["budget"],
         "findings": sorted(findings, key=lambda row: ORDER[row["severity"]]),
     }
+
+
+WET = re.compile(r"\b(plant|soil|water|pump|submersible|moisture|aquarium)\b", re.I)
+
+
+def unfinished(record):
+    """What a design still lacks to be shown to somebody, in words for the agent. Its wires can be right all the same."""
+    looks, out = record.get("looks"), []
+    if looks is None:  # built before nurb looked at it
+        return out
+    if not looks["shown"]:
+        wet = any(WET.search(kind["name"]) or kind.get("feels") or kind.get("pumps") for kind in record["devices"].values())
+        out.append(
+            'Nothing shows where it stands, so the person sees boxes in the air, and Assemble can\'t say where anything goes. '
+            + ('Add *potted_plant(...) and *glass_of_water(...): read_guide(topic="electronics-plant").' if wet else 'Draw what it stands on, hangs from or watches in a few plain shapes: obstacle(add_color(desk, "#c9b79c"), "Your desk").')
+        )
+    if looks["plain"]:
+        out.append("The printed pieces have no color. Choose one or two that suit the thing, and add_color() them in their own files.")
+    if lost := [called for called, kind in record["devices"].items() if "piece" in kind and "face" in kind and "front" not in kind and not kind.get("motor")]:
+        out.append(f"nurb can't show the printed side of {_and(lost)}: say which way it looks, front= in its device().")
+    return out
 
 
 def face_trouble(record, called):
@@ -817,6 +842,12 @@ SAY = (
 )
 
 
+NOT_READY = (
+    "Don't tell the person that it is designed, ready or done, and don't send them shopping, while `not_ready` has a line in it. Fix each one first and build again. "
+    "When one can't be fixed, say in one sentence what is open and why, and never as if everything were ready."
+)
+
+
 def brief(circuit, opening=0):
     """The same for an agent: a line for each join, and what is wrong. `opening` is how many pages nurb is still looking at."""
     lines = []
@@ -829,7 +860,14 @@ def brief(circuit, opening=0):
         lines.append(" ".join([str(join["n"]), join["kind"], ends, *rest]))
     unsure = {d["called"]: d["unsure"] for d in circuit["devices"] if d["unsure"]}
     faces = {d["called"]: d["face_trouble"] for d in circuit["devices"] if d.get("face_trouble")}
+    # The moment a pump starts is fine as it is: `WAYS_OUT` says why.
+    open_ = [f"{f['severity']}: {f['plain']}" for f in circuit["findings"] if f["rule"] != "peak"]
+    weeks = [row["week"] for row in circuit["programs"] if "week" in row]
+    if any(week["state"] == "running" for week in weeks):
+        open_.append("The pretend week is still running. Call read_findings again until it is done, and only then answer.")
+    not_ready = [*open_, *circuit.get("to_do", ())]
     return {
+        **({"not_ready": not_ready, "before_you_answer": NOT_READY} if not_ready else {}),
         "devices": {d["called"]: d["name"] for d in circuit["devices"]},
         "joins": lines,
         "say": SAY,
