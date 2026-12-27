@@ -22,7 +22,7 @@ function Bar({ value }: { value: number }) {
 }
 
 /** What somebody else's code can do on the board, before it goes there. */
-function Question({ desk, name }: { desk: Desk; name: string }) {
+function Question({ desk, name, tried }: { desk: Desk; name: string; /** A yes also lets nurb run it here. */ tried: boolean }) {
   const [reading, setReading] = useState(false)
   const { asks } = desk
   if (!asks) return null
@@ -34,6 +34,7 @@ function Question({ desk, name }: { desk: Desk; name: string }) {
           {asks.can.map((line) => <li key={line}>{line}</li>)}
         </ul>
         <p className="mt-2 text-[13px] leading-[18px] text-muted">nurb read the code to tell you this. It can miss what somebody hides on purpose.</p>
+        {tried ? <p className="mt-2 text-[13px] leading-[18px] text-ink-soft">After your yes, nurb also tries this code on this computer, in a pretend week. There it can’t open your files or go online.</p> : null}
       </div>
       <Button className="self-start" aria-expanded={reading} onClick={() => setReading(!reading)}>{reading ? "Hide the code" : "Read the code"}</Button>
       {reading ? (
@@ -55,8 +56,11 @@ export default function CodeStep({ desk, circuit, projectId, onShowFolder }: { d
   const board = desk?.board ?? null
   const name = board?.board ?? "board"
   const { big, small, cable, progress, question } = codeScreen(board, desk?.putting)
+  const week = circuit.programs[0]?.week
   return (
     <div className="flex min-h-0 flex-1 flex-col items-center">
+      {/* It says what the code did, and holds nobody up. */}
+      {week && !question ? <p className="-mt-2.5 self-start text-[13px] leading-[18px] text-pretty text-muted">{week.state === "running" ? "nurb is still trying the code in a pretend week." : week.say}</p> : null}
       {question ? null : <DeskPicture picture={desk?.picture ?? null} name={name} cable={cable} face={board?.state === "running" ? faceOf(circuit, board.values?.state) : null} className="min-h-[120px] w-full max-w-[620px] flex-1" />}
       <div className={question ? "my-auto flex w-full flex-col items-center gap-6 py-4" : "flex min-h-[152px] w-full shrink-0 flex-col items-center pt-4 [@media(max-height:760px)]:min-h-[104px]"}>
         <div role="status" className={question && question !== "project" ? "flex w-full max-w-[520px] flex-col gap-1" : "flex flex-col items-center gap-1 text-center"}>
@@ -68,7 +72,7 @@ export default function CodeStep({ desk, circuit, projectId, onShowFolder }: { d
           onShowFolder ? <Button className="mt-3" onClick={() => onShowFolder(desk.copy!)}>Show the code from before</Button>
             : <p className="mt-2 max-w-[520px] text-center text-[13px] leading-[18px] break-words text-muted select-text">What was on it before is kept in {desk.copy}</p>
         ) : null}
-        {question === "project" ? <ApproveBuild bare projectId={projectId} what="this project" onApproved={desk?.refresh} /> : question && desk ? <Question desk={desk} name={name} /> : null}
+        {question === "project" ? <ApproveBuild bare projectId={projectId} what="this project" onApproved={desk?.refresh} /> : question && desk ? <Question desk={desk} name={name} tried={week?.state === "waiting" && week.why === "yes"} /> : null}
       </div>
     </div>
   )

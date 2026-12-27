@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
-import type { BoardAnswer, BoardState, Circuit } from "./api"
+import type { BoardAnswer, BoardState, Circuit, PretendWeek } from "./api"
 import { useBoard } from "./board"
 import BoardCard from "./BoardCard"
 import CodeStep, { CodeButton } from "./CodeStep"
@@ -92,6 +92,23 @@ it("follows the board as it talks, and leads to the wire that is loose", async (
   act(() => FakeSocket.instances.at(-1)!.emit({ kind: "board", id: "p1", project_id: "p1", board: { ...answer.board!, values: { soil: "0.00", state: "can't feel: is the sensor's wire loose?" } } }))
   await userEvent.click(screen.getByRole("button", { name: "Show me the wire" }))
   expect(onWire).toHaveBeenCalledWith([4])
+})
+
+it("says what came of the pretend week, holds nobody up for it, and says before the yes that the code runs here", async () => {
+  const step = (week: PretendWeek, ask?: "code") => {
+    const desk = { board: { state: "ready" as const, says: "", board: "CLUE", ...(ask ? { ask, hash: "a" } : {}) }, tests: {}, asks: ask ? { hash: "a", can: [], code: [] } : null, picture: null, putting: false, copy: null, put: () => {}, refresh: () => {} }
+    return <><CodeStep desk={desk} circuit={{ ...plant, programs: [{ ...plant.programs[0], week }] }} projectId="p1" /><CodeButton desk={desk} onNext={() => {}} /></>
+  }
+  const { rerender } = render(step({ state: "running", say: "2 of 7 done." }))
+  expect(screen.getByText("nurb is still trying the code in a pretend week.")).toBeInTheDocument()
+  expect(screen.getByRole("button", { name: "Put it on the board" })).toBeEnabled()
+  rerender(step({ state: "done", say: "The pump never ran for more than 2 seconds at a time." }))
+  expect(screen.getByText("The pump never ran for more than 2 seconds at a time.")).toBeInTheDocument()
+  rerender(step({ state: "waiting", why: "yes", say: "Somebody else wrote this code." }, "code"))
+  expect(screen.getByText(/nurb also tries this code on this computer/)).toBeInTheDocument()
+  // Where nurb never runs a stranger's code, it doesn't say that it will.
+  rerender(step({ state: "waiting", why: "elsewhere", say: "I don't run it on this one." }, "code"))
+  expect(screen.queryByText(/nurb also tries/)).toBeNull()
 })
 
 it("draws no curve before there is one", async () => {

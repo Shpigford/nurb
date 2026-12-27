@@ -2227,7 +2227,16 @@ export interface Circuit {
   /** `piece` is its number in the assembly, for one that is drawn. */
   devices: { called: string; name: string; piece?: string; runs?: string | null; /** Of its glass, in mm. */ screen?: [number, number]; pins: { pin: string; does: string }[] }[]
   joins: { n: number; kind: "wire" | "plug"; pairs: [string, string][]; color?: string; how?: string; signal?: string }[]
-  programs: { device: string; code: string; signals: Record<string, string> }[]
+  programs: { device: string; code: string; signals: Record<string, string>; week?: PretendWeek }[]
+}
+
+/** What the program does in a pretend week, which nurb runs on this computer in the background. */
+export interface PretendWeek {
+  state: "running" | "done" | "cant" | "waiting"
+  /** What came of it, in nurb's words. */
+  say: string
+  /** With "waiting": "yes" when it is tried as soon as somebody says yes to this code. */
+  why?: string
 }
 
 /** The electronics of a design with a program for a board, or null for every other design. */
