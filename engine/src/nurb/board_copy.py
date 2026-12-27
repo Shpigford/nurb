@@ -333,7 +333,7 @@ def numbers_changed(drive, rev, files):
             tree = programs.parse(data.decode("utf-8", "replace"))
         except ValueError:
             return {}
-        return {n.targets[0].id: n.value.value for n in tree.body if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name) and isinstance(n.value, ast.Constant) and type(n.value.value) in (int, float)}
+        return {n.targets[0].id: n.value.value for n in tree.body if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name) and isinstance(n.value, ast.Constant) and type(n.value.value) in (int, float) and abs(n.value.value) < 1e15}
 
     out = []
     for name in sorted(files):

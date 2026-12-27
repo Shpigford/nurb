@@ -308,3 +308,18 @@ def test_an_answer_counts_only_whole_in_order_and_for_what_was_asked(monkeypatch
         with pytest.raises(Trouble) as wrong:
             ask(bad)
         assert wrong.value.why == "busy"
+
+
+def test_the_numbers_that_differ_are_ones_a_page_can_read(tmp_path):
+    import json
+
+    from nurb import board_copy
+
+    old = {"a.py": b"X = 1.0\nY = 2.0\nZ = 5\n"}
+    folder = tmp_path / f"nurb_{board_copy.revision(old)}"
+    folder.mkdir()
+    (folder / "a.py").write_bytes(old["a.py"])
+    new = {"a.py": b"X = 1e999\nY = 1.0\nZ = " + b"9" * 400 + b"\n"}
+    found = board_copy.numbers_changed(tmp_path, folder.name[5:], new)
+    assert found == [[2.0, 1.0]] and json.dumps(found, allow_nan=False)
+    assert board_copy.numbers_changed(tmp_path, "00000000", new) == []
