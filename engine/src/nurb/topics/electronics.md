@@ -1,4 +1,4 @@
-functions: component, device, wire, plug, runs
+functions: component, supply, need, ground, io, out, back, switch, pad, select, device, wire, plug, runs
 covers: things with a board, a motor, a sensor or lights in them: what to buy, how it is wired, and nurb's checks on the wiring
 
 ## Electronics in a design
@@ -33,6 +33,7 @@ CLUE = component("Adafruit CLUE (4500)", pins={
 ### What a thing is
 
 - **Look up every number and link where you read it:** the maker's page, datasheet or board file, never memory. **What you can't find, leave out** and put in `unsure`. A guessed limit makes a wrong check pass. Better: take a part whose maker says it.
+- **When a source gives two numbers for one thing, write the worse one:** the higher voltage or current that comes out, the lower one that it survives.
 - A pin's name is the one printed on the thing, `"3V"`, because that is what the person looks for. What code calls it is `code=`.
 - `need` takes power, and every one has to get it, unless it is `optional` or `one_of` several. `supply` gives it, and `fed` says which needs it comes in by. A buck or boost is `converter=True`. For what a board's 3V pin gives, stay well under its regulator's maximum.
 - `io` is a pin code sets or reads: `io(3.3, high=5.5)` gives 3.3 V and survives 5.5. `out` always drives its wire, like a sensor's signal. For I2C and serial, say `bus="i2c.sda"`, `"i2c.scl"`, `"uart.tx"` or `"uart.rx"`, and the component's `address`.

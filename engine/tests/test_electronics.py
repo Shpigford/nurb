@@ -120,11 +120,22 @@ def test_the_plant_builds_prints_and_is_read_by_everybody(conn):
     read = json.loads(mcp_server.dispatch(conn, "get_project", {"project_id": project_id}, BASE).content[0].text)
     assert next(p for p in read["parts"] if p["name"] == "thirsty_plant")["last_build"]["circuit"] == built["circuit"]
     [said] = circuit.of_project(conn, project_id)
-    assert said.pop("part") == "thirsty_plant"
+    assert said.pop("part") == "thirsty_plant" and said.pop("stale") is False
     page = serve._part_build(conn, project_id, row, db.latest_run(conn, row["id"]))
     assert page["stats"]["circuit"] == said and "_circuit" not in page["stats"]
     assert said["programs"][0]["signals"] == {"soil": "board.P1", "pump": "board.P2"}
     assert {"how": "bought", "name": "USB charger and a micro USB data cable", "count": 1} in page["stats"]["making"]["rows"]
+
+
+def test_a_build_that_fails_keeps_the_wiring_of_the_shape_on_screen(conn, tmp_path):
+    project_id, _ = folder.import_folder(conn, project(tmp_path, leg=LEG))
+    ask = lambda tool, **more: mcp_server.dispatch(conn, tool, {"project_id": project_id, "part_name": "leg", **more}, BASE)  # noqa: E731
+    assert not ask("run_build").is_error
+    ask("edit_part_source", old_string="Box(20, 10, 20)", new_string="Box(20, 10, 0)")
+    row = next(r for r in db.parts_of(conn, project_id) if r["name"] == "leg")
+    page = serve._part_build(conn, project_id, row, db.latest_run(conn, row["id"]))
+    assert page["status"] == "error" and len(page["stats"]["circuit"]["devices"]) == 3
+    assert [one["stale"] for one in circuit.of_project(conn, project_id)] == [True]
 
 
 def test_a_design_without_electronics_says_nothing(tmp_path):
@@ -144,5 +155,5 @@ def test_agents_hear_of_it_only_when_it_is_on(conn, monkeypatch):
     monkeypatch.setenv("NURB_ELECTRONICS", "1")
     assert "- electronics:" in guide.index()
     text = guide.topic_text("electronics")
-    assert "component(name, pins" in text and len(text) < 9000
+    assert "component(name, pins" in text and "takes=None, peak=None" in text and len(text) < 10000
     assert all(name in electronics.__all__ for name in guide.topics()["electronics"][0])
