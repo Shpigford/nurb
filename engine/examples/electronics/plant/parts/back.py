@@ -24,8 +24,9 @@ def back(draft=False):
     y0 = 13.5
     fence = block(-bx / 2 - 1.2, bx / 2 + 1.2, y0 - 1.2, y0 + by + 1.2, 0, T + 7) - block(-bx / 2, bx / 2, y0, y0 + by, T, T + 8)
     body += fence - block(-20, 20, y0 - 2, y0 + by + 2, T, T + 8)
-    # wires out, higher than any puddle: the USB cable in the notch, pump and sensor in the hole
-    body -= block(-6, 6, 78, H - 10, -1, T + 1)
+    # wires out, higher than any puddle: pump and sensor in the hole, and the USB cable in the slot. Its whole plug goes
+    # through there before the box is closed, and one by Molex is 10.8 x 6.4 mm
+    body -= block(-6.2, 6.2, 77, 86.5, -1, T + 1)
     body -= Pos(22, 66, -1) * Cylinder(5, T + 2, align=SEAT)
     # an eave over the hole
     for x, y in CORNERS:

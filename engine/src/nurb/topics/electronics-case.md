@@ -5,6 +5,7 @@ covers: a case around boards: which way they look, room for plugs and cables, an
 
 - **Say which way each board looks,** `device(CLUE, at * board, called="clue", front="-Y")`: `"-Y"` with its printed side towards the person, `"+Z"` when it lies flat, and then `top` when its upper edge isn't at the back. Give it to every device in the case.
 - **Leave room for what sticks out, and say so:** a plug and its bend, a stack of wires behind a board, a finger at a button. `room(board, side, mm, why)` has nurb measure what there really is after every build, and warn with `no_room` when it is less. A straight USB plug with its bend takes about 30 mm, an angled one 15. One or two are enough: the ones that decide the size of the case.
+- **Can somebody still reach the USB port once it is closed?** Leave an opening right in front of it, 9 x 5 mm or more, and Assemble shows the plug there. When the port ends up inside, lead the cable out: `plug(charger, board, {...}, through=back)`. It is then plugged in before the case closes, so that hole has to let its whole plug through: 12 x 9 mm for micro USB.
 
 ### The look inside
 
