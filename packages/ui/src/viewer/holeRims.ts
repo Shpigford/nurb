@@ -21,19 +21,3 @@ export function holeRims(hole: HoleControl, plane: Plane, size: number) {
     return ring
   })
 }
-
-// A little room on the flat beside the opening, or the faceted inside lip.
-// Never take a near miss on the parallel outside wall.
-export function rimAt(holes: HoleControl[], point: Vector3, normal: Vector3, size: number) {
-  const hits = holes.filter(({ axis, center, depth, diameter }) => {
-    const offset = point.clone().sub(new Vector3(...center))
-    const height = Math.abs(offset.getComponent(axis))
-    const radial = offset.setComponent(axis, 0)
-    const radius = diameter / 2
-    const tolerance = rimWidth(radius, size)
-    if (Math.abs(radial.length() - radius) > tolerance) return false
-    if (Math.abs(normal.getComponent(axis)) > 0.999) return Math.abs(height - depth / 2) < 0.001
-    return Math.abs(height - depth / 2) <= tolerance && normal.dot(radial.normalize()) < -0.98
-  })
-  return hits.length === 1 ? hits[0] : null
-}

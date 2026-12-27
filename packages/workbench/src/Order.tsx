@@ -72,7 +72,7 @@ function answers(pieces: OrderPiece[], one: boolean) {
 
 /** Make, for what a cutting service makes: the pieces lying flat, beside what was checked, a page to try them on
  *  paper, what to do on the service's site, and the files. nurb places no order and says no price. */
-export default function OrderView({ ref, part, making, values, building, order, alone, tabs, hardware, savedHardware, onManageHardware, notices, save, onAsk, onOpenLink, onCopy, onDesign }: Omit<MakeProps, "shown" | "onApply"> & {
+export default function OrderView({ ref, part, making, values, building, order, alone, tabs, hardware, savedHardware, onManageHardware, about, notices, save, onAsk, onOpenLink, onCopy, onDesign }: Omit<MakeProps, "shown" | "onApply"> & {
   order: ReturnType<typeof useOrder>
   /** No sheet has the list of what else the job takes, so it is here. */
   alone: boolean
@@ -260,7 +260,7 @@ export default function OrderView({ ref, part, making, values, building, order, 
             ) : null}
           </>
         )}
-        {alone ? <AlsoNeeded making={making} onCopy={onCopy} hardware={hardware} savedHardware={savedHardware} onManageHardware={onManageHardware} /> : null}
+        {alone ? <AlsoNeeded making={making} onCopy={onCopy} hardware={hardware} savedHardware={savedHardware} onManageHardware={onManageHardware} about={about} /> : null}
       </MakeAside>
     </>
   )

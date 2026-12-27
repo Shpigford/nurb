@@ -1,15 +1,13 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent, type ReactNode } from "react"
+import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react"
 import clsx from "clsx"
 import Icon from "../Icon"
 import { words } from "../format"
 import type { Param } from "../types"
 import { closure, compartments, inside, join, MOST, parse, serialize, split, withCols, withRows, type Grid, type Span } from "./layoutGrid"
 
-// The plan's width inside the rail's 16px gutters, the tallest it may grow, and the gap
+// The plan's width inside its box in the print card, the tallest it may grow, and the gap
 // that stands for the walls between compartments.
-const WIDE = 256
-// In the print card, inside a box of its own.
-const COMPACT = 198
+const WIDE = 198
 const HINT_KEY = "nurb.layout-hint"
 const TALL = 220
 const GAP = 4
@@ -18,34 +16,25 @@ const GAP = 4
  * A layout parameter drawn as the tray seen from above, back at the top. Drag across
  * cells (or click one, shift-click another) to pick them, then join them into one
  * compartment or split a compartment back into its cells. Each edit goes out as the
- * layout text, through the same path a slider takes.
+ * layout text. The row it opens under says its name and how many compartments there are.
  */
 export default function LayoutEditor({
   param,
   value,
-  dirty,
-  reset,
   footprint,
   sizes,
-  compact = false,
   onValue,
 }: {
   param: Param
   value: string
-  dirty: boolean
-  /** The reset dot, drawn by the panel beside the name. */
-  reset: ReactNode
   /** The part's size across and deep in mm, so the plan has the tray's proportions. */
   footprint?: [number, number] | null
   /** Each compartment's inside size in mm, by name, measured by a build of this exact layout. */
   sizes?: Record<string, [number, number]> | null
-  /** In the print card, whose row already says the name and the count. */
-  compact?: boolean
   onValue: (value: string) => void
 }) {
   // Said once, the first time somebody opens one there.
   const [hint] = useState(() => {
-    if (!compact) return false
     try {
       const first = !localStorage.getItem(HINT_KEY)
       localStorage.setItem(HINT_KEY, "1")
@@ -58,25 +47,21 @@ export default function LayoutEditor({
   const [picked, setPicked] = useState<Span | null>(null)
   const anchor = useRef<{ col: number; row: number } | null>(null)
   const plan = useRef<HTMLDivElement>(null)
-  // A layout changed from elsewhere (the reset dot, a variant, the agent) may not have the
+  // A layout changed from elsewhere (a saved size, the agent) may not have the
   // cells the old pick named.
   useEffect(() => setPicked(null), [value])
 
   if (!grid) {
-    // Written by hand into something the panel cannot draw: say so rather than guess.
+    // Written by hand into something this cannot draw: say so rather than guess.
     return (
-      <div className={clsx("flex flex-col gap-1.5", compact ? "p-2" : "px-4")}>
-        {compact ? null : <span className="text-caption text-muted">{words(param.name)}</span>}
-        <p className="text-xs leading-4 text-ink-soft">This layout cannot be drawn. Ask in the chat to fix it, or reset it.</p>
-        {reset}
-      </div>
+      <p className="p-2 text-xs leading-4 text-ink-soft">This layout cannot be drawn. Ask in the chat to fix it.</p>
     )
   }
 
   const cols = grid[0].length
   const rows = grid.length
   const [w, d] = footprint && footprint[0] > 0 && footprint[1] > 0 ? footprint : [cols, rows]
-  const scale = Math.min((compact ? COMPACT : WIDE) / w, TALL / d)
+  const scale = Math.min(WIDE / w, TALL / d)
   const width = Math.round(w * scale)
   const height = Math.round(d * scale)
   const cellW = (width - GAP) / cols
@@ -91,7 +76,6 @@ export default function LayoutEditor({
     const s = sizes?.[name]
     return s ? `${Math.round(s[0])} × ${Math.round(s[1])}` : null
   }
-  const pickedSize = chosen.length === 1 ? mm(chosen[0].name) : null
 
   const commit = (next: Grid | null) => {
     if (!next) return
@@ -126,7 +110,7 @@ export default function LayoutEditor({
   }
 
   const counter = (label: string, count: number, set: (n: number) => Grid | null) => (
-    <div className={clsx("flex min-w-0 flex-1 items-center justify-between rounded-control border border-line text-ink-soft", compact ? "h-7 text-xs whitespace-nowrap" : "px-1 py-0.5 text-sm")}>
+    <div className="flex h-7 min-w-0 flex-1 items-center justify-between rounded-control border border-line text-xs whitespace-nowrap text-ink-soft">
       <button
         type="button"
         aria-label={`Fewer ${label}`}
@@ -134,7 +118,7 @@ export default function LayoutEditor({
         onClick={() => commit(set(count - 1))}
         className="size-6 shrink-0 rounded-control text-muted hover:bg-raised focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent disabled:opacity-40"
       >
-        {compact ? <Icon name="minus" className="mx-auto" /> : "−"}
+        <Icon name="minus" className="mx-auto" />
       </button>
       <span className="tabular-nums">
         {count} {label}
@@ -146,26 +130,14 @@ export default function LayoutEditor({
         onClick={() => commit(set(count + 1))}
         className="size-6 shrink-0 rounded-control text-muted hover:bg-raised focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent disabled:opacity-40"
       >
-        {compact ? <Icon name="plus" className="mx-auto" /> : "+"}
+        <Icon name="plus" className="mx-auto" />
       </button>
     </div>
   )
 
   return (
-    <div className={clsx("flex flex-col gap-2", compact ? "p-2" : "px-4")} role="group" aria-label={`${words(param.name)}: ${all.length} compartments`}>
-      <div className={compact ? "hidden" : "flex items-baseline justify-between gap-2"}>
-        <div className="flex min-w-0 items-center gap-1.5">
-          <span title={param.description} className={clsx("text-caption min-w-0 truncate", dirty ? "font-medium text-ink" : "text-muted")}>
-            {words(param.name)}
-          </span>
-          {reset}
-        </div>
-        <span className="text-caption shrink-0 text-faint tabular-nums">
-          {all.length} {all.length === 1 ? "compartment" : "compartments"}
-        </span>
-      </div>
-      <div className="flex flex-col items-center gap-1">
-        {compact ? null : <span className="text-[11px] leading-3 text-faint">Back</span>}
+    <div className="flex flex-col gap-2 p-2" role="group" aria-label={`${words(param.name)}: ${all.length} compartments`}>
+      <div className="flex flex-col items-center">
         <div
           ref={plan}
           data-testid="layout-plan"
@@ -176,7 +148,7 @@ export default function LayoutEditor({
           onKeyDown={(e) => {
             if (e.key === "Escape") setPicked(null)
           }}
-          className={clsx("relative touch-none select-none rounded-[6px] border-[1.5px]", compact ? "border-transparent" : "border-line bg-surface")}
+          className="relative touch-none rounded-[6px] border-[1.5px] border-transparent select-none"
           style={{ width: width + 3, height: height + 3 }}
         >
           {all.map((c) => {
@@ -214,7 +186,6 @@ export default function LayoutEditor({
             )
           })}
         </div>
-        {compact ? null : <span className="text-[11px] leading-3 text-faint">Front</span>}
       </div>
       <div className="flex gap-1.5">
         <button
@@ -222,7 +193,7 @@ export default function LayoutEditor({
           disabled={!joinable}
           onClick={() => span && commit(join(grid, span))}
           className={clsx(
-            "flex-1 rounded-control font-medium transition-colors", compact ? "h-7 text-xs" : "py-1.5 text-sm",
+            "h-7 flex-1 rounded-control text-xs font-medium transition-colors",
             joinable ? "bg-ink text-ground hover:bg-ink-soft" : "border border-line text-muted"
           )}
         >
@@ -233,7 +204,7 @@ export default function LayoutEditor({
           disabled={!lone}
           onClick={() => lone && commit(split(grid, lone.name))}
           className={clsx(
-            "flex-1 rounded-control transition-colors", compact ? "h-7 text-xs" : "py-1.5 text-sm",
+            "h-7 flex-1 rounded-control text-xs transition-colors",
             lone ? "bg-ink font-medium text-ground hover:bg-ink-soft" : "border border-line text-muted"
           )}
         >
@@ -244,9 +215,7 @@ export default function LayoutEditor({
         {counter("across", cols, (n) => withCols(grid, n))}
         {counter("deep", rows, (n) => withRows(grid, n))}
       </div>
-      {pickedSize && !compact ? <p className="text-xs leading-4 text-muted tabular-nums">{pickedSize} mm inside</p> : null}
       {hint && !span ? <p className="text-xs leading-4 text-muted">Drag across compartments to join them.</p> : null}
-      {!span && !compact ? <p className="text-xs leading-4 text-muted">Drag across compartments to pick them. Sizes are inside, in mm.</p> : null}
     </div>
   )
 }

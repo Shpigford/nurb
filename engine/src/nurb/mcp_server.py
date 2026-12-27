@@ -394,7 +394,7 @@ def _motion_note(stats, source, params):
         return None
     return (
         f'If {moves[0]} is how far something moves, declare it: drive("{moves[0]}", through=(low, high), step=...), or hinge() for one swing. '
-        "Without that there is no Move for the person, the travel is not checked, and it shows as a size in Part settings."
+        "Without that there is no Move for the person, the travel is not checked, and the person sees it as a size."
     )
 
 
@@ -3841,8 +3841,9 @@ INSTRUCTIONS = (
     "Before recommending a size, use run_build with trial_values for that combination. "
     "These disposable samples prove no interval. Check each choice separately. "
     "When you name the controls, name the build result's `settings` and `set_by_plan`: "
-    "they are exactly what the person sees. Counts, options and switches are in a card beside "
-    "the part and plain sizes are number boxes behind its sizes row, so never tell them to drag a slider. "
+    "they are exactly what the person sees. Counts, options, switches, words and colors are picked in the card beside "
+    "the part. A size is changed by clicking a number in the size line over its button, where Tab goes on to the other sizes, "
+    "or by asking you. There is no settings panel and no slider, so never send them to one. "
     "The checks have already said whether "
     "the part is one closed piece."
 )

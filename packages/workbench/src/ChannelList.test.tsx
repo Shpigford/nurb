@@ -26,6 +26,6 @@ describe("ChannelList", () => {
   })
 
   it("names the inside in the header", () => {
-    expect(channelSize([piece])).toBe("22 × 15 MM")
+    expect(channelSize([piece])).toBe("22 × 15 mm")
   })
 })

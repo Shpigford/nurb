@@ -1,5 +1,5 @@
-// Pure logic for the parameter panel: slider ranges inferred from defaults and
-// the dirty-value diff. Free of React and the DOM so a plain runner can drive it.
+// Pure logic for a part's sizes and choices: step sizes inferred from defaults and
+// the diff against what is saved. Free of React and the DOM so a plain runner can drive it.
 
 import { inches, words } from "../format"
 import type { Variant, Param, Params } from "../types"
@@ -151,7 +151,7 @@ export function dirtyValues(params: Param[], values: Params): Params {
   return out
 }
 
-/** The saved variant the sliders are standing on, if any: every adjustable parameter
+/** The saved variant the page is standing on, if any: every adjustable parameter
  * reads what that variant saved, or its default where the variant is silent. Two can
  * hold the same values, so `prefer` (the one last picked or saved) wins a tie. One that
  * holds the part's own values is only stood on by name, or nobody could get to the part. */
@@ -160,31 +160,6 @@ export function currentVariant(params: Param[], values: Params, variants: Varian
   const matching = variants.filter((v) => rows.every((p) => (values[p.name] ?? p.default) === (v.values[p.name] ?? p.default)))
   const own = rows.every((p) => (values[p.name] ?? p.default) === p.default)
   return matching.find((v) => v.name === prefer) ?? (own ? null : matching[0]) ?? null
-}
-
-export interface Fold {
-  name: string
-  params: Param[]
-}
-
-// The untagged parameters of a grouped part fold away under this.
-export const MORE = "More"
-
-// How a part's own tags lay out the panel. A part that tags nothing leads with every
-// row and folds nothing, so it looks as it always did. Otherwise the main ones lead,
-// each group folds in the order the signature first names it, and the rest go under
-// "More". A main parameter leads even when it also names a group.
-export function paramLayout(rows: Param[]): { lead: Param[]; folds: Fold[] } {
-  if (!rows.some((p) => p.group || p.main)) return { lead: rows, folds: [] }
-  const folds = new Map<string, Param[]>()
-  const rest: Param[] = []
-  for (const p of rows) {
-    if (p.main) continue
-    if (!p.group) rest.push(p)
-    else folds.set(p.group, [...(folds.get(p.group) ?? []), p])
-  }
-  if (rest.length) folds.set(MORE, [...(folds.get(MORE) ?? []), ...rest])
-  return { lead: rows.filter((p) => p.main), folds: [...folds].map(([name, params]) => ({ name, params })) }
 }
 
 // A whole number named like one of these is a dimension somebody wrote without its decimal.
@@ -196,20 +171,8 @@ export const isCount = (p: Pick<Param, "name" | "kind">) => p.kind === "int" && 
 /**
  * What a person picks on a part, apart from how big its details are: counts, options, on and
  * off, words and colors, and whatever the part marks as main. Every other number is a size.
- * Anything the part put in a group of its own stays in that group.
  */
-export function splitParams(rows: Param[]): { choices: Param[]; rest: Param[] } {
-  const choice = (p: Param) =>
-    p.main || (!p.group && (p.kind === "int" ? isCount(p) : p.kind !== "float"))
-  const shown = rows.filter(adjustable)
-  return { choices: shown.filter(choice), rest: shown.filter((p) => !choice(p)) }
-}
-
-/** "10 sizes", or "12 settings" where some of them are not sizes. */
-export function restLabel(rest: Pick<Param, "name" | "kind">[]): string {
-  const sizes = rest.every((p) => p.kind === "float" || (p.kind === "int" && !isCount(p)))
-  return `${rest.length} ${sizes ? "size" : "setting"}${rest.length === 1 ? "" : "s"}`
-}
+export const choicesOf = (rows: Param[]): Param[] => rows.filter((p) => adjustable(p) && (p.main || (p.kind === "int" ? isCount(p) : p.kind !== "float")))
 
 /** "Brackets" for bracket_count: beside a stepper, the word count says nothing. A word that
  * takes more than an s keeps its count. */

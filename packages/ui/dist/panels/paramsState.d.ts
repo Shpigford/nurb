@@ -34,33 +34,18 @@ export declare function tidy(value: number, step: number): number;
 export declare function adjustable(param: Param): boolean;
 export declare const TEXT_MAX = 200;
 export declare function dirtyValues(params: Param[], values: Params): Params;
-/** The saved variant the sliders are standing on, if any: every adjustable parameter
+/** The saved variant the page is standing on, if any: every adjustable parameter
  * reads what that variant saved, or its default where the variant is silent. Two can
  * hold the same values, so `prefer` (the one last picked or saved) wins a tie. One that
  * holds the part's own values is only stood on by name, or nobody could get to the part. */
 export declare function currentVariant(params: Param[], values: Params, variants: Variant[], prefer?: string | null): Variant | null;
-export interface Fold {
-    name: string;
-    params: Param[];
-}
-export declare const MORE = "More";
-export declare function paramLayout(rows: Param[]): {
-    lead: Param[];
-    folds: Fold[];
-};
 /** A whole number that counts something. */
 export declare const isCount: (p: Pick<Param, "name" | "kind">) => boolean;
 /**
  * What a person picks on a part, apart from how big its details are: counts, options, on and
  * off, words and colors, and whatever the part marks as main. Every other number is a size.
- * Anything the part put in a group of its own stays in that group.
  */
-export declare function splitParams(rows: Param[]): {
-    choices: Param[];
-    rest: Param[];
-};
-/** "10 sizes", or "12 settings" where some of them are not sizes. */
-export declare function restLabel(rest: Pick<Param, "name" | "kind">[]): string;
+export declare const choicesOf: (rows: Param[]) => Param[];
 /** "Brackets" for bracket_count: beside a stepper, the word count says nothing. A word that
  * takes more than an s keeps its count. */
 export declare function countName(name: string): string;

@@ -18,10 +18,8 @@ import {
   Lockup,
   Menu,
   PanelStrip,
-  ParamRail,
-  ParamsPanel,
+  PartRail,
   PartSize,
-  RailDisclosure,
   PartCard,
   ProjectCard,
   SpecCard,
@@ -32,8 +30,6 @@ import {
   ViewerIsland,
   type BuildEvent,
   type ExportFormat,
-  type Param,
-  type Params,
   UpdateCard,
 } from "../src/index"
 import {
@@ -42,7 +38,6 @@ import {
   flaggedFindings,
   libraryParts,
   libraryProjects,
-  panelParams,
   specFixture,
 } from "./fixtures"
 
@@ -96,13 +91,6 @@ function Composer({ placeholder = "Describe the part, or what to change" }: { pl
     </div>
   )
 }
-
-// The spec pinned two of these, so they arrive as str params and the panel locks them.
-const railParams: Param[] = [
-  { name: "rail_seat", kind: "str", default: "Ø25.0", description: "pinned by the spec" },
-  { name: "shelf_slot", kind: "str", default: "18.0", description: "pinned by the spec" },
-  ...panelParams.filter((p) => p.kind !== "str"),
-]
 
 const noop = () => {}
 
@@ -414,28 +402,8 @@ function AutoOpenExport() {
   )
 }
 
-function SliceRows() {
-  return (
-    <div className="flex flex-col gap-1.5 px-4 py-2.5">
-      <div className="text-label flex items-center justify-between text-ink-soft">
-        <span>Printer</span>
-        <span className="mono-value text-ink">Prusa MK4</span>
-      </div>
-      <div className="text-label flex items-center justify-between text-ink-soft">
-        <span>Filament</span>
-        <span className="mono-value text-ink">42 g · 1:12</span>
-      </div>
-    </div>
-  )
-}
-
-function BuiltSheet({ desktop, dirty, exportOpen, failed, disclosuresOpen }: BuiltOptions) {
-  const [values, setValues] = useState<Params>(dirty ? { width: 96.5 } : {})
+function BuiltSheet({ desktop, exportOpen, failed }: BuiltOptions) {
   const [highlight, setHighlight] = useState<number | null>(null)
-  const [open, setOpen] = useState<Record<string, boolean>>({
-    slice: Boolean(disclosuresOpen),
-  })
-  const toggle = (key: string) => setOpen((prior) => ({ ...prior, [key]: !prior[key] }))
 
   return sheetStage(
     <>
@@ -470,25 +438,9 @@ function BuiltSheet({ desktop, dirty, exportOpen, failed, disclosuresOpen }: Bui
         />
       </StageColumn>
 
-      <ParamRail
-        params={() => (
-          <>
-            <ParamsPanel
-              params={railParams}
-              values={values}
-              onChange={setValues}
-              onApply={() => setValues({})}
-              stats={{ size_mm: [92.5, 41.2, 18], volume_mm3: 14820, faces: 62, build_s: 3.1 }}
-            />
-          </>
-        )}
+      <PartRail
         print={
-          <>
-            <PartSize stats={{ size_mm: [92.5, 41.2, 18] }} />
-            <RailDisclosure label="Slice" summary="Prusa MK4" open={open.slice} onToggle={() => toggle("slice")}>
-              <SliceRows />
-            </RailDisclosure>
-          </>
+          <PartSize stats={{ size_mm: [92.5, 41.2, 18] }} />
         }
         actions={
           <>
@@ -516,18 +468,6 @@ function BuiltSheet({ desktop, dirty, exportOpen, failed, disclosuresOpen }: Bui
 
 // The gridfinity shelf from engine/examples/notch, at its defaults, with every check
 // passing: the numbers match a real build of that part on a Bambu Lab H2C.
-const heroParams: Param[] = [
-  { name: "bracket_count", kind: "int", default: 4, min: 2, max: 8 },
-  { name: "item_height", kind: "float", default: 42, min: 20, max: 120 },
-  { name: "item_depth", kind: "float", default: 6, min: 2, max: 20 },
-  { name: "grid_x", kind: "int", default: 2, min: 1, max: 6 },
-  { name: "grid_y", kind: "int", default: 2, min: 1, max: 6 },
-  { name: "shelf_thickness", kind: "float", default: 7, min: 4, max: 12 },
-  { name: "back_gap", kind: "float", default: 4, min: 0, max: 10 },
-  { name: "gusset_thickness", kind: "float", default: 3, min: 2, max: 8 },
-  { name: "chamfer_size", kind: "float", default: 1, min: 0, max: 3 },
-]
-
 const heroBuild: BuildEvent = {
   ...buildPassed,
   id: "build-hero",
@@ -549,7 +489,7 @@ function HeroSheet() {
           </p>
           <p className="text-caption text-faint">nurb 02</p>
           <div className="text-chat text-ink-soft">
-            <AssistantMarkdown content={"Built it. Four bins, two by two, on a shelf 94 mm deep and 100.6 mm wide, hung from four brackets on the rail.\n\nAll checks pass. On your H2C it is 41 g and about 71 minutes. If your bins are taller than 42 mm, drag **item height** and the back grows with them."} />
+            <AssistantMarkdown content={"Built it. Four bins, two by two, on a shelf 94 mm deep and 100.6 mm wide, hung from four brackets on the rail.\n\nAll checks pass. On your H2C it is 41 g and about 71 minutes. If your bins are taller than 42 mm, type a bigger height and the back grows with them."} />
           </div>
           <BuildCard build={heroBuild} />
         </div>
@@ -559,26 +499,9 @@ function HeroSheet() {
         <ViewerIsland glbUrl="/shelf_gridfinity.glb" bed={[350, 320]} className="h-full" />
       </StageColumn>
 
-      <ParamRail
-        params={() => (
-          <ParamsPanel
-            params={heroParams}
-            values={{}}
-            onChange={noop}
-            onApply={noop}
-            stats={heroBuild.stats}
-          />
-        )}
+      <PartRail
         print={
-          <>
-            <PartSize stats={heroBuild.stats} />
-            <RailDisclosure label="Checks" summary="All pass" tone="pass" open={false} onToggle={noop}>
-              <></>
-            </RailDisclosure>
-            <RailDisclosure label="Slice" summary="Bambu Lab H2C" open={false} onToggle={noop}>
-              <></>
-            </RailDisclosure>
-          </>
+          <PartSize stats={heroBuild.stats} />
         }
         actions={
           <ExportMenu

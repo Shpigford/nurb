@@ -139,21 +139,15 @@ it("sends the clicked place along with a change to its piece", () => {
   expect(pick).toHaveBeenLastCalledWith("This feature on the part: flat face, pointing up, at 1, 2, 3 mm.")
 })
 
-it("leaves a size that only drives a motion to Move, until it stands somewhere else", () => {
-  const turn = { name: "turn", kind: "float" as const, default: 0, pose: true }
+it("says nothing about where a motion stands, until it is somewhere it was not saved", () => {
+  const turn = { name: "turn_angle", kind: "float" as const, default: 0, pose: true }
   const show = (over: object) => render(<PartView project={project("p1", "Chores", [{ ...chart, params: [turn], ...over }])} partName="chore_chart" onPointAt={() => {}} />)
-  const { unmount } = show({})
-  const settings = () => screen.queryByRole("button", { name: "Part settings" })
-  expect(settings()).toBeNull()
-  unmount()
-  const moved = show({ overrides: { turn: 40 } })
-  expect(settings()).toBeVisible()
-  // The way back is there without opening anything.
+  show({}).unmount()
+  expect(screen.queryByText("Not saved yet")).toBeNull()
+  show({ overrides: { turn_angle: 40 } })
+  expect(screen.getByText("Turn angle 40°")).toBeVisible()
   fireEvent.click(screen.getByRole("button", { name: "Undo" }))
-  expect(settings()).toBeNull()
-  moved.unmount()
-  show({ params: [turn, { name: "gap", kind: "float", default: 1 }] })
-  expect(settings()).toBeVisible()
+  expect(screen.queryByText("Not saved yet")).toBeNull()
 })
 
 it("pulls the pieces apart, which only an assembly the viewer can split offers", () => {

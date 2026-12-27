@@ -205,7 +205,7 @@ function Material({ known, stock, silent, warning, busy, stale, writing, said, o
 
 /** Make, at a machine that cuts from a file: the pieces where they are cut, beside the machine, the pieces, the
  *  material and what to set in the other program. One pattern for the laser, the CNC router and the cutting machine. */
-export default function MachineMake<S extends Sheet>({ tool, known, listed, error, busy: loading, refresh, drawing, steps, safety, write, ref, part, making, values, building, shown, tabs, hardware, savedHardware, onManageHardware, notices, save, onApply, onAsk, onCopy, onDesign }: MakeProps & {
+export default function MachineMake<S extends Sheet>({ tool, known, listed, error, busy: loading, refresh, drawing, steps, safety, write, ref, part, making, values, building, shown, tabs, hardware, savedHardware, onManageHardware, about, notices, save, onApply, onAsk, onCopy, onDesign }: MakeProps & {
   tool: Tool
   known: Known<S> | null
   /** The pieces as the build lists them, for while there is no plan. */
@@ -339,7 +339,7 @@ export default function MachineMake<S extends Sheet>({ tool, known, listed, erro
               ) : null}
             </>
           ) : null}
-          <AlsoNeeded making={making} onCopy={onCopy} hardware={hardware} savedHardware={savedHardware} onManageHardware={onManageHardware} />
+          <AlsoNeeded making={making} onCopy={onCopy} hardware={hardware} savedHardware={savedHardware} onManageHardware={onManageHardware} about={about} />
       </MakeAside>
     </>
   )

@@ -1,8 +1,15 @@
 import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, expect, it, vi } from "vitest"
-import { FitMeasurements } from "./FitMeasurements"
+import AboutPart, { type AboutRow } from "./AboutPart"
+import { useState } from "react"
+import type { Part, Project } from "./api"
 import { part, project } from "./fixtures"
+
+function About(props: { part: Part; project: Project }) {
+  const [open, setOpen] = useState<AboutRow | null>(null)
+  return <AboutPart {...props} open={open} onOpen={setOpen} onShowSharp={vi.fn()} onError={vi.fn()} />
+}
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -11,14 +18,14 @@ it("stays quiet until opened and saves only a deliberate edit to this part's cle
   const data = project("p", "Clip", [clip])
   const request = vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) })
   vi.stubGlobal("fetch", request)
-  const props = { part: clip, project: data, onError: vi.fn() }
-  const { rerender } = render(<FitMeasurements {...props} />)
+  const props = { part: clip, project: data }
+  const { rerender } = render(<About {...props} />)
   expect(screen.queryByRole("button")).toBeNull()
   const gap = { ...data.measurements[0], name: "gap", value_mm: 0.3, fit_family: "snug", how: "Adjusted from 0.2 mm after 3 matching prints" }
   data.measurements.push(gap, { ...gap, name: "other" })
-  rerender(<FitMeasurements {...props} />)
+  rerender(<About {...props} />)
   expect(screen.queryByRole("textbox")).toBeNull()
-  await userEvent.click(screen.getByRole("button", { name: "Fit gaps" }))
+  await userEvent.click(screen.getByRole("button", { name: "Fit gaps 1" }))
   expect(screen.getByText(gap.how)).toBeVisible()
   const input = screen.getByRole("textbox")
   await userEvent.clear(input)

@@ -181,7 +181,7 @@ it("takes the design's place with the switch as the way out", async () => {
   await userEvent.click(screen.getByRole("radio", { name: "Assemble" }))
   expect(await screen.findByText("Print these first.")).toBeInTheDocument()
   expect(screen.queryByTestId("viewer")).toBeNull()
-  expect(screen.queryByRole("region", { name: "Part settings" })).toBeNull()
+  expect(screen.queryByRole("complementary", { name: "Size and printing" })).toBeNull()
   expect(screen.getByRole("textbox", { name: "Chat" })).toBeInTheDocument()
   await userEvent.click(screen.getByRole("radio", { name: "Print" }))
   expect(screen.getByRole("complementary", { name: "Print" })).toBeInTheDocument()

@@ -1,6 +1,6 @@
 import type { PegboardRow } from "./api"
 
-// The map's width inside the rail's 16px gutters, and the tallest it may grow.
+// The map's width inside the panel's 16px gutters, and the tallest it may grow.
 const WIDE = 220
 const TALL = 110
 // Multiconnect's slot is 20.3 across its pocket; a SKÅDIS slot is 5 by 15.
@@ -16,8 +16,11 @@ function title(row: PegboardRow): string {
     : `Multiconnect slots, ${used} of ${room} places`
 }
 
+/** The sides as the view cube names them. */
+const SIDES: Record<string, string> = { "-Y": "front", "+Y": "back", "-X": "left side", "+X": "right side" }
+
 function detail(row: PegboardRow): string {
-  const face = row.facing === "up" || row.facing === "down" ? `the face pointing ${row.facing}` : row.facing === "sloped" ? "a sloped face" : `the ${row.facing} face`
+  const face = row.facing === "up" || row.facing === "down" ? `the face pointing ${row.facing}` : row.facing === "sloped" ? "a sloped face"  : `the ${SIDES[row.facing] ?? `${row.facing} face`}`
   return row.kind === "hook"
     ? `On ${face} · holes ${mm(row.pitch[0])} mm across, ${mm(row.pitch[1])} mm up`
     : `On ${face} · ${mm(row.pitch[0])} mm apart for ${row.board}`
@@ -63,12 +66,18 @@ function Lattice({ row }: { row: PegboardRow }) {
   )
 }
 
+/** How many of the places a connector fits have one: "4 of 8 holes". */
+export function placesUsed(boards: PegboardRow[]): string {
+  const sum = (of: (row: PegboardRow) => unknown[]) => boards.reduce((n, row) => n + of(row).length, 0)
+  return `${sum((row) => row.active)} of ${sum((row) => row.available)} ${boards.every((row) => row.kind === "hook") ? "holes" : "places"}`
+}
+
 // Each board the part hangs on: which connectors it has, and where else on that face one would fit.
 export default function PegboardList({ boards }: { boards: PegboardRow[] }) {
   return (
     <div className="flex flex-col">
       {boards.map((row, i) => (
-        <div key={i} className="flex flex-col gap-2.5 border-t border-line-soft px-4 pt-2 pb-3 first:border-t-0">
+        <div key={i} className="flex flex-col gap-2.5 pb-3">
           <span className="flex flex-col gap-0.5">
             <span className="text-[13px] leading-[18px] text-ink-soft">{title(row)}</span>
             <span className="text-[12px] leading-4 text-muted">{detail(row)}</span>
@@ -86,7 +95,7 @@ export default function PegboardList({ boards }: { boards: PegboardRow[] }) {
           </span>
         </div>
       ))}
-      <p className="border-t border-line-soft px-4 py-2 text-[12px] leading-4 text-muted">
+      <p className="text-[12px] leading-4 text-muted">
         The back as it meets the board. Ask in the chat to move a connector to a free place.
       </p>
     </div>

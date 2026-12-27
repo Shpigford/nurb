@@ -1,5 +1,4 @@
-import { useState } from "react"
-import { RailDisclosure, typedNumber, words } from "@nurb/ui"
+import { typedNumber, words } from "@nurb/ui"
 import { setMeasurement, type Part, type Project, type ProjectMeasurement } from "./api"
 
 export function MeasurementInput({
@@ -33,29 +32,25 @@ export function MeasurementInput({
   )
 }
 
-export function FitMeasurements({ project, part, onError }: {
-  project: Project
-  part: Part
-  onError: (error: unknown) => void
-}) {
-  const [open, setOpen] = useState(false)
-  const fits = project.measurements.filter((m) => m.fit_family && m.unit === "mm" && part.measures?.includes(m.name))
-  if (!fits.length) return null
+/** The gaps this part is made with, which a person can change by hand. */
+export const fitGaps = (project: Project, part: Part) => project.measurements.filter((m) => m.fit_family && m.unit === "mm" && part.measures?.includes(m.name))
+
+export function FitMeasurements({ projectId, fits, onError }: { projectId: string; fits: ProjectMeasurement[]; onError: (error: unknown) => void }) {
   return (
-    <RailDisclosure label="Fit gaps" open={open} onToggle={() => setOpen(!open)}>
-      <p className="border-b border-line-soft px-3.5 py-2 text-xs leading-4 text-ink-soft">The room left between things that fit together. A change here goes to every part that uses the same gap.</p>
+    <div className="flex flex-col gap-2.5">
+      <p className="text-xs leading-4 text-muted">The room between things that fit together. A change goes to every part that shares it.</p>
       {fits.map((m) => (
-        <div key={m.name} className="flex flex-col gap-1 border-b border-line-soft px-3.5 py-2 last:border-0">
+        <div key={m.name} className="flex flex-col gap-1">
           <div className="flex items-center justify-between gap-2">
             <span className="min-w-0 text-[13px] leading-4 text-ink [overflow-wrap:anywhere]">
               {words(m.name)}
               {m.provisional ? <span className="text-caption block text-muted">Provisional</span> : null}
             </span>
-            <MeasurementInput measurement={m} onValue={(value) => void setMeasurement(project.id, m.name, value).catch(onError)} />
+            <MeasurementInput measurement={m} onValue={(value) => void setMeasurement(projectId, m.name, value).catch(onError)} />
           </div>
           <p className="text-xs leading-4 text-muted">{m.how}</p>
         </div>
       ))}
-    </RailDisclosure>
+    </div>
   )
 }

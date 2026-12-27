@@ -86,9 +86,9 @@ from .ties import cable_clip, zip_tie_anchor, zip_tie_slot  # noqa: E402
 # `Literal` is here because a parameter with named options (a font, a style) is
 # declared as `style: Literal["raised", "flush"] = "raised"`, and the viewer shows it
 # as a picker. The keyword default is still the one declaration.
-# `Annotated`, `Group` and `Main` are here because a part with fifteen parameters is a
-# wall of sliders. `width: Annotated[float, Group("Size")] = 40.0` puts one under a
-# heading and `Annotated[str, Main]` puts one first, on the same keyword default.
+# `Annotated`, `Group` and `Main` are here because a part with fifteen parameters needs
+# some order. `width: Annotated[float, Group("Size")] = 40.0` says what one belongs to
+# and `Annotated[str, Main]` offers one beside the part, on the same keyword default.
 # `scanned` is here because a holder, a mount or a cover is made for a real thing, and
 # a scan of it is the one source of its shape that is not a guess. It reads the object
 # by name from the project, already in mm and on the bed, and offers the outline, the

@@ -155,22 +155,20 @@ describe("history", { timeout: 15000 }, () => {
     install(history)
     render(<App />)
     await waitFor(() => expect(stage()).toHaveAttribute("data-glb-url", "/glb/p2/lid.glb?run=b1"))
-    expect(screen.getByLabelText("Wall")).toBeInTheDocument()
 
     await openRevision(/Rev 1/)
     await waitFor(() => expect(stage()).toHaveAttribute("data-glb-url", "/glb/p2/lid.glb?run=old-run"))
     expect(banner()).toHaveTextContent(/Viewing rev 1/)
     expect(banner()).toHaveTextContent("Applied wall from the sliders")
     expect(within(banner()).queryByRole("button", { name: /Compare/ })).toBeNull()
-    // The values it was built at, and nothing to drag, label or download.
-    expect(screen.queryByLabelText("Wall")).not.toBeInTheDocument()
-    await userEvent.click(screen.getByRole("button", { name: "Part settings" }))
-    expect(screen.getByText("1.5")).toBeInTheDocument()
+    // The values it was built at, and nothing to change, label or download.
+    expect(screen.queryByText("1.5")).toBeNull()
+    await userEvent.click(within(banner()).getByRole("button", { name: "Sizes" }))
+    expect(within(banner()).getByText("1.5")).toBeVisible()
     expect(screen.queryByRole("button", { name: "Label" })).not.toBeInTheDocument()
 
     await userEvent.click(within(banner()).getByRole("button", { name: "Back to rev 3" }))
     await waitFor(() => expect(stage()).toHaveAttribute("data-glb-url", "/glb/p2/lid.glb?run=b1"))
-    expect(screen.getByLabelText("Wall")).toBeInTheDocument()
     // Looking builds nothing and writes nothing.
     const posts = () => calls.filter((c) => c.method === "POST" && !c.url.endsWith("/slice"))
     expect(posts()).toHaveLength(0)
@@ -396,9 +394,9 @@ describe("history", { timeout: 15000 }, () => {
     await waitFor(() => expect(stage()).toHaveAttribute("data-glb-url", "/glb/p2/cap.glb?run=c1"))
     act(() => answer({ revision_id: "r4", revision: 4, build: base.build }))
     await act(async () => {})
-    // Nothing about lid's restore lands on cap: its values and its rail stay its own.
+    // Nothing about lid's restore lands on cap: its values stay its own.
     expect(screen.queryByText("Restored rev 1 as rev 4.")).not.toBeInTheDocument()
-    expect(screen.getByLabelText("wall value")).toHaveValue("3")
+    expect(screen.getByText("Wall 3 mm")).toBeVisible()
   })
 })
 

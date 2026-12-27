@@ -25,7 +25,7 @@ describe("PegboardList", () => {
   it("says the board, how many holes have a hook and how far apart they are", () => {
     const { container } = render(<PegboardList boards={[skadis]} />)
     expect(screen.getByText("SKÅDIS hooks, 2 of 4 holes")).toBeTruthy()
-    expect(screen.getByText("On the -Y face · holes 20 mm across, 40 mm up")).toBeTruthy()
+    expect(screen.getByText("On the front · holes 20 mm across, 40 mm up")).toBeTruthy()
     // A mark for every hole the face has room for, filled where a hook went.
     expect(container.querySelectorAll("svg rect[data-used]")).toHaveLength(2)
     expect(container.querySelectorAll("svg rect")).toHaveLength(1 + 4)

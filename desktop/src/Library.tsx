@@ -126,7 +126,7 @@ type Props = {
   onRemoved: (id: string | null) => void;
   /** The shell moves the part's conversation and its selection to the new name. */
   onPartRenamed: (projectId: string, was: string, name: string) => void;
-  /** The project panel: its shared settings, measurements and pieces. */
+  /** The project panel: its measurements and shared pieces. */
   onOpenProject: (id: string, name: string) => void;
   /** The library and the open parts, the same cells the workspace header carries. */
   tabs: ReactNode;

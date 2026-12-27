@@ -160,6 +160,8 @@ export interface MakeProps {
   hardware: HardwareItem[]
   savedHardware: HardwareItem[] | null
   onManageHardware?: () => void
+  /** What there is to know about the design itself, where nothing of it is printed. */
+  about?: ReactNode
   notices?: ReactNode
   save: (filename: string, blob: Blob) => Promise<string | void>
   /** Saves a size into the design. */
@@ -376,7 +378,7 @@ function Buy({ rows, onCopy }: { rows: Making["rows"]; onCopy?: (text: string) =
 }
 
 /** Everything the job takes besides what is on the stage: to buy, what nobody said how to make, and hardware. */
-export function AlsoNeeded({ making, onCopy, hardware, savedHardware, onManageHardware }: Pick<MakeProps, "making" | "onCopy" | "hardware" | "savedHardware" | "onManageHardware">) {
+export function AlsoNeeded({ making, onCopy, hardware, savedHardware, onManageHardware, about }: Pick<MakeProps, "about" | "making" | "onCopy" | "hardware" | "savedHardware" | "onManageHardware">) {
   const buy = making.rows.filter((one) => one.how === "bought")
   return (
     <>
@@ -388,6 +390,7 @@ export function AlsoNeeded({ making, onCopy, hardware, savedHardware, onManageHa
           <HardwareList plain items={hardware} saved={savedHardware} onManage={onManageHardware} />
         </section>
       ) : null}
+      {about}
     </>
   )
 }

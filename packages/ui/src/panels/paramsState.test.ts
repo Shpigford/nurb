@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { readSize, adjustable, decimals, typedNumber, dirtyValues, numberedRows, paramLayout, paramWords, sliderRange, tidy } from "./paramsState"
+import { readSize, adjustable, decimals, typedNumber, dirtyValues, numberedRows, choicesOf, paramWords, sliderRange, tidy } from "./paramsState"
 import type { Param } from "../types"
 
 const width: Param = { name: "width", kind: "float", default: 40.0 }
@@ -82,22 +82,13 @@ describe("paramsState", () => {
 })
 
 
-describe("paramLayout", () => {
-  const f = (name: string, extra: Partial<Param> = {}): Param => ({ name, kind: "float", default: 1, ...extra })
-
-  it("leaves an untagged part exactly as it was", () => {
-    const rows = [f("a"), f("b")]
-    expect(paramLayout(rows)).toEqual({ lead: rows, folds: [] })
-  })
-
-  it("leads with main, groups in signature order, and the rest under More", () => {
-    const got = paramLayout([f("w", { group: "Size" }), f("t", { main: true, group: "Text" }), f("x"), f("h", { group: "Size" })])
-    expect(got.lead.map((p) => p.name)).toEqual(["t"])
-    expect(got.folds.map((g) => [g.name, g.params.map((p) => p.name)])).toEqual([
-      ["Size", ["w", "h"]],
-      ["More", ["x"]],
-    ])
-  })
+it("offers whatever a person picks, in a group or not, and leaves the sizes out", () => {
+  const rows: Param[] = [
+    { name: "width", kind: "float", default: 40, group: "Size" }, { name: "phone_width", kind: "float", default: 70, main: true },
+    { name: "text", kind: "str", default: "NURB", group: "Text" }, { name: "lid", kind: "bool", default: true, group: "Lid" },
+    { name: "hole_count", kind: "int", default: 4 }, { name: "wall_mm", kind: "int", default: 3 },
+  ]
+  expect(choicesOf(rows).map((p) => p.name)).toEqual(["phone_width", "text", "lid", "hole_count"])
 })
 
 it("reads a typed size with a comma or a unit, and nothing else", () => {

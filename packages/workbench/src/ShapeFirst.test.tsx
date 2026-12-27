@@ -26,12 +26,7 @@ const page = (p: Part) => <PartView project={project("p1", "First", [p])} partNa
 let answer: (r: Response) => void
 let sent: Params[]
 
-// A box drags sideways, four pixels a step. jsdom has no PointerEvent, so a MouseEvent carries the place.
-const slideTo = (field: HTMLElement, type: "pointerdown" | "pointermove" | "pointerup", steps = 0) =>
-  fireEvent(field, new MouseEvent(type, { bubbles: true, clientX: 100 + steps * 4 }))
-
 beforeEach(() => {
-  vi.stubGlobal("localStorage", { getItem: (key: string) => (["nurb.part-settings-open", "nurb.sizes-open"].includes(key) ? "true" : null), setItem: () => {} })
   viewer.change = undefined
   sent = []
   vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
@@ -43,15 +38,14 @@ beforeEach(() => {
 
 it("draws where a size is going until the shape lands, then says it is checking", async () => {
   const { rerender } = render(page(at("b1", 80)))
-  const field = await screen.findByLabelText("width value")
+  const field = await screen.findByRole("textbox", { name: "Width in mm" })
   await act(async () => {})
   expect(viewer.change).toBeNull()
-  slideTo(field, "pointerdown")
-  slideTo(field, "pointermove", 10)
+  fireEvent.focus(field)
+  fireEvent.change(field, { target: { value: "90" } })
   expect(viewer.change).toEqual({ outline: { x: 90 } })
-  // The tag on the part has the number, so the stage does not say it twice.
-  expect(screen.queryByText(/Let go/)).toBeNull()
-  slideTo(field, "pointerup")
+  expect(sent).toEqual([])
+  fireEvent.keyDown(field, { key: "Enter" })
   expect(await screen.findByText("Rebuilding")).toBeInTheDocument()
   expect(viewer.change).toEqual({ outline: { x: 90 } })
 
@@ -63,36 +57,4 @@ it("draws where a size is going until the shape lands, then says it is checking"
   await act(async () => answer(new Response(JSON.stringify({ build: done.build }))))
   rerender(page(done))
   await expect.poll(() => screen.queryByText("Checking for problems")).toBeNull()
-})
-
-it("builds the way back when the shape it left landed during the drag", async () => {
-  const { rerender } = render(page(at("b1", 80)))
-  const field = await screen.findByLabelText("width value")
-  await act(async () => {})
-  slideTo(field, "pointerdown")
-  slideTo(field, "pointermove", 10)
-  slideTo(field, "pointerup")
-  slideTo(field, "pointerdown")
-  slideTo(field, "pointermove", 5)
-  const landed = at("b2", 90, {}, { width: 90 })
-  await act(async () => answer(new Response(JSON.stringify({ build: landed.build }))))
-  rerender(page(landed))
-  slideTo(field, "pointermove", -10)
-  await act(async () => void slideTo(field, "pointerup"))
-  expect(sent).toEqual([{ width: 90 }, { width: 80 }])
-})
-
-it("still builds after a build takes away the tag being dragged", async () => {
-  const lidded = (id: string, width: number): Part => {
-    const p = at(id, width)
-    return { ...p, params: [...p.params, { name: "lid", kind: "bool", default: false }] }
-  }
-  const { rerender } = render(page(lidded("b1", 80)))
-  const tag = await screen.findByTitle("Drag to change width or tap to type")
-  await act(async () => {})
-  fireEvent(tag, Object.assign(new MouseEvent("pointerdown", { bubbles: true, buttons: 1 }), { pointerId: 3 }))
-  rerender(page(lidded("b2", 85)))
-  expect(screen.queryByTitle("Drag to change width or tap to type")).toBeNull()
-  await act(async () => void fireEvent.click(screen.getByRole("switch", { name: /lid/i })))
-  expect(sent).toEqual([{ lid: true }])
 })

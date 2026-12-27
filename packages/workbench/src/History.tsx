@@ -2,7 +2,7 @@ import { PrintComparison, usePrintComparison } from "./PrintComparison"
 import clsx from "clsx"
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react"
 import { createPortal } from "react-dom"
-import { Button, Icon, relativeTime, rev, sizeSaid, type Param, useBeside, useIsDark } from "@nurb/ui"
+import { Button, Icon, paramWords, relativeTime, rev, sizeSaid, type Param, useBeside, useIsDark } from "@nurb/ui"
 import {
   absolute,
   fetchRevision,
@@ -432,6 +432,7 @@ export function RevisionBanner({
 }) {
   const when = relativeTime(view.created_at)
   const target = view.targets[0]
+  const [sizes, showSizes] = useState(false)
   const unavailable = !view.can_compare ? "This revision has no saved shape to compare." : !target ? "No other revision has a saved shape." : null
   return (
     <div
@@ -452,6 +453,9 @@ export function RevisionBanner({
           </span>
         </span>
         <span className="flex flex-wrap gap-1.5">
+          <Button variant="outline" size="sm" aria-expanded={sizes} title="What it was built at" onClick={() => showSizes(!sizes)}>
+            {sizes ? "Hide sizes" : "Sizes"}
+          </Button>
           <Button variant="outline" size="sm" onClick={onBack}>
             {view.current ? "Back" : `Back to ${rev(current).toLowerCase()}`}
           </Button>
@@ -467,6 +471,7 @@ export function RevisionBanner({
       </div>
       {view.can_compare !== undefined && unavailable ? <p className="pb-1 text-[13px] text-ink-soft">{unavailable}</p> : null}
       {error ? <p className="text-caption pb-0.5 text-fail">{error}</p> : null}
+      {sizes ? <RevisionSizes view={view} /> : null}
     </div>
   )
 }
@@ -477,19 +482,11 @@ function shown(value: unknown, kind: string | null): string {
   return value == null ? "-" : String(value)
 }
 
-/** The rail while an earlier revision is on stage: what it was built at, and nothing to drag. */
-export function RevisionParams({ view, current }: { view: RevisionView; current: number }) {
+/** What an earlier revision was built at. */
+function RevisionSizes({ view }: { view: RevisionView }) {
   const params = view.params
   return (
-    <div className="flex flex-col">
-      <div className="flex items-start gap-2 bg-accent-wash px-3.5 py-2.5">
-        <span className="flex flex-col gap-1">
-          <span className="text-label text-accent-ink">{rev(view.revision)} · read only</span>
-          <span className="text-chat text-ink-soft">
-            These are the values it was built at. Restore it to change them, or go back to {rev(current).toLowerCase()}.
-          </span>
-        </span>
-      </div>
+    <div role="group" aria-label={`What ${rev(view.revision).toLowerCase()} was built at`} className="-mr-1.5 -ml-3 max-h-[40vh] overflow-y-auto border-t border-line-soft">
       {params.length === 0 ? (
         <p className="text-caption px-3.5 py-3 text-muted">
           {view.status === "ok" ? "This revision has no sizes." : "Nothing built, so there are no values to show."}
@@ -501,7 +498,7 @@ export function RevisionParams({ view, current }: { view: RevisionView; current:
             const said = (value: unknown) => sizeSaid(param as Param, value) ?? shown(value, param.kind)
             return (
               <li key={param.name} className="flex h-8 items-center gap-2 px-3.5">
-                <span className="truncate text-[13px] text-ink-soft">{param.name.replace(/_/g, " ")}</span>
+                <span className="truncate text-[13px] text-ink-soft">{paramWords(param as Param)}</span>
                 <span className="ml-auto mono-value text-ink">{said(param.value)}</span>
                 {moved ? (
                   <span className="text-caption text-muted" title={`The saved default was ${said(param.default)}`}>

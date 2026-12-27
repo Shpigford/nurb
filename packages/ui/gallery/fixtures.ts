@@ -1,4 +1,4 @@
-import type { BuildEvent, BuildStats, Finding, Measurement, Param, Spec, ToolStep } from "../src/types"
+import type { BuildEvent, BuildStats, Finding, Measurement, Spec, ToolStep } from "../src/types"
 import type { AskedSize } from "../src/SizeCard"
 import type { PartCardPart } from "../src/PartCard"
 import flaggedFindingsJson from "./flagged.findings.json"
@@ -184,16 +184,6 @@ export const buildFailed: BuildEvent = {
 // The four findings a deliberately bad scratch part fires (a floating ledge and a paper-thin
 // fin), straight out of the engine, so the glows sit on real faces of `flagged.glb`.
 export const flaggedFindings = flaggedFindingsJson as unknown as Finding[]
-
-// A part with one of every kind of parameter, so the panel shows a slider, an
-// int stepper, a switch, and a pinned row at once.
-export const panelParams: Param[] = [
-  { name: "width", kind: "float", default: 92.5, description: "outside width at the wall" },
-  { name: "wall", kind: "float", default: 2.4, description: "shell thickness" },
-  { name: "bracket_count", kind: "int", default: 4, description: "hooks along the rail" },
-  { name: "draft", kind: "bool", default: false, description: "skip the polish pass" },
-  { name: "profile", kind: "str", default: "bambu_p1s", description: "pinned by the spec" },
-]
 
 export const panelStats: BuildStats = { size_mm: [92.5, 41.2, 18], volume_mm3: 14820, faces: 62, build_s: 3.1 }
 

@@ -338,11 +338,21 @@ export function SizeField({ param, value, shown, label, bad, focused, onOpen, on
 }
 
 /** What the last typed size did, with the way back. */
-export function SizeRow({ row, checking, where = "", loose, onUndo, onUse, onAgain }: { row: TypedRow | null; /** "4 trays", while they are all being checked. */ checking?: string | null; /** " in 4 trays", after a size they share. */ where?: string; /** Another size on the page that is not saved, which the row says too. */ loose?: Loose | null; onUndo: () => void; onUse: (param: Param, value: number) => void; onAgain: () => void }) {
+export function SizeRow({ row, checking, where = "", loose, left, onUndo, onUse, onAgain }: { row: TypedRow | null; /** "4 trays", while they are all being checked. */ checking?: string | null; /** " in 4 trays", after a size they share. */ where?: string; /** Another size on the page that is not saved, which the row says too. */ loose?: Loose | null; /** Sizes nobody saved and nobody typed just now: an older nurb left them, or an agent tried them. */ left?: { names: string[]; onSave: () => void; onUndo: () => void } | null; onUndo: () => void; onUse: (param: Param, value: number) => void; onAgain: () => void }) {
   const link = "shrink-0 rounded-[2px] font-medium text-accent-ink hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
   const near = row?.kind === "held" ? row.near : undefined
   return (
     <div role="status" className="text-xs leading-4 empty:hidden">
+      {left ? (
+        <div className="border-b border-line px-3.5 pb-2.5">
+          <div className="flex min-h-9 items-center gap-3">
+            <span className="min-w-0 flex-1 font-semibold text-fail">Not saved yet</span>
+            <button type="button" onClick={left.onSave} className={link}>Save</button>
+            <button type="button" onClick={left.onUndo} className={link}>Undo</button>
+          </div>
+          <p className="-mt-0.5 text-ink">{left.names.length > 5 ? `${left.names.slice(0, 4).join(", ")} and ${left.names.length - 4} more` : left.names.join(", ")}</p>
+        </div>
+      ) : null}
       {loose ? (
         <div className="flex min-h-9 items-center gap-2 border-b border-line px-3.5">
           <span className="min-w-0 flex-1 font-semibold text-fail">{loose.said}</span>

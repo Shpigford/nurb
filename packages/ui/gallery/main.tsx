@@ -7,8 +7,7 @@ import { markdownFixture, specFixture, measurementRecorded, measurementChanged, 
 import { BuildCard, ToolStepCard, ToolStepGroup } from "../src/index"
 import { buildPassed, buildRunning, buildFailed, groupSteps, stepDone, stepRunning, stepFailed } from "./fixtures"
 import { ViewerIsland, type Section as Cut } from "../src/index"
-import { ParamsPanel, ExportMenu, type Params } from "../src/index"
-import { panelParams, panelStats } from "./fixtures"
+import { ExportMenu } from "../src/index"
 import { flaggedFindings } from "./fixtures"
 import Workbench from "./Workbench"
 import { SHEETS } from "./sheets"
@@ -58,33 +57,6 @@ function FindingsViewer() {
   )
 }
 
-function ParamsPanelDemo() {
-  const [params, setParams] = useState(panelParams)
-  const [values, setValues] = useState<Params>({})
-  const [note, setNote] = useState<string | null>(null)
-  return (
-    <div className="h-[420px] w-[300px] overflow-hidden rounded-content border border-line">
-      <ParamsPanel
-        params={params}
-        values={values}
-        onChange={(next) => {
-          setValues(next)
-          setNote(null)
-        }}
-        onApply={(edited) => {
-          // The host's half of Apply: the edited values become the declared defaults.
-          setParams((prior) => prior.map((p) => (p.name in edited ? { ...p, default: edited[p.name] } : p)))
-          setValues({})
-          setNote(`Saved ${Object.keys(edited).join(", ")} as the part's defaults.`)
-        }}
-        stats={panelStats}
-        note={note}
-      />
-    </div>
-  )
-}
-
-// The export takes 1500 ms so the preparing row is visible.
 function ExportMenuDemo() {
   const slowExport = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 1500))
   return (
@@ -213,9 +185,6 @@ function Gallery() {
           </div>
         </Section>
 
-        <Section title="ParamsPanel">
-          <ParamsPanelDemo />
-        </Section>
 
         <Section title="ExportMenu">
           <ExportMenuDemo />

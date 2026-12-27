@@ -371,11 +371,11 @@ describe("the print plate", () => {
     const { rerender } = render(<PartView project={shelf} partName="lid" onSelectPart={() => {}} />)
     fireEvent.click(screen.getByRole("button", { name: "Print this part" }))
     expect(await screen.findByLabelText("Copies of Lid")).toHaveValue("1")
-    expect(screen.queryByRole("button", { name: "Part settings" })).toBeNull()
+    expect(screen.queryByRole("complementary", { name: "Size and printing" })).toBeNull()
     rerender(<PartView project={shelf} partName="bin" onSelectPart={() => {}} />)
     expect(await screen.findByLabelText("Copies of Bin")).toHaveValue("1")
     fireEvent.click(screen.getByRole("radio", { name: "Design" }))
-    expect(screen.getByRole("button", { name: "Part settings" })).toBeVisible()
+    expect(screen.getByRole("complementary", { name: "Size and printing" })).toBeVisible()
     // What moved to Print is nowhere else.
     for (const name of [/Download/, /Instructions/, /Print several copies/, /^Slice/, /^Hardware/]) expect(screen.queryByRole("button", { name })).toBeNull()
   })
