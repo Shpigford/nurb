@@ -140,6 +140,8 @@
   .platforms { list-style: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 40px; padding-top: 28px; border-top: 1px solid var(--panel-edge); }
   .platforms .go { font-size: 17px; line-height: 26px; }
   .platforms p { margin-top: 2px; font-size: 15px; line-height: 22px; color: var(--muted); }
+  .platforms p + .go { display: inline-block; margin-top: 14px; }
+  .platforms p + p { margin-top: 14px; }
   .platforms p a { text-decoration: underline; text-decoration-color: var(--panel-edge); text-underline-offset: 3px; }
   .platforms p a:hover { color: var(--ink); }
 
@@ -472,7 +474,11 @@
       <a class="btn big-btn on-hand send" href="mailto:?subject=nurb&amp;body=https%3A%2F%2Fnurb.app%2F">Send the link to my computer</a>
     </div>
     <ul class="platforms">
-      <li><a class="go" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb.dmg">Mac</a><p>Apple silicon and <a href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-intel.dmg">Intel</a></p></li>
+      <li>
+        <a class="go" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb.dmg">Mac with Apple chip</a><p>M1 or newer, since late 2020</p>
+        <a class="go" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-intel.dmg">Intel Mac</a><p>2020 or older</p>
+        <p>Not sure? Open the Apple menu, then About This Mac.</p>
+      </li>
       <li><a class="go" href="/windows">Windows</a><p>Beta. 64-bit Windows 10 and 11</p></li>
       <li><a class="go" href="/linux">Linux</a><p>Beta. Ubuntu 22.04 or newer</p></li>
       <li><a class="go" href="/ios">iPhone and iPad</a><p>Works with nurb on your computer</p></li>
