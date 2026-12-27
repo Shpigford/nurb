@@ -17,13 +17,14 @@ WET_PLACE = re.compile(r"glass|jar|cup|bowl|water|bucket|tank", re.I)
 EARTH = re.compile(r"\b(soil|earth|dirt|compost|sand)\b", re.I)
 TUBE = re.compile(r"\b(tube|tubing|hose)\b", re.I)
 TOUCH = 1.5  # mm
+PLUG = 9.0, 4.5  # mm, the least room a small USB plug needs
 UP = np.array([0, 0, 1.0])
 
 
 def order(table, blocks, things, joins, way_of):
-    """(the steps for `blocks`, (what to lift off again for the water, what it is on) or None). The steps are None when the design doesn't say what closes it or where a piece goes."""
+    """(the steps for `blocks`, (what to lift off again for the water, what it is on) or None, how the power gets in or None). The steps are None when the design doesn't say what closes it or where a piece goes."""
     case = _Case(table, blocks, things, joins, way_of)
-    return case.steps(), case.lifts
+    return case.steps(), case.lifts, case.power
 
 
 def stood(blocks):
@@ -38,6 +39,7 @@ class _Case:
         self.table, self.blocks, self.joins, self.way_of = table, blocks, joins, way_of
         self.things = {f"shown {n}": t for n, t in enumerate(things) if t["name"] not in ("", "an obstacle")}
         self.solid, self.kept, self.lifts, self.cables, self.exit = {}, {}, None, {}, None
+        self.power = None  # {"n": the join, "inside": is it plugged in before the box closes?, "shot": the picture of the last plug}
         self.boards = next((i for i, b in blocks.items() if set(table.boards) & set(b["leaves"])), None)
 
     # ---- what is where
@@ -126,22 +128,92 @@ class _Case:
         if not shuts:
             return None
         shuts.sort(key=lambda i: abs((self.span(i).mean(axis=0) - middle)[axis]))
-        many = len({join["pairs"][0][0][0] for join in self.table.record["joins"] if join.get("through_piece") == self.table.through})
+        many = len({join["pairs"][0][0][0] for join in self.table.record["joins"] if join["kind"] == "wire" and join.get("through_piece") == self.table.through})
         cables = "the cable" if many < 2 else "both cables" if many == 2 else "all cables"
         what = "the boards" if len(self.blocks[self.boards]["leaves"]) > 1 else self.name(self.boards)
         out = {} if through is None or through in shuts else {"more": f"First put {cables} out through the opening in {self.name(hold)}, with all that hangs on {'it' if many < 2 else 'them'}."}
         near = _span([m for i in {self.boards, hold, *shuts, *([through] if through else [])} for m in self.meshes(i)])
         hang = {f"{i} hangs": cut for i in self.blocks if through and self.cable(i) and (cut := _near(self.meshes(i), near, 30))}
         steps = [self.step([hold], f"Take {self.name(hold)}, its open side towards you.", way), self.step([self.boards], f"Put {what} into {self.name(hold)}.", way, looks=hang if through not in shuts else {}, **out)]
+        self.port(hold, shuts, [i for i in line if i != self.boards], way, near)
         for n, i in enumerate(shuts):
+            if self.power and self.power["inside"] == i:
+                steps.append({"ids": [], "ways": {}, "tilt": False, "said": f"Push the USB cable through {self.name(i)} and plug it into {self.power['board']}.", "more": "Its other end stays unplugged for now.",
+                              "names": [i], "shots": [(self.table.drawn(self.power["n"]), None, "")]})
             how = {"more": f"Pull {cables} gently through the hole while you close it. No wire may sit under the rim."} if i == through else {"more": "No wire may sit under the rim."} if n == 0 else {}
             if i == through and not hang:
                 how["looks"] = self.hanging(through, way)
+            if self.power and self.power["inside"] == i and self.power["cable"]:
+                how["looks"] = {**how.get("looks", {}), "usb": self.power["cable"]}
             steps.append(self.step([i], f"Close it with {self.name(i)}." if n == 0 else f"Put {self.name(i)} on {self.name(shuts[n - 1])}.", way, **how))
         if through and through not in shuts:
             i, how = through, {"more": f"{cables[:1].upper()}{cables[1:]} come{'s' if many < 2 else ''} out through the {'gap' if many < 2 else 'gaps'} at {'its edge' if many < 2 else 'its edges'}. No wire may sit under the rim."}
             steps.append(self.step([i], f"Put {self.name(i)} on {self.name(hold)}, over the opening.", -way, **how))
         return steps, {i for step in steps for i in step["ids"]}
+
+    def port(self, hold, shuts, case, way, near):
+        """Where the USB plug goes in. A port that nobody can reach from outside has a cable that `through` leads out of
+        the box, and that is plugged in before the box closes. Any other has an opening of the box right in front of it."""
+        from . import instructions
+        from .wiring_steps import _curve, _holes, _tube
+
+        n = next((n for n, (into, _) in self.table.map.cords.items() if self.table.record["joins"][n - 1]["pairs"]), None)
+        if n is None:
+            return
+        into, away = self.table.map.cords[n]
+        place = next((p for p, called in self.table.devices.items() if called == into), None)
+        if place not in self.blocks[self.boards]["leaves"] or "usb" not in self.table.record["devices"][away]["name"].lower():
+            return
+        board = self.blocks[self.boards]["leaves"][place]["meshes"]
+        said = {"n": n, "board": f"the {wiring_words.spoken(self.table.map, into)}"}
+        scene = [m for i in (self.boards, *case) for m in self.meshes(i)]
+        lid = next((i for i in shuts if self.table.record["joins"][n - 1].get("through_piece") in self.blocks[i]["leaves"]), None)
+        if lid is not None:
+            axis = int(np.argmax(np.abs(way)))
+            holes = _holes(self.meshes(lid), axis)
+            holes = holes[1:] if self.table.through in self.blocks[lid]["leaves"] else holes  # the roundest is for the other cables
+            cable = []
+            if len(holes) == 1:
+                out = holes[0][0]
+                cable = [_tube(_curve([out - way * 4, out + way * 14, out + way * 30 - UP * 12, out + way * 38 - UP * 50]), 1.9, "#23282E")]
+            scene += cable
+            self.power = {**said, "inside": lid, "cable": cable, "shot": (instructions._scene(scene), max(instructions.CORNERS, key=lambda c: float(c @ way)))}
+            return
+        found = self.reached(board, case)
+        if found is None:
+            return
+        at, out = found
+        wall = np.where(out > 0, near[1], near[0])
+        at = np.where(out != 0, wall, at) + out * 9
+        self.power = {**said, "inside": None, "shot": (instructions._scene([*scene, *_usb(at, out, way)]), max(instructions.CORNERS, key=lambda c: (float(c @ out) > 0.3, float(c @ -way))))}
+
+    def reached(self, board, case):
+        """(the middle of the edge with the port, the way out) when a USB plug gets to exactly one edge of the board from outside."""
+        import manifold3d
+
+        low, high = _span(board)
+        middle, wide = (low + high) / 2, high - low
+        thin, solids, found = int(np.argmin(wide)), [_closed(self.meshes(i)) for i in case], []
+        if any(solid is None for solid in solids):
+            return None
+        for axis in (i for i in range(3) if i != thin):
+            across = 3 - axis - thin
+            for sign in (1.0, -1.0):
+                free = []
+                for off in np.linspace(-0.4, 0.4, 17):
+                    size, at = np.zeros(3), middle.copy()
+                    size[axis], size[thin], size[across] = 80, PLUG[1], PLUG[0]
+                    at[across] += off * wide[across]
+                    at[axis] = (high if sign > 0 else low)[axis] + sign * 40.5
+                    beam = manifold3d.Manifold.cube(tuple(map(float, size)), True).translate(tuple(map(float, at)))
+                    if all((solid ^ beam).volume() < 0.5 for solid in solids):
+                        free.append(off)
+                if free:
+                    at, out = middle.copy(), np.zeros(3)
+                    at[across] += float(np.mean(free)) * wide[across]
+                    out[axis] = sign
+                    found.append((at, out))
+        return found[0] if len(found) == 1 else None
 
     def hanging(self, through, way):
         """{"0.1 hangs": a cable out of the box's hole, its end free} for each thing whose cable the design doesn't draw."""
@@ -151,7 +223,7 @@ class _Case:
         if self.exit is None:
             return {}
         self.exit, out = self.exit[0], {}
-        ids = [i for i in self.blocks if self.device(i) in {join["pairs"][0][0][0] for join in self.table.record["joins"] if join.get("through_piece") == self.table.through}]
+        ids = [i for i in self.blocks if self.device(i) in {join["pairs"][0][0][0] for join in self.table.record["joins"] if join["kind"] == "wire" and join.get("through_piece") == self.table.through}]
         for n, i in enumerate(ids):
             aside = np.cross(UP, way) * (n - (len(ids) - 1) / 2)
             self.cables[i] = way
@@ -331,6 +403,22 @@ def _cut(meshes, planes, pick=None):
         return None
     made = (pick(solid.decompose()) if pick else solid).to_mesh()
     return [(meshes[0][0], trimesh.Trimesh(made.vert_properties[:, :3], made.tri_verts, process=False))]
+
+
+def _usb(at, out, flat):
+    """A USB plug with its cable, its tip at this point and its back this way out. `flat` is across its thin side."""
+    import trimesh
+
+    from .wiring_steps import _curve, _tube
+
+    side = np.cross(out, flat)
+    rows = []
+    for color, long, wide, thick, far in (("#B8C0C8", 6, 7.4, 2.6, 3), ("#23282E", 17, 11, 7, 14.5)):
+        block = trimesh.creation.box(np.abs(out) * long + np.abs(side) * wide + np.abs(flat) * thick)
+        block.apply_translation(at + out * far)
+        rows.append((f"color-{color[1:]}-0", block))
+    end = at + out * 23
+    return [*rows, _tube(_curve([end - out, end + out * 14, end + out * 34 - UP * 10, end + out * 48 - UP * 40]), 1.9, "#23282E")]
 
 
 def _low(text):

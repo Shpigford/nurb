@@ -547,16 +547,18 @@ def test_the_table_comes_before_the_case_and_water_before_the_plug():
         "Plug in USB and let the sensor feel.", "Unplug USB.",  # never a wire on a board with power
         "Red pump wire: into 3V MOTOR.", "Black pump wire: into 3V MOTOR.",
         "Put the code on the board.", "Try the pump in a cup of water.", "Unplug USB.",
-        "Take the face, its open side towards you.", "Put the boards into the face.", "Close it with the back. Fasten it with 4 screws.",
+        "Take the face, its open side towards you.", "Put the boards into the face.",
+        "Push the USB cable through the back and plug it into the CLUE.",  # its port is inside, where nobody gets to it later
+        "Close it with the back. Fasten it with 4 screws.",
         "Stand your pot on your saucer, and the box and a drinking glass next to it.",
         "Hang the pot clip on the rim of your pot.", "Push the soil sensor through the pot clip into the soil.",
         "Push the soft tube onto the pump, then put the pump into the drinking glass.", "Put the jar lid on the drinking glass.", "Push the other end of the soft tube into the pot clip.",
-        "Fill the drinking glass with water.", "Plug the USB charger and a micro USB data cable into the CLUE.",  # a pump never runs dry
+        "Fill the drinking glass with water.", "Plug in the other end of the USB cable.",  # a pump never runs dry
     ]
     assert [s["wire"] for s in steps if "wire" in s] == [1, 2, 3, 4, 5, 6, 7]
-    assert "No wire may sit under the rim." in steps[14]["more"]
+    assert "No wire may sit under the rim." in steps[15]["more"]
     assert steps[4]["more"].endswith("Now tighten the other two too.") and steps[8]["more"].startswith("Press the tab of the empty hole")
-    assert steps[14]["use"] == "2.5 mm hex key"
+    assert steps[15]["use"] == "2.5 mm hex key"
     assert steps[-1]["more"] == "Wipe up any drops first. Any USB charger will do."
     assert steps[-2]["more"] == "Lift the jar lid for that. The glass can be full: it holds about 190 ml, and the saucer 260 ml. The pump must always be under water."
     # Everything that has to be got is still used by one step, and the CLUE goes in only once.
@@ -585,6 +587,17 @@ def test_a_box_whose_wires_come_out_at_the_front_is_closed_from_behind():
     uses = [name for s in steps for name in s["uses"]]
     assert "Submersible pump with a meter of tube" in uses  # the list keeps the name the shop has
     assert {"Sensor cable, three wires, 200 mm", "Soil sensor, with a plug"} <= {*next(s for s in steps if "into the soil." in s["text"])["uses"]}
+
+
+def test_the_usb_plug_is_drawn_where_it_goes_into_the_closed_box():
+    found = built(HERE / "wired" / "front", "planter")
+    table_ = wiring_steps.of(circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"]))))
+    plug = instructions.assembly_plan(found["glb_bytes"], "Planter", str, hardware=[], wired=table_)[-2]
+    assert plug["text"] == "Plug the USB charger into the Brain." and table_.power["inside"] is None
+    (scene, view, _), = plug["pictures"]
+    x, y, z = next(mesh for name, mesh in scene.meshes if name.startswith("color-B8C0C8")).bounds.mean(axis=0)
+    assert x > 30 and abs(y - 12) < 3 and abs(z - 35) < 4  # in front of the opening in its side
+    assert view[0] > 0  # and seen from there
 
 
 def test_the_free_end_of_a_tube_stands_up_from_the_pump():

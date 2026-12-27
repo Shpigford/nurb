@@ -1303,7 +1303,9 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None):
             # From where each comes off towards the eye, when the usual corner is behind them all.
             if ids and all(way @ looking < -0.1 for way in step["ways"].values()):
                 looking = max(corners, key=lambda c: sum(way @ c > 0 for way in step["ways"].values()))
-        if not alone:
+        if "shots" in step:
+            pictures += step["shots"]
+        elif not alone:
             pictures.append((_scene(standing + apart), looking, "" if looking is corner else (_turned(looking) or "from the other side").capitalize()))
         said, glues = _glued(blocks, ids, there)
         if not first and not said and "said" not in step and not step["tilt"] and (on := _rests(blocks, ids, there)):

@@ -89,7 +89,8 @@ class Table:
         self.devices = {device["piece"]: called for called, device in record["devices"].items() if "piece" in device}
         # The boards that are one thing once they are wired: what sits on each other in the middle.
         self.boards = [record["devices"][c]["piece"] for c in self.map.clusters[self.map.hub] if "piece" in record["devices"][c]]
-        through = [join["through_piece"] for join in record["joins"] if "through_piece" in join]
+        through = [join["through_piece"] for join in record["joins"] if "through_piece" in join and join["kind"] == "wire"]
+        self.power = None  # how the power gets into the closed box, from the same place
         self.lifts = None  # (what has to come off again for the water, the glass it is on), once the case is worked out
         self.through = max(set(through), key=through.count) if through else None
 
@@ -119,6 +120,9 @@ class Table:
 
     def loose_pixels(self, wires, width, height, dark=False, scale=2.0):
         return loose(self.map, self._ends(wires), width, height, dark).pixels(scale)
+
+    def drawn(self, n):
+        return Drawn(self, n)
 
     def _join(self, n):
         return {"text": wiring_words.title(self.map, n), "more": wiring_words.sentence(self.map, n), "pictures": [(Drawn(self, n), None, "")], "wire": n, **({"draws": True} if len(self.map.wires.get(n, ())) == 1 else {}),
@@ -222,6 +226,10 @@ class Table:
     def after(self):
         """What comes once the case is closed: the water, and then the plug, because a pump must never run dry."""
         out, plugs = [], [self._join(n) for n in self.map.cords]
+        if self.power and len(plugs) == 1:
+            plugs[0]["pictures"] = [(*self.power["shot"], "")]
+            if self.power["inside"]:
+                plugs[0]["text"] = "Plug in the other end of the USB cable."
         if any("submersible" in device["name"].lower() for device in self.record["devices"].values()):
             lid, glass = self.lifts or (None, None)
             how = [*([f"Lift {lid} for that."] if lid else []), *(wiring_words.fill(row) for row in self.record.get("water", ()))]
@@ -257,7 +265,7 @@ class Table:
 
     def order(self, blocks, way_of, things=(), joins=()):
         """The steps for the case and what stands round it, or None: `wiring_case.order`."""
-        steps, self.lifts = wiring_case.order(self, blocks, things, joins, way_of)
+        steps, self.lifts, self.power = wiring_case.order(self, blocks, things, joins, way_of)
         return steps
 
     def called(self, block):
@@ -279,8 +287,13 @@ def _holed(meshes):
 
 
 def _hole(meshes, axis):
-    """(where, how wide) the hole is that cables go through: the roundest one you can see through along `axis`, or None
-    when there is none, only a gap in its edge that a cable is laid into."""
+    """(where, how wide) the hole is that cables go through, the roundest of `_holes`, or None when there is none, only a
+    gap in its edge that a cable is laid into."""
+    return next(iter(_holes(meshes, axis)), None)
+
+
+def _holes(meshes, axis):
+    """[(where, how wide)] of every hole you can see through along `axis` that a cable fits through, the roundest first."""
     from PIL import Image, ImageDraw
     from scipy import ndimage
 
@@ -295,7 +308,7 @@ def _hole(meshes, axis):
         for a, b, c in flat[np.asarray(mesh.faces)]:
             draw.polygon([*map(tuple, (a, b, c))], fill=1)
     open_, count = ndimage.label(np.asarray(seen) == 0)
-    best = None
+    found = []
     for n, spot in enumerate(ndimage.find_objects(open_), 1):
         rows, cols = spot
         tall, wide = rows.stop - rows.start, cols.stop - cols.start
@@ -303,13 +316,10 @@ def _hole(meshes, axis):
             continue
         full = (open_[spot] == n).mean()
         score = abs(full - np.pi / 4) + abs(tall - wide) / max(tall, wide)
-        if best is None or score < best[0]:
-            best = score, (cols.start + cols.stop) / 2, (rows.start + rows.stop) / 2, min(tall, wide) * step
-    if best is None:
-        return None
-    where = (low + high) / 2
-    where[across] = low[across] + (np.array(best[1:3]) - 2) * step
-    return where, best[3]
+        where = (low + high) / 2
+        where[across] = low[across] + (np.array([(cols.start + cols.stop) / 2, (rows.start + rows.stop) / 2]) - 2) * step
+        found.append((score, len(found), where, min(tall, wide) * step))
+    return [(where, wide) for _, _, where, wide in sorted(found, key=lambda it: it[:2])]
 
 
 def _tube(points, r, color):
