@@ -29,7 +29,7 @@ import uuid
 from dataclasses import dataclass
 
 from . import bambu, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, cnc, cutlist, cutter, db, edit, engine_run, failures, family, fit_tests, labels, laser, library_story, machines, making, materialize, mcp_server, nest, next_steps, og, ordered, owned, plate, print_compare, progress, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, sync, trials, true_size, turntable, typed, units, variants, workshop
+from . import __version__, circuit, cnc, cutlist, cutter, db, edit, engine_run, failures, family, fit_tests, labels, laser, library_story, machines, making, materialize, mcp_server, nest, next_steps, og, ordered, owned, plate, print_compare, progress, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, sync, trials, true_size, turntable, typed, units, variants, workshop
 from .lettered import letter
 from .platform_support import HeldOpen, migrate_windows_home, patiently, take_lock
 
@@ -903,6 +903,12 @@ def _shown(conn, part, run):
     return run if run["status"] == "ok" else db.latest_ok_run(conn, part["id"])
 
 
+def _page_stats(conn, part, stats):
+    """A build's stats as the page reads them, with its electronics checked against the project's programs as they are now."""
+    wired = circuit.of_part(conn, part, stats)
+    return {**{k: v for k, v in stats.items() if not k.startswith("_")}, **({"circuit": wired} if wired else {})}
+
+
 def _part_build(conn, project_id, part, run):
     from . import requirements
 
@@ -930,7 +936,7 @@ def _part_build(conn, project_id, part, run):
         # With the face: the viewer glows the guilty triangles from it.
         "findings": [*findings, *requirements.notices(results)],
         **({"requirements": results} if results else {}),
-        "stats": {k: v for k, v in stats.items() if not k.startswith("_")},
+        "stats": _page_stats(conn, part, stats),
         # Measured from the geometry on screen, so it dies with it: a new good build
         # starts without it rather than carrying the last shape's numbers.
         "slice": _result(shown, "slice") if shown else None,
@@ -991,7 +997,7 @@ def _revision_view(conn, project_id, part, revision):
             "finished_at": run["finished_at"],
             "error": None,
             "findings": findings,
-            "stats": {k: v for k, v in json.loads(run["stats"]).items() if not k.startswith("_")},
+            "stats": _page_stats(conn, part, json.loads(run["stats"])),
             "slice": None,
             "glb_url": _glb_url(project_id, part["name"], run["id"]),
             "render_url": _render_url(project_id, part["name"], run["id"]),

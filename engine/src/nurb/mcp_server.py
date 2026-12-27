@@ -29,7 +29,7 @@ from mcp.server import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
-from . import __version__, callouts, db, designs, edit, engine_run, family, fit_tests, guide, labels, library_story, machines, objects, owned, plate, raster, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, workshop
+from . import __version__, callouts, circuit, db, designs, edit, engine_run, family, fit_tests, guide, labels, library_story, machines, objects, owned, plate, raster, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, workshop
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -307,6 +307,12 @@ def _agent_stats(stats):
     return {**stats, "polish": trimmed}
 
 
+def _wiring(conn, part, stats):
+    """What a build's wires come to, or None for a design without electronics."""
+    wired = circuit.of_part(conn, part, stats)
+    return circuit.brief(wired) if wired else None
+
+
 def _controls(conn, project_id, part, params, stats=None):
     """What the design keeps as values, and the sizes the plan fixed, which show locked. Only a real object's size locks (one measured, or a
     published standard); a size the person asked for stays theirs to change."""
@@ -421,6 +427,7 @@ def _build(conn, project_id, part_row, base_url, deadline, saved=False):
     payload["requirements"] = requirements.current(conn, part_row, run, result["stats"]) or None
     payload["stats"] = _agent_stats(result["stats"])
     payload["fit_note"] = _fit_note(payload["stats"])
+    payload["circuit"] = _wiring(conn, part_row, result["stats"])
     if result["params"]:
         payload.update(_controls(conn, project_id, part_row, result["params"], result["stats"]))
     links, image = [], None
@@ -1504,9 +1511,12 @@ def _last_build(conn, part_row):
         "findings": len(findings),
         "fails": len(fails),
     }
-    results = requirements.current(conn, part_row, run, json.loads(run["stats"]))
+    stats = json.loads(run["stats"])
+    results = requirements.current(conn, part_row, run, stats)
     if results:
         summary["requirements"] = results
+    if wired := _wiring(conn, part_row, stats):
+        summary["circuit"] = wired
     # The last price the app's print time row got for this build, when it has one.
     sliced = json.loads(run["slice"]) if run["slice"] else None
     if sliced:
@@ -3238,6 +3248,7 @@ def read_findings(conn, args, base_url):
         "next_offset": offset + len(page) if offset + len(page) < len(findings) else None,
     }
     payload["fit_note"] = _fit_note(payload["stats"])
+    payload["circuit"] = _wiring(conn, row, stats)
     body = _bound_error(
         {k: v for k, v in payload.items() if v is not None},
         "middle of stored build error omitted to fit the result limit",

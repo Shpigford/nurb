@@ -308,6 +308,13 @@ def _build_in_process(
             if order := ordered.survey(ways):
                 stats["_order"] = ordered.rows(ways, order, told)
             stats["assembles"] = stats["assembles"] or len(ways) > 1
+        if scene and scene.circuit is not None:
+            from .electronics import unseen
+
+            # Only the record. What it comes to is worked out outside the build, which can't be trusted to judge itself.
+            stats["_circuit"] = scene.circuit
+            if more := unseen(shape, hardware):
+                stats.setdefault("making", {"printed": stats["prints"], "rows": []})["rows"] += [{"how": "bought", "name": name, "count": count} for name, count in more.items()]
         if snaps:
             stats["snaps"] = snap_fits.rows(shape, ctx.material)
         if bending:
@@ -1139,6 +1146,11 @@ def _beside(shape):
     for row in making.summary(ways, making.told(ways), making.glue(shape, ways))["rows"] if ways else ():
         if row["how"] == "bought":
             out[row["name"]] = row["count"]
+    if scene and scene.circuit is not None:
+        from .electronics import unseen
+        from .holes import bill
+
+        out.update(unseen(shape, bill(builder.placed_hardware(shape))))
     # With made() in a design, that is how it says what to get, and what it only shows is already there.
     for item in [] if ways else (scene.obstacles if scene else getattr(shape, "_nurb_shown", None)) or []:
         name = (item.name if isinstance(item, Scan) else getattr(item, "label", "")) or ""
