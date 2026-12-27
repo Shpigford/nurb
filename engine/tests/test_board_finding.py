@@ -53,6 +53,9 @@ def test_a_loader_counts_only_for_its_own_board_and_alone(tmp_path):
     assert [f.drive for f in board_finding.boards([port, port], [drive])] == [None, None]
     assert board_finding.boards([port], [drive, Mount(str(loader(tmp_path / "2")))])[0].drive is None
     assert board_finding.boards([port], [Mount(str(loader(tmp_path / "3", board="Feather")))])[0].drive is None
+    stick = loader(tmp_path / "4")
+    (stick / "holiday.jpg").write_bytes(b"x")
+    assert board_finding.boards([port], [Mount(str(stick))])[0].drive is None, "a stick with a copy of the loader's file"
     assert board_finding.boards([CLUE], [drive])[0].drive is None, "a running board has no loader's drive"
 
 
