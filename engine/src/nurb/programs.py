@@ -158,12 +158,24 @@ def _too_new(tree, source):
     return sorted(found)
 
 
-def check(name, code, signals=None):
+def _waits(node):
+    """The seconds of `something.timeout = 10`, or 0."""
+    if isinstance(node, ast.Assign) and any(isinstance(t, ast.Attribute) and t.attr == "timeout" for t in node.targets):
+        if isinstance(node.value, ast.Constant) and type(node.value.value) in (int, float):
+            return node.value.value
+    return 0
+
+
+def check(name, code, signals=None, board=None):
     """What is wrong with a program, by its text alone: no shape is built and nothing runs. It finds mistakes, and is
     no wall against somebody who hides something: that wall is the person's yes (see consent.py).
 
     `code` is {name: source}, all of the project's. `signals` is {signal: pin} as the wires of the board it
-    runs on say it, and None while no design runs it on one: then there is nothing to hold it against."""
+    runs on say it, and None while no design runs it on one: then there is nothing to hold it against. `board` is
+    the kind of that board, as `runs` says it: boards differ in what their watchdog can do."""
+    from .board_finding import BOARDS, called
+
+    can = BOARDS.get(board, {}).get("watchdog")
     found, used, every, own = [], set(), False, set()
 
     def say(severity, rule, plain):
@@ -188,8 +200,13 @@ def check(name, code, signals=None):
             say("fail", "acts_as_keyboard", f"{one}.py lets the board act as a keyboard or another USB device. That needs the person's yes.")
         if brings & {"storage", "supervisor"}:
             say("warn", "touches_drive", f"{one}.py can lock or restart the board.")
-        if any(isinstance(n, ast.Attribute) and n.attr == "RESET" and "WatchDogMode" in {getattr(n.value, "id", None), getattr(n.value, "attr", None)} for n in ast.walk(tree)):
-            say("fail", "watchdog_reset", f"{one}.py uses a watchdog that can't be switched off. Use RAISE.")
+        modes = {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute) and "WatchDogMode" in {getattr(n.value, "id", None), getattr(n.value, "attr", None)}}
+        if can == "RAISE" and "RESET" in modes:
+            say("fail", "watchdog_reset", f"{one}.py uses a watchdog that can't be switched off on a {called(board)}. Use RAISE.")
+        if can == "RESET" and "RAISE" in modes:
+            say("fail", "watchdog_raise", f"{one}.py uses the watchdog mode RAISE, and a {called(board)} doesn't have it, so the program would stop there. Use RESET.")
+        if can == "RESET" and modes and any(_waits(n) > 8 for n in ast.walk(tree)):
+            say("fail", "watchdog_long", f"{one}.py sets a watchdog to more than 8 seconds, and a {called(board)} takes 8 at most.")
         own |= {
             n.attr for n in ast.walk(tree)
             if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == "board" and re.fullmatch(r"(P|D|A|GP|IO)\d+", n.attr)

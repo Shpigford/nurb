@@ -21,7 +21,7 @@ from collections import deque
 from datetime import datetime
 
 from . import board_bench, board_copy, board_finding, board_kept, board_update, db
-from .board_finding import BOARDS, OLDEST, Trouble
+from .board_finding import BOARDS, OLDEST, Trouble, by_hand, fits
 from .board_listen import Listener, plain
 from .platform_support import patiently
 
@@ -75,7 +75,7 @@ def wants(conn, project, device=None):
             goes = consent.bundle(conn, project, name, signals)
             files = {path: text.encode() for path, text in goes["files"].items()}
             # The keyboard is a question for the person, and consent asks it.
-            wrong = [f for f in (*told["findings"], *programs.check(name, code, signals)) if f["severity"] == "fail" and f["rule"] != "acts_as_keyboard"]
+            wrong = [f for f in (*told["findings"], *programs.check(name, code, signals, out["board"])) if f["severity"] == "fail" and f["rule"] != "acts_as_keyboard"]
             return {**out, "rev": board_copy.revision(files), "ask": goes["ask"], "hash": goes["hash"], "files": files, "blocked": wrong[0]["plain"] if wrong else None}
     return None
 
@@ -192,25 +192,30 @@ class Desk:
         if job:
             busy = {"state": "working", "says": job["step"], **({"press": job["press"]} if job["press"] else {}), **({"progress": job["progress"]} if job["progress"] is not None else {})}
             return busy if job["project"] == project else {"state": "busy", "says": "nurb is working on a board for another project."}
-        mine = [f for f in found if f.board == program["board"]]
+        mine = [f for f in found if fits(program["board"], f.board)]
         extra = {"last": last} if last else {}
         if (tried := self.tried.get(project)) and time.monotonic() - tried[0] < 600:
             extra["tried"] = tried[1]
         if not mine:
             if others := [f.name for f in found]:
-                return {"state": "other_board", "says": f"This is a {others[0]}. The design is for a {name}.", **extra}
+                why = next((f" {known['why_not']}" for f in found if "why_not" in (known := BOARDS.get(f.board, {}))), "")
+                return {"state": "other_board", "says": f"This is a {others[0]}.{why} The design is for a {name}.", **extra}
             waited = time.monotonic() - since > PATIENT
             return {"state": "no_board", "says": (STILL_NO_BOARD if waited else NO_BOARD).format(name), **extra}
         if len(mine) > 1:
             return {"state": "two_boards", "says": f"Two {name}s are plugged in. Unplug the one you don't mean.", **extra}
         board = mine[0]
+        name = board.name
         if program["blocked"]:
             extra["blocked"] = program["blocked"]
         if program["ask"]:
             extra |= {"ask": program["ask"], "hash": program["hash"]}
         out = {"board": name, "version": ".".join(map(str, board.version)) if board.version else None, **extra}
         if board.mode != "python":
-            return {"state": "needs_python", "says": f"The {name} needs CircuitPython first, the software that runs your code. nurb puts it on together with your code, and keeps a copy of what is there now.", **out}
+            first = f"The {name} needs CircuitPython first, the software that runs your code. nurb puts it on together with your code"
+            if BOARDS[board.board].get("loses"):
+                return {"state": "needs_python", "says": f"{first}. If another program is on it now, that will be gone: a {name} doesn't let nurb copy it.", "loses": True, **out}
+            return {"state": "needs_python", "says": f"{first}, and keeps a copy of what is there now.", **out}
         if board.closed:
             return {"state": "closed", "says": board_copy.closed().plain, **out}
         if board.drive is None:
@@ -218,7 +223,7 @@ class Desk:
         if board.version is None or board.version < OLDEST:
             return {"state": "old_python", "says": f"The {name} has an old version of CircuitPython. nurb updates it first, and keeps a copy of what is on it.", **out}
         if board.read_only:
-            return {"state": "locked", "says": f"The {name} has locked its drive. {board_copy.BY_BUTTON}", **out}
+            return {"state": "locked", "says": f"The {name} has locked its drive. {by_hand(board.board, 'to_safe')}", **out}
         out["pressed"] = project in _known().get(board.uid, {"projects": []})["projects"]
         has = has.get(board.uid)
         if isinstance(has, Trouble):
@@ -341,6 +346,8 @@ class Desk:
         for board in found:
             if board.mode == "python" and not board.drive and not board.closed:
                 board_finding.mount_by_hand(board.uid)
+        if not found:
+            board_finding.mount_by_hand("RPI_RP2")
         has = {}
         for board in found:
             if board.mode == "python" and board.drive:
@@ -353,7 +360,7 @@ class Desk:
             self.found, self.has = found, has
             kinds = {program["board"] for program, _, _ in self.wanted.values()}
             stopped = self.stopped
-        mine = [b for b in found if b.board in kinds and b.mode == "python" and b.drive]
+        mine = [b for b in found if any(fits(kind, b.board) for kind in kinds) and b.mode == "python" and b.drive]
         one = mine[0] if len(mine) == 1 else None
         if self.wire and not any(b.uid == self.on for b in found):
             self._let_go()
@@ -412,7 +419,7 @@ class Desk:
 
     def _one(self, kind):
         """The one board of this kind that is plugged in, right now."""
-        mine = [f for f in self.find() if f.board == kind]
+        mine = [f for f in self.find() if fits(kind, f.board)]
         name = board_finding.called(kind)
         if not mine:
             raise Trouble("no_board", STILL_NO_BOARD.format(name))
@@ -527,7 +534,7 @@ class Desk:
             if board.drive is None:
                 raise board_copy.closed() if board.closed else Trouble("no_drive", f"The drive of the {name} isn't there. Unplug the {name}, plug it in again and try once more.")
             if board.read_only:
-                raise Trouble("read_only", f"The {name} has locked its drive. {board_copy.BY_BUTTON}")
+                raise Trouble("read_only", f"The {name} has locked its drive. {by_hand(board.board, 'to_safe')}")
             wire = None
             try:
                 wire = self.wire_to(board.port)
@@ -551,12 +558,13 @@ class Desk:
 
     def _updated(self, kind, backup, say):
         def look():
-            mine = [f for f in self.find() if f.board == kind]
+            mine = [f for f in self.find() if fits(kind, f.board)]
             if len(mine) > 1:
                 raise Trouble("two_boards", f"Two {board_finding.called(kind)}s are plugged in. Unplug the one you don't mean.")
             return mine[0] if mine else None
 
-        return board_update.update(kind, look, self.wire_to, backup, db.home() / "board-files", say)[0]
+        now = look()
+        return board_update.update(now.board if now else kind, look, self.wire_to, backup, db.home() / "board-files", say)[0]
 
     def update(self, project, device=None):
         """Put today's CircuitPython on the board. Only a person's press comes here."""

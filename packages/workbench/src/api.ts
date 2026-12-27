@@ -2098,6 +2098,8 @@ export interface BoardState {
   progress?: number
   /** What the last test of a wire came to, for ten minutes. `wires` are the ones to look at, the likeliest first; after a motor's test they are for a "no, I heard nothing". */
   tried?: { test: "feel" | "nudge" | "pressed"; wire: number; why: string | null; says: string; wires: number[] }
+  /** With "needs_python": a program that is on the board now can't be copied and will be gone. `says` tells it. */
+  loses?: boolean
   /** Why the last attempt failed. */
   last?: { why: string; says: string }
 }
