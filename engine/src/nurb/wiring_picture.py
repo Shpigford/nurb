@@ -562,6 +562,8 @@ def _glass(c, view, x, y, wide_, high, level, dark):
 def _faint_ends(c, view, scene, wires):
     """Wires that go somewhere this picture doesn't show: their first bit, fading away."""
     for wire in wires:
+        if wire.head[0] not in scene.map.places:
+            continue
         place, pin = scene.map.places[wire.head[0]], wire.head[1]
         if wire.head[0] not in scene.map.clusters[scene.map.hub] or wire.flat:
             continue
@@ -698,7 +700,8 @@ def row_names(place, pins):
     """What is printed along the rows these pins are on, or None. Only names that stand under each other, one for every
     row: a single word at the right height may belong to another pin."""
     spots = [place.face.pins[p] for p in pins]
-    own = {place.device["pins"][p].get("label") or p for p in place.beside(pins[0])}
+    beside = [place.face.stands_for.get(p, p) for p in place.beside(pins[0])]
+    own = {place.device["pins"].get(p, {}).get("label") or p for p in beside}
     at_row = [[(w[0] + w[2] / 2, w[4]) for w in place.face.words if abs(w[1] + w[3] / 2 - y) < 1 and w[4] not in own] for _, y in spots]
     found = []
     for x, first in at_row[0]:

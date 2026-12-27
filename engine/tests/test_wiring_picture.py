@@ -17,8 +17,8 @@ from PIL import Image
 
 from nurb import circuit, db, engine_run, instructions, part_face, wiring_picture, wiring_steps, wiring_words
 from nurb.canvas import Canvas, box
-from nurb.electronics import component, ground, io, need, out, pad, supply, switch
-from nurb.wiring_map import Map
+from nurb.electronics import back, component, ground, io, need, out, pad, supply, switch
+from nurb.wiring_map import Map, Place
 from nurb.wiring_picture import Scene, View, picture
 
 HERE = pathlib.Path(__file__).parent
@@ -162,6 +162,13 @@ def test_a_name_that_is_printed_more_than_once_is_said_as_it_is_printed():
     assert [wiring_words.printed(map_, ("board", p)) for p in map_.places["board"].face.pins] == names
 
 
+def test_a_flat_plug_on_a_board_with_more_grounds_than_the_design_names():
+    names = ["GND", "V+", "PWM", "GND", "EN"]
+    board = part_face.clean({"size": [30, 20], "pieces": [{"piece": "pins", "names": names, "from": [6, 4], "to": [6, 14.16]}]})
+    device = {**component("Board", {"GND": ground(), "V+": supply(5), "PWM": io(3.3)}, SAID).record, "face": board}
+    assert wiring_picture.row_names(Place("board", device), ["GND", "V+", "PWM"]) is None
+
+
 def test_a_second_ground_never_takes_the_name_of_another_pin():
     face = part_face.Face(part_face.clean({"size": [10, 12], "pieces": [{"piece": "pins", "names": ["GND", "GND", "GND 2"], "from": [3, 3], "to": [3, 8]}]}))
     assert face.pins["GND 2"] == (3, 8) and list(face.pins) == ["GND", "GND 3", "GND 2"]
@@ -176,23 +183,41 @@ def test_the_wires_of_a_plug_have_the_colors_the_design_names():
     assert [w.colors for w in Map(made).wires[1]] == [[c] for c in colors]
 
 
+def test_a_screen_that_is_pushed_on_has_its_buttons_checked_without_wires():
+    """And a pump whose driver stands between it and the board is still wired in the picture of its check."""
+    pins = {"GND": ground(), "3V": supply(3.3), "D1": io(3.3, code="board.D1"), "D2": io(3.3, code="board.D2"), "D3": io(3.3, code="board.D3")}
+    board = component("Brain", pins, SAID, runs="brain")
+    screen = component("Screen", {"GND": ground(), "3V": need(3.3), "A": out(0), "B": out(0), "D3": pad()}, SAID)
+    driver = component("Driver", {"GND": ground(), "SIG": io(3.3), "V": need(3.3), "M+": pad(end="clamp"), "M-": switch(500, by="SIG", end="clamp")}, SAID, same=[("V", "M+")], diode=True)
+    pump = component("Submersible pump", {"red": need(3.0), "black": back()}, SAID, motor=True)
+    made = table({"brain": board, "screen": screen, "driver": driver, "pump": pump}, ["driver.GND brain.GND black", "driver.V brain.3V red", "driver.SIG brain.D3 white", "pump.red driver.M+ red", "pump.black driver.M- black"])
+    made["joins"].insert(0, {"kind": "plug", "pairs": [[["screen", a], ["brain", b]] for a, b in (("GND", "GND"), ("3V", "3V"), ("A", "D1"), ("B", "D2"), ("D3", "D3"))]})
+    made["programs"] = {"brain": "main"}
+    plan = wiring_steps.of(made)
+    press, run = [step for step in plan.before({}) if step.get("check", {}).get("test") in ("pressed", "nudge")]
+    assert press["text"] == "Plug in USB and press B on the screen." and press["check"]["states"]["works"] == ["B works.", "The screen sits right."]
+    assert run["text"] == "Try the submersible pump in a cup of water."
+    assert set(run["pictures"][0][0].small.places) == {"brain", "screen", "driver", "pump"}
+    assert all(drawn.pixels(500, 340) is not None for step in (press, run) for drawn, *_ in step["pictures"])
+
+
 def strange(r):
     """A record of parts nobody has seen, with pins, places, faces and joins as they come."""
-    kinds = [lambda **k: supply(3.3, **k), lambda **k: need(3.3, **k), ground, lambda **k: io(3.3, **k), lambda **k: out(3.3, **k), pad]
+    kinds = [lambda **k: supply(3.3, **k), lambda **k: need(3.3, **k), ground, lambda **k: io(3.3, analog=True, code="board.D1", **k), lambda **k: out(3.3, analog=True, **k), lambda **k: out(0, **k), pad]
     things = {}
     for n in range(r.randint(2, 5)):
         names = r.sample(["GND", "GND 2", "VCC", "SDA", "OUT+", "OUT-", "red", "white plug", "GND b", *(f"P{i}" for i in range(24))], r.choice([1, 2, 4, 7, 8, 13, 24]))
         some, placed = r.choice([kinds, kinds[3:], kinds[:3]]), r.choice([0, len(names), 2])  # any, without power, only power
         pins = {p: r.choice(some)(**({"at": (2.54 * (i % 10), 2.54 * (i // 10))} if i >= placed else {}), **({"label": "S"} if r.random() < 0.2 else {})) for i, p in enumerate(names)}
         face = {"size": [30, 2.54 * len(names) + 6], "color": "black", "pieces": [{"piece": "pins", "names": [r.choice([p, "GND", ""]) for p in names], "pins": [r.choice([p, p, "GND", "unused", ""]) for p in names], "from": [3, 4], "to": [3, 4 + 2.54 * len(names)], "header": r.random() < 0.5}]}
-        things[f"t{n}"] = component(r.choice(["Thing", "(4546)", "Sensor, small"]), pins, SAID, motor=r.random() < 0.2, face=face if r.random() < 0.4 else None)
+        things[f"t{n}"] = component(r.choice(["Thing", "(4546)", "Sensor, small"]), pins, SAID, motor=r.random() < 0.2, runs="clue_nrf52840_express" if n == 0 else None, face=face if r.random() < 0.4 else None)
     made, pins = table(things, []), {called: list(kind.record["pins"]) for called, kind in things.items()}
     for _ in range(r.randint(1, 5)):
         a, b = r.sample(list(things), 2)
         many = r.randint(1, min(len(pins[a]), len(pins[b]), 4)) if r.random() < 0.5 else 0
         pairs = [[[a, p], [b, q]] for p, q in zip(r.sample(pins[a], many or 1), r.sample(pins[b], many or 1))]
         made["joins"].append({"kind": "plug", "pairs": pairs} if many else {"kind": "wire", "color": r.choice(["red", "white", "pinkish"]), "pairs": pairs})
-    return circuit.clean(json.loads(json.dumps(made)))
+    return circuit.clean(json.loads(json.dumps({**made, "programs": {"t0": "main"}})))
 
 
 @pytest.mark.parametrize("start", range(0, 40, 10))
@@ -204,6 +229,13 @@ def test_parts_nobody_has_seen_never_break_the_picture(start):
             assert wiring_words.title(map_, n), (seed, n)
             wiring_words.sentence(map_, n)
             assert picture(map_, n, 700, 460), (seed, n)
+        table_ = wiring_steps.of(map_.record)
+        for step in table_.before({}) + table_.after():
+            for drawn, *_ in step.get("pictures", ()):
+                assert drawn.pixels(500, 340, scale=0.5) is not None, (seed, step["text"])
+        for n in table_.map.wires:
+            assert table_.loose([n])["title"], (seed, n)
+            table_.loose_pixels([n], 500, 340, scale=0.5)
 
 
 @pytest.mark.parametrize("name", DESIGNS)

@@ -106,19 +106,34 @@ class Table:
         return out
 
     def _only(self, called, joins):
-        """The record with the boards in the middle and one more thing, or none."""
-        keep = {*self.map.clusters[self.map.hub], *([called] if called else [])}
+        """The record with the boards in the middle and one more thing, or none, and what is on the way to it."""
+        keep = {*self.map.clusters[self.map.hub], *self._way(called)}
         rows = [join for n, join in enumerate(self.record["joins"], 1) if n <= joins and n not in self.map.cords and all(d in keep for pair in join["pairs"] for d, _ in pair)]
         return {"devices": {d: it for d, it in self.record["devices"].items() if d in keep}, "joins": rows, "programs": {}}
 
+    def _way(self, called):
+        """This thing and the cables or drivers between it and the boards in the middle."""
+        if called is None:
+            return []
+        middle, seen, line = self.map.clusters[self.map.hub], {called}, [[called]]
+        for way in line:
+            if way[-1] in middle:
+                return way
+            for n, join in enumerate(self.record["joins"], 1):
+                for d in () if n in self.map.cords else {d for pair in join["pairs"] for end, d in ((pair[0][0], pair[1][0]), (pair[1][0], pair[0][0])) if end == way[-1]} - seen:
+                    seen.add(d)
+                    line.append([*way, d])
+        return [called]
+
     def _check(self, n):
         it = self.tests[n]
-        said = wiring_words.check(self.map, n, it["test"], it["device"])
+        said = wiring_words.check(self.map, n, it["test"], it["device"], it["pin"])
         thing = said.pop("thing")
         # A sensor that feels water and a pump that lies in it have a glass. Anything else is seen as it lies on the table.
-        wet = bool(said.get("wet")) or "water" in said["text"]
+        # With something in between there is no room for the glass, so that is seen on the table too.
+        wet = (bool(said.get("wet")) or "water" in said["text"]) and len(self._way(thing)) == 2 and any(thing == w.tail[0] for ws in self.map.wires.values() for w in ws)
         small = Map(self._only(thing, n), stand=thing) if wet else Map(self._only(thing, n))
-        states = ["out", "in", "water"] if said.get("wet") else ["in"] if it["test"] == "nudge" and wet else ["out", "in"]
+        states = ["out", "in", "water"] if said.get("wet") and wet else ["in"] if it["test"] == "nudge" and wet else ["out", "in"]
         pictures = [(Checked(self, n, it["test"] if wet else "plain", state, small), None, "") for state in states]
         return {"text": said["text"], "more": said["more"], "pictures": pictures, "printed": pictures[-1:],
                 "check": {"test": it["test"], "wire": n, "states": said["states"], "looks": states, **{k: said[k] for k in ("wet", "run", "wires") if said.get(k)}}}
