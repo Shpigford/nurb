@@ -9,7 +9,6 @@ This runs in the serve. A helper is a worker like any other, behind the same wal
 """
 
 import collections
-import contextlib
 import ctypes
 import os
 import shutil
@@ -82,7 +81,8 @@ def _windows(pid, level):
 
 
 def quiet(process, on):
-    """Let a process have only what nobody else wants of this computer, or make it an ordinary one again."""
+    """Let a process have only what nobody else wants of this computer, or make it an ordinary one again. Not on Linux,
+    where an ordinary user can lower a process and never raise it again: the worker would stay slow for whoever asks next."""
     pid = getattr(process, "pid", None)
     if pid is None:
         return
@@ -92,10 +92,6 @@ def quiet(process, on):
             ctypes.CDLL(None).setpriority(4, pid, 0x1000 if on else 0)
         elif sys.platform == "win32":
             _windows(pid, 0x40 if on else 0x20)
-        else:
-            for thread in os.listdir(f"/proc/{pid}/task"):
-                with contextlib.suppress(ProcessLookupError):  # it ended in between
-                    os.sched_setscheduler(int(thread), os.SCHED_IDLE if on else os.SCHED_OTHER, os.sched_param(0))
     except (AttributeError, OSError):
         pass  # it only runs at the ordinary priority then
 
