@@ -190,6 +190,19 @@ def main(app):
             ["/usr/bin/log", "stream", "--style", "compact", "--predicate", 'eventMessage CONTAINS "Sandbox: python"'],
             stdout=refused, stderr=refused,
         )
+        # macOS 15 leaves the first few refusals after a start out of its log, and shows every one after
+        # them. So one that means nothing is repeated until it shows, before anything is built.
+        for n in range(30):
+            nothing = root / "wake" / f"{n}.txt"
+            nothing.parent.mkdir(exist_ok=True)
+            nothing.touch()
+            wall = f'(version 1)(allow default)(deny file-read-data (literal "{nothing}"))'
+            subprocess.run(["/usr/bin/sandbox-exec", "-p", wall, python, "-c", f"open({str(nothing)!r})"], capture_output=True)
+            time.sleep(1)
+            if f"file-read-data {nothing}" in (root / "refused.log").read_text(errors="replace"):
+                break
+        else:
+            raise SystemExit("the system log shows no refusals, so this check can't see what a build asks for")
         log = root / "serve.log"
         with log.open("wb") as sink:
             serve = subprocess.Popen([python, "-m", "nurb.serve"], env=env, stdout=sink, stderr=sink, cwd=home)
