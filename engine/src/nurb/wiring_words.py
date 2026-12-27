@@ -7,6 +7,8 @@ nothing is said that nobody checked: what happens when a plug sits the wrong way
 import math
 import re
 
+import numpy as np
+
 from . import circuit
 from .part_face import OWN, short, wire_colors
 
@@ -220,6 +222,26 @@ def _among(map_, end):
     return f", between {printed(map_, (end[0], row[i - 1]))} and {printed(map_, (end[0], row[i + 1]))}"
 
 
+def _which_row(map_, end):
+    """", in the second row from the left", on a board that has a pin of this name in more than one row."""
+    place, name = map_.places[end[0]], printed(map_, end)
+    rows = {}
+    for p, row in place.face.rows.items():
+        rows.setdefault(row, []).append(p)
+    mine = rows[place.face.rows[end[1]]]
+    if len(mine) < 3 or not any(name == printed(map_, (end[0], p)) for row in rows.values() if row is not mine for p in row):
+        return ""
+    spots = {n: list(zip(*(place.pin(p) for p in row))) for n, row in rows.items() if len(row) > 2}
+    down = max(spots[place.face.rows[end[1]]][1]) - min(spots[place.face.rows[end[1]]][1]) > max(spots[place.face.rows[end[1]]][0]) - min(spots[place.face.rows[end[1]]][0])
+    order = sorted(spots, key=lambda n: float(np.mean(spots[n][0 if down else 1])))
+    i, many = order.index(place.face.rows[end[1]]), len(order)
+    first, last = ("left", "right") if down else ("top", "bottom")
+    near, side = (i, first) if i <= many - 1 - i else (many - 1 - i, last)
+    if near == 0:
+        return f", in the {side if many == 2 else f'outer {side}'} row"
+    return f", in the {ORDER[near]} row from the {side}" if near < 3 else f", in row {near + 1} from the {side}"
+
+
 def captions(map_, n):
     """(under the close-up of where it goes, under the one of where it comes from)"""
     wires = _wires(map_, n)
@@ -244,7 +266,7 @@ def captions(map_, n):
         i = row.index(wire.head[1])
         there = f"On {to}" + (f", {ORDER[i] if i < 3 else 'last' if i == len(row) - 1 else f'number {i + 1}'} in its group" if 2 < len(row) < 9 else "") + f", {_edge(place, wire)[1]} at the edge"
     else:
-        there = f"{to}{_among(map_, wire.head)}"
+        there = f"{to}{_among(map_, wire.head)}{_which_row(map_, wire.head)}"
     name = spoken(map_, wire.tail[0])
     if tail == "lead":
         here = f"{color}, where the {name if name.endswith('cable') else f'{name}’s cable'} splits"
