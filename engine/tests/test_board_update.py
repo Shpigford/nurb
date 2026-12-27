@@ -77,14 +77,14 @@ class Desk:
             self.drive = fill(self.root / "CIRCUITPY", version="11.0.1")
             self.board = Board(self.drive)
 
-    def say(self, words, press=None):
+    def say(self, words, press=None, done=None):
         self.said.append(words)
         if press:
             self.presses.append(press)
             self.enter()
 
     def update(self, **more):
-        return board_update.update(CLUE, self.look, lambda port: self.board.wire(), self.root / "kept", self.root / "files", self.say, **{"seconds": 2, "by_hand": 2, **more})
+        return board_update.update(CLUE, self.look, lambda port: self.board.wire(), self.root / "kept", self.root / "files", self.say, **{"seconds": 2, "patience": 2, **more})
 
 
 @pytest.fixture(autouse=True)
@@ -135,7 +135,7 @@ def test_a_copy_that_was_cut_off_is_done_again(tmp_path, monkeypatch):
 
 def test_a_board_that_doesnt_go_by_itself_needs_one_press(tmp_path, monkeypatch):
     real = board_update._loader
-    monkeypatch.setattr(board_update, "_loader", lambda now, wait, name, say: real(now, lambda ok, s, twice=False: wait(ok, min(s, 0.5), twice), name, say))
+    monkeypatch.setattr(board_update, "_loader", lambda now, wait, *more: real(now, lambda ok, s, twice=False: wait(ok, min(s, 0.5), twice), *more))
     it = desk(monkeypatch, tmp_path, knocks=False)
     assert it.update()[0].version == (11, 0, 1)
     assert it.presses == ["Press the small button on the back of the CLUE twice, quickly."]
@@ -191,5 +191,84 @@ def test_only_the_makers_own_file_is_taken(tmp_path, monkeypatch):
 
 def test_a_board_nurb_has_no_file_for():
     with pytest.raises(Trouble) as wrong:
-        board_update.update("raspberry_pi_pico", None, None, None, None)
+        board_update.update("raspberry_pi_pico2", None, None, None, None)
     assert wrong.value.why == "unknown_board"
+
+
+PICO = "raspberry_pi_pico"
+
+
+class PicoDesk:
+    """A Pico, as its boot program's source says: a drive and no line, no copy of what was on it, and it takes a program of its own kind."""
+
+    def __init__(self, tmp_path, monkeypatch, mode, version="9.2.1", knocks=True, kind=PICO):
+        self.root, self.mode, self.version, self.knocks, self.kind = tmp_path, mode, version, knocks, kind
+        self.drive = fill(tmp_path / "CIRCUITPY", version=version, board=kind, code="print('mine')") if mode == "python" else None
+        self.boot, self.presses, self.said = tmp_path / "RPI-RP2", [], []
+        self.board = Board(self.drive, board=kind) if self.drive else None
+        if mode == "loader":
+            self.enter()
+        monkeypatch.setattr(board_update, "knock", lambda device: self.enter() if self.knocks else None)
+        for which in (PICO, "raspberry_pi_pico_w"):
+            known = board_update.FILES[which]
+            monkeypatch.setitem(known, "python", {**known["python"], "size": len(PYTHON), "sha256": hashlib.sha256(PYTHON).hexdigest(), "url": "http://x/python"})
+
+    def enter(self):
+        self.mode = "loader"
+        self.boot.mkdir(exist_ok=True)
+        (self.boot / "INFO_UF2.TXT").write_text("UF2 Bootloader v3.0")
+
+    def look(self):
+        if self.mode == "loader" and (new := self.boot / "nurb.uf2").exists():
+            assert new.read_bytes() == PYTHON
+            new.unlink()
+            self.mode, self.version = "python", "11.0.1"
+            self.drive = fill(self.root / "CIRCUITPY", version="11.0.1", board=PICO)
+        if self.mode == "loader":
+            return Found("loader", Port("", (0x2E8A, 3), ""), PICO, str(self.boot), False, (3, 0, 0))
+        if self.mode == "other":
+            return Found("other", Port("A", (0x2E8A, 5), UID), PICO)
+        return Found("python", Port("P", (0x239A, 0x80F4), UID), self.kind, str(self.drive), False, tuple(map(int, self.version.split("."))))
+
+    def say(self, words, press=None, done=None):
+        self.said.append(done)
+        if press:
+            self.presses.append(press)
+            self.enter()
+
+    def update(self):
+        return board_update.update(self.kind, self.look, lambda port: self.board.wire(), self.root / "kept", self.root / "files", self.say, seconds=2, patience=2)
+
+
+def test_a_new_pico_needs_nothing_but_the_cable(tmp_path, monkeypatch):
+    it = PicoDesk(tmp_path, monkeypatch, "loader")
+    found, kept = it.update()
+    assert found.version == (11, 0, 1) and kept == 0 and it.presses == []
+
+
+def test_an_old_pico_keeps_its_files_and_goes_by_itself(tmp_path, monkeypatch):
+    it = PicoDesk(tmp_path, monkeypatch, "python", kind="raspberry_pi_pico_w")
+    assert it.update()[1] == 1 and it.presses == []
+    assert (tmp_path / "kept/code.py").read_text() == "print('mine')" and not (tmp_path / "kept/program.uf2").exists()
+
+
+def test_a_pico_with_another_program_needs_its_white_button_when_it_doesnt_go_by_itself(tmp_path, monkeypatch):
+    real = board_update._loader
+    monkeypatch.setattr(board_update, "_loader", lambda now, wait, *more: real(now, lambda ok, s, twice=False: wait(ok, min(s, 0.5), twice), *more))
+    it = PicoDesk(tmp_path, monkeypatch, "other", knocks=False)
+    assert it.update()[0].version == (11, 0, 1)
+    assert it.presses == ["Unplug the Pico. Hold the white button on it down, plug it in again, then let go."]
+
+
+def test_a_board_that_takes_the_others_place_during_the_download_is_left_alone(tmp_path, monkeypatch):
+    it = PicoDesk(tmp_path, monkeypatch, "python")
+    real = board_update.fetch
+
+    def slow(*a):
+        it.enter()  # somebody plugs in another one that waits in its loader
+        return real(*a)
+
+    monkeypatch.setattr(board_update, "fetch", slow)
+    with pytest.raises(Trouble) as wrong:
+        it.update()
+    assert wrong.value.why == "swapped" and not (it.boot / "nurb.uf2").exists()

@@ -22,7 +22,10 @@
       "deb": {
         "depends": ["curl", "xz-utils"],
         "recommends": ["libsecret-tools"],
-        "desktopTemplate": "linux/nurb.desktop"
+        "desktopTemplate": "linux/nurb.desktop",
+        "files": {
+          "/usr/lib/udev/rules.d/70-nurb-boards.rules": "linux/70-nurb-boards.rules"
+        }
       },
       "appimage": {
         "files": {

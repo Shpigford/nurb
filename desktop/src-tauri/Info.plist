@@ -17,5 +17,7 @@
 	<string>nurb reads print progress from printers you connect on your local network.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>nurb listens only while you dictate a message, and the words stay on this Mac.</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>nurb puts your project's code on the board you plugged in.</string>
 </dict>
 </plist>
