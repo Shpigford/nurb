@@ -29,7 +29,7 @@ from mcp.server import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
-from . import __version__, callouts, circuit, db, designs, edit, engine_run, family, fit_tests, guide, labels, library_story, machines, objects, owned, plate, programs, raster, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, workshop
+from . import __version__, callouts, circuit, db, designs, edit, engine_run, family, fit_tests, guide, labels, library_story, machines, objects, owned, pages, plate, programs, raster, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, workshop
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -323,7 +323,7 @@ def _agent_stats(stats):
 def _wiring(conn, part, stats):
     """What a build's wires come to, or None for a design without electronics."""
     wired = circuit.of_part(conn, part, stats)
-    return circuit.brief(wired) if wired else None
+    return circuit.brief(wired, pages.waiting(part["project_id"])) if wired else None
 
 
 def _controls(conn, project_id, part, params, stats=None):
@@ -3931,6 +3931,8 @@ def dispatch(conn, name, arguments, base_url, deadline=None, lent=None, unlocked
                 f"{arguments['part_name']} was just renamed to {renamed}; use {renamed} for that part. "
                 "A new part needs a different name for now."
             )
+        if circuit.on() and name in ("write_part_source", "edit_part_source", "write_shared_source", "edit_shared_source"):
+            pages.allow(arguments.get("source") or arguments.get("new_string"))
         if name in BUILD_TOOLS:
             result = HANDLERS[name](conn, arguments, base_url, deadline=deadline)
         elif name in LENT_TOOLS:

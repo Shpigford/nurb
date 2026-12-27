@@ -2,16 +2,17 @@
 
 import json
 import pathlib
+import time
 
 import pytest
 
-from nurb import circuit, db, engine_run, folder, guide, mcp_server, serve
+from nurb import circuit, db, engine_run, folder, guide, mcp_server, pages, serve
 
 PLANT = pathlib.Path(__file__).parents[1] / "examples" / "electronics" / "plant"
 BASE = "http://127.0.0.1:7373"
 
 BOUGHT = '''from nurb.electronics import *
-HERE = [("test", "test")]
+HERE = [("5 V, 3 to 5.5 V, 3.3 V, 4.8 to 6 V, 10 mA, 250 mA, 900 mA, 4000 mA", "printed on it")]
 SERVO = component("Servo", {"V+": need(5.0, low=4.8, high=6.0, takes=250, peak=900), "GND": ground(), "SIG": io(3.3, high=6.0)}, HERE)
 DRIVER = component("Servo driver", {"VCC": need(5.0, low=3.0, high=5.5, takes=10), "GND": ground(), "V+": need(5.0, low=4.8, high=6.0),
     **{f"{n}+": pad() for n in range(12)}, **{f"{n}-": ground() for n in range(12)}, **{f"S{n}": out(3.3) for n in range(12)}}, HERE, same=[("V+", *(f"{n}+" for n in range(12)))])
@@ -112,7 +113,7 @@ def arm():
 def test_the_wires_and_a_name_for_a_whole_plug_come_out_of_a_build(tmp_path):
     source = '''from nurb import *
 from nurb.electronics import *
-HERE = [("test", "test")]
+HERE = [("5 V, 3.3 V, 100 mA, 1 mA", "printed on it")]
 BOARD = component("Board", {"USB": need(5.0), "GND": ground(end="pin", count=2), "3V": supply(3.3, gives=100, fed=["USB"], converter=True, end="pin"), "D1": io(3.3, code="board.D1", end="pin"), "D2": io(3.3, code="board.D2", end="pin")}, HERE, runs="x")
 EYE = component("Eye", {"V": need(3.3, takes=1, end="pin"), "G": ground(end="pin"), "CS": io(3.3, end="pin"), "DC": io(3.3, end="pin")}, HERE)
 
@@ -162,6 +163,49 @@ def test_a_build_that_fails_keeps_the_wiring_of_the_shape_on_screen(conn, tmp_pa
     page = serve._part_build(conn, project_id, row, db.latest_run(conn, row["id"]))
     assert page["status"] == "error" and len(page["stats"]["circuit"]["devices"]) == 3
     assert [one["stale"] for one in circuit.of_project(conn, project_id)] == [True]
+
+
+def test_links_are_opened_only_when_somebody_here_wrote_or_approved_them(conn, tmp_path, monkeypatch):
+    opened, heard = [], []
+    monkeypatch.setenv("NURB_ELECTRONICS", "1")
+    monkeypatch.setattr(pages, "read", lambda url: opened.append(url) or "It needs 3 V and draws 100 mA. " * 9)
+    monkeypatch.setattr(db, "listeners", [lambda *event: heard.append(event)])
+    design = """from nurb import *
+from nurb.electronics import *
+
+@assembly
+def lamp():
+    LAMP = component("Lamp", {"+": need(3.0, takes=TAKES), "-": back()}, [("3 V", "https://maker.example/lamp", "needs 3 V and draws TAKES mA")])
+    CELLS = component("2 x AA holder", {"+": supply(3.0, gives=500), "-": ground()}, [("3 V, 500 mA", "printed on it")])
+    lamp, cells = device(LAMP, Box(9, 9, 9), called="lamp"), device(CELLS, called="cells")
+    plug(cells, lamp, {"+": "+", "-": "-"})
+    return [lamp]
+"""
+    def rules(project_id):
+        for _ in range(200):
+            said = [f["rule"] for f in circuit.of_project(conn, project_id)[0]["findings"]]
+            if not pages.waiting(project_id):
+                return [f["rule"] for f in circuit.of_project(conn, project_id)[0]["findings"]]
+            time.sleep(0.01)
+        pytest.fail(f"still opening pages: {said}")
+
+    # Somebody else's project: built, and its link is left alone until the person approves it.
+    (theirs := tmp_path / "theirs").mkdir()
+    (theirs / "parts").mkdir()
+    (theirs / "parts" / "lamp.py").write_text(design.replace("TAKES", "200"))
+    project_id, _ = folder.import_folder(conn, theirs)
+    db.approve_project(conn, project_id)  # as another computer's yes arrives by sync, without the page's own step
+    assert not mcp_server.dispatch(conn, "run_build", {"project_id": project_id, "part_name": "lamp"}, BASE).is_error
+    assert rules(project_id) == [] and opened == []
+    heard.clear()
+    pages.allow_project(conn, project_id)
+    assert rules(project_id) == ["not_in_source"] and opened == ["https://maker.example/lamp"]
+    assert ("project", project_id, project_id) in heard
+
+    # An agent here writes the right number. The page is already known, so nobody opens it again.
+    result = mcp_server.dispatch(conn, "write_part_source", {"project_id": project_id, "part_name": "lamp", "source": design.replace("TAKES", "100")}, BASE)
+    assert not result.is_error, result.content[0].text
+    assert rules(project_id) == [] and len(opened) == 1
 
 
 def test_a_design_without_electronics_says_nothing(tmp_path):
