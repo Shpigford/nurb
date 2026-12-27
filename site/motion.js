@@ -17,7 +17,8 @@ precision highp float; precision highp int;
 uniform vec3 paint[@N@], view; in vec3 world; flat in int piece; out vec4 color;
 void main() {
   vec3 n = normalize(cross(dFdx(world), dFdy(world))); if (dot(n, view) < 0.) n = -n;
-  float tone = n.z > .85 ? 1. : n.z > .3 ? .94 : n.z < -.3 ? .62 : -n.y >= n.x ? .88 : .74;
+  // Between front and side it blends a little, or a flat face turned to 45 degrees flickers between the two.
+  float tone = n.z > .85 ? 1. : n.z > .3 ? .94 : n.z < -.3 ? .62 : mix(.74, .88, smoothstep(-.04, .04, -n.y - n.x));
   color = vec4(paint[piece] * tone, 1);
 }`;
 const EDGE = `#version 300 es
