@@ -11578,7 +11578,7 @@ function a3(e, t, n) {
 const Op = (e) => {
   const t = e.userData.placed;
   return t?.length ? t.map((n) => ({ place: n.piece ?? "", name: n.name, corners: n.faces * 3 })) : [{ place: e.userData.piece ? String(e.userData.piece.index) : "", corners: 1 / 0 }];
-}, l3 = (e, t) => e.children.filter((n) => n.name !== "context" && !Zi(n.name) && Op(n).some(({ place: i }) => t.case.includes(i))), c3 = 0.15, u3 = 0.75;
+}, l3 = (e, t) => e.children.filter((n) => n.name !== "context" && !Zi(n.name) && Op(n).some(({ place: i }) => t.case.includes(i) || t.held.includes(i))), c3 = 0.15, u3 = 0.75;
 function d3(e, t, n) {
   for (const i of e.children) {
     if (!i.isMesh) continue;

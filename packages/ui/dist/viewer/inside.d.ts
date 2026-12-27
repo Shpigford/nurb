@@ -37,7 +37,7 @@ export interface InsideFace {
 }
 /** The faces and the cables, ready to hang on the part. The pictures arrive a moment later, which `drawn` says. */
 export declare function insideGroup(look: InsideLook, url: (path: string) => string, drawn: () => void): Group;
-/** The meshes of the case itself. */
+/** The meshes of the case and of what is in it, but nothing that comes in from outside. */
 export declare const caseOf: (part: Object3D, look: InsideLook) => Object3D<import('three').Object3DEventMap>[];
 /**
  * Make the case see-through and leave only what is in it. `much` is how far along that is, 0 to 1. `closeCase` puts

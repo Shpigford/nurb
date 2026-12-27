@@ -187,3 +187,9 @@ def test_very_fine_triangles_are_looked_at_in_parts():
 def test_the_ledge_a_board_rests_on_is_not_beside_it():
     frame, others = lying(Pos(0, 0, 2) * Box(40.8, 30.8, 4), Pos(21.4, 0, 0) * Box(2, 40, 8))  # noqa: F405
     assert inside._free(frame, "right", others)[0] == pytest.approx(0.4, abs=0.01)
+
+
+def test_a_side_with_nothing_there_is_open_and_not_unknown():
+    record, glb = box()
+    record["devices"]["board"]["piece"] = "0"  # the case alone, and nothing above it
+    assert inside.measured(record, glb)[0]["open"] is True

@@ -821,8 +821,8 @@ def show(conn, args, base_url):
 
 def _unmeasured(record, seen):
     """What keeps nurb from saying that all of it fits, or an empty string."""
-    if lost := [one for one in record.get("rooms", ()) if "mm" not in one]:
-        return f"nothing is {lost[0]['side']} {lost[0]['device']} to measure to"
+    if lost := [one for one in record.get("rooms", ()) if "mm" not in one and not one.get("open")]:
+        return f"the room {lost[0]['side']} {lost[0]['device']} was not measured"
     if seen["missing"]:
         return "a shape isn't the size of its face, see drawn_without_a_face"
     return "" if record.get("rooms") else "the design asks for no room(), so nothing was measured that a plug or a cable needs"
