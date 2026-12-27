@@ -311,7 +311,7 @@ def test_the_table_comes_before_the_case_and_water_last():
         "Red pump wire: into 3V MOTOR.", "Black pump wire: into 3V MOTOR.",
         "Try the pump in a cup of water.", "Unplug USB.",
         "Start with the face.", "Lay the boards into the face.", "Close it with the back. Fasten it with 4 screws.",
-        "Put the soil sensor and the pot clip on your pot.", "Put the pump, the jar lid and the soft tube into the drinking glass.",
+        "Put the soil sensor and the pot clip on your pot.", "Put the pump, the soft tube and the jar lid into the drinking glass.",
         "Plug in the USB charger and a micro USB data cable.", "Water, last.",
     ]
     assert [s["wire"] for s in steps if "wire" in s] == [1, 2, 3, 4, 5, 6, 7]
