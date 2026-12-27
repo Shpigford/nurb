@@ -58,7 +58,7 @@ export function limitOf(param: Param, value: number): { why: string; near?: numb
  * it saves, and Escape puts it back. Tab goes on to the next number, then through the sizes that are not on the line,
  * one at a time in its place, and then to the button.
  */
-export default function SizeLine({ sizes, others = [], unit, fading, called = "part", onPoint, onTyping, onSave }: {
+export default function SizeLine({ sizes, others = [], unit, fading, called = "part", shared, onLight, onPoint, onTyping, onSave }: {
   sizes: LineSize[]
   /** The rest of the design's sizes, in its own order. */
   others?: { param: Param; value: number }[]
@@ -66,6 +66,10 @@ export default function SizeLine({ sizes, others = [], unit, fading, called = "p
   fading?: boolean
   /** What the part is, for "nurb will redraw the clip for this". */
   called?: string
+  /** What typing this size does to other parts. */
+  shared?: (param: Param) => { said: string; parts: string[] } | null
+  /** Those parts, while somebody points at that sentence. */
+  onLight?: (parts: string[]) => void
   /** The number under the pointer, for the part to show what it measures. */
   onPoint: (axis: Axis | null) => void
   onTyping: (typing: Typing | null) => void
@@ -92,6 +96,7 @@ export default function SizeLine({ sizes, others = [], unit, fading, called = "p
     setInside(name)
     setBack(null)
   }
+  const on = other?.param ?? sizes.find((s) => s.axis === open && !s.ask)?.param
   return (
     <div ref={root}>
       {(open || other) && hint ? <p className="pb-[9px] text-xs leading-4 text-muted">Enter to change it, Tab for the next size</p> : null}
@@ -157,8 +162,23 @@ export default function SizeLine({ sizes, others = [], unit, fading, called = "p
           <span className="font-normal text-muted">{unit ?? "mm"}</span>
         </div>
       )}
+      {on ? <SharedNote note={shared?.(on) ?? null} onLight={onLight} className="pt-[9px]" /> : null}
       {sizes.some((s) => s.ask && s.axis === open) ? <p role="status" className="pt-[9px] text-xs leading-4 text-muted">nurb will redraw the {called} for this</p> : null}
     </div>
+  )
+}
+
+/** That a size changes other parts too, said while it is being typed. Pointing at it shows which. */
+export function SharedNote({ note, onLight, className }: { note: { said: string; parts: string[] } | null; onLight?: (parts: string[]) => void; className?: string }) {
+  const light = useRef(onLight)
+  light.current = onLight
+  // It goes with the field, and what it lit goes with it.
+  useEffect(() => () => light.current?.([]), [])
+  if (!note) return null
+  return (
+    <p role="status" onPointerEnter={() => onLight?.(note.parts)} onPointerLeave={() => onLight?.([])} className={clsx("text-xs leading-4 text-muted", className)}>
+      {note.said}
+    </p>
   )
 }
 
@@ -295,16 +315,17 @@ export function SizeField({ param, value, shown, label, bad, focused, onOpen, on
 }
 
 /** What the last typed size did, with the way back. */
-export function SizeRow({ row, onUndo, onUse, onAgain }: { row: TypedRow | null; onUndo: () => void; onUse: (param: Param, value: number) => void; onAgain: () => void }) {
+export function SizeRow({ row, checking, where = "", onUndo, onUse, onAgain }: { row: TypedRow | null; /** "4 trays", while they are all being checked. */ checking?: string | null; /** " in 4 trays", after a size they share. */ where?: string; onUndo: () => void; onUse: (param: Param, value: number) => void; onAgain: () => void }) {
   const link = "shrink-0 rounded-[2px] font-medium text-accent-ink hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
   const near = row?.kind === "held" ? row.near : undefined
   return (
     <div role="status" className="text-xs leading-4 empty:hidden">
+      {checking && !row ? <p className="border-b border-line px-3.5 py-2.5 text-muted">Checking {checking}…</p> : null}
       {row ? (
         <div className="border-b border-line px-3.5">
           <div className={clsx("flex min-h-9 items-center gap-2", row.kind === "note" && "py-2")}>
             <span className={clsx("min-w-0 flex-1", row.kind === "held" ? "font-semibold text-fail" : "text-muted")}>
-              {row.kind === "saved" ? wasSaid(row.param, row.from)
+              {row.kind === "saved" ? wasSaid(row.param, row.from) + where
                 : row.kind === "held" ? "Not saved yet"
                 : row.kind === "lost" ? "Not saved. Try again."
                 : row.text}

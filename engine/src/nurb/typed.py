@@ -9,12 +9,15 @@ way round, never an older revision brought back.
 import json
 import math
 import threading
+import time
 
-from . import db, edit, engine_run, spec, trials, variants
+from . import db, edit, engine_run, family, shared, spec, trials, variants
 
 # How often a save starts over because the part moved on under it, before it says so.
 TRIES = 6
 MOST_BUILDS = 6
+# How long somebody waits for the nearest size that works, before the reason alone has to do.
+NEAREST_SECONDS = 5
 _saving = {}
 
 
@@ -55,6 +58,87 @@ def _newest_plan(conn, part):
     return row and row["id"]
 
 
+def sources(rows):
+    """(the project's shared files, its parts that are in use) as {name: source}."""
+    return (shared.Modules({r["name"]: r["source"] for r in rows if r["kind"] == "module"}),
+            {r["name"]: r["source"] or "" for r in rows if r["kind"] == "part" and not r["archived"]})
+
+
+def _shared(conn, part, name):
+    """The shared setting a size of this part is, as {"file", "name", "plain", "parts"}, or None. `name` is the size's
+    own, or "file.NAME" for one no size of the part stands for."""
+    modules, parts = sources(db.parts_of(conn, part["project_id"]))
+    file, dot, setting = name.partition(".")
+    if dot:
+        link = {"file": file, "name": setting, "plain": True} if file in modules else None
+    else:
+        link = shared.linked(parts.get(part["name"], ""), modules).get(name)
+    return link and {**link, "parts": shared.changed_by(parts, modules, link["file"], link["name"])}
+
+
+def shared_sizes(conn, part):
+    """({size: its shared setting}, the shared settings that change this part and none of its sizes stands for)."""
+    modules, parts = sources(db.parts_of(conn, part["project_id"]))
+    if not modules.items or part["name"] not in parts:
+        return {}, []
+    links = {size: {**link, "parts": shared.changed_by(parts, modules, link["file"], link["name"])}
+             for size, link in shared.linked(parts[part["name"]], modules).items()}
+    direct = {(link["file"], link["name"]) for link in links.values() if link["plain"]}
+    loose = []
+    for file, text in modules.items:
+        for setting in shared.panel_settings(text):
+            using = shared.changed_by(parts, modules, file, setting["name"])
+            if (file, setting["name"]) not in direct and part["name"] in using:
+                loose.append({"name": f"{file}.{setting['name']}", "kind": setting["kind"], "default": setting["value"], "description": setting["note"],
+                              "shared": {"file": file, "name": setting["name"], "plain": True, "parts": using}})
+    return links, loose
+
+
+def _setting(conn, part, link):
+    """(the shared file's source, what the setting is now or None)"""
+    row = next((r for r in db.parts_of(conn, part["project_id"]) if r["kind"] == "module" and r["name"] == link["file"]), None)
+    source = row["source"] if row else ""
+    return source, next((s["value"] for s in shared.settings(source) if s["name"] == link["name"]), None)
+
+
+def _save_shared(conn, part, link, name, value, was, trying, undo):
+    """Save a size several parts share: every one of them is checked first, and all change or none does. None when the
+    project moved on meanwhile."""
+    said = _name(link["name"].lower())
+    source, now = _setting(conn, part, link)
+    if now is None:
+        return {"refused": f"There is no shared {said} any more.", "why": "moved"}
+    if now != was and now != value:
+        return {"refused": f"{said.capitalize()} is {_said(now)} now, so nothing was changed.", "why": "moved", "now": now}
+    if now == value:
+        return {"revision_id": part["current_revision_id"], "change": None}
+    try:
+        new = shared.set_setting(source, link["name"], value)
+    except ValueError:
+        return {"refused": f"{said.capitalize()} has to be a whole number.", "why": "tied"}
+    edits = [dict(file=link["file"], name=link["name"], before=now, value=value)]
+    try:
+        family.save(conn, part["project_id"], {link["file"]: new}, f"{'Put' if undo else 'Set'} {said} {'back ' if undo else ''}to {_said(value)}.",
+                    None, edits=edits, typed=True)
+    except family.Blocked as exc:
+        here = exc.part["id"] == part["id"]
+        return {"refused": exc.message if here else f"{family._title(exc.part)}: {exc.message[:1].upper()}{exc.message[1:]}", "why": "check"}
+    except trials.Refused as exc:
+        if str(exc) == family.MOVED:
+            return None
+        return {"refused": str(exc), "why": "check"}
+    change = {"name": name, "from": now, "to": value, "variant": None, "shared": {k: link[k] for k in ("file", "name", "parts")}}
+    count = len(link["parts"])
+    where = f" in {count} parts" if count > 1 else ""
+    if overrides := trying(part) if trying else None:
+        engine_run.run_build(conn, part["id"], overrides=overrides)
+    run = db.latest_run(conn, part["id"], summary=True)
+    db.add_message(conn, part["project_id"], "event", f"{'Undone' if undo else 'Saved'} by hand: {said.capitalize()} {_said(now)} to {_said(value)}{where}.",
+                   {"tool": "apply_params", "part_name": part["name"], "change": change | ({"undo": True} if undo else {}),
+                    "revision": part["current_revision_id"], **({"run_id": run["id"]} if run else {})}, part=part["name"])
+    return {"revision_id": part["current_revision_id"], "change": change}
+
+
 def save(conn, part_of, *args, **kwargs):
     # A second save of the same part waits for the first, or each would call the other's check off.
     with engine_run._taken(_saving.setdefault(part_of()["id"], threading.Lock())):
@@ -69,6 +153,11 @@ def _save(conn, part_of, name, value, was, *, variant=None, trying=None, undo=Fa
     """
     for _ in range(TRIES):
         part = part_of()
+        link = _shared(conn, part, name) if variant is None else None
+        if link and link["plain"]:
+            if answer := _save_shared(conn, part, link, name, value, was, trying, undo):
+                return answer
+            continue
         params = db.params_of(conn, part["id"])
         row, held = _held(conn, part, variant, params)
         if held is None:
@@ -79,6 +168,10 @@ def _save(conn, part_of, name, value, was, *, variant=None, trying=None, undo=Fa
         source = row["source"]
         if variant is None:
             source, _, skipped = edit.apply_to_source(source, {name: value})
+            if link:
+                said = _name(link["name"].lower())
+                return {"refused": f"This follows the shared {said}, which is {_said(_setting(conn, part, link)[1])}. Change that one instead.",
+                        "why": "tied", "follows": f"{link['file']}.{link['name']}"}
             if skipped:
                 return {"refused": f"{_name(name).capitalize()} {skipped[0][1]}", "why": "tied"}
         if now != was and now != value:
@@ -150,9 +243,15 @@ def nearest(conn, part, name, value, was, *, grid=None, variant=None):
     """The size closest to `value`, on the way there from `was`, that was built and passed. None when none did in time."""
     params = db.params_of(conn, part["id"])
     row, held = _held(conn, part, variant, params)
+    link = _shared(conn, part, name) if variant is None else None
+    link = link if link and link["plain"] else None
+    if link:
+        text, now = _setting(conn, part, link)
+        held = {name: now}
+    until = time.monotonic() + NEAREST_SECONDS
     if held is None or type(was) not in (int, float) or type(value) not in (int, float) or held.get(name) != was or value == was:
         return None
-    whole = next((p["kind"] == "int" for p in params if p["name"] == name), False)
+    whole = isinstance(was, int) if link else next((p["kind"] == "int" for p in params if p["name"] == name), False)
     far = abs(value - was)
     step = 1 if whole else grid or (1.0 if far >= 10 else 0.1 if far >= 1 else 0.01)
     while far / step > 2 ** MOST_BUILDS:
@@ -167,11 +266,20 @@ def nearest(conn, part, name, value, was, *, grid=None, variant=None):
         middle = (bottom + top) // 2
         point = int(points[middle]) if whole else points[middle]
         try:
-            if variant is None:
+            if link:
+                files = {("module", link["file"]): shared.set_setting(text, link["name"], point)}
+                rows = {r["id"]: r for r in db.parts_of(conn, part["project_id"])}
+                key = next(r["id"] for r in rows.values() if r["kind"] == "module" and r["name"] == link["file"])
+                from .mcp_server import importers
+
+                _, _, late = family.check(conn, part["project_id"], files, importers(conn, part["project_id"], key), until, True)
+                if late:
+                    return best
+            elif variant is None:
                 source, _, _ = edit.apply_to_source(row["source"], {name: point})
-                trials.check(conn, part, {name: point}, source=source, known=True, advise=False)
+                trials.check(conn, part, {name: point}, source=source, known=True, advise=False, deadline=until)
             else:
-                trials.check(conn, part, held | {name: point}, variant=variant, known=True, advise=False, standing=held)
+                trials.check(conn, part, held | {name: point}, variant=variant, known=True, advise=False, standing=held, deadline=until)
         except trials.Overtaken:
             # Another build called it off, like the preview of this same size. That is no answer about the point.
             now = conn.execute("SELECT current_revision_id FROM parts WHERE id=?", (part["id"],)).fetchone()
@@ -179,7 +287,8 @@ def nearest(conn, part, name, value, was, *, grid=None, variant=None):
             if off > TRIES or now is None or now["current_revision_id"] != part["current_revision_id"]:
                 return None
         except trials.TimedOut:
-            return None
+            # What was built by now is the closest there is to offer.
+            return best
         except trials.Refused:
             top = middle - 1
         else:
@@ -201,7 +310,7 @@ def keep(conn, part, source):
     first, lost = {}, []
     for row in rows:
         change = json.loads(row["payload"])["change"]
-        if change["variant"] is None:
+        if change["variant"] is None and not change.get("shared"):
             first.setdefault(change["name"], change["from"])
     for name, was in first.items():
         if now.get(name) != was and new.get(name) == was:
@@ -213,3 +322,24 @@ def keep(conn, part, source):
             conn.execute("UPDATE messages SET payload=json_set(payload, '$.told', 1) WHERE id=?", (row["id"],))
     return (f"Not saved. While you were working the person changed {' and '.join(lost)}, and your source puts "
             f"{'them' if len(lost) > 1 else 'it'} back. Read the part again and keep what they set.")
+
+
+def keep_shared(conn, project, file, before, source):
+    """The same for a shared file: why an agent's version can't replace it, or None."""
+    rows = conn.execute(
+        "SELECT id, payload FROM messages WHERE project_id=?1 AND role='event' AND json_extract(payload, '$.change.shared.file')=?2"
+        " AND json_extract(payload, '$.told') IS NULL AND sequence_number > (SELECT COALESCE(MAX(sequence_number), 0) FROM messages"
+        " WHERE project_id=?1 AND role='user') ORDER BY sequence_number", (project, file)).fetchall()
+    now, new = ({s["name"]: s["value"] for s in shared.settings(text)} for text in (before, source))
+    first = {}
+    for row in rows:
+        change = json.loads(row["payload"])["change"]
+        first.setdefault(change["shared"]["name"], change["from"])
+    lost = [f"{name} from {_said(was)} to {_said(now[name])}" for name, was in first.items() if name in now and now[name] != was and new.get(name) == was]
+    if not lost:
+        return None
+    with db.transaction(conn):
+        for row in rows:
+            conn.execute("UPDATE messages SET payload=json_set(payload, '$.told', 1) WHERE id=?", (row["id"],))
+    return (f"Not saved. While you were working the person changed {' and '.join(lost)}, and your source puts "
+            f"{'them' if len(lost) > 1 else 'it'} back. Read the shared file again and keep what they set.")

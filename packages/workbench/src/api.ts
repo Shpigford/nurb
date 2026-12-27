@@ -140,6 +140,8 @@ export interface Part {
   /** What points up when it prints, once it was laid on another side than it was designed on. */
   side?: number[] | null
   params: Param[]
+  /** What shared files set for this part and none of its own sizes stands for, named "file.NAME". */
+  shared?: Param[]
   /** Dimensions fixed by this part’s plan. Older engines send only the newest project plan. */
   set_by_plan?: string[]
   /** The slider values the newest run was built at; empty when it ran on the defaults. */

@@ -39,13 +39,15 @@ type More = { left: boolean; right: boolean }
  * parts beside it. Each step of the path is a click back up. What can be done to the
  * open part is on its own tile, away from the places to go.
  */
-function ProjectStrip({ project, parts, view, size = null, lone, plate, added, actions }: {
+function ProjectStrip({ project, parts, view, size = null, lit, lone, plate, added, actions }: {
   project: string
   /** Every part in the project, the archived ones included. */
   parts: Part[]
   view: FolderView
   /** The saved size the open part is on, or null for its own. */
   size?: string | null
+  /** Parts to pick out for a moment, because a sentence somebody points at is about them. */
+  lit?: string[]
   /** The part is all there is, so the strip holds only its sizes: alone in a project, or in none. */
   lone?: "project" | "part"
   /** What the print plate last came to, once laid out: "3 plates", or that it does not fit. */
@@ -230,7 +232,7 @@ function ProjectStrip({ project, parts, view, size = null, lone, plate, added, a
         </span>
       )
     }
-    const button = <PartTile key={part.id} name={part.name} label={name} archived={!!part.archived} thumbnail={pictureOf(part, null, part.id === open?.id ? size : null)} dark={dark} on={on} onOpen={part.variants?.length ? () => openAt(part) : openPart} />
+    const button = <PartTile key={part.id} name={part.name} label={name} archived={!!part.archived} thumbnail={pictureOf(part, null, part.id === open?.id ? size : null)} dark={dark} on={on} lit={!!lit?.includes(part.name)} onOpen={part.variants?.length ? () => openAt(part) : openPart} />
     if (!on) return button
     return withMenu(part.id, button, name, [
       ...makeAnother(part),
@@ -386,7 +388,7 @@ function TileButton({ on, className, children, ...rest }: { on: boolean } & Butt
   )
 }
 
-const PartTile = memo(function PartTile({ name, label, of, archived, thumbnail, dark, on, onOpen }: {
+const PartTile = memo(function PartTile({ name, label, of, archived, thumbnail, dark, on, lit, onOpen }: {
   name: string
   label: string
   /** The part a saved size is of. */
@@ -395,11 +397,12 @@ const PartTile = memo(function PartTile({ name, label, of, archived, thumbnail, 
   thumbnail: string | null
   dark: boolean
   on: boolean
+  lit?: boolean
   onOpen: (name: string) => void
 }) {
   const url = thumbnail && absolute(thumbnail)
   return (
-    <TileButton on={on} className={clsx("pl-1", on ? "pr-1.5" : "pr-2.5")} title={of ? `${label}, a size of ${of}` : label.length > 24 ? label : undefined} onClick={() => onOpen(name)}>
+    <TileButton on={on} className={clsx("pl-1", on ? "pr-1.5" : "pr-2.5", lit && "bg-accent-wash! text-ink!")} title={of ? `${label}, a size of ${of}` : label.length > 24 ? label : undefined} onClick={() => onOpen(name)}>
       <span className="flex h-[27px] w-9 shrink-0 items-center justify-center">
         {/* Only the pictures near the strip's window are fetched and held. */}
         {url ? <img src={dark ? `${url}&theme=dark` : url} alt="" loading="lazy" decoding="async" draggable={false} className="size-full object-contain" onError={(e) => (e.currentTarget.style.visibility = "hidden")} onLoad={(e) => (e.currentTarget.style.visibility = "")} /> : null}

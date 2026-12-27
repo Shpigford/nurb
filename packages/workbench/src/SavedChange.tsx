@@ -2,7 +2,8 @@ import clsx from "clsx"
 import { createContext, useContext } from "react"
 import type { Message, Param, Params, SavedChange } from "@nurb/ui"
 import type { Part } from "./api"
-import { inUnit, nameOf, bothSaid } from "./useTypedSizes"
+import { inParts } from "./sharedSizes"
+import { inUnit, nameOf, bothSaid, sizeOf } from "./useTypedSizes"
 
 /** The parts as they are now and the way to put a size back, for the lines in the chat. Without one a line only says what changed. */
 export const ChangesContext = createContext<Changes | null>(null)
@@ -77,8 +78,8 @@ export function changeSaid(param: Param | undefined, change: SavedChange): strin
 export function ChangeLine({ message, change, last, joined }: { message: Message; change: SavedChange; last: boolean; /** The line before it is one of these too, and they share a border. */ joined?: boolean }) {
   const changes = useContext(ChangesContext)
   const part = changes?.parts.find((p) => p.name === message.part)
-  const param = part?.params.find((p) => p.name === change.name)
-  const said = changeSaid(param && inUnit(param, part?.unit), change)
+  const param = part && sizeOf(part, change.name)
+  const said = changeSaid(param && inUnit(param, part?.unit), change) + inParts(change.shared, changes?.parts ?? [])
   const its = change.variant === null ? undefined : part?.variants?.find((v) => v.name === change.variant)?.values
   // Put back some other way, there is nothing left to undo.
   const back = (its ? its[change.name] : param?.default) === change.from

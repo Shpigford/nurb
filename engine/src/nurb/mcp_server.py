@@ -747,7 +747,8 @@ def show_sizes(conn, args, base_url):
     if row is None or row["source"] is None:
         raise Refused(f"no part called {args['part_name']} in this project")
     params = [p for p in db.params_of(conn, row["id"]) if p.get("kind") in ("int", "float") and p.get("default") is not None]
-    if not params:
+    _, loose = typed.shared_sizes(conn, row)
+    if not params and not loose:
         return _ok({"shown": False, "note": "This part has no sizes of its own, so there is no list. Say that they can tell you what to change, in their own words."})
     said = units.shown(row["source"], json.loads((db.latest_ok_run(conn, row["id"]) or {"stats": "{}"})["stats"]), None)
     now = edit._sizes(row["source"])
@@ -755,6 +756,8 @@ def show_sizes(conn, args, base_url):
     for p in params:
         value = now.get(p["name"])
         sizes.append((p["name"], p["default"] if value is None else value, said.get(p["name"], {}).get("mm") == units.INCH))
+    # The card has these under a heading of their own.
+    sizes += [(s["shared"]["name"].lower(), s["default"], False) for s in loose]
     listed = ", ".join(f"{name.replace('_', ' ')} {value:g}{' in' if inches else ''}" for name, value, inches in sizes)
     _record(conn, project["id"], "show_sizes", f"{listed[:1].upper()}{listed[1:]}.", f"listed the sizes of {row['name']}",
             {"type": "sizes", "part_id": row["id"], "part_name": row["name"]})
@@ -3021,6 +3024,8 @@ def _save_shared(conn, project, name, source, note, tool, base_url, deadline):
         raise Refused(f"{name} is a part in this project; pick another name for the shared file")
     if row and row["source"] == source:
         return _ok({"changed": False, "note": "source unchanged from the current revision"})
+    if row and (said := typed.keep_shared(conn, project["id"], name, row["source"], source)):
+        raise Refused(said)
     using = family.save(conn, project["id"], {name: source}, note, deadline)
     if not using:
         _record(conn, project["id"], tool, note, f"{name}.py saved; no part imports it yet", {"shared_file": name})

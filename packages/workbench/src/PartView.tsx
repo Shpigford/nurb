@@ -116,7 +116,8 @@ import { SizeTag } from "./SizeTag"
 import SizeLine, { SizeRow, limitOf, type LineSize, type Typing } from "./SizeLine"
 import { numbersOf } from "./SizesCard"
 import { ChangesContext } from "./SavedChange"
-import { inUnit, lineText, moveSaid, valueSaid, nameOf as sizeName, useTypedSizes } from "./useTypedSizes"
+import { inUnit, lineText, moveSaid, onlyShared, sizeOf, valueSaid, nameOf as sizeName, useTypedSizes } from "./useTypedSizes"
+import { inParts, partsSaid, sharedSaid } from "./sharedSizes"
 import { sizeHandles, type Axis } from "./sizeHandles"
 import { changedParams, shows, sizeChange } from "./sizeChange"
 import { aloneIn, besideProject } from "./partTree"
@@ -1557,6 +1558,8 @@ export default function PartView({
     onSay?.(`Make it ${valueSaid(param, value)} ${{ x: "wide", y: "deep", z: "high" }[axis]}.`)
   }
   showValue.current = (name, value, variant) => {
+    // No build of this part takes it. Every part that does is built by the save.
+    if (onlyShared(name)) return
     const own = part?.params.find((p) => p.name === name)
     const its = variant === null ? undefined : variants.find((v) => v.name === variant)?.values
     const next = { ...(its ?? (currentPicked ? {} : values)), [name]: value }
@@ -1574,13 +1577,13 @@ export default function PartView({
   const changes = useMemo(() => ({
     parts,
     undo: (of: Part, change: SavedChange) => {
-      const own = of.params.find((p) => p.name === change.name)
+      const own = sizeOf(of, change.name)
       if (own) void typed.putBack(of, inUnit(own, of.unit), change)
     },
     values: (of: Part) => (of.id === part?.id ? values : of.overrides ?? {}),
     save: (of: Part, param: Param, value: number) => {
-      if (of.id === part?.id) return saveNumber.current(param, value)
-      const own = of.params.find((p) => p.name === param.name)
+      if (of.id === part?.id && !onlyShared(param.name)) return saveNumber.current(param, value)
+      const own = sizeOf(of, param.name)
       if (!own) return
       const { [param.name]: _, ...trying } = of.overrides ?? {}
       typed.save(of, param, own.default, value, null, trying)
@@ -1618,6 +1621,11 @@ export default function PartView({
     // The engine takes the page to the part's own sizes, when it was on this one.
     deleteVariant(part.id, name).then(() => setPreferred((was) => (was?.name === name ? { part: part.id, name: null } : was)), stageFail)
   }
+
+  // Parts a sentence is about, picked out in the strip while somebody points at it.
+  const [lit, setLit] = useState<string[]>([])
+  // A saved size has its own number, so changing that one changes nothing else.
+  const shared = part && !currentPicked && !standing.current ? (param: Param) => sharedSaid(part.params.find((p) => p.name === param.name) ?? param, part, parts) : undefined
 
   const saveNumber = useRef(saveTyped)
   saveNumber.current = saveTyped
@@ -1825,7 +1833,7 @@ export default function PartView({
     removeSize: (_, name) => removeSize(name),
   }
   const strip = (stripShown || sizesOnly) && project ? (
-    <ProjectStrip key={project.id} project={project.name} parts={parts} view={folderView} size={viewing ? viewing.variant?.name ?? null : currentPicked?.name ?? null} lone={stripShown ? undefined : inFolder ? "project" : "part"} plate={plateNote} added={partAdded} actions={stripActions} />
+    <ProjectStrip key={project.id} project={project.name} parts={parts} view={folderView} lit={lit} size={viewing ? viewing.variant?.name ?? null : currentPicked?.name ?? null} lone={stripShown ? undefined : inFolder ? "project" : "part"} plate={plateNote} added={partAdded} actions={stripActions} />
   ) : null
 
   const headerEl = (
@@ -2631,6 +2639,8 @@ export default function PartView({
                   fonts={fonts}
                   artwork={artwork}
                   stats={stats}
+                  shared={shared}
+                  onLight={setLit}
                   flush={flushChoices}
                   onHighlight={highlightSize}
                   onTry={tryChoice}
@@ -2641,12 +2651,14 @@ export default function PartView({
                 <SizeRow
                   // What was changed in one saved size is not said over another.
                   row={failedSize || (typed.row?.kind === "saved" && typed.row.variant !== (currentPicked?.name ?? standing.current)) ? null : typed.row}
+                  checking={typed.checking ? partsSaid(typed.checking.shared!.parts, parts).said : null}
+                  where={typed.row?.kind === "saved" && typed.row.variant === null ? inParts(typed.row.param.shared, parts) : ""}
                   onUndo={undoTyped}
                   onUse={saveTyped}
                   onAgain={() => typed.again(currentPicked ? {} : dirtyValues(settled, values))}
                 />
               )}
-              <PartSize stats={stats} unit={unit} building={rebuilding} line={lineSizes ? <SizeLine sizes={lineSizes} unit={unit} fading={typed.waiting || (rebuilding && !lineSizes.some((s) => s.param))} others={others} called={part ? spokenName(part).toLowerCase() : undefined} onPoint={setPointed} onTyping={setTyping} onSave={(param, value, ask) => (ask ? askForSize(param, value, ask) : saveTyped(param, value))} /> : undefined} now={position ? playback?.track.sizes?.[playback.frame] : undefined} room={motionRoom(motion, stats?.size_mm, unit)} onChooseJoint={onPointAt && !viewing && !part.params.some((p) => p.name === "joint") ? () => ask?.(CHOOSE_JOINT) : undefined} />
+              <PartSize stats={stats} unit={unit} building={rebuilding} line={lineSizes ? <SizeLine sizes={lineSizes} unit={unit} fading={typed.waiting || (rebuilding && !lineSizes.some((s) => s.param))} others={others} shared={shared} onLight={setLit} called={part ? spokenName(part).toLowerCase() : undefined} onPoint={setPointed} onTyping={setTyping} onSave={(param, value, ask) => (ask ? askForSize(param, value, ask) : saveTyped(param, value))} /> : undefined} now={position ? playback?.track.sizes?.[playback.frame] : undefined} room={motionRoom(motion, stats?.size_mm, unit)} onChooseJoint={onPointAt && !viewing && !part.params.some((p) => p.name === "joint") ? () => ask?.(CHOOSE_JOINT) : undefined} />
               {part.side && !viewing ? <p className="border-b border-line-soft px-3.5 py-2 text-xs leading-4 text-ink-soft">Prints lying on another side. See Print.</p> : null}
               <div className="flex flex-col gap-3 border-t border-line-soft px-3 py-2.5 empty:hidden">
               {part && project && !viewing && !part.archived ? (

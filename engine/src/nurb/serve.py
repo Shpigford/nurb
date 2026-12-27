@@ -1088,6 +1088,7 @@ def _part_entry(conn, project_id, part, grouping=({}, {})):
     # The numbers are the last build's, so its own source says their unit, and not one that still waits for a build.
     built = run and conn.execute("SELECT source FROM part_revisions WHERE id = ?", (run["revision_id"],)).fetchone()
     sizes = _sizes_in(conn, part["id"], shown, built["source"]) if built else {}
+    links, loose = typed.shared_sizes(conn, part)
     return {
         "id": part["id"],
         "name": part["name"],
@@ -1118,9 +1119,13 @@ def _part_entry(conn, project_id, part, grouping=({}, {})):
                 # It only says how far the thing has moved, which the page has a tool for.
                 **({"pose": True} if p.get("name") in poses else {}),
                 **sizes.get(p.get("name"), {}),
+                # One several parts share, and which of them change with it.
+                **({"shared": links[p["name"]]} if p.get("name") in links else {}),
             }
             for p in params
         ],
+        # What the shared files set for this part and no size of its own stands for.
+        **({"shared": loose} if loose else {}),
         # What the sliders are standing on: the values that last build used.
         "overrides": json.loads(run["overrides"]) if run is not None else {},
         # The named sets of slider values saved on the part, for the picker.
@@ -2750,7 +2755,13 @@ def _routes(conn, lock, server, token, pid, lent=None):
             part = _part_row(conn, request.path_params["part_id"])
             if part["archived"]:
                 raise _Refused(409, "This part is archived. Unarchive it to change it.")
-            value, was = (_values(conn, part, {name: sent.get(key)})[name] for key in ("value", "was"))
+            if "." in name:
+                # A setting of a shared file that no size of this part stands for.
+                value, was = sent.get("value"), sent.get("was")
+                if any(type(v) not in (int, float) or not math.isfinite(v) for v in (value, was)) or variant:
+                    raise _Refused(400, "a shared size takes a number")
+            else:
+                value, was = (_values(conn, part, {name: sent.get(key)})[name] for key in ("value", "was"))
             if request.url.path.endswith("/nearest"):
                 grid = sent.get("grid")
                 return {"value": typed.nearest(conn, part, name, value, was, variant=variant,

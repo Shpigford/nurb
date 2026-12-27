@@ -2,10 +2,12 @@
 
 import hashlib
 import json
+import pathlib
 import sqlite3
 import time
 
 from . import db, engine_run, materialize, requirements, shared, trials, variants
+from .failures import said as failures_said
 
 
 MOVED = "The project changed. Reset the changes and check the new settings."
@@ -27,6 +29,8 @@ class Blocked(trials.Refused):
         sentence, stop, _ = reason.partition(". ")
         detail = (sentence[:1].upper() + sentence[1:] + stop.rstrip()).replace("_", " ")
         self.blocker = dict(part=title + suffix, reason=detail)
+        self.message = reason
+        self.part = part
 
 
 def version(conn, project):
@@ -94,30 +98,48 @@ def settings(conn, project, sent, deadline=None):
     return save(conn, project, sources, note, deadline, expected=sent.get("version"), undo=bool(undo), edits=changed)
 
 
-def _trial(root, part, plan, deadline):
-    """The part's default build, or None, and whether everything it saves was checked in time."""
+def _trial(root, part, plan, deadline, before=None):
+    """The part's default build, or None, and whether everything it saves was checked in time. `before` is the project as
+    it is now: what already failed there refuses nothing."""
     name = part["name"]
+
+    def failures(result):
+        checks = requirements.evaluate(plan, result["values"], result["findings"]) if plan else []
+        return [(c["id"], trials._off(c), next(requirements.notices([c]))["message"]) for c in checks
+                if "metric" in c and c["status"] != "pass" and requirements.binds(c)] + [
+               (f["rule"], 0, f["message"]) for f in result["findings"] if f["severity"] == "fail"]
 
     def build(preset=None):
         values = preset["values"] if preset else None
-        result = engine_run.trial_build(root, name, values, bool(plan), deadline, lambda: False, check_mates=True)
+        tried = lambda at: engine_run.trial_build(at, name, values, bool(plan), deadline, lambda: False, check_mates=True)  # noqa: E731
+        result = tried(root)
         if not result or result["timed_out"] or time.monotonic() >= deadline:
             return None
+        wrong = [] if result["glb_bytes"] is None else failures(result)
+        if before and (wrong or result["glb_bytes"] is None):
+            was = tried(before)
+            if not was or was["timed_out"] or time.monotonic() >= deadline:
+                return None
+            if was["glb_bytes"] is None:
+                # It was broken before this, so there is nothing to hold it to.
+                return result if result["glb_bytes"] is not None else {}
+            if result["glb_bytes"] is not None:
+                new = trials._new_trouble(failures(was), wrong)
+                if new:
+                    raise Blocked(part, preset, new)
+                return result
         if result["glb_bytes"] is None:
             detail = (result["error"] or "Build failed").strip().splitlines()[-1][:300]
-            raise Blocked(part, preset, detail.removeprefix("ValueError: "))
-        if plan:
-            for check in requirements.evaluate(plan, result["values"], result["findings"]):
-                if "metric" in check and check["status"] != "pass" and requirements.binds(check):
-                    raise Blocked(part, preset, next(requirements.notices([check]))["message"])
-        for finding in result["findings"]:
-            if finding["severity"] == "fail":
-                raise Blocked(part, preset, finding["message"])
+            blocked = Blocked(part, preset, detail.removeprefix("ValueError: "))
+            blocked.message = failures_said(result.get("traceback") or result["error"])
+            raise blocked
+        if wrong:
+            raise Blocked(part, preset, wrong[0][2])
         return result
 
     default = build()
-    if default is None:
-        return None, False
+    if not default:
+        return None, default is not None
     presets = [build(preset) for preset in variants.of(part["card_md"], default["params"])]
     return default, None not in presets
 
@@ -170,9 +192,10 @@ def _settle(conn, part_id, token, part=None, said=None):
             db.changed("part", part_id, part["project_id"])
 
 
-def check(conn, project, files, users, deadline):
+def check(conn, project, files, users, deadline, known=False):
     """Return a check to run inside the write transaction, the results that are ready, and
-    the parts that ran out of time. Running out of time is no answer, so it never refuses."""
+    the parts that ran out of time. Running out of time is no answer, so it never refuses. With
+    `known`, neither does what already failed before the change."""
     def snapshot():
         if engine_run.needs_approval(conn, project):
             raise engine_run.NeedsApproval(engine_run.NEEDS_APPROVAL)
@@ -182,13 +205,15 @@ def check(conn, project, files, users, deadline):
     defaults, late = {}, []
     if users:
         with materialize.trial_folder(project) as folder:
-            root = materialize.materialize(conn, project, into=folder)
+            root = materialize.materialize(conn, project, into=pathlib.Path(folder) / "after")
+            now = materialize.materialize(conn, project, into=pathlib.Path(folder) / "before") if known else None
             for (kind, name), source in files.items():
                 db._check_name(name, kind)
                 target = root if kind == "module" else root / "parts"
                 (target / f"{name}.py").write_text(source, encoding="utf-8")
-            for part in users:
-                built, done = _trial(root, part, before[1][part["id"]], deadline)
+            # A piece before what places it, so the one it does not work for is named.
+            for part in sorted(users, key=lambda p: bool(shared.placed(p["source"]))):
+                built, done = _trial(root, part, before[1][part["id"]], deadline, now)
                 if built:
                     defaults[part["id"]] = built
                 if not done:
@@ -201,7 +226,9 @@ def check(conn, project, files, users, deadline):
     return validate, defaults, late
 
 
-def save(conn, project, sources, note, deadline, *, expected=None, undo=False, edits=None):
+def save(conn, project, sources, note, deadline, *, expected=None, undo=False, edits=None, typed=False):
+    """Check every part a change of shared files reaches, then save all of it or nothing. `typed` is a size typed on
+    a part's page, where a refusal is said beside it, and an old failure is no reason for one."""
     from .mcp_server import importers
 
     if deadline is None:
@@ -219,7 +246,7 @@ def save(conn, project, sources, note, deadline, *, expected=None, undo=False, e
         for part in importers(conn, project, key, new_module=None if key else name):
             users[part["id"]] = part
     try:
-        validate, defaults, late = check(conn, project, files, list(users.values()), deadline)
+        validate, defaults, late = check(conn, project, files, list(users.values()), deadline, typed)
         with db.transaction(conn):
             validate()
             revisions = {}
@@ -246,7 +273,7 @@ def save(conn, project, sources, note, deadline, *, expected=None, undo=False, e
                                dict(scoped=True, shared_revisions={} if undo else revisions, checked_parts=count, shared_changes=edits or []))
             trials.unfinished(conn, late, presets=True)
     except trials.Refused as exc:
-        if db.get_project(conn, project):
+        if db.get_project(conn, project) and not typed:
             message = str(exc)
             if isinstance(exc, Blocked) and edits:
                 attempted = ", ".join(f"{e['name'].replace('_', ' ').lower()} {e['value']}" for e in edits)

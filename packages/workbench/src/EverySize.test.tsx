@@ -137,3 +137,45 @@ it("puts the list under what nurb says about it, and leaves everything else in o
   expect(sizesLast(["you", "sizes", "nurb: These.", "you", "nurb"], who)).toEqual(["you", "nurb: These.", "sizes", "you", "nurb"])
   expect(sizesLast(["you", "nurb", "sizes", "you 2", "sizes 2"], who)).toEqual(["you", "nurb", "sizes", "you 2", "sizes 2"])
 })
+
+const trays = (shared: Part["params"][number]["shared"]) => {
+  const tray = box([100, 70, 40], {
+    name: "wide_tray",
+    params: params.map((p) => (p.name === "height" ? { ...p, shared } : p)),
+    shared: [{ name: "system.WALL", kind: "float", default: 2, shared: { file: "system", name: "WALL", plain: true, parts: ["knife_tray", "wide_tray"] } }],
+  })
+  const messages = [{ id: "m1", role: "assistant", content: "", payload: { type: "sizes", part_id: "part-tray", tool: "show_sizes" }, sequence_number: 1 }] as unknown as Message[]
+  return render(<PartView project={{ ...project("shop", "Shop", [tray, part("knife_tray", "/k.glb"), part("spoon_tray", "/s.glb"), { ...part("drawer", "/d.glb"), uses: ["wide_tray"] }]), folder: true }} partName="wide_tray" onSelectPart={() => {}} chat={<Transcript messages={messages} />} />)
+}
+
+it("says before typing which parts a shared size changes, and picks them out in the strip", async () => {
+  trays({ file: "system", name: "HEIGHT", plain: true, parts: ["knife_tray", "spoon_tray", "wide_tray"] })
+  expect(screen.queryByText(/^Changes/)).toBeNull()
+  await userEvent.click(within(line()).getByRole("textbox", { name: "Height in mm" }))
+  const said = screen.getByText("Changes all 3 trays")
+  await userEvent.hover(said)
+  expect(screen.getByRole("button", { name: "Knife tray" })).toHaveClass("bg-accent-wash!")
+  await userEvent.unhover(said)
+  expect(screen.getByRole("button", { name: "Knife tray" })).not.toHaveClass("bg-accent-wash!")
+  await userEvent.keyboard("55{Enter}")
+  expect(await screen.findByText("Height was 40 mm in 3 trays")).toBeVisible()
+  expect(sent.map((s) => [s.name, s.was, s.value])).toEqual([["height", 40, 55]])
+  await userEvent.click(within(line()).getByRole("textbox", { name: "Width in mm" }))
+  expect(screen.queryByText(/^Changes/)).toBeNull()
+})
+
+it("points from a size that follows a shared one to that one", async () => {
+  trays({ file: "system", name: "RIM_HEIGHT", plain: false, parts: ["knife_tray", "wide_tray"] })
+  await userEvent.click(within(line()).getByRole("textbox", { name: "Height in mm" }))
+  expect(screen.getByText("Follows the shared rim height, so change that one")).toBeVisible()
+})
+
+it("lists what only the shared file has, and saves it without asking for a build that can't have it", async () => {
+  trays(undefined)
+  const wall = within(screen.getByRole("list", { name: "Shared by several parts" })).getByRole("textbox", { name: "Wall in mm" })
+  await userEvent.click(wall)
+  expect(screen.getByText("Changes 2 trays")).toBeVisible()
+  await userEvent.keyboard("3{Enter}")
+  await waitFor(() => expect(sent.map((s) => [s.name, s.was, s.value])).toEqual([["system.WALL", 2, 3]]))
+  expect(await screen.findByText("Wall was 2 mm in 2 trays")).toBeVisible()
+})
