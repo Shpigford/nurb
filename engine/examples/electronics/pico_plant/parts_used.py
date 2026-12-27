@@ -116,9 +116,6 @@ SOIL_CABLE = component(
     "Sensor cable, JST PH 4-pin to female sockets (3950)",
     pins={**{f"{c} plug": pad(end="ph4") for c in ("red", "black", "white", "green")}, **{c: pad(end="socket") for c in ("red", "black", "white", "green")}},
     same=[(f"{c} plug", c) for c in ("red", "black", "white", "green")],
-    face={"name": "Sensor cable", "size": [26, 11], "color": "gray", "corner": 3, "thick": 4, "pieces": [
-        {"piece": "lead", "names": ["black", "red", "white", "green"], "at": [0, 5.5], "side": "left"},
-        {"piece": "pins", "names": ["", "", "", ""], "pins": ["black plug", "red plug", "white plug", "green plug"], "from": [23, 2.5], "to": [23, 8.5]}, {"piece": "word", "at": [10, 6.4], "says": "Sensor cable", "high": 2.3}]},
     sources=[("A plug on one end, four sockets on the other, 200 mm", "https://www.adafruit.com/product/3950", "This cable will let you turn a JST PH 4-pin cable port into 4 individual wires")],
 )
 DRIVER = component(
@@ -147,9 +144,6 @@ DRIVER_CABLE = component(
     "Pump cable, JST PH 3-pin to female sockets (3894)",
     pins={**{f"{c} plug": pad(end="ph3") for c in ("red", "black", "white")}, **{c: pad(end="socket") for c in ("red", "black", "white")}},
     same=[(f"{c} plug", c) for c in ("red", "black", "white")],
-    face={"name": "Pump cable", "size": [26, 11], "color": "gray", "corner": 3, "thick": 4, "pieces": [
-        {"piece": "lead", "names": ["black", "red", "white"], "at": [0, 5.5], "side": "left"},
-        {"piece": "pins", "names": ["", "", ""], "pins": ["black plug", "red plug", "white plug"], "from": [23, 3.5], "to": [23, 7.5]}, {"piece": "word", "at": [10, 6.4], "says": "Pump cable", "high": 2.3}]},
     sources=[("A plug on one end, three sockets on the other, 200 mm", "https://www.adafruit.com/product/3894", "This cable will let you turn a JST PH 3-pin cable port into 3 individual wires")],
 )
 PUMP = component(

@@ -5,6 +5,7 @@ import json
 import math
 import pathlib
 import re
+import sys
 import types
 
 import pytest
@@ -238,3 +239,32 @@ def test_both_plants_tell_nurb_the_same_things():
     lines = [re.search(r'print\("nurb (soil=[^"]+)"', (ROOT.parent / which / "code" / "thirsty.py").read_text(encoding="utf-8"))[1] for which in ("plant", "pico_plant")]
     names = [[pair.split("=")[0] for pair in line.split()] for line in lines]
     assert names[0] == names[1] and names[0][:5] == ["soil", "state", "air", "wet", "thirsty"]
+
+
+def shape(name, root=ROOT):
+    """One of its parts as a solid, as it prints. The CLUE's plant has a `system` too, so this one is gone again afterwards."""
+    before, there = sys.modules.pop("system", None), {}
+    sys.path.insert(0, str(root))
+    try:
+        exec((root / "parts" / f"{name}.py").read_text(encoding="utf-8"), there)
+        return there[name](), there
+    finally:
+        sys.path.remove(str(root))
+        sys.modules.pop("system", None)
+        if before is not None:
+            sys.modules["system"] = before
+
+
+def test_a_usb_plug_reaches_the_port_of_the_closed_box():
+    """USB goes in last, when everything is closed. A common micro USB plug is 10.8 x 6.4 mm, and nothing may be in its way from
+    outside to the port."""
+    face, size = shape("face")
+    back, little_pot = shape("back")[0], shape("little_pot")[0]
+    pos, rot = size["Pos"], size["Rot"]
+    port = size["FRONT"] - 13.3
+    plug = size["block"](26.9, 90, size["MIDDLE"] - 5.4, size["MIDDLE"] + 5.4, port - 3.2, port + 3.2)
+    box = [face, pos(0, 0, size["D"]) * rot(0, 180, 0) * back, pos(0, 0, -size["POT_D"]) * little_pot, size["expander"](), size["pico"](), size["screen"]()]
+    met = [plug & piece for piece in box]
+    assert [round(sum(solid.volume for solid in one.solids()) if one else 0, 2) for one in met] == [0] * 6
+    # The same plug one centimeter further up meets the wall, so this does look.
+    assert sum(solid.volume for solid in (pos(0, 10, 0) * plug & face).solids()) > 10
