@@ -51,6 +51,21 @@ use tauri::{AppHandle, Manager, RunEvent, State};
 
 pub use process::managed_child;
 
+/// Whether this is the Intel build on a Mac with an Apple chip, which macOS translates as it runs.
+fn translated() -> bool {
+    #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
+    {
+        let (mut yes, mut size) = (0i32, std::mem::size_of::<i32>());
+        // An Intel Mac doesn't know this name, and answers with an error.
+        let failed = unsafe {
+            libc::sysctlbyname(c"sysctl.proc_translated".as_ptr(), (&raw mut yes).cast(), &mut size, std::ptr::null_mut(), 0)
+        };
+        return failed == 0 && yes == 1;
+    }
+    #[cfg(not(all(target_os = "macos", target_arch = "x86_64")))]
+    false
+}
+
 #[tauri::command]
 fn platform_info() -> serde_json::Value {
     serde_json::json!({
@@ -60,6 +75,9 @@ fn platform_info() -> serde_json::Value {
         // On Linux only the AppImage can replace itself; a .deb is updated by
         // downloading the next one.
         "selfUpdates": !cfg!(target_os = "linux") || std::env::var_os("APPIMAGE").is_some(),
+        // An Intel nurb asks for the next Intel nurb by itself. On an Apple chip that would
+        // go on until macOS no longer runs either, so there it asks for the other one.
+        "updateTarget": translated().then_some("darwin-aarch64"),
     })
 }
 
