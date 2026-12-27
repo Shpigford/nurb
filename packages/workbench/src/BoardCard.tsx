@@ -45,16 +45,21 @@ function Curve({ story, values }: { story: BoardStory; values: Record<string, st
 }
 
 /** What the board of this design is up to, beside the design while its cable is in this computer. */
-export default function BoardCard({ ref, desk, circuit, onWire, onAsk }: {
+export default function BoardCard({ ref, desk, circuit, onWire, onLook, onAsk }: {
   ref?: Ref<HTMLElement>
   desk: Desk
   circuit: Circuit
   /** Shows where a wire goes, by its number. */
   onWire: (wire: number) => void
+  /** Opens the step that shows somebody else's code and asks. */
+  onLook: () => void
   onAsk?: (text: string) => void
 }) {
   const { board } = desk
-  const { big, small, wire, offer } = liveWords(board, circuit)
+  const words = liveWords(board, circuit)
+  const { big, small, wire } = words
+  // A yes is given only where the code can be read.
+  const offer = words.offer === "put" && board.ask ? "look" : words.offer
   const story = board.story
   const values = board.values ?? {}
   const long = !!story?.since && story.points.at(-1)![0] - story.since >= ENOUGH
@@ -89,6 +94,7 @@ export default function BoardCard({ ref, desk, circuit, onWire, onAsk }: {
       {offer ? (
         <div className={quiet ? "px-4 pb-4" : `${section} py-3 pb-4`}>
           {offer === "wire" ? <Button variant="accent" size="md" className="w-full" onClick={() => onWire(wire!)}>Show me the wire</Button>
+            : offer === "look" ? <Button variant="accent" size="md" className="w-full" onClick={onLook}>Look at the new code</Button>
             : offer === "fix" ? onAsk ? <Button size="md" icon="chat" className="w-full" title="Writes the request in the chat for you to send" onClick={() => onAsk(whatFailed(board))}>Ask for a fix</Button> : null
             : <Button variant="accent" size="md" className="w-full" disabled={asked} onClick={desk.put}>{asked ? "Putting it on…" : board.state === "stopped" ? "Start it again" : "Put it on the board"}</Button>}
         </div>

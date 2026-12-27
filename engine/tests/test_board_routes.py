@@ -106,6 +106,11 @@ def test_the_page_hears_what_the_code_can_do_what_was_there_and_what_the_board_t
     assert [it["is"] for it in story["happened"]] == ["woke", "drink"] and story["name"] == "soil"
     chat = [dict(row) for row in page.conn.execute("SELECT * FROM messages WHERE project_id=? AND content LIKE 'First drink%'", (page.project,))]
     assert len(chat) == 1 and chat[0]["part"] == "thirsty_plant" and "agent" not in json.loads(chat[0]["payload"])
+    # A board that talks nonsense makes no second first drink.
+    for n in (0, 1, 0, 1):
+        page.table.board.out += f"nurb soil=2.20 state=drinking drinks={n} drank=2.0\r\n".encode()
+    time.sleep(1)
+    assert page.conn.execute("SELECT COUNT(*) FROM messages WHERE content LIKE 'First drink%'").fetchone()[0] == 1
     # Less water: the board still has the other number, and nurb says which.
     row = next(r for r in db.programs_of(page.conn, page.project) if r["name"] == "watering")
     db.add_revision(page.conn, row["id"], row["source"].replace("PULSE = 2.0", "PULSE = 1.0"))
@@ -137,6 +142,8 @@ def test_its_wires_are_tested_one_by_one(page):
     assert "loose" in page.post(f"{page.at}/test", json={"wire": 4}).json()["says"]
     assert page.post(f"{page.at}/test", json={"wire": 6}).json()["says"] == "Did you hear it?"
     assert page.table.board.motor_ran == pytest.approx(0.5) and page.table.board.motor == 0
+    ran = page.table.board.motor_ran
+    assert page.post(f"{page.at}/test", json={"wire": 6, "test": "feel"}).json()["why"] == "changed" and page.table.board.motor_ran == ran, "a sensor was meant"
     for bad in ({}, {"wire": "4"}, {"wire": True}, {"wire": 4, "step": "x"}, {"wire": 4, "moving": "import os"}):
         assert page.post(f"{page.at}/test", json=bad).status_code == 400
     assert page.post(f"{page.at}/test", json={"wire": 1}).json()["why"] == "no_test"

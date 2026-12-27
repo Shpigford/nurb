@@ -46,7 +46,7 @@ const page = (state: BoardState["state"], wires: number[]) => (
 const says = (text: string) => waitFor(() => expect(screen.getAllByRole("status").map((el) => el.textContent)).toContain(text))
 
 it("feels a sensor by itself once the cable is back, and never sends anybody to the same place twice", async () => {
-  results = [{ test: "feel", why: "zero", says: "I read 0 V." }, { test: "feel", why: null, says: "I read 1.4 V." }]
+  results = [{ test: "feel", why: "zero", says: "I read 0 V." }, { test: "feel", why: null, says: "I read 0.2 V.", volts: { low: 0.2, middle: 0.2, high: 0.2 } }, { test: "feel", why: null, says: "I read 1.4 V.", volts: { low: 1.4, middle: 1.4, high: 1.4 } }]
   const { rerender, unmount } = render(page("running", [4]))
   await says("Looking for the fault")
   expect(asked).toEqual(["look 4"])
@@ -55,6 +55,11 @@ it("feels a sensor by itself once the cable is back, and never sends anybody to 
   rerender(page("running", [4]))
   await says("Still nothing. So look here next.")
   expect(asked).toEqual(["look 4", "test", "look 2,3"])
+  rerender(page("no_board", [4]))
+  rerender(page("running", [4]))
+  await says("Still nothing.")
+  expect(screen.getByRole("button", { name: "Ask in the chat" })).toBeInTheDocument()
+  // Somebody who repairs it now is noticed too.
   rerender(page("no_board", [4]))
   rerender(page("running", [4]))
   await says("nurb feels it again.")

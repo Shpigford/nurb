@@ -14,7 +14,8 @@ from .wiring_picture import Scene, View
 
 ROOM = 26  # mm the wires are seen beyond the boards
 FADE = 6, 22  # mm from the boards where they begin to fade, and where they are gone
-DOTS = 8  # to a mm
+DOTS = 8  # to a mm, and fewer when that would be a picture larger than any screen
+LARGEST = 1600
 
 
 def _boards(map_):
@@ -55,9 +56,10 @@ def pixels(map_, dark=False):
     scene.now = [w for w in itertools.chain(*map_.wires.values()) if {w.head[0], w.tail[0]} & set(boards)]
     c = Canvas(width, height)
     scene.draw(c, View(1, ((x0 + x1) / 2, (y0 + y1) / 2), (width / 2, height / 2)))
-    out = c.pixels(DOTS)
+    dots = min(DOTS, LARGEST / max(width, height))
+    out = c.pixels(dots)
     rows, cols = np.ogrid[: out.shape[0], : out.shape[1]]
-    away = lambda at, long: np.maximum(np.maximum(ROOM - at / DOTS, at / DOTS - (long - ROOM)), 0)  # noqa: E731
+    away = lambda at, long: np.maximum(np.maximum(ROOM - at / dots, at / dots - (long - ROOM)), 0)  # noqa: E731
     far = np.hypot(away(cols, width), away(rows, height))
     out[..., 3] = (out[..., 3] * np.clip((FADE[1] - far) / (FADE[1] - FADE[0]), 0, 1)).astype(np.uint8)
     return out

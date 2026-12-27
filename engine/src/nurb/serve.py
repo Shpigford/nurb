@@ -5397,6 +5397,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
     def board_news(project_id, what, values):
         """The two things a board does that belong in the chat, in nurb's own words and without an agent."""
         with library() as conn:
+            if what == board_story.FIRST and conn.execute("SELECT 1 FROM messages WHERE project_id = ? AND payload LIKE '%\"board\": \"first\"%'", (project_id,)).fetchone():
+                return  # there is one first drink, whatever a board counts
             told = next(iter(circuit.of_project(conn, project_id)), None)
             if told and (words := board_story.words(what, values, told, time.strftime("%H:%M"))):
                 db.add_message(conn, project_id, "assistant", words, {"scoped": True, "board": what}, part=told["part"])
@@ -5469,10 +5471,10 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
     async def project_board_test(request):
         sent = await body_of(request)
-        wire, moving, step = sent.get("wire"), sent.get("moving"), sent.get("step", "first")
+        wire, moving, step, kind = sent.get("wire"), sent.get("moving"), sent.get("step", "first"), sent.get("test")
         if type(wire) is not int or type(moving) not in (int, type(None)) or step not in ("first", "changed", "moving"):
             raise _Refused(400, "wire is a wire's number, and step is first, changed or moving")
-        return await on_desk(desk.test, request.path_params["project_id"], wire, "person", step=step, moving=moving)
+        return await on_desk(desk.test, request.path_params["project_id"], wire, "person", step=step, moving=moving, kind=kind)
 
     async def project_board_rest(request):
         return await on_desk(desk.rest)

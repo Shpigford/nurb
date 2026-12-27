@@ -545,6 +545,7 @@ export default function PartView({
   const [open, setOpen] = useState<"design" | "print" | "assemble">("design")
   // The wires that may be loose, which Assemble shows in place of its steps.
   const [fault, setFault] = useState<number[] | null>(null)
+  const [toCode, setToCode] = useState(false)
   const [fillFor, setFillFor] = useState<string | null>(null)
   useEffect(() => setOpen("design"), [projectId, libraryOpen])
   const openPrint = (fill?: string) => {
@@ -555,6 +556,7 @@ export default function PartView({
   const openAssemble = () => {
     stopShowing.current()
     setFault(null)
+    setToCode(false)
     setOpen("assemble")
   }
   const stopShowing = useRef(() => {})
@@ -2056,6 +2058,7 @@ export default function PartView({
           projectId={projectId ?? undefined}
           onShowFolder={onShowFolder}
           fault={fault}
+          toCode={toCode}
           onFault={(wires) => {
             setFault(wires)
             // Back to the card that led here.
@@ -2454,6 +2457,9 @@ export default function PartView({
         <BoardCard ref={printCard} desk={desk!} circuit={circuit!} onWire={(wire) => {
           setFault([wire])
           setOpen("assemble")
+        }} onLook={() => {
+          openAssemble()
+          setToCode(true)
         }} onAsk={ask} />
       ) : part && !noDesign && !drawing && !(checking && !part.params.length) && !history.comparing && !away ? (
         <PartRail

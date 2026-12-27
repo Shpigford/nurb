@@ -301,3 +301,25 @@ def test_a_board_that_restarts_before_nurb_holds_it_gets_a_second_try(desk, libr
     time.sleep(0.25)
     desk.load(project, "person")
     assert until(desk, project, "running")["values"]
+
+
+def test_a_chat_that_cant_be_written_never_ends_the_listening(library, tmp_path):
+    def full(*_):
+        raise OSError(28, "no space left")
+
+    table = Table(tmp_path)
+    it = board_link.Desk(library[2], look=table.look, wire=lambda port: table.board.wire(), news=full)
+    try:
+        it.table = table
+        it.load(library[1], "person")
+        thread = it.thread
+        for n in range(3):
+            table.board.out += b"nurb soil=0.00 state=a wire is loose\r\nnurb soil=1.40 state=happy\r\n"
+            until(it, library[1], "running")
+        end = time.monotonic() + 5
+        while it.state(library[1]).get("values", {}).get("soil") != "1.40":
+            assert time.monotonic() < end
+            time.sleep(0.05)
+        assert it.thread is thread and thread.is_alive()
+    finally:
+        it.close()

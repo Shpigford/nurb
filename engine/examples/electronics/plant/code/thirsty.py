@@ -128,7 +128,7 @@ def learned():
     if mark not in (b"soil", b"none") or drinks() == 65535:     # another program was here, so this box never drank
         microcontroller.nvm[14:16] = bytes(2)
     if mark == b"soil":
-        return air, wet, min(used, 6), stopped == 1
+        return air, wet, min(used, MAX_DAY), stopped == 1
     air, wet = learn()
     return air, wet, 0, False
 
@@ -143,16 +143,15 @@ def drinks():
     return struct.unpack("<H", bytes(microcontroller.nvm[14:16]))[0]
 
 
-def tell(plant, v, state, drank):
+def tell(plant, v, state, drank, on="off"):
     """The one line nurb reads over USB: what it feels, what it does, and its own numbers, so nurb never has to guess them."""
-    print("nurb soil=%.2f state=%s air=%.2f wet=%.2f thirsty=%.2f each=%.1f wait=%d most=%d drinks=%d drank=%.1f" % (
-        v, state, plant.air, plant.wet, plant.thirsty, PULSE, SOAK, MAX_DAY, drinks(), drank))
+    print("nurb soil=%.2f state=%s air=%.2f wet=%.2f thirsty=%.2f each=%.1f wait=%d most=%d drinks=%d drank=%.1f pump=%s" % (
+        v, state, plant.air, plant.wet, plant.thirsty, PULSE, SOAK, MAX_DAY, drinks(), drank, on))
 
 
 def drink(seconds, plant, v):
     """Up to full speed in half a second, which keeps the start gentle."""
-    microcontroller.nvm[14:16] = struct.pack("<H", min(drinks() + 1, 65534))
-    tell(plant, v, "drinking", seconds)
+    tell(plant, v, "drinking", seconds, "on")
     try:
         for step in range(1, 26):
             pump.duty_cycle = 65535 * step // 25
@@ -160,6 +159,7 @@ def drink(seconds, plant, v):
         time.sleep(max(0, seconds - 0.5))
     finally:
         pump.duty_cycle = 0
+    microcontroller.nvm[14:16] = struct.pack("<H", min(drinks() + 1, 65534))      # one that a power cut stopped was none
 
 
 def run():
@@ -180,7 +180,7 @@ def run():
                 microcontroller.reset()
         else:
             held = 0
-            if was and not right.value and (small := plant.press(now)):
+            if was and not right.value and v >= 0.5 and (small := plant.press(now)):      # never blind, not even for a press
                 face("drinking", "Slurp!")
                 drink(small, plant, v)
                 drank = small

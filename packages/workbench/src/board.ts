@@ -64,25 +64,27 @@ export function useBoard(projectId: string | null, wired: boolean): Desk | null 
   const it = answer && answer.of === of ? answer.it : null
   const board = it?.board
   const asked = board?.ask === "code" || board?.ask === "keyboard" ? board.hash : null
+  // A yes is only ever to the code that is on the screen.
+  const shown = it?.asks?.hash ?? null
   // An event says that there is a question, and only the answer has what the code can do.
   useEffect(() => {
     if (asked && asked !== it?.asks?.hash) void refresh()
   }, [asked, it?.asks?.hash, refresh])
 
   const put = useCallback(async () => {
-    if (!of) return
+    if (!of || (asked && asked !== shown)) return
     setPutting(true)
     setCopy(null)
     try {
       // The yes is to the code that was on the screen.
-      if (asked) await sayYesToCode(of, asked)
+      if (asked && shown) await sayYesToCode(of, shown)
       setCopy((await putOnBoard(of)).copy)
     } catch {
       // Why it failed comes with the state, and a yes to code that has changed since asks again.
     }
     await refresh()
     setPutting(false)
-  }, [of, asked, refresh])
+  }, [of, asked, shown, refresh])
 
   return it && board ? { ...it, board, putting, copy, put: () => void put(), refresh: () => void refresh() } : null
 }
@@ -191,7 +193,7 @@ export function codeScreen(board: BoardState | null, putting = false): CodeScree
     }
     default: {
       const next = { cable: "in", offer: { do: "next" } } as const
-      const learning = LEARNING[board.values?.state ?? ""]
+      const learning = LEARNING.get(board.values?.state ?? "")
       if (learning) return { big: "It’s on, and it wants to learn.", small: learning, ...next }
       return board.heard
         ? { big: "It’s on, and it’s awake.", small: `From now on the ${name} needs no computer, only power.`, ...next }
@@ -200,10 +202,10 @@ export function codeScreen(board: BoardState | null, putting = false): CodeScree
   }
 }
 
-const LEARNING: Record<string, string> = {
-  "learning air": "Hold the sensor in the air, then press the button marked B.",
-  "learning water": "Dip the tip into water, up to the white line, then press the button marked B.",
-}
+const LEARNING = new Map([
+  ["learning air", "Hold the sensor in the air, then press the button marked B."],
+  ["learning water", "Dip the tip into water, up to the white line, then press the button marked B."],
+])
 
 /** What the card beside the design says. */
 export interface LiveWords {
@@ -211,7 +213,7 @@ export interface LiveWords {
   small: string
   /** The number of the wire that is probably loose. */
   wire?: number
-  offer?: "put" | "wire" | "fix"
+  offer?: "put" | "wire" | "fix" | "look"
 }
 
 const pumps = (circuit: Circuit) => circuit.devices.some((d) => /pump/i.test(d.name))
@@ -252,6 +254,8 @@ export function liveWords(board: BoardState, circuit: Circuit): LiveWords {
   const state = values.state
   if (board.state === "working") return { big: [codeScreen(board).big], small: codeScreen(board).small }
   if (board.state === "newer_here" || board.state === "changed_there") {
+    // Somebody else's code is looked at first, in the step that asks.
+    if (board.ask) return { big: [`The ${name} still has the code from before.`], small: "The new code has a question for you first.", offer: "look" }
     if (board.blocked) return { big: ["Your change isn’t ready for the board."], small: curly(board.blocked), offer: "fix" }
     const changing = each !== null && board.changes?.some(([was]) => was === each)
     if (board.last) return { big: [split(board.last.says)[0]], small: split(board.last.says)[1], offer: "put" }
@@ -263,7 +267,8 @@ export function liveWords(board: BoardState, circuit: Circuit): LiveWords {
     return board.trouble?.is === "error" ? { big: [big], small: "nurb can look at what it said and fix it.", offer: "fix" } : { big: [big], small, offer: "put" }
   }
   if (!state) return { big: [board.heard ? "It’s on." : `The code is on the ${name}.`], small: board.heard ? "This code doesn’t tell nurb what it feels or does." : "nurb hasn’t heard from it yet." }
-  if (LEARNING[state]) return { big: ["It wants to know wet from dry."], small: LEARNING[state] }
+  const learning = LEARNING.get(state)
+  if (learning) return { big: ["It wants to know wet from dry."], small: learning }
   if (state === "happy") {
     const learned = board.story?.happened.at(-1)
     return { big: ["All good. The soil is wet enough."], small: learned?.is === "learned" && learned.now !== undefined ? `From now on it waters for ${plural(learned.now, "second")}.` : "It drinks only when the soil gets dry." }
@@ -275,7 +280,7 @@ export function liveWords(board: BoardState, circuit: Circuit): LiveWords {
   }
   if (/wire/.test(state)) {
     const wire = signalWire(circuit)
-    return { big: ["It can’t feel the soil."], small: `The ${wire?.color ? `${wire.color} ` : ""}wire is probably loose.${pumps(circuit) ? " The pump stays off." : ""}`, wire: wire?.n, offer: wire ? "wire" : undefined }
+    return { big: ["It can’t feel the soil."], small: `The ${wire?.color ? `${wire.color} ` : ""}wire is probably loose.${values.pump === "off" ? " The pump is off." : ""}`, wire: wire?.n, offer: wire ? "wire" : undefined }
   }
   if (/out of the soil/.test(state)) return { big: ["The sensor is out of the soil."], small: "Push it back in, up to the white line." }
   if (/glass/.test(state)) return { big: ["The soil stays dry."], small: "Is the glass empty? Fill it, then press the right cheek." }

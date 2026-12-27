@@ -4,6 +4,9 @@ import { restBoard, testWire, type Circuit, type LooseWires, type Part } from ".
 import { causes, type Desk } from "./board"
 import LooseWire from "./LooseWire"
 
+/** Volts. A sensor that gives less feels nothing. */
+const FEELS = 0.5
+
 /**
  * One thing to look at, and then whether it helped. nurb feels a sensor by itself as soon as the board is back. Only a
  * motor has to be heard, so there it asks. A second try looks somewhere else, and after the last one the chat goes on.
@@ -45,11 +48,12 @@ export default function Fault({ part, projectId, circuit, desk, wires, onWires, 
     setSaid(null)
     tested.current = true
     try {
-      const found = await testWire(projectId, test)
+      const found = await testWire(projectId, test, desk.tests[test].test)
       if (motor) return setState("asked")
-      if (found.why === null || found.why === "works") return setState("works")
+      const silent = found.why === "zero" || found.why === "nothing" || (found.volts?.middle ?? 1) < FEELS
+      if (!silent && (found.why === null || found.why === "works")) return setState("works")
       // Its volts are for the chat. That it is still silent is what somebody has to know.
-      setSaid(found.why === "zero" || found.why === "nothing" ? "Still nothing." : found.says)
+      setSaid(silent ? "Still nothing." : found.says)
       next()
     } catch (failure) {
       setSaid(failure instanceof Error ? failure.message : "The board did not answer.")
@@ -65,9 +69,9 @@ export default function Fault({ part, projectId, circuit, desk, wires, onWires, 
     if (away) out.current = true
     else if (out.current && board.state !== "no_drive" && board.state !== "working") {
       out.current = false
-      if (!motor && !lost) void latest.current()
+      if (!motor) void latest.current()
     }
-  }, [away, board.state, motor, lost])
+  }, [away, board.state, motor])
 
   const doing =
     state === "works" ? (motor ? "It runs again." : "nurb feels it again.")

@@ -77,7 +77,8 @@ export default function CodeStep({ desk, circuit, projectId, onShowFolder }: { d
 /** The button at the right of that step's foot. */
 export function CodeButton({ ref, desk, onNext, onFix }: { ref?: Ref<HTMLButtonElement>; desk: Desk | null; onNext: () => void; onFix?: (why: string) => void }) {
   const { offer } = codeScreen(desk?.board ?? null, desk?.putting)
-  if (offer.do === "put") return <Button ref={ref} variant="accent" size="md" onClick={desk?.put}>{offer.label}</Button>
+  const unread = !!desk?.board.ask && desk.board.ask !== "project" && desk.asks?.hash !== desk.board.hash
+  if (offer.do === "put") return <Button ref={ref} variant="accent" size="md" disabled={unread} onClick={desk?.put}>{offer.label}</Button>
   if (offer.do === "fix" && onFix) return <Button ref={ref} size="md" icon="chat" title="Writes the request in the chat for you to send" onClick={() => onFix(whatFailed(desk!.board))}>Ask for a fix</Button>
   if (offer.do === "wait" && offer.label) return <Button ref={ref} variant="accent" size="md" disabled>{offer.label}</Button>
   return <Button ref={ref} variant="ink" size="md" className="min-w-20" disabled={offer.do !== "next"} onClick={onNext}>Next</Button>

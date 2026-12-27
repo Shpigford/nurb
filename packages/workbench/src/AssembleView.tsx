@@ -90,7 +90,7 @@ function grouped(pieces: Needed[], title: string): { title: string; items: Neede
 const heading = "text-label px-4 pb-1.5 font-semibold text-ink"
 
 /** How do I put it together? One step at a time in place of the design, beside what the job takes. */
-export default function AssembleView({ ref, part, named, values, building, progress = null, expected = [], hardware, savedHardware, onManageHardware, notices, onInstructions, onDesign, desk = null, projectId, fault = null, onFault, onShowFolder, onAsk }: {
+export default function AssembleView({ ref, part, named, values, building, progress = null, expected = [], hardware, savedHardware, onManageHardware, notices, onInstructions, onDesign, desk = null, projectId, fault = null, onFault, toCode = false, onShowFolder, onAsk }: {
   ref?: Ref<HTMLDivElement>
   part: Part
   /** What the page calls a part, from its name. */
@@ -115,6 +115,8 @@ export default function AssembleView({ ref, part, named, values, building, progr
   /** Wires that may be loose, in place of the steps, and `onFault` with null when somebody is done with them. */
   fault?: number[] | null
   onFault?: (wires: number[] | null) => void
+  /** Opens on the step for the code. */
+  toCode?: boolean
   /** Shows a folder on this computer. */
   onShowFolder?: (path: string) => void
   /** Writes a message in the chat for the person to send. */
@@ -133,7 +135,7 @@ export default function AssembleView({ ref, part, named, values, building, progr
   // Before the first of them is drawn, so the page never shows one step and jumps to another.
   if (plan && plan !== placed) {
     setPlaced(plan)
-    setAt(placeIn(part.id, steps))
+    setAt(toCode ? Math.max(0, steps.findIndex((step) => step.code)) : placeIn(part.id, steps))
   }
   const go = (to: number) => {
     setAt(to)

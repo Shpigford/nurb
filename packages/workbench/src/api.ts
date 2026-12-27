@@ -2183,6 +2183,7 @@ export interface TestResult {
   test: "feel" | "nudge" | "pressed"
   why: "nothing" | "zero" | "plus" | "jumps" | "works" | "same" | "down" | null
   says: string
+  volts?: { low: number; middle: number; high: number }
 }
 
 /** Asking keeps nurb looking for the board for half a minute. */
@@ -2190,7 +2191,8 @@ export const fetchBoard = (projectId: string) => get<BoardAnswer>(projectUrl(pro
 export const sayYesToCode = (projectId: string, hash: string) => post<unknown>(projectUrl(projectId, "board/yes"), { hash })
 /** `copy` is where what was on the board before is kept. An old board is updated first. */
 export const putOnBoard = (projectId: string) => post<{ rev: string; copy: string | null; stopped: string | null }>(projectUrl(projectId, "board/load"), {})
-export const testWire = (projectId: string, wire: number) => post<TestResult>(projectUrl(projectId, "board/test"), { wire })
+/** `test` is the one that is meant: a wire can have another number by now, and a motor never runs by mistake. */
+export const testWire = (projectId: string, wire: number, test: TestResult["test"]) => post<TestResult>(projectUrl(projectId, "board/test"), { wire, test })
 /** Takes back one change to a program, when it is the last one. */
 export const undoCode = (projectId: string, programId: string, revision: string, part?: string | null) => post<unknown>(projectUrl(projectId, `code/${encodeURIComponent(programId)}/undo`), { revision, ...(part ? { part } : {}) })
 /** The tests are over, so the board's own program runs again. */

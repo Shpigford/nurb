@@ -355,7 +355,10 @@ class Desk:
             events, uid = self.heard.feed(data), self.on
             news = self._tell_story(uid, [(time.time(), event) for event in events])
         for one in news:
-            self.news(*one)
+            try:
+                self.news(*one)
+            except Exception as wrong:  # a line in the chat is worth less than the board
+                print(f"nurb: could not write what a board said into the chat: {wrong}", flush=True)
         return bool(events)
 
     def close(self):
@@ -571,17 +574,20 @@ class Desk:
             _, record = _circuit(conn, project)
         return board_bench.tests(record) if record else {}
 
-    def test(self, project, wire, by, step="first", moving=None):
+    def test(self, project, wire, by, step="first", moving=None, kind=None):
         """Test what a wire makes possible, on the real board. Only its number is asked for: nurb writes the lines.
 
         For a sensor, `step` is "first", then "changed" when the person has dipped or covered it, and "moving" with the
-        number of the wire they move. The program on the board stops, and starts again when nothing was tested for a
+        number of the wire they move. `kind` is the test the asker expects, so that nobody starts a motor who meant a sensor. The program on the board stops, and starts again when nothing was tested for a
         while. Returns {"test", "says", "why", ...}: `why` is None when plain code has no answer, and then the agent gets the readings."""
         with self.read() as conn:
             told, record = _circuit(conn, project)
         it = board_bench.tests(record).get(wire) if record else None
         if it is None:
             raise Trouble("no_test", "nurb has no test for this wire by itself.")
+        if kind not in (None, it["test"]):
+            # The wires were counted anew since the page asked, and a sensor's number may be a motor's by now.
+            raise Trouble("changed", "The wires have changed meanwhile. Look at them again.")
         if wrong := next((f for f in told["findings"] if f["severity"] == "fail"), None):
             raise Trouble("blocked", wrong["plain"])
         kind = record["devices"][it["device"]].get("runs")

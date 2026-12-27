@@ -116,7 +116,6 @@ def loose_wire(told):
 
 def words(what, values, told, at):
     """What nurb writes in the chat when it happens, or None. `told` is the design's circuit, `at` the time on the clock."""
-    pump = any("pump" in device["name"].lower() for device in told["devices"])
     if what == FIRST:
         return f"First drink, {at}. The plant said nothing. The box smiled."
     if what == LOOSE and (wire := loose_wire(told)):
@@ -127,5 +126,5 @@ def words(what, values, told, at):
             said += f" I read 0 V, so {color} is probably loose, or the sensor gets no power."
         else:
             said += f" {color[:1].upper() + color[1:]} is probably loose."
-        return said + ("\n\nThe code keeps the pump off until it feels the soil again." if pump else "")
+        return said + ("\n\nThe board says that the pump is off." if values.get("pump") == "off" else "")
     return None

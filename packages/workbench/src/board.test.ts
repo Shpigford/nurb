@@ -1,6 +1,6 @@
 import { expect, it } from "vitest"
 import type { BoardState, Circuit } from "./api"
-import { codeScreen, happened, liveWords, split, withCode } from "./board"
+import { codeScreen, drinking, faceOf, happened, liveWords, screenOf, split, withCode } from "./board"
 import type { ShownStep } from "./closing"
 
 const plant: Circuit = {
@@ -54,7 +54,9 @@ it("says the plant's state with the board's own numbers, and none of its own", (
   expect(liveWords(running({ state: "drinking", drank: "1.0", ...numbers }), plant).big).toEqual(["The soil is dry.", "Watering for 1 second."])
   expect(liveWords(running({ state: "stopped for today", ...numbers }), plant).small).toBe("Six drinks a day is the most it gives.")
   for (const state of ["thirsty", "drinking", "stopped for today"]) expect(JSON.stringify(liveWords(running({ soil: "1.42", state }), plant))).not.toMatch(/\d|Six/)
-  expect(liveWords(running({ state: "can't feel: is the sensor's wire loose?" }), plant)).toEqual({ big: ["It can’t feel the soil."], small: "The yellow wire is probably loose. The pump stays off.", wire: 4, offer: "wire" })
+  expect(liveWords(running({ state: "can't feel: is the sensor's wire loose?", pump: "off" }), plant)).toEqual({ big: ["It can’t feel the soil."], small: "The yellow wire is probably loose. The pump is off.", wire: 4, offer: "wire" })
+  expect(liveWords(running({ state: "is a wire loose?" }), plant).small, "nobody said so").not.toMatch(/pump/)
+  for (const state of ["__proto__", "constructor"]) expect(typeof codeScreen(running({ state })).small).toBe("string")
   expect(liveWords(running({ state: "waving" }), plant)).toEqual({ big: ["Waving"], small: "That’s what the CLUE says." })
   expect(liveWords(running({}), plant).small).toBe("This code doesn’t tell nurb what it feels or does.")
 })
@@ -79,4 +81,19 @@ it("puts the code on the table, after the last wire and before the case", () => 
   expect(at([step("Parts"), step("1", 1), step("2"), step("3", 2), step("4", 3), step("5"), step("6"), step("7", 7), step("Closing")])).toEqual(["Parts", "1", "2", "3", "4", "code 5", "6", "7", "8", "Closing"])
   expect(at([step("Parts"), step("1"), step("Closing")])).toEqual(["Parts", "1", "code 2", "Closing"])
   expect(withCode([step("1")], null)).toHaveLength(1)
+})
+
+it("shows the real screen's face on the model, and water only in the one tube there is", () => {
+  const drawn: Circuit = { ...plant, devices: [{ called: "clue", name: "CLUE", piece: "4", screen: [29.4, 26.6], pins: [] }, { called: "pump", name: "Submersible pump", piece: "6", pins: [] }] }
+  const drinks = running({ state: "drinking", drank: "2.0", drinks: "3" })
+  expect(screenOf(drinks, drawn)).toMatchObject({ piece: 4, size: [29.4, 26.6] })
+  expect(screenOf(running({ state: "waving" }), drawn), "a face nobody described").toBeNull()
+  expect(screenOf(board({ state: "no_board", values: { state: "happy" } }), drawn)).toBeNull()
+  expect(faceOf({ ...drawn, devices: [drawn.devices[0]] }, "happy"), "a program for something else").toBeNull()
+  const pieces = [{ part: "face", index: 0 }, { part: "", index: 4 }, { part: "", index: 6 }, { part: "", index: 7 }]
+  const tube = { printed: 1, rows: [{ how: "bought" as const, name: "Soft tube, 30 cm", count: 1 }] }
+  expect(drinking(drinks, drawn, tube, pieces)).toEqual({ piece: 7, from: 6, seconds: 2, key: "3" })
+  expect(drinking(running({ state: "happy", drank: "2.0" }), drawn, tube, pieces)).toBeNull()
+  expect(drinking(drinks, drawn, tube, [...pieces, { part: "", index: 8 }]), "two things it could be").toBeNull()
+  expect(drinking(drinks, drawn, null, pieces)).toBeNull()
 })

@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react"
+import { act, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import type { BoardAnswer, BoardState, Circuit } from "./api"
@@ -27,10 +27,11 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 const onWire = vi.fn()
+const onLook = vi.fn()
 function Page({ wired = true }: { wired?: boolean }) {
   const desk = useBoard("p1", wired)
   if (!desk) return <p>nothing</p>
-  return <><CodeStep desk={desk} circuit={plant} projectId="p1" /><CodeButton desk={desk} onNext={() => {}} /><BoardCard desk={desk} circuit={plant} onWire={onWire} /></>
+  return <><CodeStep desk={desk} circuit={plant} projectId="p1" /><CodeButton desk={desk} onNext={() => {}} /><BoardCard desk={desk} circuit={plant} onWire={onWire} onLook={onLook} /></>
 }
 
 it("asks nothing for a design without electronics", async () => {
@@ -54,6 +55,30 @@ it("says yes to the code that was on the screen, and puts it on with the same pr
   await userEvent.click(screen.getByRole("button", { name: "Put it on the board" }))
   await waitFor(() => expect(asked.map(({ url }) => url.split("/board")[1])).toEqual(["/yes", "/load"]))
   expect(asked[0].body).toEqual({ hash: "abc" })
+})
+
+it("never says yes to code that isn't the code on the screen", async () => {
+  answer.board = { state: "ready", says: "", board: "CLUE", ask: "code", hash: "abc" }
+  answer.asks = { hash: "abc", can: [], code: [{ name: "thirsty", text: "import wiring" }] }
+  render(<Page />)
+  const put = await screen.findByRole("button", { name: "Put it on the board" })
+  // The code changes. The event is here, and the new code isn't yet.
+  act(() => FakeSocket.instances.at(-1)!.emit({ kind: "board", id: "p1", project_id: "p1", board: { ...answer.board!, hash: "def" } }))
+  expect(put).toBeDisabled()
+  expect(asked).toEqual([])
+})
+
+it("asks about somebody else's change in the step that shows it, and never on the card", async () => {
+  for (const state of ["newer_here", "stopped"] as const) {
+    answer.board = { state, says: "It isn't running.", board: "CLUE", ask: "keyboard", hash: "abc" }
+    answer.asks = { hash: "abc", can: [], code: [] }
+    const { unmount } = render(<Page />)
+    const card = await screen.findByRole("complementary", { name: "On the board" })
+    await userEvent.click(within(card).getByRole("button", { name: "Look at the new code" }))
+    expect(onLook).toHaveBeenCalled()
+    expect(asked).toEqual([])
+    unmount()
+  }
 })
 
 it("follows the board as it talks, and leads to the wire that is loose", async () => {
