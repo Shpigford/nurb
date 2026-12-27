@@ -59,6 +59,7 @@ import StageTools, { type Tool } from "./StageTools"
 import { stageOnTop } from "./stageOnTop"
 import type { StarterPick } from "./starterPicks"
 import Starters from "./Starters"
+import ThingsNeeded from "./ThingsNeeded"
 import {
   archivePart,
   absolute,
@@ -602,6 +603,8 @@ export default function PartView({
   const sketch = viewing || (brokeOff && part?.sketch?.id === during.current) ? null : part?.sketch ?? null
   // No shape yet, and somebody is on it: the stage is a bed, with the agent's sketch once there is one.
   const drawing = !!part && !viewing && !glbUrl && !!(designer || sketch) && !project?.needs_approval
+  // What the thing takes stands there until its first outline or shape.
+  const needed = !glbUrl && !sketch && !viewing && !project?.needs_approval ? part?.needed : undefined
   const doing = glbUrl
     ? undefined
     : !noDesign || project?.spec
@@ -2137,7 +2140,9 @@ export default function PartView({
           data-glb-url={glbUrl ?? ""}
           className="relative flex min-h-0 min-w-0 flex-1 flex-col"
         >
-        {glbUrl || drawing ? (
+        {needed ? (
+          <ThingsNeeded needed={needed} />
+        ) : glbUrl || drawing ? (
           // The whole window, under the header and the panels, so a panel that folds away
           // uncovers the part instead of resizing it.
           <div className="fixed inset-0 z-0">
@@ -2409,7 +2414,7 @@ export default function PartView({
             </StageNotice>
           ) : null}
         </div>
-        {drawing ? (
+        {drawing && !needed ? (
           <p className="pointer-events-none absolute inset-x-6 bottom-8 z-10 text-center text-[14px] leading-[20px] text-balance text-on-stage-muted">
             {!sketch
               ? "A rough sketch shows up here first. The real part can take several minutes."

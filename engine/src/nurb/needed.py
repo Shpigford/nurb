@@ -1,0 +1,314 @@
+"""What an electronics project takes, on the stage before any part of it exists: what the person has, what they have
+to get, and what is in every house.
+
+The agent sends a short list, and it is kept as the chat's own line about it, so it is still there after a restart
+and until the first shape. Nothing here says that somebody owns a thing on a guess: each one names where that is
+known from, their own words, a photo they sent or what is saved in Settings.
+"""
+
+import json
+import re
+
+import numpy as np
+
+from . import electronics, part_face, raster
+from .canvas import Canvas, bend, box, mix, poly, ring
+
+TOOL = "show_things_needed"
+MOST = 16
+HAVE, GET, HOUSE = "have", "get", "house"
+COUNTS = ("", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten")
+MAINS = re.compile(r"\b(mains|live wire|(1[012]0|2[2-4]0)\s?-?v(olts?|ac)?)\b", re.I)
+FINISHED = re.compile(r"\b(charger|adapter|power supply|power bank|smart plug|plug pack)\b", re.I)
+PHOTO = re.compile(r"\.(jpe?g|png|heic|heif|webp)$", re.I)
+SCALE, WIDEST, TALLEST, LEAST = 3.6, 236.0, 152.0, 84.0  # px to a mm, and the room one picture gets, in px
+BESIDE = 108.0  # how high one of nurb's own drawings gets, so a glass is no bigger than the boards
+
+
+class Refused(ValueError):
+    """A list that can't go on the stage, in words the agent can act on."""
+
+
+def checked(things, said, photos, saved):
+    """[(thing as it is kept)], and what nurb sees wrong with the faces. `said` is what the person wrote in this chat,
+    `photos` whether they sent one, `saved` the names in Settings."""
+    if not 0 < len(things) <= MOST:
+        raise Refused(f"Show 1 to {MOST} things. Leave out what comes with something else.")
+    heard, known = _plain(" \n ".join(said)), {_plain(name) for name in saved}
+    out, wrong = [], []
+    for thing in things:
+        name, where = " ".join(thing["name"].split()), thing["where"]
+        if electronics.LOOSE.search(name) and "power bank" not in name.lower():
+            raise Refused(f"{name}: nurb doesn't help with loose lithium cells or homemade battery packs. Use a USB power bank, or a finished holder for AA or AAA batteries.")
+        if MAINS.search(name) and not FINISHED.search(name):
+            raise Refused(f"{name}: nurb doesn't help with mains wiring. Use a finished USB charger or power supply, or a smart plug, and say so to the person.")
+        if where == HAVE:
+            _known(name, _plain(thing.get("known_from", "")), heard, known, photos)
+        row = {"name": name, "note": " ".join(thing["note"].split()), "where": where}
+        if "face" in thing:
+            try:
+                row["face"] = part_face.clean(thing["face"])
+            except ValueError as why:
+                raise Refused(f"{name}: {why}") from None
+            wrong += [f"{name}: {one}" for one in _face(row).wrong]
+        elif "drawing" in thing:
+            row["drawing"] = thing["drawing"]
+        out.append(row)
+    return out, wrong
+
+
+def _plain(text):
+    return " ".join(re.sub(r"(?<!\d)\.|\.(?!\d)|[^\w.]+", " ", str(text).casefold()).split())
+
+
+def _known(name, source, heard, known, photos):
+    if source in known or (source == "photo" and photos) or (len(source) > 2 and source != "photo" and f" {source} " in f" {heard} "):
+        return
+    raise Refused(
+        f'{name}: nothing says that they have it. known_from is their own words in this chat, exactly, or a name from the saved list in get_project or ask_tools, or "photo" for one they sent. '
+        'Otherwise its where is "get", or "house" for a thing every home has.'
+    )
+
+
+def groups(things):
+    """The rows of the stage: [{title, things}], and nothing for a row that is empty."""
+    by = {where: [(n, one) for n, one in enumerate(things) if one["where"] == where] for where in (HAVE, GET, HOUSE)}
+    count = len(by[GET])
+    get = "What it takes" if not by[HAVE] else "One thing to get" if count == 1 else f"{COUNTS[count] if count < len(COUNTS) else count} things to get"
+    return [{"title": title, "things": by[where]} for where, title in ((HAVE, "You have these"), (GET, get), (HOUSE, "From around the house")) if by[where]]
+
+
+def latest(conn, part):
+    """(message id, things) last shown for a part that has no shape yet, or None."""
+    row = conn.execute(
+        "SELECT id, payload FROM messages WHERE project_id = ? AND json_extract(payload, '$.tool') = ? AND json_extract(payload, '$.for_part') = ?"
+        " AND json_extract(payload, '$.things') IS NOT NULL ORDER BY sequence_number DESC LIMIT 1",
+        (part["project_id"], TOOL, part["id"]),
+    ).fetchone()
+    return (row["id"], json.loads(row["payload"])["things"]) if row else None
+
+
+def of(conn, part):
+    """What the page draws for this part, or None."""
+    found = latest(conn, part)
+    if found is None:
+        return None
+    message, things = found
+    return {"id": message, "groups": [
+        {"title": group["title"], "things": [
+            {"name": one["name"], "note": one["note"], "url": f"/api/needed/{message}/{n}.png", **dict(zip(("width", "height"), size(one)))} for n, one in group["things"]
+        ]} for group in groups(things)
+    ]}
+
+
+# ---------------------------------------------------------------- the pictures
+
+
+def _face(thing):
+    if "face" in thing:
+        return part_face.of({"name": thing["name"], "pins": {}, "face": thing["face"]})
+    word = part_face.short(thing["name"])
+    word = word if len(word) <= 18 else word[:17].rstrip() + "…"
+    return part_face.of({"name": word, "pins": {}, "face": part_face.clean({"size": [44, 28], "color": "gray", "corner": 3, "thick": 8, "pieces": [{"piece": "word", "says": word, "at": [22, 15.2], "high": min(3.4, 38 / len(word) / 0.56)}]})})
+
+
+def _extent(thing):
+    """(x, y, w, h of what is drawn, whether it lies on its side), in mm."""
+    if thing.get("drawing") in DRAWINGS:
+        return (*DRAWINGS[thing["drawing"]][0], False)
+    pts = [p for item in _face(thing).items for p in item.points]
+    x, y = min(p[0] for p in pts), min(p[1] for p in pts)
+    w, h = max(p[0] for p in pts) - x, max(p[1] for p in pts) - y
+    return x, y, w, h, h > 1.6 * w
+
+
+def _scale(thing, w, h):
+    high = BESIDE if thing.get("drawing") in DRAWINGS else TALLEST
+    return min(max(min(SCALE, WIDEST / w, high / h), LEAST / max(w, h)), WIDEST / w, high / h)
+
+
+def size(thing):
+    """How big its picture is on the page, in px."""
+    *_, w, h, side = _extent(thing)
+    w, h = (h, w) if side else (w, h)
+    k = _scale(thing, w, h)
+    return round(w * k) + 4, round(h * k) + 4
+
+
+def picture(thing, dark=False, scale=2.0):
+    """PNG bytes on nothing."""
+    x, y, w, h, side = _extent(thing)
+    k = _scale(thing, *((h, w) if side else (w, h)))
+    canvas = Canvas(*size(thing))
+    with canvas.moved(*((0, -k, k, 0, 2 - y * k, 2 + (w + x) * k) if side else (k, 0, 0, k, 2 - x * k, 2 - y * k))):
+        if thing.get("drawing") in DRAWINGS:
+            DRAWINGS[thing["drawing"]][1](canvas, dark)
+        else:
+            face = _face(thing)
+            for item in face.items:
+                item.paint(canvas)
+            if dark and not face.light:
+                canvas.line(face.outline, "#56616f", 0.45)
+    return raster.encode_png(np.asarray(canvas.pixels(scale)))
+
+
+def _oval(x, y, rx, ry):
+    return [(what, tuple(v * (rx if i % 2 == 0 else ry) + (x if i % 2 == 0 else y) for i, v in enumerate(at))) for what, at in ring(0, 0, 1)]
+
+
+METAL, METAL_EDGE, GLASS_EDGE = "#c3c9d0", "#7d868f", "#8fa3b5"
+
+
+def _cable(dark):
+    return "#59626d" if dark else "#16191d"
+
+
+def _tube(c, dark):
+    end = [("m", (4, 17)), ("c", (-2, 30, 14, 34, 30, 33))]
+    for i in range(3):
+        for color, width in ((GLASS_EDGE, 5.4), ("#e4edf4", 4.4)):
+            c.line(_oval(24, 20 - i * 3.2, 21, 9), color, width)
+    for color, width in ((GLASS_EDGE, 5.4), ("#e4edf4", 4.4)):
+        c.line(end, color, width)
+
+
+def _screws(c, dark):
+    for n in range(4):
+        with c.moved(1, 0, 0, 1, 5 + 13 * n, 1):
+            c.fill(box(-1.7, 3.4, 3.4, 13, 0.3), "#aab1b9")
+            c.line(box(-1.7, 3.4, 3.4, 13, 0.3), METAL_EDGE, 0.2)
+            for k in range(7):
+                c.line(poly([(-1.7, 5 + k * 1.5), (1.7, 5.7 + k * 1.5)], False), METAL_EDGE, 0.35)
+            c.fill(box(-3.2, 0, 6.4, 3.4, 0.8), METAL)
+            c.line(box(-3.2, 0, 6.4, 3.4, 0.8), METAL_EDGE, 0.25)
+
+
+def _usb_cable(c, dark):
+    ink = _cable(dark)
+    c.line([("m", (20, 8)), ("c", (40, 8, 34, 26, 52, 26)), ("c", (70, 26, 66, 8, 84, 8))], ink, 2.6)
+    c.line(poly([(1, 8), (8, 8)], False), METAL, 5, flat=True)
+    c.line(poly([(10, 8), (20, 8)], False), ink, 7)
+    c.line(poly([(99, 8), (109, 8)], False), METAL, 7.4, flat=True)
+    c.line(poly([(86, 8), (96, 8)], False), ink, 9)
+
+
+def _glass(c, dark):
+    c.fill(poly([(4.2, 14), (37.8, 14), (35.6, 50), (6.4, 50)]), "#7cc4f2", 0.95)
+    body = bend([(3.4, 4), (5.8, 52), (36.2, 52), (38.6, 4)], 3) + [("h", ())]
+    c.fill(body, "#dfeaf3", 0.3)
+    c.line(body, GLASS_EDGE, 1)
+
+
+def _dish(c, dark):
+    body = [("m", (2, 2)), ("l", (74, 2)), ("l", (69, 17)), ("c", (68.6, 18.2, 67.4, 19, 66, 19)), ("l", (10, 19)), ("c", (8.6, 19, 7.4, 18.2, 7, 17)), ("h", ())]
+    c.fill(body, "#a9b7a2")
+    c.fill(poly([(2, 2), (74, 2), (73, 5.2), (3, 5.2)]), "#bcc8b6")
+    c.line(body, "#7f8e78", 0.8)
+
+
+def _charger(c, dark):
+    for x in (8, 17.6):
+        c.fill(box(x, 26, 2.4, 9, 0.4), "#aab4be")
+    c.fill(box(1, 1, 26, 28, 4), "#eef1f4")
+    c.line(box(1, 1, 26, 28, 4), "#a4adb6", 0.5)
+    c.fill(box(8.5, 7.5, 11, 4.4, 0.6), "#59616a")
+
+
+def _battery_box(c, dark):
+    c.fill(box(1, 1, 60, 34, 3), "#2b3036")
+    c.line(box(1, 1, 60, 34, 3), "#59616a", 0.6)
+    for y in (4, 19):
+        c.fill(box(5, y, 50, 13, 2), "#c9a45c")
+        c.fill(box(5, y, 38, 13, 2), "#3a424c")
+        c.fill(box(5, y, 50, 3.6, 1.5), "#ffffff", 0.14)
+        c.fill(box(55, y + 4, 2, 5, 0.6), METAL)
+    for y, color in ((13, "#e0382b"), (22, _cable(dark))):
+        c.line([("m", (61, y)), ("c", (70, y, 68, y + 9, 78, y + 9))], color, 1.7)
+
+
+def _power_bank(c, dark):
+    c.fill(box(1, 1, 64, 34, 6), "#dfe4ea")
+    c.line(box(1, 1, 64, 34, 6), "#a4adb6", 0.6)
+    c.fill(box(58, 12, 3.4, 12, 0.7), "#59616a")
+    for n in range(4):
+        c.fill(ring(9 + n * 4, 28, 0.9), "#35b56a" if n < 3 else "#a4adb6")
+
+
+def _wires(c, dark):
+    for n, color in enumerate(("red", "black", "yellow", "green")):
+        core, edge = part_face.wire_colors(color)
+        if dark and color == "black":
+            edge = "#97a3b1"
+        y = 5 + n * 7
+        path = [("m", (8, y)), ("c", (26, y - 6, 40, y + 7, 58, y))]
+        c.line(poly([(2, y), (8, y)], False), "#d9975a", 1.4, flat=True)
+        c.line(poly([(58, y), (64, y)], False), "#d9975a", 1.4, flat=True)
+        c.line(path, edge, 3)
+        c.line(path, core, 2.4)
+
+
+def _light_strip(c, dark):
+    c.fill(box(1, 1, 100, 13, 1), "#f1f2f0")
+    c.line(box(1, 1, 100, 13, 1), "#a4adb6", 0.4)
+    for n in range(6):
+        x = 6 + n * 16.4
+        c.fill(box(x, 4, 7, 7, 0.8), "#d5dade")
+        c.fill(ring(x + 3.5, 7.5, 2.5), "#f3d68a")
+        c.fill(box(x + 10.4, 3.4, 2.6, 2.4), "#c9a45c")
+        c.fill(box(x + 10.4, 9.2, 2.6, 2.4), "#c9a45c")
+
+
+def _led(c, dark):
+    for x, long in ((7, 30), (13, 25)):
+        c.line(poly([(x, 17), (x, long)], False), METAL_EDGE, 1.3, flat=True)
+    dome = [("m", (4, 16)), ("l", (4, 8)), ("c", (4, 0, 16, 0, 16, 8)), ("l", (16, 16)), ("h", ())]
+    c.fill(dome, "#e0382b", 0.85)
+    c.fill(box(6, 5, 2, 8, 1), "#ffffff", 0.4)
+    c.fill(box(2.6, 15, 14.8, 3.2, 0.7), "#c42d22")
+
+
+def _button(c, dark):
+    for x in (2, 17):
+        for y in (4.4, 15.6):
+            c.fill(box(x - 1.5, y, 7, 2.4, 0.3), METAL)
+    c.fill(box(3, 3, 17, 17, 1.6), "#2b3036")
+    c.line(box(3, 3, 17, 17, 1.6), "#59616a", 0.4)
+    c.fill(ring(11.5, 11.5, 5.4), "#8f98a3")
+    c.fill(ring(11.5, 11.5, 4.5), "#aab1b9")
+
+
+def _speaker(c, dark):
+    for r, color in ((19, "#59616a"), (17, "#23282e"), (12.5, "#30363d"), (6, "#4a5057")):
+        c.fill(ring(20, 20, r), color)
+    c.line(ring(20, 20, 14.8), "#4a5057", 0.8)
+
+
+def _magnets(c, dark):
+    for x in (12, 36):
+        c.fill([("m", (x - 10, 8)), ("l", (x - 10, 13)), ("c", (x - 10, 19, x + 10, 19, x + 10, 13)), ("l", (x + 10, 8)), ("h", ())], "#a5adb6")
+        c.fill(_oval(x, 8, 10, 4.6), "#d3d8dd")
+        c.line(_oval(x, 8, 10, 4.6), METAL_EDGE, 0.4)
+
+
+def _jar(c, dark):
+    c.fill(box(3, 9, 36, 44, 5), "#dfeaf3", 0.35)
+    c.line(box(3, 9, 36, 44, 5), GLASS_EDGE, 1)
+    c.fill(box(5, 2, 32, 8, 1.5), "#b9c0c8")
+    c.line(box(5, 2, 32, 8, 1.5), METAL_EDGE, 0.5)
+
+
+def _tape(c, dark):
+    c.fill(ring(20, 20, 18), "#d8c9a6")
+    c.line(ring(20, 20, 18), "#a89568", 0.6)
+    c.line(ring(20, 20, 14.5), mix("#d8c9a6", "#a89568", 0.5), 0.4)
+    c.fill(ring(20, 20, 10.5), "#a89568")
+    c.fill(ring(20, 20, 9.4), "#1c222b" if dark else "#e5f0fb")
+
+
+DRAWINGS = {  # what it is: (x, y, w, h of the drawing, how it is drawn). tools.json lists the same names
+    "tube": ((-1, 0.5, 50, 36), _tube), "screws": ((1, 0.5, 47, 17.5), _screws), "usb_cable": ((0.5, 3, 109, 25), _usb_cable),
+    "glass": ((2.5, 3, 37, 50), _glass), "saucer": ((1, 1, 74, 19), _dish), "charger": ((0.5, 0.5, 27, 35), _charger),
+    "battery_box": ((0.5, 0.5, 78, 35), _battery_box), "power_bank": ((0.5, 0.5, 65, 35), _power_bank), "wires": ((1.5, 1.5, 63, 28), _wires),
+    "light_strip": ((0.5, 0.5, 101, 14), _light_strip), "led": ((2, 1, 16, 30), _led), "button": ((0, 2, 23, 19), _button),
+    "speaker": ((0.5, 0.5, 39, 39), _speaker), "magnets": ((1.5, 3, 45, 15.5), _magnets), "jar": ((2, 1.5, 38, 52), _jar), "tape": ((1.5, 1.5, 37, 37), _tape),
+}

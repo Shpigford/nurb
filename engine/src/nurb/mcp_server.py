@@ -29,7 +29,7 @@ from mcp.server import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
-from . import __version__, callouts, circuit, db, designs, edit, engine_run, family, fit_tests, guide, labels, library_story, machines, objects, owned, plate, programs, raster, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, workshop
+from . import __version__, callouts, circuit, db, designs, edit, engine_run, family, fit_tests, guide, labels, library_story, machines, needed, objects, owned, plate, programs, raster, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, workshop
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -79,7 +79,7 @@ class Refused(Exception):
 LENT_TOOLS = {"slice_part", "export_part", "export_plate"}
 
 # Tools for programs on boards. No agent is told of them until electronics has its screens (see `circuit.on`).
-CODE_TOOLS = {"write_code", "edit_code"}
+ELECTRONICS_TOOLS = {"write_code", "edit_code", "show_things_needed"}  # listed only while circuit.on()
 
 
 class Later:
@@ -1951,7 +1951,8 @@ def create_project(conn, args, base_url):
     return _ok({
         "id": project_id,
         "name": name,
-        "next": f"{NEVER} For anything else, call sketch_part now, before the guide: a rough shape is on the person's screen while you plan.",
+        "next": f"{NEVER} For anything else, call sketch_part now, before the guide: a rough shape is on the person's screen while you plan."
+                + (f" {guide.ELECTRONICS_FIRST}" if circuit.on() else ""),
     })
 
 
@@ -1994,6 +1995,33 @@ def sketch_part(conn, args, base_url):
         "next": "It is on the person's screen. Go on with the design now, and send the whole sketch again only if the plan changes shape. "
                 "The first build takes its place." if shown is None else
                 "It is outlined on the part. Go on with the change now: the next build takes its place.",
+    })
+
+
+def show_things_needed(conn, args, base_url):
+    project = _project(conn, args["project_id"])
+    row = _to_sketch(conn, project, args.get("part_name"))
+    if row["current_revision_id"] is not None:
+        raise Refused(f"{row['name']} has a design already, and Make lists what it takes. This is for the first answer, before there is one.")
+    said, photos = [], False
+    for asked in conn.execute("SELECT content, payload FROM messages WHERE project_id IN (?, ?) AND role = 'user'", (project["id"], db.LIBRARY_CHAT if db.library_call.get() else project["id"])):
+        said.append(asked["content"] or "")
+        photos = photos or any(needed.PHOTO.search(str(name)) for name in json.loads(asked["payload"] or "{}").get("files") or ())
+    have = owned.read()
+    saved = [h["name"] for h in workshop.saved_hardware()] + [h["size"] for h in workshop.saved_hardware()] + [one["name"] for one in (*have["tools"], *have["materials"])]
+    try:
+        things, wrong = needed.checked(args["things"], said, photos, saved)
+    except needed.Refused as refused:
+        raise Refused(str(refused)) from None
+    # Whatever outline was up gives way to it, and the next sketch or build takes its place.
+    sketch.drop(row["id"])
+    _record(conn, project["id"], needed.TOOL, args.get("note"), "showed what it takes", {"things": things, "for_part": row["id"]})
+    db.changed("sketch", row["id"], project["id"])
+    return _ok({
+        "shown": [{"title": group["title"], "things": [one["name"] for _, one in group["things"]]} for group in needed.groups(things)],
+        **({"faces_to_fix": wrong} if wrong else {}),
+        "next": "It is on the person's screen, so don't list it in the chat. Now answer: what it will be, in two or three sentences, and at most one question. "
+                "With a question, end your turn. Without one, go on with sketch_part.",
     })
 
 
@@ -3803,6 +3831,7 @@ HANDLERS = {
     "recover_part": recover_part,
     "create_project": create_project,
     "sketch_part": sketch_part,
+    "show_things_needed": show_things_needed,
     "read_guide": read_guide,
     "pin_spec": pin_spec,
     "amend_spec": amend_spec,
@@ -3867,7 +3896,7 @@ def dispatch(conn, name, arguments, base_url, deadline=None, lent=None, unlocked
     `lent` is the serve's slice and export for the tools in LENT_TOOLS, and `unlocked`
     runs a Later's work with the caller's lock let go."""
     tool = BY_NAME.get(name)
-    if tool is None or name in CODE_TOOLS and not circuit.on():
+    if tool is None or name in ELECTRONICS_TOOLS and not circuit.on():
         return _error(f"unknown tool {name}")
     problem = _schema_error(tool, arguments)
     if problem:
@@ -3991,7 +4020,7 @@ def make_server(conn, base_url, lock=None, lent=None):
             return work()
 
     async def on_list_tools(ctx, params):
-        return types.ListToolsResult(tools=[tool for tool in TOOLS if tool.name not in CODE_TOOLS or circuit.on()])
+        return types.ListToolsResult(tools=[tool for tool in TOOLS if tool.name not in ELECTRONICS_TOOLS or circuit.on()])
 
     async def on_call_tool(ctx, params):
         deadline = time.monotonic() + TOOL_TIMEOUT_SECONDS - TOOL_SAFETY_SECONDS
@@ -4061,7 +4090,7 @@ def make_server(conn, base_url, lock=None, lent=None):
     return Server(
         "nurb",
         version=__version__,
-        instructions=INSTRUCTIONS.format(base_url=base_url),
+        instructions=INSTRUCTIONS.format(base_url=base_url) + (f" {guide.ELECTRONICS_FIRST}" if circuit.on() else ""),
         on_list_tools=on_list_tools,
         on_call_tool=on_call_tool,
         on_list_resources=on_list_resources,

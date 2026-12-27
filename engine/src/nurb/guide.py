@@ -31,6 +31,12 @@ PREAMBLE = (
     "and use compare_designs before saving either."
 )
 
+# The one way a new thing starts without a sketch. Said only while nurb does electronics.
+ELECTRONICS_FIRST = (
+    "A new thing with a board, a motor, a sensor or lights in it starts another way: no sketch and no question first, but "
+    "read_guide(topic=\"electronics-start\"), then show_things_needed, which puts on the stage what it takes, and then your answer."
+)
+
 # Every line was measured against build123d 0.15.0, which is what nurb pins. A part
 # file has no shell to read site-packages with, so the reference rides in the guide.
 BUILD123D_SHEET = """# build123d reference
@@ -113,7 +119,7 @@ def _heads():
     """{slug: (header fields, body)} for every topic, in name order."""
     found = {}
     for path in sorted(TOPICS.glob("*.md")):
-        if path.stem in ("electronics", "part-faces") and not circuit.on():
+        if path.stem in ("electronics", "electronics-start", "part-faces") and not circuit.on():
             continue
         head, _, body = path.read_text(encoding="utf-8").partition("\n\n")
         fields = {key: value.strip() for key, _, value in (line.partition(":") for line in head.splitlines())}
@@ -199,7 +205,7 @@ def text():
     return "\n\n".join(
         [
             f"# nurb {__version__} guide",
-            PREAMBLE,
+            PREAMBLE + (f" {ELECTRONICS_FIRST}" if circuit.on() else ""),
             condensed_doctrine(),
             index(),
             "# nurb vocabulary\n" + "\n".join(api.report()),

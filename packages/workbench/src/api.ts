@@ -163,6 +163,8 @@ export interface Part {
   checking_sizes?: boolean
   /** The agent's rough shape, until a build takes its place. Older engines send none. */
   sketch?: Sketch | null
+  /** What an electronics project takes, until there is a shape. */
+  needed?: WhatItTakes
   /** The slicer's price for the current revision at its defaults, which is how the plate prints it. */
   default_slice?: SliceResult | null
   labels?: PartLabel[]
@@ -496,6 +498,12 @@ export function resolveBase(): Promise<string> | null {
 }
 
 /** A root-relative url from the server, made reachable from wherever the page runs. */
+/** What a project takes, in the rows the stage shows. The pictures are the engine's, with their size in px. */
+export interface WhatItTakes {
+  id: string
+  groups: { title: string; things: { name: string; note: string; url: string; width: number; height: number }[] }[]
+}
+
 export function absolute(url: string): string {
   return base && url.startsWith("/") ? base + url : url
 }

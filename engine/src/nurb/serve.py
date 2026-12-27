@@ -29,7 +29,7 @@ import uuid
 from dataclasses import dataclass
 
 from . import bambu, board_link, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, board_finding, circuit, cnc, cutlist, cutter, db, edit, engine_run, failures, family, fit_tests, labels, laser, library_story, machines, making, materialize, mcp_server, nest, next_steps, og, ordered, owned, plate, print_compare, progress, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, sync, trials, true_size, turntable, typed, units, variants, workshop
+from . import __version__, board_finding, circuit, cnc, cutlist, cutter, db, edit, engine_run, failures, family, fit_tests, labels, laser, library_story, machines, making, materialize, mcp_server, needed, nest, next_steps, og, ordered, owned, plate, print_compare, progress, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, sync, trials, true_size, turntable, typed, units, variants, workshop
 from .lettered import letter
 from .platform_support import HeldOpen, migrate_windows_home, patiently, take_lock
 
@@ -1271,6 +1271,8 @@ def _part_entry(conn, project_id, part, grouping=({}, {})):
         "checking_sizes": trials.owes(conn, part["id"]),
         # The agent's rough shape, on the stage until a build takes its place.
         "sketch": sketch.of(part["id"], shown["revision_id"] if shown else None),
+        # What an electronics project takes, on the stage until there is a shape.
+        **({"needed": takes} if circuit.on() and shown is None and (takes := needed.of(conn, part)) else {}),
     }
 
 
@@ -5319,6 +5321,19 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 await anyio.to_thread.run_sync(lambda: saved_sizes.keep(saved, dark, png))
         return Response(png, media_type="image/png", headers={"Cache-Control": "max-age=31536000, immutable"})
 
+    async def needed_picture(request):
+        """One of the things a project takes, drawn for the stage."""
+
+        def read(conn):
+            row = conn.execute("SELECT payload FROM messages WHERE id = ?", (request.path_params["message_id"],)).fetchone()
+            things = json.loads(row["payload"] or "{}").get("things") if row else None
+            if not things or request.path_params["n"] >= len(things):
+                raise _Refused(404, "that list is gone")
+            return things[request.path_params["n"]]
+
+        thing, dark = await query(read), request.query_params.get("theme") == "dark"
+        return Response(await anyio.to_thread.run_sync(lambda: needed.picture(thing, dark)), media_type="image/png", headers={"Cache-Control": "max-age=31536000, immutable"})
+
     async def projects(request):
         return JSONResponse({"projects": await query(_projects)})
 
@@ -5486,6 +5501,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/mcp", endpoint=tools),
         Route("/health", endpoint=health),
         Route("/api/projects", endpoint=projects),
+        Route("/api/needed/{message_id}/{n:int}.png", endpoint=answering(needed_picture)),
         Route("/api/projects", endpoint=answering(project_create), methods=["POST"]),
         Route("/api/import", endpoint=answering(project_import), methods=["POST"]),
         Route("/api/projects/{project_id}", endpoint=project),
