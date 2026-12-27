@@ -25,10 +25,10 @@ class Plant:
         self.drinks = [t for t in self.drinks if now - t < DAY]
         if volts < 0.5:                                     # the CLUE pulls a loose lead to 0 V
             return 0, "can't feel: is the sensor's wire loose?"
+        if self.stuck:                                      # only a person's button press clears this
+            return 0, self.stuck                            # before the next question: with no water, the soil gets as dry as air
         if volts > self.air - 0.08:
             return 0, "can't feel: is the sensor out of the soil?"
-        if self.stuck:                                      # only a person's button press clears this
-            return 0, self.stuck
         if volts < self.thirsty:
             self.tries, self.before = 0, None
             return 0, "happy"
