@@ -30,6 +30,7 @@ import shutil
 import time
 import zlib
 
+from . import programs
 from .board_finding import Trouble, about
 from .platform_support import patiently
 
@@ -186,6 +187,44 @@ try:
 except MemoryError:
  pass
 """
+
+
+LACKS = """\
+import os, sys
+def there(n):
+ for p in ('/', '/lib/'):
+  for e in ('', '.py', '.mpy'):
+   try:
+    os.stat(p + n + e)
+    return True
+   except OSError:
+    pass
+ was = sys.path[:]
+ sys.path[:] = ['.frozen']
+ try:
+  __import__(n)
+  return True
+ except ImportError:
+  return False
+ finally:
+  sys.path[:] = was
+for n in %s:
+ if not there(n):
+  print('nurb-lacks', n)
+"""
+
+
+def importable(wire, files):
+    """Whether the board has what the programs import. Only what is built into it is loaded to find out: a library
+    somebody put on it counts by its name, and none of its lines run."""
+    own = {n.rpartition(".")[0] for n in files}
+    for name in sorted(n for n in files if n.endswith(".py")):
+        names = [n for n in programs.imports(files[name].decode("utf-8", "replace")) if n not in own and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", n)]
+        said, wrong = ask(wire, LACKS % json.dumps(names), 10)
+        if wrong:
+            raise Trouble("busy", STOPPED)
+        if lacks := re.findall(r"^nurb-lacks (\w+)$", said, re.M):
+            raise Trouble("not_there", f"{name.removesuffix('.py').capitalize()} needs {lacks[0]}, which isn't on the board, so what ran before runs on.")
 
 
 def readable(wire, folder, files):
@@ -434,6 +473,7 @@ def put(wire, drive, files, entry, board, uid, backup, reopen, say=lambda words,
         say("Checking that it arrived")
         arrived(wire, {**{f"{folder.name}/{n}": d for n, d in files.items()}, PART: starter})
         readable(wire, folder.name, files)
+        importable(wire, files)
         # Both versions are whole on the board, so whichever one code.py names from here on may run.
         with held(wire):
             patiently(lambda: os.replace(drive / PART, drive / "code.py"))

@@ -147,6 +147,17 @@ def test_a_program_the_board_cant_read_never_replaces_one_that_works(tmp_path):
     assert board.ran[-1] == ONE and board.mode == "running" and board_copy.running(board.folder) == (ONE[5:], True)
 
 
+def test_a_program_that_needs_a_library_the_board_lacks_never_replaces_one_that_works(tmp_path):
+    board = Board(fill(tmp_path / "d"))
+    go(board, tmp_path)
+    needs = {**CODE, "watering.py": b"import board, neopixel\n"}
+    assert "Watering needs neopixel" in said("not_there", board, tmp_path, files=needs)
+    assert board.ran[-1] == ONE and board.mode == "running"
+    (board.folder / "lib").mkdir()
+    (board.folder / "lib" / "neopixel.mpy").write_bytes(b"never opened")
+    assert go(board, tmp_path, needs, backup="second")[1] == revision(needs), "somebody put it there themselves"
+
+
 def test_after_a_copy_that_fails_the_version_before_runs_on(tmp_path, monkeypatch):
     real = board_copy._write
     for on_file in CODE:
