@@ -35,7 +35,7 @@ Satoshi is the display face, but its Fontshare license keeps it out of a public 
 
 ## Panels
 
-`ParamsPanel` takes the part's `params` (the keyword defaults, with `kind` telling an int from a float) and the session `values`, and calls `onChange` with the whole map on every edit so the host can rebuild. Apply calls `onApply` with only the values that differ from the defaults; the host writes those into the part and passes the new defaults back, which is what clears the change bar. `ExportMenu` takes an `export(format, profile)` promise and shows the preparing row until it settles, then a link to the file; `status` carries the slicer estimate once the host has one. Neither talks to a server.
+`Stepper`, `NumberedRow`, `TextBox`, `FontPicker` and `LayoutEditor` are the controls a part's choices are made of: each takes a value and hands back the new one. `PartSize` says how big the part is and in how many pieces it prints. `ExportMenu` takes an `export(format, profile)` promise and shows the preparing row until it settles, then a link to the file; `status` carries the slicer estimate once the host has one. None of them talks to a server.
 
 ## Viewer
 

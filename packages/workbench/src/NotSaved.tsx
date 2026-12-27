@@ -14,13 +14,17 @@ export function looseIn(part: Part): string[] {
   return part.params.filter((p) => p.name in part.overrides && part.overrides[p.name] !== p.default).map((p) => p.name)
 }
 
+/** "Height 90 mm", or only the name of what is too long to say in a row. */
+export function looseSizeSaid(params: Param[], values: Params, name: string): string {
+  const param = params.find((p) => p.name === name)
+  if (!param) return name
+  const said = param.kind === "layout" ? "" : valueSaid(param, values[name] ?? param.default)
+  return said && said.length <= 28 ? `${nameOf(param)} ${said}` : nameOf(param)
+}
+
 /** "Height 90 mm is not saved", or how many. */
 export function looseSaid(params: Param[], values: Params, names: string[]): string {
-  const [param] = params.filter((p) => names.includes(p.name))
-  if (names.length !== 1 || !param) return `${names.length} sizes are not saved`
-  const value = values[param.name] ?? param.default
-  const said = param.kind === "layout" ? "" : valueSaid(param, value)
-  return said && said.length <= 28 ? `${nameOf(param)} ${said} is not saved` : `${nameOf(param)} is not saved`
+  return names.length === 1 ? `${looseSizeSaid(params, values, names[0])} is not saved` : `${names.length} sizes are not saved`
 }
 
 /** Over the bed and the cutting files: what is made here has a size the part itself does not. */

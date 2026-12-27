@@ -244,7 +244,7 @@ function steps(sheet: SheetPlan["sheets"][number], unit: string): [string, React
 }
 
 /** Make, at the saw: the pieces where they are cut from the sheet, beside the saw, the list, the sheet and the page to print. */
-export default function SheetView({ ref, part, making, values, building, sheets, shown, tabs, hardware, savedHardware, onManageHardware, notices, save, onApply, onAsk, onCopy, onDesign }: MakeProps & { sheets: ReturnType<typeof useSheets> }) {
+export default function SheetView({ ref, part, making, values, building, sheets, shown, tabs, hardware, savedHardware, onManageHardware, about, notices, save, onApply, onAsk, onCopy, onDesign }: MakeProps & { sheets: ReturnType<typeof useSheets> }) {
   const { found, error, busy: loading, refresh } = sheets
   const [picked, pick] = useState<string | null>(null)
   const { saving, said, setSize } = useSizes(part, values, onApply, refresh)
@@ -383,7 +383,7 @@ export default function SheetView({ ref, part, making, values, building, sheets,
             {elsewhere}
           </section>
         ) : null}
-        <AlsoNeeded making={making} onCopy={onCopy} hardware={hardware} savedHardware={savedHardware} onManageHardware={onManageHardware} />
+        <AlsoNeeded making={making} onCopy={onCopy} hardware={hardware} savedHardware={savedHardware} onManageHardware={onManageHardware} about={about} />
       </MakeAside>
     </>
   )

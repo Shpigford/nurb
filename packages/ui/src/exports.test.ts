@@ -5,7 +5,7 @@ import * as ui from "./index"
 it.each([
   "Icon",
   "ViewerIsland",
-  "ParamsPanel",
+  "PartSize",
   "SizeRow",
   "ExportMenu",
   "BuildCard",
@@ -31,8 +31,7 @@ it.each([
   "FloatingHeader",
   "HeaderStack",
   "ChatPanel",
-  "ParamRail",
-  "RailDisclosure",
+  "PartRail",
   "StageNotice",
   "UpdateCard",
   "LoadingButton",

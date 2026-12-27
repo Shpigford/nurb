@@ -36,8 +36,8 @@ export default function SpringList({ springs }: { springs: SpringRow[] }) {
   const material = springs[0]?.material ?? "PLA"
   return (
     <div className="flex flex-col">
-      <p className="px-4 py-2 text-[12px] leading-4 text-muted">
-        Percent of how far {material} stretches without cracking, at full travel.
+      <p className="pb-1 text-[12px] leading-4 text-muted">
+        Percent of what {material} takes, at full travel.
         {springs.some((s) => s.stand_in) ? ` ${material} has no published limit, so this uses PLA's.` : ""}
       </p>
       <ul className="flex flex-col">
@@ -45,7 +45,7 @@ export default function SpringList({ springs }: { springs: SpringRow[] }) {
           const state = snapState(spring)
           const share = Math.round((spring.strain / spring.limit) * 100)
           return (
-            <li key={i} className="flex flex-col gap-1.5 border-t border-line-soft px-4 pt-2 pb-2.5">
+            <li key={i} className="flex flex-col gap-1.5 py-1.5">
               <span className="flex items-start gap-2">
                 <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <span className="text-[13px] leading-[18px] text-ink-soft">{title(spring, count)}</span>

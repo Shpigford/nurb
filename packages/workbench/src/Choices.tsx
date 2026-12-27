@@ -109,10 +109,6 @@ export default function Choices({ partId, unit, choices, values, fonts = [], art
             run={item}
             prefix={id}
             values={values}
-            dirty={{}}
-            holes={undefined}
-            onSizeHighlight={undefined}
-            onReset={() => {}}
             onValue={(name, value) => {
               const param = item.items.find((i) => i.param.name === name)!.param
               if (plain === "str") onTry(name, value)
@@ -176,7 +172,7 @@ export default function Choices({ partId, unit, choices, values, fonts = [], art
     if (param.kind === "choice" && param.font)
       return (
         <Line key={param.name} id={field} label={label} param={param} fields={fields}>
-          <FontPicker compact id={field} options={param.options ?? []} fonts={fonts} value={String(value)} sample={sample} onValue={(v) => onSave(param, v)} onOpen={(on) => setBox((now) => (on ? param.name : now === param.name ? null : now))} />
+          <FontPicker id={field} options={param.options ?? []} fonts={fonts} value={String(value)} sample={sample} onValue={(v) => onSave(param, v)} onOpen={(on) => setBox((now) => (on ? param.name : now === param.name ? null : now))} />
         </Line>
       )
     if (param.kind === "choice") {
@@ -231,13 +227,10 @@ export default function Choices({ partId, unit, choices, values, fonts = [], art
           {on ? (
             <Box onClose={shut} className="p-0!">
               <LayoutEditor
-                compact
                 param={param}
                 value={String(value)}
-                dirty={value !== param.default}
                 footprint={size ? [size[0], size[1]] : null}
                 sizes={stats?.compartments?.find((c) => c.layout === value)?.cells ?? null}
-                reset={null}
                 onValue={(v) => onSave(param, v)}
               />
             </Box>

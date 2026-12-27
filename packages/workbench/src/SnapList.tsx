@@ -33,8 +33,8 @@ export default function SnapList({ snaps }: { snaps: SnapRow[] }) {
   const material = snaps[0]?.material ?? "PLA"
   return (
     <div className="flex flex-col">
-      <p className="px-4 py-2 text-[12px] leading-4 text-muted">
-        Percent of how far {material} stretches without cracking.
+      <p className="pb-1 text-[12px] leading-4 text-muted">
+        Percent of what {material} takes before it cracks.
         {snaps.some((s) => s.stand_in) ? ` ${material} has no published limit, so this uses PLA's.` : ""}
       </p>
       <ul className="flex flex-col">
@@ -42,7 +42,7 @@ export default function SnapList({ snaps }: { snaps: SnapRow[] }) {
           const state = snapState(snap)
           const share = Math.round((snap.strain / snap.limit) * 100)
           return (
-            <li key={i} className="flex flex-col gap-1.5 border-t border-line-soft px-4 pt-2 pb-2.5">
+            <li key={i} className="flex flex-col gap-1.5 py-1.5">
               <span className="flex items-start gap-2">
                 <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <span className="text-[13px] leading-[18px] text-ink-soft">{title(snap, count)}</span>

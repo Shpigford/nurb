@@ -6,14 +6,12 @@ import {
   ExportMenu,
   Icon,
   MeasurementCard,
-  ParamsPanel,
+  PartSize,
   SpecCard,
   ToolStepGroup,
   ViewerIsland,
   rev,
   type ExportFormat,
-  type Param,
-  type Params,
 } from "../src/index"
 import {
   buildPassed,
@@ -21,7 +19,6 @@ import {
   groupSteps,
   markdownFixture,
   measurementRecorded,
-  panelParams,
   panelStats,
   specFixture,
 } from "./fixtures"
@@ -123,12 +120,9 @@ function Transcript() {
 }
 
 // The reference layout the local workbench page and the desktop app both copy: transcript,
-// stage, rail. Every side is fixture-driven, so Apply and Download are local state.
+// stage, rail. Every side is fixture-driven, so Download is local state.
 export default function Workbench() {
-  const [params, setParams] = useState<Param[]>(panelParams)
-  const [values, setValues] = useState<Params>({})
   const [highlight, setHighlight] = useState<number | null>(null)
-  const [applied, setApplied] = useState<string | null>(null)
 
   return (
     <section data-section="Workbench" className="mt-10 px-8">
@@ -158,26 +152,7 @@ export default function Workbench() {
           </div>
 
           <div className="panel flex w-[288px] shrink-0 flex-col overflow-hidden max-lg:w-full">
-            <h3 className="text-label chrome px-4 pt-3.5 text-muted">Parameters</h3>
-            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-              <ParamsPanel
-                params={params}
-                values={values}
-                onChange={(next) => {
-                  setValues(next)
-                  setApplied(null)
-                }}
-                onApply={(edited) => {
-                  // What a host does: the edited values become the declared defaults,
-                  // so nothing is dirty any more.
-                  setParams((prior) => prior.map((p) => (p.name in edited ? { ...p, default: edited[p.name] } : p)))
-                  setValues({})
-                  setApplied(`Saved ${Object.keys(edited).join(", ")} as the part's defaults.`)
-                }}
-                stats={panelStats}
-                note={applied}
-              />
-            </div>
+            <PartSize stats={panelStats} />
             <div className="flex shrink-0 flex-col gap-3 border-t border-line bg-ground px-4 pt-3.5 pb-4">
               <Findings highlight={highlight} onHighlight={setHighlight} />
               <div className="flex gap-2">

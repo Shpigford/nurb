@@ -178,7 +178,6 @@ export interface FaceControl {
     travel: number;
     position: boolean;
 }
-export type FeatureControl = HoleControl | FaceControl;
 export interface BuildStats {
     face_controls?: FaceControl[];
     hole_controls?: HoleControl[];

@@ -26,6 +26,7 @@ export default function FitTest({
   atSavedValues = true,
   onSelectPart,
   onAsk,
+  onChangeGap,
   scanned = [],
 }: {
   part: Part
@@ -37,6 +38,8 @@ export default function FitTest({
   onSelectPart?: (name: string) => void
   /** Writes a request in the chat for the person to send. */
   onAsk?: (text: string) => void
+  /** Opens the gap this test is for, to type another one. */
+  onChangeGap?: () => void
   /** Scanned objects the part is shaped around, which make a fit worth testing too. */
   scanned?: string[]
 }) {
@@ -103,6 +106,9 @@ export default function FitTest({
           Back to {title(parent)}
         </button>
       ) : null
+    const gap = onChangeGap ? (
+      <Button size="sm" variant="ghost" className="w-full justify-center" title="Type another gap yourself" onClick={onChangeGap}>Change the gap</Button>
+    ) : null
     const steps = part.fit_steps
     if (steps && owed.includes(steps.name)) {
       const [low, high] = [steps.values[0], steps.values[steps.values.length - 1]]
@@ -137,6 +143,7 @@ export default function FitTest({
               </Button>
             </div>
           ) : null}
+          {gap}
           {error ? <p className="text-xs leading-4 text-fail">{error}</p> : null}
           {back}
         </Card>
@@ -164,6 +171,7 @@ export default function FitTest({
             </>
           ) : null}
         </div>
+        {gap}
         {error ? <p className="text-xs leading-4 text-fail">{error}</p> : null}
         {back}
       </Card>

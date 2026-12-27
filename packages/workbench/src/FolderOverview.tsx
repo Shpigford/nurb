@@ -1,7 +1,6 @@
 import { useRef, useState } from "react"
 import clsx from "clsx"
 import { Button, Icon, Menu, PartCard, SegmentedControl, type HardwareItem } from "@nurb/ui"
-import { SettingsDialog } from "./SharedSettings"
 import ProjectExport, { type ExportActions } from "./ProjectExport"
 import ApproveBuild from "./ApproveBuild"
 import AssembleHint from "./AssembleHint"
@@ -43,7 +42,6 @@ function sortParts(parts: Part[], sort: Sort): Part[] {
 export default function FolderOverview({
   folder,
   exportProps,
-  sharedSettings,
   projectId,
   needsApproval,
   parts,
@@ -63,7 +61,6 @@ export default function FolderOverview({
 }: {
   folder: string
   exportProps?: ExportActions
-  sharedSettings?: boolean
   projectId?: string
   /** Someone else's code waiting for a yes before anything builds. */
   needsApproval?: boolean
@@ -89,7 +86,6 @@ export default function FolderOverview({
   /** Opens the project's settings. Left out where the page has none. */
   onSettings?: () => void
 }) {
-  const [settings, setSettings] = useState(false)
   const [exporting, setExporting] = useState(false)
   const active = parts.filter((p) => !p.archived)
   const archived = parts.filter((p) => p.archived)
@@ -187,10 +183,6 @@ export default function FolderOverview({
               }))}
             />
           ) : null}
-          {sharedSettings && projectId && !needsApproval && <>
-            <Button onClick={() => setSettings(true)}>Shared settings</Button>
-            {settings && <SettingsDialog projectId={projectId} close={() => setSettings(false)} />}
-          </>}
           {onSettings ? <Button onClick={onSettings}>Project settings</Button> : null}
           {onNewPart ? (
             <Button variant="accent" icon="plus" onClick={onNewPart}>

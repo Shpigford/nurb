@@ -107,7 +107,7 @@ const section = "flex flex-col gap-2.5 border-b border-line-soft px-4 py-3.5"
  */
 export default function PrintView({
   ref, part, named, values, building, progress = null, expected = [], printer, slice, sliceStatus, hardware, savedHardware, onManageHardware,
-  floorGrid, fill, beforePlates, notices, save, slicer, onOpenInSlicer, onExport, onDesign,
+  about, floorGrid, fill, beforePlates, notices, save, slicer, onOpenInSlicer, onExport, onDesign,
 }: {
   ref?: Ref<HTMLDivElement>
   save: (filename: string, blob: Blob) => Promise<string | void>
@@ -130,6 +130,8 @@ export default function PrintView({
   hardware: HardwareItem[]
   savedHardware: HardwareItem[] | null
   onManageHardware?: () => void
+  /** What there is to know about the part itself. */
+  about?: ReactNode
   floorGrid?: boolean
   /** Open with as many copies as the plate holds. */
   fill?: boolean
@@ -540,10 +542,10 @@ export default function PrintView({
               <p role="alert" className="text-xs leading-4 text-fail">No print time for {split ? "these plates" : "this plate"}: {status.error ?? "the slicer did not answer"}</p>
             ) : null}
           </div>
-          <div className="border-b border-line-soft">{slice}</div>
+          <div className="border-b border-line-soft last:border-b-0">{slice}</div>
 
           {hardware.length || beside.length ? (
-            <div className="border-b border-line-soft pt-3.5 pb-2.5">
+            <div className="border-b border-line-soft pt-3.5 pb-2.5 last:border-b-0">
               <h2 className={`${heading} px-4 pb-1.5`}>You’ll also need</h2>
               {beside.length ? (
                 <ul className="flex flex-col">
@@ -558,9 +560,10 @@ export default function PrintView({
               {hardware.length ? <HardwareList plain items={count > 1 ? hardware.map((item) => ({ ...item, count: item.count * count })) : hardware} saved={savedHardware} onManage={onManageHardware} /> : null}
             </div>
           ) : null}
+          {about}
         </div>
 
-        <div className="flex shrink-0 flex-col gap-2 p-3">
+        <div className="flex shrink-0 flex-col gap-2 border-t border-line-soft p-3">
           {failed ? (
             <Button variant="accent" size="md" onClick={onDesign}>Fix it in Design</Button>
           ) : several || split ? (

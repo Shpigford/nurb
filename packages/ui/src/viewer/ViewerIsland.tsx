@@ -28,10 +28,10 @@ import { PartControls } from "./PartControls"
 import { capMoves } from "./spaceMouse"
 import { ViewCube, orientCube, type CameraView } from "./ViewCube"
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js"
-import { holeRims, rimAt } from "./holeRims"
+import { holeRims } from "./holeRims"
 import { sketchBox, sketchGroup, sketchLabels, tintSketch, type Sketch } from "./sketch"
 import { changeGroup, changedBox, type SizeChange } from "./sizeChange"
-import type { Finding, SharpEdge, HoleControl, FaceControl, FeatureControl } from "../types"
+import type { Finding, SharpEdge, HoleControl } from "../types"
 import { duration, ease } from "../motion/tokens"
 import { words } from "../format"
 import {
@@ -123,7 +123,7 @@ export interface ViewerIslandProps {
   glbUrl: string | null
   /** The two saved meshes and their differences share one placement and camera. */
   comparison?: { glb: string; layer: "before" | "after" | "changes"; failed: () => void }
-  /** A slider edit shows its new dimensions on the first frame without drawing both models. */
+  /** A size edit shows its new dimensions on the first frame without drawing both models. */
   instantSwap?: boolean
   /** A gridfinity part: the plate keeps the 42mm grid and its label for as long as it is shown. */
   gridfinity?: boolean
@@ -132,8 +132,6 @@ export interface ViewerIslandProps {
   targetOffset?: Vec3
   holes?: HoleControl[]
   activeSize?: string
-  faces?: FaceControl[]
-  onFeature?: (feature: FeatureControl | null) => void
   findings?: Finding[]
   /** Index into `findings` of the one to emphasize. */
   highlight?: number | null
@@ -1377,7 +1375,6 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
   const cubeRef = useRef<HTMLDivElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const holderRef = useRef<Holder | null>(null)
-  const tappedRim = useRef(false)
   const scrub = useRef<{ id: number; origin: Vector2; path: Vector2; start: number; index: number; active: boolean } | null>(null)
   const downRef = useRef<[number, number] | null>(null)
   const appliedCamera = useRef<CameraState | null>(null)
@@ -2396,12 +2393,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
     <div
       ref={containerRef}
       className={clsx("relative block h-full w-full", (props.onPick || props.measuring || props.onSide) && "cursor-crosshair", className)}
-      onMouseDown={(e) => {
-        // Only suppress the synthetic mouse down that would blur a just-revealed slider.
-        if (tappedRim.current) e.preventDefault()
-      }}
       onPointerDown={(e) => {
-        tappedRim.current = false
         const h = holderRef.current
         const play = latest.current.playback
         scrub.current = null
@@ -2483,9 +2475,9 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
         const down = downRef.current
         downRef.current = null
         const h = holderRef.current
-        const { onHighlight: report, onPick: pick, onPiece: open, holes, faces, onFeature, measuring, onMeasure, onSelect: select, onSide, onHand } = latest.current
+        const { onHighlight: report, onPick: pick, onPiece: open, measuring, onMeasure, onSelect: select, onSide, onHand } = latest.current
         // 5 px tells a click from the end of an orbit (v1's pick gate).
-        if (!down || !h || (!report && !pick && !open && !onFeature && !measuring && !select && !onSide) || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return
+        if (!down || !h || (!report && !pick && !open && !measuring && !select && !onSide) || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return
         const ray = rayAt(e, h)
         if (!ray) return
         if (onSide) {
@@ -2545,24 +2537,6 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
           const picked = pickUnder(h, ray, edge)
           if (picked || !add) select(picked, add)
         }
-        if (onFeature && (holes?.length || faces?.length) && h.part && h.loadedUrl === glbUrl && h.loaded === h.generation && !h.explode && e.button === 0) {
-          const meshes = h.part.children.filter((o) => (o as Mesh).isMesh && o.visible)
-          const spot = ray.intersectObjects(meshes, false).find((i) => !h.cut.on || h.plane.distanceToPoint(i.point) >= 0)
-          if (spot?.face && !notPrinted(spot.object.name)) {
-            const point = spot.object.worldToLocal(spot.point.clone())
-            const normal = spot.face.normal
-            const rim = rimAt(holes ?? [], point, normal, h.size)
-            const flats = faces?.filter(({ axis, center, sign }) =>
-              sign * normal.getComponent(axis) > 0.999 && Math.abs(point.getComponent(axis) - center[axis]) < 0.001)
-            const feature = rim ?? (flats?.length === 1 ? flats[0] : null)
-            if (feature) {
-              tappedRim.current = e.pointerType === "touch"
-              onFeature(feature)
-              return
-            }
-          }
-        }
-        onFeature?.(null)
         report?.(null)
       }}
     >
@@ -2602,7 +2576,7 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
           }}
           className="pointer-events-none absolute top-0 left-0 z-10 *:pointer-events-auto"
           style={{ visibility: "hidden" }}
-          onPointerDown={(e) => { tappedRim.current = false; e.stopPropagation() }}
+          onPointerDown={(e) => e.stopPropagation()}
           onPointerUp={(e) => e.stopPropagation()}
           // The tags sit on the silhouette, right where people zoom, so the wheel goes on to the camera.
           onWheel={(e) => containerRef.current?.querySelector("canvas")?.dispatchEvent(new WheelEvent("wheel", e.nativeEvent))}

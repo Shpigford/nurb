@@ -92,8 +92,6 @@ interface StageToolsProps {
   /** The label waiting for its new spot. */
   moving: string | null
   boards: MenuItem[]
-  /** The print card stands in the corner beside the bar, because the sizes over it are folded. */
-  beside?: boolean
   /** The motion's own controls, between its name and Done. */
   motion: ReactNode
   /** An agent is showing something, which takes the bar until it is done or stopped: who has the view, what the build found there, and the way out. */
@@ -105,7 +103,7 @@ interface StageToolsProps {
  * tool's controls in place of the rest, and Done, or Escape, puts them back.
  */
 export default function StageTools({
-  ref, viewItems, tools, tool, onTool, section, setSection, size, apart, setApart, measured, onMeasureAgain, measuring, onMeasuring, moving, boards, motion, beside, shown,
+  ref, viewItems, tools, tool, onTool, section, setSection, size, apart, setApart, measured, onMeasureAgain, measuring, onMeasuring, moving, boards, motion, shown,
 }: StageToolsProps) {
   const bar = useRef<HTMLDivElement>(null)
   // Swapping the bar takes away the button that was pressed. A keyboard stays in the bar:
@@ -254,7 +252,8 @@ export default function StageTools({
           </>
         )}
       </div>
-      <span className={`flex-1 ${beside ? "min-w-[260px]" : ""}`} />
+      {/* The print card stands in the corner beside the bar. */}
+      <span className="min-w-[260px] flex-1" />
     </div>
   )
 }

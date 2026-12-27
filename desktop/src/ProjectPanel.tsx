@@ -13,7 +13,7 @@ import {
   Lockup,
 } from "@nurb/ui";
 import { MeasurementInput } from "@nurb/workbench/FitMeasurements";
-import { SharedSettings, useSystem } from "@nurb/workbench/SharedSettings";
+import { useSystem } from "@nurb/workbench/system";
 import { setMeasurement, type FitOffer, type ProjectSystem } from "@nurb/workbench/api";
 
 // Sheet 31: a project read as a system. The numbers its shared files agree on, the
@@ -140,8 +140,6 @@ export default function ProjectPanel({
                 </div>
               </section>
             ) : null}
-
-            {system && <SharedSettings key={projectId} projectId={projectId} system={system} settled={settled} />}
 
             <div className="h-px bg-line-soft" />
 

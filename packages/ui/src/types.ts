@@ -181,7 +181,6 @@ export interface FaceControl {
   position: boolean
 }
 
-export type FeatureControl = HoleControl | FaceControl
 
 export interface BuildStats {
   face_controls?: FaceControl[]

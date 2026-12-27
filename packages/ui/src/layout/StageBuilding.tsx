@@ -14,19 +14,6 @@ export function StageBuilding({ open, expected, label = "Rebuilding" }: { open: 
   return <AnimatePresence>{open ? <Pill key="building" expected={expected ?? null} label={label} /> : null}</AnimatePresence>
 }
 
-/** The size being dragged, where the stage says it is rebuilding a moment later. `hint` says what happens next, for a size the stage cannot draw. */
-export function StageSize({ children, hint }: { children: string; hint?: string }) {
-  return (
-    <div
-      role="status"
-      className="panel chrome pointer-events-none flex h-8 max-w-full shrink-0 items-center gap-2.5 rounded-[8px] px-3.5 text-[13px] leading-[18px] whitespace-nowrap"
-    >
-      <span className="font-semibold text-ink tabular-nums">{children}</span>
-      {hint ? <span className="truncate text-muted">{hint}</span> : null}
-    </div>
-  )
-}
-
 function Pill({ expected, label }: { expected: number | null; label: string }) {
   const reduced = useReducedMotion()
   const [started] = useState(() => performance.now())

@@ -62,7 +62,8 @@ function register(fonts: FontChoice[]) {
   }
 }
 
-// A font choice, each option drawn in its own face with the words on the part.
+// A font choice, each option drawn in its own face with the words on the part. A field in the second
+// column of its row in the print card, and the list under the whole row, a few fonts first.
 export default function FontPicker({
   id,
   options,
@@ -70,7 +71,6 @@ export default function FontPicker({
   value,
   sample,
   onValue,
-  compact = false,
   onOpen,
 }: {
   id: string
@@ -80,17 +80,15 @@ export default function FontPicker({
   /** The words drawn in each font: the part's own text, or the font's name when there is none. */
   sample: string
   onValue: (value: string) => void
-  /** In the print card: a field in the second column of its row, and the list under the whole row, a few fonts first. */
-  compact?: boolean
   onOpen?: (open: boolean) => void
 }) {
   const [open, setOpenOnly] = useState(false)
-  const [all, setAll] = useState(!compact)
+  const [all, setAll] = useState(false)
   const said = useRef(onOpen)
   said.current = onOpen
   const setOpen = (next: boolean) => {
     setOpenOnly(next)
-    if (!next) setAll(!compact)
+    if (!next) setAll(false)
     said.current?.(next)
   }
   const [kind, setKind] = useState<string | null>(null)
@@ -120,8 +118,8 @@ export default function FontPicker({
   // Open on the chosen font, and close on a click anywhere else.
   useEffect(() => {
     if (!open) return
-    // The panel scrolls, so the list may open below its fold: bring the whole of it in.
-    ;(compact ? list.current?.parentElement : root.current)?.scrollIntoView?.({ block: "nearest" })
+    // The card scrolls, so the list may open below its fold: bring the whole of it in.
+    list.current?.parentElement?.scrollIntoView?.({ block: "nearest" })
     list.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus({ preventScroll: true })
     const away = (e: PointerEvent) => {
       if (!root.current?.contains(e.target as Node)) setOpen(false)
@@ -154,7 +152,7 @@ export default function FontPicker({
   }
 
   return (
-    <div ref={root} className={compact ? "contents" : "flex flex-col gap-1.5"}>
+    <div ref={root} className="contents">
       <button
         id={id}
         type="button"
@@ -163,18 +161,18 @@ export default function FontPicker({
         onClick={() => setOpen(!open)}
         className={clsx(
           "flex w-full items-center gap-2 rounded-control border text-left outline-none transition-colors focus-visible:border-accent",
-          compact ? "h-8 px-2" : "bg-raised px-2 py-1",
+          "h-8 px-2",
           open ? "border-accent" : "border-line hover:border-ink-soft"
         )}
       >
-        <span className={clsx("min-w-0 flex-1 truncate text-ink", compact ? "text-[17px] leading-7" : "text-lg leading-7")} style={faceStyle(missing ? "Standard" : value, current)}>
+        <span className={clsx("min-w-0 flex-1 truncate text-ink", "text-[17px] leading-7")} style={faceStyle(missing ? "Standard" : value, current)}>
           {words(value)}
         </span>
         <span className="max-w-[60%] shrink-0 truncate text-xs text-muted">{missing ? `Not installed: ${value}` : value}</span>
         <Icon name={open ? "chevron-up" : "chevron-down"} className="shrink-0 text-muted" />
       </button>
       {open ? (
-        <div className={clsx("flex flex-col overflow-hidden border border-line bg-ground", compact ? "col-span-2 rounded-content" : "rounded-control")} onKeyDown={onListKey}>
+        <div className={clsx("flex flex-col overflow-hidden border border-line bg-ground", "col-span-2 rounded-content")} onKeyDown={onListKey}>
           {grouped && all ? (
             <input
               type="search"
@@ -203,7 +201,7 @@ export default function FontPicker({
               ))}
             </div>
           ) : null}
-          <div ref={list} role="listbox" aria-labelledby={`${id}-label`} className={clsx("flex flex-col overflow-y-auto p-1", compact ? "max-h-[212px]" : "max-h-72")}>
+          <div ref={list} role="listbox" aria-labelledby={`${id}-label`} className={clsx("flex flex-col overflow-y-auto p-1", "max-h-[212px]")}>
             {shown.length === 0 ? <p className="px-2 py-3 text-sm text-muted">No font is called that.</p> : null}
             {shown.map((font, i) => {
               const chosen = font.name === value
@@ -233,15 +231,14 @@ export default function FontPicker({
                       chosen ? "bg-raised" : !font.error && "hover:bg-raised"
                     )}
                   >
-                    <span className={clsx("flex min-w-0 flex-1", compact && !font.error ? "items-center justify-between gap-2" : "flex-col")}>
-                      <Preview name={font.name} font={font} className={clsx("truncate", compact ? "text-[17px] leading-[22px]" : "text-xl leading-8", font.error ? "text-muted" : "text-ink")}>
+                    <span className={clsx("flex min-w-0 flex-1", !font.error ? "items-center justify-between gap-2" : "flex-col")}>
+                      <Preview name={font.name} font={font} className={clsx("truncate", "text-[17px] leading-[22px]", font.error ? "text-muted" : "text-ink")}>
                         {words(font.name)}
                       </Preview>
-                      <span className={clsx("text-xs leading-4", compact && "shrink-0", chosen ? "font-medium text-ink-soft" : "text-muted")}>
+                      <span className={clsx("text-xs leading-4", "shrink-0", chosen ? "font-medium text-ink-soft" : "text-muted")}>
                         {font.error ? `${font.name} · can't be used: ${font.error}` : font.name}
                       </span>
                     </span>
-                    {compact ? null : <span className="flex w-3.5 shrink-0 justify-center text-accent">{chosen ? <Icon name="check" /> : null}</span>}
                   </div>
                 </div>
               )

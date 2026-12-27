@@ -53,7 +53,7 @@ export function MadeSections({ making, count = 1, ways = ["sheet", "cnc", "laser
 }
 
 /** Make, for a thing with nothing to print, cut or order: the design itself, beside what to buy. */
-export default function MakeView({ ref, part, making, values, building, floorGrid, hardware, savedHardware, onManageHardware, notices, onExport, onDesign }: {
+export default function MakeView({ ref, part, making, values, building, floorGrid, hardware, savedHardware, onManageHardware, about, notices, onExport, onDesign }: {
   ref?: Ref<HTMLDivElement>
   part: Part
   making: Making
@@ -63,6 +63,7 @@ export default function MakeView({ ref, part, making, values, building, floorGri
   hardware: HardwareItem[]
   savedHardware: HardwareItem[] | null
   onManageHardware?: () => void
+  about?: ReactNode
   notices?: ReactNode
   /** Saves the design as a STEP file, which cutting services and other CAD programs read. */
   onExport: () => Promise<void>
@@ -116,11 +117,12 @@ export default function MakeView({ ref, part, making, values, building, floorGri
           ) : null}
           <MadeSections making={making} ways={["bought", "loose"]} />
           {hardware.length ? (
-            <div className="border-t border-line-soft pt-3.5 pb-2.5">
+            <div className="border-b border-line-soft pt-3.5 pb-2.5 last:border-b-0">
               <h2 className={`${heading} px-4 pb-1.5`}>{toBuy ? "Hardware" : "You’ll also need"}</h2>
               <HardwareList plain items={hardware} saved={savedHardware} onManage={onManageHardware} />
             </div>
           ) : null}
+          {about}
         </div>
         {failed || !onlyBought ? (
           <div className="flex shrink-0 flex-col border-t border-line-soft p-3">

@@ -959,29 +959,6 @@ it("draws only the linked rims and clears them before the replacement mesh lands
   expect(h.rims.children).toHaveLength(0)
 })
 
-it("keeps focus on a touch-picked rim but lets the next canvas tap dismiss it", async () => {
-  const holes = [{ param: "bore", center: [0, 0, 0], diameter: 8, depth: 20, axis: 2 }] satisfies import("../types").HoleControl[]
-  const onFeature = vi.fn()
-  const view = render(<ViewerIsland glbUrl="/a.glb" holes={holes} onFeature={onFeature} />)
-  await settle()
-  const canvas = view.container.querySelector("canvas")!
-  canvas.parentElement!.getBoundingClientRect = () => new DOMRect(0, 0, 800, 600)
-  canvas.setPointerCapture = canvas.releasePointerCapture = vi.fn()
-  const h = viewer(view.container) as Holder & { camera: PerspectiveCamera }
-  const tap = (x: number) => {
-    const at = h.part!.getWorldPosition(new Vector3()).add(new Vector3(x, 0, 10)).project(h.camera)
-    const init = { bubbles: true, cancelable: true, clientX: 400 * (1 + at.x), clientY: 300 * (1 - at.y) }
-    for (const type of ["pointerdown", "pointerup"]) {
-      canvas.dispatchEvent(Object.assign(new MouseEvent(type, init), { pointerId: 1, pointerType: "touch", isPrimary: true }))
-    }
-    return canvas.dispatchEvent(new MouseEvent("mousedown", init))
-  }
-  expect(tap(4.1)).toBe(false)
-  expect(onFeature).toHaveBeenCalledWith(holes[0])
-  expect(tap(12)).toBe(true)
-  expect(onFeature).toHaveBeenLastCalledWith(null)
-})
-
 it("swings only the selected piece around its offset axis and restores it on exit", async () => {
   const track: import("./assemblyMotion").MotionTrack = {
     name: "peg", pieces: [1], at: 10, positions: [10, 100], states: ["clear", "overlap"],

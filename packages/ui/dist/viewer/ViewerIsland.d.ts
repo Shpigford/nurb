@@ -5,7 +5,7 @@ import { HandSpot } from './handEdit';
 import { Feature, Measurement } from './measure';
 import { Sketch } from './sketch';
 import { SizeChange } from './sizeChange';
-import { Finding, SharpEdge, HoleControl, FaceControl, FeatureControl } from '../types';
+import { Finding, SharpEdge, HoleControl } from '../types';
 import { Piece } from './scene';
 import { Section } from './section';
 import { NamedView } from './views';
@@ -54,7 +54,7 @@ export interface ViewerIslandProps {
         layer: "before" | "after" | "changes";
         failed: () => void;
     };
-    /** A slider edit shows its new dimensions on the first frame without drawing both models. */
+    /** A size edit shows its new dimensions on the first frame without drawing both models. */
     instantSwap?: boolean;
     /** A gridfinity part: the plate keeps the 42mm grid and its label for as long as it is shown. */
     gridfinity?: boolean;
@@ -63,8 +63,6 @@ export interface ViewerIslandProps {
     targetOffset?: Vec3;
     holes?: HoleControl[];
     activeSize?: string;
-    faces?: FaceControl[];
-    onFeature?: (feature: FeatureControl | null) => void;
     findings?: Finding[];
     /** Index into `findings` of the one to emphasize. */
     highlight?: number | null;
