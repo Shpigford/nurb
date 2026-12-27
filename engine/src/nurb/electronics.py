@@ -338,11 +338,11 @@ def runs(board, program):
 
 
 def water(pump, holds, catches):
-    """How much water a pump can move, and what catches all of it if it never stops. Assemble says from this how full to fill it.
+    """How much water a pump can move, and what catches all of it if it never stops.
 
     pump: what device() returned for the pump.
     holds: what it drinks from and how much goes in, in ml, like ("glass", 190).
-    catches: where the water ends up, and how much that holds, like ("saucer", 260). Work both out from the design's own sizes.
+    catches: where the water ends up, and how much that holds, like ("saucer", 260). Work both out from the design's sizes.
     """
     rec, said = _said("water()")
     if rec.missing is not None:
