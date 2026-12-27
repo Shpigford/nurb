@@ -206,6 +206,27 @@ def test_a_program_goes_back_to_an_earlier_revision(conn, project):
     assert "has none" in call(conn, "list_revisions", project, part_name="watering", revision=1, compare_to=2)
 
 
+@pytest.mark.parametrize("line", [
+    'PASSWORD = "hunter22"', 'wifi_password: str = "hunter22"', 'ssid, password = "Home", "hunter22"', 'x = {"password": "hunter22"}', 'secrets["psk"] = b"hunter22"',
+    'def join(name, passwd="hunter22"): pass', 'wifi.radio.connect("Home", "hunter22")', 'radio.connect(ssid="Home", password="hunter" + "22")', 'self.api_key = f"hunter22"',
+])
+def test_a_password_in_a_program_is_never_saved_or_repeated(conn, project, line):
+    said = call(conn, "write_code", project, name="thirsty", source="import time\n" + line + "\n")
+    assert "Line 2 has a password in it" in said and "can't do Wi-Fi yet" in said and "hunter" not in said
+    assert db.programs_of(conn, project) == []
+    # One that came in with a folder or by sync can't go on a board.
+    [found] = [row for row in programs.check("x", {"x": line}) if row["rule"] == "no_wifi"]
+    assert found["severity"] == "fail" and "hunter" not in found["plain"]
+
+
+@pytest.mark.parametrize("line, asks", [
+    ("import wifi", True), ("from adafruit_requests import Session", True), ('import os\nos.getenv("CIRCUITPY_WIFI_SSID")', True), ('import os\nos.getenv("MY_PASSWORD")', True),
+    ('token = "ready"', False), ('key = "left"', False), ('password = ""', False), ("password = typed()", False), ('os.getenv("BRIGHTNESS")', False), ('ssid = "x"', False), ('print("password")', False), ("passed = 'yes'", False),
+])
+def test_a_program_that_asks_for_wifi_goes_on_no_board_yet(line, asks):
+    assert rules(programs.check("x", {"x": line})) == ([("fail", "no_wifi")] if asks else [])
+
+
 def test_what_is_refused_saves_nothing(conn, project):
     db.add_project_file(conn, project, "code/pump.py", b"")
     for name, source, why in (
