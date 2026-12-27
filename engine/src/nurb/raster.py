@@ -103,13 +103,14 @@ def looks(glb_bytes, names, width=WIDTH, height=HEIGHT, cut=None):
 
 
 def render(glb_bytes, width=WIDTH, height=HEIGHT, view=None, cut=None, shadow=SHADOW):
-    """PNG bytes for one view, with the `context` scenery left out."""
-    return encode_png(frame(glb_bytes, view, width, height, ghost=False, cut=cut, shadow=shadow))
+    """PNG bytes for one view, with the `context` scenery left out, unless the design says what it is made of: then
+    the picture is of the whole scene."""
+    return encode_png(frame(glb_bytes, view, width, height, ghost=False, cut=cut, shadow=shadow, scene=cut is None))
 
 
-def frame(glb_bytes, view=None, width=WIDTH, height=HEIGHT, ghost=True, cut=None, shadow=SHADOW, ghost_edge=GHOST_EDGE):
+def frame(glb_bytes, view=None, width=WIDTH, height=HEIGHT, ghost=True, cut=None, shadow=SHADOW, ghost_edge=GHOST_EDGE, scene=False):
     """The picture as an (h, w, 4) uint8 array, which is what both PNG paths render."""
-    mesh, scenery = _split(glb_bytes)
+    mesh, scenery = _split(glb_bytes, scene)
     direction = _direction(view)
     out = _frame(*_sliced(mesh, cut, direction), scenery if ghost else None, width, height, direction, shadow, ghost_edge=ghost_edge)
     _spent(mesh, scenery)
@@ -275,6 +276,7 @@ def _camera(verts, view, width, height):
 def _frame(mesh, cap_normal, ghost, width, height, view, shadow=SHADOW, bounds=None, ghost_edge=GHOST_EDGE):
     ss = SUPERSAMPLE
     w, h = width * ss, height * ss
+    glass = mesh.metadata.get("glass", ())
     if _face_count(mesh, ghost) > MAX_FACES:
         mesh, ghost = _within_budget(mesh, ghost, view, w, h)
     verts = np.asarray(mesh.vertices, dtype=np.float64)
@@ -284,6 +286,8 @@ def _frame(mesh, cap_normal, ghost, width, height, view, shadow=SHADOW, bounds=N
     view = view / np.linalg.norm(view)
     lo, hi = verts.min(axis=0), verts.max(axis=0)
     framed = verts if ghost is None else np.vstack([verts, np.asarray(ghost.vertices, dtype=np.float64)])
+    if glass:
+        framed = np.vstack([framed, *(np.asarray(clear.vertices, dtype=np.float64) for clear, _ in glass)])
     if bounds is not None:  # a frame of a sequence, framed the same as the rest of it
         framed = bounds
     center = (framed.min(axis=0) + framed.max(axis=0)) / 2
@@ -308,6 +312,8 @@ def _frame(mesh, cap_normal, ghost, width, height, view, shadow=SHADOW, bounds=N
     stroke_width = max(1, int(round(1.2 * ss)))
     for edges, stroke in strokes:
         color[_stroke_mask(pts, depth, edges, depth_px, stroke_width, scale)] = (*stroke, 255)
+    for clear, tint in glass:
+        color = _ghost_over(color, clear, project, view, depth_px, stroke_width, scale, tuple(tint * EDGE_SHADE), tint)
     if ghost is not None:
         color = _ghost_over(color, ghost, project, view, depth_px, stroke_width, scale, ghost_edge)
 
@@ -478,7 +484,7 @@ def _fill_polygon(canvas, xs, ys, color):
                 canvas[py, ia : ib + 1, 3] = 255
 
 
-def _ghost_over(color, ghost, project, view, part_depth, stroke_width, scale, stroke):
+def _ghost_over(color, ghost, project, view, part_depth, stroke_width, scale, stroke, tint=None):
     """The payload composited over the part's picture as a see-through grey.
 
     Depth-tested against the part: where the ghost is nearer it reads at
@@ -500,10 +506,10 @@ def _ghost_over(color, ghost, project, view, part_depth, stroke_width, scale, st
     strokes = _stroked_edges(ghost, visible)
     edge = _stroke_mask(pts, depth, strokes, depth_px, stroke_width, scale) & painted
     nearer = depth_px > part_depth
-    alpha = np.where(nearer, GHOST_ALPHA, GHOST_BEHIND)
-    alpha = np.where(edge, np.where(nearer, 0.85, 0.35), alpha)
+    alpha = np.where(nearer, GHOST_ALPHA, GHOST_BEHIND if tint is None else 0.0)
+    alpha = np.where(edge, np.where(nearer, 0.85, 0.35 if tint is None else 0.0), alpha)
     alpha = np.where(painted, alpha, 0.0)[..., None]
-    src = np.where(edge[..., None], np.array(stroke, dtype=np.float64), np.array(GHOST, dtype=np.float64))
+    src = np.where(edge[..., None], np.array(stroke, dtype=np.float64), np.array(GHOST if tint is None else tint, dtype=np.float64))
     src = np.broadcast_to(src, (h, w, 3))
     dst = color.astype(np.float64)
     dst_a = dst[..., 3:4] / 255.0
@@ -666,9 +672,10 @@ def _mesh(glb_bytes):
     return _split(glb_bytes)[0]
 
 
-def _split(glb_bytes):
-    """(the part, the `context` scenery or None), each welded for edge finding."""
-    parts, context, paint, sculpted, cut = [], [], [], [], []
+def _split(glb_bytes, scene=False):
+    """(the part, the `context` scenery or None), each welded for edge finding. With `scene`, scenery whose colors the
+    design gives is drawn like the part, and what it calls clear is in the part's `glass` as [(mesh, color)]."""
+    parts, context, paint, sculpted, cut, glass = [], [], [], [], [], []
     loaded = None if isinstance(glb_bytes, Shot) else trimesh.load(io.BytesIO(glb_bytes), file_type="glb", process=False)
     if loaded is None:
         for name, mesh in glb_bytes.meshes:
@@ -685,6 +692,17 @@ def _split(glb_bytes):
             geom = loaded.geometry.get(geom_name)
             if not isinstance(geom, trimesh.Trimesh) or not len(geom.faces):
                 continue
+            look = (geom.metadata.get("look") or {}) if scene else {}
+            if look.get("clear"):
+                own = _paint_of(geom_name)
+                glass.append((geom.copy().apply_transform(transform), _hex(look["color"]) if "color" in look else own if own[0] >= 0 else np.array(GHOST)))
+                continue
+            if look:
+                parts.append(geom.copy().apply_transform(transform))
+                paint.append(np.tile(_hex(look["color"]), (len(geom.faces), 1)))
+                sculpted.append(np.zeros(len(geom.faces), dtype=bool))
+                cut.append(np.ones(len(geom.faces), dtype=bool))
+                continue
             if geom_name.split("@")[0] == "context":
                 context.append(geom.copy().apply_transform(transform))
                 continue
@@ -694,6 +712,8 @@ def _split(glb_bytes):
             cut.append(_not_printed(geom))
     elif isinstance(loaded, trimesh.Trimesh):
         parts.append(loaded)
+    if not parts and glass:
+        parts = [glass.pop(0)[0]]
     if not parts:
         raise Unrenderable("no geometry to draw")
     mesh = parts[0] if len(parts) == 1 else trimesh.util.concatenate(parts)
@@ -713,6 +733,10 @@ def _split(glb_bytes):
         mesh.metadata["cut"] = np.concatenate(cut)
     if ghost is not None:
         ghost.merge_vertices()
+    for clear, _ in glass:
+        clear.merge_vertices()
+    if glass:
+        mesh.metadata["glass"] = glass
     return mesh, ghost
 
 
@@ -731,6 +755,10 @@ def _spent(*meshes):
         if mesh is not None:
             mesh._cache.clear()
             mesh._data.clear()
+
+
+def _hex(color):
+    return np.array([int(color[i : i + 2], 16) for i in (1, 3, 5)])
 
 
 def _paint_of(node):

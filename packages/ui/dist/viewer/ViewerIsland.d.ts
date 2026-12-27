@@ -9,6 +9,7 @@ import { Finding, SharpEdge, HoleControl } from '../types';
 import { Piece } from './scene';
 import { Flow } from './flow';
 import { Screen } from './screen';
+import { InsideLook, Ruler } from './inside';
 import { Section } from './section';
 import { NamedView } from './views';
 export type Vec3 = [number, number, number];
@@ -145,6 +146,13 @@ export interface ViewerIslandProps {
     onSection?: (section: Section) => void;
     /** Draw the part so what is inside it shows. */
     seeThrough?: boolean;
+    /** While set, the case is see-through, only what is in it is drawn, and the camera is on it. `url` says where a picture is.
+     * "soon" keeps the camera there while a new model is measured. */
+    inside?: (InsideLook & {
+        url: (path: string) => string;
+    }) | "soon" | null;
+    /** Distances drawn as lines with words beside them, over the part. */
+    rulers?: Ruler<ReactNode>[];
     /** Views saved with the part, which the camera menu lists. */
     views?: NamedView[];
     /** Keeps the view on screen under a name. The menu offers it when this is given. */

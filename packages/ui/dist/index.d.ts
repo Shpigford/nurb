@@ -28,6 +28,7 @@ export type { Dot, Screen } from './viewer/screen';
 export { steer, step, type Cap, type Step } from './viewer/spaceMouse';
 export { plug, type HandSpot } from './viewer/handEdit';
 export type { Sketch, SketchShape, SketchMotion } from './viewer/sketch';
+export type { InsideLook, Ruler } from './viewer/inside';
 export type { SizeChange } from './viewer/sizeChange';
 export type { ViewerIslandProps, ViewerAnchor, ViewerSize, CameraState, NamedView, Section, Selected, Vec3 } from './viewer/ViewerIsland';
 export type { Piece } from './viewer/scene';

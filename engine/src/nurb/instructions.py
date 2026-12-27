@@ -99,7 +99,7 @@ def _rows(glb_bytes):
             start += row["faces"]
             mesh.remove_unreferenced_vertices()
             mesh.apply_transform(transform)
-            mesh.metadata.update({k: v for k, v in geom.metadata.items() if k == "sculpted"} | {k: v for k, v in row.items() if k == "how"})
+            mesh.metadata.update({k: v for k, v in geom.metadata.items() if k in ("sculpted", "look")} | {k: v for k, v in row.items() if k == "how"})
             yield name, {k: v for k, v in row.items() if k != "faces"}, mesh
 
 
@@ -282,7 +282,8 @@ def _leaves(glb_bytes):
             leaf = leaves.setdefault(row["piece"], {**row, "meshes": []})
             leaf["meshes"].append((node, mesh))
         elif row.get("kind") == "obstacle":
-            things.append({"name": row["name"], "meshes": [(THING, mesh)]})
+            look = mesh.metadata.get("look") or {}
+            things.append({"name": row["name"], "meshes": [(f"color-{look['color'][1:]}-0" if "color" in look else THING, mesh)]})
         elif "way" not in row and node != "context":
             # A part on its own: every node that is neither metal nor scenery is it.
             leaves.setdefault("", {"name": None, "meshes": []})["meshes"].append((node, mesh))

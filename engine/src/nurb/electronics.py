@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from . import circuit, making, part_face, quotes
 from .assembly import _recorder
 
-__all__ = ["component", "supply", "need", "ground", "io", "out", "back", "switch", "pad", "select", "device", "wire", "plug", "runs", "water"]
+__all__ = ["component", "supply", "need", "ground", "io", "out", "back", "switch", "pad", "select", "device", "wire", "plug", "runs", "water", "room"]
 
 SAFE = "nurb doesn't help with mains wiring or anything over 30 V. Use a finished power supply or USB charger that gives a low voltage, and describe only that side"
 LOOSE = re.compile(r"\b(18650|21700|26650|16340)\b|\b(loose|bare|single|raw)\b.*\b(li-?ion|li-?po|lithium)\b|\blithium(-ion)? cells?\b", re.I)
@@ -216,7 +216,7 @@ class Said:
     """What an assembly said about its electronics, while it runs."""
 
     def __init__(self):
-        self.devices, self.joins, self.programs, self.waters = {}, [], {}, []
+        self.devices, self.joins, self.programs, self.waters, self.rooms = {}, [], {}, [], []
         self.nests = 0  # smaller assemblies with electronics of their own that use() placed
 
 
@@ -241,19 +241,34 @@ def _word(value, what):
     return value
 
 
-def device(kind, solid=None, *, called):
+AXES = {"+X": (1, 0, 0), "-X": (-1, 0, 0), "+Y": (0, 1, 0), "-Y": (0, -1, 0), "+Z": (0, 0, 1), "-Z": (0, 0, -1)}
+SIDES = ("above", "below", "left", "right", "in front", "behind")
+
+
+def device(kind, solid=None, *, called, front=None, top=None):
     """Put a bought thing with pins in the assembly. Returns the piece, to place and to give to wire().
 
     kind: what component() returned.
     solid: its shape. Leave it out for something nobody has to see, like a USB charger, or a board that mount_board() already holds.
     called: a short name for this one, like "soil". Code calls a switched motor by it.
+    front: which way the side with its printed names looks, in the assembly as you return it: "-Y" for a board that stands
+        with its screen towards the person, "+Z" for one that lies flat. With it the look inside the case shows the
+        part's face and the way of its wires. Somewhere between two, take the nearer one.
+    top: which way that side's upper edge points, "+Z" when you don't say, or "+Y" for one that lies flat.
     """
     _, said = _said("device()")
     if not isinstance(kind, Component):
         raise ValueError('device() needs what component() returned first, like device(CLUE, shape, called="clue")')
     if _word(called, "called") in said.devices:
         raise ValueError(f"two devices are called {called!r}. Give each a name of its own")
+    for way, what in ((front, "front"), (top, "top")):
+        if way is not None and way not in AXES:
+            raise ValueError(f"device(): {what} is one of {', '.join(AXES)}, not {way!r}")
+    if top is not None and (front is None or front[1] == top[1]):
+        raise ValueError('device(): top goes with front and points another way, like front="-Y", top="+Z"')
     if solid is None:
+        if front is not None:
+            raise ValueError(f"device(): {called!r} has no shape, so nothing of it looks to the front")
         said.devices[called] = kind.record
         return _Undrawn(called)
     out = making.made(solid, "bought", kind.name)
@@ -261,7 +276,40 @@ def device(kind, solid=None, *, called):
     # How big it is from the front, for the picture of a thing nobody described: its two longest sides.
     long = sorted(solid.bounding_box().size, reverse=True)
     said.devices[called] = {**kind.record, "piece": None, "size": [round(v, 2) for v in long[:2]]}
+    if front is not None:
+        said.devices[called].update(front=list(AXES[front]), top=list(AXES[top or ("+Y" if front[1] == "Z" else "+Z")]))
     return out
+
+
+def room(board, side, needs, why, *, at=None, wide=12.0):
+    """Room a device needs beside it in the case, like for a plug and the bend of its cable. nurb measures what there
+    really is after every build, says so in the look inside, and warns when it is less.
+
+    board: what device() returned, with its `front`.
+    side: "above", "below", "left" or "right" of it as somebody sees its front, "in front" or "behind".
+    needs: how many mm. A straight USB plug and its bend take about 30.
+    why: what for, as the person reads it: "For the USB plug and its bend".
+    at: where along that side, in mm from the board's left top corner, x to the right and y down: one number along an
+        edge, or (x, y) for in front and behind. The middle when left out.
+    wide: how wide a strip has to be free, in mm.
+    """
+    rec, said = _said("room()")
+    if rec.missing is not None:
+        return
+    called = getattr(board, "_nurb_called", None)
+    if called not in said.devices:
+        raise ValueError("room() needs what device() returned for the board")
+    if "front" not in said.devices[called]:
+        raise ValueError(f'room() can only tell what is {side} {called!r} when its device() says which way it looks, like front="-Y"')
+    if side not in SIDES:
+        raise ValueError(f"room(): side is one of {', '.join(SIDES)}, not {side!r}")
+    flat = side in ("in front", "behind")
+    numbers = [needs, wide, *(() if at is None else at if flat and isinstance(at, (tuple, list)) else (at,))]
+    if not all(type(v) in (int, float) and math.isfinite(v) for v in numbers) or needs <= 0 or wide <= 0 or (at is not None and len(numbers) != (4 if flat else 3)):
+        raise ValueError("room(): needs, wide and at are sizes in mm. at is one number along an edge, or (x, y) for in front and behind")
+    if not isinstance(why, str) or not why.strip():
+        raise ValueError('room() needs what it is for, like "For the USB plug and its bend"')
+    said.rooms.append({"device": called, "side": side, "needs": needs, "why": " ".join(why.split()), "wide": wide, **({"at": numbers[2:]} if at is not None else {})})
 
 
 def _end(said, end):
@@ -368,7 +416,7 @@ def settled(rec, returned, at):
             if called in pieces:
                 raise ValueError(f"{called!r} is returned twice. Call device() once for each, with a name of its own")
             pieces[called] = str(at[id(solid)])
-    devices, joins, programs, prefix, waters = {}, [], {}, {}, []
+    devices, joins, programs, prefix, waters, rooms = {}, [], {}, {}, [], []
 
     def add(called, record):
         if called in devices:
@@ -386,8 +434,9 @@ def settled(rec, returned, at):
         prefix[solid._nurb_nest] = before
         inner, place = solid._nurb_scene.circuit, str(at[id(solid)])
         for called, record in inner["devices"].items():
+            turned = {k: [round(v, 6) for v in (solid.location * _at(record[k])).position - solid.location.position] for k in ("front", "top") if k in record}
             add(before + called, {
-                **record, **({"piece": f"{place}.{record['piece']}"} if "piece" in record else {}),
+                **record, **turned, **({"piece": f"{place}.{record['piece']}"} if "piece" in record else {}),
                 "inside": f"{where} {record['inside']}" if "inside" in record else where.replace("_", " "), "own_name": record.get("own_name", called),
             })
         for join in inner["joins"]:
@@ -399,6 +448,7 @@ def settled(rec, returned, at):
             })
         programs.update({before + called: program for called, program in inner["programs"].items()})
         waters += [{**row, "pump": before + row["pump"]} for row in inner.get("water", ())]
+        rooms += [{**one, "device": before + one["device"]} for one in inner.get("rooms", ())]
     for called, record in said.devices.items():
         if "piece" in record:
             if called not in pieces:
@@ -420,7 +470,14 @@ def settled(rec, returned, at):
     if len(devices) > circuit.MOST_DEVICES or len(joins) > circuit.MOST_JOINS:
         raise ValueError(f"nurb checks up to {circuit.MOST_DEVICES} devices and {circuit.MOST_JOINS} wires in one design")
     waters += said.waters
-    return {"devices": devices, "joins": joins, "programs": programs, **({"water": waters} if waters else {})}
+    rooms += said.rooms
+    return {"devices": devices, "joins": joins, "programs": programs, **({"water": waters} if waters else {}), **({"rooms": rooms} if rooms else {})}
+
+
+def _at(point):
+    from build123d import Pos
+
+    return Pos(*point)
 
 
 def unseen(shape, hardware=()):

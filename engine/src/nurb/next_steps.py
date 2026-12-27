@@ -8,6 +8,7 @@ it does not know.
 import re
 
 MOST = 4
+FITS = "Does it all fit?"
 SIZES = "What sizes can I change?"
 _HINGE = re.compile(r"\b(?:add_hinge|living_hinge)\s*\(")
 
@@ -54,7 +55,7 @@ def _colors(colored, assembly):
                    "color, and tell me how many filaments it needs."}
 
 
-def offered(part, revision, build, uses, fit_test=False, colored=False, making=None, sizes=0, words=(), bolder=False):
+def offered(part, revision, build, uses, fit_test=False, colored=False, making=None, sizes=0, words=(), bolder=False, inside=False):
     """The steps for one part, the most useful first. `making` is what its build says is not printed, `sizes` how
     many sizes it has, `words` the names of its values that are text, and `bolder` whether its letters are too small for the nozzle."""
     if build is None or not build["finished_at"] or part["source"] is None or part["archived"]:
@@ -79,6 +80,8 @@ def offered(part, revision, build, uses, fit_test=False, colored=False, making=N
     if bolder:
         steps.append({"id": "bolder", "label": "Make the small letters bolder",
                       "say": f"Make the small letters on {_spoken(part)} big or bold enough for my nozzle, and keep the look."})
+    if inside:
+        steps.append({"id": "fits", "label": FITS, "say": FITS})
     if uses:
         steps.append({"id": "pull_apart", "label": "Pull it apart"})
     if build.get("motion"):
