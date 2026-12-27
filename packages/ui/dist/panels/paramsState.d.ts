@@ -36,7 +36,8 @@ export declare const TEXT_MAX = 200;
 export declare function dirtyValues(params: Param[], values: Params): Params;
 /** The saved variant the sliders are standing on, if any: every adjustable parameter
  * reads what that variant saved, or its default where the variant is silent. Two can
- * hold the same values, so `prefer` (the one last picked or saved) wins a tie. */
+ * hold the same values, so `prefer` (the one last picked or saved) wins a tie. One that
+ * holds the part's own values is only stood on by name, or nobody could get to the part. */
 export declare function currentVariant(params: Param[], values: Params, variants: Variant[], prefer?: string | null): Variant | null;
 export interface Fold {
     name: string;

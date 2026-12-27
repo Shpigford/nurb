@@ -13839,8 +13839,8 @@ function f4(e, t) {
   return n;
 }
 function $6(e, t, n, i) {
-  const r = e.filter(qi), s = n.filter((o) => r.every((a) => (t[a.name] ?? a.default) === (o.values[a.name] ?? a.default)));
-  return s.find((o) => o.name === i) ?? s[0] ?? null;
+  const r = e.filter(qi), s = n.filter((a) => r.every((l) => (t[l.name] ?? l.default) === (a.values[l.name] ?? l.default))), o = r.every((a) => (t[a.name] ?? a.default) === a.default);
+  return s.find((a) => a.name === i) ?? (o ? null : s[0]) ?? null;
 }
 const bd = "More";
 function h4(e) {

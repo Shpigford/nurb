@@ -1117,25 +1117,53 @@ def params_of(conn, part_id):
     return json.loads(row["params"]) if row is not None else []
 
 
-def edit_card(conn, part_id, change):
-    """Rewrite the card on the part's current revision with `change(card_md)`.
+def edit_card(conn, part_id, change, note=None, own=False):
+    """Write the card as `change(card_md)` gives it back, as a new revision, so the history has it. Returns its id.
 
-    In place rather than as a new revision, because a card's variants are about the
-    part, not about its source: a new revision would mark the last build stale and
-    rebuild geometry that did not change. Returns the new card.
+    The design is the same, so its last builds come along: nothing is out of date, no price has to be asked for
+    again, and the page stays on the sizes it was on. A card that comes back as it was writes nothing. With `own`, the page
+    goes to the part's own sizes instead, as the ones it was on are gone.
     """
     with transaction(conn):
         row = conn.execute(
-            "SELECT p.project_id, p.current_revision_id, r.card_md FROM parts p"
+            "SELECT p.current_revision_id, r.source, r.card_md FROM parts p"
             " JOIN part_revisions r ON r.id = p.current_revision_id WHERE p.id = ?",
             (part_id,),
         ).fetchone()
         if row is None:
             raise ValueError(f"no part {part_id!r}")
         card_md = change(row["card_md"])
-        conn.execute("UPDATE part_revisions SET card_md = ? WHERE id = ?", (card_md, row["current_revision_id"]))
-    changed("part", part_id, row["project_id"])
-    return card_md
+        if card_md == row["card_md"]:
+            return row["current_revision_id"]
+        revision_id = add_revision(conn, part_id, row["source"], card_md=card_md, note=note)
+        _carry_builds(conn, row["current_revision_id"], revision_id, own)
+    return revision_id
+
+
+def _carry_builds(conn, was, revision_id, only_own=False):
+    """Give a revision that changes no shape the build before it at the design's own sizes, and the newest one."""
+    own = conn.execute(_SHOWN_RUN.format(columns="id, started_at, finished_at", revision="?"), (was,)).fetchone()
+    newest = conn.execute(
+        "SELECT id, started_at, finished_at FROM build_runs WHERE revision_id = ? ORDER BY started_at DESC LIMIT 1", (was,)
+    ).fetchone()
+    runs = [run for run in (own, newest) if run is not None]
+    if own is not None and (only_own or own["id"] == newest["id"]):
+        runs.pop()
+    columns = [r["name"] for r in conn.execute("PRAGMA table_info(build_runs)")]
+    kept = ", ".join(c for c in columns if c not in ("id", "revision_id", "started_at", "finished_at"))
+    # Older than any build that starts from here on, also on a clock with coarse ticks.
+    at = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(microseconds=len(runs))
+    for run in runs:
+        ran = _when(run["finished_at"] or run["started_at"]) - _when(run["started_at"])
+        conn.execute(
+            f"INSERT INTO build_runs (id, revision_id, started_at, finished_at, {kept})"
+            f" SELECT ?, ?, ?, ?, {kept} FROM build_runs WHERE id = ?",
+            (new_id(), revision_id, at.isoformat(timespec="microseconds"), (at + ran).isoformat(timespec="microseconds"), run["id"]),
+        )
+        at += datetime.timedelta(microseconds=1)
+
+
+_when = datetime.datetime.fromisoformat
 
 
 def set_run_result(conn, run_id, column, payload):
@@ -1729,6 +1757,15 @@ def revision_run(conn, revision_id):
     return conn.execute(_SHOWN_RUN.format(columns=RUN_SUMMARY, revision="?"), (revision_id,)).fetchone()
 
 
+def shown_run(conn, part_id, revision):
+    """The same for a revision about one saved set of sizes too, which is shown at those."""
+    move, _ = saved_move(conn, revision)
+    if move is None:
+        return revision_run(conn, revision["id"])
+    at = _run_at(_runs_by_sizes(conn, part_id), revision, move)
+    return conn.execute(f"SELECT {RUN_SUMMARY} FROM build_runs WHERE id = ?", (at,)).fetchone()
+
+
 def default_slice(conn, revision_id):
     """The slicer's price for the revision at its source's own defaults, as stored JSON,
     or None. A plate prints a part at its defaults, so a slider drag's price is not it."""
@@ -1751,7 +1788,7 @@ def list_revisions(conn, part_id):
     it is the one in force, its status, and the id of the run that shows it."""
     # The same order revision_ordinal counts in, so the two never disagree.
     rows = conn.execute(
-        "SELECT r.id, r.note, r.source, r.created_at, r.id = p.current_revision_id AS current,"
+        "SELECT r.id, r.note, r.source, r.card_md, r.created_at, r.id = p.current_revision_id AS current,"
         " ROW_NUMBER() OVER (ORDER BY r.created_at, r.rowid) AS ordinal,"
         f" ({_SHOWN_RUN.format(columns='id', revision='r.id')}) AS run_id,"
         " EXISTS (SELECT 1 FROM build_runs WHERE revision_id = r.id) AS attempted,"
@@ -1779,21 +1816,65 @@ def list_revisions(conn, part_id):
         for row in rows
     ]
     _group_by_turn(entries, [row["turn"] for row in rows])
-    _name_changes(entries, [row["source"] for row in rows])
+    _name_changes(entries, rows)
+    runs = None
+    for entry, row, before in zip(entries, rows, rows[1:]):
+        if move := _saved_move(before, row):
+            # Its picture is that saved size, and not the part at its own.
+            runs = _runs_by_sizes(conn, part_id) if runs is None else runs
+            entry["run_id"] = _run_at(runs, row, move)
+            entry["status"] = revision_status(entry["run_id"], False)
+            entry["variant"] = {"name": move["name"], "deleted": move["now"] is None}
     return entries
+
+
+def _saved_move(before, now):
+    """What a revision did to one saved set of sizes, or None when it did something else. See `variants.moved`."""
+    from . import variants
+
+    if before is None or before["source"] != now["source"] or (now["note"] or "").startswith("Renamed from "):
+        return None
+    return variants.moved(before["card_md"], now["card_md"])
+
+
+def saved_move(conn, revision):
+    """The same for one revision, with the revision before it."""
+    before = conn.execute("SELECT * FROM part_revisions WHERE id = ?", (revision["parent_id"],)).fetchone()
+    return _saved_move(before, revision), before
+
+
+def _runs_by_sizes(conn, part_id):
+    """Every build of the part that has a shape, newest first, with the value each size had."""
+    out = []
+    for run in conn.execute(
+        "SELECT b.id, b.revision_id, b.overrides, b.params, r.source FROM build_runs b JOIN part_revisions r ON r.id = b.revision_id"
+        " WHERE r.part_id = ? AND b.status = 'ok' AND b.glb IS NOT NULL ORDER BY b.started_at DESC", (part_id,)
+    ):
+        own = {p["name"]: p.get("default") for p in json.loads(run["params"])}
+        out.append((run["id"], run["revision_id"], run["source"], own, own | json.loads(run["overrides"])))
+    return out
+
+
+def _run_at(runs, revision, move):
+    """The build of that saved size, as this revision left it: its own, or an earlier one of the same design at the same sizes."""
+    wanted = (move["now"] or move["was"]).get("params", {})
+    found = [run for run in runs if run[2] == revision["source"] and run[4] == run[3] | {k: v for k, v in wanted.items() if k in run[3]}]
+    return next((run[0] for run in found if run[1] == revision["id"]), found[0][0] if found else None)
 
 
 # "from the sliders" is what older revisions say.
 _SET_BY_HAND = re.compile(r"^Applied .* (from the sliders|by hand)$")
 
 
-def _change(note, before, source):
+def _change(note, before, now):
     """What one revision changed, in words: its sizes when a person set them, the
     writer's own note, or the sizes that moved. None when nothing says."""
-    from . import edit
+    from . import edit, variants
 
-    sizes = lambda: edit.changed(before, source) if before is not None else None  # noqa: E731
+    sizes = lambda: edit.changed(before["source"], now["source"]) if before is not None else None  # noqa: E731
     note = (note or "").strip()
+    if not note.startswith("Restored ") and (move := _saved_move(before, now)):
+        return variants.said(move)
     if not note or _SET_BY_HAND.match(note):
         return sizes() or note or None
     # A note can carry a part's name as the code spells it.
@@ -1801,15 +1882,15 @@ def _change(note, before, source):
 
 
 def revision_change(conn, revision):
-    before = conn.execute("SELECT source FROM part_revisions WHERE id = ?", (revision["parent_id"],)).fetchone()
-    return _change(revision["note"], before and before["source"], revision["source"])
+    _, before = saved_move(conn, revision)
+    return _change(revision["note"], before, revision)
 
 
-def _name_changes(entries, sources):
+def _name_changes(entries, rows):
     """Give each revision `change`, and each group `group_change`: what its first edit was
     for, or what its sizes came to. The edits after the first mostly correct it."""
     for at, entry in enumerate(entries):
-        entry["change"] = _change(entry["note"], sources[at + 1] if at + 1 < len(entries) else None, sources[at])
+        entry["change"] = _change(entry["note"], rows[at + 1] if at + 1 < len(entries) else None, rows[at])
     start = 0
     while start < len(entries):
         end = start
@@ -1818,10 +1899,10 @@ def _name_changes(entries, sources):
         steps = entries[start : end + 1]
         name = next((step["change"] for step in reversed(steps) if step["note"]), None)
         if len(steps) > 1 and end + 1 < len(entries) and (size := _ONE_SIZE.match(steps[0]["note"] or "")):
-            name = _change(None, sources[end + 1], sources[start]) or f"{size[1][:1].upper()}{size[1][1:]} changed and put back"
+            name = _change(None, rows[end + 1], rows[start]) or f"{size[1][:1].upper()}{size[1][1:]} changed and put back"
         if name is None and end + 1 < len(entries):
             shown = next((at for at in range(start, end + 1) if entries[at]["status"] == "ok"), start)
-            name = _change(None, sources[end + 1], sources[shown])
+            name = _change(None, rows[end + 1], rows[shown])
         for step in steps:
             step["group_change"] = name or ("First version" if end + 1 == len(entries) else None)
         start = end + 1
@@ -1829,7 +1910,7 @@ def _name_changes(entries, sources):
 
 # What a person did by hand rather than asked for: each is one step of its own, never
 # folded into the agent's work on a message.
-_BY_HAND = re.compile(r"^(Applied .* (from the sliders|by hand)|[\d.]+ mm hole by hand|Rounded [\d.]+ mm by hand|Restored rev \d+|Renamed from .*|.* renamed to .*|Set .* from the project panel)$")
+_BY_HAND = re.compile(r"^(Applied .* (from the sliders|by hand)|[\d.]+ mm hole by hand|Rounded [\d.]+ mm by hand|(Made|Saved|Deleted) .* by hand|Restored (.* from )?rev \d+|Renamed from .*|.* renamed to .*|Set .* from the project panel)$")
 # One size set again and again is one thing somebody did, and its row opens to the steps.
 _ONE_SIZE = re.compile(r"^Applied (.*) by hand$")
 _AGAIN = datetime.timedelta(minutes=2)
@@ -1893,6 +1974,13 @@ def restored_source(conn, part, old):
     return _rewire_uses(source, {was: name for was, name in names.values() if was != name})
 
 
+def restored_size(conn, old):
+    """(name, the card that has it) for a revision about one saved set of sizes, or None for any other. The name comes
+    back as that revision left it, and one that was deleted there as it was before."""
+    move, before = saved_move(conn, old)
+    return move and (move["name"], old["card_md"] if move["now"] is not None else before["card_md"])
+
+
 def restore_revision(conn, part_id, revision_id, expected=None):
     """Bring an earlier revision back as the newest one. Nothing is rewound: the old
     source is written again on top, so the revisions in between stay in the
@@ -1901,7 +1989,11 @@ def restore_revision(conn, part_id, revision_id, expected=None):
     `expected` is the revision the person was looking at as current when they chose
     to restore. If another edit has landed since, the restore would silently bury it,
     so it is refused instead. Returns the new revision's id.
+
+    A revision about one saved set of sizes brings back that one, and leaves the design and the others alone.
     """
+    from . import variants
+
     with transaction(conn):
         part = conn.execute(
             "SELECT id, project_id, name, current_revision_id FROM parts WHERE id = ? AND kind = 'part'", (part_id,)
@@ -1916,6 +2008,12 @@ def restore_revision(conn, part_id, revision_id, expected=None):
             raise RevisionMoved(
                 f"{part['name']} changed while you were looking. Open the history again and pick the revision to restore."
             )
+        if size := restored_size(conn, old):
+            name, card = size
+            restored = edit_card(conn, part_id, lambda now: variants.bring(now, name, card), note=f"Restored {name} from rev {ordinal}")
+            if restored == part["current_revision_id"]:
+                raise ValueError(f"{name} is already like that.")
+            return restored
         if revision_id == part["current_revision_id"]:
             raise ValueError(f"rev {ordinal} is already the current revision")
         source = restored_source(conn, part, old)
@@ -1967,7 +2065,7 @@ def rewind_changes(conn, project_id, message_id):
     changes, later = [], []
     for row in parts_of(conn, project_id):
         then = conn.execute(
-            "SELECT id, source, created_at FROM part_revisions WHERE part_id = ? AND created_at <= ?"
+            "SELECT id, source, card_md, created_at FROM part_revisions WHERE part_id = ? AND created_at <= ?"
             " ORDER BY created_at DESC, rowid DESC LIMIT 1",
             (row["id"], at),
         ).fetchone()
@@ -1975,10 +2073,31 @@ def rewind_changes(conn, project_id, message_id):
             if row["kind"] == "part":
                 later.append(row["name"])
             continue
-        if then["id"] == row["current_revision_id"] or then["source"] == row["source"]:
+        if then["id"] == row["current_revision_id"]:
             continue
-        changes.append((row, then))
+        card = _sizes_then(conn, row, then)
+        if then["source"] == row["source"] and card == row["card_md"]:
+            continue
+        changes.append((row, then, card))
     return changes, later
+
+
+def _sizes_then(conn, row, then):
+    """The part's card with its saved sizes as they were at an earlier revision. Only those the history has a row for,
+    so whatever this takes away can be brought back; one from before it kept them stays as it is."""
+    from . import variants
+
+    if row["kind"] != "part" or then["card_md"] == row["card_md"]:
+        return row["card_md"]
+    told = set()
+    rows = conn.execute("SELECT * FROM part_revisions WHERE part_id = ? ORDER BY created_at, rowid", (row["id"],)).fetchall()
+    for before, now in zip(rows, rows[1:]):
+        if move := _saved_move(before, now):
+            told |= {move["name"], move["old"]}
+    card = row["card_md"]
+    for name in [v["name"] for v in (*variants.of(row["card_md"]), *variants.of(then["card_md"])) if v["name"] in told]:
+        card = variants.bring(card, name, then["card_md"])
+    return card
 
 
 def rewind_project(conn, project_id, message_id, check=None):
@@ -1995,7 +2114,7 @@ def rewind_project(conn, project_id, message_id, check=None):
     validate = None
     if check and changes:
         validate = check({(row["kind"], row["name"]): restored_source(conn, row, then) if row["kind"] == "part"
-               else then["source"] for row, then in changes})
+               else then["source"] for row, then, _ in changes if then["source"] != row["source"]})
     with transaction(conn):
         # A scratch build may have released the store while checking these files.
         if validate:
@@ -2003,9 +2122,13 @@ def rewind_project(conn, project_id, message_id, check=None):
         if changes != rewind_changes(conn, project_id, message_id)[0]:
             raise RevisionMoved("The project changed during the check. Open the history again.")
         restored = []
-        for row, then in changes:
+        for row, then, card in changes:
             if row["kind"] == "part":
-                restore_revision(conn, row["id"], then["id"])
+                note = f"Restored rev {revision_ordinal(conn, then['id'])}"
+                if then["source"] == row["source"]:
+                    edit_card(conn, row["id"], lambda _, card=card: card, note=note)
+                else:
+                    add_revision(conn, row["id"], restored_source(conn, row, then), card_md=card, note=note)
             else:
                 add_revision(conn, row["id"], then["source"], note=f"Restored rev {revision_ordinal(conn, then['id'])}")
             restored.append(row["id"])

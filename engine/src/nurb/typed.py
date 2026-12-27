@@ -92,8 +92,8 @@ def _save(conn, part_of, name, value, was, *, variant=None, trying=None, undo=Fa
             change["beside"] = beside
         made = _made_here(conn, part, change) if undo else None
         # What was there before was fine to have, whatever its checks said.
-        there = made and (made.get("revision") == part["current_revision_id"] if variant else conn.execute(
-            "SELECT 1 FROM part_revisions WHERE part_id=? AND source=?", (part["id"], source)).fetchone())
+        there = made and conn.execute("SELECT 1 FROM part_revisions WHERE part_id=? AND source=?" + (" AND id=?" if variant else ""),
+                                      (part["id"], source, *([made.get("revision")] if variant else []))).fetchone()
         try:
             if variant is None:
                 trial = trials.check(conn, part, {name: value}, source=source, known=True, anyway=bool(there))
@@ -126,8 +126,8 @@ def _save(conn, part_of, name, value, was, *, variant=None, trying=None, undo=Fa
                 plans = [before, _newest_plan(conn, part)] if plan else None
                 revision_id = db.add_revision(conn, part["id"], source, card_md=row["card_md"], note=f"Applied {_name(name)} by hand")
             else:
-                revision_id = part["current_revision_id"]
-                db.edit_card(conn, part["id"], lambda card: variants.save(card, variant, held | {name: value}))
+                revision_id = db.edit_card(conn, part["id"], lambda card: variants.save(card, variant, held | {name: value}),
+                                           note=f"Applied {_name(name)} in {variant} by hand")
             payload = {"tool": "apply_params", "part_name": part["name"], "change": change | ({"undo": True} if undo else {}), "revision": revision_id, **({"plans": plans} if plans else {})}
             message_id = db.add_message(conn, part["project_id"], "event",
                                         f"{'Undone' if undo else 'Saved'} by hand{f' in {variant}' if variant else ''}: {did}.", payload, part=part["name"])

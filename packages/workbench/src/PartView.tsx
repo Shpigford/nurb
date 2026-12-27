@@ -89,6 +89,7 @@ import {
   labelFeature,
   renameLabel,
   renamePart,
+  renameVariant,
   saveVariant,
   saveView,
   setLabel,
@@ -101,7 +102,7 @@ import {
   type SliceResult,
 } from "./api"
 import { RevisionCompare } from "./RevisionCompare"
-import { HistoryMenu, RevisionBanner, RevisionParams, useRevisionHistory } from "./History"
+import { HistoryMenu, RevisionBanner, RevisionParams, restoreSaid, useRevisionHistory } from "./History"
 import { ShareMenu } from "./Share"
 import { useLive } from "./live"
 import { progressLine, useProgress } from "./progress"
@@ -121,6 +122,7 @@ import { changedParams, shows, sizeChange } from "./sizeChange"
 import { aloneIn, besideProject } from "./partTree"
 import FolderOverview from "./FolderOverview"
 import NameField from "./NameField"
+import { fileStem } from "./projectFiles"
 import ProjectStrip, { type FolderView, type StripActions } from "./ProjectStrip"
 import PlateView, { type PlateCount } from "./PlateView"
 import AssemblyHint, { redrawnSiblings } from "./AssemblyHint"
@@ -588,9 +590,11 @@ export default function PartView({
       resetStageTools()
       setHighlight(null)
     },
-    restored: (from, to, parameter) => {
-      setValues({})
-      setNote(`Restored ${parameter ? parameter.replace(/_/g, " ") + " from " : ""}${rev(from).toLowerCase()} as ${rev(to).toLowerCase()}.`)
+    restored: (from, to, parameter, size) => {
+      // A saved size that came back is the build on its way to the page.
+      if (size) setPreferred({ part: part!.id, name: size })
+      else setValues({})
+      setNote(`Restored ${size ? `${size} from ` : parameter ? parameter.replace(/_/g, " ") + " from " : ""}${rev(from).toLowerCase()} as ${rev(to).toLowerCase()}.`)
     },
     failed: setStageError,
   })
@@ -708,6 +712,21 @@ export default function PartView({
     void sendParams(part.id, { ...found.values })
   }, [projectId, part?.name])
 
+  // The variant last picked or saved, so of two that hold the same values that one is named.
+  const [preferred, setPreferred] = useState<{ part: string; name: string | null } | null>(null)
+  // A saved size of a part that was not open: the part comes first.
+  const [wantedSize, setWantedSize] = useState<{ part: string; name: string | null } | null>(null)
+  useEffect(() => {
+    if (!wantedSize || part?.id !== wantedSize.part) return
+    setWantedSize(null)
+    setPreferred(wantedSize)
+    const found = wantedSize.name === null ? null : part.variants?.find((v) => v.name === wantedSize.name)
+    if (found === undefined || (currentVariant(part.params, part.overrides, part.variants ?? [], wantedSize.name)?.name ?? null) === wantedSize.name) return
+    const next = found ? { ...found.values } : {}
+    setValues(next)
+    void sendParams(part.id, next)
+  }, [part?.id, wantedSize])
+
   // A chat edit, a shared setting or a measurement rebuilds the part at its own
   // values, so the sliders follow the run on screen. Otherwise a download would
   // send the old numbers onto the new shape, or a parameter that no longer exists.
@@ -778,10 +797,12 @@ export default function PartView({
     [onSaveFile]
   )
 
+  /** What a file of what is on the page is called: a saved size says which. */
+  const fileName = useRef("")
   const runExport = useCallback(
     async (format: ExportFormat) => {
       if (!part) throw new Error("There is no part to download yet.")
-      const filename = `${part.name}.${format}`
+      const filename = `${fileName.current}.${format}`
       const id = `export-${part.id}-${format}-${Date.now()}`
       activity({ id, title: `Downloading ${filename}`, tone: "working" })
       try {
@@ -1114,7 +1135,7 @@ export default function PartView({
 
   const openInSlicer = useCallback(async () => {
     if (!part || !slicer || !onOpenInSlicer) return
-    const filename = `${part.name}.3mf`
+    const filename = `${fileName.current}.3mf`
     const id = `slicer-${part.id}-${Date.now()}`
     activity({ id, title: `Opening ${filename} in ${slicer.name}`, tone: "working" })
     try {
@@ -1127,7 +1148,7 @@ export default function PartView({
       activity({ id, title: `Opening ${filename} in ${slicer.name}`, detail, tone: "fail" })
       throw failure
     }
-  }, [part?.id, part?.name, values, slicer, onOpenInSlicer])
+  }, [part?.id, values, slicer, onOpenInSlicer])
 
   const onCamera = useCallback(
     (state: CameraState) => {
@@ -1182,13 +1203,12 @@ export default function PartView({
   // to pick, the card is the sizes.
   const { choices } = useMemo(() => splitParams(draggable), [draggable])
   const choosing = !!part?.variants?.length
-  // The variant last picked or saved, so of two that hold the same values the title names that one.
-  const [preferred, setPreferred] = useState<{ part: string; name: string | null } | null>(null)
   const variants = useMemo(() => typed.patch.variants(part?.variants ?? []), [part?.variants, typed.patch])
   const currentPicked = useMemo(
     () => currentVariant(unlocked, values, variants, preferred?.part === part?.id ? preferred?.name : null),
     [unlocked, values, variants, preferred, part?.id]
   )
+  fileName.current = `${part?.name}${currentPicked && !viewing ? ` - ${fileStem(currentPicked.name)}` : ""}`
 
   const artwork = useMemo(
     () =>
@@ -1550,6 +1570,7 @@ export default function PartView({
     return typed.undo(currentPicked ? {} : dirtyValues(settled, values))
   }
   typed.onOwed.current = undoTyped
+  const showSizeNow = useRef<(of: Part, size: string | null) => void>(() => {})
   const changes = useMemo(() => ({
     parts,
     undo: (of: Part, change: SavedChange) => {
@@ -1564,6 +1585,7 @@ export default function PartView({
       const { [param.name]: _, ...trying } = of.overrides ?? {}
       typed.save(of, param, own.default, value, null, trying)
     },
+    show: onSelectPart ? (of: Part, size: string) => showSizeNow.current(of, size) : undefined,
     fixed: (of: Part, name: string) => {
       const plan = project?.spec?.part_name === of.name ? project.spec.dimensions.find((d) => d.name === name) : undefined
       const kept = of.set_by_plan ? of.set_by_plan.includes(name) : !!plan && ["measured", "standard"].includes(dimensionSource(plan))
@@ -1577,6 +1599,25 @@ export default function PartView({
       }
     },
   }), [parts, typed.putBack, typed.save, values, part?.id, project?.spec, onSay])
+
+  /** Put the open part at one of its saved sizes, or with null at its own. */
+  const pickSize = (name: string | null) => {
+    if (!part) return
+    const found = name === null ? null : variants.find((v) => v.name === name)
+    if (found === undefined) return
+    flushChoices.current()
+    if (viewing) history.back()
+    setPreferred({ part: part.id, name })
+    // Whatever was being tried on the one before is no part of this one.
+    setTrying(new Set())
+    standing.current = null
+    onParamsChange(found ? { ...found.values } : {})
+  }
+  const removeSize = (name: string) => {
+    if (!part) return
+    // The engine takes the page to the part's own sizes, when it was on this one.
+    deleteVariant(part.id, name).then(() => setPreferred((was) => (was?.name === name ? { part: part.id, name: null } : was)), stageFail)
+  }
 
   const saveNumber = useRef(saveTyped)
   saveNumber.current = saveTyped
@@ -1746,6 +1787,14 @@ export default function PartView({
   // The strip needs somewhere to go: a part that is alone in its project has no use for it.
   // The plate is the project's and not a part's, so it always says where the person is.
   const stripShown = inFolder && !!onSelectPart && (part ? !aloneIn(parts, part.name) : plateOpen || (drafting && activeParts.length > 0))
+  // Alone, it has one all the same once it has other sizes to go to.
+  const sizesOnly = !stripShown && !!part?.variants?.length && !part.archived
+  const showSize = (of: Part, name: string | null) => {
+    if (of.id === part?.id) return pickSize(name)
+    setWantedSize({ part: of.id, name })
+    showFolderView({ kind: "part", name: of.name })
+  }
+  showSizeNow.current = showSize
   const stripActions = useRef<StripActions>(null!)
   stripActions.current = {
     view: showFolderView,
@@ -1760,9 +1809,23 @@ export default function PartView({
     move: onMovePart,
     newPart: onNewPart,
     seen: () => project && setSeenParts({ id: project.id, ids: new Set(parts.map((p) => p.id)) }),
+    size: showSize,
+    makeSize: (of, name) => {
+      flushChoices.current()
+      return saveVariant(of.id, name, values, true).then(({ warning }) => {
+        setPreferred({ part: of.id, name })
+        if (warning) setNote(warning)
+      }, stageFail)
+    },
+    renameSize: (of, name, to) =>
+      void renameVariant(of.id, name, to).then((renamed) => {
+        typed.renamed(name, renamed.name)
+        if (standing.current === name || standing.current === renamed.name) setPreferred({ part: of.id, name: renamed.name })
+      }, stageFail),
+    removeSize: (_, name) => removeSize(name),
   }
-  const strip = stripShown && project ? (
-    <ProjectStrip key={project.id} project={project.name} parts={parts} view={folderView} plate={plateNote} added={partAdded} actions={stripActions} />
+  const strip = (stripShown || sizesOnly) && project ? (
+    <ProjectStrip key={project.id} project={project.name} parts={parts} view={folderView} size={viewing ? viewing.variant?.name ?? null : currentPicked?.name ?? null} lone={stripShown ? undefined : inFolder ? "project" : "part"} plate={plateNote} added={partAdded} actions={stripActions} />
   ) : null
 
   const headerEl = (
@@ -2437,21 +2500,8 @@ export default function PartView({
                 current={currentPicked}
                 dirty={Object.keys(dirtyValues(settled, values)).length > 0}
                 // A variant holds every value, so picking one replaces the sliders whole.
-                onPick={(variant) => {
-                  setPreferred({ part: part.id, name: variant?.name ?? null })
-                  // Whatever was being tried on the one before is no part of this one.
-                  setTrying(new Set())
-                  standing.current = null
-                  onParamsChange(variant ? { ...variant.values } : {})
-                }}
-                onDelete={(name) => {
-                  deleteVariant(part.id, name).then(
-                    () => {
-                      setNote(`Deleted ${name}. The part keeps its values until you change them.`)
-                    },
-                    (failure: Error) => setNote(failure.message)
-                  )
-                }}
+                onPick={(variant) => pickSize(variant?.name ?? null)}
+                onDelete={removeSize}
               />
             )
           }
@@ -2589,7 +2639,8 @@ export default function PartView({
               )}
               {viewing ? null : (
                 <SizeRow
-                  row={failedSize ? null : typed.row}
+                  // What was changed in one saved size is not said over another.
+                  row={failedSize || (typed.row?.kind === "saved" && typed.row.variant !== (currentPicked?.name ?? standing.current)) ? null : typed.row}
                   onUndo={undoTyped}
                   onUse={saveTyped}
                   onAgain={() => typed.again(currentPicked ? {} : dirtyValues(settled, values))}
@@ -2608,7 +2659,7 @@ export default function PartView({
                   parts={activeParts}
                   measurements={project.measurements}
                   seconds={sliceStatus?.state === "succeeded" ? (sliceStatus.seconds ?? null) : null}
-                  atSavedValues={Object.entries(values).every(([name, value]) => part.params.some((p) => p.name === name && p.default === value))}
+                  atSavedValues={!!currentPicked || Object.entries(values).every(([name, value]) => part.params.some((p) => p.name === name && p.default === value))}
                   onSelectPart={onSelectPart}
                   onAsk={ask}
                   scanned={scannedNames(build?.stats)}
@@ -2622,7 +2673,7 @@ export default function PartView({
             <div className="flex w-full gap-2">
               {viewing ? (
                 <Button variant="accent" size="md" className="flex-1" disabled={history.restoring} onClick={() => void history.restore()}>
-                  {history.restoring ? "Restoring…" : `Restore ${rev(viewing.revision).toLowerCase()}`}
+                  {history.restoring ? "Restoring…" : restoreSaid(viewing)}
                 </Button>
               ) : (
                 <Button variant="accent" size="md" className="flex-1" title={making ? partUnprinted ? "See what to cut, order and buy" : "See what to cut, print and buy" : "Lay it on your printer’s bed and get the file"} onClick={() => openPrint()}>

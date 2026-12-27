@@ -13,6 +13,8 @@ export interface Changes {
   /** What a part's settings are now, as the page shows them. */
   values: (part: Part) => Params
   save: (part: Part, param: Param, value: number) => void
+  /** Bring a saved size of a part up on the page. */
+  show?: (part: Part, size: string) => void
   /** Where a size that can't be changed comes from, or null for one that can. */
   fixed: (part: Part, name: string) => { said: string; again?: () => void } | null
 }

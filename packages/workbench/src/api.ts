@@ -146,6 +146,8 @@ export interface Part {
   overrides: Params
   /** Named sets of slider values saved on the part. */
   variants?: Variant[]
+  /** The part at its own sizes, sent with saved ones, because its last build may be of one of those. */
+  own_thumbnail_url?: string
   build: PartBuild | null
   /** What the size of the whole design is said in: inches when Make gives its pieces in inches. Left out for mm, and for prints alone. */
   unit?: "in"
@@ -401,6 +403,8 @@ export interface RevisionEntry {
   /** The id of the oldest revision made for the same message: one message, one group. */
   group: string
   thumbnail_url: string | null
+  /** The one saved size it is about, when it changed no design. `deleted` when that size went with it. */
+  variant?: { name: string; deleted: boolean }
 }
 
 /** One value an earlier build was made at. `value` differs from `default` when a drag moved it. */
@@ -456,9 +460,12 @@ export interface RevisionView {
   build: PartBuild | null
   /** The values that run was built at. */
   params: RevisionParam[]
+  variant?: RevisionEntry["variant"]
 }
 
 export interface RestoreResult {
+  /** The saved size that came back, when it was one. */
+  variant?: string
   revision_id: string
   revision: number
   build: PartBuild
@@ -618,15 +625,25 @@ export async function nearestSize(partId: string, asked: SizeAsked & { grid?: nu
   return (await post<{ value: number | null }>(partUrl(partId, "size/nearest"), asked)).value
 }
 
-/** Save the slider values under a name on the part, replacing a variant of that name. */
-export function saveVariant(partId: string, name: string, values: Params): Promise<{ name: string; values: Params; warning?: string }> {
-  return checkedSave(partId, "variants", { name, values })
+/** Save the slider values under a name on the part, replacing a variant of that name, or refusing one when it is a `fresh` name. */
+export function saveVariant(partId: string, name: string, values: Params, fresh = false): Promise<{ name: string; values: Params; warning?: string }> {
+  return checkedSave(partId, "variants", { name, values, ...(fresh && { new: true }) })
+}
+
+export async function renameVariant(partId: string, name: string, to: string): Promise<{ name: string }> {
+  const res = await fetch(base + partUrl(partId, `variants/${encodeURIComponent(name)}`), {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: to }),
+  })
+  if (!res.ok) throw await refusal(res, `${name} was not renamed.`)
+  return res.json()
 }
 
 export async function deleteVariant(partId: string, name: string): Promise<void> {
   const url = partUrl(partId, `variants/${encodeURIComponent(name)}`)
   const res = await fetch(base + url, { method: "DELETE" })
-  if (!res.ok) throw await refusal(res, "That variant did not come off.")
+  if (!res.ok) throw await refusal(res, `${name} was not deleted.`)
 }
 
 /** Every saved revision of the part, newest first. */

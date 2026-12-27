@@ -44,7 +44,7 @@ export function useRevisionHistory(
     /** The stage is about to show an older shape: stop anything acting on the current one. */
     enter: () => void
     /** The restore landed as a new revision. */
-    restored: (from: number, to: number, parameter?: string) => void
+    restored: (from: number, to: number, parameter?: string, size?: string) => void
     /** A revision did not open. */
     failed: (message: string) => void
   }
@@ -79,7 +79,8 @@ export function useRevisionHistory(
     async (entry: RevisionEntry, rows: RevisionEntry[]) => {
       // A restore in flight decides what comes next; Back is the way out of it.
       if (!part || inFlight.current) return
-      if (entry.current) return back()
+      // The size that went with the newest change is still there to look at, and to bring back.
+      if (entry.current && !entry.variant?.deleted) return back()
       handlers.current.enter()
       const mine = ++op.current
       setError(null)
@@ -87,7 +88,7 @@ export function useRevisionHistory(
         const view = await fetchRevision(part.id, entry.id)
         if (mine === op.current) {
           setComparing(false)
-          setViewing({ ...view, targets: rows.filter((r) => r.id !== entry.id && r.status === "ok") })
+          setViewing({ ...view, targets: rows.filter((r) => r.id !== entry.id && r.status === "ok" && !r.variant) })
         }
       } catch (failure) {
         if (mine === op.current) handlers.current.failed(failure instanceof Error ? failure.message : "That revision did not open.")
@@ -106,7 +107,7 @@ export function useRevisionHistory(
       const result = await restoreRevision(part.id, viewing.id, part.revision_id, choice)
       if (mine !== op.current) return
       back()
-      handlers.current.restored(viewing.revision, result.revision, choice?.parameter)
+      handlers.current.restored(viewing.revision, result.revision, choice?.parameter, result.variant)
     } catch (failure) {
       if (mine !== op.current) return
       inFlight.current = false
@@ -405,6 +406,10 @@ export function HistoryMenu({
   )
 }
 
+/** What bringing a revision back is called: one about a saved size brings back that size, and nothing else. */
+export const restoreSaid = (view: RevisionView) =>
+  view.variant ? (view.variant.deleted ? `Bring back ${view.variant.name}` : `Restore this ${view.variant.name}`) : `Restore ${rev(view.revision).toLowerCase()}`
+
 /** The pill over the stage while an earlier revision is on it: which one, and the two ways out. */
 export function RevisionBanner({
   ref,
@@ -448,7 +453,7 @@ export function RevisionBanner({
         </span>
         <span className="flex flex-wrap gap-1.5">
           <Button variant="outline" size="sm" onClick={onBack}>
-            Back to {rev(current).toLowerCase()}
+            {view.current ? "Back" : `Back to ${rev(current).toLowerCase()}`}
           </Button>
           {view.can_compare !== undefined ? (
             <Button variant="outline" size="sm" disabled={restoring || !!unavailable} onClick={onCompare}>
@@ -456,7 +461,7 @@ export function RevisionBanner({
             </Button>
           ) : null}
           <Button variant="accent" size="sm" disabled={restoring} onClick={onRestore}>
-            {restoring ? "Restoring…" : `Restore ${rev(view.revision).toLowerCase()}`}
+            {restoring ? "Restoring…" : restoreSaid(view)}
           </Button>
         </span>
       </div>

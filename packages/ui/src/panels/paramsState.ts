@@ -153,11 +153,13 @@ export function dirtyValues(params: Param[], values: Params): Params {
 
 /** The saved variant the sliders are standing on, if any: every adjustable parameter
  * reads what that variant saved, or its default where the variant is silent. Two can
- * hold the same values, so `prefer` (the one last picked or saved) wins a tie. */
+ * hold the same values, so `prefer` (the one last picked or saved) wins a tie. One that
+ * holds the part's own values is only stood on by name, or nobody could get to the part. */
 export function currentVariant(params: Param[], values: Params, variants: Variant[], prefer?: string | null): Variant | null {
   const rows = params.filter(adjustable)
   const matching = variants.filter((v) => rows.every((p) => (values[p.name] ?? p.default) === (v.values[p.name] ?? p.default)))
-  return matching.find((v) => v.name === prefer) ?? matching[0] ?? null
+  const own = rows.every((p) => (values[p.name] ?? p.default) === p.default)
+  return matching.find((v) => v.name === prefer) ?? (own ? null : matching[0]) ?? null
 }
 
 export interface Fold {

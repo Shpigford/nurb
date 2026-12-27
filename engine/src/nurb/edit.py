@@ -112,7 +112,11 @@ def _said(value):
 def changed(before, after, most=3):
     """The defaults that moved between two sources, as a person reads them: "Wall 2.4 to 3".
     None when none did."""
-    old, new = _sizes(before), _sizes(after)
+    return moves(_sizes(before), _sizes(after), most)
+
+
+def moves(old, new, most=3):
+    """The same for two sets of values."""
     moved = []
     for name, value in new.items():
         was = old.get(name)

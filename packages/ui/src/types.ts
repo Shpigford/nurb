@@ -85,6 +85,8 @@ export interface Variant {
   values: Params
   /** Parameters saved in it that the part no longer has. */
   dropped: string[]
+  /** Its own picture. Older engines send none. */
+  thumbnail_url?: string
 }
 
 export interface SpecDimension {
@@ -281,6 +283,8 @@ export type MessagePayload =
   | { type: "change"; tool?: string; change: SavedChange }
   /** All sizes of a part, to change one by typing. Only which part: the numbers are the part's own. */
   | { type: "sizes"; part_id: string; tool?: string }
+  /** Another size of a part that nurb saved, as it was then. */
+  | { type: "saved_size"; part_id: string; name: string; values: Params; size_mm?: number[] | null; tool?: string }
   | { type: "spec"; spec: Spec; model?: string; effort?: string; tool?: string }
   | { type: "measurement"; measurement: Measurement; tool?: string }
   | { type: "ask"; ask: SizeAsk; tool?: string }

@@ -291,7 +291,12 @@ def restore(conn, part, revision_id, expected=None, deadline=None):
     old = db.get_revision(conn, part["id"], revision_id)
     current = part["current_revision_id"]
     late = set()
-    if old and revision_id != current and expected in (None, current):
+    size = old and db.restored_size(conn, old)
+    if size:
+        # One saved size comes back into the design as it is now, so it is checked against that.
+        found = variants.find(size[1], size[0], db.params_of(conn, part["id"]))
+        check(conn, part, found["values"], variant=size[0], known=True)
+    elif old and revision_id != current and expected in (None, current):
         source = db.restored_source(conn, part, old)
         late = guard_sources(conn, part["project_id"], {("part", part["name"]): source}, deadline)
     restored = db.restore_revision(conn, part["id"], revision_id, expected=expected or current)

@@ -78,7 +78,9 @@
   .answer .question { flex: 0 1 460px; }
   .question h3 { font-size: 15px; line-height: 21px; }
   .question p { padding-top: 3px; }
-  .size { display: flex; align-items: center; height: 34px; border: 1px solid var(--panel-edge); border-radius: 4px; }
+  .get-test, .size { display: flex; align-items: center; height: 34px; border: 1px solid var(--panel-edge); border-radius: 4px; }
+  .get-test { padding: 0 12px; font-weight: 600; }
+  .get-test:hover { background: var(--raised); }
   .size { justify-content: space-between; width: 104px; padding: 0 11px; font-size: 14px; color: var(--muted); }
   .width { font-size: 15px; color: var(--ink); }
   .width::before { counter-reset: width var(--width, 8); content: ".0" counter(width, decimal-leading-zero); }
@@ -104,6 +106,8 @@
   .colors dt { display: flex; flex: 0 0 128px; align-items: center; gap: 12px; font-size: 17px; font-weight: 600; color: var(--ink); }
   .colors i { width: 20px; height: 20px; border-radius: 3px; }
   .colors p { margin-top: 18px; }
+  .colors b { font-weight: 600; color: var(--ink); }
+  .colors .go { font-size: inherit; line-height: inherit; color: var(--ink); }
 
   /* The lantern stands in the dark in both themes. */
   .night { background: #0e1218; color: #fff; }
@@ -234,8 +238,8 @@
       <div class="answer">
         <div class="question">
           <h3>How wide does your laser cut?</h3>
-          <p>nurb gives you this fit test. Cut it with its blue numbers scored, then type the number under the tightest slot the tab still fits in.</p>
-          <div class="sizes"><span class="size"><span class="width"></span><span>in</span></span></div>
+          <p>Cut the fit test, with its blue numbers scored, then type the number under the tightest slot the tab still fits in.</p>
+          <div class="sizes"><a class="get-test" href="files/fit-test.svg" download="nurb-fit-test.svg">Download fit test</a><span class="size"><span class="width"></span><span>in</span></span></div>
         </div>
         <p class="then">From then on, every joint in that material is drawn for your laser.</p>
       </div>
@@ -269,7 +273,7 @@
       <p class="lead">One SVG for each sheet, at true size. LightBurn, Glowforge and xTool Studio all open SVG.</p>
     </div>
     <div class="file">
-      <div class="paper"><img src="pictures/laser-sheet.webp" width="1720" height="860" loading="lazy" alt="Sheet 4 of the tea chest: a side, a divider, three drawer floors and the fronts for Jasmine and Mint, in black, red and magenta"></div>
+      <div class="paper"><img src="pictures/laser-sheet.svg" width="1000" height="500" loading="lazy" alt="Sheet 4 of the tea chest: a side, a divider, three drawer floors and the fronts for Jasmine and Mint, in black, red and magenta"></div>
       <div class="colors">
         <dl>
           <div><dt><i style="background:#000"></i>Black</dt><dd>Engrave</dd></div>
@@ -278,6 +282,7 @@
           <div><dt><i style="background:#f0f"></i>Magenta</dt><dd>Cut the outlines, last</dd></div>
         </dl>
         <p>The number from your fit test is already in the lines, so leave the kerf setting in your program at 0.</p>
+        <p><b>Take the tea chest:</b> sheet <a class="go" href="files/tea-chest-sheet-1.svg" download>1</a>, <a class="go" href="files/tea-chest-sheet-2.svg" download>2</a>, <a class="go" href="files/tea-chest-sheet-3.svg" download>3</a>, <a class="go" href="files/tea-chest-sheet-4.svg" download>4</a> and <a class="go" href="files/tea-chest-sheet-5.svg" download>5</a>. These are drawn for a laser that cuts .008 in wide, in wood exactly 1/8 in thick. Try the fit test first.</p>
       </div>
     </div>
     <div class="cols">
