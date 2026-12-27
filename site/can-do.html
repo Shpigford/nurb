@@ -3,103 +3,190 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>What you can make with a saw, a laser or a 3D printer · nurb</title>
-<meta name="description" content="Furniture with a cut list, laser-cut boxes, vinyl, CNC pieces, and printed hinges, springs, threads and Gridfinity bins. Describe what you need, and nurb designs it for the tools you own.">
-<meta property="og:title" content="What you can make with a saw, a laser or a 3D printer · nurb">
-<meta property="og:description" content="Furniture with a cut list, laser-cut boxes, vinyl, CNC pieces, and printed hinges, springs, threads and Gridfinity bins. Describe what you need, and nurb designs it for the tools you own.">
+<title>What you can make with nurb: things for the desk, shop, kitchen and garden</title>
+<meta name="description" content="Lamps, shelves, benches, tea chests, tool walls and birdhouses, for a saw, a laser, a 3D printer, a Cricut or a CNC router. Search what nurb makes, pick your tools, or ask for your own.">
+<meta property="og:title" content="What you can make with nurb: things for the desk, shop, kitchen and garden">
+<meta property="og:description" content="Things for the desk, the shop, the kitchen and the garden, sorted by the tools they need. Not on a shelf? Ask for it.">
 <meta property="og:url" content="https://nurb.app/can-do">
-<meta property="og:image" content="https://nurb.app/og.png">
+<meta property="og:image" content="https://nurb.app/og-can-do.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A desk lamp, a desk shelf and a headphone stand on a shelf, under the words What do you want to make?">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="canonical" href="https://nurb.app/can-do">
 <link rel="icon" href="vendor/brand/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="vendor/fonts/InstrumentSans-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="site.css">
+<script>
+  // Which download to name first. Without scripts it is the Mac's.
+  if (/Windows/.test(navigator.userAgent)) document.documentElement.classList.add('win');
+  else if (/Linux|X11/.test(navigator.userAgent)) document.documentElement.classList.add('linux');
+</script>
 <script src="site.js" defer></script>
 <style>
-  .hero { padding-bottom: 56px; }
-  .hero .copy { display: flex; flex-direction: column; gap: 20px; max-width: 760px; padding-top: 56px; }
-  .hero .lede { font-size: 19px; }
-  .find { display: flex; flex-direction: column; gap: 16px; padding-top: 48px; }
-  .field { display: flex; align-items: center; gap: 16px; height: 72px; padding: 0 24px; background: var(--ground); border: 1px solid var(--panel-edge); border-radius: 10px; box-shadow: 0 1px 2px rgba(18, 24, 33, .06); }
-  .field:focus-within { border-color: var(--ink); box-shadow: 0 0 0 3px rgba(18, 24, 33, .08); }
-  .field svg { width: 24px; height: 24px; flex: none; color: var(--muted); }
-  .field input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: none; font: 22px/28px var(--sans); color: var(--ink); }
-  .field input::placeholder { color: var(--faint); }
+  .hero { background: var(--stage); }
+  .hero .wrap.find { padding-top: 48px; padding-bottom: 56px; }
+  .find h1 { font-size: clamp(48px, 5.28vw, 76px); line-height: 1.053; letter-spacing: -.035em; }
+  .field { display: flex; align-items: center; gap: 14px; height: 72px; margin-top: 32px; padding: 0 24px; border: 1px solid var(--panel-edge); border-radius: 8px; background: var(--ground); }
+  .field:focus-within { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+  .field svg { flex: none; width: 24px; height: 24px; color: var(--muted); }
+  .field input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: none; font: 22px/30px var(--sans); color: var(--ink); }
+  .field input::placeholder { color: var(--muted); opacity: 1; }
   .field input::-webkit-search-cancel-button { -webkit-appearance: none; }
-  .field .count { font-size: 15px; line-height: 20px; color: var(--muted); white-space: nowrap; }
-  .jump { display: flex; flex-wrap: wrap; gap: 8px 28px; font-size: 15px; line-height: 20px; }
-  .jump a { color: var(--ink-soft); }
-  .jump a:hover { color: var(--ink); }
-  .jump span { color: var(--faint); }
+  #count { font-size: 16px; line-height: 22px; color: var(--muted); white-space: nowrap; }
+  .try { display: flex; flex-wrap: wrap; gap: 0 20px; padding-top: 14px; color: var(--muted); line-height: 24px; }
+  .try a { color: var(--ink-soft); text-decoration: underline; text-underline-offset: 4px; }
+  .try a:hover { color: var(--ink); text-decoration-color: var(--accent); }
+  .have { padding-top: 36px; }
+  .have h2 { font: 600 18px/24px var(--sans); letter-spacing: 0; }
+  .tools { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12.8px; padding-top: 12px; }
+  .tools a { display: flex; align-items: center; gap: 12px; height: 68px; padding: 0 14px; border: 1px solid var(--panel-edge); border-radius: 6px; background: var(--ground); font-size: 14px; line-height: 18px; color: var(--muted); }
+  .tools img { width: 48px; height: auto; }
+  .tools b { display: block; font-size: 16px; line-height: 20px; font-weight: 600; color: var(--ink); }
+  .tools a:hover { border-color: var(--ink); }
+  .tools a[aria-current] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); color: var(--ink-soft); }
+  @media (scripting: none) { .have, .try, .field, #abilities { display: none; } }
 
-  main.wrap { display: flex; flex-direction: column; gap: 64px; padding-top: 64px; padding-bottom: 96px; }
   [hidden] { display: none !important; }
-  .list { display: flex; flex-direction: column; gap: 64px; }
-  .list:empty { display: none; }
+  .stage-flat { background: var(--stage); }
+  /* Things stand on a board that runs the whole width. Every thing draws the board on to the right, and the list cuts it off. */
+  .things { list-style: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); column-gap: 32px; overflow-x: clip; --top: 240px; }
+  .things li { position: relative; display: grid; grid-row: span 2; grid-template-rows: subgrid; row-gap: 0; }
+  .things picture { position: relative; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 3px; }
+  .things picture::after { content: ""; position: absolute; left: 0; bottom: 0; width: 200vw; height: 3px; background: var(--panel-edge); }
+  .things img { width: min(var(--w), 100%, var(--top) * var(--r)); height: auto; }
+  .things li > div { grid-row: 2; padding: 12px 8px 56px 0; }
+  .things h3 { font: 600 18px/26px var(--sans); letter-spacing: 0; }
+  .things p { max-width: 540px; margin-top: 3px; font-size: 16px; line-height: 24px; color: var(--ink-soft); text-wrap: pretty; }
+  .things small { display: block; margin-top: 3px; font-size: 15px; line-height: 22px; color: var(--muted); }
+  .things h3 a { text-decoration: underline; text-decoration-color: var(--panel-edge); text-underline-offset: 4px; }
+  .things h3 a::after { content: ""; position: absolute; inset: 0 0 56px; }
+  /* What has a page can be picked up: it leaves the board a little, and its place stays marked. */
+  .things img { transition: transform .14s ease-in; }
+  .things li:has(a:focus-visible) img { transform: translateY(-10px); transition: transform .22s cubic-bezier(.2, .9, .3, 1.2); }
+  .things li:has(a:focus-visible) h3 a { text-decoration-color: var(--accent); }
+  @media (hover: hover) {
+    .things li:has(a:hover) img { transform: translateY(-10px); transition: transform .22s cubic-bezier(.2, .9, .3, 1.2); }
+    .things li:has(a:hover) h3 a { text-decoration-color: var(--accent); }
+  }
+  @media (max-width: 1080px) { .things { column-gap: 24px; } }
+  @media (max-width: 900px) {
+    .things { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 16px; }
+    .things li > div { padding-bottom: 36px; }
+    .things h3 { font-size: 17px; line-height: 24px; }
+    .things p { font-size: 15px; line-height: 22px; }
+    .things small { font-size: 14px; line-height: 20px; }
+    .things h3 a::after { bottom: 36px; }
+  }
+  @media (max-width: 600px) { .things { --top: 150px; } .things img { width: min(var(--w), 150px, 100%, var(--top) * var(--r)); } }
+  @media (prefers-reduced-motion: reduce) { .things img { transition: none !important; } .things li img { transform: none !important; } }
+  .shelves { padding-top: 48px; }
+  .jump { display: flex; flex-wrap: wrap; gap: 6px 28px; }
+  .note { max-width: 700px; margin-top: 14px; line-height: 25px; color: var(--ink-soft); }
+  .shelf { padding-top: 96px; scroll-margin-top: -40px; }
+  .shelf + .shelf { padding-top: 40px; }
+  .shelf h2 { margin-bottom: 28px; font-size: 40px; line-height: 44px; }
+  .shelf .first { --top: 330px; }
+  .shelf .lead { grid-column: span 2; }
+  .shelf .lead img { --w: var(--lead); }
+  .picked, .found, .none { padding-top: 80px; }
+  .picked h2 { font-size: 48px; line-height: 52px; margin-bottom: 48px; }
+  .picked h3.also { margin: 16px 0 24px; font-size: 28px; line-height: 34px; font-weight: 600; letter-spacing: -.02em; }
+  .found, .none { padding-top: 64px; }
+  .found h2, .none h2.close { margin-bottom: 24px; }
+  .found h2, .none h2.close, #abilities.few .head h2 { font-size: 28px; line-height: 34px; font-weight: 600; letter-spacing: -.02em; }
+  .flat { --top: 250px; }
 
-  .featured { display: flex; flex-direction: column; gap: 24px; }
-  .featured h2 { font-size: 28px; line-height: 32px; letter-spacing: -.022em; }
-  .tiles { display: flex; flex-wrap: wrap; gap: 32px 24px; }
-  .tile { display: flex; flex-direction: column; gap: 12px; width: calc((100% - 48px) / 3); }
-  .tile .pic { display: flex; align-items: center; justify-content: center; min-height: 0; aspect-ratio: 4 / 3; border-radius: 10px; background: var(--stage); }
-  .tile .pic img { width: 82%; height: 84%; object-fit: contain; }
-  .tile b { font-size: 17px; line-height: 24px; font-weight: 600; text-decoration: underline; text-decoration-color: var(--panel-edge); text-underline-offset: 4px; }
-  .tile:hover b { text-decoration-color: var(--accent); }
-  .tile small { display: block; margin-top: 2px; font-size: 15px; line-height: 22px; color: var(--ink-soft); }
-  .tile q { display: block; margin-top: 2px; font-size: 15px; line-height: 22px; color: var(--muted); }
+  .asked { display: flex; align-items: flex-end; justify-content: space-between; gap: 28px; margin-bottom: 48px; padding: 48px; border: 1px solid var(--panel-edge); border-radius: 10px; background: var(--ground); box-shadow: var(--panel-shadow); }
+  .asked > div:first-child { min-width: 0; }
+  .asked h2 { max-width: 760px; font-size: 52px; line-height: 58px; overflow-wrap: anywhere; }
+  .asked p { max-width: 620px; margin-top: 14px; font-size: 19px; line-height: 29px; color: var(--ink-soft); }
+  .asked .act { flex: none; width: 250px; }
+  .asked .act .btn { width: 100%; }
+  .asked .act p { margin-top: 12px; font-size: 15px; line-height: 22px; color: var(--muted); }
 
-  .section { display: flex; gap: 48px; padding-top: 24px; border-top: 1px solid var(--line); scroll-margin-top: 24px; }
-  .section .side { display: flex; flex-direction: column; gap: 8px; width: 264px; flex: none; }
-  .section h2 { font-size: 28px; line-height: 32px; letter-spacing: -.022em; }
-  .section .side p { font-size: 15px; line-height: 22px; color: var(--muted); text-wrap: pretty; }
-  .items { flex: 1; display: flex; flex-wrap: wrap; gap: 22px 32px; list-style: none; }
-  .items li { display: flex; flex-direction: column; gap: 2px; width: calc((100% - 64px) / 3); }
-  .items b { font-size: 16px; line-height: 22px; font-weight: 600; }
-  .items span { font-size: 14px; line-height: 20px; color: var(--muted); text-wrap: pretty; }
-
-  .ask { display: flex; align-items: center; justify-content: space-between; gap: 48px; padding: 36px 40px; border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--accent-wash)); border-radius: 10px; background: var(--accent-wash); }
-  .ask .copy { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-  .ask .note { font-size: 17px; line-height: 24px; font-weight: 600; color: var(--accent-ink); }
-  .ask .said { font: 700 36px/42px var(--display); letter-spacing: -.03em; color: var(--ink); overflow-wrap: anywhere; }
-  .ask .copy p { font-size: 16px; line-height: 24px; color: var(--ink-soft); }
-  .ask .act { display: flex; flex-direction: column; align-items: flex-end; gap: 10px; flex: none; }
-  .ask .act p { font-size: 14px; line-height: 20px; color: var(--muted); }
-
-  .band { display: flex; align-items: center; justify-content: space-between; gap: 48px; padding: 40px 48px; border-radius: 10px; background: var(--band); }
-  .band h2 { font-size: 36px; line-height: 40px; color: #fff; }
-  .band p { max-width: 620px; margin-top: 8px; font-size: 17px; line-height: 26px; color: var(--ink-text); }
+  #abilities { padding-top: 64px; padding-bottom: 120px; }
+  #abilities .head { margin-bottom: 48px; }
+  #abilities .head h2 { font-size: 48px; line-height: 52px; letter-spacing: -.03em; }
+  #abilities .head .lead { font-size: 19px; line-height: 29px; color: var(--ink-soft); }
+  #abilities.few { padding-top: 16px; padding-bottom: 72px; }
+  #abilities.few .head { margin-bottom: 24px; }
+  #found[hidden] ~ #abilities.few { padding-top: 64px; }
+  #abilities.few .head .lead { display: none; }
+  .section { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 60px; padding: 28px 0 40px; border-top: 1px solid var(--line); scroll-margin-top: 0; }
+  .section:last-child { padding-bottom: 0; }
+  .section .side { position: relative; }
+  .section h3 { font: 600 22px/28px var(--sans); letter-spacing: -.015em; }
+  .section .line { margin-top: 6px; font-size: 15px; line-height: 22px; color: var(--ink-soft); text-wrap: pretty; }
+  .section .fold { display: none; }
+  .items { list-style: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px 32px; }
+  .items b { display: block; font-size: 16px; line-height: 22px; font-weight: 600; }
+  .items span { display: block; margin-top: 2px; font-size: 15px; line-height: 21px; color: var(--muted); text-wrap: pretty; }
+  .sec.start { padding-top: 96px; padding-bottom: 96px; }
+  .start .lead { padding-top: 12px; }
 
   @media (max-width: 1180px) {
-    .items li { width: calc((100% - 32px) / 2); }
-    .section .side { width: 220px; }
+    .tools { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .section { grid-template-columns: 200px minmax(0, 1fr); gap: 32px; }
+    .items { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
   @media (max-width: 900px) {
-    .hero { padding-bottom: 40px; }
-    .hero .copy { padding-top: 32px; }
-    .hero .lede { font-size: 17px; }
-    .find { padding-top: 32px; }
-    .field { height: 56px; padding: 0 16px; gap: 12px; }
+    .hero .wrap.find { padding-top: 28px; padding-bottom: 40px; }
+    .find h1 { font-size: clamp(34px, 11vw, 52px); line-height: 1.047; text-wrap: wrap; }
+    .field { height: 56px; margin-top: 22px; padding: 0 16px; }
     .field svg { width: 20px; height: 20px; }
     .field input { font-size: 17px; }
-    .field .count { display: none; }
-    .jump { gap: 8px 20px; font-size: 14px; }
-    main.wrap, .list { gap: 48px; }
-    main.wrap { padding-top: 40px; padding-bottom: 64px; }
-    .tile { width: calc((100% - 16px) / 2); }
-    .tiles { gap: 24px 16px; }
-    .section { flex-direction: column; gap: 20px; }
-    .section .side { width: auto; }
-    .items li { width: 100%; }
-    .ask, .band { flex-direction: column; align-items: stretch; gap: 24px; padding: 28px 24px; }
-    .ask .said { font-size: 28px; line-height: 34px; }
-    .ask .act { align-items: stretch; }
-    .ask .act .btn, .band .btn { justify-content: center; }
-    .band h2 { font-size: 28px; line-height: 32px; }
+    #count { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .try { gap: 0 8px; }
+    .have { padding-top: 26px; }
+    .have h2 { font-size: 17px; }
+    .shelves { padding-top: 36px; }
+    .jump { gap: 6px 18px; }
+    .shelf { padding-top: 64px; }
+    .shelf + .shelf { padding-top: 28px; }
+    .shelf h2 { margin-bottom: 24px; font-size: 30px; line-height: 34px; }
+    .shelf .lead:not(:first-child) { grid-column: auto; }
+    .shelf .lead:first-child img { width: min(var(--w), 320px, 100%, var(--top) * var(--r)); }
+    .picked { padding-top: 64px; }
+    .picked h2 { font-size: 34px; line-height: 38px; margin-bottom: 28px; }
+    .picked h3.also { font-size: 24px; }
+    .found, .none { padding-top: 48px; }
+    .asked { flex-direction: column; align-items: stretch; margin-bottom: 36px; padding: 28px 20px; }
+    .asked h2 { font-size: 32px; line-height: 38px; }
+    .asked p { font-size: 17px; line-height: 26px; }
+    .asked .act { width: auto; }
+    #abilities { padding-top: 36px; padding-bottom: 72px; }
+    #abilities .head { margin-bottom: 28px; }
+    #abilities:not(.few) .head h2 { font-size: 34px; line-height: 38px; }
+    #abilities .head .lead { font-size: 17px; line-height: 26px; }
+    /* One section at a time: the whole row opens and closes it. */
+    .section { display: block; padding: 16px 0; }
+    .section .side { padding-right: 60px; }
+    .section h3 { font-size: 18px; line-height: 26px; }
+    .section .fold { position: absolute; inset: 0 0 auto; display: flex; align-items: center; justify-content: flex-end; gap: 8px; width: 100%; height: 26px; border: 0; background: none; font: 16px/24px var(--sans); color: var(--muted); cursor: pointer; }
+    .fold svg { width: 20px; height: 20px; color: var(--ink); }
+    .fold[aria-expanded="true"] svg { transform: rotate(180deg); }
+    .section .line { margin-top: 14px; }
+    .items { gap: 14px; padding-top: 14px; }
+    .section:has(.fold[aria-expanded="false"]) :is(.line, .items) { display: none; }
+    .sec.start { padding-top: 72px; padding-bottom: 72px; }
+  }
+  @media (max-width: 700px) {
+    .tools { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; }
+    .tools a { gap: 8px; height: 60px; padding: 0 10px; }
+    .tools a img { width: 40px; }
+    .tools b { font-size: 15px; }
+    .items { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (max-width: 600px) {
+    .shelf .first { --top: 150px; }
+    .shelf .lead:first-child { --top: 220px; }
+    .flat { --top: 150px; }
   }
 </style>
 </head>
 <body>
-<div class="hero stage">
+<div class="hero">
   <header class="site-head">
     <div class="wrap masthead">
       <a class="logo" href="/" aria-label="nurb home"><picture><source media="(prefers-color-scheme: dark)" srcset="/vendor/brand/nurb-lockup-dark.svg"><img src="/vendor/brand/nurb-lockup.svg" width="94" height="26" alt="nurb"></picture></a>
@@ -113,56 +200,150 @@
       <button class="menu-btn" type="button" popovertarget="menu" aria-label="Menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
     </div>
   </header>
-  <div class="wrap">
-    <div class="copy">
-      <h1>What you can make</h1>
-      <p class="lede">A long list, and it is still not everything. If you can describe it, ask for it.</p>
-    </div>
-    <div class="find">
-      <label class="field">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
-        <input id="q" type="search" placeholder="Cut lists, hinges, engraving…" autocomplete="off" spellcheck="false" aria-label="Search what you can make">
-        <span class="count" id="count"></span>
-      </label>
-      <nav class="jump" id="jump" aria-label="Sections"></nav>
+  <div class="wrap find">
+    <h1>What do you want to make?</h1>
+    <label class="field">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+      <input id="q" type="search" placeholder="A shelf, a hinge, a cut list…" autocomplete="off" spellcheck="false" aria-label="Search what you can make">
+      <span id="count" role="status"></span>
+    </label>
+    <div id="start-here">
+      <p class="try">Try <a href="/can-do?q=something+for+the+wall">something for the wall</a> <a href="/can-do?q=hinges">hinges</a> <a href="/can-do?q=a+place+for+the+10+mm+socket">a place for the 10 mm socket</a></p>
+      <nav class="have" aria-labelledby="have">
+        <h2 id="have">What do you have?</h2>
+        <div class="tools">
+        <a href="/can-do" data-tool="" aria-current="true"><span><b>Any tool</b>35 things</span></a>
+        <a href="/can-do?tool=printer" data-tool="printer"><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/tool-3d-printer-dark.webp"><img src="pictures/tool-3d-printer.webp" width="192" height="144" alt=""></picture><span><b>3D printer</b>10 things</span></a>
+        <a href="/can-do?tool=saw" data-tool="saw"><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/tool-circular-saw-dark.webp"><img src="pictures/tool-circular-saw.webp" width="144" height="108" alt=""></picture><span><b>Saw and drill</b>9 things</span></a>
+        <a href="/can-do?tool=laser" data-tool="laser"><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/tool-laser-cutter-dark.webp"><img src="pictures/tool-laser-cutter.webp" width="192" height="144" alt=""></picture><span><b>Laser cutter</b>5 things</span></a>
+        <a href="/can-do?tool=cricut" data-tool="cricut"><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/tool-cricut-dark.webp"><img src="pictures/tool-cricut.webp" width="144" height="108" alt=""></picture><span><b>Cricut</b>3 things</span></a>
+        <a href="/can-do?tool=cnc" data-tool="cnc"><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/tool-cnc-machine-dark.webp"><img src="pictures/tool-cnc-machine.webp" width="144" height="108" alt=""></picture><span><b>CNC router</b>2 things</span></a>
+        </div>
+      </nav>
     </div>
   </div>
 </div>
 
-<main class="wrap">
-  <section class="ask" id="ask" hidden>
-    <div class="copy">
-      <div class="note">Not on the list. nurb can probably still make it.</div>
-      <div class="said" id="said"></div>
-      <p>Ask for it in the app. Add a measurement or a photo of the old one and it gets there faster.</p>
+<main>
+<div class="wrap shelves" id="shelves">
+  <nav class="jump" aria-label="Shelves"><a class="go" href="#desk">Desk</a><a class="go" href="#home">Home</a><a class="go" href="#shop">Shop</a><a class="go" href="#kitchen">Kitchen</a><a class="go" href="#garden">Garden</a><a class="go" href="#fun">Fun</a><a class="go" href="#abilities">Hinges, threads, joints and more</a></nav>
+  <p class="note starters">The ones marked Starter are in the app already. Open New part, pick one and change it.</p>
+  <section class="shelf" id="desk" aria-labelledby="desk-name">
+    <h2 id="desk-name">Desk</h2>
+    <ul class="things">
+      <li class="lead first" data-tools="laser printer" data-words="adjustable arm light lighting reading task" style="--w:300px;--lead:360px;--r:1.065"><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/lamp-dark.webp"><img src="pictures/lamp.webp" width="1370" height="1286" loading="lazy" alt=""></picture><div><h3><a href="/made/desk-lamp">Desk lamp</a></h3><p>An adjustable desk lamp I’d be proud to have on my desk.</p><small>Laser cutter, 3D printer, drill</small></div></li>
+      <li class="first" data-tools="saw laser printer" data-words="cable desk drawer laptop monitor organizer riser screen" style="--w:300px;--r:3.213"><picture><img src="pictures/desk-shelf.webp" width="1658" height="516" loading="lazy" alt=""></picture><div><h3>Desk shelf</h3><p>Something that lifts my two monitors and clears up everything under them.</p><small>Saw and drill, laser cutter, 3D printer</small></div></li>
+      <li class="first" data-tools="printer" data-words="audio headset holder" style="--w:170px;--r:0.601"><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/headphone-stand-dark.webp"><img src="pictures/headphone-stand.webp" width="480" height="799" loading="lazy" alt=""></picture><div><h3>Headphone stand</h3><p>A headphone stand that looks like a small sculpture, even when it’s empty.</p><small>3D printer</small></div></li>
+      <li data-tools="printer" data-words="charger dock holder tablet" data-starter="phone_stand" style="--w:160px;--r:1.026"><picture><img src="pictures/thing-phone-stand.webp" width="320" height="312" loading="lazy" alt=""></picture><div><h3>Phone stand</h3><p>A phone stand I can resize for my tablet.</p><small>3D printer · Starter</small></div></li>
+      <li data-tools="laser" data-words="holder organizer pen pencil" data-starter="pencil_cup" style="--w:140px;--r:0.836"><picture><img src="pictures/thing-pencil-cup.webp" width="300" height="359" loading="lazy" alt=""></picture><div><h3>Pencil cup</h3><p>A pencil cup with leaves cut out of the sides.</p><small>Laser cutter · Starter</small></div></li>
+      <li data-tools="cnc" data-words="coin key organizer valet" data-starter="catch_all_tray" style="--w:250px;--r:2.632"><picture><img src="pictures/thing-catch-all-tray.webp" width="500" height="190" loading="lazy" alt=""></picture><div><h3>Catch-all tray</h3><p>A tray for keys, coins and whatever else is in my pockets.</p><small>CNC router · Starter</small></div></li>
+      <li data-tools="printer" data-words="cord organizer tidy wire" data-starter="cable_channel_piece" style="--w:230px;--r:2.584"><picture><img src="pictures/thing-cable-channel.webp" width="460" height="178" loading="lazy" alt=""></picture><div><h3>Cable channel</h3><p>A channel that keeps the cables together under my desk.</p><small>3D printer · Starter</small></div></li>
+    </ul>
+  </section>
+  <section class="shelf" id="home" aria-labelledby="home-name">
+    <h2 id="home-name">Home</h2>
+    <ul class="things">
+      <li class="lead first" data-tools="saw" data-words="cabinet furniture hifi media record shelf stereo turntable vinyl" style="--w:300px;--lead:470px;--r:1.344"><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/console-dark-small.webp"><img src="pictures/console-small.webp" width="880" height="655" loading="lazy" alt=""></picture><div><h3><a href="/woodworking">Record console</a></h3><p>A place for the turntable, the amp and about 200 records.</p><small>Saw and drill</small></div></li>
+      <li class="first" data-tools="laser" data-words="candle forest lamp light table tealight" style="--w:190px;--r:0.711"><picture><img src="pictures/lantern-unlit.webp" width="480" height="675" loading="lazy" alt=""></picture><div><h3><a href="/laser-cutting#night">Forest lantern</a></h3><p>A lantern for our dinner table that turns into a forest at night.</p><small>Laser cutter</small></div></li>
+      <li class="first" data-tools="laser printer saw" data-words="art lamp landscape led light wall" style="--w:300px;--r:1.973"><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/mountain-light-dark-small.webp"><img src="pictures/mountain-light-small.webp" width="1020" height="517" loading="lazy" alt=""></picture><div><h3><a href="/laser-cutting">Mountain light</a></h3><p>A layered mountain landscape that glows from behind each ridge.</p><small>Laser cutter, 3D printer, saw and drill</small></div></li>
+      <li class="lead" data-tools="saw" data-words="entryway furniture seat shelf shoe" style="--w:300px;--lead:460px;--r:1.539"><picture><img src="pictures/bench.webp" width="1370" height="890" loading="lazy" alt=""></picture><div><h3>Hall bench</h3><p>A bench for our front hall, for sitting down to put shoes on.</p><small>Saw and drill</small></div></li>
+      <li data-tools="saw" data-words="basket blanket box storage" data-starter="slatted_crate" style="--w:220px;--r:1.183"><picture><img src="pictures/thing-slatted-crate.webp" width="440" height="372" loading="lazy" alt=""></picture><div><h3>Slatted crate</h3><p>A crate for blankets that can stand in the living room.</p><small>Saw and drill · Starter</small></div></li>
+    </ul>
+  </section>
+  <section class="shelf" id="shop" aria-labelledby="shop-name">
+    <h2 id="shop-name">Shop</h2>
+    <ul class="things">
+      <li class="lead first" data-tools="saw printer" data-words="cleat drill french garage holder organizer pegboard socket storage tool wall" style="--w:270px;--lead:370px;--r:0.971"><picture><img src="pictures/tool-wall.webp" width="1190" height="1226" loading="lazy" alt=""></picture><div><h3>Tool wall</h3><p>A home for my cordless tools that looks as tidy as a kitchen.</p><small>Saw and drill, 3D printer</small></div></li>
+      <li class="first" data-tools="saw" data-words="desk fold folding garage table wall workbench" style="--w:280px;--r:1.027"><picture><img src="pictures/fold-down-bench.webp" width="760" height="740" loading="lazy" alt=""></picture><div><h3>Fold-down workbench</h3><p>A workbench that folds flat against the wall, so the car still fits.</p><small>Saw and drill</small></div></li>
+      <li class="first" data-tools="printer" data-words="battery bit charger drill garage holder wall" style="--w:200px;--r:0.748"><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/drill-station-dark.webp"><img src="pictures/drill-station.webp" width="560" height="749" loading="lazy" alt=""></picture><div><h3>Drill station</h3><p>A wall rack for my drill, four batteries and a dozen bits.</p><small>3D printer</small></div></li>
+      <li data-tools="saw" data-words="box caddy carry toolbox" data-starter="tool_tote" style="--w:220px;--r:1.290"><picture><img src="pictures/thing-tool-tote.webp" width="440" height="341" loading="lazy" alt=""></picture><div><h3>Tool tote</h3><p>Something to carry my tools to where the work is.</p><small>Saw and drill · Starter</small></div></li>
+      <li data-tools="laser" data-words="bolt box hardware screw storage" data-starter="bolt_box" style="--w:220px;--r:1.401"><picture><img src="pictures/thing-bolt-box.webp" width="440" height="314" loading="lazy" alt=""></picture><div><h3>Bolt box</h3><p>A box for bolts that says BOLTS.</p><small>Laser cutter · Starter</small></div></li>
+      <li data-tools="printer" data-words="compartment divider drawer organizer screw socket" data-starter="sorting_tray" style="--w:240px;--r:2.060"><picture><img src="pictures/thing-sorting-tray.webp" width="480" height="233" loading="lazy" alt=""></picture><div><h3>Sorting tray</h3><p>A tray for small screws, with compartments I can draw myself.</p><small>3D printer · Starter</small></div></li>
+      <li data-tools="printer" data-words="bit box drawer organizer socket storage" data-starter="storage_bin" style="--w:200px;--r:1.307"><picture><img src="pictures/thing-gridfinity-bin.webp" width="400" height="306" loading="lazy" alt=""></picture><div><h3>Gridfinity bin</h3><p>A 2 by 1 Gridfinity bin for my drill bits.</p><small>3D printer · Starter</small></div></li>
+    </ul>
+  </section>
+  <section class="shelf" id="kitchen" aria-labelledby="kitchen-name">
+    <h2 id="kitchen-name">Kitchen</h2>
+    <ul class="things">
+      <li class="lead first" data-tools="printer" data-words="flower herb hexagon honeycomb plant pot wall" style="--w:300px;--lead:540px;--r:1.970"><picture><img src="pictures/planters.webp" width="1442" height="732" loading="lazy" alt=""></picture><div><h3><a href="/3d-printing">Herb planters</a></h3><p>Wall planters for my kitchen herbs that hang together like honeycomb.</p><small>3D printer</small></div></li>
+      <li class="first" data-tools="laser" data-words="box drawer engraved organizer storage" style="--w:270px;--r:0.968"><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/tea-chest-dark-small.webp"><img src="pictures/tea-chest-small.webp" width="700" height="723" loading="lazy" alt=""></picture><div><h3><a href="/laser-cutting#joints">Tea chest</a></h3><p>A little tea chest with six drawers, each with its own flower.</p><small>Laser cutter</small></div></li>
+      <li class="first" data-tools="printer" data-words="basket dish fruit table" style="--w:290px;--r:1.273"><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/fruit-bowl-dark.webp"><img src="pictures/fruit-bowl.webp" width="840" height="660" loading="lazy" alt=""></picture><div><h3>Fruit bowl</h3><p>A fruit bowl people pick up and turn around.</p><small>3D printer</small></div></li>
+      <li data-tools="cricut" data-words="jar label pantry spice sticker vinyl" data-starter="jar_labels" style="--w:260px;--r:3.250"><picture><img src="pictures/thing-jar-labels.webp" width="520" height="160" loading="lazy" alt=""></picture><div><h3>Jar labels</h3><p>Labels for flour, sugar, coffee and tea.</p><small>Cricut · Starter</small></div></li>
+      <li data-tools="laser" data-words="cup drink mug table" data-starter="coasters" style="--w:270px;--r:2.888"><picture><img src="pictures/thing-coasters.webp" width="540" height="187" loading="lazy" alt=""></picture><div><h3>Coasters</h3><p>Four coasters with different patterns, and a holder for them.</p><small>Laser cutter · Starter</small></div></li>
+      <li data-tools="saw" data-words="ladder reach seat step stool" data-starter="step_stool" style="--w:220px;--r:1.341"><picture><img src="pictures/thing-step-stool.webp" width="440" height="328" loading="lazy" alt=""></picture><div><h3>Step stool</h3><p>Something to stand on for the top shelf.</p><small>Saw and drill · Starter</small></div></li>
+    </ul>
+  </section>
+  <section class="shelf" id="garden" aria-labelledby="garden-name">
+    <h2 id="garden-name">Garden</h2>
+    <ul class="things">
+      <li class="lead first" data-tools="saw" data-words="furniture garden lounge outdoor patio seat" style="--w:250px;--lead:360px;--r:0.910"><picture><img src="pictures/porch-chair.webp" width="760" height="835" loading="lazy" alt=""></picture><div><h3>Porch chair</h3><p>A low porch chair people sit down in and don’t get up from.</p><small>Saw and drill</small></div></li>
+      <li class="lead first" data-tools="cnc" data-words="balcony flower plant pot shelf stand" style="--w:215px;--lead:300px;--r:0.782"><picture><img src="pictures/plant-stand.webp" width="600" height="767" loading="lazy" alt=""></picture><div><h3>Plant stand</h3><p>Three shelves like steps around a corner, without a single screw.</p><small>CNC router</small></div></li>
+      <li class="lead" data-tools="saw" data-words="box flower garden outdoor pot" data-starter="planter" style="--w:250px;--lead:290px;--r:1.524"><picture><img src="pictures/thing-planter.webp" width="500" height="328" loading="lazy" alt=""></picture><div><h3>Planter</h3><p>A planter for the side of the house.</p><small>Saw and drill · Starter</small></div></li>
+      <li class="lead" data-tools="saw" data-words="bird garden nest outdoor" data-starter="birdhouse" style="--w:165px;--lead:205px;--r:0.637"><picture><img src="pictures/thing-birdhouse.webp" width="330" height="518" loading="lazy" alt=""></picture><div><h3>Birdhouse</h3><p>A birdhouse for the old apple tree.</p><small>Saw and drill · Starter</small></div></li>
+    </ul>
+  </section>
+  <section class="shelf" id="fun" aria-labelledby="fun-name">
+    <h2 id="fun-name">Fun</h2>
+    <ul class="things">
+      <li class="lead first" data-tools="cnc laser cricut printer saw" data-words="bartop cabinet game joystick" style="--w:280px;--lead:340px;--r:0.923"><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/arcade-dark.webp"><img src="pictures/arcade.webp" width="1132" height="1226" loading="lazy" alt=""></picture><div><h3>Two-player arcade</h3><p>A two-player arcade cabinet that makes people stop and stare.</p><small>Every tool on this page, and one steel panel</small></div></li>
+      <li class="first" data-tools="laser printer" data-words="automaton crank gear mechanism toy" style="--w:280px;--r:1.146"><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/whale-dark.webp"><img src="pictures/whale.webp" width="1226" height="1070" loading="lazy" alt=""></picture><div><h3>Whale</h3><p>A whale that swims up and down when I turn the crank.</p><small>Laser cutter, 3D printer, drill</small></div></li>
+      <li class="first" data-tools="cricut" data-words="card christmas decoration holiday house paper" style="--w:300px;--r:1.901"><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/winter-village-dark.webp"><img src="pictures/winter-village.webp" width="1040" height="547" loading="lazy" alt=""></picture><div><h3>Winter village</h3><p>A little winter village for the mantelpiece, folded from card.</p><small>Cricut</small></div></li>
+      <li data-tools="printer" data-words="dog door name pet plate" data-starter="name_sign" style="--w:270px;--r:3.253"><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/thing-name-sign-dark.webp"><img src="pictures/thing-name-sign.webp" width="540" height="166" loading="lazy" alt=""></picture><div><h3>Name sign</h3><p>A sign for the dog bed with a big dark B.</p><small>3D printer · Starter</small></div></li>
+      <li data-tools="cricut" data-words="box card christmas paper present" data-starter="gift_box" style="--w:270px;--r:3.195"><picture><img src="pictures/thing-gift-box.webp" width="540" height="169" loading="lazy" alt=""></picture><div><h3>Gift box</h3><p>A small box for a small present.</p><small>Cricut · Starter</small></div></li>
+      <li data-tools="printer" data-words="dog key keychain keyring label name pet" data-starter="name_tag" style="--w:260px;--r:3.077"><picture><img src="pictures/thing-name-keychain.webp" width="520" height="169" loading="lazy" alt=""></picture><div><h3>Name keychain</h3><p>A keychain tag that says Biscuit.</p><small>3D printer · Starter</small></div></li>
+      <li class="room"><div><h3>Room for yours</h3><p>Describe it, and nurb designs it.</p></div></li>
+    </ul>
+  </section>
+</div>
+
+<section class="wrap picked" id="picked" hidden>
+  <h2></h2>
+  <ul class="things flat"></ul>
+  <h3 class="also">With another tool as well</h3>
+  <ul class="things flat"></ul>
+</section>
+
+<section class="wrap found" id="found" hidden>
+  <h2>Things to make</h2>
+  <ul class="things flat"></ul>
+</section>
+
+<section class="wrap none" id="none" hidden>
+  <div class="asked">
+    <div>
+      <h2 id="said"></h2>
+      <p>It isn’t on a shelf yet. nurb can design it for you: add a measurement or a photo, and it gets there faster.</p>
     </div>
     <div class="act">
-      <a class="btn" id="ask-link" href="nurb://ask">Ask nurb for this</a>
-      <p>Opens nurb with this in the chat. No nurb yet? <a class="link" href="/#start">Download it</a>.</p>
+      <a class="btn big-btn on-desk" id="ask" href="nurb://ask">Ask nurb for this</a>
+      <p class="on-desk">Opens nurb with this in the chat. No nurb yet? <a class="link" href="/#start">Download it</a>.</p>
+      <a class="btn big-btn on-hand send" id="ask-later" href="mailto:?subject=nurb">Send the link to my computer</a>
+      <p class="on-hand">nurb runs on your computer. Open the link there, and ask nurb for this.</p>
     </div>
-  </section>
+  </div>
+  <h2 class="close">Close to it</h2>
+  <ul class="things flat"></ul>
+</section>
 
-  <section class="featured" id="featured">
-    <h2>A few to start from</h2>
-    <div class="tiles">
-      <a class="tile" href="/"><picture class="pic"><source media="(prefers-color-scheme: dark)" srcset="pictures/lamp-dark.webp"><img src="pictures/lamp.webp" alt="" width="1370" height="1286" loading="lazy"></picture><span><b>Desk lamp</b><q>An adjustable desk lamp I’d be proud to have on my desk</q><small>Laser, 3D printer</small></span></a>
-      <a class="tile" href="/woodworking"><picture class="pic"><source media="(prefers-color-scheme: dark)" srcset="pictures/console-dark-small.webp"><img src="pictures/console-small.webp" alt="" width="880" height="656" loading="lazy"></picture><span><b>Record console</b><q>A record console for our living room</q><small>Circular saw, drill</small></span></a>
-      <a class="tile" href="/laser-cutting"><picture class="pic"><source media="(prefers-color-scheme: dark)" srcset="pictures/tea-chest-dark-small.webp"><img src="pictures/tea-chest-small.webp" alt="" width="700" height="723" loading="lazy"></picture><span><b>Tea chest</b><q>A little tea chest for the kitchen counter with six small drawers</q><small>Laser cutter</small></span></a>
-      <a class="tile" href="/woodworking"><picture class="pic"><img src="pictures/bench.webp" alt="" width="1370" height="890" loading="lazy"></picture><span><b>Hall bench</b><q>A bench for our front hall that people will ask about</q><small>Circular saw, drill</small></span></a>
-      <a class="tile" href="/3d-printing"><picture class="pic"><img src="pictures/planters.webp" alt="" width="1442" height="732" loading="lazy"></picture><span><b>Herb planters</b><q>A set of wall planters for my kitchen herbs, printed on my 3D printer and nothing else</q><small>3D printer</small></span></a>
-      <a class="tile" href="/3d-printing"><picture class="pic"><source media="(prefers-color-scheme: dark)" srcset="can-do/slide-lid-box-dark.png"><img src="can-do/slide-lid-box.png" alt="" width="480" height="360" loading="lazy"></picture><span><b>Box with a sliding lid</b><q>A box for my SD cards with a lid that slides off</q><small>3D printer</small></span></a>
+<section class="wrap" id="abilities">
+  <div class="head">
+    <h2>What nurb knows how to do.</h2>
+    <p class="lead">The pieces of a good design. Ask for any of them by name, on its own or as part of something bigger.</p>
+  </div>
+  <div id="list"></div>
+</section>
+
+<section class="stage-flat" id="yours">
+  <div class="wrap sec start">
+    <div class="ask">
+      <div><h2>Not on a shelf? Ask for it.</h2><p class="lead">Say it in a sentence. nurb designs it for the tools you have.</p></div>
+      <a class="btn big-btn on-desk on-mac" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb.dmg">Download for Mac</a>
+      <a class="btn big-btn on-desk on-win" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-windows-x64-setup.exe">Download for Windows</a>
+      <a class="btn big-btn on-desk on-linux" href="https://github.com/Shpigford/nurb/releases/latest/download/nurb-linux-x86_64.AppImage">Download for Linux</a>
+      <a class="btn big-btn on-hand send" href="mailto:?subject=nurb&amp;body=https%3A%2F%2Fnurb.app%2Fcan-do">Send the link to my computer</a>
     </div>
-  </section>
-
-  <div class="list" id="list"></div>
-
-  <section class="band">
-    <div>
-      <h2>Not on the list? Ask anyway.</h2>
-      <p>nurb makes plenty that isn’t here. Describe it, and nurb works it out.</p>
-    </div>
-    <a class="btn" href="/#start">Download nurb</a>
-  </section>
+  </div>
+</section>
 </main>
 
 <footer class="site-foot">
@@ -178,7 +359,7 @@
 </footer>
 
 <script>
-  // One list feeds this page and the app: can-do.json.
+  // The things stand in this page. What nurb knows how to do comes from can-do.json, which the app reads too.
   const $ = (id) => document.getElementById(id);
   const el = (tag, props, ...kids) => {
     const node = Object.assign(document.createElement(tag), props);
@@ -186,57 +367,119 @@
     return node;
   };
   // "skadis" finds SKÅDIS, and "hinges" finds "hinge".
-  const fold = (text) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-  const tokens = (text) => fold(text).split(/[^a-z0-9]+/).filter(Boolean);
+  const tokens = (text) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
   const stem = (t) => t.length > 3 && t.endsWith('s') ? t.slice(0, -1) : t;
-  // Words a sentence is held together with, which say nothing about the part.
-  const QUIET = new Set(['a', 'an', 'the', 'and', 'or', 'of', 'to', 'in', 'on', 'at', 'by', 'so', 'it', 'is', 'be', 'i', 'me', 'my', 'for', 'with', 'that', 'can', 'make', 'want', 'need', 'some', 'this', 'from', 'into', 'out', 'your', 'you', 'its', 'keep', 'keeps']);
+  // Words a sentence is held together with, which say nothing about the thing.
+  const QUIET = new Set('a an the and or of to in on at by so it is be i me my for with that can make want need some this from into out your you its keep keeps something place thing things'.split(' '));
+  const hit = (one, q) => one.hay.some((t) => t.startsWith(q) || t.startsWith(stem(q)));
 
-  const section = (id, name, line, items) => el('section', { className: 'section', id },
-    el('div', { className: 'side' }, el('h2', { textContent: name }), el('p', { textContent: line })),
-    el('ul', { className: 'items' }, ...items.map((item) =>
-      el('li', {}, el('b', { textContent: item.name }), el('span', { textContent: item.line })))));
+  const things = [...document.querySelectorAll('#shelves li[data-tools]')].map((node) => ({
+    node, tools: node.dataset.tools.split(' '),
+    hay: [node.querySelector('h3').textContent, node.querySelector('p').textContent, node.dataset.words].flatMap(tokens),
+  }));
+  const NEED = { printer: 'a 3D printer', saw: 'a saw and a drill', laser: 'a laser cutter', cricut: 'a Cricut', cnc: 'a CNC router' };
+  const copies = (some) => some.map(({ node }) => node.cloneNode(true));
+  let list = { sections: [], items: [] };
 
-  fetch('can-do.json').then((r) => r.json()).then((list) => {
-    // The app keeps the order of the file. Here the tools the menu speaks of come first.
-    list.sections.sort((a, b) => (b.id === 'make') - (a.id === 'make'));
-    const haystack = new Map(list.items.map((item) => [item, [item.name, item.line, ...item.words].flatMap(tokens)]));
-    const hit = (item, q) => haystack.get(item).some((t) => t.startsWith(q) || t.startsWith(stem(q)));
-    const inSection = (items, id) => items.filter((item) => item.section === id);
+  // On a phone one section is open at first. A search or a link opens what it leads to.
+  const section = (s, items, open) => {
+    const fold = el('button', { type: 'button', className: 'fold' }, el('span', { textContent: items.length }));
+    fold.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 8l5 5 5-5"/></svg>');
+    fold.setAttribute('aria-label', `${s.name}, ${items.length}`);
+    fold.setAttribute('aria-expanded', open);
+    fold.onclick = () => fold.setAttribute('aria-expanded', fold.getAttribute('aria-expanded') === 'false');
+    return el('section', { className: 'section', id: s.id },
+      el('div', { className: 'side' }, el('h3', { textContent: s.name }), el('p', { className: 'line', textContent: s.line }), fold),
+      el('ul', { className: 'items' }, ...items.map((item) => el('li', {}, el('b', { textContent: item.name }), el('span', { textContent: item.line })))));
+  };
+  const abilities = (items, first, all) => {
+    const sections = [...list.sections].sort((a, b) => (b.id === first) - (a.id === first)).map((s) => [s, items.filter((item) => item.section === s.id)]).filter(([, some]) => some.length);
+    $('list').replaceChildren(...sections.map(([s, some], i) => section(s, some, all || i === 0 || location.hash === `#${s.id}`)));
+    $('abilities').hidden = !items.length;
+    $('abilities').classList.toggle('few', !!all);
+  };
 
-    $('jump').append(...list.sections.map((s) =>
-      el('a', { href: `#${s.id}` }, `${s.name} `, el('span', { textContent: inSection(list.items, s.id).length }))));
-
-    const show = (items) => $('list').replaceChildren(...list.sections
-      .filter((s) => inSection(items, s.id).length)
-      .map((s) => section(s.id, s.name, s.line, inSection(items, s.id))));
-
-    const search = () => {
-      const typed = $('q').value.trim();
-      const words = tokens(typed).filter((t) => !QUIET.has(t));
-      const found = list.items.filter((item) => words.every((q) => hit(item, q)));
-      $('featured').hidden = words.length > 0;
-      $('jump').hidden = words.length > 0;
-      $('ask').hidden = found.length > 0;
-      if (found.length) {
-        show(found);
-        $('count').textContent = words.length ? `${found.length} of ${list.items.length}` : `${list.items.length} things`;
-        return;
+  const show = () => {
+    const typed = $('q').value.trim();
+    const words = tokens(typed).filter((t) => !QUIET.has(t));
+    const tool = new URLSearchParams(location.search).get('tool');
+    const picked = !words.length && NEED[tool] ? tool : '';
+    for (const a of document.querySelectorAll('[data-tool]')) a.dataset.tool === picked ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current');
+    $('start-here').hidden = words.length > 0;
+    $('yours').hidden = words.length > 0;
+    $('shelves').hidden = words.length > 0 || !!picked;
+    $('picked').hidden = !picked;
+    $('found').hidden = $('none').hidden = true;
+    $('count').textContent = '';
+    if (!words.length) {
+      if (picked) {
+        const [only, more] = $('picked').querySelectorAll('ul');
+        const some = things.filter(({ tools }) => tools.includes(picked));
+        $('picked').querySelector('h2').textContent = `All you need is ${NEED[picked]}.`;
+        only.replaceChildren(...copies(some.filter(({ tools }) => tools.length === 1)));
+        more.replaceChildren(...copies(some.filter(({ tools }) => tools.length > 1)));
+        more.hidden = $('picked').querySelector('.also').hidden = !more.children.length;
       }
-      // Nothing fits every word: the request goes to the app, with the tested pieces it might be made of below.
-      // A word that fits half the list (mount, lid) says too little to count.
-      const telling = words.filter((q) => q.length > 2 && list.items.filter((item) => hit(item, q)).length <= 4);
-      const score = (item) => telling.filter((q) => hit(item, q)).length;
-      const close = list.items.filter((item) => score(item) > 0).sort((a, b) => score(b) - score(a)).slice(0, 6);
-      $('list').replaceChildren(...(close.length ? [section('close', 'Close to it', 'Pieces that might be part of it.', close)] : []));
-      $('said').textContent = `“${typed.charAt(0).toUpperCase()}${typed.slice(1)}”`;
-      $('ask-link').href = `nurb://ask?text=${encodeURIComponent(typed)}`;
-      $('count').textContent = 'Not listed';
-    };
+      return abilities(list.items, picked && picked !== 'printer' ? 'make' : '');
+    }
+    const fits = (one) => words.every((q) => hit(one, q));
+    const found = things.filter(fits), able = list.items.filter(fits);
+    if (found.length || able.length) {
+      $('count').textContent = `${found.length + able.length} found`;
+      $('found').hidden = !found.length;
+      $('found').querySelector('ul').replaceChildren(...copies(found));
+      return abilities(able, '', true);
+    }
+    // Nothing fits every word: the request goes to the app, with what comes close below.
+    // A word that fits much of the list (mount, lid) says too little to count.
+    const all = [...things, ...list.items];
+    const telling = words.filter((q) => q.length > 2 && all.filter((one) => hit(one, q)).length <= 6);
+    const score = (one) => telling.filter((q) => hit(one, q)).length;
+    const close = (some, most) => some.filter(score).sort((a, b) => score(b) - score(a)).slice(0, most);
+    const near = close(things, 4);
+    $('count').textContent = 'Not here yet';
+    $('none').hidden = false;
+    $('said').textContent = `“${typed.charAt(0).toUpperCase()}${typed.slice(1)}”`;
+    $('ask').href = `nurb://ask?text=${encodeURIComponent(typed)}`;
+    const page = `https://nurb.app/can-do?q=${encodeURIComponent(typed)}`;
+    $('ask-later').dataset.url = page;
+    $('ask-later').href = `mailto:?subject=nurb&body=${encodeURIComponent(page)}`;
+    $('none').querySelector('ul').replaceChildren(...copies(near));
+    $('none').querySelector('.close').hidden = !near.length;
+    abilities(near.length ? [] : close(list.items, 6), '', true);
+  };
 
-    $('q').addEventListener('input', search);
-    $('q').value = new URLSearchParams(location.search).get('q') ?? '';
-    search();
+  // The address says what was picked or searched, so a link leads to the same view and Back returns to it.
+  const read = () => { $('q').value = new URLSearchParams(location.search).get('q') ?? ''; show(); };
+  let later = 0;
+  $('q').addEventListener('input', () => {
+    show();
+    clearTimeout(later);
+    later = setTimeout(() => history.replaceState(null, '', $('q').value.trim() ? `/can-do?q=${encodeURIComponent($('q').value.trim())}` : '/can-do'), 400);
+  });
+  for (const a of document.querySelectorAll('.tools a, .try a')) a.addEventListener('click', (e) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+    e.preventDefault();
+    history.pushState(null, '', a.getAttribute('href'));
+    read();
+    if (a.closest('.try')) $('q').focus({ preventScroll: true });
+  });
+  const go = () => {
+    const to = location.hash && document.getElementById(location.hash.slice(1));
+    const fold = to && to.querySelector(':scope > .side > .fold');
+    if (fold) fold.setAttribute('aria-expanded', 'true');
+    if (to) to.scrollIntoView();
+  };
+  addEventListener('popstate', read);
+  addEventListener('hashchange', go);
+
+  if (new URLSearchParams(location.search).get('tool')) show();
+  else if (new URLSearchParams(location.search).get('q')) $('shelves').hidden = true;
+  fetch('/can-do.json').then((r) => r.json()).then((data) => {
+    list = data;
+    for (const item of list.items) item.hay = [item.name, item.line, ...item.words].flatMap(tokens);
+    read();
+    go();
   });
 </script>
 </body>
