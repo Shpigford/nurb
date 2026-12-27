@@ -198,4 +198,4 @@ def test_the_program_runs_again_after_the_tests(wired):
 
 
 def test_nobody_can_hand_the_board_lines():
-    assert set(inspect.signature(board_link.Desk.test).parameters) == {"self", "project", "wire", "by", "step", "moving"}
+    assert set(inspect.signature(board_link.Desk.test).parameters) == {"self", "project", "wire", "by", "step", "moving", "kind"}  # kind is only compared

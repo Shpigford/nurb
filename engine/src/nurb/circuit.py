@@ -461,7 +461,7 @@ def _signals(w, programs, say):
 def told(record, code=None):
     """What the page, Assemble, the phones and an agent read, and nothing else: plain values. `code` is {program: source}."""
     result = check(record)
-    said = [row for d, name in record["programs"].items() if name in (code or {}) for row in programs.check(name, code, result["signals"][d])]
+    said = [row for d, name in record["programs"].items() if name in (code or {}) for row in programs.check(name, code, result["signals"][d], record["devices"][d].get("runs"))]
     findings = result["findings"] + [row for n, row in enumerate(said) if row not in said[:n]]
     return {
         "version": 1,

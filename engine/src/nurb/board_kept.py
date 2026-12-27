@@ -12,6 +12,7 @@ What is on somebody's board can hold their Wi-Fi password, in plain text. So the
 import contextlib
 import os
 import pathlib
+import plistlib
 import subprocess
 import sys
 
@@ -29,13 +30,21 @@ def folder():
     kept.mkdir(parents=True, exist_ok=True, mode=0o700)
     if os.name != "nt":
         kept.chmod(0o700)
-    tag = kept / "CACHEDIR.TAG"
-    if not tag.exists():
-        if sys.platform == "darwin":
-            with contextlib.suppress(OSError, subprocess.SubprocessError):
-                subprocess.run(["/usr/bin/tmutil", "addexclusion", str(kept)], capture_output=True, timeout=10)
-        tag.write_text(TAG, encoding="utf-8")
+    if sys.platform == "darwin" and not _left_out(kept):
+        raise OSError("Time Machine can't be told to leave the copies of boards out")
+    (kept / "CACHEDIR.TAG").write_text(TAG, encoding="utf-8")
     return kept
+
+
+def _left_out(kept):
+    """Give the folder Time Machine's own mark for what it leaves out, and look whether it is there. Asked every time,
+    because the mark can get lost. `tmutil` writes the same one, and took 11 seconds for it on a busy Mac."""
+    mark = "com.apple.metadata:com_apple_backup_excludeItem"
+    value = plistlib.dumps("com.apple.backupd", fmt=plistlib.FMT_BINARY).hex()
+    with contextlib.suppress(OSError, subprocess.SubprocessError):
+        subprocess.run(["/usr/bin/xattr", "-wx", mark, value, str(kept)], capture_output=True, timeout=30)
+        return mark in subprocess.run(["/usr/bin/xattr", str(kept)], capture_output=True, text=True, timeout=30).stdout
+    return False
 
 
 def close(copy):

@@ -34,6 +34,14 @@ it("has one thing to do for every state of the board", () => {
   expect(offers({ state: "running"})).toEqual(["It’s on, and it’s awake.", "next"])
 })
 
+it("never promises a copy of what it can't copy, also when it asks something else first", () => {
+  const pico = { state: "needs_python", board: "Pico", loses: true } as const
+  expect(codeScreen(board(pico)).small).toMatch(/will be gone.*really is a Pico/)
+  expect(codeScreen(board({ ...pico, ask: "code", hash: "x" })).small).toMatch(/will be gone/)
+  for (const over of [pico, { ...pico, ask: "code", hash: "x" } as const]) expect(codeScreen(board(over)).small).not.toMatch(/saves a copy/)
+  expect(codeScreen(board({ state: "other_board", why_not: "nurb doesn't use them yet." })).small).toMatch(/^nurb doesn’t use them yet\. The wires/)
+})
+
 it("asks about somebody else's code before anything else goes on", () => {
   const asked = codeScreen(board({ state: "ready", ask: "code", hash: "x", theirs: true }))
   expect(asked).toMatchObject({ question: "code", offer: { do: "put" } })

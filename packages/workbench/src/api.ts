@@ -2162,6 +2162,10 @@ export interface BoardState {
   progress?: number
   /** What the last test of a wire came to, for ten minutes. `wires` are the ones to look at, the likeliest first; after a motor's test they are for a "no, I heard nothing". */
   tried?: { by: "person" | "agent"; at: number; test: "feel" | "nudge" | "pressed"; wire: number; why: string | null; says: string; wires: number[] }
+  /** With "needs_python": a program that is on the board now can't be copied and will be gone. `says` tells it. */
+  loses?: boolean
+  /** With "other_board": why nurb puts nothing on that one, when there is more to say than that it is another. */
+  why_not?: string
   /** Why the last attempt failed. */
   last?: { why: string; says: string }
   /** With "no_board": nurb has looked for a while. */
@@ -2245,7 +2249,6 @@ export function circuitOf(part: Pick<Part, "build"> | null | undefined): Circuit
   return circuit?.programs?.length ? circuit : null
 }
 
-/** Asking keeps nurb looking for the board for half a minute. */
 /** What a test of one wire on the real board found. `why` is null where plain code has no answer. */
 export interface WireTest {
   test: "feel" | "pressed" | "nudge"

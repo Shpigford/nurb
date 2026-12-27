@@ -32,12 +32,14 @@ import time
 import zlib
 
 from . import board_kept, programs
-from .board_finding import Trouble, about
+from .board_finding import Trouble, about, by_hand, fits
 from .platform_support import patiently
 
 OURS = re.compile(r"[a-z][a-z0-9_]{0,59}\.(?:py|mpy|bmp)")
 FOLDER = re.compile(r"nurb_[0-9a-f]{8}[b-z]?")  # with a letter when somebody changed the first one
-STARTER = "# Put here by nurb. The program is in the folder {0}.\nprint('nurb rev={1}')\nimport sys\nsys.path.insert(0, '/{0}')\nimport {2}\n"
+# After a reset it waits a moment, in which nurb can stop it: nurb restarts a board at the end of a copy, and a program
+# that waters or feeds at its start would do that twice.
+STARTER = "# Put here by nurb. The program is in the folder {0}.\nimport supervisor\nimport sys\nimport time\nif supervisor.runtime.run_reason is supervisor.RunReason.STARTUP:\n    time.sleep(3)\nprint('nurb rev={1}')\nsys.path.insert(0, '/{0}')\nimport {2}\n"
 IS_STARTER = re.compile(re.escape(STARTER).replace(r"\{0\}", "(nurb_[0-9a-f]{8}[b-z]?)", 1).replace(r"\{0\}", "nurb_[0-9a-f]{8}[b-z]?").replace(r"\{1\}", "[0-9a-f]{8}").replace(r"\{2\}", "[a-z][a-z0-9_]{0,59}"))
 PART = "nurb.new"
 # What a board runs by itself besides code.py. They go when nurb's code comes, after a copy is kept.
@@ -50,17 +52,16 @@ REPLUG = "Unplug the board and plug it in again."
 
 RAW = b"raw REPL; CTRL-B to exit\r\n>"
 STOPPED = "The board stopped answering. Unplug it, plug it in again and try once more."
-BY_BUTTON = "Press the small button on its back. When the light blinks yellow, press it once more. Then try again."
 
 
 def closed():
     return Trouble("closed", "nurb may not open the board's drive. Allow it when your computer asks. On a Mac it's in System Settings, Privacy & Security, Files & Folders.")
 
 
-def on_drive(wrong):
+def on_drive(wrong, board=None):
     """What a failed read or write on the board's drive means."""
     if wrong.errno == errno.EROFS or getattr(wrong, "winerror", None) == 19:
-        return Trouble("read_only", f"The board has locked its drive, so nurb can't put code on it. {BY_BUTTON}")
+        return Trouble("read_only", f"The board has locked its drive, so nurb can't put code on it. {by_hand(board, 'to_safe')}")
     if wrong.errno == errno.ENOSPC:
         return Trouble("full", "The board's drive is full. Other files are on it.")
     if isinstance(wrong, PermissionError):
@@ -81,7 +82,7 @@ def _until(wire, words, seconds):
     return got
 
 
-def quiet(wire):
+def quiet(wire, board=None):
     """Stop the running program and hold the board in its raw REPL. A program may catch the first stop, so they come one by one."""
     for _ in range(5):
         wire.write(b"\x03")
@@ -94,7 +95,7 @@ def quiet(wire):
         wire.write(b"\x01")
         if _until(wire, [RAW], 1).endswith(RAW):
             return
-    raise Trouble("busy", f"The board doesn't answer. {BY_BUTTON}")
+    raise Trouble("busy", f"The board doesn't answer. {by_hand(board, 'to_safe')}")
 
 
 def _answer(wire, got, seconds):
@@ -128,6 +129,10 @@ def ask(wire, code, seconds=5):
 WHO = """\
 import board, microcontroller, os, supervisor
 d = microcontroller.watchdog
+try:
+ d.mode = None
+except Exception:
+ pass
 m = str(getattr(d, 'mode', None))
 s = str(getattr(supervisor.runtime, 'safe_mode_reason', None))
 n = os.statvfs('/')
@@ -239,12 +244,13 @@ def readable(wire, folder, files):
             raise Trouble("code_broken", f"The board can't read {f'line {at[-1]} of ' if at else ''}{name.removesuffix('.py')}, so what ran before runs on. It says: {said}")
 
 
-def who(wire):
-    """What the board says of itself: {board, uid, dog, safe, size}. `size` is of its storage, and `dog` is the seconds of a watchdog that can't be switched off, or None."""
+def who(wire, board=None):
+    """What the board says of itself: {board, uid, dog, safe, size}. `size` is of its storage. A watchdog that can be switched off is
+    off after this, and `dog` is the seconds of a watchdog that can't be switched off, or None."""
     said, _ = ask(wire, WHO)
     found = re.search(r"^nurb-who (\S+) ([0-9A-F]+) (\w+) ([0-9.]+) (\w+) (\d+)$", said, re.M)
     if not found:
-        raise Trouble("busy", f"The board doesn't say what it is. {BY_BUTTON}")
+        raise Trouble("busy", f"The board doesn't say what it is. {by_hand(board, 'to_safe')}")
     board, uid, mode, seconds, safe, size = found.groups()
     return {"board": board, "uid": uid, "dog": float(seconds) if mode == "RESET" else None, "safe": safe not in ("NONE", "None"), "size": int(size)}
 
@@ -476,17 +482,17 @@ def put(wire, drive, files, entry, board, uid, backup, reopen, say=lambda words,
     if says is None or says["mode"] != "python":
         raise Trouble("gone", "The board's drive isn't there. Plug it in again and try once more.")
     say("Stopping what runs now", done=0.0)
-    quiet(wire)
+    quiet(wire, says["board"])
     kept = 0
     try:
-        it = who(wire)
+        it = who(wire, says["board"])
         # The number could be on a copy of the board's files, on another drive. Its size couldn't.
         size = shutil.disk_usage(drive).total
         if says["uid"] != it["uid"] or says["board"] != it["board"] or abs(size - it["size"]) > it["size"] // 50:
             raise Trouble("two_boards", "nurb isn't sure that this drive belongs to this board, so it wrote nothing. Unplug other boards and drives, then try again.")
         if it["uid"] != uid:
             raise Trouble("swapped", "Another board was plugged in meanwhile, so nurb wrote nothing. Try again with the board you mean.")
-        if it["board"] != board:
+        if not fits(board, it["board"]):
             raise Trouble("other_board", "This is another board than the one in the design.")
         with held(wire):
             code, part = _read(drive / "code.py"), _read(drive / PART)
@@ -529,7 +535,7 @@ def put(wire, drive, files, entry, board, uid, backup, reopen, say=lambda words,
                 _tidy(drive, path.name)
             _flush(drive)
     except (OSError, Trouble) as wrong:
-        trouble = on_drive(wrong) if isinstance(wrong, OSError) else wrong
+        trouble = on_drive(wrong, says["board"]) if isinstance(wrong, OSError) else wrong
         with contextlib.suppress(Trouble):
             quiet(wire)
             run(wire)
@@ -587,4 +593,4 @@ def start(wire, rev, dog, hard, reopen, say=lambda words, press=None, done=None:
             while time.monotonic() < end:
                 hear(wire.read(0.1))
             return wire
-    raise Trouble("not_running", "The code is on the board, and it didn't start. Press the board's small button once.")
+    raise Trouble("not_running", "The code is on the board, and it didn't start. Unplug the board and plug it in again.")

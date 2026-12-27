@@ -30,7 +30,7 @@ def conn(tmp_path, monkeypatch):
 @pytest.fixture
 def wired(monkeypatch):
     """The plant's board, as its stored build would tell it."""
-    monkeypatch.setattr(circuit, "of_project", lambda conn, project: [{"part": "thirsty_plant", "programs": [{"device": "clue", "code": "thirsty", "signals": SIGNALS}]}])
+    monkeypatch.setattr(circuit, "of_project", lambda conn, project: [{"part": "thirsty_plant", "devices": [{"called": "clue", "runs": "clue_nrf52840_express"}], "programs": [{"device": "clue", "code": "thirsty", "signals": SIGNALS}]}])
 
 
 @pytest.fixture
@@ -73,7 +73,7 @@ def test_a_fault_put_in_on_purpose_is_found(was, now, found):
     if "*" in now:  # everything at once can't be followed, and is said
         assert rules(programs.check("thirsty", code, SIGNALS)) == [("warn", "all_of_wiring")]
     else:
-        assert rules(programs.check("thirsty", code, SIGNALS)) == found
+        assert rules(programs.check("thirsty", code, SIGNALS, "clue_nrf52840_express")) == found
 
 
 @pytest.mark.parametrize("signals", [{"soil": "board.P1\nimport os"}, {"soil": "print(1)"}, {"so il": "board.P1"}, {"soil\n": "board.P1"}])
@@ -109,6 +109,22 @@ def test_what_a_board_does_not_have(line, lacks):
     found = programs.check("one", {"one": line + "\n", "mine": "x = 1\n"})
     assert rules(found) == ([("fail", "not_on_board")] if lacks else [])
     assert not lacks or f"imports {lacks}." in found[0]["plain"]
+
+
+@pytest.mark.parametrize("board, mode, seconds, rule", [
+    ("clue_nrf52840_express", "RESET", 8, "watchdog_reset"), ("clue_nrf52840_express", "RAISE", 20, None),
+    ("raspberry_pi_pico", "RAISE", 8, "watchdog_raise"), ("raspberry_pi_pico_w", "RAISE", 8, "watchdog_raise"), ("raspberry_pi_pico", "RESET", 8, None),
+    ("raspberry_pi_pico", "RESET", 10, "watchdog_long"), (None, "RESET", 10, None), ("some_other_board", "RAISE", 10, None),
+])
+def test_a_watchdog_fits_its_board(board, mode, seconds, rule):
+    code = f"import microcontroller\nimport watchdog\nmicrocontroller.watchdog.timeout = {seconds}\nmicrocontroller.watchdog.mode = watchdog.WatchDogMode.{mode}\n"
+    assert rules(programs.check("one", {"one": code}, {}, board)) == ([("fail", rule)] if rule else [])
+
+
+def test_only_a_watchdogs_own_time_counts():
+    pico = lambda line: rules(programs.check("one", {"one": f"import microcontroller\nclient = object()\n{line}\n"}, {}, "raspberry_pi_pico"))  # noqa: E731
+    assert pico("microcontroller.watchdog.timeout = 5\nclient.timeout = 30") == []
+    assert pico("dog = microcontroller.watchdog\ndog.timeout = 30") == [("fail", "watchdog_long")]
 
 
 def test_what_the_guide_shows_is_heard(monkeypatch):
