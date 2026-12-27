@@ -1,6 +1,7 @@
 """Load a part file, build it, turn it into something a browser can show."""
 
 import atexit
+import contextlib
 import copy
 import functools
 import importlib.util
@@ -145,15 +146,11 @@ def describe(defn, values):
     return rows
 
 
-def build(path, overrides=None, draft=False):
-    """Build a part. Returns (shape, params, milliseconds).
-
-    `params` is one row per parameter: what the file declares, what this build used,
-    and what kind of control it can carry. The keyword defaults are the parameters, so
-    this list is derived, never declared.
-    """
+@contextlib.contextmanager
+def recording(path):
+    """What the vocabulary records while a part file runs, all of it empty and apart from any other run's."""
     from .compartments import BUILT
-    from .gears import TEETH, Teeth
+    from .gears import TEETH
     from .gridfinity import USED
     from .holes import HARDWARE
     from .channels import CHANNELS
@@ -190,6 +187,47 @@ def build(path, overrides=None, draft=False):
     built = BUILT.set([])
     printing = PRINT.set(Print())
     try:
+        yield
+    finally:
+        SNAPS.reset(snaps)
+        THREADS.reset(threads)
+        CHANNELS.reset(channels)
+        SPRINGS.reset(springs)
+        PEGBOARDS.reset(pegboards)
+        USED.reset(grid)
+        BUILT.reset(built)
+        HARDWARE.reset(hardware)
+        PRINT.reset(printing)
+        LOG.reset(log)
+        DONE.reset(by_hand)
+        MARKS.reset(marks)
+        STEPPED.reset(stepped)
+        TEETH.reset(teeth)
+        ROOT.reset(token)
+
+
+def build(path, overrides=None, draft=False):
+    """Build a part. Returns (shape, params, milliseconds).
+
+    `params` is one row per parameter: what the file declares, what this build used,
+    and what kind of control it can carry. The keyword defaults are the parameters, so
+    this list is derived, never declared.
+    """
+    from .compartments import BUILT
+    from .gears import TEETH, Teeth
+    from .gridfinity import USED
+    from .holes import HARDWARE
+    from .channels import CHANNELS
+    from .snaps import SNAPS
+    from .threads import THREADS
+    from .hand import DONE
+    from .springs import SPRINGS
+    from .pegboards import PEGBOARDS
+    from .polish import LOG
+    from .printsettings import PRINT
+
+    path = pathlib.Path(path).resolve()
+    with recording(path):
         shape, params, ms = _build(path, overrides, draft)
         if getattr(shape, "is_empty", False):
             # Nothing is left to carry hardware, settings or a frame, and build123d
@@ -236,22 +274,6 @@ def build(path, overrides=None, draft=False):
             held.frame = getattr(shape, "location", None)
             shape._nurb_print = held
         return shape, params, ms
-    finally:
-        SNAPS.reset(snaps)
-        THREADS.reset(threads)
-        CHANNELS.reset(channels)
-        SPRINGS.reset(springs)
-        PEGBOARDS.reset(pegboards)
-        USED.reset(grid)
-        BUILT.reset(built)
-        HARDWARE.reset(hardware)
-        PRINT.reset(printing)
-        LOG.reset(log)
-        DONE.reset(by_hand)
-        MARKS.reset(marks)
-        STEPPED.reset(stepped)
-        TEETH.reset(teeth)
-        ROOT.reset(token)
 
 
 class Hardware:
@@ -510,9 +532,29 @@ FACETS_KEPT = 3_000_000  # points, which is about 200 MB
 atexit.register(_facets.clear)  # before the kernel goes, or it reports every shape as a leak
 
 
+COARSE = 0.1  # mm, what the page is drawn at
+
+
+def _angle_decides(shape):
+    """Whether every curve is so tight that turning 0.1 rad at a time already stays within 0.01 mm of it, so a finer
+    tolerance changes nothing. That is so up to a radius of 8 mm, and most of what costs time to mesh is small holes."""
+    from build123d import GeomType
+
+    from .checks import kept
+
+    def ask():
+        flat = {GeomType.PLANE, GeomType.CYLINDER, GeomType.CONE}
+        return all(f.geom_type in flat for f in shape.faces()) and all(
+            e.geom_type == GeomType.LINE or e.geom_type == GeomType.CIRCLE and e.radius <= 7 for e in shape.edges())
+
+    return kept(shape, "angle decides", ask)
+
+
 def _facets_of(shape, tolerance, angular):
     from build123d import Location
 
+    if tolerance < COARSE and angular == 0.1 and _angle_decides(shape):
+        tolerance = COARSE  # the same triangles, which the page has drawn already
     key = (shape.wrapped.TShape(), shape.wrapped.Orientation(), tolerance, angular)
     held = _facets.pop(key, None)
     if held is None:

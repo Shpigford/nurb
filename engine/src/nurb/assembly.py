@@ -149,6 +149,10 @@ class _Recorder:
     instances: list = field(default_factory=list)  # flattened printable bill of materials
     glued: list = field(default_factory=list)  # (solids, the glue or None) as glued() was called
     in_place: tuple | None = None  # (gap, tabs, pieces) as print_in_place() was called
+    again: object = None  # calls the assembly again on the recorder in hand, for `_missing`
+    missing: dict | None = None  # on a dry run: file -> what use() was asked for and nobody has yet
+    names: set = field(default_factory=set)  # and every part it named
+    shared: bool = False  # the missing parts were given out already
 
     def print_together(self, pieces, gap, tabs):
         if self.in_place is not None:
@@ -262,6 +266,35 @@ def _sibling(root, name):
     return path
 
 
+# How the build worker has missing parts made on several cores, or None: see `engine_run._share_out`.
+share_out = None
+
+
+def _missing(rec, path):
+    """Run the assembly dry, with a block for each part that has to be made. Returns that recorder: what is missing,
+    and the names of all it places. A guess in one case only: an assembly that measures one of its parts can ask for
+    another part than it will. Then that one is made in its turn, and the guess is never used for anything."""
+    from . import builder, text
+    from .grip import DRAFT
+    from .inplace import JOINTS
+
+    dry = _Recorder(draft=rec.draft, missing={})
+    _active.append(dry)
+    tokens = [(var, var.set(value)) for var, value in ((text.DRAWN, []), (JOINTS, []), (DRAFT, rec.draft))]
+    try:
+        with builder.recording(path):
+            rec.again()
+    except Interrupted:
+        raise
+    except Exception:
+        pass  # a block is no part. What was asked for until here still has to be made
+    finally:
+        for var, token in tokens:
+            var.reset(token)
+        _active.pop()
+    return dry
+
+
 def _next_build():
     """Another build begins. What the last one used stays, and of the rest only what was used lately."""
     spare = [k for k in _built if k not in _in_use]
@@ -281,12 +314,24 @@ def _build(root, path, overrides, draft, count=(None, None)):
     made_of = (path.stem, _stamp(root, path), tuple((k, type(v).__name__, v) for k, v in sorted(overrides.items())), draft)
     # An assembly names the files it placed, and a scan is read from its file later, so those stay with their folder.
     key = next((k for k in ((*made_of, None), (*made_of, str(root))) if k in _built), None)
+    rec = drawing()
     if key is None:
         for key in ((*made_of, None), (*made_of, str(root))):
             if held := built_parts.find(key):
                 break
         else:
-            progress.say("building", path.stem, *count)
+            if rec is not None and rec.missing is not None:
+                from build123d import Box
+
+                key = (*made_of, None)
+                rec.missing[key] = path, overrides
+                return Box(10, 10, 10)
+            if share_out is not None and rec is not None and rec.again and not rec.shared and len(_active) == 1:
+                rec.shared = True
+                share_out(root, path, rec)
+                return _build(root, path, overrides, draft, count)
+            if rec is None or not rec.shared:
+                progress.say("building", path.stem, *count)
             read = set()
             token = measurements.READ.set(read)
             _active.append(None)
@@ -308,6 +353,18 @@ def _build(root, path, overrides, draft, count=(None, None)):
     if measurements.OUTSIDE in read:
         del _built[key]
     return shape
+
+
+def alone(shape, path, overrides):
+    """One built part as an assembly of nothing else, to draw and check it the way an assembly will."""
+    from build123d import Compound
+
+    placed = copy.copy(shape)
+    placed.label = pathlib.Path(path).stem
+    out = Compound(children=[placed])
+    out._nurb_scene = Scene(uses=(str(path),), instances=(PrintInstance(str(path), tuple(sorted(overrides.items())), shape),), statics=[placed])
+    out._nurb_scene.places = ("0",)
+    return out
 
 
 def cut_from(name, region):
@@ -389,6 +446,7 @@ def use(name, **overrides):
     root = _caller_root()
     path = _sibling(root, name)
     rec.uses.add(str(path))
+    rec.names.add(path.stem)
     built = _build(root, path, overrides, rec.draft, _counted(rec, sys._getframe(1).f_code.co_filename))
     if isinstance(built, Mesh):
         raise ValueError(
@@ -572,6 +630,7 @@ def assembly(fn):
         try:
             if takes_draft:
                 kwargs["draft"] = draft
+            rec.again = lambda: fn(**kwargs)
             result = fn(**kwargs)
         finally:
             _active.pop()

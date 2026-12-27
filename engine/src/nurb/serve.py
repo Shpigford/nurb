@@ -2607,6 +2607,11 @@ def _routes(conn, lock, server, token, pid, lent=None):
         """The page has left the part, or just opened it: a size typed there and never saved goes."""
         return await acted(lambda conn: {"let_go": typed.let_go(conn, lambda: _part_row(conn, request.path_params["part_id"]))})
 
+    async def part_open(request):
+        """Somebody opened this part, so nurb gets its parts at hand while nothing else is asked for. Touches no store."""
+        engine_run.want_warm(request.path_params["part_id"])
+        return JSONResponse({"ok": True})
+
     async def part_params_call_off(request):
         """A newer size is waiting, so stop checking the one before it. With `stop` somebody stopped it, and it ends also
         where it has not begun. Touches no store."""
@@ -5226,6 +5231,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/parts/{part_id}/labels/{name:path}", endpoint=answering(part_label_delete), methods=["DELETE"]),
         Route("/api/parts/{part_id}/views", endpoint=answering(part_view), methods=["POST"]),
         Route("/api/parts/{part_id}/views/{name:path}", endpoint=answering(part_view_delete), methods=["DELETE"]),
+        Route("/api/parts/{part_id}/open", endpoint=answering(part_open), methods=["POST"]),
         Route("/api/parts/{part_id}/params/call-off", endpoint=answering(part_params_call_off), methods=["POST"]),
         Route("/api/parts/{part_id}/sizes", endpoint=answering(part_sizes), methods=["POST"]),
         Route("/api/parts/{part_id}/params/let-go", endpoint=answering(part_let_go), methods=["POST"]),
@@ -5385,6 +5391,11 @@ def build_unbuilt(wake, stop):
                         continue
                     if part_id is None:
                         try:
+                            if engine_run.warm_open(conn):
+                                continue
+                        except Exception as exc:
+                            print(f"  could not warm the open part: {exc}", flush=True)
+                        try:
                             reports.kernel_rebuild(conn)
                         except Exception as exc:
                             print(f"  could not report the kernel rebuild: {exc}", flush=True)
@@ -5461,6 +5472,7 @@ def run(port=None):
     # Set once for whatever is already unbuilt, then again whenever a part lands.
     wake, stop = threading.Event(), threading.Event()
     wake.set()
+    engine_run.wake = wake.set
 
     def on_change(kind, row_id, project_id):
         if kind in ("project", "part"):

@@ -94,10 +94,14 @@ class _Reader(pickle.Unpickler):
         raise pickle.UnpicklingError(f"{module}.{name} has no place in a kept part")
 
 
-def _file(key):
+def name(key):
     from .engine_run import _engine  # another nurb or kernel can build the same source differently
 
-    return pathlib.Path(folder) / (hashlib.blake2b(repr((_engine(), key)).encode(), digest_size=16).hexdigest() + ".part")
+    return hashlib.blake2b(repr((_engine(), key)).encode(), digest_size=16).hexdigest()
+
+
+def _file(key):
+    return pathlib.Path(folder) / f"{name(key)}.part"
 
 
 def _bodies(shape):

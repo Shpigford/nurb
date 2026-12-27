@@ -29,7 +29,7 @@ import time
 import traceback
 from dataclasses import replace
 
-from . import answers, builder, checks, db, edit, failures, fit_tests, hand, inplace, making, materialize, ordered, orient, pieces, probe, progress, raster, registry, reports, requirements, sandbox, wood
+from . import answers, builder, checks, crew, db, edit, failures, fit_tests, hand, inplace, making, materialize, ordered, orient, pieces, probe, progress, raster, registry, reports, requirements, sandbox, wood
 from .polish import stats as polish_stats
 
 BUILD_TIMEOUT_SECONDS = 240
@@ -1386,6 +1386,7 @@ def _worker_main(connection):
         current[0] = request.pop("nonce", None)
         op = request.pop("op", "build")
         building = op == "build"
+        sys.modules["nurb.assembly"].share_out = _share_out if building else None
         try:
             if refused:
                 # Fail closed: a worker that could not be walled in runs no part at all.
@@ -1417,6 +1418,69 @@ def _worker_main(connection):
         except (BrokenPipeError, EOFError, OSError):
             return
         built_parts.keep(_built)
+
+
+def _share_out(root, path, rec):
+    """In the worker: the parts this assembly misses, made by whoever has a hand free, this process included."""
+    from . import built_parts
+    from .assembly import Interrupted
+
+    assemblies = sys.modules["nurb.assembly"]
+    dry = assemblies._missing(rec, path)
+    # What cannot be said in a request, or kept in a file, is made here in its turn.
+    pieces = {built_parts.name(key): (key, where, values) for key, (where, values) in dry.missing.items() if built_parts._goes_on_disk(key)}
+    hinged = bool(dry.hinges or dry.drive)
+    _ask({"crew": [{"file": file, "part_name": where.stem, "overrides": values, "draft": key[3], "hinged": hinged} for file, (key, where, values) in pieces.items()]})
+    while True:
+        now = _ask({"crew": None})
+        left = {pieces[file][1].stem for file in (*now["waiting"], *now["making"], now["take"]) if file in pieces}
+        progress.say("updating", None, len(left), len(dry.names))  # which also hears of a build that is called off
+        if now["take"] in pieces:
+            _, where, values = pieces[now["take"]]
+            try:
+                _piece(root, where, values, rec.draft, hinged)
+            except Interrupted:
+                raise
+            except Exception:
+                break  # it breaks again in its turn, where it is said properly
+        elif not left:
+            break
+        else:
+            time.sleep(0.05)
+
+
+def _piece(root, path, overrides, draft, hinged):
+    """One part of an assembly, with everything about it that the assembly will ask for and that nothing around it changes."""
+    from . import features
+
+    assemblies = sys.modules["nurb.assembly"]
+    shape = assemblies._build(root, path, overrides, draft)
+    if getattr(shape, "_nurb_scene", None) is None and hasattr(shape, "wrapped"):
+        whole = assemblies.alone(shape, path, overrides)
+        # The assembly asks all of it again, and says what is wrong and how far it is.
+        with contextlib.suppress(Exception), progress.heard(lambda what: None), checks.shared_spans():
+            builder.glb_with_mesh(whole, 0.1)
+            builder.stats(whole)
+            features.catalogue(whole)
+            found = checks.run(whole, checks.Context())
+            probe.report(path.stem, whole, checks.Context(), found)
+            if hinged:
+                assemblies._Meshes()(shape)
+    return shape
+
+
+def _piece_in_process(scratch_root, part_name, overrides, draft, hinged, **_):
+    """In a helper: make one part and write it down. The answer only says that it is over."""
+    from . import built_parts
+
+    assemblies = sys.modules["nurb.assembly"]
+    root = pathlib.Path(scratch_root).resolve()
+    _piece(root, assemblies._sibling(root, part_name), overrides, draft, hinged)
+    built_parts.keep(assemblies._built)
+    return {"made": part_name}
+
+
+OPS["piece"] = _piece_in_process
 
 
 def _move_in(root, room, fonts):
@@ -1545,6 +1609,8 @@ class _EngineWorker:
         self.room = None
         self.busy = False  # with a project's work, so it may not be stopped or given to another
         self.wanted = None  # that project, while this worker has not settled in it yet
+        self.ending = False  # stopped on purpose, which is no crash
+        self.crew = crew.Crew(_EngineWorker)
         # Which attempt at a size is on the worker, and the ticket that names that run.
         self.trying = (None, 0)
         self.talking = threading.Lock()
@@ -1576,7 +1642,14 @@ class _EngineWorker:
         self.connection = parent
         self.process = process
 
+    def end(self):
+        """Stop from another thread. Whoever waits for this worker's answer hears that it is gone."""
+        self.ending = True
+        if self.process is not None:
+            self.process.kill()
+
     def _stop(self):
+        self.crew.leave()
         connection, process, room = self.connection, self.process, self.room
         self.connection = self.process = self.room = None
         if connection is not None:
@@ -1625,6 +1698,7 @@ class _EngineWorker:
         on_shape = request.pop("on_shape", None)
         on_progress = request.pop("on_progress", None)
         attempt = request.pop("attempt", None)
+        hushed = request.pop("quiet", False)
         if request.get("database_path") is not None:
             try:
                 request["scratch_root"] = str(
@@ -1639,6 +1713,7 @@ class _EngineWorker:
         root, kits = request["scratch_root"], []
         try:
             self._settle(root)
+            self.hush(hushed)
             nonce = secrets.token_hex(8)
             with self.talking:
                 self.trying, self.stop_by = (attempt, self.trying[1] + 1), math.inf
@@ -1669,7 +1744,7 @@ class _EngineWorker:
                     # pipe. Its nonce cannot match, so drop it and keep reading this one's.
                     continue
                 if "ask" in result:
-                    said = self._answer(root, request.get("target"), result["ask"], kits)
+                    said = self._crewed(root, result["ask"]["crew"]) if "crew" in result["ask"] else self._answer(root, request.get("target"), result["ask"], kits)
                     with self.talking:
                         self.connection.send({"answer": said})
                     continue
@@ -1698,11 +1773,27 @@ class _EngineWorker:
             self._stop()
             # Read after the join in `_stop`: a worker that just died may not have an exit code yet.
             exitcode = process.exitcode if process is not None else None
-            reports.worker_crashed(dump, exitcode, _room(root).parent)
+            if not self.ending:
+                reports.worker_crashed(dump, exitcode, _room(root).parent)
             return _empty_result(f"the CAD engine stopped during the build (exit code {exitcode})")
         finally:
+            self.crew.rest()
             with self.talking:
                 self.trying = (None, self.trying[1])
+
+    def hush(self, on):
+        """Work only when nothing else on this computer wants to, or like anything else again."""
+        crew.quiet(self.process, on)
+        self.crew.hush(on)
+
+    def _crewed(self, root, missing):
+        """The parts the worker says it misses, for its helpers, or what is next for the worker itself."""
+        from . import answers
+
+        if missing is None:
+            return self.crew.next()
+        self.crew.want([{"op": "piece", "scratch_root": root, **one} for one in answers.pieces(missing, pathlib.Path(root))])
+        return True
 
     def _answer(self, root, target, question, kits):
         """What the worker asked about the slicer. The profiles themselves stay here, and it
@@ -2042,7 +2133,7 @@ def _in_line(room, attempt=None, until=math.inf, wait=lambda: None):
 @contextlib.contextmanager
 def _worker_for(request):
     """The worker, once it is free: `run` for this request, which tells the pages how it goes."""
-    tell = _telling(request)
+    tell = _telling(request) if not request.get("quiet") else lambda what: None
     room = _request_room(request)
 
     def wait():
@@ -2076,7 +2167,10 @@ def call_off(attempt):
 
 def _worker_on(attempt):
     with contextlib.suppress(RuntimeError):  # the parked ones changed under this, and whoever waits asks again
-        return next((w for w in (_WORKER, *_PARKED.values()) if w.call_off(attempt)), None)
+        worker = next((w for w in (_WORKER, *_PARKED.values()) if w.call_off(attempt)), None)
+        if worker is not None:
+            worker.hush(False)  # somebody waits for it to end now
+        return worker
 
 
 def stop(attempt):
@@ -2179,6 +2273,52 @@ def rebuild_still(conn):
     ).fetchall()
     for row in rows:
         want_rebuild([row["id"]], row["project_id"])
+
+
+# The assembly somebody has open, to have its parts at hand before the first change, and what was warmed last.
+_open_part = None
+_warmed = None
+# Wakes the background builder: the serve says how.
+wake = lambda: None  # noqa: E731
+
+
+def want_warm(part_id):
+    global _open_part
+    _open_part = part_id
+    wake()
+
+
+def warm_open(conn):
+    """Build the open assembly as it stands, for what the worker remembers of it. After an update or a start of the app
+    that is all of its parts, and the first change waited for them. It takes only what nobody else wants of the
+    computer and steps aside for whatever somebody asks. True when there may be more to do."""
+    global _open_part, _warmed
+    part_id, _open_part = _open_part, None
+    row = part_id and conn.execute(
+        "SELECT p.*, r.source FROM parts p JOIN part_revisions r ON r.id = p.current_revision_id WHERE p.id = ? AND p.archived = 0", (part_id,)).fetchone()
+    if not row or "@assembly" not in (row["source"] or "") or needs_approval(conn, row["project_id"]):
+        return False
+    run = db.latest_run(conn, part_id, summary=True)
+    if run is None or run["status"] != "ok":
+        return False
+    database = conn.execute("PRAGMA database_list").fetchone()["file"]
+    room = str(_room(db.home() / "scratch" / row["project_id"]))
+
+    def there():
+        worker = _WORKER if str(getattr(_WORKER, "room", None)) == room else _PARKED.get(room)
+        return room, getattr(getattr(worker, "process", None), "pid", None), run["revision_id"], run["overrides"]
+
+    if there() == _warmed:
+        return False
+    with own_work():
+        result = _on_worker(dict(op="build", scratch_root=None, database_path=database, project_id=row["project_id"], part_name=row["name"],
+                                 revision_id=row["current_revision_id"], overrides=json.loads(run["overrides"]) or None, defer_render=True,
+                                 quiet=True, attempt=db.new_id()), BUILD_TIMEOUT_SECONDS)
+    if result.get("unwanted") and _open_part is None:
+        _open_part = part_id  # again, once nobody waits
+        return True
+    _warmed = there()
+    return True
 
 
 def take_rebuild():

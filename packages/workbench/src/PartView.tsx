@@ -75,6 +75,7 @@ import {
   exportInstructions,
   exportPart,
   letGo,
+  openPart,
   listSizes,
   fetchPrinters,
   labelFeature,
@@ -679,6 +680,7 @@ export default function PartView({
     const { id, not_saved: left } = part
     tried.current = new Set(left)
     if (left?.length) void letGo(id).catch(() => {})
+    void openPart(id).catch(() => {})
     return () => {
       if (tried.current.size) void letGo(id).catch(() => {})
     }
