@@ -42,15 +42,17 @@ def page(tmp_path, monkeypatch, built):
     table = Table(tmp_path)
     monkeypatch.setattr(board_finding, "boards", table.look)
     monkeypatch.setattr(board_wire, "Wire", lambda device: table.board.wire())
+    desks, real = [], board_link.Desk
+    monkeypatch.setattr(board_link, "Desk", lambda *given, **more: desks.append(real(*given, **more)) or desks[-1])
     conn = db.connect(check_same_thread=False)
     _, routes, _ = serve._routes(conn, threading.Lock(), None, "t", 0)
     client = TestClient(Starlette(routes=[r for r in routes if "/board" in getattr(r, "path", "") or "/code/" in getattr(r, "path", "")]))
     client.table, client.at, client.conn, client.project = table, f"/api/projects/{project}/board", conn, project
     yield client
-    for thread in threading.enumerate():
-        if thread.name == "nurb-boards":
-            monkeypatch.setattr(board_link, "LEASE", 0)
-            thread.join(5)
+    # As the serve does when it ends. Left alone, it goes on watching through every test after this one, in their folders.
+    for desk in desks:
+        desk.close()
+    assert not any(thread.name == "nurb-boards" for thread in threading.enumerate())
     conn.close()
 
 
