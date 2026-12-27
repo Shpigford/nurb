@@ -4,11 +4,13 @@
 importing twice makes two projects, and a checkout wants an empty directory.
 """
 
+import ast
 import os
 import pathlib
+import re
 import tomllib
 
-from . import db, fit_tests, materialize
+from . import db, fit_tests, materialize, programs
 from .platform_support import check_case_collisions, portable_component, relative_file
 
 
@@ -30,6 +32,8 @@ IGNORED_FILES = {".DS_Store"}
 # Images under references/ are the project's reference photos, so they become
 # attachments a model can look at rather than opaque project files.
 REFERENCES = "references"
+# The first line of the file nurb writes beside the programs. It is written again from the wires.
+WIRING_MARK = "# Written by nurb from the wires"
 IMAGE_MIMES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg"}
 
 
@@ -55,6 +59,44 @@ def import_folder(conn, directory):
         )
         count = _read_into(conn, project_id, root, parts_dir)
     return project_id, count
+
+
+def _programs(root, sources):
+    """The programs in the folder's code/, as {path: source}, and nurb's own wiring.py when it is there.
+
+    A folder that nurb did not write can have a code/ of its own, which its parts import or read. That
+    one stays as it is, file by file, as it always has. So does anything in it that can't be a program."""
+    home = root / programs.FOLDER
+    if home.is_symlink() or not home.is_dir() or any(_reads_code(source) for source in sources):
+        return {}, None
+    found, wiring = {}, home / f"{programs.WIRING}.py"
+    for path in sorted(home.glob("*.py")):
+        if path.is_symlink() or not path.is_file() or path.stat().st_mode & 0o111 and os.name != "nt":
+            continue
+        try:
+            source = path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            continue
+        if path == wiring:
+            if not source.startswith(WIRING_MARK):
+                return {}, None
+        elif programs.name_problem(path.stem) is None and portable_component(path.stem) and len(source) <= programs.LIMIT:
+            found[path] = source
+    return found, wiring if wiring.is_file() and not wiring.is_symlink() else None
+
+
+def _reads_code(source):
+    """Does this design open the folder's code/ itself, by an import or a path?"""
+    try:
+        nodes = list(ast.walk(ast.parse(source)))
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return False
+    return any(
+        isinstance(n, ast.Import) and any(a.name.split(".")[0] == programs.FOLDER for a in n.names)
+        or isinstance(n, ast.ImportFrom) and not n.level and (n.module or "").split(".")[0] == programs.FOLDER
+        or isinstance(n, ast.Constant) and isinstance(n.value, str) and re.match(rf"{programs.FOLDER}(/|\Z)", n.value)
+        for n in nodes
+    )
 
 
 def _read_into(conn, project_id, root, parts_dir):
@@ -123,7 +165,11 @@ def _read_into(conn, project_id, root, parts_dir):
                 provisional=provisional,
             )
 
-    modeled = {*root_modules, *part_files, *cards, book, root / "printer.toml"}
+    kept, wiring = _programs(root, [py.read_text(encoding="utf-8") for py in [*part_files, *root_modules]])
+    for path, source in kept.items():
+        db.create_part(conn, project_id, path.stem, source, kind=db.CODE_KIND)
+
+    modeled = {*root_modules, *part_files, *cards, book, root / "printer.toml", *kept, *([wiring] if wiring else [])}
     for directory, names, filenames in os.walk(root, followlinks=False):
         names[:] = sorted(
             name
@@ -166,7 +212,16 @@ def checkout(conn, project_id, directory):
     parts = root / "parts"
     parts.mkdir(parents=True, exist_ok=True)
 
-    materialize.write_project_files(conn, project_id, root)
+    code = [row for row in db.programs_of(conn, project_id) if row["source"] is not None]
+    materialize.write_project_files(conn, project_id, root, [f"{programs.FOLDER}/{row['name']}.py" for row in code])
+    for row in code:
+        if not programs.NAME.match(row["name"]) or not portable_component(row["name"]):
+            raise ValueError(f"not a program's name: {row['name']!r}")
+        target = root / programs.FOLDER / f"{row['name']}.py"
+        target.parent.mkdir(exist_ok=True)
+        if target.exists():
+            raise ValueError(f"this project has a program called {row['name']} and a file code/{row['name']}.py, so one of them would be lost")
+        target.write_text(row["source"], encoding="utf-8", newline="\n")
 
     attachments = db.attachments_of(conn, project_id)
     if attachments:

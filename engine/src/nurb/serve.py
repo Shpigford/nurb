@@ -2552,7 +2552,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                     if not stale:
                         mod_changed = conn.execute(
                             "SELECT MAX(r.created_at) FROM part_revisions r JOIN parts p ON p.id = r.part_id"
-                            " WHERE p.project_id = ? AND p.kind != 'part'",
+                            " WHERE p.project_id = ? AND p.kind NOT IN ('part', 'code')",
                             (project_id,),
                         ).fetchone()[0]
                         stale = bool(mod_changed and mod_changed > run["started_at"])

@@ -57,10 +57,11 @@ def _project_file_path(root, relative):
     return target
 
 
-def write_project_files(conn, project_id, root):
+def write_project_files(conn, project_id, root, others=()):
+    """The files kept as they came. `others` are paths the caller writes too, which may not clash with them."""
     rows = db.project_files_of(conn, project_id)
     targets = [_project_file_path(root, row["path"]) for row in rows]
-    names = [row["path"] for row in rows] + ["measurements.toml", "printer.toml"]
+    names = [row["path"] for row in rows] + ["measurements.toml", "printer.toml", *others]
     for row in db.parts_of(conn, project_id):
         if row["source"] is not None:
             prefix = "" if row["kind"] == "module" else "parts/"
@@ -101,7 +102,10 @@ def trial_folder(project_id):
 def materialize(conn, project_id, into=None, revision_id=None):
     """The project written out as the folder the engine builds from. `revision_id`
     pins one part to that revision, rather than whatever is current by the time
-    this runs, so a build records the source it actually built."""
+    this runs, so a build records the source it actually built.
+
+    The project's programs are left out: a build has no use for them, and somebody's code for a
+    board stays out of reach of the one place that runs code."""
     private = into is None and not os.environ.get("NURB_HOME")
     directory_mode = 0o700 if private else 0o777
     if into:
