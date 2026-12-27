@@ -11,9 +11,10 @@ from test_big_assembly import PARTS, stored  # noqa: F401
 
 
 @pytest.fixture(autouse=True)
-def alone():
+def alone(monkeypatch):
     engine_run._stop_all()
     engine_run._warmed = engine_run._open_part = None
+    monkeypatch.setattr(crew, "memory", lambda: (64, 48))  # whatever else runs beside the tests
     yield
     engine_run._stop_all()
 
@@ -198,7 +199,7 @@ def test_a_build_of_an_older_nurb_counts_again_once_this_one_comes_to_the_same(s
     assert conn.execute("SELECT COUNT(*) FROM build_runs").fetchone()[0] == runs and events == []
     # What comes out different does not count.
     monkeypatch.setattr(engine_run, "_engine", lambda: "a third one")
-    conn.execute("UPDATE build_runs SET findings='[{}]'")
+    conn.execute("UPDATE build_runs SET stats=json_set(stats, '$.new_in_this_one', 1)")
     engine_run._warmed = None
     engine_run.want_warm(part)
     engine_run.warm_open(conn)
@@ -245,9 +246,125 @@ def test_a_worker_can_only_ask_for_parts_of_its_own_project(tmp_path):
     (tmp_path / "parts" / "pin.py").write_text("")
     fine = {"file": "f", "part_name": "pin", "overrides": {"a": 1, "b": (1.0, "x")}, "draft": False, "hinged": True, "scratch_root": "/elsewhere"}
     assert answers.pieces([fine], tmp_path) == [{k: v for k, v in fine.items() if k != "scratch_root"}]
+    for shapeless in ([{}], ["pin"], [None]):
+        with pytest.raises(answers.Garbled):
+            answers.pieces(shapeless, tmp_path)
     for wrong in ({"part_name": "../pin"}, {"part_name": "other"}, {"overrides": {"a": object()}}, {"overrides": [1]}, {"file": 3}):
         with pytest.raises(answers.Garbled):
             answers.pieces([fine | wrong], tmp_path)
+
+
+def test_a_file_saved_while_a_helper_works_never_gets_into_the_old_part(tmp_path, monkeypatch):
+    """The part reads the shared file late. What was made of the new one must not be kept as made of the old one."""
+    monkeypatch.setenv("NURB_HOME", str(tmp_path))
+    monkeypatch.setattr(crew, "size", lambda: 2)
+    conn = db.connect()
+    project = db.create_project(conn, "late")
+    shared = db.create_part(conn, project, "system", "TALL = 5.0\n", kind="module")
+    late = "from nurb import *\nimport pathlib\nimport time\n\n@part\ndef {0}():\n    time.sleep(1.5)\n    said = (pathlib.Path(__file__).parent.parent / 'system.py').read_text()\n    return Box(9, 9, float(said.split('=')[1]))\n"
+    for name in "abcd":
+        db.create_part(conn, project, name * 2, late.format(name * 2))
+    part = db.create_part(conn, project, "all", "from nurb import *\n\n@assembly\ndef all():\n    return [Pos(i * 20, 0, 0) * use(n) for i, n in enumerate(('aa', 'bb', 'cc', 'dd'))]\n")
+
+    def stopped():
+        mine = db.connect()
+        try:
+            engine_run.run_build(mine, part, attempt="first")
+        except engine_run.Unwanted:
+            pass
+        finally:
+            mine.close()
+
+    thread = threading.Thread(target=stopped)
+    thread.start()
+    wait_for(lambda: len(engine_run._WORKER.crew.making) == 2)
+    engine_run.call_off("first")
+    db.add_revision(conn, shared, "TALL = 7.0\n")
+    _, made = engine_run.run_build(conn, part)
+    thread.join(20)
+    assert made["error"] is None and made["stats"]["bbox"][2] == 7
+    db.add_revision(conn, shared, "TALL = 5.0\n")
+    engine_run._stop_all()  # so it can only come from the kept parts
+    _, made = engine_run.run_build(conn, part)
+    assert made["stats"]["bbox"][2] == 5
+    conn.close()
+    engine_run._stop_all()
+    wait_for(lambda: not list((tmp_path / "scratch").glob("*.trials/crew-*")))
+
+
+def test_the_dry_run_leaves_what_a_file_keeps_for_itself_alone(stored, monkeypatch):  # noqa: F811
+    conn, project, part = stored
+    monkeypatch.setattr(crew, "size", lambda: 2)
+    db.add_revision(conn, part, """from nurb import *
+import itertools
+import random
+
+COUNT = itertools.count(1)
+DICE = random.Random(4)
+
+@assembly
+def rack():
+    names = ("plate", "pin", "wheel", "tag")
+    return [Pos(0, DICE.random() * 50, next(COUNT) * 30) * use(name) for name in names]
+""")
+    engine_run.run_build(conn, part)
+    first = result(conn, part)
+    # Every part is there now, so there is no dry run.
+    assert again(conn, part) == first
+
+
+def test_a_part_that_cannot_be_handed_over_is_made_once(stored, monkeypatch, pieces):  # noqa: F811
+    """A gear knows its teeth by the kernel's own handles, which mean nothing in a file."""
+    conn, project, part = stored
+    monkeypatch.setattr(crew, "size", lambda: 2)
+    wheel = next(p for p in db.parts_of(conn, project) if p["name"] == "wheel")
+    db.add_revision(conn, wheel["id"], "from nurb import *\n\n@part\ndef wheel():\n    return gear(teeth=12, module=1.5, thickness=4, bore=4.4)\n")
+    _, made = engine_run.run_build(conn, part)
+    assert made["error"] is None
+    conn.execute("DELETE FROM build_runs")
+    pieces.clear()
+    alone = set(engine_run._WORKER.crew.alone)
+    plate = next(p for p in db.parts_of(conn, project) if p["name"] == "plate")
+    db.add_revision(conn, plate["id"], PARTS["plate"].replace("holes=4", "holes=3"))
+    _, made = engine_run.run_build(conn, part)
+    assert made["error"] is None and "wheel" not in {name for name, _ in pieces} and engine_run._WORKER.crew.alone == alone
+
+
+def test_a_helper_cannot_get_helpers(slow):
+    """The code of a part runs in there, and it can say whatever nurb's own code can."""
+    conn, project, part = slow
+    ask = "from nurb import *\n\n@part\ndef p0():\n    from nurb import engine_run\n    more = engine_run._ask({'crew': [dict(file=str(i), part_name='p1', overrides={}, draft=False, hinged=False) for i in range(9)]})\n    return Box(9, 9, 9 if more is False else 1)\n"
+    row = next(p for p in db.parts_of(conn, project) if p["name"] == "p0")
+    db.add_revision(conn, row["id"], ask)
+    engine_run.run_build(conn, part)
+    assert len(crew._hired) <= 2 and not any(helper.crew.helpers for helper in crew._hired)
+
+
+@pytest.mark.parametrize("total, free, cores, helpers", [
+    (8, 6, 8, 0), (7.8, 7, 8, 0), (16, 12, 8, 2), (15.8, 12, 12, 2), (16, 4, 8, 1), (16, 2, 8, 0), (128, 100, 16, 5), (64, 60, 4, 1), (0, 0, 16, 0),
+])
+def test_helpers_fit_the_memory_there_is(monkeypatch, total, free, cores, helpers):
+    monkeypatch.setattr(crew, "memory", lambda: (total, free))
+    monkeypatch.setattr(crew.os, "cpu_count", lambda: cores)
+    assert crew.size() == helpers
+
+
+REAL = crew.memory
+
+
+def test_this_computer_says_how_much_memory_it_has():
+    total, free = REAL()
+    assert 1 < total < 5000 and 0 <= free <= total
+
+
+def test_nothing_is_got_ready_when_memory_is_tight(stored, monkeypatch):  # noqa: F811
+    conn, _, part = stored
+    engine_run.run_build(conn, part)
+    monkeypatch.setattr(crew, "memory", lambda: (16, 2.5))
+    monkeypatch.setattr(engine_run, "_on_worker", lambda *a: pytest.fail("it ran"))
+    engine_run.want_warm(part)
+    engine_run._warmed = None
+    assert engine_run.warm_open(conn) is False
 
 
 def wait_for(there, seconds=20):

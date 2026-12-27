@@ -9,23 +9,56 @@ This runs in the serve. A helper is a worker like any other, behind the same wal
 """
 
 import collections
+import contextlib
 import ctypes
 import os
+import shutil
 import sys
+import tempfile
 import threading
 
 IDLE = 20  # seconds a helper waits for more before it goes
 FEWEST = 3  # parts to make before starting a helper pays
 
 
-def size():
-    """How many helpers this computer has room for."""
-    cores = os.cpu_count() or 1
+TIGHT = 3  # GB that have to be free before nurb does anything ahead of time
+
+
+def memory():
+    """(GB this computer has, GB of it that are free), or (0, 0) where it does not say. What the system can take back
+    at once, like files it read, counts as free. Under pressure nothing is."""
     try:
-        memory = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") // 2**30
-    except (AttributeError, OSError, ValueError):
-        memory = 16  # Windows does not say it here
-    return max(0, min(5, cores // 3, memory // 6))
+        if sys.platform == "darwin":
+            kernel = ctypes.CDLL(None)
+
+            def ask(name, kind):
+                value = kind()
+                if kernel.sysctlbyname(name, ctypes.byref(value), ctypes.byref(ctypes.c_size_t(ctypes.sizeof(value))), None, 0):
+                    raise OSError(name)
+                return value.value
+
+            total = ask(b"hw.memsize", ctypes.c_uint64) / 2**30
+            return total, 0 if ask(b"kern.memorystatus_vm_pressure_level", ctypes.c_int) > 1 else total * ask(b"kern.memorystatus_level", ctypes.c_int) / 100
+        if sys.platform == "win32":
+            class Status(ctypes.Structure):
+                _fields_ = [("length", ctypes.c_uint32), ("load", ctypes.c_uint32), *((n, ctypes.c_uint64) for n in "total free page freepage virtual freevirtual more".split())]
+
+            status = Status(length=ctypes.sizeof(Status))
+            if not ctypes.WinDLL("kernel32").GlobalMemoryStatusEx(ctypes.byref(status)):
+                raise OSError("GlobalMemoryStatusEx")
+            return status.total / 2**30, status.free / 2**30
+        with open("/proc/meminfo") as said:
+            rows = dict(line.split(":", 1) for line in said)
+        return tuple(int(rows[name].split()[0]) / 2**20 for name in ("MemTotal", "MemAvailable"))
+    except (AttributeError, KeyError, OSError, ValueError):
+        return 0, 0
+
+
+def size():
+    """How many helpers this computer has room for: none with 8 GB, two with 16. Each takes up to 1 GB, and the worker
+    itself needs what `TIGHT` leaves."""
+    total, free = memory()
+    return max(0, min(5, (os.cpu_count() or 1) // 3, round(total - 8) // 4, int(free - TIGHT)))
 
 
 def lower(process):
@@ -61,9 +94,36 @@ def quiet(process, on):
             _windows(pid, 0x40 if on else 0x20)
         else:
             for thread in os.listdir(f"/proc/{pid}/task"):
-                os.sched_setscheduler(int(thread), os.SCHED_IDLE if on else os.SCHED_OTHER, os.sched_param(0))
+                with contextlib.suppress(ProcessLookupError):  # it ended in between
+                    os.sched_setscheduler(int(thread), os.SCHED_IDLE if on else os.SCHED_OTHER, os.sched_param(0))
     except (AttributeError, OSError):
         pass  # it only runs at the ordinary priority then
+
+
+# Every helper there is, whichever project it is for: they share one computer.
+_hired = set()
+
+
+class Copy:
+    """A project's folder as it was when its parts were given out. The next build writes that folder anew while a
+    helper may still be reading it, and what it made of both would be kept as made of the first."""
+
+    def __init__(self, root, beside, users):
+        self.path = tempfile.mkdtemp(dir=beside, prefix="crew-")
+        self.users, self.lock = users, threading.Lock()
+        shutil.copytree(root, self.path, dirs_exist_ok=True, ignore=shutil.ignore_patterns("__pycache__"))
+
+    def done(self):
+        """One part less that needs it."""
+        with self.lock:
+            self.users -= 1
+            if self.users == 0:
+                shutil.rmtree(self.path, ignore_errors=True)
+
+
+def _done(request):
+    if request["folder"]:
+        request["folder"].done()
 
 
 class Crew:
@@ -75,17 +135,25 @@ class Crew:
         self.waiting = collections.deque()  # requests, by the file each part is kept in
         self.making = set()  # the files of those a helper is on
         self.helpers = []
+        self.alone = set()  # files of parts that cannot be handed over: one drawn in an installed font, or a gear
         self.quietly = False
         self.gone = False
 
-    def want(self, requests):
-        """These parts are missing, in the order the assembly places them. One a helper is on already stays with it."""
+    def want(self, requests, most):
+        """These parts are missing, in the order the assembly places them. One a helper is on already stays with it.
+        `most` is how many helpers may work on them."""
         with self.there:
-            self.waiting = collections.deque(r for r in requests if r["file"] not in self.making)
+            self.waiting = collections.deque()
+            for request in requests:
+                if request["file"] in self.making | self.alone:
+                    _done(request)
+                else:
+                    self.waiting.append(request)
             self.gone = False
-            most = min((size() + 1) // 2 if self.quietly else size(), len(self.waiting) - 1)
-            for _ in range(most - len(self.helpers) if len(self.waiting) >= FEWEST else 0):
+            here = min((most + 1) // 2 if self.quietly else most, len(self.waiting) - 1)
+            for _ in range(min(here - len(self.helpers), most - len(_hired))):
                 helper = self.hire()
+                _hired.add(helper)
                 self.helpers.append(helper)
                 threading.Thread(target=self._work, args=(helper,), daemon=True).start()
             self.there.notify_all()
@@ -95,12 +163,20 @@ class Crew:
         with self.there:
             # Ahead of time the worker itself has next to nothing of the computer, so it leaves them to its helpers.
             mine = self.waiting and not (self.quietly and self.helpers)
-            return {"take": self.waiting.popleft()["file"] if mine else None,
+            taken = self.waiting.popleft() if mine else None
+            if taken:
+                _done(taken)
+            return {"take": taken and taken["file"],
                     "making": [*self.making], "waiting": [r["file"] for r in self.waiting]}
 
     def rest(self):
         """The build is over, so nobody begins another part. What is in hand is finished: the next build wants it too."""
+        self._drop()
+
+    def _drop(self):
         with self.there:
+            for request in self.waiting:
+                _done(request)
             self.waiting.clear()
 
     def hush(self, on):
@@ -109,9 +185,9 @@ class Crew:
             self.quietly = on
 
     def leave(self):
+        self._drop()
         with self.there:
             self.gone = True
-            self.waiting.clear()
             helpers = [*self.helpers]
             self.there.notify_all()
         for helper in helpers:
@@ -127,11 +203,15 @@ class Crew:
                     file = request["file"]
                     self.making.add(file)
                 try:
-                    helper.run({k: v for k, v in request.items() if k != "file"}, 240)
+                    said = helper.run({k: v for k, v in request.items() if k not in ("file", "folder")}, 240)
+                    if said.get("kept") is False:
+                        self.alone.add(file)
                 finally:
                     with self.there:
                         self.making.discard(file)
+                    _done(request)
         finally:
             with self.there:
                 self.helpers.remove(helper)
+            _hired.discard(helper)
             helper._stop()

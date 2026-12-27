@@ -5391,11 +5391,6 @@ def build_unbuilt(wake, stop):
                         continue
                     if part_id is None:
                         try:
-                            if engine_run.warm_open(conn):
-                                continue
-                        except Exception as exc:
-                            print(f"  could not warm the open part: {exc}", flush=True)
-                        try:
                             reports.kernel_rebuild(conn)
                         except Exception as exc:
                             print(f"  could not report the kernel rebuild: {exc}", flush=True)
@@ -5472,7 +5467,6 @@ def run(port=None):
     # Set once for whatever is already unbuilt, then again whenever a part lands.
     wake, stop = threading.Event(), threading.Event()
     wake.set()
-    engine_run.wake = wake.set
 
     def on_change(kind, row_id, project_id):
         if kind in ("project", "part"):
@@ -5480,6 +5474,7 @@ def run(port=None):
 
     db.listeners.append(on_change)
     threading.Thread(target=build_unbuilt, args=(wake, stop), daemon=True).start()
+    threading.Thread(target=engine_run.keep_warm, args=(stop,), daemon=True).start()
 
     @contextlib.asynccontextmanager
     async def lifespan(app):

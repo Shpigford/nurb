@@ -107,6 +107,8 @@ def pieces(missing, root):
 
     out = []
     for one in missing if isinstance(missing, list) else ():
+        if not isinstance(one, dict) or not one.keys() >= {"part_name", "overrides", "file", "draft", "hinged"}:
+            raise Garbled("the build worker asked for help in a way nurb does not")
         name, values = one["part_name"], one["overrides"]
         if not (isinstance(name, str) and name.isidentifier() and (root / "parts" / f"{name}.py").is_file() and isinstance(one["file"], str)):
             raise Garbled("the build worker asked for a part that is not in its project")

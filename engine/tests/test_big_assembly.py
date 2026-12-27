@@ -344,7 +344,10 @@ def test_the_first_build_of_a_new_worker_is_used_again(stored):
     (lambda b: b.chamfer((b.Box(30, 30, 5) - b.Cylinder(6.5, 9)).edges(), 0.4), True),
     (lambda b: b.Cylinder(20, 5), False),
     (lambda b: b.Sphere(5), False),
-], ids=["holes", "cone", "chamfers", "wide", "ball"])
+    (lambda b: b.Box(9, 9, 2) - b.Cylinder(0.1, 9), False),
+    (lambda b: b.Cone(6, 0.5, 0.2), False),
+    (lambda b: b.Box(9, 9, 2) - b.Cylinder(0.3, 9), True),
+], ids=["holes", "cone", "chamfers", "wide", "ball", "pinhole", "flat cone", "smallest"])
 def test_a_finer_mesh_is_left_out_only_where_it_is_the_same(make, tight):
     import build123d as b
     import numpy as np

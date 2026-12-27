@@ -159,7 +159,7 @@ def _asked(shape):
 
 def keep(built):
     """Write down what is new in `assembly._built`, once whoever asked has their answer."""
-    from . import builder, checks
+    from . import builder, checks, measurements
 
     if folder is None:
         return
@@ -167,7 +167,7 @@ def keep(built):
         del _written[gone]
     wrote = False
     for key, (shape, read) in list(built.items()):
-        if _written.get(key, ()) is None or not _goes_on_disk(key):
+        if _written.get(key, ()) is None or not _goes_on_disk(key) or measurements.OUTSIDE in read:
             continue
         try:
             meshes, answers = [], []

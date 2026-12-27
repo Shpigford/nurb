@@ -1420,13 +1420,13 @@ def _worker_main(connection):
         built_parts.keep(_built)
 
 
-def _share_out(root, path, rec):
+def _share_out(root, rec):
     """In the worker: the parts this assembly misses, made by whoever has a hand free, this process included."""
     from . import built_parts
     from .assembly import Interrupted
 
     assemblies = sys.modules["nurb.assembly"]
-    dry = assemblies._missing(rec, path)
+    dry = assemblies._missing(rec)
     # What cannot be said in a request, or kept in a file, is made here in its turn.
     pieces = {built_parts.name(key): (key, where, values) for key, (where, values) in dry.missing.items() if built_parts._goes_on_disk(key)}
     hinged = bool(dry.hinges or dry.drive)
@@ -1481,7 +1481,7 @@ def _piece_in_process(scratch_root, part_name, overrides, draft, hinged, **_):
     root = pathlib.Path(scratch_root).resolve()
     _piece(root, assemblies._sibling(root, part_name), overrides, draft, hinged)
     built_parts.keep(assemblies._built)
-    return {"made": part_name}
+    return {"made": part_name, "kept": any(built_parts._file(key).exists() for key in assemblies._built if key[0] == part_name)}
 
 
 OPS["piece"] = _piece_in_process
@@ -1717,6 +1717,9 @@ class _EngineWorker:
         root, kits = request["scratch_root"], []
         try:
             self._settle(root)
+            if self.ending:  # told to stop while it started
+                self._stop()
+                return _empty_result(UNWANTED)
             if request.get("op") == "piece":
                 crew.lower(self.process)
             else:
@@ -1751,7 +1754,11 @@ class _EngineWorker:
                     # pipe. Its nonce cannot match, so drop it and keep reading this one's.
                     continue
                 if "ask" in result:
-                    said = self._crewed(root, result["ask"]["crew"]) if "crew" in result["ask"] else self._answer(root, request.get("target"), result["ask"], kits)
+                    if "crew" in result["ask"]:
+                        # Only a build has parts to give out, never a helper: a part's own code can ask here too.
+                        said = request.get("op", "build") == "build" and self._crewed(root, result["ask"]["crew"])
+                    else:
+                        said = self._answer(root, request.get("target"), result["ask"], kits)
                     with self.talking:
                         self.connection.send({"answer": said})
                     continue
@@ -1799,7 +1806,11 @@ class _EngineWorker:
 
         if missing is None:
             return self.crew.next()
-        self.crew.want([{"op": "piece", "scratch_root": root, **one} for one in answers.pieces(missing, pathlib.Path(root))])
+        pieces = answers.pieces(missing, pathlib.Path(root))
+        most = crew.size() if len(pieces) >= crew.FEWEST else 0
+        # Without a helper the worker makes them all, from the folder it is in.
+        folder = crew.Copy(root, f"{self.room}.trials", len(pieces)) if most or pieces and self.crew.helpers else None
+        self.crew.want([{"op": "piece", "scratch_root": folder and folder.path, "folder": folder, **one} for one in pieces], most)
         return True
 
     def _answer(self, root, target, question, kits):
@@ -2088,9 +2099,9 @@ def own_work():
 
 
 @contextlib.contextmanager
-def _in_line(room, attempt=None, until=math.inf, wait=lambda: None):
+def _in_line(room, attempt=None, until=math.inf, wait=lambda: None, ahead=False):
     """The project's worker, held for its own use, or None when `until` came first. Raises Unwanted for an attempt
-    that was stopped before its turn."""
+    that was stopped before its turn. `ahead` is work ahead of time: see `warm_open`."""
     own, line, worker = getattr(_mine, "on", False), _LINES[room], None
     if not own:
         with _ASKED_LOCK:
@@ -2106,13 +2117,14 @@ def _in_line(room, attempt=None, until=math.inf, wait=lambda: None):
                 time.sleep(0.05)
                 continue
             if not line.acquire(blocking=False):
-                if not own and room in _OWN:
-                    call_off(_OWN[room])
+                # Getting an assembly ready can wait for everything else, nurb's own work too.
+                if room in _OWN and (not own or not ahead and _OWN[room][1]):
+                    call_off(_OWN[room][0])
                 wait()
                 if not line.acquire(timeout=min(left, 0.1)):
                     continue
             if own:
-                _OWN[room] = attempt
+                _OWN[room] = attempt, ahead
             if own and _ASKED[room] or not _WORKER_LOCK.acquire(timeout=max(0, min(left, 60))):  # somebody came in between
                 _OWN.pop(room, None)
                 line.release()
@@ -2149,7 +2161,7 @@ def _worker_for(request):
 
     with store_released():
         try:
-            with _in_line(room, request.get("attempt"), wait=wait) as worker:
+            with _in_line(room, request.get("attempt"), wait=wait, ahead=bool(request.get("quiet"))) as worker:
                 _ON_IT[room] = request.get("part_name")
                 try:
                     if getattr(worker, "process", None) is None or not worker.process.is_alive():
@@ -2285,14 +2297,38 @@ def rebuild_still(conn):
 # The assembly somebody has open, to have its parts at hand before the first change, and what was warmed last.
 _open_part = None
 _warmed = None
-# Wakes the background builder: the serve says how.
-wake = lambda: None  # noqa: E731
+_opened = threading.Event()
+
+
+def _same(stored, result):
+    """Whether two builds say the same of everything, but for how long they took and what storing one adds to it."""
+    said = lambda one: json.dumps([  # noqa: E731
+        one["findings"], one["params"], one["inspect"],
+        {k: v for k, v in one["stats"].items() if k not in ("ms", "_build_key", "_shape", "_request", "_review", "render_error")}], sort_keys=True)
+    return stored["glb_bytes"] == result["glb_bytes"] and said(stored) == said(result)
 
 
 def want_warm(part_id):
     global _open_part
     _open_part = part_id
-    wake()
+    _opened.set()
+
+
+def keep_warm(stop):
+    """Gets whatever assembly was opened last ready, on a thread of its own, so nothing nurb builds waits behind it."""
+    conn = db.connect()
+    try:
+        while not stop.is_set():
+            if not _opened.wait(1):
+                continue
+            _opened.clear()
+            try:
+                while warm_open(conn) and not stop.is_set():
+                    pass
+            except Exception as exc:
+                print(f"  could not get the open part ready: {exc}", file=sys.stderr, flush=True)
+    finally:
+        conn.close()
 
 
 def warm_open(conn):
@@ -2315,7 +2351,7 @@ def warm_open(conn):
         worker = _WORKER if str(getattr(_WORKER, "room", None)) == room else _PARKED.get(room)
         return room, getattr(getattr(worker, "process", None), "pid", None), run["revision_id"], run["overrides"]
 
-    if there() == _warmed:
+    if there() == _warmed or crew.memory()[1] < crew.TIGHT:
         return False
     overrides = json.loads(run["overrides"]) or None
     key = _key_now(conn, row, overrides)
@@ -2323,16 +2359,17 @@ def warm_open(conn):
         result = _on_worker(dict(op="build", scratch_root=None, database_path=database, project_id=row["project_id"], part_name=row["name"],
                                  revision_id=row["current_revision_id"], overrides=overrides, defer_render=True,
                                  quiet=True, attempt=db.new_id()), BUILD_TIMEOUT_SECONDS)
-    if result.get("unwanted") and _open_part is None:
-        _open_part = part_id  # again, once nobody waits
+    if result.get("unwanted"):
+        _open_part = _open_part or part_id  # again, once nobody waits
         return True
     _warmed = there()
     stored = conn.execute("SELECT * FROM build_runs WHERE id = ?", (run["id"],)).fetchone()
-    if (stored is not None and stored["glb"] == result["glb_bytes"] and json.loads(stored["findings"]) == result["findings"]
-            and stored["revision_id"] == row["current_revision_id"] and _reusable(conn, row, result) and _key_now(conn, row, overrides) == key):
+    if (stored is not None and stored["revision_id"] == row["current_revision_id"] and _same(_result_of(stored), result)
+            and _reusable(conn, row, result) and _key_now(conn, row, overrides) == key):
         # Another nurb stored it, and this one comes to the same. So it stands for a build of this one from now on.
+        _name_build(conn, row, result, overrides, key)
         with db.transaction(conn):
-            conn.execute("UPDATE build_runs SET stats=json_set(stats, '$._build_key', ?) WHERE id=?", (key, stored["id"]))
+            conn.execute("UPDATE build_runs SET stats=json_set(stats, '$._build_key', ?, '$._shape', ?) WHERE id=?", (key, result["stats"]["_shape"], stored["id"]))
     return True
 
 

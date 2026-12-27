@@ -50,6 +50,11 @@ def _parents(file):
 _roots = set()
 
 
+def of_a_project(module):
+    file = getattr(module, "__file__", None)
+    return bool(file) and not _roots.isdisjoint(_parents(file))
+
+
 def load(path):
     """Import a part file fresh and return its @part function."""
     path = pathlib.Path(path).resolve()
@@ -60,10 +65,7 @@ def load(path):
     # cannot answer another project's `from system import`. Never nurb itself, and
     # never a part module still loading (an assembly placing a sibling pops its own).
     for name, module in list(sys.modules.items()):
-        if name.partition(".")[0] == "nurb" or name.startswith("_nurb_part_"):
-            continue
-        file = getattr(module, "__file__", None)
-        if file and not _roots.isdisjoint(_parents(file)):
+        if name.partition(".")[0] != "nurb" and not name.startswith("_nurb_part_") and of_a_project(module):
             del sys.modules[name]
     modname = f"_nurb_part_{path.stem}_{time.time_ns()}"
     spec = importlib.util.spec_from_file_location(modname, path)
@@ -537,15 +539,22 @@ COARSE = 0.1  # mm, what the page is drawn at
 
 def _angle_decides(shape):
     """Whether every curve is so tight that turning 0.1 rad at a time already stays within 0.01 mm of it, so a finer
-    tolerance changes nothing. That is so up to a radius of 8 mm, and most of what costs time to mesh is small holes."""
+    tolerance changes nothing. That is so up to a radius of 8 mm, and most of what costs time to mesh is small holes.
+    Under 0.3 mm, and on a cone that is nearly flat, the kernel's own shortest edge comes in, which follows the tolerance."""
     from build123d import GeomType
+
+    from nanocct.BRepAdaptor import BRepAdaptor_Surface
 
     from .checks import kept
 
+    def simple(face):
+        if face.geom_type == GeomType.CONE:
+            return abs(BRepAdaptor_Surface(face.wrapped).Cone().SemiAngle()) <= 1
+        return face.geom_type in (GeomType.PLANE, GeomType.CYLINDER)
+
     def ask():
-        flat = {GeomType.PLANE, GeomType.CYLINDER, GeomType.CONE}
-        return all(f.geom_type in flat for f in shape.faces()) and all(
-            e.geom_type == GeomType.LINE or e.geom_type == GeomType.CIRCLE and e.radius <= 7 for e in shape.edges())
+        return all(map(simple, shape.faces())) and all(
+            e.geom_type == GeomType.LINE or e.geom_type == GeomType.CIRCLE and 0.3 <= e.radius <= 7 for e in shape.edges())
 
     return kept(shape, "angle decides", ask)
 

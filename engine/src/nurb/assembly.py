@@ -149,7 +149,8 @@ class _Recorder:
     instances: list = field(default_factory=list)  # flattened printable bill of materials
     glued: list = field(default_factory=list)  # (solids, the glue or None) as glued() was called
     in_place: tuple | None = None  # (gap, tabs, pieces) as print_in_place() was called
-    again: object = None  # calls the assembly again on the recorder in hand, for `_missing`
+    asked: dict | None = None  # what the assembly was called with, for `_missing`
+    file: str | None = None  # and the file it is in
     missing: dict | None = None  # on a dry run: file -> what use() was asked for and nobody has yet
     names: set = field(default_factory=set)  # and every part it named
     shared: bool = False  # the missing parts were given out already
@@ -270,9 +271,10 @@ def _sibling(root, name):
 share_out = None
 
 
-def _missing(rec, path):
+def _missing(rec):
     """Run the assembly dry, with a block for each part that has to be made. Returns that recorder: what is missing,
-    and the names of all it places. A guess in one case only: an assembly that measures one of its parts can ask for
+    and the names of all it places. It is loaded anew for this, so nothing the file keeps for itself, like a counter,
+    has moved on when the real run goes on. A guess in one case only: an assembly that measures one of its parts can ask for
     another part than it will. Then that one is made in its turn, and the guess is never used for anything."""
     from . import builder, text
     from .grip import DRAFT
@@ -281,14 +283,19 @@ def _missing(rec, path):
     dry = _Recorder(draft=rec.draft, missing={})
     _active.append(dry)
     tokens = [(var, var.set(value)) for var, value in ((text.DRAWN, []), (JOINTS, []), (DRAFT, rec.draft))]
+    loaded = dict(sys.modules)
     try:
-        with builder.recording(path):
-            rec.again()
+        with builder.recording(rec.file):
+            builder.load(rec.file).__wrapped__(**rec.asked)
     except Interrupted:
         raise
     except Exception:
         pass  # a block is no part. What was asked for until here still has to be made
     finally:
+        for name in sys.modules.keys() - loaded.keys():
+            if builder.of_a_project(sys.modules[name]):
+                del sys.modules[name]
+        sys.modules.update(loaded)
         for var, token in tokens:
             var.reset(token)
         _active.pop()
@@ -296,7 +303,12 @@ def _missing(rec, path):
 
 
 def _next_build():
-    """Another build begins. What the last one used stays, and of the rest only what was used lately."""
+    """Another build begins. What the last one used stays, and of the rest only what was used lately. What read something
+    outside the project was good for that one build."""
+    from .measurements import OUTSIDE
+
+    for key in [k for k, (_, read) in _built.items() if OUTSIDE in read]:
+        del _built[key]
     spare = [k for k in _built if k not in _in_use]
     for key in spare[: max(0, len(spare) - _KEPT)]:
         del _built[key]
@@ -326,9 +338,9 @@ def _build(root, path, overrides, draft, count=(None, None)):
                 key = (*made_of, None)
                 rec.missing[key] = path, overrides
                 return Box(10, 10, 10)
-            if share_out is not None and rec is not None and rec.again and not rec.shared and len(_active) == 1:
+            if share_out is not None and rec is not None and rec.asked is not None and not rec.shared and len(_active) == 1:
                 rec.shared = True
-                share_out(root, path, rec)
+                share_out(root, rec)
                 return _build(root, path, overrides, draft, count)
             if rec is None or not rec.shared:
                 progress.say("building", path.stem, *count)
@@ -350,8 +362,6 @@ def _build(root, path, overrides, draft, count=(None, None)):
     used = measurements.READ.get()
     if used is not None:
         used.update(read)
-    if measurements.OUTSIDE in read:
-        del _built[key]
     return shape
 
 
@@ -630,7 +640,7 @@ def assembly(fn):
         try:
             if takes_draft:
                 kwargs["draft"] = draft
-            rec.again = lambda: fn(**kwargs)
+            rec.asked, rec.file = kwargs, fn.__globals__.get("__file__")
             result = fn(**kwargs)
         finally:
             _active.pop()

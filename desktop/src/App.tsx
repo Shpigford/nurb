@@ -454,13 +454,14 @@ function App() {
     const before = seenBuilds.current;
     seenBuilds.current = seenNow(allParts);
     if (!before) return;
+    // The note about a part that did not build goes with its next good one, whatever is open by then.
+    if (allParts.some((part) => part.id === failedPart.current && part.build?.finished_at && part.build.status === "ok")) {
+      failedPart.current = null;
+      dismissActivity();
+    }
     for (const part of finished(allParts, before, projectId)) {
       const build = part.build!;
       const ok = build.status === "ok";
-      if (ok && failedPart.current === part.id) {
-        failedPart.current = null;
-        dismissActivity();
-      }
       // The workspace shows it in the viewer already.
       if (screen === "workspace") continue;
       activityId.current = `build-${build.id}`;
