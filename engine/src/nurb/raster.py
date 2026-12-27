@@ -276,7 +276,7 @@ def _camera(verts, view, width, height):
 def _frame(mesh, cap_normal, ghost, width, height, view, shadow=SHADOW, bounds=None, ghost_edge=GHOST_EDGE):
     ss = SUPERSAMPLE
     w, h = width * ss, height * ss
-    glass = mesh.metadata.get("glass", ())
+    glass, sheets = mesh.metadata.get("glass", ()), mesh.metadata.get("sheets", ())
     if _face_count(mesh, ghost) > MAX_FACES:
         mesh, ghost = _within_budget(mesh, ghost, view, w, h)
     verts = np.asarray(mesh.vertices, dtype=np.float64)
@@ -312,6 +312,7 @@ def _frame(mesh, cap_normal, ghost, width, height, view, shadow=SHADOW, bounds=N
     stroke_width = max(1, int(round(1.2 * ss)))
     for edges, stroke in strokes:
         color[_stroke_mask(pts, depth, edges, depth_px, stroke_width, scale)] = (*stroke, 255)
+    _lay(color, sheets, project, view, depth_px, scale)
     for clear, tint in glass:
         color = _ghost_over(color, clear, project, view, depth_px, stroke_width, scale, tuple(tint * EDGE_SHADE), tint)
     if ghost is not None:
@@ -668,6 +669,50 @@ class Shot:
         self.meshes = list(meshes)
 
 
+class _Picture:
+    """An image that lies on a sheet. Copies of the sheet share it."""
+
+    def __init__(self, pixels):
+        self.pixels = pixels
+
+    def __deepcopy__(self, memo):
+        return self
+
+
+def sheet(pixels, corners):
+    """("picture", mesh) of an RGBA image on a flat sheet, to draw beside other meshes. `corners` go round from its left top one."""
+    return "picture", trimesh.Trimesh(np.array(corners), [(0, 2, 1), (0, 3, 2)], process=False, metadata={"picture": _Picture(pixels)})
+
+
+def _lay(color, sheets, project, view, depth_px, scale):
+    """The images on their sheets, wherever nothing is in front of them."""
+    from PIL import Image
+
+    h, w = color.shape[:2]
+    for corners, picture in sheets:
+        a, b, _, d = corners
+        if np.cross(b - a, a - d) @ view < 1e-6:
+            continue  # seen from behind
+        # No finer than the page: whole areas of the image become one pixel of it.
+        size = [max(1, min(n, round(float(np.linalg.norm(side)) * scale))) for n, side in zip(picture.pixels.shape[1::-1], (b - a, d - a))]
+        image = np.asarray(Image.fromarray(picture.pixels).resize(size, Image.BOX))
+        pts, depth = project(np.array([a, b, d]))
+        ways = np.column_stack([pts[1] - pts[0], pts[2] - pts[0]])
+        if abs(np.linalg.det(ways)) < 1e-6:
+            continue
+        every = np.array([pts[0], pts[1], pts[2], pts[1] + pts[2] - pts[0]])
+        (x0, y0), (x1, y1) = np.maximum(np.floor(every.min(axis=0)).astype(int), 0), np.minimum(np.ceil(every.max(axis=0)).astype(int), (w, h))
+        if x0 >= x1 or y0 >= y1:
+            continue
+        ys, xs = np.mgrid[y0:y1, x0:x1]
+        u, v = np.linalg.inv(ways) @ np.stack([xs.ravel() + 0.5 - pts[0][0], ys.ravel() + 0.5 - pts[0][1]])
+        far = depth[0] + u * (depth[1] - depth[0]) + v * (depth[2] - depth[0])
+        on = (u >= 0) & (u < 1) & (v >= 0) & (v < 1) & (far >= depth_px[y0:y1, x0:x1].ravel() - 0.02)
+        paint = image[(v[on] * size[1]).astype(int), (u[on] * size[0]).astype(int)]
+        ys, xs, much = ys.ravel()[on], xs.ravel()[on], paint[:, 3:4] / 255
+        color[ys, xs, :3] = np.round(paint[:, :3] * much + color[ys, xs, :3] * (1 - much))
+
+
 def _mesh(glb_bytes):
     return _split(glb_bytes)[0]
 
@@ -675,11 +720,14 @@ def _mesh(glb_bytes):
 def _split(glb_bytes, scene=False):
     """(the part, the `context` scenery or None), each welded for edge finding. With `scene`, scenery whose colors the
     design gives is drawn like the part, and what it calls clear is in the part's `glass` as [(mesh, color)]."""
-    parts, context, paint, sculpted, cut, glass = [], [], [], [], [], []
+    parts, context, paint, sculpted, cut, glass, sheets = [], [], [], [], [], [], []
     loaded = None if isinstance(glb_bytes, Shot) else trimesh.load(io.BytesIO(glb_bytes), file_type="glb", process=False)
     if loaded is None:
         for name, mesh in glb_bytes.meshes:
             if not len(mesh.faces):
+                continue
+            if "picture" in mesh.metadata:
+                sheets.append((np.array(mesh.vertices, dtype=np.float64), mesh.metadata["picture"]))
                 continue
             # As a GLB would hold them, so the picture is the same either way.
             parts.append(trimesh.Trimesh(np.asarray(mesh.vertices, dtype=np.float32), mesh.faces, process=False))
@@ -737,6 +785,8 @@ def _split(glb_bytes, scene=False):
         clear.merge_vertices()
     if glass:
         mesh.metadata["glass"] = glass
+    if sheets:
+        mesh.metadata["sheets"] = sheets
     return mesh, ghost
 
 

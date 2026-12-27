@@ -7,6 +7,7 @@ A face is a drawing of a part seen from the front, so that somebody who holds it
 
 **The person looks for a printed name and a place among neighbors.** So the pins come first: right names, right order, right places. Then two to six larger shapes that make the part easy to recognize. Leave the rest out.
 
+- **A cable with a plug needs no face.** nurb draws the plug, its wires and its loose ends from the pins: all `pad()`, `end="ph4"` or the plug's kind at one end, `end="socket"` at the other, and `same` for each wire. The socket it goes into needs a `plug` piece with its pins in their real order, because that says which way round.
 - **Only what you know from a source or from the person.** Never invent a chip, a hole or a name. A size a shape needs and nobody gave: take the usual one and name it in `"guessed": ["hole size"]`.
 - Millimeters. 0, 0 is the left top corner of the board, x goes right and **y goes down**. That is not how `at` of a pin counts, which is from the lower left. Turn the part so that the side with the printed names faces you.
 - No logos and no artwork. A plain word is fine when it helps to find a pin or to tell the part from another.

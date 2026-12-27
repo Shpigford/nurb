@@ -120,7 +120,7 @@ class Component:
     record: dict
 
 
-def component(name, pins, sources, same=(), one_of=(), own=None, runs=None, motor=False, always=False, diode=False, proven=(), address=None, isolated=False, either=(), unsure=(), feels=None, pumps=None, face=None):
+def component(name, pins, sources, same=(), one_of=(), own=None, runs=None, motor=False, always=False, diode=False, proven=(), address=None, isolated=False, either=(), unsure=(), feels=None, pumps=None, face=None, comes_with=()):
     """What one thing to buy is: its pins, their limits, and who says so.
 
     name: what to ask for in the shop.
@@ -132,7 +132,7 @@ def component(name, pins, sources, same=(), one_of=(), own=None, runs=None, moto
     own: mA it draws for itself, like a board with its screen on.
     runs: the board, when code goes on it, like "clue_nrf52840_express".
     motor: True for anything with a coil: a motor, a pump, a relay without a board, a solenoid.
-    always: True for a motor that is meant to run whenever there is power, like a fan.
+    always: True for a motor that runs whenever there is power, like a fan.
     diode: True for a driver that has the diode a motor needs.
     proven: for a driver, the motors its maker sells it for, by their component's name: [("Submersible pump, 3 V", "https://...")].
     address: its address on I2C, like 0x40.
@@ -141,8 +141,8 @@ def component(name, pins, sources, same=(), one_of=(), own=None, runs=None, moto
     feels: for a soil sensor, ("water", what it gives in dry air, what it gives in water), in volts or as its chip counts. nurb
         runs the code through a pretend week with it.
     pumps: ml of water a pump gives in a second, for the same.
-    face: what it looks like from the front, for the wiring picture: read_guide(topic="part-faces") says how. Leave it out for
-        a plain board with the right names on it.
+    face: what it looks like: read_guide(topic="part-faces"). Without it, a plain board with its names.
+    comes_with: what else its package has for this, like [("screw", 5)].
     """
     if not isinstance(name, str) or not name.strip():
         raise ValueError("component() needs the name to ask for in the shop")
@@ -164,6 +164,10 @@ def component(name, pins, sources, same=(), one_of=(), own=None, runs=None, moto
     for one in sources:
         if len(one) == 3 and (why := quotes.problem(one[2])):
             raise ValueError(f"{name}: {why}")
+
+    comes_with = [tuple(one) if isinstance(one, (tuple, list)) else (one,) for one in comes_with]
+    if not all(len(one) == 2 and isinstance(one[0], str) and one[0].strip() and type(one[1]) is int and 0 < one[1] < 1000 for one in comes_with):
+        raise ValueError(f'{name}: comes_with is what and how many, like comes_with=[("screw", 5)]')
 
     def groups(value, what):
         value = [list(one) for one in ([value] if value and isinstance(value[0], str) else value)]
@@ -200,7 +204,7 @@ def component(name, pins, sources, same=(), one_of=(), own=None, runs=None, moto
             raise ValueError(f"{name}: one_of names needs, the pins its power can come in by")
     if either:
         record["either"] = groups(either, "either")
-    record.update({k: v for k, v in (("runs", runs), ("motor", bool(motor)), ("always", bool(always)), ("diode", bool(diode)), ("isolated", bool(isolated)), ("proven", [list(one) for one in proven])) if v})
+    record.update({k: v for k, v in (("runs", runs), ("motor", bool(motor)), ("always", bool(always)), ("diode", bool(diode)), ("isolated", bool(isolated)), ("proven", [list(one) for one in proven]), ("comes_with", [list(one) for one in comes_with])) if v})
     if feels is not None and not (isinstance(feels, (tuple, list)) and len(feels) == 3 and feels[0] == "water" and all(type(v) in (int, float) and 0 <= v <= 65535 for v in feels[1:]) and feels[1] != feels[2]):
         raise ValueError(f'{name}: feels is ("water", what it gives in air, what it gives in water), like ("water", 2.6, 1.2), not {feels!r}')
     if pumps is not None and not (type(pumps) in (int, float) and 0 < pumps <= 1000):

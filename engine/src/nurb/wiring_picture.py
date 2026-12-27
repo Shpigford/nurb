@@ -18,7 +18,7 @@ DARK = {"ground": "#161b22", "lens": "#1f252e", "ink": "#edf1f6", "soft": "#c2ca
 DONE, LOOSE, ASIDE = 0.5, 0.42, 0.28
 COPPER = "#d9975a", "#7d4a1c"
 TILT = {"screw": (62, 0), "socket": (60, 0), "lead": (90, 0)}  # how high the eye is, how far it goes round
-ACROSS = {"screw": 13.6, "clamp": 10.5, "terminal": 9.5, "post": 9.4, "socket": 12.5, "lead": 11.5, "cable": 12.5, "hole": 8.5, "port": 13}  # mm from the middle of a close-up to its edge
+ACROSS = {"screw": 13.6, "clamp": 10.5, "terminal": 9.5, "post": 9.4, "socket": 12.5, "lead": 11.5, "cable": 12.5, "mate": 12.5, "hole": 8.5, "port": 13}  # mm from the middle of a close-up to its edge
 
 
 class View:
@@ -300,6 +300,24 @@ class Scene:
                 c.line(line, COPPER[0], k * 0.6 * view.scale)
             way = _cut(way, out + (1.2 if place.kind(pin) == "screw" else 0))
         self._tube(c, view, way, wire.colors[0], k, halo)
+        if self.socketed(wire) and place.kind(pin) == "post":
+            (x, y), (ox, oy) = place.pin(pin), place.leaves(pin)
+            self._socket(c, view, (x + ox * out, y + oy * out), (ox, oy), place.height(pin), halo, 3.0)
+
+    def socketed(self, wire):
+        """Does this wire end in a little socket of its own, for one pin?"""
+        return self.map.places[wire.tail[0]].device["pins"].get(wire.tail[1], {}).get("end") == "socket"
+
+    def _socket(self, c, view, at, out, z, halo=None, long=9.0):
+        """That socket on its pin, with its wire going this way out of its back."""
+        (x, y), (ox, oy) = at, out
+        line = poly([view.at(x + ox * t, y + oy * t, z) for t in (-1.35, long)], False)
+        if halo:
+            c.line(poly([view.at(x + ox * t, y + oy * t, z) for t in (-1.95, long)], False), halo, 3.95 * view.scale, flat=True)
+        c.line(line, "#59626d", 2.75 * view.scale, flat=True)
+        c.line(line, "#15181c", 2.45 * view.scale, flat=True)
+        if long > 5:
+            c.line(poly([view.at(x + ox * t, y + oy * t, z) for t in (2.6, 5.4)], False), "#59626d", 0.8 * view.scale, flat=True)
 
     def _copper(self, c, view, place, pin, k, out=0.0):
         """The bare end of a wire, wound round its screw."""
@@ -351,13 +369,20 @@ class Scene:
             return
         pins = place.beside(pin)
         o = pins.index(pin) - (len(pins) - 1) / 2
+        if kind != "lead" and len(pins) > 1:  # each goes on the way it comes out, away from the others
+            u, v = (sum(place.pin(q)[i] for q in pins) / len(pins) for i in (0, 1))
+            o = ((y - v) * ox - (x - u) * oy) / 2.5
         out = lambda t, s: (x + ox * t - oy * s, y + oy * t + ox * s, 1.2)  # noqa: E731
         long = 7.5 if kind == "lead" else 9.5
         ways = [out(long * t, o * (2.4 if kind == "lead" else 1.0) * t * t) for t in (i / 10 for i in range(11))]
         a, b = ways[-2], ways[-1]
         d = math.dist(a, b)
-        tip = tuple(q + (q - p) / d * 2.6 for p, q in zip(a, b))
-        c.line(poly([view.at(*b), view.at(*tip)], False), "#c98a4b", 0.85 * view.scale)
+        if place.device["pins"].get(pin, {}).get("end") == "socket":  # a little black socket of its own, for one pin
+            tip = tuple(q + (q - p) / d * 6 for p, q in zip(a, b))
+            c.line(poly([view.at(*b), view.at(*tip)], False), "#15181c" if not self.dark else "#59626d", 2.3 * view.scale, flat=True)
+        else:
+            tip = tuple(q + (q - p) / d * 2.6 for p, q in zip(a, b))
+            c.line(poly([view.at(*b), view.at(*tip)], False), "#c98a4b", 0.85 * view.scale)
         self._tube(c, view, ways, wire.colors[0], 1.5)
 
     def cord(self, c, view, out=0.0):
@@ -444,6 +469,8 @@ def picture(map_, step, width, height, dark=False, words=True, bare=False):
     x0, y0, x1, y1 = map_.bounds()
     wires = scene.now
     # A cable from outside goes to a plug, and the plug is the whole story.
+    if step in map_.docked:
+        return _docking(c, map_, scene, *map_.docked[step])
     if step in map_.stacked:
         return _stacking(c, map_, scene, *map_.stacked[step])
     if not wires:
@@ -478,6 +505,11 @@ def picture(map_, step, width, height, dark=False, words=True, bare=False):
         kind = place.kind(pin)
         high, turn = _seen(place, pin)
         scale = R / ACROSS[kind]
+        if place is place_t and scene.socketed(wire):
+            _loose_end(c, scene, wire, to, R)
+            c.line(ring(*to, R), look["ink"], 2)
+            _caption(c, look, words, to, R, width)
+            continue
         with c.inside(ring(*to, R)):
             c.fill(ring(*to, R), look["lens"])
             near = View(scale, (*at, place.height(pin) if high < 90 else 0), to, high, turn - place.turn)
@@ -489,10 +521,25 @@ def picture(map_, step, width, height, dark=False, words=True, bare=False):
         c.line(ring(*to, R), look["ink"], 2)
         if place is place_h:
             _hand(c, near, place, pin, kind, look, R)
-        if words:
-            half = wide(words, 13) / 2 + 12
-            c.text(min(max(to[0], half), width - half), to[1] + R + 21, words, 13, look["ink"])
+        _caption(c, look, words, to, R, width)
     return c
+
+
+def _caption(c, look, words, to, R, width):
+    if words:
+        half = wide(words, 13) / 2 + 12
+        c.text(min(max(to[0], half), width - half), to[1] + R + 21, words, 13, look["ink"])
+
+
+def _loose_end(c, scene, wire, to, R):
+    """The end of a wire as it lies in the hand: a little black socket, its opening to the front."""
+    look, view = scene.look, View(R / 11.5, (0, 0), to)
+    with c.inside(ring(*to, R)):
+        c.fill(ring(*to, R), look["lens"])
+        scene._tube(c, view, [(t, 2.6 * math.sin((t - 2) / 5) if t > 2 else 0.0, 0) for t in (i / 2 for i in range(4, 28))], wire.colors[0], 1.9)
+        scene._socket(c, view, (-6.3, 0), (1, 0), 0)
+        a, b = view.at(-7.65, 0)
+        c.fill(box(a, b - 0.5 * view.scale, 1.5 * view.scale, view.scale), "#8f949a")
 
 
 def loose(map_, steps, width, height, dark=False):
@@ -651,6 +698,42 @@ def _smooth(points, steps=12):
     return [*out, points[-1]]
 
 
+def _docking(c, map_, scene, plug, into):
+    """The plug of a cable in front of where it goes in, seen from above and turned the right way round."""
+    a, b, look = map_.places[plug], map_.places[into], scene.look
+    n = next(n for n, two in map_.docked.items() if two == (plug, into))
+    pairs = [dict(map(tuple, pair)) for pair in map_.record["joins"][n - 1]["pairs"]]
+    there = [b.tip(pair[into]) for pair in pairs]
+    ox, oy = b.leaves(pairs[0][into])
+    middle = tuple(sum(v) / len(there) for v in zip(*there))
+    gap, x, y = 13.0, a.x, a.y
+    u0, v0, u1, v1 = _bounds([b.out(*q) for item in b.face.items for q in item.points])
+    a.x, a.y = x + ox * gap, y + oy * gap
+    try:
+        p0, q0, p1, q1 = a.bounds()
+        # Of a long thing only the end with the socket.
+        x0, y0, x1, y1 = min(p0, max(u0, middle[0] - 34)), min(q0, max(v0, middle[1] - 34)), max(p1, min(u1, middle[0] + 34)), max(q1, min(v1, middle[1] + 34))
+        width, height = c.size
+        k = min((width - 70) / (x1 - x0), (height - 50) / (y1 - y0), 13)
+        view = View(k, ((x0 + x1) / 2, (y0 + y1) / 2), (width / 2, height / 2))
+        for place in (b, a):
+            scene._shadow(c, view, place)
+            for item in place.face.items:
+                scene._item(c, view, place, item)
+        scene._name(c, view, b)
+        for wire in (w for ws in map_.wires.values() for w in ws if w.tail[0] == plug):
+            scene._loose(c, view, wire)
+        for pair in pairs:
+            c.line(poly([view.at(*a.pin(pair[plug])), view.at(*b.tip(pair[into]))], False), look["ink"], 1.4, 0.7, dash=(5, 4))
+        # One bold arrow beside the lines: this goes in there.
+        side = max(abs((p[0] - middle[0]) * oy - (p[1] - middle[1]) * ox) for p in there) + 4.5
+        tail, tip = ((middle[0] + ox * t - oy * side, middle[1] + oy * t + ox * side) for t in (gap - 2, 2.5))
+        _arrow(c, [view.at(*tail), view.at(*tip)], look, 134)
+    finally:
+        a.x, a.y = x, y
+    return c
+
+
 def _stacking(c, map_, scene, over, under):
     """One board over the other, seen from the front and above, with a line from each post to its hole."""
     a, b = map_.places[over], map_.places[under]
@@ -779,6 +862,11 @@ def _hand(c, view, place, pin, kind, look, R):
         pts = [view.at(x + ox * t - oy * o * side, y + oy * t + ox * o * side, place.height(pin)) for t, o in ((10, 5.6), (8, 4.7), (6, 3.8), (4.2, 3.0))]
     else:
         return
+    _arrow(c, pts, look, R)
+
+
+def _arrow(c, pts, look, R):
+    """A bold line along these points with a head at its end, as strong as a close-up of this radius needs it."""
     (ax, ay), (bx, by) = pts[-2], pts[-1]
     g, long = math.atan2(by - ay, bx - ax), 13 * R / 134 + 4
     tip = bx + long * 0.55 * math.cos(g), by + long * 0.55 * math.sin(g)

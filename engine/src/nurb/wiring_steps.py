@@ -83,19 +83,32 @@ class Table:
     def __init__(self, record):
         self.record, self.map = record, Map(record)
         self.tests = board_bench.tests(record)
+        self.ready = {}  # {the join after which it can be tried: [the numbers of the tests]}
+        for n, it in self.tests.items():
+            self.ready.setdefault(self._joined(wiring_words.tested(self.map, n, it["test"], it["device"]), n), []).append(n)
         self.devices = {device["piece"]: called for called, device in record["devices"].items() if "piece" in device}
         # The boards that are one thing once they are wired: what sits on each other in the middle.
         self.boards = [record["devices"][c]["piece"] for c in self.map.clusters[self.map.hub] if "piece" in record["devices"][c]]
-        through = [join["through_piece"] for join in record["joins"] if "through_piece" in join]
+        through = [join["through_piece"] for join in record["joins"] if "through_piece" in join and join["kind"] == "wire"]
+        self.pours = {}
+        self.power = None  # how the power gets into the closed box, from the same place
         self.lifts = None  # (what has to come off again for the water, the glass it is on), once the case is worked out
         self.through = max(set(through), key=through.count) if through else None
 
     def rows(self):
         return wiring_words.rows(self.map)
 
+    def _ends(self, wires):
+        """These, with the wires of a cable in place of its plug: a plug that clicked in stays, and its other ends don't."""
+        out = []
+        for n in wires:
+            plug = self.map.docked.get(n, (None,))[0]
+            out += [m for m, ws in self.map.wires.items() if any(plug in (w.tail[0], w.head[0]) for w in ws)] if plug else [n]
+        return list(dict.fromkeys(out))
+
     def loose(self, wires, closed=True):
         """What the page shows when these wires may be loose: {"title", "more", "says"}. Raises ValueError for a number that is no wire."""
-        if not wires or len(wires) > 12 or any(n not in self.map.wires for n in wires):
+        if len(wires) > 12 or not (wires := self._ends(wires)) or any(n not in self.map.wires for n in wires):
             raise ValueError("this design has no such wire")
         title, more = wiring_words.tug(self.map, wires, closed)
         kind = self.map.places[self.map.wires[wires[0]][0].head[0]].kind(self.map.wires[wires[0]][0].head[1])
@@ -107,11 +120,19 @@ class Table:
         return out
 
     def loose_pixels(self, wires, width, height, dark=False, scale=2.0):
-        return loose(self.map, wires, width, height, dark).pixels(scale)
+        return loose(self.map, self._ends(wires), width, height, dark).pixels(scale)
+
+    def drawn(self, n):
+        return Drawn(self, n)
+
+    def brought(self):
+        return wiring_words.brought(self.map)
 
     def _join(self, n):
         return {"text": wiring_words.title(self.map, n), "more": wiring_words.sentence(self.map, n), "pictures": [(Drawn(self, n), None, "")], "wire": n, **({"draws": True} if len(self.map.wires.get(n, ())) == 1 else {}),
-                "says": " ".join(f"{words}." for words in wiring_words.captions(self.map, n) if words)}
+                "says": " ".join(f"{words}." for words in wiring_words.captions(self.map, n) if words),
+                # What sits on what with screws uses the ones from its package.
+                **({"uses": uses} if (uses := [name for name, _, things in wiring_words.brought(self.map) if set(things) & set(self.map.stacked.get(n, ()))]) else {})}
 
     def before(self, leaves):
         """The steps on the table, as dicts. Cables from outside, like a USB charger's, wait until the end."""
@@ -132,8 +153,8 @@ class Table:
             if n == every and self.record["programs"]:
                 out.append(self._code())
                 power = True
-            if n in self.tests:
-                out.append(self._check(n))
+            for test in self.ready.get(n, ()):
+                out.append(self._check(test, n))
                 power = True
         if power:
             out.append(self._unplug(last, None))
@@ -143,7 +164,8 @@ class Table:
         """The code goes on once every wire is in, and before the motor that it runs is tried."""
         name = board_finding.called(self.record["devices"][next(iter(self.record["programs"]))].get("runs"))
         what = "when to water" if any("pump" in device["name"].lower() for device in self.record["devices"].values()) else "what to do"
-        return {"text": "Put the code on the board.", "more": f"The code tells the {name} {what}. It’s made for exactly these wires.", "pictures": [(Boards(self), None, "")], "code": True}
+        return {"text": "Put the code on the board.", "more": f"The code tells the {name} {what}. It’s made for exactly these wires.", "pictures": [(Boards(self), None, "")], "code": True,
+                "on_paper": f"Plug the {name} into your computer and open this step in nurb. It has the button for that."}
 
     def _named(self, leaves):
         """A step for a name on each of many things that look the same, before anybody has to know which one the left knee is."""
@@ -167,6 +189,12 @@ class Table:
         rows = [join for n, join in enumerate(self.record["joins"], 1) if n <= joins and n not in self.map.cords and all(d in keep for pair in join["pairs"] for d, _ in pair)]
         return {"devices": {d: it for d, it in self.record["devices"].items() if d in keep}, "joins": rows, "programs": {}}
 
+    def _joined(self, called, n):
+        """The last join between a thing and the boards. A cable or a driver on the way has wires of its own, which come later than the thing's."""
+        way = self._way(called)
+        between = [set(pair) for pair in zip(way, way[1:])]
+        return max([n, *(m for m, join in enumerate(self.record["joins"], 1) if m not in self.map.cords and any({a[0], b[0]} in between for a, b in join["pairs"]))])
+
     def _way(self, called):
         """This thing and the cables or drivers between it and the boards in the middle."""
         if called is None:
@@ -181,9 +209,10 @@ class Table:
                     line.append([*way, d])
         return [called]
 
-    def _check(self, n):
-        it = self.tests[n]
-        said = wiring_words.check(self.map, n, it["test"], it["device"], it["pin"])
+    def _check(self, test, n):
+        """The step for a test once the join `n` is made. The board knows the test by its own number."""
+        it = self.tests[test]
+        said = wiring_words.check(self.map, test, it["test"], it["device"], it["pin"], n)
         thing = said.pop("thing")
         # A sensor that feels water and a pump that lies in it have a glass. Anything else is seen as it lies on the table.
         # With something in between there is no room for the glass, so that is seen on the table too.
@@ -193,7 +222,7 @@ class Table:
         pictures = [(Checked(self, n, it["test"] if wet else "plain", state, small), None, "") for state in states]
         return {"text": said["text"], "more": said["more"], "pictures": pictures, "printed": pictures[-1:],
                 "on_paper": f"Plug the {wiring_words.thing(self.map, it['device'])} into your computer and open this step in nurb: it tells you what to do, and when it is right.",
-                "check": {"test": it["test"], "wire": n, "states": said["states"], "looks": states, **{k: said[k] for k in ("wet", "run", "wires") if said.get(k)}}}
+                "check": {"test": it["test"], "wire": test, "states": said["states"], "looks": states, **{k: said[k] for k in ("wet", "run", "wires") if said.get(k)}}}
 
     def _unplug(self, last, n):
         said = wiring_words.unplug(self.map, n)
@@ -204,10 +233,14 @@ class Table:
     def after(self):
         """What comes once the case is closed: the water, and then the plug, because a pump must never run dry."""
         out, plugs = [], [self._join(n) for n in self.map.cords]
+        if self.power and len(plugs) == 1:
+            plugs[0]["pictures"] = [(*self.power["shot"], "")]
+            if self.power["inside"]:
+                plugs[0]["text"] = "Plug in the other end of the USB cable."
         if any("submersible" in device["name"].lower() for device in self.record["devices"].values()):
             lid, glass = self.lifts or (None, None)
             how = [*([f"Lift {lid} for that."] if lid else []), *(wiring_words.fill(row) for row in self.record.get("water", ()))]
-            out.append({"text": f"Fill {glass} with water." if glass else "Now the water.", "more": " ".join([*how, "The pump must always be under water."]), "pictures": None})
+            out.append({"text": f"Fill {glass} with water." if glass else "Now the water.", "more": " ".join([*how, "The pump must always be under water."]), "pictures": None, **self.pours})
             for plug in plugs[:1]:
                 plug["more"] = " ".join(filter(None, ["Wipe up any drops first.", plug["more"]]))
         return out + plugs
@@ -227,6 +260,13 @@ class Table:
         shot, view = _pushed(leaves[place]["meshes"], self._middle(leaves), [(self.map.places[c].kind(next(iter(self.map.places[c].face.pins))) == "lead", colors) for c, colors in cables.items()])
         return {"text": f"Push {what} through the {name[:1].lower() + name[1:]}.", "more": f"From the outside in. {stay[:1].upper() + stay[1:]} {'stay' if len(things) > 1 else 'stays'} outside.", "pictures": [(shot, view, "")], "uses": [name]}
 
+    def painted(self, leaves):
+        """{place: [the painted face]} of the parts that say which way they look."""
+        from . import inside
+
+        out = {place: inside.on_shape(called, self.record["devices"][called], leaves[place]["meshes"]) for place, called in self.devices.items() if place in leaves}
+        return {place: [sheet] for place, sheet in out.items() if sheet}
+
     def whole(self):
         return Whole(self.map)
 
@@ -239,7 +279,7 @@ class Table:
 
     def order(self, blocks, way_of, things=(), joins=()):
         """The steps for the case and what stands round it, or None: `wiring_case.order`."""
-        steps, self.lifts = wiring_case.order(self, blocks, things, joins, way_of)
+        steps, self.lifts, self.power, self.pours = wiring_case.order(self, blocks, things, joins, way_of)
         return steps
 
     def called(self, block):
@@ -261,8 +301,13 @@ def _holed(meshes):
 
 
 def _hole(meshes, axis):
-    """(where, how wide) the hole is that cables go through: the roundest one you can see through along `axis`, or None
-    when there is none, only a gap in its edge that a cable is laid into."""
+    """(where, how wide) the hole is that cables go through, the roundest of `_holes`, or None when there is none, only a
+    gap in its edge that a cable is laid into."""
+    return next(iter(_holes(meshes, axis)), None)
+
+
+def _holes(meshes, axis):
+    """[(where, how wide)] of every hole you can see through along `axis` that a cable fits through, the roundest first."""
     from PIL import Image, ImageDraw
     from scipy import ndimage
 
@@ -277,7 +322,7 @@ def _hole(meshes, axis):
         for a, b, c in flat[np.asarray(mesh.faces)]:
             draw.polygon([*map(tuple, (a, b, c))], fill=1)
     open_, count = ndimage.label(np.asarray(seen) == 0)
-    best = None
+    found = []
     for n, spot in enumerate(ndimage.find_objects(open_), 1):
         rows, cols = spot
         tall, wide = rows.stop - rows.start, cols.stop - cols.start
@@ -285,13 +330,10 @@ def _hole(meshes, axis):
             continue
         full = (open_[spot] == n).mean()
         score = abs(full - np.pi / 4) + abs(tall - wide) / max(tall, wide)
-        if best is None or score < best[0]:
-            best = score, (cols.start + cols.stop) / 2, (rows.start + rows.stop) / 2, min(tall, wide) * step
-    if best is None:
-        return None
-    where = (low + high) / 2
-    where[across] = low[across] + (np.array(best[1:3]) - 2) * step
-    return where, best[3]
+        where = (low + high) / 2
+        where[across] = low[across] + (np.array([(cols.start + cols.stop) / 2, (rows.start + rows.stop) / 2]) - 2) * step
+        found.append((score, len(found), where, min(tall, wide) * step))
+    return [(where, wide) for _, _, where, wide in sorted(found, key=lambda it: it[:2])]
 
 
 def _tube(points, r, color):

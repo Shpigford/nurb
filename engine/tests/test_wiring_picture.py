@@ -4,6 +4,7 @@ say what is printed on the parts. The plant, a robot with twelve servos, and a b
 import copy
 import functools
 import io as streams
+import itertools
 import json
 import math
 import pathlib
@@ -15,14 +16,15 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from nurb import circuit, db, engine_run, instructions, part_face, wiring_case, wiring_picture, wiring_steps, wiring_words
+from nurb import board_bench, circuit, db, engine_run, instructions, part_face, raster, wiring_case, wiring_picture, wiring_steps, wiring_words
 from nurb.canvas import Canvas, box
 from nurb.electronics import back, component, ground, io, need, out, pad, supply, switch
 from nurb.wiring_map import Map, Place
 from nurb.wiring_picture import Scene, View, picture
 
 HERE = pathlib.Path(__file__).parent
-PLANT, ROBOT = HERE.parent / "examples" / "electronics" / "plant", HERE / "wired" / "robot"
+EXAMPLES = HERE.parent / "examples" / "electronics"
+PLANT, PICO, ROBOT = EXAMPLES / "plant", EXAMPLES / "pico_plant", HERE / "wired" / "robot"
 SAID = [("made up", "from the test")]
 
 
@@ -66,7 +68,7 @@ def busy():
     ])
 
 
-DESIGNS = {"plant": lambda: record(PLANT, "thirsty_plant"), "robot": lambda: record(ROBOT, "robot"), "busy": busy}
+DESIGNS = {"plant": lambda: record(PLANT, "thirsty_plant"), "pico": lambda: record(PICO, "thirsty_plant"), "robot": lambda: record(ROBOT, "robot"), "busy": busy}
 
 
 @functools.cache
@@ -205,14 +207,49 @@ def test_a_second_ground_never_takes_the_name_of_another_pin():
     assert face.pins["GND 2"] == (3, 8) and list(face.pins) == ["GND", "GND 3", "GND 2"]
 
 
-def test_the_wires_of_a_plug_have_the_colors_the_design_names():
-    colors = ("black", "red", "white", "green")
-    sensor = component("Soil sensor", {"black": ground(), "red": need(3.3), "white": io(3.3), "green": io(3.3)}, SAID)
-    cable = component("Sensor cable", {f"{c} plug": pad() for c in colors}, SAID)
-    made = table({"sensor": sensor, "cable": cable}, [])
-    made["joins"] = [{"kind": "plug", "pairs": [[["sensor", c], ["cable", f"{c} plug"]] for c in colors]}]
-    assert [w.colors for w in Map(made).wires[1]] == [[c] for c in colors]
-    assert wiring_words.captions(Map(made), 1) == ("The sensor cable", "The soil sensor")
+def plugged(colors=("black", "red", "white"), face=True, ends=True):
+    """A sensor on a board through a cable with a plug, whose `same` is in another order than the sensor's socket."""
+    end = lambda kind: {"end": kind} if ends else {}  # noqa: E731
+    sensor = component("Soil sensor", {"black": ground(), "red": need(3.3), "white": out(3.0, analog=True)}, SAID, face={
+        "size": [14, 70], "color": "black", "pieces": [{"piece": "plug", "at": [1, -1], "size": [12, 7], "names": ["", "", ""], "pins": list(colors)}]} if face else None)
+    pins = {**{f"{c} plug": pad(**end("ph3")) for c in colors}, **{c: pad(**end("socket")) for c in colors}}
+    cable = component("Sensor cable", pins, SAID, same=[(f"{c} plug", c) for c in sorted(colors)[::-1]], face={"size": [26, 11], "color": "gray", "pieces": [{"piece": "lead", "names": list(pins), "at": [0, 5], "side": "left"}]})
+    board = component("Brain", {"GND": ground(), "3V": supply(3.3), "A0": io(3.3, analog=True, code="board.A0")}, SAID, runs="brain")
+    made = table({"sensor": sensor, "cable": cable, "brain": board}, ["cable.black brain.GND black", "cable.red brain.3V red", "cable.white brain.A0 white"])
+    made["joins"].insert(0, {"kind": "plug", "how": "Push it in until it clicks", "pairs": [[["sensor", c], ["cable", f"{c} plug"]] for c in sorted(colors)]})
+    return {**made, "programs": {"brain": "main"}}
+
+
+@pytest.mark.parametrize("colors", itertools.permutations(("black", "red", "white")))
+def test_a_plug_lies_at_its_socket_the_right_way_round(colors):
+    map_ = Map(plugged(colors))
+    assert map_.docked == {1: ("cable", "sensor")} and 1 not in map_.wires  # one plug, and no wires that loop from box to box
+    cable, sensor = map_.places["cable"], map_.places["sensor"]
+    for c in colors:
+        assert math.dist(cable.pin(f"{c} plug"), sensor.pin(c)) < 1.5, c
+        assert cable.leaves(c) == sensor.leaves(c)
+    assert wiring_words.title(map_, 1) == "Push the sensor cable’s plug into the soil sensor."
+    edge = min(colors, key=lambda c: cable.pin(c)[1])
+    assert wiring_words.sentence(map_, 1) == f"It goes in with the {edge} wire at the top, as in the picture. Push it in until it clicks."
+    assert wiring_words.captions(map_, 2)[1] == "The loose end of the black wire"
+    assert picture(map_, 1, 700, 460).pixels(1).any()
+
+
+def test_nobody_says_which_way_round_a_plug_goes_without_knowing_the_socket():
+    assert wiring_words.sentence(Map(plugged(face=False)), 1) == "Push it in until it clicks."
+    assert Map(plugged(ends=False)).docked  # the names say which end is the plug
+
+
+def test_a_sensor_on_a_cable_is_checked_by_the_wires_of_that_cable():
+    steps = wiring_steps.of(plugged()).before({})
+    at = next(i for i, step in enumerate(steps) if step.get("check", {}).get("test") == "feel")
+    assert [step["wire"] for step in steps[:at] if "wire" in step] == [1, 2, 3, 4]  # not when the plug is in, but when its wires are
+    assert steps[at]["check"]["wire"] == 1  # the number the board knows the test by
+    table_ = wiring_steps.of(plugged())
+    assert board_bench.suspects(table_.record, 1, "zero") == [1]  # the board names the plug, and people look at its loose ends
+    assert table_.loose([1])["title"] == "Tug all three sensor cable wires." and table_.loose_pixels([1], 500, 340, scale=0.5) is not None
+    said = steps[at]["check"]
+    assert said["states"]["zero"] == ["I feel nothing. The white wire is loose, or the sensor has no power.", "Unplug USB, then check A0, GND and 3V."]
 
 
 def test_a_screen_that_is_pushed_on_has_its_buttons_checked_without_wires():
@@ -243,12 +280,19 @@ def strange(r):
         pins = {p: r.choice(some)(**({"at": (2.54 * (i % 10), 2.54 * (i // 10))} if i >= placed else {}), **({"label": "S"} if r.random() < 0.2 else {})) for i, p in enumerate(names)}
         face = {"size": [30, 2.54 * len(names) + 6], "color": "black", "pieces": [{"piece": "pins", "names": [r.choice([p, "GND", ""]) for p in names], "pins": [r.choice([p, p, "GND", "unused", ""]) for p in names], "from": [3, 4], "to": [3, 4 + 2.54 * len(names)], "header": r.random() < 0.5}]}
         things[f"t{n}"] = component(r.choice(["Thing", "(4546)", "Sensor, small"]), pins, SAID, motor=r.random() < 0.2, runs="clue_nrf52840_express" if n == 0 else None, face=face if r.random() < 0.4 else None)
+    if r.random() < 0.4:
+        colors = r.sample(["red", "black", "white", "green"], r.randint(2, 4))
+        things["cable"] = component("Cable", {**{f"{c} plug": pad() for c in colors}, **{c: pad(end="socket") for c in colors}}, SAID, same=[(f"{c} plug", c) for c in colors])
     made, pins = table(things, []), {called: list(kind.record["pins"]) for called, kind in things.items()}
     for _ in range(r.randint(1, 5)):
         a, b = r.sample(list(things), 2)
         many = r.randint(1, min(len(pins[a]), len(pins[b]), 4)) if r.random() < 0.5 else 0
         pairs = [[[a, p], [b, q]] for p, q in zip(r.sample(pins[a], many or 1), r.sample(pins[b], many or 1))]
         made["joins"].append({"kind": "plug", "pairs": pairs} if many else {"kind": "wire", "color": r.choice(["red", "white", "pinkish"]), "pairs": pairs})
+    if "cable" in things:  # its plug goes into anything that has the pins for it
+        into = r.choice([t for t in things if t != "cable"])
+        many = min(len(colors), len(pins[into]))
+        made["joins"].insert(0, {"kind": "plug", "pairs": [[["cable", f"{c} plug"], [into, p]] for c, p in zip(colors[:many], r.sample(pins[into], many))]})
     return circuit.clean(json.loads(json.dumps({**made, "programs": {"t0": "main"}})))
 
 
@@ -347,10 +391,10 @@ def test_a_wire_leaves_the_names_round_its_pin_in_sight():
 
 def test_the_caption_says_which_row_when_a_name_is_in_more_than_one():
     map_ = Map(expander())
-    assert wiring_words.captions(map_, 1)[0] == "3V3, between GP8 and VREF, in the outer left row"
-    assert wiring_words.captions(map_, 2)[0] == "GP1, between VREF and GP10, in the second row from the left"
-    assert wiring_words.captions(Map(expander(2)), 2)[0].endswith(", in the right row")
-    assert "row" not in wiring_words.captions(laid("busy"), 1)[0]
+    assert wiring_words.captions(map_, 1)[0] == "3V3, between GP8 and VREF, in the outer left column"
+    assert wiring_words.captions(map_, 2)[0] == "GP1, between VREF and GP10, in the second column from the left"
+    assert wiring_words.captions(Map(expander(2)), 2)[0].endswith(", in the right column")
+    assert "column" not in wiring_words.captions(laid("busy"), 1)[0]
 
 
 def test_twelve_servos_never_cross():
@@ -404,7 +448,7 @@ def test_the_words_are_the_ones_printed_on_the_parts():
     assert [wiring_words.title(m, n) for n in range(1, 7)] == [
         "Lay the CLUE on the five posts.", "Black wire of the soil sensor: under the screw marked GND.", "Red wire of the soil sensor: under the screw marked 3V.", "Yellow wire of the soil sensor: under the screw marked 1.",
         "Red pump wire: into 3V MOTOR.", "Black pump wire: into 3V MOTOR."]
-    assert wiring_words.sentence(m, 1) == "Put in the five screws. Not tight yet: three of them get a wire."
+    assert wiring_words.sentence(m, 1) == "Put in the five screws that came with the Bonsai Buckaroo. Not tight yet: three of them get a wire."
     assert wiring_words.sentence(m, 5) == "Press the tab, push the bare end in, let go. Either hole works, the pump runs both ways round."
     assert wiring_words.captions(m, 4) == ("Under screw 1, second from the left", "Yellow comes from AOUT")
     assert wiring_words.captions(m, 5) == ("3V MOTOR, on the green board", "Red, where the pump’s cable splits")
@@ -504,16 +548,18 @@ def test_the_table_comes_before_the_case_and_water_before_the_plug():
         "Plug in USB and let the sensor feel.", "Unplug USB.",  # never a wire on a board with power
         "Red pump wire: into 3V MOTOR.", "Black pump wire: into 3V MOTOR.",
         "Put the code on the board.", "Try the pump in a cup of water.", "Unplug USB.",
-        "Take the face, its open side towards you.", "Put the boards into the face.", "Close it with the back. Fasten it with 4 screws.",
+        "Take the face, its open side towards you.", "Put the boards into the face.",
+        "Push the USB cable through the back and plug it into the CLUE.",  # its port is inside, where nobody gets to it later
+        "Close it with the back. Fasten it with 4 screws.",
         "Stand your pot on your saucer, and the box and a drinking glass next to it.",
         "Hang the pot clip on the rim of your pot.", "Push the soil sensor through the pot clip into the soil.",
         "Push the soft tube onto the pump, then put the pump into the drinking glass.", "Put the jar lid on the drinking glass.", "Push the other end of the soft tube into the pot clip.",
-        "Fill the drinking glass with water.", "Plug the USB charger and a micro USB data cable into the CLUE.",  # a pump never runs dry
+        "Fill the drinking glass with water.", "Plug in the other end of the USB cable.",  # a pump never runs dry
     ]
     assert [s["wire"] for s in steps if "wire" in s] == [1, 2, 3, 4, 5, 6, 7]
-    assert "No wire may sit under the rim." in steps[14]["more"]
+    assert "No wire may sit under the rim." in steps[15]["more"]
     assert steps[4]["more"].endswith("Now tighten the other two too.") and steps[8]["more"].startswith("Press the tab of the empty hole")
-    assert steps[14]["use"] == "2.5 mm hex key"
+    assert steps[15]["use"] == "2.5 mm hex key"
     assert steps[-1]["more"] == "Wipe up any drops first. Any USB charger will do."
     assert steps[-2]["more"] == "Lift the jar lid for that. The glass can be full: it holds about 190 ml, and the saucer 260 ml. The pump must always be under water."
     # Everything that has to be got is still used by one step, and the CLUE goes in only once.
@@ -541,7 +587,40 @@ def test_a_box_whose_wires_come_out_at_the_front_is_closed_from_behind():
     assert "First put both cables out through the opening in the face" in said and "gaps at its edges" in said
     uses = [name for s in steps for name in s["uses"]]
     assert "Submersible pump with a meter of tube" in uses  # the list keeps the name the shop has
-    assert {"Sensor cable, three wires, 200 mm", "Soil sensor, with a plug"} <= {*next(s for s in steps if "into the soil" in s["text"])["uses"]}
+    assert {"Sensor cable, three wires, 200 mm", "Soil sensor, with a plug"} <= {*next(s for s in steps if "into the soil." in s["text"])["uses"]}
+
+
+def test_the_usb_plug_is_drawn_where_it_goes_into_the_closed_box():
+    found = built(HERE / "wired" / "front", "planter")
+    table_ = wiring_steps.of(circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"]))))
+    plug = instructions.assembly_plan(found["glb_bytes"], "Planter", str, hardware=[], wired=table_)[-2]
+    assert plug["text"] == "Plug the USB charger into the Brain." and table_.power["inside"] is None
+    (scene, view, _), = plug["pictures"]
+    x, y, z = next(mesh for name, mesh in scene.meshes if name.startswith("color-B8C0C8")).bounds.mean(axis=0)
+    assert x > 30 and abs(y - 12) < 3 and abs(z - 35) < 4  # in front of the opening in its side
+    assert view[0] > 0  # and seen from there
+
+
+def test_the_boards_have_their_faces_in_the_3d_pictures_and_nowhere_else():
+    steps = plan(wiring_steps.of(DESIGNS["plant"]()))
+    buy = next(s for s in steps if s["heading"] == "Buy")
+    sheets = {label: [name for name, _ in shot.meshes if name == "picture"] for shot, _, label in buy["pictures"]}
+    assert [label for label, found in sheets.items() if found] == ["1x Adafruit CLUE (4500)", "1x Adafruit Bonsai Buckaroo (4534)", "1x Capacitive soil sensor"]
+    shot, view, _ = next(it for it in buy["pictures"] if "Buckaroo" in it[2])
+    green = lambda px: int(((px[..., 1] > 110) & (px[..., 0] < 60) & (px[..., 3] > 0)).sum())  # noqa: E731
+    bare = instructions._scene([m for m in shot.meshes if m[0] != "picture"])
+    assert green(raster.frame(shot, view, 400, 300)) > 2000 > 50 > green(raster.frame(bare, view, 400, 300))
+    assert green(raster.frame(shot, tuple(-v for v in view), 400, 300)) == 0  # not on its back
+    leaves, _ = instructions._leaves(built(PLANT, "thirsty_plant")["glb_bytes"])
+    assert not any(name == "picture" for leaf in leaves.values() for name, _ in leaf["meshes"])  # nurb never measures with one
+
+
+def test_the_glass_is_empty_until_somebody_fills_it():
+    steps = plan(wiring_steps.of(DESIGNS["plant"]()))
+    _, things = instructions._leaves(built(PLANT, "thirsty_plant")["glb_bytes"])
+    volume = lambda s: [round(abs(m.volume)) for _, m in s["pictures"][0][0].meshes]  # noqa: E731
+    much = next(round(abs(m.volume)) for t in things if t["name"] == "Water" for _, m in t["meshes"])
+    assert [s["text"] for s in steps if isinstance(s["pictures"][0][0], raster.Shot) and much in volume(s)] == ["Fill the drinking glass with water.", "That is the whole thirsty plant."]
 
 
 def test_the_free_end_of_a_tube_stands_up_from_the_pump():
@@ -571,6 +650,17 @@ def test_many_of_the_same_get_a_name_first_and_no_case_is_made_up():
     texts = [s["text"] for s in steps]
     assert texts[2] == "Give each micro servo a name." and len(steps[2]["pictures"]) == 12 and "front left hip" in steps[2]["more"]
     assert texts[-1] == "That is all the wiring of the robot." and steps[-2]["wire"] == 15
+
+
+def test_the_screws_from_a_package_are_on_the_list_and_in_their_step():
+    first, *steps = plan(wiring_steps.of(DESIGNS["plant"]()))
+    name = "Screws that came with the Bonsai Buckaroo"
+    assert [row for row in first["needs"]["things"] if row["name"] == name] == [{"name": name, "count": 5}]
+    assert [s["text"] for s in steps if name in s["uses"]] == ["Lay the CLUE on the five posts."]
+    assert "that came with the Bonsai Buckaroo" in steps[[s["text"] for s in steps].index("Lay the CLUE on the five posts.")]["more"]
+    for wrong in ("screws", [("screw",)], [("screw", 0)], [("", 2)]):
+        with pytest.raises(ValueError, match="comes_with"):
+            component("Board", {"GND": ground()}, SAID, comes_with=wrong)
 
 
 def test_how_full_is_said_on_the_safe_side_or_not_at_all():

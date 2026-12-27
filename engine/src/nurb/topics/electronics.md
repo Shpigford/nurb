@@ -50,7 +50,7 @@ CLUE = component("Adafruit CLUE (4500)", pins={
 - A screen that sits on the pins takes many: `plug(..., signals={"DC": "screen_dc"})`. Also those the program never uses.
 - A thing inside a smaller assembly is named through it: `wire((leg, "knee.SIG"), (driver, "S3"), "yellow")`. Placed four times, they are `leg_1_knee` to `leg_4_knee`, or "front left knee" with `leg.label = "front left"`.
 - `color` is the wire the person has. When theirs differs, change that word.
-- A pump: refuse a design where more water can come out than something catches, and hand both numbers over with `water(pump, holds=("glass", glass_ml), catches=("saucer", saucer_ml))`.
+- A pump: refuse a design where more water can come out than something catches, and say both: `water(pump, holds=("glass", glass_ml), catches=("saucer", saucer_ml))`.
 
 **The case around it:** `read_guide(topic="electronics-case")`, for `front`, the room a plug needs and the look inside.
 
