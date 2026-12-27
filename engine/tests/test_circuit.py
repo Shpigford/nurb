@@ -50,7 +50,7 @@ def rules(record):
 def test_the_plant_passes():
     said = circuit.told(plant())
     assert said["findings"] == []
-    assert said["programs"] == [{"device": "clue", "code": "thirsty", "signals": {"soil": "board.P1", "pump": "board.P2"}}]
+    assert said["programs"] == [{"device": "clue", "runs": "clue_nrf52840_express", "code": "thirsty", "signals": {"soil": "board.P1", "pump": "board.P2"}}]
     # 100 for the pump, 5 for the sensor and 250 kept free for the board.
     assert said["budget"] == {
         "charger.USB": {"draws": 355, "peak": 355, "gives": 1000}, "clue.3V": {"draws": 105, "peak": 105, "gives": 250},
@@ -202,6 +202,31 @@ def test_what_shares_a_bus():
     assert rules(table({"p": FIVE, "a": serial, "b": serial}, [*joins, "a.TX > b.TX"])) == ["crossed_bus"]
 
 
+PICO = component("Pico", {"USB": need(5.0), "GND": ground(), "3V3": supply(3.3, gives=300, fed=["USB"], converter=True), "VBUS": pad(),
+                          "GP4": io(3.3, code="board.GP4", bus="i2c.sda"), "GP22": io(3.3, code="board.GP22")}, HERE, same=[("USB", "VBUS")], runs="raspberry_pi_pico")
+
+
+@pytest.mark.parametrize("rail, says, found", [
+    ("VBUS", {}, ["too_many_volts"]),  # nobody says where they go, which is nearly always to what feeds it
+    ("VBUS", {"pulls_up": 10000, "pulls_to": "VIN"}, ["too_many_volts"]),
+    ("VBUS", {"pulls_up": 10000}, []),  # a board that makes its own 3.3 V, and says so
+    ("3V3", {}, []), ("3V3", {"pulls_up": 10000, "pulls_to": "VIN"}, []),
+])
+def test_a_sensor_on_5_volts_never_reaches_a_3_volt_pin(rail, says, found):
+    sensor = component("Soil sensor", {"VIN": need(3.3, low=3.0, high=5.0, takes=5), "GND": ground(), "SDA": io(3.3, high=5.0, bus="i2c.sda", **says)}, HERE)
+    record = table({"a": FIVE, "pico": PICO, "soil": sensor}, ["a.+ > pico.USB", "a.- > pico.GND", f"pico.{rail} > soil.VIN", "pico.GND > soil.GND", "soil.SDA > pico.GP4"])
+    assert rules(record) == found
+    for one in circuit.check(record)["findings"]:
+        assert "3.3 V at most" in one["plain"] and "5 V" in one["plain"] and one["where"][0] == "pico.GP4"
+
+
+@pytest.mark.parametrize("volts, to, found", [(5.0, "3V3", ["too_many_volts"]), (3.3, "VBUS", ["too_many_volts"]), (3.3, "3V3", [])])
+def test_a_resistor_never_hides_what_drives_the_wire(volts, to, found):
+    chip = component("Chip", {"V": need(5.0, takes=1), "G": ground(), "UP": need(3.3, high=6.0, takes=0), "Q": out(volts, pulls_up=10000, pulls_to="UP")}, HERE)
+    joins = ["a.+ > pico.USB", "a.- > pico.GND", "pico.VBUS > chip.V", "pico.GND > chip.G", f"pico.{to} > chip.UP", "chip.Q > pico.GP22"]
+    assert rules(table({"a": FIVE, "pico": PICO, "chip": chip}, joins)) == found
+
+
 def test_forty_modules_in_a_row_are_counted_once_and_fast():
     module = component("Module", {"in": need(5.0, takes=1), "-": ground(), "o1": pad(), "o2": pad()}, HERE, same=[("in", "o1", "o2")])
     feeds = component("Module", {"in": need(5.0, takes=1), "in2": need(5.0, optional=True), "-": ground(), "o1": supply(5.0, fed=["in", "in2"]), "o2": supply(5.0, fed=["in", "in2"])}, HERE)
@@ -262,6 +287,8 @@ def test_an_led_and_a_button_on_pins_are_fine():
     (lambda: component("Sensor", {"VCC": need(3.3)}, [("click", "javascript:alert(1)")]), "where its numbers come from"),
     (lambda: component("Driver", {"M-": switch(200, by="2")}, HERE), "'2'"),
     (lambda: io(3.3, code="board.P1\nimport os"), "like board.P1"),
+    (lambda: component("Sensor", {"SDA": io(3.3, pulls_up=10000, pulls_to="VIN")}, HERE), "pulls_to names 'VIN'"),
+    (lambda: io(3.3, pulls_up="10K"), "like 10000"),
     (lambda: component("Driver", {"V": need(3.3)}, HERE, proven=["my pump"]), "proven names the motor"),
 ])
 def test_a_thing_nurb_wont_take_says_what_to_do(make, said):

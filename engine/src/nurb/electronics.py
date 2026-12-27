@@ -36,6 +36,9 @@ def _pin(does, known=("bus", "code", "busy", "at"), **said):
                 raise ValueError(f"{does}(): {k} is a number, in {'V' if k in circuit.VOLTS else 'mA'}, not {v!r}. Leave it out when nobody says it, and name it in the component's unsure")
             if k in circuit.VOLTS and v > (circuit.SURVIVES if k == "high" else circuit.MOST_VOLTS):
                 raise ValueError(f"{v:g} V: {SAFE}")
+        elif k in circuit.OHMS:
+            if type(v) not in (int, float) or not 0 < v <= 1e7:
+                raise ValueError(f"{does}(): {k} is how many ohms the resistor has, like 10000, not {v!r}")
         elif k == "at":
             if not isinstance(v, (tuple, list)) or len(v) != 2 or not all(type(n) in (int, float) and math.isfinite(n) for n in v):
                 raise ValueError(f"{does}(): at is where the pin sits on the board in mm, like at=(4.4, 7)")
@@ -69,16 +72,17 @@ def ground(at=None):
     return _pin("ground", at=at)
 
 
-def io(volts, high=None, gives=None, analog=False, code=None, bus=None, busy=None, at=None):
+def io(volts, high=None, gives=None, analog=False, code=None, bus=None, busy=None, at=None, *, pulls_up=None, pulls_to=None):
     """A pin of a board or chip that code sets or reads. It gives `volts` at most and survives `high`, which is the same
     when left out. `analog` when it can measure a voltage, `code` what the board's language calls it, `busy` what the board
-    itself already uses it for."""
-    return _pin("io", volts=volts, high=volts if high is None else high, gives=gives, analog=analog, code=code, bus=bus, busy=busy, at=at)
+    itself already uses it for. `pulls_up` is the ohms of a resistor that pulls it up, and `pulls_to` the pin of the same thing
+    that resistor goes to, when that isn't always at `volts`."""
+    return _pin("io", volts=volts, high=volts if high is None else high, gives=gives, analog=analog, code=code, bus=bus, busy=busy, at=at, pulls_up=pulls_up, pulls_to=pulls_to)
 
 
-def out(volts, analog=False, gives=None, at=None):
+def out(volts, analog=False, gives=None, at=None, *, pulls_up=None, pulls_to=None):
     """A pin that always drives its wire, like a sensor's signal: `volts` at most. A button is out(0) and ground()."""
-    return _pin("out", volts=volts, analog=analog, gives=gives, at=at)
+    return _pin("out", volts=volts, analog=analog, gives=gives, at=at, pulls_up=pulls_up, pulls_to=pulls_to)
 
 
 def back(at=None):
@@ -158,8 +162,9 @@ def component(name, pins, sources, same=(), one_of=(), own=None, runs=None, moto
             has(other, f"{p}'s fed")
             if pins[other]["does"] != "need":
                 raise ValueError(f"{name}: {p} is fed by {other}, so {other} has to be a need()")
-        if "by" in it:
-            has(it["by"], f"{p}'s by")
+        for k in ("by", "pulls_to"):
+            if k in it:
+                has(it[k], f"{p}'s {k}")
     record = {
         "name": " ".join(name.split()), "pins": {p: dict(it) for p, it in pins.items()}, "sources": [list(one) for one in sources],
         "unsure": [unsure] if isinstance(unsure, str) else list(unsure),
