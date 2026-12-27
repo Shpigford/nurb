@@ -566,7 +566,8 @@ export default function PartView({
       resetStageTools()
       setHighlight(null)
     },
-    restored: (from, to, parameter, size) => {
+    restored: (from, to, parameter, size, program) => {
+      if (program) return setNote("Restored the earlier code. The design stays as it is.")
       // A saved size that came back is the build on its way to the page.
       if (size) setPreferred({ part: part!.id, name: size })
       else setValues({})

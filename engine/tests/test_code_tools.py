@@ -23,7 +23,7 @@ def conn(tmp_path, monkeypatch):
     monkeypatch.setenv("NURB_ELECTRONICS", "1")
     # A program is only ever read: a build would be a mistake too.
     monkeypatch.setattr(engine_run, "run_build", lambda *_, **__: pytest.fail("a program was built"))
-    conn = db.connect(tmp_path / "x.db")
+    conn = db.connect(tmp_path / "x.db", check_same_thread=False)
     yield conn
     conn.close()
 
