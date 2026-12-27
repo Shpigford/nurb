@@ -99,6 +99,21 @@ def test_what_the_boards_python_cannot_read(line, fine):
     assert found == [] if fine else rules(found) == [("fail", "code_broken")] and "a board's Python has no" in found[0]["plain"]
 
 
+def test_the_plant_asks_about_the_glass_before_the_sensor():
+    """An empty glass leaves the soil as dry as air, which feels like a sensor that fell out."""
+    names = {}
+    exec(CODE["watering"], names)  # nurb's own example
+    plant, now, said = names["Plant"](2.6, 1.2, 2.04), 0, []
+    for volts in [2.3] * 60 + [2.59] * 60:
+        said.append(plant.step(now, volts))
+        now += 60
+    assert sum(seconds for seconds, _ in said) == 6.0
+    assert {state for _, state in said[60:]} == {"stopped: is the glass empty?"}
+    # A loose wire can't be dry soil, so that is still said. And a sensor that fell out before any of this is.
+    assert "wire" in plant.step(now, 0.0)[1]
+    assert "out of the soil" in names["Plant"](2.6, 1.2, 2.04).step(0, 2.59)[1]
+
+
 def test_the_other_ways_to_take_a_name_from_wiring():
     for text in ("import wiring as w\nw.SOIL, w.PUMP\n", "from wiring import SOIL, PUMP as P\n", "import helper\nimport wiring\nwiring.SOIL\n"):
         assert programs.check("one", {"one": text, "helper": "import wiring\nwiring.PUMP\n"}, SIGNALS) == []
@@ -144,7 +159,7 @@ def test_a_program_goes_back_to_an_earlier_revision(conn, project):
 def test_what_is_refused_saves_nothing(conn, project):
     db.add_project_file(conn, project, "code/pump.py", b"")
     for name, source, why in (
-        ("wiring", "X = 1\n", "from the wires"), ("boot", "X = 1\n", "the board uses itself"), ("cube", "X = 1\n", "is a part"),
+        ("wiring", "X = 1\n", "from the wires"), ("boot", "X = 1\n", "Call it boot_program"), ("class", "X = 1\n", "a word of Python itself, so no other program could import it. Call it class_program"), ("cube", "X = 1\n", "is a part"),
         ("pump", "X = 1\n", "already keeps a file"), ("thirsty", "def x(:\n", "line 1"),
     ):
         assert why in call(conn, "write_code", project, name=name, source=source)
