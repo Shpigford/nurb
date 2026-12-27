@@ -303,6 +303,28 @@ def test_a_board_that_restarts_before_nurb_holds_it_gets_a_second_try(desk, libr
     assert until(desk, project, "running")["values"]
 
 
+def test_nothing_a_board_does_ends_the_listening(desk, library, monkeypatch):
+    _, project, *_ = library
+    desk.load(project, "person")
+    until(desk, project, "running")
+    thread, real, left = desk.thread, desk.table.board.wire, [3]
+
+    def odd():
+        if left[0]:
+            left[0] -= 1
+            raise RuntimeError("what nobody thought of")
+        return real()
+
+    desk.wire_to = lambda port: odd()
+    desk._let_go()
+    end = time.monotonic() + 8
+    while left[0] or desk.wire is None:
+        assert time.monotonic() < end
+        desk.state(project)
+        time.sleep(0.05)
+    assert desk.thread is thread and thread.is_alive()
+
+
 def test_a_chat_that_cant_be_written_never_ends_the_listening(library, tmp_path):
     def full(*_):
         raise OSError(28, "no space left")

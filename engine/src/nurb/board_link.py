@@ -289,6 +289,10 @@ class Desk:
                         looked, news = now, True
                         self._look()
                     news = self._listen() or news
+                except Exception as wrong:  # nothing a board or its drive does may end the listening
+                    print(f"nurb: lost a board for a moment: {type(wrong).__name__}: {wrong}", flush=True)
+                    self._let_go()
+                    news = True
                 finally:
                     self.hands.release()
             for project in wanted if news else ():
