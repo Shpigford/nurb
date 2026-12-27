@@ -29,6 +29,8 @@ set -euo pipefail
 # Linux is the same: .github/workflows/linux.yml builds the AppImage and .deb on
 # Ubuntu 22.04, and the AppImage, signed here, is the Linux update. A .deb cannot
 # replace itself, so it carries no signature.
+# The Intel app is tried out on GitHub's Intel Mac (.github/workflows/intel-app.yml), from the
+# draft release, before anything is published.
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 DESKTOP="$SCRIPT_DIR/.."
@@ -337,8 +339,12 @@ for target in aarch64-apple-darwin x86_64-apple-darwin; do
   spctl --assess --type execute "$APP"
   xcrun stapler validate "$APP"
 
-  echo "🧩 Making a first part with the $arch app's own engine, as someone with a connected printer..."
-  python3 scripts/first_part.py "$APP"
+  # The Intel one is tried on an Intel Mac, further down. Here macOS would translate it, and tell
+  # whoever uses this Mac that nurb won't open in macOS 28.
+  if [ "$arch" = "aarch64" ]; then
+    echo "🧩 Making a first part with the $arch app's own engine, as someone with a connected printer..."
+    python3 scripts/first_part.py "$APP"
+  fi
 
   # Stapling the DMG of a reused build either finds its ticket already there
   # or fetches the one Apple issued after the earlier run stopped waiting.
@@ -361,6 +367,38 @@ for target in aarch64-apple-darwin x86_64-apple-darwin; do
   cp "$TARGZ.sig" "$ARTIFACTS/$UPDATE.sig"
   cp "$DMG" "$ARTIFACTS/$dmg_name"
 done
+
+# GitHub's Intel Mac takes the finished DMG from the draft release, which nobody else sees.
+RELEASE_STATE="$(release_state)"
+if [ "$RELEASE_STATE" = published ]; then
+  echo "❌ $TAG was published during the build. Refusing to upload twice."
+  exit 1
+fi
+if [ "$RELEASE_STATE" = missing ]; then
+  gh release create "$TAG" --repo "$REPO" --target "$COMMIT" --draft \
+    --title "$TAG" --generate-notes --notes "What changed: https://nurb.app/changelog#v$VERSION"
+fi
+gh release upload "$TAG" "$ARTIFACTS/nurb-intel.dmg" --repo "$REPO" --clobber
+INTEL_SHA="$(shasum -a 256 "$ARTIFACTS/nurb-intel.dmg" | cut -d' ' -f1)"
+intel_run() {
+  gh run list --repo "$REPO" --workflow intel-app.yml --event workflow_dispatch --json databaseId,displayTitle,conclusion \
+    -q "[.[] | select(.displayTitle == \"Intel app $INTEL_SHA\" and (.conclusion == \"\" or .conclusion == \"success\"))][0].databaseId // empty"
+}
+echo "🧩 Making a first part with the Intel app's own engine, on GitHub's Intel Mac..."
+# A rerun of this script takes the check that is still going or has passed for this very file.
+INTEL_RUN="$(intel_run)"
+if [ -z "$INTEL_RUN" ]; then
+  gh workflow run intel-app.yml --repo "$REPO" --ref main -f tag="$TAG" -f sha="$INTEL_SHA"
+  for _ in $(seq 1 30); do
+    sleep 5
+    INTEL_RUN="$(intel_run)"
+    [ -z "$INTEL_RUN" ] || break
+  done
+fi
+if [ -z "$INTEL_RUN" ]; then
+  echo "❌ GitHub did not start the check of the Intel app."
+  exit 1
+fi
 
 echo "🪟 Fetching the Windows installer from its build..."
 if ! gh run watch "$WINDOWS_RUN" --repo "$REPO" --exit-status >/dev/null; then
@@ -396,6 +434,12 @@ mv "${APPIMAGES[0]}" "$ARTIFACTS/$APPIMAGE"
 mv "${DEBS[0]}" "$ARTIFACTS/$DEB"
 env -u TAURI_SIGNING_PRIVATE_KEY npm run tauri signer sign -- -f "$TAURI_SIGNING_PRIVATE_KEY" "$ARTIFACTS/$APPIMAGE"
 
+echo "🧩 Waiting for the first part from the Intel app..."
+if ! gh run watch "$INTEL_RUN" --repo "$REPO" --exit-status >/dev/null; then
+  echo "❌ The Intel app could not make a first part: https://github.com/$REPO/actions/runs/$INTEL_RUN"
+  exit 1
+fi
+
 echo "📡 Writing latest.json..."
 write_feed "$ARTIFACTS"
 
@@ -418,11 +462,6 @@ fi
 # The tag records the commit the release came from. A tag left by an earlier
 # attempt is pushed again, but never moved.
 publish_tag
-
-if [ "$RELEASE_STATE" = missing ]; then
-  gh release create "$TAG" --repo "$REPO" --verify-tag --draft \
-    --title "$TAG" --generate-notes --notes "What changed: https://nurb.app/changelog#v$VERSION"
-fi
 
 # Keep nurb.dmg as the established Apple silicon URL. Intel Macs use a named
 # companion download because GitHub release redirects cannot select an asset
