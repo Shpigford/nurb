@@ -1,11 +1,15 @@
 """The serial line to a board: read, write, and nothing else. pyserial does the work on each system."""
 
 import errno
+import sys
 import time
 
 from .board_finding import Trouble
 
 GONE = "The board went away. Plug it in again and try once more: nothing is broken."
+
+
+LINUX = "Linux doesn't let you talk to boards yet. Run this once in a terminal, then log out and in again: sudo usermod -aG dialout $USER"
 
 
 def _trouble(wrong):
@@ -14,7 +18,7 @@ def _trouble(wrong):
     if code in (errno.EBUSY, errno.EAGAIN) or "exclusively lock" in said or "Access is denied" in said or "PermissionError(13" in said:
         return Trouble("in_use", "Another program is talking to the board. Close it, then try again.")
     if code in (errno.EACCES, errno.EPERM):
-        return Trouble("not_allowed", "This computer doesn't let nurb talk to the board.")
+        return Trouble("not_allowed", LINUX if sys.platform.startswith("linux") else "This computer doesn't let nurb talk to the board.")
     return Trouble("gone", GONE)
 
 

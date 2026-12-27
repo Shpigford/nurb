@@ -2087,3 +2087,35 @@ export async function comparePrint(partId: string, exportId: string, kind: strin
   }
   return post<PrintResult>(url, { export_id: exportId, axis: kind, measured_mm: Number(value) })
 }
+
+/** GET /api/projects/{id}/board: the hobby board a design's program is for, as it is on the desk now. */
+export interface BoardState {
+  state:
+    | "no_board" | "other_board" | "two_boards" | "needs_python" | "old_python" | "closed" | "no_drive" | "locked"
+    | "ready" | "other_project" | "newer_here" | "changed_there" | "starting" | "running" | "stopped" | "working" | "busy"
+  /** One plain sentence about it, and with "working" the step nurb is at. With "starting" the code is on the board and the program hasn't said a word of its own yet, so nobody knows whether it works. */
+  says: string
+  /** With "working": what the person has to do now, like pressing the board's button. */
+  press?: string
+  board?: string
+  version?: string | null
+  /** Whether somebody pressed the button for this project on this board. Until then no agent may load it. */
+  pressed?: boolean
+  /** The code needs a yes first: to the project, to somebody else's code, or to one that acts as a keyboard. `hash` is what the yes is to. */
+  ask?: "project" | "code" | "keyboard"
+  hash?: string
+  /** A check that failed. Nothing goes on the board until it is fixed. */
+  blocked?: string
+  /** What the program printed last, by name. */
+  values?: Record<string, string>
+  ended?: boolean
+  trouble?: { is: "error" | "safe_mode"; kind?: string; said: string; why?: string; at?: { file: string; line: number; in: string | null } | null }
+  /** With "working": how much is done, from 0 to 1. It never goes back. */
+  progress?: number
+  /** What the last test of a wire came to, for ten minutes. `wires` are the ones to look at, the likeliest first; after a motor's test they are for a "no, I heard nothing". */
+  tried?: { test: "feel" | "nudge" | "pressed"; wire: number; why: string | null; says: string; wires: number[] }
+  /** With "needs_python": a program that is on the board now can't be copied and will be gone. `says` tells it. */
+  loses?: boolean
+  /** Why the last attempt failed. */
+  last?: { why: string; says: string }
+}

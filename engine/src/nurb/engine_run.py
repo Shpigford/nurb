@@ -2446,7 +2446,8 @@ def keep_warm(stop):
     conn = db.connect()
     try:
         while not stop.is_set():
-            if not _opened.wait(1):
+            # One that waits for memory is tried again while nobody opens another.
+            if not _opened.wait(20 if _open_part else 1) and not _open_part:
                 continue
             _opened.clear()
             try:
@@ -2461,7 +2462,10 @@ def keep_warm(stop):
 def warm_open(conn):
     """Build the open assembly as it stands, for what the worker remembers of it. After an update or a start of the app
     that is all of its parts, and the first change waited for them. It takes only what nobody else wants of the
-    computer and steps aside for whatever somebody asks. True when there may be more to do."""
+    computer and steps aside for whatever somebody asks. True when there may be more to do.
+
+    What it comes to is also what this nurb says of the design. An older one may have known less, so when the two differ
+    the new answer takes the place of the old one: see `_say_again`."""
     global _open_part, _warmed
     part_id, _open_part = _open_part, None
     row = part_id and conn.execute(
@@ -2478,26 +2482,66 @@ def warm_open(conn):
         worker = _WORKER if str(getattr(_WORKER, "room", None)) == room else _PARKED.get(room)
         return room, getattr(getattr(worker, "process", None), "pid", None), run["revision_id"], run["overrides"]
 
-    if there() == _warmed or crew.memory()[1] < crew.TIGHT:
+    if there() == _warmed:
         return False
     overrides = json.loads(run["overrides"]) or None
     key = _key_now(conn, row, overrides)
+    if crew.memory()[1] < crew.TIGHT:
+        if json.loads(run["stats"]).get("_build_key") != key:
+            _open_part = _open_part or part_id
+        return False
+    plan = requirements.snapshot(conn, row, overrides)
     with own_work():
         result = _on_worker(dict(op="build", scratch_root=None, database_path=database, project_id=row["project_id"], part_name=row["name"],
                                  revision_id=row["current_revision_id"], overrides=overrides, defer_render=True,
-                                 quiet=True, attempt=db.new_id()), BUILD_TIMEOUT_SECONDS)
+                                 measure=bool(plan and "revision" in plan), quiet=True, attempt=db.new_id()), BUILD_TIMEOUT_SECONDS)
     if result.get("unwanted"):
         _open_part = _open_part or part_id  # again, once nobody waits
         return True
     _warmed = there()
     stored = conn.execute("SELECT * FROM build_runs WHERE id = ?", (run["id"],)).fetchone()
-    if (stored is not None and stored["revision_id"] == row["current_revision_id"] and _same(_result_of(stored), result)
-            and _reusable(conn, row, result) and _key_now(conn, row, overrides) == key):
+    now = db.latest_run(conn, part_id, summary=True)
+    if (stored is None or now["id"] != stored["id"] or stored["revision_id"] != _part_row(conn, part_id)["current_revision_id"]
+            or not _reusable(conn, row, result) or _key_now(conn, row, overrides) != key):
+        return True
+    if _same(_result_of(stored), result):
         # Another nurb stored it, and this one comes to the same. So it stands for a build of this one from now on.
         _name_build(conn, row, result, overrides, key)
         with db.transaction(conn):
             conn.execute("UPDATE build_runs SET stats=json_set(stats, '$._build_key', ?, '$._shape', ?) WHERE id=?", (key, result["stats"]["_shape"], stored["id"]))
+    elif json.loads(stored["stats"]).get("_build_key") != key:
+        _name_build(conn, row, result, overrides, key)
+        _say_again(conn, row, stored, result, overrides, plan)
     return True
+
+
+def _say_again(conn, row, stored, result, overrides, plan):
+    """Put what this nurb says of a design in the place of what an older one said, with nothing else looking changed: no
+    new revision, the time it was built, and its price while the triangles are the same. Where the whole picture is the
+    same the page goes on showing the one it has. The old answer stays, because a card in the chat can be about it."""
+    was, stats = json.loads(stored["stats"]), result["stats"]
+    stats["_again"] = [*was.get("_again", []), stored["id"]][-20:]
+    if "_typed" in was:
+        stats["_typed"] = was["_typed"]
+    if stored["glb"] == result["glb_bytes"]:
+        stats["_drawn_as"] = was.get("_drawn_as", stored["id"])
+        result["render"] = stored["render"]
+    if _triangles(stored["glb"]) == _triangles(result["glb_bytes"]):
+        result["slice"] = stored["slice"]
+    began, ended = stored["started_at"], stored["finished_at"]
+    from . import mcp_server
+
+    if mcp_server._measurement_stale(conn, row["project_id"], row, began):
+        began, ended = db.now(), None  # it was out of date for another reason too, which this build has seen to
+    else:
+        began = (datetime.datetime.fromisoformat(began) + datetime.timedelta(microseconds=1)).isoformat(timespec="microseconds")
+    tracked = [] if overrides else [r for r in db.labels_of(conn, row["id"]) if r["role"]]
+    record_build(conn, row, result, began, overrides, tracked, plan, _tracked_inputs(conn, row), finished=ended)
+
+
+def _triangles(glb):
+    """The part of a GLB with the geometry in it, without the names and notes beside it."""
+    return bytes(glb or b"")[20 + int.from_bytes(bytes(glb or b"")[12:16], "little"):]
 
 
 def take_rebuild():
@@ -3087,7 +3131,7 @@ def build_aside(conn, part, overrides, timeout=BUILD_TIMEOUT_SECONDS):
     return record_build(conn, row, result, started, overrides, [], plan, None)
 
 
-def record_build(conn, row, result, started, overrides, tracked, plan, inputs, *, run_id=None):
+def record_build(conn, row, result, started, overrides, tracked, plan, inputs, *, run_id=None, finished=None):
     """Store a finished build, including a default promoted with its shared files."""
     if "bending" in result["stats"]:
         result["stats"]["_bending_inputs"] = inputs
@@ -3120,7 +3164,7 @@ def record_build(conn, row, result, started, overrides, tracked, plan, inputs, *
                 result["render"],
                 result.get("slice"),
                 started,
-                db.now(),
+                finished or db.now(),
             ),
         )
         if tracked and result["glb_bytes"] is not None and conn.execute(

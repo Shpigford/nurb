@@ -35,6 +35,20 @@ describe("useProject", () => {
     expect(result.current.project).toBeNull()
   })
 
+  it("asks for nothing again while a board on the desk talks", async () => {
+    let asked = 0
+    vi.stubGlobal("fetch", async () => { asked += 1; return new Response(JSON.stringify(first)) })
+    const { result } = renderHook(() => useProject("p1"))
+    await waitFor(() => expect(result.current.project).not.toBeNull())
+    const before = asked
+    const socket = FakeSocket.instances.at(-1)!
+    for (let n = 0; n < 20; n++) act(() => socket.emit({ kind: "board", id: "p1", project_id: "p1", board: { state: "running", says: "", values: { soil: String(n) } } }))
+    await new Promise((done) => setTimeout(done, 50))
+    expect(asked).toBe(before)
+    act(() => socket.emit({ kind: "build", id: "b", project_id: "p1" }))
+    await waitFor(() => expect(asked).toBeGreaterThan(before))
+  })
+
   it("stops reporting missing once another project is asked for", async () => {
     stubFetch([
       () => new Response(JSON.stringify({ error: "No project p1." }), { status: 404 }),
