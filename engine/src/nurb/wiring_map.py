@@ -88,7 +88,7 @@ class Place:
 
     def height(self, pin):
         top = self.base + self.face.thick
-        return {"screw": top + 0.9, "clamp": top + 2.4, "terminal": top + 4.6, "socket": top + 2.4, "lead": 1.5, "post": top + 8, "cable": 6}.get(self.kind(pin), top + 1)
+        return {"screw": top + 0.9, "clamp": top + 2.2, "terminal": top + 3.5, "socket": top + 2.4, "lead": 1.5, "post": top + 8, "cable": 6}.get(self.kind(pin), top + 1)
 
 
 def _left(way):
