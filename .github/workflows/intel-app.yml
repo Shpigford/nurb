@@ -1,0 +1,47 @@
+name: intel-app
+run-name: ${{ inputs.sha && format('Intel app {0}', inputs.sha) || 'Intel app of the newest release' }}
+
+# Makes a first part with the Intel app's own engine, on an Intel Mac. On an Apple chip macOS
+# translates that engine, and tells whoever sits there that nurb won't open in macOS 28.
+#
+# release.sh puts the finished DMG on the draft release, starts this and waits for it before it
+# publishes. A pull request that changes the check tries it on the newest published app.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The release that has the DMG, a draft too
+        required: true
+      sha:
+        description: The SHA-256 of that DMG
+        required: true
+  pull_request:
+    paths:
+      - ".github/workflows/intel-app.yml"
+      - "desktop/scripts/first_part.py"
+
+permissions:
+  contents: write # only this sees a draft release
+
+jobs:
+  first-part:
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the app
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          SHA: ${{ inputs.sha }}
+        run: |
+          gh release download ${TAG:+"$TAG"} --pattern nurb-intel.dmg
+          [ -z "$SHA" ] || echo "$SHA  nurb-intel.dmg" | shasum -a 256 -c -
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg" nurb-intel.dmg
+          cp -R "$RUNNER_TEMP/dmg/nurb.app" "$RUNNER_TEMP/nurb.app"
+          hdiutil detach "$RUNNER_TEMP/dmg"
+          file "$RUNNER_TEMP/nurb.app/Contents/MacOS/nurb" | grep x86_64
+          codesign --verify --deep --strict "$RUNNER_TEMP/nurb.app"
+          spctl --assess --type execute "$RUNNER_TEMP/nurb.app"
+      - name: Make a first part, as someone with a connected printer
+        run: python3 desktop/scripts/first_part.py "$RUNNER_TEMP/nurb.app"
