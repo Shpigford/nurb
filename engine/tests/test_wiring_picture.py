@@ -16,7 +16,7 @@ from PIL import Image
 
 from nurb import circuit, db, engine_run, instructions, part_face, wiring_picture, wiring_steps, wiring_words
 from nurb.canvas import Canvas, box
-from nurb.electronics import component, ground, io, need, out, supply, switch
+from nurb.electronics import component, ground, io, need, out, pad, supply, switch
 from nurb.wiring_map import Map
 from nurb.wiring_picture import Scene, View, picture
 
@@ -167,6 +167,22 @@ def test_parts_lie_apart_unless_one_sits_on_the_other(name):
                 assert au <= bx + 0.01 or bu <= ax + 0.01 or av <= by + 0.01 or bv <= ay + 0.01, (a, b)
 
 
+@pytest.mark.parametrize("sits", ["ab ba ca", "ab bc ca", "ca ab", "ab ba"])
+def test_boards_plugged_in_a_circle_still_get_a_picture(sits):
+    """An agent can write that, and it is no reason to wait forever. What closes the circle is drawn as wires."""
+    board = component("Small board", {"GND": ground(), "VCC": need(3.3), "SCL": io(3.3), "SDA": io(3.3)}, SAID)
+    made = table({called: board for called in "abc"}, [])
+    made["joins"] = [{"kind": "plug", "color": None, "pairs": [[[over, p], [under, p]] for p in board.record["pins"]]} for over, under in sits.split()]
+    map_ = Map(made)
+    for over, under in map_.stacked.values():
+        a, b = map_.places[over], map_.places[under]
+        assert a.base > b.base and math.dist(a.pin("SDA"), b.pin("SDA")) < 0.8, (sits, over, under)
+    assert set(map_.stacked) | set(map_.wires) == set(range(1, len(made["joins"]) + 1))
+    for n in range(1, len(made["joins"]) + 1):
+        assert picture(map_, n, 900, 600), (sits, n)
+        assert wiring_words.title(map_, n)
+
+
 def test_twelve_servos_never_cross():
     ways = [w.way() for ws in laid("robot").wires.values() for w in ws if w.flat]
     assert len(ways) == 12
@@ -238,6 +254,13 @@ def terminals():
     power = component("12 V supply", {"+": supply(12), "-": ground()}, SAID, face={"size": [34, 22], "color": "black", "thick": 14, "pieces": [{"piece": "terminal", "at": [31, 4], "size": [6, 14], "wires_from": "right", "names": ["+", "-"]}]})
     return table({"power": power, "strip": component("LED driver", pins, SAID, face=ends("spring", "left", ["-", "+"])), "fan": component("Fan driver", pins, SAID, face=ends("screw", "bottom", ["-", "+"]))},
                  ["power.+ strip.+ red", "power.- strip.- black", "power.+ fan.+ red"])
+
+
+def test_a_pin_says_what_is_printed_on_it_and_how_it_is_held():
+    relay = component("Relay board", {"A": pad(at=(3, 4), label="NO", end="screw", count=2), "GND": ground(label="G", end="pin")}, SAID)
+    pins = table({"relay": relay}, [])["devices"]["relay"]["pins"]
+    assert (pins["A"]["label"], pins["A"]["end"], pins["A"]["count"]) == ("NO", "screw", 2)
+    assert (pins["GND"]["label"], pins["GND"]["end"]) == ("G", "pin")
 
 
 def test_the_words_say_which_hole_when_it_matters():

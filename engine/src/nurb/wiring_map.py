@@ -148,8 +148,13 @@ class Map:
         (a, _), (b, _) = ends[0]
         if join["kind"] == "plug":
             if len(ends) > 1 and a != b and not {k for pair in kinds for k in pair} & {*OWN, "port"} and self._fits(ends):
-                self.stacked[n] = a, b
-                return
+                under = self._under(b)
+                if a not in under:
+                    self.stacked[n] = a, b
+                    return
+                if under[1] == a:  # more pins of the same two boards, named the other way round
+                    self.stacked[n] = b, a
+                    return
             side = next((i for i in (0, 1) if kinds[0][i] == "cable"), None)
             if side is not None:
                 face = self.places[ends[0][side][0]].face
@@ -166,6 +171,14 @@ class Map:
             out.append(Wire(n, tail, head, [color], [(tail, head)]))
         self.wires[n] = out
 
+    def _under(self, called):
+        """This board and what it sits on, down to the lowest. `_sort` lets no stack close into a circle, so it ends."""
+        on = dict(self.stacked.values())
+        out = [called]
+        while out[-1] in on:
+            out.append(on[out[-1]])
+        return out
+
     def _fits(self, ends):
         """Do the pins of the one lie as the pins of the other, so that it sits on it?"""
         (ax, ay), (bx, by) = (self.places[d].pin(p) for d, p in ends[0])
@@ -174,13 +187,9 @@ class Map:
     # ---- where the parts lie
 
     def _lay(self):
-        top = {a: b for a, b in self.stacked.values()}
         clusters = {}
         for called in self.places:
-            root = called
-            while root in top and top[root] != called:
-                root = top[root]
-            clusters.setdefault(root, []).append(called)
+            clusters.setdefault(self._under(called)[-1], []).append(called)
         joined = dict.fromkeys(clusters, 0)
         home = {called: root for root, all_ in clusters.items() for called in all_}
         for wire in itertools.chain(*self.wires.values()):
@@ -188,7 +197,7 @@ class Map:
                 joined[home[called]] += len(wire.colors)
         runs = lambda root: any("runs" in self.places[c].device for c in clusters[root])  # noqa: E731
         self.hub = max(clusters, key=lambda root: (joined[root], runs(root)))
-        for a, b in self.stacked.values():
+        for a, b in sorted(self.stacked.values(), key=lambda two: len(self._under(two[0]))):  # the lowest first, because the ones above go along
             pairs = next(j["pairs"] for n, j in enumerate(self.record["joins"], 1) if self.stacked.get(n) == (a, b))
             over, under = self.places[a], self.places[b]
             shift = [np.mean([under.pin(dict(map(tuple, pair))[b])[i] - over.pin(dict(map(tuple, pair))[a])[i] for pair in pairs]) for i in (0, 1)]

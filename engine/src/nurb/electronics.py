@@ -13,7 +13,7 @@ import math
 import re
 from dataclasses import dataclass
 
-from . import circuit, making, part_face
+from . import circuit, making, part_face, quotes
 from .assembly import _recorder
 
 __all__ = ["component", "supply", "need", "ground", "io", "out", "back", "switch", "pad", "select", "device", "wire", "plug", "runs", "water"]
@@ -36,6 +36,17 @@ def _pin(does, **said):
                 raise ValueError(f"{does}(): {k} is a number, in {'V' if k in circuit.VOLTS else 'mA'}, not {v!r}. Leave it out when nobody says it, and name it in the component's unsure")
             if k in circuit.VOLTS and v > (circuit.SURVIVES if k == "high" else circuit.MOST_VOLTS):
                 raise ValueError(f"{v:g} V: {SAFE}")
+        elif k in circuit.OHMS:
+            if type(v) not in (int, float) or not 0 < v <= 1e7:
+                raise ValueError(f"{does}(): {k} is how many ohms the resistor has, like 10000, not {v!r}")
+        elif k == "watts":
+            if type(v) not in (int, float) or not 0 < v <= 100:
+                raise ValueError(f"{does}(): watts is the heat its maker allows, like 0.6, not {v!r}")
+        elif k == "count":
+            if type(v) is not int or not 0 < v <= 100:
+                raise ValueError(f"{does}(): count is how many of this pin there are, like 8, not {v!r}")
+        elif k == "end" and not (isinstance(v, str) and circuit.END.fullmatch(v)):
+            raise ValueError(f'{does}(): end is how the pin is held: "pin", "socket", "hole", "screw", "clamp" or "bare", or the kind of its plug, like "usb-c"')
         elif k == "at":
             if not isinstance(v, (tuple, list)) or len(v) != 2 or not all(type(n) in (int, float) and math.isfinite(n) for n in v):
                 raise ValueError(f"{does}(): at is where the pin sits on the board in mm, like at=(4.4, 7)")
@@ -51,55 +62,56 @@ def _pin(does, **said):
     return Pin(does=does, **said)
 
 
-def supply(volts, gives=None, fed=(), converter=False, parallel=False, at=None, label=None):
+def supply(volts, gives=None, fed=(), converter=False, parallel=False, at=None, *, label=None, end=None, count=None, watts=None):
     """A pin that gives power: `volts`, and `gives` mA at most to what is wired to it. `fed` names the needs of the same thing
     its power comes in by. `converter` for one that turns one voltage into another by switching, a buck or a boost. `parallel`
-    only when its maker says it may be joined with others like it."""
-    return _pin("supply", volts=volts, gives=gives, fed=fed or None, converter=converter, parallel=parallel, at=at, label=label)
+    only when its maker says it may be joined with others like it. `watts` is the heat its maker allows a regulator."""
+    return _pin("supply", volts=volts, gives=gives, fed=fed or None, converter=converter, parallel=parallel, at=at, label=label, end=end, count=count, watts=watts)
 
 
-def need(volts=None, low=None, high=None, takes=None, peak=None, optional=False, at=None, label=None):
+def need(volts=None, low=None, high=None, takes=None, peak=None, optional=False, at=None, *, label=None, end=None, count=None):
     """A pin that takes power: made for `volts`, works from `low`, survives `high`. `takes` mA while it runs, `peak` as it
     starts. `optional` when the thing runs without it."""
-    return _pin("need", volts=volts, low=low, high=high, takes=takes, peak=peak, optional=optional, at=at, label=label)
+    return _pin("need", volts=volts, low=low, high=high, takes=takes, peak=peak, optional=optional, at=at, label=label, end=end, count=count)
 
 
-def ground(at=None, label=None):
+def ground(at=None, *, label=None, end=None, count=None):
     """The minus side: GND, 0 V."""
-    return _pin("ground", at=at, label=label)
+    return _pin("ground", at=at, label=label, end=end, count=count)
 
 
-def io(volts, high=None, gives=None, analog=False, code=None, bus=None, busy=None, at=None, label=None):
+def io(volts, high=None, gives=None, analog=False, code=None, bus=None, busy=None, at=None, *, label=None, end=None, count=None, reads=None, pulls_up=None, pulls_to=None):
     """A pin of a board or chip that code sets or reads. It gives `volts` at most and survives `high`, which is the same
     when left out. `analog` when it can measure a voltage, `code` what the board's language calls it, `busy` what the board
-    itself already uses it for."""
-    return _pin("io", volts=volts, high=volts if high is None else high, gives=gives, analog=analog, code=code, bus=bus, busy=busy, at=at, label=label)
+    itself already uses it for. `pulls_up` is the ohms of a resistor that pulls it up, and `pulls_to` the pin of the same thing
+    that resistor goes to, when that isn't always at `volts`. `reads` is the lowest voltage it notices as on."""
+    return _pin("io", volts=volts, high=volts if high is None else high, gives=gives, analog=analog, code=code, bus=bus, busy=busy, at=at, label=label, end=end, count=count, reads=reads, pulls_up=pulls_up, pulls_to=pulls_to)
 
 
-def out(volts, analog=False, gives=None, at=None, label=None):
+def out(volts, analog=False, gives=None, at=None, *, label=None, end=None, count=None, pulls_up=None, pulls_to=None):
     """A pin that always drives its wire, like a sensor's signal: `volts` at most. A button is out(0) and ground()."""
-    return _pin("out", volts=volts, analog=analog, gives=gives, at=at, label=label)
+    return _pin("out", volts=volts, analog=analog, gives=gives, at=at, label=label, end=end, count=count, pulls_up=pulls_up, pulls_to=pulls_to)
 
 
-def back(at=None, label=None):
+def back(at=None, *, label=None, end=None, count=None):
     """The other lead of a motor, lamp or LED, on its way to ground or to a switch()."""
-    return _pin("back", at=at, label=label)
+    return _pin("back", at=at, label=label, end=end, count=count)
 
 
-def switch(limit, by, at=None, label=None):
+def switch(limit, by, at=None, *, label=None, end=None, count=None, peak=None):
     """A driver's output that joins a motor's or lamp's lead to ground when the pin `by` of the same thing says so. It
-    carries `limit` mA."""
-    return _pin("switch", limit=limit, by=by, at=at, label=label)
+    carries `limit` mA all the time, and `peak` for a moment."""
+    return _pin("switch", limit=limit, by=by, at=at, label=label, end=end, count=count, peak=peak)
 
 
-def pad(at=None, label=None):
-    """Bare metal joined inside to another pin, which `same` names: the plus pins of a servo board."""
-    return _pin("pad", at=at, label=label)
+def pad(at=None, *, label=None, end=None, count=None):
+    """Bare metal that only passes a wire on, to the pins `same` names: the plus pins of a servo board, or a cable's ends."""
+    return _pin("pad", at=at, label=label, end=end, count=count)
 
 
-def select(at=None, label=None):
+def select(at=None, *, label=None, end=None, count=None):
     """A pin that is tied to plus or ground on purpose, like one that picks an address or switches a chip on."""
-    return _pin("select", at=at, label=label)
+    return _pin("select", at=at, label=label, end=end, count=count)
 
 
 @dataclass(frozen=True)
@@ -113,7 +125,8 @@ def component(name, pins, sources, same=(), one_of=(), own=None, runs=None, moto
 
     name: what to ask for in the shop.
     pins: {"3V": supply(3.3, gives=600), "GND": ground()}, by the names printed on it.
-    sources: [("what it says", "https://...")], where each number was read. At least one.
+    sources: [("what it says", "https://...", "the words as they stand on that page")], where each number was read. At
+        least one. For what is printed on the thing itself, say that in place of the link and leave the words out.
     same: pins that are one piece of metal inside, like [("V+", "1+", "2+")]. Its grounds always are, unless `isolated`.
     one_of: needs of which one is enough, like [("USB", "BAT")].
     own: mA it draws for itself, like a board with its screen on.
@@ -135,15 +148,19 @@ def component(name, pins, sources, same=(), one_of=(), own=None, runs=None, moto
     if not isinstance(pins, dict) or not pins or not all(isinstance(p, str) and p.strip() and isinstance(it, Pin) for p, it in pins.items()):
         raise ValueError(f'{name} needs its pins, like pins={{"VCC": need(3.3), "GND": ground()}}')
     sources, proven = ([tuple(one) if isinstance(one, (tuple, list)) else (one,) for one in given or ()] for given in (sources, proven))
-    linked = lambda rows: all(len(one) == 2 and all(isinstance(s, str) and s.strip() for s in one) and circuit.link_ok(one[1]) for one in rows)  # noqa: E731
+    linked = lambda rows, most=2: all(2 <= len(one) <= most and all(isinstance(s, str) and s.strip() for s in one) and circuit.link_ok(one[1]) for one in rows)  # noqa: E731
     if not linked(proven):
         raise ValueError(f'{name}: proven names the motor and where its maker says so, like proven=[("Submersible pump, 3 V", "https://...")]')
     if own is not None and (type(own) not in (int, float) or not 0 <= own < math.inf):
         raise ValueError(f"{name}: own is how many mA it draws for itself, not {own!r}")
     if address is not None and (type(address) is not int or not 0 <= address <= 127):
         raise ValueError(f"{name}: address is its number on I2C, like 0x40, not {address!r}")
-    if not sources or not linked(sources):
+    if not sources or not linked(sources, 3):
         raise ValueError(f'{name} needs where its numbers come from, like sources=[("3.3 to 5.5 V, 5 mA", "https://...")]')
+
+    for one in sources:
+        if len(one) == 3 and (why := quotes.problem(one[2])):
+            raise ValueError(f"{name}: {why}")
 
     def groups(value, what):
         value = [list(one) for one in ([value] if value and isinstance(value[0], str) else value)]
@@ -160,8 +177,9 @@ def component(name, pins, sources, same=(), one_of=(), own=None, runs=None, moto
             has(other, f"{p}'s fed")
             if pins[other]["does"] != "need":
                 raise ValueError(f"{name}: {p} is fed by {other}, so {other} has to be a need()")
-        if "by" in it:
-            has(it["by"], f"{p}'s by")
+        for k in ("by", "pulls_to"):
+            if k in it:
+                has(it[k], f"{p}'s {k}")
     record = {
         "name": " ".join(name.split()), "pins": {p: dict(it) for p, it in pins.items()}, "sources": [list(one) for one in sources],
         "unsure": [unsure] if isinstance(unsure, str) else list(unsure),
@@ -270,6 +288,12 @@ def _join(who, kind, pairs, through, **more):
         return  # a dry run, where a smaller assembly is only a block
     if more.get("how") is not None and (not isinstance(more["how"], str) or not more["how"].strip()):
         raise ValueError(f'{who}: how is what the hands do, like how="under the screw"')
+    if "signals" in more and more["signals"] and getattr(pairs[0][0][0], "_nurb_nest", None) is not None:
+        # The record names pins without the device they are on, which is already in the pair.
+        named = {p.partition(".")[2]: name for p, name in more["signals"].items()}
+        if len(named) < len(more["signals"]):
+            raise ValueError(f"{who}: two things in this smaller assembly have a pin of the same name. Write one plug() for each")
+        more["signals"] = named
     said.joins.append(({"kind": kind, **{k: v for k, v in more.items() if v is not None}}, [(_end(said, a), _end(said, b)) for a, b in pairs], through))
 
 
@@ -287,14 +311,17 @@ def wire(a, b, color, signal=None, how=None, through=None):
     _join("wire()", "wire", [(a, b)], through, color=color.strip(), signal=None if signal is None else _word(signal, "signal"), how=how)
 
 
-def plug(a, b, pins, how=None, through=None):
+def plug(a, b, pins, how=None, through=None, signals=None):
     """Several pins joined in one move of the hand: a plug, or a board on another board.
 
     pins: {pin of a: pin of b}. A USB plug brings its ground along: {"USB": "USB", "GND": "GND"}.
+    signals: {pin of a: what the code calls it}, for a screen or another board that sits on the pins.
     """
     if not isinstance(pins, dict) or not pins:
         raise ValueError('plug() needs which pin meets which, like {"3V": "3V", "GND": "GND"}')
-    _join("plug()", "plug", [((a, x), (b, y)) for x, y in pins.items()], through, how=how)
+    if signals is not None and (not isinstance(signals, dict) or not signals or not signals.keys() <= pins.keys()):
+        raise ValueError('plug(): signals names pins of the first piece that this plug joins, like {"DC": "screen_dc"}')
+    _join("plug()", "plug", [((a, x), (b, y)) for x, y in pins.items()], through, how=how, signals={p: _word(name, "a signal") for p, name in signals.items()} if signals else None)
 
 
 def runs(board, program):
@@ -367,6 +394,7 @@ def settled(rec, returned, at):
             joins.append({
                 **join, "pairs": [[[before + d, p] for d, p in pair] for pair in join["pairs"]],
                 **({"signal": before + join["signal"]} if "signal" in join else {}),
+                **({"signals": {p: before + name for p, name in join["signals"].items()}} if "signals" in join else {}),
                 **({"through_piece": f"{place}.{join['through_piece']}"} if "through_piece" in join else {}),
             })
         programs.update({before + called: program for called, program in inner["programs"].items()})
@@ -396,9 +424,10 @@ def settled(rec, returned, at):
 
 
 def unseen(shape, hardware=()):
-    """{name: count} of what is bought and drawn nowhere, for the list of what to get. A board that mount_board()
-    holds is on the hardware's own list."""
+    """{name: count} of what is bought and drawn nowhere, for the list of what to get, with the single wires. A board that
+    mount_board() holds is on the hardware's own list."""
     record = getattr(getattr(shape, "_nurb_scene", None), "circuit", None)
     names = [it["name"] for it in record["devices"].values() if "piece" not in it] if record else []
     held = {row["name"].lower(): row["count"] for row in hardware}
-    return {name: left for name in dict.fromkeys(names) if (left := names.count(name) - held.get(name.lower(), 0)) > 0}
+    out = {name: left for name in dict.fromkeys(names) if (left := names.count(name) - held.get(name.lower(), 0)) > 0}
+    return {**out, **(circuit.jumpers(record) if record else {})}
