@@ -22,6 +22,10 @@ WIRING_MARK = "# Written by nurb from the wires"
 USB = {"usb_cdc", "usb_hid", "usb_host", "usb_midi"}
 # What a board starts by itself or reads its settings from, and what comes with its language.
 # A program under one of these names would run in its place, or hide it from every other.
+# What a program needs a network for, and the names a password goes by. "key", "token" and "ssid" alone are ordinary words.
+NETWORK = {"wifi", "socketpool", "adafruit_requests", "adafruit_minimqtt", "adafruit_esp32spi", "adafruit_connection_manager", "network", "espnow"}
+SECRET = re.compile(r"passw(or)?d|passphrase|(?<![a-z])(psk|pwd)(?![a-z])|secret|(api|aio)_?key|(auth|access)_?token", re.I)
+NO_WIFI = "nurb can't do Wi-Fi yet, so a program can't have a password or use a network"
 TAKEN = sys.stdlib_module_names | {
     "adafruit_bus_device", "adafruit_pixelbuf", "aesio", "alarm", "analogbufio", "analogio", "atexit", "audiobusio", "audiocore",
     "audiofilters", "audioio", "audiomixer", "audiomp3", "audiopwmio", "binascii", "bitbangio", "bitmapfilter", "bitmaptools",
@@ -199,6 +203,58 @@ def group(name, code):
     return found
 
 
+def _text(node):
+    """Is this a text written out in the program, also in pieces? An empty one is none."""
+    if isinstance(node, ast.Constant):
+        return isinstance(node.value, (str, bytes)) and bool(node.value)
+    if isinstance(node, ast.BinOp):
+        return _text(node.left) or _text(node.right)
+    if isinstance(node, ast.JoinedStr):
+        return bool(node.values) and all(isinstance(v, ast.Constant) for v in node.values)
+    return False
+
+
+def password_in(source):
+    """The line where a program has a password written out, or None. It never says what stands there."""
+    try:
+        nodes = list(ast.walk(parse(source)))
+    except ValueError:
+        return None
+    named = lambda n: SECRET.search(getattr(n, "id", None) or getattr(n, "attr", None) or (n.value if isinstance(n, ast.Constant) and isinstance(n.value, str) else ""))  # noqa: E731
+    lines = []
+    for node in nodes:
+        pairs = []
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, (ast.Tuple, ast.List)) and isinstance(node.value, (ast.Tuple, ast.List)):
+                    pairs += zip(target.elts, node.value.elts)
+                else:
+                    pairs.append((target.slice if isinstance(target, ast.Subscript) else target, node.value))
+        elif isinstance(node, (ast.AnnAssign, ast.NamedExpr)) and node.value is not None:
+            pairs.append((node.target, node.value))
+        elif isinstance(node, ast.Dict):
+            pairs += [(key, value) for key, value in zip(node.keys, node.values) if key is not None]
+        elif isinstance(node, ast.arguments):
+            args = [*node.posonlyargs, *node.args]
+            pairs += [(ast.Name(a.arg), d) for a, d in zip(args[len(args) - len(node.defaults):], node.defaults)]
+            pairs += [(ast.Name(a.arg), d) for a, d in zip(node.kwonlyargs, node.kw_defaults) if d is not None]
+        elif isinstance(node, ast.Call):
+            pairs += [(ast.Name(k.arg), k.value) for k in node.keywords if k.arg]
+            if ast.unparse(node.func).endswith(("radio.connect", "radio.start_ap")) and len(node.args) > 1:
+                pairs.append((ast.Name("password"), node.args[1]))
+        lines += [value.lineno for name, value in pairs if named(name) and _text(value)]
+    return min(lines, default=None)
+
+
+def _asks_for_wifi(tree, brings):
+    """Does it use a network, or read a password from the board's own settings?"""
+    return bool(brings & NETWORK) or any(
+        isinstance(n, ast.Call) and getattr(n.func, "attr", getattr(n.func, "id", None)) == "getenv" and n.args
+        and isinstance(n.args[0], ast.Constant) and isinstance(n.args[0].value, str) and (SECRET.search(n.args[0].value) or "WIFI" in n.args[0].value.upper())
+        for n in ast.walk(tree)
+    )
+
+
 def _names_of_wiring(tree):
     """(the names this takes from wiring, whether it takes them all at once)."""
     called, names, every = set(), set(), False
@@ -288,10 +344,14 @@ def check(name, code, signals=None, board=None):
         names, all_of_them = _names_of_wiring(tree)
         used, every = used | names, every or all_of_them
         brings = {name.split(".")[0] for name in imports(code[one])}
-        for lacks in sorted(brings - BUILT_IN - set(code)):
+        for lacks in sorted(brings - BUILT_IN - NETWORK - set(code)):
             say("fail", "not_on_board", f"{one}.py imports {lacks}. That isn't built into a board, nurb puts no libraries on one, and the project has no program called that.")
         if brings & USB:
             say("fail", "acts_as_keyboard", f"{one}.py lets the board act as a keyboard or another USB device. That needs the person's yes.")
+        if line := password_in(code[one]):
+            say("fail", "no_wifi", f"Line {line} of {one}.py has a password in it. {NO_WIFI}.")
+        elif _asks_for_wifi(tree, brings):
+            say("fail", "no_wifi", f"{one}.py asks for Wi-Fi. {NO_WIFI}.")
         if brings & {"storage", "supervisor"}:
             say("warn", "touches_drive", f"{one}.py can lock or restart the board.")
         modes = {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute) and "WatchDogMode" in {getattr(n.value, "id", None), getattr(n.value, "attr", None)}}

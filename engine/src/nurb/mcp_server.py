@@ -3166,6 +3166,9 @@ def _save_code(conn, project, name, source, note, tool):
         programs.parse(source)
     except ValueError as exc:
         raise Refused(f"Not saved. {name} does not parse: {exc}") from None
+    if line := programs.password_in(source):
+        # Once it is saved, it is in the history and on every computer that syncs.
+        raise Refused(f"Not saved. Line {line} has a password in it. {programs.NO_WIFI}. Leave it out, and tell the person that plainly.")
     row = _program(conn, project["id"], name)
     if row is None:
         if any(other["name"] == name for other in db.parts_of(conn, project["id"])):

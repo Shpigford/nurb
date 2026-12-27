@@ -66,14 +66,14 @@ CLUE = component("Adafruit CLUE (4500)", pins={
 
 ### The program on the board
 
-- Write it with `write_code` and change it with `edit_code`, in CircuitPython, under the name `runs(board, "name")` says. nurb checks its text against the wires at once and never runs it. Read one with `get_project` and `part_name`.
+- Write it with `write_code` and change it with `edit_code`, in CircuitPython, under the name `runs(board, "name")` says. nurb checks its text against the wires. Read one with `get_project` and `part_name`.
 - **Take every wired pin from `wiring`:** `import wiring`, then `wiring.SOIL` for the wire with `signal="soil"`. nurb writes that file from the wires, so never write a pin's number. A button or screen on the board itself is still `board.BUTTON_A`.
 - **Use only what is built into CircuitPython.** nurb puts no libraries on a board, so `adafruit_clue`, `neopixel` and most others from a tutorial aren't there. Draw with `displayio`, `vectorio` and `terminalio`. Read a sensor on I2C through `board.I2C()`, with the registers from its datasheet.
 - **Print one line every 10 seconds: `print("nurb soil=1.42 state=happy")`.** It starts with `nurb`, then lowercase names with their values, and is all the person sees live in nurb.
 - **A program can't write files,** because the drive belongs to the computer. What it has to remember after a power cut, like a limit on water, goes in `microcontroller.nvm`, and only when it changes.
-- **A board's Python is a smaller one.** nurb finds what it can't read. It doesn't find these: a dictionary doesn't keep its order, and gives no error, so use a tuple of pairs. There is no `FileNotFoundError` or `PermissionError`, so catch `OSError`. Text has no `zfill`, `ljust`, `rjust`, `title` or `capitalize`, so use an f-string. A tuple takes no slice with a step. Write `deque((), 3)`, not `deque(maxlen=3)`. `collections` has no `Counter` or `defaultdict`.
-- For minutes and hours use `time.monotonic()`. It gets coarse after days, so anything shorter than a second needs `time.monotonic_ns()`.
-- `rename_code` changes the name everywhere at once, and `delete_code` takes a program away that nothing uses. A `two_versions` finding means that two computers wrote a program with one name: say what differs, let the person pick, and call `choose_code`.
+- **A board's Python is a smaller one.** nurb finds what it can't read, but not these: a dictionary doesn't keep its order, so use a tuple of pairs. Catch `OSError`: there is no `FileNotFoundError` or `PermissionError`. Text has no `zfill`, `ljust`, `rjust`, `title` or `capitalize`, so use an f-string. A tuple takes no slice with a step. Write `deque((), 3)`, not `deque(maxlen=3)`. `collections` has no `Counter` or `defaultdict`.
+- `time.monotonic()` gets coarse after days: for less than a second use `time.monotonic_ns()`.
+- **No Wi-Fi yet.** nurb refuses networks and passwords. Say so before you design something for one, and never ask for a password.
 - Switch every motor off before anything else in the program can fail. Limit how long and how often it runs, also while a button is held and after a power cut.
 - A watchdog restarts a program that hangs. On a CLUE use the mode `RAISE`, and on a Pico `RESET` with at most 8 seconds: neither board can use the other one safely.
 - Put what can be tested without a board, like when to water, in a second program that the first one imports.
