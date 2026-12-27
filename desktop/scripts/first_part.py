@@ -190,6 +190,19 @@ def main(app):
             ["/usr/bin/log", "stream", "--style", "compact", "--predicate", 'eventMessage CONTAINS "Sandbox: python"'],
             stdout=refused, stderr=refused,
         )
+        # macOS 15 leaves the first few refusals after a start out of its log, and shows every one after
+        # them. So one that means nothing is repeated until it shows, before anything is built.
+        for n in range(30):
+            nothing = root / "wake" / f"{n}.txt"
+            nothing.parent.mkdir(exist_ok=True)
+            nothing.touch()
+            wall = f'(version 1)(allow default)(deny file-read-data (literal "{nothing}"))'
+            subprocess.run(["/usr/bin/sandbox-exec", "-p", wall, python, "-c", f"open({str(nothing)!r})"], capture_output=True)
+            time.sleep(1)
+            if f"file-read-data {nothing}" in (root / "refused.log").read_text(errors="replace"):
+                break
+        else:
+            raise SystemExit("the system log shows no refusals, so this check can't see what a build asks for")
         log = root / "serve.log"
         with log.open("wb") as sink:
             serve = subprocess.Popen([python, "-m", "nurb.serve"], env=env, stdout=sink, stderr=sink, cwd=home)
@@ -291,7 +304,8 @@ def main(app):
         mine = {f"{what} {path}" for pid, what, path in found if pid in workers}
         caught = {f"file-read-data {secret}", f"file-write-create {outside}"}
         if missed := sorted(caught - mine):
-            raise SystemExit("the system log did not show a refusal it should have, so this check cannot see the others:\n" + "\n".join(missed))
+            shown = sorted({line[line.index("Sandbox: "):] for line in (root / "refused.log").read_text(errors="replace").splitlines() if "Sandbox: " in line})
+            raise SystemExit("the system log did not show a refusal it should have, so this check cannot see the others:\n" + "\n".join(missed) + f"\nworkers {sorted(workers)}, and it showed:\n" + "\n".join(shown[:60]))
         expected = {
             # Naming the two planted files in an error looks up the folder they are in, and them.
             *(f"file-read-metadata {path}" for path in (secret.parent, secret, outside)),
