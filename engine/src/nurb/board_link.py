@@ -158,6 +158,7 @@ class Desk:
         self.thread = None
         self.closing = threading.Event()
         self.news = news  # what the board did that is worth a word in the chat
+        self.unsaid = []  # and what of it isn't written yet
         self.stories = {}  # board number -> what it has told lately
         self.theirs = {}  # board number -> whether somebody else's code is on it
         self.differs = {}  # (board number, version on it, version here) -> the numbers that differ
@@ -360,6 +361,12 @@ class Desk:
                     news = True
                 finally:
                     self.hands.release()
+            # Writing waits for the library, which a build can hold for long, so nobody waits for the board meanwhile.
+            while self.unsaid:
+                try:
+                    self.news(*self.unsaid.pop(0))
+                except Exception as wrong:  # a line in the chat is worth less than the board
+                    print(f"nurb: could not write what a board said into the chat: {wrong}", flush=True)
             for project in wanted if news else ():
                 with contextlib.suppress(KeyError):
                     state = self._state(project)
@@ -425,12 +432,7 @@ class Desk:
             return True
         with self.lock:
             events, uid = self.heard.feed(data), self.on
-            news = self._tell_story(uid, [(time.time(), event) for event in events])
-        for one in news:
-            try:
-                self.news(*one)
-            except Exception as wrong:  # a line in the chat is worth less than the board
-                print(f"nurb: could not write what a board said into the chat: {wrong}", flush=True)
+            self.unsaid += self._tell_story(uid, [(time.time(), event) for event in events])
         return bool(events)
 
     def close(self):

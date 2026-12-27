@@ -482,3 +482,26 @@ def test_a_pico_from_the_cable_to_running_code_in_one_press(desk, library, monke
     now = until(desk, project, "running")
     assert now["board"] == "Pico" and now["version"] == "11.0.1" and pico.presses == []
     assert (done["copy"] is not None) == (mode == "python")
+
+
+def test_nobody_waits_for_the_board_while_a_chat_message_waits_for_the_library(library, tmp_path):
+    held, seen = threading.Event(), threading.Event()
+
+    def slow(*_):
+        seen.set()
+        held.wait(5)
+
+    table = Table(tmp_path)
+    it = board_link.Desk(library[2], look=table.look, wire=lambda port: table.board.wire(), news=slow)
+    try:
+        it.load(library[1], "person")
+        end = time.monotonic() + 5
+        while not seen.is_set():
+            assert time.monotonic() < end
+            table.board.out += b"nurb soil=0.00 state=a wire is loose\r\n"
+            time.sleep(0.05)
+        assert it.hands.acquire(timeout=1)
+        it.hands.release()
+    finally:
+        held.set()
+        it.close()
