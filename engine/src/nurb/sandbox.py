@@ -131,6 +131,32 @@ def confine(read, write):
     _open = tuple(os.path.realpath(p) for p in (*engine(), *SYSTEM, *DEVICES, *read, *write))
 
 
+# macOS leaves some things open under "deny default", so they are said: what other programs are, and memory and messages shared
+# between programs, for which only the call itself can be closed. One stays open: an empty system notification, by name.
+ALONE = b"""(version 1)
+(deny default)
+(deny syscall-unix (syscall-number SYS_shmget) (syscall-number SYS_shmat) (syscall-number SYS_shmctl) (syscall-number SYS_shmsys)
+  (syscall-number SYS_semget) (syscall-number SYS_semop) (syscall-number SYS_semctl) (syscall-number SYS_semsys)
+  (syscall-number SYS_msgget) (syscall-number SYS_msgctl) (syscall-number SYS_msgsnd) (syscall-number SYS_msgrcv) (syscall-number SYS_msgsys))
+(deny process-info*)
+(allow process-info* (target self))
+(allow signal (target self))
+"""
+
+
+def confine_alone():
+    """Wall in this process with nothing in there but itself: no file, no network, no other program, not even nurb.
+    For one that has loaded all it needs. Raises OSError when that isn't so afterwards, and does nothing off a Mac."""
+    if sys.platform != "darwin":
+        return
+    lib = ctypes.CDLL("/usr/lib/libSystem.dylib")
+    lib.sandbox_init.argtypes = [ctypes.c_char_p, ctypes.c_uint64, ctypes.POINTER(ctypes.c_char_p)]
+    error = ctypes.c_char_p()
+    # Inside somebody else's sandbox macOS refuses this one. Those walls were made for something else, so they don't count.
+    if lib.sandbox_init(ALONE, 0, ctypes.byref(error)) != 0:
+        raise OSError("macOS would not wall the program in")
+
+
 def closed(path):
     """Whether the walls keep this process out of `path`."""
     if _open is None:

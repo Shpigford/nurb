@@ -27,7 +27,7 @@ Somebody says what they want: "I want my basil to water itself." They get an ans
 - A motor or a pump needs a driver, never a pin. Take the one its maker sells for it.
 - **Nothing that needs Wi-Fi or a phone.** nurb can't put a password on a board yet. A light, a sound or a small flag where they are does the job, on a second small board with radio of its own when that is another room. Say that a message on the phone isn't possible yet, if they asked for one.
 - Leave out what is nice to have: an app, a second sensor, a clock. Mention one at most, later, when it works.
-- Everything has to be on the list: the cable, the screws that close the case, the tube. A cable that carries data, when the board gets its program through it.
+- Everything has to be on the list: the cable, the screws that close the case, the tube. What comes in the package of another part is said there: `comes_with=[("screw", 5)]`. A cable that carries data, when the board gets its program through it.
 
 ### The list on the stage
 
