@@ -44,7 +44,7 @@ def home(tmp_path, monkeypatch):
 
 
 def tool_names():
-    return sorted(tool["name"] for tool in json.loads(TOOLS_JSON.read_text(encoding="utf-8")) if tool["name"] not in ("write_code", "edit_code"))
+    return sorted(tool["name"] for tool in json.loads(TOOLS_JSON.read_text(encoding="utf-8")) if tool["name"] not in ("write_code", "edit_code", "look_at_board", "try_on_board", "load_board"))
 
 
 def free_port():
@@ -3194,7 +3194,7 @@ def test_a_shared_part_from_a_newer_nurb_or_with_a_strange_file_is_refused(home)
 
     conn = db.connect()
     with pytest.raises(share.ShareError, match="newer nurb"):
-        share.land(conn, {"format": 3, "name": "slab", "source": SLAB})
+        share.land(conn, {"format": share.WIRED + 1, "name": "slab", "source": SLAB})
     with pytest.raises(share.ShareError, match="does not recognise"):
         share.land(conn, {"format": 1, "name": "slab", "source": SLAB, "modules": [{"name": "../evil", "kind": "module", "source": ""}]})
     hostile = [

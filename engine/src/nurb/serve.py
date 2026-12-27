@@ -28,8 +28,8 @@ import urllib.parse
 import uuid
 from dataclasses import dataclass
 
-from . import bambu, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, circuit, cnc, cutlist, cutter, db, edit, engine_run, failures, family, fit_tests, labels, laser, library_story, machines, making, materialize, mcp_server, nest, next_steps, og, ordered, owned, pages, plate, print_compare, progress, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, sync, trials, true_size, turntable, typed, units, variants, workshop
+from . import bambu, board_link, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
+from . import __version__, board_finding, circuit, cnc, cutlist, cutter, db, edit, engine_run, failures, family, fit_tests, labels, laser, library_story, machines, making, materialize, mcp_server, nest, next_steps, og, ordered, owned, pages, pdfium, plate, print_compare, progress, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, sync, trials, true_size, turntable, typed, units, variants, workshop
 from .lettered import letter
 from .platform_support import HeldOpen, migrate_windows_home, patiently, take_lock
 
@@ -976,6 +976,12 @@ def _page_stats(conn, part, stats):
     return {**{k: v for k, v in stats.items() if not k.startswith("_")}, **({"circuit": wired} if wired else {})}
 
 
+def _drawn(run):
+    """The run whose picture this one has. Looked at again by a newer nurb, a design most often looks the same, and a page
+    that already shows it has nothing to load."""
+    return json.loads(run["stats"]).get("_drawn_as", run["id"]) if '"_drawn_as"' in run["stats"] else run["id"]
+
+
 def _part_build(conn, project_id, part, run):
     from . import requirements
 
@@ -1011,11 +1017,11 @@ def _part_build(conn, project_id, part, run):
         "slice": _result(shown, "slice") if shown else None,
         # A failed build keeps the last good geometry on screen, the way v1 dimmed the
         # mesh in place; the URLs point at that run while the status says why.
-        "glb_url": _glb_url(project_id, part["name"], shown["id"]) if shown else None,
+        "glb_url": _glb_url(project_id, part["name"], _drawn(shown)) if shown else None,
         **({"motion": stats["_motion"]} if ok and stats.get("_motion") else {}),
         "label_features": ok and bool(stats.get("_features")),
-        "render_url": _render_url(project_id, part["name"], shown["id"]) if shown else None,
-        "thumbnail_url": _thumbnail_url(project_id, part["name"], shown["id"]) if shown else None,
+        "render_url": _render_url(project_id, part["name"], _drawn(shown)) if shown else None,
+        "thumbnail_url": _thumbnail_url(project_id, part["name"], _drawn(shown)) if shown else None,
         "shown_revision": db.revision_ordinal(conn, shown["revision_id"]) if shown else None,
         "stale": run["revision_id"] != part["current_revision_id"]
         or (shown is not None and shown["id"] != run["id"]),
@@ -1270,7 +1276,7 @@ def _share_of(conn, part_id, run):
     row = conn.execute("SELECT * FROM shares WHERE part_id = ?", (part_id,)).fetchone()
     if row is None:
         return None
-    current = run is not None and run["id"] == row["run_id"]
+    current = run is not None and (run["id"] == row["run_id"] or row["run_id"] in json.loads(run["stats"]).get("_again", ()))
     if (
         not current
         and run is not None
@@ -1303,7 +1309,7 @@ def _card_entry(conn, project_id, part, grouping):
             and not any(f.get("severity") == "fail" for f in json.loads(run["findings"] or "[]")),
             # And whether what it needs is making, not only printing.
             "stats": {"bbox": stats.get("bbox"), **({"making": stats["making"]} if stats.get("making") else {})},
-            "thumbnail_url": _thumbnail_url(project_id, part["name"], shown["id"]) if shown else None,
+            "thumbnail_url": _thumbnail_url(project_id, part["name"], _drawn(shown)) if shown else None,
         }
     return {
         "id": part["id"],
@@ -1558,6 +1564,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
     from starlette.routing import Mount, Route, WebSocketRoute, request_response
     from starlette.staticfiles import StaticFiles
     from starlette.websockets import WebSocketDisconnect
+
+    pdfium.one_at_a_time()
 
     class JSONResponse(responses.JSONResponse):
         def render(self, content):
@@ -5299,9 +5307,54 @@ def _routes(conn, lock, server, token, pid, lent=None):
             event["shape"] = _early_shape(row_id)
         if kind == "progress":
             event["progress"] = engine_run.PROGRESS.get((project_id, row_id))
+        if kind == "board":
+            event["board"] = board_link.SENT.get(row_id)
         if kind == "show":
             event["show"] = showing.SENT.get(row_id)
         loop.call_soon_threadsafe(deliver, event)
+
+    @contextlib.contextmanager
+    def library():
+        with lock, engine_run.holding(lock):
+            yield conn
+
+    desk = board_link.Desk(library, lambda project_id: fan_out("board", project_id, project_id))
+
+    async def on_desk(work, *args, **more):
+        """One thing with the board that is plugged in. It can take a minute, so it never holds the library."""
+        if not circuit.on():
+            raise _Refused(404, "no board here")
+        try:
+            return JSONResponse(await anyio.to_thread.run_sync(lambda: work(*args, **more)))
+        except board_finding.Trouble as wrong:
+            return JSONResponse({"error": wrong.plain, "why": wrong.why}, status_code=409)
+
+    async def project_board(request):
+        """The board of a project's design as it is now. Asking keeps nurb looking for it, so a page asks again within half a minute."""
+        project_id, device = request.path_params["project_id"], request.query_params.get("device") or None
+        return await on_desk(lambda: {"board": desk.state(project_id, device), "tests": desk.tests(project_id)})
+
+    async def project_board_yes(request):
+        sent = await body_of(request)
+        return await on_desk(desk.say_yes, request.path_params["project_id"], word(sent, "hash", "Say which code this yes is to."), word(sent, "device", "device is a word") or None)
+
+    async def project_board_load(request):
+        sent = await body_of(request)
+        return await on_desk(desk.load, request.path_params["project_id"], "person", word(sent, "device", "device is a word") or None)
+
+    async def project_board_update(request):
+        sent = await body_of(request)
+        return await on_desk(desk.update, request.path_params["project_id"], word(sent, "device", "device is a word") or None)
+
+    async def project_board_test(request):
+        sent = await body_of(request)
+        wire, moving, step = sent.get("wire"), sent.get("moving"), sent.get("step", "first")
+        if type(wire) is not int or type(moving) not in (int, type(None)) or step not in ("first", "changed", "moving"):
+            raise _Refused(400, "wire is a wire's number, and step is first, changed or moving")
+        return await on_desk(desk.test, request.path_params["project_id"], wire, "person", step=step, moving=moving)
+
+    async def project_board_rest(request):
+        return await on_desk(desk.rest)
 
     @contextlib.asynccontextmanager
     async def events():
@@ -5323,6 +5376,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             for fill in fills.values():
                 fill.halt()
             await readers.close()
+            await anyio.to_thread.run_sync(desk.close)
             running["loop"] = None
 
     async def ws(websocket):
@@ -5397,6 +5451,12 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/projects/{project_id}/plate", endpoint=answering(project_plate_set), methods=["POST"]),
         Route("/api/projects/{project_id}/plate/export", endpoint=answering(project_plate_export), methods=["POST"]),
         Route("/api/projects/{project_id}/plate/{index:int}.glb", endpoint=project_plate_glb),
+        Route("/api/projects/{project_id}/board", endpoint=answering(project_board)),
+        Route("/api/projects/{project_id}/board/yes", endpoint=answering(project_board_yes), methods=["POST"]),
+        Route("/api/projects/{project_id}/board/load", endpoint=answering(project_board_load), methods=["POST"]),
+        Route("/api/projects/{project_id}/board/update", endpoint=answering(project_board_update), methods=["POST"]),
+        Route("/api/projects/{project_id}/board/test", endpoint=answering(project_board_test), methods=["POST"]),
+        Route("/api/projects/{project_id}/board/rest", endpoint=answering(project_board_rest), methods=["POST"]),
         Route("/api/projects/{project_id}/system", endpoint=answering(project_system)),
         Route("/api/projects/{project_id}/settings", endpoint=answering(project_setting), methods=["POST"]),
         Route("/api/projects/{project_id}/asks", endpoint=answering(project_close_asks), methods=["POST"]),
@@ -5519,7 +5579,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         return run
 
     if lent is not None:
-        lent.update(slice=lend(slice_part), export_part=lend(export_part), export_plate=lend(export_plate))
+        lent.update(slice=lend(slice_part), export_part=lend(export_part), export_plate=lend(export_plate), board=desk)
     return manager, routes, events
 
 

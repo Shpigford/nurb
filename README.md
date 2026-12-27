@@ -9,7 +9,7 @@ Say what you want to make. nurb and your AI design it for the tools you own, the
   <img src=".github/readme/lamp-apart.webp" width="1776" alt="“An adjustable lamp I’d be proud to have on my desk.” The lamp, pulled apart. Laser cutter: four arms and the base. 3D printer: the shade and six small parts. Cut to order: one steel disc. Hardware store: knobs, bolts, a socket">
 </picture>
 
-**[Download for Mac](https://github.com/Shpigford/nurb/releases/latest/download/nurb.dmg)** ([Intel](https://github.com/Shpigford/nurb/releases/latest/download/nurb-intel.dmg)) · **[Windows](https://github.com/Shpigford/nurb/releases/latest/download/nurb-windows-x64-setup.exe)** (beta) · **[Linux](https://github.com/Shpigford/nurb/releases/latest/download/nurb-linux-x86_64.AppImage)** (beta) · [iPhone and iPad](https://apps.apple.com/app/id6842592369)
+**[Download for Mac](https://github.com/Shpigford/nurb/releases/latest/download/nurb.dmg)** ([Intel Mac, 2020 or older](https://github.com/Shpigford/nurb/releases/latest/download/nurb-intel.dmg)) · **[Windows](https://github.com/Shpigford/nurb/releases/latest/download/nurb-windows-x64-setup.exe)** (beta) · **[Linux](https://github.com/Shpigford/nurb/releases/latest/download/nurb-linux-x86_64.AppImage)** (beta) · [iPhone and iPad](https://apps.apple.com/app/id6842592369)
 
 ## Made with nurb
 
@@ -63,7 +63,7 @@ nurb works with ChatGPT, Claude, Antigravity, Cursor and Grok, on the account yo
 
 | | Needs |
 | :--- | :--- |
-| **Mac** | Apple silicon or Intel |
+| **Mac** | An Apple chip (M1 or newer, since late 2020), or the [download for Intel Macs](https://github.com/Shpigford/nurb/releases/latest/download/nurb-intel.dmg) (2020 or older). About This Mac in the Apple menu says which one you have |
 | **[Windows](https://nurb.app/windows)** (beta) | 64-bit Windows 10 or 11 |
 | **[Linux](https://nurb.app/linux)** (beta) | 64-bit Ubuntu 22.04 or newer, or a system like it |
 | **[iPhone and iPad](https://nurb.app/ios)** | iOS 18, and nurb on a computer |
