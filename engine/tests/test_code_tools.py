@@ -86,6 +86,19 @@ def test_a_fault_in_a_helper_is_found_with_the_program():
     assert rules(programs.check("thirsty", {**CODE, "watering": CODE["watering"] + "import usb_hid\n"}, SIGNALS)) == [("fail", "acts_as_keyboard")]
 
 
+@pytest.mark.parametrize("line, fine", [
+    ("x = (*y, 0)", False), ("x = [*y]", False), ("x = {*y}", False), ("return_ = lambda: (*y, 0)", False),
+    ("def f():\n    return 1, *x", False), ('x = {**a, "b": 1}', False), ("match x:\n    case 1:\n        pass", False), ("def f(a, /):\n    pass", False),
+    ("with (a as b, c as d):\n    pass", False), ("with (\n    a as b,\n    c as d,\n):\n    pass", False), ("try:\n    pass\nexcept* E:\n    pass", False),
+    ("type X = int", False), ("def f[T](x):\n    pass", False), ("class A[T]:\n    pass", False),
+    ("with (a) as b, (c) as d:\n    pass", True), ("with a() as b:\n    (c)", True), ("with (a, b):\n    pass", True), ("x = {} | y", True), ("f(**a)", True),
+    ("def f(a, *, b):\n    pass", True), ("print(f\"{x=}\", (n := 1_000))", True), ("print(*y)", True), ("a, *b = y", True), ("[a, *b] = y", True), ("for a, *b in y: pass", True),
+])
+def test_what_the_boards_python_cannot_read(line, fine):
+    found = programs.check("one", {"one": line + "\n"})
+    assert found == [] if fine else rules(found) == [("fail", "code_broken")] and "a board's Python has no" in found[0]["plain"]
+
+
 def test_the_other_ways_to_take_a_name_from_wiring():
     for text in ("import wiring as w\nw.SOIL, w.PUMP\n", "from wiring import SOIL, PUMP as P\n", "import helper\nimport wiring\nwiring.SOIL\n"):
         assert programs.check("one", {"one": text, "helper": "import wiring\nwiring.PUMP\n"}, SIGNALS) == []

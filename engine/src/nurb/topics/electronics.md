@@ -55,6 +55,7 @@ CLUE = component("Adafruit CLUE (4500)", pins={
 
 - Write it with `write_code` and change it with `edit_code`, in CircuitPython, under the name `runs(board, "name")` says. nurb checks its text against the wires at once and never runs it. Read one with `get_project` and `part_name`.
 - **Take every wired pin from `wiring`:** `import wiring`, then `wiring.SOIL` for the wire with `signal="soil"`. nurb writes that file from the wires, so never write a pin's number. A button or screen on the board itself is still `board.BUTTON_A`.
+- **A board's Python is a smaller one.** nurb finds what it can't read. It doesn't find these: a dictionary doesn't keep its order, and gives no error, so use a tuple of pairs. There is no `FileNotFoundError` or `PermissionError`, so catch `OSError`. Text has no `zfill`, `ljust`, `rjust`, `title` or `capitalize`, so use an f-string. A tuple takes no slice with a step. Write `deque((), 3)`, not `deque(maxlen=3)`. Leave out `dataclasses`, `enum`, `typing`, `functools`, `itertools`, `datetime`, `logging` and `threading`. For time, use `time.monotonic()`.
 - Switch every motor off before anything else in the program can fail. Limit how long and how often it runs, also while a button is held and after a power cut.
 - Put what can be tested without a board, like when to water, in a second program that the first one imports.
 

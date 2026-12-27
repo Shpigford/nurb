@@ -121,7 +121,10 @@ def learn():
 
 def learned():
     mark, air, wet, used, stopped = struct.unpack("<4sffBB", bytes(microcontroller.nvm[0:14]))
-    return (air, wet, min(used, 6), stopped == 1) if mark == b"soil" else (*learn(), 0, False)
+    if mark == b"soil":
+        return air, wet, min(used, 6), stopped == 1
+    air, wet = learn()
+    return air, wet, 0, False
 
 
 def keep(used, stopped):

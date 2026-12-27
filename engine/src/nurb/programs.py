@@ -120,6 +120,36 @@ def _names_of_wiring(tree):
     return {name for name in names if not name.startswith("__")}, every
 
 
+def _too_new(tree, source):
+    """[(line, what)] that a computer reads and a board can't, because its Python is a smaller one. Each was refused by
+    CircuitPython 11.0.1's own interpreter."""
+    lines, found = source.encode().split(b"\n"), []
+    for n in ast.walk(tree):
+        what = None
+        if isinstance(n, (ast.Tuple, ast.List, ast.Set)) and not isinstance(getattr(n, "ctx", None), ast.Store) and any(isinstance(e, ast.Starred) for e in n.elts):
+            what = "* inside a tuple, list or set"
+        elif isinstance(n, ast.Dict) and None in n.keys:
+            what = "** inside a dictionary"
+        elif isinstance(n, ast.Match):
+            what = "match"
+        elif isinstance(n, ast.TryStar):
+            what = "except*"
+        elif isinstance(n, ast.TypeAlias):
+            what = "type statement"
+        elif getattr(n, "type_params", None):
+            what = "[T] after a name"
+        elif isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)) and n.args.posonlyargs:
+            what = "/ in a function's parameters"
+        elif isinstance(n, (ast.With, ast.AsyncWith)) and (last := n.items[-1].optional_vars) is not None:
+            # The tree doesn't keep the parentheses, so look at what follows the last name.
+            rest = b"\n".join([lines[last.end_lineno - 1][last.end_col_offset:], *lines[last.end_lineno:last.end_lineno + 2]])
+            if rest.lstrip(b", \t\r\n").startswith(b")"):
+                what = "parentheses around what with opens"
+        if what:
+            found.append((n.lineno, what))
+    return sorted(found)
+
+
 def check(name, code, signals=None):
     """What is wrong with a program, by its text alone: no shape is built and nothing runs. It finds mistakes, and is
     no wall against somebody who hides something: that wall is the person's yes (see consent.py).
@@ -139,6 +169,8 @@ def check(name, code, signals=None):
             say("fail", "code_broken", f"{one}.py can't run: {exc}.")
             whole = False
             continue
+        for line, what in _too_new(tree, code[one]):
+            say("fail", "code_broken", f"{one}.py can't run: line {line}: a board's Python has no {what}.")
         names, all_of_them = _names_of_wiring(tree)
         used, every = used | names, every or all_of_them
         brings = {name.split(".")[0] for name in imports(code[one])}
