@@ -73,7 +73,7 @@ class Crew:
         self.hire = hire
         self.there = threading.Condition()
         self.waiting = collections.deque()  # requests, by the file each part is kept in
-        self.making = {}  # file -> the helper on it
+        self.making = set()  # the files of those a helper is on
         self.helpers = []
         self.quietly = False
         self.gone = False
@@ -125,12 +125,12 @@ class Crew:
                         break
                     request = self.waiting.popleft()
                     file = request["file"]
-                    self.making[file] = helper
+                    self.making.add(file)
                 try:
                     helper.run({k: v for k, v in request.items() if k != "file"}, 240)
                 finally:
                     with self.there:
-                        self.making.pop(file, None)
+                        self.making.discard(file)
         finally:
             with self.there:
                 self.helpers.remove(helper)
