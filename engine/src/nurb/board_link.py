@@ -554,6 +554,15 @@ class Desk:
         code = {path.removesuffix(".py"): text.decode() for path, text in program["files"].items()}
         return {"hash": program["hash"], "can": programs.can(code, told["devices"] if told else []), "code": [{"name": n, "text": t} for n, t in code.items() if n != programs.WIRING]}
 
+    def picture(self, project, device=None):
+        """(the map of a design's wires, the board its code goes on), for the picture of the boards on the desk, or None."""
+        from . import wiring_steps
+
+        with self.read() as conn:
+            _, record = _circuit(conn, project)
+        device = device or next(iter(record["programs"]), None) if record else None
+        return (wiring_steps.of(record).map, device) if device else None
+
     # ---- testing one wire
 
     def tests(self, project):

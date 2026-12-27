@@ -50,7 +50,7 @@ import Library from "./Library";
 import LibraryChat, { LIBRARY } from "./LibraryChat";
 import ProjectPanel from "./ProjectPanel";
 import { chooseExportFolder } from "./exportFolder";
-import { openInSlicer, saveToDownloads } from "./downloads";
+import { openInSlicer, saveToDownloads, showFolder } from "./downloads";
 import { isDraft, moveTargets } from "./parts";
 import ProjectPicker from "./ProjectPicker";
 import SharedPartDialog from "./SharedPartDialog";
@@ -1361,6 +1361,7 @@ function App() {
           onChooseExportFolder={chooseExportFolder}
           onSuggestExportSettings={(input) => invoke("suggest_export_settings", { agent: defaultAgent, input })}
           onOpenInSlicer={ownEngine ? openInSlicer : undefined}
+          onShowFolder={ownEngine ? showFolder : undefined}
           onCopyText={writeText}
           onOpenLink={(url) => void openUrl(url).catch(() => {})}
           dragRegion

@@ -1168,7 +1168,14 @@ export interface AssemblyStep {
   /** The step's number, or what the page is: Parts, Hardware, Done. */
   heading: string
   text: string
-  pictures: { url: string; label: string }[]
+  /** A second, smaller sentence: how the hands do it. */
+  more?: string
+  /** `fits` for one that is drawn to the room it gets: ask for it with `w` and `h`. */
+  pictures: { url: string; label: string; fits?: boolean }[]
+  /** The number of the wire this step connects, as `AssemblyPlan.wires` has it. */
+  wire?: number
+  /** What a wiring picture shows, in words. */
+  says?: string
   hardware: { url: string; count: number; name: string }[]
   /** The names of what goes on in this step, as `AssemblyPlan.needs` and the hardware list say them. */
   uses: string[]
@@ -1194,6 +1201,15 @@ export interface AssemblyPlan {
   title: string
   steps: AssemblyStep[]
   needs: { pieces: Needed[]; things: Needed[] }
+  /** Every wire of a thing with electronics, under the part it comes from. */
+  wires?: WireGroup[]
+  /** Why there are no steps: a check of the wiring fails. */
+  trouble?: string
+}
+
+export interface WireGroup {
+  title: string
+  rows: { n: number; colors: string[]; edge: string; name: string; to: string }[]
 }
 
 export function fetchSteps(partId: string, values: Params, signal?: AbortSignal): Promise<AssemblyPlan> {
@@ -2133,6 +2149,17 @@ export interface BoardAnswer {
   board: BoardState | null
   tests: BoardTests
   asks: BoardAsks | null
+  picture: BoardPicture | null
+}
+
+/** The boards as they are wired. All in millimeters from the picture's left top corner. */
+export interface BoardPicture {
+  url: string
+  size: [number, number]
+  boards: [number, number, number, number]
+  /** Where the cable goes in, at the top of the board with the code. */
+  plug: [number, number]
+  screen: [number, number, number, number] | null
 }
 
 export interface TestResult {
@@ -2152,7 +2179,8 @@ export const endTests = (projectId: string) => post<unknown>(projectUrl(projectI
 
 /** A design's wires and programs, as the engine tells them. */
 export interface Circuit {
-  devices: { called: string; name: string; runs?: string | null; pins: { pin: string; does: string }[] }[]
+  /** `piece` is its number in the assembly, for one that is drawn. */
+  devices: { called: string; name: string; piece?: string; runs?: string | null; pins: { pin: string; does: string }[] }[]
   joins: { n: number; kind: "wire" | "plug"; pairs: [string, string][]; color?: string; how?: string; signal?: string }[]
   programs: { device: string; code: string; signals: Record<string, string> }[]
 }

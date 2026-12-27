@@ -4,6 +4,7 @@ import { Button, useIsDark } from "@nurb/ui"
 import { absolute } from "./api"
 import type { ShownStep } from "./closing"
 import { stageOnTop } from "./stageOnTop"
+import WiringPicture, { sized } from "./WiringPicture"
 
 /** One picture, which says that it is being drawn until it is. A page of twenty parts takes a few seconds. */
 function Picture({ src, alt, failed, onError }: { src: string; alt: string; failed: boolean; onError: () => void }) {
@@ -81,6 +82,8 @@ export default function AssemblySteps({ steps, at, onStep, onRetry, own, classNa
     const to = at + by
     if (to >= 0 && to < steps.length) onStep(to)
   }
+  // How much room the wiring has here, for the pictures of the next wires.
+  const room = useRef<{ w: number; h: number } | null>(null)
   // The engine draws each picture when it is first asked for. The next steps' are asked for
   // while this one is read, one at a time, so going on shows them at once.
   useEffect(() => {
@@ -88,9 +91,10 @@ export default function AssemblySteps({ steps, at, onStep, onRetry, own, classNa
     let stop = () => {}
     void (async () => {
       for (const step of steps.slice(at, at + 3)) {
-        for (const { url } of [...step.pictures, ...step.hardware]) {
+        for (const { url, fits } of [...step.pictures, ...step.hardware.map(({ url }) => ({ url, fits: false }))]) {
           if (!live) return
-          const ahead = load(picture(url))
+          if (fits && !room.current) continue
+          const ahead = load(fits ? sized(picture(url), room.current!) : picture(url))
           stop = ahead.stop
           await ahead.came
         }
@@ -143,6 +147,7 @@ export default function AssemblySteps({ steps, at, onStep, onRetry, own, classNa
             {numbered ? `${step.heading}. ` : ""}{step.text}
           </p>
         )}
+        {step.more ? <p className="-mt-2.5 text-[13px] leading-[18px] text-pretty text-ink-soft">{step.more}</p> : null}
         {step.use ? (
           <p className="-mt-2 text-[14px] leading-5 text-ink">
             <span className="text-muted">Use</span>&ensp;{step.use}
@@ -172,7 +177,12 @@ export default function AssemblySteps({ steps, at, onStep, onRetry, own, classNa
             ))}
           </ul>
         ) : null}
-        {mine ? mine.body : step.groups ? (
+        {mine ? mine.body : step.pictures[0]?.fits ? (
+          // To the edges of the panel, so the map has all the room there is.
+          <div className="relative -mx-6 -mb-6 min-h-[260px] flex-1 max-[1100px]:-mx-4 max-[1100px]:-mb-4">
+            <WiringPicture key={version.current.n} src={picture(step.pictures[0].url)} alt={[step.text, step.says, step.more].filter(Boolean).join(" ")} failed={failed} onSize={(size) => (room.current = size)} onError={onLost} />
+          </div>
+        ) : step.groups ? (
           <ul className="flex min-h-0 flex-1 flex-col divide-y divide-line-soft">
             {step.groups.map(({ title, text }, i) => (
               <li key={title} className="flex min-h-[150px] flex-1 items-center gap-8 py-4 max-[1100px]:gap-4">

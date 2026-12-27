@@ -1,8 +1,7 @@
 import { useEffect, useState, type Ref } from "react"
 import { Button } from "@nurb/ui"
-import type { Circuit } from "./api"
 import ApproveBuild from "./ApproveBuild"
-import { codeFor, codeScreen, type Desk } from "./board"
+import { codeScreen, type Desk } from "./board"
 import DeskPicture from "./DeskPicture"
 
 /** A copy that is over at once needs no bar. */
@@ -51,26 +50,26 @@ function Question({ desk, name }: { desk: Desk; name: string }) {
 }
 
 /** The step that puts the code on the board, under its title. */
-export default function CodeStep({ desk, circuit, projectId }: { desk: Desk | null; circuit: Circuit; projectId: string }) {
+export default function CodeStep({ desk, projectId, onShowFolder }: { desk: Desk | null; projectId: string; onShowFolder?: (path: string) => void }) {
   const board = desk?.board ?? null
   const name = board?.board ?? "board"
   const { big, small, cable, progress, question } = codeScreen(board, desk?.putting)
   return (
-    <>
-      <p className="-mt-2.5 text-[13px] leading-[18px] text-pretty text-ink-soft">{codeFor(circuit, name)}</p>
-      <div className="flex min-h-0 flex-1 flex-col items-center">
-        {question ? null : <DeskPicture circuit={circuit} name={name} cable={cable} state={board?.state === "running" ? board.values?.state : undefined} className="min-h-[120px] w-full max-w-[620px] flex-1" />}
-        <div className={question ? "my-auto flex w-full flex-col items-center gap-6 py-4" : "flex min-h-[152px] w-full shrink-0 flex-col items-center pt-4 [@media(max-height:760px)]:min-h-[104px]"}>
-          <div role="status" className={question && question !== "project" ? "flex w-full max-w-[520px] flex-col gap-1" : "flex flex-col items-center gap-1 text-center"}>
-            <p className="text-[20px] leading-7 font-semibold text-balance text-ink">{big}</p>
-            <p className="max-w-[520px] text-[13px] leading-[18px] text-pretty whitespace-pre-line text-ink-soft">{small}</p>
-          </div>
-          {progress !== undefined ? <Bar value={progress} /> : null}
-          {desk?.copy && board?.state === "running" ? <p className="mt-2 max-w-[520px] text-center text-[13px] leading-[18px] break-words text-muted select-text">What was on it before is kept in {desk.copy}</p> : null}
-          {question === "project" ? <ApproveBuild bare projectId={projectId} what="this project" onApproved={desk?.refresh} /> : question && desk ? <Question desk={desk} name={name} /> : null}
+    <div className="flex min-h-0 flex-1 flex-col items-center">
+      {question ? null : <DeskPicture picture={desk?.picture ?? null} name={name} cable={cable} state={board?.state === "running" ? board.values?.state : undefined} className="min-h-[120px] w-full max-w-[620px] flex-1" />}
+      <div className={question ? "my-auto flex w-full flex-col items-center gap-6 py-4" : "flex min-h-[152px] w-full shrink-0 flex-col items-center pt-4 [@media(max-height:760px)]:min-h-[104px]"}>
+        <div role="status" className={question && question !== "project" ? "flex w-full max-w-[520px] flex-col gap-1" : "flex flex-col items-center gap-1 text-center"}>
+          <p className="text-[20px] leading-7 font-semibold text-balance text-ink">{big}</p>
+          <p className="max-w-[520px] text-[13px] leading-[18px] text-pretty whitespace-pre-line text-ink-soft">{small}</p>
         </div>
+        {progress !== undefined ? <Bar value={progress} /> : null}
+        {desk?.copy && board?.state === "running" ? (
+          onShowFolder ? <Button className="mt-3" onClick={() => onShowFolder(desk.copy!)}>Show the code from before</Button>
+            : <p className="mt-2 max-w-[520px] text-center text-[13px] leading-[18px] break-words text-muted select-text">What was on it before is kept in {desk.copy}</p>
+        ) : null}
+        {question === "project" ? <ApproveBuild bare projectId={projectId} what="this project" onApproved={desk?.refresh} /> : question && desk ? <Question desk={desk} name={name} /> : null}
       </div>
-    </>
+    </div>
   )
 }
 

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { ApiError, fetchBoard, putOnBoard, sayYesToCode, type BoardAnswer, type BoardState, type Circuit } from "./api"
+import { ApiError, fetchBoard, putOnBoard, sayYesToCode, type BoardAnswer, type BoardState, type Circuit, type Making } from "./api"
+import type { Flow, Piece } from "@nurb/ui"
 import type { ShownStep } from "./closing"
 import { subscribe } from "./live"
 
@@ -255,6 +256,19 @@ export function liveWords(board: BoardState, circuit: Circuit): LiveWords {
 
 const COUNTS: Record<number, string> = { 1: "One", 2: "Two", 3: "Three", 4: "Four", 5: "Five", 6: "Six", 7: "Seven", 8: "Eight", 9: "Nine", 10: "Ten" }
 
+/** The water on its way through the tube, while the board says that it drinks. Null when nobody can say which piece the tube is. */
+export function drinking(board: BoardState | undefined, circuit: Circuit | null, making: Making | null, pieces: Piece[]): Flow | null {
+  const values = board?.values
+  const seconds = number(values?.drank)
+  const pump = circuit?.devices.find((d) => /pump/i.test(d.name) && d.piece !== undefined)
+  if (values?.state !== "drinking" || !seconds || !pump || !circuit) return null
+  if (making?.rows.filter((row) => row.how === "bought" && /\b(tube|hose)\b/i.test(row.name)).length !== 1) return null
+  // Bought things have no name in the model, and the tube is the one that isn't wired.
+  const wired = circuit.devices.map((d) => Number(d.piece))
+  const loose = pieces.filter((piece) => !piece.part && !wired.includes(piece.index))
+  return loose.length === 1 ? { piece: loose[0].index, from: Number(pump.piece), seconds, key: values.drinks ?? seconds } : null
+}
+
 /** What happened, for the list. */
 export function happened(it: NonNullable<BoardState["story"]>["happened"][number]): string {
   if (it.is === "woke") return "Woke up"
@@ -273,13 +287,13 @@ export function clock(seconds: number): string {
  * The steps with the one that puts the code on the board: on the table, after the last wire and before the case. The wires
  * that are left for the end are a plug into the wall, and come after it.
  */
-export function withCode(steps: ShownStep[], circuit: Circuit | null): ShownStep[] {
+export function withCode(steps: ShownStep[], circuit: Circuit | null, name = "board"): ShownStep[] {
   if (!circuit || !steps.length) return steps
   const wired = steps as (ShownStep & { wire?: number })[]
   let last = wired.findIndex((step) => step.wire !== undefined)
   if (last < 0) last = steps.reduce((at, step, n) => (/^\d+$/.test(step.heading) ? n : at), -1)
   else for (let n = last; n < wired.length && (wired[n].wire !== undefined || wired[n + 1]?.wire !== undefined); n++) last = n
-  const code: ShownStep = { heading: "0", text: "Put the code on the board.", uses: [], pictures: [], hardware: [], code: true }
+  const code: ShownStep = { heading: "0", text: "Put the code on the board.", more: codeFor(circuit, name), uses: [], pictures: [], hardware: [], code: true }
   let number = 0
   return [...steps.slice(0, last + 1), code, ...steps.slice(last + 1)].map((step) => (/^\d+$/.test(step.heading) ? { ...step, heading: String(++number) } : step))
 }

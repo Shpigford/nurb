@@ -69,6 +69,7 @@ import {
   seeThrough,
   type Piece,
 } from "./scene"
+import { flowing, type Flow } from "./flow"
 import { PieceOutline } from "./outline"
 import { Studio } from "./light"
 import { leaveRenderer, takeRenderer } from "./renderer"
@@ -168,6 +169,8 @@ export interface ViewerIslandProps {
   onPiece?: ((piece: Piece | null, at?: Selected | null) => void) | null
   /** The pieces of the model on screen, each time a model lands: none for a part. */
   onPieces?: (pieces: Piece[]) => void
+  /** What runs through a tube right now. */
+  flow?: Flow | null
   /** Pieces that are not drawn, by their number in the set. */
   hiddenPieces?: readonly number[]
   /** The piece that was clicked: outlined, with this content standing beside it. */
@@ -2188,6 +2191,33 @@ export function ViewerIsland(props: ViewerIslandProps): JSX.Element {
     if (!h) return
     applySection(h, section)
   }, [section])
+
+  const flow = props.flow ?? null
+  useEffect(() => {
+    const h = holderRef.current
+    const paint = flow && h?.part ? flowing(h.part, flow) : null
+    if (!h || !paint || !flow) return
+    let raf = 0
+    const start = performance.now()
+    // Without motion it is blue while it runs, and that is all.
+    const still = reducedMotion()
+    const step = () => {
+      paint(still ? 1.01 : Math.min((performance.now() - start) / (flow.seconds * 1000), 1) * 1.01)
+      h.render()
+      if (!still && performance.now() - start < flow.seconds * 1000) raf = requestAnimationFrame(step)
+    }
+    step()
+    const over = setTimeout(() => {
+      paint(0)
+      h.render()
+    }, flow.seconds * 1000 + 600)
+    return () => {
+      cancelAnimationFrame(raf)
+      clearTimeout(over)
+      paint(0)
+      if (holderRef.current === h) h.render()
+    }
+  }, [flow?.key])
 
   const hiddenKey = (props.hiddenPieces ?? []).join(",")
   useEffect(() => {

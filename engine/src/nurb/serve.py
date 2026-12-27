@@ -596,6 +596,10 @@ class _Refused(Exception):
         self.said = said
 
 
+class _Miswired(_Refused):
+    """A check of the wiring fails, so there are no steps to follow."""
+
+
 @dataclass
 class _Bed:
     """A part's Print view: what `engine_run.print_geometry` laid out, and what it was laid
@@ -3497,16 +3501,28 @@ def _routes(conn, lock, server, token, pid, lent=None):
             hardware = json.loads(run["stats"] or "{}").get("hardware") or []
             waiting = {"project_id": part["project_id"], "part_name": part["name"]}
             again = engine_run.part_identity(conn, part["id"]), json.loads(run["overrides"] or "null")
-            return run["id"], names.get(part["name"], part["name"]), run["glb"], names, hardware, again, waiting, sheets_of(run), laser_of(run), cutter_of(conn, part["id"], run), cnc_of(run)
+            return run["id"], names.get(part["name"], part["name"]), run["glb"], names, hardware, again, waiting, sheets_of(run), laser_of(run), cutter_of(conn, part["id"], run), cnc_of(run), wires_of(conn, part, run)
 
-        run_id, title, glb, names, hardware, again, waiting, cut, beam, blade, bit = await query(prepare)
+        run_id, title, glb, names, hardware, again, waiting, cut, beam, blade, bit, wires = await query(prepare)
         # Another sheet or saw is another plan, though the build is the same.
         basis = names, cut and (cut["unit"], [s["sheet_said"] for s in cut["stocks"]], len(cut["sheets"])), beam and [(s["material"], s["size"]) for s in beam["sheets"]], blade and [(s["material"], s["mirrored"]) for s in blade["sheets"]], bit and [(s["material"], s["size"], s["bit"]) for s in bit["sheets"]]
+        basis = *basis, wires and json.dumps(wires, sort_keys=True)
         async with one_plan:
             kept = plans.get(run_id)
             if not kept or kept[0] != basis:
-                await make_plan(run_id, title, glb, names, hardware, again, waiting, cut, beam, blade, bit, basis)
+                await make_plan(run_id, title, glb, names, hardware, again, waiting, cut, beam, blade, bit, wires, basis)
             return run_id, title, plans[run_id][1]
+
+    def wires_of(conn, part, run):
+        """The electronics of a build for its steps, or None. Refused while a check of the wiring fails: nobody is led
+        into connecting something that breaks."""
+        stats = json.loads(run["stats"] or "{}")
+        if not circuit.on() or not stats.get("_circuit"):
+            return None
+        bad = next((f for f in circuit.of_part(conn, part, stats)["findings"] if f["severity"] == circuit.FAIL), None)
+        if bad:
+            raise _Miswired(409, bad["plain"])
+        return stats["_circuit"]
 
     def sheets_of(run, *, say=False):
         """The checked cut plan of a build: None when nothing in it is cut from sheet, and False, or
@@ -3522,8 +3538,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
             print(f"no cut list: {why}", flush=True)
             return False
 
-    async def make_plan(run_id, title, glb, names, hardware, again, waiting, cut, beam, blade, bit, basis):
-        from . import instructions, raster  # trimesh and the page fonts, only when asked
+    async def make_plan(run_id, title, glb, names, hardware, again, waiting, cut, beam, blade, bit, wires, basis):
+        from . import instructions, raster, wiring_steps  # trimesh and the page fonts, only when asked
 
         def work():
             drawn = glb
@@ -3531,7 +3547,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 # Built by a nurb from before a build said where each part and screw goes.
                 drawn = engine_run.picture_geometry(*again)
             with progress.heard(engine_run._telling(waiting)):
-                return instructions.assembly_plan(drawn, title, lambda name: names.get(name, name.replace("_", " ").capitalize()), hardware=hardware, sawn=cut, beamed=beam, bladed=blade, routed=bit)
+                return instructions.assembly_plan(drawn, title, lambda name: names.get(name, name.replace("_", " ").capitalize()), hardware=hardware, sawn=cut, beamed=beam, bladed=blade, routed=bit, wired=wires and wiring_steps.of(wires))
 
         try:
             steps = await anyio.to_thread.run_sync(work)
@@ -3545,15 +3561,19 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
     async def part_steps(request):
         """The assembly steps for the page to show, each with where its pictures are."""
-        run_id, title, steps = await plan_of(request)
+        try:
+            run_id, title, steps = await plan_of(request)
+        except _Miswired as why:
+            return JSONResponse({"title": "", "needs": {"pieces": [], "things": []}, "steps": [], "trouble": why.said})
         url = f"/api/parts/{request.path_params['part_id']}/steps/{run_id}"
-        return JSONResponse({"title": title, "needs": steps[0]["needs"], "steps": [
+        return JSONResponse({"title": title, "needs": steps[0]["needs"], **({"wires": steps[0]["wires"]} if "wires" in steps[0] else {}), "steps": [
             {
                 **({"groups": step["groups"]} if "groups" in step else {}),
                 **({"use": step["use"]} if "use" in step else {}),
                 **({"careful": True} if step.get("careful") else {}),
+                **{k: step[k] for k in ("more", "wire", "says") if step.get(k)},
                 "heading": step["heading"], "text": step["text"], "uses": step["uses"],
-                "pictures": [{"url": f"{url}/{n}/{k}.png", "label": label} for k, (_, _, label) in enumerate(step["pictures"])],
+                "pictures": [{"url": f"{url}/{n}/{k}.png", "label": label, **({"fits": True} if hasattr(shot, "pixels") else {})} for k, (shot, _, label) in enumerate(step["pictures"])],
                 "hardware": [
                     {"url": f"{url}/{n}/{k}.png", "count": count, "name": name}
                     for k, (_, count, name) in enumerate(step["hardware"], len(step["pictures"]))
@@ -3574,7 +3594,11 @@ def _routes(conn, lock, server, token, pid, lent=None):
         # Twice what the page shows it at. Several share the page, so they are drawn smaller.
         width, height = ((1200, 900) if len(step["pictures"]) == 1 else (720, 600)) if big else (240, 180)
         dark = request.query_params.get("theme") == "dark"
-        key = params["run_id"], params["step"], params["picture"], dark
+        if big and hasattr(step["pictures"][params["picture"]][0], "pixels"):
+            # One of the wiring lays itself out for the room it gets, and its words stay readable in it.
+            asked = [request.query_params.get(k, "") for k in ("w", "h")]
+            width, height = [2 * min(max(int(v), 240), 1600) for v in asked] if all(v.isdecimal() and len(v) < 6 for v in asked) else (1432, 1300)
+        key = params["run_id"], params["step"], params["picture"], dark, width, height
         async with one_picture:  # the page asks for the next ones ahead, and may ask for one twice
             body = step_pictures.get(key)
             if body is None and await request.is_disconnected():
@@ -5330,7 +5354,26 @@ def _routes(conn, lock, server, token, pid, lent=None):
     async def project_board(request):
         """The board of a project's design as it is now. Asking keeps nurb looking for it, so a page asks again within half a minute."""
         project_id, device = request.path_params["project_id"], request.query_params.get("device") or None
-        return await on_desk(lambda: {"board": desk.state(project_id, device), "tests": desk.tests(project_id), "asks": desk.asks(project_id, device)})
+        return await on_desk(lambda: {"board": desk.state(project_id, device), "tests": desk.tests(project_id), "asks": desk.asks(project_id, device), "picture": pictured(project_id, device)})
+
+    def pictured(project_id, device):
+        from . import wiring_desk
+
+        found = desk.picture(project_id, device)
+        return {**wiring_desk.told(*found), "url": f"/api/projects/{project_id}/board/picture.png"} if found else None
+
+    async def project_board_picture(request):
+        """The boards as they are wired, for the step that puts the code on."""
+        from . import raster, wiring_desk
+
+        def draw():
+            found = desk.picture(request.path_params["project_id"], request.query_params.get("device") or None)
+            return found and raster.encode_png(wiring_desk.pixels(found[0], request.query_params.get("theme") == "dark"))
+
+        body = await anyio.to_thread.run_sync(draw) if circuit.on() else None
+        if body is None:
+            raise _Refused(404, "no board here")
+        return Response(body, media_type="image/png", headers={"Cache-Control": "no-cache"})
 
     async def project_board_yes(request):
         sent = await body_of(request)
@@ -5450,6 +5493,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/projects/{project_id}/plate/export", endpoint=answering(project_plate_export), methods=["POST"]),
         Route("/api/projects/{project_id}/plate/{index:int}.glb", endpoint=project_plate_glb),
         Route("/api/projects/{project_id}/board", endpoint=answering(project_board)),
+        Route("/api/projects/{project_id}/board/picture.png", endpoint=answering(project_board_picture)),
         Route("/api/projects/{project_id}/board/yes", endpoint=answering(project_board_yes), methods=["POST"]),
         Route("/api/projects/{project_id}/board/load", endpoint=answering(project_board_load), methods=["POST"]),
         Route("/api/projects/{project_id}/board/update", endpoint=answering(project_board_update), methods=["POST"]),

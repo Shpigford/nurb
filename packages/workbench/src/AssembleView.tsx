@@ -7,6 +7,7 @@ import AssemblySteps from "./AssemblySteps"
 import { withCode, type Desk } from "./board"
 import { withClosing, type ShownStep } from "./closing"
 import CodeStep, { CodeButton } from "./CodeStep"
+import WireList from "./WireList"
 import { progressLine, progressWords, type Progress } from "./progress"
 
 /** The steps, worked out again whenever the part's build changes. The old ones stay until the new are here. */
@@ -88,7 +89,7 @@ function grouped(pieces: Needed[], title: string): { title: string; items: Neede
 const heading = "text-label px-4 pb-1.5 font-semibold text-ink"
 
 /** How do I put it together? One step at a time in place of the design, beside what the job takes. */
-export default function AssembleView({ ref, part, named, values, building, progress = null, expected = [], hardware, savedHardware, onManageHardware, notices, onInstructions, onDesign, desk = null, projectId, onAsk }: {
+export default function AssembleView({ ref, part, named, values, building, progress = null, expected = [], hardware, savedHardware, onManageHardware, notices, onInstructions, onDesign, desk = null, projectId, onShowFolder, onAsk }: {
   ref?: Ref<HTMLDivElement>
   part: Part
   /** What the page calls a part, from its name. */
@@ -110,6 +111,8 @@ export default function AssembleView({ ref, part, named, values, building, progr
   /** The board on the desk, for a design with a program. */
   desk?: Desk | null
   projectId?: string
+  /** Shows a folder on this computer. */
+  onShowFolder?: (path: string) => void
   /** Writes a message in the chat for the person to send. */
   onAsk?: (text: string) => void
 }) {
@@ -119,7 +122,8 @@ export default function AssembleView({ ref, part, named, values, building, progr
   const circuit = projectId ? circuitOf(part) : null
   // nurb without electronics has no board to ask about.
   const coded = desk ? circuit : null
-  const steps = useMemo<ShownStep[]>(() => (plan ? withCode(withClosing(plan, hardware), coded) : []), [plan, hardware, coded])
+  const name = desk?.board.board
+  const steps = useMemo<ShownStep[]>(() => (plan && !plan.trouble ? withCode(withClosing(plan, hardware), coded, name) : []), [plan, hardware, coded, name])
   const [at, setAt] = useState(0)
   const [placed, setPlaced] = useState<AssemblyPlan | null>(null)
   // Before the first of them is drawn, so the page never shows one step and jumps to another.
@@ -129,7 +133,7 @@ export default function AssembleView({ ref, part, named, values, building, progr
   }
   const go = (to: number) => {
     setAt(to)
-    if (plan) keepPlace(part.id, to, steps[to])
+    if (plan && steps[to]) keepPlace(part.id, to, steps[to])
   }
   const [drawing, setDrawing] = useState(false)
   const still = useReducedMotion() === true
@@ -141,6 +145,13 @@ export default function AssembleView({ ref, part, named, values, building, progr
   for (const { part: of } of expected) if (of) counts.set(of, (counts.get(of) ?? 0) + 1)
   const pieces = plan?.needs.pieces ?? [...counts].map(([name, count]) => ({ name: named(name), count }))
   const things = plan?.needs.things ?? []
+  // While somebody wires it, the list is the wires: which are in, and which is this one.
+  const wire = steps[at]?.wire
+  const next = wire ?? steps.slice(at).find((step) => step.wire !== undefined)?.wire
+  // The step for the code has all of them in.
+  const coding = steps[at]?.code
+  const wiring = coding ? plan?.wires : plan?.wires?.length && next !== undefined && steps.slice(0, at + 1).some((step) => step.wire !== undefined) && plan.wires.some(({ rows }) => rows.some((row) => row.n >= next)) ? plan.wires : null
+  const trouble = !failed && plan?.trouble
   const card = useRef<HTMLElement>(null)
   // A long list follows the steps.
   useEffect(() => {
@@ -154,6 +165,11 @@ export default function AssembleView({ ref, part, named, values, building, progr
           <div className="hidden flex-col items-center gap-2 has-[>:not(:empty)]:flex">{notices}</div>
           {failed ? (
             <EmptyProject title="The last change did not build" caption="The steps appear here once the design builds." />
+          ) : trouble ? (
+            <div role="alert" className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4">
+              <EmptyProject title={trouble} caption="The steps come back once the wiring is right." />
+              {onAsk ? <Button size="md" icon="chat" title="Writes the request in the chat for you to send" onClick={() => onAsk(`Fix the wiring: ${trouble}`)}>Ask for a fix</Button> : null}
+            </div>
           ) : plan ? (
             // They come in over the wait, and can be used from the first moment.
             <motion.div initial={waited.current && !still ? { opacity: 0 } : false} animate={{ opacity: 1 }} transition={{ duration: duration.settle, ease: "linear" }} className="relative z-10 flex min-h-0 flex-1 flex-col">
@@ -161,7 +177,7 @@ export default function AssembleView({ ref, part, named, values, building, progr
                 <StageBuilding open={building || busy} label={(progress && progressLine(progress, named)) ?? undefined} />
               </div>
               <AssemblySteps steps={steps} at={at} onStep={go} onRetry={refresh} own={(step, next, button) => (step.code && circuit ? {
-                body: <CodeStep desk={desk} circuit={circuit} projectId={projectId!} />,
+                body: <CodeStep desk={desk} projectId={projectId!} onShowFolder={onShowFolder} />,
                 button: <CodeButton ref={button} desk={desk} onNext={next} onFix={onAsk} />,
               } : null)} className={clsx("transition-opacity duration-300", (building || busy) && "opacity-45")} />
             </motion.div>
@@ -182,15 +198,16 @@ export default function AssembleView({ ref, part, named, values, building, progr
         </div>
       </StageColumn>
 
-      <aside ref={card} aria-label="What you need" className="panel z-10 flex max-h-full w-[288px] shrink-0 flex-col self-start overflow-hidden">
+      <aside ref={card} aria-label="What you need" className={clsx("panel z-10 flex max-h-full w-[288px] shrink-0 flex-col self-start overflow-hidden", plan?.wires && "max-[1280px]:w-[232px]")}>
         <div className="min-h-0 overflow-y-auto">
-          {pieces.length ? grouped(pieces, `Pieces of ${named(part.name)}`).map(({ title, items }) => (
+          {wiring ? <WireList groups={wiring} now={wire} next={coding ? Infinity : next!} /> : null}
+          {!wiring && pieces.length ? grouped(pieces, `Pieces of ${named(part.name)}`).map(({ title, items }) => (
             <div key={title} className="border-line-soft pt-3.5 pb-2.5 not-first:border-t">
               <h2 className={heading}>{title}</h2>
               <Rows items={items} using={using} />
             </div>
           )) : null}
-          {things.length || hardware.length ? (
+          {!wiring && (things.length || hardware.length) ? (
             <div className="border-line-soft pt-3.5 pb-2.5 not-first:border-t">
               <h2 className={heading}>You’ll also need</h2>
               <Rows items={things} using={using} />
@@ -205,7 +222,7 @@ export default function AssembleView({ ref, part, named, values, building, progr
             <Button
               size="md"
               icon="download"
-              disabled={drawing || building || busy || !plan}
+              disabled={drawing || building || busy || !plan || !!trouble}
               onClick={() => {
                 setDrawing(true)
                 // A failure is reported by the caller; the button only has to come back.

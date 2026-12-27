@@ -1,0 +1,76 @@
+import { act, render, screen, waitFor } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { afterEach, beforeEach, expect, it, vi } from "vitest"
+import type { BoardAnswer, BoardState, Circuit } from "./api"
+import { useBoard } from "./board"
+import BoardCard from "./BoardCard"
+import CodeStep, { CodeButton } from "./CodeStep"
+import { FakeSocket, installSocket } from "./socket-stub"
+
+const plant: Circuit = {
+  devices: [{ called: "pump", name: "Submersible pump, 3 V", pins: [] }],
+  joins: [{ n: 4, kind: "wire", color: "yellow", signal: "soil", pairs: [["soil.AOUT", "clue.1"]] }],
+  programs: [{ device: "clue", code: "thirsty", signals: {} }],
+}
+const story = (over: Partial<NonNullable<BoardState["story"]>> = {}) => ({ since: 1000, name: "soil", points: [[1000, 1.4], [1500, null], [2000, 1.6]] as [number, number | null][], happened: [], drinks: [], ...over })
+let answer: BoardAnswer
+let asked: { url: string; body: unknown }[]
+beforeEach(() => {
+  installSocket()
+  asked = []
+  answer = { board: { state: "ready", says: "", board: "CLUE" }, tests: {}, asks: null, picture: null }
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (init?.method === "POST") asked.push({ url, body: JSON.parse(String(init.body)) })
+    return new Response(JSON.stringify(init?.method === "POST" ? { rev: "x", copy: null, stopped: null } : answer))
+  })
+})
+afterEach(() => vi.unstubAllGlobals())
+
+const onWire = vi.fn()
+function Page({ wired = true }: { wired?: boolean }) {
+  const desk = useBoard("p1", wired)
+  if (!desk) return <p>nothing</p>
+  return <><CodeStep desk={desk} projectId="p1" /><CodeButton desk={desk} onNext={() => {}} /><BoardCard desk={desk} circuit={plant} onWire={onWire} /></>
+}
+
+it("asks nothing for a design without electronics", async () => {
+  const fetched = vi.fn()
+  vi.stubGlobal("fetch", fetched)
+  render(<Page wired={false} />)
+  await act(async () => {})
+  expect(fetched).not.toHaveBeenCalled()
+  expect(screen.getByText("nothing")).toBeInTheDocument()
+})
+
+it("says yes to the code that was on the screen, and puts it on with the same press", async () => {
+  answer.board = { state: "ready", says: "", board: "CLUE", ask: "code", hash: "abc" }
+  answer.asks = { hash: "abc", can: ["Turn the submersible pump on and off"], code: [{ name: "thirsty", text: "import wiring" }] }
+  render(<Page />)
+  expect(await screen.findByText("Somebody else wrote this code.")).toBeInTheDocument()
+  expect(screen.getByText("Turn the submersible pump on and off")).toBeInTheDocument()
+  expect(screen.queryByText("import wiring")).toBeNull()
+  await userEvent.click(screen.getByRole("button", { name: "Read the code" }))
+  expect(screen.getByText("import wiring")).toBeInTheDocument()
+  await userEvent.click(screen.getByRole("button", { name: "Put it on the board" }))
+  await waitFor(() => expect(asked.map(({ url }) => url.split("/board")[1])).toEqual(["/yes", "/load"]))
+  expect(asked[0].body).toEqual({ hash: "abc" })
+})
+
+it("follows the board as it talks, and leads to the wire that is loose", async () => {
+  answer.board = { state: "running", says: "", board: "CLUE", heard: true, values: { soil: "1.42", state: "happy", drinks: "1" }, story: story({ drinks: [1900], happened: [{ at: 1900, is: "drink", first: true, seconds: 2 }] }) }
+  render(<Page />)
+  expect(await screen.findByText("All good. The soil is wet enough.")).toBeInTheDocument()
+  expect(screen.getByText("1 drink")).toBeInTheDocument()
+  expect(screen.getAllByTestId("drink")).toHaveLength(1)
+  expect(screen.getByText("First drink, ever")).toBeInTheDocument()
+  expect(screen.queryByText("below the line it’s thirsty"), "the program didn't say where that line is").toBeNull()
+  act(() => FakeSocket.instances.at(-1)!.emit({ kind: "board", id: "p1", project_id: "p1", board: { ...answer.board!, values: { soil: "0.00", state: "can't feel: is the sensor's wire loose?" } } }))
+  await userEvent.click(screen.getByRole("button", { name: "Show me the wire" }))
+  expect(onWire).toHaveBeenCalledWith(4)
+})
+
+it("draws no curve before there is one", async () => {
+  answer.board = { state: "running", says: "", board: "CLUE", heard: true, values: { soil: "1.42", state: "happy" }, story: story({ points: [[1000, 1.4], [1100, 1.4]] }) }
+  render(<Page />)
+  expect(await screen.findByText("Just woke up.")).toBeInTheDocument()
+})

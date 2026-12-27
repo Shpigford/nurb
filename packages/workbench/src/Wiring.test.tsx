@@ -1,0 +1,81 @@
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import type { ComponentProps } from "react"
+import { afterEach, beforeEach, expect, it, vi } from "vitest"
+import type { AssemblyPlan, AssemblyStep, Part } from "./api"
+import AssembleView from "./AssembleView"
+
+const step = (heading: string, text: string, more: Partial<AssemblyStep> = {}): AssemblyStep => ({ heading, text, uses: [], pictures: [{ url: `/s/${heading}.png`, label: "" }], hardware: [], ...more })
+const wire = (n: number, heading: string, text: string) => step(heading, text, { wire: n, more: "Then tug gently.", says: "Under screw 1.", pictures: [{ url: `/s/${heading}.png`, label: "", fits: true }] })
+const PLAN: AssemblyPlan = {
+  title: "Plant",
+  steps: [step("Parts", "Get these ready."), wire(1, "1", "Black wire: under the screw marked GND."), step("2", "Push both cables through the back."), wire(2, "3", "Yellow wire: under the screw marked 1."), step("4", "Close it with the back."), step("Done", "That is the whole Plant.")],
+  needs: { pieces: [{ name: "Back", count: 1 }], things: [] },
+  wires: [{ title: "Soil sensor", rows: [{ n: 1, colors: ["#23282f"], edge: "#050608", name: "GND", to: "screw GND" }, { n: 2, colors: ["#f6be14"], edge: "#9a7204", name: "AOUT", to: "screw 1" }] }],
+}
+let plan: AssemblyPlan
+const asked: string[] = []
+let images: { src: string; onload: (() => void) | null; onerror: (() => void) | null }[]
+
+beforeEach(() => {
+  plan = PLAN
+  asked.length = 0
+  images = []
+  const kept = new Map<string, string>()
+  vi.stubGlobal("localStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) })
+  vi.stubGlobal("fetch", async () => new Response(JSON.stringify(plan)))
+  vi.stubGlobal("Image", class { onload = null; onerror = null; src = ""; constructor() { images.push(this) } })
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(716)
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(650)
+})
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+const part = { id: "p", name: "plant", title: null, params: [], overrides: {}, revision: 1, uses: ["back"], build: { id: "r1", status: "ok", glb_url: "/p.glb", stats: {} } } as unknown as Part
+const onAsk = vi.fn()
+const view = (over: Partial<ComponentProps<typeof AssembleView>> = {}) => (
+  <AssembleView part={part} named={(n) => n} values={{}} building={false} hardware={[]} savedHardware={null} onInstructions={async () => {}} onDesign={() => {}} onAsk={onAsk} {...over} />
+)
+const list = () => within(screen.getByRole("complementary")).getAllByRole("listitem").map((li) => li.textContent + (li.getAttribute("aria-current") ? " now" : "") + (within(li).queryByRole("img", { name: "Connected" }) ? " in" : ""))
+
+it("shows the wires beside their steps, and the pieces beside the others", async () => {
+  render(view())
+  await screen.findByText("Get these ready.")
+  expect(list()).toEqual(["Back×1"])
+  await userEvent.keyboard("{ArrowRight}")
+  expect(screen.getByText("Then tug gently.")).toBeInTheDocument()
+  expect(list()).toEqual(["GNDscrew GND now", "AOUTscrew 1"])
+  await userEvent.keyboard("{ArrowRight}")
+  expect(list()).toEqual(["GNDscrew GND in", "AOUTscrew 1"])
+  await userEvent.keyboard("{ArrowRight}")
+  expect(list()).toEqual(["GNDscrew GND in", "AOUTscrew 1 now"])
+  await userEvent.keyboard("{ArrowRight}")
+  expect(list()).toEqual(["Back×1"])
+})
+
+it("asks for a picture of its own size, and keeps the last one until the next is here", async () => {
+  plan = { ...PLAN, steps: [wire(1, "1", "Black wire."), wire(2, "2", "Yellow wire."), step("Done", "That is it.")] }
+  render(view())
+  await screen.findByText(/Black wire/)
+  const load = (url: string) => act(() => images.filter((i) => i.src.includes(url)).forEach((i) => i.onload?.()))
+  // One for the page, and one of those it gets ready ahead.
+  await waitFor(() => expect(images.filter((i) => i.src === "/s/1.png?theme=light&w=704&h=640")).toHaveLength(2))
+  await load("/s/1.png")
+  expect(screen.getByRole("img", { name: "Black wire. Under screw 1. Then tug gently." })).toHaveAttribute("width", "704")
+  fireEvent.click(screen.getByRole("button", { name: "Next" }))
+  expect(screen.getByRole("img", { name: /^Black wire/ })).toBeInTheDocument()
+  await waitFor(() => expect(images.filter((i) => i.src.startsWith("/s/2.png")).length).toBeGreaterThan(0))
+  await load("/s/2.png")
+  expect(screen.getByRole("img", { name: /^Yellow wire/ })).toBeInTheDocument()
+})
+
+it("says what is wrong with the wiring in place of the steps, and offers the chat", async () => {
+  plan = { title: "", steps: [], needs: { pieces: [], things: [] }, trouble: "The signal of the soil sensor touches plus." }
+  render(view())
+  expect(await screen.findByText("The signal of the soil sensor touches plus.")).toBeInTheDocument()
+  expect(screen.getByRole("button", { name: "Download PDF" })).toBeDisabled()
+  await userEvent.click(screen.getByRole("button", { name: "Ask for a fix" }))
+  expect(onAsk).toHaveBeenCalledWith("Fix the wiring: The signal of the soil sensor touches plus.")
+})
