@@ -48,6 +48,14 @@ def hermetic_global_config(monkeypatch, tmp_path_factory):
     monkeypatch.delenv("NURB_HOME", raising=False)
 
 
+@pytest.fixture(autouse=True)
+def no_real_boards(monkeypatch):
+    """A board on the developer's desk is theirs. No test may even look for one."""
+    from nurb import board_finding
+
+    monkeypatch.setattr(board_finding, "ports", lambda: [])
+
+
 def pytest_addoption(parser):
     parser.addoption("--installed-slicers", action="store_true", help="Run integration tests that launch installed slicers")
 

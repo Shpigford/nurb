@@ -1,0 +1,3 @@
+# Whoever sits at this computer may talk to a hobby board on USB, and no modem program asks it things first.
+# 239a: Adafruit, and every board with CircuitPython. 2e8a: Raspberry Pi
+SUBSYSTEM=="tty", ATTRS{idVendor}=="239a|2e8a", TAG+="uaccess", ENV{ID_MM_DEVICE_IGNORE}="1"

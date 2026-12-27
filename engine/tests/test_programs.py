@@ -302,7 +302,7 @@ def test_which_programs_a_design_needs():
     assert programs.needed("def broken(", have) == []
 
 
-@pytest.mark.parametrize("source, said", [("def x(:\n", "line 1"), ("x = " + "(" * 5000, "nested|line 1"), ("#" * (programs.LIMIT + 1), "characters long"), ("a\0b", "null")])
+@pytest.mark.parametrize("source, said", [("def x(:\n", "line 1"), ("x = " + "(" * 5000, "nested|line 1"), ("#" * (programs.LIMIT + 1), "characters long"), ("a\0b", "null")], ids=["syntax", "nested", "long", "null"])
 def test_a_program_that_cannot_be_read_says_why(source, said):
     with pytest.raises(ValueError, match=said):
         programs.parse(source)
