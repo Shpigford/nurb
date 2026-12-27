@@ -350,7 +350,7 @@ export function SizeRow({ row, checking, where = "", loose, left, onUndo, onUse,
             <button type="button" onClick={left.onSave} className={link}>Save</button>
             <button type="button" onClick={left.onUndo} className={link}>Undo</button>
           </div>
-          <p className="-mt-0.5 text-ink">{left.names.join(", ")}</p>
+          <p className="-mt-0.5 text-ink">{left.names.length > 5 ? `${left.names.slice(0, 4).join(", ")} and ${left.names.length - 4} more` : left.names.join(", ")}</p>
         </div>
       ) : null}
       {loose ? (

@@ -5,6 +5,8 @@ export interface ValueChange {
     from: number | boolean | string;
     to: number | boolean | string;
 }
-export declare function StageNotice({ children }: {
+/** `plain` is for what is no trouble: it has no red dot. */
+export declare function StageNotice({ children, plain }: {
     children: ReactNode;
+    plain?: boolean;
 }): import("react").JSX.Element;

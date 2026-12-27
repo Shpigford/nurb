@@ -16,8 +16,11 @@ function title(row: PegboardRow): string {
     : `Multiconnect slots, ${used} of ${room} places`
 }
 
+/** The sides as the view cube names them. */
+const SIDES: Record<string, string> = { "-Y": "front", "+Y": "back", "-X": "left side", "+X": "right side" }
+
 function detail(row: PegboardRow): string {
-  const face = row.facing === "up" || row.facing === "down" ? `the face pointing ${row.facing}` : row.facing === "sloped" ? "a sloped face" : `the ${row.facing} face`
+  const face = row.facing === "up" || row.facing === "down" ? `the face pointing ${row.facing}` : row.facing === "sloped" ? "a sloped face"  : `the ${SIDES[row.facing] ?? `${row.facing} face`}`
   return row.kind === "hook"
     ? `On ${face} · holes ${mm(row.pitch[0])} mm across, ${mm(row.pitch[1])} mm up`
     : `On ${face} · ${mm(row.pitch[0])} mm apart for ${row.board}`

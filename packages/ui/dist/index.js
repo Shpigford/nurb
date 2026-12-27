@@ -15007,9 +15007,9 @@ function E6({ hand: e, problem: t, print: n, actions: i, printRef: r, handRef: s
     ] })
   ] });
 }
-function D6({ children: e }) {
+function D6({ children: e, plain: t }) {
   return /* @__PURE__ */ k("div", { className: "panel chrome flex min-h-8 max-w-full shrink-0 items-center gap-2 rounded-[8px] px-3 py-1", children: [
-    /* @__PURE__ */ f("span", { className: "size-1.5 shrink-0 rounded-full bg-fail" }),
+    t ? null : /* @__PURE__ */ f("span", { className: "size-1.5 shrink-0 rounded-full bg-fail" }),
     /* @__PURE__ */ f("span", { className: "text-label text-ink", children: e })
   ] });
 }
@@ -16372,7 +16372,6 @@ export {
   R6 as StageWaiting,
   I6 as StageWorking,
   N3 as Stepper,
-  b3 as TEXT_MAX,
   H6 as TaskSteps,
   P3 as TextBox,
   Oh as ToolStepCard,
@@ -16381,7 +16380,6 @@ export {
   B6 as ValueFlash,
   XM as ViewerIsland,
   V6 as WorkingFrame,
-  hl as adjustable,
   _M as askedSizes,
   fd as bedLine,
   xl as brand,
@@ -16428,7 +16426,6 @@ export {
   DM as setThemeChoice,
   jM as settledDesigns,
   QM as sizeSaid,
-  m3 as sliderRange,
   mM as sourceEdit,
   IM as stackLabel,
   LM as startTheme,

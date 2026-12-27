@@ -357,7 +357,7 @@ export interface Project {
   /** Logos and drawings kept with the project; the version changes when the file does. */
   artwork?: { name: string; version: string }[]
   /** The family's shared files (system.py and the like) and the parts that import each. */
-  shared?: { name: string; used_by: string[]; tunable?: boolean }[]
+  shared?: { name: string; used_by: string[] }[]
   messages: (Message & { project_chat?: boolean })[]
 }
 

@@ -1551,13 +1551,11 @@ export default function PartView({
   const left = looseNames.filter((name) => !tried.current.has(name))
   const saveLeft = async () => {
     if (!part) return
-    const [name] = left
-    const diff = Object.fromEntries(left.map((name) => [name, values[name] ?? sizeOf(part, name)!.default]))
-    const trying = Object.fromEntries(Object.entries(standsOn ? {} : dirtyValues(settled, values)).filter(([other]) => !left.includes(other)))
-    if (left.length === 1) {
-      const own = part.params.find((p) => p.name === name)!
-      return typed.save(part, inUnit(own, unit), savedAt(own), diff[name], standsOn?.name ?? null, trying)
-    }
+    const mine = Object.entries(dirtyValues(settled, values))
+    const diff = Object.fromEntries(mine.filter(([name]) => left.includes(name)))
+    const trying = Object.fromEntries(mine.filter(([name]) => !left.includes(name)))
+    const [own, more] = part.params.filter((p) => p.name in diff)
+    if (own && !more) return typed.save(part, inUnit(own, unit), own.default, diff[own.name], null, trying)
     try {
       const result = await applyParams(part.id, diff, part.revision_id, trying)
       setNote(applyNote(result, part.params, diff))
@@ -2432,9 +2430,9 @@ export default function PartView({
             label={checkingSizes ? "Still checking sizes" : checking && !rebuilding ? progress && progress.doing !== "waiting" ? progressLine(progress, nameOf) : "Checking for problems" : progress ? progressLine(progress, nameOf) : undefined}
           />
           {stageError ? <StageNotice>{stageError}</StageNotice> : null}
-          {note ? <StageNotice><span role="status">{note}</span></StageNotice> : null}
+          {note ? <StageNotice plain><span role="status">{note}</span></StageNotice> : null}
           {sharpShown && !viewing && polished && polished.asked > polished.kept ? (
-            <StageNotice>
+            <StageNotice plain>
               <span role="status">{sharpSaid(polished.asked, polished.kept, polished.sharp.length, partUnprinted)}</span>
               <button type="button" title="Take the marks off the part" onClick={() => setSharpShown(false)} className="ml-3 rounded-[2px] font-medium text-accent-ink hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">Hide</button>
             </StageNotice>
