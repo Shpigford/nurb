@@ -47,6 +47,8 @@ def bundle(conn, project_id, name, signals):
     ask = None
     if engine_run.needs_approval(conn, project_id):
         ask = "project"
+    elif any(programs.twins(one, code) for one in group):
+        ask = "which"
     elif said not in _given():
         # One's own program needs no yes, unless the board would act as a keyboard: that is said out loud, always.
         ask = "keyboard" if keyboard else "code" if any(db.came_in(conn, rows[one]["id"]) for one in group) else None
@@ -58,6 +60,8 @@ def give(conn, project_id, name, signals, shown):
     now = bundle(conn, project_id, name, signals)
     if now["ask"] == "project":
         raise ValueError("Approve the project first.")
+    if now["ask"] == "which":
+        raise ValueError(f"Two computers wrote a program called {name}. Say in the chat which one counts first.")
     if now["hash"] != shown:
         raise ValueError("The program changed while you were looking. Look at it again.")
     with _lock:

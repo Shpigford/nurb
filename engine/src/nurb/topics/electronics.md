@@ -73,6 +73,7 @@ CLUE = component("Adafruit CLUE (4500)", pins={
 - **A program can't write files,** because the drive belongs to the computer. What it has to remember after a power cut, like a limit on water, goes in `microcontroller.nvm`, and only when it changes.
 - **A board's Python is a smaller one.** nurb finds what it can't read. It doesn't find these: a dictionary doesn't keep its order, and gives no error, so use a tuple of pairs. There is no `FileNotFoundError` or `PermissionError`, so catch `OSError`. Text has no `zfill`, `ljust`, `rjust`, `title` or `capitalize`, so use an f-string. A tuple takes no slice with a step. Write `deque((), 3)`, not `deque(maxlen=3)`. `collections` has no `Counter` or `defaultdict`.
 - For minutes and hours use `time.monotonic()`. It gets coarse after days, so anything shorter than a second needs `time.monotonic_ns()`.
+- `rename_code` changes the name everywhere at once, and `delete_code` takes a program away that nothing uses. A `two_versions` finding means that two computers wrote a program with one name: say what differs, let the person pick, and call `choose_code`.
 - Switch every motor off before anything else in the program can fail. Limit how long and how often it runs, also while a button is held and after a power cut.
 - A watchdog restarts a program that hangs. On a CLUE use the mode `RAISE`, and on a Pico `RESET` with at most 8 seconds: neither board can use the other one safely.
 - Put what can be tested without a board, like when to water, in a second program that the first one imports.

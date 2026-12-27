@@ -268,7 +268,7 @@ def test_only_a_library_with_a_program_asks_the_other_computer_to_update(two):
     assert version(snapshots) == {len(db.MIGRATIONS)}
 
 
-def test_a_program_made_on_two_computers_is_kept_on_both(two):
+def test_a_program_made_on_two_computers_is_there_twice_on_both(two):
     on, synced, _ = two
     project = db.create_project(on("studio"), "Plant", folder=True)
     synced("studio")
@@ -276,8 +276,9 @@ def test_a_program_made_on_two_computers_is_kept_on_both(two):
     db.create_part(on("studio"), project, "thirsty", THIRSTY, kind=db.CODE_KIND)
     db.create_part(on("laptop"), project, "thirsty", WATERING, kind=db.CODE_KIND)
     synced("studio")
-    assert synced("laptop")["problems"] == ["A program called thirsty was made in Plant on two computers. Each computer keeps its own."]
-    assert code(on("studio"), project) == {"thirsty": THIRSTY} and code(on("laptop"), project) == {"thirsty": WATERING}
+    assert synced("laptop")["problems"] == [] and synced("studio")["problems"] == []
+    assert sorted(code(on("studio"), project).values()) == sorted([THIRSTY, WATERING])
+    assert code(on("studio"), project) == code(on("laptop"), project)
 
 
 def test_a_synced_program_rebuilds_nothing(two, monkeypatch):
