@@ -197,13 +197,94 @@ def test_a_build_of_an_older_nurb_counts_again_once_this_one_comes_to_the_same(s
     # Nothing new is stored and no page hears of anything.
     assert engine_run.stored_build(conn, dict(id=part)) is not None
     assert conn.execute("SELECT COUNT(*) FROM build_runs").fetchone()[0] == runs and events == []
-    # What comes out different does not count.
-    monkeypatch.setattr(engine_run, "_engine", lambda: "a third one")
-    conn.execute("UPDATE build_runs SET stats=json_set(stats, '$.new_in_this_one', 1)")
+
+
+def older(conn, part, project, monkeypatch, **was):
+    """The stored build as an older nurb left it, which knew less, and this nurb with nothing in its memory."""
+    forget(project)
+    monkeypatch.setattr(crew, "quiet", lambda *a: None)
+    conn.execute("UPDATE build_runs SET stats=json_set(stats, '$._build_key', 'of an older one', '$.new_in_this_one', 1), slice='{\"grams\": 4}', started_at='2026-01-02T03:04:05.000006+00:00', finished_at='2026-01-02T03:04:07+00:00'")
+    for column, value in was.items():
+        conn.execute(f"UPDATE build_runs SET {column}=?", (value,))
+    engine_run._warmed = None
+    engine_run.want_warm(part)
+
+
+def seen(conn, project, part):
+    from nurb import serve
+
+    return next(p for p in serve._project(conn, project)["parts"] if p["id"] == part)
+
+
+def test_a_newer_nurb_says_what_the_older_one_missed_and_nothing_else_moves(stored, monkeypatch):  # noqa: F811
+    conn, project, part = stored
+    first, _ = engine_run.run_build(conn, part)
+    conn.execute("INSERT INTO shares (part_id, share_id, token, run_id, shared_at) VALUES (?, 's', 't', ?, '2026-01-03')", (part, first))
+    missed = conn.execute("SELECT findings FROM build_runs").fetchone()[0]
+    older(conn, part, project, monkeypatch, findings='[{"rule": "gone", "severity": "fail", "message": "only the older one says this"}]')
+    was, revisions = seen(conn, project, part), conn.execute("SELECT COUNT(*) FROM part_revisions").fetchone()[0]
+    events = []
+    monkeypatch.setattr(db, "listeners", [lambda *event: events.append(event)])
+    assert engine_run.warm_open(conn)
+    now = seen(conn, project, part)
+    assert [f["rule"] for f in now["build"]["findings"]] == [f["rule"] for f in json.loads(missed)] and was["build"]["findings"][0]["rule"] == "gone"
+    # The page loads no picture anew, and nothing says that something was built or changed.
+    for same in ("glb_url", "render_url", "thumbnail_url", "finished_at", "slice", "stale", "shown_revision"):
+        assert now["build"][same] == was["build"][same], same
+    assert now["build"]["slice"] == {"grams": 4} and now["share"]["current"] and was["share"]["current"] and now["revision"] == was["revision"]
+    assert conn.execute("SELECT COUNT(*) FROM part_revisions").fetchone()[0] == revisions
+    # The older answer stays for the card in the chat that is about it, and the new one is a build of this nurb.
+    assert json.loads(conn.execute("SELECT findings FROM build_runs WHERE id=?", (first,)).fetchone()[0])[0]["rule"] == "gone"
+    assert engine_run.stored_build(conn, dict(id=part)) is not None and [kind for kind, *_ in events] == ["build"]
+    # Once is enough.
     engine_run._warmed = None
     engine_run.want_warm(part)
     engine_run.warm_open(conn)
-    assert engine_run.stored_build(conn, dict(id=part)) is None
+    assert len(events) == 1 and conn.execute("SELECT COUNT(*) FROM build_runs WHERE revision_id=(SELECT current_revision_id FROM parts WHERE id=?)", (part,)).fetchone()[0] == 2
+
+
+def test_another_shape_is_drawn_anew_and_priced_anew(stored, monkeypatch):  # noqa: F811
+    conn, project, part = stored
+    engine_run.run_build(conn, part)
+    glb = conn.execute("SELECT glb FROM build_runs").fetchone()[0]
+    notes = 20 + int.from_bytes(glb[12:16], "little")
+    for at, priced in ((notes - 1, True), (len(glb) - 1, False)):  # a note about the shape, and the shape itself
+        conn.execute("DELETE FROM build_runs WHERE stats LIKE '%_again%'")
+        older(conn, part, project, monkeypatch, glb=glb[:at] + bytes([glb[at] ^ 1]) + glb[at + 1:])
+        was = seen(conn, project, part)["build"]
+        assert engine_run.warm_open(conn)
+        now = seen(conn, project, part)["build"]
+        assert now["glb_url"] != was["glb_url"] and now["finished_at"] == was["finished_at"] and (now["slice"] is not None) == priced
+
+
+def test_what_changed_meanwhile_or_does_not_build_is_left_alone(stored, monkeypatch):  # noqa: F811
+    conn, project, part = stored
+    engine_run.run_build(conn, part)
+    runs = lambda: conn.execute("SELECT COUNT(*) FROM build_runs").fetchone()[0]  # noqa: E731
+    real = engine_run._on_worker
+    older(conn, part, project, monkeypatch)
+    monkeypatch.setattr(engine_run, "_on_worker", lambda *a: {**real(*a), "glb_bytes": None, "error": "it broke"})
+    assert engine_run.warm_open(conn) and runs() == 1
+
+    def edited(*a):
+        result = real(*a)
+        source = conn.execute("SELECT r.source FROM parts p JOIN part_revisions r ON r.id=p.current_revision_id WHERE p.id=?", (part,)).fetchone()[0]
+        db.add_revision(conn, part, source + "\n# changed\n")
+        return result
+
+    older(conn, part, project, monkeypatch)
+    monkeypatch.setattr(engine_run, "_on_worker", edited)
+    assert engine_run.warm_open(conn) and runs() == 1
+
+
+def test_an_old_answer_waits_for_memory_and_is_not_forgotten(stored, monkeypatch):  # noqa: F811
+    conn, project, part = stored
+    engine_run.run_build(conn, part)
+    older(conn, part, project, monkeypatch)
+    monkeypatch.setattr(crew, "memory", lambda: (8, 1))
+    assert engine_run.warm_open(conn) is False and engine_run._open_part == part
+    monkeypatch.setattr(crew, "memory", lambda: (8, 5))
+    assert engine_run.warm_open(conn) and engine_run._open_part is None
 
 
 def test_a_quiet_process_becomes_an_ordinary_one_again():
