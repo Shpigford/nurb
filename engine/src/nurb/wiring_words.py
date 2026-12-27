@@ -10,7 +10,7 @@ import re
 import numpy as np
 
 from . import circuit
-from .part_face import OWN, short, wire_colors
+from .part_face import OWN, cable, short, wire_colors
 
 NUMBERS = ("no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve")
 ORDER = ("first", "second", "third")
@@ -129,6 +129,9 @@ def title(map_, n):
     join = map_.record["joins"][n - 1]
     if n in map_.cords:
         return f"Plug the {spoken(map_, map_.cords[n][1])} into the {spoken(map_, map_.cords[n][0])}."
+    if n in map_.docked:
+        plug, into = map_.docked[n]
+        return f"Push the {spoken(map_, plug)}’s plug into the {spoken(map_, into)}."
     if n in map_.stacked:
         over, under = map_.stacked[n]
         if map_.places[over].screwed:
@@ -160,6 +163,16 @@ def _edge(place, wire):
     return row[0][1], row[-1][1]
 
 
+def _edge_wire(map_, n):
+    """"black wire at the top", which tells how to hold a plug."""
+    plug, _ = map_.docked[n]
+    place = map_.places[plug]
+    wires = [(place.pin(wire), color) for _, wire, color in cable(place.device)]
+    down = abs(wires[0][0][1] - wires[-1][0][1]) > abs(wires[0][0][0] - wires[-1][0][0])
+    first = min(wires, key=lambda it: it[0][1 if down else 0])
+    return f"{first[1]} wire {'at the top' if down else 'on the left'}"
+
+
 def _others(map_, wire):
     """" Then tighten the other two." at the last wire on a board whose screws were left loose for the wires."""
     n = next((n for n, (over, _) in map_.stacked.items() if over == wire.head[0]), None)
@@ -173,6 +186,10 @@ def sentence(map_, n):
     join = map_.record["joins"][n - 1]
     how = join.get("how", "")
     how = _big(how.rstrip(".")) + "." if how else ""
+    if n in map_.docked:
+        # Only a socket that somebody described says which way round, and a guess would break something.
+        known = map_.places[map_.docked[n][1]].kind(next(p for pair in join["pairs"] for d, p in pair if d == map_.docked[n][1])) == "socket"
+        return " ".join(filter(None, [f"It goes in with the {_edge_wire(map_, n)}, as in the picture." if known else "", how]))
     if n in map_.stacked and map_.places[map_.stacked[n][0]].screwed:
         posts, later = _posts(map_, n)
         loose = f" Not tight yet: {number(later) if later < posts else 'all'} of them get{'s' if later == 1 else ''} a wire." if later else ""
@@ -259,7 +276,7 @@ def captions(map_, n):
     elif head in ("clamp", "terminal"):
         board = place.face.recipe["color"]
         colors = [p.face.recipe["color"] for p in map_.places.values()]
-        there = _big(_into(map_, wire) or to) + (f", on the {'blue' if board == 'navy' else board} board" if board not in ("plain", "cream", "sky", "gray", "silver") and colors.count(board) == 1 and place.face.thick < 5 else "")
+        there = _big(_into(map_, wire) or (to if re.search(r"\w", to) else f"the hole marked {to}")) + (f", on the {'blue' if board == 'navy' else board} board" if board not in ("plain", "cream", "sky", "gray", "silver") and colors.count(board) == 1 and place.face.thick < 5 else "")
     elif wire.flat:
         # Plugs stand in groups with a gap between them.
         row = sorted(place.beside(wire.head[1]), key=lambda p: place.face.pins[p])
@@ -274,7 +291,7 @@ def captions(map_, n):
         several = sum(d["name"] == map_.record["devices"][wire.tail[0]]["name"] for d in map_.record["devices"].values()) > 1
         here = f"The cable with “{name}” on it" if several else f"The {name}’s cable"
     elif tail == "socket":
-        here = f"{color} comes from {start}"
+        here = f"{color} wire of the {name}" if cable(map_.places[wire.tail[0]].device) else f"{color} comes from {start}"
     else:
         here = f"{_big(which)}, on the {name}" if (which := hole(map_, wire.tail)) else f"From {start} on the {name}"
     return there, here
@@ -290,23 +307,30 @@ def _listed(words):
 def tested(map_, n, test, board):
     """The part whose last wire or plug is `n`. The other end of it may be a cable or a driver on the way to the board."""
     devices = map_.record["devices"]
-    ends = [d for pair in map_.record["joins"][n - 1]["pairs"] for d, _ in pair if d != board]
+    ends = [d for pair in map_.record["joins"][n - 1]["pairs"] for d, _ in pair if d != board] or [board]
     fits = (lambda d: d.get("motor")) if test == "nudge" else (lambda d: any(it["does"] == "out" for it in d["pins"].values()))
     return next((d for d in ends if fits(devices[d])), ends[0])
 
 
-def check(map_, n, test, board, code=None):
+def check(map_, n, test, board, code=None, last=None):
     """The step that checks what the wire `n` made possible: {"text", "more", "states": {state: [a line, a smaller one]}}.
-    `board` is the one the cable goes to, by its own name in the design, and `code` its pin that is read."""
+    `board` is the one the cable goes to, by its own name in the design, and `code` its pin that is read.
+    `last` is the join after which the step comes, when that is a later one."""
     wires = [w for ws in map_.wires.values() for w in ws]
     called = tested(map_, n, test, board)
     pins = map_.record["devices"][called]["pins"]
     what, name = spoken(map_, called), thing(map_, board)
-    own = [w for w in wires if called in (w.tail[0], w.head[0])]  # none for a board that is only pushed on
-    mine, other = (lambda w: w.tail if w.tail[0] == called else w.head), (lambda w: w.head if w.tail[0] == called else w.tail)
+    # The wires of a cable that is plugged into it are its own too: {the end of one: the pin that wire is on}.
+    ends = {(called, p): (called, p) for p in pins}
+    for m, (plug, into) in map_.docked.items():
+        if into == called:
+            to = {pair[plug]: pair[into] for pair in (dict(map(tuple, pair)) for pair in map_.record["joins"][m - 1]["pairs"])}
+            ends |= {(plug, wire): (called, to[at]) for at, wire, _ in cable(map_.places[plug].device) if at in to}
+    own = [w for w in wires if w.tail in ends or w.head in ends]  # none for a board that is only pushed on
+    mine, other = (lambda w: ends[w.tail] if w.tail in ends else ends[w.head]), (lambda w: w.head if w.tail in ends else w.tail)
     count = f"{'both' if len(own) == 2 else f'all {number(len(own))}'} wires" if len(own) > 1 else "the wire"
     right = f"{_big(count)} {'is' if len(own) == 1 else 'are'} right." if own else f"The {what} sits right."
-    later = [w for w in wires if w.n > n and called not in (w.tail[0], w.head[0])]
+    later = [w for w in wires if w.n > (last or n) and w not in own]
     then = spoken(map_, later[0].tail[0]) if later else None
     states = {"no_board": [f"Plug the {name} into this computer.", f"The {then} isn’t connected yet, so nothing can run." if then and test == "feel" else "nurb sees it by itself."]}
     if test == "nudge":

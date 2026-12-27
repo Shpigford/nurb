@@ -32,6 +32,7 @@ LIGHTS = {"white": "#f3d68a", "red": "#e0382b", "green": "#35b56a", "blue": "#4a
 TERMINALS = {"green": "#2f9e57", "orange": "#e2bd7c", "black": "#30363d", "blue": "#2b62b8"}
 GOLD, SILVER, DARK, HOLE = "#c9a45c", "#cfd5da", "#15181c", "#0d0f12"
 SIDES = {"left": (-1, 0), "right": (1, 0), "top": (0, -1), "bottom": (0, 1)}
+FREE = ("pin", "socket", "hole", "screw", "clamp", "bare")  # the ends of single wires, and any other `end` is a plug's kind
 OWN = ("lead", "cable", "socket")  # wires that come with the part, so they lie there loose before their turn
 MOST, FAR = 400, 400  # pieces, and mm
 
@@ -147,9 +148,27 @@ def short(name):
     return re.split(r"\s*[,(]", name)[0].strip() or name.strip()
 
 
+def cable(device):
+    """[(the pin in its plug, the end of that wire, the wire's color)] of a cable with one plug and loose wires at the other
+    end, or None for anything else. Which end is which stands in `end`, or in the names."""
+    pins, pairs = device["pins"], device.get("same", ())
+    if "runs" in device or len(pairs) < 2 or len(pins) != 2 * len(pairs) or any(it["does"] != "pad" for it in pins.values()) or any(len(pair) != 2 for pair in pairs) or {p for pair in pairs for p in pair} != set(pins):
+        return None
+    plugged = lambda p: pins[p]["end"] not in FREE if "end" in pins[p] else "plug" in p.lower()  # noqa: E731
+    out = []
+    for a, b in pairs:
+        if plugged(a) == plugged(b):
+            return None
+        plug, wire = (a, b) if plugged(a) else (b, a)
+        out.append((plug, wire, color_in(wire) or color_in(plug) or "gray"))
+    return out
+
+
 def plain(device, flip=False):
     """A recipe from the pins alone: the right names in a readable order, and nothing that might not be there. `flip`
     puts them at the other side, for a part that lies to the left of what it is wired to."""
+    if wires := cable(device):
+        return {"size": [2.5 * len(wires) + 2.4, 7.4], "color": "white", "corner": 0.6, "thick": 4.4, "pieces": [{"piece": "connector", "wires": wires}]}
     pins, word = device["pins"], short(device["name"])
     names, size = list(pins), device.get("size")
     if device.get("motor") or all(p.lower() in WIRES or p.lower() in SAME for p in names):
@@ -485,6 +504,16 @@ class Face:
                 self._write_name(name, x + w + 1 if ox < 0 else x - 1, y + h / 2 + (i - (n - 1) / 2) * 2.4 + 0.6, 1.6, "left" if ox < 0 else "right")
         self._on(path, 4.4, "#d3d0c4", paint, "socket", names)
 
+    def _draw_connector(self, p):
+        """The plug of a cable as it lies in the hand: its open side up on the page, and a wire out of its back for each pin."""
+        for i, (plug, wire, color) in enumerate(p["wires"]):
+            x = 2.45 + 2.5 * i
+            self._pin({}, i, plug, x, 0, "mate", (0, -1))
+            self._pin({}, i, wire, x, self.h, "socket", (0, 1))
+            core = wire_colors(color)[0]
+            self.flat.append(lambda c, x=x, core=core: (c.fill(box(x - 0.55, 0.7, 1.1, 2.6, 0.2), "#8f949a"), c.fill(box(x - 0.75, self.h - 1.5, 1.5, 1.5, 0.2), core)))
+        self.flat.append(lambda c: c.line(box(0, 0, self.w, self.h, 0.6), "#b9b5a7", 0.22))
+
     def _draw_terminal(self, p):
         """Screws or spring tabs. The wires come in from one side."""
         (x, y), (w, h), side = p["at"], p["size"], p["wires_from"]
@@ -595,6 +624,11 @@ class Face:
                     say(f'"{a[4]}" lies on the {b[0]} at {b[1]:g}, {b[2]:g}.')
 
 
+def plug(device, order):
+    """The face of a cable whose plug has these pins from left to right, the way the socket has them."""
+    return _drawn(json.dumps(plain({**device, "same": sorted(device["same"], key=lambda pair: min((order.index(p) for p in pair if p in order), default=len(order)))}), sort_keys=True))
+
+
 @functools.lru_cache(256)
 def _drawn(recipe):
     return Face(json.loads(recipe))
@@ -602,7 +636,7 @@ def _drawn(recipe):
 
 def of(device, wired=(), flip=False):
     """The face of a device: its recipe's, or a plain one when it has none or lacks a pin that a wire goes to."""
-    if "face" in device:
+    if "face" in device and not cable(device):  # a plug is known by its looks, and nurb knows them
         face = _drawn(json.dumps(device["face"], sort_keys=True))
         if all(p in face.pins for p in wired):
             return face

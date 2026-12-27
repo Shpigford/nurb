@@ -83,6 +83,9 @@ class Table:
     def __init__(self, record):
         self.record, self.map = record, Map(record)
         self.tests = board_bench.tests(record)
+        self.ready = {}  # {the join after which it can be tried: [the numbers of the tests]}
+        for n, it in self.tests.items():
+            self.ready.setdefault(self._joined(wiring_words.tested(self.map, n, it["test"], it["device"]), n), []).append(n)
         self.devices = {device["piece"]: called for called, device in record["devices"].items() if "piece" in device}
         # The boards that are one thing once they are wired: what sits on each other in the middle.
         self.boards = [record["devices"][c]["piece"] for c in self.map.clusters[self.map.hub] if "piece" in record["devices"][c]]
@@ -93,9 +96,17 @@ class Table:
     def rows(self):
         return wiring_words.rows(self.map)
 
+    def _ends(self, wires):
+        """These, with the wires of a cable in place of its plug: a plug that clicked in stays, and its other ends don't."""
+        out = []
+        for n in wires:
+            plug = self.map.docked.get(n, (None,))[0]
+            out += [m for m, ws in self.map.wires.items() if any(plug in (w.tail[0], w.head[0]) for w in ws)] if plug else [n]
+        return list(dict.fromkeys(out))
+
     def loose(self, wires, closed=True):
         """What the page shows when these wires may be loose: {"title", "more", "says"}. Raises ValueError for a number that is no wire."""
-        if not wires or len(wires) > 12 or any(n not in self.map.wires for n in wires):
+        if len(wires) > 12 or not (wires := self._ends(wires)) or any(n not in self.map.wires for n in wires):
             raise ValueError("this design has no such wire")
         title, more = wiring_words.tug(self.map, wires, closed)
         kind = self.map.places[self.map.wires[wires[0]][0].head[0]].kind(self.map.wires[wires[0]][0].head[1])
@@ -107,7 +118,7 @@ class Table:
         return out
 
     def loose_pixels(self, wires, width, height, dark=False, scale=2.0):
-        return loose(self.map, wires, width, height, dark).pixels(scale)
+        return loose(self.map, self._ends(wires), width, height, dark).pixels(scale)
 
     def _join(self, n):
         return {"text": wiring_words.title(self.map, n), "more": wiring_words.sentence(self.map, n), "pictures": [(Drawn(self, n), None, "")], "wire": n, **({"draws": True} if len(self.map.wires.get(n, ())) == 1 else {}),
@@ -132,8 +143,8 @@ class Table:
             if n == every and self.record["programs"]:
                 out.append(self._code())
                 power = True
-            if n in self.tests:
-                out.append(self._check(n))
+            for test in self.ready.get(n, ()):
+                out.append(self._check(test, n))
                 power = True
         if power:
             out.append(self._unplug(last, None))
@@ -167,6 +178,12 @@ class Table:
         rows = [join for n, join in enumerate(self.record["joins"], 1) if n <= joins and n not in self.map.cords and all(d in keep for pair in join["pairs"] for d, _ in pair)]
         return {"devices": {d: it for d, it in self.record["devices"].items() if d in keep}, "joins": rows, "programs": {}}
 
+    def _joined(self, called, n):
+        """The last join between a thing and the boards. A cable or a driver on the way has wires of its own, which come later than the thing's."""
+        way = self._way(called)
+        between = [set(pair) for pair in zip(way, way[1:])]
+        return max([n, *(m for m, join in enumerate(self.record["joins"], 1) if m not in self.map.cords and any({a[0], b[0]} in between for a, b in join["pairs"]))])
+
     def _way(self, called):
         """This thing and the cables or drivers between it and the boards in the middle."""
         if called is None:
@@ -181,9 +198,10 @@ class Table:
                     line.append([*way, d])
         return [called]
 
-    def _check(self, n):
-        it = self.tests[n]
-        said = wiring_words.check(self.map, n, it["test"], it["device"], it["pin"])
+    def _check(self, test, n):
+        """The step for a test once the join `n` is made. The board knows the test by its own number."""
+        it = self.tests[test]
+        said = wiring_words.check(self.map, test, it["test"], it["device"], it["pin"], n)
         thing = said.pop("thing")
         # A sensor that feels water and a pump that lies in it have a glass. Anything else is seen as it lies on the table.
         # With something in between there is no room for the glass, so that is seen on the table too.
@@ -193,7 +211,7 @@ class Table:
         pictures = [(Checked(self, n, it["test"] if wet else "plain", state, small), None, "") for state in states]
         return {"text": said["text"], "more": said["more"], "pictures": pictures, "printed": pictures[-1:],
                 "on_paper": f"Plug the {wiring_words.thing(self.map, it['device'])} into your computer and open this step in nurb: it tells you what to do, and when it is right.",
-                "check": {"test": it["test"], "wire": n, "states": said["states"], "looks": states, **{k: said[k] for k in ("wet", "run", "wires") if said.get(k)}}}
+                "check": {"test": it["test"], "wire": test, "states": said["states"], "looks": states, **{k: said[k] for k in ("wet", "run", "wires") if said.get(k)}}}
 
     def _unplug(self, last, n):
         said = wiring_words.unplug(self.map, n)

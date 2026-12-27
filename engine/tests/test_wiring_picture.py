@@ -4,6 +4,7 @@ say what is printed on the parts. The plant, a robot with twelve servos, and a b
 import copy
 import functools
 import io as streams
+import itertools
 import json
 import math
 import pathlib
@@ -15,7 +16,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from nurb import circuit, db, engine_run, instructions, part_face, wiring_case, wiring_picture, wiring_steps, wiring_words
+from nurb import board_bench, circuit, db, engine_run, instructions, part_face, wiring_case, wiring_picture, wiring_steps, wiring_words
 from nurb.canvas import Canvas, box
 from nurb.electronics import back, component, ground, io, need, out, pad, supply, switch
 from nurb.wiring_map import Map, Place
@@ -205,14 +206,49 @@ def test_a_second_ground_never_takes_the_name_of_another_pin():
     assert face.pins["GND 2"] == (3, 8) and list(face.pins) == ["GND", "GND 3", "GND 2"]
 
 
-def test_the_wires_of_a_plug_have_the_colors_the_design_names():
-    colors = ("black", "red", "white", "green")
-    sensor = component("Soil sensor", {"black": ground(), "red": need(3.3), "white": io(3.3), "green": io(3.3)}, SAID)
-    cable = component("Sensor cable", {f"{c} plug": pad() for c in colors}, SAID)
-    made = table({"sensor": sensor, "cable": cable}, [])
-    made["joins"] = [{"kind": "plug", "pairs": [[["sensor", c], ["cable", f"{c} plug"]] for c in colors]}]
-    assert [w.colors for w in Map(made).wires[1]] == [[c] for c in colors]
-    assert wiring_words.captions(Map(made), 1) == ("The sensor cable", "The soil sensor")
+def plugged(colors=("black", "red", "white"), face=True, ends=True):
+    """A sensor on a board through a cable with a plug, whose `same` is in another order than the sensor's socket."""
+    end = lambda kind: {"end": kind} if ends else {}  # noqa: E731
+    sensor = component("Soil sensor", {"black": ground(), "red": need(3.3), "white": out(3.0, analog=True)}, SAID, face={
+        "size": [14, 70], "color": "black", "pieces": [{"piece": "plug", "at": [1, -1], "size": [12, 7], "names": ["", "", ""], "pins": list(colors)}]} if face else None)
+    pins = {**{f"{c} plug": pad(**end("ph3")) for c in colors}, **{c: pad(**end("socket")) for c in colors}}
+    cable = component("Sensor cable", pins, SAID, same=[(f"{c} plug", c) for c in sorted(colors)[::-1]], face={"size": [26, 11], "color": "gray", "pieces": [{"piece": "lead", "names": list(pins), "at": [0, 5], "side": "left"}]})
+    board = component("Brain", {"GND": ground(), "3V": supply(3.3), "A0": io(3.3, analog=True, code="board.A0")}, SAID, runs="brain")
+    made = table({"sensor": sensor, "cable": cable, "brain": board}, ["cable.black brain.GND black", "cable.red brain.3V red", "cable.white brain.A0 white"])
+    made["joins"].insert(0, {"kind": "plug", "how": "Push it in until it clicks", "pairs": [[["sensor", c], ["cable", f"{c} plug"]] for c in sorted(colors)]})
+    return {**made, "programs": {"brain": "main"}}
+
+
+@pytest.mark.parametrize("colors", itertools.permutations(("black", "red", "white")))
+def test_a_plug_lies_at_its_socket_the_right_way_round(colors):
+    map_ = Map(plugged(colors))
+    assert map_.docked == {1: ("cable", "sensor")} and 1 not in map_.wires  # one plug, and no wires that loop from box to box
+    cable, sensor = map_.places["cable"], map_.places["sensor"]
+    for c in colors:
+        assert math.dist(cable.pin(f"{c} plug"), sensor.pin(c)) < 1.5, c
+        assert cable.leaves(c) == sensor.leaves(c)
+    assert wiring_words.title(map_, 1) == "Push the sensor cable’s plug into the soil sensor."
+    edge = min(colors, key=lambda c: cable.pin(c)[1])
+    assert wiring_words.sentence(map_, 1) == f"It goes in with the {edge} wire at the top, as in the picture. Push it in until it clicks."
+    assert wiring_words.captions(map_, 2)[1] == "Black wire of the sensor cable"
+    assert picture(map_, 1, 700, 460).pixels(1).any()
+
+
+def test_nobody_says_which_way_round_a_plug_goes_without_knowing_the_socket():
+    assert wiring_words.sentence(Map(plugged(face=False)), 1) == "Push it in until it clicks."
+    assert Map(plugged(ends=False)).docked  # the names say which end is the plug
+
+
+def test_a_sensor_on_a_cable_is_checked_by_the_wires_of_that_cable():
+    steps = wiring_steps.of(plugged()).before({})
+    at = next(i for i, step in enumerate(steps) if step.get("check", {}).get("test") == "feel")
+    assert [step["wire"] for step in steps[:at] if "wire" in step] == [1, 2, 3, 4]  # not when the plug is in, but when its wires are
+    assert steps[at]["check"]["wire"] == 1  # the number the board knows the test by
+    table_ = wiring_steps.of(plugged())
+    assert board_bench.suspects(table_.record, 1, "zero") == [1]  # the board names the plug, and people look at its loose ends
+    assert table_.loose([1])["title"] == "Tug all three sensor cable wires." and table_.loose_pixels([1], 500, 340, scale=0.5) is not None
+    said = steps[at]["check"]
+    assert said["states"]["zero"] == ["I feel nothing. The white wire is loose, or the sensor has no power.", "Unplug USB, then check A0, GND and 3V."]
 
 
 def test_a_screen_that_is_pushed_on_has_its_buttons_checked_without_wires():
@@ -243,12 +279,19 @@ def strange(r):
         pins = {p: r.choice(some)(**({"at": (2.54 * (i % 10), 2.54 * (i // 10))} if i >= placed else {}), **({"label": "S"} if r.random() < 0.2 else {})) for i, p in enumerate(names)}
         face = {"size": [30, 2.54 * len(names) + 6], "color": "black", "pieces": [{"piece": "pins", "names": [r.choice([p, "GND", ""]) for p in names], "pins": [r.choice([p, p, "GND", "unused", ""]) for p in names], "from": [3, 4], "to": [3, 4 + 2.54 * len(names)], "header": r.random() < 0.5}]}
         things[f"t{n}"] = component(r.choice(["Thing", "(4546)", "Sensor, small"]), pins, SAID, motor=r.random() < 0.2, runs="clue_nrf52840_express" if n == 0 else None, face=face if r.random() < 0.4 else None)
+    if r.random() < 0.4:
+        colors = r.sample(["red", "black", "white", "green"], r.randint(2, 4))
+        things["cable"] = component("Cable", {**{f"{c} plug": pad() for c in colors}, **{c: pad(end="socket") for c in colors}}, SAID, same=[(f"{c} plug", c) for c in colors])
     made, pins = table(things, []), {called: list(kind.record["pins"]) for called, kind in things.items()}
     for _ in range(r.randint(1, 5)):
         a, b = r.sample(list(things), 2)
         many = r.randint(1, min(len(pins[a]), len(pins[b]), 4)) if r.random() < 0.5 else 0
         pairs = [[[a, p], [b, q]] for p, q in zip(r.sample(pins[a], many or 1), r.sample(pins[b], many or 1))]
         made["joins"].append({"kind": "plug", "pairs": pairs} if many else {"kind": "wire", "color": r.choice(["red", "white", "pinkish"]), "pairs": pairs})
+    if "cable" in things:  # its plug goes into anything that has the pins for it
+        into = r.choice([t for t in things if t != "cable"])
+        many = min(len(colors), len(pins[into]))
+        made["joins"].insert(0, {"kind": "plug", "pairs": [[["cable", f"{c} plug"], [into, p]] for c, p in zip(colors[:many], r.sample(pins[into], many))]})
     return circuit.clean(json.loads(json.dumps({**made, "programs": {"t0": "main"}})))
 
 
@@ -541,7 +584,7 @@ def test_a_box_whose_wires_come_out_at_the_front_is_closed_from_behind():
     assert "First put both cables out through the opening in the face" in said and "gaps at its edges" in said
     uses = [name for s in steps for name in s["uses"]]
     assert "Submersible pump with a meter of tube" in uses  # the list keeps the name the shop has
-    assert {"Sensor cable, three wires, 200 mm", "Soil sensor, with a plug"} <= {*next(s for s in steps if "into the soil" in s["text"])["uses"]}
+    assert {"Sensor cable, three wires, 200 mm", "Soil sensor, with a plug"} <= {*next(s for s in steps if "into the soil." in s["text"])["uses"]}
 
 
 def test_the_free_end_of_a_tube_stands_up_from_the_pump():

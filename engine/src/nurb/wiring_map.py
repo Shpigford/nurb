@@ -134,7 +134,7 @@ class Map:
                     wired.setdefault(d, []).append(p)
         self.places = {called: Place(called, device, wired.get(called, ())) for called, device in record["devices"].items()}
         self.outside = {away for _, away in self.cords.values()} - set(wired)
-        self.stacked, self.wires = {}, {}
+        self.stacked, self.docked, self.wires = {}, {}, {}
         for n, join in enumerate(record["joins"], 1):
             if n not in self.cords:
                 self._sort(n, join)
@@ -147,6 +147,10 @@ class Map:
         ends = [[(d, p) for d, p in pair] for pair in join["pairs"]]
         kinds = [[self.places[d].kind(p) for d, p in pair] for pair in ends]
         (a, _), (b, _) = ends[0]
+        for i, (plug, into) in enumerate(((a, b), (b, a))):
+            if a != b and all(kind[i] == "mate" and kind[1 - i] != "mate" for kind in kinds) and plug not in self._under(into) and plug not in dict(self.stacked.values()):
+                self.stacked[n] = self.docked[n] = plug, into  # the plug of a cable: it lies where it belongs, and its wires come out there
+                return
         if join["kind"] == "plug":
             if len(ends) > 1 and a != b and not {k for pair in kinds for k in pair} & {*OWN, "port"} and self._fits(ends):
                 under = self._under(b)
@@ -203,6 +207,9 @@ class Map:
         for a, b in sorted(self.stacked.values(), key=lambda two: len(self._under(two[0]))):  # the lowest first, because the ones above go along
             pairs = next(j["pairs"] for n, j in enumerate(self.record["joins"], 1) if self.stacked.get(n) == (a, b))
             over, under = self.places[a], self.places[b]
+            if (a, b) in self.docked.values():
+                self._dock(a, b)
+                continue
             shift = [np.mean([under.pin(dict(map(tuple, pair))[b])[i] - over.pin(dict(map(tuple, pair))[a])[i] for pair in pairs]) for i in (0, 1)]
             over.x += shift[0]
             over.y += shift[1]
@@ -224,7 +231,41 @@ class Map:
         hx0, hy0, hx1, hy1 = self._bounds(self.hub)
         if row:
             self._row(row, hx0, hy1, hx1)
-        self._beside(beside, bool(row), hx0, hy0, hx1, hy1)
+        # What is only wired to something beside the middle, like a pump to its driver, stands behind that.
+        behind = [root for root in beside if (links := self._links(root)) and all(self.home[o[0]] in beside for _, o in links)]
+        self._beside([root for root in beside if root not in behind], bool(row), hx0, hy0, hx1, hy1)
+        for root in behind:
+            self._behind(root)
+
+    def _behind(self, root):
+        """Beside the part it is wired to, on the side its wires go in there."""
+        _, end = self._links(root)[0]
+        other = self.places[end[0]]
+        ox, _ = other.leaves(end[1])
+        x0, y0, x1, y1 = self._bounds(self.home[end[0]])
+        if ox == 0:
+            middle = (self._bounds(self.hub)[0] + self._bounds(self.hub)[2]) / 2
+            ox = 1 if (x0 + x1) / 2 > middle else -1
+        self._face_to(root, (-ox, 0))
+        a, b, c, d = self._bounds(root)
+        self._move_to(root, x1 + 14 if ox > 0 else x0 - 14 - (c - a), other.pin(end[1])[1] - (d - b) / 2)
+        a, b, c, d = self._bounds(root)
+        while near := [q for r in self.clusters if r != root and r not in self.outside for q in [self._bounds(r)] if a < q[2] + 4 and q[0] < c + 4 and b < q[3] + 4 and q[1] < d + 4]:
+            self._move_to(root, a, near[0][3] + 6)
+            a, b, c, d = self._bounds(root)
+
+    def _dock(self, plug, into):
+        """Put the plug of a cable where it goes in, turned to it and the right way round."""
+        over, under = self.places[plug], self.places[into]
+        n = next(n for n, two in self.docked.items() if two == (plug, into))
+        pairs = [dict(map(tuple, pair)) for pair in self.record["joins"][n - 1]["pairs"]]
+        ox, oy = under.leaves(pairs[0][into])
+        over.x, over.y, over.turn = 0.0, 0.0, {(0, -1): 0, (1, 0): 90, (0, 1): 180, (-1, 0): 270}[round(-ox), round(-oy)]
+        u, v = over.away(1, 0)
+        pairs.sort(key=lambda pair: under.tip(pair[into])[0] * u + under.tip(pair[into])[1] * v)
+        over.face = part_face.plug(over.device, [pair[plug] for pair in pairs])
+        over.x, over.y = (sum(under.tip(pair[into])[i] - over.pin(pair[plug])[i] for pair in pairs) / len(pairs) for i in (0, 1))
+        over.base = under.base if under.kind(pairs[0][into]) in OWN else under.base + under.face.thick
 
     def _bounds(self, root):
         rows = [self.places[c].bounds() for c in self.clusters[root]]
@@ -248,9 +289,19 @@ class Map:
     def _face_to(self, root, way):
         """Turn a part so that its wires leave it this way. A stack of boards stays as it is."""
         links = self._links(root)
-        if not links or len(self.clusters[root]) > 1:
+        plugs = [two for two in self.docked.values() if two[1] in self.clusters[root]]
+        if not links or len(self.clusters[root]) > 1 + len(plugs):
             return
         place = self.places[root]
+        if plugs:
+            for turn in (0, 90, 270, 180):
+                place.turn = turn
+                for two in plugs:
+                    self._dock(*two)
+                ways = [self.places[mine[0]].leaves(mine[1]) for mine, _ in links]
+                if max(sorted(set(ways)), key=ways.count) == way:
+                    return
+            return
         ways = [place.face.outs[mine[1]] for mine, _ in links]
         ox, oy = max(sorted(set(ways)), key=ways.count)
         if (ox, oy) == (-way[0], -way[1]) and place.face is part_face.of(place.device, place.wired) and (other := part_face.of(place.device, place.wired, True)) is not place.face:
