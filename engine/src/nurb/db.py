@@ -2104,6 +2104,65 @@ def restored_source(conn, part, old):
     return _rewire_uses(source, {was: name for was, name, kind in names.values() if was != name and kind != CODE_KIND})
 
 
+def programs_run_by(conn, part):
+    """The programs this design puts on its boards, itself or through a shared file, with what they import."""
+    rows = {row["name"]: row for row in programs_of(conn, part["project_id"])}
+    if not rows:
+        return []
+    code = {name: row["source"] for name, row in rows.items()}
+    sources = [row["source"] for row in parts_of(conn, part["project_id"]) if row["id"] == part["id"] or row["kind"] == "module"]
+    return [rows[name] for name in dict.fromkeys(name for source in sources for name in programs.needed(source, code))]
+
+
+def program_change(program, revision, first):
+    """What one version of a program changed, in the words of the design's history."""
+    name = program["name"].replace("_", " ")
+    note = re.sub(r"(?<=[A-Za-z0-9])_(?=[A-Za-z0-9])", " ", (revision["note"] or "").strip()).rstrip(".")
+    small = note[:1].lower() + note[1:]
+    if note.startswith(("Renamed from ", "Restored rev ")):
+        return f"Code: {name} {small}"
+    if note and note != CAME_IN:
+        return f"Code: {small}"
+    return f"Code: {name}, first version" if first else f"Code: {name} changed"
+
+
+def with_programs(conn, part, entries):
+    """The design's history with the versions of its programs in it, message by message, newest first."""
+    blocks = []
+    lists = [entries]
+    for program in programs_run_by(conn, part):
+        rows = list_revisions(conn, program["id"])
+        for at, row in enumerate(rows):
+            row.update(program=program["name"], status="ok", change=program_change(program, row, at + 1 == len(rows)))
+        by_group = {row["group"]: row for row in reversed(rows)}
+        for row in rows:
+            row["group_change"] = by_group[row["group"]]["change"]
+        lists.append(rows)
+    for rows in lists:
+        for row in rows:
+            if blocks and blocks[-1][0] is rows and blocks[-1][1][-1]["group"] == row["group"]:
+                blocks[-1][1].append(row)
+            else:
+                blocks.append((rows, [row]))
+    blocks.sort(key=lambda block: block[1][0]["created_at"], reverse=True)
+    return [row for _, block in blocks for row in block]
+
+
+def restore_program(conn, program_id, revision_id):
+    """Bring an earlier version of a program back as the newest one. The design stays as it is. Returns the new revision's id."""
+    with transaction(conn):
+        row = conn.execute(
+            "SELECT p.*, r.source FROM parts p JOIN part_revisions r ON r.id = p.current_revision_id WHERE p.id = ? AND p.kind = ?", (program_id, CODE_KIND)
+        ).fetchone()
+        old = get_revision(conn, program_id, revision_id)
+        if row is None or old is None:
+            raise LookupError("this program has no such revision")
+        source, ordinal = restored_source(conn, row, old), revision_ordinal(conn, revision_id)
+        if source == row["source"]:
+            raise ValueError(f"{row['name']} already says what it said in rev {ordinal}")
+        return add_revision(conn, program_id, source, note=f"Restored rev {ordinal}")
+
+
 def restored_size(conn, old):
     """(name, the card that has it) for a revision about one saved set of sizes, or None for any other. The name comes
     back as that revision left it, and one that was deleted there as it was before."""

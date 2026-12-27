@@ -3771,10 +3771,10 @@ def restore_revision(conn, args, base_url, deadline=None):
     if row["kind"] == db.CODE_KIND:
         if "parameter" in args or "comparison_key" in args:
             raise Refused("A program comes back whole: leave out parameter and comparison_key.")
-        source = db.get_revision(conn, row["id"], chosen["id"])["source"]
-        if source == row["source"]:
-            raise Refused(f"{row['name']} already says what it said in rev {chosen['ordinal']}")
-        db.add_revision(conn, row["id"], source, note=f"Restored rev {chosen['ordinal']}")
+        try:
+            db.restore_program(conn, row["id"], chosen["id"])
+        except ValueError as exc:
+            raise Refused(str(exc)) from None
         _record(conn, project["id"], "restore_revision", f"Restored rev {chosen['ordinal']} of {row['name']}.", f"Saved the program {row['name']}", {"program": row["name"]})
         return _code_answer(conn, project["id"], row["name"], restored=chosen["ordinal"])
     try:

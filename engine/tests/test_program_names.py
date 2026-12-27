@@ -188,3 +188,48 @@ def test_the_agent_chooses_what_the_person_said(conn, project):  # noqa: F811
     assert call(conn, "choose_code", project, name="thirsty", keep="thirsty_0123abcd")["passed"]
     assert code(conn, project) == {"thirsty": "X = 2\n"}
     assert "nothing to choose" in call(conn, "choose_code", project, name="thirsty", keep="thirsty")
+
+
+# ---------------------------------------------------------------- History
+
+
+@pytest.fixture
+def client(conn):  # noqa: F811
+    import threading
+
+    from starlette.applications import Starlette
+    from starlette.testclient import TestClient
+
+    from nurb import serve
+
+    _, routes, _ = serve._routes(conn, threading.Lock(), None, "t", 0)
+    return TestClient(Starlette(routes=[r for r in routes if getattr(r, "path", "").startswith("/api/")]))
+
+
+def test_a_programs_versions_stand_in_the_history_of_the_design_that_runs_it(conn, plant, client, monkeypatch):  # noqa: F811
+    part = design(conn, plant)["id"]
+    call(conn, "edit_code", plant, name="watering", old_string="2.0", new_string="1.0", note="Waters for 1 second")
+    other = db.create_part(conn, plant, "lid", test_code_tools.CUBE.replace("cube", "lid"))
+    rows = client.get(f"/api/parts/{part}/revisions").json()["revisions"]
+    # Newest first, the design's own among them, each with whose it is.
+    assert [(row.get("program"), row["change"]) for row in rows if row.get("program")] == [
+        ("watering", "Code: waters for 1 second"), ("watering", "Code: watering, first version"), ("thirsty", "Code: thirsty, first version")]
+    # The two of watering were made for one message, so they stay together. The design's own two came before.
+    assert rows[0]["group"] == rows[1]["group"] and len(rows) == 5 and not any(row.get("program") for row in rows[3:])
+    # A design that runs none has none, and the program is nobody else's to restore.
+    assert not any(row.get("program") for row in client.get(f"/api/parts/{other}/revisions").json()["revisions"])
+    first = rows[1]["id"]
+    assert client.get(f"/api/parts/{other}/revisions/{first}").status_code == 404
+    assert client.post(f"/api/parts/{other}/revisions/{first}/restore", json={}).status_code == 404
+
+    view = client.get(f"/api/parts/{part}/revisions/{first}").json()
+    assert (view["program"], view["source"], "can_compare" in view) == ("watering", "PULSE = 2.0\nclass Plant: pass\n", False)
+    before = design(conn, plant)["current_revision_id"]
+    back = client.post(f"/api/parts/{part}/revisions/{first}/restore", json={"expected_revision_id": before})
+    assert back.status_code == 200 and back.json()["program"] == "watering"
+    assert "2.0" in code(conn, plant)["watering"] and design(conn, plant)["current_revision_id"] == before
+    assert client.post(f"/api/parts/{part}/revisions/{first}/restore", json={}).status_code == 400  # it says that already
+
+    monkeypatch.delenv("NURB_ELECTRONICS")
+    assert not any(row.get("program") for row in client.get(f"/api/parts/{part}/revisions").json()["revisions"])
+    assert client.get(f"/api/parts/{part}/revisions/{first}").status_code == 404
