@@ -31,7 +31,7 @@ from dataclasses import dataclass
 from . import bambu, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
 from . import __version__, cnc, cutlist, cutter, db, edit, engine_run, failures, family, fit_tests, labels, laser, library_story, machines, making, materialize, mcp_server, nest, next_steps, og, ordered, owned, plate, print_compare, progress, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, sync, trials, true_size, turntable, typed, units, variants, workshop
 from .lettered import letter
-from .platform_support import migrate_windows_home, take_lock
+from .platform_support import HeldOpen, migrate_windows_home, patiently, take_lock
 
 STATE = "serve.json"
 LOCK = "serve.lock"
@@ -250,10 +250,15 @@ def read_connect(home):
     """The token and port this home hands an agent, minted on the first serve.
 
     serve.json says where the live process is and dies with it. This outlives it, so
-    a command copied into an agent yesterday still connects today.
+    a command copied into an agent yesterday still connects today. `kept` is false when
+    another program would not let go of the file: then the token is for this run only,
+    and the one in the file must not be written over.
     """
+    kept = True
     try:
-        saved = json.loads((home / CONNECT).read_text(encoding="utf-8"))
+        saved = json.loads(patiently(lambda: (home / CONNECT).read_text(encoding="utf-8")))
+    except HeldOpen:
+        saved, kept = {}, False
     except (OSError, ValueError):
         saved = {}
     token = saved.get("token")
@@ -261,21 +266,52 @@ def read_connect(home):
     return {
         "token": token if isinstance(token, str) and token else secrets.token_urlsafe(24),
         "port": port if type(port) is int and 0 < port < 65536 else None,
+        "kept": kept,
+        "saved": saved,
     }
 
 
 def _write_connect(home, token, port):
-    tmp = home / (CONNECT + ".tmp")
-    tmp.write_text(json.dumps({"token": token, "port": port}), encoding="utf-8", newline="\n")
-    os.chmod(tmp, 0o600)  # it carries the token
-    os.replace(tmp, home / CONNECT)
+    """Only ever as a whole: a file cut short would lose the token every connected agent has."""
+    try:
+        _replace(home / CONNECT, {"token": token, "port": port})
+    except HeldOpen:
+        print(f"  another program has {CONNECT} open, so port {port} is not remembered", file=sys.stderr, flush=True)
 
 
 def _publish(home, payload):
-    tmp = home / (STATE + ".tmp")
-    tmp.write_text(json.dumps(payload), encoding="utf-8", newline="\n")
-    os.chmod(tmp, 0o600)  # it carries the token
-    os.replace(tmp, home / STATE)
+    try:
+        _replace(home / STATE, payload)
+    except HeldOpen:
+        _write_over(home / STATE, payload, 10)  # the app waits to read it
+
+
+def _withdraw(home):
+    """Takes serve.json away, or empties it where another program has it open. One that stays as it was does no harm:
+    whoever reads it asks the process it names before believing it."""
+    try:
+        patiently(lambda: (home / STATE).unlink(missing_ok=True))
+    except HeldOpen:
+        _write_over(home / STATE, {}, 0)
+
+
+def _replace(file, payload):
+    tmp = file.with_name(file.name + ".tmp")
+
+    def swap():
+        tmp.write_text(json.dumps(payload), encoding="utf-8", newline="\n")
+        os.chmod(tmp, 0o600)  # it carries the token
+        os.replace(tmp, file)
+
+    patiently(swap)
+
+
+def _write_over(file, payload, seconds):
+    """What Windows still allows with most files that another program is reading."""
+    try:
+        patiently(lambda: file.write_text(json.dumps(payload), encoding="utf-8", newline="\n"), seconds)
+    except HeldOpen as exc:
+        print(f"  another program has {file.name} open: {exc}", file=sys.stderr, flush=True)
 
 
 class _Bearer:
@@ -5442,13 +5478,14 @@ def run(port=None):
         raise AlreadyServing(existing)
     # Holding the lock proves any published state belongs to a dead predecessor.
     # Remove it before initialization so a racing second serve cannot report it.
-    (home / STATE).unlink(missing_ok=True)
+    _withdraw(home)
 
     connect = read_connect(home)
     port = _pick_port(port, connect["port"])
     url = f"http://127.0.0.1:{port}"
     token = connect["token"]
-    _write_connect(home, token, port)
+    if connect["kept"] and {"token": token, "port": port} != connect["saved"]:
+        _write_connect(home, token, port)
     conn = db.connect(check_same_thread=False)
     for project_id in fit_tests.reconcile(conn):
         mcp_server.rebuild_print_checks(conn, project_id)
@@ -5521,7 +5558,7 @@ def run(port=None):
     finally:
         # A stale file after a crash is fine; leaving one behind on a clean exit is
         # a client waiting 20 seconds on a port nobody is listening to.
-        (home / STATE).unlink(missing_ok=True)
+        _withdraw(home)
         stop.set()
         wake.set()
         conn.close()

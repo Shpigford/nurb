@@ -14,6 +14,7 @@ import socket
 import stat
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -145,6 +146,81 @@ def test_a_serve_asked_for_its_stacks_writes_them_and_keeps_serving(home):
             time.sleep(0.05)
         assert "most recent call first" in log.read_text()
         assert get(f"{url}/health")[0] == 200
+
+
+@contextlib.contextmanager
+def held(file, alone):
+    """Another program has the file open, as a virus scanner or a backup does: to read it, or for itself alone."""
+    if not alone:
+        with open(file, "rb"):
+            yield
+        return
+    import ctypes
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateFileW.restype = ctypes.c_void_p
+    handle = kernel.CreateFileW(str(file), 0x80000000, 0, None, 3, 0, None)  # GENERIC_READ, shared with nobody, OPEN_EXISTING
+    assert handle != ctypes.c_void_p(-1).value, ctypes.get_last_error()
+    try:
+        yield
+    finally:
+        kernel.CloseHandle(ctypes.c_void_p(handle))
+
+
+on_windows = pytest.mark.skipif(sys.platform != "win32", reason="only Windows keeps an open file from being deleted or replaced")
+
+
+@on_windows
+@pytest.mark.parametrize("alone", [False, True], ids=["read", "alone"])
+def test_a_serve_starts_while_another_program_holds_its_files(home, alone):
+    port, other = free_port(), free_port()
+    with serving(home, port):  # killed, so it leaves its serve.json behind
+        first = state_of(home)
+    was = (home / "connect.json").read_bytes()
+    with held(home / "serve.json", alone), held(home / "connect.json", alone):
+        with pytest.raises(PermissionError):
+            (home / "serve.json").unlink()
+        with serving(home, other) as url:
+            assert get(f"{url}/health")[0] == 200
+            if not alone:
+                assert (state_of(home)["port"], state_of(home)["token"]) == (other, first["token"])
+    assert (home / "connect.json").read_bytes() == was
+    with serving(home) as url:  # and nothing is lost for the next one
+        again = state_of(home)
+    assert (again["token"], again["port"]) == (first["token"], port)
+
+
+@on_windows
+@pytest.mark.parametrize("alone", [False, True], ids=["read", "alone"])
+def test_a_file_that_is_held_for_a_moment_is_replaced_all_the_same(tmp_path, alone):
+    from nurb import serve
+
+    (tmp_path / "serve.json").write_text('{"url": "old"}')
+    (tmp_path / "connect.json").write_text('{"token": "mine", "port": 7373}')
+    let_go = threading.Event()
+    ready = threading.Event()
+
+    def hold():
+        with held(tmp_path / "serve.json", alone), held(tmp_path / "connect.json", alone):
+            ready.set()
+            let_go.wait(0.6)
+
+    def during(act):
+        ready.clear()
+        thread = threading.Thread(target=hold)
+        thread.start()
+        ready.wait()
+        out = act()
+        thread.join()
+        return out
+
+    assert during(lambda: serve.read_connect(tmp_path))["token"] == "mine"
+    during(lambda: serve._write_connect(tmp_path, "mine", 7400))
+    assert serve.read_connect(tmp_path)["port"] == 7400
+    during(lambda: serve._publish(tmp_path, {"url": "new"}))
+    assert state_of(tmp_path) == {"url": "new"}
+    during(lambda: serve._withdraw(tmp_path))
+    assert not (tmp_path / "serve.json").exists()
 
 
 def test_a_home_keeps_its_token_and_port_across_serves(home):

@@ -11,7 +11,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::crash;
-use crate::engine_files::{FileFault, Held};
+use crate::engine_files::{patiently, FileFault, Held};
 
 const DEFAULT_PORT: u16 = 7373;
 // The first request absorbs the cold OCCT import, which alone takes ~45 seconds
@@ -388,7 +388,7 @@ impl Supervisor {
     /// command a user pasted into an agent keeps naming the right port across
     /// launches; otherwise the first free one from the default.
     fn preferred_port(&self) -> Result<u16, String> {
-        let remembered = std::fs::read_to_string(self.home().join("connect.json"))
+        let remembered = patiently(|| std::fs::read_to_string(self.home().join("connect.json")))
             .ok()
             .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
             .and_then(|saved| saved.get("port")?.as_u64())

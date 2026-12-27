@@ -3,11 +3,27 @@
 //! starting again cannot help until the file is back, so this kind of failure gets
 //! its own words, its own report and no endless retries (NURB-DESKTOP-5).
 
-use std::time::Duration;
+use std::io;
+use std::time::{Duration, Instant};
 
 /// How long to wait before starting the engine again unasked, in case a scan was only
 /// holding the file. After the last one, only the person's Try again starts it.
 const WAITS: [Duration; 2] = [Duration::from_secs(10), Duration::from_secs(40)];
+
+/// `act` on a file, again for a moment while Windows says no. It refuses to read, delete or replace a file that
+/// another program has open in a certain way, and virus scanners and backups do that all the time, briefly.
+pub fn patiently<T>(mut act: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    let until = Instant::now() + Duration::from_secs(2);
+    loop {
+        match act() {
+            // Access denied, in use, partly locked, and a folder whose last file is only on its way out.
+            Err(e) if cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32 | 33 | 145)) && Instant::now() < until => {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            said => return said,
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -105,6 +121,39 @@ impl Held {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn a_file_held_for_a_moment_is_read_and_cleared_all_the_same() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let dir = std::env::temp_dir().join(format!("nurb held {}", uuid::Uuid::new_v4()));
+        let file = dir.join("connect.json");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(&file, "mine").unwrap();
+        let hold = || {
+            let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(&file).unwrap();
+            assert!(std::fs::read_to_string(&file).is_err() && std::fs::remove_file(&file).is_err());
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(500));
+                drop(held);
+            })
+        };
+        let letting_go = hold();
+        assert_eq!(patiently(|| std::fs::read_to_string(&file)).unwrap(), "mine");
+        letting_go.join().unwrap();
+        let letting_go = hold();
+        patiently(|| std::fs::remove_dir_all(&dir)).unwrap();
+        letting_go.join().unwrap();
+        assert!(!dir.exists());
+    }
+
+    #[test]
+    fn a_file_that_is_not_there_is_not_waited_for() {
+        let asked = Instant::now();
+        assert!(patiently(|| std::fs::read("no such file")).is_err());
+        assert!(asked.elapsed() < Duration::from_secs(1));
+    }
 
     #[test]
     fn a_missing_file_is_read_in_any_language() {
