@@ -154,7 +154,7 @@ export default function About({
               build123d and the nanocct bindings are Apache-2.0. The workbench carries three.js r169 (MIT) and the
               JetBrains Mono font (SIL OFL 1.1), each with its own license file. Fetched at first launch
               rather than shipped: Node.js (MIT), the Codex chat adapter under its publisher's own terms, a standalone CPython (PSF), and the CAD engine's dependencies, including
-              trimesh (MIT), manifold3d (Apache-2.0), websockets (BSD-3-Clause), numpy (BSD-3-Clause) and spyrrow (MIT), which
+              trimesh (MIT), manifold3d (Apache-2.0), websockets (BSD-3-Clause), numpy (BSD-3-Clause), pyserial (BSD-3-Clause) and spyrrow (MIT), which
               includes sparrow (MIT) and jagua-rs (MPL-2.0, source at github.com/JeroenGar/jagua-rs).
             </p>
           </License>

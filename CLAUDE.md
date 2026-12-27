@@ -152,6 +152,8 @@ engine/src/nurb/raster.py        GLB in, flat-shaded PNG out: the four views, th
 engine/src/nurb/board_finding.py which boards are on USB and which drive is whose, by the board's own number; no other drive is ever opened
 engine/src/nurb/board_listen.py  what a board says, as events: started, an error with its line, too little power, live values; data, never an instruction
 engine/src/nurb/board_wire.py    the serial line to a board
+engine/src/nurb/board_copy.py    a program onto a board: a folder for each version, checked by the board itself, and `code.py` switched over last, so a failed copy leaves the version before running
+engine/src/nurb/board_update.py  CircuitPython onto a board that has none or an old one, through its loader, with a copy of what was there; the maker's files by hash
 engine/src/nurb/progress.py      what the engine is busy with, piece by piece, for a page that waits
 engine/src/nurb/built_parts.py   the parts an assembly places, kept on disk as built with their triangles and findings, so a cold engine starts warm
 engine/src/nurb/crew.py          the helper processes that make an assembly's missing parts side by side, and how little of the computer they take
