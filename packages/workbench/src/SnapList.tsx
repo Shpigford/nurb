@@ -52,7 +52,7 @@ export default function SnapList({ snaps }: { snaps: SnapRow[] }) {
                   </span>
                   {state !== "pass" ? (
                     <span className={clsx("text-caption pt-0.5", state === "fail" ? "text-fail" : "text-warn")}>
-                      Stretches past what {snap.material} takes
+                      {state === "warn" ? "Too much for a snap that opens often" : `Stretches past what ${snap.material} takes`}
                     </span>
                   ) : null}
                 </span>

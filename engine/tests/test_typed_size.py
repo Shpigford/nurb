@@ -278,3 +278,15 @@ def test_one_number_of_a_pair_is_kept_with_the_other(conn, client):  # noqa: F81
     engine_run.run_build(conn, box["id"])
     assert put(client, box, "grid_x", 3, 4)["change"]["beside"] == 2
     assert put(client, box, "grid_x", 4, 3, undo=True)["change"] and now(conn, box)["source"] == source
+
+
+def test_the_background_builder_leaves_a_revision_somebody_else_got_to(conn, part, client):  # noqa: F811
+    """It sees a new revision the moment it is saved, and building it last took away what else was being tried."""
+    put(client, part, "width", 20, 30, trying={"height": 9})
+    runs = lambda: conn.execute("SELECT count(*) FROM build_runs").fetchone()[0]  # noqa: E731
+    before = runs()
+    assert engine_run.run_build(conn, part["id"], unbuilt=True) == (None, None)
+    assert runs() == before and json.loads(db.latest_run(conn, part["id"])["overrides"]) == {"height": 9.0}
+    db.add_revision(conn, part["id"], SOURCE, note="Nobody has built this one")
+    assert engine_run.run_build(conn, part["id"], unbuilt=True)[0]
+    assert db.latest_run(conn, part["id"])["overrides"] == "{}"
