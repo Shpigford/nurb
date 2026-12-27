@@ -179,3 +179,12 @@ it("lists what only the shared file has, and saves it without asking for a build
   await waitFor(() => expect(sent.map((s) => [s.name, s.was, s.value])).toEqual([["system.WALL", 2, 3]]))
   expect(await screen.findByText("Wall was 2 mm in 2 trays")).toBeVisible()
 })
+
+it("never has two numbers with one name on the line", async () => {
+  // A sign: its height goes up the letters, and 7 is what stands off the bed.
+  show(box([160, 60, 7], { params: [{ name: "length", kind: "float", default: 160 }, { name: "height", kind: "float", default: 60 }, { name: "plate", kind: "float", default: 4 }] }))
+  expect(within(line()).getAllByRole("textbox").map((e) => [e.getAttribute("aria-label"), (e as HTMLInputElement).value])).toEqual([["Length in mm", "160"], ["Height in mm", "60"], ["Thickness in mm", "7"]])
+  await userEvent.click(within(line()).getByRole("textbox", { name: "Thickness in mm" }))
+  await userEvent.keyboard("9{Enter}")
+  expect(said).toEqual(["Make it 9 mm thick."])
+})

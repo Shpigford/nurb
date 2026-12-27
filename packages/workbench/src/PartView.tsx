@@ -120,7 +120,7 @@ import { ChangesContext } from "./SavedChange"
 import { inUnit, lineText, moveSaid, onlyShared, sizeOf, valueSaid, nameOf as sizeName, useTypedSizes } from "./useTypedSizes"
 import { inParts, partsSaid, sharedSaid } from "./sharedSizes"
 import { LooseNotice, looseIn, looseSaid, type Loose } from "./NotSaved"
-import { sizeHandles, type Axis } from "./sizeHandles"
+import { sideCalled, sizeHandles, type Axis } from "./sizeHandles"
 import { changedParams, shows, sizeChange } from "./sizeChange"
 import { aloneIn, besideProject } from "./partTree"
 import FolderOverview from "./FolderOverview"
@@ -1492,7 +1492,7 @@ export default function PartView({
         // A size the plan has fixed is not for the agent to get around, and without a chat there is nobody to ask.
         const fixed = matched && sizeHandles((part?.params ?? []).filter((p) => locked.has(p.name)), matched.values, matched.box).some((h) => h.axis === axis)
         if (fixed || !onSay) return { axis, mm }
-        const asked = inUnit({ name: { x: "width", y: "depth", z: "height" }[axis], kind: "float", default: mm }, unit)
+        const asked = inUnit({ name: sideCalled(axis, taken).name, kind: "float", default: mm }, unit)
         return { axis, mm, ask: true, param: asked, value: unit ? mm : Math.round(mm * 10) / 10 }
       }
       const refused = typed.row?.kind === "held" && told === param.name && (typed.row.limit || failedBuild) ? (typed.row.to as number) : null
@@ -1582,7 +1582,8 @@ export default function PartView({
   const askForSize = (param: Param, value: number, axis: Axis) => {
     if (value <= 0) return
     setChatHidden(false)
-    onSay?.(`Make it ${valueSaid(param, value)} ${{ x: "wide", y: "deep", z: "high" }[axis]}.`)
+    const { word } = sideCalled(axis, (lineSizes ?? []).flatMap((s) => (s.param && s.axis !== axis ? [s.param.name] : [])))
+    onSay?.(`Make it ${valueSaid(param, value)} ${word}.`)
   }
   showValue.current = (name, value, variant) => {
     // No build of this part takes it. Every part that does is built by the save.
