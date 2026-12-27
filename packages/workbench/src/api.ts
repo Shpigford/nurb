@@ -1138,7 +1138,14 @@ export interface AssemblyStep {
   /** The step's number, or what the page is: Parts, Hardware, Done. */
   heading: string
   text: string
-  pictures: { url: string; label: string }[]
+  /** A second, smaller sentence: how the hands do it. */
+  more?: string
+  /** `fits` for one that is drawn to the room it gets: ask for it with `w` and `h`. */
+  pictures: { url: string; label: string; fits?: boolean }[]
+  /** The number of the wire this step connects, as `AssemblyPlan.wires` has it. */
+  wire?: number
+  /** What a wiring picture shows, in words. */
+  says?: string
   hardware: { url: string; count: number; name: string }[]
   /** The names of what goes on in this step, as `AssemblyPlan.needs` and the hardware list say them. */
   uses: string[]
@@ -1164,6 +1171,15 @@ export interface AssemblyPlan {
   title: string
   steps: AssemblyStep[]
   needs: { pieces: Needed[]; things: Needed[] }
+  /** Every wire of a thing with electronics, under the part it comes from. */
+  wires?: WireGroup[]
+  /** Why there are no steps: a check of the wiring fails. */
+  trouble?: string
+}
+
+export interface WireGroup {
+  title: string
+  rows: { n: number; colors: string[]; edge: string; name: string; to: string }[]
 }
 
 export function fetchSteps(partId: string, values: Params, signal?: AbortSignal): Promise<AssemblyPlan> {
