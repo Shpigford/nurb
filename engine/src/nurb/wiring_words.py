@@ -35,9 +35,10 @@ def thing(map_, called):
 
 
 def printed(map_, end):
-    """The name on the part, beside this pin."""
+    """The name on the part, beside this pin. A face also has pins no wire goes to: another GND, or one the design never names."""
     called, pin = end
-    return map_.record["devices"][called]["pins"][pin].get("label") or pin.replace("-", "−")
+    pin = map_.places[called].face.stands_for.get(pin, pin)
+    return map_.record["devices"][called]["pins"].get(pin, {}).get("label") or pin.replace("-", "−")
 
 
 def _wires(map_, n):
