@@ -89,7 +89,7 @@ it("shows where a loose wire is, with the caller's own buttons", async () => {
     return new Response(JSON.stringify({ title: "Tug both pump wires.", more: "Unplug USB first.", says: "Loose: copper shows.", url: "/w/5-6.png", wires: PLAN.wires }))
   })
   const onWires = vi.fn()
-  render(<LooseWire part={part} wires={[5, 6]} onWires={onWires}><button type="button">Try the pump</button></LooseWire>)
+  render(<LooseWire part={part} projectId="p1" wires={[5, 6]} onWires={onWires}><button type="button">Try the pump</button></LooseWire>)
   expect(await screen.findByText("Tug both pump wires.")).toBeInTheDocument()
   expect(bodies).toEqual(['/api/parts/p/wiring {"wires":[5,6]}'])
   await waitFor(() => expect(images.some((i) => i.src === "/w/5-6.png?theme=light&w=704&h=640")).toBe(true))

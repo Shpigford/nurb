@@ -569,7 +569,7 @@ class Desk:
             return {"why": "works", "says": "The button works."} if said.strip() == "1" else {"why": "same", "says": "I saw no press. One of its wires is loose, or it needs another pin."}
         volts = board_bench.volts(said)
         felt = self.felt.setdefault((project, wire), {"first": None, "moving": {}})
-        out = {"volts": {"low": min(volts), "middle": sorted(volts)[len(volts) // 2], "high": max(volts)}} if volts else {}
+        out = {"volts": {"low": min(volts), "middle": sorted(volts)[len(volts) // 2], "high": max(volts)}, "readings": volts[::5]} if volts else {}
         if step == "moving" and moving is not None and volts:
             felt["moving"][moving] = volts
             loose = board_bench.jumped(felt["moving"])

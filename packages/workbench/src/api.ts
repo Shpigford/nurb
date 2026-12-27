@@ -1226,6 +1226,14 @@ export interface WireCheck {
   run?: string
 }
 
+/** A motor that a person can run for half a second, and what to say meanwhile. */
+export interface Motor {
+  wire: number
+  /** "Run the pump" */
+  run: string
+  states: Record<string, [string, string]>
+}
+
 export interface WireGroup {
   title: string
   rows: { n: number; colors: string[]; edge: string; name: string; to: string }[]
@@ -1241,6 +1249,8 @@ export interface LooseWires {
   url: string
   /** Every wire of the design, for `WireList`. */
   wires: WireGroup[]
+  /** The motor these wires go to, to try it again. */
+  motor?: Motor
 }
 
 /** `wires` are numbers as the design counts its wires from 1: what a wire test and a finding of the board give. */
@@ -2150,8 +2160,9 @@ export interface BoardState {
   last?: { why: string; says: string }
 }
 
-export function fetchBoard(projectId: string, signal?: AbortSignal): Promise<{ board: BoardState | null }> {
-  return get(projectUrl(projectId, "board"), signal)
+/** Asking keeps nurb looking for the board for half a minute. */
+export function fetchBoard(projectId: string): Promise<{ board: BoardState | null }> {
+  return get(projectUrl(projectId, "board"))
 }
 
 /** What a test of one wire on the real board found. `why` is null where plain code has no answer. */
@@ -2160,6 +2171,8 @@ export interface WireTest {
   why: "nothing" | "zero" | "plus" | "jumps" | "works" | "same" | "down" | null
   says: string
   volts?: { low: number; middle: number; high: number }
+  /** What the sensor read, about ten times a second. */
+  readings?: number[]
 }
 
 export function testWire(projectId: string, wire: number, step: "first" | "changed" = "first"): Promise<WireTest> {

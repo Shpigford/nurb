@@ -372,6 +372,8 @@ def test_a_loose_wire_has_a_picture_of_its_own(page):
     said = client.post(f"{url}/wiring", json={"wires": [5, 6]}).json()
     assert said["title"] == "Tug both pump wires." and said["says"] == "Good: no copper to see. Loose: copper shows."
     assert said["more"] == "Unplug USB and open the back first. One comes out? Press its tab, push the bare end in, let go."
+    assert said["motor"]["wire"] == 6 and said["motor"]["run"] == "Run the pump" and said["motor"]["states"]["ran"][0] == "Did it hum?"
+    assert "motor" not in client.post(f"{url}/wiring", json={"wires": [4]}).json()
     got = client.get(said["url"], params={"w": "716", "h": "650", "theme": "dark"})
     assert Image.open(streams.BytesIO(got.content)).size == (1432, 1300)
     # A number that is no wire, or no number at all, is refused and never drawn.

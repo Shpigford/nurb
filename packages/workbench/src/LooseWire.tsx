@@ -1,17 +1,24 @@
 import { Button, EmptyProject, useIsDark } from "@nurb/ui"
 import { useEffect, useState, type ReactNode } from "react"
 import { absolute, fetchLooseWires, type LooseWires, type Part } from "./api"
+import { MotorButton, SilentButton, useMotor } from "./TryMotor"
 import WiringPicture from "./WiringPicture"
 
 /**
  * "This wire may be loose": where it is, and how a good one and a loose one look. A panel for the stage, with the
  * caller's own buttons at its foot. `wires` are the numbers of the design's wires, several for a motor's two leads.
  */
-export default function LooseWire({ part, wires, children, onWires }: {
+export default function LooseWire({ part, projectId, wires, children, onWires, onClose, onHums, onSilent }: {
   part: Part
+  projectId: string
   wires: number[]
-  /** The foot: Close, what is going on, and the way on. */
-  children: ReactNode
+  /** A foot of the caller's own. Without one it has Close, and for a motor the button that tries it again. */
+  children?: ReactNode
+  onClose?: () => void
+  /** The motor runs again. */
+  onHums?: () => void
+  /** It was tried here, and it still doesn't. */
+  onSilent?: () => void
   /** Every wire of the design once it is known, for a `WireList` beside the panel. */
   onWires?: (wires: LooseWires["wires"]) => void
 }) {
@@ -33,6 +40,9 @@ export default function LooseWire({ part, wires, children, onWires }: {
     return () => controller.abort()
     // A caller's new function is no reason to ask again.
   }, [part.id, part.build?.id, which, again])
+  const motor = found?.motor
+  const trying = useMotor(projectId, motor)
+  const asked = trying?.phase === "asked"
   return (
     <section aria-label="A loose wire" className="panel z-10 flex min-h-0 flex-1 flex-col overflow-hidden">
       <div className="flex min-h-0 flex-1 flex-col p-6 max-[1100px]:p-4">
@@ -53,7 +63,15 @@ export default function LooseWire({ part, wires, children, onWires }: {
           </div>
         )}
       </div>
-      <footer className="flex h-14 shrink-0 items-center justify-between border-t border-line-soft px-3">{children}</footer>
+      <footer className="flex h-14 shrink-0 items-center justify-between border-t border-line-soft px-3">
+        {children ?? (
+          <>
+            {asked ? <SilentButton trying={trying} onSilent={() => onSilent?.()} /> : <Button size="md" className="min-w-20" onClick={onClose}>Close</Button>}
+            <span role="status" className="text-label font-normal text-muted">{asked ? trying.line[0] : trying && motor && trying.line !== motor.states.ready ? trying.line[1] : "Looking for the fault"}</span>
+            {trying && motor ? <MotorButton trying={trying} motor={motor} onHums={() => (onHums ?? onClose)?.()} /> : <Button variant="ink" size="md" onClick={onClose}>It’s tight now</Button>}
+          </>
+        )}
+      </footer>
     </section>
   )
 }

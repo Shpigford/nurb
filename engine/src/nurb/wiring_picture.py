@@ -558,8 +558,9 @@ def check(map_, whole, step, test, state, width, height, dark=False):
     hub = map_._bounds(map_.hub)
     others = [w for w in itertools.chain(*whole.wires.values()) if w.n <= step and w.n not in _numbers(map_, whole)]
     out = 13.0 if state == "out" else 0.0
+    room = 0.0 if test == "nudge" else 13.0  # the same for both, so nothing moves but the plug
     x0, y0, x1, y1 = map_.bounds() if test == "feel" or not map_.stand else hub
-    y0, y1 = min(y0, hub[1] - 27 - out), max(y1, hub[3] + (24 if others or test == "unplug" else 4))
+    y0, y1 = min(y0, hub[1] - 27 - room), max(y1, hub[3] + (24 if others or test == "unplug" else 4))
     glass = None
     if map_.stand:
         a, b, u, v = _bounds(map_.places[map_.stand].out(*q) for item in map_.places[map_.stand].face.items for q in item.points)

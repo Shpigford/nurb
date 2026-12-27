@@ -5,6 +5,7 @@ import { absolute } from "./api"
 import type { ShownStep } from "./closing"
 import { stageOnTop } from "./stageOnTop"
 import Readings from "./Readings"
+import { MotorButton, SilentButton, useMotor } from "./TryMotor"
 import WiringPicture, { sized } from "./WiringPicture"
 import { useWireCheck } from "./useWireCheck"
 
@@ -61,6 +62,7 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
 }) {
   const dark = useIsDark()
   const next = useRef<HTMLButtonElement>(null)
+  const panel = useRef<HTMLElement>(null)
   // An engine that restarted no longer has these pictures, so the steps are worked out again, once,
   // without a word. A picture that fails after that says so.
   const [lost, setLost] = useState<{ steps: ShownStep[]; failed: boolean } | null>(null)
@@ -77,11 +79,18 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
   }
   // The keyboard comes along from the switch, so Enter goes on to the next step. Not from somebody who types.
   useLayoutEffect(() => {
-    if (!document.activeElement?.closest("input, textarea, [contenteditable='true']")) next.current?.focus({ preventScroll: true })
+    if (document.activeElement?.closest("input, textarea, [contenteditable='true']")) return
+    // A step that waits for something has no Next to press yet, and the switch would keep the arrows to itself.
+    if (next.current && !next.current.disabled) next.current.focus({ preventScroll: true })
+    else panel.current?.focus({ preventScroll: true })
   }, [])
   const step = steps[Math.min(at, steps.length - 1)]
   const picture = (url: string) => `${absolute(url)}?theme=${dark ? "dark" : "light"}`
   const checking = useWireCheck(step.check, projectId)
+  const motor = step.check?.test === "nudge" ? { wire: step.check.wire!, run: step.check.run ?? "Run it", states: step.check.states } : undefined
+  const motorHere = useMotor(projectId, motor)
+  const trying = checking?.here || motorHere?.phase === "asked" ? motorHere : null
+  const line = trying?.line ?? checking?.line
   const shut = !!checking && !checking.done && !checking.skip
   const go = (by: number) => {
     const to = at + by
@@ -112,7 +121,6 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
     }
   }, [steps, at, dark])
   // The whole page's arrows, because a click anywhere takes the focus off these buttons.
-  const panel = useRef<HTMLElement>(null)
   const arrows = useRef(go)
   arrows.current = go
   useLayoutEffect(() => {
@@ -137,8 +145,9 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
   return (
     <section
       ref={panel}
+      tabIndex={-1}
       aria-label="Assembly steps"
-      className={clsx("panel z-10 flex min-h-0 flex-1 flex-col overflow-hidden", className)}
+      className={clsx("panel z-10 outline-none flex min-h-0 flex-1 flex-col overflow-hidden", className)}
     >
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-6 max-[1100px]:p-4">
         {closing ? (
@@ -218,33 +227,21 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
           <div className="flex shrink-0 flex-col gap-3 pb-2">
             {step.check?.test === "feel" ? <div className="h-[78px]">{checking.readings.length ? <Readings values={checking.readings} words={step.check.wet} done={checking.done} /> : null}</div> : null}
             <div role="status" className="flex min-h-[52px] flex-col items-center gap-1 text-center">
-              <p className="text-[20px] leading-7 font-semibold text-balance text-ink">{checking.line[0]}</p>
-              <p className="text-[13px] leading-[18px] text-balance text-ink-soft">{checking.line[1]}</p>
+              <p className="text-[20px] leading-7 font-semibold text-balance text-ink">{line![0]}</p>
+              <p className="text-[13px] leading-[18px] text-balance text-ink-soft">{line![1]}</p>
             </div>
           </div>
         ) : null}
       </div>
       <footer className="flex h-14 shrink-0 items-center justify-between border-t border-line-soft px-3">
-        {checking?.motor === "asked" ? (
-          <Button
-            size="md"
-            onClick={() => {
-              checking.heard()
-              onFault?.(step.check?.wires ?? [])
-            }}
-          >
-            No, nothing
-          </Button>
+        {trying?.phase === "asked" ? (
+          <SilentButton trying={trying} onSilent={() => onFault?.(step.check?.wires ?? [])} />
         ) : (
           <Button size="md" className="min-w-20" disabled={at === 0} onClick={() => go(-1)}>Back</Button>
         )}
         <span className="text-label font-normal text-muted tabular-nums">{closing ? doneLine(count) : numbered ? `Step ${step.heading} of ${count}` : step.groups ? "Before you start" : step.heading}</span>
-        {checking?.motor ? (
-          checking.motor === "asked" ? (
-            <Button variant="ink" size="md" onClick={() => onStep(at + 1)}>Yes, it hums</Button>
-          ) : (
-            <Button variant="accent" size="md" disabled={checking.motor === "running"} onClick={checking.run}>{step.check?.run ?? "Run it"}</Button>
-          )
+        {trying && motor ? (
+          <MotorButton ref={next} trying={trying} motor={motor} onHums={() => onStep(at + 1)} />
         ) : checking?.fault ? (
           <Button variant="ink" size="md" onClick={() => onStep(Math.max(0, steps.findIndex((s) => s.wire !== undefined && step.check?.wires?.includes(s.wire))))}>Show me the wires</Button>
         ) : checking?.skip ? (

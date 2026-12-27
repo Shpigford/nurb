@@ -171,11 +171,17 @@ export default function AssembleView({ ref, part, projectId, named, values, buil
                 <StageBuilding open={building || busy} label={(progress && progressLine(progress, named)) ?? undefined} />
               </div>
               {loose ? (
-                <LooseWire part={part} wires={loose}>
-                  <Button size="md" onClick={() => setLoose(null)}>Close</Button>
-                  <span className="text-label font-normal text-muted">Looking for the fault</span>
-                  <Button variant="ink" size="md" onClick={() => setLoose(null)}>Try it again</Button>
-                </LooseWire>
+                <LooseWire
+                  part={part}
+                  projectId={projectId}
+                  wires={loose}
+                  onClose={() => setLoose(null)}
+                  onHums={() => {
+                    setLoose(null)
+                    go(at + 1)
+                  }}
+                  onSilent={onAsk && (() => onAsk("The motor still doesn’t run. I tugged its wires, and they are tight. What else can it be?"))}
+                />
               ) : (
               <AssemblySteps steps={steps} at={at} projectId={projectId} onStep={go} onFault={setLoose} onRetry={refresh} className={clsx("transition-opacity duration-300", (building || busy) && "opacity-45")} />
               )}

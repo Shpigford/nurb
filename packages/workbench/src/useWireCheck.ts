@@ -7,6 +7,8 @@ const PATIENT = 20_000
 /** Between two readings of a sensor, and how long air and water may feel the same. */
 const BREATH = 300
 const SAME = 60_000
+/** Readings on the line: about half a minute of them. */
+const MOST = 300
 const AWAY: BoardState["state"][] = ["no_board", "other_board", "two_boards"]
 
 export interface Checking {
@@ -21,10 +23,8 @@ export interface Checking {
   skip: boolean
   /** A fault with wires to look at. */
   fault: boolean
-  /** A motor: it can run now, it runs, or somebody has to say what they heard. */
-  motor: "ready" | "running" | "asked" | null
-  run: () => void
-  heard: () => void
+  /** The board is there, so a motor can run. */
+  here: boolean
 }
 
 const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms))
@@ -35,7 +35,6 @@ export function useWireCheck(check: WireCheck | undefined, projectId: string): C
   const [found, setFound] = useState<string | null>(null)
   const [said, setSaid] = useState<string | null>(null)
   const [readings, setReadings] = useState<number[]>([])
-  const [motor, setMotor] = useState<"running" | "asked" | null>(null)
   const [late, setLate] = useState(false)
   const key = check ? `${check.test}:${check.wire ?? ""}` : ""
   const [was, setWas] = useState(key)
@@ -46,7 +45,6 @@ export function useWireCheck(check: WireCheck | undefined, projectId: string): C
     setFound(null)
     setSaid(null)
     setReadings([])
-    setMotor(null)
     setLate(false)
   }
   const here = board !== null && !AWAY.includes(board.state)
@@ -56,16 +54,14 @@ export function useWireCheck(check: WireCheck | undefined, projectId: string): C
   useEffect(() => {
     if (!key) return
     let live = true
-    const controller = new AbortController()
     void (async () => {
       while (live) {
-        await fetchBoard(projectId, controller.signal).then((now) => live && setBoard(now.board), () => {})
+        await fetchBoard(projectId).then((now) => live && setBoard(now.board), () => {})
         await pause(ASK)
       }
     })()
     return () => {
       live = false
-      controller.abort()
       if (tested.current) restBoard(projectId).catch(() => {})
       tested.current = false
     }
@@ -80,12 +76,14 @@ export function useWireCheck(check: WireCheck | undefined, projectId: string): C
   }, [key, waiting])
 
   const wire = check?.wire
-  const reads = check?.test === "feel" || check?.test === "pressed"
+  // What it felt stays true when the cable comes out.
+  const reads = (check?.test === "feel" || check?.test === "pressed") && found !== "works"
   useEffect(() => {
     if (!reads || !here || wire === undefined) return
     let live = true
     let since = 0
-    let felt = 0
+    let jumps = 0
+    setReadings([])
     void (async () => {
       while (live) {
         try {
@@ -93,21 +91,25 @@ export function useWireCheck(check: WireCheck | undefined, projectId: string): C
           const now = await testWire(projectId, wire, since ? "changed" : "first")
           if (!live) return
           setSaid(null)
-          if (now.volts) setReadings((all) => [...all.slice(-79), now.volts!.middle])
+          if (now.readings) setReadings((all) => [...all, ...now.readings!].slice(-MOST))
           if (now.test === "pressed") {
             if (now.why === "works") return setFound("works")
             setSaid(now.says)
-          } else if (now.why === "zero" || now.why === "plus" || now.why === "jumps" || now.why === "nothing") {
+          } else if (now.why === "jumps") {
+            // One jump is the hand that dips it. What it felt in air stays what it is compared with.
+            if (++jumps > 1) setFound("jumps")
+          } else if (now.why === "zero" || now.why === "plus" || now.why === "nothing") {
+            jumps = 0
             setFound(now.why === "nothing" ? "zero" : now.why)
-            since = felt = 0
           } else if (!since) {
             since = Date.now()
+            jumps = 0
             setFound("first")
           } else if (now.why === "works") {
-            // Twice, because a splash is no answer.
-            if (++felt > 1) return setFound("works")
+            // Two seconds of readings are behind it, so a splash is no answer.
+            return setFound("works")
           } else {
-            felt = 0
+            jumps = 0
             setFound(Date.now() - since > SAME ? "same" : "first")
           }
         } catch (failure) {
@@ -126,27 +128,16 @@ export function useWireCheck(check: WireCheck | undefined, projectId: string): C
   if (!check) return null
   const { states, looks } = check
   const at = (look: (typeof looks)[number]) => Math.max(0, looks.indexOf(look))
-  const common = { readings, skip: false, fault: false, motor: null, run: () => {}, heard: () => {} }
+  const common = { readings, skip: false, fault: false, here }
   if (check.test === "unplug") {
     const out = board !== null && !here
     return { ...common, look: at(out ? "out" : "in"), line: out ? states.out : late ? states.waited : states.in, done: out || late }
   }
   const away: [string, string] = [states.no_board[0], late && board ? board.says : states.no_board[1]]
   if (check.test === "nudge") {
-    const run = () => {
-      setMotor("running")
-      setSaid(null)
-      tested.current = true
-      testWire(projectId, wire!).then(
-        () => setMotor("asked"),
-        (failure) => {
-          setMotor(null)
-          setSaid(failure instanceof Error ? failure.message : "The board did not answer.")
-        }
-      )
-    }
-    const line: [string, string] = motor === "asked" ? states.ran : !here ? away : said ? [states.ready[0], said] : states.ready
-    return { ...common, look: at("in"), line, done: false, skip: !here && late, motor: motor ?? (here ? "ready" : null), run, heard: () => setMotor(null) }
+    // A program that a motor test stopped has to start again too.
+    if (here) tested.current = true
+    return { ...common, look: at("in"), line: here ? states.ready : away, done: false, skip: !here && late }
   }
   if (found === "works") return { ...common, look: at("water") || at("in"), line: states.works, done: true }
   if (!here) return { ...common, look: at("out"), line: away, done: false, skip: late }

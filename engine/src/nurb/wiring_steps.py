@@ -65,7 +65,12 @@ class Table:
             raise ValueError("this design has no such wire")
         title, more = wiring_words.tug(self.map, wires)
         kind = self.map.places[self.map.wires[wires[0]][0].head[0]].kind(self.map.wires[wires[0]][0].head[1])
-        return {"title": title, "more": more, "says": " ".join(f"{words}." for words in wiring_words.good_and_loose(kind))}
+        out = {"title": title, "more": more, "says": " ".join(f"{words}." for words in wiring_words.good_and_loose(kind))}
+        # A motor among them can be tried again right there.
+        for n, it in self.tests.items():
+            if it["test"] == "nudge" and set(wires) & set((said := wiring_words.check(self.map, n, "nudge", it["device"]))["wires"]):
+                out["motor"] = {"wire": n, "run": said["run"], "states": said["states"]}
+        return out
 
     def loose_pixels(self, wires, width, height, dark=False, scale=2.0):
         return loose(self.map, wires, width, height, dark).pixels(scale)
