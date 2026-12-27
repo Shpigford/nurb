@@ -79,3 +79,18 @@ def test_a_part_with_words_on_it_offers_to_change_them():
     assert step(["name"])["start"] == "Make it say " and step(["name"])["say"] == "I want to change the name on it."
     assert step([]) is None and step(["text"], fit_test=True) is None
     assert [s["id"] for s in offered(words=["text"], sizes=3)] == ["print_file", "words", "colors", "sizes"]
+
+
+def test_a_thing_with_electronics_leads_from_the_parts_to_the_table():
+    part = {"title": "Basil waterer", "name": "basil_waterer", "source": "x", "archived": 0}
+    build = {"status": "ok", "finished_at": "now", "findings": [], "stale": False}
+    told = {"programs": [{"week": {"state": "done"}}], "findings": [{"severity": "warn", "rule": "peak", "plain": "It may ask for more."}]}
+    ids = lambda circuit, printed=False: [step["id"] for step in next_steps.offered(part, 1, build, ["box"], making={"printed": 2, "rows": []}, inside=True, wired=next_steps.journey(circuit, printed))]  # noqa: E731
+    assert ids(told) == ["get_parts", "print_file", "assemble", "fits"]
+    assert next(s for s in next_steps.offered(part, 1, build, ["box"], wired=next_steps.journey(told, True)) if s["id"] == "print_file")["done"]
+    # Nobody buys parts for something that still dries out, or while nurb is trying it.
+    dried = {**told, "findings": [{"severity": "warn", "rule": "week_dried", "plain": "The soil dried out."}]}
+    assert ids(dried) == ["fix"] and "The soil dried out." in next_steps.offered(part, 1, build, [], wired=next_steps.journey(dried, False))[0]["say"]
+    assert ids({**told, "findings": [{"severity": "warn", "rule": "current_unknown", "plain": "Nobody says how much it draws."}]}) == ["fix"]
+    assert ids({**told, "programs": [{"week": {"state": "running"}}]}) == ["fits"]
+    assert "print_file" in ids(None) and "get_parts" not in ids(None)

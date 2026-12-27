@@ -51,7 +51,7 @@ import AboutPart, { sharpSaid, type AboutRow } from "./AboutPart"
 import { fitGaps } from "./FitMeasurements"
 import { EarlierChats } from "./Transcript"
 import ApproveBuild, { APPROVAL_CAPTION } from "./ApproveBuild"
-import { NextStepsContext, useSteadySteps, type OfferedStep } from "./nextSteps"
+import { NextStepsContext, onTheWay, pass, passed, useSteadySteps, type OfferedStep } from "./nextSteps"
 import { MotionControls, usePlayback, useSweep } from "./MotionBar"
 import PieceMenu from "./PieceMenu"
 import { HandCard, HandMenu, handRequest, useHandEdit, type HandClick } from "./HandEdit"
@@ -1395,7 +1395,9 @@ export default function PartView({
   const fix = part?.archived ? undefined : part?.next_steps?.find((step) => step.id === "fix")?.say
   const askForFix = ask && fix ? () => ask(fix) : undefined
   // How the page does each step the engine offers. One it cannot do right now is left out.
-  const offered: OfferedStep[] = !part || viewing || building || checking || away || checkingSizes ? [] : (part.next_steps ?? []).flatMap((step) => {
+  const offered: OfferedStep[] = !part || viewing || building || checking || checkingSizes ? [] : onTheWay(part.next_steps ?? [], passed(part.id))
+    // In Make the button for the file is the next step itself, and after it comes the table.
+    .filter((step) => !away || (step.way && (step.id === "assemble") === onPrint)).flatMap((step) => {
     if (step.id === "sizes" && step.say) {
       // It is in the chat already, and the numbers in it are the ones of now.
       if (project?.messages.filter((m) => !inFolder || m.part === part.name).at(-1)?.payload?.type === "sizes") return []
@@ -1408,15 +1410,27 @@ export default function PartView({
     const run = {
       print_file: canPrint ? () => openPrint() : undefined,
       make: canPrint ? () => openPrint() : undefined,
+      get_parts: canPrint ? () => openPrint() : undefined,
+      assemble: canAssemble ? () => openAssemble() : undefined,
       copies: canCopy(part) ? () => openPrint(part.id) : undefined,
       pull_apart: pieces.length >= 2 ? () => startTool("apart") : undefined,
       motion: motion ? () => startTool("move") : undefined,
       show_problem: at >= 0 ? () => setHighlight(at) : undefined,
       history: () => openHistory.current?.(),
     }[step.id]
-    return run ? [{ ...step, run }] : []
+    if (!run) return []
+    // Looking at Make is no print yet: `printed` says when there is a file.
+    return [{ ...step, run: !step.way || step.id === "print_file" ? run : () => {
+      pass(part.id, step.id)
+      run()
+    } }]
   })
   const nextSteps = useSteadySteps(offered)
+  const [, lookAgain] = useState(0)
+  const printed = () => {
+    if (part) pass(part.id, "print_file")
+    lookAgain((n) => n + 1)
+  }
   const holes = useMemo(() => {
     if (!ready) return
     return stats?.hole_controls?.filter((h) => draggable.some((p) =>
@@ -2161,9 +2175,16 @@ export default function PartView({
               {stageError ? <StageNotice>{stageError}</StageNotice> : null}{looseAway}
             </>
           }
-          save={save}
+          save={async (filename, blob) => {
+            const where = await save(filename, blob)
+            printed()
+            return where
+          }}
           slicer={slicer}
-          onOpenInSlicer={onOpenInSlicer}
+          onOpenInSlicer={onOpenInSlicer && (async (...file) => {
+            await onOpenInSlicer(...file)
+            printed()
+          })}
           onExport={(format) => (format ? runExport(format) : openInSlicer())}
           onDesign={() => setOpen("design")}
         />

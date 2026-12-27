@@ -55,9 +55,33 @@ def _colors(colored, assembly):
                    "color, and tell me how many filaments it needs."}
 
 
-def offered(part, revision, build, uses, fit_test=False, colored=False, making=None, sizes=0, words=(), bolder=False, inside=False):
+def journey(circuit, printed):
+    """How far somebody is with a thing with electronics, or None for every other design: what still has to be fixed
+    first, in words for them, and whether its print file was made already."""
+    if not circuit:
+        return None
+    weeks = [row["week"] for row in circuit["programs"] if "week" in row]
+    # The moment a pump starts is fine as it is. With anything else open, nobody should order parts yet.
+    wrong = [f["plain"] for f in circuit["findings"] if f["rule"] != "peak"]
+    return {"wrong": wrong, "waits": any(week["state"] == "running" for week in weeks), "printed": printed}
+
+
+def _on_the_way(part, wired, inside):
+    """One thing after the other: get the parts, print, put it together. The page shows the first that isn't behind them."""
+    if wired["wrong"]:
+        said = " ".join(wired["wrong"][:3])
+        return [{"id": "fix", "label": "Fix this", "say": f"{_spoken(part)} isn't ready yet. {said} Fix that, and build it again."}]
+    if wired["waits"]:  # nobody orders parts while nurb is still trying the code
+        return [{"id": "fits", "label": FITS, "say": FITS}] if inside else []
+    steps = [{"id": "get_parts", "label": "Get the parts", "way": True}, {"id": "print_file", "label": "Print it", "way": True, **({"done": True} if wired["printed"] else {})},
+             {"id": "assemble", "label": "Put it together", "way": True}]
+    return [*steps, *([{"id": "fits", "label": FITS, "say": FITS}] if inside else [])]
+
+
+def offered(part, revision, build, uses, fit_test=False, colored=False, making=None, sizes=0, words=(), bolder=False, inside=False, wired=None):
     """The steps for one part, the most useful first. `making` is what its build says is not printed, `sizes` how
-    many sizes it has, `words` the names of its values that are text, and `bolder` whether its letters are too small for the nozzle."""
+    many sizes it has, `words` the names of its values that are text, `bolder` whether its letters are too small for the nozzle,
+    and `wired` how far somebody is with a thing with electronics: see `journey`."""
     if build is None or not build["finished_at"] or part["source"] is None or part["archived"]:
         return []
     problems = [f for f in build["findings"] if f.get("severity") == "fail"]
@@ -71,6 +95,8 @@ def offered(part, revision, build, uses, fit_test=False, colored=False, making=N
     # The picture is of an older shape, so nothing about it is a step yet.
     if build["stale"]:
         return []
+    if wired:
+        return _on_the_way(part, wired, inside)
     # A client that only knows how to hand over a print file leaves "make" out.
     steps = [{"id": "print_file", "label": "Make this" if making else "Print this part"} if not making or making["printed"] else {"id": "make", "label": "Make this"}]
     if ordered := [row["name"] for row in (making or {}).get("rows", ()) if row["how"] == "ordered"]:

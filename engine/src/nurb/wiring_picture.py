@@ -506,7 +506,7 @@ def picture(map_, step, width, height, dark=False, words=True, bare=False):
         high, turn = _seen(place, pin)
         scale = R / ACROSS[kind]
         if place is place_t and scene.socketed(wire):
-            _loose_end(c, scene, wire, to, R)
+            (_into_block if place.device["pins"][pin].get("end") == "block" and place_h.kind(wire.head[1]) == "post" else _loose_end)(c, scene, wire, to, R)
             c.line(ring(*to, R), look["ink"], 2)
             _caption(c, look, words, to, R, width)
             continue
@@ -540,6 +540,36 @@ def _loose_end(c, scene, wire, to, R):
         scene._socket(c, view, (-6.3, 0), (1, 0), 0)
         a, b = view.at(-7.65, 0)
         c.fill(box(a, b - 0.5 * view.scale, 1.5 * view.scale, view.scale), "#8f949a")
+
+
+def _into_block(c, scene, wire, to, R):
+    """The block of sockets at the end of a sensor's cable, and the pin of a jumper wire on its way into the hole of this wire."""
+    look, view, place = scene.look, View(R / 11.5, (0, 0), to), scene.map.places[wire.tail[0]]
+    # From top to bottom as on the map, so that the two pictures show the same thing.
+    row = sorted((p for p in place.beside(wire.tail[1]) if place.device["pins"].get(p, {}).get("end") == "block"), key=lambda p: place.pin(p)[1])
+    colors = {w.tail[1]: w.colors[0] for ws in scene.map.wires.values() for w in ws if w.tail[0] == wire.tail[0]}
+    at = {p: (n - row.index(wire.tail[1])) * 2.9 for n, p in enumerate(row)}
+    dark, edge, line = "#15181c", "#59626d", lambda x, x2, y: poly([view.at(x, y, 0), view.at(x2, y, 0)], False)
+    with c.inside(ring(*to, R)):
+        c.fill(ring(*to, R), look["lens"])
+        for p, y in at.items():
+            core, rim = wire_colors(colors.get(p, "black"))
+            c.line(line(-12, -7, y), rim if core != "#23282f" else edge, 1.9 * view.scale)
+            c.line(line(-12, -7, y), core, 1.5 * view.scale)
+        (a, b), k = view.at(-7.4, min(at.values()) - 1.6, 0), view.scale
+        high = (max(at.values()) - min(at.values()) + 3.2) * k
+        c.fill(box(a, b, 6.4 * k, high, 0.4 * k), dark)
+        c.line(box(a, b, 6.4 * k, high, 0.4 * k), edge, 1)
+        for p, y in at.items():
+            a, b = view.at(-2.6, y - 0.55, 0)
+            c.fill(box(a, b, 1.6 * k, 1.1 * k), "#e6cf8f" if p == wire.tail[1] else "#39424d")
+        c.line(line(0.2, 4, 0), "#e6cf8f", 0.75 * k, flat=True)
+        c.fill(box(view.at(4, 0, 0)[0], view.at(0, -1.4, 0)[1], 4.6 * k, 2.8 * k, 0.3 * k), dark)
+        c.line(box(view.at(4, 0, 0)[0], view.at(0, -1.4, 0)[1], 4.6 * k, 2.8 * k, 0.3 * k), edge, 1)
+        c.line(line(8.6, 12, 0), wire_colors(wire.colors[0])[0], 1.5 * k)
+        # Which way it goes
+        for start, end in (((6.6, -3.2), (1.6, -3.2)), ((1.6, -3.2), (2.8, -4.1)), ((1.6, -3.2), (2.8, -2.3))):
+            c.line(poly([view.at(*start, 0), view.at(*end, 0)], False), look["ink"], 2.4)
 
 
 def loose(map_, steps, width, height, dark=False):

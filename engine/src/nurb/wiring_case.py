@@ -16,9 +16,11 @@ from . import wiring_words
 WET_PLACE = re.compile(r"glass|jar|cup|bowl|water|bucket|tank", re.I)
 WATER = re.compile(r"^((the|some|your) )?water\b", re.I)  # shown by the design, and in the glass once somebody pours it
 EARTH = re.compile(r"\b(soil|earth|dirt|compost|sand)\b", re.I)
+LEAVES = re.compile(r"\b(plant|leaf|leaves|herb|basil|flower|flowers)\b", re.I)  # nobody hangs a clip on these
 TUBE = re.compile(r"\b(tube|tubing|hose)\b", re.I)
 TOUCH = 1.5  # mm
 PLUG = 9.0, 4.5  # mm, the least room a small USB plug needs
+TIP = 7.4, 3.2  # and its metal end, for a port with something close beside it
 UP = np.array([0, 0, 1.0])
 
 
@@ -101,6 +103,8 @@ class _Case:
         rest = {i: b for i, b in self.blocks.items() if i not in inside}
         if not rest:
             return first
+        shut = [i for i in inside if i != self.boards and self.device(i) is None]
+        self.lead(shut, _span([m for i in shut for m in self.meshes(i)]), first, inside)
         round_it = self.around(rest)
         return first + (self.way_of(rest) if round_it is None else round_it)
 
@@ -191,7 +195,7 @@ class _Case:
         at, out = found
         wall = np.where(out > 0, near[1], near[0])
         at = np.where(out != 0, wall, at) + out * 9
-        self.power = {**said, "inside": None, "shot": (instructions._scene([*scene, *_usb(at, out, way)]), max(instructions.CORNERS, key=lambda c: (float(c @ out) > 0.3, float(c @ -way))))}
+        self.power = {**said, "inside": None, "at": at, "out": out, "shot": (instructions._scene([*scene, *_usb(at, out, way)]), max(instructions.CORNERS, key=lambda c: (float(c @ out) > 0.3, float(c @ -way))))}
 
     def reached(self, board, case):
         """(the middle of the edge with the port, the way out) when a USB plug gets to exactly one edge of the board from outside."""
@@ -199,16 +203,25 @@ class _Case:
 
         low, high = _span(board)
         middle, wide = (low + high) / 2, high - low
-        thin, solids, found = int(np.argmin(wide)), [_closed(self.meshes(i)) for i in case], []
+        thin, solids = int(np.argmin(wide)), [_closed(self.meshes(i)) for i in case]
         if any(solid is None for solid in solids):
             return None
+        # A port sits on one side of its board, and which one the design doesn't say.
+        return next((found[0] for size in (PLUG, TIP) for lift in (0, 1.5, -1.5, 3, -3) if len(found := self._edges(solids, middle, low, high, wide, thin, lift, size)) == 1), None)
+
+    def _edges(self, solids, middle, low, high, wide, thin, lift, plug):
+        """[(the middle of an edge, the way out)] where a plug this far above the middle of the board gets in."""
+        import manifold3d
+
+        found = []
         for axis in (i for i in range(3) if i != thin):
             across = 3 - axis - thin
             for sign in (1.0, -1.0):
                 free = []
                 for off in np.linspace(-0.4, 0.4, 17):
                     size, at = np.zeros(3), middle.copy()
-                    size[axis], size[thin], size[across] = 80, PLUG[1], PLUG[0]
+                    size[axis], size[thin], size[across] = 80, plug[1], plug[0]
+                    at[thin] += lift
                     at[across] += off * wide[across]
                     at[axis] = (high if sign > 0 else low)[axis] + sign * 40.5
                     beam = manifold3d.Manifold.cube(tuple(map(float, size)), True).translate(tuple(map(float, at)))
@@ -217,24 +230,75 @@ class _Case:
                 if free:
                     at, out = middle.copy(), np.zeros(3)
                     at[across] += float(np.mean(free)) * wide[across]
+                    at[thin] += lift
                     out[axis] = sign
                     found.append((at, out))
-        return found[0] if len(found) == 1 else None
+        return found
+
+    def way_out(self, case, near):
+        """(where, which way) the cables leave a closed box whose design doesn't say it: the largest opening in its walls that isn't the USB plug's, or None."""
+        import manifold3d
+
+        solids = [_closed(self.meshes(i)) for i in case]
+        if any(solid is None for solid in solids):
+            return None
+        (low, high), best = near, None
+        for axis in (0, 1):
+            across = 1 - axis
+            for sign in (1.0, -1.0):
+                wall, out = (high if sign > 0 else low)[axis], np.zeros(3)
+                out[axis] = sign
+                free = []
+                for u in np.arange(low[across] + 5, high[across] - 4, 3.0):
+                    for z in np.arange(low[2] + 4, high[2] - 1, 3.0):
+                        at = np.array([0.0, 0.0, z])
+                        at[across], at[axis] = u, wall
+                        size = np.full(3, 4.0)
+                        size[axis] = 24
+                        beam = manifold3d.Manifold.cube(tuple(map(float, size)), True).translate(tuple(map(float, at)))
+                        if all((solid ^ beam).volume() < 0.3 for solid in solids):
+                            free.append(at)
+                if self.power and self.power["inside"] is None and float(self.power["out"] @ out) > 0.9:
+                    free = [at for at in free if abs(at[across] - self.power["at"][across]) > 9]
+                if free and (best is None or len(free) > best[0]):
+                    best = len(free), np.mean(free, axis=0), out
+        return best and best[1:]
 
     def hanging(self, through, way):
         """{"0.1 hangs": a cable out of the box's hole, its end free} for each thing whose cable the design doesn't draw."""
-        from .wiring_steps import _curve, _hole, _tube
+        from .wiring_steps import _hole
 
         self.exit = _hole(self.meshes(through), int(np.argmax(np.abs(way))))
         if self.exit is None:
             return {}
-        self.exit, out = self.exit[0], {}
+        self.exit = self.exit[0]
         ids = [i for i in self.blocks if self.device(i) in {join["pairs"][0][0][0] for join in self.table.record["joins"] if join["kind"] == "wire" and join.get("through_piece") == self.table.through}]
+        return self.hung(ids, way)
+
+    def hung(self, ids, way):
+        """The cables of these things, out of the opening and down beside the box."""
+        from .wiring_steps import _curve, _tube
+
+        out = {}
         for n, i in enumerate(ids):
             aside = np.cross(UP, way) * (n - (len(ids) - 1) / 2)
             self.cables[i] = way
             out[f"{i} hangs"] = [_tube(_curve([self.exit - way * 4, self.exit + way * 10 + aside * 3, self.exit + way * 24 + aside * 9 - UP * 14, self.exit + way * 28 + aside * 12 - UP * 40]), 2.2, "#8A9097")]
         return out
+
+    def lead(self, case, near, steps, inside):
+        """Give each thing outside the box that is wired to the boards, and whose cable nobody drew, a cable out of the box's opening."""
+        hub = self.table.map.clusters[self.table.map.hub]
+        drawn = [self.device(i) for i in self.blocks if self.cable(i)]
+        far = [i for i in self.blocks if i not in inside and (d := self.device(i)) and d not in drawn and d not in hub and any(d in (pair[0][0], pair[1][0]) for join in self.table.record["joins"] if join["kind"] == "wire" for pair in join["pairs"])]
+        if self.exit is not None or not far or (found := self.way_out(case, near)) is None:
+            return
+        self.exit, way = found
+        hung = self.hung(far, way)
+        for step in steps:
+            if step["said"].startswith("Close it"):
+                step["more"] = f"Lead {'the cable' if len(far) == 1 else 'both cables' if len(far) == 2 else 'all cables'} out through the opening first. {step.get('more', '')}".strip()
+                step["rests"] = hung
 
     def led(self, i, place):
         """The cable of a thing that is in its place now, from the box to it, over the rim of what it lies in."""
@@ -342,14 +406,19 @@ class _Case:
         """What is shown, a pot with its soil, its saucer and its plant as one, and what holds water last."""
         out = []
         for t in self.things:
-            mine = [p for p in out if any(self.touch(t, other) for other in p)]
+            mine = [p for p in out if any(self.touch(t, other) or self.planted(t, other) or self.planted(other, t) for other in p)]
             out = [p for p in out if p not in mine] + [[one for p in mine for one in p] + [t]]
         return sorted(out, key=lambda p: any(WET_PLACE.search(self.things[t]["name"]) for t in p))
+
+    def planted(self, t, pot):
+        """Is t the earth or the leaves in this pot? A design leaves a gap round them now and then."""
+        names = self.things[t]["name"], self.things[pot]["name"]
+        return bool((EARTH.search(names[0]) or LEAVES.search(names[0])) and re.search(r"\bpot\b", names[1], re.I)) and self.inside(t, pot) > 0.2
 
     def first(self, place, at, n):
         """"your pot" or "a drinking glass", the first time somebody hears of it: the one the pieces go to."""
         mine = [i for i, k in at.items() if k == n]
-        best = max(place, key=lambda t: (not EARTH.search(self.things[t]["name"]), sum(self.touch(i, t) for i in mine), float(np.prod(np.ptp(self.span(t), axis=0)))))
+        best = max(place, key=lambda t: (not EARTH.search(self.things[t]["name"]), bool(re.search(r"\bpot\b", self.things[t]["name"], re.I)) or not LEAVES.search(self.things[t]["name"]), sum(self.touch(i, t) for i in mine), float(np.prod(np.ptp(self.span(t), axis=0)))))
         return _low(self.things[best]["name"]) if self.things[best]["name"].split()[0].lower() in ("a", "an", "your", "my", "some", "the") else self.name(best)
 
     def before(self, j, i):
@@ -374,7 +443,9 @@ class _Case:
         if self.device(i) and earth:
             by = next((j for j in there if self.printed(j) and self.goes_through(i, j)), None)
             return f"Push {what} {f'through {self.name(by)} ' if by else ''}into {self.name(earth)}.", "The end with its cable stays up, out of the soil."
-        at = [t for t in at if not EARTH.search(self.things[t]["name"])]
+        if earth and low[2] < self.span(earth)[1][2] - 10 and self.printed(i):  # a stake
+            return f"Push {what} into {self.name(earth)}.", ""
+        at = [t for t in at if not EARTH.search(self.things[t]["name"]) and (re.search(r"\bpot\b", self.things[t]["name"], re.I) or not LEAVES.search(self.things[t]["name"]))]
         if at:
             t = max(at, key=lambda t: float(np.prod(np.ptp(self.span(t), axis=0))))
             its_low, its_high = self.span(t)

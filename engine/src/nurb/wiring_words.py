@@ -215,7 +215,9 @@ def sentence(map_, n):
     if head == "terminal":
         return f"Loosen the screw, push the bare end in, tighten. {'The same at both ends. ' if tail == 'terminal' else ''}Then tug gently."
     if not how and head == "post" and map_.places[wire.tail[0]].device["pins"].get(wire.tail[1], {}).get("end") == "block":
-        return f"Use a jumper wire. Its pin goes into the {wire.colors[0]} wire’s hole in the block at the end of the cable, its socket goes onto this pin."
+        return f"Take a jumper wire of any color. Push its pin into the {wire.colors[0]} wire’s hole, in the block at the end of the cable. Its other end goes onto the board."
+    if not how and head == "post" and map_.places[wire.tail[0]].device["pins"].get(wire.tail[1], {}).get("end") == "socket":
+        return f"The {wire.colors[0]} wire ends in a little black socket. Push it straight onto this metal pin, as far as it goes."
     if tail == "terminal":
         second = any(wire.tail in (w.tail, w.head) for w in _before(map_, wire, wire.tail))
         return " ".join(filter(None, [f"At the {spoken(map_, wire.tail[0])}, loosen the screw, push the bare end in{' beside the first wire' if second else ''}, tighten.", how]))
@@ -297,6 +299,8 @@ def captions(map_, n):
     elif tail == "cable":
         several = sum(d["name"] == map_.record["devices"][wire.tail[0]]["name"] for d in map_.record["devices"].values()) > 1
         here = f"The cable with “{name}” on it" if several else f"The {name}’s cable"
+    elif map_.places[wire.tail[0]].device["pins"].get(wire.tail[1], {}).get("end") == "block" and head == "post":
+        here = f"A jumper wire into the {wire.colors[0]} wire’s hole"
     elif tail == "socket":
         here = f"The loose end of the {wire.colors[0]} wire" if cable(map_.places[wire.tail[0]].device) else f"{color} comes from {start}"
     else:
@@ -400,8 +404,8 @@ def fill(row):
     (glass, holds), (saucer, catches) = row["holds"], row["catches"]
     full, room = math.ceil(holds / 10) * 10, math.floor(catches / 10) * 10
     if holds <= catches and full <= room:
-        return f"The {_small(glass)} can be full: it holds about {full} ml, and the {_small(saucer)} {room} ml."
-    return f"Pour at most {room} ml into the {_small(glass)}: that is all the {_small(saucer)} can hold."
+        room = full
+    return f"Pour in at most {room} ml. If all of it ever ran out, the {_small(saucer)} would still catch it."
 
 
 def good_and_loose(kind):

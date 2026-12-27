@@ -193,6 +193,10 @@ export interface NextStep {
   say?: string
   /** The start of a message, put in the message box for the person to finish. */
   start?: string
+  /** A step on the way from a design to a thing that works. The page shows one of these at a time. */
+  way?: boolean
+  /** Known to be behind them. */
+  done?: boolean
 }
 
 /** A part's public link. `current` is false once the part has built again since. */
