@@ -128,7 +128,7 @@ import { verdictOf } from "./verdict"
 import { useParamBuild } from "./useParamBuild"
 import type { CopiesPrinter } from "./Copies"
 import AssembleView from "./AssembleView"
-import { drinking, useBoard } from "./board"
+import { drinking, screenOf, useBoard } from "./board"
 import BoardCard, { isAlive } from "./BoardCard"
 import MakeView from "./Making"
 import OrderView, { orderRows, useOrder } from "./Order"
@@ -2203,6 +2203,7 @@ export default function PartView({
             piece={show ? shownPiece : pieceMenu}
             hiddenPieces={viewing || show ? undefined : hidden}
             onPieces={onPieces}
+            screen={screenOf(desk?.board, circuit)}
             flow={drinking(desk?.board, circuit, making, pieces)}
             // A past revision shows assembled, with no slider to pull it apart.
             explode={viewing || show ? 0 : apart}

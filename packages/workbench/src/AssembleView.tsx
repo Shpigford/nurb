@@ -188,7 +188,7 @@ export default function AssembleView({ ref, part, named, values, building, progr
                 <StageBuilding open={building || busy} label={(progress && progressLine(progress, named)) ?? undefined} />
               </div>
               <AssemblySteps steps={steps} at={at} onStep={go} onRetry={refresh} own={(step, next, button) => (step.code && circuit ? {
-                body: <CodeStep desk={desk} projectId={projectId!} onShowFolder={onShowFolder} />,
+                body: <CodeStep desk={desk} circuit={circuit} projectId={projectId!} onShowFolder={onShowFolder} />,
                 button: <CodeButton ref={button} desk={desk} onNext={next} onFix={onAsk} />,
               } : null)} className={clsx("transition-opacity duration-300", (building || busy) && "opacity-45")} />
             </motion.div>

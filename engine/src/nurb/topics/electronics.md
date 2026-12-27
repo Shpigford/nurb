@@ -63,6 +63,8 @@ CLUE = component("Adafruit CLUE (4500)", pins={
 - **A board's Python is a smaller one.** nurb finds what it can't read. It doesn't find these: a dictionary doesn't keep its order, and gives no error, so use a tuple of pairs. There is no `FileNotFoundError` or `PermissionError`, so catch `OSError`. Text has no `zfill`, `ljust`, `rjust`, `title` or `capitalize`, so use an f-string. A tuple takes no slice with a step. Write `deque((), 3)`, not `deque(maxlen=3)`. Leave out `dataclasses`, `enum`, `typing`, `functools`, `itertools`, `datetime`, `logging` and `threading`. For time, use `time.monotonic()`.
 - Switch every motor off before anything else in the program can fail. Limit how long and how often it runs, also while a button is held and after a power cut.
 - Put what can be tested without a board, like when to water, in a second program that the first one imports.
+- **For something that waters, say more in the line nurb reads,** and nurb draws the soil, counts the drinks and leads to a loose wire: `state` is `happy`, `thirsty`, `drinking`, or a question with the word wire, soil or glass in it; `air`, `wet` and `thirsty` are the sensor's volts; `each` is the seconds of one drink, `wait` the seconds between two, `most` how many a day; `drinks` counts every drink ever, kept in `microcontroller.nvm`, and `drank` is the seconds of the last one. Print it at once when a drink starts. Leave out what the program doesn't know.
+- **A change they will notice, like less water:** pass `was` to `edit_code`, in their words, and say what it does from now on. The board still has the version before until somebody puts the new one on it, so say that too.
 
 ### What nurb found
 

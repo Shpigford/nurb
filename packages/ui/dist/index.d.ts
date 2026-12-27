@@ -24,6 +24,7 @@ export type { CommonTool, ToolModel } from './tools';
 export { motionUnit, type MotionTrack, type Playback } from './viewer/assemblyMotion';
 export { ViewerIsland } from './viewer/ViewerIsland';
 export type { Flow } from './viewer/flow';
+export type { Dot, Screen } from './viewer/screen';
 export { steer, step, type Cap, type Step } from './viewer/spaceMouse';
 export { plug, type HandSpot } from './viewer/handEdit';
 export type { Sketch, SketchShape, SketchMotion } from './viewer/sketch';

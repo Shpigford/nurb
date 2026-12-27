@@ -130,6 +130,7 @@ engine/src/nurb/part_face.py     what a bought part looks like from the front, d
 engine/src/nurb/wiring_map.py    where the parts of a circuit lie on the wiring picture, and the way each wire finds, off names and holes
 engine/src/nurb/wiring_picture.py  the picture of one wire: the map, and two close-ups of where it goes and where it comes from
 engine/src/nurb/wiring_words.py  what a wire's step says, only in names that are printed on the parts
+engine/src/nurb/wiring_desk.py   the wired boards cut out of that picture, for the step that puts the code on
 engine/src/nurb/wiring_steps.py  the wires as steps of Assemble: the table before the case, cables through first, water last
 engine/src/nurb/canvas.py        flat drawings as one PDF page that PDFium draws at any size
 ngine/src/nurb/motion.py        what moves and what it meets on the way: the positions checked, the marks, the size at each and the room it needs
@@ -165,6 +166,7 @@ engine/src/nurb/board_wire.py    the serial line to a board
 engine/src/nurb/board_copy.py    a program onto a board: a folder for each version, checked by the board itself, and `code.py` switched over last, so a failed copy leaves the version before running
 engine/src/nurb/board_update.py  CircuitPython onto a board that has none or an old one, through its loader, with a copy of what was there; the maker's files by hash
 engine/src/nurb/board_link.py    the board on the desk: its state for the page, live values, and the one way code gets onto it, from `consent.bundle` alone
+engine/src/nurb/board_story.py   what a board told lately: the curve, the last things that happened, and the two that nurb writes in the chat
 engine/src/nurb/board_bench.py   testing one wire on the real board: nurb's own lines, a motor for a second at most, and what a reading means
 engine/src/nurb/progress.py      what the engine is busy with, piece by piece, for a page that waits
 engine/src/nurb/built_parts.py   the parts an assembly places, kept on disk as built with their triangles and findings, so a cold engine starts warm

@@ -2,6 +2,7 @@ import clsx from "clsx"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { AssistantMarkdown, DesignsCard, Icon, IconButton, MeasurementCard, SizeCard, SpecCard, askedSizes, changedSize, photoDescription, settledDesigns, type Message } from "@nurb/ui"
 import SavedSizeCard from "./SavedSizeCard"
+import CodeChange from "./CodeChange"
 import SizesCard, { sizesLast } from "./SizesCard"
 import ToolsCard, { askedTools, SettledTools, settledTools } from "./ToolsCard"
 import { ChangeLine, changeLines, newestOf } from "./SavedChange"
@@ -25,6 +26,8 @@ function Payload({ message }: { message: Message }) {
       return <SpecCard spec={payload.spec} model={payload.model} effort={payload.effort} />
     case "measurement":
       return <MeasurementCard measurement={payload.measurement} />
+    case "code_change":
+      return <CodeChange message={message} />
     case "designs":
       return <DesignsCard designs={payload.designs} />
     case "sizes":
@@ -53,7 +56,7 @@ function Note({ content, open, onFound }: { content: string; open: boolean; onFo
   )
 }
 
-const hasCard = ({ payload }: Message) => payload?.type === "spec" || payload?.type === "measurement" || payload?.type === "designs" || settledTools(payload)
+const hasCard = ({ payload }: Message) => payload?.type === "spec" || payload?.type === "measurement" || payload?.type === "designs" || payload?.type === "code_change" || settledTools(payload)
 
 export default function Transcript({ messages }: { messages: Message[] }) {
   const scroller = useRef<HTMLDivElement>(null)

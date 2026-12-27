@@ -44,7 +44,7 @@ def page(tmp_path, monkeypatch, built):
     monkeypatch.setattr(board_wire, "Wire", lambda device: table.board.wire())
     conn = db.connect(check_same_thread=False)
     _, routes, _ = serve._routes(conn, threading.Lock(), None, "t", 0)
-    client = TestClient(Starlette(routes=[r for r in routes if "/board" in getattr(r, "path", "")]))
+    client = TestClient(Starlette(routes=[r for r in routes if "/board" in getattr(r, "path", "") or "/code/" in getattr(r, "path", "")]))
     client.table, client.at, client.conn, client.project = table, f"/api/projects/{project}/board", conn, project
     yield client
     for thread in threading.enumerate():
@@ -110,6 +110,24 @@ def test_the_page_hears_what_the_code_can_do_what_was_there_and_what_the_board_t
     row = next(r for r in db.programs_of(page.conn, page.project) if r["name"] == "watering")
     db.add_revision(page.conn, row["id"], row["source"].replace("PULSE = 2.0", "PULSE = 1.0"))
     assert until(page, "newer_here")["changes"] == [[2.0, 1.0]]
+
+
+def test_a_change_to_the_code_can_be_taken_back_once_and_only_while_it_is_the_last(page):
+    ask = lambda **sent: json.loads(mcp_server.dispatch(page.conn, "edit_code", {"project_id": page.project, "name": "watering", **sent}, "http://x").content[0].text)  # noqa: E731
+    rows = lambda: [serve._message(page.conn, r)["payload"] for r in page.conn.execute("SELECT * FROM messages WHERE project_id=? AND payload LIKE '%code_change%' ORDER BY sequence_number", (page.project,))]  # noqa: E731
+    source = lambda: next(r for r in db.programs_of(page.conn, page.project) if r["name"] == "watering")["source"]  # noqa: E731
+    before = source()
+    ask(old_string="PULSE = 2.0", new_string="PULSE = 1.0", note="Less water.", was="Seconds per drink was 2")
+    ask(old_string="SOAK = 10 * 60", new_string="SOAK = 20 * 60")
+    first, = rows()
+    assert first["was"] == "Seconds per drink was 2" and first["undo"] is False, "another change came after it"
+    undo = lambda row: page.post(f"/api/projects/{page.project}/code/{row['program_id']}/undo", json={"revision": row["revision"]})  # noqa: E731
+    assert undo(first).status_code == 409 and "SOAK = 20" in source()
+    ask(old_string="MAX_DAY = 6", new_string="MAX_DAY = 4", was="Drinks a day was 6")
+    last = rows()[-1]
+    assert last["undo"] is True and undo(last).status_code == 200
+    assert "MAX_DAY = 6" in source() and "SOAK = 20" in source() and source() != before
+    assert [row["undo"] for row in rows()] == [False, False] and undo(last).status_code == 409
 
 
 def test_its_wires_are_tested_one_by_one(page):

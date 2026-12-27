@@ -1,4 +1,4 @@
-import { useIsDark } from "@nurb/ui"
+import { useIsDark, type Dot } from "@nurb/ui"
 import { absolute, type BoardPicture } from "./api"
 
 // Millimeters. The cable comes down to this point, where the picture of the boards has its plug.
@@ -7,39 +7,33 @@ const PLUG = [25.7, 3]
 const WIDEST = 70
 const TALLEST = 62
 
-const WORDS: Record<string, string> = { thirsty: "So thirsty", drinking: "Slurp!" }
-
-/** The face the plant's code draws, in the 240 by 240 dots of its screen. */
-function Face({ mood, at: [x, y, w, h] }: { mood: string; at: [number, number, number, number] }) {
-  const look = mood === "thirsty" ? 10 : mood === "lost" ? -10 : 0
+/** What the screen shows, in its own 240 by 240 dots. */
+function Face({ dots, at: [x, y, w, h] }: { dots: Dot[]; at: [number, number, number, number] }) {
   // The part of a screen that lights up is square, and beside its ribbon.
   const side = Math.min(w, h)
   return (
     <g transform={`translate(${x + w - side} ${y + h - side}) scale(${side / 240})`}>
-      {[75, 165].map((x) => (
-        <g key={x}>
-          <circle cx={x} cy="80" r="32" fill="#fff" />
-          <circle cx={x} cy={80 + look} r="13" fill="#000" />
-        </g>
-      ))}
-      {mood === "happy" ? <path d="M94 140a26 26 0 0 0 52 0Z" fill="#ff8fa3" /> : mood === "drinking" ? <circle cx="120" cy="142" r="18" fill="#58b4f0" /> : <rect x="98" y="145" width="44" height="8" fill="#ff8fa3" />}
-      {WORDS[mood] ? <text x="120" y="200" textAnchor="middle" fill="#fff" fontSize="24" fontFamily="var(--font-mono)">{WORDS[mood]}</text> : null}
+      {dots.map((dot, n) =>
+        "circle" in dot ? <circle key={n} cx={dot.circle[0]} cy={dot.circle[1]} r={dot.circle[2]} fill={dot.color} />
+        : "bar" in dot ? <rect key={n} x={dot.bar[0]} y={dot.bar[1]} width={dot.bar[2]} height={dot.bar[3]} fill={dot.color} />
+        : "smile" in dot ? <path key={n} d={`M${dot.smile[0] - dot.smile[2]} ${dot.smile[1]}a${dot.smile[2]} ${dot.smile[2]} 0 0 0 ${2 * dot.smile[2]} 0Z`} fill={dot.color} />
+        : <text key={n} x="120" y={dot.y} textAnchor="middle" fill="#fff" fontSize="24" fontFamily="var(--font-mono)">{dot.words}</text>
+      )}
     </g>
   )
 }
 
 /** The board on the desk, its cable and this computer. */
-export default function DeskPicture({ picture, name, cable, state, className }: {
+export default function DeskPicture({ picture, name, cable, face, className }: {
   picture: BoardPicture | null
   name: string
   cable: "in" | "missing"
-  /** What the board says it is up to, once it runs. */
-  state?: string
+  /** What its screen shows, once it runs. */
+  face?: Dot[] | null
   className?: string
 }) {
   const dark = useIsDark()
   const line = dark ? "#4b525b" : "#15181c"
-  const mood = !state ? null : /wire|soil|glass|today/.test(state) ? "lost" : ["happy", "thirsty", "drinking"].includes(state) ? state : null
   const [px, py] = picture?.plug ?? [0, 0]
   const scale = picture ? Math.min(1, WIDEST / picture.boards[2], TALLEST / picture.boards[3]) : 1
   const [side, base] = dark ? ["#3b4654", "#2a3340"] : ["#aab7c6", "#c6d0dc"]
@@ -54,7 +48,7 @@ export default function DeskPicture({ picture, name, cable, state, className }: 
       {picture ? (
         <g transform={`translate(${PLUG[0] - px * scale} ${PLUG[1] - py * scale}) scale(${scale})`}>
           <image href={`${absolute(picture.url)}?theme=${dark ? "dark" : "light"}`} width={picture.size[0]} height={picture.size[1]} />
-          {mood && picture.screen ? <Face mood={mood} at={picture.screen} /> : null}
+          {face && picture.screen ? <Face dots={face} at={picture.screen} /> : null}
         </g>
       ) : null}
       <g transform="translate(110 -6)">

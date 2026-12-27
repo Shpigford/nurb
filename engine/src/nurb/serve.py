@@ -488,6 +488,10 @@ def _message_payload(conn, row, payload):
             if key := dim.get("callout"):
                 dim["drawing"] = callouts.find(conn, row["project_id"], key, preview=True)
         return {"type": "spec", "spec": plan}
+    if payload.get("type") == "code_change":
+        # Only the newest change can be taken back, because a later one builds on it.
+        now = conn.execute("SELECT current_revision_id FROM parts WHERE id = ?", (payload["program_id"],)).fetchone()
+        return {"type": "code_change", "project_id": row["project_id"], **{k: payload[k] for k in ("program_id", "revision", "was")}, "undo": bool(now) and now[0] == payload["revision"]}
     if payload.get("type") == "sizes":
         return {"type": "sizes", "part_id": payload["part_id"]}
     if payload.get("type") == "saved_size":
@@ -5444,6 +5448,25 @@ def _routes(conn, lock, server, token, pid, lent=None):
         sent = await body_of(request)
         return await on_desk(desk.update, request.path_params["project_id"], word(sent, "device", "device is a word") or None)
 
+    async def project_code_undo(request):
+        """Bring back a program as it was before one change, when nothing has changed it since."""
+        project_id, sent = request.path_params["project_id"], await body_of(request)
+        revision = word(sent, "revision", "Say which change.")
+
+        def work(conn):
+            row = next((r for r in db.programs_of(conn, project_id) if r["id"] == request.path_params["program_id"]), None)
+            if row is None:
+                raise _Refused(404, "this project has no such program")
+            changed = db.get_revision(conn, row["id"], revision)
+            if row["current_revision_id"] != revision or not changed or not changed["parent_id"]:
+                raise _Refused(409, "The code has changed since. Ask in the chat to change it back.")
+            before = db.get_revision(conn, row["id"], changed["parent_id"])
+            db.add_revision(conn, row["id"], before["source"], note="Undone")
+            db.add_message(conn, project_id, "event", "Your last change to the code is undone.", {}, part=word(sent, "part", "part must be a part's name") or None)
+            return {"ok": True}
+
+        return JSONResponse(await query(work))
+
     async def project_board_test(request):
         sent = await body_of(request)
         wire, moving, step = sent.get("wire"), sent.get("moving"), sent.get("step", "first")
@@ -5554,6 +5577,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/projects/{project_id}/board/yes", endpoint=answering(project_board_yes), methods=["POST"]),
         Route("/api/projects/{project_id}/board/load", endpoint=answering(project_board_load), methods=["POST"]),
         Route("/api/projects/{project_id}/board/update", endpoint=answering(project_board_update), methods=["POST"]),
+        Route("/api/projects/{project_id}/code/{program_id}/undo", endpoint=answering(project_code_undo), methods=["POST"]),
         Route("/api/projects/{project_id}/board/test", endpoint=answering(project_board_test), methods=["POST"]),
         Route("/api/projects/{project_id}/board/rest", endpoint=answering(project_board_rest), methods=["POST"]),
         Route("/api/projects/{project_id}/system", endpoint=answering(project_system)),

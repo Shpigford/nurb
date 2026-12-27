@@ -64,9 +64,9 @@ def test_a_new_version_says_what_it_learned():
     assert [(it["is"], it.get("was"), it.get("now")) for it in s.told(41)["happened"]] == [("woke", None, None), ("learned", 2.0, 1.0), ("woke", None, None)]
 
 
-def test_a_loose_wire_is_said_once_and_again_after_it_was_fine():
+def test_a_loose_wire_is_said_once_and_again_when_it_was_fine_for_long():
     s, loose = Story("p"), line(soil="0.00", state="can't feel: is the sensor's wire loose?")
-    assert [s.feed(t, e) for t, e in enumerate([loose, loose, line(soil=1.4, state="happy"), loose])] == [LOOSE, None, None, LOOSE]
+    assert [s.feed(t, e) for t, e in [(1, loose), (2, loose), (3, line(soil=1.4, state="happy")), (4, loose), (5, line(soil=1.4, state="happy")), (2 * HOUR, loose)]] == [LOOSE, None, None, None, None, LOOSE]
     told = {"devices": [{"name": "Submersible pump, 3 V"}], "joins": [{"n": 2, "kind": "wire", "color": "red"}, {"n": 4, "kind": "wire", "color": "yellow", "signal": "soil"}]}
     said = board_story.words(LOOSE, {"soil": "0.00"}, told, "15:04")
     assert said.startswith("The sensor went quiet at 15:04. I read 0 V, so the yellow wire is probably loose") and "pump off" in said

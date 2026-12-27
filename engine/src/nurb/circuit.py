@@ -465,6 +465,7 @@ def told(record, code=None):
                 "sources": kind["sources"], "unsure": kind["unsure"],
                 **{k: kind[k] for k in ("either", "piece", "inside", "own_name") if k in kind},
                 **({"face_trouble": trouble} if (trouble := face_trouble(record, d)) else {}),
+                **{"screen": it["size"] for it in kind.get("face", {}).get("pieces", ()) if it["piece"] == "screen"},
             }
             for d, kind in record["devices"].items()
         ],

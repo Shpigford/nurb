@@ -3159,14 +3159,14 @@ def _code_answer(conn, project_id, name, **said):
     })
 
 
-def _save_code(conn, project, name, source, note, tool):
+def _save_code(conn, project, name, source, note, tool, was=None):
     if problem := programs.name_problem(name):
         raise Refused(f"{problem}.")
     try:
         programs.parse(source)
     except ValueError as exc:
         raise Refused(f"Not saved. {name} does not parse: {exc}") from None
-    row = _program(conn, project["id"], name)
+    row, change = _program(conn, project["id"], name), {}
     if row is None:
         if any(other["name"] == name for other in db.parts_of(conn, project["id"])):
             raise Refused(f"{name} is a part or a shared file in this project; pick another name for the program")
@@ -3176,8 +3176,10 @@ def _save_code(conn, project, name, source, note, tool):
     elif row["source"] == source:
         return _code_answer(conn, project["id"], name, changed=False)
     else:
-        db.add_revision(conn, row["id"], source, note=note)
-    _record(conn, project["id"], tool, note, f"Saved the program {name}", {"program": name})
+        now = db.add_revision(conn, row["id"], source, note=note)
+        if was:  # something they notice, so they can take it back in the chat
+            change = {"type": "code_change", "program_id": row["id"], "revision": now, "was": was}
+    _record(conn, project["id"], tool, note, f"Saved the program {name}", {"program": name, **change})
     return _code_answer(conn, project["id"], name, changed=True)
 
 
@@ -3190,7 +3192,7 @@ def edit_code(conn, args, base_url):
     row = _program(conn, project["id"], args["name"])
     if row is None:
         raise Refused(f"no program called {args['name']}; call write_code first")
-    return _save_code(conn, project, args["name"], _replaced(row["source"], args), args.get("note"), "edit_code")
+    return _save_code(conn, project, args["name"], _replaced(row["source"], args), args.get("note"), "edit_code", (args.get("was") or "").strip()[:120] or None)
 
 
 def _replaced(source, args):

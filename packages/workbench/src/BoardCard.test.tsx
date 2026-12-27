@@ -30,7 +30,7 @@ const onWire = vi.fn()
 function Page({ wired = true }: { wired?: boolean }) {
   const desk = useBoard("p1", wired)
   if (!desk) return <p>nothing</p>
-  return <><CodeStep desk={desk} projectId="p1" /><CodeButton desk={desk} onNext={() => {}} /><BoardCard desk={desk} circuit={plant} onWire={onWire} /></>
+  return <><CodeStep desk={desk} circuit={plant} projectId="p1" /><CodeButton desk={desk} onNext={() => {}} /><BoardCard desk={desk} circuit={plant} onWire={onWire} /></>
 }
 
 it("asks nothing for a design without electronics", async () => {

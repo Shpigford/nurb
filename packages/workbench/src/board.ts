@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { ApiError, fetchBoard, putOnBoard, sayYesToCode, type BoardAnswer, type BoardState, type BoardTests, type Circuit, type Making } from "./api"
-import type { Flow, Piece } from "@nurb/ui"
+import type { Dot, Flow, Piece, Screen } from "@nurb/ui"
 import type { ShownStep } from "./closing"
 import { subscribe } from "./live"
 
@@ -17,6 +17,9 @@ export interface Desk extends BoardAnswer {
   refresh: () => void
 }
 
+/** While nurb works on the board nothing is heard from it, and what it told before stays on the page. */
+const during = (was: BoardState | null, now: BoardState | null) => (now?.state === "working" && was?.story ? { ...now, board: was.board, story: was.story, values: was.values } : now)
+
 /** The board on the desk for one project, or null: for a design without a program, and until nurb has looked. */
 export function useBoard(projectId: string | null, wired: boolean): Desk | null {
   const [answer, setAnswer] = useState<{ of: string; it: BoardAnswer } | null>(null)
@@ -30,7 +33,7 @@ export function useBoard(projectId: string | null, wired: boolean): Desk | null 
     const mine = live.current
     try {
       const it = await fetchBoard(of)
-      if (mine === live.current) setAnswer({ of, it })
+      if (mine === live.current) setAnswer((was) => ({ of, it: { ...it, board: during(was?.of === of ? was.it.board : null, it.board) } }))
     } catch (failure) {
       // Electronics are off in this nurb, so there is nothing to ask again for.
       if (mine === live.current && failure instanceof ApiError && failure.status === 404) live.current += 1
@@ -45,9 +48,11 @@ export function useBoard(projectId: string | null, wired: boolean): Desk | null 
     void refresh()
     const timer = setInterval(() => mine === live.current && void refresh(), ASK_AGAIN)
     const stop = subscribe((event) => {
-      if (event.kind !== "board" || event.project_id !== of || !event.board) return
+      if (event.project_id !== of) return
+      // The code or the wires are others now, and so may be what the board still has.
+      if (event.kind === "part" || event.kind === "build") return void refresh()
       const { board } = event
-      setAnswer((was) => (was?.of === of ? { of, it: { ...was.it, board } } : was))
+      if (event.kind === "board" && board) setAnswer((was) => (was?.of === of ? { of, it: { ...was.it, board: during(was.it.board, board) } } : was))
     })
     return () => {
       live.current += 1
@@ -236,7 +241,7 @@ export function causes(circuit: Circuit, tests: BoardTests, wires: number[]): { 
   }
   const signal = circuit.joins.filter(({ n, signal }) => mine.includes(n) && signal).map(({ n }) => n)
   const rest = mine.filter((n) => !signal.includes(n))
-  return { looks: signal.length && rest.length ? [signal, rest] : [mine], test, motor }
+  return { looks: signal.length && rest.length ? [signal, rest] : [mine.length ? mine : wires], test, motor }
 }
 
 /** Every number in here is one the board said itself. */
@@ -291,6 +296,28 @@ export function drinking(board: BoardState | undefined, circuit: Circuit | null,
   const wired = circuit.devices.map((d) => Number(d.piece))
   const loose = pieces.filter((piece) => !piece.part && !wired.includes(piece.index))
   return loose.length === 1 ? { piece: loose[0].index, from: Number(pump.piece), seconds, key: values.drinks ?? seconds } : null
+}
+
+const EYES = (look: number): Dot[] => [75, 165].flatMap((x) => [{ circle: [x, 80, 32], color: "#fff" }, { circle: [x, 80 + look, 13], color: "#000" }] as Dot[])
+const MOUTH: Dot = { bar: [98, 145, 44, 8], color: "#ff8fa3" }
+const lines = (...words: string[]): Dot[] => words.map((said, n) => ({ words: said, y: 200 + 28 * n }))
+
+/** The face that the plant's program draws for what it says it is up to, in the dots of its screen. Null for any other. */
+export function faceOf(circuit: Circuit | null, state: string | undefined): Dot[] | null {
+  if (!state || !circuit || !pumps(circuit)) return null
+  if (state === "happy") return [...EYES(0), { smile: [120, 140, 26], color: "#ff8fa3" }]
+  if (state === "thirsty") return [...EYES(10), MOUTH, ...lines("So thirsty")]
+  if (state === "drinking") return [...EYES(0), { circle: [120, 142, 18], color: "#58b4f0" }, ...lines("Slurp!")]
+  const words = /wire/.test(state) ? ["Is a wire", "loose?"] : /soil/.test(state) ? ["Put me back", "in the soil"] : /glass/.test(state) ? ["Is the glass", "empty?"] : /for today/.test(state) ? ["Enough", "for today"] : null
+  return words && [...EYES(-10), MOUTH, ...lines(...words)]
+}
+
+/** That face on the board in the model, while the board says so itself. */
+export function screenOf(board: BoardState | undefined, circuit: Circuit | null): Screen | null {
+  const device = circuit?.devices.find((d) => d.called === circuit.programs[0]?.device)
+  const size = device?.screen
+  const dots = board && ["running", "newer_here", "changed_there"].includes(board.state) ? faceOf(circuit, board.values?.state) : null
+  return dots && size && device?.piece !== undefined ? { piece: Number(device.piece), size, dots } : null
 }
 
 /** What happened, for the list. */

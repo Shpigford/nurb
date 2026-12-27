@@ -1632,6 +1632,10 @@
     "note": {
      "type": "string",
      "description": "Plain words for the transcript: what this change is for."
+    },
+    "was": {
+     "type": "string",
+     "description": "For a change somebody will notice on the thing itself: what it is and what it was, in their words, like \"Seconds per drink was 2\". The chat shows it with Undo."
     }
    }
   },

@@ -13,6 +13,7 @@ WINDOW = 12 * 3600  # seconds the curve goes back
 EVERY = 30  # seconds between two points that are kept
 GAP = 45  # seconds without a word, after which nobody knows what happened
 POINTS = 160  # what a page gets
+AGAIN = 3600  # seconds without a fault, before the same one is worth a word again
 # Said once: after that the person has it.
 FIRST, LOOSE = "first", "loose"
 
@@ -31,7 +32,7 @@ class Story:
         self.points, self.happened = deque(maxlen=WINDOW // EVERY + 10), deque(maxlen=50)
         self.facts, self.tracks = {}, None
         self.changing = None  # the facts from before a new version went on
-        self.lost = False
+        self.lost = -AGAIN  # when the sensor was last silent
 
     def loaded(self, newer):
         """The code went on. What a newer version says of itself is compared with what the one before said."""
@@ -56,7 +57,7 @@ class Story:
             else:
                 self._note(at, "woke")
             self.changing = None
-        return self._drank(at, values, before, heard) or self._went_quiet(values)
+        return self._drank(at, values, before, heard) or self._went_quiet(at, values)
 
     def _note(self, at, what, **more):
         self.happened.append({"at": round(at), "is": what, **more})
@@ -86,10 +87,11 @@ class Story:
         self._note(at, "drink", first=now == 1, **({} if seconds is None else {"seconds": seconds}))
         return FIRST if now == 1 else None
 
-    def _went_quiet(self, values):
-        lost = "wire" in values.get("state", "")
-        news = lost and not self.lost
-        self.lost = lost
+    def _went_quiet(self, at, values):
+        """Once an hour at most: a wire that is almost loose comes and goes."""
+        if "wire" not in values.get("state", ""):
+            return None
+        news, self.lost = at - self.lost > AGAIN, at
         return LOOSE if news else None
 
     def told(self, now):

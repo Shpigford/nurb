@@ -48,7 +48,8 @@ export default function Fault({ part, projectId, circuit, desk, wires, onWires, 
       const found = await testWire(projectId, test)
       if (motor) return setState("asked")
       if (found.why === null || found.why === "works") return setState("works")
-      setSaid(found.says)
+      // Its volts are for the chat. That it is still silent is what somebody has to know.
+      setSaid(found.why === "zero" || found.why === "nothing" ? "Still nothing." : found.says)
       next()
     } catch (failure) {
       setSaid(failure instanceof Error ? failure.message : "The board did not answer.")
@@ -72,9 +73,9 @@ export default function Fault({ part, projectId, circuit, desk, wires, onWires, 
     state === "works" ? (motor ? "It runs again." : "nurb feels it again.")
     : state === "asked" ? "It ran for half a second. Did it hum?"
     : state === "trying" ? (motor ? "Listen." : "Feeling…")
-    : lost ? (motor ? "It isn’t the wires you looked at." : said ?? "nurb still feels nothing.")
+    : lost ? (motor ? "It isn’t the wires you looked at." : said ?? "Still nothing.")
     : away ? (motor ? "Plug the cable in again to try it." : "Plug the cable in again. nurb feels by itself.")
-    : at > 0 ? (motor ? "Then look here next." : `${said ?? "Still nothing."} Look here next.`)
+    : at > 0 ? (motor ? "So look here next." : `${said ?? "Still nothing."} So look here next.`)
     : said ?? "Looking for the fault"
   const thing = circuit.devices.find((d) => circuit.joins.find(({ n }) => n === wires[0])?.pairs.some(([a]) => a.startsWith(`${d.called}.`)))?.name.split(/[,(]/)[0].trim().toLowerCase() ?? "it"
   return (

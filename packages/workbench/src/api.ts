@@ -2191,13 +2191,15 @@ export const sayYesToCode = (projectId: string, hash: string) => post<unknown>(p
 /** `copy` is where what was on the board before is kept. An old board is updated first. */
 export const putOnBoard = (projectId: string) => post<{ rev: string; copy: string | null; stopped: string | null }>(projectUrl(projectId, "board/load"), {})
 export const testWire = (projectId: string, wire: number) => post<TestResult>(projectUrl(projectId, "board/test"), { wire })
+/** Takes back one change to a program, when it is the last one. */
+export const undoCode = (projectId: string, programId: string, revision: string, part?: string | null) => post<unknown>(projectUrl(projectId, `code/${encodeURIComponent(programId)}/undo`), { revision, ...(part ? { part } : {}) })
 /** The tests are over, so the board's own program runs again. */
 export const restBoard = (projectId: string) => post<unknown>(projectUrl(projectId, "board/rest"), {})
 
 /** A design's wires and programs, as the engine tells them. */
 export interface Circuit {
   /** `piece` is its number in the assembly, for one that is drawn. */
-  devices: { called: string; name: string; piece?: string; runs?: string | null; pins: { pin: string; does: string }[] }[]
+  devices: { called: string; name: string; piece?: string; runs?: string | null; /** Of its glass, in mm. */ screen?: [number, number]; pins: { pin: string; does: string }[] }[]
   joins: { n: number; kind: "wire" | "plug"; pairs: [string, string][]; color?: string; how?: string; signal?: string }[]
   programs: { device: string; code: string; signals: Record<string, string> }[]
 }

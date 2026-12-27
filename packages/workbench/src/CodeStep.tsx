@@ -1,7 +1,8 @@
 import { useEffect, useState, type Ref } from "react"
 import { Button } from "@nurb/ui"
+import type { Circuit } from "./api"
 import ApproveBuild from "./ApproveBuild"
-import { codeScreen, type Desk } from "./board"
+import { codeScreen, faceOf, type Desk } from "./board"
 import DeskPicture from "./DeskPicture"
 
 /** A copy that is over at once needs no bar. */
@@ -50,13 +51,13 @@ function Question({ desk, name }: { desk: Desk; name: string }) {
 }
 
 /** The step that puts the code on the board, under its title. */
-export default function CodeStep({ desk, projectId, onShowFolder }: { desk: Desk | null; projectId: string; onShowFolder?: (path: string) => void }) {
+export default function CodeStep({ desk, circuit, projectId, onShowFolder }: { desk: Desk | null; circuit: Circuit; projectId: string; onShowFolder?: (path: string) => void }) {
   const board = desk?.board ?? null
   const name = board?.board ?? "board"
   const { big, small, cable, progress, question } = codeScreen(board, desk?.putting)
   return (
     <div className="flex min-h-0 flex-1 flex-col items-center">
-      {question ? null : <DeskPicture picture={desk?.picture ?? null} name={name} cable={cable} state={board?.state === "running" ? board.values?.state : undefined} className="min-h-[120px] w-full max-w-[620px] flex-1" />}
+      {question ? null : <DeskPicture picture={desk?.picture ?? null} name={name} cable={cable} face={board?.state === "running" ? faceOf(circuit, board.values?.state) : null} className="min-h-[120px] w-full max-w-[620px] flex-1" />}
       <div className={question ? "my-auto flex w-full flex-col items-center gap-6 py-4" : "flex min-h-[152px] w-full shrink-0 flex-col items-center pt-4 [@media(max-height:760px)]:min-h-[104px]"}>
         <div role="status" className={question && question !== "project" ? "flex w-full max-w-[520px] flex-col gap-1" : "flex flex-col items-center gap-1 text-center"}>
           <p className="text-[20px] leading-7 font-semibold text-balance text-ink">{big}</p>
