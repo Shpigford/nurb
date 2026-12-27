@@ -1212,7 +1212,7 @@ export interface PlateLayout {
   arranger: string | null
   split: boolean
   /** The plate's settings this layout was made from, exactly as the project carries them. */
-  settings: { parts: Record<string, PlateChoice>; split: boolean }
+  settings: { parts: Record<string, PlateChoice>; split: boolean; finer?: boolean }
   /** How many plates the set takes once split. */
   needed: number
   items: PlateItem[]

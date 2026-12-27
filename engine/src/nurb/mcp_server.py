@@ -1249,8 +1249,8 @@ def choose_printer(conn, project_id, changes):
         reset["filament"] = None
     if reset:
         printer_toml = _rewrite(printer_toml, reset)
-    if changed or changes.get("filament"):
-        printer_toml = machines.with_finer(printer_toml, None)  # the finer nozzle was that printer's, for that spool
+    if (changed or changes.get("filament")) and (on_plate := db.plate_of(conn, project_id))["finer"]:
+        db.set_plate(conn, project_id, {**on_plate, "finer": False})  # the yes was for that printer and that spool
     reset_fit = db.set_printer(conn, project_id, printer_toml)
     if reset_fit or machines.check_dimensions(current, have) != machines.check_dimensions(updated, have):
         rebuild_print_checks(conn, project_id)
@@ -3221,9 +3221,7 @@ def set_plate(conn, args, base_url, deadline=None):
         if "machine_id" in args:
             change.setdefault("machine_id", args["machine_id"])
         changes[row] = None if wanted.get("remove") else change
-    plate.change(conn, project["id"], changes, args.get("split"))
-    if "finer_nozzle" in args and plate.change_finer(conn, project["id"], args["finer_nozzle"]):
-        rebuild_print_checks(conn, project["id"])
+    plate.change(conn, project["id"], changes, args.get("split"), args.get("finer_nozzle"))
     _record(conn, project["id"], "set_plate", args.get("note"), "set up the print plate")
     return _ok(_plate_answer(conn, project["id"], deadline))
 

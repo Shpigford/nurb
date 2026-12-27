@@ -12,21 +12,7 @@ def project_settings(text):
     choice = re.search(r'(?m)^profile = "[^"]+" # nurb-machine: ([a-zA-Z0-9_-]+)$', text)
     if choice:
         block["machine_id"] = choice[1]
-    finer = re.search(FINER, text)
-    if finer:
-        block["finer_nozzle"] = float(finer[1])
     return block
-
-
-# The nozzle small letters print with on a plate of their own, once somebody said yes to it.
-# A comment for the same reason as the machine's id.
-FINER = r"(?m)^# nurb-finer-nozzle: (0\.\d+)\n?"
-
-
-def with_finer(text, nozzle):
-    """printer.toml with that nozzle for small letters, or without one for None."""
-    kept = re.sub(FINER, "", text or "")
-    return (f"# nurb-finer-nozzle: {nozzle}\n" if nozzle else "") + kept or None
 
 
 def machine_file():

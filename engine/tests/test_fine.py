@@ -5,7 +5,7 @@ import json
 import pytest
 from build123d import Box
 
-from nurb import checks, db, fine, machines, mcp_server, plate, slicing, text
+from nurb import db, fine, mcp_server, plate, slicing, text
 from test_plate import BASE, call, client, conn, write  # noqa: F401
 from test_slicing import vendor
 
@@ -83,7 +83,6 @@ def test_it_is_named_first_and_split_only_after_a_yes(conn, client, garden):  # 
 
     _, back = call(conn, "set_plate", {"project_id": garden, "finer_nozzle": False})
     assert [p["pieces"] for p in back["plates"]] == [{"body": 1, "tag": 1}]
-    assert db.get_project(conn, garden)["printer_toml"] == 'profile = "bambu_p1s"\n'
 
 
 def test_a_printer_without_one_is_told_so(conn, garden, sizes):  # noqa: F811
@@ -96,19 +95,30 @@ def test_a_printer_without_one_is_told_so(conn, garden, sizes):  # noqa: F811
 
 def test_another_printer_or_nozzle_lets_the_choice_go(conn, garden):  # noqa: F811
     call(conn, "set_plate", {"project_id": garden, "finer_nozzle": True})
-    assert machines.project_settings(db.get_project(conn, garden)["printer_toml"])["finer_nozzle"] == 0.2
     mcp_server.choose_printer(conn, garden, {"material": "petg"})
-    assert "finer_nozzle" in machines.project_settings(db.get_project(conn, garden)["printer_toml"])
+    assert db.plate_of(conn, garden)["finer"]
     mcp_server.choose_printer(conn, garden, {"nozzle": "0.6"})
-    assert "finer_nozzle" not in machines.project_settings(db.get_project(conn, garden)["printer_toml"])
+    assert not db.plate_of(conn, garden)["finer"]
 
 
-def test_the_text_check_goes_by_the_nozzle_the_letters_print_with():
-    assert checks.run(tag(5), checks.Context(), only={"text"})
-    assert not checks.run(tag(5), checks.Context(finer_nozzle=0.2), only={"text"})
-    assert checks.run(tag(3), checks.Context(finer_nozzle=0.2), only={"text"})
-    # A big part never goes on that plate, so its letters still need the size.
-    assert checks.run(tag(5, length=250, thick=8), checks.Context(finer_nozzle=0.2), only={"text"})
+@pytest.mark.parametrize("together", [False, True])
+def test_an_assembly_says_which_letters_are_too_small_whatever_the_plate_does(conn, garden, together):  # noqa: F811
+    """Its own Print makes one file, for the nozzle that is on."""
+    pieces = "body, *tags"
+    write(conn, garden, "bed", f"""from nurb import *
+
+
+@assembly
+def bed():
+    body = use("body")
+    tags = [Pos(0, y, 11) * use("tag", words=w, length=n) for y, w, n in ((-15, "BASIL", 36.0), (15, "DILL", 30.0))]
+    return {f"print_in_place({pieces}, tabs=True)" if together else f"[{pieces}]"}
+""")
+    for finer in (False, True):
+        call(conn, "set_plate", {"project_id": garden, "finer_nozzle": finer})
+        _, built = call(conn, "run_build", {"project_id": garden, "part_name": "bed"})
+        said = [f["message"] for f in built["findings"] if f["rule"] == "text"]
+        assert len(said) == 1 and said[0].startswith("tag: ") and "too small" in said[0], built["findings"]
 
 
 def test_a_fine_nozzle_slices_with_what_its_maker_opens_it_with(tmp_path):
