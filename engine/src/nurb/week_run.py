@@ -40,7 +40,7 @@ OPERATION = 2e-5  # seconds a board takes to read or set a pin
 STUCK = 4  # seconds of the computer's time in which the program touched nothing
 POT, DRIES = 1500.0, 0.12  # ml from bone dry to wet, and how much of that a plant uses a day
 MOST_RUNS = 5000  # of one motor
-SAVING = 0.08  # seconds in which the board's memory is erased and written again
+PAGE, SAVING, ADDING = 4096, 0.08, 0.002  # what a board erases at once, the seconds in which it does and writes it again, and those to write where nothing is
 THINKS = 0.02, 2e-5  # seconds of the computer's time a program may use while a motor runs, and more for each thing it does
 
 # {board: ({another name: the pin it is}, the pins that measure)}, from each board's pins.c.
@@ -93,7 +93,7 @@ class World:
     def __init__(self, job):
         self.job, self.t, self.booted, self.dead = job, 0.0, 0.0, None
         self.end = job["days"] * DAY
-        self.nvm = bytearray(b"\xff" * 4096)
+        self.nvm = bytearray(b"\xff" * PAGE * (2 if job["board"].startswith("clue") else 1))
         self.invalid, self.hung = "", False
         self.motors = {name: {"on": False, "since": 0.0, "runs": [], "ml": ml, "by": set(), "used": (0.0, 0)} for name, ml in job["motors"].items()}
         self.taken = set()  # pins somebody holds
@@ -134,7 +134,7 @@ class World:
         elif case == "power":
             yield DAY, lambda: setattr(self, "cut_when_running", 0.3)
             yield 1.5 * DAY, lambda: setattr(self, "cut_when_running", 0.3)
-            yield 5 * DAY, lambda: setattr(self, "cut_when_saving", SAVING / 2)
+            yield 5 * DAY, lambda: setattr(self, "cut_when_saving", 0.5)
             for day in (2, 4, 6):
                 yield (day + chance.uniform(0.3, 0.7)) * DAY, self._cut
             for n in range(40):  # an evening on which it flickers
@@ -599,13 +599,23 @@ def board_modules(w):
                 raise ValueError("Slice and value different lengths.")
             after = bytearray(w.nvm)
             after[at] = said
-            if w.cut_when_saving is not None:
-                soon, w.cut_when_saving = w.cut_when_saving, None
-                w.cut_in(soon)
-            # The page is erased before it is written, so whoever loses power now has lost all of it.
-            w.nvm[:] = b"\xff" * len(w.nvm)
-            w.pass_time(SAVING)
-            w.nvm[:] = after
+            where = range(len(w.nvm))[at if isinstance(at, slice) else slice(at, at + 1)]
+            if not where:
+                return
+            # The Pico's erases nothing to write where nothing is. The CLUE's always erases the page, and only that one.
+            adds = job["board"].startswith("raspberry_pi_pico") and all(w.nvm[n] == 255 for n in where)
+            for page in range(where[0] // PAGE * PAGE, where[-1] + 1, PAGE):
+                long, whole = ADDING if adds else SAVING, after[page:page + PAGE]
+                if w.cut_when_saving is not None:
+                    part, w.cut_when_saving = w.cut_when_saving, None
+                    w.cut_in(long * part)
+                # Whoever loses power now has lost what was erased, or has half of what was to be written.
+                w.nvm[page:page + PAGE] = b"\xff" * PAGE
+                if adds:
+                    half = where[len(where) // 2]
+                    w.nvm[page:page + PAGE] = whole[:half - page] + b"\xff" * (PAGE - half + page)
+                w.pass_time(long)
+                w.nvm[page:page + PAGE] = whole
 
     class Dog:
         def feed(self):

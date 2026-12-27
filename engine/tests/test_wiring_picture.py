@@ -23,7 +23,8 @@ from nurb.wiring_map import Map, Place
 from nurb.wiring_picture import Scene, View, picture
 
 HERE = pathlib.Path(__file__).parent
-PLANT, ROBOT = HERE.parent / "examples" / "electronics" / "plant", HERE / "wired" / "robot"
+EXAMPLES = HERE.parent / "examples" / "electronics"
+PLANT, PICO, ROBOT = EXAMPLES / "plant", EXAMPLES / "pico_plant", HERE / "wired" / "robot"
 SAID = [("made up", "from the test")]
 
 
@@ -67,7 +68,7 @@ def busy():
     ])
 
 
-DESIGNS = {"plant": lambda: record(PLANT, "thirsty_plant"), "robot": lambda: record(ROBOT, "robot"), "busy": busy}
+DESIGNS = {"plant": lambda: record(PLANT, "thirsty_plant"), "pico": lambda: record(PICO, "thirsty_plant"), "robot": lambda: record(ROBOT, "robot"), "busy": busy}
 
 
 @functools.cache

@@ -74,7 +74,7 @@ def test_the_plant_goes_on_the_board_and_is_heard(page, monkeypatch):
     now = until(page, "running")
     assert now["values"]["soil"] == "1.42" and "ask" not in now
     put = next(p for p in page.table.board.folder.iterdir() if p.name.startswith("nurb_"))
-    assert {p.name for p in put.iterdir()} == {"thirsty.py", "watering.py", "wiring.py"}
+    assert {p.name for p in put.iterdir()} == {"thirsty.py", "memory.py", "watering.py", "wiring.py"}
     # One letter of a helper changes, and the yes is gone.
     row = next(r for r in db.programs_of(page.conn, page.project) if r["name"] == "watering")
     db.add_revision(page.conn, row["id"], row["source"] + "\n# more\n")
@@ -89,7 +89,7 @@ def test_the_page_hears_what_the_code_can_do_what_was_there_and_what_the_board_t
     assert now["theirs"] is True and now["board"] == "CLUE"
     said = page.get(page.at).json()
     assert said["asks"]["hash"] == now["hash"] and "Turn the submersible pump on and off" in said["asks"]["can"]
-    assert [one["name"] for one in said["asks"]["code"]] == ["thirsty", "watering"], "nurb's own file is no question"
+    assert [one["name"] for one in said["asks"]["code"]] == ["thirsty", "memory", "watering"], "nurb's own file is no question"
     x, y = said["picture"]["plug"]
     assert 0 < x < said["picture"]["size"][0] and 0 < y < said["picture"]["size"][1] and said["picture"]["screen"]
     assert page.get(said["picture"]["url"]).content[:4] == b"\x89PNG"
