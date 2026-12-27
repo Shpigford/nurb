@@ -10,7 +10,7 @@ import pathlib
 import re
 import tomllib
 
-from . import db, fit_tests, materialize, programs
+from . import circuit, db, fit_tests, materialize, programs
 from .platform_support import check_case_collisions, portable_component, relative_file
 
 
@@ -60,14 +60,14 @@ def import_folder(conn, directory):
 
 
 def _programs(root, sources):
-    """The programs in the folder's code/, as {path: source}, and nurb's own wiring.py when it is there.
+    """The programs in the folder's code/, as {path: source}, and what nurb wrote beside them itself.
 
     A folder that nurb did not write can have a code/ of its own, which its parts import or read. That
     one stays as it is, file by file, as it always has. So does anything in it that can't be a program."""
     home = root / programs.FOLDER
     if home.is_symlink() or not home.is_dir() or any(_reads_code(source) for source in sources):
-        return {}, None
-    found, wiring = {}, home / f"{programs.WIRING}.py"
+        return {}, []
+    found, ours = {}, []
     for path in sorted(home.glob("*.py")):
         if path.is_symlink() or not path.is_file() or path.stat().st_mode & 0o111 and os.name != "nt":
             continue
@@ -75,12 +75,13 @@ def _programs(root, sources):
             source = path.read_text(encoding="utf-8")
         except UnicodeDecodeError:
             continue
-        if path == wiring:
-            if not source.startswith(programs.WIRING_MARK):
-                return {}, None
+        if source.startswith(programs.WIRING_MARK):
+            ours.append(path)
+        elif path.stem == programs.WIRING:
+            return {}, []
         elif programs.name_problem(path.stem) is None and portable_component(path.stem) and len(source) <= programs.LIMIT:
             found[path] = source
-    return found, wiring if wiring.is_file() and not wiring.is_symlink() else None
+    return found, ours
 
 
 def _reads_code(source):
@@ -163,11 +164,11 @@ def _read_into(conn, project_id, root, parts_dir):
                 provisional=provisional,
             )
 
-    kept, wiring = _programs(root, [py.read_text(encoding="utf-8") for py in [*part_files, *root_modules]])
+    kept, ours = _programs(root, [py.read_text(encoding="utf-8") for py in [*part_files, *root_modules]])
     for path, source in kept.items():
         db.create_part(conn, project_id, path.stem, source, kind=db.CODE_KIND, note=db.CAME_IN)
 
-    modeled = {*root_modules, *part_files, *cards, book, root / "printer.toml", *kept, *([wiring] if wiring else [])}
+    modeled = {*root_modules, *part_files, *cards, book, root / "printer.toml", *kept, *ours}
     for directory, names, filenames in os.walk(root, followlinks=False):
         names[:] = sorted(
             name
@@ -202,6 +203,20 @@ def _read_into(conn, project_id, root, parts_dir):
     return count
 
 
+def _wiring(conn, project_id, code):
+    """{name: source} of what the programs import as wiring, from the wires as last built. Two boards wired
+    differently each need their own, so those say in their name which board they are for."""
+    boards = [(told["part"], row["device"], row["signals"]) for told in circuit.of_project(conn, project_id) for row in told["programs"] if row["code"] in code]
+    if boards and all(signals == boards[0][2] for _, _, signals in boards):
+        return {programs.WIRING: programs.wiring_py(boards[0][2])}
+    out = {}
+    for part, board, signals in boards:
+        name = f"{programs.WIRING}_{board}"
+        # Two designs can both call their board "clue".
+        out[name if name not in {*out, *code} else f"{programs.WIRING}_{part}_{board}"] = programs.wiring_py(signals)
+    return {name: source for name, source in out.items() if name not in code}
+
+
 def checkout(conn, project_id, directory):
     """Write a project out as a v1 folder, into a directory that is empty or absent."""
     root = pathlib.Path(directory)
@@ -210,16 +225,18 @@ def checkout(conn, project_id, directory):
     parts = root / "parts"
     parts.mkdir(parents=True, exist_ok=True)
 
-    code = [row for row in db.programs_of(conn, project_id) if row["source"] is not None]
-    materialize.write_project_files(conn, project_id, root, [f"{programs.FOLDER}/{row['name']}.py" for row in code])
-    for row in code:
-        if not programs.NAME.match(row["name"]) or not portable_component(row["name"]):
-            raise ValueError(f"not a program's name: {row['name']!r}")
-        target = root / programs.FOLDER / f"{row['name']}.py"
+    code = {row["name"]: row["source"] for row in db.programs_of(conn, project_id) if row["source"] is not None}
+    if code:
+        code |= _wiring(conn, project_id, code)
+    materialize.write_project_files(conn, project_id, root, [f"{programs.FOLDER}/{name}.py" for name in code])
+    for name, source in code.items():
+        if not programs.NAME.match(name) or not portable_component(name):
+            raise ValueError(f"not a program's name: {name!r}")
+        target = root / programs.FOLDER / f"{name}.py"
         target.parent.mkdir(exist_ok=True)
         if target.exists():
-            raise ValueError(f"this project has a program called {row['name']} and a file code/{row['name']}.py, so one of them would be lost")
-        target.write_text(row["source"], encoding="utf-8", newline="\n")
+            raise ValueError(f"this project has a program called {name} and a file code/{name}.py, so one of them would be lost")
+        target.write_text(source, encoding="utf-8", newline="\n")
 
     attachments = db.attachments_of(conn, project_id)
     if attachments:
