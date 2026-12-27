@@ -162,6 +162,21 @@ def watch_files(*inside):
 
     sys.addaudithook(opened)
 
+    # On Windows build123d opens every font of the computer along with the first letters of a process, whatever they are
+    # drawn in. That is no part reading a font: the one it is drawn in is told by whoever finds it (`text`).
+    from build123d.text import FontManager
+
+    listing = FontManager.register_system_fonts
+
+    def unread(self):
+        token = READ.set(None)
+        try:
+            return listing(self)
+        finally:
+            READ.reset(token)
+
+    FontManager.register_system_fonts = unread
+
 
 # The stepped values a fit test printed, collected while its part builds so the app can
 # offer exactly the steps that are on the plate. The builder opens a fresh dict per build.
