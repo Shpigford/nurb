@@ -38,10 +38,9 @@ for (const clip of document.querySelectorAll('.clip video')) {
   }, { threshold: .6 }).observe(clip);
 }
 
-// A starter is a finished part inside the app. From the release that answers nurb://starter/<name> on, set this to
-// true: each one becomes a link that opens it, and the note above the shelves says so.
-const STARTERS_OPEN = false;
-if (STARTERS_OPEN && !matchMedia('(hover: none) and (pointer: coarse)').matches) {
+// A starter is a finished part inside the app: on a computer each one is a link that opens it there, and the note
+// above the shelves says so.
+if (!matchMedia('(hover: none) and (pointer: coarse)').matches) {
   for (const thing of document.querySelectorAll('[data-starter]')) {
     const name = thing.querySelector('h3');
     name.innerHTML = `<a href="nurb://starter/${thing.dataset.starter}">${name.innerHTML}</a>`;

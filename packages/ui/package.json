@@ -27,7 +27,6 @@
     "gallery": "vite --config gallery/vite.config.ts",
     "gallery:build": "vite build --config gallery/vite.config.ts",
     "gallery:shots": "node gallery/shots.mjs",
-    "site:hero": "node gallery/shots.mjs --site",
     "typecheck": "tsc --noEmit"
   },
   "peerDependencies": {
