@@ -97,7 +97,7 @@ def test_the_page_hears_what_the_code_can_do_what_was_there_and_what_the_board_t
     page.table.board.speaks = b"nurb soil=2.20 state=thirsty each=2.0 drinks=0 drank=0.0\r\n"
     page.post(f"{page.at}/load", json={})
     now = until(page, "running")
-    assert now["heard"] and page.get(page.at).json()["asks"] is None
+    assert page.get(page.at).json()["asks"] is None
     page.table.board.out += b"nurb soil=2.20 state=drinking each=2.0 drinks=1 drank=2.0\r\n"
     end = time.monotonic() + 5
     while not (story := page.get(page.at).json()["board"]["story"])["drinks"]:

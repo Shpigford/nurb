@@ -304,15 +304,60 @@ def plan(wired):
 
 def test_the_table_comes_before_the_case_and_water_last():
     steps = [s for s in plan(wiring_steps.of(DESIGNS["plant"]())) if s["heading"].isdigit()]
-    texts = [s["text"] for s in steps]
-    assert texts[:3] == ["Lay the CLUE on the five posts.", "Push both cables through the back.", "Black wire: under the screw marked GND."]
+    assert [s["text"] for s in steps] == [
+        "Lay the CLUE on the five posts.", "Push both cables through the back.",
+        "Black wire: under the screw marked GND.", "Red wire: under the screw marked 3V.", "Yellow wire: under the screw marked 1.",
+        "Plug in USB and let the sensor feel.", "Unplug USB.",  # never a wire on a board with power
+        "Red pump wire: into 3V MOTOR.", "Black pump wire: into 3V MOTOR.",
+        "Put the code on the board.", "Try the pump in a cup of water.", "Unplug USB.",
+        "Start with the face.", "Lay the boards into the face.", "Close it with the back. Fasten it with 4 screws.",
+        "Put the soil sensor and the pot clip on your pot.", "Put the pump, the soft tube and the jar lid into the drinking glass.",
+        "Plug in the USB charger and a micro USB data cable.", "Water, last.",
+    ]
     assert [s["wire"] for s in steps if "wire" in s] == [1, 2, 3, 4, 5, 6, 7]
-    case = texts.index("Lay the boards into the face.")
-    assert case > texts.index("Black pump wire: into 3V MOTOR.") and texts[case + 1].startswith("Close it with the back. Fasten it with 4 screws.")
-    assert "No wire may sit under the rim." in steps[case + 1]["more"]
-    assert texts[-1] == "Water, last." and texts[-2].startswith("Plug in the USB charger")
+    assert "No wire may sit under the rim." in steps[14]["more"]
+    assert steps[-1]["more"] == "The glass can be full: it holds about 190 ml, and the saucer 260 ml. The pump must always be under water."
     # Everything that has to be got is still used by one step, and the CLUE goes in only once.
     assert sum("Adafruit CLUE (4500)" in s["uses"] for s in steps) == 1
+
+
+def test_how_full_is_said_on_the_safe_side_or_not_at_all():
+    say = lambda holds, catches: wiring_words.fill({"holds": ["glass", holds], "catches": ["saucer", catches]})  # noqa: E731
+    assert say(187.1, 264.6) == "The glass can be full: it holds about 190 ml, and the saucer 260 ml."
+    assert say(300, 264.6) == "Pour at most 260 ml into the glass: that is all the saucer can hold."
+    assert say(262, 264) == "Pour at most 260 ml into the glass: that is all the saucer can hold."  # too close to call it full
+    dry = copy.deepcopy(DESIGNS["plant"]())
+    del dry["water"]
+    assert wiring_steps.of(dry).after()[-1]["more"] == "The pump must always be under water."
+    for wrong in ([{"pump": "nobody", "holds": ["glass", 1], "catches": ["saucer", 2]}], [{"pump": "pump", "holds": ["glass", float("nan")], "catches": ["saucer", 2]}], "water"):
+        with pytest.raises(ValueError):
+            circuit.clean({**DESIGNS["plant"](), "water": wrong})
+
+
+def test_the_case_closes_across_its_thin_side():
+    """Up and back are equally far from the boards in the plant, and the picture once showed them coming from above."""
+    steps = {s["text"]: s for s in plan(wiring_steps.of(DESIGNS["plant"]()))}
+    for text in ("Lay the boards into the face.", "Close it with the back. Fasten it with 4 screws."):
+        _, view, label = steps[text]["pictures"][0]
+        assert view[1] > 0 and label == "From the other side"
+
+
+def test_a_check_says_what_every_state_says():
+    steps = {s["check"]["test"]: s["check"] for s in plan(wiring_steps.of(DESIGNS["plant"]())) if "check" in s}
+    feel = steps["feel"]
+    assert feel["wire"] == 4 and feel["wires"] == [4] and feel["looks"] == ["out", "in", "water"]
+    assert feel["states"]["works"][0] == "It feels water. All three wires are right."
+    assert feel["states"]["zero"] == ["I feel nothing. The yellow wire is loose, or the sensor has no power.", "Unplug USB, then check screw 1, GND and 3V."]
+    assert feel["states"]["plus"] == ["Yellow touches red.", "Unplug USB, then look at screws 1 and 3V."]
+    assert steps["nudge"]["wires"] == [5, 6] and steps["nudge"]["run"] == "Run the pump"
+
+
+def test_the_pictures_of_a_check_differ_only_in_what_changes():
+    check = next(s for s in plan(wiring_steps.of(DESIGNS["plant"]())) if s.get("check", {}).get("test") == "feel")
+    out, plugged, water = (shot.pixels(700, 480, scale=1).astype(int) for shot, *_ in check["pictures"])
+    moved = np.argwhere(np.abs(out - plugged).max(axis=2) > 40)
+    assert len(moved) and moved[:, 0].max() < 130  # the plug at the top, and nothing under it
+    assert (np.abs(plugged - water).max(axis=2) > 40)[:200].sum() == 0  # the glass, and not the board
 
 
 def test_without_electronics_the_steps_are_what_they_were():
@@ -372,6 +417,8 @@ def test_a_loose_wire_has_a_picture_of_its_own(page):
     said = client.post(f"{url}/wiring", json={"wires": [5, 6]}).json()
     assert said["title"] == "Tug both pump wires." and said["says"] == "Good: no copper to see. Loose: copper shows."
     assert said["more"] == "Unplug USB and open the back first. One comes out? Press its tab, push the bare end in, let go."
+    assert said["motor"]["wire"] == 6 and said["motor"]["run"] == "Run the pump" and said["motor"]["states"]["ran"][0] == "Did it hum?"
+    assert "motor" not in client.post(f"{url}/wiring", json={"wires": [4]}).json()
     got = client.get(said["url"], params={"w": "716", "h": "650", "theme": "dark"})
     assert Image.open(streams.BytesIO(got.content)).size == (1432, 1300)
     # A number that is no wire, or no number at all, is refused and never drawn.

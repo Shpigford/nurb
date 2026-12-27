@@ -1,4 +1,4 @@
-functions: component, supply, need, ground, io, out, back, switch, pad, select, device, wire, plug, runs
+functions: component, supply, need, ground, io, out, back, switch, pad, select, device, wire, plug, runs, water
 covers: things with a board, a motor, a sensor or lights in them: what to buy, how it is wired, and nurb's checks on the wiring
 
 ## Electronics in a design
@@ -54,6 +54,7 @@ CLUE = component("Adafruit CLUE (4500)", pins={
 - **`color` is the color of the wire the person has.** Assemble names it and draws it. When theirs is another one, change that one word. The place stays what it was.
 - `through` is the printed piece a cable runs through. Assemble has it pushed through before the first wire is fastened, because what hangs on a cable is often thicker than its hole.
 - Give each leg or arm a label of its own, `leg.label = "front left"`, and its servos are "front left knee" in the steps.
+- A pump: refuse a design where more water can come out than something catches, and hand both numbers over with `water(pump, holds=("glass", glass_ml), catches=("saucer", saucer_ml))`. Assemble tells the person how full to fill it, and says nothing about that without it.
 - One wire is one call. In a long loop of the same plugs, use a `for`.
 
 ### The program on the board
@@ -67,8 +68,7 @@ CLUE = component("Adafruit CLUE (4500)", pins={
 - For minutes and hours use `time.monotonic()`. It gets coarse, in steps of a quarter of a second after a week, so anything shorter than a second needs `time.monotonic_ns()`.
 - Switch every motor off before anything else in the program can fail. Limit how long and how often it runs, also while a button is held and after a power cut.
 - Put what can be tested without a board, like when to water, in a second program that the first one imports.
-- **For something that waters, say more in the line nurb reads,** and nurb draws the soil, counts the drinks and leads to a loose wire: `state` is `happy`, `thirsty`, `drinking`, or a question with the word wire, soil or glass in it; `air`, `wet` and `thirsty` are the sensor's volts; `each` is the seconds of one drink, `wait` the seconds between two, `most` how many a day; `drinks` counts every drink ever, kept in `microcontroller.nvm`, and `drank` is the seconds of the last one. Print it at once when a drink starts. Leave out what the program doesn't know.
-- **A change they will notice, like less water:** pass `was` to `edit_code`, in their words, and say what it does from now on. The board still has the version before until somebody puts the new one on it, so say that too.
+- What a program can print so nurb draws it live, and how to change one that runs already: `read_guide(topic="live-board")`.
 
 ### What nurb found
 

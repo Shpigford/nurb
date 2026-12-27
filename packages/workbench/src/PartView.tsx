@@ -2043,6 +2043,7 @@ export default function PartView({
           ref={awayStage}
           key={part.id}
           part={part}
+          projectId={projectId ?? ""}
           named={nameOf}
           values={values}
           building={building}
@@ -2055,7 +2056,6 @@ export default function PartView({
           onInstructions={() => runInstructions(part.name)}
           onDesign={() => setOpen("design")}
           desk={desk}
-          projectId={projectId ?? undefined}
           onShowFolder={onShowFolder}
           fault={fault}
           toCode={toCode}
@@ -2454,8 +2454,8 @@ export default function PartView({
       {/* Sheet 30: an empty project has no rail; the stage runs to the edge. So does a
        * part with no shape yet, which has nothing to change or download. */}
       {alive && !noDesign && !history.comparing && !away && !byHand.edit && !wrong ? (
-        <BoardCard ref={printCard} desk={desk!} circuit={circuit!} onWire={(wire) => {
-          setFault([wire])
+        <BoardCard ref={printCard} desk={desk!} circuit={circuit!} onWire={(wires) => {
+          setFault(wires)
           setOpen("assemble")
         }} onLook={() => {
           openAssemble()

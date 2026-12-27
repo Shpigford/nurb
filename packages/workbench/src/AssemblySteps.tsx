@@ -4,7 +4,10 @@ import { Button, useIsDark } from "@nurb/ui"
 import { absolute } from "./api"
 import type { ShownStep } from "./closing"
 import { stageOnTop } from "./stageOnTop"
+import Readings from "./Readings"
+import { MotorButton, SilentButton, useMotor } from "./TryMotor"
 import WiringPicture, { sized } from "./WiringPicture"
+import { useWireCheck } from "./useWireCheck"
 
 /** One picture, which says that it is being drawn until it is. A page of twenty parts takes a few seconds. */
 function Picture({ src, alt, failed, onError }: { src: string; alt: string; failed: boolean; onError: () => void }) {
@@ -46,10 +49,13 @@ function load(src: string): { came: Promise<void>; stop: () => void } {
 const doneLine = (count: number) => (count > 1 ? `All ${count} steps done` : count ? "1 step done" : "Done")
 
 /** The steps for putting a part together, one at a time over the stage: the PDF's own pages. */
-export default function AssemblySteps({ steps, at, onStep, onRetry, own, className }: {
+export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, onFault, own, className }: {
   steps: ShownStep[]
   at: number
+  projectId: string
   onStep: (at: number) => void
+  /** Somebody heard nothing from a motor: these wires may be loose. */
+  onFault?: (wires: number[]) => void
   /** Works the steps out again, and gives new `steps`. */
   onRetry: () => void
   /** What a step shows under its title and its button at the right, in place of pictures and Next. */
@@ -58,6 +64,7 @@ export default function AssemblySteps({ steps, at, onStep, onRetry, own, classNa
 }) {
   const dark = useIsDark()
   const next = useRef<HTMLButtonElement>(null)
+  const panel = useRef<HTMLElement>(null)
   // An engine that restarted no longer has these pictures, so the steps are worked out again, once,
   // without a word. A picture that fails after that says so.
   const [lost, setLost] = useState<{ steps: ShownStep[]; failed: boolean } | null>(null)
@@ -74,12 +81,22 @@ export default function AssemblySteps({ steps, at, onStep, onRetry, own, classNa
   }
   // The keyboard comes along from the switch, so Enter goes on to the next step. Not from somebody who types.
   useLayoutEffect(() => {
-    if (!document.activeElement?.closest("input, textarea, [contenteditable='true']")) next.current?.focus({ preventScroll: true })
+    if (document.activeElement?.closest("input, textarea, [contenteditable='true']")) return
+    // A step that waits for something has no Next to press yet, and the switch would keep the arrows to itself.
+    if (next.current && !next.current.disabled) next.current.focus({ preventScroll: true })
+    else panel.current?.focus({ preventScroll: true })
   }, [])
   const step = steps[Math.min(at, steps.length - 1)]
   const picture = (url: string) => `${absolute(url)}?theme=${dark ? "dark" : "light"}`
+  const checking = useWireCheck(step.check, projectId)
+  const motor = step.check?.test === "nudge" ? { wire: step.check.wire!, run: step.check.run ?? "Run it", states: step.check.states } : undefined
+  const motorHere = useMotor(projectId, motor)
+  const trying = checking?.here || motorHere?.phase === "asked" ? motorHere : null
+  const line = trying?.line ?? checking?.line
+  const shut = !!checking && !checking.done && !checking.skip
   const go = (by: number) => {
     const to = at + by
+    if (by > 0 && shut) return
     if (to >= 0 && to < steps.length) onStep(to)
   }
   // How much room the wiring has here, for the pictures of the next wires.
@@ -106,7 +123,6 @@ export default function AssemblySteps({ steps, at, onStep, onRetry, own, classNa
     }
   }, [steps, at, dark])
   // The whole page's arrows, because a click anywhere takes the focus off these buttons.
-  const panel = useRef<HTMLElement>(null)
   const arrows = useRef(go)
   arrows.current = go
   useLayoutEffect(() => {
@@ -132,8 +148,9 @@ export default function AssemblySteps({ steps, at, onStep, onRetry, own, classNa
   return (
     <section
       ref={panel}
+      tabIndex={-1}
       aria-label="Assembly steps"
-      className={clsx("panel z-10 flex min-h-0 flex-1 flex-col overflow-hidden", className)}
+      className={clsx("panel z-10 outline-none flex min-h-0 flex-1 flex-col overflow-hidden", className)}
     >
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-6 max-[1100px]:p-4">
         {closing ? (
@@ -179,8 +196,8 @@ export default function AssemblySteps({ steps, at, onStep, onRetry, own, classNa
         ) : null}
         {mine ? mine.body : step.pictures[0]?.fits ? (
           // To the edges of the panel, so the map has all the room there is.
-          <div className="relative -mx-6 -mb-6 min-h-[260px] flex-1 max-[1100px]:-mx-4 max-[1100px]:-mb-4">
-            <WiringPicture key={version.current.n} src={picture(step.pictures[0].url)} alt={[step.text, step.says, step.more].filter(Boolean).join(" ")} failed={failed} onSize={(size) => (room.current = size)} onError={onLost} />
+          <div className={clsx("relative -mx-6 min-h-[200px] flex-1 max-[1100px]:-mx-4", !checking && "-mb-6 max-[1100px]:-mb-4")}>
+            <WiringPicture key={version.current.n} src={picture((step.pictures[checking?.look ?? 0] ?? step.pictures[0]).url)} alt={[step.text, step.says, step.more].filter(Boolean).join(" ")} failed={failed} onSize={(size) => (room.current = size)} onError={onLost} />
           </div>
         ) : step.groups ? (
           <ul className="flex min-h-0 flex-1 flex-col divide-y divide-line-soft">
@@ -209,11 +226,32 @@ export default function AssemblySteps({ steps, at, onStep, onRetry, own, classNa
           ))}
         </div>
         )}
+        {checking ? (
+          <div className="flex shrink-0 flex-col gap-3 pb-2">
+            {step.check?.test === "feel" ? <div className="h-[78px]">{checking.readings.length ? <Readings values={checking.readings} words={checking.fault ? undefined : step.check.wet} done={checking.done} /> : null}</div> : null}
+            <div role="status" className="flex min-h-[52px] flex-col items-center gap-1 text-center">
+              <p className="text-[20px] leading-7 font-semibold text-balance text-ink">{line![0]}</p>
+              <p className="text-[13px] leading-[18px] text-balance text-ink-soft">{line![1]}</p>
+            </div>
+          </div>
+        ) : null}
       </div>
       <footer className="flex h-14 shrink-0 items-center justify-between border-t border-line-soft px-3">
-        <Button size="md" className="min-w-20" disabled={at === 0} onClick={() => go(-1)}>Back</Button>
+        {trying?.phase === "asked" ? (
+          <SilentButton trying={trying} onSilent={() => onFault?.(step.check?.wires ?? [])} />
+        ) : (
+          <Button size="md" className="min-w-20" disabled={at === 0} onClick={() => go(-1)}>Back</Button>
+        )}
         <span className="text-label font-normal text-muted tabular-nums">{closing ? doneLine(count) : numbered ? `Step ${step.heading} of ${count}` : step.groups ? "Before you start" : step.heading}</span>
-        {mine ? mine.button : <Button ref={next} variant={closing ? "outline" : "ink"} size="md" className={closing ? "px-[18px]! text-ink!" : "min-w-20"} onClick={() => (last ? onStep(0) : go(1))}>{last ? "Start over" : "Next"}</Button>}
+        {mine ? mine.button : trying && motor ? (
+          <MotorButton ref={next} trying={trying} motor={motor} onHums={() => onStep(at + 1)} />
+        ) : checking?.fault ? (
+          <Button variant="ink" size="md" onClick={() => onStep(Math.max(0, steps.findIndex((s) => s.wire !== undefined && step.check?.wires?.includes(s.wire))))}>Show me the wires</Button>
+        ) : checking?.skip ? (
+          <Button size="md" onClick={() => go(1)}>Go on without it</Button>
+        ) : (
+        <Button ref={next} disabled={shut} variant={closing ? "outline" : "ink"} size="md" className={closing ? "px-[18px]! text-ink!" : "min-w-20"} onClick={() => (last ? onStep(0) : go(1))}>{last ? "Start over" : "Next"}</Button>
+        )}
       </footer>
     </section>
   )

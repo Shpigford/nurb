@@ -2,7 +2,7 @@ import type { HardwareItem } from "@nurb/ui"
 import type { AssemblyPlan, AssemblyStep } from "./api"
 
 /** A step as the page shows it. The last one closes the job, with a line about its screws or none. */
-export type ShownStep = AssemblyStep & { closing?: { line: string | null }; code?: true }
+export type ShownStep = AssemblyStep & { closing?: { line: string | null } }
 
 /** What a list calls a thing, without its size and what comes with it. */
 const thing = (name: string) => name.split(/[,(]| with /)[0].trim()

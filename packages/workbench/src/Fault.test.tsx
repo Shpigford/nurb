@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
-import type { BoardState, BoardTests, Circuit, Part, TestResult } from "./api"
+import type { BoardState, BoardTests, Circuit, Part, WireTest } from "./api"
 import { causes, type Desk } from "./board"
 import Fault from "./Fault"
 
@@ -20,11 +20,13 @@ const tests: BoardTests = { "4": { device: "clue", pin: "board.P1", test: "feel"
 
 it("looks at the likeliest place first, and at another one after that", () => {
   expect(causes(plant, tests, [4])).toEqual({ looks: [[4], [2, 3]], test: 4, motor: false })
+  expect(causes(plant, tests, [3]).looks, "the one a test found").toEqual([[3], [2, 4]])
+  expect(causes(plant, tests, [4, 3, 2]).looks).toEqual([[4], [2, 3]])
   expect(causes(plant, tests, [5])).toEqual({ looks: [[5, 6], [1]], test: 6, motor: true })
   expect(causes(plant, {}, [7])).toEqual({ looks: [[7]], test: null, motor: false })
 })
 
-let results: TestResult[]
+let results: WireTest[]
 let asked: string[]
 beforeEach(() => {
   asked = []
@@ -70,7 +72,7 @@ it("feels a sensor by itself once the cable is back, and never sends anybody to 
 it("runs a pump only when somebody presses, asks what they heard, and ends in the chat", async () => {
   results = [1, 2].map(() => ({ test: "nudge" as const, why: null, says: "Did you hear it?" }))
   const { rerender } = render(page("no_board", [6]))
-  expect(screen.getByRole("button", { name: "Try the pump" })).toBeDisabled()
+  expect(screen.queryByRole("button", { name: "Try the pump" }), "nothing to press without a board").toBeNull()
   rerender(page("running", [6]))
   await act(async () => {})
   expect(asked).toEqual(["look 5,6"])

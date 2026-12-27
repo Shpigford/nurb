@@ -847,7 +847,7 @@ def drawn(plan, title):
     """Every step of a plan as a page."""
     def draw(at):
         n, step = at
-        return page(step["heading"], "\n".join([step["text"], *([step["more"]] if step.get("more") else [])]) + (f"\nUse: {step['use']}." if "use" in step else ""), step["pictures"], (title, f"{n} / {len(plan)}"), step["hardware"], compact=step["heading"] == "Hardware")
+        return page(step["heading"], "\n".join([step["text"], *([step["more"]] if step.get("more") else [])]) + (f"\nUse: {step['use']}." if "use" in step else ""), step.get("printed", step["pictures"]), (title, f"{n} / {len(plan)}"), step["hardware"], compact=step["heading"] == "Hardware")
 
     # Threads for the reason raster.turntable has them: a page is mostly numpy on whole images.
     with concurrent.futures.ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 1)) as pool:
@@ -992,7 +992,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
                      for n, (heading, text, pictures, boxed, uses) in enumerate(pages)]
         for place in block["leaves"]:
             fitted[place] = fitted[place] + _of([item for item in mine if item["piece"] == place])
-    if wired and (case := wired.order(blocks, lambda rest: _order(rest, [], _driven(joins)))):
+    if wired and (case := wired.order(blocks, lambda rest: _order(rest, [], _driven(joins)), things)):
         order = case
     if len(blocks) > 1 or joins:
         pages, standing = _built(blocks, joins, leaves, fitted, cut, title if len(blocks) == 1 else None, order)
@@ -1265,6 +1265,7 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None):
     for n, step in enumerate(steps):
         ids, first = step["ids"], not there
         added = [m for i in ids for m in meshes_of[i]]
+        standing = standing + step.get("also", [])  # the pot or the glass it goes to
         text, looking, pictures = _said(blocks, step, place, there, first), corner, []
         if first:
             apart = added

@@ -1,7 +1,7 @@
-import type { Ref } from "react"
+import { useState, type Ref } from "react"
 import { Button, useIsDark } from "@nurb/ui"
 import type { BoardState, BoardStory, Circuit } from "./api"
-import { clock, happened, liveWords, plural, type Desk } from "./board"
+import { clock, happened, liveWords, plural, triedWords, type Desk } from "./board"
 import { whatFailed } from "./CodeStep"
 
 const WIDE = 286
@@ -12,7 +12,7 @@ const ENOUGH = 10 * 60
 const finite = (text: string | undefined) => (text === undefined || !Number.isFinite(Number(text)) ? null : Number(text))
 
 /** Whether the board is up with a program of this project, so its card has something to say. */
-export const isAlive = (board: BoardState | undefined) => !!board && (["running", "stopped", "newer_here", "changed_there"].includes(board.state) || (board.state === "working" && !!board.story))
+export const isAlive = (board: BoardState | undefined) => !!board && (["starting", "running", "stopped", "newer_here", "changed_there"].includes(board.state) || (board.state === "working" && !!board.story))
 
 /** What the sensor read since nurb hears the board, with a drop for each drink. Wet is up, where the program says which way that is. */
 function Curve({ story, values }: { story: BoardStory; values: Record<string, string> }) {
@@ -49,8 +49,8 @@ export default function BoardCard({ ref, desk, circuit, onWire, onLook, onAsk }:
   ref?: Ref<HTMLElement>
   desk: Desk
   circuit: Circuit
-  /** Shows where a wire goes, by its number. */
-  onWire: (wire: number) => void
+  /** Shows wires that may be loose, by their numbers. */
+  onWire: (wires: number[]) => void
   /** Opens the step that shows somebody else's code and asks. */
   onLook: () => void
   onAsk?: (text: string) => void
@@ -60,6 +60,9 @@ export default function BoardCard({ ref, desk, circuit, onWire, onLook, onAsk }:
   const { big, small, wire } = words
   // A yes is given only where the code can be read.
   const offer = words.offer === "put" && board.ask ? "look" : words.offer
+  // What a test in the chat came to is asked about once.
+  const [settled, settle] = useState<number | null>(null)
+  const tried = board.tried?.at === settled ? null : triedWords(board)
   const story = board.story
   const values = board.values ?? {}
   const long = !!story?.since && story.points.at(-1)![0] - story.since >= ENOUGH
@@ -67,6 +70,20 @@ export default function BoardCard({ ref, desk, circuit, onWire, onLook, onAsk }:
   // What is wrong stands alone, so that the one thing to do about it is all there is to read.
   const quiet = offer === "wire" || offer === "fix"
   const section = "border-t border-line px-4"
+  if (tried)
+    return (
+      <aside ref={ref} aria-label="On the board" className="panel absolute right-0 bottom-0 z-10 flex w-[320px] flex-col gap-3.5 p-4">
+        <div role="status" className="flex flex-col gap-1">
+          <p className="text-[17px] leading-6 font-semibold text-pretty text-ink">{tried.big}</p>
+          <p className="text-[13px] leading-[18px] text-pretty text-muted">{tried.small}</p>
+        </div>
+        <div className="flex gap-2">
+          {tried.asks ? <Button size="md" className="flex-1" onClick={() => onWire(tried.wires)}>No, nothing</Button> : null}
+          {tried.asks ? <Button variant="ink" size="md" className="flex-1" onClick={() => settle(board.tried!.at)}>Yes, it hums</Button>
+            : <Button variant="accent" size="md" className="flex-1" onClick={() => onWire(tried.wires)}>{tried.wires.length > 1 ? "Show me the wires" : "Show me the wire"}</Button>}
+        </div>
+      </aside>
+    )
   return (
     <aside ref={ref} aria-label="On the board" className="panel absolute right-0 bottom-0 z-10 flex max-h-full w-[320px] flex-col overflow-y-auto">
       <div role="status" className="flex flex-col gap-1 px-4 pt-4 pb-3.5">
@@ -93,7 +110,7 @@ export default function BoardCard({ ref, desk, circuit, onWire, onLook, onAsk }:
       ) : null}
       {offer ? (
         <div className={quiet ? "px-4 pb-4" : `${section} py-3 pb-4`}>
-          {offer === "wire" ? <Button variant="accent" size="md" className="w-full" onClick={() => onWire(wire!)}>Show me the wire</Button>
+          {offer === "wire" ? <Button variant="accent" size="md" className="w-full" onClick={() => onWire([wire!])}>Show me the wire</Button>
             : offer === "look" ? <Button variant="accent" size="md" className="w-full" onClick={onLook}>Look at the new code</Button>
             : offer === "fix" ? onAsk ? <Button size="md" icon="chat" className="w-full" title="Writes the request in the chat for you to send" onClick={() => onAsk(whatFailed(board))}>Ask for a fix</Button> : null
             : <Button variant="accent" size="md" className="w-full" disabled={asked} onClick={desk.put}>{asked ? "Putting it on…" : board.state === "stopped" ? "Start it again" : "Put it on the board"}</Button>}

@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Button } from "@nurb/ui"
-import { restBoard, testWire, type Circuit, type LooseWires, type Part } from "./api"
+import { restBoard, testWire, type Circuit, type Motor, type LooseWires, type Part } from "./api"
 import { causes, type Desk } from "./board"
 import LooseWire from "./LooseWire"
+import { MotorButton, SilentButton, useMotor } from "./TryMotor"
 
 /** Volts. A sensor that gives less feels nothing. */
 const FEELS = 0.5
+
+const PUMP: Omit<Motor, "wire"> = { run: "Try the pump", states: { ready: ["Listen.", ""], ran: ["Did it hum?", "It ran for half a second."] } }
 
 /**
  * One thing to look at, and then whether it helped. nurb feels a sensor by itself as soon as the board is back. Only a
@@ -26,30 +29,31 @@ export default function Fault({ part, projectId, circuit, desk, wires, onWires, 
 }) {
   const { looks, test, motor } = useMemo(() => causes(circuit, desk.tests, wires), [circuit, desk.tests, wires.join()])
   const [at, setAt] = useState(0)
-  const [state, setState] = useState<"look" | "trying" | "asked" | "works">("look")
+  const [state, setState] = useState<"look" | "trying" | "works">("look")
   const [said, setSaid] = useState<string | null>(null)
   const { board } = desk
   const away = ["no_board", "other_board", "two_boards"].includes(board.state)
   const look = looks[Math.min(at, looks.length - 1)]
   const lost = at >= looks.length
+  const trying = useMotor(projectId, motor && test !== null ? { ...PUMP, wire: test } : undefined)
   useEffect(() => onLook?.(look), [look.join()])
 
   // A test stops the board's own program, which goes on when the person leaves.
   const tested = useRef(false)
+  if (trying?.phase === "running") tested.current = true
   useEffect(() => () => void (tested.current && restBoard(projectId).catch(() => {})), [projectId])
 
   const next = () => {
     setAt((n) => n + 1)
     setState("look")
   }
-  const run = async () => {
+  const feel = async () => {
     if (test === null) return
     setState("trying")
     setSaid(null)
     tested.current = true
     try {
-      const found = await testWire(projectId, test, desk.tests[test].test)
-      if (motor) return setState("asked")
+      const found = await testWire(projectId, test, desk.tests[test].test === "pressed" ? "pressed" : "feel")
       const silent = found.why === "zero" || found.why === "nothing" || (found.volts?.middle ?? 1) < FEELS
       if (!silent && (found.why === null || found.why === "works")) return setState("works")
       // Its volts are for the chat. That it is still silent is what somebody has to know.
@@ -60,8 +64,8 @@ export default function Fault({ part, projectId, circuit, desk, wires, onWires, 
       setState("look")
     }
   }
-  const latest = useRef(run)
-  latest.current = run
+  const latest = useRef(feel)
+  latest.current = feel
 
   // The cable comes out to look at a wire. Once it is back, a sensor needs nobody to press anything.
   const out = useRef(false)
@@ -75,22 +79,26 @@ export default function Fault({ part, projectId, circuit, desk, wires, onWires, 
 
   const doing =
     state === "works" ? (motor ? "It runs again." : "nurb feels it again.")
-    : state === "asked" ? "It ran for half a second. Did it hum?"
-    : state === "trying" ? (motor ? "Listen." : "Feeling…")
+    : trying?.phase === "asked" ? "It ran for half a second. Did it hum?"
+    : trying?.phase === "running" ? "Listen."
+    : state === "trying" ? "Feeling…"
     : lost ? (motor ? "It isn’t the wires you looked at." : said ?? "Still nothing.")
     : away ? (motor ? "Plug the cable in again to try it." : "Plug the cable in again. nurb feels by itself.")
     : at > 0 ? (motor ? "So look here next." : `${said ?? "Still nothing."} So look here next.`)
     : said ?? "Looking for the fault"
   const thing = circuit.devices.find((d) => circuit.joins.find(({ n }) => n === wires[0])?.pairs.some(([a]) => a.startsWith(`${d.called}.`)))?.name.split(/[,(]/)[0].trim().toLowerCase() ?? "it"
   return (
-    <LooseWire part={part} wires={look} onWires={onWires}>
-      {state === "asked" ? <Button size="md" onClick={next}>No, nothing</Button> : <Button size="md" className="min-w-20" onClick={onClose}>Close</Button>}
+    <LooseWire part={part} projectId={projectId} wires={look} onWires={onWires}>
+      {trying?.phase === "asked" ? <SilentButton trying={trying} onSilent={next} /> : <Button size="md" className="min-w-20" onClick={onClose}>Close</Button>}
       <span role="status" className="text-label min-w-0 flex-1 px-4 text-center font-normal text-balance text-muted">{doing}</span>
       {state === "works" ? <Button variant="ink" size="md" className="min-w-20" onClick={onClose}>Done</Button>
-        : state === "asked" ? <Button variant="ink" size="md" onClick={() => setState("works")}>Yes, it hums</Button>
-        : lost ? onAsk ? <Button size="md" icon="chat" title="Writes the request in the chat for you to send" onClick={() => onAsk(`The ${thing} still doesn’t work. I looked at wires ${looks.flat().join(", ")} and plugged it in again. What else can it be?`)}>Ask in the chat</Button> : <span className="w-20" />
-        : test === null ? <span className="w-20" />
-        : <Button variant="ink" size="md" disabled={away || state === "trying"} onClick={() => void run()}>{motor ? "Try the pump" : "Feel again"}</Button>}
+        : lost && trying?.phase !== "asked" ? onAsk ? <Button size="md" icon="chat" title="Writes the request in the chat for you to send" onClick={() => onAsk(`The ${thing} still doesn’t work. I looked at wires ${looks.flat().join(", ")} and plugged it in again. What else can it be?`)}>Ask in the chat</Button> : <span className="w-20" />
+        : test === null || (trying && away) ? <span className="w-20" />
+        : trying ? <MotorButton trying={trying} motor={{ ...PUMP, wire: test }} onHums={() => {
+          trying.again()
+          setState("works")
+        }} />
+        : <Button variant="ink" size="md" disabled={away || state === "trying"} onClick={() => void feel()}>Feel again</Button>}
     </LooseWire>
   )
 }

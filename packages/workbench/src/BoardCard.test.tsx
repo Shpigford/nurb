@@ -82,7 +82,7 @@ it("asks about somebody else's change in the step that shows it, and never on th
 })
 
 it("follows the board as it talks, and leads to the wire that is loose", async () => {
-  answer.board = { state: "running", says: "", board: "CLUE", heard: true, values: { soil: "1.42", state: "happy", drinks: "1" }, story: story({ drinks: [1900], happened: [{ at: 1900, is: "drink", first: true, seconds: 2 }] }) }
+  answer.board = { state: "running", says: "", board: "CLUE", values: { soil: "1.42", state: "happy", drinks: "1" }, story: story({ drinks: [1900], happened: [{ at: 1900, is: "drink", first: true, seconds: 2 }] }) }
   render(<Page />)
   expect(await screen.findByText("All good. The soil is wet enough.")).toBeInTheDocument()
   expect(screen.getByText("1 drink")).toBeInTheDocument()
@@ -91,11 +91,27 @@ it("follows the board as it talks, and leads to the wire that is loose", async (
   expect(screen.queryByText("below the line it’s thirsty"), "the program didn't say where that line is").toBeNull()
   act(() => FakeSocket.instances.at(-1)!.emit({ kind: "board", id: "p1", project_id: "p1", board: { ...answer.board!, values: { soil: "0.00", state: "can't feel: is the sensor's wire loose?" } } }))
   await userEvent.click(screen.getByRole("button", { name: "Show me the wire" }))
-  expect(onWire).toHaveBeenCalledWith(4)
+  expect(onWire).toHaveBeenCalledWith([4])
 })
 
 it("draws no curve before there is one", async () => {
-  answer.board = { state: "running", says: "", board: "CLUE", heard: true, values: { soil: "1.42", state: "happy" }, story: story({ points: [[1000, 1.4], [1100, 1.4]] }) }
+  answer.board = { state: "running", says: "", board: "CLUE", values: { soil: "1.42", state: "happy" }, story: story({ points: [[1000, 1.4], [1100, 1.4]] }) }
   render(<Page />)
   expect(await screen.findByText("Just woke up.")).toBeInTheDocument()
+})
+
+it("asks what only a person hears after the agent's own test, and leads on from a no", async () => {
+  const tried = { by: "agent" as const, at: 1, test: "nudge" as const, wire: 6, why: null, says: "", wires: [5, 6] }
+  answer.board = { state: "running", says: "", board: "CLUE", values: { state: "happy" }, tried }
+  render(<Page />)
+  expect(await screen.findByText("Did it hum?")).toBeInTheDocument()
+  await userEvent.click(screen.getByRole("button", { name: "No, nothing" }))
+  expect(onWire).toHaveBeenLastCalledWith([5, 6])
+  await userEvent.click(screen.getByRole("button", { name: "Yes, it hums" }))
+  expect(screen.getByText("All good. The soil is wet enough.")).toBeInTheDocument()
+  const send = (it: object) => act(() => FakeSocket.instances.at(-1)!.emit({ kind: "board", id: "p1", project_id: "p1", board: { ...answer.board!, tried: it } }))
+  send({ ...tried, at: 2, test: "feel", wire: 4, why: "zero", says: "I read 0 V.", wires: [4, 3, 2] })
+  expect(screen.getByText("The sensor feels nothing.")).toBeInTheDocument()
+  send({ ...tried, at: 3, by: "person" })
+  expect(screen.getByText("All good. The soil is wet enough."), "their own test was in front of them").toBeInTheDocument()
 })

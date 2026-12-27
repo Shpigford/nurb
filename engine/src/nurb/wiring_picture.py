@@ -9,7 +9,7 @@ import itertools
 import math
 
 from . import wiring_words
-from .canvas import Canvas, box, flattened, mix, poly, ring, spin, wide
+from .canvas import Canvas, bend, box, flattened, mix, poly, ring, spin, wide
 from .part_face import OWN, Item, wire_colors
 from .wiring_map import LEAD, Map
 
@@ -98,6 +98,7 @@ class Scene:
         count = {}
         for p in map_.places.values():
             count[p.device["name"]] = count.get(p.device["name"], 0) + 1
+        self.bare = set()  # parts whose cable is drawn another way
         self.strength, self.slack = DONE, 0.0  # how strong the other wires are, and how far this one has slipped out, in mm
         self.several = {c for c, p in map_.places.items() if count[p.device["name"]] > 1}
         self.levels = [(p, *_bounds(p.out(*q) for q in p.face.items[0].points)) for c, p in map_.places.items() if c not in map_.outside]
@@ -123,7 +124,8 @@ class Scene:
             for name, x, y, align in p.face.outside:
                 a, b = view.at(*p.out(x, y), p.base + p.face.thick)
                 c.text(a, b, name, 1.7 * view.scale, self.look["soft"], bold=False, anchor=align)
-            self._cable(c, view, p)
+            if p.called not in self.bare:
+                self._cable(c, view, p)
             self._name(c, view, p)
         if self.later:
             with c.faded(LOOSE):
@@ -288,17 +290,7 @@ class Scene:
                 self._plug(c, view, wire, place, out)
             return
         if place.kind(pin) == "screw":
-            (x, y), (ox, oy) = place.pin(pin), place.leaves(pin)
-            (dx, dy), z = (-ox, -oy), place.height(pin)
-            x, y = x + ox * out * 1.3 - oy * out * 0.5, y + oy * out * 1.3 + ox * out * 0.5  # a loose one has come out from under its screw
-            lx, ly, r = dy, -dx, 2.95
-            pts = [(x + lx * r - dx * 4, y + ly * r - dy * 4, z)]
-            pts += [(x + r * (lx * math.cos(a) + dx * math.sin(a)), y + r * (ly * math.cos(a) + dy * math.sin(a)), z) for a in (math.radians(t) for t in range(0, 216, 9))]
-            line = poly([view.at(*p) for p in pts], False)
-            c.line(line, COPPER[1], (k * 0.66 + 0.3) * view.scale)
-            c.line(line, COPPER[0], k * 0.66 * view.scale)
-            if not view.flat:
-                c.line(poly([(a - 0.12 * view.scale, b - 0.12 * view.scale) for a, b in (view.at(*p) for p in pts)], False), "#f2c08f", k * 0.2 * view.scale)
+            self._copper(c, view, place, pin, k, out)
         way = self._solid(wire)
         if out:
             if place.kind(pin) != "screw":
@@ -308,6 +300,20 @@ class Scene:
                 c.line(line, COPPER[0], k * 0.6 * view.scale)
             way = _cut(way, out + (1.2 if place.kind(pin) == "screw" else 0))
         self._tube(c, view, way, wire.colors[0], k, halo)
+
+    def _copper(self, c, view, place, pin, k, out=0.0):
+        """The bare end of a wire, wound round its screw."""
+        (x, y), (ox, oy) = place.pin(pin), place.leaves(pin)
+        (dx, dy), z = (-ox, -oy), place.height(pin)
+        x, y = x + ox * out * 1.3 - oy * out * 0.5, y + oy * out * 1.3 + ox * out * 0.5  # a loose one has come out from under its screw
+        lx, ly, r = dy, -dx, 2.95
+        pts = [(x + lx * r - dx * 4, y + ly * r - dy * 4, z)]
+        pts += [(x + r * (lx * math.cos(a) + dx * math.sin(a)), y + r * (ly * math.cos(a) + dy * math.sin(a)), z) for a in (math.radians(t) for t in range(0, 216, 9))]
+        line = poly([view.at(*p) for p in pts], False)
+        c.line(line, COPPER[1], (k * 0.66 + 0.3) * view.scale)
+        c.line(line, COPPER[0], k * 0.66 * view.scale)
+        if not view.flat:
+            c.line(poly([(a - 0.12 * view.scale, b - 0.12 * view.scale) for a, b in (view.at(*p) for p in pts)], False), "#f2c08f", k * 0.2 * view.scale)
 
     def _ribbon(self, c, view, points, colors, big, halo):
         s, pitch = view.scale, 1.02 * big
@@ -354,17 +360,21 @@ class Scene:
         c.line(poly([view.at(*b), view.at(*tip)], False), "#c98a4b", 0.85 * view.scale)
         self._tube(c, view, ways, wire.colors[0], 1.5)
 
-    def _cord(self, c, view, place):
+    def cord(self, c, view, out=0.0):
+        """The USB cable of the board, `out` mm out of its port."""
+        self._cord(c, view, max((self.map.places[d] for d in self.map.clusters[self.map.hub]), key=lambda p: "runs" in p.device), out)
+
+    def _cord(self, c, view, place, out=0.0):
         """The plug of a cable that comes from outside, in the port, or over the top edge of a board that shows none."""
         port = next((p for p, kind in place.face.ends.items() if kind == "port"), None)
         (x, y), (ox, oy) = (place.pin(port), place.leaves(port)) if port else (place.out(place.face.w / 2, 0), place.away(0, -1))
         turn = math.degrees(math.atan2(ox, -oy))
-        a, b = view.at(x + ox * 2.4, y + oy * 2.4)
+        a, b = view.at(x + ox * (out - 0.6), y + oy * (out - 0.6))
         with c.moved(*(v * view.scale for v in spin(turn)), a, b):
             c.fill(box(-3.4, -5, 6.8, 5, 0.4), "#b8c0c8")
             c.fill(box(-5.4, -19, 10.8, 14.4, 1.6), "#16191d" if not self.dark else "#2b323b")
             c.fill(box(-2, -24, 4, 6, 0.8), "#16191d" if not self.dark else "#2b323b")
-            c.line(poly([(0, -23), (0, -60)], False), "#16191d" if not self.dark else "#4b5563", 3, flat=True)
+            c.line(poly([(0, -23), (0, -260)], False), "#16191d" if not self.dark else "#4b5563", 3, flat=True)
 
 
 def _cut(points, much):
@@ -501,6 +511,109 @@ def loose(map_, steps, width, height, dark=False):
         c.line(ring(*spot, R), look["ink"], 2)
         c.text(spot[0], spot[1] + R + 21, words, 13, look["ink"])
     return c
+
+
+WATER, GLASS = ("#a8d5f2", "#8fa3b8"), ("#5aa9db", "#93a6ba")
+
+
+def _glass(c, view, x, y, wide_, high, level, dark):
+    """A glass of water, its left top corner at x, y. `level` is how much of it is full."""
+    k, (water, wall) = view.scale, WATER if not dark else GLASS
+    a, b = view.at(x, y)
+    w, h, lean = wide_ * k, high * k, wide_ * k * 0.075
+    side = lambda t: (a + lean * t, a + w - lean * t)  # noqa: E731
+    top = 1 - level
+    (l0, r0), (l1, r1) = side(top), side(0.97)
+    c.fill(poly([(l0, b + h * top), (r0, b + h * top), (r1, b + h * 0.97), (l1, b + h * 0.97)]), water, 0.62)
+    c.line(poly([(l0, b + h * top), (r0, b + h * top)], False), mix(water, "#ffffff", 0.35), 1.2, 0.9)
+    c.line(bend([(a, b), (a + lean, b + h), (a + w - lean, b + h), (a + w, b)], 3.2 * k), wall, 1.35 * k)
+    c.line(poly([(a, b), (a + w, b)], False), wall, 0.8 * k, 0.7)
+
+
+def _faint_ends(c, view, scene, wires):
+    """Wires that go somewhere this picture doesn't show: their first bit, fading away."""
+    for wire in wires:
+        place, pin = scene.map.places[wire.head[0]], wire.head[1]
+        if wire.head[0] not in scene.map.clusters[scene.map.hub] or wire.flat:
+            continue
+        (x, y), (ox, oy) = place.tip(pin), place.leaves(pin)
+        x0, y0, x1, y1 = scene.map._bounds(scene.map.hub)
+        far = 1 + max(0.0, (x1 - x) * ox if ox > 0 else (x0 - x) * ox if ox < 0 else (y1 - y) * oy if oy > 0 else (y0 - y) * oy)
+        if place.kind(pin) == "screw":
+            scene._copper(c, view, place, pin, 1.5)
+        scene._tube(c, view, [(x, y, 1), (x + ox * far, y + oy * far, 1)], wire.colors[0], 1.5, flat_end=True)
+        for i in range(12):
+            a, b = far + i, far + i + 1.04
+            c.line(poly([view.at(x + ox * a, y + oy * a), view.at(x + ox * b, y + oy * b)], False), wire_colors(wire.colors[0])[0], 1.7 * view.scale, 0.95 * (1 - i / 12), flat=True)
+        if place.kind(pin) == "screw":
+            scene._item(c, view, place, _screw(*place.face.pins[pin], place.face.thick, 20 + 31 * list(place.face.pins).index(pin)))
+
+
+def check(map_, whole, step, test, state, width, height, dark=False):
+    """The picture of a check. `map_` has the board and the one thing that is checked, `whole` everything. `test` is feel,
+    nudge or unplug, and `state` is out, in or water: where the USB plug is, and what the sensor is in."""
+    c = Canvas(width, height)
+    scene = Scene(map_, len(map_.record["joins"]), dark)
+    scene.done, scene.now, scene.later, scene.cords, scene.strength, scene.several = [*scene.done, *scene.now], [], [], [], 1.0, set()
+    hub = map_._bounds(map_.hub)
+    others = [w for w in itertools.chain(*whole.wires.values()) if w.n <= step and w.n not in _numbers(map_, whole)]
+    out = 13.0 if state == "out" else 0.0
+    room = 0.0 if test == "nudge" else 13.0  # the same for both, so nothing moves but the plug
+    x0, y0, x1, y1 = map_.bounds() if test == "feel" or not map_.stand else hub
+    y0, y1 = min(y0, hub[1] - 27 - room), max(y1, hub[3] + (24 if others or test == "unplug" else 4))
+    glass = None
+    if map_.stand:
+        a, b, u, v = _bounds(map_.places[map_.stand].out(*q) for item in map_.places[map_.stand].face.items for q in item.points)
+        if test == "feel":
+            glass = (a - 11, v - 46, u - a + 22, 58) if state == "water" else (u + 5, v - 46, u - a + 22, 58)
+            x1 = u + 5 + u - a + 24  # the same room for both, so nothing moves but the glass
+        else:
+            glass = (a - 13, b - 40, u - a + 26, v - b + 52)
+            x1 = u + 16
+            scene.done, scene.bare = [w for w in scene.done if w.tail[0] != map_.stand], {map_.stand}
+        y0, y1 = min(y0, glass[1] - (4 if test == "feel" else 19)), max(y1, glass[1] + glass[3] + 3)
+    k = min((width - 48) / (x1 - x0), (height - 12) / (y1 - y0), 6.2)
+    view = View(k, ((x0 + x1) / 2, (y0 + y1) / 2), (width / 2, height / 2))
+    scene.draw(c, view)
+    _faint_ends(c, view, scene, others)
+    scene.cord(c, view, out)
+    if map_.stand and test == "nudge":
+        _in_the_cup(c, view, scene, glass)
+    if glass:
+        _glass(c, view, *glass, 0.6 if test == "feel" else 0.72, dark)
+    return c
+
+
+def _numbers(map_, whole):
+    """The numbers in the whole design of the wires that this smaller table has."""
+    ends = {(w.tail, w.head) for w in itertools.chain(*map_.wires.values())}
+    return {w.n for w in itertools.chain(*whole.wires.values()) if (w.tail, w.head) in ends}
+
+
+def _in_the_cup(c, view, scene, glass):
+    """A motor's cable from its terminal over the rim of the cup, and its wires at the terminal."""
+    map_ = scene.map
+    wires = [w for w in itertools.chain(*map_.wires.values()) if w.tail[0] == map_.stand]
+    place, pin = map_.places[map_.stand], wires[0].tail[1]
+    (x, y), (ox, oy) = place.pin(pin), place.leaves(pin)
+    heads = [map_.places[w.head[0]].tip(w.head[1]) for w in wires]
+    (hx, hy), (wx, wy) = (sum(v) / len(heads) for v in zip(*heads)), map_.places[wires[0].head[0]].leaves(wires[0].head[1])
+    split = hx + wx * 9, hy + wy * 9
+    rim = glass[1] - 14
+    path = _smooth([(x, y), (x + ox * 5, y + oy * 5 - 6), (glass[0] + 9, glass[1] + 10), (glass[0] + 1, rim), (glass[0] - 12, rim + 18), (split[0] + wx * 10, split[1] + wy * 6), split])
+    for wire, (a, b) in zip(wires, heads):
+        scene._tube(c, view, [(*p, 1) for p in _smooth([(a, b), (a + wx * 4, b + wy * 4), split])], wire.colors[0], 1.5)
+    scene._tube(c, view, [(*p, 1) for p in path], "black", 2.7)
+
+
+def _smooth(points, steps=12):
+    p = [points[0], *points, points[-1]]
+    out = []
+    for a, b, m, d in zip(p, p[1:], p[2:], p[3:]):
+        for i in range(steps):
+            t = i / steps
+            out.append(tuple((2 * b[n] + (m[n] - a[n]) * t + (2 * a[n] - 5 * b[n] + 4 * m[n] - d[n]) * t * t + (3 * b[n] - a[n] - 3 * m[n] + d[n]) * t**3) / 2 for n in (0, 1)))
+    return [*out, points[-1]]
 
 
 def _stacking(c, map_, scene, over, under):

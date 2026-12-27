@@ -4,10 +4,11 @@ import { motion, useReducedMotion } from "motion/react"
 import { Button, duration, EmptyProject, HardwareList, plainRow, StageBuilding, StageColumn, StageWaiting, type HardwareItem, type Params } from "@nurb/ui"
 import { circuitOf, fetchSteps, type AssemblyPlan, type AssemblyStep, type LooseWires, type Needed, type Part } from "./api"
 import AssemblySteps from "./AssemblySteps"
-import { withCode, type Desk } from "./board"
+import type { Desk } from "./board"
 import { withClosing, type ShownStep } from "./closing"
 import CodeStep, { CodeButton } from "./CodeStep"
 import Fault from "./Fault"
+import LooseWire from "./LooseWire"
 import WireList from "./WireList"
 import { progressLine, progressWords, type Progress } from "./progress"
 
@@ -41,11 +42,15 @@ function usePlan(part: Part, values: Params, failed: boolean) {
 const placeKey = (partId: string) => `nurb.assemble.${partId}`
 const words = (step: AssemblyStep) => `${step.heading} ${step.text}`
 
-/** Where the person left off, or the start when that step says something else now. */
+/**
+ * Where the person left off, or the start when that step says something else now. A wire is known by its number: "mine
+ * is blue" changes its words, and nobody wants to look for their place because of it.
+ */
 export function placeIn(partId: string, steps: AssemblyStep[]): number {
   try {
-    const { at, step } = JSON.parse(localStorage.getItem(placeKey(partId)) ?? "{}") as { at?: number; step?: string }
-    return at !== undefined && steps[at] && words(steps[at]) === step ? at : 0
+    const { at, step, wire } = JSON.parse(localStorage.getItem(placeKey(partId)) ?? "{}") as { at?: number; step?: string; wire?: number }
+    if (at !== undefined && steps[at] && words(steps[at]) === step) return at
+    return wire === undefined ? 0 : Math.max(0, steps.findIndex((one) => one.wire === wire))
   } catch {
     return 0
   }
@@ -53,7 +58,7 @@ export function placeIn(partId: string, steps: AssemblyStep[]): number {
 
 function keepPlace(partId: string, at: number, step: AssemblyStep) {
   try {
-    localStorage.setItem(placeKey(partId), JSON.stringify({ at, step: words(step) }))
+    localStorage.setItem(placeKey(partId), JSON.stringify({ at, step: words(step), wire: step.wire }))
   } catch {
     // It opens at the start next time.
   }
@@ -93,6 +98,7 @@ const heading = "text-label px-4 pb-1.5 font-semibold text-ink"
 export default function AssembleView({ ref, part, named, values, building, progress = null, expected = [], hardware, savedHardware, onManageHardware, notices, onInstructions, onDesign, desk = null, projectId, fault = null, onFault, toCode = false, onShowFolder, onAsk }: {
   ref?: Ref<HTMLDivElement>
   part: Part
+  projectId: string
   /** What the page calls a part, from its name. */
   named: (name: string) => string
   values: Params
@@ -111,7 +117,6 @@ export default function AssembleView({ ref, part, named, values, building, progr
   onDesign: () => void
   /** The board on the desk, for a design with a program. */
   desk?: Desk | null
-  projectId?: string
   /** Wires that may be loose, in place of the steps, and `onFault` with null when somebody is done with them. */
   fault?: number[] | null
   onFault?: (wires: number[] | null) => void
@@ -125,11 +130,8 @@ export default function AssembleView({ ref, part, named, values, building, progr
   const failed = part.build?.status === "error"
   const { plan, error, busy, refresh } = usePlan(part, values, failed)
   // With the page that closes them.
-  const circuit = projectId ? circuitOf(part) : null
-  // nurb without electronics has no board to ask about.
-  const coded = desk ? circuit : null
-  const name = desk?.board.board
-  const steps = useMemo<ShownStep[]>(() => (plan && !plan.trouble ? withCode(withClosing(plan, hardware), coded, name) : []), [plan, hardware, coded, name])
+  const circuit = circuitOf(part)
+  const steps = useMemo<ShownStep[]>(() => (plan && !plan.trouble ? withClosing(plan, hardware) : []), [plan, hardware])
   const [at, setAt] = useState(0)
   const [placed, setPlaced] = useState<AssemblyPlan | null>(null)
   // Before the first of them is drawn, so the page never shows one step and jumps to another.
@@ -141,6 +143,8 @@ export default function AssembleView({ ref, part, named, values, building, progr
     setAt(to)
     if (plan && steps[to]) keepPlace(part.id, to, steps[to])
   }
+  // Wires somebody is looking at because a motor stayed silent, in place of the step they came from.
+  const [loose, setLoose] = useState<number[] | null>(null)
   const [drawing, setDrawing] = useState(false)
   const still = useReducedMotion() === true
   const waiting = !failed && !plan && !error
@@ -153,10 +157,12 @@ export default function AssembleView({ ref, part, named, values, building, progr
   const things = plan?.needs.things ?? []
   // While somebody wires it, the list is the wires: which are in, and which is this one.
   const wire = steps[at]?.wire
-  const next = wire ?? steps.slice(at).find((step) => step.wire !== undefined)?.wire
-  // The step for the code has all of them in.
+  const wires = plan?.wires ?? []
+  // The step for the code has all of them in, and so has a check.
   const coding = steps[at]?.code
-  const wiring = coding ? plan?.wires : plan?.wires?.length && next !== undefined && steps.slice(0, at + 1).some((step) => step.wire !== undefined) && plan.wires.some(({ rows }) => rows.some((row) => row.n >= next)) ? plan.wires : null
+  const checked = steps[at]?.check
+  const next = wire ?? steps.slice(at).find((step) => step.wire !== undefined && wires.some(({ rows }) => rows.some((row) => row.n === step.wire)))?.wire ?? (checked || coding ? Infinity : undefined)
+  const wiring = wires.length && next !== undefined && steps.slice(0, at + 1).some((step) => step.wire !== undefined) ? wires : null
   const trouble = !failed && plan?.trouble
   // The wires beside a fault, and the ones it looks at.
   const [allWires, setAllWires] = useState<LooseWires["wires"] | null>(null)
@@ -174,7 +180,7 @@ export default function AssembleView({ ref, part, named, values, building, progr
           <div className="hidden flex-col items-center gap-2 has-[>:not(:empty)]:flex">{notices}</div>
           {fault && circuit && desk ? (
             <div className="relative z-10 flex min-h-0 flex-1 flex-col">
-              <Fault key={fault.join()} part={part} projectId={projectId!} circuit={circuit} desk={desk} wires={fault} onWires={setAllWires} onLook={setLooking} onClose={() => onFault?.(null)} onAsk={onAsk} />
+              <Fault key={fault.join()} part={part} projectId={projectId} circuit={circuit} desk={desk} wires={fault} onWires={setAllWires} onLook={setLooking} onClose={() => onFault?.(null)} onAsk={onAsk} />
             </div>
           ) : failed ? (
             <EmptyProject title="The last change did not build" caption="The steps appear here once the design builds." />
@@ -189,10 +195,25 @@ export default function AssembleView({ ref, part, named, values, building, progr
               <div className="pointer-events-none absolute inset-x-0 top-2 z-20 flex justify-center">
                 <StageBuilding open={building || busy} label={(progress && progressLine(progress, named)) ?? undefined} />
               </div>
-              <AssemblySteps steps={steps} at={at} onStep={go} onRetry={refresh} own={(step, next, button) => (step.code && circuit ? {
-                body: <CodeStep desk={desk} circuit={circuit} projectId={projectId!} onShowFolder={onShowFolder} />,
+              {loose ? (
+                <LooseWire
+                  part={part}
+                  projectId={projectId}
+                  wires={loose}
+                  closed={false}
+                  onClose={() => setLoose(null)}
+                  onHums={() => {
+                    setLoose(null)
+                    go(at + 1)
+                  }}
+                  onSilent={onAsk && (() => onAsk("The motor still doesn’t run. I tugged its wires, and they are tight. What else can it be?"))}
+                />
+              ) : (
+              <AssemblySteps steps={steps} at={at} projectId={projectId} onStep={go} onFault={setLoose} onRetry={refresh} own={(step, next, button) => (step.code && circuit ? {
+                body: <CodeStep desk={desk} circuit={circuit} projectId={projectId} onShowFolder={onShowFolder} />,
                 button: <CodeButton ref={button} desk={desk} onNext={next} onFix={onAsk} />,
               } : null)} className={clsx("transition-opacity duration-300", (building || busy) && "opacity-45")} />
+              )}
             </motion.div>
           ) : error ? (
             <div role="alert" className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4">
@@ -213,7 +234,7 @@ export default function AssembleView({ ref, part, named, values, building, progr
 
       <aside ref={card} aria-label="What you need" className={clsx("panel z-10 flex max-h-full w-[288px] shrink-0 flex-col self-start overflow-hidden", plan?.wires && "max-[1280px]:w-[232px]")}>
         <div className="min-h-0 overflow-y-auto">
-          {fault && allWires ? <WireList groups={allWires} now={looking} next={Infinity} /> : wiring ? <WireList groups={wiring} now={wire} next={coding ? Infinity : next!} /> : null}
+          {fault && allWires ? <WireList groups={allWires} now={looking} next={Infinity} /> : wiring ? <WireList groups={wiring} now={loose ?? wire} next={next!} /> : null}
           {!wiring && !fault && pieces.length ? grouped(pieces, `Pieces of ${named(part.name)}`).map(({ title, items }) => (
             <div key={title} className="border-line-soft pt-3.5 pb-2.5 not-first:border-t">
               <h2 className={heading}>{title}</h2>

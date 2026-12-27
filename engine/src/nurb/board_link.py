@@ -254,7 +254,6 @@ class Desk:
             heard = self.heard
             return {
                 "values": heard.values[-1][1] if heard.values else {},
-                **({"heard": True} if heard.rev or heard.values else {}),
                 **({"story": self.stories[board.uid].told(time.time())} if board.uid in self.stories else {}),
                 **({"trouble": heard.trouble} if heard.trouble else {}),
                 **({"ended": True} if heard.ended else {}),
@@ -699,7 +698,7 @@ class Desk:
         came = {"test": it["test"], "wire": wire, **self._judge(project, wire, it, kind, said, step, moving)}
         # Which wires to look at. After a motor's test only the person knows, so these are for a "no".
         came["wires"] = [came["loose"]] if came.get("loose") is not None else board_bench.suspects(record, wire, came["why"]) if came["why"] or it["test"] == "nudge" else []
-        self.tried[project] = time.monotonic(), {k: came[k] for k in ("test", "wire", "why", "says", "wires")}
+        self.tried[project] = time.monotonic(), {"by": by, "at": round(time.time(), 1), **{k: came[k] for k in ("test", "wire", "why", "says", "wires")}}
         self.tell(project)
         return came
 
@@ -712,7 +711,7 @@ class Desk:
             return {"why": "works", "says": "The button works."} if said.strip() == "1" else {"why": "same", "says": "I saw no press. One of its wires is loose, or it needs another pin."}
         volts = board_bench.volts(said)
         felt = self.felt.setdefault((project, wire), {"first": None, "moving": {}})
-        out = {"volts": {"low": min(volts), "middle": sorted(volts)[len(volts) // 2], "high": max(volts)}} if volts else {}
+        out = {"volts": {"low": min(volts), "middle": sorted(volts)[len(volts) // 2], "high": max(volts)}, "readings": volts[::5]} if volts else {}
         if step == "moving" and moving is not None and volts:
             felt["moving"][moving] = volts
             loose = board_bench.jumped(felt["moving"])

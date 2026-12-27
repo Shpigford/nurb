@@ -38,7 +38,7 @@ afterEach(() => {
 const part = { id: "p", name: "plant", title: null, params: [], overrides: {}, revision: 1, uses: ["back"], build: { id: "r1", status: "ok", glb_url: "/p.glb", stats: {} } } as unknown as Part
 const onAsk = vi.fn()
 const view = (over: Partial<ComponentProps<typeof AssembleView>> = {}) => (
-  <AssembleView part={part} named={(n) => n} values={{}} building={false} hardware={[]} savedHardware={null} onInstructions={async () => {}} onDesign={() => {}} onAsk={onAsk} {...over} />
+  <AssembleView part={part} projectId="p1" named={(n) => n} values={{}} building={false} hardware={[]} savedHardware={null} onInstructions={async () => {}} onDesign={() => {}} onAsk={onAsk} {...over} />
 )
 const list = () => within(screen.getByRole("complementary")).getAllByRole("listitem").map((li) => li.textContent + (li.getAttribute("aria-current") ? " now" : "") + (within(li).queryByRole("img", { name: "Connected" }) ? " in" : ""))
 
@@ -89,9 +89,9 @@ it("shows where a loose wire is, with the caller's own buttons", async () => {
     return new Response(JSON.stringify({ title: "Tug both pump wires.", more: "Unplug USB first.", says: "Loose: copper shows.", url: "/w/5-6.png", wires: PLAN.wires }))
   })
   const onWires = vi.fn()
-  render(<LooseWire part={part} wires={[5, 6]} onWires={onWires}><button type="button">Try the pump</button></LooseWire>)
+  render(<LooseWire part={part} projectId="p1" wires={[5, 6]} onWires={onWires}><button type="button">Try the pump</button></LooseWire>)
   expect(await screen.findByText("Tug both pump wires.")).toBeInTheDocument()
-  expect(bodies).toEqual(['/api/parts/p/wiring {"wires":[5,6]}'])
+  expect(bodies).toEqual(['/api/parts/p/wiring {"wires":[5,6],"closed":true}'])
   await waitFor(() => expect(images.some((i) => i.src === "/w/5-6.png?theme=light&w=704&h=640")).toBe(true))
   act(() => images.forEach((i) => i.onload?.()))
   expect(screen.getByRole("img", { name: "Tug both pump wires. Loose: copper shows. Unplug USB first." })).toBeInTheDocument()
@@ -104,4 +104,14 @@ it("marks several wires that are in already", () => {
   const rows = screen.getAllByRole("listitem")
   expect(rows.map((row) => row.getAttribute("aria-current"))).toEqual(["step", "step"])
   expect(screen.getAllByRole("img", { name: "Connected" })).toHaveLength(2)
+})
+
+it("stays at a wire whose color somebody corrected", async () => {
+  const { rerender } = render(view())
+  await screen.findByText("Get these ready.")
+  await userEvent.keyboard("{ArrowRight}{ArrowRight}{ArrowRight}")
+  expect(screen.getByText(/Yellow wire/)).toBeInTheDocument()
+  plan = { ...PLAN, steps: PLAN.steps.map((s) => (s.wire === 2 ? { ...s, text: "Blue wire: under the screw marked 1." } : s)) }
+  rerender(view({ part: { ...part, build: { ...part.build!, id: "r2" } } }))
+  expect(await screen.findByText("3. Blue wire: under the screw marked 1.")).toBeInTheDocument()
 })

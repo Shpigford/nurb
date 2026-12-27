@@ -1176,6 +1176,10 @@ export interface AssemblyStep {
   wire?: number
   /** What a wiring picture shows, in words. */
   says?: string
+  /** The step that puts the code on the board. The page has its own picture and button for it. */
+  code?: boolean
+  /** What nurb checks on the real board before the next step. */
+  check?: WireCheck
   hardware: { url: string; count: number; name: string }[]
   /** The names of what goes on in this step, as `AssemblyPlan.needs` and the hardware list say them. */
   uses: string[]
@@ -1207,6 +1211,31 @@ export interface AssemblyPlan {
   trouble?: string
 }
 
+/** A step where nurb looks at the board on the desk: a sensor feels, a motor runs for a moment, the cable comes out. */
+export interface WireCheck {
+  test: "feel" | "pressed" | "nudge" | "unplug"
+  /** The wire that made the test possible, for `testWire`. */
+  wire?: number
+  /** Wires to look at when it fails. */
+  wires?: number[]
+  /** What each picture of the step shows: the USB plug out or in, or the sensor in water. */
+  looks: ("out" | "in" | "water")[]
+  /** A line and a smaller one for each state. */
+  states: Record<string, [string, string]>
+  /** The words over the readings before and after, for a sensor that feels water. */
+  wet?: [string, string]
+  /** The button that runs a motor. */
+  run?: string
+}
+
+/** A motor that a person can run for half a second, and what to say meanwhile. */
+export interface Motor {
+  wire: number
+  /** "Run the pump" */
+  run: string
+  states: Record<string, [string, string]>
+}
+
 export interface WireGroup {
   title: string
   rows: { n: number; colors: string[]; edge: string; name: string; to: string }[]
@@ -1222,11 +1251,13 @@ export interface LooseWires {
   url: string
   /** Every wire of the design, for `WireList`. */
   wires: WireGroup[]
+  /** The motor these wires go to, to try it again. */
+  motor?: Motor
 }
 
 /** `wires` are numbers as the design counts its wires from 1: what a wire test and a finding of the board give. */
-export function fetchLooseWires(partId: string, wires: number[], signal?: AbortSignal): Promise<LooseWires> {
-  return post(partUrl(partId, "wiring"), { wires }, signal)
+export function fetchLooseWires(partId: string, wires: number[], closed: boolean, signal?: AbortSignal): Promise<LooseWires> {
+  return post(partUrl(partId, "wiring"), { wires, closed }, signal)
 }
 
 export function fetchSteps(partId: string, values: Params, signal?: AbortSignal): Promise<AssemblyPlan> {
@@ -2130,20 +2161,16 @@ export interface BoardState {
   /** With "working": how much is done, from 0 to 1. It never goes back. */
   progress?: number
   /** What the last test of a wire came to, for ten minutes. `wires` are the ones to look at, the likeliest first; after a motor's test they are for a "no, I heard nothing". */
-  tried?: { test: "feel" | "nudge" | "pressed"; wire: number; why: string | null; says: string; wires: number[] }
+  tried?: { by: "person" | "agent"; at: number; test: "feel" | "nudge" | "pressed"; wire: number; why: string | null; says: string; wires: number[] }
   /** Why the last attempt failed. */
   last?: { why: string; says: string }
   /** With "no_board": nurb has looked for a while. */
   waited?: boolean
   /** With "ready": a program is on the board that nurb didn't put there. A copy of it is kept first. */
   theirs?: boolean
-  /** The program has said something since nurb listens. Until then nobody knows more than that its files are on the board. */
-  heard?: boolean
   /** With "newer_here": the numbers in the code that differ, as [on the board, here]. */
   changes?: [number, number][]
   story?: BoardStory
-  /** With "working": how much of the copy the board has, from 0 to 1. */
-  progress?: number
 }
 
 /** What a board has told lately. Times are in seconds, and a point without a value is where nurb stopped hearing it. */
@@ -2183,20 +2210,13 @@ export interface BoardPicture {
   screen: [number, number, number, number] | null
 }
 
-export interface TestResult {
-  test: "feel" | "nudge" | "pressed"
-  why: "nothing" | "zero" | "plus" | "jumps" | "works" | "same" | "down" | null
-  says: string
-  volts?: { low: number; middle: number; high: number }
-}
-
 /** Asking keeps nurb looking for the board for half a minute. */
 export const fetchBoard = (projectId: string) => get<BoardAnswer>(projectUrl(projectId, "board"))
 export const sayYesToCode = (projectId: string, hash: string) => post<unknown>(projectUrl(projectId, "board/yes"), { hash })
 /** `copy` is where what was on the board before is kept. An old board is updated first. */
 export const putOnBoard = (projectId: string) => post<{ rev: string; copy: string | null; stopped: string | null }>(projectUrl(projectId, "board/load"), {})
 /** `test` is the one that is meant: a wire can have another number by now, and a motor never runs by mistake. */
-export const testWire = (projectId: string, wire: number, test: TestResult["test"]) => post<TestResult>(projectUrl(projectId, "board/test"), { wire, test })
+export const testWire = (projectId: string, wire: number, test: WireTest["test"], step: "first" | "changed" = "first") => post<WireTest>(projectUrl(projectId, "board/test"), { wire, test, step })
 /** Takes back one change to a program, when it is the last one. */
 export const undoCode = (projectId: string, programId: string, revision: string, part?: string | null) => post<unknown>(projectUrl(projectId, `code/${encodeURIComponent(programId)}/undo`), { revision, ...(part ? { part } : {}) })
 /** The tests are over, so the board's own program runs again. */
@@ -2214,4 +2234,15 @@ export interface Circuit {
 export function circuitOf(part: Pick<Part, "build"> | null | undefined): Circuit | null {
   const circuit = (part?.build?.stats as { circuit?: Circuit } | null | undefined)?.circuit
   return circuit?.programs?.length ? circuit : null
+}
+
+/** Asking keeps nurb looking for the board for half a minute. */
+/** What a test of one wire on the real board found. `why` is null where plain code has no answer. */
+export interface WireTest {
+  test: "feel" | "pressed" | "nudge"
+  why: "nothing" | "zero" | "plus" | "jumps" | "works" | "same" | "down" | null
+  says: string
+  volts?: { low: number; middle: number; high: number }
+  /** What the sensor read, about ten times a second. */
+  readings?: number[]
 }

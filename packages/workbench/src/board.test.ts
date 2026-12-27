@@ -1,7 +1,6 @@
 import { expect, it } from "vitest"
 import type { BoardState, Circuit } from "./api"
-import { codeScreen, drinking, faceOf, happened, liveWords, screenOf, split, withCode } from "./board"
-import type { ShownStep } from "./closing"
+import { codeScreen, drinking, faceOf, happened, liveWords, screenOf, split } from "./board"
 
 const plant: Circuit = {
   devices: [{ called: "clue", name: "CLUE", runs: "clue", pins: [] }, { called: "pump", name: "Submersible pump, 3 V", pins: [] }],
@@ -9,7 +8,7 @@ const plant: Circuit = {
   programs: [{ device: "clue", code: "thirsty", signals: { soil: "board.P1" } }],
 }
 const board = (over: Partial<BoardState> & Pick<BoardState, "state">): BoardState => ({ says: "", board: "CLUE", ...over })
-const running = (values: Record<string, string>, over: Partial<BoardState> = {}) => board({ state: "running", heard: true, values, ...over })
+const running = (values: Record<string, string>, over: Partial<BoardState> = {}) => board({ state: "running", values, ...over })
 
 it("has one thing to do for every state of the board", () => {
   const offers = (over: Parameters<typeof board>[0]) => {
@@ -32,7 +31,7 @@ it("has one thing to do for every state of the board", () => {
   expect(offers({ state: "working", says: "Copying the code" })).toEqual(["Copying. Please leave the cable in.", "Putting it on…"])
   expect(offers({ state: "working", says: "Updating the board. Leave it plugged in" })).toEqual(["Updating the board. Please leave the cable in.", "Putting it on…"])
   expect(offers({ state: "newer_here" })).toEqual(["The CLUE still has the code from before.", "Put it on the board"])
-  expect(offers({ state: "running", heard: true })).toEqual(["It’s on, and it’s awake.", "next"])
+  expect(offers({ state: "running"})).toEqual(["It’s on, and it’s awake.", "next"])
 })
 
 it("asks about somebody else's code before anything else goes on", () => {
@@ -44,8 +43,8 @@ it("asks about somebody else's code before anything else goes on", () => {
 })
 
 it("never says that code runs before the board has said a word", () => {
-  expect(codeScreen(board({ state: "running" })).big).toBe("The code is on the CLUE.")
-  expect(liveWords(board({ state: "running" }), plant).small).toBe("nurb hasn’t heard from it yet.")
+  expect(codeScreen(board({ state: "starting" })).big).toBe("The code is on the CLUE.")
+  expect(liveWords(board({ state: "starting" }), plant).small).toBe("nurb hasn’t heard from it yet.")
 })
 
 it("says the plant's state with the board's own numbers, and none of its own", () => {
@@ -75,13 +74,6 @@ it("splits a sentence from the rest, and not at a version", () => {
   expect(split("It has 9.2 on it")).toEqual(["It has 9.2 on it", ""])
 })
 
-it("puts the code on the table, after the last wire and before the case", () => {
-  const step = (heading: string, wire?: number) => ({ heading, text: heading, uses: [], pictures: [], hardware: [], ...(wire ? { wire } : {}) }) as ShownStep
-  const at = (steps: ShownStep[]) => withCode(steps, plant).map((s) => (s.code ? `code ${s.heading}` : s.heading))
-  expect(at([step("Parts"), step("1", 1), step("2"), step("3", 2), step("4", 3), step("5"), step("6"), step("7", 7), step("Closing")])).toEqual(["Parts", "1", "2", "3", "4", "code 5", "6", "7", "8", "Closing"])
-  expect(at([step("Parts"), step("1"), step("Closing")])).toEqual(["Parts", "1", "code 2", "Closing"])
-  expect(withCode([step("1")], null)).toHaveLength(1)
-})
 
 it("shows the real screen's face on the model, and water only in the one tube there is", () => {
   const drawn: Circuit = { ...plant, devices: [{ called: "clue", name: "CLUE", piece: "4", screen: [29.4, 26.6], pins: [] }, { called: "pump", name: "Submersible pump", piece: "6", pins: [] }] }

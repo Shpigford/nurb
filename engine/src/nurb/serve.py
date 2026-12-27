@@ -3583,7 +3583,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 **({"groups": step["groups"]} if "groups" in step else {}),
                 **({"use": step["use"]} if "use" in step else {}),
                 **({"careful": True} if step.get("careful") else {}),
-                **{k: step[k] for k in ("more", "wire", "says") if step.get(k)},
+                **{k: step[k] for k in ("more", "wire", "says", "check", "code") if step.get(k)},
                 "heading": step["heading"], "text": step["text"], "uses": step["uses"],
                 "pictures": [{"url": f"{url}/{n}/{k}.png", "label": label, **({"fits": True} if hasattr(shot, "pixels") else {})} for k, (shot, _, label) in enumerate(step["pictures"])],
                 "hardware": [
@@ -3646,7 +3646,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             run = _run_for(conn, part, _values(conn, part, sent.get("values")))
             table = _wiring(conn, part, run)
             try:
-                return run["id"], table.loose(wires), table.rows()
+                return run["id"], table.loose(wires, sent.get("closed") is not False), table.rows()
             except ValueError as why:
                 raise _Refused(404, str(why)) from None
 

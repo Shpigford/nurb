@@ -131,7 +131,7 @@ engine/src/nurb/wiring_map.py    where the parts of a circuit lie on the wiring 
 engine/src/nurb/wiring_picture.py  the picture of one wire: the map, and two close-ups of where it goes and where it comes from
 engine/src/nurb/wiring_words.py  what a wire's step says, only in names that are printed on the parts
 engine/src/nurb/wiring_desk.py   the wired boards cut out of that picture, for the step that puts the code on
-engine/src/nurb/wiring_steps.py  the wires as steps of Assemble: the table before the case, cables through first, water last
+engine/src/nurb/wiring_steps.py  the wires as steps of Assemble: the table before the case, cables through first, each wire checked on the real board where `board_bench` can, USB out before the next wire, water last; also the picture for a wire that may be loose
 engine/src/nurb/canvas.py        flat drawings as one PDF page that PDFium draws at any size
 ngine/src/nurb/motion.py        what moves and what it meets on the way: the positions checked, the marks, the size at each and the room it needs
 engine/src/nurb/inplace.py       print_in_place(), for the bodies of a part and for a whole assembly: the one object it prints as, and the checks for that print

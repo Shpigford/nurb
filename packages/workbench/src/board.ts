@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { ApiError, fetchBoard, putOnBoard, sayYesToCode, type BoardAnswer, type BoardState, type BoardTests, type Circuit, type Making } from "./api"
 import type { Dot, Flow, Piece, Screen } from "@nurb/ui"
-import type { ShownStep } from "./closing"
 import { subscribe } from "./live"
 
 /** The engine looks for a board for 30 seconds after somebody asked. */
@@ -186,6 +185,9 @@ export function codeScreen(board: BoardState | null, putting = false): CodeScree
       return { big: `Somebody changed the code on the ${name} itself.`, small: "nurb leaves that where it is, and puts its own beside it.", ...put() }
     case "newer_here":
       return { big: `The ${name} still has the code from before.`, small: "Your change is ready, but not on the board yet.", ...put() }
+    case "starting":
+      // Nobody knows yet whether it works, and nobody has to stay for it.
+      return { big: `The code is on the ${name}.`, small: "nurb hasn’t heard from it yet. That can take ten seconds.", cable: "in", offer: { do: "next" } }
     case "stopped": {
       const [big, small] = split(board.says)
       if (board.trouble?.is === "error") return { big, small: "nurb can look at what it said and fix it.", cable: "in", offer: { do: "fix" } }
@@ -195,9 +197,7 @@ export function codeScreen(board: BoardState | null, putting = false): CodeScree
       const next = { cable: "in", offer: { do: "next" } } as const
       const learning = LEARNING.get(board.values?.state ?? "")
       if (learning) return { big: "It’s on, and it wants to learn.", small: learning, ...next }
-      return board.heard
-        ? { big: "It’s on, and it’s awake.", small: `From now on the ${name} needs no computer, only power.`, ...next }
-        : { big: `The code is on the ${name}.`, small: "It runs whenever the board has power.", ...next }
+      return { big: "It’s on, and it’s awake.", small: `From now on the ${name} needs no computer, only power.`, ...next }
     }
   }
 }
@@ -218,6 +218,15 @@ export interface LiveWords {
 
 const pumps = (circuit: Circuit) => circuit.devices.some((d) => /pump/i.test(d.name))
 const number = (text: string | undefined) => (text === undefined || !Number.isFinite(Number(text)) ? null : Number(text))
+
+/** What an agent's own test of a wire asks the person, or null. Only somebody in the room hears a motor. */
+export function triedWords(board: BoardState): { big: string; small: string; asks: boolean; wires: number[] } | null {
+  const { tried } = board
+  if (tried?.by !== "agent" || !tried.wires.length || !["starting", "running", "stopped", "newer_here"].includes(board.state)) return null
+  if (tried.test === "nudge") return { big: "Did it hum?", small: "nurb ran it for half a second.", asks: true, wires: tried.wires }
+  const [big, small] = tried.why === "zero" || tried.why === "nothing" ? ["The sensor feels nothing.", "One of its wires is probably loose."] : split(tried.says)
+  return { big, small, asks: false, wires: tried.wires }
+}
 
 /** The wire a sensor's reading comes in by. */
 export const signalWire = (circuit: Circuit) => circuit.joins.find((join) => join.kind === "wire" && join.signal)
@@ -241,9 +250,10 @@ export function causes(circuit: Circuit, tests: BoardTests, wires: number[]): { 
     const boards = circuit.joins.filter((join) => join.kind === "plug" && things(join).split(",").some((d) => d === a || d === b) && things(join).split(",").includes(tests[test].device)).map(({ n }) => n)
     return { looks: [mine, ...(boards.length ? [boards] : [])], test, motor }
   }
-  const signal = circuit.joins.filter(({ n, signal }) => mine.includes(n) && signal).map(({ n }) => n)
-  const rest = mine.filter((n) => !signal.includes(n))
-  return { looks: signal.length && rest.length ? [signal, rest] : [mine.length ? mine : wires], test, motor }
+  // One that a test found comes first, and otherwise the wire the reading comes in by.
+  const found = wires.length < mine.length ? wires : circuit.joins.filter(({ n, signal }) => mine.includes(n) && signal).map(({ n }) => n)
+  const rest = mine.filter((n) => !found.includes(n))
+  return { looks: found.length && rest.length ? [found, rest] : [mine.length ? mine : wires], test, motor }
 }
 
 /** Every number in here is one the board said itself. */
@@ -266,7 +276,8 @@ export function liveWords(board: BoardState, circuit: Circuit): LiveWords {
     const [big, small] = split(board.says)
     return board.trouble?.is === "error" ? { big: [big], small: "nurb can look at what it said and fix it.", offer: "fix" } : { big: [big], small, offer: "put" }
   }
-  if (!state) return { big: [board.heard ? "It’s on." : `The code is on the ${name}.`], small: board.heard ? "This code doesn’t tell nurb what it feels or does." : "nurb hasn’t heard from it yet." }
+  if (board.state === "starting") return { big: [`The code is on the ${name}.`], small: "nurb hasn’t heard from it yet." }
+  if (!state) return { big: ["It’s on."], small: "This code doesn’t tell nurb what it feels or does." }
   const learning = LEARNING.get(state)
   if (learning) return { big: ["It wants to know wet from dry."], small: learning }
   if (state === "happy") {
@@ -338,21 +349,3 @@ export function clock(seconds: number): string {
   const at = new Date(seconds * 1000)
   return `${at.getHours()}:${String(at.getMinutes()).padStart(2, "0")}`
 }
-
-/**
- * The steps with the one that puts the code on the board: on the table, after the last wire and before the case. The wires
- * that are left for the end are a plug into the wall, and come after it.
- */
-export function withCode(steps: ShownStep[], circuit: Circuit | null, name = "board"): ShownStep[] {
-  if (!circuit || !steps.length) return steps
-  const wired = steps as (ShownStep & { wire?: number })[]
-  let last = wired.findIndex((step) => step.wire !== undefined)
-  if (last < 0) last = steps.reduce((at, step, n) => (/^\d+$/.test(step.heading) ? n : at), -1)
-  else for (let n = last; n < wired.length && (wired[n].wire !== undefined || wired[n + 1]?.wire !== undefined); n++) last = n
-  const code: ShownStep = { heading: "0", text: "Put the code on the board.", more: codeFor(circuit, name), uses: [], pictures: [], hardware: [], code: true }
-  let number = 0
-  return [...steps.slice(0, last + 1), code, ...steps.slice(last + 1)].map((step) => (/^\d+$/.test(step.heading) ? { ...step, heading: String(++number) } : step))
-}
-
-/** What the code is for, in one sentence. */
-export const codeFor = (circuit: Circuit, name: string) => `The code tells the ${name} ${pumps(circuit) ? "when to water" : "what to do"}. It’s made for exactly these wires.`

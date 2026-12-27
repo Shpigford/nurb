@@ -122,8 +122,9 @@ class Wire:
 
 
 class Map:
-    def __init__(self, record):
-        self.record = record
+    def __init__(self, record, stand=None):
+        """`stand` is a part that stands beside the middle with its wires on top, like a sensor over a glass."""
+        self.record, self.stand = record, stand
         self.cords = {n: way for n, join in enumerate(record["joins"], 1) if (way := cord(record, join))}
         wired = {}
         for n, join in enumerate(record["joins"], 1):
@@ -196,6 +197,12 @@ class Map:
             over.screwed = over.face.ends[dict(map(tuple, pairs[0]))[a]] == "edge"
             over.base = under.base + under.face.thick + (4.0 if over.screwed else 2.5)
         self.home, self.clusters = home, clusters
+        if self.stand:
+            _, y0, x1, _ = self._bounds(self.hub)
+            hangs = any(self.places[self.stand].kind(mine[1]) == "lead" for mine, _ in self._links(self.stand))
+            self._face_to(self.stand, (-1, 0) if hangs else (0, -1))
+            self._move_to(self.stand, x1 + 42, y0 - 8)
+            return
         others = [root for root in clusters if root != self.hub and root not in self.outside]
         many = {}
         for root in others:
@@ -211,7 +218,7 @@ class Map:
         rows = [self.places[c].bounds() for c in self.clusters[root]]
         return min(r[0] for r in rows), min(r[1] for r in rows), max(r[2] for r in rows), max(r[3] for r in rows)
 
-    def _put(self, root, x, y):
+    def _move_to(self, root, x, y):
         x0, y0, *_ = self._bounds(root)
         for c in self.clusters[root]:
             self.places[c].x += x - x0
@@ -258,7 +265,7 @@ class Map:
         for name, roots in groups:
             left = x
             for root in roots:
-                self._put(root, x, y)
+                self._move_to(root, x, y)
                 x = self._bounds(root)[2] + 1.1
             if name:
                 self.groups.append((name, (left + x - 1.1) / 2, max(self._bounds(r)[3] for r in roots)))
@@ -287,17 +294,17 @@ class Map:
                 y = hy0 if row else max(hy0, (hy0 + hy1) / 2 - high / 2) + (0 if len(order) == 1 else 4)
                 for root in order:
                     x0, y0, x1, y1 = self._bounds(root)
-                    self._put(root, hx1 + room if way == "right" else hx0 - room - (x1 - x0), y)
+                    self._move_to(root, hx1 + room if way == "right" else hx0 - room - (x1 - x0), y)
                     y += y1 - y0 + gap
                 for down in range(0, 1 if row else 25, 4):
                     if down:
                         for root in order:
-                            self._put(root, self._bounds(root)[0], self._bounds(root)[1] + 4)
+                            self._move_to(root, self._bounds(root)[0], self._bounds(root)[1] + 4)
                     cost = self._tangle(order) + down * 0.12
                     if best is None or cost < best[0] - 1e-6:
                         best = cost, [(r, *self._bounds(r)[:2]) for r in order]
             for root, x, y in best[1]:
-                self._put(root, x, y)
+                self._move_to(root, x, y)
 
     def _exit(self, end):
         place, pin = self.places[end[0]], end[1]
@@ -408,6 +415,9 @@ class _Grid:
             for called, p in (wire.tail, wire.head):
                 (x, y), (ox, oy) = map_.places[called].tip(p), map_.places[called].leaves(p)
                 raise_(x - abs(oy) * 0.7, y - abs(ox) * 0.7, x + ox * 6 + abs(oy) * 0.7, y + oy * 6 + abs(ox) * 0.7, CROSS)
+        if map_.stand:  # the USB cable comes from above
+            a, b, c, d = map_._bounds(map_.hub)
+            raise_(a - 20, b - 40, c + 6, b, READ)
         for fan in fans:
             for x, y in fan.points:
                 raise_(x - 2, y - 2, x + 2, y + 2, CROSS)
