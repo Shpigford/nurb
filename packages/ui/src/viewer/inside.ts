@@ -117,9 +117,9 @@ const leavesOf = (mesh: Object3D): { place: string; name?: string; corners: numb
   return [{ place: mesh.userData.piece ? String(mesh.userData.piece.index) : "", corners: Infinity }]
 }
 
-/** The meshes of the case itself. */
+/** The meshes of the case and of what is in it, but nothing that comes in from outside. */
 export const caseOf = (part: Object3D, look: InsideLook) =>
-  part.children.filter((mesh) => mesh.name !== "context" && !isHardware(mesh.name) && leavesOf(mesh).some(({ place }) => look.case.includes(place)))
+  part.children.filter((mesh) => mesh.name !== "context" && !isHardware(mesh.name) && leavesOf(mesh).some(({ place }) => look.case.includes(place) || look.held.includes(place)))
 
 /** How much of the case's faces is left, and of its edges. */
 const FACES = 0.15

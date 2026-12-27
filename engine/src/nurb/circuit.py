@@ -570,7 +570,7 @@ def brief(circuit):
         "joins": lines,
         **({"programs": circuit["programs"]} if circuit["programs"] else {}),
         "current_ma": circuit["budget"],
-        **({"rooms_mm": [f"{one['device']} {one['side']}: {_room_said(one['mm']) if 'mm' in one else 'not measured'}, needs {one['needs']:g}. {one['why']}" for one in circuit["rooms"]]} if circuit.get("rooms") else {}),
+        **({"rooms_mm": [f"{one['device']} {one['side']}: {_room_said(one['mm']) if 'mm' in one else 'open, nothing in the way' if one.get('open') else 'not measured'}, needs {one['needs']:g}. {one['why']}" for one in circuit["rooms"]]} if circuit.get("rooms") else {}),
         "findings": circuit["findings"],
         **({"unsure": unsure} if unsure else {}),
         **({"faces": faces} if faces else {}),

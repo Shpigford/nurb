@@ -11464,7 +11464,7 @@ function Gk(e, t, n) {
 const Dp = (e) => {
   const t = e.userData.placed;
   return t?.length ? t.map((n) => ({ place: n.piece ?? "", name: n.name, corners: n.faces * 3 })) : [{ place: e.userData.piece ? String(e.userData.piece.index) : "", corners: 1 / 0 }];
-}, qk = (e, t) => e.children.filter((n) => n.name !== "context" && !Yi(n.name) && Dp(n).some(({ place: i }) => t.case.includes(i))), Kk = 0.15, Yk = 0.75;
+}, qk = (e, t) => e.children.filter((n) => n.name !== "context" && !Yi(n.name) && Dp(n).some(({ place: i }) => t.case.includes(i) || t.held.includes(i))), Kk = 0.15, Yk = 0.75;
 function Xk(e, t, n) {
   for (const i of e.children) {
     if (!i.isMesh) continue;

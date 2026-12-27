@@ -209,15 +209,15 @@ def _frames(record, placed):
 
 
 def measured(record, glb):
-    """The rooms the design asks for, each with the `mm` there really are. Without one when nothing is there to measure to."""
+    """The rooms the design asks for, each with the `mm` there really are, or `open` when nothing stands there at all."""
     placed, _ = _pieces(glb)
     frames, out = _frames(record, placed), []
     for one in record["rooms"]:
-        one = {k: v for k, v in one.items() if k != "mm"}
+        one = {k: v for k, v in one.items() if k not in ("mm", "open")}
         frame = frames.get(one["device"])
         others = _triangles(p for place, p in placed.items() if frame and place != frame.piece.place)
         found = frame and _free(frame, one["side"], others, one["wide"], one.get("at", ()))
-        out.append({**one, "mm": round(found[0], 2)} if found else one)
+        out.append({**one, "mm": round(found[0], 2)} if found else {**one, "open": True} if frame else one)
     return out
 
 
@@ -256,7 +256,8 @@ def look(record, glb):
     boards = [f for f in frames.values() if not f.device.get("motor")]
     boards = [f for f in boards if _case(placed, [f])] or boards or list(frames.values())
     case = _case(placed, boards)
-    box = _joined([placed[p].bounds for p in case] or [f.piece.bounds for f in boards])
+    # An open holder is smaller than what it holds, and all of that is in the picture.
+    box = _joined([placed[p].bounds for p in case] + [f.piece.bounds for f in boards])
     within = lambda p: _meets(((p.bounds[0] + p.bounds[1]) / 2,) * 2, box, 5)  # noqa: E731
     walls = _triangles(placed[p] for p in case)
     held = {place for place, p in placed.items() if place not in case and within(p)}
