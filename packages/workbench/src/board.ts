@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { ApiError, fetchBoard, putOnBoard, sayYesToCode, type BoardAnswer, type BoardState, type Circuit, type Making } from "./api"
+import { ApiError, fetchBoard, putOnBoard, sayYesToCode, type BoardAnswer, type BoardState, type BoardTests, type Circuit, type Making } from "./api"
 import type { Flow, Piece } from "@nurb/ui"
 import type { ShownStep } from "./closing"
 import { subscribe } from "./live"
@@ -214,6 +214,30 @@ const number = (text: string | undefined) => (text === undefined || !Number.isFi
 
 /** The wire a sensor's reading comes in by. */
 export const signalWire = (circuit: Circuit) => circuit.joins.find((join) => join.kind === "wire" && join.signal)
+
+const things = (join: Circuit["joins"][number]) => [...new Set(join.pairs[0].map((end) => end.split(".")[0]))].sort().join()
+
+/**
+ * What can be wrong when one of these wires seems loose, the likeliest first: which wires to look at, and the one whose
+ * test says whether it helped. After the last of them it is the chat's turn.
+ */
+export function causes(circuit: Circuit, tests: BoardTests, wires: number[]): { looks: number[][]; test: number | null; motor: boolean } {
+  const first = circuit.joins.find(({ n }) => n === wires[0])
+  if (!first) return { looks: [wires], test: null, motor: false }
+  // The wires of one thing go between the same two.
+  const mine = circuit.joins.filter((join) => join.kind === "wire" && things(join) === things(first)).map(({ n }) => n)
+  const test = Object.keys(tests).map(Number).find((n) => mine.includes(n)) ?? null
+  const motor = test !== null && tests[test].test === "nudge"
+  if (motor) {
+    // A motor hangs on a driver, and the driver sits on the board.
+    const [a, b] = things(first).split(",")
+    const boards = circuit.joins.filter((join) => join.kind === "plug" && things(join).split(",").some((d) => d === a || d === b) && things(join).split(",").includes(tests[test].device)).map(({ n }) => n)
+    return { looks: [mine, ...(boards.length ? [boards] : [])], test, motor }
+  }
+  const signal = circuit.joins.filter(({ n, signal }) => mine.includes(n) && signal).map(({ n }) => n)
+  const rest = mine.filter((n) => !signal.includes(n))
+  return { looks: signal.length && rest.length ? [signal, rest] : [mine], test, motor }
+}
 
 /** Every number in here is one the board said itself. */
 export function liveWords(board: BoardState, circuit: Circuit): LiveWords {

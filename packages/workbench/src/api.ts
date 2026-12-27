@@ -2181,7 +2181,7 @@ export interface BoardPicture {
 
 export interface TestResult {
   test: "feel" | "nudge" | "pressed"
-  why: string | null
+  why: "nothing" | "zero" | "plus" | "jumps" | "works" | "same" | "down" | null
   says: string
 }
 
@@ -2192,7 +2192,7 @@ export const sayYesToCode = (projectId: string, hash: string) => post<unknown>(p
 export const putOnBoard = (projectId: string) => post<{ rev: string; copy: string | null; stopped: string | null }>(projectUrl(projectId, "board/load"), {})
 export const testWire = (projectId: string, wire: number) => post<TestResult>(projectUrl(projectId, "board/test"), { wire })
 /** The tests are over, so the board's own program runs again. */
-export const endTests = (projectId: string) => post<unknown>(projectUrl(projectId, "board/rest"), {})
+export const restBoard = (projectId: string) => post<unknown>(projectUrl(projectId, "board/rest"), {})
 
 /** A design's wires and programs, as the engine tells them. */
 export interface Circuit {

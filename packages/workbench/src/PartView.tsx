@@ -543,6 +543,8 @@ export default function PartView({
   // What stands in place of the design. It holds from one part of a project to the next, and `fill`
   // is the part whose bed opens full of copies.
   const [open, setOpen] = useState<"design" | "print" | "assemble">("design")
+  // The wires that may be loose, which Assemble shows in place of its steps.
+  const [fault, setFault] = useState<number[] | null>(null)
   const [fillFor, setFillFor] = useState<string | null>(null)
   useEffect(() => setOpen("design"), [projectId, libraryOpen])
   const openPrint = (fill?: string) => {
@@ -552,6 +554,7 @@ export default function PartView({
   }
   const openAssemble = () => {
     stopShowing.current()
+    setFault(null)
     setOpen("assemble")
   }
   const stopShowing = useRef(() => {})
@@ -2052,6 +2055,12 @@ export default function PartView({
           desk={desk}
           projectId={projectId ?? undefined}
           onShowFolder={onShowFolder}
+          fault={fault}
+          onFault={(wires) => {
+            setFault(wires)
+            // Back to the card that led here.
+            if (!wires) setOpen("design")
+          }}
           onAsk={part.archived ? undefined : ask}
         />
       ) : cuts && (sheet !== null || making?.printed === 0) ? (
@@ -2441,7 +2450,10 @@ export default function PartView({
       {/* Sheet 30: an empty project has no rail; the stage runs to the edge. So does a
        * part with no shape yet, which has nothing to change or download. */}
       {alive && !noDesign && !history.comparing && !away && !byHand.edit && !wrong ? (
-        <BoardCard ref={printCard} desk={desk!} circuit={circuit!} onWire={() => openAssemble()} onAsk={ask} />
+        <BoardCard ref={printCard} desk={desk!} circuit={circuit!} onWire={(wire) => {
+          setFault([wire])
+          setOpen("assemble")
+        }} onAsk={ask} />
       ) : part && !noDesign && !drawing && !(checking && !part.params.length) && !history.comparing && !away ? (
         <PartRail
           printRef={printCard}
