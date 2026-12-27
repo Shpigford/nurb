@@ -147,6 +147,8 @@ def clean(record):
             **({"proven": proven} if proven else {}),
             **({"comes_with": [[text(what, 60), number(many, 999)] for what, many in map(pair, it["comes_with"])]} if isinstance(it.get("comes_with"), list) and len(it["comes_with"]) <= 20 else {}),
             **({"own": number(it["own"], 1e6)} if "own" in it else {}),
+            **({"pumps": number(it["pumps"], 1000)} if "pumps" in it else {}),
+            **({"feels": ["water", number(it["feels"][1], 65535), number(it["feels"][2], 65535)]} if "feels" in it and need(isinstance(it["feels"], (list, tuple)) and len(it["feels"]) == 3) is None else {}),
             **({"address": number(it["address"], 127)} if type(it.get("address")) is int else {}),
             **{k: True for k in ("motor", "diode", "always", "isolated") if it.get(k) is True},
         }
@@ -173,12 +175,16 @@ def clean(record):
         })
     programs = {name: called(code) for name, code in record["programs"].items()}
     need(all(name in devices for name in programs))
+    most = record.get("most", {})
+    need(isinstance(most, dict) and all(board in programs and isinstance(row, dict) for board, row in most.items()))
+    need(all(motor in devices and isinstance(two, (list, tuple)) and len(two) == 2 for row in most.values() for motor, two in row.items()))
+    most = {board: {motor: [number(two[0], 86400), number(two[1], 86400)] for motor, two in row.items()} for board, row in most.items()}
     waters = record.get("water", [])
     need(isinstance(waters, list) and len(waters) <= MOST_DEVICES and all(isinstance(row, dict) and isinstance(row.get("pump"), str) and row["pump"] in devices for row in waters))
     waters = [{"pump": row["pump"], **{k: [text(what, 40), number(ml, 1e6)] for k in ("holds", "catches") for what, ml in [pair(row.get(k))]}} for row in waters]
     rooms = record.get("rooms", [])
     need(isinstance(rooms, list) and len(rooms) <= MOST_ROOMS)
-    return {"devices": devices, "joins": joins, "programs": programs, **({"water": waters} if waters else {}), **({"rooms": [room(one) for one in rooms]} if rooms else {})}
+    return {"devices": devices, "joins": joins, "programs": programs, **({"most": most} if most else {}), **({"water": waters} if waters else {}), **({"rooms": [room(one) for one in rooms]} if rooms else {})}
 
 
 def link_ok(link):
@@ -451,7 +457,7 @@ def _held(w, say):
             elif join["kind"] == "wire" and _wire_for(one, other) is None:
                 say(FAIL, "wont_fit", f"No single wire goes from {w.pin(a)} to {w.pin(b)}: one is {one} and the other {other}. Take the cable or the clamp that does, as a thing of its own.", a, b)
     for x in bare.values():
-        say(WARN, "needs_soldering", f"{w.name(x[0])} has bare holes, so it has to be soldered. Take the kind with its pins already on, unless they own a soldering iron and like it.", x)
+        say(WARN, "needs_soldering", f"{w.name(x[0])} has bare holes, so it has to be soldered. Take the kind with its pins already on, unless they own a soldering iron and like it. The holes of a breadboard are sockets.", x)
     for x, wires in taken.items():
         if "end" in w.pins[x] and wires > (room := w.pins[x].get("count", 1) * (2 if w.pins[x]["end"] == "screw" else 1)):
             say(FAIL, "pin_full", f"{wires} wires go to {w.pin(x)}, and there is room for {room}. Use another pin with the same on it.", x)
@@ -706,10 +712,17 @@ def code_of(conn, project_id):
 
 def of_part(conn, part, stats):
     """The circuit of one build of this part, or None for a design without one."""
-    from . import pages
+    from . import pages, weeks
 
     record = (stats or {}).get("_circuit")
-    return told(record, code_of(conn, part["project_id"]), pages.looked(record, part["project_id"])) if record else None
+    if not record:
+        return None
+    said = told(record, code_of(conn, part["project_id"]), pages.looked(record, part["project_id"]))
+    for row in said["programs"]:
+        if week := weeks.looked(conn, part, record, row["device"], row["code"], row["signals"]):
+            said["findings"] = sorted([*said["findings"], *week.pop("findings")], key=lambda one: ORDER[one["severity"]])
+            row["week"] = week
+    return said
 
 
 def of_project(conn, project_id):
@@ -761,7 +774,7 @@ def brief(circuit, opening=0):
         "devices": {d["called"]: d["name"] for d in circuit["devices"]},
         "joins": lines,
         "say": SAY,
-        **({"programs": circuit["programs"]} if circuit["programs"] else {}),
+        **({"programs": [{**row, **({"week": {k: row["week"][k] for k in ("state", "say")}} if "week" in row else {})} for row in circuit["programs"]]} if circuit["programs"] else {}),
         "current_ma": circuit["budget"],
         **({"rooms_mm": [f"{one['device']} {one['side']}: {_room_said(one['mm']) if 'mm' in one else 'open, nothing in the way' if one.get('open') else 'not measured'}, needs {one['needs']:g}. {one['why']}" for one in circuit["rooms"]]} if circuit.get("rooms") else {}),
         "findings": circuit["findings"],
