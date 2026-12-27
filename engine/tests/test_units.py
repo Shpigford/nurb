@@ -106,3 +106,10 @@ def test_a_long_chain_of_names_is_read_at_once():
     begun = time.monotonic()
     assert read(chain) == {"ply": 1.0} or read(chain) == {"width": 1.0, "ply": 1.0}
     assert time.monotonic() - begun < 1
+
+
+def test_only_a_length_is_a_size_as_the_page_says_too():
+    """The same list as `isLength` in paramsState.test.ts."""
+    rows = [("width", "float", 40.0), ("text", "str", "NURB"), ("lid", "bool", True), ("hole_count", "int", 4), ("wall_mm", "int", 3), ("lean_angle", "float", 10.0),
+            ("taper", "float", 0.5), ("corner", "float", 6.0), ("system.CLEARANCE", "float", 0.2), ("lid_deg", "int", 90), ("ink", "color", "#1a1a1a")]
+    assert [n for n, kind, default in rows if units.is_size({"name": n, "kind": kind, "default": default})] == ["width", "wall_mm", "corner", "system.CLEARANCE"]

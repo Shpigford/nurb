@@ -43,4 +43,4 @@ def stone_pot(width=80.0, height=60.0, wall=3.0, crack_size=16.0, roughness=1.0,
 
 **Distances are only exact for the plain shapes.** After a blend, a twist, a warp or a displacement the field is still right about inside and outside, but its numbers are no longer true millimetres. `hollow`'s wall and `grow`'s offset are then approximately what was asked, so measure the built mesh (inspect's wall reading) when a wall thickness matters. A texture is carved into the wall, so hollow by the wall plus the texture's depth.
 
-**Keep the parameters the person would tune.** Overall size, wall, how lumpy (`roughness` as a 0 to 2 multiplier on every displacement depth), how many lobes or petals, a `seed` for a different random stone. A field rebuilds in seconds, so every size can still be changed.
+**Keep as values what the person would ask for next.** Overall size, wall, how lumpy (`roughness` as a 0 to 2 multiplier on every displacement depth), how many lobes or petals, a `seed` for a different random stone. A field rebuilds in seconds, so every size can still be changed.

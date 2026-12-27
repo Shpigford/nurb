@@ -3,7 +3,7 @@ covers: sorting trays, drawer organizers, divided boxes, sets of bins for a tool
 
 ## Compartments
 
-**Write the layout as one `Layout` parameter.** A layout is text: rows of letters from the back of the tray to the front, joined by "/". Cells with the same letter are one compartment, and each compartment must be a rectangle. `"AAB/CDB"` is a long pocket across the back left, a tall one down the right, and two small ones in front. Declare it as the part's keyword default, `layout: Annotated[Layout, Main] = "AAB/CDB"`, and the card beside the part draws it as a plan of the tray that the person drags across to join compartments, splits back into cells, and grows a row or column at a time. Never add a list of dividers beside it: the string is the one declaration, and the agent edits it the same way the person does.
+**Write the layout as one `Layout` parameter.** A layout is text: rows of letters from the back of the tray to the front, joined by "/". Cells with the same letter are one compartment, and each compartment must be a rectangle. `"AAB/CDB"` is a long pocket across the back left, a tall one down the right, and two small ones in front. Declare it as the part's keyword default, `layout: Layout = "AAB/CDB"`. Never add a list of dividers beside it: the string is the one declaration, and when the person asks for another split, like "make the back one longer", you change those letters and say in words what is where.
 
 **Cells are equal.** To make one compartment wider than its neighbours, give the layout more columns and let it span several: on a 5-column grid, a 3-wide and a 2-wide compartment split 60/40. Up to 12 cells each way.
 

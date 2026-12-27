@@ -308,14 +308,13 @@ def _agent_stats(stats):
 
 
 def _controls(conn, project_id, part, params, stats=None):
-    """What the person can set beside the part, and the sizes the plan fixed, which show locked. Only a real object's size locks (one measured, or a
-    published standard); a size the person asked for stays theirs to change. The workbench draws
-    the same split, so a closing message names exactly these."""
+    """What the design keeps as values, and the sizes the plan fixed, which show locked. Only a real object's size locks (one measured, or a
+    published standard); a size the person asked for stays theirs to change."""
     fixed = spec_module.locked(spec_module.current(conn, project_id, part["name"]))
     said = units.shown(part["source"], stats, units.design(stats, lambda: db.said_by_person(conn, part["id"])))
     names = [p["name"] for p in params]
     return {
-        "settings": [n for n in names if n not in fixed],
+        "values": [n for n in names if n not in fixed],
         "set_by_plan": [n for n in names if n in fixed],
         # The number in the source and the one on the person's screen, for a closing message to say the second.
         **({"person_sees": {p["name"]: f"{sheets.exact(p['value'] * said[p['name']]['mm'], said[p['name']]['unit'])} {said[p['name']]['unit']}"
@@ -740,8 +739,8 @@ def _view_tool(conn, args, tool, work, said):
 
 
 def sizes_of(conn, row):
-    """[(name, value, whether it is in inches)] for every number of the part a person can set."""
-    params = [p for p in db.params_of(conn, row["id"]) if p.get("kind") in ("int", "float") and p.get("default") is not None]
+    """[(name, value, whether it is in inches)] for every size of the part in mm or inches."""
+    params = [p for p in db.params_of(conn, row["id"]) if units.is_size(p)]
     said = units.shown(row["source"], json.loads((db.latest_ok_run(conn, row["id"]) or {"stats": "{}"})["stats"]), None)
     now = edit._sizes(row["source"])
     sizes = []
@@ -749,7 +748,7 @@ def sizes_of(conn, row):
         value = now.get(p["name"])
         sizes.append((p["name"], p["default"] if value is None else value, said.get(p["name"], {}).get("mm") == units.INCH))
     # The card has these under a heading of their own.
-    return sizes + [(s["shared"]["name"].lower(), s["default"], False) for s in typed.shared_sizes(conn, row)[1]]
+    return sizes + [(s["shared"]["name"].lower(), s["default"], False) for s in typed.shared_sizes(conn, row)[1] if units.is_size(s)]
 
 
 def sizes_card(row, sizes):
@@ -766,7 +765,7 @@ def show_sizes(conn, args, base_url):
         raise Refused(f"no part called {args['part_name']} in this project")
     sizes = sizes_of(conn, row)
     if not sizes:
-        return _ok({"shown": False, "note": "This part has no sizes of its own, so there is no list. Say that they can tell you what to change, in their own words."})
+        return _ok({"shown": False, "note": "This part has no sizes of its own, so there is no list. Say in one sentence that they can ask for any change, with one example for this part."})
     words, card = sizes_card(row, sizes)
     _record(conn, project["id"], "show_sizes", words, f"listed the sizes of {row['name']}", card)
     return _ok({"shown": True, "sizes": {name: value for name, value, _ in sizes},
@@ -827,6 +826,17 @@ def _variant_part(conn, args):
     return project, row, params
 
 
+def _on_screen(conn, row, params=None):
+    """The saved size the page is at, by its name, or None for the part's own sizes."""
+    params = params or db.params_of(conn, row["id"])
+    run = db.latest_run(conn, row["id"], summary=True)
+    at = json.loads(run["overrides"] or "{}") if run else {}
+    if not at:
+        return None
+    at = variants.snapshot(params, at)
+    return next((v["name"] for v in variants.of(row["card_md"], params) if variants.snapshot(params, v["values"]) == at), None)
+
+
 def list_variants(conn, args, base_url):
     _, row, params = _variant_part(conn, args)
     found = variants.of(row["card_md"], params)
@@ -839,12 +849,18 @@ def list_variants(conn, args, base_url):
 def save_variant(conn, args, base_url):
     project, row, params = _variant_part(conn, args)
     try:
-        values = variants.snapshot(params, edit.typed_values(params, args.get("values") or {}, row["name"]))
         name = variants.check_name(args["name"])
-        existed = variants.find(row["card_md"], name) is not None
+        was = variants.find(row["card_md"], name, params)
+        existed = was is not None
+        # One that is there keeps whatever nobody spoke of.
+        values = variants.snapshot(params, (was or {}).get("values", {}) | edit.typed_values(params, args.get("values") or {}, row["name"]))
+        on_screen = _on_screen(conn, row, params) == name
         warning = saved_sizes.save(conn, row, name, values)
     except ValueError as exc:
         raise Refused(str(exc)) from None
+    if on_screen:
+        # The person is looking at it, so what they see changes with it.
+        engine_run.run_build(conn, row["id"], overrides=values)
     run = saved_sizes.build_aside(conn, row, name)
     size = json.loads(run["stats"]).get("bbox") if run else None
     _record(
@@ -1845,6 +1861,8 @@ def get_project(conn, args, base_url):
     if drawings:
         payload["artwork"] = drawings
         payload["artwork_note"] = 'Logos and drawings, by name: add_artwork(body, "name") on a face, artwork("name", size) as an outline.'
+    if part_name is not None and rows[0]["kind"] == "part" and (at := _on_screen(conn, rows[0])):
+        payload["on_screen"] = f"The person is looking at {at}, a saved size of this part. For a change to it, call save_variant with that name and only the value that changes."
     if part_name is not None:
         offset = int(args.get("source_offset") or 0)
         limit = int(args.get("source_limit") or SOURCE_PAGE_CHARS)
@@ -3817,6 +3835,8 @@ INSTRUCTIONS = (
     "When you check a detail of a built part, or the person asks where something is or how it works, call show: "
     "it points at the place on their screen with your sentence. Only for what you checked, with its real result. "
     "When the person asks what they can change or which sizes a part has, call show_sizes, and never on your own. "
+    "When they want another word, font, color, count or kind of something, or something there or gone, and the design has a value for it, "
+    "change only that value: get_project with part_name, one edit_part_source on that default, and one sentence back. That needs no guide, no sketch and no other check. "
     "Call read_guide before writing any part: it carries the design rules and the "
     "vocabulary a part file gets, and a part written without it will be wrong. It ends "
     "with an index of topics, one per feature (magnets, hinges, text, gears and more): "
@@ -3840,10 +3860,8 @@ INSTRUCTIONS = (
     "To use less filament, read the less-filament topic and call reduce_filament. Never claim a saving it did not confirm. "
     "Before recommending a size, use run_build with trial_values for that combination. "
     "These disposable samples prove no interval. Check each choice separately. "
-    "When you name the controls, name the build result's `settings` and `set_by_plan`: "
-    "they are exactly what the person sees. Counts, options, switches, words and colors are picked in the card beside "
-    "the part. A size is changed by clicking a number in the size line over its button, where Tab goes on to the other sizes, "
-    "or by asking you. There is no settings panel and no slider, so never send them to one. "
+    "The build result's `values` are for you. The person sees no parameters, settings, options or switches, so never tell them of any "
+    "and never send them to one. They change a size by clicking its number over the print button, or by asking you, and everything else by asking you. "
     "The checks have already said whether "
     "the part is one closed piece."
 )

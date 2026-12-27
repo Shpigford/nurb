@@ -265,7 +265,7 @@ def test_the_list_of_sizes_is_a_card_with_words_for_whoever_has_none(conn, part,
     listed = client.get(f"/api/projects/{part['project_id']}").json()["messages"][0]
     # Only which part: the page reads the numbers as they are when somebody looks.
     assert listed["payload"] == {"type": "sizes", "part_id": part["id"], "tool": "show_sizes"}
-    assert listed["content"] == "Width 20, depth 10, height 4, count 2, inner 6."
+    assert listed["content"] == "Width 20, depth 10, height 4, inner 6."
     assert call(conn, "show_sizes", dict(project_id=part["project_id"], part_name="lid"))[0]
     db.create_part(conn, part["project_id"], "ball", "from nurb import *\n\n@part\ndef ball():\n    return Sphere(5)\n")
     assert call(conn, "show_sizes", dict(project_id=part["project_id"], part_name="ball"))[1]["shown"] is False

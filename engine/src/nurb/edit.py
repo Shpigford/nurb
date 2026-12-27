@@ -252,7 +252,7 @@ def typed_values(params, values, part_name):
             typed[name] = value
             continue
         if kind not in ("int", "float"):
-            raise ValueError(f"{name} cannot be changed from the panel")
+            raise ValueError(f"{name} cannot be changed here")
         wants = "a whole number" if kind == "int" else "a number"
         try:
             number = int(value) if kind == "int" else float(value)

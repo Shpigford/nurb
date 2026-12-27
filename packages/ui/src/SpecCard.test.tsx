@@ -71,9 +71,9 @@ describe("SpecCard", () => {
     expect(screen.queryByText("min_wall")).toBeNull()
   })
 
-  it("counts the sliders and names each param", () => {
+  it("says nothing about what else could be changed", () => {
     render(<SpecCard spec={spec} />)
-    expect(screen.getByText("3 settings to adjust")).toBeInTheDocument()
-    expect(screen.getByText("Hook depth")).toBeInTheDocument()
+    expect(screen.queryByText(/adjust|setting/)).toBeNull()
+    expect(screen.queryByText("Hook depth")).toBeNull()
   })
 })

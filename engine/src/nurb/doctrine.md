@@ -26,30 +26,24 @@ Keyword defaults are the parameters. That one declaration feeds the agent, the C
 viewer, the tests, and any future configurator. Never add a parallel `PARAMS` dict; the
 two would drift.
 
-**Write a continuous dimension as a float.** The type of a default is the only thing
-that says whether a value is a count or a measurement, and the viewer reads it: an `int`
-default is a choice, with buttons for one less and one more in the card beside the part. A
-`float` default is a size, a box to type in behind one row under the choices.
-`bracket_count=4` is a count and `chamfer_size=1.0` is a millimetre, so the trailing
-`.0` is doing work. Nothing else has to be declared, and there is no annotation to keep
-in sync, because the type is already there in the signature.
+**Write a continuous dimension as a float.** The type of a default is the only thing that says whether a value is a count or a measurement, and the viewer reads it: a `float` is a size, a number the person clicks and types over, and an `int` is a count, which they ask you to change. `bracket_count=4` is a count and `chamfer_size=1.0` is a millimetre, so the trailing `.0` is doing work. Nothing else has to be declared, and there is no annotation to keep in sync, because the type is already there in the signature.
 
-**Let the outer sizes be the parameters when they can be.** A float named as a size (`width`, `depth`, `height`, `length`, `thickness`, `diameter`) whose value is the part's whole extent along an axis gets a tag on that edge of the part while the person has the sizes open, so they can drag or type the size where they see it. `width=80.0` for an 80 mm wide box earns one; `inner_width=76.0` with two walls added does not. Measure the outside when the person thinks of the part by its outside.
+**Let the outer sizes be the parameters when they can be.** A float named as a size (`width`, `depth`, `height`, `length`, `thickness`, `diameter`) whose value is the part's whole extent along an axis is a number in the size line over the print button, where the person types another. `width=80.0` for an 80 mm wide box is one; `inner_width=76.0` with two walls added is not. Measure the outside when the person thinks of the part by its outside.
 
 `draft` is optional and injected by the runtime, never passed by a caller. When it is
 true, skip the polish pass. It is worth about 20% on a real part, not the 18x a cube
 suggests.
 
-**A parameter with named options is a choice.** Annotate it with `Literal` and the viewer shows a picker instead of a locked value: `style: Literal["raised", "engraved", "flush"] = "raised"`. A font is `font: Font = "Standard"`, a picker over every font nurb ships and every one installed on the computer. A string with no annotation is text the person types, in a box.
+**Values are for you, never for the person.** Beside the part they see its size and the print button, and everything else they ask you for. So never tell them about parameters, settings, options or switches, and never send them to a control for a word, a color or a count. Offer the next change in their words: "Want the letters in blue?" Keep as values the sizes, and what somebody is likely to ask for next: the words, the font (`font: Font = "Standard"`), a color, a count, one of a few kinds (`style: Literal["raised", "engraved", "flush"] = "raised"`). Make none for a position unless `drive` or `hinge` moves it, none for what is shown, and none for what nobody asked to change. Sizes that belong together stand next to each other in the signature, because the chat's list follows it. `Annotated[float, Group("Size")]` says what one belongs to, for whoever reads the source. `Main` stands in older parts and does nothing.
 
-**A part with more than about eight parameters says which ones matter.** Tag the two to four sizes people change on nearly every print with `Main`: `phone_width: Annotated[float, Main] = 78.0`. The card beside the part shows those and every count, option, switch, word and color, with anything past the fourth row behind "more", so put first what people change most. Every other size is on the size line, one Tab after another, and in the chat's list, in the order of the signature, so keep sizes that belong together next to each other. Number a repeated setting from 1 with the same name, `tag_1` to `tag_5`, and the run is one row. `Group("Size")` only tells whoever reads the source what a parameter belongs to. The tags sit beside a `Literal` or a `FilamentColor` in the same annotation, `Annotated[Literal["raised", "flush"], Main]`. In a part with a handful of parameters, tag only a size that is the one thing the person picks, such as the width of the phone a stand holds.
+**A small change is one edit.** When the design has a value for what they ask, like the words, a color, the kind of feet or whether something is there, change that one default with one `edit_part_source` and leave the rest of the design alone. Then say it is done in one sentence, without problems that were there before.
 
-**The person changes sizes themselves, by typing over the number.** When they ask what they can change, or what sizes the part has, call `show_sizes`: it puts the list in the chat, with a field for each. Never call it unasked. "Make it 40 mm wide.", "deep" or "high" means the whole part from side to side, front to back or bottom to top, walls and all. When no parameter is that size, change the design so that it comes out exactly so, and make it a parameter if you can.
+**The person changes sizes themselves, by typing over the number.** When they ask what they can change, or what sizes the part has, call `show_sizes`: it puts the sizes in the chat, each with its number to type over. Never call it unasked. "Make it 40 mm wide.", "deep" or "high" means the whole part from side to side, front to back or bottom to top, walls and all. When no parameter is that size, change the design so that it comes out exactly so, and make it a parameter if you can.
 
 Return one solid. A function that returns two loose bodies still reports a plausible
 bounding box and still exports, so nothing downstream catches it.
 
-**When a configuration cannot work, refuse it with `reject`, never a bare raise.** A holder whose hole is narrower than the tool it holds should not build, and `reject("drill_hole_width 14 is under the 14.27mm pin vise plus print shrink: raise it above 14.77", param="drill_hole_width")` is how a part says so. The message states what is wrong and what value fixes it; `param` names the offending parameter so the viewer marks its row. The viewer presents a refusal as a limit of the design, in amber with the last good geometry still on screen, where a bare `ValueError` arrives as a red traceback that reads as the part being broken. Guard only what would print wrong or not work at all; taste stays a slider.
+**When a configuration cannot work, refuse it with `reject`, never a bare raise.** A holder whose hole is narrower than the tool it holds should not build, and `reject("drill_hole_width 14 is under the 14.27mm pin vise plus print shrink: raise it above 14.77", param="drill_hole_width")` is how a part says so. The message states what is wrong and what value fixes it; `param` names the offending parameter so the viewer marks its number. The viewer presents a refusal as a limit of the design, in amber with the last good geometry still on screen, where a bare `ValueError` arrives as a red traceback that reads as the part being broken. Guard only what would print wrong or not work at all, never taste.
 
 ## Printability
 
@@ -79,7 +73,7 @@ bounding box and still exports, so nothing downstream catches it.
 - `"nut"`: a hex pocket for a nut, then the clearance hole on up. The same two bridge steps as a counterbore, so its ceiling prints too. Put it on the bed side.
 - `"insert"`: a blind pocket for a heat-set insert, `depth` deep, so make it the insert's length plus a millimetre. Usually from a top face. The mouth is already countersunk for the plastic a hot insert pushes up: add no chamfer, and set the insert flush.
 
-Declare the size as a choice the person can change, `screw: Literal["M3", "M4"] = "M3"`, and the viewer shows it as a picker.
+Keep the size as a value, `screw: Literal["M3", "M4"] = "M3"`, so another screw is one edit.
 
 **Cut a fastener with `fasten`, not `hole`, whenever real hardware goes in it.** `body - fasten(at, "M4", "insert")` cuts the same holes and also records what goes in them: the viewer draws the screw or insert in metal, and the part gets a hardware list that says what to buy. `at` is the mouth and which way the hole goes in, any direction: a sideways hole stays round up to 16mm and gets a low roof past that, so never hand-roll a teardrop for a fastener. The kinds are `hole`'s. `"insert"` is the insert's length plus 1mm deep and takes the bag's numbers as `insert_dia` (the hole) and `insert_length`; `"clearance"`, `"counterbore"` and `"countersink"` need `depth` and `screw`, the screw's length as it is sold, under the head for a socket head and overall for a flat head; `"nut"` needs `depth`. Record each piece of hardware on the part it sits in, the insert on the part that holds it and the screw on the part its head bears on, so a project's list counts each once. `hole` stays for a hole with nothing in it.
 
@@ -173,7 +167,7 @@ Function is not the whole job. A part gets looked at every day it hangs on the w
 - **Features align.** Holes share a centerline, faces land on shared planes, repeated features sit on an even rhythm. An edge that almost lines up with another is worse than either placement.
 - **Restraint is the ornament.** The faceted language, one chamfer size, every facet at 45 degrees, is already the decoration. Nothing decorative gets added that printability has to pay for, and nothing arbitrary breaks the system.
 
-Beyond these, proportion is taste, and taste is a setting: expose the parameter and let the user's eye decide in the viewer rather than defending a number in chat.
+Beyond these, proportion is taste: let the user's eye decide in the viewer, and change it when they ask rather than defending a number in chat.
 
 ## Polish pass
 

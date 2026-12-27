@@ -10,7 +10,6 @@ import {
   Icon,
   Lockup,
   PartRail,
-  choicesOf,
   PartSize,
   FoldChatContext,
   SegmentedControl,
@@ -44,7 +43,6 @@ import {
   type SharpEdge,
   type SavedChange,
   type HandSpot,
-  type FontChoice,
   type ViewerAnchor,
   type ViewerSize,
   inches,
@@ -62,9 +60,7 @@ import { stageOnTop } from "./stageOnTop"
 import type { StarterPick } from "./starterPicks"
 import Starters from "./Starters"
 import {
-  addArtwork,
   archivePart,
-  artworkPicture,
   absolute,
   applyParams,
   deleteLabel,
@@ -80,7 +76,6 @@ import {
   exportPart,
   letGo,
   listSizes,
-  fetchFonts,
   fetchPrinters,
   labelFeature,
   renameLabel,
@@ -106,7 +101,6 @@ import { ShowPointer, foundThere, useFollowing, useShownFrame } from "./followin
 import { activity } from "./activity"
 import { loadCamera, saveCamera } from "./camera"
 import { LabelEditor, LabelTag } from "./Labels"
-import Choices from "./Choices"
 import Trouble, { type Wrong } from "./Trouble"
 import SizeLine, { SizeRow, limitOf, type LineSize, type Typing } from "./SizeLine"
 import { numbersOf } from "./SizesCard"
@@ -471,12 +465,6 @@ export default function PartView({
   const printCard = useRef<HTMLElement>(null)
   const handCard = useRef<HTMLElement>(null)
   const covers = useMemo(() => [printCard, handCard], [])
-  // Asked only once a part has a choice, since only a choice can be a font picker.
-  const [fonts, setFonts] = useState<FontChoice[]>([])
-  const hasChoice = Boolean(part?.params?.some((p) => p.kind === "choice"))
-  useEffect(() => {
-    if (hasChoice) void fetchFonts().then(setFonts)
-  }, [hasChoice])
   const partAdded = seenParts?.id === project?.id && activeParts.some((p) => !seenParts?.ids.has(p.id))
   // The folder's own views: its overview, or its print plate. Choosing a part leaves both.
   const [plateAsked, setPlateOpen] = useState(false)
@@ -740,9 +728,7 @@ export default function PartView({
       // Nothing moved, so there is nothing to build or slice.
       if (!partId || changed.length === 0) return
       moved.current = changed[0]
-      // Let typing settle longer than a numeric nudge. A switch is one click.
-      const kinds = changed.map((key) => typeof (next[key] ?? values[key]))
-      sendParams(partId, next, kinds.includes("string") ? 250 : kinds.includes("number") ? 75 : 0, seen ? part.revision_id : undefined, [...tried.current].filter((name) => name in next))
+      sendParams(partId, next, 75, seen ? part.revision_id : undefined, [...tried.current].filter((name) => name in next))
     },
     [part?.id, part?.revision_id, sendParams, values]
   )
@@ -1169,24 +1155,12 @@ export default function PartView({
     [unlocked, values]
   )
 
-  const choices = useMemo(() => choicesOf(draggable), [draggable])
   const variants = useMemo(() => typed.patch.variants(part?.variants ?? []), [part?.variants, typed.patch])
   const currentPicked = useMemo(
     () => currentVariant(unlocked, values, variants, preferred?.part === part?.id ? preferred?.name : null),
     [unlocked, values, variants, preferred, part?.id]
   )
   fileName.current = `${part?.name}${currentPicked && !viewing ? ` - ${fileStem(currentPicked.name)}` : ""}`
-
-  const artwork = useMemo(
-    () =>
-      project
-        ? {
-            kept: (project.artwork ?? []).map((art) => ({ name: art.name, picture: artworkPicture(project.id, art) })),
-            onAdd: (file: File) => addArtwork(project.id, file),
-          }
-        : undefined,
-    [project?.id, project?.artwork]
-  )
 
   // Matched against the run on screen, at the values it was built at, so a drag still
   // rebuilding keeps its handle. Off for an old revision, while a click marks a spot,
@@ -1407,10 +1381,6 @@ export default function PartView({
       (values[p.name] ?? p.default) === (part?.overrides?.[p.name] ?? p.default)
     ))
   }, [ready, stats, draggable, values, part?.overrides])
-  // The size somebody has hold of in the card, for the part to light the holes it makes.
-  const [size, setSize] = useState<{ focus?: string; hover?: string }>({})
-  const highlightSize = (source: "focus" | "hover", name?: string) => setSize((was) => ({ ...was, [source]: name }))
-
   // The size line over the button. A number can be typed in where one size is known to be that number, and it is the
   // same number on the line and in the box the page draws.
   const measures = stats?.size_mm ?? matched?.box
@@ -1437,15 +1407,14 @@ export default function PartView({
   }, [plain, measures, draggable, matched, values, unit, told, typed.row, failedBuild, build?.undo, part?.params, locked, !onSay])
   const [pointed, setPointed] = useState<Axis | null>(null)
   const [typing, setTyping] = useState<Typing | null>(null)
-  // The sizes that are neither on the line nor in a row of their own over it, for Tab.
+  // The sizes that are not on the line, for Tab.
   const others = useMemo(() => {
-    const placed = new Set([...choices.map((p) => p.name), ...(lineSizes ?? []).flatMap((s) => (s.param && !s.ask ? [s.param.name] : []))])
+    const placed = new Set([...(lineSizes ?? []).flatMap((s) => (s.param && !s.ask ? [s.param.name] : []))])
     return numbersOf(draggable).filter((p) => !placed.has(p.name)).map((p) => ({ param: inUnit(p, unit), value: (values[p.name] ?? p.default) as number }))
-  }, [draggable, choices, lineSizes, values, unit])
+  }, [draggable, lineSizes, values, unit])
   useEffect(() => {
     setPointed(null)
     setTyping(null)
-    setSize({})
   }, [part?.id, viewing?.id, plain])
   const lineOn = !lineSizes || picking || apart ? undefined : lineSizes.find((s) => s.param && s.axis === (typing ? typing.axis : pointed))
   const lineMm = lineOn && (typing ? typing.value : lineOn.value!) * (lineOn.param!.mm ?? 1)
@@ -1463,38 +1432,11 @@ export default function PartView({
       ),
     }
   }, [lineOn?.axis, lineOn?.param?.name, lineMm, unit])
-  const shownPart = useRef(part?.id)
-  shownPart.current = part?.id
-  /** A choice is on the part before it is saved, so what it was is what the part holds. */
-  const saveChoice = (param: Param, value: Params[string]) => {
-    setLive(null)
-    tried.current.add(param.name)
-    const variant = currentPicked?.name ?? standing.current
-    if (!part) return
-    const from = typed.holds(part, param.name, variant)
-    if (from === undefined) return
-    const next = { ...values, [param.name]: value }
-    const own = part?.params.find((p) => p.name === param.name)
-    if (!variant && value === own?.default) delete next[param.name]
-    if (shownPart.current === part.id) tryValues(next, false)
-    if (from === value) return
-    const { [param.name]: _, ...trying } = variant ? {} : dirtyValues(settled, values)
-    if (variant) setPreferred({ part: part!.id, name: variant })
-    typed.save(part, param, from, value, variant, trying)
-  }
   // The saved variant somebody is on, also while a word of it is being typed and nothing is equal to it.
   const standing = useRef<string | null>(null)
   const stood = variants.find((v) => v.name === standing.current)
   if (currentPicked) standing.current = currentPicked.name
   else if (!trying.size || !stood || settled.some((p) => !trying.has(p.name) && (values[p.name] ?? p.default) !== (stood.values[p.name] ?? p.default))) standing.current = null
-  // The choice whose field somebody is still in, or whose count still rests, which is saved in a moment.
-  const [live, setLive] = useState<string | null>(null)
-  const tryChoice = (name: string, value: Params[string]) => {
-    setLive(name)
-    tried.current.add(name)
-    if (!trying.has(name)) setTrying(new Set(trying).add(name))
-    tryValues({ ...values, [name]: value })
-  }
   const saveTyped = (param: Param, value: number) => {
     const { name } = param
     const variant = currentPicked?.name ?? standing.current
@@ -1546,7 +1488,7 @@ export default function PartView({
   } : null
   // One just refused has the row with its reason.
   const heldName = typed.row?.kind === "held" || typed.row?.kind === "lost" ? typed.row.param.name : null
-  const looseNames = failedBuild ? [] : notSaved.filter((name) => name !== heldName && name !== live)
+  const looseNames = failedBuild ? [] : notSaved.filter((name) => name !== heldName)
   // One nobody typed here was left by an older nurb or tried by an agent, so it can still be saved.
   const left = looseNames.filter((name) => !tried.current.has(name))
   const saveLeft = async () => {
@@ -1565,11 +1507,9 @@ export default function PartView({
   }
   const leftHere = part?.archived ? null : looseOf(left)
   const looseHere = looseOf(looseNames.filter((name) => !left.includes(name)))
-  looseNow.current = notSaved.filter((name) => name !== live)
+  looseNow.current = notSaved
   const looseAway = <LooseNotice loose={looseOf(notSaved)} />
-  const flushChoices = useRef(() => {})
   const undoTyped = () => {
-    flushChoices.current()
     return typed.undo(currentPicked || standing.current ? {} : dirtyValues(settled, values))
   }
   typed.onOwed.current = undoTyped
@@ -1610,7 +1550,6 @@ export default function PartView({
     if (!part) return
     const found = name === null ? null : variants.find((v) => v.name === name)
     if (found === undefined) return
-    flushChoices.current()
     if (viewing) history.back()
     setPreferred({ part: part.id, name })
     // Whatever was being tried on the one before is no part of this one.
@@ -1790,7 +1729,6 @@ export default function PartView({
     seen: () => project && setSeenParts({ id: project.id, ids: new Set(parts.map((p) => p.id)) }),
     size: showSize,
     makeSize: (of, name) => {
-      flushChoices.current()
       return saveVariant(of.id, name, values, true).then(({ warning }) => {
         setPreferred({ part: of.id, name })
         if (warning) setNote(warning)
@@ -2190,7 +2128,7 @@ export default function PartView({
             // A problem picked in the rail still shows its marker while the rest are hidden.
             findings={visibleFindings}
             holes={holes}
-            activeSize={size.hover ?? size.focus ?? typing?.param.name}
+            activeSize={typing?.param.name}
             instantSwap={!viewing && !!part && Object.keys(part.overrides ?? {}).length > 0}
             highlight={markersHidden && highlight != null ? 0 : highlight}
             sharpEdges={sharpShown && !viewing ? polished?.sharp : null}
@@ -2481,24 +2419,6 @@ export default function PartView({
           problem={wrong ? <Trouble key={part.id} wrong={wrong} onAsk={askForFix} /> : null}
           print={
             <>
-              {viewing || !part || part.archived || part.fixed_copy || project?.needs_approval ? null : (
-                <Choices
-                  key={part.id}
-                  partId={part.id}
-                  unit={part.unit}
-                  choices={choices}
-                  values={values}
-                  fonts={fonts}
-                  artwork={artwork}
-                  stats={stats}
-                  shared={shared}
-                  onLight={setLit}
-                  flush={flushChoices}
-                  onHighlight={highlightSize}
-                  onTry={tryChoice}
-                  onSave={saveChoice}
-                />
-              )}
               {viewing ? null : (
                 <SizeRow
                   // What was changed in one saved size is not said over another.

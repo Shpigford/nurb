@@ -1,12 +1,13 @@
 """Variants: named sets of slider values on a part, saved into its card."""
 
 import io
+import json
 import zipfile
 
 import pytest
 import trimesh
 
-from nurb import checks, db, variants
+from nurb import checks, db, engine_run, variants
 from test_plate import a_folder, call, client, conn  # noqa: F401  (fixtures)
 
 CARD = """# Hook
@@ -222,3 +223,18 @@ def test_the_agent_tools_still_work_after_a_build_that_failed(conn):  # noqa: F8
     call(conn, "write_part_source", {"project_id": project_id, "part_name": "tile", "source": "from nurb import *\n\n@part\ndef tile(size=40.0):\n    raise ValueError('boom')\n"})
     failed, saved = call(conn, "save_variant", {"project_id": project_id, "part_name": "tile", "name": "Big", "values": {"size": 50}})
     assert not failed, saved
+
+
+def test_a_change_in_the_chat_goes_into_the_saved_size_on_the_screen(conn):  # noqa: F811
+    project_id = db.create_project(conn, "sign")
+    part_id = db.create_part(conn, project_id, "sign", "from nurb import *\n\n@part\ndef sign(width=40.0, holes=2, lid=True):\n    return Box(width, 10 * holes, 5 if lid else 3)\n")
+    engine_run.run_build(conn, part_id)
+    at = {"project_id": project_id, "part_name": "sign"}
+    call(conn, "save_variant", {**at, "name": "Wide", "values": {"width": 60, "holes": 3}})
+    assert "on_screen" not in call(conn, "get_project", at)[1]
+    engine_run.run_build(conn, part_id, overrides={"width": 60.0, "holes": 3, "lid": True})
+    assert "looking at Wide" in call(conn, "get_project", at)[1]["on_screen"]
+    # Only what was asked for changes, and what the person looks at changes with it.
+    failed, saved = call(conn, "save_variant", {**at, "name": "Wide", "values": {"lid": False}})
+    assert not failed and saved["values"] == {"width": 60.0, "holes": 3, "lid": False}
+    assert json.loads(db.latest_run(conn, part_id)["overrides"]) == saved["values"]

@@ -2291,24 +2291,6 @@ def test_the_workshop_holds_the_hardware(home):
         assert again.value.code == 404
 
 
-def test_the_fonts_are_listed_with_their_kind_and_file(home):
-    """A font picker previews each font in the page before anything is built."""
-    from nurb.text import FONTS
-
-    with serving(home, free_port()) as url:
-        fonts = json.loads(get(f"{url}/api/fonts")[2])["fonts"]
-        # The shipped fonts first, then whatever this computer has installed.
-        assert [f["name"] for f in fonts[: len(FONTS)]] == list(FONTS)
-        assert all(f["kind"] == "installed" and "url" not in f for f in fonts[len(FONTS) :])
-        script = next(f for f in fonts if f["name"] == "Style Script")
-        assert script["kind"] == "script" and script["stroke"] == FONTS["Style Script"].stroke
-        status, headers, body = get(url + script["url"])
-        assert headers["Content-Type"] == "font/ttf" and body[:4] == b"\x00\x01\x00\x00"
-        with pytest.raises(urllib.error.HTTPError) as missing:
-            get(f"{url}/api/fonts/Arial/file")
-        assert missing.value.code == 404
-
-
 def test_a_font_parameter_reaches_the_page_as_a_font_choice(home, tmp_path):
     """The panel draws a Font parameter as a font picker, so the part's params have to
     carry the flag that says it is one, not only its 43 names."""
@@ -3214,50 +3196,25 @@ def test_a_part_with_its_own_material_slices_in_it(home, material):
         assert json.loads(body)["material"] is None
 
 
-def test_the_panel_adds_artwork_as_bytes_and_shows_each_as_its_outlines(home):
-    """A page has no file paths: it sends the file, and swaps a part's logo to it."""
+def test_a_drawing_sent_as_bytes_from_another_computer_is_kept(home):
+    """An app that uses this engine from another computer has no path to give."""
     import base64
 
-    from nurb import db, engine_run
-    from test_artwork import BADGE, LOGO_SVG, ring_png
+    from nurb import db
+    from test_artwork import ring_png
 
     conn = db.connect()
     project_id = db.create_project(conn, "badge")
-    conn.close()
+    names = lambda: [row["path"] for row in db.project_files_of(conn, project_id)]  # noqa: E731
     with serving(home, free_port()) as url:
-        sent = {"filename": "ring.png", "data": base64.b64encode(ring_png()).decode()}
-        status, _, body = post(f"{url}/api/projects/{project_id}/artwork", sent)
-        assert status == 201 and json.loads(body)["name"] == "ring"
-        conn = db.connect()
-        part_id = db.create_part(conn, project_id, "badge", BADGE)
-        engine_run.run_build(conn, part_id)
-        conn.close()
-        sent = {"filename": "Mark.svg", "data": base64.b64encode(LOGO_SVG).decode()}
-        assert json.loads(post(f"{url}/api/projects/{project_id}/artwork", sent)[2])["name"] == "mark"
-
-        # A second ring.png from the panel is a new tile, and the same file again is not.
-        sent = {"filename": "ring.png", "data": base64.b64encode(ring_png(line=12)).decode()}
-        assert json.loads(post(f"{url}/api/projects/{project_id}/artwork", sent)[2])["name"] == "ring_2"
-        assert json.loads(post(f"{url}/api/projects/{project_id}/artwork", sent)[2])["name"] == "ring_2"
-
-        listed = json.loads(get(f"{url}/api/projects/{project_id}")[2])["artwork"]
-        assert [a["name"] for a in listed] == ["mark", "ring", "ring_2"] and all(len(a["version"]) == 12 for a in listed)
-        status, headers, png = get(f"{url}/api/projects/{project_id}/artwork/mark.png?v={listed[0]['version']}")
-        assert headers["Content-Type"] == "image/png" and png[:4] == b"\x89PNG"
-
-        # A chat attachment sent as bytes replaces the original, unlike a panel upload.
-        before = next(a["version"] for a in listed if a["name"] == "ring")
-        assert json.loads(post(f"{url}/api/projects/{project_id}/artwork", {**sent, "replace": True})[2])["name"] == "ring"
-        updated = json.loads(get(f"{url}/api/projects/{project_id}")[2])["artwork"]
-        assert [a["name"] for a in updated] == ["mark", "ring", "ring_2"]
-        assert next(a["version"] for a in updated if a["name"] == "ring") != before
-
-        built = json.loads(post(f"{url}/api/parts/{part_id}/params", {"values": {"logo": "mark"}})[2])
-        assert not built.get("error"), built
-
-        blank = {"filename": "blank.png", "data": base64.b64encode(_blank_png()).decode()}
+        send = lambda png, **more: post(f"{url}/api/projects/{project_id}/artwork", {"filename": "ring.png", "data": base64.b64encode(png).decode(), **more})  # noqa: E731
+        assert json.loads(send(ring_png())[2])["name"] == "ring"
+        # Another drawing under that name is a new one, unless it is said to replace it.
+        assert json.loads(send(ring_png(line=12))[2])["name"] == "ring_2"
+        assert json.loads(send(ring_png(line=12), replace=True)[2])["name"] == "ring"
+        assert names() == ["artwork/ring.png", "artwork/ring_2.png"]
         with pytest.raises(urllib.error.HTTPError) as refused:
-            post(f"{url}/api/projects/{project_id}/artwork", blank)
+            send(_blank_png())
         assert refused.value.code == 400
         assert "no drawing in it" in json.loads(refused.value.read())["error"]
 

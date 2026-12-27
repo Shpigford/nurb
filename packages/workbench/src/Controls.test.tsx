@@ -84,32 +84,39 @@ const toPrint = async (row = true) => {
 // rebuild. A loaded CI runner has taken over a second for that chain, so the waits
 // below allow five, and the tests get room for two of them.
 describe("sizes", { timeout: 15000 }, () => {
-  const ribs = { name: "ribs", kind: "int" as const, default: 4 }
-  const saved = { "POST /api/parts/part-lid/size": (body: Record<string, unknown> | null) => ({ revision_id: "r1", change: { name: "ribs", from: 4, to: body!.value, variant: null } }) }
-  /** The button that adds a rib, once the page has settled: its opening effects call off any build that is queued. */
-  const more = async () => {
-    const button = await screen.findByRole("button", { name: "More ribs" })
+  const width = { name: "width", kind: "float" as const, default: 80 }
+  const wide = { ...base.build!, stats: { bbox: [80, 40, 10] as [number, number, number] } }
+  const saved = { "POST /api/parts/part-lid/size": (body: Record<string, unknown> | null) => ({ revision_id: "r1", change: { name: "width", from: 80, to: body!.value, variant: null } }) }
+  /** The width over the button, once the page has settled: its opening effects call off any build that is queued. */
+  const field = async () => {
+    const box = await screen.findByRole("textbox", { name: "Width in mm" })
     await act(async () => {})
-    return button
+    return box
+  }
+  const type = (box: HTMLElement, value: number) => {
+    fireEvent.focus(box)
+    fireEvent.change(box, { target: { value: String(value) } })
+    fireEvent.keyDown(box, { key: "Enter" })
+    fireEvent.blur(box)
   }
 
   it("posts the whole value map once, after the debounce", async () => {
-    state = withPart({ params: [{ name: "wall", kind: "float", default: 2 }, ribs], overrides: { wall: 3 } })
+    state = withPart({ params: [{ name: "wall", kind: "float", default: 2 }, width], overrides: { wall: 3 }, build: wide })
     install({ ...saved, "POST /api/parts/part-lid/params": () => ({ build: base.build }) })
     render(<App />)
-    const add = await more()
+    const box = await field()
     vi.useFakeTimers()
-    fireEvent.click(add)
+    type(box, 81)
     act(() => void vi.advanceTimersByTime(40))
     expect(sent("/params")).toHaveLength(0)
     act(() => void vi.advanceTimersByTime(200))
     vi.useRealTimers()
     await waitFor(() => expect(sent("/params")).toHaveLength(1), { timeout: 5000 })
-    expect(sent("/params")[0].body).toEqual({ values: { ribs: 5, wall: 3 }, expected_revision_id: "r1", attempt: expect.any(String), typed: ["ribs"] })
+    expect(sent("/params")[0].body).toEqual({ values: { width: 81, wall: 3 }, attempt: expect.any(String), typed: ["width"] })
   })
 
   it("keeps just the latest value behind a slow build", async () => {
-    state = withPart({ params: [ribs] })
+    state = withPart({ params: [width], build: wide })
     let finish!: () => void
     const slow = new Promise<void>((resolve) => { finish = resolve })
     install({ ...saved, "POST /api/parts/part-lid/params": async () => {
@@ -117,15 +124,15 @@ describe("sizes", { timeout: 15000 }, () => {
       return { build: base.build }
     } })
     render(<App />)
-    const add = await more()
+    const box = await field()
     vi.useFakeTimers()
-    for (let press = 0; press < 3; press++) {
-      fireEvent.click(add)
+    for (const value of [81, 82, 83]) {
+      type(box, value)
       act(() => void vi.advanceTimersByTime(100))
       expect(sent("/params")).toHaveLength(1)
     }
     await act(async () => finish())
-    expect(sent("/params").map((c) => c.body!.values)).toEqual([{ ribs: 5 }, { ribs: 7 }])
+    expect(sent("/params").map((c) => c.body!.values)).toEqual([{ width: 81 }, { width: 83 }])
     // Nobody waits for the checks of the value that was left, and only that one is named.
     const called = sent("/params/call-off").map((c) => c.body)
     expect(called.length).toBeGreaterThan(0)
@@ -133,14 +140,14 @@ describe("sizes", { timeout: 15000 }, () => {
   })
 
   it("cues once when a rebuild the user watched comes back passing", async () => {
-    state = withPart({ params: [ribs] })
+    state = withPart({ params: [width], build: wide })
     install({ ...saved, "POST /api/parts/part-lid/params": () => ({ build: base.build }) })
     render(<App />)
-    const add = await more()
+    const box = await field()
     // Opening a part that was already built is not news, so nothing has sounded yet.
     expect(heard).not.toContain("ready")
     vi.useFakeTimers()
-    fireEvent.click(add)
+    type(box, 81)
     act(() => void vi.advanceTimersByTime(300))
     vi.useRealTimers()
     await waitFor(() => expect(heard.filter((c) => c === "ready")).toHaveLength(1), { timeout: 5000 })
@@ -167,12 +174,12 @@ describe("sizes", { timeout: 15000 }, () => {
   })
 
   it("drops a queued rebuild when the view goes away", async () => {
-    state = withPart({ params: [ribs] })
+    state = withPart({ params: [width], build: wide })
     install({ ...saved, "POST /api/parts/part-lid/params": () => ({ build: base.build }) })
     const view = render(<App />)
-    const add = await more()
+    const box = await field()
     vi.useFakeTimers()
-    fireEvent.click(add)
+    type(box, 81)
     act(() => void vi.advanceTimersByTime(40))
     view.unmount()
     act(() => void vi.advanceTimersByTime(400))
@@ -180,18 +187,12 @@ describe("sizes", { timeout: 15000 }, () => {
     expect(sent("/params")).toHaveLength(0)
   })
 
-  it("shows the server's sentence when a rebuild is refused, and keeps the choices", async () => {
-    state = withPart({ params: [ribs] })
-    install({
-      ...saved,
-      "POST /api/parts/part-lid/params": () => new Response(JSON.stringify({ error: "build lid once before changing its parameters" }), { status: 400 }),
-    })
+  it("shows the server's sentence when a build is refused", async () => {
+    state = withPart({ build: null, params: [] })
+    install({ "POST /api/parts/part-lid/params": () => new Response(JSON.stringify({ error: "build lid once before changing it" }), { status: 400 }) })
     render(<App />)
-    fireEvent.click(await more())
-    // The refusal renders after the response body is read; a loaded CI runner has
-    // missed the default one-second window for both the request and the sentence.
-    expect(await screen.findByText("build lid once before changing its parameters", {}, { timeout: 5000 })).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "More ribs" })).toBeInTheDocument()
+    await userEvent.click(await screen.findByRole("button", { name: "Build Lid" }))
+    expect((await screen.findAllByText("build lid once before changing it", {}, { timeout: 5000 })).length).toBeGreaterThan(0)
   })
 
   it("swaps the stage geometry when the rebuild lands", async () => {
@@ -781,25 +782,22 @@ describe("rail rows", () => {
   })
 })
 
-it("lights the holes a size makes while it is pointed at or typed in", async () => {
+it("lights the holes a size makes while it is typed in", async () => {
   const hole = { axis: 2 as const, depth: 4, center: [0, 0, 0] as [number, number, number] }
   state = withPart({
     params: [
       { name: "width", kind: "float", default: 80 },
-      { name: "pilot", kind: "float", default: 4, main: true },
-      { name: "bore", kind: "float", default: 8, group: "Mounting" },
+      { name: "pilot", kind: "float", default: 4 },
+      { name: "bore", kind: "float", default: 8 },
     ],
     build: { ...base.build!, stats: { bbox: [80, 40, 10], hole_controls: [{ ...hole, param: "pilot", diameter: 4 }, { ...hole, param: "bore", diameter: 8 }] } },
   })
   install()
   render(<App />)
   const viewer = await screen.findByTestId("viewer")
-  const pilot = screen.getByRole("textbox", { name: "Pilot in mm" }).parentElement!
-  fireEvent.pointerOver(pilot)
-  expect(viewer).toHaveAttribute("data-active", "pilot")
-  fireEvent.pointerOut(pilot)
-  expect(viewer).not.toHaveAttribute("data-active")
   await userEvent.click(screen.getByRole("textbox", { name: "Width in mm" }))
+  await userEvent.tab()
+  expect(viewer).toHaveAttribute("data-active", "pilot")
   await userEvent.tab()
   expect(screen.getByRole("textbox", { name: "Bore in mm" })).toHaveFocus()
   expect(viewer).toHaveAttribute("data-active", "bore")

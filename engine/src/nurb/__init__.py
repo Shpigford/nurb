@@ -74,7 +74,7 @@ from .ties import cable_clip, zip_tie_anchor, zip_tie_slot  # noqa: E402
 # read the SVG or traced PNG kept with the project by name, so a part never opens a
 # file path, and `add_artwork` places it the way `add_text` places words, so the
 # thinnest lines are judged by the same check. `Artwork` annotates a parameter that
-# names one, `logo: Artwork = "logo"`, so the person swaps it from the panel.
+# names one, `logo: Artwork = "logo"`, so another drawing is one edit.
 # `add_qr` is here because a QR code is one of the most customized things people print, and
 # a code a phone cannot read is worse than none. It encodes in the package, places the
 # code the way `add_text` places words, so it prints in its own color, and refuses squares
@@ -84,11 +84,11 @@ from .ties import cable_clip, zip_tie_anchor, zip_tie_slot  # noqa: E402
 # It keeps each region as its own body, so it shows in its color and exports on its own
 # filament, the same way text does.
 # `Literal` is here because a parameter with named options (a font, a style) is
-# declared as `style: Literal["raised", "flush"] = "raised"`, and the viewer shows it
-# as a picker. The keyword default is still the one declaration.
+# declared as `style: Literal["raised", "flush"] = "raised"`, and anything else is
+# refused. The keyword default is still the one declaration.
 # `Annotated`, `Group` and `Main` are here because a part with fifteen parameters needs
 # some order. `width: Annotated[float, Group("Size")] = 40.0` says what one belongs to
-# and `Annotated[str, Main]` offers one beside the part, on the same keyword default.
+# on the same keyword default. `Main` is for parts from before 1.46, which still use it.
 # `scanned` is here because a holder, a mount or a cover is made for a real thing, and
 # a scan of it is the one source of its shape that is not a guess. It reads the object
 # by name from the project, already in mm and on the bed, and offers the outline, the

@@ -11,7 +11,7 @@ A cable chain is `drag_chain(links, width, height, bend_radius)`, never links dr
 
 **Rows, and joining them.** Links past `row_length` (200mm by default, so it fits most beds) start a new row beside the last, and the fixed end, the links and the moving end stay one print. Tell the person each row's last link snaps onto the next row's first: push the narrow front into the wide back until both pins click. The same joint comes apart again, so a chain can be lengthened with another print.
 
-**The ends mount.** Each end carries a flat tab on the bed. `mount="screws"` puts two countersunk `screw` holes in it (M3 by default, M4 offered). `mount="multiconnect"` thickens the tab to 6.5mm and cuts Multiconnect slots in its underside, so the end hangs on an openGrid wall like anything from `read_guide(topic="pegboards")`. Offer both as a `Literal` parameter.
+**The ends mount.** Each end carries a flat tab on the bed. `mount="screws"` puts two countersunk `screw` holes in it (M3 by default, M4 offered). `mount="multiconnect"` thickens the tab to 6.5mm and cuts Multiconnect slots in its underside, so the end hangs on an openGrid wall like anything from `read_guide(topic="pegboards")`. Keep both as `Literal` values.
 
 **Show it running with `bend_chain`.** A drag chain's whole point is the U-turn that rolls as the moving end travels, and a straight chain on the bed shows none of that. Make a second part, an assembly, that places the chain running and drives it:
 
@@ -21,6 +21,6 @@ def cable_chain_running(travel=0.0):
     return bend_chain(use("cable_chain"), travel)
 ```
 
-Name the parameter `travel`: `bend_chain` declares it as the drive, so the slider spans the whole travel the chain reaches and rolls the turn along it, and the sweep checks every pair of links at every step, naming the links and the travel of any jam. The travel is about twice the chain's length less the turn, so size `links` from the axis the chain follows: an axis of 220mm wants a chain a little over 110mm plus half a circle at the bend radius.
+Name the parameter `travel`: `bend_chain` declares it as the drive, so Move spans the whole travel the chain reaches and rolls the turn along it, and the sweep checks every pair of links at every step, naming the links and the travel of any jam. The travel is about twice the chain's length less the turn, so size `links` from the axis the chain follows: an axis of 220mm wants a chain a little over 110mm plus half a circle at the bend radius.
 
 **The gap is a fit to test, not a guess.** Read it with `gap=measured("chain_gap")`, written provisional at 0.3 (the fits table's moving pair). When the person asks for a fit test, `examples/chains` has one: two links at each of `fit_steps("chain_gap", floor=0.3)`, each labelled, so the one that turns freely names the gap. A chain whose links fuse only at the bed is elephant's foot, the slicer's compensation setting, not a wider gap.
