@@ -152,7 +152,7 @@ def test_a_file_of_the_same_name_is_never_written_over(conn, tmp_path):
         folder.checkout(conn, project, tmp_path / "Plant")
 
 
-@pytest.mark.parametrize("name", ["wiring", "code", "main", "boot", "settings", "board", "time", "secrets", "usb_hid", "Thirsty", "../x", "a b", "con", ""])
+@pytest.mark.parametrize("name", ["class", "import", "async", "wiring", "code", "main", "boot", "settings", "board", "time", "secrets", "usb_hid", "Thirsty", "../x", "a b", "con", ""])
 def test_names_a_program_cannot_have(conn, name):
     project = db.create_project(conn, "Plant")
     with pytest.raises(ValueError):
