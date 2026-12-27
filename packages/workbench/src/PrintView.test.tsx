@@ -199,6 +199,48 @@ describe("Print", () => {
 
 describe("the words", () => {
   const named = (name: string) => name[0].toUpperCase() + name.slice(1)
+  it("prints an assembly as assembled when asked, and says what would fuse", async () => {
+    const rest = fetch
+    const sent: unknown[] = []
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (!url.endsWith("/in-place")) return rest(url, init)
+      sent.push(JSON.parse(String(init?.body)))
+      bed = laid({ in_place: true, pieces: [piece({ name: "arm", label: "Arm", supports: "off" })] })
+      return new Response(JSON.stringify({ in_place: true }))
+    })
+    bed = laid({ in_place: false, pieces: [piece(), piece({ name: "pin", label: "Pin" })] })
+    const said = "Lid and Pin touch, so they would print stuck together. They need 0.3 mm between them"
+    show({ part: { ...part, build: { ...part.build!, findings: [{ rule: "in_place", severity: "warn", message: said }] } } as unknown as Part })
+    const box = await screen.findByRole("checkbox", { name: "Print as assembled" })
+    expect(box).not.toBeChecked()
+    expect(screen.queryByText(/stuck together/)).toBeNull()
+    await userEvent.click(box)
+    expect(sent).toEqual([{ in_place: true }])
+    expect(await screen.findByText(`${said}.`)).toBeInTheDocument()
+    expect(box).toBeChecked()
+    expect(screen.getByText("Print this")).toBeInTheDocument()
+    // Nobody is told to put supports between moving pieces.
+    expect(screen.getByRole("status", { name: "Supports" })).toHaveTextContent("An underside may droop.")
+  })
+
+  it("puts the choice back when it was refused", async () => {
+    const rest = fetch
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) =>
+      url.endsWith("/in-place") ? new Response(JSON.stringify({ error: "The variant wide says how it prints." }), { status: 400 }) : rest(url, init))
+    bed = laid({ in_place: true })
+    show()
+    const box = await screen.findByRole("checkbox", { name: "Print as assembled" })
+    await userEvent.click(box)
+    expect(await screen.findByText("The variant wide says how it prints.")).toBeInTheDocument()
+    expect(box).toBeChecked()
+  })
+
+  it("offers no choice where there is none", async () => {
+    show()
+    await screen.findByText("No supports needed")
+    expect(screen.queryByRole("checkbox", { name: "Print as assembled" })).toBeNull()
+  })
+
   it("says who turns supports on", () => {
     const [clean, on, off] = [piece(), piece({ name: "arm", label: "Arm", supports: "on" as const }), piece({ name: "arm", label: "Arm", supports: "off" as const })]
     expect(supportNote([clean], true, named).text).toBe("No supports needed")

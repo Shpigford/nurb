@@ -2,7 +2,7 @@ import clsx from "clsx"
 import { useEffect, useRef, useState, type ReactNode, type Ref } from "react"
 import { Button, EmptyProject, ExportMenu, HardwareList, Icon, StageBuilding, StageColumn, StageWaiting, ViewerIsland, type ExportFormat, type ExportStatus, type HardwareItem, type Params } from "@nurb/ui"
 import { activity } from "./activity"
-import { absolute, exportColorPlate, exportCopies, fetchPrintBed, makingOf, setPrintSide, slicePrintBed, slicerName, type Part, type PrintBed, type PrintPiece, type SliceResult } from "./api"
+import { absolute, exportColorPlate, exportCopies, fetchPrintBed, makingOf, setPrintInPlace, setPrintSide, slicePrintBed, slicerName, type Part, type PrintBed, type PrintPiece, type SliceResult } from "./api"
 import { printTime, spokenName } from "./cards"
 import { CopiesOptions, CopiesStepper, FillingBar, useCopies, type CopiesPrinter } from "./Copies"
 import MakeTabs from "./MakeTabs"
@@ -147,6 +147,7 @@ export default function PrintView({
   const [shown, show] = useState(0)
   const [laying, setLaying] = useState(false)
   const [side, setSide] = useState<{ busy?: boolean; said?: string }>({})
+  const [joining, setJoining] = useState<{ to?: boolean; error?: string }>({})
   const [sent, setSent] = useState<{ opened: boolean } | null>(null)
   const [colorPrice, setColorPrice] = useState<{ of: string; said?: SliceResult; error?: string } | null>(null)
   const free = useRef<HTMLDivElement>(null)
@@ -198,12 +199,18 @@ export default function PrintView({
   const listed = pieces.length ? rows : [...coming].map(([name, count], i) => ({ name: called(name, i), count }))
   // Cut, ordered and bought pieces share this view with the prints. Without any, it is Print as ever.
   const making = makingOf(part)
-  const one = making ? false : pieces.length ? pieces.length === 1 : !part.uses?.length
+  const one = making ? false : pieces.length ? pieces.length === 1 : !part.uses?.length || part.build?.stats?.prints === 1
   const doing = progress ? progressWords(progress, named) : null
   const count = copies.count
   // A file only carries settings to the slicer that wrote them.
   const inFile = !!bed?.arranger && (!slicer || slicerName(bed.arranger) === slicer.name)
-  const supports = supportNote(pieces, inFile, named)
+  const inPlace = joining.to ?? bed?.in_place
+  const drooping = !!bed?.in_place && pieces.some((p) => p.supports === "off")
+  const supports = drooping
+    ? { text: "An underside may droop. Supports could lock the moving pieces.", needs: true, byHand: false }
+    : supportNote(pieces, inFile, named)
+  // What would fuse or start in the air, now that the pieces print together.
+  const trouble = bed?.in_place ? (part.build?.findings ?? []).filter((f) => f.rule === "in_place" || f.rule === "floating").map((f) => f.message) : []
   const tooBig = pieces.some((p) => p.too_big)
   const laid = pieces.some(turned)
 
@@ -288,7 +295,7 @@ export default function PrintView({
   }
   const opener = slicer && onOpenInSlicer ? slicer : null
   // Whether it needs supports is about the shape on the bed, and another is on its way.
-  const turning = !!side.busy || building || (busy && !several)
+  const turning = !!side.busy || joining.to !== undefined || building || (busy && !several)
   const blocked = turning || failed || working || (several ? copies.busy || !plates.length : busy)
 
   // ---- the side it lies on ----
@@ -310,6 +317,18 @@ export default function PrintView({
       setSide({ said: message(failure, "The side did not change.") })
     }
   }
+  const join = async (to: boolean) => {
+    setJoining({ to })
+    setLaying(false)
+    try {
+      await setPrintInPlace(part.id, to)
+      refresh()
+    } catch (failure) {
+      setJoining({ error: message(failure, "That did not change.") })
+    }
+  }
+  // It stays as picked until a bed laid out that way is here.
+  useEffect(() => setJoining((now) => (now.to !== undefined && now.to === bed?.in_place ? {} : now)), [bed])
   const asDesigned = () => {
     const seen = new Set<string>()
     void lay(pieces.filter((p) => turned(p) && !seen.has(p.id) && seen.add(p.id)).map((piece) => ({ piece, side: null })))
@@ -463,7 +482,7 @@ export default function PrintView({
             {copies.error ? <p role="alert" className="text-xs leading-4 text-fail">{copies.error}</p> : null}
             {several ? <CopiesOptions copies={copies} /> : null}
             {tooBig ? (
-              <p role="alert" className="text-xs leading-4 text-fail">{one ? "It is" : "A part is"} bigger than the bed. Try another side, or ask for it in pieces in the chat.</p>
+              <p role="alert" className="text-xs leading-4 text-fail">{one ? "It is" : "A part is"} bigger than the bed. Try another side, or {bed?.in_place ? "turn off Print as assembled" : "ask for it in pieces in the chat"}.</p>
             ) : null}
             {bed ? (
               <div className="flex items-start gap-2">
@@ -481,6 +500,20 @@ export default function PrintView({
                 )}
               </div>
             ) : null}
+            {bed?.in_place !== undefined && !part.archived ? (
+              <label className="flex cursor-pointer items-center gap-2">
+                <span className="text-label min-w-0 flex-1 font-normal text-ink-soft">Print as assembled</span>
+                <input type="checkbox" checked={!!inPlace} disabled={joining.to !== undefined || building || failed} onChange={(e) => void join(e.target.checked)} className="size-4 shrink-0 accent-accent" />
+              </label>
+            ) : null}
+            {joining.error ? <p role="alert" className="text-xs leading-4 text-fail">{joining.error}</p> : null}
+            {turning ? null : trouble.slice(0, 3).map((said) => (
+              <div key={said} className="flex items-start gap-2">
+                <Icon name="warning" className="mt-[3px] shrink-0 text-warn" />
+                <span className="text-label min-w-0 flex-1 font-normal text-ink-soft">{said}.</span>
+              </div>
+            ))}
+            {!turning && trouble.length > 3 ? <p className="text-xs leading-4 text-muted">And {trouble.length - 3} more, listed in Design.</p> : null}
             {bed && bed.colors > 1 && !several ? (
               <label className="flex cursor-pointer items-center gap-2">
                 <span className="text-label min-w-0 flex-1 font-normal text-ink-soft">One color per plate</span>

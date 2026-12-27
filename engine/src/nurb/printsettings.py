@@ -132,7 +132,10 @@ def regions(shape):
 
     Clipped so a slicer that reads the region as more of the part, as PrusaSlicer does,
     adds nothing past the part's own surface."""
+    from .inplace import pieces_of
 
+    if (whole := pieces_of(shape)) is not None:
+        return [region for _, piece in whole.pieces for region in regions(piece)]
     held = carried(shape)
     if held is None:
         return []
@@ -153,6 +156,10 @@ def _clipped(shape, held, region):
 def asked(shape):
     """(settings, whether it is the whole part, volume, corners) for each region `shape` names,
     as the slicer gets it. The corners are measured from the part's own, low ones first."""
+    from .inplace import pieces_of
+
+    if (whole := pieces_of(shape)) is not None:
+        return [row for _, piece in whole.pieces for row in asked(piece)]
     held = carried(shape)
     out = []
     for settings, region in held.regions if held else []:

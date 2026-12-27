@@ -1032,6 +1032,8 @@ export interface PrintBed {
   pieces: PrintPiece[]
   /** What the part is made for and shown with, which is not printed. A count of 0 is "some". */
   beside: { name: string; count: number }[]
+  /** Whether the pieces print together, as assembled. Left out where there is nothing to pick. */
+  in_place?: boolean
   /** How many sets of plates one color each comes to. */
   colors: number
   plates: { pieces: number[]; colors: (string | null)[]; glb_url: string }[]
@@ -1096,6 +1098,11 @@ export function changeByHand(partId: string, asked: { plan: string; size: number
  * back the way it was designed for null. */
 export function setPrintSide(partId: string, side: { normal: number[]; up: number[] } | null): Promise<{ side: number[] | null }> {
   return post(partUrl(partId, "side"), side ?? { normal: null })
+}
+
+/** Prints an assembly as assembled, or as separate pieces. Its card remembers it. */
+export function setPrintInPlace(partId: string, inPlace: boolean): Promise<{ in_place: boolean }> {
+  return post(partUrl(partId, "in-place"), { in_place: inPlace })
 }
 
 /** A step of putting a part together: what the PDF prints, for the page to show. */

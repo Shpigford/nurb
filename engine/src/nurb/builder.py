@@ -367,8 +367,38 @@ def printed_parts(shape):
 def printing(scene):
     """[(instance, place)] for what an assembly prints. A part that says it is cut, bought or
     ordered is placed like any other and never printed, so everything that lays out, prices or
-    judges prints asks here."""
-    return [(instance, place) for instance, place in zip(scene.instances, scene.places) if making.of(instance.solid) is None]
+    judges prints asks here. Pieces that print together, in place, are one thing to print."""
+    sets, out = in_place(scene), []
+    if "" in sets:
+        return [(sets[""], "")]
+    for instance, place in zip(scene.instances, scene.places):
+        if making.of(instance.solid) is not None:
+            continue
+        whole = next((at for at in sets if place.startswith(f"{at}.")), None)
+        if whole is None:
+            out.append((instance, place))
+        elif (sets[whole], whole) not in out:
+            out.append((sets[whole], whole))
+    return out
+
+
+def in_place(scene, at=""):
+    """{place: instance} for what prints in place as one object: the assembly itself, at "", or
+    smaller ones inside it."""
+    if scene.whole is not None:
+        return {at: scene.whole}
+    out = {}
+    for i, solid in enumerate([h.solid for h in scene.hinges] + scene.statics):
+        if (inner := getattr(solid, "_nurb_scene", None)) is not None:
+            out.update(in_place(inner, f"{at}.{i}".lstrip(".")))
+    return out
+
+
+def lies(instance):
+    """The settings one printed piece is judged with and laid on the bed by: its card's."""
+    from . import checks
+
+    return instance.ctx or checks.card_or_default(instance.path)
 
 
 def made_like(leaf, bodies):
@@ -763,6 +793,7 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
     pieces = making.leaves(shape)
     marked = making.told(pieces) if pieces else {}
     glued = making.glue_told(shape, pieces) if pieces else {}
+    sets = in_place(scene)
     for i, solid in enumerate(placed):
         piece = _part_name(solid, parts)
         progress.say("drawing", piece or None, i + 1, len(placed))
@@ -770,6 +801,9 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
             snaps = [[round(v, 3) for v in (at * Pos(*spec["mark"])).position] for spec, at in placed_snaps(leaf) if "mark" in spec]
             # The assembly a nested part belongs to, so instructions can build it on its own first.
             whole = {"within": piece} if place != str(i) else {}
+            if (at := next((at for at in sets if not at or place.startswith(f"{at}.")), None)) is not None:
+                # It leaves the printer in its place, so no step puts it there.
+                whole["in_place"] = [at, pathlib.Path(sets[at].path).stem if at else ""]
             bodies = placed_bodies(leaf) or [(making.color(making.of(leaf)) if making.of(leaf) else None, leaf)]
             made = made_like(leaf, bodies)
             stood = [[round(v, 5) for v in (leaf.location * Pos(*axis)).position - leaf.location.position] for axis in ((0, 0, 1), (1, 0, 0), (0, 1, 0))]
@@ -890,6 +924,7 @@ def print_set(shape, bed=(256.0, 256.0, 256.0), gap=5.0):
 
     A part whose card names another build direction lies on that side: see `orient.laid`.
     An assembly's pieces read their own cards, and `_solid` hands a part its own.
+    One that prints in place is a single solid here: see `inplace`.
 
     Laid out by `plates`, on one plate. A slicer that arranges on load will repack
     them, and one that does not still opens a plate with nothing overlapping.
@@ -903,12 +938,12 @@ def print_set(shape, bed=(256.0, 256.0, 256.0), gap=5.0):
             solid.label = name
         return [solid for _, solid in placed]
     scene = getattr(shape, "_nurb_scene", None)
-    from . import checks, orient
+    from . import orient
 
     if scene is None:
         ctx = getattr(shape, "_nurb_side", None)
         return [orient.laid(shape, ctx) if ctx else shape]
-    (placed,) = plates([(pathlib.Path(i.path).stem, orient.laid(i.solid, checks.card_or_default(i.path))) for i, _ in printing(scene)], bed, gap)
+    (placed,) = plates([(pathlib.Path(i.path).stem, orient.laid(i.solid, lies(i))) for i, _ in printing(scene)], bed, gap)
     for name, solid in placed:
         solid.label = name
     return [solid for _, solid in placed]
@@ -998,6 +1033,14 @@ def off_plate(plate, bed):
     return sum(1 for solid in plate if not on_plate(solid, bed))
 
 
+class Object(list):
+    """The (slot, body, name) parts of one 3MF object that has a name of its own."""
+
+    def __init__(self, name, parts=()):
+        super().__init__(parts)
+        self.name = name
+
+
 def by_filament(plate):
     """The plate split by filament, and the color each filament slot holds.
 
@@ -1009,6 +1052,7 @@ def by_filament(plate):
     for the slicer's own first filament; it is None when everything prints in one.
     """
     from .color import bodies, slot, slots
+    from .inplace import pieces_of
     from .text import lettering
 
     from .printsettings import regions, said
@@ -1026,6 +1070,14 @@ def by_filament(plate):
             # A modifier part, which write_3mf marks by the settings riding on it.
             region._nurb_modifier = settings
             modifiers.append((1, region, said(settings)))
+        if (held := pieces_of(shape)) is not None:
+            entry = Object(getattr(shape, "label", "") or "part")
+            for name, piece in held.pieces:
+                for i, (color, body) in enumerate(bodies(piece) or [(None, piece)]):
+                    n = slot(colors, color)
+                    entry.append((n, copy.copy(body), name if i == 0 else f"{name}, color {n}"))
+            out.append(Object(entry.name, entry + modifiers))
+            continue
         if parts is None:
             out.append([(1, shape, getattr(shape, "label", "") or "part"), *modifiers] if modifiers else shape)
             continue
@@ -1054,7 +1106,8 @@ def by_material(plate, materials):
         offset = len(colors)
         for entry in entries:
             if isinstance(entry, list):
-                out.append([(slot + offset, body, name) for slot, body, name in entry])
+                parts = [(slot + offset, body, name) for slot, body, name in entry]
+                out.append(Object(entry.name, parts) if isinstance(entry, Object) else parts)
             else:
                 out.append([(offset + 1, entry, getattr(entry, "label", "") or "")])
         colors += found
@@ -1098,7 +1151,7 @@ def write_3mf(shape, target, colors=None, pauses=None):
     plate = []
     for entry in entries:
         bodies = entry if isinstance(entry, list) else [(1, entry, getattr(entry, "label", "") or "")]
-        name = bodies[0][2]
+        name = getattr(entry, "name", None) or bodies[0][2]
         meshes = [(slot, _welded(b), n, getattr(b, "_nurb_modifier", None)) for slot, b, n in bodies]
         meshes = [(slot, m, n, mod) for slot, m, n, mod in meshes if len(m.faces)]
         if meshes:

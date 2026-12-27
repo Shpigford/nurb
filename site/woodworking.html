@@ -45,8 +45,8 @@
   .scene .get { left: calc(936 * var(--u)); right: 64px; top: calc(56 * var(--u)); max-width: 440px; }
   .scene .lead { font-size: clamp(16px, 1.32vw, 19px); line-height: 1.526; color: var(--ink-soft); text-wrap: pretty; }
   .scene .act { padding-top: 24px; }
-  .scene > picture { left: calc(500 * var(--u)); top: calc(276 * var(--u)); width: calc(880 * var(--u)); }
-  .scene > picture img { width: 100%; height: auto; }
+  .scene > .cast { left: calc(500 * var(--u)); top: calc(276 * var(--u)); width: calc(880 * var(--u)); }
+  .scene > .cast img { height: auto; }
   .needs { left: 64px; top: calc(452 * var(--u)); display: flex; flex-direction: column; gap: 16px; }
   .needs dt { font-size: 20px; line-height: 28px; font-weight: 600; }
   .needs dd { font-size: 16px; line-height: 24px; color: var(--ink-soft); }
@@ -89,9 +89,8 @@
 
   .builds { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; }
   .builds figure { display: flex; flex-direction: column; justify-content: space-between; }
-  .builds picture { display: flex; flex: 1; align-items: flex-end; justify-content: center; }
-  .builds img { height: auto; max-width: 100%; }
-  .chair img, .fold img { width: 380px; } .builds .bench img { width: 410px; }
+  .builds .cast { align-self: center; margin-top: auto; max-width: 100%; }
+  .chair .cast, .fold .cast { width: 380px; } .builds .bench .cast { width: 410px; }
   .builds figcaption { min-height: 118px; margin-top: 12px; padding-right: 30px; font-size: 16px; line-height: 24px; color: var(--ink-soft); }
   .builds figcaption b { font-size: 20px; line-height: 28px; margin-bottom: 4px; }
   .builds small { display: block; margin-top: 4px; font-size: 15px; line-height: 22px; color: var(--on-stage-muted); }
@@ -105,7 +104,7 @@
   @media (min-width: 1181px) and (max-width: 1340px) {
     .scene .said { width: 330px; min-width: 0; font-size: 16px; line-height: 23px; }
     .scene .get { left: calc(890 * var(--u)); }
-    .scene > picture { left: calc(560 * var(--u)); top: calc(338 * var(--u)); width: calc(800 * var(--u)); }
+    .scene > .cast { left: calc(560 * var(--u)); top: calc(338 * var(--u)); width: calc(800 * var(--u)); }
   }
   @media (max-width: 1180px) {
     .hero { background: var(--stage); }
@@ -115,7 +114,7 @@
     .scene h1 { padding-top: 24px; font-size: clamp(38px, 11.2vw, 64px); line-height: 1.045; }
     .scene .get { max-width: 520px; padding-top: 16px; }
     .scene .lead { font-size: 17px; line-height: 26px; }
-    .scene > picture { align-self: center; width: min(700px, 100%); padding: 40px 0 30px; }
+    .scene > .cast { align-self: center; position: relative; left: auto; top: auto; width: min(700px, 100%); margin: 40px 0 30px; }
     .needs { align-self: stretch; flex-direction: row; gap: 24px; }
     .needs > div { flex: 1; padding-top: 11px; border-top: 1px solid var(--panel-edge); }
     .needs dt { font-size: 17px; line-height: 24px; }
@@ -145,7 +144,7 @@
     .front .dim text:nth-child(n+2) { transform: translateX(16px); }
     .front .dim text:nth-child(3) { transform: translateX(-16px); }
     .builds { grid-template-columns: minmax(0, 1fr); gap: 40px; }
-    .builds .chair img { width: 240px; } .builds .fold img { width: 250px; } .builds .bench img { width: 330px; }
+    .builds .chair .cast { width: 240px; } .builds .fold .cast { width: 250px; } .builds .bench .cast { width: 330px; }
     .builds figcaption { min-height: 0; }
     .steps { grid-template-columns: minmax(0, 1fr); gap: 14px; }
     .steps li { display: flex; align-items: center; gap: 16px; }
@@ -184,7 +183,7 @@
         <p class="price">Free. No 3D printer needed.</p>
       </div>
     </div>
-    <picture><source media="(prefers-color-scheme: dark)" srcset="pictures/console-dark-small.webp 880w, pictures/console-dark.webp 1760w" sizes="(max-width: 700px) 85vw, min(61vw, 880px)"><img src="pictures/console.webp" srcset="pictures/console-small.webp 880w, pictures/console.webp 1760w" sizes="(max-width: 700px) 85vw, min(61vw, 880px)" width="1760" height="1311" fetchpriority="high" alt="A birch plywood record console on four tapered legs, with a turntable and an amplifier on top and about 200 records in four bays"></picture>
+    <span class="cast" style="--r:1.342"><img class="shade" src="pictures/shade/console.webp" width="475" height="169" loading="lazy" alt=""><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/console-dark-small.webp 880w, pictures/console-dark.webp 1760w" sizes="(max-width: 700px) 85vw, min(61vw, 880px)"><img src="pictures/console.webp" srcset="pictures/console-small.webp 880w, pictures/console.webp 1760w" sizes="(max-width: 700px) 85vw, min(61vw, 880px)" width="1760" height="1311" fetchpriority="high" alt="A birch plywood record console on four tapered legs, with a turntable and an amplifier on top and about 200 records in four bays"></picture></span>
     <dl class="needs">
       <div><dt>One sheet</dt><dd>3/4 in birch plywood, 4 × 8 ft</dd></div>
       <div><dt>83 screws</dt><dd>And a bottle of wood glue</dd></div>
@@ -572,9 +571,9 @@
       <p class="lead">All of these are drawn for a circular saw and a drill. Tell nurb what else you have, and it uses that too.</p>
     </div>
     <div class="builds">
-      <figure class="chair"><picture><img src="pictures/porch-chair.webp" width="760" height="835" loading="lazy" alt="A low slatted lounge chair with wide flat arms"></picture><figcaption><b>Porch chair</b>A low lounge chair for reading, with arms wide enough for a coffee.<small>30 in wide, from one sheet</small></figcaption></figure>
-      <figure class="fold"><picture><img src="pictures/fold-down-bench.webp" width="760" height="740" loading="lazy" alt="A workbench hinged to a wall panel with three narrow shelves"></picture><figcaption><b>Fold-down workbench</b>A workbench that folds flat so the car fits.<small>5-7/16 in deep when it’s folded</small></figcaption></figure>
-      <figure class="bench"><picture><img src="pictures/bench.webp" width="1370" height="890" loading="lazy" alt="A slatted plywood bench with two shelves for shoes"></picture><figcaption><b>Hall bench</b>A slatted bench for putting shoes on, with two shelves under it.<small>33 pieces from one sheet, 58 screws</small></figcaption></figure>
+      <figure class="chair"><span class="cast" style="--r:0.910"><img class="shade" src="pictures/shade/porch-chair.webp" width="475" height="227" loading="lazy" alt=""><picture><img src="pictures/porch-chair.webp" width="760" height="835" loading="lazy" alt="A low slatted lounge chair with wide flat arms"></picture></span><figcaption><b>Porch chair</b>A low lounge chair for reading, with arms wide enough for a coffee.<small>30 in wide, from one sheet</small></figcaption></figure>
+      <figure class="fold"><span class="cast wall"><picture><img src="pictures/fold-down-bench.webp" width="760" height="740" loading="lazy" alt="A workbench hinged to a wall panel with three narrow shelves"></picture></span><figcaption><b>Fold-down workbench</b>A workbench that folds flat so the car fits.<small>5-7/16 in deep when it’s folded</small></figcaption></figure>
+      <figure class="bench"><span class="cast" style="--r:1.539"><img class="shade" src="pictures/shade/bench.webp" width="475" height="198" loading="lazy" alt=""><picture><img src="pictures/bench.webp" width="1370" height="890" loading="lazy" alt="A slatted plywood bench with two shelves for shoes"></picture></span><figcaption><b>Hall bench</b>A slatted bench for putting shoes on, with two shelves under it.<small>33 pieces from one sheet, 58 screws</small></figcaption></figure>
     </div>
   </div>
 </section>

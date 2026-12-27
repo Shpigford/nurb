@@ -176,6 +176,7 @@ class Context:
     warp_area: float = 20000.0  # first-layer mm2 past which contraction peels sharp corners
     warp_radius: float = 8.0  # a plan corner rounded under this is still a peel point
     material: str | None = None  # what this prints in; scales warp_area, see SHRINK
+    in_place: bool | None = None  # whether an assembly prints together as it stands; None is what its source says
     accepted: dict = field(default_factory=dict)  # rule -> how many are already known
     # Faces gear(), ring_gear() and rack() made, which the face rules leave alone: a tooth is
     # thin at its tip, small in its facets and tilted where it meets the bed by design,
@@ -266,8 +267,10 @@ def run(shape, ctx=None, only=None, stop=None, *, triangles=None):
 
 
 def _run(shape, ctx=None, only=None, stop=None, *, triangles=None):
-    from . import meshpart
+    from . import inplace, meshpart
 
+    if inplace.pieces_of(shape) is not None:
+        return inplace.judge(shape, ctx or Context(), only)
     if (rules := beyond_print(shape)) is not None:
         found = [f for name in rules if not only or name in only for f in RULES[name](shape, ctx or Context())]
         return found + _wood(shape, only)
@@ -453,16 +456,27 @@ def _pieces_print(scene, only):
     because it would be in the part's frame and not where the part sits here.
     """
     rules = [r for r in PRINTS if not only or r in only]
-    if not rules:
-        return []
     found = []
-    from .builder import printing
+    from .builder import lies, printing
+    from .inplace import JUDGED
 
-    kinds = {(i.path, i.overrides): i for i, _ in reversed(printing(scene))}
+    prints = [i for i, _ in printing(scene)]
+    for whole in {id(i.solid): i for i in prints if i.ctx is not None}.values():
+        progress.say("checking", pathlib.Path(whole.path).stem)
+        asked = [r for r in JUDGED if not only or r in only]
+        first = {}
+        for f in propped(once(whole.solid, (repr(whole.ctx), *asked), lambda whole=whole: _run(whole.solid, whole.ctx, asked)) if asked else [], whole.ctx):
+            # One of each kind for each piece, which the words start with.
+            first.setdefault((f.rule, f.said if f.rule == "in_place" else f.said.partition(":")[0]), f)
+        # A smaller assembly's own page has the spots, where its pieces stand as they do there.
+        found.extend(f if whole is scene.whole else replace(f, where=None) for f in first.values())
+    if not rules:
+        return found
+    kinds = {(i.path, i.overrides): i for i in reversed(prints) if i.ctx is None}
     for n, instance in enumerate(reversed(kinds.values()), 1):
         name = pathlib.Path(instance.path).stem
         progress.say("checking", name, n, len(kinds))
-        ctx = card_or_default(instance.path)
+        ctx = lies(instance)
         first = {}
         for f in propped(once(instance.solid, (repr(ctx), *rules), lambda: _run(instance.solid, ctx, rules)), ctx):
             first.setdefault(f.rule, f)
@@ -1460,16 +1474,19 @@ def _bridged(solid, face, up, ctx):
 
 
 @rule("overhang")
-def overhang(shape, ctx):
+def overhang(shape, ctx, bed=None, carried=None):
     """Downward faces the printer cannot lay down unaided.
 
     Angle is measured from the build direction, so a vertical wall is 0 and a flat
     ceiling is 90. Two things are deliberately not findings: a face on the bed, which
     is the first layer, and a short bridge, which a printer spans on its own. Warning
     about either is how a checker gets switched off.
+
+    A piece that prints among others stands on their `bed`, and `carried` says whether what
+    is below a face holds it up.
     """
     up = Vector(*ctx.up).normalized()
-    bed, _ = _span(shape, up)
+    bed = _span(shape, up)[0] if bed is None else bed
     solid = shape.solids()[0] if shape.solids() else None
     found = []
     for face in shape.faces():
@@ -1490,6 +1507,8 @@ def overhang(shape, ctx):
         droop = max(ctx.overhang_reach, 1.42 * 1.15 * ctx.cosmetic_chamfer)
         if crossing is None and _reach(face, up) <= droop:
             continue  # a ledge too shallow to droop, whatever its angle or length
+        if carried is not None and carried(face):
+            continue
         if crossing is not None:
             found.append(
                 Finding(
@@ -1520,7 +1539,7 @@ def overhang(shape, ctx):
 
 
 @rule("floating")
-def floating(shape, ctx):
+def floating(shape, ctx, bed=None, carried=None):
     """A region whose first layer would be laid on air.
 
     The overhang rule judges faces one at a time by angle, and a floating region can
@@ -1537,10 +1556,11 @@ def floating(shape, ctx):
     rising away from it and sits directly on the body underneath, which is what
     flagged the edge test as insufficient when this rule first ran on the catalog.
     The face gate mirrors the overhang rule's: a low point whose downward faces are
-    all chamfer-band strips is a polish artifact, not a region.
+    all chamfer-band strips is a polish artifact, not a region. `bed` and `carried` are as
+    for the overhang rule, `carried` for a point.
     """
     up = Vector(*ctx.up).normalized()
-    bed, _ = _span(shape, up)
+    bed = _span(shape, up)[0] if bed is None else bed
     droop = max(ctx.overhang_reach, 1.42 * 1.15 * ctx.cosmetic_chamfer)
 
     def key(p):
@@ -1571,6 +1591,13 @@ def floating(shape, ctx):
             continue  # on the bed, which is the one place a low point belongs
         if any(d.dot(up) < -1e-6 for d in directions):
             continue  # material runs further down, so this is not the low point
+        wide = [
+            f
+            for f in faces_at.get(spot, [])
+            if min(n.dot(up) for n in _sample_normals(f)) < -0.03 and _reach(f, up) > droop
+        ]
+        if not wide or (carried is not None and carried(here)):
+            continue
         below = here - up * 0.5
         # Probed a hair to each side as well: a vertex on a vertical face of the part
         # puts the point straight under it on that face, where `is_inside` can answer
@@ -1589,13 +1616,6 @@ def floating(shape, ctx):
             return _inside(solid, p)
 
         if solid and any(held(level + d * 1.2) and held(level - d * 1.2) for d in horiz):
-            continue
-        wide = [
-            f
-            for f in faces_at.get(spot, [])
-            if min(n.dot(up) for n in _sample_normals(f)) < -0.03 and _reach(f, up) > droop
-        ]
-        if not wide:
             continue
         found.append(
             Finding(
@@ -2360,6 +2380,8 @@ def _apply(ctx, block, where):
         setattr(ctx, field_name, tuple(value) if isinstance(value, list) else value)
     if "up" in tunables and not is_direction(ctx.up):
         raise ValueError(f"{where}: up must be three numbers, the direction that points up when it prints, not {ctx.up!r}")
+    if ctx.in_place is not None and not isinstance(ctx.in_place, bool):
+        raise ValueError(f"{where}: in_place must be true or false, not {ctx.in_place!r}")
     if ctx.material is not None:
         ctx.material = str(ctx.material).lower()
         if ctx.material not in SHRINK:
