@@ -7,6 +7,7 @@ import io as streams
 import json
 import math
 import pathlib
+import random
 import threading
 import types
 
@@ -133,6 +134,76 @@ def test_a_thing_nobody_described_gets_its_names_in_order():
 
 
 # ---------------------------------------------------------------- the map
+
+
+def test_a_part_with_many_pins_and_no_power_is_drawn():
+    """A board that only passes wires on has no pin for power."""
+    face = part_face.of(component("Expander", {f"P{n}": pad() for n in range(8)}, SAID).record)
+    assert list(face.pins) == [f"P{n}" for n in range(8)]
+
+
+def test_a_wire_ends_at_a_pin_whose_place_nobody_gave():
+    pins = {**{f"P{n}": pad(at=(3 + 2.54 * n, 3)) for n in range(6)}, "USB": pad()}
+    device = component("Expander", pins, SAID).record
+    assert "USB" in part_face.of(device, ("USB",)).pins
+    assert part_face.of(device, ("P1",)).pins["P1"] == (3 + 2.54, part_face.of(device, ("P1",)).h - 3)
+
+
+def test_a_name_that_is_printed_more_than_once_is_said_as_it_is_printed():
+    """Eight GND pins in a row, and one the design never names: the words only say what stands beside a pin."""
+    names = ["GP0", "GP1", "GP2", "GND", "GP3", "GND", "EN", "GP4", "GP5", "GP6"]
+    own = ["GP0", "GP1", "GP2", "GND b", "GP3", "GND b", "EN", "GP4", "GP5", "GP6"]
+    board = component("Expander", {p: pad(**({"label": "GND"} if p == "GND b" else {})) for p in dict.fromkeys(own) if p != "EN"}, SAID, face={
+        "size": [20, 30], "color": "black", "pieces": [{"piece": "pins", "names": names, "pins": own, "from": [3, 3], "to": [3, 25.86], "header": True}]})
+    made = table({"board": board, "button": component("Button", {"A": pad(), "B": pad()}, SAID)}, ["button.A board.GP3 white", "button.B board.GP4 green"])
+    map_ = Map(made)
+    assert wiring_words.captions(map_, 1)[0] == "GP3, between GND and GND"
+    assert wiring_words.captions(map_, 2)[0] == "GP4, third from the bottom"
+    assert [wiring_words.printed(map_, ("board", p)) for p in map_.places["board"].face.pins] == names
+
+
+def test_a_second_ground_never_takes_the_name_of_another_pin():
+    face = part_face.Face(part_face.clean({"size": [10, 12], "pieces": [{"piece": "pins", "names": ["GND", "GND", "GND 2"], "from": [3, 3], "to": [3, 8]}]}))
+    assert face.pins["GND 2"] == (3, 8) and list(face.pins) == ["GND", "GND 3", "GND 2"]
+
+
+def test_the_wires_of_a_plug_have_the_colors_the_design_names():
+    colors = ("black", "red", "white", "green")
+    sensor = component("Soil sensor", {"black": ground(), "red": need(3.3), "white": io(3.3), "green": io(3.3)}, SAID)
+    cable = component("Sensor cable", {f"{c} plug": pad() for c in colors}, SAID)
+    made = table({"sensor": sensor, "cable": cable}, [])
+    made["joins"] = [{"kind": "plug", "pairs": [[["sensor", c], ["cable", f"{c} plug"]] for c in colors]}]
+    assert [w.colors for w in Map(made).wires[1]] == [[c] for c in colors]
+
+
+def strange(r):
+    """A record of parts nobody has seen, with pins, places, faces and joins as they come."""
+    kinds = [lambda **k: supply(3.3, **k), lambda **k: need(3.3, **k), ground, lambda **k: io(3.3, **k), lambda **k: out(3.3, **k), pad]
+    things = {}
+    for n in range(r.randint(2, 5)):
+        names = r.sample(["GND", "GND 2", "VCC", "SDA", "OUT+", "OUT-", "red", "white plug", "GND b", *(f"P{i}" for i in range(24))], r.choice([1, 2, 4, 7, 8, 13, 24]))
+        some, placed = r.choice([kinds, kinds[3:], kinds[:3]]), r.choice([0, len(names), 2])  # any, without power, only power
+        pins = {p: r.choice(some)(**({"at": (2.54 * (i % 10), 2.54 * (i // 10))} if i >= placed else {}), **({"label": "S"} if r.random() < 0.2 else {})) for i, p in enumerate(names)}
+        face = {"size": [30, 2.54 * len(names) + 6], "color": "black", "pieces": [{"piece": "pins", "names": [r.choice([p, "GND", ""]) for p in names], "pins": [r.choice([p, p, "GND", "unused", ""]) for p in names], "from": [3, 4], "to": [3, 4 + 2.54 * len(names)], "header": r.random() < 0.5}]}
+        things[f"t{n}"] = component(r.choice(["Thing", "(4546)", "Sensor, small"]), pins, SAID, motor=r.random() < 0.2, face=face if r.random() < 0.4 else None)
+    made, pins = table(things, []), {called: list(kind.record["pins"]) for called, kind in things.items()}
+    for _ in range(r.randint(1, 5)):
+        a, b = r.sample(list(things), 2)
+        many = r.randint(1, min(len(pins[a]), len(pins[b]), 4)) if r.random() < 0.5 else 0
+        pairs = [[[a, p], [b, q]] for p, q in zip(r.sample(pins[a], many or 1), r.sample(pins[b], many or 1))]
+        made["joins"].append({"kind": "plug", "pairs": pairs} if many else {"kind": "wire", "color": r.choice(["red", "white", "pinkish"]), "pairs": pairs})
+    return circuit.clean(json.loads(json.dumps(made)))
+
+
+@pytest.mark.parametrize("start", range(0, 40, 10))
+def test_parts_nobody_has_seen_never_break_the_picture(start):
+    for seed in range(start, start + 10):
+        map_ = Map(strange(random.Random(seed)))
+        assert wiring_words.rows(map_), seed
+        for n in range(1, len(map_.record["joins"]) + 1):
+            assert wiring_words.title(map_, n), (seed, n)
+            wiring_words.sentence(map_, n)
+            assert picture(map_, n, 700, 460), (seed, n)
 
 
 @pytest.mark.parametrize("name", DESIGNS)

@@ -163,11 +163,12 @@ class Map:
                 self.wires[n] = [Wire(n, rows[0][side], rows[0][1 - side], [face.colors[pair[side][1]] for pair in rows], [(pair[side], pair[1 - side]) for pair in rows])]
                 return
         out = []
-        spare = iter(["yellow", "blue", "green", "white", "orange", "purple", "brown"] * 20)
-        for pair, kind in zip(ends, kinds):
+        named = [next((color for _, p in pair if (color := part_face.color_in(p))), None) for pair in ends]
+        spare = itertools.cycle([c for c in ("yellow", "blue", "green", "white", "orange", "purple", "brown") if c not in named] or ["gray"])
+        for pair, kind, own in zip(ends, kinds, named):
             tail, head = pair if kind[0] in OWN or kind[1] not in OWN else pair[::-1]
             does = {self.places[d].device["pins"][p]["does"] for d, p in pair}
-            color = join.get("color") or ("black" if "ground" in does else "red" if does & {"supply", "need"} else next(spare))
+            color = join.get("color") or own or ("black" if "ground" in does else "red" if does & {"supply", "need"} else next(spare))
             out.append(Wire(n, tail, head, [color], [(tail, head)]))
         self.wires[n] = out
 

@@ -36,10 +36,15 @@ OWN = ("lead", "cable", "socket")  # wires that come with the part, so they lie 
 MOST, FAR = 400, 400  # pieces, and mm
 
 
+def color_in(word):
+    """The wire color a word names, like white in "white plug", or None."""
+    words = [SAME.get(w, w) for w in re.findall(r"[a-z]+", word.lower())]
+    return next((w for w in reversed(words) if w in WIRES), None)
+
+
 def wire_colors(word):
     """(its color, its edge). A word nurb doesn't know is gray, because a wrong color would mislead."""
-    words = [SAME.get(w, w) for w in re.findall(r"[a-z]+", word.lower())]
-    return WIRES[next((w for w in reversed(words) if w in WIRES), "gray")]
+    return WIRES[color_in(word) or "gray"]
 
 
 # ---------------------------------------------------------------- what a recipe may hold
@@ -139,7 +144,7 @@ def clean(recipe):
 
 def short(name):
     """"Submersible pump, 3 V (4546)" as people say it."""
-    return re.split(r"\s*[,(]", name)[0].strip()
+    return re.split(r"\s*[,(]", name)[0].strip() or name.strip()
 
 
 def plain(device, flip=False):
@@ -160,6 +165,8 @@ def plain(device, flip=False):
         return {"size": [w, h], "color": "plain", "corner": 1.5, "thick": 1.6, "pieces": [{"piece": "pins", "names": [p], "from": [x, h - y], "to": [x, h - y], "high": 1.5} for p, (x, y) in placed.items()]}
     power = [p for p in names if pins[p]["does"] in ("need", "supply", "ground")]
     left, right = (names, []) if len(names) <= 6 or len(power) == len(names) else (power, [p for p in names if p not in power])
+    if not left:
+        left, right = right, []
     if len(left) > 12:
         left, right = names[: (len(names) + 1) // 2], names[(len(names) + 1) // 2 :]
     h = max(20.0, max(len(left), len(right)) * 3.6 + 8)
@@ -199,6 +206,8 @@ class Face:
         self.color, self.ink = BOARDS[recipe["color"]]
         self.light = recipe["color"] in ("white", "yellow", "cream", "silver", "gray")
         self.pins, self.ends, self.outs, self.rows, self.colors = {}, {}, {}, {}, {}
+        self.stands_for = {}  # {"GND 2": "GND"}, for a name that is there more than once
+        self.taken = {p for piece in recipe["pieces"] for p in (piece.get("pins") or piece.get("names") or ())}
         self.boxes, self.words, self.wrong, self.outside, self.which = [], [], [], [], None
         self.flat, self.top, self.stand = [], [], []
         for n, piece in enumerate(recipe["pieces"], 1):
@@ -229,8 +238,10 @@ class Face:
         if not name:
             return
         key, n = name, 2
-        while key in self.pins:
+        while key in self.pins or (n > 2 and key in self.taken):
             key, n = f"{name} {n}", n + 1
+        if key != name:
+            self.stands_for[key] = name
         self.pins[key], self.ends[key], self.outs[key], self.rows[key] = (x, y), kind, out, self.now
 
     def _write_name(self, says, x, y, high, align="middle", color=None, turned=False, room=True):
@@ -586,4 +597,9 @@ def of(device, wired=(), flip=False):
         if all(p in face.pins for p in wired):
             return face
         device = {k: v for k, v in device.items() if k != "face"}
+    face = _drawn(json.dumps(plain(device, flip), sort_keys=True))
+    if all(p in face.pins for p in wired):
+        return face
+    # A wire goes to a pin whose place nobody gave, so the places of the others are no help.
+    device = {**device, "pins": {p: {k: v for k, v in it.items() if k != "at"} for p, it in device["pins"].items()}}
     return _drawn(json.dumps(plain(device, flip), sort_keys=True))
