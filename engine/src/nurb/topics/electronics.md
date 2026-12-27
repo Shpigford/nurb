@@ -49,7 +49,7 @@ CLUE = component("Adafruit CLUE (4500)", pins={
 - A button is `{"A": out(0), "B": ground()}`. An LED with its resistor is one thing, with `need` and `back`, and a pin can feed it up to 10 mA.
 - A charger, a battery holder and a cable are things too. The current has to start somewhere, and go back there.
 
-- `face` is what it looks like in the wiring picture, which leads the person through every wire in Assemble: `read_guide(topic="part-faces")`. When the name in `pins` isn't the printed one, say what is: `pad(label="3V MOTOR")`.
+- `face` is what it looks like in Assemble's wiring picture: `read_guide(topic="part-faces")`. When the name in `pins` isn't the printed one, say what is: `pad(label="3V MOTOR")`.
 
 ### What is joined
 
@@ -58,10 +58,16 @@ CLUE = component("Adafruit CLUE (4500)", pins={
 - `signal` is the word the code uses for that pin. A motor behind a `switch` needs none: it goes by its `called`. For a screen or a board that sits on the pins, `plug(..., signals={"DC": "screen_dc"})`.
 - One pin of a board does one thing. A screen takes many, also ones the program never uses, like a joystick's. Write them all down, so nothing else gets them.
 - For a thing inside a smaller assembly, name it through that one: `wire((leg, "knee.SIG"), (driver, "S3"), "yellow")`. Placed four times, they become `leg_1_knee` to `leg_4_knee`.
+<<<<<<< HEAD
 - **`color` is the color of the wire the person has.** Assemble names it and draws it. When theirs is another one, change that one word. The place stays what it was.
 - `through` is the printed piece a cable runs through. Assemble has it pushed through before the first wire is fastened, because what hangs on a cable is often thicker than its hole.
 - Give each leg or arm a label of its own, `leg.label = "front left"`, and its servos are "front left knee" in the steps.
-- A pump: refuse a design where more water can come out than something catches, and hand both numbers over with `water(pump, holds=("glass", glass_ml), catches=("saucer", saucer_ml))`. Assemble tells the person how full to fill it, and says nothing about that without it.
+- A pump: refuse a design where more water can come out than something catches, and hand both numbers over: `water(pump, holds=("glass", glass_ml), catches=("saucer", saucer_ml))`.
+=======
+- **`color` is the color of the wire the person has.** When theirs is another one, change that one word and nothing else.
+- `through` is the printed piece a cable runs through.
+- `leg.label = "front left"` makes its servo the "front left knee" in the steps.
+>>>>>>> melbourne-v1/wiring-picture-assemble-steps
 - One wire is one call. In a long loop of the same plugs, use a `for`.
 
 ### The program on the board
