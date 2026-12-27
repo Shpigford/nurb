@@ -1,0 +1,525 @@
+"""What a design's electronics are, as plain data, and what plain code says about them.
+
+The build worker hands over a record of the bought things, their pins and what is joined to
+what (`electronics.py` writes it). Everything here runs outside the build, in the serve: a
+stranger's design can't claim that its wiring passed, and a change to a program is checked
+without building a shape. Standard library only, and nothing here runs anybody's code.
+
+The record: {"devices": {called: {"name", "pins": {pin: {"does", ...}}, "sources", ...}},
+"joins": [{"kind", "pairs": [[[called, pin], [called, pin]]], ...}], "programs": {called: name}}.
+"""
+
+import json
+import math
+import os
+import re
+
+FAIL, WARN = "fail", "warn"
+ORDER = {FAIL: 0, WARN: 1}
+DOES = ("supply", "need", "ground", "io", "out", "back", "switch", "pad", "select")
+VOLTS, CURRENT = ("volts", "low", "high"), ("gives", "takes", "peak", "limit")  # in V and in mA
+CALLED = re.compile(r"[a-z][a-z0-9_]{0,59}")
+CODE = re.compile(r"board\.[A-Za-z_][A-Za-z0-9_]{0,30}")  # nurb writes it into a file that runs on the board, so nothing else
+SCHEME = re.compile(r"\s*[a-z][a-z0-9+.-]*:(?!\s)", re.I)
+MOST_DEVICES, MOST_PINS, MOST_JOINS = 100, 2000, 1000
+MOST_VOLTS = 30  # above this nurb doesn't help, and mains is far above it
+SURVIVES = 60  # a part may take more than nurb lets a design give it
+SLACK = 0.05  # V
+# nurb's own numbers, where makers publish none.
+UNSAID = 250  # mA kept free for a board whose own use nobody says
+A_PIN = 10  # mA asked of a pin whose own limit nobody says: an LED, and nothing bigger
+EFFICIENT = 0.85  # of the power that goes into a converter comes out
+STARTS = 5  # times its running current, for a motor whose start nobody measured
+
+
+def on():
+    """Whether agents are told that nurb does electronics. Off until its screens are in. A design that
+    has a circuit already works the same either way."""
+    return os.environ.get("NURB_ELECTRONICS") == "1"
+
+
+# ---------------------------------------------------------------- reading what the worker sent
+
+
+def clean(record):
+    """The record with nothing in it but what one holds. Raises ValueError for anything else: part code may
+    have written it."""
+
+    def need(ok):
+        if not ok:
+            raise ValueError("the build worker sent wiring nurb can't read")
+
+    def text(value, most=300):
+        need(isinstance(value, str) and 0 < len(value) <= most)
+        return value
+
+    def texts(value, most=50):
+        need(isinstance(value, (list, tuple)) and len(value) <= most)
+        return [text(one) for one in value]
+
+    def called(value):
+        need(isinstance(value, str) and CALLED.fullmatch(value))
+        return value
+
+    def number(value, most):
+        need(type(value) in (int, float) and math.isfinite(value) and 0 <= value <= most)
+        return value
+
+    def linked(rows):
+        need(isinstance(rows, list) and len(rows) <= 50 and all(isinstance(row, (list, tuple)) and len(row) == 2 for row in rows))
+        rows = [[text(what), text(link, 1000)] for what, link in rows]
+        need(all(link_ok(link) for _, link in rows))
+        return rows
+
+    def pin(it):
+        need(isinstance(it, dict) and it.get("does") in DOES)
+        out = {"does": it["does"]}
+        out.update({k: number(it[k], SURVIVES if k == "high" else MOST_VOLTS if k in VOLTS else 1e6) for k in (*VOLTS, *CURRENT) if k in it})
+        out.update({k: text(it[k]) for k in ("by", "bus", "code", "busy") if k in it})
+        need("code" not in out or CODE.fullmatch(out["code"]))
+        need("volts" in out or out["does"] not in ("supply", "io", "out"))
+        if "fed" in it:
+            out["fed"] = texts(it["fed"])
+        out.update({k: True for k in ("analog", "converter", "optional", "parallel") if it.get(k) is True})
+        if "at" in it:
+            need(isinstance(it["at"], (list, tuple)) and len(it["at"]) == 2 and all(type(v) in (int, float) and math.isfinite(v) for v in it["at"]))
+            out["at"] = list(it["at"])
+        return out
+
+    need(isinstance(record, dict) and all(isinstance(record.get(k), kind) for k, kind in (("devices", dict), ("joins", list), ("programs", dict))))
+    need(len(record["devices"]) <= MOST_DEVICES and len(record["joins"]) <= MOST_JOINS)
+    devices = {}
+    for name, it in record["devices"].items():
+        need(isinstance(it, dict) and isinstance(it.get("pins"), dict))
+        pins = {text(p, 60): pin(one) for p, one in it["pins"].items()}
+        sources = it.get("sources")
+        need(sources)
+        sources, proven = linked(sources), linked(it.get("proven", []))
+        groups = {k: [texts(g) for g in it[k]] for k in ("same", "one_of", "either") if isinstance(it.get(k), list) and len(it[k]) <= 200}
+        need(all(one and all(p in pins for p in one) for g in groups.values() for one in g))
+        need(all(p in pins for one in pins.values() for p in (*one.get("fed", ()), *([one["by"]] if "by" in one else ()))))
+        devices[called(name)] = {
+            "name": text(it.get("name")), "pins": pins, "sources": sources, "unsure": texts(it.get("unsure", [])), **groups,
+            **({"runs": text(it["runs"])} if it.get("runs") else {}),
+            **({"piece": text(it["piece"])} if "piece" in it else {}),
+            **({"proven": proven} if proven else {}),
+            **({"own": number(it["own"], 1e6)} if "own" in it else {}),
+            **({"address": number(it["address"], 127)} if type(it.get("address")) is int else {}),
+            **{k: True for k in ("motor", "diode", "always", "isolated") if it.get(k) is True},
+        }
+    need(sum(len(d["pins"]) for d in devices.values()) <= MOST_PINS)
+
+    def end(it):
+        need(isinstance(it, (list, tuple)) and len(it) == 2 and all(isinstance(v, str) for v in it) and it[0] in devices and it[1] in devices[it[0]]["pins"])
+        return list(it)
+
+    joins, joined = [], 0
+    for it in record["joins"]:
+        need(isinstance(it, dict) and it.get("kind") in ("wire", "plug") and isinstance(it.get("pairs"), list) and it["pairs"])
+        joined += len(it["pairs"])
+        need(joined <= MOST_PINS and all(isinstance(pair, (list, tuple)) and len(pair) == 2 for pair in it["pairs"]))
+        joins.append({
+            "kind": it["kind"], "pairs": [[end(a), end(b)] for a, b in it["pairs"]],
+            **{k: text(it[k]) for k in ("color", "how", "through", "through_piece") if it.get(k)},
+            **({"signal": called(it["signal"])} if it.get("signal") else {}),
+        })
+    programs = {name: called(code) for name, code in record["programs"].items()}
+    need(all(name in devices for name in programs))
+    return {"devices": devices, "joins": joins, "programs": programs}
+
+
+def link_ok(link):
+    """A web address, or plain words like "printed on the charger". Never another kind of link."""
+    return link.startswith(("https://", "http://")) or not SCHEME.match(link)
+
+
+# ---------------------------------------------------------------- the checks
+
+
+class _Together:
+    """Things that are joined, however many steps apart."""
+
+    def __init__(self):
+        self.up = {}
+
+    def top(self, x):
+        self.up.setdefault(x, x)
+        while self.up[x] != x:
+            self.up[x] = x = self.up[self.up[x]]
+        return x
+
+    def join(self, a, b):
+        self.up[self.top(a)] = self.top(b)
+
+
+class _Wired:
+    """The record with its joins followed: which pins are one piece of metal."""
+
+    def __init__(self, record):
+        self.devices, self.joins = record["devices"], record["joins"]
+        self.pins = {(d, p): it for d, kind in self.devices.items() for p, it in kind["pins"].items()}
+        metal, ends = _Together(), set()
+        for d, kind in self.devices.items():
+            # The grounds of one thing are one, unless its maker keeps them apart.
+            grounds = [] if kind.get("isolated") else [[p for p, it in kind["pins"].items() if it["does"] == "ground"]]
+            for group in (*kind.get("same", ()), *grounds):
+                for p in group[1:]:
+                    metal.join((d, p), (d, group[0]))
+        for join in self.joins:
+            for a, b in join["pairs"]:
+                ends |= {tuple(a), tuple(b)}
+                metal.join(tuple(a), tuple(b))
+        held = {}
+        for x in self.pins:
+            held.setdefault(metal.top(x), []).append(x)
+        # Only what somebody joined: a pin with nothing on it can't be wrong.
+        self.nets = [tuple(net) for net in held.values() if any(x in ends for x in net)]
+        self.net_of = {x: net for net in self.nets for x in net}
+        names = [kind["name"] for kind in self.devices.values()]
+        self.twice = {name for name in names if names.count(name) > 1}
+
+    def of_device(self, d, *does):
+        return [(d, p) for p, it in self.devices[d]["pins"].items() if it["does"] in does]
+
+    def on(self, x, *does):
+        """The pins on the same metal as x that do one of these."""
+        return [y for y in self.net_of.get(x, ()) if self.pins[y]["does"] in does]
+
+    def grounds(self, d):
+        return {self.net_of[x] for x in self.of_device(d, "ground") if x in self.net_of}
+
+    def share(self, a, b):
+        return a == b or bool(self.grounds(a) & self.grounds(b))
+
+    def motor(self, x):
+        return bool(self.devices[x[0]].get("motor"))
+
+    def name(self, d):
+        name = self.devices[d]["name"]
+        return f"{name} ({d.replace('_', ' ')})" if name in self.twice else name
+
+    def pin(self, x):
+        return f"pin {x[1]} of {self.name(x[0])}"
+
+
+def _and(names):
+    names = list(dict.fromkeys(names))
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+
+
+def check(record):
+    """{findings, budget, signals}: every rule about the wires themselves."""
+    w = _Wired(record)
+    found = []
+
+    def say(level, rule, plain, *where):
+        found.append({"rule": rule, "severity": level, "plain": plain[0].upper() + plain[1:], "where": [f"{d}.{p}" for d, p in dict.fromkeys(where)]})
+
+    for net in w.nets:
+        _joined(w, net, say)
+    _powered(w, say)
+    budget = _current(w, say)
+    signals = _signals(w, record["programs"], say)
+    found.sort(key=lambda f: ORDER[f["severity"]])
+    return {"findings": found, "budget": budget, "signals": signals}
+
+
+def _joined(w, net, say):
+    """What may not be on one piece of metal."""
+    pins = w.pins
+    of = lambda *does: [x for x in net if pins[x]["does"] in does]  # noqa: E731
+    supplies, grounds, switches, backs, needs, outs, ios = (of(does) for does in ("supply", "ground", "switch", "back", "need", "out", "io"))
+    talks = outs + ios
+    if supplies and grounds:
+        say(FAIL, "short", f"{w.pin(supplies[0])} is joined straight to {w.pin(grounds[0])}. That is a short circuit.", supplies[0], grounds[0])
+        return
+    if supplies and switches:
+        say(FAIL, "short", f"{w.pin(switches[0])} is joined straight to {w.pin(supplies[0])}. Switched on, that is a short circuit. The motor or lamp goes between them.", switches[0], supplies[0])
+    if switches and grounds:
+        say(FAIL, "always_on", f"{w.pin(switches[0])} is joined to ground, so it switches nothing{' and ' + _and(w.name(x[0]) for x in backs) + ' can never be switched off' if backs else ''}.", switches[0], *backs, grounds[0])
+    elif grounds:
+        for x in backs:
+            if w.motor(x) and not w.devices[x[0]].get("always"):
+                say(FAIL, "always_on", f"{w.name(x[0])} goes straight to ground, so nothing can switch it off. Put a motor driver in its way back.", x, grounds[0])
+    # Two pins of one board at one voltage are one supply.
+    if len({(x[0], pins[x]["volts"]) for x in supplies}) > 1 and not all(pins[x].get("parallel") for x in supplies):
+        say(FAIL, "two_supplies", f"{_and(w.pin(x) for x in supplies)} are joined. Two supplies push against each other. Use one of them.", *supplies)
+    if talks and (supplies or grounds):
+        other = (supplies or grounds)[0]
+        say(FAIL, "signal_short", f"{w.pin(talks[0])} is a signal, and it is joined straight to {w.pin(other)}.", talks[0], other)
+    top = max((pins[x].get("volts") or 0 for x in (*supplies, *talks)), default=0)
+    for x in (*needs, *ios):
+        most, normal = pins[x].get("high"), pins[x].get("volts")
+        if most is not None and top > most + SLACK:
+            say(FAIL, "too_many_volts", f"{w.pin(x)} takes {most:g} V at most and gets {top:g} V. That can break it.", x)
+        elif most is None and normal and top > normal * 1.2:
+            say(WARN, "too_many_volts", f"{w.pin(x)} is made for {normal:g} V and gets {top:g} V.", x)
+    for x in needs:
+        if top and pins[x].get("low") and top < pins[x]["low"] - SLACK:
+            say(FAIL, "too_few_volts", f"{w.pin(x)} needs at least {pins[x]['low']:g} V and gets {top:g} V.", x)
+    if len(outs) > 1:
+        say(FAIL, "two_outputs", f"{w.pin(outs[0])} and {w.pin(outs[1])} both drive the same wire. Give each its own.", *outs)
+    for x in ios:
+        if pins[x].get("busy"):
+            say(WARN, "busy_pin", f"{w.pin(x)} is already used for {pins[x]['busy']}. Take another pin.", x)
+    if any(pins[x].get("analog") for x in outs):
+        # The pin that code reads has to measure. One that only passes the wire on doesn't.
+        for x in [x for x in ios if pins[x].get("code")] or ios:
+            if not pins[x].get("analog"):
+                say(FAIL, "not_analog", f"{w.pin(x)} can't measure a voltage, and {w.pin(outs[0])} gives one. Use an analog pin.", x)
+
+    on_bus = [x for x in talks if pins[x].get("bus")]
+    roles = {pins[x]["bus"] for x in on_bus}
+    serial = {"uart.tx", "uart.rx"}  # the one bus where each end goes to the other kind
+    if len(on_bus) > 1 and (roles != serial if roles & serial else len(roles) > 1):
+        say(FAIL, "crossed_bus", f"{_and(w.pin(x) for x in on_bus)} are joined, and they don't belong together: {_and(sorted(roles))}.", *on_bus)
+    if roles == {"i2c.sda"}:
+        seen = {}
+        for x in on_bus:
+            address = w.devices[x[0]].get("address")
+            if address is not None and seen.setdefault(address, x)[0] != x[0]:
+                say(FAIL, "same_address", f"{w.name(seen[address][0])} and {w.name(x[0])} answer to the same address, {address:#04x}. Give one another address, or its own bus.", seen[address], x)
+    coded = [x for x in ios if pins[x].get("code")]
+    if not roles and len({x[0] for x in coded}) > 1:
+        say(WARN, "two_boards", f"{_and(w.pin(x) for x in coded)} can both drive this wire. Only one of them may.", *coded)
+
+
+def _powered(w, say):
+    """Every rail gets power, has its way back to what feeds it, and shares a ground with what it talks to."""
+    lost = set()
+    for d, kind in w.devices.items():
+        needs, backs = w.of_device(d, "need"), w.of_device(d, "back")
+        if kind.get("motor") and (loose := [
+            x for x in (*needs, *backs) if w.on(x, "out", "io") and not w.on(x, *(("supply",) if x in needs else ("ground", "switch")))]):
+            pin = w.on(loose[0], "out", "io")[0]
+            say(FAIL, "motor_on_pin", f"{w.name(d)} hangs straight on {w.pin(pin)}. A pin can't drive a motor. Put a motor driver between them.", loose[0], pin)
+            continue
+        # A pin gives a little too, enough for an LED.
+        feeds = {x: got for x in needs if (got := w.on(x, "supply") or w.on(x, "out", "io"))}
+        choice = kind.get("one_of", ())
+        either = {p for group in choice for p in group}
+        missing = [x for x in needs if x not in feeds and x[1] not in either and not w.pins[x].get("optional")]
+        missing += [(d, group[0]) for group in choice if not any((d, p) in feeds for p in group)]
+        if missing:
+            say(FAIL, "no_power", f"{_and(w.pin(x) for x in missing)} gets no power." if feeds else f"{w.name(d)} gets no power.", *missing)
+        if loose := [x for x in backs if not w.on(x, "ground", "switch", "out", "io")]:
+            say(FAIL, "no_ground", f"{w.name(d)} has no way back to ground.", *loose)
+            lost.add(d)
+            continue
+        # Its current goes back by its own ground, or by whatever its other lead is on.
+        ways = [d] if w.of_device(d, "ground") else [y[0] for x in backs for y in w.on(x, "ground", "switch", "out", "io")]
+        for x, got in feeds.items():
+            if (ways or not backs) and not any(w.share(way, s[0]) for way in ways or [d] for s in got):
+                say(FAIL, "no_ground", f"{w.name(d)} gets its power from {w.name(got[0][0])}, and nothing leads back to that one's ground.", x, *w.of_device(d, "ground", "back"))
+                lost.add(d)
+                break
+    for net in w.nets:
+        talks = list(dict.fromkeys(d for d, p in net if w.pins[d, p]["does"] in ("out", "io") and w.of_device(d, "ground")))
+        for d in talks[1:]:
+            if not w.share(d, talks[0]) and not {d, talks[0]} & lost:
+                say(FAIL, "no_ground", f"{w.name(talks[0])} and {w.name(d)} share a signal wire, and their grounds aren't joined. Join them, or the signal can't be read.",
+                    *w.of_device(talks[0], "ground"), *w.of_device(d, "ground"))
+                lost.add(d)
+
+
+def _current(w, say):
+    """{pin: {draws, peak, gives}} in mA for all that gives or switches current, with what is wrong about it said."""
+    pins, known, busy, budget = w.pins, {}, set(), {}
+
+    def own(x):
+        """What a thing with a brain draws for itself, on each of the rails it can run from."""
+        kind = w.devices[x[0]]
+        mine = kind.get("own", UNSAID if kind.get("runs") else 0)
+        fed = [y for y in w.of_device(x[0], "need") if w.on(y, "supply")]
+        return mine if mine and (x in fed[:1] or any(x[1] in group for group in kind.get("one_of", ()))) else 0
+
+    def load(net):
+        """(running, all of it starting at once), asked of whatever feeds this metal. Each thing behind it once."""
+        if net in known:
+            return known[net]
+        if net in busy:
+            loop = [x for x in net if pins[x]["does"] == "supply"]
+            say(FAIL, "power_loop", f"The power of {w.pin(loop[0])} goes round in a circle: it feeds itself.", *loop)
+            return 0, 0
+        busy.add(net)
+        run = rush = 0
+        comes = min((pins[s]["volts"] for s in net if pins[s]["does"] == "supply"), default=0)
+        behind = {}
+        for x in net:
+            if pins[x]["does"] != "need":
+                continue
+            run, rush = run + pins[x].get("takes", 0) + own(x), rush + max(pins[x].get("takes", 0), pins[x].get("peak", 0)) + own(x)
+            for y in w.of_device(x[0], "supply"):
+                if x[1] in pins[y].get("fed", ()) and y in w.net_of:
+                    behind[x[0], w.net_of[y]] = y
+        for (_, further), y in behind.items():
+            a, b = load(further)
+            # A regulator passes the current on. A converter passes the power on, and nothing else can make more volts.
+            passes = pins[y].get("converter") or pins[y]["volts"] > comes
+            scale = pins[y]["volts"] / (comes * EFFICIENT) if passes and comes else 1
+            run, rush = run + a * scale, rush + b * scale
+        busy.discard(net)
+        known[net] = run, rush
+        return known[net]
+
+    def add(x, run, rush, most):
+        run, rush = round(run), round(rush)
+        budget[f"{x[0]}.{x[1]}"] = {"draws": run, "peak": rush, "gives": most}
+        return run, rush
+
+    for x, it in pins.items():
+        if x not in w.net_of:
+            continue
+        net = w.net_of[x]
+        needs = [y for y in net if pins[y]["does"] == "need"]
+        if it["does"] == "supply":
+            most = it.get("gives")
+            run, rush = add(x, *load(net), most)
+            if most is None and not it.get("fed"):
+                say(WARN, "current_unknown", f"Nobody says how much current {w.pin(x)} gives, and {run:g} mA is asked of it. Take one that says it.", x)
+            elif most is not None and run > most:
+                say(FAIL, "too_much_current", f"{w.pin(x)} gives {most:g} mA at most, and {run:g} mA is asked of it.", x)
+            elif most is not None and rush > most:
+                say(WARN, "peak", f"Everything behind {w.pin(x)} may ask for {rush:g} mA for a moment, and it gives {most:g} mA.", x)
+        elif it["does"] in ("io", "out") and needs and not w.on(x, "supply") and not any(map(w.motor, needs)):
+            run, _ = add(x, *load(net), it.get("gives", A_PIN))
+            if run > it.get("gives", A_PIN):
+                say(FAIL, "too_much_current", f"{w.pin(x)} gives {it.get('gives', A_PIN):g} mA at most, and {run:g} mA is asked of it. Switch it with a driver.", x)
+        elif it["does"] == "switch":
+            _switched(w, x, add, say)
+        elif it["does"] == "need" and "takes" not in it and not w.devices[x[0]].get("runs") and "own" not in w.devices[x[0]]:
+            passes = any(pins[y]["does"] == "supply" and x[1] in pins[y].get("fed", ()) or pins[y]["does"] == "pad" and y in net for y in w.of_device(x[0], "supply", "pad"))
+            if not passes:  # what only passes current on is counted by what hangs on it
+                say(FAIL if w.motor(x) else WARN, "current_unknown", f"Nobody says how much current {w.name(x[0])} draws, so nurb can't add it up. Look it up, or take one that says it.", x)
+    return budget
+
+
+def _switched(w, s, add, say):
+    """What a driver's output carries, and whether a motor is safe on it."""
+    limit, driver = w.pins[s].get("limit"), w.devices[s[0]]
+    hangs = w.on(s, "back")
+    needs = {x: [w.pins[y] for y in w.of_device(x[0], "need")] for x in hangs}
+    each = {x: sum(it.get("takes", 0) for it in its) for x, its in needs.items()}
+    run, rush = add(s, sum(each.values()), sum(max(it.get("takes", 0), it.get("peak", 0)) for its in needs.values() for it in its), limit)
+    if limit is None:
+        say(FAIL, "current_unknown", f"Nobody says how much current {w.pin(s)} carries. Take a driver that says it.", s)
+    elif max(run, rush) > limit:
+        say(FAIL, "too_much_current", f"{w.pin(s)} carries {limit:g} mA at most, and {max(run, rush):g} mA goes through it{'' if run > limit else ' at the start'}.", s, *hangs)
+    for x in filter(w.motor, hangs):
+        if not driver.get("diode"):
+            say(FAIL, "no_diode", f"{w.name(x[0])} is a motor, and {w.name(s[0])} has no diode to catch the spark as it stops. Use a motor driver that has one.", x, s)
+        proven = w.devices[x[0]]["name"] in [name for name, _ in driver.get("proven", ())]
+        if limit is not None and each[x] and not any("peak" in it for it in needs[x]) and limit < STARTS * each[x] and not proven:
+            say(FAIL, "peak_unknown", f"Nobody says how much {w.name(x[0])} draws as it starts. Use a driver for at least {STARTS * each[x]:g} mA, or the one its maker sells for it.", x, s)
+
+
+def _signals(w, programs, say):
+    """{board: {name: what its code calls that pin}}: each wire with a signal, and each switch under the name of what hangs on it."""
+    out = {d: {} for d in programs}
+    named = {}
+    for join in w.joins:
+        if "signal" in join:
+            named.setdefault(w.net_of[tuple(join["pairs"][0][0])], {})[join["signal"]] = tuple(join["pairs"][0][0])
+    wanted = [(net, name, x) for net, names in named.items() for name, x in names.items()]
+    for s, it in w.pins.items():
+        hangs = w.on(s, "back") if it["does"] == "switch" else []
+        turns = w.net_of.get((s[0], it.get("by")))
+        if not hangs or turns is None or turns in named:
+            continue
+        said = [name for name in named.get(w.net_of[s], ())]
+        if len({x[0] for x in hangs}) > 1 and not said:
+            if any(x[0] in programs and w.pins[x].get("code") for x in turns):
+                say(FAIL, "name_it", f"{_and(w.name(x[0]) for x in hangs)} are switched together. Give the wire that switches them a signal name.", *hangs)
+            continue
+        wanted.append((turns, said[0] if said else hangs[0][0], s))
+    for d in programs:
+        for net, name, x in wanted:
+            mine = [y for y in net if y[0] == d and w.pins[y].get("code")]
+            codes = {w.pins[y]["code"] for y in mine}
+            if len(codes) > 1:
+                say(FAIL, "two_pins", f"{name.replace('_', ' ')} is joined to {_and(w.pin(y) for y in mine)}. The code can only use one.", *mine)
+            elif codes and out[d].setdefault(name, *codes) not in codes:
+                say(FAIL, "same_name", f"Two different wires are called {name.replace('_', ' ')}. Give each its own name.", x)
+    return out
+
+
+# ---------------------------------------------------------------- what everybody reads
+
+
+def told(record, code=None):
+    """What the page, Assemble, the phones and an agent read, and nothing else: plain values. `code` is {program: source}."""
+    result = check(record)
+    return {
+        "version": 1,
+        "devices": [
+            {
+                "called": d, "name": kind["name"], "runs": kind.get("runs"),
+                "pins": [{"pin": p, "does": it["does"], **({"at": it["at"]} if "at" in it else {})} for p, it in kind["pins"].items()],
+                "sources": kind["sources"], "unsure": kind["unsure"],
+                **{k: kind[k] for k in ("either", "piece") if k in kind},
+            }
+            for d, kind in record["devices"].items()
+        ],
+        "joins": [
+            {"n": n, **join, "pairs": [[f"{a[0]}.{a[1]}", f"{b[0]}.{b[1]}"] for a, b in join["pairs"]]}
+            for n, join in enumerate(record["joins"], 1)
+        ],
+        "programs": [{"device": d, "code": name, "signals": result["signals"][d]} for d, name in record["programs"].items()],
+        "budget": result["budget"],
+        "findings": result["findings"],
+    }
+
+
+def code_of(conn, project_id):
+    """{program: source} of a project."""
+    return {}
+
+
+def of_part(conn, part, stats):
+    """The circuit of one build of this part, or None for a design without one."""
+    record = (stats or {}).get("_circuit")
+    return told(record, code_of(conn, part["project_id"])) if record else None
+
+
+def of_project(conn, project_id):
+    """[told, with its assembly's name as `part`] for a project, from what is built and without building. One that
+    another assembly places is in that one's."""
+    from . import db, shared
+
+    rows = [row for row in db.parts_of(conn, project_id) if row["kind"] == "part" and not row["archived"]]
+    inside = shared.owners({row["name"]: row["source"] for row in rows})
+    out = []
+    for row in rows:
+        if row["name"] in inside or (run := db.latest_ok_run(conn, row["id"])) is None or '"_circuit"' not in run["stats"]:
+            continue
+        out.append({"part": row["name"], **of_part(conn, row, json.loads(run["stats"]))})
+    return out
+
+
+NOTE = (
+    "This is checked apart from the print: `passed` above says nothing about it. Fix every fail in the source, with another part "
+    "or another wire. Never ask the person to measure or test something for it."
+)
+
+
+def brief(circuit):
+    """The same for an agent: a line for each join, and what is wrong."""
+    lines = []
+    for join in circuit["joins"]:
+        pairs = join["pairs"]
+        same = len({(a.partition(".")[0], b.partition(".")[0]) for a, b in pairs}) == 1 and len(pairs) > 1
+        ends = f"{pairs[0][0].partition('.')[0]} > {pairs[0][1].partition('.')[0]}: " + ", ".join(
+            " > ".join(dict.fromkeys(end.partition(".")[2] for end in pair)) for pair in pairs) if same else " > ".join(pairs[0])
+        rest = [join[k] for k in ("color",) if k in join] + [f"{k} {join[k]}" for k in ("signal", "through") if k in join]
+        lines.append(" ".join([str(join["n"]), join["kind"], ends, *rest]))
+    unsure = {d["called"]: d["unsure"] for d in circuit["devices"] if d["unsure"]}
+    return {
+        "devices": {d["called"]: d["name"] for d in circuit["devices"]},
+        "joins": lines,
+        **({"programs": circuit["programs"]} if circuit["programs"] else {}),
+        "current_ma": circuit["budget"],
+        "findings": circuit["findings"],
+        **({"unsure": unsure} if unsure else {}),
+        **({"note": NOTE} if circuit["findings"] else {}),
+        "guide": 'read_guide(topic="electronics")',
+    }

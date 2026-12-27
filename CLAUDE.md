@@ -122,6 +122,8 @@ engine/src/nurb/cutter_read.py   a piece for the person's cutting machine (a Cri
 engine/src/nurb/cutter.py        what each material needs, the pieces on the mat, one SVG for each mat, that file read back and held against the design, and where a second color goes on the first
 engine/src/nurb/cutters.json     what makers of cutting machines publish: mats, thickness, blades, and the materials nurb knows; sources in docs/makers/CUTTERS.md; nurb never fetches them
 engine/src/nurb/owned.py         the tools and sheet materials a person has, asked for once and handed to an agent only by ask_tools, and the one list of common tools and known models that the library, Settings and the chat card pick from; a build never reads it
+engine/src/nurb/electronics.py   the words for electronics, an import of their own (`from nurb.electronics import *`): what a bought thing's pins are and can take, and what is wired to what
+engine/src/nurb/circuit.py       that record read, checked and told, outside the build and without the kernel; `circuit.on()` (NURB_ELECTRONICS=1) lists the topic for agents until the screens are in
 engine/src/nurb/motion.py        what moves and what it meets on the way: the positions checked, the marks, the size at each and the room it needs
 engine/src/nurb/inplace.py       print_in_place(), for the bodies of a part and for a whole assembly: the one object it prints as, and the checks for that print
 engine/src/nurb/orient.py        stand(), the diagonal print stance with its bed facet, and laid(), a part turned to the side its card names

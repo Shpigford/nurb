@@ -15,7 +15,7 @@ import pickle
 import re
 import zipfile
 
-from . import reports, slicing
+from . import circuit, reports, slicing
 from .nest import Bed
 from .printsettings import SUPPORTS, VASE
 
@@ -133,6 +133,11 @@ def checked(result, kits):
         _print_file(result["3mf"])
     if result.get("settings"):
         _settings(result["settings"])
+    if (stats := result.get("stats")) and "_circuit" in stats:
+        try:
+            stats["_circuit"] = circuit.clean(stats["_circuit"])
+        except (ValueError, TypeError) as exc:
+            raise Garbled(str(exc)) from None
     if result.get("tuned"):
         _settings(result["tuned"]["settings"])
     if finish := result.get("finish"):
