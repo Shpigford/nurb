@@ -124,9 +124,14 @@ class Table:
     def drawn(self, n):
         return Drawn(self, n)
 
+    def brought(self):
+        return wiring_words.brought(self.map)
+
     def _join(self, n):
         return {"text": wiring_words.title(self.map, n), "more": wiring_words.sentence(self.map, n), "pictures": [(Drawn(self, n), None, "")], "wire": n, **({"draws": True} if len(self.map.wires.get(n, ())) == 1 else {}),
-                "says": " ".join(f"{words}." for words in wiring_words.captions(self.map, n) if words)}
+                "says": " ".join(f"{words}." for words in wiring_words.captions(self.map, n) if words),
+                # What sits on what with screws uses the ones from its package.
+                **({"uses": uses} if (uses := [name for name, _, things in wiring_words.brought(self.map) if set(things) & set(self.map.stacked.get(n, ()))]) else {})}
 
     def before(self, leaves):
         """The steps on the table, as dicts. Cables from outside, like a USB charger's, wait until the end."""

@@ -447,7 +447,7 @@ def test_the_words_are_the_ones_printed_on_the_parts():
     assert [wiring_words.title(m, n) for n in range(1, 7)] == [
         "Lay the CLUE on the five posts.", "Black wire of the soil sensor: under the screw marked GND.", "Red wire of the soil sensor: under the screw marked 3V.", "Yellow wire of the soil sensor: under the screw marked 1.",
         "Red pump wire: into 3V MOTOR.", "Black pump wire: into 3V MOTOR."]
-    assert wiring_words.sentence(m, 1) == "Put in the five screws. Not tight yet: three of them get a wire."
+    assert wiring_words.sentence(m, 1) == "Put in the five screws that came with the Bonsai Buckaroo. Not tight yet: three of them get a wire."
     assert wiring_words.sentence(m, 5) == "Press the tab, push the bare end in, let go. Either hole works, the pump runs both ways round."
     assert wiring_words.captions(m, 4) == ("Under screw 1, second from the left", "Yellow comes from AOUT")
     assert wiring_words.captions(m, 5) == ("3V MOTOR, on the green board", "Red, where the pump’s cable splits")
@@ -627,6 +627,17 @@ def test_many_of_the_same_get_a_name_first_and_no_case_is_made_up():
     texts = [s["text"] for s in steps]
     assert texts[2] == "Give each micro servo a name." and len(steps[2]["pictures"]) == 12 and "front left hip" in steps[2]["more"]
     assert texts[-1] == "That is all the wiring of the robot." and steps[-2]["wire"] == 15
+
+
+def test_the_screws_from_a_package_are_on_the_list_and_in_their_step():
+    first, *steps = plan(wiring_steps.of(DESIGNS["plant"]()))
+    name = "Screws that came with the Bonsai Buckaroo"
+    assert [row for row in first["needs"]["things"] if row["name"] == name] == [{"name": name, "count": 5}]
+    assert [s["text"] for s in steps if name in s["uses"]] == ["Lay the CLUE on the five posts."]
+    assert "that came with the Bonsai Buckaroo" in steps[[s["text"] for s in steps].index("Lay the CLUE on the five posts.")]["more"]
+    for wrong in ("screws", [("screw",)], [("screw", 0)], [("", 2)]):
+        with pytest.raises(ValueError, match="comes_with"):
+            component("Board", {"GND": ground()}, SAID, comes_with=wrong)
 
 
 def test_how_full_is_said_on_the_safe_side_or_not_at_all():

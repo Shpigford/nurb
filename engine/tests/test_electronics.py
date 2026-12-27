@@ -225,5 +225,6 @@ def test_agents_hear_of_it_only_when_it_is_on(conn, monkeypatch):
     monkeypatch.setenv("NURB_ELECTRONICS", "1")
     assert "- electronics:" in guide.index()
     text = guide.topic_text("electronics")
-    assert "component(name, pins" in text and "takes=None, peak=None" in text and len(text) < 13000
+    assert "wire(a, b, color" in text  # its own, and not the wire of build123d
+    assert "component(name, pins" in text and "takes=None, peak=None" in text and len(text) < 10000
     assert all(name in electronics.__all__ for name in guide.topics()["electronics"][0])

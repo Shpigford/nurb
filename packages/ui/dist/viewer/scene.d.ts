@@ -50,6 +50,8 @@ export declare const PURGE_WIDTH = 1.2;
  * rather than as part of the frame.
  */
 export declare function purgeBead(d: number): Mesh;
+/** A scene fills the stage. Measured at its own points, because the boxes round a pot, a plant and a glass reach well past them. */
+export declare function frameScene(camera: PerspectiveCamera, controls: OrbitControls, meshes: Object3D[], box: Box3, from?: Vector3, fill?: readonly [number, number]): void;
 /** The whole box in view, as near as leaves room around it for tags and tools. `from` is the side to see it from. */
 export declare function frameCamera(camera: PerspectiveCamera, controls: OrbitControls, box: Box3, from?: Vector3): void;
 /** The whole bed from nearly overhead, which is how a plate of copies is read. */
@@ -83,6 +85,8 @@ export declare const nearBlack: (color: Color) => boolean;
 export declare function edgeOf(hex: number, shade?: number): Color;
 /** One Mesh per isMesh node, each with its own material, the clip plane and an edge overlay (v1:1908-1928). */
 export declare function buildPartGroup(gltfScene: Object3D, plane: Plane, pal: Palette): Group;
+/** Whether the design gave what is only shown colors of its own, which makes the whole of it a scene to look at. */
+export declare const isScene: (group: Object3D) => boolean;
 /** Draw the part so what is inside it shows, or solid again. */
 export declare function seeThrough(group: Object3D, on: boolean): void;
 /** One piece of an assembly: the part it is, and its own number in the set. */

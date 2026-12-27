@@ -1,0 +1,138 @@
+"""What an electronics project takes, on the stage before any part of it exists."""
+
+import io
+import json
+
+import pytest
+from PIL import Image
+
+from nurb import db, mcp_server, needed, part_face, sketch
+
+BASE = "http://127.0.0.1:0"
+SCREEN = {"name": "Screen", "size": [27, 27], "color": "blue", "pieces": [{"piece": "pins", "names": ["GND", "VCC"], "from": [10, 2], "to": [17, 2]}]}
+
+
+@pytest.fixture
+def conn(tmp_path, monkeypatch):
+    monkeypatch.setenv("NURB_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    monkeypatch.setenv("NURB_ELECTRONICS", "1")
+    conn = db.connect(tmp_path / "x.db", check_same_thread=False)
+    yield conn
+    conn.close()
+
+
+def call(conn, tool, **args):
+    result = mcp_server.dispatch(conn, tool, args, BASE)
+    text = result.content[0].text
+    return (text, None) if result.is_error else (None, json.loads(text))
+
+
+def thing(name, where="get", **more):
+    return {"name": name, "note": "What it does", "where": where, **more}
+
+
+@pytest.fixture
+def basil(conn):
+    _, made = call(conn, "create_project", name="Basil")
+    db.add_message(conn, made["id"], "user", "I want my basil to water itself. I've got a small pump.", {})
+    return made["id"]
+
+
+def shown(conn, project):
+    part = db.draft_of(conn, project)
+    return needed.of(conn, part) if part else None
+
+
+def test_without_a_word_about_what_they_have_it_is_simply_what_it_takes(conn, basil):
+    _, said = call(conn, "show_things_needed", project_id=basil, things=[thing("Board"), thing("Soft tube, 30 cm", drawing="tube"), thing("A glass", "house", drawing="glass")])
+    assert [row["title"] for row in said["shown"]] == ["What it takes", "From around the house"]
+    assert [row["title"] for row in shown(conn, basil)["groups"]] == ["What it takes", "From around the house"]
+
+
+@pytest.mark.parametrize("source", ["", "a big pump", "photo", "pu"])
+def test_nobody_is_said_to_own_what_nothing_says_they_own(conn, basil, source):
+    wrong, _ = call(conn, "show_things_needed", project_id=basil, things=[thing("3 V pump", "have", known_from=source)])
+    assert "nothing says that they have it" in wrong
+    assert shown(conn, basil) is None
+
+
+def test_their_words_a_photo_and_settings_say_what_they_have(conn, basil):
+    call(conn, "save_hardware", project_id=basil, kind="servo", size="SG90")
+    db.add_message(conn, basil, "user", "", {"files": ["drawer.HEIC"]})
+    rows = [thing("3 V pump", "have", known_from="a small pump"), thing("Servo", "have", known_from="SG90"), thing("Relay", "have", known_from="photo"), thing("USB cable")]
+    _, said = call(conn, "show_things_needed", project_id=basil, things=rows)
+    assert [row["title"] for row in said["shown"]] == ["You have these", "One thing to get"]
+
+
+@pytest.mark.parametrize("name", ["18650 cells", "Mains relay, 230 V", "120 V lamp cord"])
+def test_what_nurb_does_not_help_with_never_reaches_the_stage(conn, basil, name):
+    wrong, _ = call(conn, "show_things_needed", project_id=basil, things=[thing(name)])
+    assert "doesn't help" in wrong and shown(conn, basil) is None
+
+
+def test_a_finished_charger_is_fine(conn, basil):
+    assert call(conn, "show_things_needed", project_id=basil, things=[thing("USB charger, 120 V to 5 V")])[1]
+
+
+def test_it_stays_until_the_first_shape_and_takes_a_sketch_away(conn, basil):
+    shapes = [{"kind": "box", "label": "Case", "size": [40, 30, 20], "at": [0, 0, 10]}]
+    call(conn, "sketch_part", project_id=basil, shapes=shapes)
+    call(conn, "show_things_needed", project_id=basil, things=[thing("Board", face=SCREEN)])
+    part = db.draft_of(conn, basil)
+    assert sketch.of(part["id"]) is None
+    assert needed.of(conn, part)["groups"][0]["things"][0]["name"] == "Board"
+    call(conn, "write_part_source", project_id=basil, part_name="case", source="from nurb import *\n\n\n@part\ndef case(width=20.0):\n    return Box(width, width, width)\n")
+    wrong, _ = call(conn, "show_things_needed", project_id=basil, part_name="case", things=[thing("Board")])
+    assert "has a design already" in wrong
+
+
+def test_a_face_that_covers_its_own_pins_is_said(conn, basil):
+    face = {**SCREEN, "pieces": [*SCREEN["pieces"], {"piece": "screen", "at": [1, 1], "size": [25, 16]}]}
+    _, said = call(conn, "show_things_needed", project_id=basil, things=[thing("Board", face=face)])
+    assert any("in the same place" in one for one in said["faces_to_fix"])
+
+
+def test_every_drawing_an_agent_can_name_is_drawn_and_as_big_as_it_says():
+    tool = next(t for t in mcp_server.TOOLS if t.name == needed.TOOL)
+    assert set(tool.input_schema["properties"]["things"]["items"]["properties"]["drawing"]["enum"]) == set(needed.DRAWINGS)
+    for row in [*(thing(name, drawing=name) for name in needed.DRAWINGS), thing("Vibration motor"), thing("Screen", face=part_face.clean(SCREEN))]:
+        width, height = needed.size(row)
+        assert width <= needed.WIDEST + 4 and height <= needed.TALLEST + 4
+        for dark in (False, True):
+            image = Image.open(io.BytesIO(needed.picture(row, dark)))
+            assert image.size == (2 * width, 2 * height)
+            left, top, right, bottom = image.getchannel("A").getbbox()
+            assert left > 0 and top > 0 and right < image.width and bottom < image.height, row["name"]
+
+
+def test_without_the_switch_there_is_no_such_tool(conn, basil, monkeypatch):
+    monkeypatch.delenv("NURB_ELECTRONICS")
+    assert "unknown tool" in call(conn, "show_things_needed", project_id=basil, things=[thing("Board")])[0]
+
+
+def test_a_page_that_asks_for_all_the_pictures_at_once_gets_them():
+    from concurrent.futures import ThreadPoolExecutor
+
+    rows = [thing(name, drawing=name) for name in needed.DRAWINGS] * 6
+    with ThreadPoolExecutor(8) as pool:
+        assert all(png.startswith(b"\x89PNG") for png in pool.map(needed.picture, rows))
+
+
+def test_a_board_sold_by_a_name_alone_can_be_kept(conn, basil):
+    _, kept = call(conn, "save_hardware", project_id=basil, kind="electronics", size="Bonsai Buckaroo")
+    _, kept = call(conn, "save_hardware", project_id=basil, kind="pump", size="3 V pump")
+    assert [row["name"] for row in kept["hardware"]] == ["Bonsai Buckaroo", "3 V pump"]
+    assert "short size or model" in call(conn, "save_hardware", project_id=basil, kind="sensor", size="moisture")[0]
+
+
+def test_what_they_have_is_said_of_the_thing_itself(conn, basil):
+    db.add_message(conn, basil, "user", "I have a glass", {})
+    assert "has to name this thing" in call(conn, "show_things_needed", project_id=basil, things=[thing("3 V pump", "have", known_from="glass")])[0]
+
+
+@pytest.mark.parametrize("name, ok", [("(USB) cable", True), ("...", False)])
+def test_a_name_can_never_break_the_page(conn, basil, name, ok):
+    wrong, _ = call(conn, "show_things_needed", project_id=basil, things=[thing(name)])
+    assert (wrong is None) == ok
+    assert bool(shown(conn, basil)) == ok

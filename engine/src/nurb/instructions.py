@@ -99,7 +99,7 @@ def _rows(glb_bytes):
             start += row["faces"]
             mesh.remove_unreferenced_vertices()
             mesh.apply_transform(transform)
-            mesh.metadata.update({k: v for k, v in geom.metadata.items() if k == "sculpted"} | {k: v for k, v in row.items() if k == "how"})
+            mesh.metadata.update({k: v for k, v in geom.metadata.items() if k in ("sculpted", "look")} | {k: v for k, v in row.items() if k == "how"})
             yield name, {k: v for k, v in row.items() if k != "faces"}, mesh
 
 
@@ -282,7 +282,8 @@ def _leaves(glb_bytes):
             leaf = leaves.setdefault(row["piece"], {**row, "meshes": []})
             leaf["meshes"].append((node, mesh))
         elif row.get("kind") == "obstacle":
-            things.append({"name": row["name"], "meshes": [(THING, mesh)]})
+            look = mesh.metadata.get("look") or {}
+            things.append({"name": row["name"], "meshes": [(f"color-{look['color'][1:]}-0" if "color" in look else THING, mesh)]})
         elif "way" not in row and node != "context":
             # A part on its own: every node that is neither metal nor scenery is it.
             leaves.setdefault("", {"name": None, "meshes": []})["meshes"].append((node, mesh))
@@ -966,7 +967,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
              "things": [{"name": _spoken(label), "count": beside.count(label)} for label in shown] + [{"name": _spoken(name), "count": 0} for name in bring]}
     if mixed:
         overview, pages, needs["pieces"], buy = _ways(every, sawn, beamed, bladed, routed)
-        needs["things"] = buy + needs["things"]
+        needs["things"] = buy + needs["things"] + [{"name": name, "count": many} for name, many, _ in (wired.brought() if wired else ())]
         first, *more = _with_hardware((plan[0][0], " ".join(["Get these ready.", *said[1:]]), overview, (), ()), hardware, items, inside, shown, bring)
         plan = [first, *pages, *more]
     else:

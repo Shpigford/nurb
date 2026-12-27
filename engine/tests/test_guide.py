@@ -20,9 +20,11 @@ def conn(tmp_path, monkeypatch):
     conn.close()
 
 
-def test_the_core_fits_in_a_single_tool_result_with_room_to_grow():
+@pytest.mark.parametrize("electronics", ["", "1"])
+def test_the_core_fits_in_a_single_tool_result_with_room_to_grow(monkeypatch, electronics):
     """100k is what an agent takes in from one tool result; the core stays well under it
     so a new feature adds a topic rather than pushing the core over."""
+    monkeypatch.setenv("NURB_ELECTRONICS", electronics)
     assert len(guide.text()) < 60000
 
 
@@ -39,10 +41,11 @@ def test_every_topic_is_in_the_index():
 
 def test_every_function_a_topic_names_is_exported():
     import nurb
+    from nurb import electronics
 
     for slug, (functions, _, _) in guide.topics().items():
         for name in functions:
-            assert name in nurb.__all__, f"topic {slug} names {name}, which nurb does not export"
+            assert name in nurb.__all__ or name in electronics.__all__, f"topic {slug} names {name}, which nurb does not export"
 
 
 def test_every_rule_a_topic_answers_is_a_check():
