@@ -121,7 +121,8 @@ SAID = {
 def _row(nurb, name):
     from . import electronics  # its words come with an import of their own
 
-    own = getattr(nurb, name, None) or getattr(electronics, name)
+    # build123d has a wire and a pad of its own, which a star import of nurb leaves out and getattr would find.
+    own = getattr(electronics if name in electronics.__all__ else nurb, name)
     return SAID.get(name) or (_signature(own), _summary(own))
 
 
