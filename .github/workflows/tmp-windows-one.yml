@@ -1,0 +1,26 @@
+name: tmp-windows-one
+on:
+  push:
+    branches: [fix-windows-first-build]
+jobs:
+  one:
+    runs-on: windows-2022
+    defaults:
+      run:
+        working-directory: engine
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --frozen
+      - name: paths before the fix
+        run: |
+          git checkout HEAD~1 -- src/nurb/platform_support.py
+          uv run python ../tmp-paths.py
+          git checkout HEAD -- src/nurb/platform_support.py
+      - name: paths with the fix
+        run: uv run python ../tmp-paths.py
+      - run: uv run pytest -q tests/test_big_assembly.py
+      - run: uv run pytest -q tests/test_typed_size.py tests/test_engine_run.py tests/test_platform_support.py tests/test_text.py tests/test_installed_fonts.py -n auto

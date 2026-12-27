@@ -123,7 +123,8 @@ def import_build123d():
     the first Text call, nurb's bundled fonts included, and catches only fontTools'
     TTLibError. A file with a readable header and a missing table raises KeyError, a
     truncated one AssertionError, and then no text draws at all. So on Windows a font that will not register is
-    skipped, as build123d already skips one that will not open.
+    skipped, as build123d already skips one that will not open. Nor does listing them make a build one that read
+    something outside its project, which is never used again (`measurements.OUTSIDE`).
     """
     import build123d
     from build123d.text import FontManager
@@ -139,4 +140,19 @@ def import_build123d():
 
         tolerant.__wrapped__ = register
         FontManager.register_font = tolerant
+
+        listing = FontManager.register_system_fonts
+
+        def unread(self):
+            """The list comes along with the first letters of a process, whatever they are drawn in, so it is nothing
+            that part read. A font it is drawn in is told by whoever finds it: see `text`."""
+            from .measurements import READ
+
+            token = READ.set(None)
+            try:
+                return listing(self)
+            finally:
+                READ.reset(token)
+
+        FontManager.register_system_fonts = unread
     return build123d
