@@ -416,3 +416,28 @@ def test_a_board_nurb_cannot_load_is_said_before_somebody_buys_it(board, ok):
     record = plant()
     record["devices"]["clue"]["runs"] = board
     assert ("other_board" not in [f["rule"] for f in circuit.check(record)["findings"]]) == ok
+
+
+def test_a_person_reads_one_line_for_each_cause_with_the_names_on_the_parts():
+    said = lambda record: [f["message"] for f in circuit.problems(record)]  # noqa: E731
+    assert said(plant()) == []
+    # Nothing goes to the sensor's plus and ground any more: that is one mistake, and the agent hears of all of it.
+    record = plant()
+    record["joins"] = [join for join in record["joins"] if join["pairs"][0][0][0] != "soil" or join["pairs"][0][0][1] == "AOUT"]
+    assert said(record) == ["The soil sensor gets no power."]
+    record = plant()
+    record["devices"]["soil"]["pins"]["AOUT"]["volts"] = 5.0
+    [found] = circuit.problems(record)
+    assert found["message"] == "Pin 1 on the CLUE takes 3.3 V at most and gets 5 V from AOUT on the soil sensor. That can break it."
+    assert (found["rule"], found["label"], found["severity"], found["where"]) == ("too_many_volts", "wiring", "fail", None)
+    # A warning is the agent's to say, and so is a word that is only missing in the source.
+    for f in circuit.check(record)["findings"]:
+        assert f["severity"] == "fail" or f["plain"] not in said(record)
+
+
+def test_the_same_fault_at_several_things_is_one_line():
+    record = plant()
+    record["devices"]["pump"]["pins"]["red"]["takes"] = 400
+    assert len([f for f in circuit.check(record)["findings"] if f["severity"] == "fail"]) == 2
+    [line] = [f["message"] for f in circuit.problems(record)]
+    assert line == "3V on the CLUE gives 250 mA at most, and 405 mA is asked of it. The same goes for the Bonsai Buckaroo."

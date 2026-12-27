@@ -216,8 +216,11 @@ class _Together:
 class _Wired:
     """The record with its joins followed: which pins are one piece of metal."""
 
+    people = False  # who reads the findings: somebody who has the parts in front of them, or an agent
+
     def __init__(self, record):
         self.devices, self.joins = record["devices"], record["joins"]
+        self.record = record
         self.pins = {(d, p): it for d, kind in self.devices.items() for p, it in kind["pins"].items()}
         metal, ends = _Together(), set()
         for d, kind in self.devices.items():
@@ -282,18 +285,64 @@ class _Wired:
         return f"pin {x[1]} of {self.name(x[0])}"
 
 
+class _Said(_Wired):
+    """The same with the names people use: "the pump", "SDA on the Pico"."""
+
+    people = True
+
+    def name(self, d):
+        from .wiring_words import spoken
+
+        return f"the {spoken(self, d)}"
+
+    def pin(self, x):
+        name = self.pins[x].get("label") or x[1]
+        return f"{name if re.search('[A-Za-z]', name) else f'pin {name}'} on {self.name(x[0])}"
+
+
 def _and(names):
     names = list(dict.fromkeys(names))
     return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
 
 
-def check(record):
+# What stands behind most of the others comes first. The rest keep their order.
+CAUSES = ("short", "signal_short", "two_supplies", "always_on", "motor_on_pin", "no_power", "no_ground")
+FOR_CODE = ("name_it", "same_name")  # only a word is missing in the source, and every part and wire is right
+
+
+def problems(record):
+    """What is wrong with the wires for the person, before anything is bought or printed: only what won't work or breaks
+    something, in the shape of the findings about the shape, and one line for each cause. The agent gets all of it from `brief`."""
+    from .wiring_words import _listed
+
+    w, rows = _Said(record), {}
+    found = [f for f in check(record, _Said)["findings"] if f["severity"] == FAIL and f["rule"] not in FOR_CODE]
+    dead = set()
+    for f in sorted(found, key=lambda f: CAUSES.index(f["rule"]) if f["rule"] in CAUSES else len(CAUSES)):
+        ends, parts = set(f["where"]), list(dict.fromkeys(end.partition(".")[0] for end in f["where"]))
+        if row := rows.get(f["rule"]):
+            row["also"] += [d for d in parts if d not in row["parts"] and d not in row["also"]][:1]  # the first is the one it is about
+        # A thing without power has nothing to go back to ground, and two faults at one pin are most often one.
+        elif not any(ends & other["ends"] for other in rows.values()) and not (f["rule"] == "no_ground" and dead & set(parts)):
+            rows[f["rule"]] = {"said": f["plain"], "ends": ends, "parts": parts, "also": []}
+        if f["rule"] == "no_power":
+            dead |= set(parts)
+    return [
+        {"rule": rule, "label": "wiring", "severity": FAIL, "where": None, "face": None,
+         "message": row["said"] + (f" The same goes for {_listed([w.name(d) for d in row['also']])}." if row["also"] else "")}
+        for rule, row in rows.items()
+    ]
+
+
+def check(record, names=_Wired):
     """{findings, budget, signals}: every rule about the wires themselves."""
-    w = _Wired(record)
+    w = names(record)
     found = []
 
     def say(level, rule, plain, *where):
-        found.append({"rule": rule, "severity": level, "plain": plain[0].upper() + plain[1:], "where": [f"{d}.{p}" for d, p in dict.fromkeys(where)]})
+        if w.people:
+            plain = re.sub(r"(?<=\. )the ", "The ", plain)
+        found.append({"rule": rule, "severity": level, "plain": plain if plain.startswith("nurb ") else plain[0].upper() + plain[1:], "where": [f"{d}.{p}" for d, p in dict.fromkeys(where)]})
 
     for net in w.nets:
         _joined(w, net, say)
@@ -359,7 +408,7 @@ def _joined(w, net, say):
     for x in (*needs, *ios):
         most, normal = pins[x].get("high"), pins[x].get("volts")
         if most is not None and top > most + SLACK:
-            say(FAIL, "too_many_volts", f"{w.pin(x)} takes {most:g} V at most and gets {top:g} V. That can break it.", x)
+            say(FAIL, "too_many_volts", f"{w.pin(x)} takes {most:g} V at most and gets {top:g} V from {w.pin(next(y for y in (*supplies, *talks) if (pins[y].get('volts') or 0) == top))}. That can break it.", x)
         elif most is None and normal and top > normal * 1.2:
             say(WARN, "too_many_volts", f"{w.pin(x)} is made for {normal:g} V and gets {top:g} V.", x)
     for x in needs:
@@ -380,13 +429,13 @@ def _joined(w, net, say):
     roles = {pins[x]["bus"] for x in on_bus}
     serial = {"uart.tx", "uart.rx"}  # the one bus where each end goes to the other kind
     if len(on_bus) > 1 and (roles != serial if roles & serial else len(roles) > 1):
-        say(FAIL, "crossed_bus", f"{_and(w.pin(x) for x in on_bus)} are joined, and they don't belong together: {_and(sorted(roles))}.", *on_bus)
+        say(FAIL, "crossed_bus", f"{_and(w.pin(x) for x in on_bus)} are joined, and they don't belong together{'' if w.people else f': {_and(sorted(roles))}'}.", *on_bus)
     if roles == {"i2c.sda"}:
         seen = {}
         for x in on_bus:
             address = w.devices[x[0]].get("address")
             if address is not None and seen.setdefault(address, x)[0] != x[0]:
-                say(FAIL, "same_address", f"{w.name(seen[address][0])} and {w.name(x[0])} answer to the same address, {address:#04x}. Give one another address, or its own bus.", seen[address], x)
+                say(FAIL, "same_address", f"{w.name(seen[address][0])} and {w.name(x[0])} answer to the same address{', and a board can only tell them apart by it' if w.people else f', {address:#04x}'}. Give one another address, or its own bus.", seen[address], x)
     coded = [x for x in ios if pins[x].get("code")]
     if not roles and len({x[0] for x in coded}) > 1:
         say(WARN, "two_boards", f"{_and(w.pin(x) for x in coded)} can both drive this wire. Only one of them may.", *coded)
@@ -455,9 +504,9 @@ def _held(w, say):
             elif one is None or other is None:
                 continue
             elif join["kind"] == "plug" and not ({one, other} in DIRECT or one == other and one not in LOOSE):
-                say(FAIL, "wont_fit", f"{w.pin(a)} and {w.pin(b)} don't plug into each other: one is {one} and the other {other}.", a, b)
+                say(FAIL, "wont_fit", f"{w.pin(a)} and {w.pin(b)} don't plug into each other{'' if w.people else f': one is {one} and the other {other}'}.", a, b)
             elif join["kind"] == "wire" and _wire_for(one, other) is None:
-                say(FAIL, "wont_fit", f"No single wire goes from {w.pin(a)} to {w.pin(b)}: one is {one} and the other {other}. Take the cable or the clamp that does, as a thing of its own.", a, b)
+                say(FAIL, "wont_fit", f"No single wire goes from {w.pin(a)} to {w.pin(b)}. " + ("It takes a cable or a clamp that fits both." if w.people else f"One is {one} and the other {other}. Take the cable or the clamp that does, as a thing of its own."), a, b)
     for x in bare.values():
         say(WARN, "needs_soldering", f"{w.name(x[0])} has bare holes, so it has to be soldered. Take the kind with its pins already on, unless they own a soldering iron and like it. The holes of a breadboard are sockets.", x)
     for x, wires in taken.items():

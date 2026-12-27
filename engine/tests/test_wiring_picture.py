@@ -840,7 +840,7 @@ def test_a_loose_wire_has_a_picture_of_its_own(page):
     assert client.get(said["url"].replace("5-6", "5-x-99")).status_code == 404
 
 
-def test_a_fault_in_the_wiring_stands_where_the_steps_were(page):
+def test_a_fault_in_the_wiring_stands_where_the_steps_were_and_on_the_design(page, monkeypatch):
     parts, client, conn = page
     url = f"/api/parts/{parts['thirsty_plant']}/steps"
     assert client.post(url, json={}).json()["steps"]
@@ -850,7 +850,16 @@ def test_a_fault_in_the_wiring_stands_where_the_steps_were(page):
     conn.execute("UPDATE build_runs SET stats = ? WHERE id = ?", (json.dumps(stats), run["id"]))
     said = client.post(url, json={}).json()
     assert said["steps"] == [] and said["trouble"]
+    project = conn.execute("SELECT project_id FROM parts WHERE id = ?", (parts["thirsty_plant"],)).fetchone()[0]
+    shown = lambda: next(part for part in client.get(f"/api/projects/{project}").json()["parts"] if part["name"] == "thirsty_plant")  # noqa: E731
+    design = shown()
+    [found] = [f for f in design["build"]["findings"] if f["severity"] == "fail"]
+    # Before anybody buys a part, in the same words, with the request for a fix, and printing goes on.
+    assert found["message"] == said["trouble"] and design["build"]["passed"]
+    assert found["message"] in next(step["say"] for step in design["next_steps"] if step["id"] == "fix")
     assert client.post(url.replace("steps", "instructions"), json={}).status_code == 409
+    monkeypatch.delenv("NURB_ELECTRONICS")
+    assert not [f for f in shown()["build"]["findings"] if f["severity"] == "fail"]
 
 
 def test_the_plants_usb_plug_needs_its_cable_in_before_the_case_closes():
