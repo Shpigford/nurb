@@ -212,6 +212,7 @@ def test_the_wires_of_a_plug_have_the_colors_the_design_names():
     made = table({"sensor": sensor, "cable": cable}, [])
     made["joins"] = [{"kind": "plug", "pairs": [[["sensor", c], ["cable", f"{c} plug"]] for c in colors]}]
     assert [w.colors for w in Map(made).wires[1]] == [[c] for c in colors]
+    assert wiring_words.captions(Map(made), 1) == ("The sensor cable", "The soil sensor")
 
 
 def test_a_screen_that_is_pushed_on_has_its_buttons_checked_without_wires():
