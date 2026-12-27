@@ -63,9 +63,14 @@ THING = "color-C6CBD3-0"
 # all the way round.
 CATCHES = {"thread": 0.5, "snap": 0.15, "teeth": 0.3}
 # A bought thing that holds others together, by what people call it, so it waits for all of them.
-FASTENS = re.compile(r"\b(screw|bolt|nut|washer|nail|rivet|dowel|staple|brad|lag|confirmat|cam lock)s?\b")
-# And one that sits in the first it touches, however many are around it.
-SITS = re.compile(r"\b(caster|castor|wheel|hinge|slide|bearing|magnet|batter(y|ies)|cell|foot|feet|insert|handle|knob|latch|light|led|lamp|motor|board|switch|spring)s?\b")
+# The word has to be what the thing is: a "screw terminal board" is a board, and so is one "with screw holes".
+FASTENS = re.compile(
+    r"(?<!\bwith )(?<!\bfor )\b(screw|bolt|nut|washer|nail|rivet|dowel|staple|brad|lag|confirmat|cam lock|(zip |cable |twist )tie|strap|clamp|clip|velcro|tape|(cotter|split|spring|locking|clevis) pin)s?"
+    r"(?= *$| *[^a-z -]| (in|into|for|to|through|with|and|m\d|set|kit|pack|pin|anchor|plug|eye|hook|cap)\b)"
+)
+# And one that sits in the first it touches, however many are around it. Anything else that touches several,
+# like a circuit board shut in a box, holds nothing together: it is a piece with a step of its own.
+SITS = re.compile(r"\b(caster|castor|wheel|hinge|slide|bearing|magnet|foot|feet|insert|handle|knob|latch|spring)s?\b")
 # Closer than this, in mm, two pieces touch: a drawn screw has its clearance hole around it. A bought
 # thing that touches nothing goes with the nearest piece this side of NEAR.
 TOUCH = 1.0
@@ -107,9 +112,11 @@ def hardware_pieces(glb_bytes):
 def _in_reach(leaves):
     """What is bought and goes on with something bigger, as hardware: {place: item}. A screw
     waits for the last piece it holds, and a caster goes on with the piece it is fixed to. A
-    bought thing that touches nothing bigger is a piece of its own, like a tabletop."""
+    bought thing that touches nothing bigger is a piece of its own, like a tabletop, and so is
+    one that several pieces hold, like a circuit board."""
     sizes = {place: _size(leaf["meshes"]) for place, leaf in leaves.items()}
-    held = _touched(leaves, sizes)
+    fastener = {place: bool(FASTENS.search(leaf["label"].lower())) for place, leaf in leaves.items()}
+    held = {place: on for place, on in _touched(leaves, sizes).items() if fastener[place] or len(on) == 1 or SITS.search(leaves[place]["label"].lower())}
 
     def standing(place):
         """The pieces it is really on: a nut on a bolt is where the bolt is."""
@@ -118,7 +125,7 @@ def _in_reach(leaves):
     out = {}
     for place in sorted(held, key=sizes.get, reverse=True):
         leaf, on = leaves[place], sorted(standing(place), key=lambda p: -sizes[p])
-        fastens = bool(FASTENS.search(leaf["label"].lower())) or (len(on) > 1 and not SITS.search(leaf["label"].lower()))
+        fastens = fastener[place]
         # A nut comes off the end of its bolt, whatever else is around it.
         bolt = next((out[p] for p in held[place] if p in out and out[p]["fastens"]), None)
         way, mouth = _way_in(leaf, [m for p in held[place] for m in leaves[p]["meshes"]], bolt and bolt["way"], fastens)
@@ -723,16 +730,33 @@ def _many(items):
     return " and ".join([", ".join(said[:-1]), said[-1]] if len(said) > 1 else said)
 
 
+# What a number in a name counts, when it is not the thing itself: the 3 of "3 V pump" goes with its V.
+UNITS = re.compile(r"in\.?|inch|mm|cm|m|ft|v|volts?|w|watts?|ma|a|amps?|m?ah|ohms?|kg|g|lbs?|oz|rpm|ml|l|tooth|teeth|pins?|ways?|ports?|channels?", re.I)
+
+
 def _noun(name):
-    """"wood screw" for "#8 × 2 in wood screw": the box beside the words says the size."""
-    words = [w for w in re.split(r"[,(]", name)[0].split() if not re.search(r"\d", w) and w.lower() not in ("×", "x", "in", "in.", "inch", "mm", "cm", "ft", "by", "-")]
-    return plain(" ".join(words) or name)
+    """"wood screw" for "#8 × 2 in wood screw", "fan" for "12 V fan" and "battery box" for "3 x AAA battery box":
+    the box beside the words has the whole name. A number that stays without its unit would read as a count."""
+    words = re.sub(r"\s+for\s+\d.*", "", plain(re.split(r"[,(]", name)[0])).split()
+    # "3 x AAA battery box" and "5 star knob" start with a count of something in the thing. "608 bearing" doesn't.
+    if len(words) > 2 and re.fullmatch(r"\d\d?", words[0]):
+        rest = words[2:] if words[1].lower() == "x" else words[1:]
+        if len(rest) > 1 and not re.search(r"\d", rest[0]) and not UNITS.fullmatch(rest[0]) and rest[0].lower() not in ("x", "by"):
+            if rest[-1].endswith("s") and not rest[-1].endswith("ss"):  # "4 AAA batteries" are bought together
+                return f"set of {words[0]} {' '.join(rest)}"
+            words = rest[1:]
+    out, after = [], False
+    for n, word in enumerate(words):
+        number = bool(re.search(r"\d", word))
+        if not number and word.lower() not in ("x", "by", "-") and not (after and UNITS.fullmatch(word) and n + 1 < len(words)):
+            out.append(word)
+        after = bool(re.fullmatch(r"#?\d[\d./-]*", word))
+    return " ".join(out) or plain(name)
 
 
 def _plural(noun):
-    if " with " in noun:  # "casters with brake"
-        thing, _, rest = noun.partition(" with ")
-        return f"{_plural(thing)} with {rest}"
+    if part := re.search(r" (with|of) ", noun):  # "casters with brake"
+        return _plural(noun[: part.start()]) + noun[part.start() :]
     if noun.endswith("s"):
         return noun
     return noun[:-1] + "ies" if re.search(r"[^aeiou]y$", noun) else noun + "es" if re.search(r"(x|ch|sh)$", noun) else noun + "s"
@@ -757,6 +781,8 @@ def _boxed(items):
 def _mid(block):
     """A piece's name inside a sentence: "the left end". A thing that is all prints keeps their titles' capitals."""
     label, leaf = block["label"], next(iter(block["leaves"].values()))
+    if leaf.get("how") == "bought" and re.search(r" [A-Z]", label):
+        return label  # a maker's name: "the Adafruit CLUE"
     return label[0].lower() + label[1:] if leaf.get("mixed") and label[1:2].islower() else label
 
 
@@ -1204,7 +1230,7 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None):
     corner = corners[0]
     plan = []
     standing = [m for i in place for m in meshes_of[i]]
-    there = list(place)
+    there, shut = list(place), set()
     for n, step in enumerate(steps):
         ids, first = step["ids"], not there
         added = [m for i in ids for m in meshes_of[i]]
@@ -1219,7 +1245,11 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None):
         if not alone:
             pictures.append((_scene(standing + apart), looking, "" if looking is corner else (_turned(looking) or "from the other side").capitalize()))
         said, glues = _glued(blocks, ids, there)
+        if not first and not said and not step["tilt"] and (on := _rests(blocks, ids, there)):
+            text = f"Put {_some(blocks, ids, ids) if len(ids) == 1 else f'{len(ids)} x {blocks[ids[0]]["label"]}'} {on}{', one at a time' if step.get('stack') else ''}."
         text = " ".join([text, *said])
+        kept = [i for i in _keeps(blocks, ids, there, joins) if i not in shut]
+        shut.update(kept)
         standing, there = standing + added, there + ids
         # What only sits in a piece goes on with the first one it touches, not the last.
         mine = [item for item in joins if (max if item.get("fastens", True) else min)(step_of[home[p]] for p in item["through"] if home[p] in step_of) == n]
@@ -1238,6 +1268,8 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None):
             text = " ".join(([] if alone else [text]) + said)
             pictures += _labelled(_hardware_views(standing, mine, leaves, _size(standing)))
             standing = standing + _of(mine)
+        if kept:
+            text = f"{text} That holds {_some(blocks, kept, there)} in place."
         uses = [_spoken(leaf["name"]) if blocks[i]["thing"] else leaf["label"] for i in ids for leaf in blocks[i]["leaves"].values()]
         glue = {"pins": ["1.75 mm filament", "Glue"], None: []}.get(step.get("joint"), ["Glue"])
         plan.append((None, text, pictures, _boxed(mine), [*dict.fromkeys(uses), *([] if first else glue), *dict.fromkeys(glues), *_names(mine)]))
@@ -1271,6 +1303,42 @@ def _glued(blocks, ids, there):
         who = "it" if len(ids) == 1 else "them" if len(now) == len(ids) else _some(blocks, now, ids)
         said.append(f"Glue {who} {f'to {to}' if stands else ''}{' and ' if stands and together else ''}{'to each other' if stands and together else 'together' if together else ''}{name}.")
     return said, list(dict.fromkeys(row["glue"] for row, _ in rows))
+
+
+def _shop(block):
+    """Is this one bought thing, with a step of its own?"""
+    return len(block["leaves"]) == 1 and next(iter(block["leaves"].values())).get("how") == "bought"
+
+
+def _touching(blocks, i, others):
+    return [q for q in others if not blocks[q]["thing"] and _gap_between(blocks[i]["meshes"], blocks[q]["meshes"]) < TOUCH]
+
+
+def _share_inside(one, meshes):
+    """How much of one box is inside the box round these meshes, from 0 to 1."""
+    (low, high), (its_low, its_high) = _span(one["meshes"]), _span(meshes)
+    return float(np.prod(np.clip(np.minimum(high, its_high) - np.maximum(low, its_low), 0, None) / np.maximum(high - low, 1e-6)))
+
+
+def _rests(blocks, ids, there):
+    """Where a bought thing goes, "in the front" or "on the legs", or None when it touches nothing yet."""
+    on = [q for q in there if any(_touching(blocks, i, [q]) for i in ids)] if all(_shop(blocks[i]) for i in ids) else []
+    if not on:
+        return None
+    around = [m for q in on for m in blocks[q]["meshes"]]
+    return f"{'in' if all(_share_inside(blocks[i], around) > 0.5 for i in ids) else 'on'} {_some(blocks, on, there)}"
+
+
+def _keeps(blocks, ids, there, joins):
+    """The bought things already there that these pieces shut in, with no screw or glue of their own."""
+    out = []
+    for i in there:
+        if not _shop(blocks[i]) or any(leaf.get("glued") for leaf in blocks[i]["leaves"].values()) or any(set(blocks[i]["leaves"]) & set(item["through"]) for item in joins if item.get("fastens", True)):
+            continue
+        before, now = _touching(blocks, i, [q for q in there if q != i]), _touching(blocks, i, ids)
+        if before and now and _share_inside(blocks[i], [m for q in (*before, *now) for m in blocks[q]["meshes"]]) > 0.9:
+            out.append(i)
+    return out
 
 
 def _some(blocks, some, among):

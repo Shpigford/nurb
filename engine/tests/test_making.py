@@ -378,6 +378,39 @@ def test_a_nut_comes_off_the_end_of_its_bolt(root):
     assert all(len(item["through"]) == 2 for item in items.values())
 
 
+@pytest.mark.parametrize("name, one", [
+    ("3 V submersible pump", "submersible pump"), ("12 V fan", "fan"), ("12V fan", "fan"), ("608 bearing", "bearing"), ("608 ball bearing", "ball bearing"),
+    ("3 x AAA battery box", "battery box"), ("3 AAA battery box", "battery box"), ("Battery box for 3 AAA, with a plug", "Battery box"),
+    ("2020 extrusion", "extrusion"), ("20 tooth pulley", "pulley"), ("8 pin connector", "connector"), ("4 AAA batteries", "set of 4 AAA batteries"),
+    ("#8 × 2 in wood screw", "wood screw"), ("M3 × 12 mm screw", "screw"), ("1/4 × 3 in lag screw", "lag screw"), ("3 in swivel caster", "swivel caster"),
+])
+def test_a_number_in_a_name_is_never_read_as_a_count(name, one):
+    said = instructions._many([{"kind": "bought", "name": name}])
+    assert said == f"1 {one}"
+    assert instructions._many([{"kind": "bought", "name": name}] * 2).startswith("2 ")
+
+
+@pytest.mark.parametrize("name, fastens", [
+    ("#8 wood screw", True), ("Screw, M3 x 8", True), ("M3 screw with washer", True), ("Zip tie", True), ("Lag screw into the stud", True),
+    ("Screw terminal board", False), ("Board with screw holes", False), ("Nut driver", False), ("Clip-on lamp", False), ("Picture frame", False),
+])
+def test_only_what_holds_things_together_is_a_fastener(name, fastens):
+    assert bool(instructions.FASTENS.search(name.lower())) == fastens
+
+
+@pytest.mark.parametrize("name", ["Acme Picture Frame", "Acme Display Board"])
+def test_a_bought_thing_shut_in_a_box_is_put_in_and_never_fastens_it(root, name):
+    write(root, "tub", "    return Pos(0, 0, 15) * Box(80, 60, 30) - Pos(0, 0, 17) * Box(76, 56, 30)\n")
+    write(root, "cover", "    return Pos(0, 0, 31) * Box(80, 60, 2) + Pos(0, 0, 21) * Box(20, 20, 19)\n")
+    write(root, "shut", f'''    screws = [made(Pos(x, 27, 0) * (Pos(0, 0, 33) * Cylinder(3, 2) + Pos(0, 0, 26) * Cylinder(1.4, 12)), "bought", "M3 × 12 mm screw") for x in (-38, 38)]
+    return [use("tub"), use("cover"), made(Pos(0, 0, 6.6) * Box(70, 50, 9), "bought", "{name}"), *screws]
+''', "assembly")
+    plan = steps(build(root, "shut"), "Shut")
+    said = [s["text"] for s in plan if s["heading"].isdigit()]
+    assert said == ["Start with the tub.", f"Put the {name} in the tub.", f"Add the cover. Fasten it with 2 screws. That holds the {name} in place."]
+    assert {row["name"]: row["count"] for row in plan[0]["needs"]["things"]} == {name: 1, "M3 × 12 mm screw": 2}
+
+
 def test_the_pdf_has_every_piece_with_its_size(root):
     plan = steps(build(root))
     paper = [s for s in plan if s.get("paper")]
