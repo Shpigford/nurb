@@ -292,13 +292,18 @@ def pauses(shapes):
     """The heights above its own bed at which each shape's embedded hardware closes
     over, for a 3MF to pause at. Every shape prints from the plate, so one list."""
     from .builder import placed_hardware
+    from .inplace import pieces_of
     from .printsettings import carried
 
     out = set()
+    each = []
     for shape in shapes:
+        bed, held = shape.bounding_box().min.Z, pieces_of(shape)
+        # Pieces printed in place share the bed of the lowest one.
+        each += [(piece, bed) for _, piece in held.pieces] if held else [(shape, bed)]
+    for shape, bed in each:
         if settings := carried(shape):
-            out.update(settings.pauses)
-        bed = shape.bounding_box().min.Z
+            out.update(round(h + shape.bounding_box().min.Z - bed, 2) for h in settings.pauses)
         for spec, at in placed_hardware(shape):
             # A whole split part lists every piece's hardware, so each shape pauses only
             # for the cavities it holds.

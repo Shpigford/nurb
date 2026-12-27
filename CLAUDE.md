@@ -123,6 +123,7 @@ engine/src/nurb/cutter.py        what each material needs, the pieces on the mat
 engine/src/nurb/cutters.json     what makers of cutting machines publish: mats, thickness, blades, and the materials nurb knows; sources in docs/makers/CUTTERS.md; nurb never fetches them
 engine/src/nurb/owned.py         the tools and sheet materials a person has, asked for once and handed to an agent only by ask_tools, and the one list of common tools and known models that the library, Settings and the chat card pick from; a build never reads it
 engine/src/nurb/motion.py        what moves and what it meets on the way: the positions checked, the marks, the size at each and the room it needs
+engine/src/nurb/inplace.py       print_in_place(), for the bodies of a part and for a whole assembly: the one object it prints as, and the checks for that print
 engine/src/nurb/orient.py        stand(), the diagonal print stance with its bed facet, and laid(), a part turned to the side its card names
 engine/src/nurb/sides.py         that side as plain vectors, for the serve, which never loads the kernel
 engine/src/nurb/probe.py         what the inspect tool measures, in the rules' own units
@@ -248,6 +249,8 @@ The last thing the agent says in a turn is its reply. What it says on the way is
 What a person does on the part is a chat message with the role `event`. Nobody signs it, and the agent hears of it with the next message.
 
 Every part has a Print view beside its design (`PrintView.tsx`), and what it takes to make the part is there and nowhere else: the bed, copies, the printer and what a slicer says it costs, what else to have ready and the file. It stays quiet: a new print setting goes behind the printer's one row. A number nurb worked out itself is called rough, and one from a slicer names the slicer. Which side goes on the bed is `up` in the part's card, the direction the checks already judge along, and `orient.laid` turns the part to it in every print file. The design never turns, and STEP keeps it as drawn.
+
+An assembly can print as assembled instead of in separate pieces. Its source says so with `print_in_place()`, the Print as assembled box in Print writes `in_place` to its card, and the card wins (`inplace.settle`). `builder.printing` then hands out one object in place of the pieces, so everything that lays out, counts, prices or writes prints follows without knowing. That object stays as drawn unless another side needs no support at all, because support between moving pieces never comes out. Nothing may tell somebody to turn supports on for it.
 
 A part with something to put together also has an Assemble view (`AssembleView.tsx`): the steps one at a time, beside the pieces and hardware the job takes. The switch in the header reads Design, Print, Assemble, and it decides on the third from `stats.assembles`, which comes with the shape and never from the steps, so the header never shifts. That stat has to answer what `assembly_plan` would: several pieces, a joint, or hardware. The person's place is kept per part on this computer, and holds only while that step still says the same. Use the name Assemble for it everywhere.
 

@@ -114,6 +114,10 @@ class Scene:
     poses: dict = field(default_factory=dict, repr=False)  # id(hinge) -> what `_posed_by` found
     moving: list | None = field(default=None, repr=False)
     still: list = field(default_factory=list, repr=False)  # what Move leaves out, in words for the agent
+    in_place: float | None = None  # the gap print_in_place() asked for, when the source says it prints in place
+    tabs: bool = False  # and that where they touch in small spots, those break off
+    whole: object = field(default=None, repr=False)  # the PrintInstance it prints as in place: see `inplace.settle`
+    settled: str = ""  # the settings `whole` was worked out with
 
     def stand_ins(self):
         """The obstacles that move with the motion, as places in `obstacles`. Each is a mesh of its
@@ -132,6 +136,7 @@ class PrintInstance:
     # The part as built, in the orientation it was modelled to print in. Kept so an
     # export can lay the set out on a plate without building every part again.
     solid: object = field(default=None, compare=False, repr=False)
+    ctx: object = field(default=None, compare=False, repr=False)  # an assembly printed in place says its own side
 
 
 @dataclass
@@ -143,13 +148,25 @@ class _Recorder:
     uses: set = field(default_factory=set)  # resolved paths use() has built
     instances: list = field(default_factory=list)  # flattened printable bill of materials
     glued: list = field(default_factory=list)  # (solids, the glue or None) as glued() was called
+    in_place: tuple | None = None  # (gap, tabs, pieces) as print_in_place() was called
+
+    def print_together(self, pieces, gap, tabs):
+        if self.in_place is not None:
+            raise ValueError("Call print_in_place() once, with every piece that prints.")
+        self.in_place = gap, tabs, _flatten(pieces)
+        return list(pieces)
 
 
-_active = []  # the recorder for the @assembly call currently executing, if any
+_active = []  # the recorder for the @assembly call currently executing, None while a part it places builds
+
+
+def drawing():
+    """The recorder of the @assembly function running now, or None in a part."""
+    return _active[-1] if _active else None
 
 
 def _recorder(who):
-    if not _active:
+    if drawing() is None:
         raise RuntimeError(f"{who} only means something inside an @assembly function")
     return _active[-1]
 
@@ -255,9 +272,11 @@ def _build(root, path, overrides, draft, count=(None, None)):
             progress.say("building", path.stem, *count)
             read = set()
             token = measurements.READ.set(read)
+            _active.append(None)
             try:
                 shape = builder.build(path, overrides=overrides or None, draft=draft)[0]
             finally:
+                _active.pop()
                 measurements.READ.reset(token)
             held = shape, read
         # One stamp per file: a save invalidates, history does not accumulate.
@@ -364,6 +383,11 @@ def use(name, **overrides):
     shape = copy.copy(built)
     shape.label = name
     nested = getattr(shape, "_nurb_scene", None)
+    if nested is not None:
+        from .checks import card_or_default
+        from .inplace import settle
+
+        settle(shape, card_or_default(path), path)
     start = len(rec.instances)
     if nested is None:
         rec.instances.append(
@@ -602,6 +626,12 @@ def assembly(fn):
             scene.glued.append(([str(at[id(s)]) for s in pieces], glue))
         comp = Compound(children=[copy.copy(s) for s in solids])
         comp._nurb_scene = scene
+        if rec.in_place is not None:
+            scene.in_place, scene.tabs, pieces = rec.in_place
+            if {id(s) for s in pieces} - set(rec.obstacles) != set(at):
+                raise ValueError("Return what print_in_place() returned, with every printed piece in it. If something goes on later, make an assembly of the pieces that print together and place it here with use()")
+            if making.leaves(comp) is not None:
+                raise ValueError("print_in_place() is for pieces that are all printed. Leave it out of a design with a made() piece, or make an assembly of the printed ones and place it here with use()")
         if scene.glued and making.leaves(comp) is None:
             raise ValueError("glued() is for a design with a made() piece in it. Leave it out when every piece is printed")
         return comp

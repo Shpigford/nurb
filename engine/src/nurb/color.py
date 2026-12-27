@@ -164,8 +164,11 @@ def carry(before, after, cut=None):
 def bodies(shape):
     """The part split by filament as [(color, solid)], the base first, or None for a
     part in one color. A color of None is the part's own; "text" is uncolored letters."""
+    from .inplace import pieces_of
     from .text import lettering
 
+    if (held := pieces_of(shape)) is not None:
+        return _by_color(held.pieces)
     lettered = lettering(shape)
     letters = lettered.letters if lettered is not None else None
     found = coloring(shape)
@@ -179,6 +182,18 @@ def bodies(shape):
     if letters is not None and letters.volume > 1e-6:
         out.append((lettered.color or "text", letters))
     return out or None
+
+
+def _by_color(pieces):
+    """`bodies` for several pieces printed as one object: what each color prints of all of them."""
+    from build123d import Compound
+
+    found = {None: []}
+    for _, piece in pieces:
+        for color, body in bodies(piece) or [(None, piece)]:
+            found.setdefault(color, []).append(copy.copy(body))
+    out = [(color, held[0] if len(held) == 1 else Compound(children=held)) for color, held in found.items() if held]
+    return None if [color for color, _ in out] == [None] else out
 
 
 def settled(shape):
@@ -217,8 +232,12 @@ def moved(shape, location):
     For laying parts out on a plate, where the move is nurb's own and the regions
     should keep their color through it.
     """
+    from .inplace import moved as set_moved
+    from .inplace import pieces_of
     from .text import moved as text_moved
 
+    if pieces_of(shape) is not None:
+        return set_moved(shape, location)
     out = text_moved(shape, location)
     found = coloring(shape)
     if found is not None:

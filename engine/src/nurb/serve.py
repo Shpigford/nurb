@@ -2900,12 +2900,33 @@ def _routes(conn, lock, server, token, pid, lent=None):
             except mcp_server.Refused as exc:
                 raise _Refused(400, str(exc)) from None
             if revision_id is not None:
-                # At the sizes on the page, saved or not: turning a part over changes none of them.
-                was = db.latest_run(conn, part["id"], summary=True)
-                engine_run.run_build(conn, part["id"], overrides=json.loads(was["overrides"] or "null") if was else None)
+                _build_as_shown(conn, part)
             return {"side": mcp_server.card_side(mcp_server._part(conn, row["project_id"], row["name"])["card_md"])}
 
         return await acted(work)
+
+    async def part_in_place(request):
+        """Print this assembly in place, as one object, or as separate pieces. Its card keeps the
+        choice, and the checks read it, so the assembly is built again."""
+        sent = await body_of(request)
+
+        def work(conn):
+            row = _part_row(conn, request.path_params["part_id"])
+            part = mcp_server._part(conn, row["project_id"], row["name"])
+            try:
+                revision_id = mcp_server.choose_in_place(conn, part, sent.get("in_place"))
+            except mcp_server.Refused as exc:
+                raise _Refused(400, str(exc)) from None
+            if revision_id is not None:
+                _build_as_shown(conn, part)
+            return {"in_place": sent["in_place"]}
+
+        return await acted(work)
+
+    def _build_as_shown(conn, part):
+        """Build again at the sizes on the page, saved or not: how it goes on the bed changes none of them."""
+        was = db.latest_run(conn, part["id"], summary=True)
+        engine_run.run_build(conn, part["id"], overrides=json.loads(was["overrides"] or "null") if was else None)
 
     # The Print views laid out last, newest last. By version, so one page splitting a part by
     # color never takes away the plates another is showing. Memory only, like the plates.
@@ -2960,7 +2981,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         makes = {(p["make"], p["name"]): {**p, "label": named.get(p["name"], (None, p["name"]))[1]} for p in bed.made["pieces"] if "make" in p}
         letter([makes[n] for n in sorted(makes)], lambda a, b: (a["make"], a["name"]) == (b["make"], b["name"]))
         return JSONResponse({
-            **{k: v for k, v in bed.made.items() if k in ("bed", "arranger", "colors", "beside")},
+            **{k: v for k, v in bed.made.items() if k in ("bed", "arranger", "colors", "beside", "in_place")},
             # A piece is laid on another side by its own part's id.
             "pieces": [{**piece, "id": named.get(piece["name"], (part_id, None))[0], "label": makes[piece["make"], piece["name"]]["label"] if "make" in piece else piece["piece"]} for piece in bed.made["pieces"]],
             "price": bed.price,
@@ -4209,7 +4230,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
         # The machine it names can be given another nozzle without a word of the project changing.
         machine = machines.resolve(mcp_server.printer_block(printer))
         # An assembly's pieces each lie on the side, and weigh what the plastic does, that their own cards name.
-        sides = [(mcp_server.card_side(p["card_md"]), mcp_server.card_material(p["card_md"])) for p in db.parts_of(conn, part["project_id"])]
+        # A smaller assembly's card says whether it prints in place.
+        sides = [(mcp_server.card_side(p["card_md"]), mcp_server.card_material(p["card_md"]), mcp_server.card_in_place(p["card_md"])) for p in db.parts_of(conn, part["project_id"])]
         return json.dumps([run and run["id"], values, printer, machine, checks.profiles().get(profile), gap, sides], sort_keys=True, default=str)
 
     async def fill_of(request):
@@ -5262,6 +5284,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/parts/{part_id}/hand/plan", endpoint=answering(part_hand_plan), methods=["POST"]),
         Route("/api/parts/{part_id}/hand", endpoint=answering(part_hand), methods=["POST"]),
         Route("/api/parts/{part_id}/side", endpoint=answering(part_side), methods=["POST"]),
+        Route("/api/parts/{part_id}/in-place", endpoint=answering(part_in_place), methods=["POST"]),
         Route("/api/parts/{part_id}/print", endpoint=answering(part_print), methods=["POST"]),
         Route("/api/parts/{part_id}/print/{version}/{index:int}.glb", endpoint=part_print_glb),
         Route("/api/parts/{part_id}/print/export", endpoint=answering(part_print_export), methods=["POST"]),

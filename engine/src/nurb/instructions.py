@@ -279,8 +279,25 @@ def _leaves(glb_bytes):
         elif "way" not in row and node != "context":
             # A part on its own: every node that is neither metal nor scenery is it.
             leaves.setdefault("", {"name": None, "meshes": []})["meshes"].append((node, mesh))
+    leaves = _printed_in_place(leaves)
     # In the order the assembly placed them; a GLB's own order is its graph's.
     return {place: leaves[place] for place in sorted(leaves, key=lambda p: [int(n) for n in p.split(".") if n])}, things
+
+
+def _printed_in_place(leaves):
+    """The leaves with every set that leaves the printer in its place as one of them."""
+    out = {}
+    for place, leaf in leaves.items():
+        if "in_place" not in leaf:
+            out[place] = leaf
+            continue
+        at, name = leaf["in_place"]
+        whole = out.setdefault(at, {"name": name or None, "piece": at, "meshes": [], "snaps": [], "threads": [], "axes": [], "made": []})
+        for key in ("meshes", "snaps", "threads", "made"):
+            whole[key] = whole[key] + (leaf.get(key) or [])
+        if "." in at:
+            whole["within"] = leaf["within"]
+    return out
 
 
 def _called(leaves, named, title):
@@ -651,6 +668,8 @@ def _owned(item, leaves):
     part carries, the part nearest its hole."""
     if item["piece"] in leaves:
         return item["piece"]
+    if (whole := next((p for p in leaves if item["piece"].startswith(f"{p}.")), None)) is not None:
+        return whole  # a piece of something printed in place
     gaps = {place: min(np.linalg.norm(m.vertices - item["mouth"], axis=1).min() for _, m in leaf["meshes"]) for place, leaf in leaves.items()}
     return min(gaps, key=gaps.get)
 
