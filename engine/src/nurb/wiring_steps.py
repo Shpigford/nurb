@@ -90,6 +90,7 @@ class Table:
         # The boards that are one thing once they are wired: what sits on each other in the middle.
         self.boards = [record["devices"][c]["piece"] for c in self.map.clusters[self.map.hub] if "piece" in record["devices"][c]]
         through = [join["through_piece"] for join in record["joins"] if "through_piece" in join and join["kind"] == "wire"]
+        self.pours = {}
         self.power = None  # how the power gets into the closed box, from the same place
         self.lifts = None  # (what has to come off again for the water, the glass it is on), once the case is worked out
         self.through = max(set(through), key=through.count) if through else None
@@ -239,7 +240,7 @@ class Table:
         if any("submersible" in device["name"].lower() for device in self.record["devices"].values()):
             lid, glass = self.lifts or (None, None)
             how = [*([f"Lift {lid} for that."] if lid else []), *(wiring_words.fill(row) for row in self.record.get("water", ()))]
-            out.append({"text": f"Fill {glass} with water." if glass else "Now the water.", "more": " ".join([*how, "The pump must always be under water."]), "pictures": None})
+            out.append({"text": f"Fill {glass} with water." if glass else "Now the water.", "more": " ".join([*how, "The pump must always be under water."]), "pictures": None, **self.pours})
             for plug in plugs[:1]:
                 plug["more"] = " ".join(filter(None, ["Wipe up any drops first.", plug["more"]]))
         return out + plugs
@@ -259,6 +260,13 @@ class Table:
         shot, view = _pushed(leaves[place]["meshes"], self._middle(leaves), [(self.map.places[c].kind(next(iter(self.map.places[c].face.pins))) == "lead", colors) for c, colors in cables.items()])
         return {"text": f"Push {what} through the {name[:1].lower() + name[1:]}.", "more": f"From the outside in. {stay[:1].upper() + stay[1:]} {'stay' if len(things) > 1 else 'stays'} outside.", "pictures": [(shot, view, "")], "uses": [name]}
 
+    def painted(self, leaves):
+        """{place: [the painted face]} of the parts that say which way they look."""
+        from . import inside
+
+        out = {place: inside.on_shape(called, self.record["devices"][called], leaves[place]["meshes"]) for place, called in self.devices.items() if place in leaves}
+        return {place: [sheet] for place, sheet in out.items() if sheet}
+
     def whole(self):
         return Whole(self.map)
 
@@ -271,7 +279,7 @@ class Table:
 
     def order(self, blocks, way_of, things=(), joins=()):
         """The steps for the case and what stands round it, or None: `wiring_case.order`."""
-        steps, self.lifts, self.power = wiring_case.order(self, blocks, things, joins, way_of)
+        steps, self.lifts, self.power, self.pours = wiring_case.order(self, blocks, things, joins, way_of)
         return steps
 
     def called(self, block):

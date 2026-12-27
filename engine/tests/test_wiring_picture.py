@@ -16,7 +16,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from nurb import board_bench, circuit, db, engine_run, instructions, part_face, wiring_case, wiring_picture, wiring_steps, wiring_words
+from nurb import board_bench, circuit, db, engine_run, instructions, part_face, raster, wiring_case, wiring_picture, wiring_steps, wiring_words
 from nurb.canvas import Canvas, box
 from nurb.electronics import back, component, ground, io, need, out, pad, supply, switch
 from nurb.wiring_map import Map, Place
@@ -598,6 +598,28 @@ def test_the_usb_plug_is_drawn_where_it_goes_into_the_closed_box():
     x, y, z = next(mesh for name, mesh in scene.meshes if name.startswith("color-B8C0C8")).bounds.mean(axis=0)
     assert x > 30 and abs(y - 12) < 3 and abs(z - 35) < 4  # in front of the opening in its side
     assert view[0] > 0  # and seen from there
+
+
+def test_the_boards_have_their_faces_in_the_3d_pictures_and_nowhere_else():
+    steps = plan(wiring_steps.of(DESIGNS["plant"]()))
+    buy = next(s for s in steps if s["heading"] == "Buy")
+    sheets = {label: [name for name, _ in shot.meshes if name == "picture"] for shot, _, label in buy["pictures"]}
+    assert [label for label, found in sheets.items() if found] == ["1x Adafruit CLUE (4500)", "1x Adafruit Bonsai Buckaroo (4534)", "1x Capacitive soil sensor"]
+    shot, view, _ = next(it for it in buy["pictures"] if "Buckaroo" in it[2])
+    green = lambda px: int(((px[..., 1] > 110) & (px[..., 0] < 60) & (px[..., 3] > 0)).sum())  # noqa: E731
+    bare = instructions._scene([m for m in shot.meshes if m[0] != "picture"])
+    assert green(raster.frame(shot, view, 400, 300)) > 2000 > 50 > green(raster.frame(bare, view, 400, 300))
+    assert green(raster.frame(shot, tuple(-v for v in view), 400, 300)) == 0  # not on its back
+    leaves, _ = instructions._leaves(built(PLANT, "thirsty_plant")["glb_bytes"])
+    assert not any(name == "picture" for leaf in leaves.values() for name, _ in leaf["meshes"])  # nurb never measures with one
+
+
+def test_the_glass_is_empty_until_somebody_fills_it():
+    steps = plan(wiring_steps.of(DESIGNS["plant"]()))
+    _, things = instructions._leaves(built(PLANT, "thirsty_plant")["glb_bytes"])
+    volume = lambda s: [round(abs(m.volume)) for _, m in s["pictures"][0][0].meshes]  # noqa: E731
+    much = next(round(abs(m.volume)) for t in things if t["name"] == "Water" for _, m in t["meshes"])
+    assert [s["text"] for s in steps if isinstance(s["pictures"][0][0], raster.Shot) and much in volume(s)] == ["Fill the drinking glass with water.", "That is the whole thirsty plant."]
 
 
 def test_the_free_end_of_a_tube_stands_up_from_the_pump():

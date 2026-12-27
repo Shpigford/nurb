@@ -358,14 +358,35 @@ def picture(record, glb, called):
     f = _frames(record, placed).get(called)
     if f is None or f.face is None:
         return None
+    return raster.encode_png(_painted(f, 16.0)[0])
+
+
+def on_shape(called, device, meshes):
+    """The painted face as a thin sheet in front of the shape of a part, for `raster` to draw: ("picture", mesh), or None
+    when the design doesn't say which way it looks or its shape has another size. `meshes` is [(node, mesh)]."""
+    from . import raster
+
+    if "front" not in device or "face" not in device:
+        return None
+    piece = Piece(device.get("piece"), called, "bought")
+    piece.parts = [(node, np.asarray(mesh.triangles, dtype=float)) for node, mesh in meshes]
+    f = Frame(called, device, piece)
+    if f.face is None:
+        return None
+    pixels, (x0, y0, w, h) = _painted(f, 8.0)
+    return raster.sheet(pixels, [f.at(x, y, 0.05) for x, y in ((x0, y0), (x0 + w, y0), (x0 + w, y0 + h), (x0, y0 + h))])
+
+
+def _painted(f, most):
+    """(RGBA, (left, top, width, height) of it on the face in mm), `most` pixels to a mm."""
     x0, y0, w, h = _told_face(f)["picture"]
-    k = min(16.0, 1400 / max(w, h))
+    k = min(most, 1400 / max(w, h))
     c = Canvas(round(w * k), round(h * k))
     with c.moved(k, 0, 0, k, -x0 * k, -y0 * k):
         for item in f.face.items:
             item.paint(c)
         _on_screen(c, f)
-    return raster.encode_png(c.pixels(1.0))
+    return c.pixels(1.0), (x0, y0, w, h)
 
 
 def _on_screen(c, f):

@@ -899,6 +899,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
     leaves, things = _leaves(glb_bytes)
     if not leaves:
         raise ValueError("there is nothing here to put together")
+    painted = wired.painted(leaves) if wired else {}  # only drawn, and never measured with
     _called(list(leaves.values()), named, title)
     every, bought = leaves, {}
     if mixed := any("how" in leaf for leaf in leaves.values()):
@@ -966,7 +967,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
     needs = {"pieces": [{"name": label, "count": len(same)} for label, same in parts.items()],
              "things": [{"name": _spoken(label), "count": beside.count(label)} for label in shown] + [{"name": _spoken(name), "count": 0} for name in bring]}
     if mixed:
-        overview, pages, needs["pieces"], buy = _ways(every, sawn, beamed, bladed, routed)
+        overview, pages, needs["pieces"], buy = _ways(every, sawn, beamed, bladed, routed, painted)
         needs["things"] = buy + needs["things"] + [{"name": name, "count": many} for name, many, _ in (wired.brought() if wired else ())]
         first, *more = _with_hardware((plan[0][0], " ".join(["Get these ready.", *said[1:]]), overview, (), ()), hardware, items, inside, shown, bring)
         plan = [first, *pages, *more]
@@ -975,7 +976,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
     plan += _readied(leaves, inside)
     if wired:
         plan += wired.before(leaves)
-    fitted = {place: leaf["meshes"] + [item["mesh"] for item in inside.get(place, ())] for place, leaf in leaves.items()}
+    fitted = {place: leaf["meshes"] + painted.get(place, []) + [item["mesh"] for item in inside.get(place, ())] for place, leaf in leaves.items()}
 
     # A smaller assembly is built by itself first, once however many of it there are.
     rows = {}
@@ -1031,7 +1032,10 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
         plan.append((None, f"Hold the {title} in its place and fasten it there with {_many(hung)}.", _labelled(_hardware_views(standing, hung, leaves, _size(standing))), _boxed(hung), _names(hung)))
         standing = standing + _of(hung)
     for step in wired.after() if wired else ():
-        plan.append({**step, "pictures": step["pictures"] or [(_scene(standing), _corners(blocks)[0], "")]})
+        standing = standing + step.pop("with", [])
+        up = {id(mesh) for place in step.pop("raises", ()) for _, mesh in fitted[place]}
+        seen = [m for m in standing if id(m[1]) not in up] + _moved([m for m in standing if id(m[1]) in up], UP * 45)
+        plan.append({**step, "pictures": step["pictures"] or [(_scene(seen), _corners(blocks)[0], "")]})
     careful = _try_it(title, every) if mixed else ""
     plan.append(("Done", (f"That is all the wiring of the {title[:1].lower() + title[1:]}." if wired_only else f"That is the whole {title[:1].lower() + title[1:] if wired else title}.") + careful, [(wired.whole(), None, "")] if wired_only else [(_scene(standing), _corners(blocks)[0], "")], (), ()))
 
@@ -1157,12 +1161,13 @@ def _stock(leaf):
     return material if said else f"{material}, {leaf['thick']:g} mm thick"
 
 
-def _ways(leaves, cut=None, beam=None, blade=None, bit=None):
+def _ways(leaves, cut=None, beam=None, blade=None, bit=None, painted=None):
     """What to get ready for a thing that is not all printed: (the pictures of the first page,
     a page for each way with every piece and its size, the rows for the pieces, and for what to buy)."""
     overview, pages, rows, buy = [], [], [], []
     for how, named, title, words in _grouped(leaves, cut, beam, blade, bit):
-        ones = [same[0]["meshes"] for same in named.values()]
+        place_of = {id(leaf): place for place, leaf in leaves.items()}
+        ones = [same[0]["meshes"] + (painted or {}).get(place_of[id(same[0])], []) for same in named.values()]
         # Panels where they stand say what they make. Anything else is laid out, one of each.
         scene = [m for same in named.values() for leaf in same for m in leaf["meshes"]] if how in making.CUT else _laid(ones)
         overview.append((_scene(scene), CORNERS[0], title))

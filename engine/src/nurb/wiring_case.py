@@ -14,6 +14,7 @@ import numpy as np
 from . import wiring_words
 
 WET_PLACE = re.compile(r"glass|jar|cup|bowl|water|bucket|tank", re.I)
+WATER = re.compile(r"^((the|some|your) )?water\b", re.I)  # shown by the design, and in the glass once somebody pours it
 EARTH = re.compile(r"\b(soil|earth|dirt|compost|sand)\b", re.I)
 TUBE = re.compile(r"\b(tube|tubing|hose)\b", re.I)
 TOUCH = 1.5  # mm
@@ -22,9 +23,9 @@ UP = np.array([0, 0, 1.0])
 
 
 def order(table, blocks, things, joins, way_of):
-    """(the steps for `blocks`, (what to lift off again for the water, what it is on) or None, how the power gets in or None). The steps are None when the design doesn't say what closes it or where a piece goes."""
+    """(the steps for `blocks`, (what to lift off again for the water, what it is on) or None, how the power gets in or None, how the glass looks while it is filled). The steps are None when the design doesn't say what closes it or where a piece goes."""
     case = _Case(table, blocks, things, joins, way_of)
-    return case.steps(), case.lifts, case.power
+    return case.steps(), case.lifts, case.power, {"with": case.water, "raises": case.lifted}
 
 
 def stood(blocks):
@@ -39,6 +40,7 @@ class _Case:
         self.table, self.blocks, self.joins, self.way_of = table, blocks, joins, way_of
         self.things = {f"shown {n}": t for n, t in enumerate(things) if t["name"] not in ("", "an obstacle")}
         self.solid, self.kept, self.lifts, self.cables, self.exit = {}, {}, None, {}, None
+        self.water, self.lifted = [], []  # what the last look at the glass has in it, and the pieces that come off for it
         self.power = None  # {"n": the join, "inside": is it plugged in before the box closes?, "shot": the picture of the last plug}
         self.boards = next((i for i, b in blocks.items() if set(table.boards) & set(b["leaves"])), None)
 
@@ -278,7 +280,8 @@ class _Case:
         dish = next((self.name(t) for n in used for t in places[n] if re.search(r"\b(saucer|tray)\b", self.things[t]["name"], re.I)), None)
         said = f"Stand {names[0]} on {dish}, and {wiring_words._listed(['the box', *names[1:]])} next to it." if dish else f"Stand the box next to {wiring_words._listed(names)}."
         steps = [{"ids": [], "ways": {}, "tilt": False, "said": said,
-                  "also": [m for n in used for t in places[n] for m in self.things[t]["meshes"]]}]
+                  "also": [m for n in used for t in places[n] if not WATER.search(self.things[t]["name"]) for m in self.things[t]["meshes"]]}]
+        self.water = [m for n in used for t in places[n] if WATER.search(self.things[t]["name"]) for m in self.things[t]["meshes"]]
         there, ends = [], []
         for n in used:
             waiting = [i for i in left if at.get(i) == n]
@@ -308,6 +311,10 @@ class _Case:
                 if self.printed(i) and any(WET_PLACE.search(self.things[t]["name"]) and self.touch(i, t) for t in places[n]):
                     glass = next(t for t in places[n] if WET_PLACE.search(self.things[t]["name"]) and self.touch(i, t))
                     self.lifts = self.name(i), self.name(glass)
+                    lid = i
+        if self.lifts:
+            top = float(self.span(lid)[0][2])
+            self.lifted = [p for i in there if i == lid or i not in tubes and at[i] == at[lid] and self.span(i)[0][2] > top for p in self.blocks[i]["leaves"]]
         if any(t not in there for t in tubes):
             return None
         for t in ends:
