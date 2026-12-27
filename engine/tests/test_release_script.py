@@ -1,8 +1,10 @@
 """Release publication stays recoverable without replacing a live version."""
 
+import hashlib
 import json
 import os
 import pathlib
+import re
 import subprocess
 import sys
 
@@ -31,12 +33,20 @@ if [ "$1 $2" = "repo view" ]; then echo "$GH_PERMISSION"; exit 0; fi
 # The Windows installer and the Linux bundles come from the CI runs for the commit.
 # GH_WINDOWS_RUN and GH_LINUX_RUN are those runs' ids ("" for none), and GH_WINDOWS
 # and GH_LINUX whether each passed.
+# The check of the Intel app is a run this script starts itself, named after the file. GH_INTEL
+# is whether it passed, and GH_INTEL_RUN a run that is there already.
+if [ "$1 $2" = "workflow run" ]; then echo 44 > "$GH_INTEL_STARTED"; exit 0; fi
+if [ "$1 $2" = "run list" ] && [[ "$*" == *intel-app.yml* ]]; then
+  [ -n "$GH_INTEL_RUN" ] && echo "$GH_INTEL_RUN" || cat "$GH_INTEL_STARTED" 2>/dev/null || true
+  exit 0
+fi
 if [ "$1 $2" = "run list" ]; then
   [[ "$*" == *linux.yml* ]] && echo "$GH_LINUX_RUN" || echo "$GH_WINDOWS_RUN"
   exit 0
 fi
 if [ "$1 $2" = "run watch" ]; then
   [ "$3" = "$GH_LINUX_RUN" ] && { [ "$GH_LINUX" = ok ]; exit; }
+  [ "$3" = 44 ] && { [ "$GH_INTEL" = ok ]; exit; }
   [ "$GH_WINDOWS" = ok ]; exit
 fi
 if [ "$1 $2" = "run download" ]; then
@@ -120,6 +130,8 @@ def release_fixture(
     windows: str = "ok",
     linux_run: str = "43",
     linux: str = "ok",
+    intel_run: str = "",
+    intel: str = "ok",
 ):
     repo = tmp_path / "repo"
     desktop = repo / "desktop"
@@ -162,7 +174,7 @@ printf "signature-$arch" > "$bundle/macos/nurb.app.tar.gz.sig"
 printf dmg > "$bundle/dmg/nurb_{VERSION}_${{dmg_arch}}.dmg"
 """,
     )
-    for command in ("rustup", "codesign", "spctl", "xcrun"):
+    for command in ("rustup", "codesign", "spctl", "xcrun", "sleep"):
         write_executable(fake_bin / command, "exit 0\n")
     # Stands in for the check that makes a part with the app's own engine.
     (desktop / "scripts" / "first_part.py").write_text(
@@ -197,6 +209,9 @@ exit 0
         "GH_WINDOWS": windows,
         "GH_LINUX_RUN": linux_run,
         "GH_LINUX": linux,
+        "GH_INTEL_RUN": intel_run,
+        "GH_INTEL": intel,
+        "GH_INTEL_STARTED": str(tmp_path / "intel-started"),
         "VERSION": VERSION,
         "RELEASE_LOCKED": "0",
         "TMPDIR": str(tmp_path),
@@ -214,6 +229,14 @@ def gh_calls(logs) -> list[str]:
     return logs["gh"].read_text(encoding="utf-8").splitlines()
 
 
+def seen_by_people(logs) -> list[str]:
+    """What this run let out. A draft with the Intel app on it, for GitHub's Intel Mac to try, is not."""
+    return [
+        c for c in gh_calls(logs)
+        if c.startswith(("release edit", "release upload")) and not re.fullmatch(rf"release upload {re.escape(TAG)} \S+/nurb-intel\.dmg --repo \S+ --clobber", c)
+    ]
+
+
 def test_first_release_uploads_to_a_draft_then_publishes_and_moves_the_feed(tmp_path):
     desktop, env, logs = release_fixture(tmp_path)
 
@@ -226,11 +249,18 @@ def test_first_release_uploads_to_a_draft_then_publishes_and_moves_the_feed(tmp_
     assert f"push origin refs/tags/{TAG}" in logs["git"].read_text(encoding="utf-8")
     calls = gh_calls(logs)
     create = next(i for i, c in enumerate(calls) if c.startswith(f"release create {TAG} "))
-    upload = next(i for i, c in enumerate(calls) if c.startswith(f"release upload {TAG} "))
+    # The Intel app goes up first by itself and is tried on an Intel Mac, never on this one.
+    alone = next(i for i, c in enumerate(calls) if c.startswith(f"release upload {TAG} "))
+    asked = next(i for i, c in enumerate(calls) if c.startswith("workflow run intel-app.yml "))
+    watched = next(i for i, c in enumerate(calls) if c.startswith("run watch 44 "))
+    sha = hashlib.sha256(b"dmg").hexdigest()
+    assert f"-f tag={TAG} -f sha={sha}" in calls[asked]
+    assert "x86_64-apple-darwin/release/bundle/macos/nurb.app" not in "".join(l for l in result.stdout.splitlines() if l.startswith("first part:"))
+    upload = next(i for i, c in enumerate(calls) if i > alone and c.startswith(f"release upload {TAG} "))
     publish = next(i for i, c in enumerate(calls) if c.startswith(f"release edit {TAG} "))
     feed = next(i for i, c in enumerate(calls) if c.startswith("release upload desktop-latest "))
-    assert "--draft" in calls[create] and "--verify-tag" in calls[create]
-    assert create < upload < publish < feed
+    assert "--draft" in calls[create]
+    assert create < alone < asked < watched < upload < publish < feed
     assert "--draft=false" in calls[publish]
     for name in ("nurb.dmg", "nurb-intel.dmg", "nurb-aarch64.app.tar.gz.sig", "nurb-x86_64.app.tar.gz.sig"):
         assert f"/{name} " in calls[upload]
@@ -262,6 +292,26 @@ def test_an_app_that_cannot_make_a_part_is_never_uploaded(tmp_path):
     assert not [c for c in gh_calls(logs) if "upload" in c or "create" in c]
 
 
+def test_an_intel_app_that_cannot_make_a_part_never_gets_out(tmp_path):
+    desktop, env, logs = release_fixture(tmp_path, intel="failed")
+
+    result = run(desktop, env)
+
+    assert result.returncode == 1
+    assert "The Intel app could not make a first part: https://github.com/Shpigford/nurb/actions/runs/44" in result.stdout
+    assert not seen_by_people(logs) and "push" not in logs["git"].read_text(encoding="utf-8")
+
+
+def test_a_rerun_takes_the_intel_check_this_file_has_already_passed(tmp_path):
+    desktop, env, logs = release_fixture(tmp_path, release="draft", intel_run="44")
+
+    result = run(desktop, env)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert not any(c.startswith("workflow run") for c in gh_calls(logs))
+    assert any(c.startswith(f"release edit {TAG} ") for c in gh_calls(logs))
+
+
 def test_a_missing_windows_build_stops_before_the_mac_build(tmp_path):
     desktop, env, logs = release_fixture(tmp_path, windows_run="")
 
@@ -279,7 +329,7 @@ def test_a_failed_windows_build_never_publishes(tmp_path):
 
     assert result.returncode == 1
     assert "The Windows build failed" in result.stdout
-    assert not any(c.startswith(f"release create {TAG}") for c in gh_calls(logs))
+    assert not seen_by_people(logs)
 
 
 def test_missing_runtime_never_publishes_the_installer(tmp_path):
@@ -290,7 +340,7 @@ def test_missing_runtime_never_publishes_the_installer(tmp_path):
 
     assert result.returncode == 1
     assert "Missing Windows CAD runtime" in result.stdout
-    assert not any(c.startswith(f"release create {TAG}") for c in gh_calls(logs))
+    assert not seen_by_people(logs)
 
 
 def test_a_missing_linux_build_stops_before_the_mac_build(tmp_path):
@@ -310,7 +360,7 @@ def test_a_failed_linux_build_never_publishes(tmp_path):
 
     assert result.returncode == 1
     assert "The Linux build failed" in result.stdout
-    assert not any(c.startswith(f"release create {TAG}") for c in gh_calls(logs))
+    assert not seen_by_people(logs)
 
 
 def test_draft_release_is_resumed(tmp_path):
@@ -444,7 +494,7 @@ def test_feed_change_during_build_aborts_before_upload(tmp_path):
     assert result.returncode == 1
     assert "published feed changed" in result.stdout
     assert logs["npm"].read_text(encoding="utf-8").count("tauri build") == 2
-    assert not any(c.startswith("release upload") for c in gh_calls(logs))
+    assert not seen_by_people(logs)
 
 
 def test_concurrent_release_is_rejected(tmp_path):
