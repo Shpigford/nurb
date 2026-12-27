@@ -183,6 +183,7 @@ class Item:
 
     def __init__(self, path, low, high, side, paint, kind="", pins=()):
         self.path, self.low, self.high, self.side, self.paint, self.kind, self.pins = path, low, high, side, paint, kind, pins
+        self.mouths = None  # (the way out, how wide each is, where they are) for a terminal: its holes are in its side
         self.points = flattened(path, 8)
 
 
@@ -481,7 +482,7 @@ class Face:
         def paint(c):
             c.fill(path, color)
             c.line(path, mix(color, "#000000", 0.27), 0.2)
-            for (a, b), (u, v) in zip(mids, mouths):
+            for a, b in mids:
                 if spring:
                     tw, th = (w * 0.4, pitch * 0.68) if ox else (pitch * 0.68, h * 0.4)
                     tab = box(a - tw / 2, b - th / 2, tw, th, 0.4)
@@ -492,8 +493,6 @@ class Face:
                     c.fill(ring(a, b, r), SILVER)
                     c.line(ring(a, b, r), "#8b949c", 0.2)
                     c.line(poly([(a - r * 0.7, b), (a + r * 0.7, b)], False), "#6d757e", 0.36, flat=True)
-                hw, hh = (1.9, pitch * 0.5) if ox else (pitch * 0.5, 1.6)
-                c.fill(box(u - ox * 1.35 - hw / 2, v - oy * 1.2 - hh / 2, hw, hh, 0.6), mix(color, "#000000", 0.55) if spring else "#14171a", 0.72)
 
         for i, (name, (u, v)) in enumerate(zip(names, mouths)):
             self._pin(p, i, name, u, v, "clamp" if spring else "terminal", (ox, oy))
@@ -502,6 +501,7 @@ class Face:
             else:
                 self._put(name, u, y - 1 if oy > 0 else y + h + 2, min(1.7, pitch * 0.9 / (max(1, len(name)) * 0.62)))
         self._on(path, 4.4 if spring else 7, mix(color, "#000000", 0.26), paint, "clamp" if spring else "terminal", tuple(p.get("pins") or names))
+        self.stand[-1].mouths = (ox, oy), min(pitch * 0.68, 2.9), mouths
 
     def _draw_light(self, p):
         for x, y in p["at"]:

@@ -13,7 +13,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from nurb import circuit, db, engine_run, instructions, part_face, wiring_steps, wiring_words
+from nurb import circuit, db, engine_run, instructions, part_face, wiring_picture, wiring_steps, wiring_words
 from nurb.canvas import Canvas, box
 from nurb.electronics import component, ground, io, need, out, supply, switch
 from nurb.wiring_map import Map
@@ -228,6 +228,46 @@ def test_the_words_are_the_ones_printed_on_the_parts():
     assert [g["title"] for g in wiring_words.rows(r)] == ["Front left", "Front right", "Back left", "Back right", "5 V supply"]
 
 
+def terminals():
+    """A supply to a board whose terminal has minus above plus: the wrong hole is a wrong connection."""
+    def ends(kind, side, names):
+        return {"size": [40, 30], "color": "red", "pieces": [{"piece": "terminal", "at": [-1, 10] if side == "left" else [14, 22], "size": [9, 10] if side == "left" else [10, 9], "wires_from": side, "kind": kind, "names": names}]}
+
+    pins = {"-": ground(), "+": need(12)}
+    power = component("12 V supply", {"+": supply(12), "-": ground()}, SAID, face={"size": [34, 22], "color": "black", "thick": 14, "pieces": [{"piece": "terminal", "at": [31, 4], "size": [6, 14], "wires_from": "right", "names": ["+", "-"]}]})
+    return table({"power": power, "strip": component("LED driver", pins, SAID, face=ends("spring", "left", ["-", "+"])), "fan": component("Fan driver", pins, SAID, face=ends("screw", "bottom", ["-", "+"]))},
+                 ["power.+ strip.+ red", "power.- strip.- black", "power.+ fan.+ red"])
+
+
+def test_the_words_say_which_hole_when_it_matters():
+    m = Map(terminals())
+    assert wiring_words.title(m, 1) == "Red wire: from + on the 12 V supply, into the lower hole, marked +."
+    assert wiring_words.title(m, 2) == "Black wire: from − on the 12 V supply, into the upper hole, marked −."
+    assert wiring_words.captions(m, 1) == ("The lower hole, marked +", "The upper hole, marked +, on the 12 V supply")
+    assert wiring_words.title(m, 3).endswith("into the right hole, marked +.") and "The same at both ends." in wiring_words.sentence(m, 3)
+    assert "hole" not in wiring_words.title(laid("plant"), 5)  # a pump runs both ways round
+
+
+def test_the_hole_that_stays_empty_is_dark_and_the_other_has_its_wire():
+    """In the close-up of each end, right at both holes of the terminal."""
+    m = Map(terminals())
+    scene = Scene(m, 1, False)
+    place = m.places["strip"]
+    view = View(12, (*place.pin("+"), 3), (150, 150), *wiring_picture._seen(place, "+"))
+    c = Canvas(300, 300)
+    scene.draw(c, view, "#ffffff")
+    pixels = c.pixels(1)
+    item = next(i for i in place.face.items if i.mouths)
+
+    def at(pin):
+        x, y = view.at(*place.pin(pin), place.base + (item.low + item.high) / 2)
+        return pixels[int(y), int(x)][:3].astype(int)
+
+    assert at("-").max() < 40  # empty
+    red, green, blue = at("+")
+    assert red > 150 and green < 120  # the red wire
+
+
 def test_mine_is_blue():
     said = copy.deepcopy(DESIGNS["plant"]())
     said["joins"][3]["color"] = "blue"
@@ -307,6 +347,21 @@ def test_the_page_gets_the_wires_and_their_pictures(page, monkeypatch):
     monkeypatch.delenv("NURB_ELECTRONICS")
     off = client.post(url, json={}).json()
     assert "wires" not in off and not any("wire" in s for s in off["steps"])
+
+
+def test_a_loose_wire_has_a_picture_of_its_own(page):
+    parts, client, conn = page
+    url = f"/api/parts/{parts['thirsty_plant']}"
+    assert client.post(f"{url}/steps", json={}).json()["steps"]
+    said = client.post(f"{url}/wiring", json={"wires": [5, 6]}).json()
+    assert said["title"] == "Tug both pump wires." and said["says"] == "Good: no copper to see. Loose: copper shows."
+    assert said["more"] == "Unplug USB and open the back first. One comes out? Press its tab, push the bare end in, let go."
+    got = client.get(said["url"], params={"w": "716", "h": "650", "theme": "dark"})
+    assert Image.open(streams.BytesIO(got.content)).size == (1432, 1300)
+    # A number that is no wire, or no number at all, is refused and never drawn.
+    for wires, status in (([], 404), ([99], 404), ([1], 404), (["5"], 400), ("5", 400), ([True], 400), ([5] * 50, 404)):
+        assert client.post(f"{url}/wiring", json={"wires": wires}).status_code == status, wires
+    assert client.get(said["url"].replace("5-6", "5-x-99")).status_code == 404
 
 
 def test_a_fault_in_the_wiring_stands_where_the_steps_were(page):

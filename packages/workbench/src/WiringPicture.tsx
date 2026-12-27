@@ -14,7 +14,7 @@ export default function WiringPicture({ src, alt, failed, onSize, onError }: {
   src: string
   alt: string
   failed: boolean
-  onSize: (size: { w: number; h: number }) => void
+  onSize?: (size: { w: number; h: number }) => void
   onError: () => void
 }) {
   const room = useRef<HTMLDivElement>(null)
@@ -29,7 +29,7 @@ export default function WiringPicture({ src, alt, failed, onSize, onError }: {
       if (!box?.clientWidth || !box.clientHeight) return
       const next = { w: Math.floor(box.clientWidth / STEP) * STEP, h: Math.floor(box.clientHeight / STEP) * STEP }
       setSize((was) => (was?.w === next.w && was.h === next.h ? was : next))
-      heard.current.onSize(next)
+      heard.current.onSize?.(next)
     }
     measure()
     const watch = new ResizeObserver(() => {

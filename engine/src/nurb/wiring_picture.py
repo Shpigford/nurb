@@ -15,10 +15,10 @@ from .wiring_map import LEAD, Map
 
 LIGHT = {"ground": "#ffffff", "lens": "#eef1f8", "ink": "#121821", "soft": "#38424f", "cone": 0.085, "shade": 0.16, "wire": None}
 DARK = {"ground": "#161b22", "lens": "#1f252e", "ink": "#edf1f6", "soft": "#c2cad5", "cone": 0.13, "shade": 0.42, "wire": "#97a3b1"}
-DONE, LOOSE = 0.5, 0.42
+DONE, LOOSE, ASIDE = 0.5, 0.42, 0.28
 COPPER = "#d9975a", "#7d4a1c"
-TILT = {"screw": (62, 0), "clamp": (50, 24), "terminal": (56, 0), "socket": (60, 0), "lead": (90, 0)}  # how high the eye is, how far it goes round
-ACROSS = {"screw": 13.6, "clamp": 13.5, "terminal": 11, "post": 9.4, "socket": 12.5, "lead": 11.5, "cable": 12.5, "hole": 8.5, "port": 13}  # mm from the middle of a close-up to its edge
+TILT = {"screw": (62, 0), "socket": (60, 0), "lead": (90, 0)}  # how high the eye is, how far it goes round
+ACROSS = {"screw": 13.6, "clamp": 10.5, "terminal": 9.5, "post": 9.4, "socket": 12.5, "lead": 11.5, "cable": 12.5, "hole": 8.5, "port": 13}  # mm from the middle of a close-up to its edge
 
 
 class View:
@@ -98,6 +98,7 @@ class Scene:
         count = {}
         for p in map_.places.values():
             count[p.device["name"]] = count.get(p.device["name"], 0) + 1
+        self.strength, self.slack = DONE, 0.0  # how strong the other wires are, and how far this one has slipped out, in mm
         self.several = {c for c, p in map_.places.items() if count[p.device["name"]] > 1}
         self.levels = [(p, *_bounds(p.out(*q) for q in p.face.items[0].points)) for c, p in map_.places.items() if c not in map_.outside]
 
@@ -129,7 +130,7 @@ class Scene:
                 for wire in self.later:
                     self._loose(c, view, wire)
         if self.done:
-            with c.faded(DONE):
+            with c.faded(self.strength):
                 for wire in self.done:
                     self._wire(c, view, wire, 1.5)
         for n in self.cords:
@@ -175,10 +176,29 @@ class Scene:
                 quad = [view.at(ax, ay, low), view.at(bx, by, low), view.at(bx, by, high), view.at(ax, ay, high)]
                 c.fill(poly(quad), mix(mix(item.side, "#000000", 0.18), mix(item.side, "#ffffff", 0.12), lit))
                 c.line(poly(quad), mix(mix(item.side, "#000000", 0.18), mix(item.side, "#ffffff", 0.12), lit), 0.4)
+            if item.mouths:
+                self._holes(c, view, p, item)
         with c.moved(*view.matrix(high)), c.moved(*p.matrix()):
             item.paint(c)
+            if item.mouths and view.flat:
+                (ox, oy), wide_, spots = item.mouths
+                for u, v in spots:  # seen from above, the way in is a notch in the edge
+                    long = 2.6
+                    c.fill(box(min(u, u - ox * long) - abs(oy) * wide_ / 2, min(v, v - oy * long) - abs(ox) * wide_ / 2, abs(ox) * long + abs(oy) * wide_, abs(oy) * long + abs(ox) * wide_, 0.5), "#0b0d10")
             if self.dark and item.kind == "body" and not p.face.light:
                 c.line(item.path, "#56616f", 0.4)
+
+    def _holes(self, c, view, p, item):
+        """The holes in the side of a terminal, both of them: the wire goes into one, and the other is plainly empty."""
+        (ox, oy), wide_, spots = item.mouths
+        out, along = view.way(*p.away(ox, oy)), view.way(*p.away(abs(oy), abs(ox)))
+        if view.flat or out[1] <= 0.05:
+            return
+        middle = p.base + (item.low + item.high) / 2
+        for spot in spots:
+            with c.moved(*along, 0, -view.up, *view.at(*p.out(*spot), middle)):
+                c.fill(ring(0, 0, wide_ / 2 + 0.22), mix(item.side, "#ffffff", 0.45))
+                c.fill(ring(0, 0, wide_ / 2), "#0b0d10")
 
     def _cable(self, c, view, p):
         """The cable that belongs to a part, from its body to where it splits."""
@@ -261,14 +281,16 @@ class Scene:
 
     def _wire(self, c, view, wire, k, halo=None):
         place, pin = self.map.places[wire.head[0]], wire.head[1]
+        out = self.slack if wire in self.now else 0.0
         if wire.flat:
-            self._ribbon(c, view, [p[:2] for p in self._solid(wire)], wire.colors, k / 1.5, halo)
+            self._ribbon(c, view, [p[:2] for p in _cut(self._solid(wire), out * 0.4)], wire.colors, k / 1.5, halo)
             if place.kind(pin) == "post":
-                self._plug(c, view, wire, place)
+                self._plug(c, view, wire, place, out)
             return
         if place.kind(pin) == "screw":
             (x, y), (ox, oy) = place.pin(pin), place.leaves(pin)
             (dx, dy), z = (-ox, -oy), place.height(pin)
+            x, y = x + ox * out * 1.3 - oy * out * 0.5, y + oy * out * 1.3 + ox * out * 0.5  # a loose one has come out from under its screw
             lx, ly, r = dy, -dx, 2.95
             pts = [(x + lx * r - dx * 4, y + ly * r - dy * 4, z)]
             pts += [(x + r * (lx * math.cos(a) + dx * math.sin(a)), y + r * (ly * math.cos(a) + dy * math.sin(a)), z) for a in (math.radians(t) for t in range(0, 216, 9))]
@@ -277,7 +299,15 @@ class Scene:
             c.line(line, COPPER[0], k * 0.66 * view.scale)
             if not view.flat:
                 c.line(poly([(a - 0.12 * view.scale, b - 0.12 * view.scale) for a, b in (view.at(*p) for p in pts)], False), "#f2c08f", k * 0.2 * view.scale)
-        self._tube(c, view, self._solid(wire), wire.colors[0], k, halo)
+        way = self._solid(wire)
+        if out:
+            if place.kind(pin) != "screw":
+                bare = way[len(_cut(way, out)) - 1 :]
+                line = poly([view.at(*p) for p in bare], False)
+                c.line(line, COPPER[1], (k * 0.6 + 0.3) * view.scale)
+                c.line(line, COPPER[0], k * 0.6 * view.scale)
+            way = _cut(way, out + (1.2 if place.kind(pin) == "screw" else 0))
+        self._tube(c, view, way, wire.colors[0], k, halo)
 
     def _ribbon(self, c, view, points, colors, big, halo):
         s, pitch = view.scale, 1.02 * big
@@ -288,8 +318,9 @@ class Scene:
         for i, color in enumerate(colors):
             c.line(line((i - (len(colors) - 1) / 2) * pitch), wire_colors(color)[0], 0.98 * big * s, flat=True)
 
-    def _plug(self, c, view, wire, place):
-        pts = [place.pin(head[1]) for _, head in wire.pins]
+    def _plug(self, c, view, wire, place, out=0.0):
+        ox, oy = place.leaves(wire.head[1])
+        pts = [(x + ox * out, y + oy * out) for x, y in (place.pin(head[1]) for _, head in wire.pins)]
         x0, y0, x1, y1 = _bounds(pts)
         with c.moved(*view.matrix(place.base + 8)):
             path = box(x0 - 1.17, y0 - 1.17, x1 - x0 + 2.34, y1 - y0 + 2.34, 0.3)
@@ -334,6 +365,15 @@ class Scene:
             c.fill(box(-5.4, -19, 10.8, 14.4, 1.6), "#16191d" if not self.dark else "#2b323b")
             c.fill(box(-2, -24, 4, 6, 0.8), "#16191d" if not self.dark else "#2b323b")
             c.line(poly([(0, -23), (0, -60)], False), "#16191d" if not self.dark else "#4b5563", 3, flat=True)
+
+
+def _cut(points, much):
+    """The line without its last bit."""
+    points = list(points)
+    while much > 0 and len(points) > 2:
+        much -= math.dist(points[-1], points[-2])
+        points.pop()
+    return points
 
 
 def _bounds(points):
@@ -397,18 +437,67 @@ def picture(map_, step, width, height, dark=False, words=True):
         c.line(ring(*p, r), look["ink"], 2.2)
     for place, pin, at, _, _, to, R, words in lens:
         kind = place.kind(pin)
-        high, turn = TILT.get(kind, (90, 0))
+        high, turn = _seen(place, pin)
         scale = R / ACROSS[kind]
         with c.inside(ring(*to, R)):
             c.fill(ring(*to, R), look["lens"])
-            near = View(scale, (*at, place.height(pin) if high < 90 else 0), to, high, turn - place.turn + _round(kind, place, pin))
+            near = View(scale, (*at, place.height(pin) if high < 90 else 0), to, high, turn - place.turn)
             scene.draw(c, near, look["lens"])
+            if kind in ("clamp", "terminal"):
+                _tags(c, map_, near, place, pin, look, to, R)
         c.line(ring(*to, R), look["ink"], 2)
         if place is place_h:
             _hand(c, near, place, pin, kind, look, R)
         if words:
             half = wide(words, 13) / 2 + 12
             c.text(min(max(to[0], half), width - half), to[1] + R + 21, words, 13, look["ink"])
+    return c
+
+
+def loose(map_, steps, width, height, dark=False):
+    """What to look for when some wires may have come loose: where they are, and beside each other how a good one and a
+    loose one look."""
+    c = Canvas(width, height)
+    scene = Scene(map_, len(map_.record["joins"]), dark)
+    every = list(itertools.chain(*map_.wires.values()))
+    scene.now = [w for w in every if w.n in steps]
+    scene.done, scene.later, scene.cords, scene.strength = [w for w in every if w.n not in steps], [], [], ASIDE
+    look, wire = scene.look, scene.now[0]
+    x0, y0, x1, y1 = map_.bounds()
+    tall = height > width * 0.86
+    if tall:
+        R = min(0.187 * height, 0.2 * width, 150)
+        area, spots = (24, 8, width - 48, height - 2 * R - 74), [(0.275 * width, height - 34 - R), (0.725 * width, height - 34 - R)]
+    else:
+        R = min((height - 88) / 4, 0.15 * width)
+        area, spots = (20, 4, width - 2 * R - 70, height - 16), [(width - R - 24, R + 6), (width - R - 24, height - R - 34)]
+    ax, ay, aw, ah = area
+    k = min(aw / (x1 - x0), ah / (y1 - y0))
+    view = View(k, ((x0 + x1) / 2, (y0 + y1) / 2), (ax + aw / 2, ay + ah / 2))
+    place, pin = map_.places[wire.head[0]], wire.head[1]
+    # One ring round all of them that go to the same part.
+    there = [map_.places[w.head[0]].pin(w.head[1]) for w in scene.now if w.head[0] == wire.head[0]]
+    middle = tuple(sum(v) / len(there) for v in zip(*there))
+    if wire.flat:
+        middle = _spot(map_, wire, True)
+    r = max(12, (max(math.dist(middle, p) for p in there) + (3.6 if not wire.flat else 6)) * k)
+    at = view.at(*middle)
+    for spot in spots:
+        c.fill(poly(_hull([*flattened(ring(*at, r)), *flattened(ring(*spot, R))])), look["ink"], look["cone"])
+    scene.draw(c, view)
+    _groups(c, map_, look, k, view.at)
+    c.line(ring(*at, r), look["ground"], 5)
+    c.line(ring(*at, r), look["ink"], 2.2)
+    kind = place.kind(pin)
+    high, turn = _seen(place, pin)
+    for spot, slack, words in zip(spots, (0.0, 3.4), wiring_words.good_and_loose(kind)):
+        scene.slack = slack
+        near = View(R / (ACROSS[kind] + 1), (*_spot(map_, wire, True), place.height(pin) if high < 90 else 0), spot, high, turn - place.turn)
+        with c.inside(ring(*spot, R)):
+            c.fill(ring(*spot, R), look["lens"])
+            scene.draw(c, near, look["lens"])
+        c.line(ring(*spot, R), look["ink"], 2)
+        c.text(spot[0], spot[1] + R + 21, words, 13, look["ink"])
     return c
 
 
@@ -438,11 +527,37 @@ def _stacking(c, map_, scene, over, under):
     return c
 
 
-def _round(kind, place, pin):
-    """A terminal is looked at with its mouth to the right, wherever it opens."""
-    if kind != "clamp":
-        return 0
-    return {(1, 0): 0, (0, 1): -90, (-1, 0): 180, (0, -1): 90}[tuple(round(v) for v in place.face.outs[pin])]
+def _tags(c, map_, view, place, pin, look, to, R):
+    """The name of each hole of a terminal, at the hole: the one the wire goes into in ink, the others plain. Only where
+    the names differ, because then the wrong hole is a wrong connection."""
+    names = {p: wiring_words.printed(map_, (place.called, p)) for p in place.beside(pin)}
+    if len(set(names.values())) < 2 or view.flat:  # from straight above, the names on the board are in sight
+        return
+    item = next(i for i in place.face.items if i.mouths and pin in i.pins)
+    (ox, oy), xs, ys = place.leaves(pin), *zip(*item.points)
+    deep = (max(ys) - min(ys)) if place.face.outs[pin][1] else (max(xs) - min(xs))
+    for p, name in names.items():
+        x, y = place.pin(p)
+        a, b = view.at(x - ox * deep * 0.86, y - oy * deep * 0.86, place.base + item.high)
+        half, tall = wide(name, 15) / 2 + 6, 11
+        far = math.hypot(a - to[0], b - to[1])
+        keep = R - half - 4  # inside the circle, whatever the terminal's size
+        if far > keep > 0:
+            a, b = to[0] + (a - to[0]) * keep / far, to[1] + (b - to[1]) * keep / far
+        mine = p == pin
+        c.fill(box(a - half, b - tall, 2 * half, 2 * tall, 3), look["ink"] if mine else look["ground"])
+        c.line(box(a - half, b - tall, 2 * half, 2 * tall, 3), look["ink"], 1.2)
+        c.text(a, b + 5.4, name, 15, look["ground"] if mine else look["ink"])
+
+
+def _seen(place, pin):
+    """(how high the eye is, how far it goes round) for a close-up. A terminal is turned so that its holes face the
+    eye, by less than it takes for the upper one to stop being the upper one. One that opens away from the reader is
+    seen from straight above, because going round it would swap left and right."""
+    kind = place.kind(pin)
+    if kind in ("clamp", "terminal"):
+        return {(1, 0): (48, 36), (-1, 0): (48, -36), (0, 1): (50, 0), (0, -1): (90, 0)}[place.face.outs[pin]]
+    return TILT.get(kind, (90, 0))
 
 
 def _spot(map_, wire, head):
@@ -455,7 +570,7 @@ def _spot(map_, wire, head):
     x, y = place.pin(pin)
     if kind == "lead":
         return x + ox * (LEAD + 2), y + oy * (LEAD + 2)
-    reach = {"socket": -4.6, "clamp": -1, "terminal": -2, "cable": -4}.get(kind, 0)
+    reach = {"socket": -4.6, "clamp": -3, "terminal": -2.6, "cable": -4}.get(kind, 0)
     return x + ox * reach, y + oy * reach
 
 
@@ -476,8 +591,8 @@ def _hand(c, view, place, pin, kind, look, R):
         # On the side where no other wire goes in, or it seems to mean that one.
         others = [place.pin(p) for p in place.beside(pin) if p != pin]
         near = sum((v - y) * ox - (u - x) * oy for u, v in others)
-        o = -4.4 if near >= 0 else 4.4
-        pts = [view.at(x + ox * t - oy * o, y + oy * t + ox * o, place.height(pin) + 1.5) for t in (10.5, 8.5, 6.5, 4.4)]
+        side = -1 if near >= 0 else 1
+        pts = [view.at(x + ox * t - oy * o * side, y + oy * t + ox * o * side, place.height(pin)) for t, o in ((10, 5.6), (8, 4.7), (6, 3.8), (4.2, 3.0))]
     else:
         return
     (ax, ay), (bx, by) = pts[-2], pts[-1]

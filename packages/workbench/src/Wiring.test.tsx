@@ -4,6 +4,7 @@ import type { ComponentProps } from "react"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import type { AssemblyPlan, AssemblyStep, Part } from "./api"
 import AssembleView from "./AssembleView"
+import LooseWire from "./LooseWire"
 
 const step = (heading: string, text: string, more: Partial<AssemblyStep> = {}): AssemblyStep => ({ heading, text, uses: [], pictures: [{ url: `/s/${heading}.png`, label: "" }], hardware: [], ...more })
 const wire = (n: number, heading: string, text: string) => step(heading, text, { wire: n, more: "Then tug gently.", says: "Under screw 1.", pictures: [{ url: `/s/${heading}.png`, label: "", fits: true }] })
@@ -78,4 +79,21 @@ it("says what is wrong with the wiring in place of the steps, and offers the cha
   expect(screen.getByRole("button", { name: "Download PDF" })).toBeDisabled()
   await userEvent.click(screen.getByRole("button", { name: "Ask for a fix" }))
   expect(onAsk).toHaveBeenCalledWith("Fix the wiring: The signal of the soil sensor touches plus.")
+})
+
+it("shows where a loose wire is, with the caller's own buttons", async () => {
+  const bodies: string[] = []
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    bodies.push(`${url} ${init.body}`)
+    return new Response(JSON.stringify({ title: "Tug both pump wires.", more: "Unplug USB first.", says: "Loose: copper shows.", url: "/w/5-6.png", wires: PLAN.wires }))
+  })
+  const onWires = vi.fn()
+  render(<LooseWire part={part} wires={[5, 6]} onWires={onWires}><button type="button">Try the pump</button></LooseWire>)
+  expect(await screen.findByText("Tug both pump wires.")).toBeInTheDocument()
+  expect(bodies).toEqual(['/api/parts/p/wiring {"wires":[5,6]}'])
+  await waitFor(() => expect(images.some((i) => i.src === "/w/5-6.png?theme=light&w=704&h=640")).toBe(true))
+  act(() => images.forEach((i) => i.onload?.()))
+  expect(screen.getByRole("img", { name: "Tug both pump wires. Loose: copper shows. Unplug USB first." })).toBeInTheDocument()
+  expect(screen.getByRole("button", { name: "Try the pump" })).toBeInTheDocument()
+  expect(onWires).toHaveBeenCalledWith(PLAN.wires)
 })

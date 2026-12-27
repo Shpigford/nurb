@@ -1212,6 +1212,23 @@ export interface WireGroup {
   rows: { n: number; colors: string[]; edge: string; name: string; to: string }[]
 }
 
+/** What to look at when some wires may be loose. */
+export interface LooseWires {
+  title: string
+  more: string
+  /** What the picture shows, in words. */
+  says: string
+  /** The picture, for `WiringPicture`. */
+  url: string
+  /** Every wire of the design, for `WireList`. */
+  wires: WireGroup[]
+}
+
+/** `wires` are numbers as the design counts its wires from 1: what a wire test and a finding of the board give. */
+export function fetchLooseWires(partId: string, wires: number[], signal?: AbortSignal): Promise<LooseWires> {
+  return post(partUrl(partId, "wiring"), { wires }, signal)
+}
+
 export function fetchSteps(partId: string, values: Params, signal?: AbortSignal): Promise<AssemblyPlan> {
   return post(partUrl(partId, "steps"), { values }, signal)
 }

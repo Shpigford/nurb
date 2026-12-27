@@ -600,6 +600,12 @@ class _Miswired(_Refused):
     """A check of the wiring fails, so there are no steps to follow."""
 
 
+def _asked_size(request):
+    """Twice the room a page has for a picture of the wiring, in pixels, or a size that suits a phone and a page."""
+    asked = [request.query_params.get(k, "") for k in ("w", "h")]
+    return [2 * min(max(int(v), 240), 1600) for v in asked] if all(v.isascii() and v.isdecimal() and len(v) < 6 for v in asked) else (1432, 1300)
+
+
 @dataclass
 class _Bed:
     """A part's Print view: what `engine_run.print_geometry` laid out, and what it was laid
@@ -3596,8 +3602,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         dark = request.query_params.get("theme") == "dark"
         if big and hasattr(step["pictures"][params["picture"]][0], "pixels"):
             # One of the wiring lays itself out for the room it gets, and its words stay readable in it.
-            asked = [request.query_params.get(k, "") for k in ("w", "h")]
-            width, height = [2 * min(max(int(v), 240), 1600) for v in asked] if all(v.isdecimal() and len(v) < 6 for v in asked) else (1432, 1300)
+            width, height = _asked_size(request)
         key = params["run_id"], params["step"], params["picture"], dark, width, height
         async with one_picture:  # the page asks for the next ones ahead, and may ask for one twice
             body = step_pictures.get(key)
@@ -3612,6 +3617,56 @@ def _routes(conn, lock, server, token, pid, lent=None):
                     step_pictures[key] = body
                 for old in list(step_pictures)[:-PICTURES_KEPT]:
                     step_pictures.pop(old)
+        return Response(body, media_type="image/png", headers={"Cache-Control": "private, max-age=86400"})
+
+    def _wiring(conn, part, run):
+        """The wired table of one build, also while a check of it fails."""
+        from . import wiring_steps
+
+        record = json.loads(run["stats"] or "{}").get("_circuit")
+        if not circuit.on() or not record:
+            raise _Refused(404, "this design has no wiring")
+        return wiring_steps.of(record)
+
+    async def part_loose_wires(request):
+        """What to look at when some wires of the design may be loose, by their numbers: the words, and where the picture is."""
+        sent = await body_of(request)
+        wires = sent.get("wires")
+        if not isinstance(wires, list) or not all(type(n) is int for n in wires):
+            raise _Refused(400, "wires is a list of the numbers of wires")
+
+        def read(conn):
+            part = _part_row(conn, request.path_params["part_id"])
+            run = _run_for(conn, part, _values(conn, part, sent.get("values")))
+            table = _wiring(conn, part, run)
+            try:
+                return run["id"], table.loose(wires), table.rows()
+            except ValueError as why:
+                raise _Refused(404, str(why)) from None
+
+        run_id, said, rows = await query(read)
+        name = "-".join(map(str, wires))
+        return JSONResponse({**said, "wires": rows, "url": f"/api/parts/{request.path_params['part_id']}/wiring/{run_id}/{name}.png"})
+
+    async def part_loose_picture(request):
+        params = request.path_params
+
+        def read(conn):
+            run = _run_row(conn, params["run_id"])
+            if run is None:
+                raise _Refused(404, "that build is gone")
+            return _wiring(conn, None, run)
+
+        table = await query(read)
+        wires = [int(n) for n in params["wires"].split("-") if n.isdecimal() and len(n) < 5]
+        try:
+            table.loose(wires)
+        except ValueError as why:
+            raise _Refused(404, str(why)) from None
+        width, height = _asked_size(request)
+        from . import raster
+
+        body = await anyio.to_thread.run_sync(lambda: raster.encode_png(table.loose_pixels(wires, width / 2, height / 2, request.query_params.get("theme") == "dark")))
         return Response(body, media_type="image/png", headers={"Cache-Control": "private, max-age=86400"})
 
     async def part_instructions(request):
@@ -5558,6 +5613,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/parts/{part_id}/revisions/{revision_id}/restore", endpoint=answering(part_restore), methods=["POST"]),
         Route("/api/parts/{part_id}/export", endpoint=answering(part_export), methods=["POST"]),
         Route("/api/parts/{part_id}/steps", endpoint=answering(part_steps), methods=["POST"]),
+        Route("/api/parts/{part_id}/wiring", endpoint=answering(part_loose_wires), methods=["POST"]),
+        Route("/api/parts/{part_id}/wiring/{run_id}/{wires}.png", endpoint=answering(part_loose_picture)),
         Route("/api/parts/{part_id}/steps/{run_id}/{step:int}/{picture:int}.png", endpoint=answering(part_step_picture)),
         Route("/api/parts/{part_id}/instructions", endpoint=answering(part_instructions), methods=["POST"]),
         Route("/api/parts/{part_id}/sheets", endpoint=answering(part_sheets), methods=["POST"]),
