@@ -223,8 +223,7 @@ def look(record, glb):
     case = _case(placed, boards)
     box = _joined([placed[p].bounds for p in case] or [f.piece.bounds for f in boards])
     within = lambda p: _meets(((p.bounds[0] + p.bounds[1]) / 2,) * 2, box, 5)  # noqa: E731
-    # A cable that comes in from outside has its middle far away, and still an end in here.
-    reaches = lambda p: bool(((p.triangles.reshape(-1, 3) > box[0] + 2) & (p.triangles.reshape(-1, 3) < box[1] - 2)).all(axis=1).any())  # noqa: E731
+    walls = _triangles(placed[p] for p in case)
     held = {place for place, p in placed.items() if place not in case and within(p)}
     first = max(boards, key=lambda f: ("runs" in f.device, f.w * f.h))
     lines = _lines(record, frames, placed, held | case, first)
@@ -233,13 +232,26 @@ def look(record, glb):
     if way[2] < 0.15:
         way[2] = 0.45  # from under the table nobody looks
     return {
-        "case": sorted(case), "held": sorted(held), "beside": [p.name for p in beside if reaches(p)],
+        "case": sorted(case), "held": sorted(held), "beside": [p.name for p in beside if _reaches(p, box, walls)],
         "box": [box[0].round(2).tolist(), box[1].round(2).tolist()], "from": _unit(way).round(4).tolist(),
         "faces": [_told_face(f) for f in drawn],
         **dict(zip(("cables", "lost"), _cables(record, frames, placed, case, held, box, first))),
         "lines": lines,
         "missing": {f.called: f.trouble for f in frames.values() if f.trouble and f.piece.place in held},
     }
+
+
+def _reaches(piece, box, walls):
+    """Whether something that is only shown has an end in the case, like the plug of a cable that comes in: the case is
+    then around it on five sides or more. A pot behind the case is close to it, and not in it."""
+    points = piece.triangles.reshape(-1, 3)
+    points = np.unique(points[((points > box[0] + 1) & (points < box[1] - 1)).all(axis=1)].round(1), axis=0)
+    points = points[:: max(1, len(points) // 40)]
+    if not len(points):
+        return False
+    ways = [np.eye(3)[axis] * sign for axis in range(3) for sign in (-1.0, 1.0)]
+    around = sum((np.isfinite(hits) & (hits > 0)).any(axis=1).astype(int) for hits in (_hits(points, way, walls) for way in ways))
+    return bool((around >= 5).any())
 
 
 def _lines(record, frames, placed, near, first):
@@ -524,12 +536,12 @@ def _away(last, out, box, first, over):
     low, side = box[0][2] + THICK, first.right - first.right[2] * UP
     side = _unit(side) if np.linalg.norm(side) > 0.1 else np.array([1.0, 0.0, 0.0])
     fall = max(8.0, (last[2] - low) * 0.45)
-    a = last + out * 6
-    b = last + out * (12 + fall * 0.5) + side * 8
+    a = last + out * 8
+    b = last + out * (20 + fall * 0.5) + side * 10
     b[2] = low + (last[2] - low) * 0.45
-    c = last + out * (14 + fall + over) + side * 26
+    c = last + out * (26 + fall + over) + side * 34
     c[2] = low
-    d, e = c + side * 60, c + side * 420
+    d, e = c + side * 70, c + side * 420
     return [a, b, c, d, e]
 
 

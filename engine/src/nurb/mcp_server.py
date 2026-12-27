@@ -839,7 +839,7 @@ def show_inside(conn, args, base_url):
         **({"wires_without_a_way_out": seen["lost"]} if seen["lost"] else {}),
         **({"drawn_without_a_face": seen["missing"]} if seen["missing"] else {}),
         "next": "The case is see-through on the person's screen, with the parts, the cables and these distances in it. Say in one or two sentences whether it all fits. "
-                "Say only what is measured here, and name what nobody publishes, once, if the design left room for it.",
+                "Say only what is measured here, and name what nobody publishes, once, if the design left room for it. Never ask them to check, try or measure it.",
     })
 
 

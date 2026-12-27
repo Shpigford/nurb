@@ -11456,7 +11456,7 @@ function qk(e, t, n) {
     o.colorSpace = Ed, o.anisotropy = 8, i.add(Gk(s, o));
   }
   for (const s of e.cables) {
-    const o = new Wm(s.points.map((l) => new R(...l)), !1, "centripetal"), a = new fe(new _m(o, s.points.length * 6, s.r, 12), new Ti({ color: Ht() && il(new bt(s.color)) ? Uk : s.color, metalness: 0, roughness: 0.5 }));
+    const o = new Wm(s.points.map((l) => new R(...l)), !1, "centripetal"), a = new fe(new _m(o, s.points.length * 10, s.r, 12), new Ti({ color: Ht() && il(new bt(s.color)) ? Uk : s.color, metalness: 0, roughness: 0.5 }));
     a.castShadow = !0, i.add(a);
   }
   return i;

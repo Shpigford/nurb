@@ -19,7 +19,7 @@ BOARD = component("Board", pins={"OUT": io(3.3, code="board.A0"), "GND": ground(
 LAMP = component("Lamp", pins={"A": need(3.3, takes=5), "K": ground()}, sources=NOTE)  # noqa: F405
 
 
-def box(turn=None, above=20.0, wide=0.4, needs=15.0, hole=True, size=(40, 30), spare=None):
+def box(turn=None, above=20.0, wide=0.4, needs=15.0, hole=True, size=(40, 30), spare=None, beside=False):
     """A 2 mm case, open for a cable at its back, round a board of 40 x 1.6 x 30 that stands with its front to -Y."""
 
     @assembly  # noqa: F405
@@ -37,7 +37,10 @@ def box(turn=None, above=20.0, wide=0.4, needs=15.0, hole=True, size=(40, 30), s
         shell = turned * shell
         wire((lamp, "A"), (board, "OUT"), "red", signal="lamp", through=shell)  # noqa: F405
         room(board, "above", needs, "For the plug")  # noqa: F405
-        return [shell, board, lamp]
+        # Close behind the case, and one end of a cable in it.
+        pot = obstacle(turned * Pos(0, d / 2 + 10, 0) * Box(60, 12, 60), "Your pot")  # noqa: F405
+        plug = obstacle(turned * (Pos(12, 4, h / 2 - 8) * Box(5, 5, 8) + Pos(12, 4, h / 2 + 20) * Cylinder(1, 60)), "The plug")  # noqa: F405
+        return [shell, board, lamp, *([pot, plug] if beside else [])]
 
     made = case()
     return circuit.clean(json.loads(json.dumps(made._nurb_scene.circuit))), to_glb(made)
@@ -124,3 +127,7 @@ def test_a_board_in_a_smaller_assembly_turns_with_it(tmp_path):
     built = build(project(tmp_path, leg=LEG.replace("called=name)", 'called=name, front="-Y")'), robot=ROBOT), "robot")
     fronts = [built["stats"]["_circuit"]["devices"][f"leg_{n}_hip"]["front"] for n in range(1, 5)]
     assert np.allclose(fronts, [[0, -1, 0], [1, 0, 0], [0, 1, 0], [-1, 0, 0]], atol=1e-5)
+
+
+def test_what_reaches_into_the_case_stays_and_what_stands_behind_it_goes():
+    assert inside.look(*box(beside=True))["beside"] == ["The plug"]

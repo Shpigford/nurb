@@ -100,7 +100,7 @@ export function insideGroup(look: InsideLook, url: (path: string) => string, dra
   }
   for (const cable of look.cables) {
     const way = new CatmullRomCurve3(cable.points.map((p) => new Vector3(...p)), false, "centripetal")
-    const mesh = new Mesh(new TubeGeometry(way, cable.points.length * 6, cable.r, 12), new MeshStandardMaterial({ color: isDark() && nearBlack(new Color(cable.color)) ? DARK_WIRE : cable.color, metalness: 0, roughness: 0.5 }))
+    const mesh = new Mesh(new TubeGeometry(way, cable.points.length * 10, cable.r, 12), new MeshStandardMaterial({ color: isDark() && nearBlack(new Color(cable.color)) ? DARK_WIRE : cable.color, metalness: 0, roughness: 0.5 }))
     mesh.castShadow = true
     group.add(mesh)
   }
