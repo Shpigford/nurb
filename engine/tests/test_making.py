@@ -8,7 +8,7 @@ import re
 import pytest
 import trimesh
 
-from nurb import built_parts, builder, checks, db, engine_run, instructions, making, next_steps, plate, requirements, share
+from nurb import built_parts, builder, checks, clashes, db, engine_run, instructions, making, next_steps, plate, requirements, share
 
 assembly = importlib.import_module("nurb.assembly")  # `nurb.assembly` is the decorator
 
@@ -107,7 +107,7 @@ def test_what_a_wooden_design_only_shows_is_never_a_step_or_on_a_list(root):
 
 
 def forget():
-    for kept in (builder._facets, assembly._built, assembly._walked, checks._KEPT, engine_run._whole, engine_run._prints, engine_run._plate_shapes, engine_run._copies, built_parts._written):
+    for kept in (builder._facets, assembly._built, assembly._walked, clashes._pairs, checks._KEPT, engine_run._whole, engine_run._prints, engine_run._plate_shapes, engine_run._copies, built_parts._written):
         kept.clear()
 
 

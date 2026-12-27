@@ -523,6 +523,7 @@ class _Facets:
         self.faces = faces  # (m, 3)
         self.flats = flats  # (first node, how many, outward normal) per flat B-rep face
         self.manifold = None  # the same as a closed solid, once the motion check asks
+        self.says = None  # and what `clashes` knows them by: (digest, low corner, high corner)
 
 
 # Meshing is most of what an assembly costs once its parts are built: 42 pieces were meshed
