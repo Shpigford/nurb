@@ -1971,7 +1971,7 @@
  {
   "name": "read_plate",
   "title": "Read the print plate",
-  "description": "Read a project's print plates grouped by printer, including counts, variants, each bed size, and any pieces past the edge. For an oversized row, fits names the printers with room. The person sets the plate up in the app too, so read it before changing it. A part bigger than the bed, or one that does not build, is named with the reason. Laying out builds each part the first time, so on a large project the layout can still be working when this answers; read it again shortly.",
+  "description": "Read a project's print plates grouped by printer, including counts, variants, each bed size, and any pieces past the edge. For an oversized row, fits names the printers with room. The person sets the plate up in the app too, so read it before changing it. small_letters names the pieces a finer nozzle prints sharper and whether they have their own plate: read_guide(topic=\"faceplates\") says when to bring that up. A part bigger than the bed, or one that does not build, is named with the reason. Laying out builds each part the first time, so on a large project the layout can still be working when this answers; read it again shortly.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -2058,6 +2058,10 @@
     "split": {
      "type": "boolean",
      "description": "true lays a set too big for one plate across as many plates as it needs, one file each; false keeps it on one plate, where what does not fit hangs off and cannot be exported."
+    },
+    "finer_nozzle": {
+     "type": "boolean",
+     "description": "true puts the small pieces whose letters are too fine for the printer's nozzle on a plate of their own, for the finer nozzle read_plate names under small_letters (0.2 for a 0.4). Each nozzle is its own file with its own presets, and the person changes the nozzle between them. Only when they ask for it or say yes to it. false puts everything back on one nozzle."
     },
     "note": {
      "type": "string",

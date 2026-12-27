@@ -833,7 +833,8 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
     parts = {pathlib.Path(path).stem for path in scene.uses}
     pieces = making.leaves(shape)
     marked = making.told(pieces) if pieces else {}
-    glued = making.glue_told(shape, pieces) if pieces else {}
+    gluing = making.gluing(shape)
+    glued = making.glue_told(shape, gluing) if gluing else {}
     sets = in_place(scene)
     for i, solid in enumerate(placed):
         piece = _part_name(solid, parts)

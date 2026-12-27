@@ -178,8 +178,24 @@ def leaves(shape):
 
     if getattr(shape, "_nurb_scene", None) is None:
         return [{"piece": "", "name": None, "solid": shape, "made": of(shape)}] if of(shape) else None
-    found = [{"piece": piece, "name": name, "solid": solid, "made": of(solid)} for piece, name, solid in builder.printed_parts(shape)]
+    found = _every(shape)
     return found if any(one["made"] for one in found) else None
+
+
+def _every(shape):
+    from . import builder
+
+    return [{"piece": piece, "name": name, "solid": solid, "made": of(solid)} for piece, name, solid in builder.printed_parts(shape)]
+
+
+def gluing(shape):
+    """`leaves` for whoever asks about the glue, which prints have too: a faceplate glued into its
+    recess. None when nothing in the design is made() or glued()."""
+    def glued(one):
+        scene = getattr(one, "_nurb_scene", None)
+        return scene is not None and (bool(scene.glued) or any(map(glued, [h.solid for h in scene.hinges] + scene.statics)))
+
+    return leaves(shape) or (_every(shape) if glued(shape) else None)
 
 
 def loose(one):
@@ -493,7 +509,7 @@ def findings(shape):
     pieces = leaves(shape) or ()
     found = [one for one in pieces if loose(one)]
     if not found:
-        return _unglued(shape, pieces)
+        return _unglued(shape, pieces or gluing(shape) or ())
     names = list(dict.fromkeys(_spoken(one["solid"]) or "a piece without a name" for one in found))
     said = ", ".join(names[:4]) + (f" and {len(names) - 4} more" if len(names) > 4 else "")
     return [Finding(

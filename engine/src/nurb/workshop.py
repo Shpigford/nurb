@@ -400,6 +400,7 @@ def save_custom_slicer(raw, key=None):
         tables[key] = entry
     _write_toml_tables(custom_slicers_file(), tables)
     slicing.nozzle_sizes.cache_clear()
+    slicing.takes.cache_clear()
     return key
 
 
@@ -424,6 +425,7 @@ def remove_custom_slicer(key):
     if changed:
         _write_toml_tables(custom_printers_file(), printers)
     slicing.nozzle_sizes.cache_clear()
+    slicing.takes.cache_clear()
     return key
 
 

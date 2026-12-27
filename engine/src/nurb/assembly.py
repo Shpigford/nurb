@@ -730,8 +730,6 @@ def assembly(fn):
                 raise ValueError("Return what print_in_place() returned, with every printed piece in it. If something goes on later, make an assembly of the pieces that print together and place it here with use()")
             if making.leaves(comp) is not None:
                 raise ValueError("print_in_place() is for pieces that are all printed. Leave it out of a design with a made() piece, or make an assembly of the printed ones and place it here with use()")
-        if scene.glued and making.leaves(comp) is None:
-            raise ValueError("glued() is for a design with a made() piece in it. Leave it out when every piece is printed")
         return comp
 
     choices, colors, fonts, artworks, layouts = parameter_controls(fn, params)

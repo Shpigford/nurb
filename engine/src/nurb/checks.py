@@ -171,6 +171,7 @@ class Context:
     forward: tuple | None = None  # which way a wall-mounted part cantilevers, if it does
     projection_limit: float = 2.5  # reach over height, past which height is the fix
     cosmetic_chamfer: float = 1.0  # the size the polish pass uses
+    finer_nozzle: float | None = None  # what small letters print with on a plate of their own: see `fine`
     min_wall: float = 1.0  # what this printer lays down reliably: WALL_LINES nozzle widths unless set
     sliver_area: float = 1.0
     warp_area: float = 20000.0  # first-layer mm2 past which contraction peels sharp corners
@@ -874,7 +875,11 @@ def text(shape, ctx):
                 "Install it to see them as they were designed, or ask for another font",
             )
         )
+    from . import fine
+
     floor = ctx.min_wall * TEXT_LINES / WALL_LINES if lettered.typed else ctx.min_wall
+    if ctx.finer_nozzle and fine.suits(shape, ctx.material):
+        floor = min(floor, fine.floor(lettered, ctx.finer_nozzle))
     if lettered.stroke >= floor:
         return found
 
