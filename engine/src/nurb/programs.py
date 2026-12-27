@@ -7,6 +7,7 @@ part is built in, and everything here goes by its text alone. Standard library o
 
 import ast
 import contextlib
+import keyword
 import re
 import sys
 
@@ -22,6 +23,10 @@ WIRING_MARK = "# Written by nurb from the wires"
 USB = {"usb_cdc", "usb_hid", "usb_host", "usb_midi"}
 # What a board starts by itself or reads its settings from, and what comes with its language.
 # A program under one of these names would run in its place, or hide it from every other.
+# What a program needs a network for, and the names a password goes by. "key", "token" and "ssid" alone are ordinary words.
+NETWORK = {"wifi", "socketpool", "adafruit_requests", "adafruit_minimqtt", "adafruit_esp32spi", "adafruit_connection_manager", "network", "espnow"}
+SECRET = re.compile(r"passw(or)?d|passphrase|(?<![a-z])(psk|pwd)(?![a-z])|secret|(api|aio)_?key|(auth|access)_?token", re.I)
+NO_WIFI = "nurb can't do Wi-Fi yet, so a program can't have a password or use a network"
 TAKEN = sys.stdlib_module_names | {
     "adafruit_bus_device", "adafruit_pixelbuf", "aesio", "alarm", "analogbufio", "analogio", "atexit", "audiobusio", "audiocore",
     "audiofilters", "audioio", "audiomixer", "audiomp3", "audiopwmio", "binascii", "bitbangio", "bitmapfilter", "bitmaptools",
@@ -50,8 +55,10 @@ def name_problem(name):
         return f"{name!r} can't be a program's name: start with a letter, then use lowercase letters, numbers and underscores"
     if name == WIRING:
         return "nurb writes wiring.py itself, from the wires in the design. Change the wires instead"
+    if keyword.iskeyword(name):
+        return f"{name} is a word of Python itself, so no other program could import it. Call it {name}_program, or by what it does, like watering"
     if name in TAKEN:
-        return f"{name} is a name the board uses itself, so call the program something else"
+        return f"{name} is a name the board uses itself. Call it {name}_program, or by what it does, like watering"
     return None
 
 
@@ -90,6 +97,90 @@ def needed(source, programs):
     return found
 
 
+class Unsure(ValueError):
+    """A name is worked out while it runs, so nobody can tell from the text whether it is this one."""
+
+    def __init__(self, line):
+        super().__init__(line)
+        self.line = line
+
+
+def _write_over(source, spans):
+    """The source with each (node, text) written over. The tree counts in bytes, and lines as Python does."""
+    lines = re.split(rb"(?<=\n)|(?<=\r)(?!\n)", source.encode())
+    starts = [0]
+    for line in lines:
+        starts.append(starts[-1] + len(line))
+    out = source.encode()
+    at = lambda line, col: starts[line - 1] + col  # noqa: E731
+    for node, text in sorted(spans, key=lambda s: (s[0].lineno, s[0].col_offset), reverse=True):
+        out = out[: at(node.lineno, node.col_offset)] + text.encode() + out[at(node.end_lineno, node.end_col_offset) :]
+    return out.decode()
+
+
+def _runs(tree):
+    """Each runs(board, name) in a design, as the node that names the program."""
+    for call in (n for n in ast.walk(tree) if isinstance(n, ast.Call)):
+        if (call.func.id if isinstance(call.func, ast.Name) else getattr(call.func, "attr", None)) == "runs":
+            yield from [*call.args[1:2], *(k.value for k in call.keywords if k.arg not in ("board", "device"))]
+
+
+def run_by(source, name):
+    """Does this design put the program on a board? Raises Unsure where it works the name out."""
+    if "runs" not in (source or ""):
+        return False
+    return bool(_named(ast.parse(source), name))
+
+
+def _named(tree, name):
+    nodes = []
+    for node in _runs(tree):
+        if not (isinstance(node, ast.Constant) and isinstance(node.value, str)):
+            raise Unsure(node.lineno)
+        if node.value == name:
+            nodes.append(node)
+    return nodes
+
+
+def imported_by(source, name):
+    """Does this program import that one? Raises Unsure where it works the name out."""
+    return bool(_imported(ast.parse(source), name))
+
+
+def _imported(tree, name):
+    """[(node, how it reads with a new name)] for every import of the program."""
+    found = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name == name:
+                    # What follows in the program still says the old word, so it keeps it.
+                    found.append((alias, lambda new, alias=alias: f"{new} as {alias.asname or alias.name}"))
+        elif isinstance(node, ast.ImportFrom) and node.module == name and not node.level:
+            found.append((node, lambda new, node=node: "from " + new + " import " + ", ".join(a.name + (f" as {a.asname}" if a.asname else "") for a in node.names)))
+        elif isinstance(node, ast.Call) and getattr(node.func, "id", getattr(node.func, "attr", None)) in ("__import__", "import_module"):
+            if not (node.args and isinstance(node.args[0], ast.Constant)) or node.args[0].value == name:
+                raise Unsure(node.lineno)
+    return found
+
+
+def with_new_name(source, old, new, design):
+    """A design or a program that says the new name wherever it said the old one, going by its structure."""
+    if design:
+        return _write_over(source, [(node, f'"{new}"') for node in _named(ast.parse(source), old)]) if "runs" in source else source
+    return _write_over(source, [(node, say(new)) for node, say in _imported(ast.parse(source), old)])
+
+
+def set_apart(name, row_id):
+    """What a program is called while another one has its name: the same on every computer, since it comes from the row alone."""
+    return f"{name}_{row_id[:8]}"
+
+
+def twins(name, names):
+    """The other versions of this program that another computer made under the same name."""
+    return sorted(n for n in names if re.fullmatch(rf"{re.escape(name)}_[0-9a-f]{{8}}", n))
+
+
 def imports(source):
     """The top names a program imports, in order. None at all when it doesn't parse."""
     try:
@@ -111,6 +202,58 @@ def group(name, code):
     for one in found:
         found += [other for other in imports(code[one]) if other in code and other not in found]
     return found
+
+
+def _text(node):
+    """Is this a text written out in the program, also in pieces? An empty one is none."""
+    if isinstance(node, ast.Constant):
+        return isinstance(node.value, (str, bytes)) and bool(node.value)
+    if isinstance(node, ast.BinOp):
+        return _text(node.left) or _text(node.right)
+    if isinstance(node, ast.JoinedStr):
+        return bool(node.values) and all(isinstance(v, ast.Constant) for v in node.values)
+    return False
+
+
+def password_in(source):
+    """The line where a program has a password written out, or None. It never says what stands there."""
+    try:
+        nodes = list(ast.walk(parse(source)))
+    except ValueError:
+        return None
+    named = lambda n: SECRET.search(getattr(n, "id", None) or getattr(n, "attr", None) or (n.value if isinstance(n, ast.Constant) and isinstance(n.value, str) else ""))  # noqa: E731
+    lines = []
+    for node in nodes:
+        pairs = []
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, (ast.Tuple, ast.List)) and isinstance(node.value, (ast.Tuple, ast.List)):
+                    pairs += zip(target.elts, node.value.elts)
+                else:
+                    pairs.append((target.slice if isinstance(target, ast.Subscript) else target, node.value))
+        elif isinstance(node, (ast.AnnAssign, ast.NamedExpr)) and node.value is not None:
+            pairs.append((node.target, node.value))
+        elif isinstance(node, ast.Dict):
+            pairs += [(key, value) for key, value in zip(node.keys, node.values) if key is not None]
+        elif isinstance(node, ast.arguments):
+            args = [*node.posonlyargs, *node.args]
+            pairs += [(ast.Name(a.arg), d) for a, d in zip(args[len(args) - len(node.defaults):], node.defaults)]
+            pairs += [(ast.Name(a.arg), d) for a, d in zip(node.kwonlyargs, node.kw_defaults) if d is not None]
+        elif isinstance(node, ast.Call):
+            pairs += [(ast.Name(k.arg), k.value) for k in node.keywords if k.arg]
+            if ast.unparse(node.func).endswith(("radio.connect", "radio.start_ap")) and len(node.args) > 1:
+                pairs.append((ast.Name("password"), node.args[1]))
+        lines += [value.lineno for name, value in pairs if named(name) and _text(value)]
+    return min(lines, default=None)
+
+
+def _asks_for_wifi(tree, brings):
+    """Does it use a network, or read a password from the board's own settings?"""
+    return bool(brings & NETWORK) or any(
+        isinstance(n, ast.Call) and getattr(n.func, "attr", getattr(n.func, "id", None)) == "getenv" and n.args
+        and isinstance(n.args[0], ast.Constant) and isinstance(n.args[0].value, str) and (SECRET.search(n.args[0].value) or "WIFI" in n.args[0].value.upper())
+        for n in ast.walk(tree)
+    )
 
 
 def _names_of_wiring(tree):
@@ -189,6 +332,8 @@ def check(name, code, signals=None, board=None):
 
     whole = True
     for one in group(name, code):
+        if others := twins(one, code):
+            say("fail", "two_versions", f"Two computers wrote a program called {one}, so it goes on no board until the person says which one counts. The other is called {others[0]} for now.")
         try:
             tree = parse(code[one])
         except ValueError as exc:
@@ -200,10 +345,14 @@ def check(name, code, signals=None, board=None):
         names, all_of_them = _names_of_wiring(tree)
         used, every = used | names, every or all_of_them
         brings = {name.split(".")[0] for name in imports(code[one])}
-        for lacks in sorted(brings - BUILT_IN - set(code)):
+        for lacks in sorted(brings - BUILT_IN - NETWORK - set(code)):
             say("fail", "not_on_board", f"{one}.py imports {lacks}. That isn't built into a board, nurb puts no libraries on one, and the project has no program called that.")
         if brings & USB:
             say("fail", "acts_as_keyboard", f"{one}.py lets the board act as a keyboard or another USB device. That needs the person's yes.")
+        if line := password_in(code[one]):
+            say("fail", "no_wifi", f"Line {line} of {one}.py has a password in it. {NO_WIFI}.")
+        elif _asks_for_wifi(tree, brings):
+            say("fail", "no_wifi", f"{one}.py asks for Wi-Fi. {NO_WIFI}.")
         if brings & {"storage", "supervisor"}:
             say("warn", "touches_drive", f"{one}.py can lock or restart the board.")
         modes = {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute) and "WatchDogMode" in {getattr(n.value, "id", None), getattr(n.value, "attr", None)}}

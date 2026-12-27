@@ -1059,6 +1059,8 @@ def _revision_entry(project_id, part, row):
         "message": row["message"],
         "group": row["group"],
         **({"variant": row["variant"]} if row.get("variant") else {}),
+        # A version of the program this design runs on a board, and none of the design.
+        **({"program": row["program"]} if row.get("program") else {}),
         "thumbnail_url": _thumbnail_url(project_id, part["name"], row["run_id"]) if row["run_id"] else None,
     }
 
@@ -1124,6 +1126,26 @@ def _revision_view(conn, project_id, part, revision):
         "build": build,
         "params": params,
     }
+
+
+def _program_view(conn, project_id, part, program, revision):
+    """One earlier version of a program. It changed no shape, so the stage keeps the design as it is now."""
+    now = _revision_view(conn, project_id, part, db.get_revision(conn, part["id"], part["current_revision_id"]))
+    now.pop("can_compare", None)
+    now.pop("variant", None)
+    first = revision["parent_id"] is None
+    return {
+        **now, "id": revision["id"], "revision": db.revision_ordinal(conn, revision["id"]), "created_at": revision["created_at"], "note": revision["note"],
+        "change": db.program_change(program, revision, first), "current": revision["id"] == program["current_revision_id"],
+        "source": revision["source"], "program": program["name"], "params": [],
+    }
+
+
+def _program_of_revision(conn, part, revision_id):
+    """The program this design runs whose version this is, or None. A version of another project's is nobody's."""
+    if not circuit.on():
+        return None
+    return next((row for row in db.programs_run_by(conn, part) if db.get_revision(conn, row["id"], revision_id)), None)
 
 
 def _projects(conn):
@@ -3330,6 +3352,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
         def work(conn):
             part = _part_row(conn, request.path_params["part_id"])
             rows = db.list_revisions(conn, part["id"])
+            if circuit.on():
+                rows = db.with_programs(conn, part, rows)
             return {"revisions": [_revision_entry(part["project_id"], part, row) for row in rows]}
 
         return await acted(work)
@@ -3340,6 +3364,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
         def work(conn):
             part = _part_row(conn, request.path_params["part_id"])
             revision = db.get_revision(conn, part["id"], request.path_params["revision_id"])
+            if revision is None and (program := _program_of_revision(conn, part, request.path_params["revision_id"])):
+                return _program_view(conn, part["project_id"], part, program, db.get_revision(conn, program["id"], request.path_params["revision_id"]))
             if revision is None:
                 raise _Refused(404, f"{part['name']} has no such revision")
             return _revision_view(conn, part["project_id"], part, revision)
@@ -3362,6 +3388,18 @@ def _routes(conn, lock, server, token, pid, lent=None):
             raise _Refused(409, str(exc)) from None
         return JSONResponse({**result, "glb": base64.b64encode(glb).decode()}, headers={"Cache-Control": "no-store"})
 
+    def restored_program(conn, part, program, revision_id):
+        """Only the program goes back, so nothing is built."""
+        try:
+            now = db.restore_program(conn, program["id"], revision_id)
+        except ValueError:
+            raise _Refused(400, "The code is already like that.") from None
+        said = f"Restored rev {db.revision_ordinal(conn, revision_id)} of the program {program['name']}"
+        db.add_message(conn, part["project_id"], "event", f"{said}.", {"tool": "restore_revision", "summary": said, "part_name": part["name"]}, part=part["name"])
+        part = _part_row(conn, part["id"])
+        build = _part_build(conn, part["project_id"], part, db.latest_run(conn, part["id"]))
+        return {"revision_id": part["current_revision_id"], "revision": db.revision_ordinal(conn, now), "build": build, "program": program["name"]}
+
     async def part_restore(request):
         """Bring an earlier revision back as a new one, and build it."""
         sent = await body_of(request)
@@ -3369,6 +3407,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
         def work(conn):
             part = _part_row(conn, request.path_params["part_id"])
             expected = word(sent, "expected_revision_id", "expected_revision_id must be a revision id") or None
+            if request.url.path.endswith("/restore") and (program := _program_of_revision(conn, part, request.path_params["revision_id"])):
+                return restored_program(conn, part, program, request.path_params["revision_id"])
             try:
                 before = request.path_params["revision_id"]
                 if request.url.path.endswith("/reapply"):
