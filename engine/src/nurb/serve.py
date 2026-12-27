@@ -1025,7 +1025,8 @@ def _part_build(conn, project_id, part, run):
         # With the size of the shape on screen, which is where those values stand.
         "undo": undo and {**undo, "bbox": (was := json.loads(shown["stats"])).get("drawn_bbox") or was.get("bbox")},
         # With the face: the viewer glows the guilty triangles from it.
-        "findings": [*findings, *requirements.notices(results)],
+        # A wrong wire is one too: found before anybody buys a part, and it keeps nobody from printing.
+        "findings": [*findings, *requirements.notices(results), *(circuit.problems(stats["_circuit"]) if ok and circuit.on() and stats.get("_circuit") else [])],
         **({"requirements": results} if results else {}),
         "stats": _page_stats(conn, part, stats),
         # Measured from the geometry on screen, so it dies with it: a new good build
@@ -3584,9 +3585,9 @@ def _routes(conn, lock, server, token, pid, lent=None):
         stats = json.loads(run["stats"] or "{}")
         if not circuit.on() or not stats.get("_circuit"):
             return None
-        bad = next((f for f in circuit.of_part(conn, part, stats)["findings"] if f["severity"] == circuit.FAIL), None)
+        bad = circuit.problems(stats["_circuit"]) or [{"message": f["plain"]} for f in circuit.of_part(conn, part, stats)["findings"] if f["severity"] == circuit.FAIL]
         if bad:
-            raise _Miswired(409, bad["plain"])
+            raise _Miswired(409, bad[0]["message"])  # the words Design has for it
         return stats["_circuit"]
 
     def sheets_of(run, *, say=False):

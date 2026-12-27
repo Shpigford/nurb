@@ -8,7 +8,8 @@ export type { Verdict }
 export function verdictOf(build: PartBuild | null | undefined): Verdict {
   if (!build || build.checking) return "none"
   if (build.status === "error") return "fail"
-  const findings = build.findings ?? []
+  // A wrong wire is said on the design, and it keeps nobody from printing or cutting the pieces.
+  const findings = (build.findings ?? []).filter((f) => f.label !== "wiring")
   if (!build.passed || findings.some((f) => f.severity === "fail")) return "fail"
   return "pass"
 }
