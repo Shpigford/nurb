@@ -3076,7 +3076,7 @@
  {
   "name": "save_variant",
   "title": "Save a variant",
-  "description": "Save a named set of parameter values on the part, so the person can pick it beside the part instead of keeping a copy of the part. Use this when the person wants several versions of one part (two nozzle sizes, two materials, three sizes); a copy of the part per version drifts apart. Give the values that differ from the part's defaults; every other parameter is saved at its current default, so later changes to the defaults leave the variant as saved. Saving under an existing name replaces that variant's values. The part's defaults themselves are changed in its source, not here.",
+  "description": "Save a named set of parameter values on the part, so the person can pick it beside the part instead of keeping a copy of the part. Use this when the person wants several versions of one part (two nozzle sizes, two materials, three sizes); a copy of the part per version drifts apart. Give the values that differ from the part's defaults; every other parameter is saved at its current default, so later changes to the defaults leave the variant as saved. Saving under an existing name replaces that variant's values. The part's defaults themselves are changed in its source, not here. The person gets a card with its picture, size and a Show button, and stays on what they were looking at. Name it with the person's own word, and to them call it by that name or a size, never a variant.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,
@@ -3100,11 +3100,56 @@
      "type": "string",
      "minLength": 1,
      "maxLength": 40,
-     "description": "What the person calls this version, in their words: \"0.6 nozzle\", \"Large\", \"PETG\"."
+     "description": "What the person calls this version, in their words: \"Tall\", \"0.6 nozzle\", \"for brushes\"."
     },
     "values": {
      "type": "object",
      "description": "Parameter name to value, typed as the part's signature declares: numbers, true or false, text, a choice's option, or a color like \"#e8704a\"."
+    },
+    "note": {
+     "type": "string",
+     "description": "Plain words for the transcript: what this change is for."
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false
+  }
+ },
+ {
+  "name": "rename_variant",
+  "title": "Rename a variant",
+  "description": "Call one of the part's variants something else. Its values, accepted findings and place on the print plate stay. Only when the person asks.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id",
+    "part_name",
+    "name",
+    "to"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "From list_projects or create_project."
+    },
+    "part_name": {
+     "type": "string",
+     "pattern": "^[a-z][a-z0-9_]*$",
+     "description": "The part's name: a Python identifier, lowercase snake_case, no leading underscore."
+    },
+    "name": {
+     "type": "string",
+     "minLength": 1,
+     "description": "The variant's exact name now, from list_variants."
+    },
+    "to": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 40,
+     "description": "What the person wants to call it. A name another variant of the part has is refused."
     },
     "note": {
      "type": "string",

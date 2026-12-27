@@ -1,10 +1,11 @@
 import clsx from "clsx"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { AssistantMarkdown, DesignsCard, Icon, IconButton, MeasurementCard, SizeCard, SpecCard, askedSizes, changedSize, photoDescription, settledDesigns, type Message } from "@nurb/ui"
+import SavedSizeCard from "./SavedSizeCard"
 import SizesCard, { sizesLast } from "./SizesCard"
 import ToolsCard, { askedTools, SettledTools, settledTools } from "./ToolsCard"
 import { ChangeLine, changeLines, newestOf } from "./SavedChange"
-import { SPEAKER, entryOf, steps, tell } from "./notes"
+import { SPEAKER, entryOf, isListed, steps, tell } from "./notes"
 
 // Tool calls, the builds they ran, and sizes first written down (the plan lists those)
 // are how the part got made; the page shows what was said and what changed.
@@ -28,6 +29,8 @@ function Payload({ message }: { message: Message }) {
       return <DesignsCard designs={payload.designs} />
     case "sizes":
       return <SizesCard partId={payload.part_id} />
+    case "saved_size":
+      return <SavedSizeCard partId={payload.part_id} name={payload.name} values={payload.values} size={payload.size_mm} />
     case "tools":
       return <SettledTools ask={payload} />
   }
@@ -74,7 +77,7 @@ export default function Transcript({ messages }: { messages: Message[] }) {
 
   const rows = sizesLast(
     messages.filter((message) => shown(message) && lines.get(message.id) !== null && !settled.has(message.id) && !(repeats.has(message.id) && !hasCard(message))),
-    (message) => (message.payload?.type === "sizes" ? "sizes" : message.role === "user" ? "person" : message.role === "assistant" && message.content ? "agent" : null)
+    (message) => (isListed(message.payload) ? "sizes" : message.role === "user" ? "person" : message.role === "assistant" && message.content ? "agent" : null)
   )
   return (
     <div ref={scroller} className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
@@ -101,7 +104,7 @@ export default function Transcript({ messages }: { messages: Message[] }) {
               {steps(turns.get(turn)!.length)}
             </button>
           ) : null}
-          {message.content && message.payload?.type !== "tools" && message.payload?.type !== "sizes" && !repeats.has(message.id) ? (
+          {message.content && message.payload?.type !== "tools" && !isListed(message.payload) && !repeats.has(message.id) ? (
             message.role === "event" ? (
               lines.has(message.id) ? (
                 lines.get(message.id) ? <ChangeLine message={message} change={lines.get(message.id)!} last={newest.has(message.id)} joined={joined} /> : null

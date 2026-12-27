@@ -32,7 +32,7 @@ const place = (of: Part | null, all: Part[]) => {
 }
 
 function acts(over: Partial<StripActions> = {}) {
-  return { current: { view: vi.fn(), rename: vi.fn(), archive: vi.fn(), remove: vi.fn(), seen: vi.fn(), ...over } }
+  return { current: { view: vi.fn(), rename: vi.fn(), archive: vi.fn(), remove: vi.fn(), seen: vi.fn(), size: vi.fn(), makeSize: vi.fn(async () => {}), renameSize: vi.fn(), removeSize: vi.fn(), ...over } }
 }
 const at = (name: string): FolderView => ({ kind: "part", name })
 const tiles = () => Array.from(screen.getByRole("toolbar").querySelectorAll("[data-tile]")).map((t) => t.textContent)
@@ -198,5 +198,77 @@ describe("ProjectStrip", () => {
     fireEvent.click(tile("Sub"))
     await waitFor(() => expect(tile("Sub")).toHaveFocus())
     expect(tiles()).toEqual(["Top", "Sub", "Leaf", "Twig"])
+  })
+
+  const size = (name: string, wall: number) => ({ name, values: { wall }, dropped: [], thumbnail_url: `/pic/${name}` })
+  const cup = { ...part("cup", "/g/c"), variants: [size("Tall", 3), size("Short", 1)], own_thumbnail_url: "/pic/own" }
+  const pictures = () => Array.from(screen.getByRole("toolbar").querySelectorAll("[data-tile] img")).map((i) => i.getAttribute("src"))
+
+  it("shows a part's saved sizes right after it, each with its own picture, and none of them as a part", async () => {
+    const actions = acts()
+    const built = { ...cup, overrides: { wall: 3 }, build: { ...cup.build!, thumbnail_url: "/pic/now" } }
+    const { rerender } = render(<ProjectStrip project="Bench" parts={[built, loose]} view={at("cup")} size="Tall" actions={actions} />)
+    expect(tiles()).toEqual(["Print plate", "Cup", "Tall", "Short", "Loose"])
+    expect(tile("Tall")).toHaveAttribute("aria-current", "page")
+    expect(tile("Cup")).not.toHaveAttribute("aria-current")
+    // The last build is Tall's, so the part's own picture is not that one.
+    expect(pictures()).toEqual(["/pic/own", "/pic/now", "/pic/Short"])
+    fireEvent.click(tile("Short"))
+    expect(actions.current.size).toHaveBeenLastCalledWith(built, "Short")
+    fireEvent.click(tile("Cup"))
+    expect(actions.current.size).toHaveBeenLastCalledWith(built, null)
+    expect(screen.getByRole("button", { name: /^All parts/ })).toHaveTextContent("All parts2")
+    fireEvent.click(screen.getByRole("button", { name: /^All parts/ }))
+    expect((await screen.findAllByRole("menuitemradio")).map((i) => i.textContent)).toEqual(["Overview", "Print plate", "Cup", "Tall", "Short", "Loose"])
+    rerender(<ProjectStrip project="Cup" parts={[cup]} view={at("cup")} size={null} lone="part" actions={actions} />)
+    expect(tiles()).toEqual(["Cup", "Tall", "Short"])
+    expect(screen.queryByRole("button", { name: /^All parts/ })).toBeNull()
+  })
+
+  it("names another size in the strip, and keeps a name that is taken in the field", async () => {
+    const actions = acts()
+    render(<ProjectStrip project="Cup" parts={[cup]} view={at("cup")} size={null} lone="part" actions={actions} />)
+    fireEvent.click(screen.getByRole("button", { name: "More for Cup" }))
+    expect((await screen.findAllByRole("menuitem")).map((i) => i.textContent)).toEqual(["Make another size", "Rename…"])
+    fireEvent.click(screen.getByRole("menuitem", { name: "Make another size" }))
+    const field = await screen.findByRole("textbox", { name: "Name of another size of Cup" })
+    fireEvent.change(field, { target: { value: "tall " } })
+    fireEvent.keyDown(field, { key: "Enter" })
+    expect(screen.getByRole("alert")).toHaveTextContent("There is already a Tall.")
+    expect(actions.current.makeSize).not.toHaveBeenCalled()
+    fireEvent.change(field, { target: { value: "For brushes" } })
+    expect(screen.queryByRole("alert")).toBeNull()
+    fireEvent.keyDown(field, { key: "Enter" })
+    expect(actions.current.makeSize).toHaveBeenCalledWith(cup, "For brushes")
+    await waitFor(() => expect(screen.queryByRole("status")).toBeNull())
+  })
+
+  it("renames and deletes a saved size, and never the part with it", async () => {
+    const actions = acts({ move: vi.fn() })
+    render(<ProjectStrip project="Bench" parts={[cup, loose]} view={at("cup")} size="Tall" actions={actions} />)
+    const pick = async (name: string) => {
+      fireEvent.click(screen.getByRole("button", { name: "More for Tall" }))
+      expect((await screen.findAllByRole("menuitem")).map((i) => i.textContent)).toEqual(["Make another size", "Rename…", "Delete…"])
+      fireEvent.click(screen.getByRole("menuitem", { name }))
+    }
+    await pick("Rename…")
+    const field = await screen.findByRole("textbox", { name: "Rename Tall" })
+    fireEvent.change(field, { target: { value: "Short" } })
+    fireEvent.keyDown(field, { key: "Enter" })
+    expect(screen.getByRole("alert")).toHaveTextContent("There is already a Short.")
+    // Left with a name it can't have, nothing changes.
+    fireEvent.blur(field)
+    expect(actions.current.renameSize).not.toHaveBeenCalled()
+    await pick("Rename…")
+    const again = await screen.findByRole("textbox", { name: "Rename Tall" })
+    fireEvent.change(again, { target: { value: "TALL" } })
+    fireEvent.keyDown(again, { key: "Enter" })
+    expect(actions.current.renameSize).toHaveBeenCalledWith(cup, "Tall", "TALL")
+    await pick("Delete…")
+    const dialog = screen.getByRole("dialog", { name: "Delete Tall?" })
+    expect(dialog).toHaveTextContent("Cup and its other sizes stay as they are. You can bring Tall back from History.")
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }))
+    expect(actions.current.removeSize).toHaveBeenCalledWith(cup, "Tall")
+    expect(actions.current.remove).not.toHaveBeenCalled()
   })
 })

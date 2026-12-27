@@ -8,6 +8,7 @@ import atexit
 import collections
 import contextlib
 import copy
+import datetime
 import faulthandler
 import functools
 import hashlib
@@ -2564,7 +2565,10 @@ def _build_and_record(conn, row, overrides, profile, timeout, deadline, plan, in
             whole = result["glb_bytes"] is not None and not any(f["rule"] == "check" for f in result["findings"])
             whole = whole and not result.get("outside") and not _imports_cad(conn, row["project_id"])
             if whole and _build_key(conn, row, overrides, profile, plan, inputs) == key:
+                from . import saved_sizes
+
                 result["stats"]["_build_key"] = key
+                result["stats"]["_shape"] = saved_sizes.shape_key(conn, row, result["params"], overrides or {})
 
         record_build(conn, row, result, started, overrides, tracked, plan, inputs, run_id=run_id)
         recorded = True
@@ -2574,6 +2578,17 @@ def _build_and_record(conn, row, overrides, profile, timeout, deadline, plan, in
     if not overrides:
         _rebuild_cut_from(conn, row)
     return run_id, result
+
+
+def build_aside(conn, part, overrides, timeout=BUILD_TIMEOUT_SECONDS):
+    """Build a part at other sizes and store it as older than its newest build, which stays the one on the page."""
+    row = _part_row(conn, part["id"])
+    plan = requirements.snapshot(conn, row, overrides)
+    result = _build_project(conn.execute("PRAGMA database_list").fetchone()["file"], row["project_id"], row["name"], overrides, None,
+                            timeout, row["current_revision_id"], measure=bool(plan and "revision" in plan))
+    newest = db.latest_run(conn, row["id"], summary=True)
+    started = (datetime.datetime.fromisoformat(newest["started_at"]) - datetime.timedelta(microseconds=1)).isoformat(timespec="microseconds")
+    return record_build(conn, row, result, started, overrides, [], plan, None)
 
 
 def record_build(conn, row, result, started, overrides, tracked, plan, inputs, *, run_id=None):

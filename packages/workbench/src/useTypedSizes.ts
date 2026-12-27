@@ -6,7 +6,7 @@ type Value = SavedChange["to"]
 
 /** What the row over the size line says. */
 export type TypedRow =
-  | { kind: "saved"; param: Param; from: Value }
+  | { kind: "saved"; param: Param; from: Value; variant: string | null }
   /** It is not in the part. With `limit` nobody tried to build it, because the size can't be that. */
   | { kind: "held"; param: Param; from: Value; to: Value; variant: string | null; why: string; near?: number; limit?: boolean }
   | { kind: "lost"; param: Param; from: Value; to: Value; variant: string | null }
@@ -185,7 +185,7 @@ export function useTypedSizes(part: Part | null, onShow: (name: string, value: V
         // Somebody else changed the part after it. What it says now is on its way to the page.
         if (!busy.current && latest.current?.revision_id !== answer.revision_id && foreign()) return
         if (undo) setRow(null)
-        else if (answer.change) setRow({ kind: "saved", param, from: answer.change.from })
+        else if (answer.change) setRow({ kind: "saved", param, from: answer.change.from, variant })
         else drop()
         return
       }
@@ -275,6 +275,13 @@ export function useTypedSizes(part: Part | null, onShow: (name: string, value: V
     await saveSize(of.id, { name: change.name, was: change.to, value: change.from, variant: change.variant, trying, undo: true }).catch(() => {})
   }, [send])
 
+  /** A saved size has another name now, and what can be taken back in it goes by that. */
+  const renamed = useCallback((from: string, to: string) => {
+    for (const last of done.current) if (last.variant === from) last.variant = to
+    setRow((was) => (was && "variant" in was && was.variant === from ? { ...was, variant: to } : was))
+    for (const [key, value] of [...mine.current]) if (key.startsWith(`${from}:`)) mine.current.set(to + key.slice(from.length), value)
+  }, [])
+
   const patch = useMemo(() => {
     const own = new Map(moving.filter((m) => m.variant === null).map((m) => [m.param.name, m.to]))
     return {
@@ -288,7 +295,7 @@ export function useTypedSizes(part: Part | null, onShow: (name: string, value: V
     }
   }, [moving])
 
-  return { row, setRow, onOwed, holds, waiting, saving: moving.length > 0, save, again, release, undo, putBack, patch }
+  return { row, setRow, onOwed, holds, waiting, saving: moving.length > 0, save, again, release, undo, putBack, renamed, patch }
 }
 
 export const nameOf = (param: Param) => {

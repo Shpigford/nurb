@@ -75,15 +75,15 @@ def write_project_files(conn, project_id, root):
             target.chmod(target.stat().st_mode | 0o111)
 
 
-def digest(conn, project_id):
-    """What `materialize` would write, as one hash, without writing it."""
+def digest(conn, project_id, cards=True):
+    """What `materialize` would write, as one hash, without writing it. Without `cards`, only what makes the shapes."""
     out = hashlib.sha256()
 
     def say(*values):
         out.update(repr(values).encode())
 
     for row in db.parts_of(conn, project_id):
-        say(row["kind"], row["name"], row["source"], row["card_md"])
+        say(row["kind"], row["name"], row["source"], *([row["card_md"]] if cards else []))
     for row in db.project_files_of(conn, project_id):
         say(row["path"], row["executable"], hashlib.sha256(row["content"]).digest())
     project = db.get_project(conn, project_id)

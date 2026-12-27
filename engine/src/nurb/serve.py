@@ -29,7 +29,7 @@ import uuid
 from dataclasses import dataclass
 
 from . import bambu, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, cnc, cutlist, cutter, db, edit, engine_run, failures, family, fit_tests, labels, laser, library_story, machines, making, materialize, mcp_server, nest, next_steps, og, ordered, owned, plate, print_compare, progress, reports, sandbox, saved_beds, share, share_dependencies, shared, sheets, showing, sketch, spec, sync, trials, true_size, turntable, typed, units, variants, workshop
+from . import __version__, cnc, cutlist, cutter, db, edit, engine_run, failures, family, fit_tests, labels, laser, library_story, machines, making, materialize, mcp_server, nest, next_steps, og, ordered, owned, plate, print_compare, progress, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, sync, trials, true_size, turntable, typed, units, variants, workshop
 from .lettered import letter
 from .platform_support import migrate_windows_home, take_lock
 
@@ -454,6 +454,8 @@ def _message_payload(conn, row, payload):
         return {"type": "spec", "spec": plan}
     if payload.get("type") == "sizes":
         return {"type": "sizes", "part_id": payload["part_id"]}
+    if payload.get("type") == "saved_size":
+        return {key: payload.get(key) for key in ("type", "part_id", "name", "values", "size_mm")}
     if payload.get("type") == "designs":
         return {"type": "designs", "designs": payload["designs"], "part_name": payload.get("part_name")}
     if payload.get("type") == "tools":
@@ -925,6 +927,7 @@ def _revision_entry(project_id, part, row):
         "prompt": row["prompt"][:200] if row["prompt"] else None,
         "message": row["message"],
         "group": row["group"],
+        **({"variant": row["variant"]} if row.get("variant") else {}),
         "thumbnail_url": _thumbnail_url(project_id, part["name"], row["run_id"]) if row["run_id"] else None,
     }
 
@@ -936,7 +939,8 @@ def _revision_view(conn, project_id, part, revision):
 
     `build` has the shape a part's own build has, so the page draws it with the same
     code; it is the run that shows the revision, never stale and never sliced."""
-    run = db.revision_run(conn, revision["id"])
+    move, _ = db.saved_move(conn, revision)
+    run = db.shown_run(conn, part["id"], revision)
     attempt = db.latest_run(conn, part["id"], revision["id"])
     ordinal = db.revision_ordinal(conn, revision["id"])
     build, params = None, []
@@ -982,7 +986,8 @@ def _revision_view(conn, project_id, part, revision):
         "change": db.revision_change(conn, revision),
         "current": revision["id"] == part["current_revision_id"],
         "status": db.revision_status(run, attempt),
-        "can_compare": run is not None,
+        # Comparing is between two versions of the design, and a saved size is neither.
+        **({"variant": {"name": move["name"], "deleted": move["now"] is None}} if move else {"can_compare": run is not None}),
         "error": failures.said(attempt["error"]) if run is None and attempt is not None else None,
         "source": revision["source"],
         "build": build,
@@ -1119,7 +1124,7 @@ def _part_entry(conn, project_id, part, grouping=({}, {})):
         # What the sliders are standing on: the values that last build used.
         "overrides": json.loads(run["overrides"]) if run is not None else {},
         # The named sets of slider values saved on the part, for the picker.
-        "variants": variants.of(part["card_md"], params),
+        **saved_sizes.with_pictures(conn, part, params),
         "build": build,
         **said,
         **_to_make(conn, part, build, shown),
@@ -2614,15 +2619,34 @@ def _routes(conn, lock, server, token, pid, lent=None):
             values = variants.snapshot(params, _values(conn, part, sent.get("values")))
             try:
                 name = variants.check_name(sent.get("name"))
-                warning = trials.check(conn, part, values, variant=name)
-                db.edit_card(conn, part["id"], lambda card: variants.save(card, name, values))
+                # The page asks for a new one by name. A copy of the page from before that replaces one of that name.
+                warning = saved_sizes.save(conn, part, name, values, by=" by hand", new=sent.get("new") is True)
             except trials.Refused as exc:
                 raise _Refused(409, str(exc)) from None
             except engine_run.NeedsApproval:
                 raise
             except ValueError as exc:
                 raise _Refused(400, str(exc)) from None
-            return {"name": name, "values": values, **(warning or {})}
+            by_hand(conn, part, f"Saved {name}.")
+            return {"name": name, "values": values, **warning}
+
+        return await acted(work)
+
+    def by_hand(conn, part, said):
+        """A line in the chat about what the person did to the part's saved sizes, which the agent hears of too."""
+        db.add_message(conn, part["project_id"], "event", said, {}, part=part["name"])
+
+    async def part_variant_rename(request):
+        sent = await body_of(request)
+
+        def work(conn):
+            part = _part_row(conn, request.path_params["part_id"])
+            try:
+                name = saved_sizes.rename(conn, part, request.path_params["name"], sent.get("name"))
+            except ValueError as exc:
+                raise _Refused(400, str(exc)) from None
+            by_hand(conn, part, f"Renamed {request.path_params['name']} to {name}.")
+            return {"name": name}
 
         return await acted(work)
 
@@ -2630,10 +2654,10 @@ def _routes(conn, lock, server, token, pid, lent=None):
         def work(conn):
             part = _part_row(conn, request.path_params["part_id"])
             try:
-                db.edit_card(conn, part["id"], lambda card: variants.delete(card, request.path_params["name"]))
+                saved_sizes.delete(conn, part, request.path_params["name"], by=" by hand")
             except ValueError as exc:
                 raise _Refused(400, str(exc)) from None
-            plate.forget(conn, part, request.path_params["name"])
+            by_hand(conn, part, f"Deleted {request.path_params['name']}.")
             return {"ok": True}
 
         return await acted(work)
@@ -3084,7 +3108,10 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 raise _Refused(409, str(exc)) from None
             except ValueError as exc:
                 raise _Refused(400, str(exc)) from None
-            run_id, _ = engine_run.run_build(conn, part["id"])
+            # A saved size that came back is what the person wants to see.
+            size = db.restored_size(conn, db.get_revision(conn, part["id"], before))
+            saved = size and variants.find(db.get_revision(conn, part["id"], revision_id)["card_md"], size[0], _params_of(conn, part))
+            run_id, _ = engine_run.run_build(conn, part["id"], overrides=saved["values"] if saved else None)
             run = _run_row(conn, run_id)
             part = _part_row(conn, part["id"])
             build = _part_build(conn, part["project_id"], part, run)
@@ -3094,7 +3121,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 conn,
                 part["project_id"],
                 "event",
-                f"{note} of {part['name']}.",
+                f"{note}." if size else f"{note} of {part['name']}.",
                 {
                     "tool": "restore_revision",
                     "summary": f"{part['name']} built: {run['status']}, {len(build['findings'])} findings",
@@ -3107,6 +3134,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 "revision_id": revision_id,
                 "revision": db.revision_ordinal(conn, revision_id),
                 "build": build,
+                **({"variant": size[0]} if size else {}),
             }
 
         return await acted(work)
@@ -4993,14 +5021,20 @@ def _routes(conn, lock, server, token, pid, lent=None):
         run_id = request.query_params.get("run", "")
         # A dark card asks for its own shadow; the light one stays the default.
         dark = request.query_params.get("theme") == "dark"
-        key = f"{run_id}:dark" if dark else run_id
+        # A saved size's picture goes by what is on it, as its build may never have been stored.
+        saved = request.query_params.get("sizes", "")
+        if saved and not re.fullmatch("[0-9a-f]{32}", saved):
+            return PlainTextResponse("no thumbnail", status_code=404)
+        key = f"{run_id or saved}:dark" if dark else run_id or saved
         png = THUMBNAILS.get(key)
         if run_id.startswith("sketch-"):
             png = await anyio.to_thread.run_sync(lambda: sketch.picture(run_id, dark))
             if png is None:
                 return PlainTextResponse("no sketch", status_code=404)
+        elif png is None and saved and (png := await anyio.to_thread.run_sync(lambda: saved_sizes.kept(saved, dark))):
+            THUMBNAILS[key] = png
         elif png is None:
-            glb = await query(lambda conn: _run_glb(conn, project_id, name, run_id))
+            glb = await query(lambda conn: saved_sizes.shape(conn, project_id, name, saved) if saved else _run_glb(conn, project_id, name, run_id))
             if glb is None:
                 return PlainTextResponse("no thumbnail", status_code=404)
             try:
@@ -5013,6 +5047,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
             if len(THUMBNAILS) > 1000:
                 THUMBNAILS.clear()
             THUMBNAILS[key] = png
+            if saved:
+                await anyio.to_thread.run_sync(lambda: saved_sizes.keep(saved, dark, png))
         return Response(png, media_type="image/png", headers={"Cache-Control": "max-age=31536000, immutable"})
 
     async def projects(request):
@@ -5220,6 +5256,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/parts/{part_id}/apply", endpoint=answering(part_apply), methods=["POST"]),
         Route("/api/parts/{part_id}/variants", endpoint=answering(part_variant_save), methods=["POST"]),
         Route("/api/parts/{part_id}/variants/{name:path}", endpoint=answering(part_variant_delete), methods=["DELETE"]),
+        Route("/api/parts/{part_id}/variants/{name:path}", endpoint=answering(part_variant_rename), methods=["PATCH"]),
         Route("/api/parts/{part_id}/material", endpoint=answering(part_material), methods=["POST"]),
         Route("/api/parts/{part_id}/prints", endpoint=answering(part_prints), methods=["GET", "POST"]),
         Route("/api/parts/{part_id}/revisions", endpoint=answering(part_revisions)),

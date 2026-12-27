@@ -1,5 +1,5 @@
-// The two drawings on the home page that move: the lamp that puts itself together while the page
-// scrolls, and the whale somebody can crank. Both draw what scripts/site_models.py packed, in the
+// The drawings that move: on the home page the lamp that puts itself together while the page scrolls,
+// and the whale somebody can crank; on a design's own page the design, to turn and pull apart. All draw what scripts/site_models.py packed, in the
 // tones and strokes of nurb.raster, so the still picture and the moving one are the same drawing.
 
 const VERTEX = `#version 300 es
@@ -17,7 +17,8 @@ precision highp float; precision highp int;
 uniform vec3 paint[@N@], view; in vec3 world; flat in int piece; out vec4 color;
 void main() {
   vec3 n = normalize(cross(dFdx(world), dFdy(world))); if (dot(n, view) < 0.) n = -n;
-  float tone = n.z > .85 ? 1. : n.z > .3 ? .94 : n.z < -.3 ? .62 : -n.y >= n.x ? .88 : .74;
+  // Between front and side it blends a little, or a flat face turned to 45 degrees flickers between the two.
+  float tone = n.z > .85 ? 1. : n.z > .3 ? .94 : n.z < -.3 ? .62 : mix(.74, .88, smoothstep(-.04, .04, -n.y - n.x));
   color = vec4(paint[piece] * tone, 1);
 }`;
 const EDGE = `#version 300 es
@@ -95,14 +96,13 @@ async function drawing(box, url, room = 0) {
   attribute(edges.p, 'two', 3, gl.BYTE, true, 20, 17, true);
 
   const dark = matchMedia('(prefers-color-scheme: dark)');
-  const [x0, y0, x1, y1] = head.box;
   const place = new Float32Array(count * 12);
   const flat = (name) => new Float32Array(head.pieces.flatMap((piece) => piece[name].map((c) => c / 255)));
   const paints = [[flat('light'), flat('edge')], [flat('dark'), flat('darkEdge')]];
   box.append(canvas);
 
-  /** Draws with `rows(piece, index)`, three rows of a matrix that puts each piece in its place. */
-  function draw(rows) {
+  /** Draws with `rows(piece, index)`, three rows of a matrix that puts each piece in its place, inside `frame`. */
+  function draw(rows, [x0, y0, x1, y1] = head.box) {
     const ratio = Math.min(devicePixelRatio, 3);
     const w = Math.round(canvas.clientWidth * ratio), h = Math.round(canvas.clientHeight * ratio);
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
@@ -135,7 +135,7 @@ async function drawing(box, url, room = 0) {
   const show = (on) => { canvas.style.visibility = on ? 'visible' : 'hidden'; picture.style.visibility = on ? 'hidden' : ''; };
   let lost = false;
   canvas.addEventListener('webglcontextlost', () => { lost = true; show(false); });
-  return { head, canvas, draw: (rows) => { if (!lost) { draw(rows); show(true); } }, rest: () => show(false), dark };
+  return { head, canvas, draw: (rows, frame) => { if (!lost) { draw(rows, frame); show(true); } }, rest: () => show(false), dark };
 }
 
 /** The lamp: apart at the top of the page, together by the time it scrolls away. */
@@ -247,4 +247,78 @@ export async function whale(box) {
   });
   dark.addEventListener('change', () => { if (turn !== START) ask(); });
   new ResizeObserver(() => { if (turn !== START) ask(); }).observe(box);
+}
+
+/** A design on its own page: dragged to turn it, and pulled apart with a slider. `stage` holds the picture and the slider. */
+export async function turntable(stage, slider) {
+  const ROOM = .3;
+  const box = stage.querySelector('.lamp');
+  const { head, draw, dark } = await drawing(box, '/models/desk-lamp.model', ROOM);
+  const [mx, my] = head.middle, rad = Math.PI / 180;
+  let turn = 0, asked = false, moved = false;
+  const { right, up, box: [x0, y0, x1, y1] } = head;
+  const pose = (apart) => {
+    const c = Math.cos(turn * rad), s = Math.sin(turn * rad);
+    return ({ apart: [x, y, z], moves: way }) => {
+      // The cable is only drawn while the lamp is whole.
+      if (way === 'cable' && apart) return [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1e5];
+      const px = x * apart - mx, py = y * apart - my;
+      return [c, -s, 0, c * px - s * py + mx, s, c, 0, s * px + c * py + my, 0, 0, 1, z * apart];
+    };
+  };
+  /** What the design takes up on the screen in this pose: left, bottom, right, top. */
+  const taken = (rows) => {
+    const all = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const piece of head.pieces) {
+      if (piece.moves === 'cable') continue;
+      const m = rows(piece), [low, high] = piece.reach;
+      for (let i = 0; i < 8; i++) {
+        const p = [i & 1 ? high[0] : low[0], i & 2 ? high[1] : low[1], i & 4 ? high[2] : low[2], 1];
+        const at = [0, 4, 8].map((k) => m[k] * p[0] + m[k + 1] * p[1] + m[k + 2] * p[2] + m[k + 3]);
+        const x = at[0] * right[0] + at[1] * right[1] + at[2] * right[2], y = at[0] * up[0] + at[1] * up[1] + at[2] * up[2];
+        all[0] = Math.min(all[0], x); all[1] = Math.min(all[1], y); all[2] = Math.max(all[2], x); all[3] = Math.max(all[3], y);
+      }
+    }
+    return all;
+  };
+  const paint = () => {
+    asked = false;
+    const apart = slider.value / 100, rows = pose(apart);
+    // It starts exactly where the picture has it. Turned or pulled apart it moves to the middle, and gets smaller only when it has to.
+    const away = Math.min(1, apart * 4 + Math.abs(turn) / 30);
+    const mid = (from, to) => from + away * (to - from);
+    const [a, b, c, d] = taken(rows).map((edge, i) => mid(head.box[i], edge));
+    const wide = box.offsetWidth, high = box.offsetHeight, tall = stage.clientHeight - 84;
+    const scale = Math.min(wide / (x1 - x0), (stage.clientWidth - 40) / (c - a), (tall - 24) / (d - b));
+    const left = mid(box.offsetLeft, stage.clientWidth / 2 - (c - a) / 2 * scale), top = mid(box.offsetTop, 12 + tall / 2 - (d - b) / 2 * scale);
+    const fx = a - (left - box.offsetLeft) / scale, fy = d + (top - box.offsetTop) / scale;
+    draw(rows, [fx, fy - high / scale, fx + wide / scale, fy]);
+  };
+  const ask = () => { moved = true; if (!asked) { asked = true; requestAnimationFrame(paint); } };
+
+  slider.addEventListener('input', ask);
+  let last = null;
+  stage.addEventListener('pointerdown', (e) => {
+    if (e.button || e.target.closest('.pull')) return;
+    last = e.clientX;
+    stage.setPointerCapture(e.pointerId);
+  });
+  stage.addEventListener('pointermove', (e) => {
+    if (last === null) return;
+    turn += (e.clientX - last) * .5; last = e.clientX; ask();
+  });
+  for (const end of ['pointerup', 'pointercancel', 'lostpointercapture']) stage.addEventListener(end, () => { last = null; say(); });
+  // The same with the keyboard.
+  const knob = Object.assign(box, { tabIndex: 0 });
+  knob.setAttribute('role', 'slider');
+  knob.setAttribute('aria-label', 'Turn the design');
+  const say = () => knob.setAttribute('aria-valuenow', Math.round(((turn % 360) + 360) % 360));
+  knob.setAttribute('aria-valuemin', 0); knob.setAttribute('aria-valuemax', 359); say();
+  knob.addEventListener('keydown', (e) => {
+    const way = { ArrowRight: 10, ArrowUp: 10, ArrowLeft: -10, ArrowDown: -10 }[e.key];
+    if (way) { e.preventDefault(); turn += way; say(); ask(); }
+  });
+  dark.addEventListener('change', () => { if (moved) ask(); });
+  new ResizeObserver(() => { if (moved) ask(); }).observe(stage);
+  stage.classList.add('live');
 }

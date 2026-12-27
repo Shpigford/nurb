@@ -5,12 +5,12 @@ menu?.addEventListener('click', (e) => {
 });
 
 for (const send of document.querySelectorAll('.send')) {
-  const url = document.querySelector('link[rel=canonical]').href;
   const label = send.textContent;
   send.addEventListener('click', async (e) => {
     // Without either of these the link stays what it is without scripts: an email to yourself.
     if (!navigator.share && !navigator.clipboard) return;
     e.preventDefault();
+    const url = send.dataset.url ?? document.querySelector('link[rel=canonical]').href;
     try {
       if (navigator.share) return await navigator.share({ title: 'nurb', url });
       await navigator.clipboard.writeText(url);
@@ -36,4 +36,15 @@ for (const clip of document.querySelectorAll('.clip video')) {
   if (!still) new IntersectionObserver(([seen], watch) => {
     if (seen.isIntersecting) { watch.disconnect(); start(); }
   }, { threshold: .6 }).observe(clip);
+}
+
+// A starter is a finished part inside the app. From the release that answers nurb://starter/<name> on, set this to
+// true: each one becomes a link that opens it, and the note above the shelves says so.
+const STARTERS_OPEN = false;
+if (STARTERS_OPEN && !matchMedia('(hover: none) and (pointer: coarse)').matches) {
+  for (const thing of document.querySelectorAll('[data-starter]')) {
+    const name = thing.querySelector('h3');
+    name.innerHTML = `<a href="nurb://starter/${thing.dataset.starter}">${name.innerHTML}</a>`;
+  }
+  for (const note of document.querySelectorAll('.starters')) note.textContent = 'The ones marked Starter open in nurb, ready to change.';
 }
