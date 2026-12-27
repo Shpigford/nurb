@@ -174,10 +174,20 @@ class Map:
         spare = itertools.cycle([c for c in ("yellow", "blue", "green", "white", "orange", "purple", "brown") if c not in named] or ["gray"])
         for pair, kind, own in zip(ends, kinds, named):
             tail, head = pair if kind[0] in OWN or kind[1] not in OWN else pair[::-1]
+            head = self._free(head)
             does = {self.places[d].device["pins"][p]["does"] for d, p in pair}
             color = join.get("color") or own or ("black" if "ground" in does else "red" if does & {"supply", "need"} else next(spare))
             out.append(Wire(n, tail, head, [color], [(tail, head)]))
         self.wires[n] = out
+
+    def _free(self, end):
+        """The nearest pin of the same name that has no wire yet: two sockets never go onto one pin."""
+        called, pin = end
+        face, taken = self.places[called].face, {p for ws in self.wires.values() for w in ws for d, p in (w.tail, w.head) if d == called}
+        if pin not in taken or face.ends.get(pin) != "post":
+            return end
+        free = [p for p, of in face.stands_for.items() if of == pin and p not in taken and face.ends[p] == "post"]
+        return (called, min(free, key=lambda p: math.dist(face.pins[p], face.pins[pin]))) if free else end
 
     def _under(self, called):
         """This board and what it sits on, down to the lowest. `_sort` lets no stack close into a circle, so it ends."""
@@ -218,13 +228,7 @@ class Map:
             over.screwed = over.face.ends[dict(map(tuple, pairs[0]))[a]] == "edge"
             over.base = under.base + under.face.thick + (4.0 if over.screwed else 2.5)
         self.home, self.clusters = home, clusters
-        if self.stand:
-            _, y0, x1, _ = self._bounds(self.hub)
-            hangs = any(self.places[self.stand].kind(mine[1]) == "lead" for mine, _ in self._links(self.stand))
-            self._face_to(self.stand, (-1, 0) if hangs else (0, -1))
-            self._move_to(self.stand, x1 + 42, y0 - 8)
-            return
-        others = [root for root in clusters if root != self.hub and root not in self.outside]
+        others = [root for root in clusters if root not in (self.hub, self.stand) and root not in self.outside]
         many = {}
         for root in others:
             many.setdefault(self.places[root].device["name"], []).append(root)
@@ -238,6 +242,11 @@ class Map:
         self._beside([root for root in beside if root not in behind], bool(row), hx0, hy0, hx1, hy1)
         for root in behind:
             self._behind(root)
+        if self.stand:
+            x1 = max(self._bounds(root)[2] for root in (self.hub, *others))
+            hangs = any(self.places[self.stand].kind(mine[1]) == "lead" for mine, _ in self._links(self.stand))
+            self._face_to(self.stand, (-1, 0) if hangs else (0, -1))
+            self._move_to(self.stand, x1 + 42, hy0 - 8)
 
     def _behind(self, root):
         """Beside the part it is wired to, on the side its wires go in there."""

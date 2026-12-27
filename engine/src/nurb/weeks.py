@@ -23,9 +23,9 @@ import time
 
 from . import board_finding, circuit, consent, crew, db, programs
 from .platform_support import patiently
-from .week_run import BOARDS
+from .week_run import BOARDS, LEFT
 
-VERSION = 2  # of what is pretended: another one runs everything again
+VERSION = 3  # of what is pretended: another one runs everything again
 RUNNER = pathlib.Path(__file__).with_name("week_run.py")
 MOST_MEMORY = 400_000_000  # bytes; the plant's own takes 30 MB
 MOST_ANSWER = 1_000_000  # bytes
@@ -220,7 +220,7 @@ def added(runs):
 # ---------------------------------------------------------------- what to try, and whether
 
 WITH = {
-    "dry": "", "wire": "a loose wire", "fallen": "the sensor out of the soil", "empty": "an empty glass", "power": "power cuts", "buttons": "the buttons held down",
+    "dry": "", "wire": "a loose wire", "fallen": "the sensor out of the soil", "empty": "an empty glass", "refilled": "an empty glass that is filled again", "power": "power cuts", "buttons": "the buttons held down",
 }
 
 
@@ -267,7 +267,7 @@ def plan(record, board):
     if gone := [name for name in pins if name not in names]:
         raise ValueError(f"{w.devices[board]['name']} has no pin that its language calls board.{gone[0]}")
     buttons = sorted({names[name] for name in buttons} | {names[name] for name in names if name.startswith("BUTTON_")})
-    cases = ["dry", *(["wire", "fallen"] if water else []), *(["empty"] if any(motors.values()) else []), "power", *(["buttons"] if buttons else [])]
+    cases = ["dry", *(["wire", "fallen"] if water else []), *(["empty", "refilled"] if any(motors.values()) else []), "power", *(["buttons"] if buttons else [])]
     return {"board": runs, "watchdog": board_finding.BOARDS.get(runs, {}).get("watchdog"), "pins": pins, "chips": chips, "motors": motors, "buttons": buttons}, cases
 
 
@@ -415,7 +415,7 @@ def tell(ran, most):
             said.append(f"{_in(one['case'])}, {how} on day {day}.")
             broke.append(f"{_week(one['case'])}, {how} on day {day}.")
             fail("week_stopped", f"{_in(one['case'])}, {how} on day {day} of a pretend week{f': {why}' if why else ''}.")
-        if one["case"] in ("dry", "power", "buttons") and _dried(one):
+        if one["case"] in ("dry", "refilled", "power", "buttons") and _dried(one):
             said.append(f"{_in(one['case'])}, the soil dried out although there was water in the glass.")
             fail("week_dried", f"{_in(one['case'])}, the soil of the pretend week dried out although there was water in the glass.", "warn")
             dried.append(f"{_week(one['case'])}, the soil dried out although there was water.")
@@ -424,6 +424,31 @@ def tell(ran, most):
         said.append(f"I couldn't try {_and(short)}.")
     fine = f"In a pretend week, {_and(longests)}." if longests else "The code ran through a pretend week without stopping."
     return {"state": "done", "say": " ".join(said), "short": [*broke, *dried, fine][0], "cases": ran, "findings": found}
+
+
+def ran_dry(ran, pumps):
+    """What the code did once the glass was empty, for the step that tells the person before they plug it in: {"tries": the
+    drinks that gave nothing before it stopped by itself, "seconds": how long those took together, "first": when
+    its first drink came, in seconds, "then": what it took to go on with a full glass, "nothing", "power"
+    or "button"}. None when it never stopped, and no "then" when nothing helped. `pumps` is the pump's ml a second."""
+    by = {one["case"]: one for one in ran if one["ended"] == "over" and not one["stops"] and len(one["motors"]) == 1}
+    if "empty" not in by or not pumps:
+        return None
+    (pump,) = by["empty"]["motors"].values()
+    came, tries, dry = 0.0, 0, 0.0
+    for _, long in pump["runs"]:
+        if came >= LEFT:
+            tries, dry = tries + 1, dry + long
+        came += pumps * long
+    if not tries or pump["times"] > len(pump["runs"]) or pump["runs"][-1][0] > DAY * DAYS / 2:
+        return None
+    out = {"tries": tries, "seconds": round(dry, 1), "first": round(pump["runs"][0][0])}
+    if "refilled" in by:
+        starts = [at for at, _ in next(iter(by["refilled"]["motors"].values()))["runs"]]
+        after = {"nothing": (0.5, 1), "power": (1, 1.5), "button": (1.5, 2)}
+        if then := next((how for how, (a, b) in after.items() if any(a * DAY < at <= b * DAY for at in starts)), None):
+            out["then"] = then
+    return out
 
 
 NOTE = "The soil, the glass and the water a pump gives are made up. This says what the code does, not that a plant will be fine."
