@@ -445,6 +445,8 @@ def picture(map_, step, width, height, dark=False, words=True):
             scene.draw(c, near, look["lens"])
             if kind in ("clamp", "terminal"):
                 _tags(c, map_, near, place, pin, look, to, R)
+            if wire.flat and kind == "post":
+                _rows(c, near, place, wire, look, to, R)
         c.line(ring(*to, R), look["ink"], 2)
         if place is place_h:
             _hand(c, near, place, pin, kind, look, R)
@@ -548,6 +550,36 @@ def _tags(c, map_, view, place, pin, look, to, R):
         c.fill(box(a - half, b - tall, 2 * half, 2 * tall, 3), look["ink"] if mine else look["ground"])
         c.line(box(a - half, b - tall, 2 * half, 2 * tall, 3), look["ink"], 1.2)
         c.text(a, b + 5.4, name, 15, look["ground"] if mine else look["ink"])
+
+
+def row_names(place, pins):
+    """What is printed along the rows these pins are on, or None. Only names that stand under each other, one for every
+    row: a single word at the right height may belong to another pin."""
+    spots = [place.face.pins[p] for p in pins]
+    own = {place.device["pins"][p].get("label") or p for p in place.beside(pins[0])}
+    at_row = [[(w[0] + w[2] / 2, w[4]) for w in place.face.words if abs(w[1] + w[3] / 2 - y) < 1 and w[4] not in own] for _, y in spots]
+    found = []
+    for x, first in at_row[0]:
+        column = [first] + [next((said for u, said in row if abs(u - x) < 0.8), None) for row in at_row[1:]]
+        if None not in column and len(set(column)) == len(column):
+            found.append((abs(x - spots[0][0]), column))
+    return min(found)[1] if found else None
+
+
+def _rows(c, view, place, wire, look, to, R):
+    """Which color of a plug goes on which row, beside it: the name printed along that row, or the color's own name on
+    a board that prints none. A plug fits both ways round, and only one of them is right."""
+    high = max(11, 14 * R / 134)
+    a = view.at(*place.pin(wire.head[1]))[0] + 1.62 * 2.54 * view.scale
+    names = row_names(place, [pin for _, (_, pin) in wire.pins]) or wire.colors
+    for (_, (_, pin)), color, name in zip(wire.pins, wire.colors, names):
+        b = view.at(*place.pin(pin))[1]
+        half, long = high * 0.78, high + wide(name, high) + 15
+        path = box(a, b - half, long, 2 * half, 3)
+        c.fill(path, look["ground"])
+        c.line(path, look["ink"], 1.2)
+        c.fill(box(a + 5, b - high * 0.42, high * 0.84, high * 0.84, 2), wire_colors(color)[0])
+        c.text(a + high * 0.84 + 10, b + high * 0.36, name, high, look["ink"], anchor="left")
 
 
 def _seen(place, pin):

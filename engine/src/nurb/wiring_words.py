@@ -120,6 +120,13 @@ def title(map_, n):
     return start + f"from {printed(map_, wire.tail)} on the {_small(thing(map_, wire.tail[0]))}, {where}."
 
 
+def _edge(place, wire):
+    """(the color of a plug that is farthest in, the one at the edge of the board)"""
+    ox, oy = place.leaves(wire.head[1])
+    row = sorted(zip(wire.pins, wire.colors), key=lambda it: place.pin(it[0][1][1])[0] * ox + place.pin(it[0][1][1])[1] * oy)
+    return row[0][1], row[-1][1]
+
+
 def sentence(map_, n):
     join = map_.record["joins"][n - 1]
     how = join.get("how", "")
@@ -134,10 +141,8 @@ def sentence(map_, n):
     wire = wires[0]
     tail, head = _kinds(map_, wire)
     if wire.flat and head == "post":
-        place = map_.places[wire.head[0]]
-        ox, oy = place.leaves(wire.head[1])
-        row = sorted(zip(wire.pins, wire.colors), key=lambda it: place.pin(it[0][1][1])[0] * ox + place.pin(it[0][1][1])[1] * oy)
-        return f"{_big(row[0][1])} next to the number, {row[-1][1]} at the edge of the board."
+        inner, outer = _edge(map_.places[wire.head[0]], wire)
+        return f"{_big(inner)} next to the number, {outer} at the edge of the board."
     if head == "screw":
         return "Loosen the screw, wind the bare end round it clockwise, tighten. Then tug gently."
     if head == "clamp":
@@ -190,7 +195,7 @@ def captions(map_, n):
         # Plugs stand in groups with a gap between them.
         row = sorted(place.beside(wire.head[1]), key=lambda p: place.face.pins[p])
         i = row.index(wire.head[1])
-        there = f"On {to}" + (f", {ORDER[i] if i < 3 else 'last' if i == len(row) - 1 else f'number {i + 1}'} in its group" if 2 < len(row) < 9 else "")
+        there = f"On {to}" + (f", {ORDER[i] if i < 3 else 'last' if i == len(row) - 1 else f'number {i + 1}'} in its group" if 2 < len(row) < 9 else "") + f", {_edge(place, wire)[1]} at the edge"
     else:
         there = f"{to}{_among(map_, wire.head)}"
     name = _small(thing(map_, wire.tail[0]))

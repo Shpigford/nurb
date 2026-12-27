@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import type { AssemblyPlan, AssemblyStep, Part } from "./api"
 import AssembleView from "./AssembleView"
 import LooseWire from "./LooseWire"
+import WireList from "./WireList"
 
 const step = (heading: string, text: string, more: Partial<AssemblyStep> = {}): AssemblyStep => ({ heading, text, uses: [], pictures: [{ url: `/s/${heading}.png`, label: "" }], hardware: [], ...more })
 const wire = (n: number, heading: string, text: string) => step(heading, text, { wire: n, more: "Then tug gently.", says: "Under screw 1.", pictures: [{ url: `/s/${heading}.png`, label: "", fits: true }] })
@@ -96,4 +97,11 @@ it("shows where a loose wire is, with the caller's own buttons", async () => {
   expect(screen.getByRole("img", { name: "Tug both pump wires. Loose: copper shows. Unplug USB first." })).toBeInTheDocument()
   expect(screen.getByRole("button", { name: "Try the pump" })).toBeInTheDocument()
   expect(onWires).toHaveBeenCalledWith(PLAN.wires)
+})
+
+it("marks several wires that are in already", () => {
+  render(<WireList groups={PLAN.wires!} now={[1, 2]} next={Infinity} />)
+  const rows = screen.getAllByRole("listitem")
+  expect(rows.map((row) => row.getAttribute("aria-current"))).toEqual(["step", "step"])
+  expect(screen.getAllByRole("img", { name: "Connected" })).toHaveLength(2)
 })
