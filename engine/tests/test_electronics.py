@@ -128,7 +128,8 @@ def test_the_plant_builds_prints_and_is_read_by_everybody(conn):
 
 
 def test_a_build_that_fails_keeps_the_wiring_of_the_shape_on_screen(conn, tmp_path):
-    project_id, _ = folder.import_folder(conn, project(tmp_path, leg=LEG))
+    (root := tmp_path / "leg").mkdir()  # apart from the database, which Windows lets nobody else read
+    project_id, _ = folder.import_folder(conn, project(root, leg=LEG))
     ask = lambda tool, **more: mcp_server.dispatch(conn, tool, {"project_id": project_id, "part_name": "leg", **more}, BASE)  # noqa: E731
     assert not ask("run_build").is_error
     ask("edit_part_source", old_string="Box(20, 10, 20)", new_string="Box(20, 10, 0)")
