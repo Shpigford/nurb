@@ -922,6 +922,8 @@ def _part_build(conn, project_id, part, run):
         stats["assembles"] = was  # what is on screen can still be put together
     if not ok and shown is not None and (ways := json.loads(shown["stats"]).get("making")):
         stats["making"] = ways
+    if not ok and shown is not None and (wires := json.loads(shown["stats"]).get("_circuit")):
+        stats["_circuit"] = wires
     results = requirements.current(conn, part, run, stats)
     undo = _undo(run, shown)
     return {

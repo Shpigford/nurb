@@ -483,7 +483,7 @@ def of_part(conn, part, stats):
 
 def of_project(conn, project_id):
     """[told, with its assembly's name as `part`] for a project, from what is built and without building. One that
-    another assembly places is in that one's."""
+    another assembly places is in that one's. `stale` when the source has changed since and not built."""
     from . import db, shared
 
     rows = [row for row in db.parts_of(conn, project_id) if row["kind"] == "part" and not row["archived"]]
@@ -492,7 +492,7 @@ def of_project(conn, project_id):
     for row in rows:
         if row["name"] in inside or (run := db.latest_ok_run(conn, row["id"])) is None or '"_circuit"' not in run["stats"]:
             continue
-        out.append({"part": row["name"], **of_part(conn, row, json.loads(run["stats"]))})
+        out.append({"part": row["name"], "stale": run["revision_id"] != row["current_revision_id"], **of_part(conn, row, json.loads(run["stats"]))})
     return out
 
 
