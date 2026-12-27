@@ -6,6 +6,7 @@ part is built in, and everything here goes by its text alone. Standard library o
 """
 
 import ast
+import keyword
 import re
 import sys
 
@@ -49,8 +50,10 @@ def name_problem(name):
         return f"{name!r} can't be a program's name: start with a letter, then use lowercase letters, numbers and underscores"
     if name == WIRING:
         return "nurb writes wiring.py itself, from the wires in the design. Change the wires instead"
+    if keyword.iskeyword(name):
+        return f"{name} is a word of Python itself, so no other program could import it. Call it {name}_program, or by what it does, like watering"
     if name in TAKEN:
-        return f"{name} is a name the board uses itself, so call the program something else"
+        return f"{name} is a name the board uses itself. Call it {name}_program, or by what it does, like watering"
     return None
 
 
