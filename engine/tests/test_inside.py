@@ -18,6 +18,8 @@ FACE = {"name": "Board", "size": [40, 30], "color": "blue", "pieces": [
 BOARD = component("Board", pins={"OUT": io(3.3, code="board.A0"), "GND": ground()}, sources=NOTE, face=FACE)  # noqa: F405
 LAMP = component("Lamp", pins={"A": need(3.3, takes=5), "K": ground()}, sources=NOTE)  # noqa: F405
 
+SENSOR = component("Sensor", pins={"SIG": out(3.0, analog=True), "GND": ground()}, sources=NOTE, face={**FACE, "name": "Sensor", "pieces": [{"piece": "pins", "names": ["SIG", "GND"], "from": [10, 27], "to": [16, 27]}]})  # noqa: F405
+
 
 def box(turn=None, above=20.0, wide=0.4, needs=15.0, hole=True, size=(40, 30), spare=None, beside=False):
     """A 2 mm case, open for a cable at its back, round a board of 40 x 1.6 x 30 that stands with its front to -Y."""
@@ -210,3 +212,20 @@ def test_a_wire_between_two_things_that_sit_close_is_still_drawn():
     seen = inside.look(circuit.clean(json.loads(json.dumps(made._nurb_scene.circuit))), to_glb(made))
     assert len(seen["cables"]) + len(seen["lost"]) == 1
     assert not seen["lost"]
+
+
+def test_a_sensor_in_the_pot_is_not_in_the_case_that_hooks_over_its_rim():
+    """The back has a hook, so its size reaches over the pot, and the soil sensor stands within that size."""
+    @assembly  # noqa: F405
+    def plant():
+        shell = Box(44, 34, 60) - Box(40.8, 30, 56) - Pos(8, 15, 20) * Rot(90, 0, 0) * Cylinder(4, 10)  # noqa: F405
+        shell += Pos(0, 66, 28) * Box(20, 100, 4) + Pos(0, 114, 0) * Box(20, 4, 60)  # noqa: F405
+        board = device(BOARD, Pos(0, -4, 0) * Box(40, 1.6, 30), called="board", front="-Y")  # noqa: F405
+        soil = device(SENSOR, Pos(0, 70, -10) * Box(40, 1.6, 30), called="soil", front="-Y")  # noqa: F405
+        wire((soil, "SIG"), (board, "OUT"), "yellow", signal="soil", through=shell)  # noqa: F405
+        return [shell, board, soil]
+
+    made = plant()
+    seen = inside.look(circuit.clean(json.loads(json.dumps(made._nurb_scene.circuit))), to_glb(made))
+    assert seen["held"] == ["1"] and seen["box"][1][1] > 100 and seen["lost"] == []
+    assert [c["color"] for c in seen["cables"]] and len(seen["cables"]) == 1

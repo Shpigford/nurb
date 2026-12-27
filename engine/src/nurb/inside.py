@@ -256,11 +256,18 @@ def look(record, glb):
     boards = [f for f in frames.values() if not f.device.get("motor")]
     boards = [f for f in boards if _case(placed, [f])] or boards or list(frames.values())
     case = _case(placed, boards)
+    # A case with a hook over a pot's rim has the sensor in the pot within its size, and not in it.
+    walls = _triangles(placed[p] for p in case)
+    sides = {f.piece.place: _around(f.piece, walls) for f in frames.values()} if case else {}
+    away = {place for place, n in sides.items() if n <= 2} if max(sides.values(), default=0) >= 4 else set()
+    if away & {f.piece.place for f in boards}:
+        boards = [f for f in boards if f.piece.place not in away]
+        case = _case(placed, boards)
     # An open holder is smaller than what it holds, and all of that is in the picture.
     box = _joined([placed[p].bounds for p in case] + [f.piece.bounds for f in boards])
     within = lambda p: _meets(((p.bounds[0] + p.bounds[1]) / 2,) * 2, box, 5)  # noqa: E731
     walls = _triangles(placed[p] for p in case)
-    held = {place for place, p in placed.items() if place not in case and within(p)}
+    held = {place for place, p in placed.items() if place not in case and place not in away and within(p)}
     first = max(boards, key=lambda f: ("runs" in f.device, f.w * f.h))
     lines = _lines(record, frames, placed, held | case, first)
     drawn = [f for f in frames.values() if f.piece.place in held and f.face]
@@ -280,14 +287,20 @@ def look(record, glb):
 def _reaches(piece, box, walls):
     """Whether something that is only shown has an end in the case, like the plug of a cable that comes in: the case is
     then around it on five sides or more. A pot behind the case is close to it, and not in it."""
+    return _around(piece, walls, box) >= 5
+
+
+def _around(piece, walls, box=None):
+    """On how many of its six sides the case is, seen from the place on it where that is most."""
     points = piece.triangles.reshape(-1, 3)
+    box = piece.bounds + np.array([[-9.0], [9.0]]) if box is None else box
     points = np.unique(points[((points > box[0] + 1) & (points < box[1] - 1)).all(axis=1)].round(1), axis=0)
     points = points[:: max(1, len(points) // 40)]
     if not len(points):
-        return False
+        return 0
     ways = [np.eye(3)[axis] * sign for axis in range(3) for sign in (-1.0, 1.0)]
     around = sum((np.isfinite(hits) & (hits > 0)).any(axis=1).astype(int) for hits in (_hits(points, way, walls) for way in ways))
-    return bool((around >= 5).any())
+    return int(around.max())
 
 
 def _lines(record, frames, placed, near, first):
