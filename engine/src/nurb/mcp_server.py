@@ -29,7 +29,7 @@ from mcp.server import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
-from . import __version__, callouts, db, designs, edit, engine_run, family, fit_tests, guide, labels, library_story, machines, objects, owned, plate, raster, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, workshop
+from . import __version__, callouts, circuit, db, designs, edit, engine_run, family, fit_tests, guide, labels, library_story, machines, objects, owned, plate, raster, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, workshop
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -307,6 +307,12 @@ def _agent_stats(stats):
     return {**stats, "polish": trimmed}
 
 
+def _wiring(conn, part, stats):
+    """What a build's wires come to, or None for a design without electronics."""
+    wired = circuit.of_part(conn, part, stats)
+    return circuit.brief(wired) if wired else None
+
+
 def _controls(conn, project_id, part, params, stats=None):
     """What the design keeps as values, and the sizes the plan fixed, which show locked. Only a real object's size locks (one measured, or a
     published standard); a size the person asked for stays theirs to change."""
@@ -421,6 +427,7 @@ def _build(conn, project_id, part_row, base_url, deadline, saved=False):
     payload["requirements"] = requirements.current(conn, part_row, run, result["stats"]) or None
     payload["stats"] = _agent_stats(result["stats"])
     payload["fit_note"] = _fit_note(payload["stats"])
+    payload["circuit"] = _wiring(conn, part_row, result["stats"])
     if result["params"]:
         payload.update(_controls(conn, project_id, part_row, result["params"], result["stats"]))
     links, image = [], None
@@ -1242,6 +1249,8 @@ def choose_printer(conn, project_id, changes):
         reset["filament"] = None
     if reset:
         printer_toml = _rewrite(printer_toml, reset)
+    if changed or changes.get("filament"):
+        printer_toml = machines.with_finer(printer_toml, None)  # the finer nozzle was that printer's, for that spool
     reset_fit = db.set_printer(conn, project_id, printer_toml)
     if reset_fit or machines.check_dimensions(current, have) != machines.check_dimensions(updated, have):
         rebuild_print_checks(conn, project_id)
@@ -1504,9 +1513,12 @@ def _last_build(conn, part_row):
         "findings": len(findings),
         "fails": len(fails),
     }
-    results = requirements.current(conn, part_row, run, json.loads(run["stats"]))
+    stats = json.loads(run["stats"])
+    results = requirements.current(conn, part_row, run, stats)
     if results:
         summary["requirements"] = results
+    if wired := _wiring(conn, part_row, stats):
+        summary["circuit"] = wired
     # The last price the app's print time row got for this build, when it has one.
     sliced = json.loads(run["slice"]) if run["slice"] else None
     if sliced:
@@ -3168,10 +3180,18 @@ def _plate_answer(conn, project_id, deadline, machine_id=None):
         entry = {"plate": len(plates) + 1, "pieces": dict(collections.Counter(piece["name"] for piece in pieces))}
         if mid := laid["machine_id"]:
             entry.update(machine_id=mid, printer=plan.printers[mid]["name"], bed_mm=laid["bed"])
+        if drawn["finer"].get(mid):
+            entry["nozzle_mm"] = laid["nozzle"]
         if hanging := sum(not piece["on"] for piece in pieces):
             entry["past_edge"] = hanging
         plates.append(entry)
     answer = {"bed_mm": drawn["bed"], "split": drawn["split"], "parts": parts, "plates": plates}
+    if drawn["finer"]:
+        # One entry per printer, and nearly everybody has one.
+        answer["small_letters"] = [
+            {"pieces": found["pieces"], "sharper_with_nozzle_mm": found["nozzle"], "own_plate": any(p["nozzle"] == found["nozzle"] for p in drawn["plates"] if p["machine_id"] == mid)}
+            for mid, found in drawn["finer"].items()
+        ]
     if not drawn["split"] and any("past_edge" in p for p in plates):
         answer["fits"] = f"Not on one plate: splitting would take {drawn['needed']} plates. Ask the person whether to split or print fewer."
     return answer
@@ -3202,6 +3222,8 @@ def set_plate(conn, args, base_url, deadline=None):
             change.setdefault("machine_id", args["machine_id"])
         changes[row] = None if wanted.get("remove") else change
     plate.change(conn, project["id"], changes, args.get("split"))
+    if "finer_nozzle" in args and plate.change_finer(conn, project["id"], args["finer_nozzle"]):
+        rebuild_print_checks(conn, project["id"])
     _record(conn, project["id"], "set_plate", args.get("note"), "set up the print plate")
     return _ok(_plate_answer(conn, project["id"], deadline))
 
@@ -3238,6 +3260,7 @@ def read_findings(conn, args, base_url):
         "next_offset": offset + len(page) if offset + len(page) < len(findings) else None,
     }
     payload["fit_note"] = _fit_note(payload["stats"])
+    payload["circuit"] = _wiring(conn, row, stats)
     body = _bound_error(
         {k: v for k, v in payload.items() if v is not None},
         "middle of stored build error omitted to fit the result limit",

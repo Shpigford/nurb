@@ -137,7 +137,7 @@ export default function PlateView({
   const costs = onPlate.map((item) => {
     const part = byName.get(item.name)
     // A part's price is for its defaults, so a part at a variant counts as not priced yet.
-    const price = part && !item.variant && item.machine_id === layout?.project_machine_id && priced(part)
+    const price = part && !item.variant && !item.finer && item.machine_id === layout?.project_machine_id && priced(part)
     return price ? { seconds: price.seconds * item.count, grams: (price.grams ?? 0) * item.count } : null
   })
   const seconds = costs.reduce((sum, c) => sum + (c?.seconds ?? 0), 0)
@@ -441,8 +441,8 @@ function PlateRow({
   // Named with its variant wherever the row is read out alone, so three sizes stay apart.
   const which = item.variant === null ? name : `${name}, ${item.variant}`
   const projectPrinter = item.machine_id === projectMachine
-  const price = part && projectPrinter ? priced(part) : null
-  const missing = projectPrinter ? "Not sliced yet" : "No estimate for this printer"
+  const price = part && projectPrinter && !item.finer ? priced(part) : null
+  const missing = item.finer ? "No time yet for this nozzle" : projectPrinter ? "Not sliced yet" : "No estimate for this printer"
   // The kernel's last line ("Standard_Failure") is rarely the reason; the part's own
   // view has the whole error, so the row points there and keeps the line as a hint.
   const why = item.error ? "Did not build. Open it to see why" : item.too_big ? "Bigger than the bed, so it cannot go on" : null

@@ -177,9 +177,24 @@ def test_a_wrong_call_is_refused_with_the_fix(tmp_path, extra, said):
     assert said in build(tmp_path, extra)["error"]
 
 
-def test_prints_have_nothing_to_do_with_it(tmp_path):
-    source = "from nurb import *\n\n@assembly\ndef box():\n    a, b = Pos(0, 0, 5) * Box(20, 20, 10), Pos(0, 0, 15) * Box(20, 20, 10)\n    glued(a, b)\n    return [a, b]\n"
-    assert "every piece is printed" in build(tmp_path, source=source)["error"]
+PRINTS = """from nurb import *
+
+@assembly
+def box(gap=0.0):
+    a, b = use("tile"), Pos(0, 0, 10 + gap) * use("tile")
+    glued(a, b, glue="super glue")
+    return [a, b]
+"""
+
+
+def test_two_prints_are_glued_in_their_step_and_stay_a_print(tmp_path):
+    (tmp_path / "parts").mkdir()
+    (tmp_path / "parts" / "tile.py").write_text("from nurb import *\n\n@part\ndef tile():\n    return Box(20, 20, 10)\n")
+    found = build(tmp_path, source=PRINTS)
+    assert found["error"] is None and "making" not in found["stats"]
+    assert any("super glue" in text for text in words(found)), words(found)
+    assert {"name": "Super glue", "count": 0} in engine_run._print_in_process(tmp_path, "box")["beside"]
+    assert "touch" in next(f["message"] for f in build(tmp_path, source=PRINTS, gap=1.0)["findings"] if f["rule"] == "glue")
 
 
 def test_a_smaller_assembly_is_glued_on_as_one(tmp_path):

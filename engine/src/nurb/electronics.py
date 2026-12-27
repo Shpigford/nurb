@@ -1,0 +1,365 @@
+"""The words a design uses for its electronics: what each bought thing is, and what is joined to what.
+
+    from nurb import *
+    from nurb.electronics import *
+
+An import of its own, because `io`, `out`, `back` and `need` are names that designs without
+electronics use for other things. Everything here only writes down a plain record on the
+assembly. `circuit.py` checks it, outside the build.
+"""
+
+import keyword
+import math
+import re
+from dataclasses import dataclass
+
+from . import circuit, making
+from .assembly import _recorder
+
+__all__ = ["component", "supply", "need", "ground", "io", "out", "back", "switch", "pad", "select", "device", "wire", "plug", "runs"]
+
+SAFE = "nurb doesn't help with mains wiring or anything over 30 V. Use a finished power supply or USB charger that gives a low voltage, and describe only that side"
+LOOSE = re.compile(r"\b(18650|21700|26650|16340)\b|\b(loose|bare|single|raw)\b.*\b(li-?ion|li-?po|lithium)\b|\blithium(-ion)? cells?\b", re.I)
+
+
+class Pin(dict):
+    """What one pin does and what it can take: only the numbers somebody published."""
+
+
+def _pin(does, known=("bus", "code", "busy", "at"), **said):
+    said = {k: v for k, v in said.items() if v is not None and v is not False}
+    if does in ("supply", "io", "out") and "volts" not in said:
+        raise ValueError(f"{does}() needs the volts it gives at most")
+    for k, v in said.items():
+        if k in circuit.VOLTS or k in circuit.CURRENT:
+            if type(v) not in (int, float) or not math.isfinite(v) or v < 0:
+                raise ValueError(f"{does}(): {k} is a number, in {'V' if k in circuit.VOLTS else 'mA'}, not {v!r}. Leave it out when nobody says it, and name it in the component's unsure")
+            if k in circuit.VOLTS and v > (circuit.SURVIVES if k == "high" else circuit.MOST_VOLTS):
+                raise ValueError(f"{v:g} V: {SAFE}")
+        elif k == "at":
+            if not isinstance(v, (tuple, list)) or len(v) != 2 or not all(type(n) in (int, float) and math.isfinite(n) for n in v):
+                raise ValueError(f"{does}(): at is where the pin sits on the board in mm, like at=(4.4, 7)")
+            said[k] = list(v)
+        elif k == "fed":
+            said[k] = [v] if isinstance(v, str) else list(v)
+        elif k in ("analog", "converter", "optional", "parallel"):
+            said[k] = True
+        elif not isinstance(v, str) or not v.strip():
+            raise ValueError(f"{does}(): {k} is a word or two, not {v!r}")
+        elif k == "code" and not circuit.CODE.fullmatch(v):
+            raise ValueError(f"{does}(): code is the pin's name in the board's own language, like board.P1, and nothing else")
+    return Pin(does=does, **said)
+
+
+def supply(volts, gives=None, fed=(), converter=False, parallel=False, at=None):
+    """A pin that gives power: `volts`, and `gives` mA at most to what is wired to it. `fed` names the needs of the same thing
+    its power comes in by. `converter` for one that turns one voltage into another by switching, a buck or a boost. `parallel`
+    only when its maker says it may be joined with others like it."""
+    return _pin("supply", volts=volts, gives=gives, fed=fed or None, converter=converter, parallel=parallel, at=at)
+
+
+def need(volts=None, low=None, high=None, takes=None, peak=None, optional=False, at=None):
+    """A pin that takes power: made for `volts`, works from `low`, survives `high`. `takes` mA while it runs, `peak` as it
+    starts. `optional` when the thing runs without it."""
+    return _pin("need", volts=volts, low=low, high=high, takes=takes, peak=peak, optional=optional, at=at)
+
+
+def ground(at=None):
+    """The minus side: GND, 0 V."""
+    return _pin("ground", at=at)
+
+
+def io(volts, high=None, gives=None, analog=False, code=None, bus=None, busy=None, at=None):
+    """A pin of a board or chip that code sets or reads. It gives `volts` at most and survives `high`, which is the same
+    when left out. `analog` when it can measure a voltage, `code` what the board's language calls it, `busy` what the board
+    itself already uses it for."""
+    return _pin("io", volts=volts, high=volts if high is None else high, gives=gives, analog=analog, code=code, bus=bus, busy=busy, at=at)
+
+
+def out(volts, analog=False, gives=None, at=None):
+    """A pin that always drives its wire, like a sensor's signal: `volts` at most. A button is out(0) and ground()."""
+    return _pin("out", volts=volts, analog=analog, gives=gives, at=at)
+
+
+def back(at=None):
+    """The other lead of a motor, lamp or LED, on its way to ground or to a switch()."""
+    return _pin("back", at=at)
+
+
+def switch(limit, by, at=None):
+    """A driver's output that joins a motor's or lamp's lead to ground when the pin `by` of the same thing says so. It
+    carries `limit` mA."""
+    return _pin("switch", limit=limit, by=by, at=at)
+
+
+def pad(at=None):
+    """Bare metal joined inside to another pin, which `same` names: the plus pins of a servo board."""
+    return _pin("pad", at=at)
+
+
+def select(at=None):
+    """A pin that is tied to plus or ground on purpose, like one that picks an address or switches a chip on."""
+    return _pin("select", at=at)
+
+
+@dataclass(frozen=True)
+class Component:
+    name: str
+    record: dict
+
+
+def component(name, pins, sources, same=(), one_of=(), own=None, runs=None, motor=False, always=False, diode=False, proven=(), address=None, isolated=False, either=(), unsure=()):
+    """What one thing to buy is: its pins, their limits, and who says so.
+
+    name: what to ask for in the shop.
+    pins: {"3V": supply(3.3, gives=600), "GND": ground()}, by the names printed on it.
+    sources: [("what it says", "https://...")], where each number was read. At least one.
+    same: pins that are one piece of metal inside, like [("V+", "1+", "2+")]. Its grounds always are, unless `isolated`.
+    one_of: needs of which one is enough, like [("USB", "BAT")].
+    own: mA it draws for itself, like a board with its screen on.
+    runs: the board, when code goes on it, like "clue_nrf52840_express".
+    motor: True for anything with a coil: a motor, a pump, a relay without a board, a solenoid.
+    always: True for a motor that is meant to run whenever there is power, like a fan.
+    diode: True for a driver that has the diode a motor needs.
+    proven: for a driver, the motors its maker sells it for, by their component's name: [("Submersible pump, 3 V", "https://...")].
+    address: its address on I2C, like 0x40.
+    either: leads that may be swapped, like [("red", "black")].
+    unsure: what nobody published, in plain words.
+    """
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError("component() needs the name to ask for in the shop")
+    if LOOSE.search(name) and "power bank" not in name.lower():
+        raise ValueError(f"{name}: nurb doesn't help with loose lithium cells or homemade battery packs. Use a USB power bank, or a finished holder for AA or AAA batteries")
+    if not isinstance(pins, dict) or not pins or not all(isinstance(p, str) and p.strip() and isinstance(it, Pin) for p, it in pins.items()):
+        raise ValueError(f'{name} needs its pins, like pins={{"VCC": need(3.3), "GND": ground()}}')
+    sources, proven = ([tuple(one) if isinstance(one, (tuple, list)) else (one,) for one in given or ()] for given in (sources, proven))
+    linked = lambda rows: all(len(one) == 2 and all(isinstance(s, str) and s.strip() for s in one) and circuit.link_ok(one[1]) for one in rows)  # noqa: E731
+    if not linked(proven):
+        raise ValueError(f'{name}: proven names the motor and where its maker says so, like proven=[("Submersible pump, 3 V", "https://...")]')
+    if own is not None and (type(own) not in (int, float) or not 0 <= own < math.inf):
+        raise ValueError(f"{name}: own is how many mA it draws for itself, not {own!r}")
+    if address is not None and (type(address) is not int or not 0 <= address <= 127):
+        raise ValueError(f"{name}: address is its number on I2C, like 0x40, not {address!r}")
+    if not sources or not linked(sources):
+        raise ValueError(f'{name} needs where its numbers come from, like sources=[("3.3 to 5.5 V, 5 mA", "https://...")]')
+
+    def groups(value, what):
+        value = [list(one) for one in ([value] if value and isinstance(value[0], str) else value)]
+        for p in [p for one in value for p in one]:
+            has(p, what)
+        return value
+
+    def has(p, what):
+        if p not in pins:
+            raise ValueError(f"{name}: {what} names {p!r}, which is not one of its pins: {', '.join(pins)}")
+
+    for p, it in pins.items():
+        for other in it.get("fed", ()):
+            has(other, f"{p}'s fed")
+            if pins[other]["does"] != "need":
+                raise ValueError(f"{name}: {p} is fed by {other}, so {other} has to be a need()")
+        if "by" in it:
+            has(it["by"], f"{p}'s by")
+    record = {
+        "name": " ".join(name.split()), "pins": {p: dict(it) for p, it in pins.items()}, "sources": [list(one) for one in sources],
+        "unsure": [unsure] if isinstance(unsure, str) else list(unsure),
+    }
+    if same:
+        record["same"] = groups(same, "same")
+    if one_of:
+        record["one_of"] = groups(one_of, "one_of")
+        if not all(pins[p]["does"] == "need" for one in record["one_of"] for p in one):
+            raise ValueError(f"{name}: one_of names needs, the pins its power can come in by")
+    if either:
+        record["either"] = groups(either, "either")
+    record.update({k: v for k, v in (("runs", runs), ("motor", bool(motor)), ("always", bool(always)), ("diode", bool(diode)), ("isolated", bool(isolated)), ("proven", [list(one) for one in proven])) if v})
+    record.update({k: v for k, v in (("own", own), ("address", address)) if v is not None})
+    return Component(record["name"], record)
+
+
+# ---------------------------------------------------------------- inside an @assembly
+
+
+class _Undrawn:
+    """A device without a shape, for wire() and plug() to name."""
+
+    def __init__(self, called):
+        self._nurb_called = called
+
+
+class Said:
+    """What an assembly said about its electronics, while it runs."""
+
+    def __init__(self):
+        self.devices, self.joins, self.programs = {}, [], {}
+        self.nests = 0  # smaller assemblies with electronics of their own that use() placed
+
+
+def _said(who):
+    rec = _recorder(who)
+    if rec.circuit is None:
+        rec.circuit = Said()
+    return rec, rec.circuit
+
+
+def nest(rec, shape):
+    """Remember a smaller assembly with electronics that use() placed, however it is moved after that."""
+    if rec.circuit is None:
+        rec.circuit = Said()
+    rec.circuit.nests += 1
+    shape._nurb_nest = rec.circuit.nests
+
+
+def _word(value, what):
+    if not isinstance(value, str) or not circuit.CALLED.fullmatch(value) or keyword.iskeyword(value):
+        raise ValueError(f"{what} is one lowercase word, like \"pump\" or \"left_eye\", not {value!r}")
+    return value
+
+
+def device(kind, solid=None, *, called):
+    """Put a bought thing with pins in the assembly. Returns the piece, to place and to give to wire().
+
+    kind: what component() returned.
+    solid: its shape. Leave it out for something nobody has to see, like a USB charger, or a board that mount_board() already holds.
+    called: a short name for this one, like "soil". Code calls a switched motor by it.
+    """
+    _, said = _said("device()")
+    if not isinstance(kind, Component):
+        raise ValueError('device() needs what component() returned first, like device(CLUE, shape, called="clue")')
+    if _word(called, "called") in said.devices:
+        raise ValueError(f"two devices are called {called!r}. Give each a name of its own")
+    if solid is None:
+        said.devices[called] = kind.record
+        return _Undrawn(called)
+    out = making.made(solid, "bought", kind.name)
+    out._nurb_called = called
+    said.devices[called] = {**kind.record, "piece": None}
+    return out
+
+
+def _end(said, end):
+    """((nest or None, called), pin) of one end of a wire."""
+    if not isinstance(end, (tuple, list)) or len(end) != 2 or not isinstance(end[1], str):
+        raise ValueError('each end of a wire is a piece and one of its pins, like (soil, "AOUT")')
+    piece, pin = end
+    called, nest, devices = getattr(piece, "_nurb_called", None), None, said.devices
+    if called is None and (nest := getattr(piece, "_nurb_nest", None)) is not None:
+        devices = piece._nurb_scene.circuit["devices"]
+        called, _, pin = pin.partition(".")
+        if called not in devices:
+            raise ValueError(f"{piece.label} has no device called {called!r}. Name one of {', '.join(devices)} and its pin, like \"{next(iter(devices))}.{next(iter(devices[next(iter(devices))]['pins']))}\"")
+    if called not in devices:
+        raise ValueError(f"{getattr(piece, 'label', '') or 'this piece'!r} has no pins. A wire goes to what device() returned")
+    if pin not in devices[called]["pins"]:
+        raise ValueError(f"{devices[called]['name']} has no pin {pin!r}. It has {', '.join(devices[called]['pins'])}")
+    return (nest, called), pin
+
+
+def _join(who, kind, pairs, through, **more):
+    rec, said = _said(who)
+    if rec.missing is not None:
+        return  # a dry run, where a smaller assembly is only a block
+    if more.get("how") is not None and (not isinstance(more["how"], str) or not more["how"].strip()):
+        raise ValueError(f'{who}: how is what the hands do, like how="under the screw"')
+    said.joins.append(({"kind": kind, **{k: v for k, v in more.items() if v is not None}}, [(_end(said, a), _end(said, b)) for a, b in pairs], through))
+
+
+def wire(a, b, color, signal=None, how=None, through=None):
+    """One wire between two pins. Call these in the order the hands do them: Assemble keeps it.
+
+    a, b: a piece and the name of its pin, like (soil, "AOUT"). For one inside a smaller assembly, (leg, "knee.SIG").
+    color: the color of the wire, "red".
+    signal: what the code calls it, "soil", when a board reads or sets it. A motor behind a switch() needs none.
+    how: how it is held at the end, "under the screw".
+    through: the printed piece it is pushed through first, as you return it.
+    """
+    if not isinstance(color, str) or not color.strip():
+        raise ValueError('wire() needs the color of the wire, like "red"')
+    _join("wire()", "wire", [(a, b)], through, color=color.strip(), signal=None if signal is None else _word(signal, "signal"), how=how)
+
+
+def plug(a, b, pins, how=None, through=None):
+    """Several pins joined in one move of the hand: a plug, or a board on another board.
+
+    pins: {pin of a: pin of b}. A USB plug brings its ground along: {"USB": "USB", "GND": "GND"}.
+    """
+    if not isinstance(pins, dict) or not pins:
+        raise ValueError('plug() needs which pin meets which, like {"3V": "3V", "GND": "GND"}')
+    _join("plug()", "plug", [((a, x), (b, y)) for x, y in pins.items()], through, how=how)
+
+
+def runs(board, program):
+    """Say which program of the project runs on this board, by its name."""
+    rec, said = _said("runs()")
+    if rec.missing is not None:
+        return
+    called = getattr(board, "_nurb_called", None)
+    if called not in said.devices:
+        raise ValueError("runs() needs what device() returned for the board")
+    if "runs" not in said.devices[called]:
+        raise ValueError(f"nurb can't put code on {said.devices[called]['name']}: its component() doesn't say which board it runs= as")
+    said.programs[called] = _word(program, "the program's name")
+
+
+def settled(rec, returned, at):
+    """The assembly's plain record, once it is known what it returned. `at` is {id(piece): its place}."""
+    said = rec.circuit
+    pieces = {}
+    for solid in returned:
+        if id(solid) in at and (called := getattr(solid, "_nurb_called", None)) is not None:
+            if called in pieces:
+                raise ValueError(f"{called!r} is returned twice. Call device() once for each, with a name of its own")
+            pieces[called] = str(at[id(solid)])
+    devices, joins, programs, prefix = {}, [], {}, {}
+
+    def add(called, record):
+        if called in devices:
+            raise ValueError(f"two devices are called {called!r}, one of them in a smaller assembly. Give each a name of its own")
+        devices[called] = record
+
+    nests = [solid for solid in returned if id(solid) in at and getattr(solid, "_nurb_nest", None) is not None]
+    names = [re.sub(r"\W", "_", solid.label.lower()) for solid in nests]
+    for n, (solid, name) in enumerate(zip(nests, names)):
+        # Four legs are four knees: leg_1_knee to leg_4_knee.
+        before = f"{name}_{names[: n + 1].count(name)}_" if names.count(name) > 1 else ""
+        prefix[solid._nurb_nest] = before
+        inner, place = solid._nurb_scene.circuit, str(at[id(solid)])
+        for called, record in inner["devices"].items():
+            add(before + called, {**record, **({"piece": f"{place}.{record['piece']}"} if "piece" in record else {})})
+        for join in inner["joins"]:
+            joins.append({
+                **join, "pairs": [[[before + d, p] for d, p in pair] for pair in join["pairs"]],
+                **({"signal": before + join["signal"]} if "signal" in join else {}),
+                **({"through_piece": f"{place}.{join['through_piece']}"} if "through_piece" in join else {}),
+            })
+        programs.update({before + called: program for called, program in inner["programs"].items()})
+    for called, record in said.devices.items():
+        if "piece" in record:
+            if called not in pieces:
+                raise ValueError(f"device {called!r} was not returned. Return what device() gave, after any Pos() and Rot()")
+            record = {**record, "piece": pieces[called]}
+        add(called, record)
+    for join, pairs, through in said.joins:
+        for (nest, _), _ in [end for pair in pairs for end in pair]:
+            if nest is not None and nest not in prefix:
+                raise ValueError("a wire goes to a smaller assembly that was not returned. Return what use() gave, after any Pos() and Rot()")
+        named = lambda end: [prefix.get(end[0][0], "") + end[0][1], end[1]]  # noqa: E731
+        row = {**join, "pairs": [[named(a), named(b)] for a, b in pairs]}
+        if through is not None:
+            if id(through) not in at:
+                raise ValueError(f"{getattr(through, 'label', '') or 'a piece'!r} in through= is not one of the pieces returned. Call wire() last, with the piece exactly as you return it")
+            row.update(through=(getattr(through, "label", "") or "piece").replace("_", " "), through_piece=str(at[id(through)]))
+        joins.append(row)
+    programs.update(said.programs)
+    if len(devices) > circuit.MOST_DEVICES or len(joins) > circuit.MOST_JOINS:
+        raise ValueError(f"nurb checks up to {circuit.MOST_DEVICES} devices and {circuit.MOST_JOINS} wires in one design")
+    return {"devices": devices, "joins": joins, "programs": programs}
+
+
+def unseen(shape, hardware=()):
+    """{name: count} of what is bought and drawn nowhere, for the list of what to get. A board that mount_board()
+    holds is on the hardware's own list."""
+    record = getattr(getattr(shape, "_nurb_scene", None), "circuit", None)
+    names = [it["name"] for it in record["devices"].values() if "piece" not in it] if record else []
+    held = {row["name"].lower(): row["count"] for row in hardware}
+    return {name: left for name in dict.fromkeys(names) if (left := names.count(name) - held.get(name.lower(), 0)) > 0}

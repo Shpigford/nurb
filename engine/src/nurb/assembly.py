@@ -118,6 +118,7 @@ class Scene:
     tabs: bool = False  # and that where they touch in small spots, those break off
     whole: object = field(default=None, repr=False)  # the PrintInstance it prints as in place: see `inplace.settle`
     settled: str = ""  # the settings `whole` was worked out with
+    circuit: dict | None = None  # its electronics as a plain record, when it has any: see electronics.py
 
     def stand_ins(self):
         """The obstacles that move with the motion, as places in `obstacles`. Each is a mesh of its
@@ -154,6 +155,7 @@ class _Recorder:
     missing: dict | None = None  # on a dry run: file -> what use() was asked for and nobody has yet
     names: set = field(default_factory=set)  # and every part it named
     shared: bool = False  # the missing parts were given out already
+    circuit: object = None  # what device(), wire() and the rest said: see electronics.py
 
     def print_together(self, pieces, gap, tabs):
         if self.in_place is not None:
@@ -484,6 +486,10 @@ def use(name, **overrides):
     # The tag rides through Pos(), rotate() and the rest, so the wrapper can print only
     # what the assembly returns: a use() made to measure, or placed as an obstacle, is not printed.
     shape._nurb_instances = range(start, len(rec.instances))
+    if nested is not None and nested.circuit is not None:
+        from .electronics import nest
+
+        nest(rec, shape)
     return shape
 
 
@@ -508,6 +514,8 @@ def hinge(solid, axis, through, at=0.0, name=None, step=3.0):
     posed = solid.rotate(axis, at) if at else solid
     # Named in glued() before it was hung: the same piece, at any angle.
     rec.glued = [([posed if one is solid else one for one in pieces], glue) for pieces, glue in rec.glued]
+    if rec.circuit is not None:
+        rec.circuit.joins = [(*join, posed if through is solid else through) for *join, through in rec.circuit.joins]
     rec.hinges[id(posed)] = Hinge(
         solid=posed,
         axis=axis,
@@ -710,6 +718,10 @@ def assembly(fn):
             if lost := next((s for s in pieces if id(s) not in at), None):
                 raise ValueError(f"glued() names {getattr(lost, 'label', '') or 'a piece'!r}, and that is not one of the pieces returned. Call it last, with the pieces exactly as you return them, after every cut, Pos() and Rot(). An obstacle() can't be glued")
             scene.glued.append(([str(at[id(s)]) for s in pieces], glue))
+        if rec.circuit is not None:
+            from .electronics import settled
+
+            scene.circuit = settled(rec, solids, at)
         comp = Compound(children=[copy.copy(s) for s in solids])
         comp._nurb_scene = scene
         if rec.in_place is not None:
@@ -718,8 +730,6 @@ def assembly(fn):
                 raise ValueError("Return what print_in_place() returned, with every printed piece in it. If something goes on later, make an assembly of the pieces that print together and place it here with use()")
             if making.leaves(comp) is not None:
                 raise ValueError("print_in_place() is for pieces that are all printed. Leave it out of a design with a made() piece, or make an assembly of the printed ones and place it here with use()")
-        if scene.glued and making.leaves(comp) is None:
-            raise ValueError("glued() is for a design with a made() piece in it. Leave it out when every piece is printed")
         return comp
 
     choices, colors, fonts, artworks, layouts = parameter_controls(fn, params)

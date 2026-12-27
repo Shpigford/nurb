@@ -1,0 +1,148 @@
+"""device(), wire(), plug() and runs() in real designs, and what an agent and the page read of them."""
+
+import json
+import pathlib
+
+import pytest
+
+from nurb import circuit, db, engine_run, folder, guide, mcp_server, serve
+
+PLANT = pathlib.Path(__file__).parents[1] / "examples" / "electronics" / "plant"
+BASE = "http://127.0.0.1:7373"
+
+BOUGHT = '''from nurb.electronics import *
+HERE = [("test", "test")]
+SERVO = component("Servo", {"V+": need(5.0, low=4.8, high=6.0, takes=250, peak=900), "GND": ground(), "SIG": io(3.3, high=6.0)}, HERE)
+DRIVER = component("Servo driver", {"VCC": need(5.0, low=3.0, high=5.5, takes=10), "GND": ground(), "V+": need(5.0, low=4.8, high=6.0),
+    **{f"{n}+": pad() for n in range(12)}, **{f"{n}-": ground() for n in range(12)}, **{f"S{n}": out(3.3) for n in range(12)}}, HERE, same=[("V+", *(f"{n}+" for n in range(12)))])
+POWER = component("5 V supply, 4 A", {"+": supply(5.0, gives=4000), "-": ground()}, HERE)
+'''
+LEG = '''from nurb import *
+from bought import *
+
+@assembly
+def leg():
+    return [device(SERVO, Pos(0, 0, 30 * n) * Box(20, 10, 20), called=name) for n, name in enumerate(("hip", "knee", "foot"))]
+'''
+ROBOT = '''from nurb import *
+from bought import *
+
+@assembly
+def robot():
+    driver = device(DRIVER, Pos(0, 0, 100) * Box(60, 25, 3), called="driver")
+    power = device(POWER, called="power")
+    legs = [Pos(100 * n, 80, 0) * Rot(0, 0, 90 * n) * use("leg") for n in range(4)]
+    for n, (one, joint) in enumerate((one, joint) for one in legs for joint in ("hip", "knee", "foot")):
+        plug(one, driver, {f"{joint}.V+": f"{n}+", f"{joint}.GND": f"{n}-", f"{joint}.SIG": f"S{n}"}, how="push the plug on")
+    wire((power, "+"), (driver, "V+"), "red")
+    wire((power, "+"), (driver, "VCC"), "red")
+    wire((power, "-"), (driver, "GND"), "black")
+    return [driver, *legs]
+'''
+
+
+def project(tmp_path, **parts):
+    (tmp_path / "parts").mkdir(exist_ok=True)
+    (tmp_path / "bought.py").write_text(BOUGHT)
+    for name, source in parts.items():
+        (tmp_path / "parts" / f"{name}.py").write_text(source)
+    return tmp_path
+
+
+def build(root, name):
+    return engine_run._build_in_process(root, name, {}, defer_render=True)
+
+
+@pytest.fixture
+def conn(tmp_path, monkeypatch):
+    monkeypatch.setenv("NURB_HOME", str(tmp_path / "home"))
+    conn = db.connect(tmp_path / "x.db")
+    yield conn
+    conn.close()
+
+
+def test_a_robot_of_four_legs(tmp_path):
+    found = build(project(tmp_path, leg=LEG, robot=ROBOT), "robot")
+    assert found["error"] is None, found["traceback"]
+    said = circuit.told(circuit.clean(found["stats"]["_circuit"]))
+    assert len(said["joins"]) == 15 and sum(len(j["pairs"]) for j in said["joins"]) == 39
+    assert [f["rule"] for f in said["findings"]] == ["peak"]
+    assert said["budget"]["power.+"] == {"draws": 3010, "peak": 10810, "gives": 4000}
+    pieces = {d["called"]: d.get("piece") for d in said["devices"]}
+    assert pieces["leg_1_hip"] == "1.0" and pieces["leg_4_foot"] == "4.2" and pieces["power"] is None
+    rows = {row["name"]: row["count"] for row in found["stats"]["making"]["rows"]}
+    assert rows == {"Servo": 12, "Servo driver": 1, "5 V supply, 4 A": 1}
+
+
+@pytest.mark.parametrize("was, now, said", [
+    ('(driver, "GND"), "black"', '(driver, "GMD"), "black"', "It has VCC, GND"),
+    ("return [driver, *legs]", "return legs", "'driver' was not returned"),
+    ("return [driver, *legs]", "return [driver, *legs[:3]]", "not returned"),
+    ('{f"{joint}.V+"', '{f"{joint}s.V+"', "Name one of hip, knee, foot"),
+    ('called="power"', 'called="driver"', "two devices are called"),
+    ('(driver, "V+"), "red")', '(legs, "V+"), "red")', "has no pins"),
+])
+def test_a_slip_says_what_to_write(tmp_path, was, now, said):
+    assert was in ROBOT
+    assert said in build(project(tmp_path, leg=LEG, robot=ROBOT.replace(was, now)), "robot")["error"]
+
+
+def test_a_hinged_device_and_the_piece_a_wire_goes_through(tmp_path):
+    source = '''from nurb import *
+from bought import *
+
+@assembly
+def arm():
+    servo = device(SERVO, Pos(0, 0, 50) * Box(20, 10, 20), called="servo")
+    wall = Pos(0, 0, 5) * Box(80, 40, 10)
+    wall.label = "back_wall"
+    power = device(POWER, called="power")
+    wire((power, "+"), (servo, "V+"), "red", through=wall)
+    wire((power, "-"), (servo, "GND"), "black", through=wall)
+    servo = hinge(servo, Axis((0, 0, 50), (0, 0, 1)), through=(0, 10), at=5)
+    return [wall, servo]
+'''
+    found = build(project(tmp_path, arm=source), "arm")
+    assert found["error"] is None, found["traceback"]
+    said = circuit.told(circuit.clean(found["stats"]["_circuit"]))
+    assert said["findings"] == [] and next(d for d in said["devices"] if d["called"] == "servo")["piece"] == "0"
+    assert said["joins"][0]["through"] == "back wall" and said["joins"][0]["through_piece"] == "1"
+
+
+def test_the_plant_builds_prints_and_is_read_by_everybody(conn):
+    project_id, _ = folder.import_folder(conn, PLANT)
+    row = next(r for r in db.parts_of(conn, project_id) if r["name"] == "thirsty_plant")
+    result = mcp_server.dispatch(conn, "run_build", {"project_id": project_id, "part_name": "thirsty_plant"}, BASE)
+    built = json.loads(result.content[0].text)
+    assert built["passed"], built
+    assert built["circuit"]["findings"] == [] and built["findings"] == []
+    assert "3 wire soil.VCC > clue.3V red through back" in built["circuit"]["joins"]
+    read = json.loads(mcp_server.dispatch(conn, "get_project", {"project_id": project_id}, BASE).content[0].text)
+    assert next(p for p in read["parts"] if p["name"] == "thirsty_plant")["last_build"]["circuit"] == built["circuit"]
+    [said] = circuit.of_project(conn, project_id)
+    assert said.pop("part") == "thirsty_plant"
+    page = serve._part_build(conn, project_id, row, db.latest_run(conn, row["id"]))
+    assert page["stats"]["circuit"] == said and "_circuit" not in page["stats"]
+    assert said["programs"][0]["signals"] == {"soil": "board.P1", "pump": "board.P2"}
+    assert {"how": "bought", "name": "USB charger and a micro USB data cable", "count": 1} in page["stats"]["making"]["rows"]
+
+
+def test_a_design_without_electronics_says_nothing(tmp_path):
+    source = "from nurb import *\n\n@assembly\ndef pair():\n    return [Box(10, 10, 10), Pos(20, 0, 0) * Box(10, 10, 10)]\n"
+    found = build(project(tmp_path, pair=source), "pair")
+    assert found["error"] is None and not {"_circuit", "circuit", "making"} & found["stats"].keys()
+
+
+def test_agents_hear_of_it_only_when_it_is_on(conn, monkeypatch):
+    import nurb
+    from nurb import electronics
+
+    monkeypatch.delenv("NURB_ELECTRONICS", raising=False)
+    assert "electronics" not in guide.topics() and "nurb.electronics" not in guide.text()
+    assert mcp_server.dispatch(conn, "read_guide", {"topic": "electronics"}, BASE).is_error
+    assert not {"device", "io", "out", "back", "need"} & set(nurb.__all__)
+    monkeypatch.setenv("NURB_ELECTRONICS", "1")
+    assert "- electronics:" in guide.index()
+    text = guide.topic_text("electronics")
+    assert "component(name, pins" in text and len(text) < 9000
+    assert all(name in electronics.__all__ for name in guide.topics()["electronics"][0])

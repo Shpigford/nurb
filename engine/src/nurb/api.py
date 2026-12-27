@@ -119,7 +119,10 @@ SAID = {
 
 
 def _row(nurb, name):
-    return SAID.get(name) or (_signature(getattr(nurb, name)), _summary(getattr(nurb, name)))
+    from . import electronics  # its words come with an import of their own
+
+    own = getattr(nurb, name, None) or getattr(electronics, name)
+    return SAID.get(name) or (_signature(own), _summary(own))
 
 
 def topic_rows(names):

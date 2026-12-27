@@ -6,7 +6,7 @@ the tool's own files and a stale copy would teach the wrong rules after an upgra
 
 import pathlib
 
-from . import __version__
+from . import __version__, circuit
 
 DOCTRINE = pathlib.Path(__file__).with_name("doctrine.md")
 
@@ -113,6 +113,8 @@ def _heads():
     """{slug: (header fields, body)} for every topic, in name order."""
     found = {}
     for path in sorted(TOPICS.glob("*.md")):
+        if path.stem == "electronics" and not circuit.on():
+            continue
         head, _, body = path.read_text(encoding="utf-8").partition("\n\n")
         fields = {key: value.strip() for key, _, value in (line.partition(":") for line in head.splitlines())}
         found[path.stem] = (fields, body.strip())

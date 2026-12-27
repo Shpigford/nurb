@@ -8,9 +8,9 @@ agent always mean the same plate. The layout itself runs in the build worker
 import concurrent.futures
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
-from . import checks, db, engine_run, machines, making, shared, variants
+from . import checks, db, engine_run, machines, making, shared, slicing, variants
 
 
 class PlateError(Exception):
@@ -94,6 +94,7 @@ class Plan:
     default: str
     groups: dict
     selection: str | None
+    block: dict = field(default_factory=dict)  # the project's printer settings
 
     def assigned(self, row_key):
         saved = self.settings["parts"].get(row_key, {}).get("machine_id")
@@ -102,6 +103,14 @@ class Plan:
     def target(self, machine_id):
         # Only the project printer inherits its nozzle override and saved presets.
         return self.printers[machine_id] if machine_id != self.default else None
+
+    def finer(self, machine_id):
+        """{"now", "size", "on"}: the nozzle this printer has on, the finer one for small letters,
+        and whether they get a plate of their own with it. None when there is no finer one."""
+        own = machine_id == self.default
+        choice = machines.resolve(self.block) if own else self.printers[machine_id]
+        size = finer_nozzle(choice, self.block.get("filament") if own else None)
+        return size and {"now": choice["nozzle"], "size": size, "on": bool(self.block.get("finer_nozzle"))}
 
     def filename(self, project_name, machine_id, index):
         stem = db.part_name_from(project_name) or "plate"
@@ -123,6 +132,20 @@ class Plan:
         return f"{stem}_plate_{index + 1}" if self.settings["split"] and index != "all" else stem
 
 
+def finer_nozzle(choice, filament=None):
+    """The nozzle that draws small letters sharper on this printer: about half the one it has on,
+    0.2 for a 0.4 on a Bambu and 0.25 on a Prusa. None when no slicer here has a preset for one,
+    or when `filament`, the person's own preset, is a spool its maker keeps out of it."""
+    model = checks.profiles().get(choice["profile"]) or {}
+    now = float(choice["nozzle"])
+    have = [s for s in slicing.nozzle_sizes(model.get("slicer"), model.get("prusaslicer")) or () if s in checks.NOZZLES and float(s) < now]
+    # Of two as close, the coarser: it is faster and clogs less.
+    size = min(have, key=lambda s: (round(abs(float(s) - now / 2), 3), -float(s)), default=None)
+    if size and filament and not (model.get("slicer") and slicing.takes(model["slicer"], size, filament, model.get("slicer_app"))):
+        return None
+    return size
+
+
 def inputs(conn, project_id, machine_id=None):
     """Group active rows by physical printer. An unowned project profile has no id."""
     settings, rows, names = items(conn, project_id)
@@ -138,7 +161,7 @@ def inputs(conn, project_id, machine_id=None):
     except ValueError as exc:
         raise PlateError(409, str(exc)) from None
     database = str(conn.execute("PRAGMA database_list").fetchone()["file"])
-    plan = Plan(settings, rows, names, database, printers, default, {}, machine_id)
+    plan = Plan(settings, rows, names, database, printers, default, {}, machine_id, block)
     for row in rows:
         for variant, count, on in choices(settings, row):
             assigned = plan.assigned(key(row["id"], variant))
@@ -195,6 +218,28 @@ def change(conn, project_id, parts=None, split=None):
     db.set_plate(conn, project_id, settings)
 
 
+def change_finer(conn, project_id, on):
+    """Give small letters a plate of their own for a finer nozzle, or put them back with the
+    rest. True when that is a change, which the checks have to hear about."""
+    if not isinstance(on, bool):
+        raise PlateError(400, "finer must be true or false")
+    text = db.get_project(conn, project_id)["printer_toml"]
+    block = machines.project_settings(text or "")
+    size = None
+    if on:
+        choice = machines.resolve(block)
+        size = finer_nozzle(choice, block.get("filament"))
+        if size is None:
+            raise PlateError(409, (
+                f"{block['filament']} does not print through a finer nozzle, or its slicer has no preset for it." if block.get("filament")
+                else f"No slicer on this computer has a preset for this printer with a nozzle finer than {choice['nozzle']} mm."
+            ))
+    if (float(size) if size else None) == block.get("finer_nozzle"):
+        return False
+    db.set_printer(conn, project_id, machines.with_finer(text, size))
+    return True
+
+
 def forget(conn, part, variant):
     """Take a deleted variant's row off its project's plate, so a variant saved later
     under the same name starts off the plate rather than with the old row's count. The
@@ -215,7 +260,7 @@ def lay_out(project_id, plan, wait=None):
     def build():
         return {
             mid: engine_run.plate_geometry(
-                plan.database, project_id, chosen, plan.names, split=plan.settings["split"], target=plan.target(mid)
+                plan.database, project_id, chosen, plan.names, split=plan.settings["split"], target=plan.target(mid), finer=plan.finer(mid)
             )
             for mid, chosen in plan.groups.items()
         }
@@ -250,6 +295,8 @@ def summary(plan, layouts):
                 "machine_id": mid,
                 "pieces": laid.get("pieces", {}).get(name),
                 "too_big": bool(size),
+                # Its price is for the usual nozzle, so it says nothing about this print.
+                "finer": any(piece["name"] == name for p in laid.get("plates", []) if p["finer"] for piece in p["pieces"]),
                 "fits": [
                     m["name"] for other, m in plan.printers.items()
                     if other != mid and all(a <= b + 1e-6 for a, b in zip(size, m["bed"]))
@@ -257,13 +304,15 @@ def summary(plan, layouts):
                 "error": next((b["error"] for b in laid.get("broken", []) if b["name"] == name), None),
             })
     return {
+        # The small pieces a finer nozzle prints sharper, by printer, whether or not they have their plate.
+        "finer": {mid: laid["finer"] for mid, laid in layouts.items() if laid["finer"]},
         "bed": only.get("bed"), "arranger": only.get("arranger"),
         "split": plan.settings["split"], "settings": plan.settings,
         "printers": list(plan.printers.values()), "project_machine_id": plan.default,
         "needed": sum(layout["needed"] for layout in layouts.values() if any(p["pieces"] for p in layout["plates"])),
         "items": items,
         "plates": [
-            {"machine_id": mid, "index": i, "bed": laid["bed"], "arranger": laid["arranger"], "pieces": p["pieces"]}
+            {"machine_id": mid, "index": i, "bed": laid["bed"], "arranger": laid["arranger"], "pieces": p["pieces"], "nozzle": p["nozzle"]}
             for mid, laid in layouts.items() for i, p in enumerate(laid["plates"])
         ],
     }
