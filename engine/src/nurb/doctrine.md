@@ -156,7 +156,7 @@ profile, not with a dress-up feature.**
 
 ## Aesthetics
 
-Function is not the whole job. A part gets looked at every day it hangs on the wall, and among the shapes that all work, pick the one worth looking at. The priority is fixed: a measured fit is never rounded for looks and structure is never thinned for elegance. But most dimensions on a part are neither fit nor structure, they are choices, and a choice made with intent is what separates a designed object from an extruded one.
+Among the shapes that all work, pick the one worth looking at. The priority is fixed: a measured fit is never rounded for looks and structure is never thinned for elegance. Most dimensions are neither fit nor structure, they are choices, so make them with intent.
 
 - **Free dimensions get deliberate proportions.** When nothing constrains a ratio, pick one and mean it, rather than letting a dimension land wherever the arithmetic left it. Near-equal reads as a mistake: make two dimensions equal or make them clearly different.
 - **Visual weight follows load.** Material where the stress is and air where it is not makes a part look strong in the same places it is strong. A uniform slab reads as unconsidered; a gusseted, relieved shape explains itself.
@@ -164,17 +164,17 @@ Function is not the whole job. A part gets looked at every day it hangs on the w
 - **Features align.** Holes share a centerline, faces land on shared planes, repeated features sit on an even rhythm. An edge that almost lines up with another is worse than either placement.
 - **Restraint is the ornament.** The faceted language, one chamfer size, every facet at 45 degrees, is already the decoration. Nothing decorative gets added that printability has to pay for, and nothing arbitrary breaks the system.
 
-Beyond these, proportion is taste: let the user's eye decide in the viewer, and change it when they ask rather than defending a number in chat.
+Beyond these, proportion is taste: change it when they ask rather than defending a number in chat.
 
 ## Polish pass
 
 The polish pass runs last, after structure is finished.
 
-1. **Chamfers are the default on exposed edges**, 1mm, never below 0.8mm. A consistent faceted look that prints reliably beats a fillet default. The one sanctioned round-edge treatment is `crown`, for the top rim of a closed perimeter wall, and it is **asked for, never assumed**: reach for it when the user wants a rounded rim, or when a mating part genuinely requires one, and chamfer the rim like any other edge otherwise. It exists because filleting a variable-height roofline directly dies in OCCT's corner capping, not because rims want beads.
+1. **Chamfers are the default on exposed edges**, 1mm, never below 0.8mm. A consistent faceted look that prints reliably beats a fillet default. The one sanctioned round-edge treatment is `crown`, for the top rim of a closed perimeter wall, and it is **asked for, never assumed**: reach for it when the user wants a rounded rim, or when a mating part genuinely requires one, and chamfer the rim like any other edge otherwise.
 2. **No chamfers lying in the back face or the bottom face.** The back sits against the wall and the bottom is the bed-contact face. Chamfering an edge that lies in either buys nothing, and where a bottom chamfer meets another one it makes sliver facets and notch points that are very hard to print.
-   **An edge that merely ends there is fine**, and this is the distinction to get right, because reading the rule as "nothing touching the bed" throws away the vertical corner chamfers, which are the most-handled edges on the part. A vertical corner's chamfer stands square to the plate and the first layer keeps its full width. A *sloped* edge arriving at the plate is the case that is not fine: its chamfer lands tilted and lays a knife edge into the first layer. That is exactly what `bed_bevel` measures, and it tells a corbel from a chamfer by reach, since a chamfer's reach is its size.
+   **An edge that merely ends there is fine**: keep the vertical corner chamfers, which are the most-handled edges on the part. A vertical corner's chamfer stands square to the plate and the first layer keeps its full width. A *sloped* edge arriving at the plate is the case that is not fine: its chamfer lands tilted and lays a knife edge into the first layer. That is exactly what `bed_bevel` measures, and it tells a corbel from a chamfer by reach, since a chamfer's reach is its size.
 3. **Never touch fit-critical mating geometry**: channels, dovetails, sockets, anything that has to slide onto something else. Lead-in chamfers at a mating mouth sound helpful and are not. They make tiny compound facets that print badly on someone else's machine.
-4. **Never polish a concave edge.** A cosmetic chamfer on an inside corner adds a thin wedge instead of taking a corner off: it prints as a feather edge and collects stress where the part is already weakest. A concave junction that needs relieving gets a deliberate 3mm structural chamfer, sized for the load, before the polish pass runs. `is_convex` and `concave_edges` are in the vocabulary a part file gets, because this is the one polish mistake that is invisible in code: the selector reads as an ordinary exposed-edge query and the part builds, exports and prints without complaint. It shipped in this library once.
+4. **Never polish a concave edge.** A cosmetic chamfer on an inside corner adds a thin wedge instead of taking a corner off: it prints as a feather edge and collects stress where the part is already weakest. A concave junction that needs relieving gets a deliberate 3mm structural chamfer, sized for the load, before the polish pass runs. `is_convex` and `concave_edges` are in the vocabulary a part file gets, because this is the one polish mistake that is invisible in code: the selector reads as an ordinary exposed-edge query and the part builds, exports and prints without complaint.
 5. **Select chamfer edges by filtering, never blanket-chamfer.** Mating edges, back-face edges, bottom-face edges and concave edges all have to be excluded.
    **Filter for what must not be touched, then let the kernel refuse the rest.** A chamfer call is all or nothing, so one edge that cannot land takes the whole pass down, and the tempting response is to keep narrowing the set by hand until it builds. That is how a part ends up with three chamfered edges out of ninety. Narrow the set for reasons you can name, then chamfer greedily: try the set, and where it fails, bisect and keep the halves that build. Refuse any batch that makes a face smaller than the corner triangle three chamfers leave, about `0.866 * size ** 2`, since anything smaller is chamfers colliding. Chamfer the original solid with the whole accepted set each time, never the result of the last attempt: an edge belongs to the shape it was selected from, and applying batches in sequence quietly re-chamfers the first body and returns it.
 6. **Text goes on with `add_text`, never with `Text` directly, and a logo or a drawing with `add_artwork`, a QR code with `add_qr`.** Read `read_guide(topic="text-and-artwork")` before putting words or a drawing on a part, and `read_guide(topic="qr-codes")` before a QR code.
@@ -268,7 +268,7 @@ moment to ask rather than to pick something plausible.
 
 **Ask with `ask_measurement`, before you plan.** It puts a card on the person's screen with a number field, so they can answer at the bench with the calipers in one hand. Work out every size only they can give you, ask for all of them in one go, and end your turn there; the answers come back together as their next message. Three is usually the most a part needs, because the rest has a published size or is yours to choose. Say in `measure` where each jaw of the calipers goes, since "the width" of most things can be read two ways. Give an honest `guess_mm`: whoever does not know gets that number, recorded as provisional. A question that is not a size ("round or square?") is an ordinary sentence in the chat, and goes before the cards when the answer changes what to measure.
 
-**A published number is a measurement, not a guess.** When the part mates with a manufactured product or a published standard, a VESA mount, a gridfinity bin, a camera thread, the number already exists in a datasheet, and making somebody caliper a hole pattern a standards body fixed is friction wearing rigor's clothes. Research it, record it like any other measurement with `how` naming the source ("VESA MIS-D 100, manufacturer product page"), and ask only for what nobody published, like the opening the finished thing has to fit. Two limits keep this honest: the user's actual object outranks the spec when the two disagree, because clones drift, and a number inferred from a product photo or a listing's marketing copy was never published at all, so it is a guess and gets marked like one.
+**A published number is a measurement, not a guess.** When the part mates with a manufactured product or a published standard, a VESA mount, a gridfinity bin, a camera thread, the number already exists in a datasheet. Research it, record it like any other measurement with `how` naming the source ("VESA MIS-D 100, manufacturer product page"), and ask only for what nobody published, like the opening the finished thing has to fit. Two limits keep this honest: the user's actual object outranks the spec when the two disagree, because clones drift, and a number inferred from a product photo or a listing's marketing copy was never published at all, so it is a guess and gets marked like one.
 
 **When the person gives a tolerance, or says a size is from a drawing or datasheet, check it on the finished shape.** Read it from the build's inspect (outside size, holes, faces) or a measured requirement, never from the source or a good mesh fit. Convert inches first. Tell them each size asked for, the size measured, and whether it passes or misses. If the tolerance is tighter than a few tenths of a millimeter, say once that the print can still miss it: printed holes come out a few tenths small. Otherwise bring up none of this.
 
@@ -282,14 +282,8 @@ moment to ask rather than to pick something plausible.
 
 **Never make a fit test unless the person asks for one, and never bring one up.** When they ask, read `read_guide(topic="fit-tests")` first.
 
-**When there is nobody to ask**, write the guess down and mark it `provisional = true`.
-The danger was never the guess, it is that a guess and a measurement look identical six
-months later. `how` is still required, because "eyeballed against a broom" tells the
-next person how far to trust it, and every build lists the provisional values it read
+**When there is nobody to ask**, write the guess down and mark it `provisional = true`. `how` is still required, because "eyeballed against a broom" tells how far to trust it, and every build lists the provisional values it read
 until somebody picks up a caliper.
-
-A measured value pays for itself across a family. Notch measured one bracket pitch and
-amortized it over sixteen parts.
 
 ## Print plate
 

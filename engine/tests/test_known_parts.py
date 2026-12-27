@@ -1,0 +1,59 @@
+"""The parts an agent copies when it can't look one up: the same as the plant's, and good together."""
+
+import pathlib
+import re
+
+import pytest
+
+from nurb import board_finding, circuit, guide, part_face
+from nurb.builder import to_glb  # noqa: F401  the kernel, for device()
+
+PLANT = pathlib.Path(__file__).parents[1] / "examples" / "electronics" / "plant" / "parts_used.py"
+
+
+@pytest.fixture
+def parts(monkeypatch):
+    monkeypatch.setenv("NURB_ELECTRONICS", "1")
+    names = {}
+    exec(re.search(r"```python\n(.*?)```", guide.topic_text("electronics-parts"), re.S)[1], names)  # noqa: S102
+    return names
+
+
+def test_they_are_the_plants_own(parts):
+    plant = {}
+    exec(PLANT.read_text(encoding="utf-8"), plant)  # noqa: S102
+    for name in ("CLUE", "BUCKAROO", "PUMP", "SOIL", "CHARGER"):
+        assert parts[name] == plant[name], name
+
+
+def test_every_board_among_them_is_one_nurb_loads(parts):
+    for name in ("PICO", "CLUE"):
+        assert "why_not" not in board_finding.BOARDS[parts[name].record["runs"]]
+
+
+def test_every_pin_with_a_wire_is_on_its_face(parts):
+    for name in ("PICO", "DRIVER", "PUMP", "SOIL", "CLUE", "BUCKAROO"):
+        record = parts[name].record
+        face = part_face.of(record)
+        assert set(record["pins"]) - {"USB", "VSYS", "BAT", "GND"} <= set(face.pins), name
+
+
+def test_a_pico_waters_a_plant_with_them_and_no_check_fails(parts):
+    from nurb import Box, assembly
+    from nurb.electronics import device, plug, runs, wire
+
+    @assembly
+    def plant():
+        pico, driver, pump, soil = (device(parts[n], Box(20, 5, 20), called=n.lower()) for n in ("PICO", "DRIVER", "PUMP", "SOIL"))
+        charger = device(parts["CHARGER"], called="charger")
+        for a, b, color in (((soil, "VCC"), (pico, "3V3"), "red"), ((soil, "GND"), (pico, "GND"), "black"), ((driver, "VIN"), (pico, "3V3"), "red"),
+                            ((driver, "GND"), (pico, "GND"), "black"), ((pump, "red"), (driver, "OUT+"), "red"), ((pump, "black"), (driver, "OUT-"), "black")):
+            wire(a, b, color)
+        wire((soil, "AOUT"), (pico, "GP26"), "yellow", signal="soil")
+        wire((driver, "SIG"), (pico, "GP15"), "white")
+        plug(charger, pico, {"USB": "USB", "GND": "GND"})
+        runs(pico, "thirsty")
+        return [pico, driver, pump, soil]
+
+    found = circuit.check(circuit.clean(plant()._nurb_scene.circuit))["findings"]
+    assert [f["plain"] for f in found if f["severity"] == "fail"] == []

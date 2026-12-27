@@ -34,7 +34,7 @@ CLUE = component("Adafruit CLUE (4500)", pins={
 
 ### What a thing is
 
-- **Look up every number and link where you read it:** the maker's page or datasheet, never memory. What you can't find, leave out and name in `unsure`: a guessed limit makes a wrong check pass. Of two numbers for one thing, write the worse one.
+- **Look up every number and link where you read it:** the maker's page or datasheet, never memory. What you can't find, leave out and name in `unsure`: a guessed limit makes a wrong check pass. **When you can't look anything up, or a number is missing, take a part from `read_guide(topic="electronics-parts")`.** They have theirs. Of two numbers for one thing, write the worse one.
 - A pin's name is the one printed on the thing, `"3V"`. `code=` is what code calls it, and `label=` what is printed when the name differs. `face` is its picture: `read_guide(topic="part-faces")`.
 - `need` takes power, `supply` gives it, and `fed` says which needs it comes in by. A buck or boost is `converter=True`. A board's 3V pin gives well under its regulator's maximum.
 - `io` is a pin code sets or reads: `io(3.3, high=5.5)` gives 3.3 V and survives 5.5. `out` always drives its wire. For I2C and serial add `bus="i2c.sda"`, `"i2c.scl"`, `"uart.tx"` or `"uart.rx"`, and the component's `address`.
@@ -66,7 +66,7 @@ CLUE = component("Adafruit CLUE (4500)", pins={
 
 ### What nurb found
 
-- `fail`: take another wire or part. Never change a limit to make it pass. `warn`: say what it means for them.
+- `fail`: take another wire or part, and build again until none is left. Never change a limit to make it pass, and never end with one: `ways_out` says how. `warn`: say what it means for them.
 - **Never ask the person to measure or test something for you.** When a number isn't published, choose a part or a design where it doesn't matter.
 - nurb doesn't check resistor values, signals too weak to be read, which way code sets a pin, or a wire that is loose.
 

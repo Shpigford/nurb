@@ -295,3 +295,20 @@ def test_what_the_worker_adds_never_reaches_the_page():
     record["findings"] = []
     record["devices"]["soil"]["passed"] = record["joins"][1]["passed"] = True
     assert "passed" not in json.dumps(circuit.told(answers.checked({"stats": {"_circuit": record}}, [])["stats"]["_circuit"]))
+
+
+def test_an_agent_is_never_left_at_a_number_it_cannot_find():
+    record = plant()
+    record["devices"]["pump"]["pins"]["red"].pop("takes")
+    said = circuit.brief(circuit.told(record))
+    assert "electronics-parts" in said["ways_out"]["current_unknown"]
+    # The person reads the finding too, and for them no guide is named.
+    assert not any("read_guide" in f["plain"] for f in said["findings"])
+    assert "ways_out" not in circuit.brief(circuit.told(plant()))
+
+
+@pytest.mark.parametrize("board, ok", [("raspberry_pi_pico", True), ("clue_nrf52840_express", True), ("raspberry_pi_pico2", False), ("circuitplayground_express", False)])
+def test_a_board_nurb_cannot_load_is_said_before_somebody_buys_it(board, ok):
+    record = plant()
+    record["devices"]["clue"]["runs"] = board
+    assert ("other_board" not in [f["rule"] for f in circuit.check(record)["findings"]]) == ok

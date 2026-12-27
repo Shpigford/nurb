@@ -246,6 +246,11 @@ def check(record):
     _powered(w, say)
     budget = _current(w, say)
     signals = _signals(w, record["programs"], say)
+    from .board_finding import BOARDS
+
+    for d in record["programs"]:
+        if BOARDS.get(kind := record["devices"][d].get("runs"), {"why_not": ""}).get("why_not") is not None:
+            say(FAIL, "other_board", f"nurb can't put a program on {'this board' if kind is None else w.name(d)} yet. It can on a {_and([one['name'] for one in BOARDS.values() if 'why_not' not in one]).replace(' and ', ' or ')}.")
     for one in record.get("rooms", ()):
         # `mm` is what nurb measured itself, on the shape the build gave (inside.measured).
         if "mm" in one and one["mm"] < one["needs"] - 0.05:
@@ -429,7 +434,7 @@ def _current(w, say):
         elif it["does"] == "need" and "takes" not in it and not w.devices[x[0]].get("runs") and "own" not in w.devices[x[0]]:
             passes = any(pins[y]["does"] == "supply" and x[1] in pins[y].get("fed", ()) or pins[y]["does"] == "pad" and y in net for y in w.of_device(x[0], "supply", "pad"))
             if not passes:  # what only passes current on is counted by what hangs on it
-                say(FAIL if w.motor(x) else WARN, "current_unknown", f"Nobody says how much current {w.name(x[0])} draws, so nurb can't add it up. Look it up, or take one that says it.", x)
+                say(FAIL if w.motor(x) else WARN, "current_unknown", f"Nobody says how much current {w.name(x[0])} draws, so nurb can't tell whether it is too much. Take one whose maker says it.", x)
     return budget
 
 
@@ -555,6 +560,12 @@ def of_project(conn, project_id):
     return out
 
 
+# For an agent, beside a finding it may have no way to look up: how to go on, so no project ends there.
+WAYS_OUT = {
+    "current_unknown": "Can't look it up? Take a part that has its number. read_guide(topic=\"electronics-parts\") has a pump, a motor driver and boards to copy. If the person owns this one, ask what is printed on it, and design with the known one meanwhile.",
+    "peak_unknown": "The driver in read_guide(topic=\"electronics-parts\") carries 1500 mA, five times what a motor of 300 mA draws.",
+    "other_board": "Take a Pico, or a CLUE if they have one: read_guide(topic=\"electronics-parts\") has both.",
+}
 NOTE = (
     "This is checked apart from the print: `passed` above says nothing about it. Fix every fail in the source, with another part "
     "or another wire. Never ask the person to measure or test something for it."
@@ -587,6 +598,7 @@ def brief(circuit):
         "current_ma": circuit["budget"],
         **({"rooms_mm": [f"{one['device']} {one['side']}: {_room_said(one['mm']) if 'mm' in one else 'open, nothing in the way' if one.get('open') else 'not measured'}, needs {one['needs']:g}. {one['why']}" for one in circuit["rooms"]]} if circuit.get("rooms") else {}),
         "findings": circuit["findings"],
+        **({"ways_out": ways} if (ways := {f["rule"]: WAYS_OUT[f["rule"]] for f in circuit["findings"] if f["rule"] in WAYS_OUT}) else {}),
         **({"unsure": unsure} if unsure else {}),
         **({"faces": faces} if faces else {}),
         **({"note": NOTE} if circuit["findings"] else {}),

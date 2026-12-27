@@ -20,7 +20,8 @@ Somebody says what they want: "I want my basil to water itself." They get an ans
 
 - **Start from what they have,** when it does the job. A better part they would have to buy isn't better.
 - **One board that has it already** beats a board and three modules: a screen, buttons, a light sensor or a motion sensor is often on it.
-- **Choose a board that runs CircuitPython.** nurb puts the program on it, and nothing gets installed. Take one that shops sell now, and look that up.
+- **nurb puts a program on a Pico, a Pico W and a CLUE,** and on no other board yet. Take a Pico, with its pins on, unless they have a CLUE.
+- **Choose parts whose maker says what they draw and take.** `read_guide(topic="electronics-parts")` has boards, a pump, a driver and a sensor with their numbers and faces, ready to copy. Take those first: a pump without a number ends in a check that fails.
 - **No soldering** where it can be avoided: screws, spring terminals, plugs and boards that sit on boards.
 - **Power from a USB charger,** the kind that lies in every house. Batteries only when it has to stand where no cable goes, and then a finished holder for AA or AAA, or a power bank. A power bank switches itself off when little current flows, so look that up before you choose one.
 - A motor or a pump needs a driver, never a pin. Take the one its maker sells for it.
