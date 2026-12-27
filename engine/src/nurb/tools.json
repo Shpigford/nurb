@@ -1644,6 +1644,114 @@
   }
  },
  {
+  "name": "rename_code",
+  "title": "Rename a program for a board",
+  "description": "Call a program something else. Every runs(board, \"name\") in the designs and every import in the other programs changes with it, in one step. Changes nothing and names the line when the name is worked out in the code instead of written as plain text.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id",
+    "name",
+    "new_name"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "From list_projects or create_project."
+    },
+    "name": {
+     "type": "string",
+     "pattern": "^[a-z][a-z0-9_]*$",
+     "description": "What the program is called now."
+    },
+    "new_name": {
+     "type": "string",
+     "pattern": "^[a-z][a-z0-9_]*$",
+     "description": "What to call it."
+    },
+    "note": {
+     "type": "string",
+     "description": "Plain words for the transcript: what this change is for."
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false
+  }
+ },
+ {
+  "name": "delete_code",
+  "title": "Delete a program for a board",
+  "description": "Delete a program that no design runs and no other program imports. Its versions are kept, so going back to an earlier message brings it back.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id",
+    "name"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "From list_projects or create_project."
+    },
+    "name": {
+     "type": "string",
+     "pattern": "^[a-z][a-z0-9_]*$",
+     "description": "The program to delete."
+    },
+    "note": {
+     "type": "string",
+     "description": "Plain words for the transcript: what this change is for."
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": true
+  }
+ },
+ {
+  "name": "choose_code",
+  "title": "Say which program counts",
+  "description": "After two computers each made a program with the same name, keep the one the person chose. A finding called two_versions says when this is needed. First read each one with get_project's part_name, tell the person in one sentence what differs in what they do, and ask which one. Never choose for them.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id",
+    "name",
+    "keep"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "From list_projects or create_project."
+    },
+    "name": {
+     "type": "string",
+     "pattern": "^[a-z][a-z0-9_]*$",
+     "description": "The name both computers used, like thirsty."
+    },
+    "keep": {
+     "type": "string",
+     "pattern": "^[a-z][a-z0-9_]*$",
+     "description": "The one the person chose, by the name it has now: thirsty, or thirsty_ and eight letters."
+    },
+    "note": {
+     "type": "string",
+     "description": "Plain words for the transcript: what this change is for."
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": true
+  }
+ },
+ {
   "name": "run_build",
   "title": "Build the part",
   "description": "Build the current source again without changing it and run every check. Every write_part_source and edit_part_source already builds, so this is only for a rebuild of unchanged source. Returns status, findings, guides (the topic to read before fixing a finding, when one answers it), stats, values and set_by_plan (what the design keeps as values, for you, and the sizes the plan fixed), and inspect (the inspect report: findings resolved to faces, the edges polish left sharp with their midpoints, the largest faces, the concave edges). The passed flag covers print checks only. Read requirements separately for each requested measurement. Only pass proves a match. A passing build also returns one picture, the part from four angles (iso, back, top, under), and a link to the full-size iso render; the other views are MCP resources under nurb://render/.",

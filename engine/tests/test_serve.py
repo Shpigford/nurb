@@ -44,7 +44,7 @@ def home(tmp_path, monkeypatch):
 
 
 def tool_names():
-    return sorted(tool["name"] for tool in json.loads(TOOLS_JSON.read_text(encoding="utf-8")) if tool["name"] not in ("write_code", "edit_code"))
+    return sorted(tool["name"] for tool in json.loads(TOOLS_JSON.read_text(encoding="utf-8")) if tool["name"] not in ("write_code", "edit_code", "rename_code", "delete_code", "choose_code"))
 
 
 def free_port():

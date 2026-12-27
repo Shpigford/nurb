@@ -45,7 +45,7 @@ async def test_the_served_tools_are_the_file(conn, monkeypatch, electronics):
     ]
     file = json.loads(TOOLS_FILE.read_text(encoding="utf-8"))
     # Until electronics has its screens, nobody is told of the tools for it.
-    assert served == [tool for tool in file if electronics or tool["name"] not in ("write_code", "edit_code")]
+    assert served == [tool for tool in file if electronics or tool["name"] not in mcp_server.CODE_TOOLS]
 
 
 CUBE = """from nurb import *

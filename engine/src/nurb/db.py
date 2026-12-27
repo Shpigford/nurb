@@ -898,7 +898,9 @@ def _carry_programs(conn, was, project_id, source, everything):
     """Take the programs of a moving part along. A hidden container's go with their history, since nobody can open
     it again; out of a folder it is a copy of the ones the part puts on its boards, which a sibling may use too."""
     mine = {row["name"]: row for row in programs_of(conn, was)}
-    if not everything:
+    if everything:
+        mine |= {row["name"]: row for row in programs_of(conn, was, hidden=True)}
+    else:
         wanted = programs.needed(source, {name: row["source"] for name, row in mine.items()})
         mine = {name: mine[name] for name in wanted}
     there = {row["name"]: row["source"] for row in programs_of(conn, project_id)}
@@ -1604,9 +1606,86 @@ def parts_of(conn, project_id):
     return conn.execute(_CURRENT.format("!="), (project_id, CODE_KIND)).fetchall()
 
 
-def programs_of(conn, project_id):
-    """The programs the project keeps for its boards, by name."""
-    return conn.execute(_CURRENT.format("="), (project_id, CODE_KIND)).fetchall()
+def programs_of(conn, project_id, hidden=False):
+    """The programs the project keeps for its boards, by name. With `hidden`, the ones somebody deleted instead."""
+    return [row for row in conn.execute(_CURRENT.format("="), (project_id, CODE_KIND)) if bool(row["archived"]) == hidden]
+
+
+# The last revision of a program somebody deleted. Its versions stay, so going back to a message brings it back.
+DELETED = "Deleted"
+
+
+def _users_of_program(conn, project_id, name):
+    """(designs and shared files that run it, programs that import it), or a ValueError where the text can't tell."""
+    runs, imported = [], []
+    for row in parts_of(conn, project_id):
+        try:
+            if programs.run_by(row["source"], name):
+                runs.append(row)
+        except SyntaxError:
+            raise ValueError(f"{row['name']} can't be read, so nurb can't tell whether it runs {name}. Fix it first.") from None
+        except programs.Unsure as exc:
+            raise ValueError(f"line {exc.line} of {row['name']} works out which program it runs, so nurb can't tell whether it is {name}. Write the name there as plain text first.") from None
+    for row in programs_of(conn, project_id):
+        try:
+            if row["name"] != name and programs.imported_by(row["source"], name):
+                imported.append(row)
+        except SyntaxError:
+            raise ValueError(f"{row['name']} can't be read, so nurb can't tell whether it imports {name}. Fix it first.") from None
+        except programs.Unsure as exc:
+            raise ValueError(f"line {exc.line} of {row['name']} works out what it imports, so nurb can't tell whether it is {name}. Write a plain import there first.") from None
+    return runs, imported
+
+
+def rename_program(conn, program_id, new, note=None):
+    """Call a program something else, everywhere the project says its name, or change nothing. Returns the ids of the parts that changed."""
+    _check_name(new, CODE_KIND)
+    with transaction(conn):
+        row = conn.execute("SELECT project_id, name FROM parts WHERE id = ? AND kind = ?", (program_id, CODE_KIND)).fetchone()
+        project_id, old = row["project_id"], row["name"]
+        if any(other["name"] == new for other in [*parts_of(conn, project_id), *programs_of(conn, project_id)]):
+            raise ValueError(f"this project already has something called {new}; pick another name")
+        runs, imported = _users_of_program(conn, project_id, old)
+        said = f"{old} renamed to {new}"
+        conn.execute("UPDATE parts SET name = ? WHERE id = ?", (new, program_id))
+        add_revision(conn, program_id, conn.execute("SELECT r.source FROM parts p JOIN part_revisions r ON r.id = p.current_revision_id WHERE p.id = ?", (program_id,)).fetchone()[0], note=f"Renamed from {old}")
+        for user in runs:
+            add_revision(conn, user["id"], programs.with_new_name(user["source"], old, new, design=True), card_md=user["card_md"], note=note or said)
+        for user in imported:
+            add_revision(conn, user["id"], programs.with_new_name(user["source"], old, new, design=False), note=note or said)
+    return [user["id"] for user in runs]
+
+
+def hide_program(conn, program_id, unless_used=True):
+    """Delete a program for the person, and keep its row and its versions. Its name becomes free."""
+    with transaction(conn):
+        row = conn.execute(
+            "SELECT p.project_id, p.name, r.source FROM parts p JOIN part_revisions r ON r.id = p.current_revision_id WHERE p.id = ? AND p.kind = ?", (program_id, CODE_KIND)
+        ).fetchone()
+        if unless_used:
+            runs, imported = _users_of_program(conn, row["project_id"], row["name"])
+            if runs or imported:
+                raise ValueError(f"{(runs or imported)[0]['name']} still {'runs' if runs else 'imports'} {row['name']}. Take that out first.")
+        add_revision(conn, program_id, row["source"], note=DELETED)
+        conn.execute("UPDATE parts SET archived = 1, name = ? WHERE id = ?", (programs.set_apart(row["name"], program_id), program_id))
+    changed("part", program_id, row["project_id"])
+
+
+def choose_program(conn, project_id, name, keep):
+    """Settle which of the programs that two computers called `name` counts. The others are deleted as `hide_program` does it."""
+    with transaction(conn):
+        rows = {row["name"]: row for row in programs_of(conn, project_id)}
+        among = [name, *programs.twins(name, rows)]
+        if len(among) < 2 or name not in rows:
+            raise ValueError(f"there is only one program called {name}, so there is nothing to choose")
+        if keep not in among:
+            raise ValueError(f"choose one of {', '.join(among)}")
+        for other in among:
+            if other != keep:
+                hide_program(conn, rows[other]["id"], unless_used=False)
+        if keep != name:
+            conn.execute("UPDATE parts SET name = ? WHERE id = ?", (name, rows[keep]["id"]))
+    changed("part", rows[keep]["id"], project_id)
 
 
 def came_in(conn, program_id):
@@ -1990,21 +2069,21 @@ def get_revision(conn, part_id, revision_id):
 
 
 def _names_then(conn, project_id, since):
-    """Part id -> (its name at `since`, its name now), for each part renamed after `since`.
+    """Part id -> (its name at `since`, its name now, its kind), for each part or program renamed after `since`.
 
     A rename writes "Renamed from <old>" on the part it renamed, the same record
     renamed_to() reads, so a part's first such note after `since` names what it was
     called then, however many renames followed.
     """
     rows = conn.execute(
-        "SELECT r.part_id, r.note, p.name FROM part_revisions r JOIN parts p ON p.id = r.part_id"
+        "SELECT r.part_id, r.note, p.name, p.kind FROM part_revisions r JOIN parts p ON p.id = r.part_id"
         " WHERE p.project_id = ? AND r.note LIKE 'Renamed from %' AND r.created_at > ?"
         " ORDER BY r.created_at, r.rowid",
         (project_id, since),
     ).fetchall()
     names = {}
     for row in rows:
-        names.setdefault(row["part_id"], (row["note"][len("Renamed from ") :], row["name"]))
+        names.setdefault(row["part_id"], (row["note"][len("Renamed from ") :], row["name"], row["kind"]))
     return names
 
 
@@ -2013,9 +2092,16 @@ def restored_source(conn, part, old):
     # names of its day: its own function, which must match the part file it is written
     # to, and any sibling it opens with use(). The same two rewrites rename_part makes.
     names = _names_then(conn, part["project_id"], old["created_at"])
-    then, now = names.pop(part["id"], (part["name"], part["name"]))
-    source = _rename_function(old["source"], then, now) if then != now else old["source"]
-    return _rewire_uses(source, {was: name for was, name in names.values() if was != name})
+    then, now, _ = names.pop(part["id"], (part["name"], part["name"], None))
+    code = {was: name for was, name, kind in names.values() if was != name and kind == CODE_KIND}
+    source = old["source"]
+    for was, name in code.items():
+        with contextlib.suppress(SyntaxError, programs.Unsure):  # the check says what no longer fits
+            source = programs.with_new_name(source, was, name, design=part["kind"] != CODE_KIND)
+    if part["kind"] != "part":
+        return source
+    source = _rename_function(source, then, now) if then != now else source
+    return _rewire_uses(source, {was: name for was, name, kind in names.values() if was != name and kind != CODE_KIND})
 
 
 def restored_size(conn, old):
@@ -2040,7 +2126,7 @@ def restore_revision(conn, part_id, revision_id, expected=None):
 
     with transaction(conn):
         part = conn.execute(
-            "SELECT id, project_id, name, current_revision_id FROM parts WHERE id = ? AND kind = 'part'", (part_id,)
+            "SELECT id, project_id, name, kind, current_revision_id FROM parts WHERE id = ? AND kind = 'part'", (part_id,)
         ).fetchone()
         if part is None:
             raise LookupError("no such part")
@@ -2107,7 +2193,7 @@ def rewind_changes(conn, project_id, message_id):
         raise LookupError("this project has no such message")
     at = message["created_at"]
     changes, later = [], []
-    for row in [*parts_of(conn, project_id), *programs_of(conn, project_id)]:
+    for row in [*parts_of(conn, project_id), *programs_of(conn, project_id), *_deleted_since(conn, project_id, at)]:
         then = conn.execute(
             "SELECT id, source, card_md, created_at FROM part_revisions WHERE part_id = ? AND created_at <= ?"
             " ORDER BY created_at DESC, rowid DESC LIMIT 1",
@@ -2117,6 +2203,9 @@ def rewind_changes(conn, project_id, message_id):
             if row["kind"] in ("part", CODE_KIND):
                 later.append(row["name"])
             continue
+        if row["kind"] == CODE_KIND and row["archived"]:
+            changes.append((row, then, None))
+            continue
         if then["id"] == row["current_revision_id"]:
             continue
         card = _sizes_then(conn, row, then)
@@ -2124,6 +2213,14 @@ def rewind_changes(conn, project_id, message_id):
             continue
         changes.append((row, then, card))
     return changes, later
+
+
+def _deleted_since(conn, project_id, at):
+    """The programs that were there at `at` and are deleted now."""
+    return [
+        row for row in programs_of(conn, project_id, hidden=True)
+        if not conn.execute("SELECT 1 FROM part_revisions WHERE part_id = ? AND note = ? AND created_at <= ?", (row["id"], DELETED, at)).fetchone()
+    ]
 
 
 def _sizes_then(conn, row, then):
@@ -2144,6 +2241,13 @@ def _sizes_then(conn, row, then):
     return card
 
 
+def _bring_program_back(conn, row):
+    """A deleted program under its name again, unless that has gone to another one since."""
+    name = row["name"].removesuffix(programs.set_apart("", row["id"]))
+    taken = {other["name"] for other in [*parts_of(conn, row["project_id"]), *programs_of(conn, row["project_id"])]}
+    conn.execute("UPDATE parts SET archived = 0, name = ? WHERE id = ?", (row["name"] if name in taken else name, row["id"]))
+
+
 def rewind_project(conn, project_id, message_id, check=None):
     """Put every part, shared file and program back the way it stood when the message was written.
 
@@ -2158,8 +2262,7 @@ def rewind_project(conn, project_id, message_id, check=None):
     validate = None
     # A program changes no shape, so there is nothing to build for one.
     if check and any(row["kind"] != CODE_KIND for row, _, _ in changes):
-        validate = check({(row["kind"], row["name"]): restored_source(conn, row, then) if row["kind"] == "part"
-               else then["source"] for row, then, _ in changes if then["source"] != row["source"] and row["kind"] != CODE_KIND})
+        validate = check({(row["kind"], row["name"]): restored_source(conn, row, then) for row, then, _ in changes if then["source"] != row["source"] and row["kind"] != CODE_KIND})
     with transaction(conn):
         # A scratch build may have released the store while checking these files.
         if validate:
@@ -2175,6 +2278,8 @@ def rewind_project(conn, project_id, message_id, check=None):
                 else:
                     add_revision(conn, row["id"], restored_source(conn, row, then), card_md=card, note=note)
             else:
-                add_revision(conn, row["id"], then["source"], note=f"Restored rev {revision_ordinal(conn, then['id'])}")
+                if row["kind"] == CODE_KIND and row["archived"]:
+                    _bring_program_back(conn, row)
+                add_revision(conn, row["id"], restored_source(conn, row, then), note=f"Restored rev {revision_ordinal(conn, then['id'])}")
             restored.append(row["id"])
     return restored, later

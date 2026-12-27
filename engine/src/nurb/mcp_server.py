@@ -79,7 +79,7 @@ class Refused(Exception):
 LENT_TOOLS = {"slice_part", "export_part", "export_plate"}
 
 # Tools for programs on boards. No agent is told of them until electronics has its screens (see `circuit.on`).
-CODE_TOOLS = {"write_code", "edit_code"}
+CODE_TOOLS = {"write_code", "edit_code", "rename_code", "delete_code", "choose_code"}
 
 
 class Later:
@@ -3193,6 +3193,47 @@ def edit_code(conn, args, base_url):
     return _save_code(conn, project, args["name"], _replaced(row["source"], args), args.get("note"), "edit_code")
 
 
+def _the_program(conn, args):
+    project = _project(conn, args["project_id"])
+    row = _program(conn, project["id"], args["name"])
+    if row is None:
+        raise Refused(f"no program called {args['name']} in this project; call get_project")
+    return project["id"], row
+
+
+def rename_code(conn, args, base_url):
+    project, row = _the_program(conn, args)
+    old, new = row["name"], args["new_name"]
+    try:
+        changed = db.rename_program(conn, row["id"], new, args.get("note"))
+    except ValueError as exc:
+        raise Refused(f"Nothing was renamed: {exc}.".replace("..", ".")) from None
+    users = {user["id"] for one in changed for user in importers(conn, project, one)}
+    engine_run.want_rebuild(sorted(users), project)
+    _record(conn, project, "rename_code", args.get("note"), f"Renamed the program {old} to {new}", {"program": new})
+    return _code_answer(conn, project, new, renamed=True, was=old)
+
+
+def delete_code(conn, args, base_url):
+    project, row = _the_program(conn, args)
+    try:
+        db.hide_program(conn, row["id"])
+    except ValueError as exc:
+        raise Refused(f"Not deleted: {exc}") from None
+    _record(conn, project, "delete_code", args.get("note"), f"Deleted the program {row['name']}", {"program": row["name"]})
+    return _ok({"deleted": row["name"], "note": "Its versions are kept: restore_to_message brings it back as it was at that message."})
+
+
+def choose_code(conn, args, base_url):
+    project, row = _the_program(conn, args)
+    try:
+        db.choose_program(conn, project, row["name"], args["keep"])
+    except ValueError as exc:
+        raise Refused(str(exc)) from None
+    _record(conn, project, "choose_code", args.get("note"), f"Chose which program {row['name']} counts", {"program": row["name"]})
+    return _code_answer(conn, project, row["name"], chosen=args["keep"])
+
+
 def _replaced(source, args):
     """The source with one exact snippet changed."""
     old = args["old_string"]
@@ -3819,6 +3860,9 @@ HANDLERS = {
     "apply_shared_settings": apply_shared_settings,
     "write_code": write_code,
     "edit_code": edit_code,
+    "rename_code": rename_code,
+    "delete_code": delete_code,
+    "choose_code": choose_code,
     "run_build": run_build,
     "read_findings": read_findings,
     "look": look,
