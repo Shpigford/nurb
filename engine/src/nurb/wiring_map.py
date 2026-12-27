@@ -20,7 +20,8 @@ LEAD = 13.0  # how much of a cable shows before it splits
 ROW = 4  # this many of one thing stand in a row
 APART = 2.54
 STRAIGHT = 7.0, 3.0  # how far a wire goes straight on from its own end, and to the other one
-CROSS, NEAR, TURN, OVER, READ = 14, 40, 9, 5, 45  # what a wire pays for in its search, against 1 for each step
+CROSS, NEAR, TURN, OVER, READ, HIDES = 14, 40, 9, 5, 45, 240  # what a wire pays for in its search, against 1 for each step
+CLOSE = 10.0  # mm round a pin that its close-up shows
 
 
 class Place:
@@ -401,14 +402,16 @@ class _Grid:
         self.x, self.y = x0 - room, y0 - room
         self.w, self.h = int((x1 - x0 + 2 * room) / self.step) + 1, int((y1 - y0 + 2 * room) / self.step) + 1
         cost = np.ones((self.h, self.w))
+        self.names = np.zeros((self.h, self.w), bool)
 
         def raise_(a, b, c, d, much):
             """Every square whose middle is in here, with a little room."""
             (a, c), (b, d) = sorted((a, c)), sorted((b, d))
             i0, i1 = math.ceil((a - 0.5 - self.x) / self.step), math.floor((c + 0.5 - self.x) / self.step)
             j0, j1 = math.ceil((b - 0.5 - self.y) / self.step), math.floor((d + 0.5 - self.y) / self.step)
-            part = cost[max(j0, 0) : j1 + 1, max(i0, 0) : i1 + 1]
-            np.maximum(part, much, out=part)
+            here = slice(max(j0, 0), j1 + 1), slice(max(i0, 0), i1 + 1)
+            np.maximum(cost[here], much, out=cost[here])
+            return here
 
         for called, place in map_.places.items():
             if called in map_.outside:
@@ -421,7 +424,7 @@ class _Grid:
                 raise_(x - 0.9, y - 0.9, x + 0.9, y + 0.9, READ)
             for x, y, w, h, *_ in place.face.words:
                 (a, b), (c, d) = place.out(x, y - 0.6), place.out(x + w, y + h + 0.6)
-                raise_(a, b, c, d, READ)
+                self.names[raise_(a, b, c, d, READ)] = True
         for wire in itertools.chain(*map_.wires.values()):  # in front of every hole that a wire goes to
             for called, p in (wire.tail, wire.head):
                 (x, y), (ox, oy) = map_.places[called].tip(p), map_.places[called].leaves(p)
@@ -453,6 +456,8 @@ class _Grid:
         ways = [(1, 0), (0, 1), (-1, 0), (0, -1)]
         first, last = ways.index(tuple(round(v) for v in out_a)), ways.index(tuple(round(-v) for v in out_b))
         near = lambda i, j: max(abs(i - start[0]), abs(j - start[1])) * self.step < 3.2 or max(abs(i - goal[0]), abs(j - goal[1])) * self.step < 3.2  # noqa: E731
+        # The names round the pin it goes to are in its close-up, and somebody finds the pin by them.
+        hides = lambda i, j: self.names[j, i] and math.dist((self.x + i * self.step, self.y + j * self.step), b) < CLOSE  # noqa: E731
         seen, back = {(start, first): 0}, {}
         heap = [(0, 0, start, first)]
         while heap:
@@ -466,7 +471,7 @@ class _Grid:
                 i, j = at[0] + di, at[1] + dj
                 if not (0 <= i < self.w and 0 <= j < self.h) or (at == start and k == (first + 2) % 4):
                     continue
-                price = 1.0 if near(i, j) else float(cost[j, i])
+                price = HIDES if hides(i, j) else 1.0 if near(i, j) else float(cost[j, i])
                 flat = k % 2 == 0
                 if (along if flat else down)[j, i]:
                     price += NEAR
