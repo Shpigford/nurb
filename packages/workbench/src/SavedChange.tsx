@@ -2,6 +2,7 @@ import clsx from "clsx"
 import { createContext, useContext } from "react"
 import type { Message, Param, Params, SavedChange } from "@nurb/ui"
 import type { Part } from "./api"
+import { spokenName } from "./cards"
 import { inParts } from "./sharedSizes"
 import { inUnit, nameOf, bothSaid, sizeOf } from "./useTypedSizes"
 
@@ -10,10 +11,13 @@ export const ChangesContext = createContext<Changes | null>(null)
 
 export interface Changes {
   parts: Part[]
+  /** The part on the page. Pieces of an assembly share a chat, so anything about another part names it. */
+  open?: string
   undo: (part: Part, change: SavedChange) => void
   /** What a part's settings are now, as the page shows them. */
   values: (part: Part) => Params
-  save: (part: Part, param: Param, value: number) => void
+  /** For a part that is not on the page it answers why it was not saved, or null. The page itself says it for its own. */
+  save: (part: Part, param: Param, value: number) => Promise<string | null> | void
   /** Sizes on show that the part does not have. */
   loose: (part: Part) => string[]
   /** Bring a saved size of a part up on the page. */
@@ -81,7 +85,8 @@ export function ChangeLine({ message, change, last, joined }: { message: Message
   const changes = useContext(ChangesContext)
   const part = changes?.parts.find((p) => p.name === message.part)
   const param = part && sizeOf(part, change.name)
-  const said = changeSaid(param && inUnit(param, part?.unit), change) + inParts(change.shared, changes?.parts ?? [])
+  const whose = part && changes && part.id !== changes.open && !change.shared ? `${spokenName(part)}: ` : ""
+  const said = whose + changeSaid(param && inUnit(param, part?.unit), change) + inParts(change.shared, changes?.parts ?? [])
   const its = change.variant === null ? undefined : part?.variants?.find((v) => v.name === change.variant)?.values
   // Put back some other way, there is nothing left to undo.
   const back = (its ? its[change.name] : param?.default) === change.from

@@ -2366,11 +2366,14 @@ def run_build(
     timeout=BUILD_TIMEOUT_SECONDS,
     deadline=None,
     attempt=None,
+    unbuilt=False,
 ):
     """Build a part and record the attempt. Returns (run_id, result).
 
     `attempt` names a size somebody is trying, for `call_off` to drop its checks by. Only a
-    caller that catches `Unwanted` gives one.
+    caller that catches `Unwanted` gives one. `unbuilt` is the background builder's: it returns (None, None) when
+    somebody else got to the revision while it waited, because its build at the part's own sizes would land last and
+    take away the sizes that person is trying.
 
     Two callers reach for the same revision whenever a request writes one: the request
     builds it, and the background builder wakes on that same change event and finds a
@@ -2397,6 +2400,8 @@ def run_build(
             _AT_OWN_SIZES[revision_id] += 1
     try:
         with _taken(gate.lock):
+            if unbuilt and (at_own_sizes(revision_id) or conn.execute("SELECT 1 FROM build_runs WHERE revision_id = ?", (revision_id,)).fetchone()):
+                return None, None
             if gate.run_id is not None and gate.overrides == (overrides or {}):
                 done = conn.execute(
                     "SELECT * FROM build_runs WHERE id = ?", (gate.run_id,)

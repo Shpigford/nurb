@@ -67,3 +67,23 @@ it("leads from a fit test that is too tight to the gap itself", () => {
   fireEvent.click(screen.getByRole("button", { name: "Change the gap" }))
   expect(about().getByRole("textbox", { name: "slide_fit in millimeters" })).toBeVisible()
 })
+
+it("marks a closed row when something in it needs a look, and says what", async () => {
+  const layers = { rule: "snap_layers", severity: "warn" as const, message: "bends across the printed layers" }
+  const show = (snaps: unknown[], findings: object[] = []) => {
+    const of = rack({ bbox: [80, 60, 20], snaps } as never)
+    const view = render(page({ ...of, build: { ...of.build!, findings: findings as never } }, []))
+    // Not a problem in Design.
+    expect(screen.queryByText(/problem/)).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Print this part" }))
+    return view
+  }
+  show([snap]).unmount()
+  const often = show([{ ...snap, strain: 0.013 }])
+  await userEvent.click(about().getByRole("button", { name: /^Snaps ?Needs a look, bend to 130%/ }))
+  expect(about().getByText("Too much for a snap that opens often")).toBeVisible()
+  often.unmount()
+  show([snap], [layers])
+  await userEvent.click(about().getByRole("button", { name: /^Snaps ?Needs a look, bend to 98%/ }))
+  expect(about().getByText(/bends across the printed layers and can split/)).toBeVisible()
+})

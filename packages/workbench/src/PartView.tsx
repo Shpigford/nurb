@@ -1576,6 +1576,7 @@ export default function PartView({
   const showSizeNow = useRef<(of: Part, size: string | null) => void>(() => {})
   const changes = useMemo(() => ({
     parts,
+    open: part?.id,
     undo: (of: Part, change: SavedChange) => {
       const own = sizeOf(of, change.name)
       if (own) void typed.putBack(of, inUnit(own, of.unit), change)
@@ -1587,7 +1588,7 @@ export default function PartView({
       const own = sizeOf(of, param.name)
       if (!own) return
       const { [param.name]: _, ...trying } = of.overrides ?? {}
-      typed.save(of, param, own.default, value, null, trying)
+      return typed.save(of, param, own.default, value, null, trying)
     },
     show: onSelectPart ? (of: Part, size: string) => showSizeNow.current(of, size) : undefined,
     fixed: (of: Part, name: string) => {
@@ -1766,7 +1767,7 @@ export default function PartView({
   // The plate is the project's and not a part's, so it always says where the person is.
   const stripShown = inFolder && !!onSelectPart && (part ? !aloneIn(parts, part.name) : plateOpen || (drafting && activeParts.length > 0))
   // Alone, it has one all the same once it has other sizes to go to.
-  const sizesOnly = !stripShown && !!part?.variants?.length && !part.archived
+  const sizesOnly = !stripShown && !!part?.variants?.length
   const showSize = (of: Part, name: string | null) => {
     if (of.id === part?.id) return pickSize(name)
     setWantedSize({ part: of.id, name })

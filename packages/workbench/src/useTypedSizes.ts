@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { colorName, inches, saidIn, unitOf, words, type Param, type Params, type SavedChange, type Variant } from "@nurb/ui"
+import { spokenName } from "./cards"
 import { nearestSize, saveSize, type Part, type SizeSaved } from "./api"
 
 type Value = SavedChange["to"]
@@ -218,11 +219,11 @@ export function useTypedSizes(part: Part | null, tried: { current: Set<string> }
     })
   }, [])
 
-  /** Put a size in the part. `trying` is everything else on the page that is not saved. */
-  const save = useCallback((of: Part, param: Param, from: Value, to: Value, variant: string | null, trying: Params) => {
+  /** Put a size in the part. `trying` is everything else on the page that is not saved. For another part it answers why it was refused, or null. */
+  const save = useCallback((of: Part, param: Param, from: Value, to: Value, variant: string | null, trying: Params): Promise<string | null> | void => {
     if (latest.current?.id === of.id) return send({ param, from, to, variant }, trying)
     // The page has gone on to another part, and this one still gets its last change.
-    void saveSize(of.id, { name: param.name, was: from, value: to, variant, trying }).catch(() => {})
+    return saveSize(of.id, { name: param.name, was: from, value: to, variant, trying }).then((answer) => ("refused" in answer ? answer.refused : null), () => "Try again.")
   }, [send])
 
   /** What the part holds of one setting, by the page's own saves where it has not read them yet. */
@@ -280,7 +281,8 @@ export function useTypedSizes(part: Part | null, tried: { current: Set<string> }
       return send({ param, from: change.to, to: change.from, variant: change.variant }, change.variant === null ? rest : {}, true)
     }
     const { [param.name]: _, ...trying } = of.overrides ?? {}
-    await saveSize(of.id, { name: change.name, was: change.to, value: change.from, variant: change.variant, trying, undo: true }).catch(() => {})
+    const answer = await saveSize(of.id, { name: change.name, was: change.to, value: change.from, variant: change.variant, trying, undo: true }).catch(() => ({ refused: "Try again." }))
+    if ("refused" in answer) setRow({ kind: "note", text: `${spokenName(of)} was not changed. ${answer.refused}` })
   }, [send])
 
   /** A saved size has another name now, and what can be taken back in it goes by that. */

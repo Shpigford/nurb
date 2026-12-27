@@ -127,3 +127,31 @@ it("says it in the chat's list of sizes too, for this part and for another one",
   const rows = screen.getAllByText("not saved").map((e) => e.closest("li")!.textContent)
   expect(rows).toEqual([expect.stringMatching(/^Height/), expect.stringMatching(/^Depth/)])
 })
+
+it("names the part a list belongs to when it is not the open one, and says there when a size of it was refused", async () => {
+  const list = (id: string) => ({ id, role: "assistant", content: "", payload: { type: "sizes", part_id: id, tool: "show_sizes" }, sequence_number: 1 }) as unknown as Message
+  const done = { id: "e", part: "lid", role: "event", content: "Set depth to 65.", payload: { type: "change", change: { name: "depth", from: 60, to: 65, variant: null } }, sequence_number: 2 } as unknown as Message
+  const box = { ...lid, params }
+  render(<PartView project={{ ...project("shop", "Shop", [tray(), box]), folder: true }} partName="tray" onSelectPart={() => {}} chat={<Transcript messages={[list("part-tray"), list("part-lid"), done]} />} />)
+  expect(within(screen.getByRole("list", { name: "Sizes of Tray" })).queryByText("Tray")).toBeNull()
+  const lids = within(screen.getByRole("list", { name: "Sizes of Lid" }))
+  expect(lids.getByText("Lid")).toBeVisible()
+  expect(screen.getByText("Lid: Depth 60 → 65 mm")).toBeVisible()
+  await userEvent.click(lids.getByRole("textbox", { name: "Height in mm" }))
+  await userEvent.keyboard("90{Enter}")
+  expect(await lids.findByText("90 mm was not saved. Knife tray: The knives would not lie flat.")).toBeVisible()
+  expect(sent.at(-1)).toMatchObject({ url: "/api/parts/part-lid/size", body: { name: "height", value: 90 } })
+  await userEvent.click(lids.getByRole("textbox", { name: "Width in mm" }))
+  await userEvent.keyboard("85{Enter}")
+  await waitFor(() => expect(lids.queryByText(/Checking/)).toBeNull())
+  // The open part is left alone.
+  expect(card().getByRole("textbox", { name: "Width in mm" })).toHaveValue("80")
+})
+
+it("lets an archived part on its own switch between its saved sizes, and changes none of them", async () => {
+  const tall = { name: "Tall", values: { width: 80, depth: 60, height: 130 }, dropped: [] }
+  render(<PartView project={project("solo", "Solo", [tray({ variants: [tall], archived: true })])} partName="tray" />)
+  await userEvent.click(screen.getByRole("button", { name: "Tall" }))
+  await waitFor(() => expect(sent.find((s) => s.url.endsWith("/params"))!.body.values).toEqual(tall.values))
+  expect(screen.queryByRole("button", { name: "More for Tall" })).toBeNull()
+})
