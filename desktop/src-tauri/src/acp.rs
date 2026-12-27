@@ -100,7 +100,15 @@ pub(crate) const PROJECT_CHAT: &str = "//project";
 
 /// Every agent plans a new design in silence for minutes, so the first words of
 /// the turn and a rough sketch are the only signs of life before the first build.
-pub(crate) const FIRST_WORD: &str = " When the part has no design yet, planning it takes minutes and the user looks at an empty stage meanwhile. If it is a baby's bed, something that hangs or lifts a person, holds up or stops a vehicle or lifts loads, or a firearm or a part of one, refuse in one sentence, suggest buying a tested one unless it is a firearm, and never sketch it. Otherwise first send one short sentence saying what you are about to make, and call sketch_part with your first rough idea of it, before you read the guide. A guess is fine. Before a bigger change to a part that has a design, call sketch_part with its part_name and only the shapes you are about to add or change.";
+const FIRST_WORD: &str = " When the part has no design yet, planning it takes minutes and the user looks at an empty stage meanwhile. If it is a baby's bed, something that hangs or lifts a person, holds up or stops a vehicle or lifts loads, or a firearm or a part of one, refuse in one sentence, suggest buying a tested one unless it is a firearm, and never sketch it. Otherwise first send one short sentence saying what you are about to make, and call sketch_part with your first rough idea of it, before you read the guide. A guess is fine. Before a bigger change to a part that has a design, call sketch_part with its part_name and only the shapes you are about to add or change.";
+
+/// A thing with electronics starts with what it takes, in place of a sketch. Behind the same switch as in the engine.
+const FIRST_THINGS: &str = " Something with a board, a motor, a sensor or lights in it starts another way when it is new: send that one short sentence, but no sketch and no question yet. Read read_guide(topic=\"electronics-start\"), call show_things_needed, and then answer.";
+
+pub(crate) fn first_word() -> String {
+    let electronics = std::env::var("NURB_ELECTRONICS").is_ok_and(|on| on == "1");
+    format!("{FIRST_WORD}{}", if electronics { FIRST_THINGS } else { "" })
+}
 
 /// The page has no control for a word, a color or a count, so the chat has to be quick at them.
 pub(crate) const SMALL_CHANGE: &str = " When the user wants another word, font, color, count or kind of something, or something there or gone, and the design already has a value for it, change only that value: get_project with part_name, one edit_part_source on that default, and one sentence back. That needs no guide, no sketch and no other check, and leave out problems that were there before. The user sees no parameters, settings, options or switches, so never tell them of any and never send them to one. They change a size by clicking its number, and everything else by asking you.";
@@ -889,7 +897,7 @@ pub(crate) const LIBRARY_CONTEXT: &str = "Context: nurb library. You are in the 
 /// part can always build in nurb and be continued by another agent.
 fn acp_context(project_name: &str, has_mcp_tools: bool, updated: Option<&str>) -> String {
     if project_name == crate::turns::LIBRARY {
-        return format!("{LIBRARY_CONTEXT}{FIRST_WORD}{SMALL_CHANGE}{IN_CHAT} {}", updated.unwrap_or_default());
+        return format!("{LIBRARY_CONTEXT}{}{SMALL_CHANGE}{IN_CHAT} {}", first_word(), updated.unwrap_or_default());
     }
     let tools_rule = if has_mcp_tools {
         " Everything goes through the nurb tools; do not run shell commands, edit files on disk, \
@@ -907,7 +915,8 @@ fn acp_context(project_name: &str, has_mcp_tools: bool, updated: Option<&str>) -
         tell the user to open one.{tools_rule} Parts build inside nurb's own sandboxed Python with \
         only the packages nurb ships (nurb/build123d, numpy, Pillow, trimesh, and the Python \
         standard library), so never depend on extra libraries or outside scripts that nurb and \
-        other agents cannot run.{FIRST_WORD}{SMALL_CHANGE}{IN_CHAT}{}",
+        other agents cannot run.{}{SMALL_CHANGE}{IN_CHAT}{}",
+        first_word(),
         updated.map(|note| format!(" {note}")).unwrap_or_default()
     )
 }

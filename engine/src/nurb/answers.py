@@ -138,6 +138,10 @@ def checked(result, kits):
             stats["_circuit"] = circuit.clean(stats["_circuit"])
         except (ValueError, TypeError) as exc:
             raise Garbled(str(exc)) from None
+        if stats["_circuit"].get("rooms") and result.get("glb_bytes"):
+            from . import inside
+
+            stats["_circuit"]["rooms"] = inside.measured(stats["_circuit"], result["glb_bytes"])
     if result.get("tuned"):
         _settings(result["tuned"]["settings"])
     if finish := result.get("finish"):

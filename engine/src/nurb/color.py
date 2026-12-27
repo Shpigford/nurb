@@ -39,6 +39,8 @@ class Coloring:
     # changed after `add_color` is a new shape, and its old regions no longer fit it.
     owner: object = None
     location: object = None
+    # Drawn see-through, like glass. It changes no print.
+    clear: bool = False
 
     def __deepcopy__(self, memo):
         return self  # shared through moves, for the reason `Lettering` gives
@@ -51,7 +53,7 @@ def checked(color):
     return color.lower()
 
 
-def add_color(part, color, region=None):
+def add_color(part, color, region=None, clear=False):
     """Give a part, or a region of it, its own color and its own filament.
 
     color: "#rrggbb". Declare `screen_color: FilamentColor = "#1a1a1a"` so the person
@@ -60,6 +62,8 @@ def add_color(part, color, region=None):
         filled (an inlay, level with the face); where it stands outside it is added (a
         knob, a trim). Leave it out to set the color of the whole part, everything no
         region claims. A later region wins where two overlap.
+    clear: True draws it see-through, for glass, water or a clear tube. For a whole thing, never
+        a region, and only a matter of looks: it changes no print and no check.
 
     A mesh part takes colors the same way, and so does a solid given a Mesh region,
     which turns the part into a mesh: a knurl in its own color is
@@ -73,6 +77,8 @@ def add_color(part, color, region=None):
     from .text import lettering
 
     color = checked(color)
+    if clear and region is not None:
+        raise ValueError("clear=True is for a whole thing, not a region of one: make the see-through piece a solid of its own")
     if lettering(part) is not None:
         raise ValueError("add_color goes before add_text: the text is cut from the colored part, not the other way round")
     if region is not None and not isinstance(region, Mesh) and region.volume <= 1e-6:
@@ -103,7 +109,7 @@ def add_color(part, color, region=None):
         # A region a later one covers whole is gone, and must not cost a filament.
         regions = [(c, left) for c, r in regions if (left := _remaining(r, region)) is not None]
         regions.append((color, region))
-    whole._nurb_color = Coloring(base, base_color, regions, **_pin(whole))
+    whole._nurb_color = Coloring(base, base_color, regions, **_pin(whole), clear=clear if region is None else bool(before and before.clear))
     return whole
 
 
@@ -142,6 +148,12 @@ def coloring(shape):
     if found is None or wrapped is None or not wrapped.IsPartner(found.owner) or shape.location != found.location:
         return None
     return found
+
+
+def is_clear(shape):
+    """Whether it is drawn see-through, also once an assembly moved it."""
+    found = coloring(settled(shape))
+    return bool(found and found.clear)
 
 
 def carry(before, after, cut=None):

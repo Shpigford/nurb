@@ -757,7 +757,8 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
     names are the contract with every reader: `part`, `text`, and `color-<rrggbb>-<i>`
     for a body in its own color, `body-<i>-<tint>` for one body of a print-in-place part,
     with `body` in its extras for the page to swing it by,
-    `context` for scenery, `context@@<i>` for a stand-in that moves with the assembly, and `hardware-brass`,
+    `context` for scenery, `context@@<i>` for a stand-in that moves with the assembly or one whose colors the design gives,
+    in `look` in its extras, {"color", "clear"}, and `hardware-brass`,
     `hardware-steel`, `hardware-rubber` and `hardware-bulb` for the inserts, screws, O-rings and bulbs placed, which are never printed. An assembly's piece adds
     `@<part>@<i>` to its nodes, the part it is and its place in the scene, which is
     what lets the viewer open a piece when it is clicked and pull the pieces apart.
@@ -778,7 +779,7 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
             nodes.setdefault(name, []).extend(meshes)
         return _nodes_glb(nodes), None
     if scene is None:
-        from .color import bodies
+        from .color import bodies, is_clear
 
         split = bodies(shape)
         if split is None and making.of(shape):
@@ -815,21 +816,29 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
                 mesh.metadata["body"] = of[0]
             if making.of(shape):
                 mesh.metadata["how"] = making.of(shape).how
+            if is_clear(shape):
+                mesh.metadata["look"] = {"clear": True}
             out.add_geometry(mesh, node_name=name, geom_name=name)
         if shown or board:
             # What show_with() put beside the part is scenery, the same node an obstacle uses.
-            context = _merged([_scenery(s, tolerance, up) for s in shown or []] + board)
-            out.add_geometry(context, node_name="context", geom_name="context")
+            looked = [_looked(s, len(named) + k) for k, s in enumerate(shown or [])]
+            plain = [_scenery(s, tolerance, up) for s, said in zip(shown or [], looked) if not said] + board
+            if plain:
+                out.add_geometry(_merged(plain), node_name="context", geom_name="context")
+            for node, body, look in (one for said in looked for one in said or ()):
+                mesh = to_mesh(body, tolerance, up)
+                mesh.metadata["look"] = look
+                out.add_geometry(mesh, node_name=node, geom_name=node)
         for name, meshes in metal.items():
             out.add_geometry(_merged(meshes), node_name=name, geom_name=name)
         return out.export(file_type="glb"), None
     from build123d import Pos
 
-    from .color import placed_bodies
+    from .color import is_clear, placed_bodies
     from .snaps import placed_snaps
 
     # A placed part keeps its colors and text, as nodes of its own piece.
-    nodes = {}
+    nodes, looks = {}, {}
     placed = [h.solid for h in scene.hinges] + scene.statics
     parts = {pathlib.Path(path).stem for path in scene.uses}
     pieces = making.leaves(shape)
@@ -850,8 +859,11 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
             bodies = placed_bodies(leaf) or [(making.color(making.of(leaf)) if making.of(leaf) else None, leaf)]
             made = made_like(leaf, bodies)
             stood = [[round(v, 5) for v in (leaf.location * Pos(*axis)).position - leaf.location.position] for axis in ((0, 0, 1), (1, 0, 0), (0, 1, 0))]
+            clear = is_clear(leaf)
             for color, body in bodies:
                 key = f"{node_name(color, i)}@{piece}@{i}"
+                if clear:
+                    looks[key] = {"clear": True}
                 nodes.setdefault(key, []).append(_told(
                     to_mesh(body, tolerance, up), kind="part", name=name, piece=place,
                     snaps=snaps, threads=getattr(leaf, "_nurb_threads", []), made=made, axes=stood,
@@ -859,12 +871,17 @@ def glb_with_mesh(shape, tolerance=0.1, up=(0, 0, 1)):
                 ))
     moving = scene.stand_ins()
     for k, s in enumerate(scene.obstacles):
+        if looked := _looked(s, len(placed) + k):
+            for node, body, look in looked:
+                looks[node] = look
+                nodes[node] = [_told(to_mesh(body, tolerance, up), kind="obstacle", name=getattr(s, "label", ""))]
+            continue
         # One that moves is a node of its own, numbered after the pieces, for its motion to find.
         node = f"context@@{len(placed) + k}" if k in moving else "context"
         nodes.setdefault(node, []).append(_told(to_mesh(s, tolerance, up), kind="obstacle", name=getattr(s, "label", "")))
     for name, meshes in hardware_nodes(shape, tolerance, up).items():
         nodes.setdefault(name, []).extend(meshes)
-    return _nodes_glb(nodes), None
+    return _nodes_glb(nodes, looks), None
 
 
 def _by_body(shape, named):
@@ -901,6 +918,21 @@ def _tinted(shape):
     return list(zip(tints, solids))
 
 
+def _looked(item, at):
+    """[(node name, solid, look)] for something that is only shown, when the design says with add_color what it is made of,
+    or None: then it is the plain gray of everything that is there already. `at` numbers it after the pieces."""
+    from .color import coloring, settled
+    from .objects import Scan
+
+    if isinstance(item, Scan) or (said := coloring(settled(item))) is None:
+        return None
+    bodies = [(said.base_color, said.base)] if said.base is not None else []
+    return [
+        (f"context@{n or ''}@{at}", body, {**({"color": color} if color else {}), **({"clear": True} if said.clear else {})})
+        for n, (color, body) in enumerate([*bodies, *said.regions])
+    ]
+
+
 def _scenery(item, tolerance, up):
     """One thing shown beside the part, as a mesh: a solid tessellated, a scan thinned."""
     from .objects import Scan
@@ -917,11 +949,14 @@ def _scenery(item, tolerance, up):
     )
 
 
-def _nodes_glb(nodes):
-    """{node name: [meshes]} as a GLB, each node's meshes merged into one."""
+def _nodes_glb(nodes, looks={}):
+    """{node name: [meshes]} as a GLB, each node's meshes merged into one. `looks` is {node name: its `look`}."""
     out = trimesh.Scene()
     for name, meshes in nodes.items():
-        out.add_geometry(_merged(meshes), node_name=name, geom_name=name)
+        mesh = _merged(meshes)
+        if name in looks:
+            mesh.metadata["look"] = looks[name]
+        out.add_geometry(mesh, node_name=name, geom_name=name)
     return out.export(file_type="glb")
 
 

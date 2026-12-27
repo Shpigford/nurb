@@ -37,11 +37,11 @@ def record(folder, name):
     return circuit.clean(json.loads(json.dumps(built(folder, name)["stats"]["_circuit"])))
 
 
-def table(things, wires):
-    """A record of parts nobody drew. A wire is "a.PIN b.PIN color"."""
+def table(things, wires, dash="-"):
+    """A record of parts nobody drew. A wire is "a.PIN b.PIN color", with `dash` for what stands where a pin's name has a dash."""
     return circuit.clean(json.loads(json.dumps({
         "devices": {called: {**kind.record, "piece": str(n)} for n, (called, kind) in enumerate(things.items())},
-        "joins": [{"kind": "wire", "color": color, "pairs": [[a.split("."), b.split(".")]]} for a, b, color in (w.split() for w in wires)], "programs": {},
+        "joins": [{"kind": "wire", "color": color, "pairs": [[a.replace("-", dash).split("."), b.replace("-", dash).split(".")]]} for a, b, color in (w.split() for w in wires)], "programs": {},
     })))
 
 
@@ -316,6 +316,41 @@ def test_boards_plugged_in_a_circle_still_get_a_picture(sits):
     for n in range(1, len(made["joins"]) + 1):
         assert picture(map_, n, 900, 600), (sits, n)
         assert wiring_words.title(map_, n)
+
+
+def expander(rows=4, to=("3V3-0", "GP1-1")):
+    """A board with the same pins in several rows, their names on the outside, and a button at two of them."""
+    names = ["VBUS", "GND", "EN", *(f"GP{n}" for n in range(3, 9)), "3V3", "VREF", "GP1", *(f"GP{n}" for n in range(10, 17)), "RUN"]
+    pins = {f"{p} {n}": pad(label=p) for n in range(rows) for p in names}
+    pieces = [{"piece": "pins", "names": names, "pins": [f"{p} {n}" for p in names], "from": [9 + 16 * n, 6], "to": [9 + 16 * n, 54.26], "header": True, "names_go": "left" if n % 2 == 0 else "right"} for n in range(rows)]
+    board = component("Expander", pins, SAID, face={"size": [2 + 16 * rows, 60], "color": "black", "pieces": pieces})
+    return table({"board": board, "button": component("Button", {"A": pad(), "B": pad()}, SAID)}, [f"button.A board.{to[0]} white", f"button.B board.{to[1]} blue"], dash=" ")
+
+
+def along(points, step=0.3):
+    """Points all along a way: a straight piece has none of its own between its ends."""
+    return [(a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n) for a, b in zip(points, points[1:]) for n in [max(1, round(math.dist(a, b) / step))] for i in range(n + 1)]
+
+
+def test_a_wire_leaves_the_names_round_its_pin_in_sight():
+    """Somebody finds a pin by its neighbors, so the wire must not lie on them either."""
+    for map_ in (laid("robot"), laid("plant"), Map(expander()), Map(expander(2, ("3V3-1", "GP1-1")))):  # the last one has the names between the button and the pins
+        for wire in (w for ws in map_.wires.values() for w in ws if not w.flat):
+            place, at = map_.places[wire.head[0]], map_.places[wire.head[0]].pin(wire.head[1])
+            if place.kind(wire.head[1]) not in ("post", "hole"):
+                continue
+            close = [p for p in along(wire.way()) if math.dist(p, at) < 7]
+            for x, y, w, h, says, _ in place.face.words:
+                (a, b), (c, d) = place.out(x, y), place.out(x + w, y + h)
+                assert not any(min(a, c) - 0.6 < u < max(a, c) + 0.6 and min(b, d) - 0.6 < v < max(b, d) + 0.6 for u, v in close if says != wiring_words.printed(map_, wire.head)), (wire.head, says)  # it is 1.9 mm wide
+
+
+def test_the_caption_says_which_row_when_a_name_is_in_more_than_one():
+    map_ = Map(expander())
+    assert wiring_words.captions(map_, 1)[0] == "3V3, between GP8 and VREF, in the outer left row"
+    assert wiring_words.captions(map_, 2)[0] == "GP1, between VREF and GP10, in the second row from the left"
+    assert wiring_words.captions(Map(expander(2)), 2)[0].endswith(", in the right row")
+    assert "row" not in wiring_words.captions(laid("busy"), 1)[0]
 
 
 def test_twelve_servos_never_cross():

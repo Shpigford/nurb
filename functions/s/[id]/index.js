@@ -325,18 +325,22 @@ function page(id, meta, sharedAt, origin) {
       node.userData.printed = printed;
       const context = paint === "context";
       const bulb = paint === "hardware-bulb";
-      const hex = METAL[paint] ?? (context ? 0xa9b4a2 : chosen ? parseInt(chosen[1], 16) : paint === "text" ? 0xf4f5f7 : /^piece-\\d+-1$/.test(paint) ? 0xb93a1e : BODIES[tint(one) % BODIES.length]);
+      // What the design says a thing is made of: a color, and whether it is see-through like glass.
+      const look = node.userData.look;
+      const clear = !!(look && look.clear);
+      const hex = METAL[paint] ?? (context ? (look && look.color ? parseInt(look.color.slice(1), 16) : 0xa9b4a2) : chosen ? parseInt(chosen[1], 16) : paint === "text" ? 0xf4f5f7 : /^piece-\\d+-1$/.test(paint) ? 0xb93a1e : BODIES[tint(one) % BODIES.length]);
       node.material = new THREE.MeshStandardMaterial({
-        color: hex, metalness: 0, roughness: METAL[paint] ? 0.45 : 0.85,
-        transparent: context || bulb, opacity: context ? 0.9 : bulb ? 0.45 : 1, side: context ? THREE.DoubleSide : THREE.FrontSide,
+        color: hex, metalness: 0, roughness: clear ? 0.2 : METAL[paint] ? 0.45 : 0.85, depthWrite: !clear,
+        transparent: clear || (context && !look) || bulb, opacity: clear ? 0.4 : context && !look ? 0.9 : bulb ? 0.45 : 1, side: context ? THREE.DoubleSide : THREE.FrontSide,
         polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
       });
-      if (context) continue;
-      node.castShadow = node.receiveShadow = !bulb;
+      if (clear) node.renderOrder = 3;
+      if (context && !look) continue;
+      node.castShadow = node.receiveShadow = !bulb && !clear;
       if (node.userData.sculpted) continue;
       const edge = new THREE.Color(hex);
       if (edge.getHSL({}, THREE.SRGBColorSpace).l < 0.2) edge.lerp(new THREE.Color(0xffffff), 0.14);
-      else edge.multiplyScalar(0.58);
+      else edge.multiplyScalar(clear ? 0.7 : context ? 0.75 : 0.58);
       const lines = new LineSegmentsGeometry().fromEdgesGeometry(new THREE.EdgesGeometry(node.geometry, 25));
       node.add(new LineSegments2(lines, new LineMaterial({ color: edge, linewidth: 1.15, toneMapped: false })));
     }

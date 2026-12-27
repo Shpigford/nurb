@@ -14,7 +14,8 @@ def label(kind, value):
     if not isinstance(value, str) or not value.isprintable():
         raise ValueError("Give the size or model printed on the label.")
     size = " ".join(value.split()).replace("×", "x")
-    if not re.fullmatch(r'[\w .+/#()°"%-]{1,72}', size) or not any(c.isdigit() for c in size):
+    # Many boards are sold by a name alone, like Bonsai Buckaroo.
+    if not re.fullmatch(r'[\w .+/#()°"%-]{1,72}', size) or not (any(c.isdigit() for c in size) or kind == "electronics" and re.search(r"[^\W\d_]{3}", size)):
         raise ValueError(f"Use a short size or model like {PARTS[kind][2]}.")
     if kind in ("sensor", "battery", "servo", "camera") and re.fullmatch(r"[A-Za-z]+[ -]?\d+[a-zA-Z0-9]*", size):
         # A sensor prefix and part number often sit on separate lines. Scanners
@@ -69,7 +70,8 @@ def style_for(kind, raw):
 def inventory_name(spec):
     kind, size = spec["kind"], spec["size"]
     if kind in PARTS:
-        return f"{size} {PARTS[kind][1]}".rstrip()
+        # "3 V pump" already says that it is one.
+        return size if size.lower().endswith(f" {PARTS[kind][1].lower()}") else f"{size} {PARTS[kind][1]}".rstrip()
     if kind in ("washer", "nut"):
         style = CATALOG[kind][style_for(kind, spec)]
         return f"{size} {style if style == 'T' else style.lower()} {kind}"
