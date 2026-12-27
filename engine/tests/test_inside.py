@@ -1,0 +1,126 @@
+"""The look inside a case: what is measured there, and where the faces and the cables lie."""
+
+import json
+from io import BytesIO
+
+import numpy as np
+import pytest
+from PIL import Image
+
+from nurb import *  # noqa: F403
+from nurb import circuit, inside
+from nurb.builder import to_glb
+from nurb.electronics import *  # noqa: F403
+
+NOTE = [("made up", "https://example.com")]
+FACE = {"name": "Board", "size": [40, 30], "color": "blue", "pieces": [
+    {"piece": "pins", "names": ["OUT", "GND"], "from": [10, 27], "to": [16, 27]}, {"piece": "screen", "at": [8, 4], "size": [24, 16]}]}
+BOARD = component("Board", pins={"OUT": io(3.3, code="board.A0"), "GND": ground()}, sources=NOTE, face=FACE)  # noqa: F405
+LAMP = component("Lamp", pins={"A": need(3.3, takes=5), "K": ground()}, sources=NOTE)  # noqa: F405
+
+
+def box(turn=None, above=20.0, wide=0.4, needs=15.0, hole=True, size=(40, 30), spare=None):
+    """A 2 mm case, open for a cable at its back, round a board of 40 x 1.6 x 30 that stands with its front to -Y."""
+
+    @assembly  # noqa: F405
+    def case():
+        w, h, d = 40 + 2 * wide, 40 + above, 30
+        shell = Box(w + 4, d + 4, h + 4) - Box(w, d, h)  # noqa: F405
+        if hole:
+            shell -= Pos(8, d / 2, h / 2 - 8) * Rot(90, 0, 0) * Cylinder(4, 10)  # noqa: F405
+        shape = Pos(0, -4, -h / 2 + 10 + 15) * Box(size[0], 1.6, size[1])  # noqa: F405
+        if spare:
+            shape = add_color(add_color(shape, "#101010"), "#ff0000", Pos(0, -4.9, -h / 2 + 10 + 18) * Box(6, 0.4, 6))  # noqa: F405
+        turned = turn or Rot(0, 0, 0)  # noqa: F405
+        board = device(BOARD, turned * shape, called="board", front="-Y")  # noqa: F405
+        lamp = device(LAMP, turned * Pos(90, 40, 0) * Box(8, 8, 8), called="lamp")  # noqa: F405
+        shell = turned * shell
+        wire((lamp, "A"), (board, "OUT"), "red", signal="lamp", through=shell)  # noqa: F405
+        room(board, "above", needs, "For the plug")  # noqa: F405
+        return [shell, board, lamp]
+
+    made = case()
+    return circuit.clean(json.loads(json.dumps(made._nurb_scene.circuit))), to_glb(made)
+
+
+def test_the_room_beside_a_board_is_what_the_shape_leaves():
+    record, glb = box(above=22.0)
+    assert inside.measured(record, glb)[0]["mm"] == 22
+    seen = inside.look(record, glb)
+    assert [line["says"] for line in seen["lines"]] == ["22 mm above the Board", "0.4 mm on each side"]
+    assert not any(line.get("short") for line in seen["lines"])
+
+
+def test_too_little_room_is_a_warning_with_both_numbers():
+    record, glb = box(above=9.0)
+    record["rooms"] = inside.measured(record, glb)
+    found = [f for f in circuit.check(record)["findings"] if f["rule"] == "no_room"]
+    assert found[0]["severity"] == "warn" and "9 mm above Board, and it needs 15" in found[0]["plain"]
+    line = inside.look(record, glb)["lines"][0]
+    assert line["short"] and line["why"] == "It needs 15. For the plug"
+
+
+def test_a_design_cannot_say_itself_how_much_room_there_is():
+    record, _ = box()
+    record["rooms"][0]["mm"] = 99
+    assert "mm" not in circuit.clean(record)["rooms"][0]
+
+
+def test_the_cable_goes_from_its_pin_through_the_hole_and_through_no_wall():
+    record, glb = box()
+    seen = inside.look(record, glb)
+    assert seen["case"] == ["0"] and seen["held"] == ["1"] and not seen["lost"]
+    (cable,) = seen["cables"]
+    points = np.array(cable["points"])
+    # OUT is 10 from the left and 3 from the bottom of a board that starts 20 left of the middle.
+    assert abs(points[0][0] + 10) < 0.1 and points[0][1] < -4.8
+    crossing = next(p for p, q in zip(points, points[1:]) if p[1] <= 16 <= q[1] or p[1] > 15)
+    assert np.hypot(crossing[0] - 8, crossing[2] - 22) < 4
+    assert cable["color"] == "#e0382b"
+
+
+def test_a_case_without_a_way_out_draws_no_cable_and_says_which():
+    seen = inside.look(*box(hole=False))
+    assert seen["cables"] == [] and seen["lost"] == ["red from lamp.A to board.OUT"]
+
+
+def test_a_face_lies_on_its_board_and_shows_what_the_design_drew_on_the_screen():
+    record, glb = box(spare=True)
+    (face,) = inside.look(record, glb)["faces"]
+    m = np.array(face["matrix"]).reshape(4, 4).T
+    assert np.allclose(m @ [0, 0, 0, 1], [-20, -4.8, 10, 1], atol=0.05)
+    assert np.allclose(m @ [40, 30, 0, 1], [20, -4.8, -20, 1], atol=0.05)
+    seen = np.asarray(Image.open(BytesIO(inside.picture(record, glb, "board"))).convert("RGB")).astype(int)
+    assert ((seen[..., 0] > 240) & (seen[..., 1] < 20)).sum() > 500
+
+
+def test_a_shape_that_is_not_the_size_of_its_face_gets_none():
+    record, glb = box(size=(30, 30))
+    seen = inside.look(record, glb)
+    assert seen["faces"] == [] and "30.0 x 30.0" in seen["missing"]["board"]
+    assert inside.picture(record, glb, "board") is None
+
+
+@pytest.mark.parametrize("wrong", [
+    lambda: device(BOARD, Box(40, 1.6, 30), called="b", front="front"),  # noqa: F405
+    lambda: device(BOARD, Box(40, 1.6, 30), called="b", front="+Z", top="-Z"),  # noqa: F405
+    lambda: room(device(BOARD, Box(40, 1.6, 30), called="b"), "above", 10, "For the plug"),  # noqa: F405
+    lambda: room(device(BOARD, Box(40, 1.6, 30), called="b", front="-Y"), "over", 10, "For the plug"),  # noqa: F405
+    lambda: room(device(BOARD, Box(40, 1.6, 30), called="b", front="-Y"), "behind", 10, "For the plug", at=4),  # noqa: F405
+])
+def test_what_is_said_wrong_is_refused_with_the_way_to_say_it(wrong):
+    @assembly  # noqa: F405
+    def case():
+        wrong()
+        return [Box(9, 9, 9)]  # noqa: F405
+
+    with pytest.raises(ValueError, match="like|one of|sizes in mm"):
+        case()
+
+
+def test_a_board_in_a_smaller_assembly_turns_with_it(tmp_path):
+    from test_electronics import LEG, ROBOT, build, project
+
+    built = build(project(tmp_path, leg=LEG.replace("called=name)", 'called=name, front="-Y")'), robot=ROBOT), "robot")
+    fronts = [built["stats"]["_circuit"]["devices"][f"leg_{n}_hip"]["front"] for n in range(1, 5)]
+    assert np.allclose(fronts, [[0, -1, 0], [1, 0, 0], [0, 1, 0], [-1, 0, 0]], atol=1e-5)

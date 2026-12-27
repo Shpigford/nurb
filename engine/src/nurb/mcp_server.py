@@ -29,7 +29,7 @@ from mcp.server import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
-from . import __version__, callouts, circuit, db, designs, edit, engine_run, family, fit_tests, guide, labels, library_story, machines, needed, objects, owned, plate, programs, raster, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, workshop
+from . import __version__, callouts, circuit, db, designs, edit, engine_run, family, fit_tests, guide, inside, labels, library_story, machines, needed, objects, owned, plate, programs, raster, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, workshop
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -79,7 +79,7 @@ class Refused(Exception):
 LENT_TOOLS = {"slice_part", "export_part", "export_plate"}
 
 # Tools for programs on boards. No agent is told of them until electronics has its screens (see `circuit.on`).
-ELECTRONICS_TOOLS = {"write_code", "edit_code", "show_things_needed"}  # listed only while circuit.on()
+ELECTRONICS_TOOLS = {"write_code", "edit_code", "show_things_needed", "show_inside"}  # listed only while circuit.on()
 
 
 class Later:
@@ -816,6 +816,30 @@ def show(conn, args, base_url):
         "next": "It is on the person's screen, if they are looking at this part and following. "
                 + ("If your sentence says something else than build_found, correct it. " if measured else "")
                 + "Say what matters in your answer too.",
+    })
+
+
+def show_inside(conn, args, base_url):
+    project = _project(conn, args["project_id"])
+    row = _part(conn, project["id"], args["part_name"])
+    run = row and db.latest_run(conn, row["id"], row["current_revision_id"]) if row and row["current_revision_id"] else None
+    if run is None or run["status"] != "ok" or run["glb"] is None:
+        raise Refused(f"{args['part_name']} has no finished build of what it is now. Call run_build first.")
+    record = json.loads(run["stats"] or "{}").get("_circuit")
+    seen = inside.kept(record, run["glb"]) if record else None
+    if seen is None:
+        raise Refused('nothing in this design says which way its boards look. Give each device() that sits in the case its front=, and room() for what needs space, as read_guide(topic="electronics") says.')
+    db.changed("inside", row["id"], project["id"])
+    overlaps = [f["message"] for f in json.loads(run["findings"] or "[]") if f.get("rule") == "pieces_overlap"]
+    return _ok({
+        "shown": True,
+        "measured": [f"{line['says']}. {line['why']}" for line in seen["lines"]],
+        "fits": not overlaps and not any(line.get("short") for line in seen["lines"]),
+        **({"in_the_same_place": overlaps} if overlaps else {}),
+        **({"wires_without_a_way_out": seen["lost"]} if seen["lost"] else {}),
+        **({"drawn_without_a_face": seen["missing"]} if seen["missing"] else {}),
+        "next": "The case is see-through on the person's screen, with the parts, the cables and these distances in it. Say in one or two sentences whether it all fits. "
+                "Say only what is measured here, and name what nobody publishes, once, if the design left room for it.",
     })
 
 
@@ -3832,6 +3856,7 @@ HANDLERS = {
     "create_project": create_project,
     "sketch_part": sketch_part,
     "show_things_needed": show_things_needed,
+    "show_inside": show_inside,
     "read_guide": read_guide,
     "pin_spec": pin_spec,
     "amend_spec": amend_spec,

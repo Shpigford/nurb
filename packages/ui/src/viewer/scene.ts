@@ -207,11 +207,11 @@ const SEATED = new Vector3(-0.375, -0.927, 0.364)
 const SCENE_FILL = [0.84, 0.78] as const
 
 /** A scene fills the stage. Measured at its own points, because the boxes round a pot, a plant and a glass reach well past them. */
-export function frameScene(camera: PerspectiveCamera, controls: OrbitControls, group: Object3D, box: Box3): void {
-  frameCamera(camera, controls, box, SEATED)
+export function frameScene(camera: PerspectiveCamera, controls: OrbitControls, meshes: Object3D[], box: Box3, from = SEATED, fill: readonly [number, number] = SCENE_FILL): void {
+  frameCamera(camera, controls, box, from)
   camera.updateMatrixWorld()
   const points: Vector3[] = []
-  for (const child of group.children as Mesh[]) {
+  for (const child of meshes as Mesh[]) {
     if (!child.isMesh || !child.visible || child.name === "target") continue
     const at = child.geometry.getAttribute("position")
     const step = Math.ceil(at.count / 600)
@@ -220,7 +220,7 @@ export function frameScene(camera: PerspectiveCamera, controls: OrbitControls, g
   if (!points.length) return
   const [across, up, back] = [0, 1, 2].map((column) => new Vector3().setFromMatrixColumn(camera.matrixWorld, column))
   const tall = Math.tan(((camera.fov * Math.PI) / 180) / 2)
-  const [kx, ky] = [tall * camera.aspect * SCENE_FILL[0], tall * SCENE_FILL[1]]
+  const [kx, ky] = [tall * camera.aspect * fill[0], tall * fill[1]]
   // Where the camera has to stand so that the outermost points just touch the edges, each pair of edges by itself.
   const edge = (axis: Vector3, k: number, side: 1 | -1) => Math.max(...points.map((p) => side * p.dot(axis) + k * p.dot(back)))
   const [right, left, top, bottom] = [edge(across, kx, 1), edge(across, kx, -1), edge(up, ky, 1), edge(up, ky, -1)]
@@ -438,6 +438,7 @@ export function buildPartGroup(gltfScene: Object3D, plane: Plane, pal: Palette):
       if (look?.color) material.color.set(look.color)
       else material.color.setHex(pal.context)
       if (look) mesh.userData.look = look
+      if (src.userData.placed) mesh.userData.placed = src.userData.placed
       if (!look || look.clear) {
         material.transparent = true
         material.opacity = look ? CLEAR_OPACITY : CONTEXT_OPACITY

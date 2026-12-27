@@ -1,4 +1,4 @@
-import type { CommonTool, MotionTrack, NamedView, ExportFormat, Finding, HardwareItem, FaceControl, HoleControl, Message, Param, Params, Sketch, SavedChange, Spec, ValueChange, Variant } from "@nurb/ui"
+import type { CommonTool, MotionTrack, NamedView, ExportFormat, Finding, HardwareItem, FaceControl, HoleControl, InsideLook, Message, Param, Params, Sketch, SavedChange, Spec, ValueChange, Variant, Vec3 } from "@nurb/ui"
 
 export interface ProjectSummary {
   id: string
@@ -98,7 +98,7 @@ export interface PartBuild {
   /** The slider moves that broke it, and the values that built. Absent when a slider did not cause it. */
   undo?: { values: Params; changed: ValueChange[]; /** The size of that shape, as it is drawn. */ bbox?: [number, number, number] | null } | null
   findings: Finding[]
-  stats: { bending?: BendingReport; face_controls?: FaceControl[]; hole_controls?: HoleControl[]; object_fit?: { insert: string | null; access: string[] | null; spans?: PocketSpan[] }; bbox?: [number, number, number]; volume?: number; ms?: number; hardware?: HardwareItem[]; snaps?: SnapRow[]; springs?: SpringRow[]; pegboard?: PegboardRow[]; channel?: ChannelRow[]; print_settings?: string[]; gridfinity?: boolean; making?: Making; [key: string]: unknown }
+  stats: { bending?: BendingReport; face_controls?: FaceControl[]; hole_controls?: HoleControl[]; object_fit?: { insert: string | null; access: string[] | null; spans?: PocketSpan[] }; bbox?: [number, number, number]; volume?: number; ms?: number; hardware?: HardwareItem[]; snaps?: SnapRow[]; springs?: SpringRow[]; pegboard?: PegboardRow[]; channel?: ChannelRow[]; print_settings?: string[]; gridfinity?: boolean; making?: Making; circuit?: { devices: { called: string; piece?: string; runs?: string | null }[]; joins: { pairs: string[][]; through?: string }[] }; inside?: boolean; [key: string]: unknown }
   glb_url: string | null
   render_url: string | null
   // One view on a transparent ground, for a library card.
@@ -1239,6 +1239,15 @@ export function fetchLooseWires(partId: string, wires: number[], signal?: AbortS
 
 export function fetchSteps(partId: string, values: Params, signal?: AbortSignal): Promise<AssemblyPlan> {
   return post(partUrl(partId, "steps"), { values }, signal)
+}
+
+/** What is inside the case, measured on the build with this id. */
+export interface Inside extends InsideLook {
+  lines: { from: Vec3; to: Vec3; says: string; why: string; short?: boolean }[]
+}
+
+export function fetchInside(partId: string, values: Params): Promise<Inside> {
+  return post(partUrl(partId, "inside"), { values })
 }
 
 /** One row on a folder's print plate: a part at its defaults or at one variant, and

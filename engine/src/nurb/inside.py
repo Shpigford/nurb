@@ -1,0 +1,543 @@
+"""The look inside a case: which pieces are around the electronics, where each part's face lies on its shape, the way
+its cables take, and the distances that matter.
+
+Everything is measured on the triangles a build gave, in the serve, and never taken from the design's own words: a
+design says that its plug needs 30 mm, and nurb says how many there are. What can't be told is left out.
+"""
+
+import functools
+import json
+import math
+
+import numpy as np
+
+from . import part_face
+from .canvas import Canvas, poly
+
+GRID = 5  # rays each way across the strip that has to be free
+FAR = 1000.0
+CELL, CLEAR = 1.2, 2.0  # mm: how finely the way of a cable is looked for, and what it keeps from every wall
+THICK = 0.75  # half a wire
+MOST_LINES = 3
+SLIDES = (0.15, 2.0)  # mm beside a board: less is a squeeze, and more is room and no fit
+UP = np.array([0.0, 0.0, 1.0])
+
+
+def _unit(v):
+    return np.asarray(v, dtype=float) / np.linalg.norm(v)
+
+
+class Piece:
+    def __init__(self, place, name, how):
+        self.place, self.name, self.how, self.parts = place, name, how, []
+
+    @functools.cached_property
+    def triangles(self):
+        return np.concatenate([t for _, t in self.parts])
+
+    @functools.cached_property
+    def bounds(self):
+        return self.triangles.reshape(-1, 3).min(axis=0), self.triangles.reshape(-1, 3).max(axis=0)
+
+
+def _pieces(glb):
+    """({place: Piece} of what the design places, [Piece] of what is only shown)."""
+    from .instructions import _rows
+
+    placed, beside = {}, []
+    for node, row, mesh in _rows(glb):
+        triangles = np.asarray(mesh.triangles, dtype=float)
+        if row.get("kind") == "part":
+            placed.setdefault(row["piece"], Piece(row["piece"], row.get("called") or row.get("name") or "", row.get("how"))).parts.append((node, triangles))
+        elif row.get("kind") == "obstacle":
+            one = Piece(None, row.get("name") or "", None)
+            one.parts.append((node, triangles))
+            beside.append(one)
+    return placed, beside
+
+
+class Frame:
+    """Where a part's face lies: its left top corner, the ways right, up and out of it, and its size. All in the
+    design's own mm. `face` is None when the shape isn't the size the face says, because then nothing would be where it is drawn."""
+
+    def __init__(self, called, device, piece):
+        self.called, self.device, self.piece, self.trouble = called, device, piece, None
+        front, top = _unit(device["front"]), _unit(device["top"])
+        t = piece.triangles
+        cross = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+        area = np.linalg.norm(cross, axis=1) / 2
+        t, cross, area = t[area > 1e-9], cross[area > 1e-9], area[area > 1e-9]
+        normal = cross / (2 * area[:, None])
+        # A board that leans looks almost to the front: its own flat side says how much.
+        near = normal @ front > 0.6
+        flat = {}
+        for n, a in zip(np.round(normal[near], 2), area[near]):
+            flat[tuple(n)] = flat.get(tuple(n), 0) + a
+        self.out = _unit(max(flat, key=flat.get)) if flat else front
+        if self.out @ front > 0.9999:
+            self.out = front
+        self.up = _unit(top - (top @ self.out) * self.out)
+        self.right = np.cross(self.up, self.out)
+        far = t.mean(axis=1) @ self.out
+        level = {}
+        for d, a in zip(np.round(far[normal @ self.out > 0.999], 1), area[normal @ self.out > 0.999]):
+            level[d] = level.get(d, 0) + a
+        self.face, plane = part_face.of(device), max(level, key=level.get) if level else None
+        on = (normal @ self.out > 0.999) & (np.abs(far - plane) < 0.15) if level else np.ones(len(t), bool)
+        points = t[on].reshape(-1, 3)
+        (x0, x1), (y0, y1) = (((points @ way).min(), (points @ way).max()) for way in (self.right, self.up))
+        self.depth = float((points @ self.out).mean())
+        w, h = x1 - x0, y1 - y0
+        if abs(w - self.face.w) > max(1.5, 0.06 * w) or abs(h - self.face.h) > max(1.5, 0.06 * h):
+            self.trouble = f"its shape is {w:.1f} x {h:.1f} mm from the front, and its face says {self.face.w:g} x {self.face.h:g}"
+            self.face = None
+            self.w, self.h = w, h
+        else:
+            self.w, self.h = self.face.w, self.face.h
+        self.corner = self.right * ((x0 + x1) / 2 - self.w / 2) + self.up * ((y0 + y1) / 2 + self.h / 2) + self.out * self.depth
+
+    def at(self, x, y, z=0.0):
+        """A place on the face, in the recipe's mm, `z` in front of the board."""
+        return self.corner + self.right * x - self.up * y + self.out * z
+
+    def flat(self, points):
+        """Where points of the design lie on the face."""
+        d = np.asarray(points) - self.corner
+        return np.stack([d @ self.right, -(d @ self.up)], axis=-1)
+
+    @property
+    def middle(self):
+        return self.at(self.w / 2, self.h / 2)
+
+
+def _hits(origins, way, triangles):
+    """For each ray how far each triangle is that it meets, inf where it misses. Both sides of a triangle count."""
+    a, e1, e2 = triangles[:, 0], triangles[:, 1] - triangles[:, 0], triangles[:, 2] - triangles[:, 0]
+    p = np.cross(way, e2)
+    det = np.einsum("ij,ij->i", e1, p)
+    keep = np.abs(det) > 1e-12
+    a, e1, e2, p, inv = a[keep], e1[keep], e2[keep], p[keep], 1 / det[keep]
+    out = np.full((len(origins), len(a)), np.inf)
+    for i, o in enumerate(origins):
+        s = o - a
+        u = np.einsum("ij,ij->i", s, p) * inv
+        q = np.cross(s, e1)
+        v = q @ way * inv
+        t = np.einsum("ij,ij->i", e2, q) * inv
+        ok = (u >= -1e-9) & (v >= -1e-9) & (u + v <= 1 + 1e-9)
+        out[i, ok] = t[ok]
+    return out
+
+
+def _free(frame, side, others, wide=12.0, at=()):
+    """(how many mm are free beside a part on that side, from where, to where), or None when nothing is there."""
+    across = np.linspace(-wide / 2, wide / 2, GRID)
+    x, y = at if len(at) == 2 else (at[0] if at and side in ("above", "below") else frame.w / 2, at[0] if at and side in ("left", "right") else frame.h / 2)
+    ways = {"above": (frame.up, x, 0), "below": (-frame.up, x, frame.h), "left": (-frame.right, 0, y), "right": (frame.right, frame.w, y), "in front": (frame.out, x, y), "behind": (-frame.out, x, y)}
+    way, x, y = ways[side]
+    flat = side in ("in front", "behind")
+    # Beside an edge the strip is as deep as the part is thick, and no deeper: what is behind the board isn't beside it.
+    thick = frame.piece.triangles.reshape(-1, 3) @ frame.out - frame.depth
+    deep = [0.0] if flat else np.linspace(max(-wide, float(thick.min())), 0.0, 3) - 0.01
+    origins = np.array([
+        frame.at(x + a, y + b) if flat else frame.at(x + a, y, b) if side in ("above", "below") else frame.at(x, y + a, b)
+        for a in across for b in (across if flat else deep)
+    ])
+    own = _hits(origins, way, frame.piece.triangles)
+    start = max(0.0, float(own[np.isfinite(own)].max())) if np.isfinite(own).any() else 0.0
+    if flat and not np.isfinite(own).any():
+        return None  # not over the part at all
+    found = _hits(origins + way * (start + 1e-4), way, others) if len(others) else np.full((1, 1), np.inf)
+    found = np.where(found >= 0, found, np.inf)
+    if found.size == 0 or not np.isfinite(found).any():
+        return None
+    ray, _ = np.unravel_index(np.argmin(found), found.shape)
+    middle = frame.at(x, y) + way * start
+    gap = float(found[ray].min())
+    if gap > FAR:
+        return None
+    return gap, middle, middle + way * gap
+
+
+def _said(mm):
+    return round(mm, 1) if mm < 10 else int(mm + 0.05)
+
+
+def _triangles(pieces):
+    pieces = list(pieces)
+    return np.concatenate([p.triangles for p in pieces]) if pieces else np.zeros((0, 3, 3))
+
+
+def _frames(record, placed):
+    return {
+        called: Frame(called, device, placed[device["piece"]])
+        for called, device in record["devices"].items() if "front" in device and device.get("piece") in placed
+    }
+
+
+def measured(record, glb):
+    """The rooms the design asks for, each with the `mm` there really are. Without one when nothing is there to measure to."""
+    placed, _ = _pieces(glb)
+    frames, out = _frames(record, placed), []
+    for one in record["rooms"]:
+        one = {k: v for k, v in one.items() if k != "mm"}
+        frame = frames.get(one["device"])
+        others = _triangles(p for place, p in placed.items() if frame and place != frame.piece.place)
+        found = frame and _free(frame, one["side"], others, one["wide"], one.get("at", ()))
+        out.append({**one, "mm": _said(found[0])} if found else one)
+    return out
+
+
+# ---------------------------------------------------------------- what the page draws
+
+
+def _meets(a, b, room=0.0):
+    return bool((a[0] - room <= b[1]).all() and (b[0] - room <= a[1]).all())
+
+
+def _joined(bounds):
+    bounds = list(bounds)
+    return np.min([b[0] for b in bounds], axis=0), np.max([b[1] for b in bounds], axis=0)
+
+
+def _case(placed, boards):
+    """The printed pieces around the boards: those that reach over one, and those that close them."""
+    ours = {f.piece.place for f in boards}
+    made = {place: p for place, p in placed.items() if p.how != "bought" and place not in ours}
+    around = {place for place, p in made.items() if any(_meets(p.bounds, (f.middle, f.middle), 0.5) for f in boards)}
+    around = around or {place for place, p in made.items() if any(_meets(p.bounds, f.piece.bounds, 3) for f in boards)}
+    if around:
+        box = _joined(placed[place].bounds for place in around)
+        around |= {place for place, p in made.items() if _meets(p.bounds, box, 1) and _meets(((p.bounds[0] + p.bounds[1]) / 2,) * 2, box, 3)}
+    return around
+
+
+def look(record, glb):
+    """What the page needs for the look inside, or None when no part of the design has a side that looks to the front."""
+    placed, beside = _pieces(glb)
+    frames = _frames(record, placed)
+    if not frames:
+        return None
+    boards = [f for f in frames.values() if not f.device.get("motor")]
+    boards = [f for f in boards if _case(placed, [f])] or boards or list(frames.values())
+    case = _case(placed, boards)
+    box = _joined([placed[p].bounds for p in case] or [f.piece.bounds for f in boards])
+    within = lambda p: _meets(((p.bounds[0] + p.bounds[1]) / 2,) * 2, box, 5)  # noqa: E731
+    # A cable that comes in from outside has its middle far away, and still an end in here.
+    reaches = lambda p: bool(((p.triangles.reshape(-1, 3) > box[0] + 2) & (p.triangles.reshape(-1, 3) < box[1] - 2)).all(axis=1).any())  # noqa: E731
+    held = {place for place, p in placed.items() if place not in case and within(p)}
+    first = max(boards, key=lambda f: ("runs" in f.device, f.w * f.h))
+    lines = _lines(record, frames, placed, held | case, first)
+    drawn = [f for f in frames.values() if f.piece.place in held and f.face]
+    way = first.out * 0.82 - first.right * 0.5 + first.up * 0.32
+    if way[2] < 0.15:
+        way[2] = 0.45  # from under the table nobody looks
+    return {
+        "case": sorted(case), "held": sorted(held), "beside": [p.name for p in beside if reaches(p)],
+        "box": [box[0].round(2).tolist(), box[1].round(2).tolist()], "from": _unit(way).round(4).tolist(),
+        "faces": [_told_face(f) for f in drawn],
+        **dict(zip(("cables", "lost"), _cables(record, frames, placed, case, held, box, first))),
+        "lines": lines,
+        "missing": {f.called: f.trouble for f in frames.values() if f.trouble and f.piece.place in held},
+    }
+
+
+def _lines(record, frames, placed, near, first):
+    out = []
+    for one in record.get("rooms", ()):
+        frame = frames.get(one["device"])
+        others = _triangles(p for place, p in placed.items() if frame and place != frame.piece.place)
+        found = frame and _free(frame, one["side"], others, one["wide"], one.get("at", ()))
+        if found:
+            mm, short = _said(found[0]), found[0] < one["needs"] - 0.05
+            name = part_face.short(frame.device["face"].get("name", frame.device["name"]) if "face" in frame.device else frame.device["name"])
+            side = {"left": "left of", "right": "right of", "in front": "in front of"}.get(one["side"], one["side"])
+            out.append({"from": found[1].round(2).tolist(), "to": found[2].round(2).tolist(), "says": f"{mm:g} mm {side} the {name}", "why": f"It needs {one['needs']:g}. {one['why']}" if short else one["why"], **({"short": True} if short else {})})
+    out = sorted(out, key=lambda row: not row.get("short"))[:MOST_LINES]
+    if len(out) < MOST_LINES and first.piece.place in near:
+        others = _triangles(p for place, p in placed.items() if place in near and p.how != "bought")
+        for a, b, down in (("left", "right", first.h), ("above", "below", first.w)):
+            sides = [_nearest(first, side, others, down) for side in (a, b)]
+            if all(sides) and all(SLIDES[0] <= s[0] <= SLIDES[1] for s in sides):
+                (one, start, end), two = sides[0], sides[1][0]
+                name = part_face.short(first.device["face"].get("name", first.device["name"]) if "face" in first.device else first.device["name"])
+                same = abs(one - two) < 0.1
+                out.append({"from": start.round(2).tolist(), "to": end.round(2).tolist(), "says": f"{_said(min(one, two)):g} mm on each side" if same else f"{_said(one):g} mm {a}, {_said(two):g} mm {b}", "why": f"Room for the {name} to slide in"})
+                break
+    return out
+
+
+def _nearest(frame, side, others, long):
+    """The narrowest place beside an edge, looked for along all of it."""
+    found = [hit for at in np.arange(2.0, long - 1.9, 2.0) if (hit := _free(frame, side, others, 1.0, (float(at),)))]
+    return min(found, key=lambda hit: hit[0], default=None)
+
+
+def _told_face(f):
+    """A part's face as blocks on its board, for the page to build, all in the recipe's mm. `matrix` takes them to the design's."""
+    xs, ys = zip(*(p for item in f.face.items for p in item.points))
+    x0, y0, x1, y1 = min(xs), min(ys), max(xs), max(ys)
+    m = [*f.right, 0, *-f.up, 0, *f.out, 0, *f.corner, 1]
+    return {
+        "called": f.called, "piece": f.piece.place, "matrix": [round(float(v), 5) for v in m],
+        "picture": [round(v, 3) for v in (x0, y0, x1 - x0, y1 - y0)],
+        "board": [[round(float(x), 3), round(float(y), 3)] for x, y in f.face.items[0].points],
+        "blocks": [
+            {"outline": [[round(float(x), 3), round(float(y), 3)] for x, y in item.points], "low": round(max(0.0, item.low - f.face.thick), 3), "high": round(item.high - f.face.thick, 3), "side": item.side}
+            for item in f.face.items[1:] if item.high - f.face.thick > 0.05
+        ],
+    }
+
+
+def picture(record, glb, called):
+    """The painted face of one part as it lies in the case, with what the design itself draws on its screen."""
+    from . import raster
+
+    placed, _ = _pieces(glb)
+    f = _frames(record, placed).get(called)
+    if f is None or f.face is None:
+        return None
+    x0, y0, w, h = _told_face(f)["picture"]
+    k = min(16.0, 1400 / max(w, h))
+    c = Canvas(round(w * k), round(h * k))
+    with c.moved(k, 0, 0, k, -x0 * k, -y0 * k):
+        for item in f.face.items:
+            item.paint(c)
+        _on_screen(c, f)
+    return raster.encode_png(c.pixels(1.0))
+
+
+def _on_screen(c, f):
+    """Eyes, a word, a chart: whatever the design put on the shape of the screen in a color of its own."""
+    from .canvas import box
+    from .raster import _paint_of
+
+    screens = [(*p["at"], *p["size"]) for p in f.face.recipe["pieces"] if p["piece"] == "screen"]
+    if not screens or len(f.piece.parts) < 2:
+        return
+    colors = {}
+    for node, t in f.piece.parts:
+        colors.setdefault(node.split("@")[0], []).append(t)
+    colors = {node: np.concatenate(t) for node, t in colors.items()}
+    size = lambda t: np.linalg.norm(np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]), axis=1).sum()  # noqa: E731
+    body = max(colors, key=lambda node: size(colors[node]))
+    for x, y, w, h in screens:
+        with c.inside(box(x, y, w, h)):
+            for node, t in colors.items():
+                paint = _paint_of(node)
+                if node == body or paint[0] < 0:
+                    continue
+                cross = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+                color = "#" + "".join(f"{int(v):02x}" for v in paint)
+                for one in f.flat(t[cross @ f.out > 1e-9]):
+                    c.fill(poly(one), color)
+                    c.line(poly(one), color, 0.05)
+
+
+# ---------------------------------------------------------------- the way of the cables
+
+
+def _leaves(f, pin):
+    """(where a wire starts, the way it leaves) at a pin."""
+    (x, y), kind, out = f.face.pins[pin], f.face.ends[pin], f.face.outs[pin]
+    if kind in ("edge", "hole", "post"):
+        return f.at(x, y, 1.4 if kind != "hole" else 0.4), _unit(f.out + 0.8 * (f.right * out[0] - f.up * out[1]))
+    return f.at(x, y, 2.2), f.right * out[0] - f.up * out[1]
+
+
+class _Room:
+    """The free room in and just outside the case, in small cells, and the way from every one of them out."""
+
+    def __init__(self, solids, box, wall=None):
+        from scipy.ndimage import distance_transform_edt
+
+        self.box, grow = box, 8.0
+        self.low = box[0] - grow
+        self.cell = max(CELL, float(np.max(box[1] - box[0])) / 110)
+        self.shape = np.ceil((box[1] + grow - self.low) / self.cell).astype(int) + 1
+        full = np.zeros(self.shape, dtype=bool)
+        full[tuple(self._cells(_sampled(solids, self.cell * 0.7)).T)] = True
+        self.room = distance_transform_edt(~full) * self.cell
+        self.wall = wall
+
+    def _cells(self, points):
+        return np.clip(np.round((np.atleast_2d(points) - self.low) / self.cell).astype(int), 0, self.shape - 1)
+
+    def place(self, cell):
+        return self.low + np.asarray(cell, dtype=float) * self.cell
+
+    def off(self, start, leaving):
+        """(where a wire starts, the way it leaves, the first place off the pin with the most room around it)."""
+        best = max(np.arange(1.0, 5.1, 0.5), key=lambda d: self.room[tuple(self._cells(start + leaving * d)[0])] - 0.1 * d)
+        return start, leaving, start + leaving * best
+
+    def ways(self, goal, free):
+        """For every free cell the next one on the way to `goal`, a mask of cells."""
+        from scipy.sparse import coo_matrix
+        from scipy.sparse.csgraph import dijkstra
+
+        number = np.full(self.shape, -1)
+        cells = np.argwhere(free)
+        number[free] = np.arange(len(cells))
+        # Close to a wall a step costs more, so a cable runs down the middle of a hole and not along its edge.
+        cost = 1 + 8 * np.clip((CLEAR + 1.5 - self.room[free]) / (CLEAR + 1.5), 0, 1) ** 2
+        rows, cols, long = [], [], []
+        for step in [(a, b, c) for a in (-1, 0, 1) for b in (-1, 0, 1) for c in (-1, 0, 1) if (a, b, c) > (0, 0, 0)]:
+            to = cells + step
+            ok = ((to >= 0) & (to < self.shape)).all(axis=1)
+            other = np.full(len(cells), -1)
+            other[ok] = number[tuple(to[ok].T)]
+            ok = other >= 0
+            rows.append(np.flatnonzero(ok))
+            cols.append(other[ok])
+            long.append(math.hypot(*step) * (cost[ok] + cost[other[ok]]) / 2)
+        n = len(cells)
+        graph = coo_matrix((np.concatenate(long), (np.concatenate(rows), np.concatenate(cols))), shape=(n, n)).tocsr()
+        ends = number[goal & free]
+        if not len(ends):
+            return None
+        far, before, _ = dijkstra(graph, directed=False, indices=ends, min_only=True, return_predecessors=True)
+        return number, cells, far, before
+
+
+def _sampled(triangles, step):
+    """Points all over the triangles, no more than `step` apart."""
+    out = []
+    a, b, c = triangles[:, 0], triangles[:, 1] - triangles[:, 0], triangles[:, 2] - triangles[:, 0]
+    long = np.maximum(np.linalg.norm(b, axis=1), np.maximum(np.linalg.norm(c, axis=1), np.linalg.norm(b - c, axis=1)))
+    parts = np.clip(np.ceil(long / step).astype(int), 1, 400)
+    for n in np.unique(parts):
+        rows = parts == n
+        u, v = np.meshgrid(np.arange(n + 1), np.arange(n + 1))
+        ok = u + v <= n
+        u, v = u[ok] / n, v[ok] / n
+        for some in np.array_split(np.flatnonzero(rows), max(1, int(rows.sum()) * len(u) // 2_000_000)):
+            out.append((a[some, None] + b[some, None] * u[None, :, None] + c[some, None] * v[None, :, None]).reshape(-1, 3))
+    return np.concatenate(out) if out else np.zeros((0, 3))
+
+
+def _cables(record, frames, placed, case, held, box, first):
+    """[{color, edge, r, points}] of every wire with an end on a face in the case, and the names of those that find no way."""
+    ends, rows = lambda pair: [(d, p) if (f := frames.get(d)) and f.face and p in f.face.pins and f.piece.place in held else None for d, p in pair], []  # noqa: E731
+    for join in record["joins"]:
+        if join["kind"] == "wire" and any(ends(join["pairs"][0])):
+            rows.append((join, ends(join["pairs"][0]), [d for d, _ in join["pairs"][0]]))
+    if not rows or not case:
+        return [], []
+    room = _Room(_triangles(placed[p] for p in case | held), box)
+    starts = {}
+    for _, pair, _ in rows:
+        for end in pair:
+            if end:
+                starts[end] = room.off(*_leaves(frames[end[0]], end[1]))
+    grid = np.stack(np.meshgrid(*(np.arange(n) for n in room.shape), indexing="ij"), axis=-1) * room.cell + room.low
+    inner = ((grid >= box[0] - 0.01) & (grid <= box[1] + 0.01)).all(axis=-1)
+    boards = _joined(frames[d].piece.bounds for d, _ in starts)
+    out, lost, ways, taken = [], [], {}, {}
+    for join, (a, b), names in rows:
+        a, b, other = (a, b, None) if a and b else (a or b, None, names[1] if a else names[0])
+        start, leaving, clear = starts[a]
+        through = join.get("through_piece")
+        key = ("to", b) if b else ("out", through if through in case else None)
+        if key not in ways:
+            free = room.room >= THICK + 0.4
+            for *_, clear in starts.values():
+                free[tuple(room._cells(clear)[0])] = True
+            if b:
+                goal = np.zeros(room.shape, dtype=bool)
+                goal[tuple(room._cells(starts[b][2])[0])] = True
+                ways[key] = (room.ways(goal, free & inner), None)
+            else:
+                porch, goal, outward = _outside(grid, inner, box, placed[through].bounds if through in case else None, boards)
+                ways[key] = (room.ways(goal, free & (inner | porch)), outward)
+        found, outward = ways[key]
+        way = found and _followed(room, found, clear)
+        if way is None:
+            lost.append(f"{join['color']} from {'.'.join(join['pairs'][0][0])} to {'.'.join(join['pairs'][0][1])}")
+            continue
+        # Wires on one way lie side by side.
+        bundle = taken.setdefault(key, {}).setdefault(other or a[0], len(taken[key]))
+        nth = sum(1 for row in out if row["_key"] == key)
+        side = _beside(outward if outward is not None else leaving, nth)
+        way = _smooth(way)
+        middle = way + side * np.clip(np.linspace(0, 6, len(way)), 0, 1)[:, None]
+        points = [start, *middle]
+        if b:
+            points.append(starts[b][0])
+        else:
+            points += _away(points[-1], outward, box, first, bundle * 5.0 + nth * 0.4)
+        core, edge = part_face.wire_colors(join["color"])
+        out.append({"_key": key, "color": core, "edge": edge, "r": THICK, "points": [[round(float(v), 2) for v in p] for p in points]})
+    return [{k: v for k, v in row.items() if k != "_key"} for row in out], lost
+
+
+def _outside(grid, inner, box, wall, boards):
+    """(the cells just outside the case behind the piece a cable goes through, the farthest of them, the way out)."""
+    middle, low, high = (boards[0] + boards[1]) / 2, *(wall if wall is not None else box)
+    if wall is not None:
+        axis = int(np.argmin(high - low))
+        sign = 1.0 if (low[axis] + high[axis]) / 2 >= middle[axis] else -1.0
+        faces = [(axis, sign)]
+    else:
+        faces = [(axis, sign) for axis in range(3) for sign in (-1.0, 1.0) if not (axis == 2 and sign < 0)]
+    porch, goal = np.zeros(inner.shape, dtype=bool), np.zeros(inner.shape, dtype=bool)
+    for axis, sign in faces:
+        beyond = (grid[..., axis] - high[axis]) if sign > 0 else (low[axis] - grid[..., axis])
+        others = [i for i in range(3) if i != axis]
+        over = (beyond > -0.01) & (beyond < 6) & np.logical_and.reduce([(grid[..., i] > low[i]) & (grid[..., i] < high[i]) for i in others])
+        porch |= over
+        goal |= over & (beyond > 3)
+    axis, sign = faces[0]
+    return porch, goal, np.eye(3)[axis] * sign
+
+
+def _followed(room, found, start):
+    number, cells, far, before = found
+    near = cells - room._cells(start)[0]
+    n = int(np.argmin((near**2).sum(axis=1) + np.where(np.isfinite(far), 0, 1e9)))
+    if not np.isfinite(far[n]) or (near[n] ** 2).sum() * room.cell**2 > 36:
+        return None
+    way = [n]
+    while before[way[-1]] >= 0 and len(way) < 5000:
+        way.append(int(before[way[-1]]))
+    return room.place(cells[way])
+
+
+def _smooth(way):
+    way = way.copy()
+    for _ in range(12):
+        way[1:-1] = way[1:-1] / 2 + (way[:-2] + way[2:]) / 4
+    return way[:: max(1, len(way) // 24)] if len(way) > 24 else way
+
+
+def _beside(out, nth):
+    """Where the nth wire of a bundle lies in it, across the way it runs."""
+    one = _unit(np.cross(out, UP)) if np.linalg.norm(np.cross(out, UP)) > 0.1 else np.array([1.0, 0.0, 0.0])
+    if not nth:
+        return np.zeros(3)
+    a = (nth - 1) * math.pi / 3
+    return (one * math.cos(a) + np.cross(out, one) * math.sin(a)) * 1.7
+
+
+def _away(last, out, box, first, over):
+    """From the hole down onto the table, and out of the picture on the side that is seen."""
+    low, side = box[0][2] + THICK, first.right - first.right[2] * UP
+    side = _unit(side) if np.linalg.norm(side) > 0.1 else np.array([1.0, 0.0, 0.0])
+    fall = max(8.0, (last[2] - low) * 0.45)
+    a = last + out * 6
+    b = last + out * (12 + fall * 0.5) + side * 8
+    b[2] = low + (last[2] - low) * 0.45
+    c = last + out * (14 + fall + over) + side * 26
+    c[2] = low
+    d, e = c + side * 60, c + side * 420
+    return [a, b, c, d, e]
+
+
+@functools.lru_cache(maxsize=8)
+def _looked(record, glb):
+    return look(json.loads(record), glb)
+
+
+def kept(record, glb):
+    """`look`, worked out once for a build."""
+    return _looked(json.dumps(record, sort_keys=True), glb)

@@ -40,7 +40,7 @@ it("opens a scene with all of it in view and the stage filled", () => {
   group.updateMatrixWorld(true)
   const camera = new PerspectiveCamera(35, 1.4)
   const controls = { target: new Vector3(), update: () => camera.lookAt(controls.target) } as unknown as OrbitControls
-  frameScene(camera, controls, group, new Box3().setFromObject(group))
+  frameScene(camera, controls, group.children, new Box3().setFromObject(group))
   camera.updateMatrixWorld()
   const seen = new Box3().setFromPoints(
     (group.children as Mesh[]).flatMap((mesh) => {

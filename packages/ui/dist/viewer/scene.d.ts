@@ -51,7 +51,7 @@ export declare const PURGE_WIDTH = 1.2;
  */
 export declare function purgeBead(d: number): Mesh;
 /** A scene fills the stage. Measured at its own points, because the boxes round a pot, a plant and a glass reach well past them. */
-export declare function frameScene(camera: PerspectiveCamera, controls: OrbitControls, group: Object3D, box: Box3): void;
+export declare function frameScene(camera: PerspectiveCamera, controls: OrbitControls, meshes: Object3D[], box: Box3, from?: Vector3, fill?: readonly [number, number]): void;
 /** The whole box in view, as near as leaves room around it for tags and tools. `from` is the side to see it from. */
 export declare function frameCamera(camera: PerspectiveCamera, controls: OrbitControls, box: Box3, from?: Vector3): void;
 /** The whole bed from nearly overhead, which is how a plate of copies is read. */

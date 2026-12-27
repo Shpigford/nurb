@@ -60,6 +60,7 @@ import { stageOnTop } from "./stageOnTop"
 import type { StarterPick } from "./starterPicks"
 import Starters from "./Starters"
 import ThingsNeeded from "./ThingsNeeded"
+import { useInside } from "./useInside"
 import {
   archivePart,
   absolute,
@@ -1238,6 +1239,8 @@ export default function PartView({
     busy: picking || !!draft,
   })
   stopShowing.current = endShowing
+  const inside = useInside({ partId: part?.id, runId: currentBuild && !checking && !away && !viewing ? runId : null, able: !!shownBuild?.stats?.inside, values })
+  const looking = inside.on && !show
   // Its last pointer can outlast the turn, so the name is kept with the turn.
   const shower = useRef<{ turn: string | null; who: string } | null>(null)
   if (show && who) shower.current = { turn: show.turn, who }
@@ -1273,6 +1276,7 @@ export default function PartView({
   ]
   const startTool = (next: Tool | null) => {
     endShowing()
+    inside.close()
     pickTool(next)
     // Pressing Move shows what moves, once, and leaves it where it was.
     if (next === "move") setTimeout(() => sweepNow.current(), 50)
@@ -1338,6 +1342,8 @@ export default function PartView({
       else return
     } else if (event.key === "Escape" && show) {
       endShowing()
+    } else if (event.key === "Escape" && looking) {
+      inside.close()
     } else if (event.key === "Escape" && (clickedAt || (byHand.edit && byHand.edit.step !== "saving"))) {
       setChosen(null)
       leaveHand.current()
@@ -1377,6 +1383,8 @@ export default function PartView({
       if (project?.messages.filter((m) => !inFolder || m.part === part.name).at(-1)?.payload?.type === "sizes") return []
       return [{ ...step, run: () => void listSizes(part.id).catch(() => onSay?.(step.say!)) }]
     }
+    // The stage opens at once, and the answer in words follows in the chat.
+    if (step.id === "fits" && step.say) return [{ ...step, run: () => { inside.open(); onSay?.(step.say!) } }]
     if (step.say) return [step]
     const at = problems.findIndex((p) => p.where)
     const run = {
@@ -2165,8 +2173,10 @@ export default function PartView({
             measurement={measurement}
             onMeasure={setMeasurement}
             selected={placing?.click.spot.id ?? (clickedAt?.spot.kind === "round" ? clickedAt.spot.id : null) ?? selected?.id ?? null}
-            onHand={handy && !picking && !show && !draft ? onHand : undefined}
-            onSelect={viewing || picking || show || part?.archived ? undefined : (feature, add) => {
+            onHand={handy && !picking && !show && !looking && !draft ? onHand : undefined}
+            onSelect={viewing || picking || show || looking || part?.archived ? undefined : (feature, add) => {
+              // A board says nothing by itself. How it sits in its case is what somebody wants to see.
+              if (!add && shownBuild?.stats?.inside && feature && boardAt(shownBuild.stats.circuit, feature.piece)) return void inside.open()
               // The one before goes on in the chat, beside the new one.
               if (add && pickedFeature && onPointAt) {
                 setChatHidden(false)
@@ -2177,7 +2187,7 @@ export default function PartView({
             // With one marker shown, its index in the viewer is 0, not its index in the rail.
             onHighlight={markersHidden ? (index) => index == null && setHighlight(null) : setHighlight}
             onPick={labelling || hanging ? onPick : null}
-            onPiece={onSelectPart && !viewing && !picking && !show && (tool === null || tool === "apart") ? (piece, at) => {
+            onPiece={onSelectPart && !viewing && !picking && !show && !looking && (tool === null || tool === "apart") ? (piece, at) => {
               setChosen(piece?.index ?? null)
               chosenAt.current = at ?? null
             } : null}
@@ -2192,6 +2202,8 @@ export default function PartView({
             onTurned={onTurned}
             posedBy={show?.id}
             seeThrough={through === part?.id}
+            inside={looking ? inside.look : null}
+            rulers={looking ? inside.rulers : undefined}
             views={viewing ? undefined : part?.views}
             onSaveView={part && !viewing ? (view) => saveView(part.id, view) : undefined}
             onRemoveView={part && !viewing ? (name) => deleteView(part.id, name).catch(stageFail) : undefined}
@@ -2200,7 +2212,7 @@ export default function PartView({
             trail={show ? !!show.motion : tool === "move"}
             anchors={show ? shownAnchors : [...shownAnchors, ...handMenu]}
             // Nothing on the part takes a size while there is something to do by hand beside it.
-            sizes={previewing || show || placing || handMenu.length ? [] : sizes}
+            sizes={previewing || show || looking || placing || handMenu.length ? [] : sizes}
             scenery={!sceneryHidden}
             hardware={!hardwareHidden}
             bed={bedOf(project) ?? (glbUrl || sketch ? null : [200, 200])}
@@ -2343,6 +2355,11 @@ export default function PartView({
               action: theirs ? "Put it back" : "Stop following",
               hint: theirs ? "Put the part back the way it was (Esc)" : `Go back to your own view. ${agent ?? "The agent"} keeps working. (Esc)`,
               onAction: endShowing,
+            } : looking ? {
+              title: "Inside the case",
+              action: "Done",
+              hint: "Close the case again (Esc)",
+              onAction: inside.close,
             } : null}
           />
         ) : null}
@@ -2544,6 +2561,13 @@ export default function PartView({
 }
 
 /** The setting that drives a clicked hole or face, where the build could tell. */
+/** Whether this piece is a board in the case, and not a pump or a sensor whose every wire comes in from outside. */
+const boardAt = (circuit: NonNullable<Part["build"]>["stats"]["circuit"], piece: number) =>
+  !!circuit?.devices.some(({ called, piece: at }) => {
+    const joins = circuit.joins.filter((join) => join.pairs.some((pair) => pair.some((end) => end.startsWith(`${called}.`))))
+    return at?.split(".")[0] === String(piece) && !(joins.length && joins.every((join) => join.through))
+  })
+
 function drivenBy(feature: Selected, stats: BuildStats | null): string | undefined {
   const { center, across, at, normal } = feature
   const hole = center && stats?.hole_controls?.find((h) => Math.abs(h.diameter - (across ?? 0)) < 0.01 && Math.hypot(...h.center.map((c, i) => c - center[i])) < 0.05)

@@ -3104,6 +3104,34 @@
   }
  },
  {
+  "name": "show_inside",
+  "title": "Show the inside of the case",
+  "description": "Make the case see-through on the person's screen, with the boards, the cables and the measured distances in it, and read those distances. Call it when they ask whether everything fits or what is inside, and once when a case with electronics is done. It works on the current build.",
+  "inputSchema": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "project_id",
+    "part_name"
+   ],
+   "properties": {
+    "project_id": {
+     "type": "string",
+     "description": "From list_projects or create_project."
+    },
+    "part_name": {
+     "type": "string",
+     "pattern": "^[a-z][a-z0-9_]*$",
+     "description": "The assembly with the electronics in it."
+    }
+   }
+  },
+  "annotations": {
+   "readOnlyHint": true,
+   "destructiveHint": false
+  }
+ },
+ {
   "name": "show_sizes",
   "title": "List the sizes the person can change",
   "description": "Put a list of the part's sizes in mm or inches in the chat, where the person can click each number and type another. Call it when they ask what they can change, what sizes the part has or how to change one you don't know. Never call it on your own, and never to say what you changed.",

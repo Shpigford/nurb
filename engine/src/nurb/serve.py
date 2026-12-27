@@ -29,7 +29,7 @@ import uuid
 from dataclasses import dataclass
 
 from . import bambu, board_link, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, board_finding, circuit, cnc, cutlist, cutter, db, edit, engine_run, failures, family, fit_tests, labels, laser, library_story, machines, making, materialize, mcp_server, needed, nest, next_steps, og, ordered, owned, plate, print_compare, progress, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, sync, trials, true_size, turntable, typed, units, variants, workshop
+from . import __version__, board_finding, circuit, cnc, cutlist, cutter, db, edit, engine_run, failures, family, fit_tests, inside, labels, laser, library_story, machines, making, materialize, mcp_server, needed, nest, next_steps, og, ordered, owned, plate, print_compare, progress, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, sync, trials, true_size, turntable, typed, units, variants, workshop
 from .lettered import letter
 from .platform_support import HeldOpen, migrate_windows_home, patiently, take_lock
 
@@ -983,7 +983,9 @@ def _shown(conn, part, run):
 def _page_stats(conn, part, stats):
     """A build's stats as the page reads them, with its electronics checked against the project's programs as they are now."""
     wired = circuit.of_part(conn, part, stats)
-    return {**{k: v for k, v in stats.items() if not k.startswith("_")}, **({"circuit": wired} if wired else {})}
+    return {**{k: v for k, v in stats.items() if not k.startswith("_")}, **({"circuit": wired} if wired else {}),
+            # Whether there is something to see in its case.
+            **({"inside": True} if wired and circuit.on() and any("front" in d for d in stats["_circuit"]["devices"].values()) else {})}
 
 
 def _part_build(conn, project_id, part, run):
@@ -1259,6 +1261,7 @@ def _part_entry(conn, project_id, part, grouping=({}, {})):
         "next_steps": next_steps.offered(part, revision, build, uses, fit_tests.is_coupon(part),
                                          any(p.get("kind") == "color" for p in params),
                                          making=(build or {}).get("stats", {}).get("making"),
+                                         inside=bool((build or {}).get("stats", {}).get("inside")),
                                          sizes=sum(units.is_size(p) and p.get("name") not in poses for p in params) + sum(map(units.is_size, loose)),
                                          words=[p["name"] for p in params if p.get("kind") == "str" and p.get("default")],
                                          bolder=any(f.get("rule") == "text" and " too " in f.get("message", "") for f in (build or {}).get("findings") or ())
@@ -3650,6 +3653,39 @@ def _routes(conn, lock, server, token, pid, lent=None):
         name = "-".join(map(str, wires))
         return JSONResponse({**said, "wires": rows, "url": f"/api/parts/{request.path_params['part_id']}/wiring/{run_id}/{name}.png"})
 
+    async def part_inside(request):
+        """The look inside the case, for the build on the page: which pieces are the case, the faces and cables in it, and the distances."""
+        sent = await body_of(request)
+
+        def read(conn):
+            part = _part_row(conn, request.path_params["part_id"])
+            run = _run_for(conn, part, _values(conn, part, sent.get("values")))
+            record = json.loads(run["stats"] or "{}").get("_circuit")
+            if not circuit.on() or not record or run["glb"] is None:
+                raise _Refused(404, "this design has no electronics to look at")
+            return run["id"], record, run["glb"]
+
+        run_id, record, glb = await query(read)
+        seen = await anyio.to_thread.run_sync(lambda: inside.kept(record, glb))
+        if seen is None:
+            raise _Refused(404, "no part in it says which way it looks")
+        faces = [{**face, "picture_url": f"/api/inside/{run_id}/{face['called']}.png"} for face in seen["faces"]]
+        return JSONResponse({**{k: v for k, v in seen.items() if k not in ("lost", "missing")}, "faces": faces, "id": run_id})
+
+    async def inside_picture(request):
+        def read(conn):
+            run = _run_row(conn, request.path_params["run_id"])
+            record = json.loads(run["stats"] or "{}").get("_circuit") if run else None
+            if not record or run["glb"] is None or not circuit.on():
+                raise _Refused(404, "that build is gone")
+            return record, run["glb"]
+
+        record, glb = await query(read)
+        png = await anyio.to_thread.run_sync(lambda: inside.picture(record, glb, request.path_params["called"]))
+        if png is None:
+            raise _Refused(404, "that part has no face")
+        return Response(png, media_type="image/png", headers={"Cache-Control": "private, max-age=86400"})
+
     async def part_loose_picture(request):
         params = request.path_params
 
@@ -5501,6 +5537,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/mcp", endpoint=tools),
         Route("/health", endpoint=health),
         Route("/api/projects", endpoint=projects),
+        Route("/api/parts/{part_id}/inside", endpoint=answering(part_inside), methods=["POST"]),
+        Route("/api/inside/{run_id}/{called}.png", endpoint=answering(inside_picture)),
         Route("/api/needed/{message_id}/{n:int}.png", endpoint=answering(needed_picture)),
         Route("/api/projects", endpoint=answering(project_create), methods=["POST"]),
         Route("/api/import", endpoint=answering(project_import), methods=["POST"]),
