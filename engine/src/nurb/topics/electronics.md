@@ -51,6 +51,13 @@ CLUE = component("Adafruit CLUE (4500)", pins={
 - For a thing inside a smaller assembly, name it through that one: `wire((leg, "knee.SIG"), (driver, "S3"), "yellow")`. Placed four times, they become `leg_1_knee` to `leg_4_knee`.
 - One wire is one call. In a long loop of the same plugs, use a `for`.
 
+### The program on the board
+
+- Write it with `write_code` and change it with `edit_code`, in CircuitPython, under the name `runs(board, "name")` says. nurb checks its text against the wires at once and never runs it. Read one with `get_project` and `part_name`.
+- **Take every wired pin from `wiring`:** `import wiring`, then `wiring.SOIL` for the wire with `signal="soil"`. nurb writes that file from the wires, so never write a pin's number. A button or screen on the board itself is still `board.BUTTON_A`.
+- Switch every motor off before anything else in the program can fail. Limit how long and how often it runs, also while a button is held and after a power cut.
+- Put what can be tested without a board, like when to water, in a second program that the first one imports.
+
 ### What nurb found
 
 `circuit.findings` in the answer to a build and in `get_project`. Fix what it names in the source and build again.

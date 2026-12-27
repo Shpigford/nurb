@@ -5,12 +5,15 @@ import pathlib
 
 import pytest
 
-from nurb import circuit, db, engine_run, mcp_server, programs
+from nurb import circuit, db, engine_run, folder, mcp_server, programs
 
 PLANT = pathlib.Path(__file__).parents[1] / "examples" / "electronics" / "plant" / "code"
 CODE = {path.stem: path.read_text(encoding="utf-8") for path in PLANT.glob("*.py")}
 SIGNALS = {"soil": "board.P1", "pump": "board.P2"}
 CUBE = "from nurb import *\n\n\n@part\ndef cube(size=10.0):\n    return Box(size, size, size)\n"
+
+
+BUILD = engine_run.run_build
 
 
 @pytest.fixture
@@ -150,3 +153,35 @@ def test_agents_hear_nothing_of_it_until_electronics_is_on(conn, project, monkey
     assert "programs" not in call(conn, "get_project", project)
     assert call(conn, "write_code", project, name="other", source="X = 1\n") == "unknown tool write_code"
     assert len(db.programs_of(conn, project)) == 1
+
+
+def test_the_whole_plant(conn, tmp_path, monkeypatch):
+    """Its wires, its programs and one step back, as a real project: built once, and never again for a program."""
+    project, _ = folder.import_folder(conn, PLANT.parent)
+    design = next(row for row in db.parts_of(conn, project) if row["name"] == "thirsty_plant")
+    assert BUILD(conn, design["id"])[1]["error"] is None
+    [told] = circuit.of_project(conn, project)
+    assert told["programs"] == [{"device": "clue", "code": "thirsty", "signals": SIGNALS}] and not [f for f in told["findings"] if f["severity"] == "fail"]
+    assert (folder.checkout(conn, project, tmp_path / "out") / "code" / "wiring.py").read_text(encoding="utf-8") == programs.wiring_py(SIGNALS)
+
+    message = db.add_message(conn, project, "user", "call the pump a motor", {})
+    said = call(conn, "edit_code", project, name="thirsty", old_string="wiring.PUMP", new_string="wiring.MOTOR")
+    assert not said["passed"] and said["runs_on"][0]["board"] == "clue"
+    # The design's own answer says it at once, from the build it already had.
+    build = call(conn, "get_project", project, part_name="thirsty_plant")["parts"][0]["last_build"]
+    assert {"not_wired", "unused_wire"} <= {row["rule"] for row in build["circuit"]["findings"]}
+    db.add_revision(conn, design["id"], design["source"].replace('signal="soil"', 'signal="wet"'))
+
+    monkeypatch.setattr(mcp_server, "guard_files", lambda *_: None)
+    assert mcp_server.rewind(conn, project, message, 1)["restored"] == ["thirsty", "thirsty_plant"]
+    [told] = circuit.of_project(conn, project)
+    assert not {"not_wired", "unused_wire"} & {row["rule"] for row in told["findings"]}
+
+
+def test_a_program_not_written_yet_is_missing_and_no_fault(conn):
+    project, _ = folder.import_folder(conn, PLANT.parent)
+    conn.execute("DELETE FROM parts WHERE kind = 'code'")
+    design = next(row for row in db.parts_of(conn, project) if row["name"] == "thirsty_plant")
+    BUILD(conn, design["id"])
+    [told] = circuit.of_project(conn, project)
+    assert told["programs"][0]["missing"] and not {row["rule"] for row in told["findings"]} & {"not_wired", "code_broken"}

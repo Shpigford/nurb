@@ -17,9 +17,6 @@ FOLDER = "code"
 # Written by nurb from the wires, so nobody else writes it.
 WIRING = "wiring"
 WIRING_MARK = "# Written by nurb from the wires"
-# The only way a pin may be called: nurb writes it into a file that runs on the board.
-PIN = re.compile(r"board\.[A-Za-z_][A-Za-z0-9_]{0,30}")
-SIGNAL = re.compile(r"[a-z][a-z0-9_]{0,30}")
 # With these a board is more to the computer than a drive and a line of text: it can type.
 USB = {"usb_cdc", "usb_hid", "usb_host", "usb_midi"}
 # What a board starts by itself or reads its settings from, and what comes with its language.
@@ -172,8 +169,10 @@ def check(name, code, signals=None):
 
 def wiring_py(signals):
     """The file nurb puts beside a board's programs, so that none of them has to name a pin."""
+    from . import circuit
+
     for signal, pin in signals.items():
-        if not SIGNAL.fullmatch(signal) or not PIN.fullmatch(pin):
+        if not circuit.CALLED.fullmatch(signal) or not circuit.CODE.fullmatch(pin):
             raise ValueError(f"not a pin: {signal!r} {pin!r}")
     pins = "".join(f"{signal.upper()} = {pin}\n" for signal, pin in sorted(signals.items()))
     return f"{WIRING_MARK} in the design. A change here is lost.\nimport board\n\n{pins}"

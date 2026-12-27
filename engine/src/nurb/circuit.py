@@ -14,6 +14,8 @@ import math
 import os
 import re
 
+from . import programs
+
 FAIL, WARN = "fail", "warn"
 ORDER = {FAIL: 0, WARN: 1}
 DOES = ("supply", "need", "ground", "io", "out", "back", "switch", "pad", "select")
@@ -449,6 +451,8 @@ def _signals(w, programs, say):
 def told(record, code=None):
     """What the page, Assemble, the phones and an agent read, and nothing else: plain values. `code` is {program: source}."""
     result = check(record)
+    said = [row for d, name in record["programs"].items() if name in (code or {}) for row in programs.check(name, code, result["signals"][d])]
+    findings = result["findings"] + [row for n, row in enumerate(said) if row not in said[:n]]
     return {
         "version": 1,
         "devices": [
@@ -464,15 +468,17 @@ def told(record, code=None):
             {"n": n, **join, "pairs": [[f"{a[0]}.{a[1]}", f"{b[0]}.{b[1]}"] for a, b in join["pairs"]]}
             for n, join in enumerate(record["joins"], 1)
         ],
-        "programs": [{"device": d, "code": name, "signals": result["signals"][d]} for d, name in record["programs"].items()],
+        "programs": [{"device": d, "code": name, "signals": result["signals"][d], **({} if code is None or name in code else {"missing": True})} for d, name in record["programs"].items()],
         "budget": result["budget"],
-        "findings": result["findings"],
+        "findings": sorted(findings, key=lambda row: ORDER[row["severity"]]),
     }
 
 
 def code_of(conn, project_id):
     """{program: source} of a project."""
-    return {}
+    from . import db
+
+    return {row["name"]: row["source"] for row in db.programs_of(conn, project_id) if row["source"] is not None}
 
 
 def of_part(conn, part, stats):
