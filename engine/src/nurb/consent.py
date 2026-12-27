@@ -31,6 +31,35 @@ def _given():
     return [one for one in saved if isinstance(one, str)] if isinstance(saved, list) else []
 
 
+def _written():
+    return db.home() / "written-here.json"
+
+
+def wrote(source):
+    """Somebody on this computer wrote this program, or their agent did. Kept here alone, by hash, and never synced."""
+    with _lock:
+        try:
+            held = json.loads(_written().read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            held = []
+        held = held if isinstance(held, list) else []
+        said = hashlib.sha256(source.encode()).hexdigest()
+        if said not in held:
+            file = _written()
+            file.parent.mkdir(parents=True, exist_ok=True)
+            scratch = file.with_name(file.name + ".tmp")
+            scratch.write_text(json.dumps([*held, said][-20000:]), encoding="utf-8")
+            patiently(lambda: os.replace(scratch, file))
+
+
+def written_here(source):
+    try:
+        held = json.loads(_written().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(held, list) and hashlib.sha256(source.encode()).hexdigest() in held
+
+
 def bundle(conn, project_id, name, signals):
     """What goes on a board to run this program, and what has to be asked first.
 

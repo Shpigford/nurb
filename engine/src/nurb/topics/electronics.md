@@ -70,6 +70,7 @@ CLUE = component("Adafruit CLUE (4500)", pins={
 - For minutes and hours use `time.monotonic()`. It gets coarse after days, so anything shorter than a second needs `time.monotonic_ns()`.
 - Switch every motor off before anything else in the program can fail. Limit how long and how often it runs, also while a button is held and after a power cut.
 - A watchdog restarts a program that hangs. On a CLUE use the mode `RAISE`, and on a Pico `RESET` with at most 8 seconds: neither board can use the other one safely.
+- **nurb runs the program through a pretend week** when it switches a motor: with a loose wire, the sensor out of the soil, an empty glass, power cuts and held buttons. For that, say what is allowed with `runs(board, "name", most={"pump": (3, 7)})`, 3 seconds at a time and 7 times in any 24 hours, what a soil sensor gives with `feels=("water", in air, in water)`, and what a pump gives with `pumps=20` ml a second. It takes some minutes in the background. Read it in `circuit.programs` with `read_findings`, fix what it finds in the program and never the limit, and tell the person the sentence as it stands. It says what the code does. It never says that a plant will be fine.
 - Put what can be tested without a board, like when to water, in a second program that the first one imports.
 
 ### What nurb found

@@ -36,14 +36,15 @@ BUCKAROO = component(
 PUMP = component(
     "Submersible pump, 3 V (4546)",
     pins={"red": need(3.0, takes=100), "black": back()},
-    motor=True, either=[("red", "black")],
+    motor=True, pumps=20, either=[("red", "black")],
     sources=[("3 V and 100 mA", "https://www.adafruit.com/product/4546", "powered with 3V and draws 100mA")],
-    unsure=["How much it draws as it starts. The code starts it softly"],
+    unsure=["How much it draws as it starts. The code starts it softly", "How much water it gives. The pretend week takes 20 ml a second"],
 )
 SOIL = component(
     "Capacitive soil sensor",
     pins={"VCC": need(3.3, low=3.3, high=5.5, takes=5), "GND": ground(), "AOUT": out(3.0, analog=True)},
+    feels=("water", 2.6, 1.2),
     sources=[("3.3 to 5.5 V, 5 mA, gives 0 to 3.0 V. Said of DFRobot's version", "https://wiki.dfrobot.com/sen0193/", "Operating Voltage 3.3 ~ 5.5 VDC Output Voltage 0 ~ 3.0VDC Operating Current 5mA")],
-    unsure=["Whether this copy works at 3.3 V"],
+    unsure=["Whether this copy works at 3.3 V", "What it gives in air and in water. The code learns it, and the pretend week takes 2.6 and 1.2 V"],
 )
 CHARGER = component("USB charger and a micro USB data cable", pins={"USB": supply(5.0, gives=1000), "GND": ground()}, sources=[("5 V, 1 A or more", "printed on the charger")])

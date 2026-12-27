@@ -29,7 +29,7 @@ from mcp.server import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
-from . import __version__, callouts, circuit, db, designs, edit, engine_run, family, fit_tests, guide, labels, library_story, machines, objects, owned, pages, plate, programs, raster, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, workshop
+from . import __version__, callouts, circuit, consent, db, designs, edit, engine_run, family, fit_tests, guide, labels, library_story, machines, objects, owned, pages, plate, programs, raster, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, workshop
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -3155,6 +3155,7 @@ def _code_answer(conn, project_id, name, **said):
         "runs_on": [{"design": part, "board": program["device"], "program": program["code"], "wiring": sorted(s.upper() for s in program["signals"])} for part, program, _ in boards],
         "findings": [row for n, row in enumerate(found) if row not in found[:n]],
         "passed": not any(row["severity"] == "fail" for row in found),
+        **({"week": weeks_said} if (weeks_said := [program["week"]["say"] for _, program in boards if "week" in program]) else {}),
         **({} if boards else {"note": f'No built design runs this yet, so nurb only read it. An assembly says so with runs(board, "{name}").'}),
     })
 
@@ -3177,6 +3178,9 @@ def _save_code(conn, project, name, source, note, tool):
         return _code_answer(conn, project["id"], name, changed=False)
     else:
         db.add_revision(conn, row["id"], source, note=note)
+    # A change to a text that came from another computer doesn't make the rest of it this one's.
+    if row is None or tool == "write_code" or consent.written_here(row["source"]):
+        consent.wrote(source)
     _record(conn, project["id"], tool, note, f"Saved the program {name}", {"program": name})
     return _code_answer(conn, project["id"], name, changed=True)
 

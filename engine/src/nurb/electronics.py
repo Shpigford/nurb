@@ -120,7 +120,7 @@ class Component:
     record: dict
 
 
-def component(name, pins, sources, same=(), one_of=(), own=None, runs=None, motor=False, always=False, diode=False, proven=(), address=None, isolated=False, either=(), unsure=()):
+def component(name, pins, sources, same=(), one_of=(), own=None, runs=None, motor=False, always=False, diode=False, proven=(), address=None, isolated=False, either=(), unsure=(), feels=None, pumps=None):
     """What one thing to buy is: its pins, their limits, and who says so.
 
     name: what to ask for in the shop.
@@ -138,6 +138,9 @@ def component(name, pins, sources, same=(), one_of=(), own=None, runs=None, moto
     address: its address on I2C, like 0x40.
     either: leads that may be swapped, like [("red", "black")].
     unsure: what nobody published, in plain words.
+    feels: for a soil sensor, ("water", what it gives in dry air, what it gives in water), in volts or as its chip counts. nurb
+        runs the code through a pretend week with it.
+    pumps: ml of water a pump gives in a second, for the same.
     """
     if not isinstance(name, str) or not name.strip():
         raise ValueError("component() needs the name to ask for in the shop")
@@ -191,7 +194,11 @@ def component(name, pins, sources, same=(), one_of=(), own=None, runs=None, moto
     if either:
         record["either"] = groups(either, "either")
     record.update({k: v for k, v in (("runs", runs), ("motor", bool(motor)), ("always", bool(always)), ("diode", bool(diode)), ("isolated", bool(isolated)), ("proven", [list(one) for one in proven])) if v})
-    record.update({k: v for k, v in (("own", own), ("address", address)) if v is not None})
+    if feels is not None and not (isinstance(feels, (tuple, list)) and len(feels) == 3 and feels[0] == "water" and all(type(v) in (int, float) and 0 <= v <= 65535 for v in feels[1:]) and feels[1] != feels[2]):
+        raise ValueError(f'{name}: feels is ("water", what it gives in air, what it gives in water), like ("water", 2.6, 1.2), not {feels!r}')
+    if pumps is not None and not (type(pumps) in (int, float) and 0 < pumps <= 1000):
+        raise ValueError(f"{name}: pumps is how many ml of water it gives in a second, like 20, not {pumps!r}")
+    record.update({k: v for k, v in (("own", own), ("address", address), ("feels", list(feels) if feels else None), ("pumps", pumps)) if v is not None})
     return Component(record["name"], record)
 
 
@@ -209,7 +216,7 @@ class Said:
     """What an assembly said about its electronics, while it runs."""
 
     def __init__(self):
-        self.devices, self.joins, self.programs = {}, [], {}
+        self.devices, self.joins, self.programs, self.most = {}, [], {}, {}
         self.nests = 0  # smaller assemblies with electronics of their own that use() placed
 
 
@@ -315,8 +322,12 @@ def plug(a, b, pins, how=None, through=None, signals=None):
     _join("plug()", "plug", [((a, x), (b, y)) for x, y in pins.items()], through, how=how, signals={p: _word(name, "a signal") for p, name in signals.items()} if signals else None)
 
 
-def runs(board, program):
-    """Say which program of the project runs on this board, by its name."""
+def runs(board, program, most=None):
+    """Say which program of the project runs on this board, by its name.
+
+    most: how long what it switches may run: {"pump": (3, 7)} is 3 seconds at a time and 7 times in any 24 hours. nurb holds the
+        program to it in a pretend week.
+    """
     rec, said = _said("runs()")
     if rec.missing is not None:
         return
@@ -326,6 +337,12 @@ def runs(board, program):
     if "runs" not in said.devices[called]:
         raise ValueError(f"nurb can't put code on {said.devices[called]['name']}: its component() doesn't say which board it runs= as")
     said.programs[called] = _word(program, "the program's name")
+    if most is not None:
+        if not isinstance(most, dict) or not all(isinstance(two, (tuple, list)) and len(two) == 2 and all(type(v) in (int, float) and 0 < v <= 86400 for v in two) for two in most.values()):
+            raise ValueError('runs(): most is the seconds at a time and the times in a day for each motor, like most={"pump": (3, 7)}')
+        if lost := [motor for motor in most if motor not in said.devices]:
+            raise ValueError(f"runs(): most names {lost[0]!r}, and no device() is called that")
+        said.most[called] = {motor: list(two) for motor, two in most.items()}
 
 
 def settled(rec, returned, at):
@@ -337,7 +354,7 @@ def settled(rec, returned, at):
             if called in pieces:
                 raise ValueError(f"{called!r} is returned twice. Call device() once for each, with a name of its own")
             pieces[called] = str(at[id(solid)])
-    devices, joins, programs, prefix = {}, [], {}, {}
+    devices, joins, programs, prefix, most = {}, [], {}, {}, dict(said.most)
 
     def add(called, record):
         if called in devices:
@@ -361,6 +378,7 @@ def settled(rec, returned, at):
                 **({"through_piece": f"{place}.{join['through_piece']}"} if "through_piece" in join else {}),
             })
         programs.update({before + called: program for called, program in inner["programs"].items()})
+        most.update({before + board: {before + motor: two for motor, two in row.items()} for board, row in inner.get("most", {}).items()})
     for called, record in said.devices.items():
         if "piece" in record:
             if called not in pieces:
@@ -381,7 +399,7 @@ def settled(rec, returned, at):
     programs.update(said.programs)
     if len(devices) > circuit.MOST_DEVICES or len(joins) > circuit.MOST_JOINS:
         raise ValueError(f"nurb checks up to {circuit.MOST_DEVICES} devices and {circuit.MOST_JOINS} wires in one design")
-    return {"devices": devices, "joins": joins, "programs": programs}
+    return {"devices": devices, "joins": joins, "programs": programs, **({"most": most} if most else {})}
 
 
 def unseen(shape, hardware=()):

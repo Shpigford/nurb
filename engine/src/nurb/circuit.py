@@ -127,6 +127,8 @@ def clean(record):
             **({"piece": text(it["piece"])} if "piece" in it else {}),
             **({"proven": proven} if proven else {}),
             **({"own": number(it["own"], 1e6)} if "own" in it else {}),
+            **({"pumps": number(it["pumps"], 1000)} if "pumps" in it else {}),
+            **({"feels": ["water", number(it["feels"][1], 65535), number(it["feels"][2], 65535)]} if "feels" in it and need(isinstance(it["feels"], (list, tuple)) and len(it["feels"]) == 3) is None else {}),
             **({"address": number(it["address"], 127)} if type(it.get("address")) is int else {}),
             **{k: True for k in ("motor", "diode", "always", "isolated") if it.get(k) is True},
         }
@@ -153,7 +155,11 @@ def clean(record):
         })
     programs = {name: called(code) for name, code in record["programs"].items()}
     need(all(name in devices for name in programs))
-    return {"devices": devices, "joins": joins, "programs": programs}
+    most = record.get("most", {})
+    need(isinstance(most, dict) and all(board in programs and isinstance(row, dict) for board, row in most.items()))
+    need(all(motor in devices and isinstance(two, (list, tuple)) and len(two) == 2 for row in most.values() for motor, two in row.items()))
+    most = {board: {motor: [number(two[0], 86400), number(two[1], 86400)] for motor, two in row.items()} for board, row in most.items()}
+    return {"devices": devices, "joins": joins, "programs": programs, **({"most": most} if most else {})}
 
 
 def link_ok(link):
@@ -647,10 +653,17 @@ def code_of(conn, project_id):
 
 def of_part(conn, part, stats):
     """The circuit of one build of this part, or None for a design without one."""
-    from . import pages
+    from . import pages, weeks
 
     record = (stats or {}).get("_circuit")
-    return told(record, code_of(conn, part["project_id"]), pages.looked(record, part["project_id"])) if record else None
+    if not record:
+        return None
+    said = told(record, code_of(conn, part["project_id"]), pages.looked(record, part["project_id"]))
+    for row in said["programs"]:
+        if week := weeks.looked(conn, part["project_id"], record, row["device"], row["code"], row["signals"]):
+            said["findings"] = sorted([*said["findings"], *week.pop("findings")], key=lambda one: ORDER[one["severity"]])
+            row["week"] = week
+    return said
 
 
 def of_project(conn, project_id):
@@ -688,7 +701,7 @@ def brief(circuit, opening=0):
     return {
         "devices": {d["called"]: d["name"] for d in circuit["devices"]},
         "joins": lines,
-        **({"programs": circuit["programs"]} if circuit["programs"] else {}),
+        **({"programs": [{**row, **({"week": {k: row["week"][k] for k in ("state", "say")}} if "week" in row else {})} for row in circuit["programs"]]} if circuit["programs"] else {}),
         "current_ma": circuit["budget"],
         "findings": circuit["findings"],
         **({"unsure": unsure} if unsure else {}),
