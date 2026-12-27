@@ -157,16 +157,16 @@
     /* The floor runs the whole width; what stands on it is placed like the drawing. */
     .room { padding-bottom: 0; background: linear-gradient(to top, var(--stage) calc(270 * var(--u)), var(--paper) 0); }
     .things { position: relative; max-width: var(--page); height: calc(665 * var(--u)); margin: 0 auto; }
-    .things picture, .things figcaption, #whale { position: absolute; left: calc(var(--x) * var(--u)); top: calc((var(--y) - 255) * var(--u)); }
-    .things picture, #whale { width: calc(var(--w) * var(--u)); }
-    .things picture img, #whale picture { position: static; width: 100%; }
+    .things .cast, .things figcaption, #whale { position: absolute; left: calc(var(--x) * var(--u)); top: calc((var(--y) - 255) * var(--u)); }
+    .things .cast, #whale { width: calc(var(--w) * var(--u)); }
+    #whale .cast { position: relative; left: 0; top: 0; width: 100%; }
     .things figcaption { --y: 826; white-space: nowrap; }
     .all .planters { --x: 62; --y: 362; --w: 352; }
     .all .planters figcaption { --x: 64; --y: 304; }
     .all .bench { --x: 52; --y: 552; --w: 372; }
-    .all .bench figcaption, .saw .bench figcaption, .print .planters figcaption { --x: 64; }
-    .all .desk picture { --x: 446; --y: 596; --w: 600; }
-    .all .desk picture:first-child { --x: 500; --y: 388; --w: 290; z-index: 1; }
+    .all .bench figcaption, .saw .bench figcaption { --x: 64; }
+    .all .desk .cast { --x: 446; --y: 596; --w: 600; }
+    .all .desk .cast:first-child { --x: 500; --y: 388; --w: 290; z-index: 1; }
     .all .desk figcaption { --x: 446; }
     .all .whale { --x: 790; --y: 540; --w: 190; }
     .all .whale figcaption { --x: 760; }
@@ -177,15 +177,17 @@
     .saw .planter { --x: 640; --y: 618; --w: 262; }
     .saw .tote { --x: 922; --y: 618; --w: 222; }
     .saw .stool { --x: 1166; --y: 628; --w: 218; }
-    .print .planters { --x: 44; --y: 400; --w: 600; }
-    .print .sign { --x: 690; --y: 698; --w: 300; }
-    .print .stand { --x: 1010; --y: 605; --w: 190; }
-    .print .chain { --x: 1222; --y: 726; --w: 160; }
+    /* The planters hang on the wall, and the others stand below. */
+    .print .planters { --x: 44; --y: 344; --w: 560; }
+    .print .planters figcaption { --x: 64; --y: 290; }
+    .print .sign { --x: 64; --y: 679; --w: 360; }
+    .print .stand { --x: 640; --y: 566; --w: 230; }
+    .print .chain { --x: 1100; --y: 697; --w: 230; }
     .things figure figcaption { --y: 826; }
     .all .planters figcaption { --y: 304; }
   }
   @media (min-width: 1181px) and (prefers-color-scheme: dark) {
-    .room { background: linear-gradient(to top, var(--stage) calc(270 * var(--u)), var(--ground) 0); }
+    .room { background: linear-gradient(to top, #202935 calc(270 * var(--u)), var(--ground) 0); }
   }
 
   @media (max-width: 1180px) {
@@ -215,12 +217,11 @@
     .switch .long { display: none; } .switch .short { display: inline; }
     #room-all:checked ~ .all, #room-saw:checked ~ .saw, #room-print:checked ~ .print { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 40px 24px; padding: 40px var(--gutter) 0; }
     .things figure { display: flex; flex-direction: column; justify-content: flex-end; gap: 14px; }
-    .things picture { align-self: center; max-width: 100%; }
+    .things .cast { align-self: center; width: var(--w); max-width: 100%; }
     .things figcaption { font-size: 16px; line-height: 23px; }
     .things figcaption b { font-size: 17px; line-height: 24px; }
-    .things img { width: var(--w); max-width: 100%; }
     .things .desk { order: 1; } .things .desk > div { align-self: center; }
-    .all .desk { --w: 300px; } .all .desk picture:first-child { --w: 150px; display: block; position: relative; z-index: 1; margin-bottom: -26px; }
+    .all .desk { --w: 300px; } .all .desk .cast:first-child { --w: 150px; display: block; position: relative; z-index: 1; margin-bottom: -26px; }
     .all .bench { order: 2; --w: 300px; } .all .planters { order: 3; --w: 320px; } .all .whale { order: 4; --w: 210px; }
     #whale { align-self: center; }
     .all .arcade { display: none; }
@@ -238,7 +239,7 @@
     .from li:nth-child(2) { border-top: 0; }
     .switch { width: fit-content; } .switch label { padding: 0 20px; }
     .things figure { align-items: flex-start; }
-    .things picture, .things .desk > div, #whale { align-self: flex-start; }
+    .things .cast, .things .desk > div, #whale { align-self: flex-start; }
     .all .arcade { display: flex; order: 5; --w: 230px; }
   }
   @media (min-width: 901px) and (max-width: 1240px) {
@@ -347,23 +348,23 @@
     <label for="room-print"><span class="long">Just a 3D printer</span><span class="short">3D printer</span></label>
   </div>
   <div class="things all">
-    <figure class="planters"><picture><img src="pictures/planters.webp" width="1442" height="732" loading="lazy" alt="Seven faceted planters in teal, yellow, white and orange, each with a green herb"></picture><figcaption><b>Herb planters</b>A 3D printer and nothing else.</figcaption></figure>
-    <figure class="bench"><picture><img src="pictures/bench.webp" width="1370" height="890" loading="lazy" alt="A slatted plywood bench with two shelves for shoes"></picture><figcaption><b>Hall bench</b>A circular saw and a drill. Nothing printed.</figcaption></figure>
-    <figure class="desk"><div><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/lamp-dark.webp"><img src="pictures/lamp.webp" width="1370" height="1286" loading="lazy" alt="The desk lamp, put together"></picture><picture><img src="pictures/desk-shelf.webp" width="1658" height="516" loading="lazy" alt="A long birch desk shelf with two small drawers and an orange hook"></picture></div><figcaption><b>Desk shelf and lamp</b>Table saw, laser, 3D printer</figcaption></figure>
-    <figure class="whale"><div id="whale"><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/whale-dark.webp"><img src="pictures/whale.webp" width="1226" height="1070" loading="lazy" alt="A whale swimming over three wooden waves, on a box of gears with a crank"></picture></div><figcaption><b>Whale</b>Laser, 3D printer. No practical use.</figcaption></figure>
-    <figure class="arcade"><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/arcade-dark.webp"><img src="pictures/arcade.webp" width="1132" height="1226" loading="lazy" alt="A two-player arcade cabinet called Night Shift"></picture><figcaption><b>Two-player arcade</b>CNC, laser, Cricut, 3D printer</figcaption></figure>
+    <figure class="planters"><span class="cast wall"><picture><img src="pictures/planters.webp" width="1442" height="732" loading="lazy" alt="Seven faceted planters in teal, yellow, white and orange, each with a green herb"></picture></span><figcaption><b>Herb planters</b>A 3D printer and nothing else.</figcaption></figure>
+    <figure class="bench"><span class="cast" style="--r:1.539"><img class="shade" src="pictures/shade/bench.webp" width="475" height="198" loading="lazy" alt=""><picture><img src="pictures/bench.webp" width="1370" height="890" loading="lazy" alt="A slatted plywood bench with two shelves for shoes"></picture></span><figcaption><b>Hall bench</b>A circular saw and a drill. Nothing printed.</figcaption></figure>
+    <figure class="desk"><div><span class="cast" style="--r:1.065"><img class="shade" src="pictures/shade/lamp.webp" width="475" height="171" loading="lazy" alt=""><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/lamp-dark.webp"><img src="pictures/lamp.webp" width="1370" height="1286" loading="lazy" alt="The desk lamp, put together"></picture></span><span class="cast" style="--r:3.213"><img class="shade" src="pictures/shade/desk-shelf.webp" width="475" height="184" loading="lazy" alt=""><picture><img src="pictures/desk-shelf.webp" width="1658" height="516" loading="lazy" alt="A long birch desk shelf with two small drawers and an orange hook"></picture></span></div><figcaption><b>Desk shelf and lamp</b>Table saw, laser, 3D printer</figcaption></figure>
+    <figure class="whale"><div id="whale"><span class="cast" style="--r:1.146"><img class="shade" src="pictures/shade/whale.webp" width="475" height="220" loading="lazy" alt=""><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/whale-dark.webp"><img src="pictures/whale.webp" width="1226" height="1070" loading="lazy" alt="A whale swimming over three wooden waves, on a box of gears with a crank"></picture></span></div><figcaption><b>Whale</b>Laser, 3D printer. No practical use.</figcaption></figure>
+    <figure class="arcade"><span class="cast" style="--r:0.923"><img class="shade" src="pictures/shade/arcade.webp" width="475" height="219" loading="lazy" alt=""><picture><source media="(prefers-color-scheme: dark)" srcset="pictures/arcade-dark.webp"><img src="pictures/arcade.webp" width="1132" height="1226" loading="lazy" alt="A two-player arcade cabinet called Night Shift"></picture></span><figcaption><b>Two-player arcade</b>CNC, laser, Cricut, 3D printer</figcaption></figure>
   </div>
   <div class="things saw">
-    <figure class="bench"><picture><img src="pictures/bench.webp" width="1370" height="890" loading="lazy" alt="A slatted plywood bench with two shelves for shoes"></picture><figcaption><b>Hall bench</b>A sheet of plywood and 58 screws</figcaption></figure>
-    <figure class="planter"><picture><img src="pictures/starter-planter.webp" width="794" height="522" loading="lazy" alt="A long wooden planter box"></picture><figcaption><b>Planter</b>For the side of the house</figcaption></figure>
-    <figure class="tote"><picture><img src="pictures/starter-tool-tote.webp" width="794" height="614" loading="lazy" alt="A wooden tool tote with a round handle"></picture><figcaption><b>Tool tote</b>Carries what you came for</figcaption></figure>
-    <figure class="stool"><picture><img src="pictures/starter-step-stool.webp" width="794" height="590" loading="lazy" alt="A low wooden step stool"></picture><figcaption><b>Step stool</b>Reaches the top shelf</figcaption></figure>
+    <figure class="bench"><span class="cast" style="--r:1.539"><img class="shade" src="pictures/shade/bench.webp" width="475" height="198" loading="lazy" alt=""><picture><img src="pictures/bench.webp" width="1370" height="890" loading="lazy" alt="A slatted plywood bench with two shelves for shoes"></picture></span><figcaption><b>Hall bench</b>A sheet of plywood and 58 screws</figcaption></figure>
+    <figure class="planter"><span class="cast" style="--r:1.521"><img class="shade" src="pictures/shade/thing-planter.webp" width="475" height="213" loading="lazy" alt=""><picture><img src="pictures/starter-planter.webp" width="794" height="522" loading="lazy" alt="A long wooden planter box"></picture></span><figcaption><b>Planter</b>For the side of the house</figcaption></figure>
+    <figure class="tote"><span class="cast" style="--r:1.293"><img class="shade" src="pictures/shade/thing-tool-tote.webp" width="475" height="217" loading="lazy" alt=""><picture><img src="pictures/starter-tool-tote.webp" width="794" height="614" loading="lazy" alt="A wooden tool tote with a round handle"></picture></span><figcaption><b>Tool tote</b>Carries what you came for</figcaption></figure>
+    <figure class="stool"><span class="cast" style="--r:1.346"><img class="shade" src="pictures/shade/thing-step-stool.webp" width="475" height="213" loading="lazy" alt=""><picture><img src="pictures/starter-step-stool.webp" width="794" height="590" loading="lazy" alt="A low wooden step stool"></picture></span><figcaption><b>Step stool</b>Reaches the top shelf</figcaption></figure>
   </div>
   <div class="things print">
-    <figure class="planters"><picture><img src="pictures/planters.webp" width="1442" height="732" loading="lazy" alt="Seven faceted planters in teal, yellow, white and orange, each with a green herb"></picture><figcaption><b>Herb planters</b>14 pieces, no screws in sight</figcaption></figure>
-    <figure class="sign"><picture><img src="pictures/starter-name-sign.webp" width="794" height="244" loading="lazy" alt="An orange name sign that says Biscuit"></picture><figcaption><b>Name sign</b>Any name, any colors</figcaption></figure>
-    <figure class="stand"><picture><img src="pictures/starter-phone-stand.webp" width="666" height="650" loading="lazy" alt="An orange phone stand shaped like a tent"></picture><figcaption><b>Phone stand</b>Made to your phone’s size</figcaption></figure>
-    <figure class="chain"><picture><img src="pictures/starter-cable-chain.webp" width="794" height="320" loading="lazy" alt="A chain of orange links that holds a cable"></picture><figcaption><b>Cable chain</b>Prints already linked</figcaption></figure>
+    <figure class="planters"><span class="cast wall"><picture><img src="pictures/planters.webp" width="1442" height="732" loading="lazy" alt="Seven faceted planters in teal, yellow, white and orange, each with a green herb"></picture></span><figcaption><b>Herb planters</b>14 pieces, no screws in sight</figcaption></figure>
+    <figure class="sign"><span class="cast" style="--r:3.254"><img class="shade" src="pictures/shade/thing-name-sign.webp" width="475" height="209" loading="lazy" alt=""><picture><img src="pictures/starter-name-sign.webp" width="794" height="244" loading="lazy" alt="An orange name sign that says Biscuit"></picture></span><figcaption><b>Name sign</b>Any name, any colors</figcaption></figure>
+    <figure class="stand"><span class="cast" style="--r:1.025"><img class="shade" src="pictures/shade/thing-phone-stand.webp" width="475" height="230" loading="lazy" alt=""><picture><img src="pictures/starter-phone-stand.webp" width="666" height="650" loading="lazy" alt="An orange phone stand shaped like a tent"></picture></span><figcaption><b>Phone stand</b>Made to your phone’s size</figcaption></figure>
+    <figure class="chain"><span class="cast" style="--r:2.481"><img class="shade" src="pictures/shade/thing-cable-chain.webp" width="475" height="228" loading="lazy" alt=""><picture><img src="pictures/starter-cable-chain.webp" width="794" height="320" loading="lazy" alt="A chain of orange links that holds a cable"></picture></span><figcaption><b>Cable chain</b>Prints already linked</figcaption></figure>
   </div>
 </section>
 
