@@ -340,6 +340,32 @@ def test_a_helper_cannot_get_helpers(slow):
     assert len(crew._hired) <= 2 and not any(helper.crew.helpers for helper in crew._hired)
 
 
+def test_helpers_that_are_told_to_go_make_room_at_once():
+    gone = threading.Event()
+
+    class Helper:  # one that takes long to end
+        def run(self, request, timeout):
+            gone.wait(10)
+            return {}
+
+        def end(self):
+            pass
+
+        _stop = end
+
+    first, second = crew.Crew(Helper), crew.Crew(Helper)
+    parts = [{"file": str(i), "folder": None} for i in range(4)]
+    try:
+        first.want(parts, 2)
+        assert len(crew._hired) == 2
+        first.leave()
+        second.want(parts, 2)
+        assert len(second.helpers) == 2
+    finally:
+        second.leave()
+        gone.set()
+
+
 @pytest.mark.parametrize("total, free, cores, helpers", [
     (8, 6, 8, 0), (7.8, 7, 8, 0), (16, 12, 8, 2), (15.8, 12, 12, 2), (16, 4, 8, 1), (16, 2, 8, 0), (128, 100, 16, 5), (64, 60, 4, 1), (0, 0, 16, 0),
 ])

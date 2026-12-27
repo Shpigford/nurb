@@ -185,6 +185,7 @@ class Crew:
         with self.there:
             self.gone = True
             helpers = [*self.helpers]
+            _hired.difference_update(helpers)  # ending one takes a while, and the next build wants its place now
             self.there.notify_all()
         for helper in helpers:
             helper.end()
