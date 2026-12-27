@@ -7,6 +7,8 @@ import { Sketch } from './sketch';
 import { SizeChange } from './sizeChange';
 import { Finding, SharpEdge, HoleControl } from '../types';
 import { Piece } from './scene';
+import { Flow } from './flow';
+import { Screen } from './screen';
 import { Section } from './section';
 import { NamedView } from './views';
 export type Vec3 = [number, number, number];
@@ -106,6 +108,10 @@ export interface ViewerIslandProps {
     onPiece?: ((piece: Piece | null, at?: Selected | null) => void) | null;
     /** The pieces of the model on screen, each time a model lands: none for a part. */
     onPieces?: (pieces: Piece[]) => void;
+    /** What runs through a tube right now. */
+    flow?: Flow | null;
+    /** A screen on the model that shows what the real one does. */
+    screen?: Screen | null;
     /** Pieces that are not drawn, by their number in the set. */
     hiddenPieces?: readonly number[];
     /** The piece that was clicked: outlined, with this content standing beside it. */

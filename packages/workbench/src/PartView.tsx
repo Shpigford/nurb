@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from "react"
 import { createPortal } from "react-dom"
 import {
   Button,
@@ -68,6 +68,7 @@ import {
   deleteVariant,
   deleteView,
   assembles,
+  circuitOf,
   makingOf,
   nothingPrints,
   type Making,
@@ -127,6 +128,8 @@ import { verdictOf } from "./verdict"
 import { useParamBuild } from "./useParamBuild"
 import type { CopiesPrinter } from "./Copies"
 import AssembleView from "./AssembleView"
+import { drinking, screenOf, useBoard } from "./board"
+import BoardCard, { isAlive } from "./BoardCard"
 import MakeView from "./Making"
 import OrderView, { orderRows, useOrder } from "./Order"
 import PrintView from "./PrintView"
@@ -297,6 +300,7 @@ export default function PartView({
   pickedFeature,
   onPickFeature,
   onOpenInSlicer,
+  onShowFolder,
   onCopyText,
   onOpenLink,
   onStartFrom,
@@ -376,6 +380,8 @@ export default function PartView({
   onPickFeature?: (text: string | null) => void
   /** Saves a file and opens it in the named slicer app. Only the desktop can. */
   onOpenInSlicer?: (filename: string, blob: Blob, app: string) => Promise<void>
+  /** Shows a folder that the engine made on this computer. */
+  onShowFolder?: (path: string) => void
   /** The desktop's clipboard and browser; a page in a browser uses its own. */
   onCopyText?: (text: string) => Promise<void>
   onOpenLink?: (url: string) => void
@@ -537,6 +543,9 @@ export default function PartView({
   // What stands in place of the design. It holds from one part of a project to the next, and `fill`
   // is the part whose bed opens full of copies.
   const [open, setOpen] = useState<"design" | "print" | "assemble">("design")
+  // The wires that may be loose, which Assemble shows in place of its steps.
+  const [fault, setFault] = useState<number[] | null>(null)
+  const [toCode, setToCode] = useState(false)
   const [fillFor, setFillFor] = useState<string | null>(null)
   useEffect(() => setOpen("design"), [projectId, libraryOpen])
   const openPrint = (fill?: string) => {
@@ -546,6 +555,8 @@ export default function PartView({
   }
   const openAssemble = () => {
     stopShowing.current()
+    setFault(null)
+    setToCode(false)
     setOpen("assemble")
   }
   const stopShowing = useRef(() => {})
@@ -931,6 +942,10 @@ export default function PartView({
   const canPrint = !!part && !viewing && !noDesign && !!build?.glb_url
   const onPrint = open === "print" && canPrint
   const canAssemble = canPrint && assembles(part)
+  const circuit = viewing || part?.archived ? null : circuitOf(part)
+  const desk = useBoard(projectId, !!circuit)
+  // In place of the print card while the board of this design is plugged in.
+  const alive = !!circuit && !!desk && isAlive(desk.board)
   const making = makingOf(part)
   const partUnprinted = unprinted(part)
   // The whole project's, so the header says one thing from piece to piece.
@@ -2029,7 +2044,7 @@ export default function PartView({
           ref={awayStage}
           key={part.id}
           part={part}
-          projectId={project?.id ?? ""}
+          projectId={projectId ?? ""}
           named={nameOf}
           values={values}
           building={building}
@@ -2041,6 +2056,15 @@ export default function PartView({
           notices={<>{working}{stageError ? <StageNotice>{stageError}</StageNotice> : null}{looseAway}</>}
           onInstructions={() => runInstructions(part.name)}
           onDesign={() => setOpen("design")}
+          desk={desk}
+          onShowFolder={onShowFolder}
+          fault={fault}
+          toCode={toCode}
+          onFault={(wires) => {
+            setFault(wires)
+            // Back to the card that led here.
+            if (!wires) setOpen("design")
+          }}
           onAsk={part.archived ? undefined : ask}
         />
       ) : cuts && (sheet !== null || making?.printed === 0) ? (
@@ -2137,6 +2161,8 @@ export default function PartView({
           ref={free}
           data-testid="stage"
           data-glb-url={glbUrl ?? ""}
+          // The board's card is wider than the print card, and the bars at the bottom keep clear of either.
+          style={alive ? { "--card": "336px" } as CSSProperties : undefined}
           className="relative flex min-h-0 min-w-0 flex-1 flex-col"
         >
         {glbUrl || drawing ? (
@@ -2181,6 +2207,8 @@ export default function PartView({
             piece={show ? shownPiece : pieceMenu}
             hiddenPieces={viewing || show ? undefined : hidden}
             onPieces={onPieces}
+            screen={screenOf(desk?.board, circuit)}
+            flow={drinking(desk?.board, circuit, making, pieces)}
             // A past revision shows assembled, with no slider to pull it apart.
             explode={viewing || show ? 0 : apart}
             section={show ? shownCut : section}
@@ -2357,7 +2385,7 @@ export default function PartView({
                 Show all
               </button>
             </div>
-            <span className="min-w-[260px] flex-1" />
+            <span className="min-w-[var(--card,260px)] flex-1" />
           </div>
         ) : null}
         {/* Everything that says something at the top of the stage, one under the other, so none can cover another. */}
@@ -2426,7 +2454,15 @@ export default function PartView({
 
       {/* Sheet 30: an empty project has no rail; the stage runs to the edge. So does a
        * part with no shape yet, which has nothing to change or download. */}
-      {part && !noDesign && !drawing && !(checking && !part.params.length) && !history.comparing && !away ? (
+      {alive && !noDesign && !history.comparing && !away && !byHand.edit && !wrong ? (
+        <BoardCard ref={printCard} desk={desk!} circuit={circuit!} onWire={(wires) => {
+          setFault(wires)
+          setOpen("assemble")
+        }} onLook={() => {
+          openAssemble()
+          setToCode(true)
+        }} onAsk={ask} />
+      ) : part && !noDesign && !drawing && !(checking && !part.params.length) && !history.comparing && !away ? (
         <PartRail
           printRef={printCard}
           handRef={handCard}

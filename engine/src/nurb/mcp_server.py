@@ -29,7 +29,7 @@ from mcp.server import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
-from . import __version__, callouts, circuit, db, designs, edit, engine_run, family, fit_tests, guide, labels, library_story, machines, objects, owned, pages, plate, programs, raster, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, workshop
+from . import __version__, callouts, circuit, consent, db, designs, edit, engine_run, family, fit_tests, guide, labels, library_story, machines, objects, owned, pages, plate, programs, raster, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, workshop
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -2943,10 +2943,11 @@ def write_part_source(conn, args, base_url, deadline=None):
                 draft = None
         else:
             draft = db.draft_of(conn, project["id"])
-        if draft is not None:
-            db.adopt_draft(conn, draft["id"], name, source, note=args.get("note"))
-        else:
-            db.create_part(conn, project["id"], name, source)
+        with consent.from_here(conn, project["id"]):
+            if draft is not None:
+                db.adopt_draft(conn, draft["id"], name, source, note=args.get("note"))
+            else:
+                db.create_part(conn, project["id"], name, source)
     elif row["source"] == source:
         if "design_id" in args:
             guard()
@@ -2963,7 +2964,8 @@ def write_part_source(conn, args, base_url, deadline=None):
         _keep_hand_edits(row["source"], source, args)
         _keep_typed_sizes(conn, row, source)
         late = guard()
-        db.add_revision(conn, row["id"], source, card_md=row["card_md"], note=args.get("note"))
+        with consent.from_here(conn, project["id"]):
+            db.add_revision(conn, row["id"], source, card_md=row["card_md"], note=args.get("note"))
     row = _part(conn, project["id"], name)
     if late:
         trials.unfinished(conn, [row["id"]])
@@ -3005,13 +3007,14 @@ def edit_part_source(conn, args, base_url, deadline=None):
     _keep_hand_edits(row["source"], source, args)
     _keep_typed_sizes(conn, row, source)
     late = _guard_source(conn, project["id"], name, source, deadline)
-    db.add_revision(
-        conn,
-        row["id"],
-        source,
-        card_md=row["card_md"],
-        note=args.get("note"),
-    )
+    with consent.from_here(conn, project["id"]):
+        db.add_revision(
+            conn,
+            row["id"],
+            source,
+            card_md=row["card_md"],
+            note=args.get("note"),
+        )
     row = _part(conn, project["id"], name)
     if late:
         trials.unfinished(conn, [row["id"]])
@@ -3159,7 +3162,7 @@ def _code_answer(conn, project_id, name, **said):
     })
 
 
-def _save_code(conn, project, name, source, note, tool):
+def _save_code(conn, project, name, source, note, tool, was=None):
     if problem := programs.name_problem(name):
         raise Refused(f"{problem}.")
     try:
@@ -3169,7 +3172,7 @@ def _save_code(conn, project, name, source, note, tool):
     if line := programs.password_in(source):
         # Once it is saved, it is in the history and on every computer that syncs.
         raise Refused(f"Not saved. Line {line} has a password in it. {programs.NO_WIFI}. Leave it out, and tell the person that plainly.")
-    row = _program(conn, project["id"], name)
+    row, change = _program(conn, project["id"], name), {}
     if row is None:
         if any(other["name"] == name for other in db.parts_of(conn, project["id"])):
             raise Refused(f"{name} is a part or a shared file in this project; pick another name for the program")
@@ -3179,8 +3182,11 @@ def _save_code(conn, project, name, source, note, tool):
     elif row["source"] == source:
         return _code_answer(conn, project["id"], name, changed=False)
     else:
-        db.add_revision(conn, row["id"], source, note=note)
-    _record(conn, project["id"], tool, note, f"Saved the program {name}", {"program": name})
+        with consent.from_here(conn, project["id"]):
+            now = db.add_revision(conn, row["id"], source, note=note)
+        if was:  # something they notice, so they can take it back in the chat
+            change = {"type": "code_change", "program_id": row["id"], "revision": now, "was": was}
+    _record(conn, project["id"], tool, note, f"Saved the program {name}", {"program": name, **change})
     return _code_answer(conn, project["id"], name, changed=True)
 
 
@@ -3217,7 +3223,7 @@ def look_at_board(conn, args, base_url, lent):
 
 
 def try_on_board(conn, args, base_url, lent):
-    return _on_board(conn, args, lent, lambda desk, project: desk.test(project, args["wire"], "agent", step=args.get("step", "first"), moving=args.get("moving")))
+    return _on_board(conn, args, lent, lambda desk, project: desk.test(project, args["wire"], "agent", kind=args["test"], step=args.get("step", "first"), moving=args.get("moving")))
 
 
 def load_board(conn, args, base_url, lent):
@@ -3233,7 +3239,7 @@ def edit_code(conn, args, base_url):
     row = _program(conn, project["id"], args["name"])
     if row is None:
         raise Refused(f"no program called {args['name']}; call write_code first")
-    return _save_code(conn, project, args["name"], _replaced(row["source"], args), args.get("note"), "edit_code")
+    return _save_code(conn, project, args["name"], _replaced(row["source"], args), args.get("note"), "edit_code", (args.get("was") or "").strip()[:120] or None)
 
 
 def _the_program(conn, args):

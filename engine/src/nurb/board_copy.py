@@ -18,6 +18,7 @@ On the board:
 - It counts as running when the board says which version it runs.
 """
 
+import ast
 import contextlib
 import errno
 import hashlib
@@ -311,6 +312,41 @@ def running(drive):
         return found[1][5:13], _whole(pathlib.Path(drive) / found[1])
     except OSError:
         return found[1][5:13], False
+
+
+def somebodys(drive):
+    """Whether a program is on the board that isn't nurb's: not nothing, and not the line a new CircuitPython brings."""
+    for name in ("code.py", *STARTS, "main.py"):
+        try:
+            text = (_read(pathlib.Path(drive) / name) or b"").strip()
+        except OSError:
+            continue
+        if text and re.fullmatch(rb"""print\((["'])Hello World!\1\)""", text) is None:
+            return True
+    return False
+
+
+def numbers_changed(drive, rev, files):
+    """The numbers with a name at the top of the programs that differ between the version on the board and these files,
+    as [[on the board, here]]. Both are read and none is run."""
+    try:
+        old = _inside(pathlib.Path(drive) / f"nurb_{rev}")
+    except OSError:
+        return []
+
+    def numbers(data):
+        try:
+            tree = programs.parse(data.decode("utf-8", "replace"))
+        except ValueError:
+            return {}
+        return {n.targets[0].id: n.value.value for n in tree.body if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name) and isinstance(n.value, ast.Constant) and type(n.value.value) in (int, float) and abs(n.value.value) < 1e15}
+
+    out = []
+    for name in sorted(files):
+        if old and name in old and name.endswith(".py") and old[name] != files[name]:
+            was, now = numbers(old[name]), numbers(files[name])
+            out += [[was[k], now[k]] for k in was if k in now and was[k] != now[k]]
+    return out
 
 
 def _inside(folder):

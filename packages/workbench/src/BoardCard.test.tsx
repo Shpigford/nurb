@@ -1,0 +1,134 @@
+import { act, render, screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { afterEach, beforeEach, expect, it, vi } from "vitest"
+import type { BoardAnswer, BoardState, Circuit, PretendWeek } from "./api"
+import { useBoard } from "./board"
+import BoardCard from "./BoardCard"
+import CodeStep, { CodeButton } from "./CodeStep"
+import { FakeSocket, installSocket } from "./socket-stub"
+
+const plant: Circuit = {
+  devices: [{ called: "pump", name: "Submersible pump, 3 V", pins: [] }],
+  joins: [{ n: 4, kind: "wire", color: "yellow", signal: "soil", pairs: [["soil.AOUT", "clue.1"]] }],
+  programs: [{ device: "clue", code: "thirsty", signals: {} }],
+}
+const story = (over: Partial<NonNullable<BoardState["story"]>> = {}) => ({ since: 1000, name: "soil", points: [[1000, 1.4], [1500, null], [2000, 1.6]] as [number, number | null][], happened: [], drinks: [], ...over })
+let answer: BoardAnswer
+let asked: { url: string; body: unknown }[]
+beforeEach(() => {
+  installSocket()
+  asked = []
+  answer = { board: { state: "ready", says: "", board: "CLUE" }, tests: {}, asks: null, picture: null }
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (init?.method === "POST") asked.push({ url, body: JSON.parse(String(init.body)) })
+    return new Response(JSON.stringify(init?.method === "POST" ? { rev: "x", copy: null, stopped: null } : answer))
+  })
+})
+afterEach(() => vi.unstubAllGlobals())
+
+const onWire = vi.fn()
+const onLook = vi.fn()
+function Page({ wired = true }: { wired?: boolean }) {
+  const desk = useBoard("p1", wired)
+  if (!desk) return <p>nothing</p>
+  return <><CodeStep desk={desk} circuit={plant} projectId="p1" /><CodeButton desk={desk} onNext={() => {}} /><BoardCard desk={desk} circuit={plant} onWire={onWire} onLook={onLook} /></>
+}
+
+it("asks nothing for a design without electronics", async () => {
+  const fetched = vi.fn()
+  vi.stubGlobal("fetch", fetched)
+  render(<Page wired={false} />)
+  await act(async () => {})
+  expect(fetched).not.toHaveBeenCalled()
+  expect(screen.getByText("nothing")).toBeInTheDocument()
+})
+
+it("says yes to the code that was on the screen, and puts it on with the same press", async () => {
+  answer.board = { state: "ready", says: "", board: "CLUE", ask: "code", hash: "abc" }
+  answer.asks = { hash: "abc", can: ["Turn the submersible pump on and off"], code: [{ name: "thirsty", text: "import wiring" }] }
+  render(<Page />)
+  expect(await screen.findByText("Somebody else wrote this code.")).toBeInTheDocument()
+  expect(screen.getByText("Turn the submersible pump on and off")).toBeInTheDocument()
+  expect(screen.queryByText("import wiring")).toBeNull()
+  await userEvent.click(screen.getByRole("button", { name: "Read the code" }))
+  expect(screen.getByText("import wiring")).toBeInTheDocument()
+  await userEvent.click(screen.getByRole("button", { name: "Put it on the board" }))
+  await waitFor(() => expect(asked.map(({ url }) => url.split("/board")[1])).toEqual(["/yes", "/load"]))
+  expect(asked[0].body).toEqual({ hash: "abc" })
+})
+
+it("never says yes to code that isn't the code on the screen", async () => {
+  answer.board = { state: "ready", says: "", board: "CLUE", ask: "code", hash: "abc" }
+  answer.asks = { hash: "abc", can: [], code: [{ name: "thirsty", text: "import wiring" }] }
+  render(<Page />)
+  const put = await screen.findByRole("button", { name: "Put it on the board" })
+  // The code changes. The event is here, and the new code isn't yet.
+  act(() => FakeSocket.instances.at(-1)!.emit({ kind: "board", id: "p1", project_id: "p1", board: { ...answer.board!, hash: "def" } }))
+  expect(put).toBeDisabled()
+  expect(asked).toEqual([])
+})
+
+it("asks about somebody else's change in the step that shows it, and never on the card", async () => {
+  for (const state of ["newer_here", "stopped"] as const) {
+    answer.board = { state, says: "It isn't running.", board: "CLUE", ask: "keyboard", hash: "abc" }
+    answer.asks = { hash: "abc", can: [], code: [] }
+    const { unmount } = render(<Page />)
+    const card = await screen.findByRole("complementary", { name: "On the board" })
+    await userEvent.click(within(card).getByRole("button", { name: "Look at the new code" }))
+    expect(onLook).toHaveBeenCalled()
+    expect(asked).toEqual([])
+    unmount()
+  }
+})
+
+it("follows the board as it talks, and leads to the wire that is loose", async () => {
+  answer.board = { state: "running", says: "", board: "CLUE", values: { soil: "1.42", state: "happy", drinks: "1" }, story: story({ drinks: [1900], happened: [{ at: 1900, is: "drink", first: true, seconds: 2 }] }) }
+  render(<Page />)
+  expect(await screen.findByText("All good. The soil is wet enough.")).toBeInTheDocument()
+  expect(screen.getByText("1 drink")).toBeInTheDocument()
+  expect(screen.getAllByTestId("drink")).toHaveLength(1)
+  expect(screen.getByText("First drink, ever")).toBeInTheDocument()
+  expect(screen.queryByText("below the line it’s thirsty"), "the program didn't say where that line is").toBeNull()
+  act(() => FakeSocket.instances.at(-1)!.emit({ kind: "board", id: "p1", project_id: "p1", board: { ...answer.board!, values: { soil: "0.00", state: "can't feel: is the sensor's wire loose?" } } }))
+  await userEvent.click(screen.getByRole("button", { name: "Show me the wire" }))
+  expect(onWire).toHaveBeenCalledWith([4])
+})
+
+it("says what came of the pretend week, holds nobody up for it, and says before the yes that the code runs here", async () => {
+  const step = (week: PretendWeek, ask?: "code") => {
+    const desk = { board: { state: "ready" as const, says: "", board: "CLUE", ...(ask ? { ask, hash: "a" } : {}) }, tests: {}, asks: ask ? { hash: "a", can: [], code: [] } : null, picture: null, putting: false, copy: null, put: () => {}, refresh: () => {} }
+    return <><CodeStep desk={desk} circuit={{ ...plant, programs: [{ ...plant.programs[0], week }] }} projectId="p1" /><CodeButton desk={desk} onNext={() => {}} /></>
+  }
+  const { rerender } = render(step({ state: "running", short: "I’m running the code through a pretend week." }))
+  expect(screen.getByText("nurb is still trying the code in a pretend week.")).toBeInTheDocument()
+  expect(screen.getByRole("button", { name: "Put it on the board" })).toBeEnabled()
+  rerender(step({ state: "done", short: "In a pretend week, the pump never ran for more than 2 seconds at a time." }))
+  expect(screen.getByText("In a pretend week, the pump never ran for more than 2 seconds at a time.")).toBeInTheDocument()
+  rerender(step({ state: "waiting", why: "yes", short: "Somebody else wrote this code." }, "code"))
+  expect(screen.getByText(/nurb also tries this code on this computer/)).toBeInTheDocument()
+  // Where nurb never runs a stranger's code, it doesn't say that it will.
+  rerender(step({ state: "waiting", why: "elsewhere", short: "I don't run it on this one." }, "code"))
+  expect(screen.queryByText(/nurb also tries/)).toBeNull()
+})
+
+it("draws no curve before there is one", async () => {
+  answer.board = { state: "running", says: "", board: "CLUE", values: { soil: "1.42", state: "happy" }, story: story({ points: [[1000, 1.4], [1100, 1.4]] }) }
+  render(<Page />)
+  expect(await screen.findByText("Just woke up.")).toBeInTheDocument()
+})
+
+it("asks what only a person hears after the agent's own test, and leads on from a no", async () => {
+  const tried = { by: "agent" as const, at: 1, test: "nudge" as const, wire: 6, why: null, says: "", wires: [5, 6] }
+  answer.board = { state: "running", says: "", board: "CLUE", values: { state: "happy" }, tried }
+  render(<Page />)
+  expect(await screen.findByText("Did it hum?")).toBeInTheDocument()
+  await userEvent.click(screen.getByRole("button", { name: "No, nothing" }))
+  expect(onWire).toHaveBeenLastCalledWith([5, 6])
+  await userEvent.click(screen.getByRole("button", { name: "Yes, it hums" }))
+  expect(screen.getByText("All good. The soil is wet enough.")).toBeInTheDocument()
+  const send = (it: object) => act(() => FakeSocket.instances.at(-1)!.emit({ kind: "board", id: "p1", project_id: "p1", board: { ...answer.board!, tried: it } }))
+  send({ ...tried, at: 2, test: "feel", wire: 4, why: "zero", says: "I read 0 V.", wires: [4, 3, 2] })
+  expect(screen.getByText("The sensor feels nothing.")).toBeInTheDocument()
+  send({ ...tried, at: 3, by: "person" })
+  expect(screen.getByText("All good. The soil is wet enough."), "their own test was in front of them").toBeInTheDocument()
+})

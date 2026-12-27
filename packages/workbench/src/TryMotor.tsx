@@ -25,7 +25,7 @@ export function useMotor(projectId: string, motor: Motor | undefined): Trying | 
     line: phase === "asked" ? motor.states.ran : said ? [motor.states.ready[0], said] : motor.states.ready,
     run: () => {
       setNow({ key, phase: "running", said: null })
-      testWire(projectId, motor.wire).then(
+      testWire(projectId, motor.wire, "nudge").then(
         () => settle("asked", null),
         (failure) => settle("ready", failure instanceof Error ? failure.message : "The board did not answer.")
       )

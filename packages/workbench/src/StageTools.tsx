@@ -253,7 +253,7 @@ export default function StageTools({
         )}
       </div>
       {/* The print card stands in the corner beside the bar. */}
-      <span className="min-w-[260px] flex-1" />
+      <span className="min-w-[var(--card,260px)] flex-1" />
     </div>
   )
 }

@@ -9,7 +9,7 @@ import re
 
 import numpy as np
 
-from . import board_bench, wiring_case, wiring_words
+from . import board_bench, board_finding, wiring_case, wiring_words
 from .part_face import short, wire_colors
 from .wiring_case import _span
 from .wiring_map import Map
@@ -61,6 +61,24 @@ class Checked:
         return check(self.small, self.table.map, self.n, self.test, self.state, width, height, dark).pixels(scale)
 
 
+class Boards:
+    """The wired boards, for the step that puts the code on. On a page they stand alone, and the app draws its cable beside them."""
+
+    def __init__(self, table):
+        self.table = table
+
+    def pixels(self, width, height, dark=False, scale=2.0):
+        from PIL import Image
+
+        from . import wiring_desk
+
+        boards, room = Image.fromarray(wiring_desk.pixels(self.table.map, dark)), (round(width * scale), round(height * scale))
+        boards.thumbnail(room)
+        out = Image.new("RGBA", room, (0, 0, 0, 0))
+        out.paste(boards, ((room[0] - boards.width) // 2, (room[1] - boards.height) // 2))
+        return np.asarray(out)
+
+
 class Table:
     def __init__(self, record):
         self.record, self.map = record, Map(record)
@@ -98,6 +116,7 @@ class Table:
     def before(self, leaves):
         """The steps on the table, as dicts. Cables from outside, like a USB charger's, wait until the end."""
         out, pushed, power, last = self._named(leaves), set(), False, 0
+        every = max((n for n in range(1, len(self.record["joins"]) + 1) if n not in self.map.cords), default=0)
         for n, join in enumerate(self.record["joins"], 1):
             if n in self.map.cords:
                 continue
@@ -110,12 +129,21 @@ class Table:
                 out.append(self._push(place, leaves))
             out.append(self._join(n))
             last = n
+            if n == every and self.record["programs"]:
+                out.append(self._code())
+                power = True
             if n in self.tests:
                 out.append(self._check(n))
                 power = True
         if power:
             out.append(self._unplug(last, None))
         return out
+
+    def _code(self):
+        """The code goes on once every wire is in, and before the motor that it runs is tried."""
+        name = board_finding.called(self.record["devices"][next(iter(self.record["programs"]))].get("runs"))
+        what = "when to water" if any("pump" in device["name"].lower() for device in self.record["devices"].values()) else "what to do"
+        return {"text": "Put the code on the board.", "more": f"The code tells the {name} {what}. It’s made for exactly these wires.", "pictures": [(Boards(self), None, "")], "code": True}
 
     def _named(self, leaves):
         """A step for a name on each of many things that look the same, before anybody has to know which one the left knee is."""

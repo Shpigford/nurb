@@ -468,7 +468,7 @@ def test_the_table_comes_before_the_case_and_water_before_the_plug():
         "Black wire of the soil sensor: under the screw marked GND.", "Red wire of the soil sensor: under the screw marked 3V.", "Yellow wire of the soil sensor: under the screw marked 1.",
         "Plug in USB and let the sensor feel.", "Unplug USB.",  # never a wire on a board with power
         "Red pump wire: into 3V MOTOR.", "Black pump wire: into 3V MOTOR.",
-        "Try the pump in a cup of water.", "Unplug USB.",
+        "Put the code on the board.", "Try the pump in a cup of water.", "Unplug USB.",
         "Take the face, its open side towards you.", "Put the boards into the face.", "Close it with the back. Fasten it with 4 screws.",
         "Stand your pot on your saucer, and the box and a drinking glass next to it.",
         "Hang the pot clip on the rim of your pot.", "Push the soil sensor through the pot clip into the soil.",
@@ -476,9 +476,9 @@ def test_the_table_comes_before_the_case_and_water_before_the_plug():
         "Fill the drinking glass with water.", "Plug the USB charger and a micro USB data cable into the CLUE.",  # a pump never runs dry
     ]
     assert [s["wire"] for s in steps if "wire" in s] == [1, 2, 3, 4, 5, 6, 7]
-    assert "No wire may sit under the rim." in steps[13]["more"]
+    assert "No wire may sit under the rim." in steps[14]["more"]
     assert steps[4]["more"].endswith("Now tighten the other two too.") and steps[8]["more"].startswith("Press the tab of the empty hole")
-    assert steps[13]["use"] == "2.5 mm hex key"
+    assert steps[14]["use"] == "2.5 mm hex key"
     assert steps[-1]["more"] == "Wipe up any drops first. Any USB charger will do."
     assert steps[-2]["more"] == "Lift the jar lid for that. The glass can be full: it holds about 190 ml, and the saucer 260 ml. The pump must always be under water."
     # Everything that has to be got is still used by one step, and the CLUE goes in only once.

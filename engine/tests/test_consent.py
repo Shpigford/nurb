@@ -2,6 +2,7 @@
 
 import contextlib
 import pathlib
+import re
 
 import pytest
 
@@ -49,10 +50,9 @@ def test_two_yeses_and_then_none(conn, opened):
     assert sorted(consent.bundle(conn, opened, "thirsty", SIGNALS)["files"]) == ["thirsty.py", "watering.py", "wiring.py"]
 
 
-def test_any_change_to_what_runs_asks_again(conn, opened):
+def test_anything_nobody_here_made_out_of_it_asks_again(conn, opened):
     db.approve_project(conn, opened)
     yes(conn, opened)
-    assert ask(conn, opened, {"soil": "board.P2"}) == "code"
     change(conn, opened, "other", "X = 2\n")  # nothing here runs it
     assert ask(conn, opened) is None
     change(conn, opened, "watering", "PULSE = 200.0\n")
@@ -91,4 +91,62 @@ def test_a_yes_that_cannot_be_read_is_none(conn, opened):
 
 
 def test_no_tool_can_say_yes():
-    assert "consent" not in pathlib.Path(mcp_server.__file__).read_text(encoding="utf-8")
+    said = pathlib.Path(mcp_server.__file__).read_text(encoding="utf-8")
+    assert set(re.findall(r"consent\.(\w+)", said)) == {"from_here"}
+
+
+def edit(conn, project, name, old, new):
+    out = mcp_server.dispatch(conn, "edit_code", {"project_id": project, "name": name, "old_string": old, "new_string": new}, "http://x")
+    assert not out.is_error, out.content
+
+
+def test_what_ones_own_agent_makes_of_it_needs_no_other_yes(conn, opened, monkeypatch):
+    monkeypatch.setenv("NURB_ELECTRONICS", "1")
+    db.approve_project(conn, opened)
+    edit(conn, opened, "watering", "2.0", "3.0")
+    assert ask(conn, opened) == "code", "there was no yes to build on"
+    yes(conn, opened)
+    edit(conn, opened, "watering", "3.0", "1.0")
+    edit(conn, opened, "watering", "1.0", "1.5")
+    assert ask(conn, opened) is None
+    # Another computer's version lands by a sync, which writes it past the agent's tools.
+    change(conn, opened, "watering", "PULSE = 900.0\n")
+    assert ask(conn, opened) == "code"
+    edit(conn, opened, "watering", "900.0", "901.0")
+    assert ask(conn, opened) == "code", "made out of what nobody said yes to"
+    row = next(r for r in db.programs_of(conn, opened) if r["name"] == "watering")
+    assert not mcp_server.dispatch(conn, "restore_revision", {"project_id": opened, "part_name": "watering", "revision": 5}, "http://x").is_error
+    assert ask(conn, opened) == ("code" if "900" in next(r["source"] for r in db.programs_of(conn, opened) if r["id"] == row["id"]) else None)
+    yes(conn, opened)
+    edit(conn, opened, "watering", next(r["source"] for r in db.programs_of(conn, opened) if r["id"] == row["id"]).strip(), "import usb_hid")
+    assert ask(conn, opened) == "keyboard", "that one is always said out loud"
+
+
+def test_a_file_of_theirs_that_nothing_ran_before_asks(conn, opened, monkeypatch):
+    monkeypatch.setenv("NURB_ELECTRONICS", "1")
+    db.approve_project(conn, opened)
+    yes(conn, opened)
+    edit(conn, opened, "watering", "PULSE", "import other\nPULSE")
+    assert ask(conn, opened) == "code"
+
+
+def test_wires_moved_here_ask_nothing_and_ones_from_elsewhere_do(conn, opened):
+    db.approve_project(conn, opened)
+    yes(conn, opened)
+    cube = db.parts_of(conn, opened)[0]
+    moved = {"soil": "board.P2"}
+    with consent.from_here(conn, opened):
+        db.add_revision(conn, cube["id"], CUBE + "# the wire goes to 2\n")
+    assert ask(conn, opened, moved) is None
+    db.add_revision(conn, cube["id"], CUBE + "# by a sync\n")
+    assert ask(conn, opened, moved) == "code"
+    assert ask(conn, opened) is None, "the very wires they said yes to"
+
+
+def test_a_yes_doesnt_cover_wires_that_arrived_and_arent_built_yet(conn, opened, monkeypatch):
+    from nurb import circuit
+
+    db.approve_project(conn, opened)
+    monkeypatch.setattr(circuit, "of_project", lambda conn, project: [{"stale": True}])
+    yes(conn, opened)
+    assert ask(conn, opened) is None and ask(conn, opened, {"soil": "board.P2"}) == "code"
