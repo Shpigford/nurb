@@ -593,6 +593,11 @@ export function callOffParams(partId: string, attempt: string): Promise<unknown>
   return post(partUrl(partId, "params/call-off"), { attempt })
 }
 
+/** Somebody opened this part, so the engine gets ready for its first change. */
+export function openPart(partId: string): Promise<unknown> {
+  return post(partUrl(partId, "open"), {})
+}
+
 /** Somebody stopped this attempt: it ends, also where it has not begun, and nothing of it is saved. */
 export function stopAttempt(partId: string, attempt: string): Promise<unknown> {
   return post(partUrl(partId, "params/call-off"), { attempt, stop: true })

@@ -3,7 +3,7 @@ import { subscribe } from "./live"
 
 /** What the engine is busy with for one part: see `progress.py`. */
 export interface Progress {
-  doing: "waiting" | "starting" | "building" | "drawing" | "turning" | "checking" | "checking wood" | "laying" | "ordering"
+  doing: "waiting" | "starting" | "updating" | "building" | "drawing" | "turning" | "checking" | "checking wood" | "laying" | "ordering"
   name: string | null
   /** This one of how many, only when both are known. */
   done: number | null
@@ -29,13 +29,15 @@ export function useProgress(projectId: string | null, part: string | null): Prog
 }
 
 /** One line for it. `named` turns a part's code name into what the page calls it. */
-export function progressWords({ doing, name }: Progress, named: (name: string) => string): string {
+export function progressWords({ doing, name, done, total }: Progress, named: (name: string) => string): string {
   const it = name ? named(name) : null
   switch (doing) {
     case "waiting":
       return it ? `Finishing ${it} first` : "Getting ready"
     case "starting":
       return "Starting the engine"
+    case "updating":
+      return done && total ? `Updating ${done} of ${total} parts` : "Putting the parts together"
     case "building":
       return `Building ${it ?? "the parts"}`
     case "drawing":
@@ -55,4 +57,4 @@ export function progressWords({ doing, name }: Progress, named: (name: string) =
 
 /** The same with its count, for where there is no bar beside it. */
 export const progressLine = (progress: Progress, named: (name: string) => string): string =>
-  progressWords(progress, named) + (progress.done && progress.total ? `, ${progress.done} of ${progress.total}` : "")
+  progressWords(progress, named) + (progress.doing !== "updating" && progress.done && progress.total ? `, ${progress.done} of ${progress.total}` : "")

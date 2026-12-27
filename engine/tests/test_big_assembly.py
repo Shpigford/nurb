@@ -338,6 +338,28 @@ def test_the_first_build_of_a_new_worker_is_used_again(stored):
     assert engine_run.stored_build(conn, dict(id=part)) is not None
 
 
+@pytest.mark.parametrize("make, tight", [
+    (lambda b: b.Box(60, 40, 3) - [b.Pos(i * 9 - 25, 0, 0) * b.Cylinder(1 + i, 9) for i in range(6)], True),
+    (lambda b: b.Cone(7, 1, 12), True),
+    (lambda b: b.chamfer((b.Box(30, 30, 5) - b.Cylinder(6.5, 9)).edges(), 0.4), True),
+    (lambda b: b.Cylinder(20, 5), False),
+    (lambda b: b.Sphere(5), False),
+    (lambda b: b.Box(9, 9, 2) - b.Cylinder(0.1, 9), False),
+    (lambda b: b.Cone(6, 0.5, 0.2), True),
+    (lambda b: b.Box(20, 20, 6) - b.Pos(0, 0, 2.86) * b.Cone(4.4, 5.08, 0.28) - b.Cylinder(4.4, 9), True),
+    (lambda b: b.Box(9, 9, 2) - b.Cylinder(0.3, 9), True),
+], ids=["holes", "cone", "chamfers", "wide", "ball", "pinhole", "flat cone", "countersink", "smallest"])
+def test_a_finer_mesh_is_left_out_only_where_it_is_the_same(make, tight):
+    import build123d as b
+    import numpy as np
+
+    shape = make(b)
+    assert builder._angle_decides(shape) == tight
+    if tight:
+        coarse, fine = (builder._facet(shape, t, 0.1) for t in (builder.COARSE, 0.01))
+        assert np.array_equal(coarse.points, fine.points) and np.array_equal(coarse.faces, fine.faces)
+
+
 def test_two_projects_with_a_part_of_one_name_keep_their_own(rack, tmp_path_factory, disk):
     """One process and one folder of kept parts here, which is more than they ever share."""
     other = tmp_path_factory.mktemp("other")
@@ -363,8 +385,10 @@ def test_the_page_hears_what_the_engine_is_doing(stored, monkeypatch):
     engine_run.run_build(conn, part)
     assert {(row, of) for row, of, _ in heard} == {("rack", project)}
     said = [what for *_, what in heard if what]
-    assert [(w["name"], w["done"], w["total"]) for w in said if w["doing"] == "building"][:1] == [("plate", 1, 4)]
-    assert {"building", "turning"} <= {w["doing"] for w in said}
+    # How many of its parts are still to be made, and then none.
+    left = [(w["done"], w["total"]) for w in said if w["doing"] == "updating"]
+    assert left[0] == (4, 4) and left[-1][0] == 0 and left == sorted(left, reverse=True)
+    assert {"updating", "turning"} <= {w["doing"] for w in said}
     assert all(1 <= w["done"] <= w["total"] for w in said if w["done"])
     assert heard[-1][2] is None and not engine_run.PROGRESS
 

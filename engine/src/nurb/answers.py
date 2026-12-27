@@ -100,6 +100,24 @@ def _print_file(data):
         raise Garbled("the build worker's print file asks the slicer to run a program")
 
 
+def pieces(missing, root):
+    """The parts a worker wants its helpers to make: parts of its own project, at plain values, and nothing else."""
+    def plain(value):
+        return isinstance(value, (bool, int, float, str, type(None))) or isinstance(value, (tuple, list)) and all(map(plain, value))
+
+    out = []
+    for one in missing if isinstance(missing, list) else ():
+        if not isinstance(one, dict) or not one.keys() >= {"part_name", "overrides", "file", "draft", "hinged"}:
+            raise Garbled("the build worker asked for help in a way nurb does not")
+        name, values = one["part_name"], one["overrides"]
+        if not (isinstance(name, str) and name.isidentifier() and (root / "parts" / f"{name}.py").is_file() and isinstance(one["file"], str)):
+            raise Garbled("the build worker asked for a part that is not in its project")
+        if not (isinstance(values, dict) and all(isinstance(k, str) and plain(v) for k, v in values.items())):
+            raise Garbled("the build worker asked for a part at values nurb does not send")
+        out.append(dict(part_name=name, overrides=values, draft=one["draft"] is True, hinged=one["hinged"] is True, file=one["file"]))
+    return out[:500]
+
+
 def checked(result, kits):
     """`result`, once nothing in it can reach past the walls. `kits` are the slicer
     profiles the serve looked up for this request, which the worker names by number."""

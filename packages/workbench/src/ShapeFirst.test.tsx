@@ -37,6 +37,19 @@ beforeEach(() => {
   })
 })
 
+it("tells the engine which assembly is open, once", async () => {
+  const opened: string[] = []
+  vi.stubGlobal("fetch", (url: string) => (url.endsWith("/open") && opened.push(url), Promise.resolve(new Response("{}", { status: 404 }))))
+  // Only an assembly has parts to get ready.
+  render(page(at("b1", 80))).unmount()
+  const several = { stats: { bbox: [80, 60, 4], assembles: true } } as Partial<Part["build"] & object>
+  const { rerender } = render(page(at("b1", 80, several)))
+  await act(async () => {})
+  rerender(page(at("b2", 90, several)))
+  await act(async () => {})
+  expect(opened).toEqual([`/api/parts/${plate.id}/open`])
+})
+
 it("draws where a size is going until the shape lands, then says it is checking", async () => {
   const { rerender } = render(page(at("b1", 80)))
   const field = await screen.findByRole("textbox", { name: "Width in mm" })

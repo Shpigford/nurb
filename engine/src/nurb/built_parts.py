@@ -94,10 +94,14 @@ class _Reader(pickle.Unpickler):
         raise pickle.UnpicklingError(f"{module}.{name} has no place in a kept part")
 
 
-def _file(key):
+def name(key):
     from .engine_run import _engine  # another nurb or kernel can build the same source differently
 
-    return pathlib.Path(folder) / (hashlib.blake2b(repr((_engine(), key)).encode(), digest_size=16).hexdigest() + ".part")
+    return hashlib.blake2b(repr((_engine(), key)).encode(), digest_size=16).hexdigest()
+
+
+def _file(key):
+    return pathlib.Path(folder) / f"{name(key)}.part"
 
 
 def _bodies(shape):
@@ -155,7 +159,7 @@ def _asked(shape):
 
 def keep(built):
     """Write down what is new in `assembly._built`, once whoever asked has their answer."""
-    from . import builder, checks
+    from . import builder, checks, measurements
 
     if folder is None:
         return
@@ -163,7 +167,7 @@ def keep(built):
         del _written[gone]
     wrote = False
     for key, (shape, read) in list(built.items()):
-        if _written.get(key, ()) is None or not _goes_on_disk(key):
+        if _written.get(key, ()) is None or not _goes_on_disk(key) or measurements.OUTSIDE in read:
             continue
         try:
             meshes, answers = [], []
@@ -183,13 +187,17 @@ def keep(built):
         except Exception:  # not every record of a build can be written down
             _written[key] = None
             continue
-        with contextlib.suppress(OSError):  # a full disk costs the next start and nothing else
-            file = _file(key)
+        file = _file(key)
+        part = file.with_suffix(f".{os.getpid()}")
+        try:
             file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-            part = file.with_suffix(f".{os.getpid()}")
             part.write_bytes(data.getbuffer())
             part.replace(file)
-            wrote = True
+        except OSError:  # a full disk, or on Windows another worker that reads it now. It costs time and nothing else
+            with contextlib.suppress(OSError):
+                part.unlink()
+            continue
+        wrote = True
         _written[key] = now
     if wrote:
         _make_room()

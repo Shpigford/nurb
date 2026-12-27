@@ -1,4 +1,5 @@
 import { desktopPlatform, isMac, shortcut, shortcutAction, updates, type PlatformCapabilities } from "./platform";
+import { finished, seenNow, type Seen } from "./buildNews";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -448,25 +449,21 @@ function App() {
 
   // Part id to the build it was last seen finishing. Null until the first list
   // arrives, because a library that has just loaded is history, not news.
-  const seenBuilds = useRef<Map<string, string> | null>(null);
+  const seenBuilds = useRef<Seen | null>(null);
   useEffect(() => {
     const before = seenBuilds.current;
-    seenBuilds.current = new Map(
-      allParts.map((part) => [part.id, part.build?.finished_at ? part.build.id : ""]),
-    );
+    seenBuilds.current = seenNow(allParts);
     if (!before) return;
-    for (const part of allParts) {
-      const build = part.build;
-      if (!build?.finished_at) continue;
-      const last = before.get(part.id);
-      if (last === undefined || last === build.id) continue;
+    // The note about a part that did not build goes with its next good one, whatever is open by then.
+    if (allParts.some((part) => part.id === failedPart.current && part.build?.finished_at && part.build.status === "ok")) {
+      failedPart.current = null;
+      dismissActivity();
+    }
+    for (const part of finished(allParts, before, projectId)) {
+      const build = part.build!;
       const ok = build.status === "ok";
-      if (ok && failedPart.current === part.id) {
-        failedPart.current = null;
-        dismissActivity();
-      }
-      // The workspace shows its own project's result in the viewer already.
-      if (screen === "workspace" && part.project_id === projectId) continue;
+      // The workspace shows it in the viewer already.
+      if (screen === "workspace") continue;
       activityId.current = `build-${build.id}`;
       startActivity({ title: spokenName(part), detail: ok ? "Built" : "Did not build" });
       failedPart.current = ok ? null : part.id;

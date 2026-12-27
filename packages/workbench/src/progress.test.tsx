@@ -47,5 +47,8 @@ describe("progress", () => {
     expect(progressLine(at({ doing: "checking wood", name: null, done: 2, total: 5 }) as never, named)).toBe("Checking how the pieces fit together, 2 of 5")
     expect(progressLine(at({ doing: "waiting", done: null, total: null }) as never, named)).toBe("Finishing The lid first")
     expect(progressLine(at({ doing: "waiting", name: null, done: null, total: null }) as never, named)).toBe("Getting ready")
+    // How many parts are still to be made, which is the whole line.
+    expect(progressLine(at({ doing: "updating", name: null, done: 2, total: 33 }) as never, named)).toBe("Updating 2 of 33 parts")
+    expect(progressLine(at({ doing: "updating", name: null, done: 0, total: 33 }) as never, named)).toBe("Putting the parts together")
   })
 })
