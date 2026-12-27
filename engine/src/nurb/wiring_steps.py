@@ -164,7 +164,9 @@ class Table:
             return None
         inner, (low, high) = _span(blocks[boards]["meshes"]).mean(axis=0), _span(blocks[lid]["meshes"])
         # What stands round the boards on the other side from the lid.
-        way = _axis((low + high) / 2 - inner)
+        way = np.zeros(3)  # the way it closes is across its thin side: up and back can be equally far from the boards
+        thin = int(np.argmin(high - low))
+        way[thin] = np.sign(((low + high) / 2 - inner)[thin]) or 1.0
         holds = [i for i, b in blocks.items() if i not in (boards, lid) and not b["thing"] and _round(b["meshes"], inner)]
         if not holds:
             return None
@@ -252,13 +254,6 @@ def _gap(a, b, meshes_a, meshes_b):
 
 def _span(meshes):
     return np.array([np.min([m.bounds[0] for _, m in meshes], axis=0), np.max([m.bounds[1] for _, m in meshes], axis=0)])
-
-
-def _axis(way):
-    out = np.zeros(3)
-    n = int(np.argmax(np.abs(way)))
-    out[n] = np.sign(way[n]) or 1.0
-    return out
 
 
 def _round(meshes, point):
