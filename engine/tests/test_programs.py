@@ -89,7 +89,7 @@ def test_out_to_a_folder_and_back(conn, tmp_path):
     project, _, _ = plant(conn)
     root = folder.checkout(conn, project, tmp_path / "Plant")
     assert (root / "code" / "thirsty.py").read_text(encoding="utf-8") == THIRSTY
-    (root / "code" / "wiring.py").write_text(folder.WIRING_MARK + " in the design.\nimport board\n", encoding="utf-8")
+    (root / "code" / "wiring.py").write_text(programs.wiring_py({"soil": "board.P1"}), encoding="utf-8")
     (root / "code" / "notes.txt").write_text("dry is 1.9 V", encoding="utf-8")
 
     back, parts = folder.import_folder(conn, root)

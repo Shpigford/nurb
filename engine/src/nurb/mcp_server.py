@@ -29,7 +29,7 @@ from mcp.server import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
-from . import __version__, callouts, circuit, db, designs, edit, engine_run, family, fit_tests, guide, labels, library_story, machines, objects, owned, plate, raster, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, workshop
+from . import __version__, callouts, circuit, db, designs, edit, engine_run, family, fit_tests, guide, labels, library_story, machines, objects, owned, plate, programs, raster, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, workshop
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -77,6 +77,9 @@ class Refused(Exception):
 # Tools whose work is the app's own: the serve lends them its slice and export, which
 # take seconds to minutes and must not hold the lock the app reads and builds under.
 LENT_TOOLS = {"slice_part", "export_part", "export_plate"}
+
+# Tools for programs on boards. No agent is told of them until electronics has its screens (see `circuit.on`).
+CODE_TOOLS = {"write_code", "edit_code"}
 
 
 class Later:
@@ -259,6 +262,16 @@ def _part(conn, project_id, name):
         if row["name"] == name and row["kind"] == "part":
             return row
     return None
+
+
+def _program(conn, project_id, name):
+    """The project's program by name, or None."""
+    return next((row for row in db.programs_of(conn, project_id) if row["name"] == name), None)
+
+
+def _part_or_program(conn, project_id, name):
+    """What has a history an agent can read and go back in. A part goes first."""
+    return _part(conn, project_id, name) or _program(conn, project_id, name)
 
 
 def _record(conn, project_id, tool, note, summary, extra=None):
@@ -1812,8 +1825,9 @@ def get_project(conn, args, base_url):
     part_name = args.get("part_name")
     pinned = spec_module.current(conn, project["id"], part_name)
     archived_names = [row["name"] for row in rows if row["kind"] == "part" and row["archived"]]
+    kept = db.programs_of(conn, project["id"]) if circuit.on() else []
     if part_name is not None:
-        rows = [row for row in rows if row["name"] == part_name]
+        rows = [row for row in [*rows, *kept] if row["name"] == part_name]
         if not rows:
             raise Refused(f"no part or module called {part_name} in this project")
     else:
@@ -1827,7 +1841,7 @@ def get_project(conn, args, base_url):
             "kind": row["kind"],
             **({"archived": True} if row["kind"] == "part" and row["archived"] else {}),
             "source": row["source"],
-            "last_build": _last_build(conn, row),
+            **({} if row["kind"] == db.CODE_KIND else {"last_build": _last_build(conn, row)}),
             # Only when it differs from the project's: the bracket in ASA, the rest in PETG.
             **({"material": own} if (own := card_material(row["card_md"])) else {}),
             **(_labels_of(conn, row["id"], db.latest_ok_run(conn, row["id"])) if row["kind"] == "part" else {}),
@@ -1861,6 +1875,9 @@ def get_project(conn, args, base_url):
     if readings := photo_readings.latest(conn, project, part_name):
         payload["photo_readings"] = readings
         payload["photo_note"] = "Opening as seen in the original image, never a measurement. User corrections (user_opening) and the current request take priority."
+    if part_name is None and kept:
+        payload["programs"] = [{"name": row["name"], "characters": len(row["source"] or "")} for row in kept]
+        payload["programs_note"] = "Programs that run on this project's boards. Read one with part_name, and change it with edit_code."
     if part_name is None and archived_names:
         payload["archived_parts"] = archived_names
     found = objects.listed(conn, project["id"])
@@ -2914,6 +2931,8 @@ def write_part_source(conn, args, base_url, deadline=None):
     if row is None:
         if any(other["name"] == name for other in db.parts_of(conn, project["id"])):
             raise Refused(f"{name} is a module in this project; pick another name")
+        if _program(conn, project["id"], name):
+            raise Refused(f"{name} is a program for a board in this project; pick another name")
         late = guard()
         # The part the person started describing is already in the library, so the
         # first write names it rather than adding a second card beside it.
@@ -3113,19 +3132,78 @@ def edit_shared_source(conn, args, base_url, deadline=None):
     if deadline is None:
         deadline = time.monotonic() + TOOL_TIMEOUT_SECONDS - TOOL_SAFETY_SECONDS
     project = _project(conn, args["project_id"])
-    name, old = args["name"], args["old_string"]
+    name = args["name"]
     row = _shared(conn, project["id"], name)
     if row is None or row["source"] is None:
         raise Refused(f"no shared file called {name}; call write_shared_source first")
+    source = _replaced(row["source"], args)
+    return _save_shared(conn, project, name, source, args.get("note"), "edit_shared_source", base_url, deadline)
+
+
+def _code_answer(conn, project_id, name, **said):
+    """What a program is worth as it is now, held against the wires of every board that runs it. Builds nothing."""
+    code = {row["name"]: row["source"] for row in db.programs_of(conn, project_id)}
+    boards = [
+        (told["part"], program)
+        for told in circuit.of_project(conn, project_id)
+        for program in told["programs"]
+        if program["code"] in code and name in programs.group(program["code"], code)
+    ]
+    found = [row for _, program in boards for row in programs.check(program["code"], code, program["signals"])] or programs.check(name, code)
+    return _ok({
+        **said,
+        "runs_on": [{"design": part, "board": program["device"], "program": program["code"], "wiring": sorted(s.upper() for s in program["signals"])} for part, program in boards],
+        "findings": [row for n, row in enumerate(found) if row not in found[:n]],
+        "passed": not any(row["severity"] == "fail" for row in found),
+        **({} if boards else {"note": f'No built design runs this yet, so nurb only read it. An assembly says so with runs(board, "{name}").'}),
+    })
+
+
+def _save_code(conn, project, name, source, note, tool):
+    if problem := programs.name_problem(name):
+        raise Refused(f"{problem}.")
+    try:
+        programs.parse(source)
+    except ValueError as exc:
+        raise Refused(f"Not saved. {name} does not parse: {exc}") from None
+    row = _program(conn, project["id"], name)
+    if row is None:
+        if any(other["name"] == name for other in db.parts_of(conn, project["id"])):
+            raise Refused(f"{name} is a part or a shared file in this project; pick another name for the program")
+        if any(path["path"].lower() == f"{programs.FOLDER}/{name}.py" for path in db.project_files_of(conn, project["id"])):
+            raise Refused(f"this project already keeps a file code/{name}.py; pick another name for the program")
+        db.create_part(conn, project["id"], name, source, kind=db.CODE_KIND)
+    elif row["source"] == source:
+        return _code_answer(conn, project["id"], name, changed=False)
+    else:
+        db.add_revision(conn, row["id"], source, note=note)
+    _record(conn, project["id"], tool, note, f"Saved the program {name}", {"program": name})
+    return _code_answer(conn, project["id"], name, changed=True)
+
+
+def write_code(conn, args, base_url):
+    return _save_code(conn, _project(conn, args["project_id"]), args["name"], args["source"], args.get("note"), "write_code")
+
+
+def edit_code(conn, args, base_url):
+    project = _project(conn, args["project_id"])
+    row = _program(conn, project["id"], args["name"])
+    if row is None:
+        raise Refused(f"no program called {args['name']}; call write_code first")
+    return _save_code(conn, project, args["name"], _replaced(row["source"], args), args.get("note"), "edit_code")
+
+
+def _replaced(source, args):
+    """The source with one exact snippet changed."""
+    old = args["old_string"]
     if not old:
         raise Refused("old_string is required")
-    count = row["source"].count(old)
+    count = source.count(old)
     if count == 0:
         raise Refused("old_string not found in the current source")
     if count > 1:
         raise Refused(f"old_string matches {count} places; include more surrounding lines")
-    source = row["source"].replace(old, args["new_string"], 1)
-    return _save_shared(conn, project, name, source, args.get("note"), "edit_shared_source", base_url, deadline)
+    return source.replace(old, args["new_string"], 1)
 
 
 def run_build(conn, args, base_url, deadline=None):
@@ -3597,7 +3675,7 @@ def read_project_chat(conn, args, base_url):
 
 def list_revisions(conn, args, base_url):
     project = _project(conn, args["project_id"])
-    row = _part(conn, project["id"], args["part_name"])
+    row = _part_or_program(conn, project["id"], args["part_name"])
     if row is None:
         raise Refused(f"no part called {args['part_name']} in this project; call write_part_source first")
     if row["archived"]:
@@ -3610,7 +3688,8 @@ def list_revisions(conn, args, base_url):
                 "revision": r["ordinal"],
                 "saved_at": r["created_at"],
                 "note": r["note"],
-                "status": REVISION_STATUS[r["status"]],
+                # A program is never built, so "not built" would only mislead.
+                **({} if row["kind"] == db.CODE_KIND else {"status": REVISION_STATUS[r["status"]]}),
                 "current": r["current"],
                 "message": r["message"],
             }
@@ -3621,6 +3700,8 @@ def list_revisions(conn, args, base_url):
     if "compare_to" in args:
         if "revision" not in args:
             raise Refused("Choose a starting revision and compare_to.")
+        if row["kind"] == db.CODE_KIND:
+            raise Refused("compare_to compares shapes, and a program has none. Read both with revision instead.")
         before = _revision_by_number(rows, args["revision"], row["name"])
         after = _revision_by_number(rows, args["compare_to"], row["name"])
         try:
@@ -3640,12 +3721,21 @@ def restore_revision(conn, args, base_url, deadline=None):
     if deadline is None:
         deadline = time.monotonic() + TOOL_TIMEOUT_SECONDS - TOOL_SAFETY_SECONDS
     project = _project(conn, args["project_id"])
-    row = _part(conn, project["id"], args["part_name"])
+    row = _part_or_program(conn, project["id"], args["part_name"])
     if row is None:
         raise Refused(f"no part called {args['part_name']} in this project; call write_part_source first")
     if row["archived"]:
         raise Refused(f"{row['name']} is archived; ask the person to unarchive it before restoring a revision")
     chosen = _revision_by_number(db.list_revisions(conn, row["id"]), args["revision"], row["name"])
+    if row["kind"] == db.CODE_KIND:
+        if "parameter" in args or "comparison_key" in args:
+            raise Refused("A program comes back whole: leave out parameter and comparison_key.")
+        source = db.get_revision(conn, row["id"], chosen["id"])["source"]
+        if source == row["source"]:
+            raise Refused(f"{row['name']} already says what it said in rev {chosen['ordinal']}")
+        db.add_revision(conn, row["id"], source, note=f"Restored rev {chosen['ordinal']}")
+        _record(conn, project["id"], "restore_revision", f"Restored rev {chosen['ordinal']} of {row['name']}.", f"Saved the program {row['name']}", {"program": row["name"]})
+        return _code_answer(conn, project["id"], row["name"], restored=chosen["ordinal"])
     try:
         if "parameter" in args or "comparison_key" in args:
             revision_compare.reapply(conn, row, chosen["id"], args.get("parameter"), args.get("comparison_key"), deadline)
@@ -3727,6 +3817,8 @@ HANDLERS = {
     "write_shared_source": write_shared_source,
     "edit_shared_source": edit_shared_source,
     "apply_shared_settings": apply_shared_settings,
+    "write_code": write_code,
+    "edit_code": edit_code,
     "run_build": run_build,
     "read_findings": read_findings,
     "look": look,
@@ -3775,7 +3867,7 @@ def dispatch(conn, name, arguments, base_url, deadline=None, lent=None, unlocked
     `lent` is the serve's slice and export for the tools in LENT_TOOLS, and `unlocked`
     runs a Later's work with the caller's lock let go."""
     tool = BY_NAME.get(name)
-    if tool is None:
+    if tool is None or name in CODE_TOOLS and not circuit.on():
         return _error(f"unknown tool {name}")
     problem = _schema_error(tool, arguments)
     if problem:
@@ -3899,7 +3991,7 @@ def make_server(conn, base_url, lock=None, lent=None):
             return work()
 
     async def on_list_tools(ctx, params):
-        return types.ListToolsResult(tools=TOOLS)
+        return types.ListToolsResult(tools=[tool for tool in TOOLS if tool.name not in CODE_TOOLS or circuit.on()])
 
     async def on_call_tool(ctx, params):
         deadline = time.monotonic() + TOOL_TIMEOUT_SECONDS - TOOL_SAFETY_SECONDS

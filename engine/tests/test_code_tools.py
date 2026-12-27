@@ -1,0 +1,139 @@
+"""How an agent reads and changes a program for a board, and what nurb says about one without running it."""
+
+import json
+import pathlib
+
+import pytest
+
+from nurb import circuit, db, engine_run, mcp_server, programs
+
+PLANT = pathlib.Path(__file__).parents[1] / "examples" / "electronics" / "plant" / "code"
+CODE = {path.stem: path.read_text(encoding="utf-8") for path in PLANT.glob("*.py")}
+SIGNALS = {"soil": "board.P1", "pump": "board.P2"}
+CUBE = "from nurb import *\n\n\n@part\ndef cube(size=10.0):\n    return Box(size, size, size)\n"
+
+
+@pytest.fixture
+def conn(tmp_path, monkeypatch):
+    monkeypatch.setenv("NURB_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("NURB_ELECTRONICS", "1")
+    # A program is only ever read: a build would be a mistake too.
+    monkeypatch.setattr(engine_run, "run_build", lambda *_, **__: pytest.fail("a program was built"))
+    conn = db.connect(tmp_path / "x.db")
+    yield conn
+    conn.close()
+
+
+@pytest.fixture
+def wired(monkeypatch):
+    """The plant's board, as its stored build would tell it."""
+    monkeypatch.setattr(circuit, "of_project", lambda conn, project: [{"part": "thirsty_plant", "programs": [{"device": "clue", "code": "thirsty", "signals": SIGNALS}]}])
+
+
+@pytest.fixture
+def project(conn):
+    project = db.create_project(conn, "Plant", folder=True)
+    db.create_part(conn, project, "cube", CUBE)
+    return project
+
+
+def call(conn, tool, project, **args):
+    result = mcp_server.dispatch(conn, tool, {"project_id": project, **args}, "http://127.0.0.1:1")
+    text = result.content[0].text
+    return text if result.is_error else json.loads(text)
+
+
+def rules(rows):
+    return [(row["severity"], row["rule"]) for row in rows]
+
+
+def test_the_plant_fits_its_wires():
+    assert programs.check("thirsty", CODE, SIGNALS) == []
+    names = {}
+    exec(programs.wiring_py(SIGNALS).replace("import board", "class board: P1, P2 = 1, 2"), names)  # nurb's own text
+    assert (names["SOIL"], names["PUMP"]) == (1, 2)
+
+
+@pytest.mark.parametrize("was, now, found", [
+    ("wiring.PUMP", "wiring.WATER", [("fail", "not_wired"), ("warn", "unused_wire")]),
+    ("analogio.AnalogIn(wiring.SOIL)", "None", [("warn", "unused_wire")]),
+    ("wiring.SOIL", "board.P1", [("warn", "pin_in_code"), ("warn", "unused_wire")]),
+    ("def color(value):", "def color(value:", [("fail", "not_readable")]),
+    ("import wiring", "from wiring import *", [("fail", "not_wired")]),
+])
+def test_a_fault_put_in_on_purpose_is_found(was, now, found):
+    assert was in CODE["thirsty"]
+    code = {**CODE, "thirsty": CODE["thirsty"].replace(was, now, 1)}
+    if was == "import wiring":  # everything at once can't be followed, and is said
+        assert rules(programs.check("thirsty", code, SIGNALS)) == [("warn", "all_of_wiring")]
+    else:
+        assert rules(programs.check("thirsty", code, SIGNALS)) == found
+
+
+def test_the_other_ways_to_take_a_name_from_wiring():
+    for text in ("import wiring as w\nw.SOIL, w.PUMP\n", "from wiring import SOIL, PUMP as P\n", "import helper\nimport wiring\nwiring.SOIL\n"):
+        assert programs.check("one", {"one": text, "helper": "import wiring\nwiring.PUMP\n"}, SIGNALS) == []
+
+
+def test_writing_reading_and_a_small_edit(conn, project, wired):
+    for name in ("watering", "thirsty"):
+        said = call(conn, "write_code", project, name=name, source=CODE[name])
+    assert said["changed"] and said["passed"] and said["findings"] == []
+    assert said["runs_on"] == [{"design": "thirsty_plant", "board": "clue", "program": "thirsty", "wiring": ["PUMP", "SOIL"]}]
+
+    whole = call(conn, "get_project", project)
+    assert whole["programs"] == [{"name": n, "characters": len(CODE[n])} for n in ("thirsty", "watering")]
+    assert [part["name"] for part in whole["parts"]] == ["cube"]
+    one = call(conn, "get_project", project, part_name="thirsty")["parts"][0]
+    assert (one["kind"], one["source"]) == ("code", CODE["thirsty"]) and "last_build" not in one
+
+    said = call(conn, "edit_code", project, name="thirsty", old_string="wiring.PUMP", new_string="wiring.MOTOR", note="Call it a motor")
+    assert not said["passed"] and rules(said["findings"]) == [("fail", "not_wired"), ("warn", "unused_wire")]
+    assert call(conn, "edit_code", project, name="thirsty", old_string="time", new_string="x").startswith("old_string matches")
+    assert "not found" in call(conn, "edit_code", project, name="thirsty", old_string="nowhere", new_string="x")
+
+
+def test_a_helper_is_checked_with_the_program_that_imports_it(conn, project, wired):
+    call(conn, "write_code", project, name="watering", source=CODE["watering"])
+    call(conn, "write_code", project, name="thirsty", source=CODE["thirsty"])
+    said = call(conn, "write_code", project, name="watering", source=CODE["watering"] + "\nimport wiring\nwiring.LAMP\n")
+    assert said["runs_on"][0]["program"] == "thirsty" and rules(said["findings"]) == [("fail", "not_wired")]
+
+
+def test_a_program_goes_back_to_an_earlier_revision(conn, project):
+    call(conn, "write_code", project, name="watering", source="PULSE = 2.0\n")
+    call(conn, "edit_code", project, name="watering", old_string="2.0", new_string="9.0", note="More water")
+    history = call(conn, "list_revisions", project, part_name="watering", revision=1)
+    assert [(r["revision"], r["note"], r["current"]) for r in history["revisions"]] == [(2, "More water", True), (1, None, False)]
+    assert history["source"] == "PULSE = 2.0\n" and "status" not in history["revisions"][0]
+    assert call(conn, "restore_revision", project, part_name="watering", revision=1)["restored"] == 1
+    assert [row["source"] for row in db.programs_of(conn, project)] == ["PULSE = 2.0\n"]
+    assert "already says" in call(conn, "restore_revision", project, part_name="watering", revision=1)
+    assert "has none" in call(conn, "list_revisions", project, part_name="watering", revision=1, compare_to=2)
+
+
+def test_what_is_refused_saves_nothing(conn, project):
+    db.add_project_file(conn, project, "code/pump.py", b"")
+    for name, source, why in (
+        ("wiring", "X = 1\n", "from the wires"), ("boot", "X = 1\n", "the board uses itself"), ("cube", "X = 1\n", "is a part"),
+        ("pump", "X = 1\n", "already keeps a file"), ("thirsty", "def x(:\n", "line 1"),
+    ):
+        assert why in call(conn, "write_code", project, name=name, source=source)
+    assert "call write_code first" in call(conn, "edit_code", project, name="thirsty", old_string="a", new_string="b")
+    assert db.programs_of(conn, project) == []
+    call(conn, "write_code", project, name="thirsty", source="X = 1\n")
+    assert "is a program" in call(conn, "write_part_source", project, part_name="thirsty", source=CUBE)
+
+
+def test_nothing_runs(conn, project, tmp_path):
+    ran = tmp_path / "ran"
+    said = call(conn, "write_code", project, name="thirsty", source=f"open({str(ran)!r}, 'w').write('x')\n")
+    assert said["passed"] and "only read it" in said["note"] and not ran.exists()
+
+
+def test_agents_hear_nothing_of_it_until_electronics_is_on(conn, project, monkeypatch):
+    call(conn, "write_code", project, name="thirsty", source="X = 1\n")
+    monkeypatch.delenv("NURB_ELECTRONICS")
+    assert "programs" not in call(conn, "get_project", project)
+    assert call(conn, "write_code", project, name="other", source="X = 1\n") == "unknown tool write_code"
+    assert len(db.programs_of(conn, project)) == 1

@@ -32,8 +32,6 @@ IGNORED_FILES = {".DS_Store"}
 # Images under references/ are the project's reference photos, so they become
 # attachments a model can look at rather than opaque project files.
 REFERENCES = "references"
-# The first line of the file nurb writes beside the programs. It is written again from the wires.
-WIRING_MARK = "# Written by nurb from the wires"
 IMAGE_MIMES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg"}
 
 
@@ -78,7 +76,7 @@ def _programs(root, sources):
         except UnicodeDecodeError:
             continue
         if path == wiring:
-            if not source.startswith(WIRING_MARK):
+            if not source.startswith(programs.WIRING_MARK):
                 return {}, None
         elif programs.name_problem(path.stem) is None and portable_component(path.stem) and len(source) <= programs.LIMIT:
             found[path] = source
