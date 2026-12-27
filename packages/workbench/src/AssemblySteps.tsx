@@ -225,7 +225,7 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
         )}
         {checking ? (
           <div className="flex shrink-0 flex-col gap-3 pb-2">
-            {step.check?.test === "feel" ? <div className="h-[78px]">{checking.readings.length ? <Readings values={checking.readings} words={step.check.wet} done={checking.done} /> : null}</div> : null}
+            {step.check?.test === "feel" ? <div className="h-[78px]">{checking.readings.length ? <Readings values={checking.readings} words={checking.fault ? undefined : step.check.wet} done={checking.done} /> : null}</div> : null}
             <div role="status" className="flex min-h-[52px] flex-col items-center gap-1 text-center">
               <p className="text-[20px] leading-7 font-semibold text-balance text-ink">{line![0]}</p>
               <p className="text-[13px] leading-[18px] text-balance text-ink-soft">{line![1]}</p>
