@@ -310,6 +310,21 @@ def test_an_answer_counts_only_whole_in_order_and_for_what_was_asked(monkeypatch
         assert wrong.value.why == "busy"
 
 
+def test_the_numbers_that_differ_are_ones_a_page_can_read(tmp_path):
+    import json
+
+    from nurb import board_copy
+
+    old = {"a.py": b"X = 1.0\nY = 2.0\nZ = 5\n"}
+    folder = tmp_path / f"nurb_{board_copy.revision(old)}"
+    folder.mkdir()
+    (folder / "a.py").write_bytes(old["a.py"])
+    new = {"a.py": b"X = 1e999\nY = 1.0\nZ = " + b"9" * 400 + b"\n"}
+    found = board_copy.numbers_changed(tmp_path, folder.name[5:], new)
+    assert found == [[2.0, 1.0]] and json.dumps(found, allow_nan=False)
+    assert board_copy.numbers_changed(tmp_path, "00000000", new) == []
+
+
 def test_a_watchdog_that_can_be_switched_off_is_and_nobody_waits_for_it(tmp_path):
     board = Board(fill(tmp_path / "d", code="old"), dog=5, dog_goes=True)
     before = board_copy.time.monotonic()

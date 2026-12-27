@@ -1,5 +1,5 @@
 import clsx from "clsx"
-import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react"
 import { Button, useIsDark } from "@nurb/ui"
 import { absolute } from "./api"
 import type { ShownStep } from "./closing"
@@ -49,7 +49,7 @@ function load(src: string): { came: Promise<void>; stop: () => void } {
 const doneLine = (count: number) => (count > 1 ? `All ${count} steps done` : count ? "1 step done" : "Done")
 
 /** The steps for putting a part together, one at a time over the stage: the PDF's own pages. */
-export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, onFault, className }: {
+export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, onFault, own, className }: {
   steps: ShownStep[]
   at: number
   projectId: string
@@ -58,6 +58,8 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
   onFault?: (wires: number[]) => void
   /** Works the steps out again, and gives new `steps`. */
   onRetry: () => void
+  /** What a step shows under its title and its button at the right, in place of pictures and Next. */
+  own?: (step: ShownStep, next: () => void, button: Ref<HTMLButtonElement>) => { body: ReactNode; button: ReactNode } | null
   className?: string
 }) {
   const dark = useIsDark()
@@ -146,6 +148,7 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
   const closing = step.closing
   const last = at >= steps.length - 1
   const several = step.pictures.length > 1
+  const mine = own?.(step, () => go(1), next)
   return (
     <section
       ref={panel}
@@ -195,7 +198,7 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
             ))}
           </ul>
         ) : null}
-        {step.pictures[0]?.fits ? (
+        {mine ? mine.body : step.pictures[0]?.fits ? (
           // To the edges of the panel, so the map has all the room there is.
           <div className={clsx("relative -mx-6 min-h-[200px] flex-1 max-[1100px]:-mx-4", !checking && "-mb-6 max-[1100px]:-mb-4")}>
             <WiringPicture key={version.current.n} src={picture((step.pictures[checking?.look ?? 0] ?? step.pictures[0]).url)} alt={[step.text, step.says, step.more].filter(Boolean).join(" ")} failed={failed} way={onward && step.draws && !drawn.current.has(step.wire!) ? absolute(step.pictures[0].url.replace(/[^/]+$/, "way")) : undefined} onDrawn={() => drawn.current.add(step.wire!)} onSize={(size) => (room.current = size)} onError={onLost} />
@@ -244,7 +247,7 @@ export default function AssemblySteps({ steps, at, projectId, onStep, onRetry, o
           <Button size="md" className="min-w-20" disabled={at === 0} onClick={() => go(-1)}>Back</Button>
         )}
         <span className="text-label font-normal text-muted tabular-nums">{closing ? doneLine(count) : numbered ? `Step ${step.heading} of ${count}` : step.groups ? "Before you start" : step.heading}</span>
-        {trying && motor ? (
+        {mine ? mine.button : trying && motor ? (
           <MotorButton ref={next} trying={trying} motor={motor} onHums={() => onStep(at + 1)} />
         ) : checking?.fault ? (
           <Button variant="ink" size="md" onClick={() => onStep(Math.max(0, steps.findIndex((s) => s.wire !== undefined && step.check?.wires?.includes(s.wire))))}>Show me the wires</Button>

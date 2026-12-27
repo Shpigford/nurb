@@ -1183,6 +1183,8 @@ export interface AssemblyStep {
   draws?: boolean
   /** What a wiring picture shows, in words. */
   says?: string
+  /** The step that puts the code on the board. The page has its own picture and button for it. */
+  code?: boolean
   /** What nurb checks on the real board before the next step. */
   check?: WireCheck
   hardware: { url: string; count: number; name: string }[]
@@ -2166,16 +2168,92 @@ export interface BoardState {
   /** With "working": how much is done, from 0 to 1. It never goes back. */
   progress?: number
   /** What the last test of a wire came to, for ten minutes. `wires` are the ones to look at, the likeliest first; after a motor's test they are for a "no, I heard nothing". */
-  tried?: { test: "feel" | "nudge" | "pressed"; wire: number; why: string | null; says: string; wires: number[] }
+  tried?: { by: "person" | "agent"; at: number; test: "feel" | "nudge" | "pressed"; wire: number; why: string | null; says: string; wires: number[] }
   /** With "needs_python": a program that is on the board now can't be copied and will be gone. `says` tells it. */
   loses?: boolean
+  /** With "other_board": why nurb puts nothing on that one, when there is more to say than that it is another. */
+  why_not?: string
   /** Why the last attempt failed. */
   last?: { why: string; says: string }
+  /** With "no_board": nurb has looked for a while. */
+  waited?: boolean
+  /** With "ready": a program is on the board that nurb didn't put there. A copy of it is kept first. */
+  theirs?: boolean
+  /** With "newer_here": the numbers in the code that differ, as [on the board, here]. */
+  changes?: [number, number][]
+  story?: BoardStory
+}
+
+/** What a board has told lately. Times are in seconds, and a point without a value is where nurb stopped hearing it. */
+export interface BoardStory {
+  since: number | null
+  /** What the curve is of, as the program calls it. */
+  name: string | null
+  points: [number, number | null][]
+  happened: { at: number; is: "woke" | "drink" | "learned"; first?: boolean; seconds?: number; was?: number; now?: number }[]
+  drinks: number[]
+}
+
+/** The question before somebody else's code goes on a board. The yes is to `hash`. */
+export interface BoardAsks {
+  hash: string
+  can: string[]
+  code: { name: string; text: string }[]
+}
+
+/** What nurb can test once a wire is in, by the wire's number. */
+export type BoardTests = Record<string, { device: string; pin: string; test: "feel" | "nudge" | "pressed"; says: string }>
+
+export interface BoardAnswer {
+  board: BoardState | null
+  tests: BoardTests
+  asks: BoardAsks | null
+  picture: BoardPicture | null
+}
+
+/** The boards as they are wired. All in millimeters from the picture's left top corner. */
+export interface BoardPicture {
+  url: string
+  size: [number, number]
+  boards: [number, number, number, number]
+  /** Where the cable goes in, at the top of the board with the code. */
+  plug: [number, number]
+  screen: [number, number, number, number] | null
 }
 
 /** Asking keeps nurb looking for the board for half a minute. */
-export function fetchBoard(projectId: string): Promise<{ board: BoardState | null }> {
-  return get(projectUrl(projectId, "board"))
+export const fetchBoard = (projectId: string) => get<BoardAnswer>(projectUrl(projectId, "board"))
+export const sayYesToCode = (projectId: string, hash: string) => post<unknown>(projectUrl(projectId, "board/yes"), { hash })
+/** `copy` is where what was on the board before is kept. An old board is updated first. */
+export const putOnBoard = (projectId: string) => post<{ rev: string; copy: string | null; stopped: string | null }>(projectUrl(projectId, "board/load"), {})
+/** `test` is the one that is meant: a wire can have another number by now, and a motor never runs by mistake. */
+export const testWire = (projectId: string, wire: number, test: WireTest["test"], step: "first" | "changed" = "first") => post<WireTest>(projectUrl(projectId, "board/test"), { wire, test, step })
+/** Takes back one change to a program, when it is the last one. */
+export const undoCode = (projectId: string, programId: string, revision: string, part?: string | null) => post<unknown>(projectUrl(projectId, `code/${encodeURIComponent(programId)}/undo`), { revision, ...(part ? { part } : {}) })
+/** The tests are over, so the board's own program runs again. */
+export const restBoard = (projectId: string) => post<unknown>(projectUrl(projectId, "board/rest"), {})
+
+/** A design's wires and programs, as the engine tells them. */
+export interface Circuit {
+  /** `piece` is its number in the assembly, for one that is drawn. */
+  devices: { called: string; name: string; piece?: string; runs?: string | null; /** Of its glass, in mm. */ screen?: [number, number]; pins: { pin: string; does: string }[] }[]
+  joins: { n: number; kind: "wire" | "plug"; pairs: [string, string][]; color?: string; how?: string; signal?: string }[]
+  programs: { device: string; code: string; signals: Record<string, string>; week?: PretendWeek }[]
+}
+
+/** What the program does in a pretend week, which nurb runs on this computer in the background. */
+export interface PretendWeek {
+  state: "running" | "done" | "cant" | "waiting"
+  /** What came of it, in one sentence for the person. */
+  short: string
+  /** With "waiting": "yes" when it is tried as soon as somebody says yes to this code. */
+  why?: string
+}
+
+/** The electronics of a design with a program for a board, or null for every other design. */
+export function circuitOf(part: Pick<Part, "build"> | null | undefined): Circuit | null {
+  const circuit = (part?.build?.stats as { circuit?: Circuit } | null | undefined)?.circuit
+  return circuit?.programs?.length ? circuit : null
 }
 
 /** What a test of one wire on the real board found. `why` is null where plain code has no answer. */
@@ -2186,15 +2264,6 @@ export interface WireTest {
   volts?: { low: number; middle: number; high: number }
   /** What the sensor read, about ten times a second. */
   readings?: number[]
-}
-
-export function testWire(projectId: string, wire: number, step: "first" | "changed" = "first"): Promise<WireTest> {
-  return post(projectUrl(projectId, "board/test"), { wire, step })
-}
-
-/** The tests are over, so the board's own program runs again. */
-export function restBoard(projectId: string): Promise<unknown> {
-  return post(projectUrl(projectId, "board/rest"), {})
 }
 
 /** The way of a wire on its picture, from its own end to where it goes, a line for each of its colors. */

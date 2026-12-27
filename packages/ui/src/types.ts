@@ -271,6 +271,8 @@ export type MessagePayload =
   | { type: "saved_size"; part_id: string; name: string; values: Params; size_mm?: number[] | null; tool?: string }
   | { type: "spec"; spec: Spec; model?: string; effort?: string; tool?: string }
   | { type: "measurement"; measurement: Measurement; tool?: string }
+  /** A program for a board changed. `was` is what it was, in people's words, and `undo` whether it can be taken back. */
+  | { type: "code_change"; project_id: string; program_id: string; revision: string; was: string; undo: boolean; tool?: string }
   | { type: "ask"; ask: SizeAsk; tool?: string }
   | ({ type: "tools"; tool?: string } & ToolsAsk)
   | { type: "designs"; designs: DesignOption[]; part_name?: string | null; tool?: string }

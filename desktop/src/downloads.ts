@@ -30,3 +30,5 @@ export async function saveToDownloads(name: string, blob: Blob): Promise<string>
 export async function openInSlicer(name: string, blob: Blob, app: string): Promise<void> {
   await invoke("open_in_slicer", { path: await writeDownload(name, blob), slicer: app });
 }
+
+export const showFolder = (path: string) => void revealItemInDir(path).catch(() => {});

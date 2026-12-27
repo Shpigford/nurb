@@ -1632,6 +1632,10 @@
     "note": {
      "type": "string",
      "description": "Plain words for the transcript: what this change is for."
+    },
+    "was": {
+     "type": "string",
+     "description": "For a change somebody will notice on the thing itself: what it is and what it was, in a few of their words, like \"Seconds per drink was 2\". The chat shows it with Undo."
     }
    }
   },
@@ -1785,7 +1789,8 @@
    "additionalProperties": false,
    "required": [
     "project_id",
-    "wire"
+    "wire",
+    "test"
    ],
    "properties": {
     "project_id": {
@@ -1796,6 +1801,15 @@
      "type": "integer",
      "minimum": 1,
      "description": "The wire's number, as look_at_board gives it under tests."
+    },
+    "test": {
+     "type": "string",
+     "enum": [
+      "feel",
+      "nudge",
+      "pressed"
+     ],
+     "description": "The test look_at_board gives for that wire: feel reads a sensor, nudge runs a motor, pressed waits for a button. When the wires were numbered anew since, nurb refuses and runs nothing."
     },
     "step": {
      "type": "string",

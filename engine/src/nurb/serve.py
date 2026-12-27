@@ -28,8 +28,8 @@ import urllib.parse
 import uuid
 from dataclasses import dataclass
 
-from . import bambu, board_link, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, board_finding, circuit, cnc, cutlist, cutter, db, edit, engine_run, failures, family, fit_tests, labels, laser, library_story, machines, making, materialize, mcp_server, nest, next_steps, og, ordered, owned, pages, pdfium, plate, print_compare, progress, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, sync, trials, true_size, turntable, typed, units, variants, workshop
+from . import bambu, board_link, board_story, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
+from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, fit_tests, labels, laser, library_story, machines, making, materialize, mcp_server, nest, next_steps, og, ordered, owned, pages, pdfium, plate, print_compare, progress, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, sync, trials, true_size, turntable, typed, units, variants, workshop
 from .lettered import letter
 from .platform_support import HeldOpen, migrate_windows_home, patiently, take_lock
 
@@ -488,6 +488,10 @@ def _message_payload(conn, row, payload):
             if key := dim.get("callout"):
                 dim["drawing"] = callouts.find(conn, row["project_id"], key, preview=True)
         return {"type": "spec", "spec": plan}
+    if payload.get("type") == "code_change":
+        # Only the newest change can be taken back, because a later one builds on it.
+        now = conn.execute("SELECT current_revision_id FROM parts WHERE id = ?", (payload["program_id"],)).fetchone()
+        return {"type": "code_change", "project_id": row["project_id"], **{k: payload[k] for k in ("program_id", "revision", "was")}, "undo": bool(now) and now[0] == payload["revision"]}
     if payload.get("type") == "sizes":
         return {"type": "sizes", "part_id": payload["part_id"]}
     if payload.get("type") == "saved_size":
@@ -3004,7 +3008,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
             where = done["where"]
             hole = made["kind"] == "hole"
             note = f"{size:g} mm hole by hand" if hole else f"Rounded {size:g} mm by hand"
-            saved = db.add_revision(conn, part_id, done["source"], card_md=part["card_md"], note=note)
+            with consent.from_here(conn, part["project_id"]):
+                saved = db.add_revision(conn, part_id, done["source"], card_md=part["card_md"], note=note)
             if late:
                 trials.unfinished(conn, [part_id])
             hand_plans.pop(sent.get("plan"), None)
@@ -3626,7 +3631,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 **({"groups": step["groups"]} if "groups" in step else {}),
                 **({"use": step["use"]} if "use" in step else {}),
                 **({"careful": True} if step.get("careful") else {}),
-                **{k: step[k] for k in ("more", "wire", "draws", "says", "check") if step.get(k)},
+                **{k: step[k] for k in ("more", "wire", "draws", "says", "check", "code") if step.get(k)},
                 "heading": step["heading"], "text": step["text"], "uses": step["uses"],
                 "pictures": [{"url": f"{url}/{n}/{k}.png", "label": label, **({"fits": True} if hasattr(shot, "pixels") else {})} for k, (shot, _, label) in enumerate(step["pictures"])],
                 "hardware": [
@@ -5447,7 +5452,16 @@ def _routes(conn, lock, server, token, pid, lent=None):
         with lock, engine_run.holding(lock):
             yield conn
 
-    desk = board_link.Desk(library, lambda project_id: fan_out("board", project_id, project_id))
+    def board_news(project_id, what, values):
+        """The two things a board does that belong in the chat, in nurb's own words and without an agent."""
+        with library() as conn:
+            if what == board_story.FIRST and conn.execute("SELECT 1 FROM messages WHERE project_id = ? AND payload LIKE '%\"board\": \"first\"%'", (project_id,)).fetchone():
+                return  # there is one first drink, whatever a board counts
+            told = next(iter(circuit.of_project(conn, project_id)), None)
+            if told and (words := board_story.words(what, values, told, time.strftime("%H:%M"))):
+                db.add_message(conn, project_id, "assistant", words, {"scoped": True, "board": what}, part=told["part"])
+
+    desk = board_link.Desk(library, lambda project_id: fan_out("board", project_id, project_id), news=board_news)
 
     async def on_desk(work, *args, **more):
         """One thing with the board that is plugged in. It can take a minute, so it never holds the library."""
@@ -5461,7 +5475,26 @@ def _routes(conn, lock, server, token, pid, lent=None):
     async def project_board(request):
         """The board of a project's design as it is now. Asking keeps nurb looking for it, so a page asks again within half a minute."""
         project_id, device = request.path_params["project_id"], request.query_params.get("device") or None
-        return await on_desk(lambda: {"board": desk.state(project_id, device), "tests": desk.tests(project_id)})
+        return await on_desk(lambda: {"board": desk.state(project_id, device), "tests": desk.tests(project_id), "asks": desk.asks(project_id, device), "picture": pictured(project_id, device)})
+
+    def pictured(project_id, device):
+        from . import wiring_desk
+
+        found = desk.picture(project_id, device)
+        return {**wiring_desk.told(*found), "url": f"/api/projects/{project_id}/board/picture.png"} if found else None
+
+    async def project_board_picture(request):
+        """The boards as they are wired, for the step that puts the code on."""
+        from . import raster, wiring_desk
+
+        def draw():
+            found = desk.picture(request.path_params["project_id"], request.query_params.get("device") or None)
+            return found and raster.encode_png(wiring_desk.pixels(found[0], request.query_params.get("theme") == "dark"))
+
+        body = await anyio.to_thread.run_sync(draw) if circuit.on() else None
+        if body is None:
+            raise _Refused(404, "no board here")
+        return Response(body, media_type="image/png", headers={"Cache-Control": "no-cache"})
 
     async def project_board_yes(request):
         sent = await body_of(request)
@@ -5475,12 +5508,31 @@ def _routes(conn, lock, server, token, pid, lent=None):
         sent = await body_of(request)
         return await on_desk(desk.update, request.path_params["project_id"], word(sent, "device", "device is a word") or None)
 
+    async def project_code_undo(request):
+        """Bring back a program as it was before one change, when nothing has changed it since."""
+        project_id, sent = request.path_params["project_id"], await body_of(request)
+        revision = word(sent, "revision", "Say which change.")
+
+        def work(conn):
+            row = next((r for r in db.programs_of(conn, project_id) if r["id"] == request.path_params["program_id"]), None)
+            if row is None:
+                raise _Refused(404, "this project has no such program")
+            changed = db.get_revision(conn, row["id"], revision)
+            if row["current_revision_id"] != revision or not changed or not changed["parent_id"]:
+                raise _Refused(409, "The code has changed since. Ask in the chat to change it back.")
+            before = db.get_revision(conn, row["id"], changed["parent_id"])
+            db.add_revision(conn, row["id"], before["source"], note="Undone")
+            db.add_message(conn, project_id, "event", "Your last change to the code is undone.", {}, part=word(sent, "part", "part must be a part's name") or None)
+            return {"ok": True}
+
+        return JSONResponse(await query(work))
+
     async def project_board_test(request):
         sent = await body_of(request)
-        wire, moving, step = sent.get("wire"), sent.get("moving"), sent.get("step", "first")
+        wire, moving, step, kind = sent.get("wire"), sent.get("moving"), sent.get("step", "first"), sent.get("test")
         if type(wire) is not int or type(moving) not in (int, type(None)) or step not in ("first", "changed", "moving"):
             raise _Refused(400, "wire is a wire's number, and step is first, changed or moving")
-        return await on_desk(desk.test, request.path_params["project_id"], wire, "person", step=step, moving=moving)
+        return await on_desk(desk.test, request.path_params["project_id"], wire, "person", step=step, moving=moving, kind=kind)
 
     async def project_board_rest(request):
         return await on_desk(desk.rest)
@@ -5581,9 +5633,11 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/projects/{project_id}/plate/export", endpoint=answering(project_plate_export), methods=["POST"]),
         Route("/api/projects/{project_id}/plate/{index:int}.glb", endpoint=project_plate_glb),
         Route("/api/projects/{project_id}/board", endpoint=answering(project_board)),
+        Route("/api/projects/{project_id}/board/picture.png", endpoint=answering(project_board_picture)),
         Route("/api/projects/{project_id}/board/yes", endpoint=answering(project_board_yes), methods=["POST"]),
         Route("/api/projects/{project_id}/board/load", endpoint=answering(project_board_load), methods=["POST"]),
         Route("/api/projects/{project_id}/board/update", endpoint=answering(project_board_update), methods=["POST"]),
+        Route("/api/projects/{project_id}/code/{program_id}/undo", endpoint=answering(project_code_undo), methods=["POST"]),
         Route("/api/projects/{project_id}/board/test", endpoint=answering(project_board_test), methods=["POST"]),
         Route("/api/projects/{project_id}/board/rest", endpoint=answering(project_board_rest), methods=["POST"]),
         Route("/api/projects/{project_id}/system", endpoint=answering(project_system)),

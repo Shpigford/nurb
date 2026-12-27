@@ -565,7 +565,8 @@ def _faint_ends(c, view, scene, wires):
         if wire.head[0] not in scene.map.places:
             continue
         place, pin = scene.map.places[wire.head[0]], wire.head[1]
-        if wire.head[0] not in scene.map.clusters[scene.map.hub] or wire.flat:
+        # A board nurb draws from its names alone has only the pins that this smaller table uses.
+        if wire.head[0] not in scene.map.clusters[scene.map.hub] or wire.flat or pin not in place.face.ends:
             continue
         (x, y), (ox, oy) = place.tip(pin), place.leaves(pin)
         x0, y0, x1, y1 = scene.map._bounds(scene.map.hub)

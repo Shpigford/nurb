@@ -90,7 +90,7 @@ export function useWireCheck(check: WireCheck | undefined, projectId: string): C
       while (live) {
         try {
           tested.current = true
-          const now = await testWire(projectId, wire, since ? "changed" : "first")
+          const now = await testWire(projectId, wire, check!.test === "pressed" ? "pressed" : "feel", since ? "changed" : "first")
           if (!live) return
           setSaid(null)
           if (now.readings) setReadings((all) => [...all, ...now.readings!].slice(-MOST))
