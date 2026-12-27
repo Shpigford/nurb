@@ -47,7 +47,7 @@ def drink(seconds):
 
 def keep(ago, stopped):
     ago = [min(n, NEVER - 1) for n in ago][-MAX_DAY:]
-    memory.write(*(ago + [NEVER] * (MAX_DAY - len(ago))), stopped, drinks)
+    memory.write(*(ago + [NEVER] * (MAX_DAY - len(ago)) + [int(stopped), drinks]))
 
 
 def tell(volts, state, drank):

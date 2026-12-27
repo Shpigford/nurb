@@ -84,6 +84,13 @@ def knows(did):
     return bool(states(did)) and not [state for state in states(did) if "learning" in state]
 
 
+def test_it_reads_the_programs_that_an_agent_takes_ready():
+    """Their brain is the plants' own, and the one for a Pico without a screen is only there."""
+    for path in sorted((pathlib.Path(board_update.__file__).parent / "ready").rglob("*.py")):
+        said = subprocess.run([INTERPRETER, "-c", f"compile(open({str(path)!r}).read(), 'x', 'exec')"], capture_output=True, text=True, timeout=30)
+        assert said.returncode == 0 and "Error" not in said.stdout + said.stderr, (path.name, said.stdout, said.stderr)
+
+
 def test_it_learns_drinks_when_it_is_dry_and_is_happy(plant, tmp_path):
     did = plant.run(tmp_path / "nvm", 45, wetter=0.04, **plant.first())
     assert did["ended"] == "over" and did["screens"] >= 4

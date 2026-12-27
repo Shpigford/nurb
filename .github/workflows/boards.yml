@@ -7,6 +7,7 @@ on:
     branches: [main]
     paths: &paths
       - "engine/examples/electronics/**"
+      - "engine/src/nurb/ready/**"
       - "engine/src/nurb/electronics.py"
       - "engine/src/nurb/circuit.py"
       - "engine/src/nurb/programs.py"
