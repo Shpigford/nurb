@@ -693,6 +693,7 @@ def told(record, code=None, looked=None):
         ],
         "programs": [{"device": d, "runs": record["devices"][d].get("runs"), "code": name, "signals": result["signals"][d], **({} if code is None or name in code else {"missing": True})} for d, name in record["programs"].items()],
         **({"rooms": record["rooms"]} if record.get("rooms") else {}),
+        **({"ports": record["ports"]} if record.get("ports") else {}),
         "budget": result["budget"],
         "findings": sorted(findings, key=lambda row: ORDER[row["severity"]]),
     }
@@ -786,6 +787,8 @@ def brief(circuit, opening=0):
         **({"programs": [{**row, **({"week": {k: row["week"][k] for k in ("state", "say")}} if "week" in row else {})} for row in circuit["programs"]]} if circuit["programs"] else {}),
         "current_ma": circuit["budget"],
         **({"rooms_mm": [f"{one['device']} {one['side']}: {_room_said(one['mm']) if 'mm' in one else 'open, nothing in the way' if one.get('open') else 'not measured'}, needs {one['needs']:g}. {one['why']}" for one in circuit["rooms"]]} if circuit.get("rooms") else {}),
+        **({"usb_not_measured": f"Give {_and(lost)} its front= (and top=) in device(), so nurb can say whether the USB plug still gets in once the case is closed."}
+           if (lost := [one["device"] for one in circuit.get("ports", ()) if len(one) == 1]) else {}),
         "findings": circuit["findings"],
         **({"ways_out": ways} if (ways := {f["rule"]: WAYS_OUT[f["rule"]] for f in circuit["findings"] if f["rule"] in WAYS_OUT}) else {}),
         **({"unsure": unsure} if unsure else {}),

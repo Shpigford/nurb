@@ -1,6 +1,7 @@
 """The look inside a case: what is measured there, and where the faces and the cables lie."""
 
 import json
+import pathlib
 from io import BytesIO
 
 import numpy as np
@@ -8,7 +9,7 @@ import pytest
 from PIL import Image
 
 from nurb import *  # noqa: F403
-from nurb import circuit, inside
+from nurb import answers, circuit, inside
 from nurb.builder import to_glb
 from nurb.electronics import *  # noqa: F403
 
@@ -229,3 +230,84 @@ def test_a_sensor_in_the_pot_is_not_in_the_case_that_hooks_over_its_rim():
     seen = inside.look(circuit.clean(json.loads(json.dumps(made._nurb_scene.circuit))), to_glb(made))
     assert seen["held"] == ["1"] and seen["box"][1][1] > 100 and seen["lost"] == []
     assert [c["color"] for c in seen["cables"]] and len(seen["cables"]) == 1
+
+
+# ---------------------------------------------------------------- the USB plug
+
+
+PORT = {"name": "Brain", "size": [40, 30], "color": "blue", "pieces": [{"piece": "usb", "at": [16, -1], "size": [8, 5.6]}]}
+
+
+def usb(opening=(11.5, 7), side="top", seen=True, front="-Y", through=False, off=0.0, slot=False, far=0.0, turn=None, wide=40, cable=None, closed=True):
+    """A closed 2 mm case round a board with its USB port at one edge, 1 mm from the wall or `far` more, and an opening there."""
+    pieces = [{"piece": "usb", "at": {"top": [16, -1], "left": [-1, 11], "right": [35.4, 11]}[side], "size": [8, 5.6] if side == "top" else [5.6, 8], "side": side}]
+    kind = component("Brain", pins={"USB": need(5.0), "GND": ground()}, sources=NOTE, runs="raspberry_pi_pico", face={**PORT, "size": [wide, 30], "pieces": pieces if seen else []})  # noqa: F405
+    charger = component("USB charger", pins={"USB": supply(5.0, gives=1000), "GND": ground()}, sources=NOTE)  # noqa: F405
+
+    @assembly  # noqa: F405
+    def case():
+        turned = turn or Rot(0, 0, 0)  # noqa: F405
+        shell = Box(88 + 2 * far, 34, 74 + 2 * far) - Box(84 + 2 * far, 30, 70 + 2 * far)  # noqa: F405
+        away = {"top": Rot(0, 0, 0), "right": Rot(0, 90, 0), "left": Rot(0, -90, 0)}[side]  # noqa: F405
+        # The board's front is at y = -4.8, and the middle of a port 1.3 in front of it.
+        if opening:
+            w, h = opening
+            cut = extrude(SlotOverall(w, h) if slot else Rectangle(w, h), 200)  # noqa: F405
+            shell -= away * Pos(0, -6.1 + off, 0) * cut  # noqa: F405
+        board = device(kind, turned * Pos(0, -4, 0) * Box(wide, 1.6, 30), called="brain", **({"front": front} if front else {}))  # noqa: F405
+        shell = turned * shell
+        drawn = away * Pos(0, -6.1 + off, 26) * Box(10.8, 6.4, 18)  # noqa: F405
+        power = device(charger, *([drawn] if cable == "device" else []), called="charger")  # noqa: F405
+        plug(power, board, {"USB": "USB", "GND": "GND"}, **({"through": shell} if through else {}))  # noqa: F405
+        return [*([shell] if closed else [made(Pos(0, -4, 24) * Box(60, 30, 4), "bought", "A shelf")]), board, *([power] if cable == "device" else []), *([made(drawn, "bought", "Micro USB cable")] if cable == "bought" else [])]  # noqa: F405
+
+    whole = case()
+    record, glb = circuit.clean(json.loads(json.dumps(whole._nurb_scene.circuit))), to_glb(whole)
+    record["ports"], usb.glb = inside.ports(record, glb), glb
+    return record, inside.blocked(record)
+
+
+@pytest.mark.parametrize("how", [
+    {}, {"side": "left"}, {"side": "right"}, {"opening": (10.9, 6.5)}, {"far": 60.0}, {"seen": False}, {"seen": False, "opening": (11, 6.6), "side": "right"}, {"turn": Rot(0, 0, 20)},  # noqa: F405
+    {"cable": "device"}, {"cable": "bought"}, {"wide": 10, "seen": False}, {"closed": False, "seen": False},
+    {"opening": (12.5, 7.5), "slot": True}, {"through": True, "opening": None},
+])
+def test_a_plug_that_gets_in_is_no_finding(how):
+    record, found = usb(**how)
+    assert found == [] and record["ports"] == ([] if "through" in how else [{"device": "brain", "open": True}])
+
+
+@pytest.mark.parametrize("how, mm", [({"off": 0.6}, 0.3), ({"opening": (9, 5)}, 0.9), ({"opening": (10, 8), "side": "right"}, 0.4), ({"opening": (10, 8), "far": 60.0}, 0.4)])
+def test_what_is_in_the_way_of_the_plug_is_said_with_how_much(how, mm):
+    record, [found] = usb(**how)
+    assert record["ports"][0]["mm"] == pytest.approx(mm, abs=0.051) and found["severity"] == "fail"
+    assert found["message"].startswith("The ") and f"is {record['ports'][0]['mm']:g} mm in the way of the USB plug." in found["message"]
+
+
+def test_a_port_behind_a_closed_wall_is_found_with_and_without_its_place():
+    record, [found] = usb(opening=None)
+    assert record["ports"][0]["shut"] and "right in front of the Brain's USB port, so no plug gets in" in found["message"]
+    for opening in (None, (9, 5)):
+        record, [found] = usb(opening=opening, seen=False)
+        assert record["ports"][0]["nowhere"] and "no USB plug gets to the Brain" in found["message"]
+
+
+def test_an_agent_hears_what_to_do_or_that_nobody_could_look(monkeypatch):
+    from nurb import checks, guide
+
+    monkeypatch.setenv("NURB_ELECTRONICS", "1")
+    record, [found] = usb(opening=None)
+    assert "usb_not_measured" not in circuit.brief(circuit.told(record)) and found["label"] == checks.LABELS[found["rule"]]
+    assert "through=back" in guide.topic_text("electronics-case") and found["rule"] in (pathlib.Path(guide.__file__).parent / "topics" / "electronics-case.md").read_text().splitlines()[1]
+    record, found = usb(opening=None, front=None)
+    assert found == [] and "Give brain its front=" in circuit.brief(circuit.told(record))["usb_not_measured"]
+    # What the design says of it itself is thrown away.
+    assert "ports" not in circuit.clean({**record, "ports": [{"device": "brain", "open": True}]})
+
+
+def test_a_blocked_plug_is_a_problem_of_the_design():
+    record, [found] = usb(opening=None)
+    stats = {"_circuit": {k: v for k, v in record.items() if k != "ports"}}
+    forged = {**found, "message": "Nothing to see"}
+    result = answers.checked({"stats": stats, "glb_bytes": usb.glb, "findings": [forged]}, [])
+    assert result["findings"] == [found] and found["where"] == [0.0, -6.1, 16.0]

@@ -17,7 +17,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from nurb import board_bench, board_story, circuit, db, engine_run, instructions, part_face, raster, wiring_case, wiring_picture, wiring_steps, wiring_words
+from nurb import board_bench, board_story, circuit, db, engine_run, inside, instructions, part_face, raster, wiring_case, wiring_picture, wiring_steps, wiring_words
 from nurb.canvas import Canvas, box
 from nurb.electronics import back, component, ground, io, need, out, pad, supply, switch
 from nurb.wiring_map import Map, Place
@@ -851,3 +851,13 @@ def test_a_fault_in_the_wiring_stands_where_the_steps_were(page):
     said = client.post(url, json={}).json()
     assert said["steps"] == [] and said["trouble"]
     assert client.post(url.replace("steps", "instructions"), json={}).status_code == 409
+
+
+def test_the_plants_usb_plug_needs_its_cable_in_before_the_case_closes():
+    """The CLUE's port is inside the closed box. That was drawn wrong once, and nurb said nothing."""
+    made, found = record(PLANT, "thirsty_plant"), built(PLANT, "thirsty_plant")
+    assert inside.ports(made, found["glb_bytes"]) == []
+    for join in made["joins"]:
+        if join["kind"] == "plug":
+            join.pop("through_piece", None)
+    assert [(one["device"], one.get("nowhere")) for one in inside.ports(made, found["glb_bytes"])] == [("clue", True)]

@@ -8,6 +8,7 @@ design says that its plug needs 30 mm, and nurb says how many there are. What ca
 import functools
 import json
 import math
+import re
 
 import numpy as np
 
@@ -22,6 +23,11 @@ THICK = 0.75  # half a wire
 MOST_LINES = 3
 SLIDES = (0.15, 2.0)  # mm beside a board: less is a squeeze, and more is room and no fit
 UP = np.array([0.0, 0.0, 1.0])
+# A common USB plug's handle in mm, how much of each corner is round, how far the middle of a socket is above its board,
+# and how far out the handle and the bend of its cable need a straight way.
+PLUG, ROUND, SOCKET, STRAIGHT = (10.8, 6.4), 1.0, 1.3, 30.0
+CABLE = re.compile(r"\b(usb|cable|plug|charger)\b", re.I)
+FINE = 0.1  # mm in a pixel, where nurb looks for any way in
 
 
 def _unit(v):
@@ -219,6 +225,133 @@ def measured(record, glb):
         found = frame and _free(frame, one["side"], others, one["wide"], one.get("at", ()))
         out.append({**one, "mm": round(found[0], 2)} if found else {**one, "open": True} if frame else one)
     return out
+
+
+# ---------------------------------------------------------------- whether a USB plug gets in
+
+
+def sockets(record):
+    """The parts whose USB socket somebody has to reach once the case is closed. A cable that is led through a piece is
+    plugged in before that."""
+    out, usb = [], lambda name, pin: "usb" in name.lower() or pin.get("end", "").startswith("usb")  # noqa: E731
+    for join in record["joins"]:
+        if join["kind"] != "plug" or "through_piece" in join:
+            continue
+        for d, p in (end for pair in join["pairs"] for end in pair):
+            device = record["devices"][d]
+            if "piece" in device and device["pins"][p]["does"] == "need" and usb(p, device["pins"][p]) and (d, p) not in out:
+                out.append((d, p))
+    return out
+
+
+def ports(record, glb):
+    """For each of those sockets whether a common plug has a straight way to it: {"device", and "open", or what is in the
+    way: "by" with how many "mm" ("shut" when it is all of it), or "nowhere" when nobody said where the socket is and no
+    edge has a way}. Only "device" when that can't be told."""
+    if not (wanted := sockets(record)):
+        return []
+    placed, _ = _pieces(glb)
+    frames, out = _frames(record, placed), []
+    for called, pin in wanted:
+        f, row = frames.get(called), {"device": called}
+        if f is not None:
+            # What is plugged in there is in nobody's way, whether it is a part with pins or only drawn.
+            mine = {record["devices"][d].get("piece") for join in record["joins"] if join["kind"] == "plug" and any([called, pin] == list(end) for pair in join["pairs"] for end in pair) for pair in join["pairs"] for d, _ in pair}
+            near = [p for place, p in placed.items() if place not in mine and not (p.how == "bought" and CABLE.search(p.name))]
+            case = _case(placed, [f])
+            # The case has to let it out however far away its wall is. Anything else only counts right at the socket.
+            seen = [(p, np.inf if p.place in case else STRAIGHT) for p in near]
+            if "face" in f.device and f.face and pin in f.face.pins and f.face.ends[pin] == "port":
+                row.update(_at_socket(f, pin, seen))
+            else:
+                row.update({"open": True} if not case or _any_way(f, seen) else {"nowhere": True, "at": f.middle.round(2).tolist()})
+        out.append(row)
+    return out
+
+
+def blocked(record):
+    """The findings for what `ports` measured, beside those about the shape: the box is what has to change, and not a wire."""
+    out = []
+    for one in record.get("ports", ()):
+        device = record["devices"][one["device"]]
+        name = part_face.short(device["face"].get("name", device["name"]) if "face" in device else device["name"])
+        if "mm" in one:
+            said = f"The {one['by']} is {one['mm']:g} mm in the way of the USB plug. A common one is {PLUG[0]:g} x {PLUG[1]:g} mm, and it can't go all the way into the {name}."
+        elif "shut" in one:
+            said = f"The {one['by']} is right in front of the {name}'s USB port, so no plug gets in."
+        elif "nowhere" in one:
+            said = f"Once the case is closed, no USB plug gets to the {name}."
+        else:
+            continue
+        # The words of `checks`, which loads the kernel, and the serve never does.
+        out.append({"rule": "plug_blocked", "label": "plug blocked", "severity": "fail", "message": said, "where": one["at"], "face": None})
+    return out
+
+
+def _at_socket(f, pin, near):
+    ox, oy = f.face.outs[pin]
+    way, across, middle = f.right * ox - f.up * oy, f.up if ox else f.right, f.at(*f.face.pins[pin], SOCKET)
+    at = {"at": middle.round(2).tolist()}
+    start, worst = float(middle @ way), (0.0, None)
+
+    def hit(piece, far, less):
+        for cut in ((ROUND, 0.0), (0.0, ROUND)):
+            wide, thick = (((v := side / 2 - less - c) and (float(middle @ to) - v, float(middle @ to) + v)) for side, c, to in zip(PLUG, cut, (across, f.out)))
+            if (at := _reach(piece.triangles, way, across, f.out, wide, thick, start)) is not None and at < start + far:
+                return True
+        return False
+
+    most = PLUG[1] / 2 - ROUND - 0.1
+    for piece, far in near:
+        if not hit(piece, far, worst[0] + 0.05):
+            continue
+        low, high = worst[0] + 0.05, most
+        if not hit(piece, far, high):
+            while high - low > 0.02:
+                half = (low + high) / 2
+                low, high = (half, high) if hit(piece, far, half) else (low, half)
+        worst = high, piece
+    if worst[1] is None:
+        return {"open": True}
+    return {**at, "by": " ".join("".join(c for c in worst[1].name if c.isprintable()).replace("_", " ").split())[:40], **({"shut": True} if worst[0] >= most else {"mm": round(worst[0], 1)})}
+
+
+def _any_way(f, near):
+    """Whether a plug gets straight to any edge of a part, wherever along it and on whichever side of the board."""
+    from PIL import Image, ImageDraw
+
+    own = f.piece.triangles.reshape(-1, 3)
+    low, high = float((own @ f.out).min()) - SOCKET, float((own @ f.out).max()) + SOCKET
+    for way, across, long in ((f.up, f.right, f.w), (-f.up, f.right, f.w), (f.right, f.up, f.h), (-f.right, f.up, f.h)):
+        long += PLUG[0] - 7  # a plug is wider than its socket, and may stand over the end of a narrow board
+        start, middle = float((own @ way).max()), float(f.middle @ across)
+        x0, y0 = middle - long / 2, low - PLUG[1] / 2
+        size = [math.ceil(v / FINE) + 1 for v in (long, high - low + PLUG[1])]
+        shade = Image.new("1", size)
+        draw = ImageDraw.Draw(shade)
+        for piece, far in near:
+            t = np.stack([piece.triangles @ way, piece.triangles @ across, piece.triangles @ f.out], axis=-1)
+            t = t[(t[..., 0].max(axis=1) > start + TOUCHES) & (t[..., 0].min(axis=1) < start + far) & (t[..., 1].max(axis=1) > x0) & (t[..., 1].min(axis=1) < x0 + long)
+                  & (t[..., 2].max(axis=1) > y0) & (t[..., 2].min(axis=1) < y0 + high - low + PLUG[1])]
+            for one in t:
+                if len(shape := _cut([tuple(p) for p in one], 0, 1, start + TOUCHES)) > 1:
+                    draw.polygon([((x - x0) / FINE, (y - y0) / FINE) for _, x, y in shape], fill=1, outline=1)
+        total = np.pad(np.asarray(shade, dtype=np.int64).cumsum(axis=0).cumsum(axis=1), ((1, 0), (1, 0)))
+        free = []
+        for cut in ((ROUND, 0.0), (0.0, ROUND)):
+            # Three pixels less, because a line takes one on each side that isn't there.
+            w, h = (round((side - 2 * c) / FINE) - 3 for side, c in zip(PLUG, cut))
+            if total.shape[1] <= w or total.shape[0] <= h:
+                break
+            full = total[h:, w:] - total[:-h, w:] - total[h:, :-w] + total[:-h, :-w]
+            free.append((full == 0, w, h))
+        if len(free) == 2:
+            (a, w1, h1), (b, w2, h2) = free  # both round the same middle
+            dx, dy = (w2 - w1) // 2, (h1 - h2) // 2
+            rows, cols = min(a.shape[0], b.shape[0] - dy), min(a.shape[1] - dx, b.shape[1])
+            if (a[:rows, dx:dx + cols] & b[dy:dy + rows, :cols]).any():
+                return True
+    return False
 
 
 # ---------------------------------------------------------------- what the page draws

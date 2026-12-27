@@ -69,6 +69,7 @@ LABELS = {
     # with less than the moving gap to spare.
     "motion": "jams or rubs",
     "pieces_overlap": "pieces collide",
+    "plug_blocked": "plug blocked",
     "how_made": "how it is made",
     "glue": "glue misses",
     "panel_flat": "can't be cut",
@@ -195,6 +196,7 @@ ACROSS = (
     "opening",  # A pocket and the real sizes that pass through it.
     "motion",
     "pieces_overlap",  # Two pieces of an assembly that stand in one place.
+    "plug_blocked",  # A USB plug that can't get to its board once the case is closed: `inside.ports`.
     "how_made",  # A piece of a mixed assembly nobody will print, cut or buy.
     "glue",  # A piece somebody is told to glue on that touches nothing it is glued to.
     *WOOD,

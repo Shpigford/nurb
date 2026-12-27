@@ -845,7 +845,7 @@ def show_inside(conn, args, base_url):
     return _ok({
         "shown": True,
         "measured": [f"{line['says']}. {line['why']}" for line in seen["lines"]],
-        "fits": "no" if overlaps or any(line.get("short") for line in seen["lines"])
+        "fits": "no" if overlaps or any(line.get("short") for line in seen["lines"]) or any({"mm", "shut", "nowhere"} & one.keys() for one in record.get("ports", ()))
         else "not known: " + unknown if (unknown := _unmeasured(record, seen)) else "yes, as far as it is measured here",
         **({"in_the_same_place": overlaps} if overlaps else {}),
         **({"wires_not_drawn": seen["lost"], "about_them": "nurb found no way for these and can't prove that there is none. Where it names what stands in front of a pin, move that. Otherwise look once whether an opening is missing or too small, and if there is one, leave the design as it is and go on."} if seen["lost"] else {}),
