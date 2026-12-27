@@ -197,7 +197,8 @@ class Map:
             for called, _ in (wire.tail, wire.head):
                 joined[home[called]] += len(wire.colors)
         runs = lambda root: any("runs" in self.places[c].device for c in clusters[root])  # noqa: E731
-        self.hub = max(clusters, key=lambda root: (joined[root], runs(root)))
+        # The middle is the board that runs the code, unless something else has more than three times its wires, like a servo board.
+        self.hub = max(clusters, key=lambda root: joined[root] * (3 if runs(root) else 1))
         for a, b in sorted(self.stacked.values(), key=lambda two: len(self._under(two[0]))):  # the lowest first, because the ones above go along
             pairs = next(j["pairs"] for n, j in enumerate(self.record["joins"], 1) if self.stacked.get(n) == (a, b))
             over, under = self.places[a], self.places[b]
