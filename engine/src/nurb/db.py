@@ -22,12 +22,17 @@ import threading
 import time
 import uuid
 
+from . import programs
 from .platform_support import portable_component
 
 # What a part may be called. It becomes a filename and a Python module name, so the
 # rule is the intersection of both, and it is re-checked wherever a name meets a path.
 PART_NAME = re.compile(r"^[a-z][a-z0-9_]*\Z")
 PARTS_MODULE_KIND = "parts_module"
+# A program for a board (see programs.py). A row like a part's, so its revisions, its sync and its
+# deletion are a part's too. It needed no migration, which would have kept every older nurb out of
+# the whole library; one that finds this kind can't build that project, and leaves the row alone.
+CODE_KIND = "code"
 
 # A local transcript owner. Real project ids are hex, including those accepted by phones.
 LIBRARY_CHAT = "library"
@@ -810,6 +815,7 @@ def move_part(conn, part_id, project_id):
                 f"that project already has {what} called {part['name']}; rename one of them first"
             )
         _carry_meshes(conn, was, project_id, part["source"], everything=not part["folder"])
+        _carry_programs(conn, was, project_id, part["source"], everything=not part["folder"])
         conn.execute(
             "UPDATE pinned_specs SET project_id=? WHERE project_id=? AND json_extract(spec,'$.part_name')=?",
             (project_id, was, part["name"]),
@@ -885,7 +891,28 @@ def _carry_meshes(conn, was, project_id, source, everything):
             )
 
 
+def _carry_programs(conn, was, project_id, source, everything):
+    """Take the programs of a moving part along. A hidden container's go with their history, since nobody can open
+    it again; out of a folder it is a copy of the ones the part puts on its boards, which a sibling may use too."""
+    mine = {row["name"]: row for row in programs_of(conn, was)}
+    if not everything:
+        wanted, _ = programs.needed(source, {name: row["source"] for name, row in mine.items()})
+        mine = {name: mine[name] for name in wanted}
+    there = {row["name"]: row["source"] for row in programs_of(conn, project_id)}
+    for name, row in mine.items():
+        if name in there:
+            if there[name] != row["source"]:
+                raise ValueError(f"that project already has a different program called {name}; change the name of one of them first")
+        elif everything:
+            conn.execute("UPDATE parts SET project_id = ? WHERE id = ?", (project_id, row["id"]))
+        else:
+            create_part(conn, project_id, name, row["source"], kind=CODE_KIND)
+
+
 def _check_name(name, kind):
+    if kind == CODE_KIND:
+        if problem := programs.name_problem(name):
+            raise ValueError(problem)
     ok = PART_NAME.match(name) if kind == "part" else str(name).isidentifier()
     if not ok or not portable_component(name):
         raise ValueError(f"not a part name: {name!r}")
@@ -1561,13 +1588,22 @@ def get_project(conn, project_id):
     return conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
 
 
+_CURRENT = (
+    "SELECT p.*, r.source AS source, r.card_md AS card_md"
+    " FROM parts p LEFT JOIN part_revisions r ON r.id = p.current_revision_id"
+    " WHERE p.project_id = ? AND p.kind {} ? ORDER BY p.name"
+)
+
+
 def parts_of(conn, project_id):
-    return conn.execute(
-        "SELECT p.*, r.source AS source, r.card_md AS card_md"
-        " FROM parts p LEFT JOIN part_revisions r ON r.id = p.current_revision_id"
-        " WHERE p.project_id = ? ORDER BY p.name",
-        (project_id,),
-    ).fetchall()
+    """The project's parts and shared files: all that a build reads. Never its programs, so nothing
+    that builds, checks or lists designs can meet one. Those are `programs_of`."""
+    return conn.execute(_CURRENT.format("!="), (project_id, CODE_KIND)).fetchall()
+
+
+def programs_of(conn, project_id):
+    """The programs the project keeps for its boards, by name."""
+    return conn.execute(_CURRENT.format("="), (project_id, CODE_KIND)).fetchall()
 
 
 def measurements_of(conn, project_id):
@@ -2063,14 +2099,14 @@ def rewind_changes(conn, project_id, message_id):
         raise LookupError("this project has no such message")
     at = message["created_at"]
     changes, later = [], []
-    for row in parts_of(conn, project_id):
+    for row in [*parts_of(conn, project_id), *programs_of(conn, project_id)]:
         then = conn.execute(
             "SELECT id, source, card_md, created_at FROM part_revisions WHERE part_id = ? AND created_at <= ?"
             " ORDER BY created_at DESC, rowid DESC LIMIT 1",
             (row["id"], at),
         ).fetchone()
         if then is None:
-            if row["kind"] == "part":
+            if row["kind"] in ("part", CODE_KIND):
                 later.append(row["name"])
             continue
         if then["id"] == row["current_revision_id"]:
@@ -2101,7 +2137,7 @@ def _sizes_then(conn, row, then):
 
 
 def rewind_project(conn, project_id, message_id, check=None):
-    """Put every part and shared file back the way it stood when the message was written.
+    """Put every part, shared file and program back the way it stood when the message was written.
 
     A part restore brings back one part's source, while a change often spans a part and
     the shared files it imports. This restores each of them in one step. As with a
@@ -2112,9 +2148,10 @@ def rewind_project(conn, project_id, message_id, check=None):
     """
     changes, later = rewind_changes(conn, project_id, message_id)
     validate = None
-    if check and changes:
+    # A program changes no shape, so there is nothing to build for one.
+    if check and any(row["kind"] != CODE_KIND for row, _, _ in changes):
         validate = check({(row["kind"], row["name"]): restored_source(conn, row, then) if row["kind"] == "part"
-               else then["source"] for row, then, _ in changes if then["source"] != row["source"]})
+               else then["source"] for row, then, _ in changes if then["source"] != row["source"] and row["kind"] != CODE_KIND})
     with transaction(conn):
         # A scratch build may have released the store while checking these files.
         if validate:

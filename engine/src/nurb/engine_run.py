@@ -2726,7 +2726,7 @@ def prepare_fits(conn, part):
 def _tracked_inputs(conn, row):
     track = prepare_fits(conn, row) or conn.execute(
         "SELECT 1 FROM parts p JOIN part_revisions r ON r.id=p.current_revision_id"
-        " WHERE p.project_id=? AND (p.id=? OR p.kind!='part') AND instr(r.source, 'check_bending') LIMIT 1",
+        " WHERE p.project_id=? AND (p.id=? OR p.kind NOT IN ('part', 'code')) AND instr(r.source, 'check_bending') LIMIT 1",
         (row["project_id"], row["id"]),
     ).fetchone()
     return requirements.input_digest(conn, row) if track else None

@@ -3680,11 +3680,11 @@ def rewind(conn, project_id, message_id, number):
         trials.unfinished(conn, late, presets=shared_too)
     except (LookupError, trials.Refused, db.RevisionMoved) as exc:
         raise Refused(str(exc)) from None
-    rows = {row["id"]: row for row in db.parts_of(conn, project_id)}
+    rows = {row["id"]: row for row in [*db.parts_of(conn, project_id), *db.programs_of(conn, project_id)]}
     names = sorted(rows[i]["name"] for i in restored)
     rebuild = {i for i in restored if rows[i]["kind"] == "part" and not rows[i]["archived"]}
     for i in restored:
-        if rows[i]["kind"] != "part":
+        if rows[i]["kind"] not in ("part", db.CODE_KIND):
             rebuild.update(user["id"] for user in importers(conn, project_id, i))
     engine_run.want_rebuild(sorted(rebuild), project_id)
     summary = f"Went back to message {number}: " + (f"restored {', '.join(names)}" if names else "nothing had changed since")
