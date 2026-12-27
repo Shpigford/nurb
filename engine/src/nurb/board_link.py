@@ -20,7 +20,7 @@ import time
 from collections import deque
 from datetime import datetime
 
-from . import board_bench, board_copy, board_finding, board_update, db
+from . import board_bench, board_copy, board_finding, board_kept, board_update, db
 from .board_finding import BOARDS, OLDEST, Trouble
 from .board_listen import Listener, plain
 from .platform_support import patiently
@@ -28,6 +28,7 @@ from .platform_support import patiently
 LEASE = 30
 PATIENT = 15  # seconds until "no board" also says what to try
 LINES = 500
+HEARS = 12  # seconds: a program says something every ten
 SENT = {}  # project id -> the state as it was last sent to the pages
 
 NO_BOARD = "Plug the {} into this computer with its USB cable."
@@ -79,6 +80,22 @@ def wants(conn, project, device=None):
     return None
 
 
+def _short(text, most=200):
+    """What came from a board, short and on one line."""
+    return "".join(c if c.isprintable() else " " for c in str(text))[:most]
+
+
+def _printed(event):
+    return {_short(k, 40): _short(v, 60) for k, v in list(event["values"].items())[:20]} if event["is"] == "values" else _short(event["line"])
+
+
+def circuit_lines(told):
+    """The wires of a design, each with its number."""
+    from . import circuit
+
+    return circuit.brief(told)["joins"] if told else []
+
+
 def _circuit(conn, project):
     """(what is told of a project's electronics, the record it was told from), or (None, None)."""
     from . import circuit
@@ -95,11 +112,16 @@ class _Heard:
     def __init__(self):
         self.ear, self.lines, self.values = Listener(), deque(maxlen=LINES), deque(maxlen=LINES)
         self.trouble, self.rev, self.ended = None, None, False
+        self.spoke = False  # the program said something of its own since it started, so it got past its first lines
 
     def feed(self, data):
         events = self.ear.feed(data)
         for event in events:
             kind = event["is"]
+            if kind in ("started", "running", "error", "safe_mode", "ended", "stopped", "waiting"):
+                self.spoke = False
+            elif kind in ("values", "said"):
+                self.spoke = True
             if kind in ("started", "running"):
                 self.trouble, self.ended = None, False
                 self.rev = event.get("rev", self.rev)
@@ -135,6 +157,8 @@ class Desk:
         self.felt = {}  # (project, wire) -> what a sensor read before
         self.thread = None
         self.closing = threading.Event()
+        self.looks = 0  # how often nurb has looked for boards, so somebody can wait for the next time
+        self.tried = {}  # project -> what the last test of a wire came to, for the page
 
     # ---- what the page and the agent read
 
@@ -166,10 +190,12 @@ class Desk:
         with self.lock:
             job, found, has, last = self.job, self.found, self.has, self.last.get(project)
         if job:
-            busy = {"state": "working", "says": job["step"], **({"press": job["press"]} if job["press"] else {})}
+            busy = {"state": "working", "says": job["step"], **({"press": job["press"]} if job["press"] else {}), **({"progress": job["progress"]} if job["progress"] is not None else {})}
             return busy if job["project"] == project else {"state": "busy", "says": "nurb is working on a board for another project."}
         mine = [f for f in found if f.board == program["board"]]
         extra = {"last": last} if last else {}
+        if (tried := self.tried.get(project)) and time.monotonic() - tried[0] < 600:
+            extra["tried"] = tried[1]
         if not mine:
             if others := [f.name for f in found]:
                 return {"state": "other_board", "says": f"This is a {others[0]}. The design is for a {name}.", **extra}
@@ -206,10 +232,15 @@ class Desk:
         if not has[1]:
             return {"state": "changed_there", "says": f"Somebody changed the code on the {name} itself. nurb leaves that where it is, and puts its own beside it.", **out, **self._live(board)}
         live = self._live(board)
+        live["spoke"] = self.on == board.uid and self.heard.spoke
         if trouble := live.get("trouble"):
+            live.pop("spoke")
             return {"state": "stopped", "says": plain(trouble, name), **out, **live}
         if live.get("ended"):
+            live.pop("spoke")
             return {"state": "stopped", "says": f"The program on the {name} isn't running.", **out, **live}
+        if not live.pop("spoke", False):
+            return {"state": "starting", "says": f"Your code is on the {name}. nurb hasn't heard from it yet.", **out, **live}
         return {"state": "running", "says": f"The {name} is running your code.", **out, **live}
 
     def _live(self, board):
@@ -228,6 +259,36 @@ class Desk:
         now = time.time()
         with self.lock:
             return [(round(now - at, 1), event) for at, event in self.heard.lines if now - at < minutes * 60]
+
+    def look(self, project):
+        """What an agent sees of a project's board, or None for a design without a program. It waits for nurb's first look,
+        and up to `HEARS` seconds for a program to say something."""
+        looked = self.looks
+        state = self.state(project)
+        if state is None:
+            return None
+        end = time.monotonic() + 5
+        while self.looks == looked and time.monotonic() < end:
+            time.sleep(0.05)
+        end = time.monotonic() + HEARS
+        while (state := self.state(project))["state"] == "starting" and time.monotonic() < end:
+            time.sleep(0.2)
+        with self.read() as conn:
+            told, record = _circuit(conn, project)
+            code = {row["name"]: row["source"] for row in db.programs_of(conn, project) if row["source"] is not None}
+        out = {k: v for k, v in state.items() if k not in ("hash", "trouble", "story", "changes")}
+        if trouble := state.get("trouble"):
+            out["error"] = {k: _short(trouble[k]) for k in ("kind", "said", "why") if trouble.get(k)}
+            if at := trouble.get("at"):
+                lines = code.get(at["file"].removesuffix(".py"), "").splitlines()
+                around = range(max(1, at["line"] - 2), min(len(lines), at["line"] + 2) + 1)
+                out["error"] |= {"file": _short(at["file"]), "line": at["line"], "code": [f"{n}: {lines[n - 1][:200]}" for n in around]}
+        # The program's own words only while its board is the one that is listened to.
+        said = self.log(10) if state["state"] in ("starting", "running", "stopped", "newer_here", "changed_there") else []
+        out["printed"] = [[ago, _printed(event)] for ago, event in said if event["is"] in ("values", "said")][-20:]
+        out["wires"] = circuit_lines(told)
+        out["tests"] = {str(n): it["says"] for n, it in sorted(board_bench.tests(record).items())} if record else {}
+        return out
 
     # ---- looking and listening
 
@@ -288,6 +349,7 @@ class Desk:
                 except Trouble as wrong:
                     has[board.uid] = wrong
         with self.lock:
+            self.looks += 1
             self.found, self.has = found, has
             kinds = {program["board"] for program, _, _ in self.wanted.values()}
             stopped = self.stopped
@@ -363,7 +425,7 @@ class Desk:
         with self.lock:
             if self.job:
                 raise Trouble("busy_here", "nurb is already working on a board. Wait until it's done.")
-            self.job = {"project": project, "step": step, "press": None}
+            self.job = {"project": project, "step": step, "press": None, "progress": None}
             self.last.pop(project, None)
         try:
             with self.hands:
@@ -377,9 +439,12 @@ class Desk:
                 self.job = None
             self.tell(project)
 
-    def _say(self, words, press=None):
+    def _say(self, words, press=None, done=None):
+        """What nurb is at, and how much of it is done, from 0 to 1. It never goes back, also when a step is tried again."""
         with self.lock:
-            self.job = {**self.job, "step": words, "press": press}
+            was = self.job["progress"]
+            now = was if done is None else round(max(was or 0.0, done), 3)
+            self.job = {**self.job, "step": words, "press": press, "progress": now}
             project = self.job["project"]
         with contextlib.suppress(KeyError):
             SENT[project] = self._state(project)
@@ -406,7 +471,7 @@ class Desk:
 
     def _backup(self, name):
         at = datetime.now().strftime("%Y-%m-%d %H.%M.%S")
-        return db.home() / "board-copies" / f"{name} {at}"
+        return board_kept.folder() / f"{name} {at}"
 
     def load(self, project, by, device=None):
         """Put the project's program on its board and start it. `by` is "person", who pressed the button, or "agent".
@@ -424,7 +489,10 @@ class Desk:
             if board.mode != "python" or not board.version or board.version < OLDEST:
                 if by != "person":
                     raise Trouble("old", f"The {name} needs a newer CircuitPython first, and a person presses the button for that.")
-                was, board = board, self._updated(kind, backup, say)
+                # The update is by far the longer half.
+                was, board = board, self._updated(kind, backup, lambda words, press=None, done=None: say(words, press, None if done is None else 0.8 * done))
+                last = say
+                say = lambda words, press=None, done=None: last(words, press, None if done is None else 0.8 + 0.2 * done)  # noqa: E731
                 if was.mode == "python" and was.uid != board.uid:
                     raise Trouble("swapped", "Another board was plugged in meanwhile. Try again with the board you mean.")
             # An update takes minutes, and an agent may have been at work meanwhile. What goes is what may go now.
@@ -435,6 +503,7 @@ class Desk:
             with self.lock:
                 self.wire, self.on, self.heard = wire, board.uid, heard
                 self.stopped = None
+            self.tried.pop(project, None)
             self._stay()
             _remember(board.uid, project, rev)
         kept = backup.is_dir()
@@ -558,7 +627,12 @@ class Desk:
                     self.nudged = time.monotonic()
         if wrong:
             raise Trouble("refused", "The board couldn't do this test.")
-        return {"test": it["test"], **self._judge(project, wire, it, kind, said, step, moving)}
+        came = {"test": it["test"], "wire": wire, **self._judge(project, wire, it, kind, said, step, moving)}
+        # Which wires to look at. After a motor's test only the person knows, so these are for a "no".
+        came["wires"] = [came["loose"]] if came.get("loose") is not None else board_bench.suspects(record, wire, came["why"]) if came["why"] or it["test"] == "nudge" else []
+        self.tried[project] = time.monotonic(), {k: came[k] for k in ("test", "wire", "why", "says", "wires")}
+        self.tell(project)
+        return came
 
     def _judge(self, project, wire, it, kind, said, step, moving):
         if it["test"] == "nudge":

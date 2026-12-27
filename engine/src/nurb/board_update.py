@@ -23,7 +23,7 @@ import time
 import urllib.error
 import urllib.request
 
-from . import board_copy
+from . import board_copy, board_kept
 from .board_finding import BOARDS, Trouble
 from .board_wire import knock
 
@@ -46,6 +46,7 @@ FILES = {
         "help": "https://learn.adafruit.com/adafruit-clue/update-bootloader",
     },
 }
+STEP = 64 * 1024
 SETTLES = 10  # seconds until a board that got all of a program has left its loader
 TWICE = "Press the small button on the back of the {} twice, quickly."
 
@@ -70,17 +71,19 @@ def fetch(it, folder):
     return data
 
 
-def _send(drive, data):
+def _send(drive, data, arrived=lambda part: None):
     """Copy a program onto a loader's drive. The board restarts as soon as it has the last block, often before the
     computer has finished, so an error here says nothing: the caller looks at what comes back."""
     with contextlib.suppress(OSError):
         with open(pathlib.Path(drive) / "nurb.uf2", "wb") as f:
-            f.write(data)
-            f.flush()
-            os.fsync(f.fileno())
+            for at in range(0, len(data), STEP):
+                f.write(data[at:at + STEP])
+                f.flush()
+                os.fsync(f.fileno())  # each piece, so that what is said to have arrived has
+                arrived(min(1.0, (at + STEP) / len(data)))
 
 
-def update(board, look, wire_to, backup, files, say=lambda words, press=None: None, seconds=60, by_hand=180):
+def update(board, look, wire_to, backup, files, say=lambda words, press=None, done=None: None, seconds=60, by_hand=180):
     """Bring a board to today's CircuitPython.
 
     `look()` gives the one Found board of this kind that is plugged in, or None. `wire_to(port)` opens its line,
@@ -100,7 +103,7 @@ def update(board, look, wire_to, backup, files, say=lambda words, press=None: No
             raise Trouble("no_loader", f"The {name} didn't get ready for the update. Unplug it, plug it in again and try once more.")
         return None
 
-    say("Getting CircuitPython")
+    say("Getting CircuitPython", done=0.0)
     python = fetch(known["python"], files)
     loader = fetch(known["loader"], files)
     now = look()
@@ -130,8 +133,10 @@ def update(board, look, wire_to, backup, files, say=lambda words, press=None: No
         if not found.version or found.version < known["loader_updates_itself"]:
             raise Trouble("old_loader", f"This {name} is one of the first, and nurb can't update it by itself. Nothing on it has changed: unplug it and plug it in again to use it as before. Its maker shows how to update it: {known['help']}")
         first = found.version < known["loader_enough"]
-        say("Updating the board. Leave it plugged in")
-        _send(found.drive, loader if first else python)
+        words = "Updating the board. Leave it plugged in"
+        start, end = (0.2, 0.3) if first else (0.3, 0.95)
+        say(words, done=start)
+        _send(found.drive, loader if first else python, lambda part: say(words, done=start + (end - start) * part))
         # It restarts. What it comes back as says whether it worked.
         wait(lambda f: f.port != found.port or f.mode != "loader" or not f.drive, SETTLES)
         now = wait(lambda f: f.mode == "python" and f.drive and f.version or f.mode == "other" or f.mode == "loader" and f.drive, seconds) or look()
@@ -176,8 +181,9 @@ def _keep_program(drive, to):
         return 0
     except OSError:
         raise Trouble("gone", "nurb couldn't copy the program that is on the board, so it changed nothing. Plug it in again and try once more.") from None
-    to.parent.mkdir(parents=True, exist_ok=True)
+    to.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     to.write_bytes(data)
+    board_kept.close(to.parent)
     return 1
 
 

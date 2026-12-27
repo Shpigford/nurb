@@ -222,7 +222,7 @@ def test_a_very_slow_watchdog_goes_with_the_power(tmp_path, monkeypatch):
     board = Board(fill(tmp_path / "d", code="old"), dog=30)
     asked = []
 
-    def say(words, press=None):
+    def say(words, press=None, done=None):
         if press:
             asked.append(press)
             board.dog = None

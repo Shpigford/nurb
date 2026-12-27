@@ -77,7 +77,7 @@ class Desk:
             self.drive = fill(self.root / "CIRCUITPY", version="11.0.1")
             self.board = Board(self.drive)
 
-    def say(self, words, press=None):
+    def say(self, words, press=None, done=None):
         self.said.append(words)
         if press:
             self.presses.append(press)
