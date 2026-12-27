@@ -126,6 +126,12 @@ engine/src/nurb/electronics.py   the words for electronics, an import of their o
 engine/src/nurb/circuit.py       that record read, checked and told, outside the build and without the kernel; `circuit.on()` (NURB_ELECTRONICS=1) lists the topic and the tools for programs for agents until the screens are in
 engine/src/nurb/programs.py      the programs a project keeps for its boards: their names, a check of their text against the wires, and the wiring.py nurb writes; it never runs one, and `db.parts_of` never returns one
 engine/src/nurb/consent.py       the person's yes before somebody else's program goes on a board, by hash, for every file that runs; what loads a board uses only what `consent.bundle` hands out
+engine/src/nurb/part_face.py     what a bought part looks like from the front, drawn from a recipe of facts an agent writes (topics/part-faces.md), or a plain board with its names; never a maker's logo or artwork
+engine/src/nurb/wiring_map.py    where the parts of a circuit lie on the wiring picture, and the way each wire finds, off names and holes
+engine/src/nurb/wiring_picture.py  the picture of one wire: the map, and two close-ups of where it goes and where it comes from
+engine/src/nurb/wiring_words.py  what a wire's step says, only in names that are printed on the parts
+engine/src/nurb/wiring_steps.py  the wires as steps of Assemble: the table before the case, cables through first, water last
+engine/src/nurb/canvas.py        flat drawings as one PDF page that PDFium draws at any size
 engine/src/nurb/quotes.py        every number of a bought thing against the words its source quotes, and those words against the page
 engine/src/nurb/pages.py         opens those pages after a build: only links written or approved on this computer, only public https; page_text.py reads what came back in a process of its own
 engine/src/nurb/motion.py        what moves and what it meets on the way: the positions checked, the marks, the size at each and the room it needs

@@ -2039,6 +2039,7 @@ export default function PartView({
           notices={<>{working}{stageError ? <StageNotice>{stageError}</StageNotice> : null}{looseAway}</>}
           onInstructions={() => runInstructions(part.name)}
           onDesign={() => setOpen("design")}
+          onAsk={part.archived ? undefined : ask}
         />
       ) : cuts && (sheet !== null || making?.printed === 0) ? (
         <SheetMake

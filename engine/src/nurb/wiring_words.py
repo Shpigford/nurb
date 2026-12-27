@@ -1,0 +1,226 @@
+"""What a step of the wiring says: its title, one sentence, the words under the close-ups and the list beside it.
+
+Everything comes from the record. A name is the one printed on the part, never the name the design has for it, and
+nothing is said that nobody checked: what happens when a plug sits the wrong way round, for one.
+"""
+
+from .part_face import OWN, short, wire_colors
+
+NUMBERS = ("no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve")
+ORDER = ("first", "second", "third")
+
+
+def number(n):
+    return NUMBERS[n] if n < len(NUMBERS) else str(n)
+
+
+def _big(text):
+    return text[:1].upper() + text[1:]
+
+
+def _small(name):
+    """A name inside a sentence: "Soil sensor" is a soil sensor, and "CLUE" stays."""
+    first = name.split(" ")[0]
+    return name[:1].lower() + name[1:] if first[1:].islower() and " " in name or name[1:].islower() else name
+
+
+def thing(map_, called):
+    """What people call this one."""
+    device = map_.record["devices"][called]
+    if "inside" in device:
+        return f"{device['inside']} {device['own_name']}".replace("_", " ")
+    if sum(d["name"] == device["name"] for d in map_.record["devices"].values()) > 1:
+        return called.replace("_", " ")
+    return device.get("face", {}).get("name") or short(device["name"])
+
+
+def printed(map_, end):
+    """The name on the part, beside this pin. A face also has pins no wire goes to: another GND, or one the design never names."""
+    called, pin = end
+    pin = map_.places[called].face.stands_for.get(pin, pin)
+    return map_.record["devices"][called]["pins"].get(pin, {}).get("label") or pin.replace("-", "−")
+
+
+def _wires(map_, n):
+    return map_.wires.get(n, [])
+
+
+def _kinds(map_, wire):
+    return tuple(map_.places[d].kind(p) for d, p in (wire.tail, wire.head))
+
+
+def _whose(map_, wire):
+    """"pump " where the wires of several parts look the same: one that comes out of a part, and has no name."""
+    return _small(thing(map_, wire.tail[0])) + " " if map_.places[wire.tail[0]].kind(wire.tail[1]) == "lead" else ""
+
+
+def _either(map_, wire):
+    device = map_.record["devices"][wire.tail[0]]
+    return any(wire.tail[1] in pair for pair in device.get("either", ()))
+
+
+def _posts(map_, n):
+    """How many posts hold a board on the other, and how many of their screws get a wire later."""
+    over, _ = map_.stacked[n]
+    pins = [p for p, kind in map_.places[over].face.ends.items() if kind == "edge"]
+    later = {w.head[1] for m, wires in map_.wires.items() if m > n for w in wires if w.head[0] == over} & set(pins)
+    return len(pins), len(later)
+
+
+def hole(map_, end):
+    """"the upper hole, marked +", for a terminal whose holes are not the same, and None where either one will do."""
+    called, pin = end
+    place = map_.places[called]
+    row = place.beside(pin)
+    device = map_.record["devices"][called]
+    if place.kind(pin) not in ("clamp", "terminal") or len(row) < 2 or any(set(row) <= set(pair) for pair in device.get("either", ())):
+        return None
+    down = place.face.outs[pin][0] != 0  # the holes lie one under the other
+    row = sorted(row, key=lambda p: place.face.pins[p][1 if down else 0])
+    i, count = row.index(pin), len(row)
+    first, last = ("upper", "lower") if down else ("left", "right")
+    if count == 2:
+        which = (first, last)[i]
+    elif count == 3:
+        which = (first, "middle", last)[i]
+    else:
+        near, side = (i, "top" if down else "left") if i < count - 1 - i else (count - 1 - i, "bottom" if down else "right")
+        which = f"{ORDER[near]} hole from the {side}" if near < 3 else f"hole number {i + 1} from the {'top' if down else 'left'}"
+    which += "" if "hole" in which else " hole"
+    names = [printed(map_, (called, p)) for p in row]
+    return f"the {which}, marked {names[i]}" if names.count(names[i]) == 1 else f"the {which} of {names[i]}"
+
+
+def _into(map_, wire):
+    """The hole a wire goes into, or None when it doesn't matter which: a pump runs both ways round."""
+    return None if _either(map_, wire) else hole(map_, wire.head)
+
+
+def title(map_, n):
+    join = map_.record["joins"][n - 1]
+    if n in map_.cords:
+        return f"Plug in the {_small(thing(map_, map_.cords[n][1]))}."
+    if n in map_.stacked:
+        over, under = map_.stacked[n]
+        if map_.places[over].screwed:
+            return f"Lay the {_small(thing(map_, over))} on the {number(_posts(map_, n)[0])} posts."
+        return f"Push the {_small(thing(map_, over))} onto the {_small(thing(map_, under))}."
+    wires = _wires(map_, n)
+    wire = wires[0]
+    tail, head = _kinds(map_, wire)
+    to = printed(map_, wire.head)
+    if wire.flat:
+        name = thing(map_, wire.tail[0])
+        return f"Push the {_small(name)} onto {to}."
+    if len(wires) > 1:
+        return f"Connect the {_small(thing(map_, wire.tail[0]))} to the {_small(thing(map_, wire.head[0]))}."
+    where = {"screw": f"under the screw marked {to}", "clamp": f"into {_into(map_, wire) or to}", "terminal": f"into {_into(map_, wire) or to}", "post": f"onto the pin marked {to}", "hole": f"into the hole marked {to}"}.get(head, f"to {to}")
+    start = f"{_big(join.get('color') or wire.colors[0])} {_whose(map_, wire)}wire: "
+    if tail in OWN:
+        return start + where + "."
+    return start + f"from {printed(map_, wire.tail)} on the {_small(thing(map_, wire.tail[0]))}, {where}."
+
+
+def sentence(map_, n):
+    join = map_.record["joins"][n - 1]
+    how = join.get("how", "")
+    how = _big(how.rstrip(".")) + "." if how else ""
+    if n in map_.stacked and map_.places[map_.stacked[n][0]].screwed:
+        posts, later = _posts(map_, n)
+        loose = f" Not tight yet: {number(later) if later < posts else 'all'} of them get{'s' if later == 1 else ''} a wire." if later else ""
+        return f"Put in the {number(posts)} screws.{loose}"
+    wires = _wires(map_, n)
+    if not wires or len(wires) > 1:
+        return how
+    wire = wires[0]
+    tail, head = _kinds(map_, wire)
+    if wire.flat and head == "post":
+        place = map_.places[wire.head[0]]
+        ox, oy = place.leaves(wire.head[1])
+        row = sorted(zip(wire.pins, wire.colors), key=lambda it: place.pin(it[0][1][1])[0] * ox + place.pin(it[0][1][1])[1] * oy)
+        return f"{_big(row[0][1])} next to the number, {row[-1][1]} at the edge of the board."
+    if head == "screw":
+        return "Loosen the screw, wind the bare end round it clockwise, tighten. Then tug gently."
+    if head == "clamp":
+        same = f" Either hole works, the {_small(thing(map_, wire.tail[0]))} runs both ways round." if _either(map_, wire) else ""
+        return "Press the tab, push the bare end in, let go." + same
+    if head == "terminal":
+        return f"Loosen the screw, push the bare end in, tighten. {'The same at both ends. ' if tail == 'terminal' else ''}Then tug gently."
+    return how
+
+
+def _among(map_, end):
+    """Its place among its neighbors, as the close-up shows them: counted from the nearer side up to the third, and by
+    its neighbors' names after that."""
+    place = map_.places[end[0]]
+    row = [p for p in place.beside(end[1]) if p in place.face.pins]
+    if len(row) < 3:
+        return ""
+    xs, ys = zip(*(place.face.pins[p] for p in row))
+    across = max(xs) - min(xs) >= max(ys) - min(ys)
+    row.sort(key=lambda p: place.face.pins[p][0 if across else 1])
+    i, n = row.index(end[1]), len(row)
+    first, last = ("left", "right") if across else ("top", "bottom")
+    if n % 2 and i == n // 2 and n < 6:
+        return ", in the middle"
+    near, side = (i, first) if i < n - 1 - i else (n - 1 - i, last)
+    if near == 0:
+        return f", at the {side} end" if across else f", at the {side}"
+    if near < 3:
+        return f", {ORDER[near]} from the {side}"
+    return f", between {printed(map_, (end[0], row[i - 1]))} and {printed(map_, (end[0], row[i + 1]))}"
+
+
+def captions(map_, n):
+    """(under the close-up of where it goes, under the one of where it comes from)"""
+    wires = _wires(map_, n)
+    if not wires:
+        return "", ""
+    wire = wires[0]
+    if len(wires) > 1:  # one plug with several wires, and no one of them is meant
+        return tuple(f"The {_small(thing(map_, d))}" for d in (wire.head[0], wire.tail[0]))
+    tail, head = _kinds(map_, wire)
+    to, start = printed(map_, wire.head), printed(map_, wire.tail)
+    color = _big(wire.colors[0])
+    place = map_.places[wire.head[0]]
+    if head == "screw":
+        there = f"Under screw {to}{_among(map_, wire.head)}"
+    elif head in ("clamp", "terminal"):
+        board = place.face.recipe["color"]
+        colors = [p.face.recipe["color"] for p in map_.places.values()]
+        there = _big(_into(map_, wire) or to) + (f", on the {'blue' if board == 'navy' else board} board" if board not in ("plain", "cream", "sky", "gray", "silver") and colors.count(board) == 1 and place.face.thick < 5 else "")
+    elif wire.flat:
+        # Plugs stand in groups with a gap between them.
+        row = sorted(place.beside(wire.head[1]), key=lambda p: place.face.pins[p])
+        i = row.index(wire.head[1])
+        there = f"On {to}" + (f", {ORDER[i] if i < 3 else 'last' if i == len(row) - 1 else f'number {i + 1}'} in its group" if 2 < len(row) < 9 else "")
+    else:
+        there = f"{to}{_among(map_, wire.head)}"
+    name = _small(thing(map_, wire.tail[0]))
+    if tail == "lead":
+        here = f"{color}, where the {name if name.endswith('cable') else f'{name}’s cable'} splits"
+    elif tail == "cable":
+        several = sum(d["name"] == map_.record["devices"][wire.tail[0]]["name"] for d in map_.record["devices"].values()) > 1
+        here = f"The cable with “{name}” on it" if several else f"The {name}’s cable"
+    elif tail == "socket":
+        here = f"{color} comes from {start}"
+    else:
+        here = f"{_big(which)}, on the {name}" if (which := hole(map_, wire.tail)) else f"From {start} on the {name}"
+    return there, here
+
+
+def rows(map_):
+    """The list beside the steps: [{"title", "rows": [{"n", "colors", "edges", "name", "to"}]}], one group for each part
+    or smaller assembly the wires come from."""
+    groups = {}
+    for n, wires in map_.wires.items():
+        for wire in wires:
+            device = map_.record["devices"][wire.tail[0]]
+            inside = device.get("inside")
+            title = _big(inside if inside else thing(map_, wire.tail[0]))
+            name = _big(device["own_name"].replace("_", " ")) if inside and wire.flat else thing(map_, wire.tail[0]) if wire.flat else _big(printed(map_, wire.tail)) if map_.places[wire.tail[0]].kind(wire.tail[1]) == "lead" else printed(map_, wire.tail)
+            kind = _kinds(map_, wire)[1]
+            to = printed(map_, wire.head)
+            paint = [wire_colors(c) for c in wire.colors]
+            groups.setdefault(title, []).append({"n": n, "colors": [c for c, _ in paint], "edge": paint[0][1], "name": name, "to": f"screw {to}" if kind == "screw" else to})
+    return [{"title": title, "rows": rows} for title, rows in groups.items()]

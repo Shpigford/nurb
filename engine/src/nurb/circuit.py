@@ -14,7 +14,7 @@ import math
 import os
 import re
 
-from . import programs, quotes
+from . import part_face, programs, quotes
 
 FAIL, WARN = "fail", "warn"
 ORDER = {FAIL: 0, WARN: 1}
@@ -89,7 +89,7 @@ def clean(record):
         need(isinstance(it, dict) and it.get("does") in DOES)
         out = {"does": it["does"]}
         out.update({k: number(it[k], SURVIVES if k == "high" else MOST_VOLTS if k in VOLTS else 1e6) for k in (*VOLTS, *CURRENT) if k in it})
-        out.update({k: text(it[k]) for k in ("by", "bus", "code", "busy", "pulls_to") if k in it})
+        out.update({k: text(it[k]) for k in ("by", "bus", "code", "busy", "label", "pulls_to") if k in it})
         out.update({k: number(it[k], 1e7) for k in OHMS if k in it})
         if "end" in it:
             need(isinstance(it["end"], str) and END.fullmatch(it["end"]))
@@ -125,6 +125,9 @@ def clean(record):
             "name": text(it.get("name")), "pins": pins, "sources": sources, "unsure": texts(it.get("unsure", [])), **groups,
             **({"runs": text(it["runs"])} if it.get("runs") else {}),
             **({"piece": text(it["piece"])} if "piece" in it else {}),
+            **({"face": part_face.clean(it["face"])} if "face" in it else {}),
+            **({"size": [number(v, 1e5) for v in it["size"][:2]]} if isinstance(it.get("size"), (list, tuple)) and len(it["size"]) == 2 else {}),
+            **{k: text(it[k], 60) for k in ("inside", "own_name") if k in it},
             **({"proven": proven} if proven else {}),
             **({"own": number(it["own"], 1e6)} if "own" in it else {}),
             **({"address": number(it["address"], 127)} if type(it.get("address")) is int else {}),
@@ -621,9 +624,10 @@ def told(record, code=None, looked=None):
         "devices": [
             {
                 "called": d, "name": kind["name"], "runs": kind.get("runs"),
-                "pins": [{"pin": p, "does": it["does"], **{k: it[k] for k in ("at", "end") if k in it}} for p, it in kind["pins"].items()],
+                "pins": [{"pin": p, "does": it["does"], **{k: it[k] for k in ("at", "label", "end") if k in it}} for p, it in kind["pins"].items()],
                 "sources": kind["sources"], "unsure": kind["unsure"],
-                **{k: kind[k] for k in ("either", "piece") if k in kind},
+                **{k: kind[k] for k in ("either", "piece", "inside", "own_name") if k in kind},
+                **({"face_trouble": trouble} if (trouble := face_trouble(record, d)) else {}),
             }
             for d, kind in record["devices"].items()
         ],
@@ -636,6 +640,19 @@ def told(record, code=None, looked=None):
         "budget": result["budget"],
         "findings": sorted(findings, key=lambda row: ORDER[row["severity"]]),
     }
+
+
+def face_trouble(record, called):
+    """What nurb sees wrong with the picture of a part, for the agent that wrote it."""
+    device = record["devices"][called]
+    if "face" not in device:
+        return []
+    from .wiring_map import cord
+
+    face = part_face.of(device)
+    wired = {p for join in record["joins"] if not cord(record, join) for pair in join["pairs"] for d, p in pair if d == called}
+    lost = [p for p in device["pins"] if p in wired and p not in face.pins]
+    return ([f"A wire goes to {', '.join(lost)}, which is not on the face. Until it is, the picture shows a plain board."] if lost else []) + face.wrong
 
 
 def code_of(conn, project_id):
@@ -685,6 +702,7 @@ def brief(circuit, opening=0):
         rest = [join[k] for k in ("color",) if k in join] + [f"{k} {join[k]}" for k in ("signal", "through") if k in join]
         lines.append(" ".join([str(join["n"]), join["kind"], ends, *rest]))
     unsure = {d["called"]: d["unsure"] for d in circuit["devices"] if d["unsure"]}
+    faces = {d["called"]: d["face_trouble"] for d in circuit["devices"] if d.get("face_trouble")}
     return {
         "devices": {d["called"]: d["name"] for d in circuit["devices"]},
         "joins": lines,
@@ -692,6 +710,7 @@ def brief(circuit, opening=0):
         "current_ma": circuit["budget"],
         "findings": circuit["findings"],
         **({"unsure": unsure} if unsure else {}),
+        **({"faces": faces} if faces else {}),
         **({"note": NOTE} if circuit["findings"] else {}),
         **({"sources": f"nurb is opening {opening} page{'s' if opening > 1 else ''} to find the words you quote. Call read_findings once more before you report."} if opening else {}),
         "guide": 'read_guide(topic="electronics")',

@@ -153,8 +153,11 @@ def page(heading, text, pictures, footer, hardware=(), compact=False):
     for i, ((glb, view, _), lines) in enumerate(zip(pictures, labels)):
         x = left + (i % columns) * (cell_w + GUTTER)
         y = area_top + (i // columns) * (cell_h + GUTTER)
-        draw_glb = raster.frame if not isinstance(glb, tuple) else lambda pair, *rest: raster.pointed_out(*pair, *rest)
-        picture = draw_glb(glb, view, cell_w, cell_h - label_h)
+        if hasattr(glb, "pixels"):  # a picture that draws itself, like one of the wiring
+            picture = glb.pixels(cell_w / 2, (cell_h - label_h) / 2)
+        else:
+            draw_glb = raster.frame if not isinstance(glb, tuple) else lambda pair, *rest: raster.pointed_out(*pair, *rest)
+            picture = draw_glb(glb, view, cell_w, cell_h - label_h)
         canvas.paste(Image.fromarray(raster._flatten(picture)), (x, y))
         for n, line in enumerate(lines):
             line_y = y + cell_h - label_h + 4 + n * step

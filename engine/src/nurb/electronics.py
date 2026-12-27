@@ -13,7 +13,7 @@ import math
 import re
 from dataclasses import dataclass
 
-from . import circuit, making, quotes
+from . import circuit, making, part_face, quotes
 from .assembly import _recorder
 
 __all__ = ["component", "supply", "need", "ground", "io", "out", "back", "switch", "pad", "select", "device", "wire", "plug", "runs"]
@@ -26,7 +26,7 @@ class Pin(dict):
     """What one pin does and what it can take: only the numbers somebody published."""
 
 
-def _pin(does, known=("bus", "code", "busy", "at"), **said):
+def _pin(does, **said):
     said = {k: v for k, v in said.items() if v is not None and v is not False}
     if does in ("supply", "io", "out") and "volts" not in said:
         raise ValueError(f"{does}() needs the volts it gives at most")
@@ -62,56 +62,56 @@ def _pin(does, known=("bus", "code", "busy", "at"), **said):
     return Pin(does=does, **said)
 
 
-def supply(volts, gives=None, fed=(), converter=False, parallel=False, at=None, *, end=None, count=None, watts=None):
+def supply(volts, gives=None, fed=(), converter=False, parallel=False, at=None, *, label=None, end=None, count=None, watts=None):
     """A pin that gives power: `volts`, and `gives` mA at most to what is wired to it. `fed` names the needs of the same thing
     its power comes in by. `converter` for one that turns one voltage into another by switching, a buck or a boost. `parallel`
     only when its maker says it may be joined with others like it. `watts` is the heat its maker allows a regulator."""
-    return _pin("supply", volts=volts, gives=gives, fed=fed or None, converter=converter, parallel=parallel, at=at, end=end, count=count, watts=watts)
+    return _pin("supply", volts=volts, gives=gives, fed=fed or None, converter=converter, parallel=parallel, at=at, label=label, end=end, count=count, watts=watts)
 
 
-def need(volts=None, low=None, high=None, takes=None, peak=None, optional=False, at=None, *, end=None, count=None):
+def need(volts=None, low=None, high=None, takes=None, peak=None, optional=False, at=None, *, label=None, end=None, count=None):
     """A pin that takes power: made for `volts`, works from `low`, survives `high`. `takes` mA while it runs, `peak` as it
     starts. `optional` when the thing runs without it."""
-    return _pin("need", volts=volts, low=low, high=high, takes=takes, peak=peak, optional=optional, at=at, end=end, count=count)
+    return _pin("need", volts=volts, low=low, high=high, takes=takes, peak=peak, optional=optional, at=at, label=label, end=end, count=count)
 
 
-def ground(at=None, *, end=None, count=None):
+def ground(at=None, *, label=None, end=None, count=None):
     """The minus side: GND, 0 V."""
-    return _pin("ground", at=at, end=end, count=count)
+    return _pin("ground", at=at, label=label, end=end, count=count)
 
 
-def io(volts, high=None, gives=None, analog=False, code=None, bus=None, busy=None, at=None, *, end=None, count=None, reads=None, pulls_up=None, pulls_to=None):
+def io(volts, high=None, gives=None, analog=False, code=None, bus=None, busy=None, at=None, *, label=None, end=None, count=None, reads=None, pulls_up=None, pulls_to=None):
     """A pin of a board or chip that code sets or reads. It gives `volts` at most and survives `high`, which is the same
     when left out. `analog` when it can measure a voltage, `code` what the board's language calls it, `busy` what the board
     itself already uses it for. `pulls_up` is the ohms of a resistor that pulls it up, and `pulls_to` the pin of the same thing
     that resistor goes to, when that isn't always at `volts`. `reads` is the lowest voltage it notices as on."""
-    return _pin("io", volts=volts, high=volts if high is None else high, gives=gives, analog=analog, code=code, bus=bus, busy=busy, at=at, end=end, count=count, reads=reads, pulls_up=pulls_up, pulls_to=pulls_to)
+    return _pin("io", volts=volts, high=volts if high is None else high, gives=gives, analog=analog, code=code, bus=bus, busy=busy, at=at, label=label, end=end, count=count, reads=reads, pulls_up=pulls_up, pulls_to=pulls_to)
 
 
-def out(volts, analog=False, gives=None, at=None, *, end=None, count=None, pulls_up=None, pulls_to=None):
+def out(volts, analog=False, gives=None, at=None, *, label=None, end=None, count=None, pulls_up=None, pulls_to=None):
     """A pin that always drives its wire, like a sensor's signal: `volts` at most. A button is out(0) and ground()."""
-    return _pin("out", volts=volts, analog=analog, gives=gives, at=at, end=end, count=count, pulls_up=pulls_up, pulls_to=pulls_to)
+    return _pin("out", volts=volts, analog=analog, gives=gives, at=at, label=label, end=end, count=count, pulls_up=pulls_up, pulls_to=pulls_to)
 
 
-def back(at=None, *, end=None, count=None):
+def back(at=None, *, label=None, end=None, count=None):
     """The other lead of a motor, lamp or LED, on its way to ground or to a switch()."""
-    return _pin("back", at=at, end=end, count=count)
+    return _pin("back", at=at, label=label, end=end, count=count)
 
 
-def switch(limit, by, at=None, *, end=None, count=None, peak=None):
+def switch(limit, by, at=None, *, label=None, end=None, count=None, peak=None):
     """A driver's output that joins a motor's or lamp's lead to ground when the pin `by` of the same thing says so. It
     carries `limit` mA all the time, and `peak` for a moment."""
-    return _pin("switch", limit=limit, by=by, at=at, end=end, count=count, peak=peak)
+    return _pin("switch", limit=limit, by=by, at=at, label=label, end=end, count=count, peak=peak)
 
 
-def pad(at=None, *, end=None, count=None):
+def pad(at=None, *, label=None, end=None, count=None):
     """Bare metal that only passes a wire on, to the pins `same` names: the plus pins of a servo board, or a cable's ends."""
-    return _pin("pad", at=at, end=end, count=count)
+    return _pin("pad", at=at, label=label, end=end, count=count)
 
 
-def select(at=None, *, end=None, count=None):
+def select(at=None, *, label=None, end=None, count=None):
     """A pin that is tied to plus or ground on purpose, like one that picks an address or switches a chip on."""
-    return _pin("select", at=at, end=end, count=count)
+    return _pin("select", at=at, label=label, end=end, count=count)
 
 
 @dataclass(frozen=True)
@@ -120,7 +120,7 @@ class Component:
     record: dict
 
 
-def component(name, pins, sources, same=(), one_of=(), own=None, runs=None, motor=False, always=False, diode=False, proven=(), address=None, isolated=False, either=(), unsure=()):
+def component(name, pins, sources, same=(), one_of=(), own=None, runs=None, motor=False, always=False, diode=False, proven=(), address=None, isolated=False, either=(), unsure=(), face=None):
     """What one thing to buy is: its pins, their limits, and who says so.
 
     name: what to ask for in the shop.
@@ -138,6 +138,8 @@ def component(name, pins, sources, same=(), one_of=(), own=None, runs=None, moto
     address: its address on I2C, like 0x40.
     either: leads that may be swapped, like [("red", "black")].
     unsure: what nobody published, in plain words.
+    face: what it looks like from the front, for the wiring picture: read_guide(topic="part-faces") says how. Leave it out for
+        a plain board with the right names on it.
     """
     if not isinstance(name, str) or not name.strip():
         raise ValueError("component() needs the name to ask for in the shop")
@@ -182,6 +184,11 @@ def component(name, pins, sources, same=(), one_of=(), own=None, runs=None, moto
         "name": " ".join(name.split()), "pins": {p: dict(it) for p, it in pins.items()}, "sources": [list(one) for one in sources],
         "unsure": [unsure] if isinstance(unsure, str) else list(unsure),
     }
+    if face is not None:
+        try:
+            record["face"] = part_face.clean(face)
+        except ValueError as exc:
+            raise ValueError(f"{name}: {exc}") from None
     if same:
         record["same"] = groups(same, "same")
     if one_of:
@@ -251,7 +258,9 @@ def device(kind, solid=None, *, called):
         return _Undrawn(called)
     out = making.made(solid, "bought", kind.name)
     out._nurb_called = called
-    said.devices[called] = {**kind.record, "piece": None}
+    # How big it is from the front, for the picture of a thing nobody described: its two longest sides.
+    long = sorted(solid.bounding_box().size, reverse=True)
+    said.devices[called] = {**kind.record, "piece": None, "size": [round(v, 2) for v in long[:2]]}
     return out
 
 
@@ -346,13 +355,19 @@ def settled(rec, returned, at):
 
     nests = [solid for solid in returned if id(solid) in at and getattr(solid, "_nurb_nest", None) is not None]
     names = [re.sub(r"\W", "_", solid.label.lower()) for solid in nests]
+    own = [called for solid in nests for called in solid._nurb_scene.circuit["devices"]] + list(said.devices)
     for n, (solid, name) in enumerate(zip(nests, names)):
-        # Four legs are four knees: leg_1_knee to leg_4_knee.
-        before = f"{name}_{names[: n + 1].count(name)}_" if names.count(name) > 1 else ""
+        # Four legs are four knees: leg_1_knee to leg_4_knee, or front_left_knee when each leg has a label of its own.
+        same, twice = names.count(name) > 1, any(own.count(called) > 1 for called in solid._nurb_scene.circuit["devices"])
+        before = f"{name}_{names[: n + 1].count(name)}_" if same else f"{name}_" if twice else ""
+        where = f"{name} {names[: n + 1].count(name)}" if same else name
         prefix[solid._nurb_nest] = before
         inner, place = solid._nurb_scene.circuit, str(at[id(solid)])
         for called, record in inner["devices"].items():
-            add(before + called, {**record, **({"piece": f"{place}.{record['piece']}"} if "piece" in record else {})})
+            add(before + called, {
+                **record, **({"piece": f"{place}.{record['piece']}"} if "piece" in record else {}),
+                "inside": f"{where} {record['inside']}" if "inside" in record else where.replace("_", " "), "own_name": record.get("own_name", called),
+            })
         for join in inner["joins"]:
             joins.append({
                 **join, "pairs": [[[before + d, p] for d, p in pair] for pair in join["pairs"]],
