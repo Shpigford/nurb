@@ -45,12 +45,11 @@ CLUE = component("Adafruit CLUE (4500)", pins={
 - **Say where a sensor's pull-up resistors go:** `pulls_up=10000, pulls_to="VIN"`. Most I2C boards pull their wires up to whatever feeds them, so one on 5 V puts 5 V on a 3.3 V board's pins. Feed it from 3.3 V.
 - `pad` is bare metal that only passes a wire on, to the pins `same` names: the plus pins of a servo board, a cable's two ends, a pin that a board on top doesn't use. `select` is a pin tied to plus or ground on purpose.
 - A motor, pump or lamp is `need` and `back`, with `motor=True` for a coil and `always=True` for a fan that may run whenever there is power. A driver's output is a `switch(200, by="2")` for the lead it joins to ground, where `by` is the pin that turns it on, and `diode=True` when it has one. `peak=` is what it carries for a moment, and `reads=` on the pin `by` is the lowest voltage it notices.
-- Few makers publish what a motor draws as it starts. Take a driver for five times its running current, or the one its maker sells for it, and say so with `proven=[(the motor's name, link)]`.
+- Few makers say what a motor draws as it starts. Take a driver for five times its running current, or the one its maker sells for it, and say so with `proven=[(the motor's name, link)]`.
 - A button is `{"A": out(0), "B": ground()}`. An LED with its resistor is one thing, with `need` and `back`, and a pin can feed it up to 10 mA.
 - A charger, a battery holder and a cable are things too. The current starts there and goes back there.
-- What is in its package and gets used, like screws: `comes_with=[("screw", 5)]`.
-
-- `face` is what it looks like in Assemble's wiring picture: `read_guide(topic="part-faces")`. When a pin's name isn't the printed one: `pad(label="3V MOTOR")`.
+- What its package has for this, like screws: `comes_with=[("screw", 5)]`.
+- `face` is what it looks like in Assemble: `read_guide(topic="part-faces")`. When a pin's name isn't the printed one: `pad(label="3V MOTOR")`.
 
 ### What is joined
 
@@ -58,11 +57,11 @@ CLUE = component("Adafruit CLUE (4500)", pins={
 - Everything needs power and a way back, and what shares a signal shares a ground.
 - `signal` is the word the code uses for that pin. A motor behind a `switch` needs none: it goes by its `called`. For a screen or a board that sits on the pins, `plug(..., signals={"DC": "screen_dc"})`.
 - One pin of a board does one thing. A screen takes many, also ones the program never uses, like a joystick's. Write them all down.
-- For a thing inside a smaller assembly, name it through that one: `wire((leg, "knee.SIG"), (driver, "S3"), "yellow")`. Placed four times, they become `leg_1_knee` to `leg_4_knee`.
+- Name a thing inside a smaller assembly through that one: `wire((leg, "knee.SIG"), (driver, "S3"), "yellow")`. Placed four times, they become `leg_1_knee` to `leg_4_knee`.
 - **`color` is the color of the wire the person has.** When theirs differs, change only that word.
 - `through` is the printed piece a cable runs through.
 - `leg.label = "front left"` makes its servo the "front left knee" in the steps.
-- A pump: refuse a design where more water can come out than something catches, and say both: `water(pump, holds=("glass", glass_ml), catches=("saucer", saucer_ml))`.
+- A pump: refuse a design where more can come out than something catches, and say both: `water(pump, holds=("glass", glass_ml), catches=("saucer", saucer_ml))`.
 - One wire is one call. For many of the same, use a `for`.
 
 ### The program on the board
