@@ -285,7 +285,7 @@ def _save(conn, part_of, name, value, was, *, variant=None, trying=None, undo=Fa
             raise
         if kept:
             engine_run.SHAPES.pop(run_id, None)  # the same shape is in the store now, under the same id
-        if not kept:
+        else:
             overrides = shown if variant else trying(part_of()) if trying else None
             run_id, _ = engine_run.run_build(conn, part["id"], overrides=overrides or None)
         run = conn.execute("SELECT status, findings FROM build_runs WHERE id=?", (run_id,)).fetchone()
