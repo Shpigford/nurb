@@ -8,6 +8,7 @@ it does not know.
 import re
 
 MOST = 4
+SIZES = "What sizes can I change?"
 _HINGE = re.compile(r"\b(?:add_hinge|living_hinge)\s*\(")
 
 
@@ -53,8 +54,9 @@ def _colors(colored, assembly):
                    "change, and tell me how many filaments it needs."}
 
 
-def offered(part, revision, build, uses, fit_test=False, colored=False, making=None):
-    """The steps for one part, the most useful first. `making` is what its build says is not printed."""
+def offered(part, revision, build, uses, fit_test=False, colored=False, making=None, sizes=0):
+    """The steps for one part, the most useful first. `making` is what its build says is not printed, and `sizes` how
+    many numbers a person can set."""
     if build is None or not build["finished_at"] or part["source"] is None or part["archived"]:
         return []
     problems = [f for f in build["findings"] if f.get("severity") == "fail"]
@@ -85,11 +87,13 @@ def offered(part, revision, build, uses, fit_test=False, colored=False, making=N
             "say": f"Make a small test print of just the hinge on {_spoken(part)}, so I can check that it turns "
                    "before I print the whole part.",
         })
+    # The page has the list itself and shows it at once. A phone asks the agent.
+    listed = [{"id": "sizes", "label": SIZES, "say": SIZES}] if sizes > 1 and not fit_test else []
     if making and not making["printed"] and not uses:
-        return steps
+        return [*steps, *listed][:MOST]
     if len(steps) == 1 and not fit_test:
         steps.append({"id": "copies", "label": "Print several copies"})
     # Asked for in the chat, so it is offered there. A test print is one color on purpose.
     if not fit_test:
         steps.append(_colors(colored, bool(uses)))
-    return steps[:MOST]
+    return [*steps, *listed][:MOST]

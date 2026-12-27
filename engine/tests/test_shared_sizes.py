@@ -188,3 +188,15 @@ def test_a_name_shared_by_another_way_is_never_guessed():
     assert shared.linked(part, modules) == {"h": {"file": "system", "name": "HEIGHT", "plain": True}}
     assert shared.changed_by({"a": part}, modules, "system", "WIDTH") == ["a"]
     assert shared.linked("not python (", modules) == {}
+
+
+def test_the_list_of_sizes_comes_without_an_agent(conn, client, trays):  # noqa: F811
+    project, ids = trays
+    offered = parts(client, project)["spoon_tray"]["next_steps"]
+    assert offered[-1] == {"id": "sizes", "label": "What sizes can I change?", "say": "What sizes can I change?"}
+    assert client.post(f"/api/parts/{ids['spoon_tray']}/sizes", json={}).status_code == 200
+    [message] = client.get(f"/api/projects/{project}?part=spoon_tray").json()["messages"]
+    assert message["payload"] == {"type": "sizes", "part_id": ids["spoon_tray"], "tool": "show_sizes"}
+    assert message["content"] == "Width 70, height 60, rim 65, wall 2." and message["part"] == "spoon_tray"
+    failed, said = call(conn, "show_sizes", {"project_id": project, "part_name": "spoon_tray"})
+    assert not failed and said["sizes"]["wall"] == 2.0

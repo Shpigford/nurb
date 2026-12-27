@@ -739,17 +739,9 @@ def _view_tool(conn, args, tool, work, said):
     return _ok({"views": [v["name"] for v in db.views_of(conn, row["id"])]})
 
 
-def show_sizes(conn, args, base_url):
-    """The part's sizes as a card in the chat. The card keeps only which part it is about, and the page reads the numbers
-    as they are when somebody looks. Its words are for whoever has no such card, like a phone."""
-    project = _project(conn, args["project_id"])
-    row = _part(conn, project["id"], args["part_name"])
-    if row is None or row["source"] is None:
-        raise Refused(f"no part called {args['part_name']} in this project")
+def sizes_of(conn, row):
+    """[(name, value, whether it is in inches)] for every number of the part a person can set."""
     params = [p for p in db.params_of(conn, row["id"]) if p.get("kind") in ("int", "float") and p.get("default") is not None]
-    _, loose = typed.shared_sizes(conn, row)
-    if not params and not loose:
-        return _ok({"shown": False, "note": "This part has no sizes of its own, so there is no list. Say that they can tell you what to change, in their own words."})
     said = units.shown(row["source"], json.loads((db.latest_ok_run(conn, row["id"]) or {"stats": "{}"})["stats"]), None)
     now = edit._sizes(row["source"])
     sizes = []
@@ -757,10 +749,26 @@ def show_sizes(conn, args, base_url):
         value = now.get(p["name"])
         sizes.append((p["name"], p["default"] if value is None else value, said.get(p["name"], {}).get("mm") == units.INCH))
     # The card has these under a heading of their own.
-    sizes += [(s["shared"]["name"].lower(), s["default"], False) for s in loose]
+    return sizes + [(s["shared"]["name"].lower(), s["default"], False) for s in typed.shared_sizes(conn, row)[1]]
+
+
+def sizes_card(row, sizes):
+    """(words, payload) of the list in the chat. It keeps only which part it is about, and the page reads the numbers as
+    they are when somebody looks. Its words are for whoever has no such card, like a phone."""
     listed = ", ".join(f"{name.replace('_', ' ')} {value:g}{' in' if inches else ''}" for name, value, inches in sizes)
-    _record(conn, project["id"], "show_sizes", f"{listed[:1].upper()}{listed[1:]}.", f"listed the sizes of {row['name']}",
-            {"type": "sizes", "part_id": row["id"], "part_name": row["name"]})
+    return f"{listed[:1].upper()}{listed[1:]}.", {"type": "sizes", "part_id": row["id"], "part_name": row["name"]}
+
+
+def show_sizes(conn, args, base_url):
+    project = _project(conn, args["project_id"])
+    row = _part(conn, project["id"], args["part_name"])
+    if row is None or row["source"] is None:
+        raise Refused(f"no part called {args['part_name']} in this project")
+    sizes = sizes_of(conn, row)
+    if not sizes:
+        return _ok({"shown": False, "note": "This part has no sizes of its own, so there is no list. Say that they can tell you what to change, in their own words."})
+    words, card = sizes_card(row, sizes)
+    _record(conn, project["id"], "show_sizes", words, f"listed the sizes of {row['name']}", card)
     return _ok({"shown": True, "sizes": {name: value for name, value, _ in sizes},
                 "note": "The list is on their screen, so do not repeat it. Say one short sentence, like: These. Click a number to change it, or just tell me."})
 

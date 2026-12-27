@@ -7,10 +7,10 @@ from nurb import edit, next_steps
 SOURCE = "from nurb import *\n\n@part\ndef aa_battery_box(wall=2.4, cells=8, lid=True, name='A'):\n    return Box(1, 1, 1)\n"
 
 
-def offered(status="ok", findings=(), uses=(), source=SOURCE, revision=2, fit_test=False, colored=False, **build):
+def offered(status="ok", findings=(), uses=(), source=SOURCE, revision=2, fit_test=False, colored=False, sizes=0, **build):
     part = {"name": "aa_battery_box", "title": None, "source": source, "archived": 0}
     run = {"status": status, "findings": list(findings), "finished_at": "now", "stale": False, **build}
-    return next_steps.offered(part, revision, run, list(uses), fit_test, colored)
+    return next_steps.offered(part, revision, run, list(uses), fit_test, colored, sizes=sizes)
 
 
 def ids(steps):
@@ -26,6 +26,11 @@ def ids(steps):
         ({"uses": ["lid"], "motion": [{}]}, ["print_file", "pull_apart", "motion", "colors"]),
         ({"source": SOURCE + "add_hinge(a, b)"}, ["print_file", "test_hinge", "colors"]),
         ({"fit_test": True}, ["print_file"]),
+        ({"sizes": 3}, ["print_file", "copies", "colors", "sizes"]),
+        ({"sizes": 1}, ["print_file", "copies", "colors"]),
+        ({"sizes": 3, "fit_test": True}, ["print_file"]),
+        ({"sizes": 3, "uses": ["lid"], "motion": [{}]}, ["print_file", "pull_apart", "motion", "colors"]),
+        ({"sizes": 3, "status": "error"}, ["fix", "history"]),
         ({"status": "error"}, ["fix", "history"]),
         ({"status": "error", "revision": 1}, ["fix"]),
         ({"findings": [{"severity": "fail", "message": "thin", "where": [0, 0, 0]}]}, ["fix", "show_problem"]),

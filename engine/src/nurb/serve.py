@@ -1137,7 +1137,8 @@ def _part_entry(conn, project_id, part, grouping=({}, {})):
         **_to_make(conn, part, build, shown),
         "next_steps": next_steps.offered(part, revision, build, uses, fit_tests.is_coupon(part),
                                          any(p.get("kind") == "color" for p in params),
-                                         making=(build or {}).get("stats", {}).get("making")),
+                                         making=(build or {}).get("stats", {}).get("making"),
+                                         sizes=sum(p.get("kind") in ("int", "float") and p.get("name") not in poses for p in params) + len(loose)),
         # What the plate and the overview add up: the part as it prints, at its defaults.
         "default_slice": json.loads(priced) if (priced := db.default_slice(conn, part["current_revision_id"])) else None,
         "fixed_copy": part["source"] == share.fixed_source(part["name"]),
@@ -2618,6 +2619,17 @@ def _routes(conn, lock, server, token, pid, lent=None):
         if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
             raise _Refused(400, f"{key} takes a list of names")
         return names
+
+    async def part_sizes(request):
+        """The list of the part's sizes in its chat, for somebody who picked that question. nurb has the answer itself."""
+
+        def work(conn):
+            part = _part_row(conn, request.path_params["part_id"])
+            row = mcp_server._part(conn, part["project_id"], part["name"])
+            words, card = mcp_server.sizes_card(row, mcp_server.sizes_of(conn, row))
+            return {"message": db.add_message(conn, part["project_id"], "assistant", words, {"tool": "show_sizes", **card}, part=part["name"])}
+
+        return await acted(work)
 
     async def part_let_go(request):
         """The page has left the part, or just opened it: a size typed there and never saved goes."""
@@ -5271,6 +5283,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/parts/{part_id}/views", endpoint=answering(part_view), methods=["POST"]),
         Route("/api/parts/{part_id}/views/{name:path}", endpoint=answering(part_view_delete), methods=["DELETE"]),
         Route("/api/parts/{part_id}/params/call-off", endpoint=answering(part_params_call_off), methods=["POST"]),
+        Route("/api/parts/{part_id}/sizes", endpoint=answering(part_sizes), methods=["POST"]),
         Route("/api/parts/{part_id}/params/let-go", endpoint=answering(part_let_go), methods=["POST"]),
         Route("/api/parts/{part_id}/params", endpoint=answering(part_params), methods=["POST"]),
         # A new workbench must never send a save to an older host that writes before checking.

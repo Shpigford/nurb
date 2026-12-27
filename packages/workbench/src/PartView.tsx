@@ -85,6 +85,7 @@ import {
   exportInstructions,
   exportPart,
   letGo,
+  listSizes,
   fetchFonts,
   fetchPrinters,
   labelFeature,
@@ -1448,6 +1449,11 @@ export default function PartView({
   const askForFix = ask && fix ? () => ask(fix) : undefined
   // How the page does each step the engine offers. One it cannot do right now is left out.
   const offered: OfferedStep[] = !part || viewing || building || checking || away || checkingSizes ? [] : (part.next_steps ?? []).flatMap((step) => {
+    if (step.id === "sizes" && step.say) {
+      // It is in the chat already, and the numbers in it are the ones of now.
+      if (project?.messages.filter((m) => !inFolder || m.part === part.name).at(-1)?.payload?.type === "sizes") return []
+      return [{ ...step, run: () => void listSizes(part.id).catch(() => onSay?.(step.say!)) }]
+    }
     if (step.say) return [step]
     const at = problems.findIndex((p) => p.where)
     const run = {

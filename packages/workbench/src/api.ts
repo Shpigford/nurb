@@ -578,6 +578,11 @@ export function buildWithParams(
   return post(partUrl(partId, "params"), { values, expected_revision_id: expected, attempt, ...(typed?.length && { typed }) }, signal)
 }
 
+/** Put the list of the part's sizes in its chat. nurb knows them, so no AI is asked. */
+export function listSizes(partId: string): Promise<unknown> {
+  return post(partUrl(partId, "sizes"), {})
+}
+
 /** Back to the saved sizes, when somebody leaves a part or opens one that was left at a size nurb didn't save. */
 export function letGo(partId: string): Promise<unknown> {
   return post(partUrl(partId, "params/let-go"), {})
