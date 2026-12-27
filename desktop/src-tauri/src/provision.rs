@@ -20,7 +20,7 @@ use tauri::ipc::Channel;
 use tauri::Manager;
 
 use crate::agents;
-use crate::engine_files::FileFault;
+use crate::engine_files::{patiently, FileFault};
 use crate::env::{uv_sidecar, Launcher, Paths, NODE_VERSION};
 
 #[cfg(windows)]
@@ -723,7 +723,7 @@ fn clear_env(paths: &Paths, stamp: &mut Stamp) -> Result<(), String> {
     stamp.wheel.clear();
     write_stamp(paths, stamp)?;
     if paths.venv().exists() {
-        std::fs::remove_dir_all(paths.venv())
+        patiently(|| std::fs::remove_dir_all(paths.venv()))
             .map_err(|e| format!("could not clear the old environment: {e}"))?;
     }
     Ok(())
@@ -801,7 +801,7 @@ fn provision_chat(
         return Err("the chat runtime download did not match its checksum".into());
     }
     if paths.node_dir().exists() {
-        std::fs::remove_dir_all(paths.node_dir())
+        patiently(|| std::fs::remove_dir_all(paths.node_dir()))
             .map_err(|e| format!("could not clear the old runtime: {e}"))?;
     }
     std::fs::create_dir_all(paths.node_dir()).map_err(|e| e.to_string())?;
@@ -816,7 +816,7 @@ fn provision_chat(
     let _ = std::fs::remove_file(&tarball);
 
     if paths.adapters().exists() {
-        std::fs::remove_dir_all(paths.adapters())
+        patiently(|| std::fs::remove_dir_all(paths.adapters()))
             .map_err(|e| format!("could not clear the old agents: {e}"))?;
     }
     std::fs::create_dir_all(paths.adapters())

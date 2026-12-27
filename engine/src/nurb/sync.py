@@ -29,6 +29,7 @@ import threading
 import time
 
 from . import db, engine_run, fit_tests
+from .platform_support import patiently
 
 SUFFIX = ".nurblib"
 SNAPSHOT = re.compile(r"^[0-9a-f]{32}\.nurblib\Z")
@@ -78,7 +79,7 @@ def _save(saved):
     file = _settings_file()
     scratch = file.with_name(file.name + ".tmp")
     scratch.write_text(json.dumps(saved), encoding="utf-8")
-    os.replace(scratch, file)
+    patiently(lambda: os.replace(scratch, file))
 
 
 @functools.cache

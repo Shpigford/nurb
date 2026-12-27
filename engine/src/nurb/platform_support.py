@@ -6,6 +6,7 @@ import pathlib
 import re
 import struct
 import sys
+import time
 
 
 def _windows_homes():
@@ -44,13 +45,32 @@ def migrate_windows_home():
         print(f"Could not move the nurb library to {roaming}: {exc}", file=sys.stderr, flush=True)
 
 
+class HeldOpen(PermissionError):
+    """Another program still has the file open."""
+
+
+def patiently(act, seconds=2.0):
+    """`act` on a file, again for a moment while Windows says no. It refuses to delete, replace or even read a file
+    that another program has open in a certain way, and virus scanners and backups do that all the time, briefly."""
+    until = time.monotonic() + seconds
+    while True:
+        try:
+            return act()
+        except PermissionError as exc:
+            if os.name != "nt":
+                raise
+            if time.monotonic() >= until:
+                raise HeldOpen(*exc.args) from exc
+            time.sleep(0.05)
+
+
 def take_lock(path):
     """Hold one non-inherited descriptor until the owning serve exits.
 
     Both locks are released by the kernel after a crash. Never unlink the lock file:
     replacing its inode would let a second serve lock a different file at the same path.
     """
-    fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)
+    fd = patiently(lambda: os.open(path, os.O_CREAT | os.O_RDWR, 0o600))
     os.set_inheritable(fd, False)
     try:
         if os.name == "nt":
