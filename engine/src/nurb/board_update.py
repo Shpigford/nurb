@@ -120,12 +120,16 @@ def update(board, look, wire_to, backup, files, say=lambda words, press=None, do
             raise Trouble("no_loader", f"The {name} didn't get ready for the update. Unplug it, plug it in again and try once more.")
         return None
 
+    first = look()
     say("Getting CircuitPython", done=0.0)
     python = fetch(known["python"], files)
     loader = fetch(known["loader"], files) if "loader" in known else None
     now = look()
     if now is None:
         raise Trouble("gone", f"The {name} isn't plugged in.")
+    if first and (first.mode, first.uid) != (now.mode, now.uid):
+        # What the person was told before the press was about the other one.
+        raise Trouble("swapped", "Another board was plugged in meanwhile, so nurb changed nothing. Try again with the board you mean.")
     kept = 0
     if now.mode == "python":
         # Its files are never left behind unsaved only because the drive is slow to show up.
@@ -149,17 +153,17 @@ def update(board, look, wire_to, backup, files, say=lambda words, press=None, do
             kept += _keep_program(found.drive, program)
         if loader and (not found.version or found.version < known["loader_updates_itself"]):
             raise Trouble("old_loader", f"This {name} is one of the first, and nurb can't update it by itself. Nothing on it has changed: unplug it and plug it in again to use it as before. Its maker shows how to update it: {known['help']}")
-        first = loader is not None and found.version < known["loader_enough"]
+        older = loader is not None and found.version < known["loader_enough"]
         words = "Updating the board. Leave it plugged in"
-        start, end = (0.2, 0.3) if first else (0.3, 0.95)
+        start, end = (0.2, 0.3) if older else (0.3, 0.95)
         say(words, done=start)
-        _send(found.drive, loader if first else python, lambda part: say(words, done=start + (end - start) * part))
+        _send(found.drive, loader if older else python, lambda part: say(words, done=start + (end - start) * part))
         # It restarts. What it comes back as says whether it worked.
         wait(lambda f: f.port != found.port or f.mode != "loader" or not f.drive, SETTLES)
         now = wait(lambda f: f.mode == "python" and f.drive and f.version or f.mode == "other" or f.mode == "loader" and f.drive, seconds) or look()
         if now is None:
             now = _back(wait, name, press, say, patience)
-        if not first and now.mode == "python" and now.version == known["python"]["version"]:
+        if not older and now.mode == "python" and now.version == known["python"]["version"]:
             return now, kept
     raise Trouble("not_updated", f"The update of the {name} didn't work. {press} Then try once more.")
 

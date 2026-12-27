@@ -21,7 +21,7 @@ from collections import deque
 from datetime import datetime
 
 from . import board_bench, board_copy, board_finding, board_kept, board_update, db
-from .board_finding import BOARDS, OLDEST, Trouble, by_hand, fits
+from .board_finding import BOARDS, OLDEST, Trouble, by_hand, fits, same_loader
 from .board_listen import Listener, plain
 from .platform_support import patiently
 
@@ -192,7 +192,7 @@ class Desk:
         if job:
             busy = {"state": "working", "says": job["step"], **({"press": job["press"]} if job["press"] else {}), **({"progress": job["progress"]} if job["progress"] is not None else {})}
             return busy if job["project"] == project else {"state": "busy", "says": "nurb is working on a board for another project."}
-        mine = [f for f in found if fits(program["board"], f.board)]
+        mine = [f for f in found if fits(program["board"], f.board) or same_loader(program["board"], f)]
         extra = {"last": last} if last else {}
         if (tried := self.tried.get(project)) and time.monotonic() - tried[0] < 600:
             extra["tried"] = tried[1]
@@ -205,7 +205,7 @@ class Desk:
         if len(mine) > 1:
             return {"state": "two_boards", "says": f"Two {name}s are plugged in. Unplug the one you don't mean.", **extra}
         board = mine[0]
-        name = board.name
+        name = name if board.mode == "loader" else board.name
         if program["blocked"]:
             extra["blocked"] = program["blocked"]
         if program["ask"]:
@@ -214,7 +214,7 @@ class Desk:
         if board.mode != "python":
             first = f"The {name} needs CircuitPython first, the software that runs your code. nurb puts it on together with your code"
             if BOARDS[board.board].get("loses"):
-                return {"state": "needs_python", "says": f"{first}. If another program is on it now, that will be gone: a {name} doesn't let nurb copy it.", "loses": True, **out}
+                return {"state": "needs_python", "says": f"{first}. If something else is on it now, that will be gone: nurb can't copy it. Every board with this chip looks the same here, so make sure that it is a {name}.", "loses": True, **out}
             return {"state": "needs_python", "says": f"{first}, and keeps a copy of what is there now.", **out}
         if board.closed:
             return {"state": "closed", "says": board_copy.closed().plain, **out}
@@ -419,7 +419,7 @@ class Desk:
 
     def _one(self, kind):
         """The one board of this kind that is plugged in, right now."""
-        mine = [f for f in self.find() if fits(kind, f.board)]
+        mine = [f for f in self.find() if fits(kind, f.board) or same_loader(kind, f)]
         name = board_finding.called(kind)
         if not mine:
             raise Trouble("no_board", STILL_NO_BOARD.format(name))
@@ -478,7 +478,10 @@ class Desk:
 
     def _backup(self, name):
         at = datetime.now().strftime("%Y-%m-%d %H.%M.%S")
-        return board_kept.folder() / f"{name} {at}"
+        try:
+            return board_kept.folder() / f"{name} {at}"
+        except OSError:
+            raise Trouble("no_copy", "nurb can't keep a private copy of what is on the board, so it changed nothing.") from None
 
     def load(self, project, by, device=None):
         """Put the project's program on its board and start it. `by` is "person", who pressed the button, or "agent".
@@ -558,13 +561,15 @@ class Desk:
 
     def _updated(self, kind, backup, say):
         def look():
-            mine = [f for f in self.find() if fits(kind, f.board)]
+            mine = [f for f in self.find() if fits(kind, f.board) or same_loader(kind, f)]
+            if not mine:
+                board_finding.mount_by_hand("RPI_RP2")  # nobody else looks for its drive while nurb is at work
             if len(mine) > 1:
                 raise Trouble("two_boards", f"Two {board_finding.called(kind)}s are plugged in. Unplug the one you don't mean.")
             return mine[0] if mine else None
 
         now = look()
-        return board_update.update(now.board if now else kind, look, self.wire_to, backup, db.home() / "board-files", say)[0]
+        return board_update.update(now.board if now and now.mode == "python" else kind, look, self.wire_to, backup, db.home() / "board-files", say)[0]
 
     def update(self, project, device=None):
         """Put today's CircuitPython on the board. Only a person's press comes here."""

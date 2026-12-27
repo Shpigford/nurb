@@ -29,6 +29,7 @@ _PICO = {
     "loader": (0x2E8A, 0x0003),
     "loader_id": "RPI-RP2",
     "label": "RPI-RP2",
+    "bytes": 128 * 1024 * 1024,  # what the boot program in the chip says of its made-up drive
     "watchdog": "RESET",  # it has no other mode, and stopping the program switches it off
     "to_loader": "Unplug the {}. Hold the white button on it down, plug it in again, then let go.",
     "to_safe": "Unplug the {} and plug it in again. Press its white button once, within a second. Then try again.",
@@ -51,7 +52,7 @@ BOARDS = {
     "raspberry_pi_pico_w": {"name": "Pico W", "runs": (0x239A, 0x8120), **_PICO, "sketch": ()},
     **{
         kind: {
-            "name": name, "runs": runs, "sketch": (), "loader": (0x2E8A, 0x000F), "loader_id": "RP2350", "label": "RP2350", "watchdog": "RESET",
+            "name": name, "runs": runs, "sketch": (), "loader": (0x2E8A, 0x000F), "loader_id": "RP2350", "label": "RP2350", "bytes": 128 * 1024 * 1024, "watchdog": "RESET",
             "why_not": "Some of them have a fault that can switch a motor on by itself while they start, so nurb doesn't use them yet.",
         }
         for kind, name, runs in (("raspberry_pi_pico2", "Pico 2", (0x2E8A, 0x000B)), ("raspberry_pi_pico2_w", "Pico 2 W", (0x239A, 0x8162)))
@@ -79,7 +80,7 @@ class Port:
 class Mount:
     path: str
     read_only: bool = False
-    label: str = ""  # the drive's name, without what a system adds to a second one
+    label: str = ""  # the drive's name. A system adds a number to the second of one name
     size: int = 0
 
 
@@ -107,6 +108,11 @@ class Found:
 def fits(kind, board):
     """Whether a design for one kind of board runs on another."""
     return board is not None and (board == kind or board in BOARDS.get(kind, {}).get("also", ()))
+
+
+def same_loader(kind, found):
+    """Whether a board in its loader can be the kind that is meant: a Pico and a Pico W look the same there."""
+    return found.mode == "loader" and found.board in BOARDS and kind in BOARDS and BOARDS[found.board]["loader"] == BOARDS[kind]["loader"]
 
 
 def by_hand(board, what):
@@ -158,7 +164,7 @@ def _small(path):
 
 
 def _label(path):
-    return re.sub(r" ?\d+$", "", pathlib.PurePath(path).name)
+    return pathlib.PurePath(path).name
 
 
 def _mac(text):
@@ -240,10 +246,10 @@ def boards(seen=None, drives=None):
     """[Found] for every board on USB. A drive that can't be matched to exactly one board is left out."""
     seen = ports() if seen is None else seen
     seen = [p for p in seen if p.serial or any(p.usb in _usb(k) for k in BOARDS.values())]
-    told, closed, bare = [], False, {known["label"] for known in BOARDS.values() if "label" in known}
+    told, closed, bare = [], False, tuple({known["label"] for known in BOARDS.values() if "label" in known})
     for mount in mounts() if drives is None else drives:
         # Without a board on a serial line, only a drive with the name of a loader that has no such line is looked at.
-        if mount.label not in bare and (not seen or mount.size > MOST_BYTES):
+        if not mount.label.startswith(bare) and (not seen or mount.size > MOST_BYTES):
             continue
         try:
             if it := about(mount.path):
@@ -266,11 +272,11 @@ def boards(seen=None, drives=None):
         elif mode:
             out.append(Found(mode, port, board, closed=closed))
     # A Pico's loader is a drive and nothing else. It is the same on every board with that chip, so this is what it looks like.
-    lone = [(m, it) for m, it in told if it["mode"] == "loader" and m.label in bare]
+    # Its size is part of it: a copy of its two files on somebody's stick is still a stick.
+    lone = [(m, it) for m, it in told if it["mode"] == "loader" and (size := BOARDS.get(it["board"], {}).get("bytes")) and abs(m.size - size) < size // 20]
     for mount, it in lone:
-        port = Port("", BOARDS[it["board"]]["loader"], "", called(it["board"])) if it["board"] else None
-        if port:
-            out.append(Found("loader", port, it["board"], mount.path if len(lone) == 1 else None, mount.read_only, it["version"]))
+        port = Port("", BOARDS[it["board"]]["loader"], "", called(it["board"]))
+        out.append(Found("loader", port, it["board"], mount.path if len(lone) == 1 else None, mount.read_only, it["version"]))
     return out
 
 

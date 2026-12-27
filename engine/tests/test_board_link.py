@@ -382,6 +382,26 @@ def test_what_nurb_says_of_a_pico(desk, library):
     assert "Pico W" in until(desk, project, "no_drive")["says"]
 
 
+def test_a_design_for_a_pico_w_finds_its_board_in_the_loader_too(desk, library):
+    _, project, *_ = library
+    library[3]["devices"][0].update(name="Pico W", runs="raspberry_pi_pico_w")
+    desk.table.board, desk.table.more = None, [Found("loader", Port("", (0x2E8A, 3), ""), "raspberry_pi_pico", "/x", False, (3, 0, 0))]
+    assert "make sure that it is a Pico W" in until(desk, project, "needs_python")["says"]
+
+
+def test_no_copy_is_made_when_backups_cant_be_kept_out(desk, library, monkeypatch):
+    import sys
+
+    from nurb import board_kept
+
+    if sys.platform != "darwin":
+        pytest.skip("Time Machine is the Mac's")
+    monkeypatch.setattr(board_kept, "_left_out", lambda kept: False)
+    with pytest.raises(Trouble) as wrong:
+        desk.load(library[1], "person")
+    assert wrong.value.why == "no_copy" and (desk.table.board.folder / "code.py").read_text() == "print('mine')"
+
+
 def test_a_program_too_big_for_the_board_says_so():
     from nurb.board_listen import Listener, plain
 

@@ -36,7 +36,9 @@ from .platform_support import patiently
 
 OURS = re.compile(r"[a-z][a-z0-9_]{0,59}\.(?:py|mpy|bmp)")
 FOLDER = re.compile(r"nurb_[0-9a-f]{8}[b-z]?")  # with a letter when somebody changed the first one
-STARTER = "# Put here by nurb. The program is in the folder {0}.\nprint('nurb rev={1}')\nimport sys\nsys.path.insert(0, '/{0}')\nimport {2}\n"
+# After a reset it waits a moment, in which nurb can stop it: nurb restarts a board at the end of a copy, and a program
+# that waters or feeds at its start would do that twice.
+STARTER = "# Put here by nurb. The program is in the folder {0}.\nimport supervisor\nimport sys\nimport time\nif supervisor.runtime.run_reason is supervisor.RunReason.STARTUP:\n    time.sleep(3)\nprint('nurb rev={1}')\nsys.path.insert(0, '/{0}')\nimport {2}\n"
 IS_STARTER = re.compile(re.escape(STARTER).replace(r"\{0\}", "(nurb_[0-9a-f]{8}[b-z]?)", 1).replace(r"\{0\}", "nurb_[0-9a-f]{8}[b-z]?").replace(r"\{1\}", "[0-9a-f]{8}").replace(r"\{2\}", "[a-z][a-z0-9_]{0,59}"))
 PART = "nurb.new"
 # What a board runs by itself besides code.py. They go when nurb's code comes, after a copy is kept.

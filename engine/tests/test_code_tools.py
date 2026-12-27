@@ -121,6 +121,12 @@ def test_a_watchdog_fits_its_board(board, mode, seconds, rule):
     assert rules(programs.check("one", {"one": code}, {}, board)) == ([("fail", rule)] if rule else [])
 
 
+def test_only_a_watchdogs_own_time_counts():
+    pico = lambda line: rules(programs.check("one", {"one": f"import microcontroller\nclient = object()\n{line}\n"}, {}, "raspberry_pi_pico"))  # noqa: E731
+    assert pico("microcontroller.watchdog.timeout = 5\nclient.timeout = 30") == []
+    assert pico("dog = microcontroller.watchdog\ndog.timeout = 30") == [("fail", "watchdog_long")]
+
+
 def test_what_the_guide_shows_is_heard(monkeypatch):
     import re
 

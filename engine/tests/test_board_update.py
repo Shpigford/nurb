@@ -258,3 +258,17 @@ def test_a_pico_with_another_program_needs_its_white_button_when_it_doesnt_go_by
     it = PicoDesk(tmp_path, monkeypatch, "other", knocks=False)
     assert it.update()[0].version == (11, 0, 1)
     assert it.presses == ["Unplug the Pico. Hold the white button on it down, plug it in again, then let go."]
+
+
+def test_a_board_that_takes_the_others_place_during_the_download_is_left_alone(tmp_path, monkeypatch):
+    it = PicoDesk(tmp_path, monkeypatch, "python")
+    real = board_update.fetch
+
+    def slow(*a):
+        it.enter()  # somebody plugs in another one that waits in its loader
+        return real(*a)
+
+    monkeypatch.setattr(board_update, "fetch", slow)
+    with pytest.raises(Trouble) as wrong:
+        it.update()
+    assert wrong.value.why == "swapped" and not (it.boot / "nurb.uf2").exists()

@@ -78,6 +78,30 @@ def test_a_new_pico_is_a_drive_and_nothing_else(tmp_path):
     assert board_finding.boards([], [newer])[0].name == "Pico 2"
 
 
+@pytest.mark.parametrize("name", ["RPI-RP2", "RPI-RP2 1", "RPI-RP21"])
+def test_a_new_pico_is_found_through_each_systems_own_list(tmp_path, monkeypatch, name):
+    """From the text the system gives to the board, with nothing set by hand between."""
+    import shutil
+    import types
+
+    where = rp2(tmp_path / name)
+    monkeypatch.setattr(shutil, "disk_usage", lambda p: types.SimpleNamespace(total=134_193_152))
+    texts = {
+        "darwin": (board_finding._mac, f"/dev/disk9s1 on {where} (msdos, local, nodev, nosuid, noowners, fskit)\n"),
+        "linux": (board_finding._linux, f"/dev/sdb1 {str(where).replace(' ', chr(92) + '040')} vfat rw,nosuid 0 0\n"),
+    }
+    for read, text in texts.values():
+        listed = [board_finding.dataclasses.replace(m, size=board_finding._small(m.path)) for m in read(text)]
+        one, = board_finding.boards([], listed)
+        assert one.drive == str(where) and one.mode == "loader"
+
+
+def test_a_stick_with_a_picos_name_and_files_is_still_a_stick(tmp_path):
+    stick = rp2(tmp_path / "RPI-RP2")
+    for size in (1024**2, 32 * 1024**2, 64 * 1024**2):
+        assert board_finding.boards([], [Mount(str(stick), label="RPI-RP2", size=size)]) == []
+
+
 def test_without_a_board_only_a_drive_with_that_name_is_opened(tmp_path, monkeypatch):
     opened = []
     real = board_finding.about
@@ -129,7 +153,8 @@ def test_the_lists_of_mac_and_linux():
 //me@server/share on /Volumes/share (smbfs, nodev, nosuid, mounted by me)
 """
     assert board_finding._mac(mac) == [Mount("/Volumes/CIRCUITPY", label="CIRCUITPY"), Mount("/Volumes/A (1) on it", True, "A (1) on it")]
-    assert board_finding._label("/Volumes/RPI-RP2 1") == "RPI-RP2"
+    pico = "/dev/disk9s1 on /Volumes/RPI-RP2 (msdos, local, nodev, nosuid, noowners, fskit)\n"
+    assert [m.label for m in board_finding._mac(pico)] == ["RPI-RP2"]
     linux = """/dev/nvme0n1p1 /boot/efi vfat rw,relatime 0 0
 /dev/sda1 /media/me/MY\\040BOARD vfat rw,nosuid,nodev,flush 0 0
 /dev/sdb1 /run/media/me/CIRCUITPY vfat ro,nosuid 0 0
