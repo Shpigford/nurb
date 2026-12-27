@@ -1,6 +1,6 @@
 name: boards
 
-# The programs in our examples, run by CircuitPython itself. Ordinary Python reads more than a board does,
+# The programs in our examples and nurb's ready pieces for each known part, run by CircuitPython itself. Ordinary Python reads more than a board does,
 # so the engine's own tests can't see a program that a board would stop at.
 on:
   push:
@@ -12,8 +12,11 @@ on:
       - "engine/src/nurb/circuit.py"
       - "engine/src/nurb/programs.py"
       - "engine/src/nurb/board_listen.py"
+      - "engine/src/nurb/board_update.py"
       - "engine/tests/on_a_board.py"
       - "engine/tests/test_plants_in_circuitpython.py"
+      - "engine/tests/parts_on_a_board.py"
+      - "engine/tests/test_ready_parts.py"
       - ".github/workflows/boards.yml"
   pull_request:
     paths: *paths
@@ -68,7 +71,7 @@ jobs:
       - run: uv sync --locked --all-extras --dev
         working-directory: engine
 
-      - run: uv run pytest -q -n 2 --dist loadscope tests/test_plants_in_circuitpython.py
+      - run: uv run pytest -q -n 2 --dist loadscope tests/test_plants_in_circuitpython.py tests/test_ready_parts.py
         working-directory: engine
         env:
           PYTHONUTF8: "1"

@@ -5,9 +5,9 @@ covers: a plant that waters itself, from the list to the program, all tried toge
 
 These parts, wires and programs were tried together: the wiring has only the note about the moment a pump starts, which is fine as it is, and the soil stays moist in a pretend week. **Take them as they are, and put your work into the box.** Every other choice has to be checked before it is on the list.
 
-**With a Pico,** which is the one to buy. From `electronics-parts`: `PICO`, `DRIVER`, `DRIVER_CABLE`, `PUMP`, `SOIL`, `CHARGER`. The list for `show_things_needed`, all of it: Raspberry Pi Pico H; soil sensor, DFRobot SEN0193, with its cable; submersible pump with a meter of tube, DFRobot FIT0800; Adafruit MOSFET Driver 5648; its cable, Adafruit 3894; 3 jumper wires, pin to socket; micro USB data cable. From the house: a USB charger of 2.4 A or more, a drinking glass, a saucer.
+**With a Pico,** which is the one to buy. nurb knows all its parts by name, as in the design below. The list for `show_things_needed`, all of it: Raspberry Pi Pico H; soil sensor, DFRobot SEN0193, with its cable; submersible pump with a meter of tube, DFRobot FIT0800; Adafruit MOSFET Driver 5648; its cable, Adafruit 3894; 3 jumper wires, pin to socket; micro USB data cable. From the house: a USB charger of 2.4 A or more, a drinking glass, a saucer.
 
-**With a CLUE they own:** `CLUE`, `BUCKAROO`, `PUMP_3V`, `SOIL`, `CHARGER`. The list: Adafruit Bonsai Buckaroo 4534, its five screws are in the package; 3 V submersible pump, Adafruit 4546; soft tube, 6 mm inside, 50 cm; the soil sensor; micro USB data cable.
+**With a CLUE they own:** `known("clue")`, `"buckaroo"`, `"pump_3v"`, `"soil"` and `"charger"`. The list: Adafruit Bonsai Buckaroo 4534, its five screws are in the package; 3 V submersible pump, Adafruit 4546; soft tube, 6 mm inside, 50 cm; the soil sensor; micro USB data cable.
 
 **What it costs,** read in the shops on December 27, 2026, in US dollars without shipping. Say it as that, "about $24 in late December", and round it.
 - With a Pico about $24, from two shops. DFRobot: sensor 5.90, pump 2.90. Adafruit: driver 3.95, its cable 1.25, jumper wires 1.95 (product 1954), USB cable 2.95 (592), Pico H 5.00. The Pico H was sold out there, and PiShop.us had it. A Pico WH does the same.
@@ -22,7 +22,8 @@ Never write the watering yourself. `write_code(name="waterer", source="ready")` 
 ```python
 from nurb import *
 from nurb.electronics import *
-from parts_used import *
+
+PICO, DRIVER, DRIVER_CABLE, PUMP, SOIL, CHARGER = (known(name) for name in ("pico", "driver", "driver_cable", "pump", "soil", "charger"))
 
 
 def pipe(points, r):

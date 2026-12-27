@@ -17,7 +17,7 @@ from . import circuit, color, making, part_face, quotes
 from .assembly import _recorder
 from .scenery import glass_of_water, potted_plant
 
-__all__ = ["component", "supply", "need", "ground", "io", "out", "back", "switch", "pad", "select", "device", "wire", "plug", "runs", "water", "room", "potted_plant", "glass_of_water"]
+__all__ = ["component", "supply", "need", "ground", "io", "out", "back", "switch", "pad", "select", "device", "wire", "plug", "runs", "water", "room", "potted_plant", "glass_of_water", "known", "chain", "true_shape"]
 
 SAFE = "nurb doesn't help with mains wiring or anything over 30 V. Use a finished power supply or USB charger that gives a low voltage, and describe only that side"
 LOOSE = re.compile(r"\b(18650|21700|26650|16340)\b|\b(loose|bare|single|raw)\b.*\b(li-?ion|li-?po|lithium)\b|\blithium(-ion)? cells?\b", re.I)
@@ -257,6 +257,36 @@ AXES = {"+X": (1, 0, 0), "-X": (-1, 0, 0), "+Y": (0, 1, 0), "-Y": (0, -1, 0), "+
 SIDES = ("above", "below", "left", "right", "in front", "behind")
 
 
+def known(name, **size):
+    """One of the bought parts nurb knows, as component() would return it: `known("air")`. Its page has the names:
+    read_guide(topic="electronics-parts"). A load cell comes in sizes: known("load_cell", kg=1)."""
+    from . import known_parts
+
+    return known_parts.known(name, **size)
+
+
+def chain(*boards):
+    """Everything with the small 4-pin plug on one line, a cable from each to the next: chain(pico, air, screen).
+
+    boards: what device() returned, in the order they lie in the case. The board with the program first: a CLUE, a Pico, which
+        takes the cable that ends in four single sockets, or a Pico and the screw board it sits in: chain(pico, screws, air).
+    The program finds the line by itself, and so do the ready pieces in it.
+    """
+    from . import known_parts
+
+    return known_parts.chain(*boards)
+
+
+def true_shape(kind):
+    """A part of its real size, with its holes and what stands on it: device(AIR, at * true_shape(AIR), called="air", front="+Z").
+
+    It lies flat: the back of its board at z = 0 round the middle, the side with the printed names up (+Z), and its upper edge
+    to the back (+Y). Its board, its chips and what looks out have their own colors. Turn it with the case. It needs a kind with a face, like all that known() returns."""
+    from . import known_parts
+
+    return known_parts.true_shape(kind)
+
+
 def device(kind, solid=None, *, called, front=None, top=None):
     """Put a bought thing with pins in the assembly. Returns the piece, to place and to give to wire().
 
@@ -469,6 +499,7 @@ def settled(rec, returned, at):
                 **join, "pairs": [[[before + d, p] for d, p in pair] for pair in join["pairs"]],
                 **({"signal": before + join["signal"]} if "signal" in join else {}),
                 **({"signals": {p: before + name for p, name in join["signals"].items()}} if "signals" in join else {}),
+                **({"cable": before + join["cable"]} if "cable" in join else {}),
                 **({"through_piece": f"{place}.{join['through_piece']}"} if "through_piece" in join else {}),
             })
         programs.update({before + called: program for called, program in inner["programs"].items()})

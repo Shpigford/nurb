@@ -1,0 +1,614 @@
+"""The bought parts nurb knows by name, so nobody has to look them up or copy them: `known("air")`.
+
+Every number was read at the maker's, and stands there in the words quoted beside it. Every size, hole and plug is from the
+maker's own board file, and what is in the bag and how each cable ends from the maker's own photo, December 2026. Nothing
+here has to be soldered. What an agent reads about each is its page in topics/parts, and what a program does with it is in
+ready/ under the same name.
+
+A design keeps the name, so a name that was here once stays, with the same pins.
+"""
+
+import functools
+
+from . import circuit, part_face
+from .electronics import Component, _join, back, component, device, ground, io, need, out, pad, plug, supply, switch, wire
+
+SHEET = "https://datasheets.raspberrypi.com/pico/pico-datasheet.pdf"
+DRIVER_PINS = "https://learn.adafruit.com/adafruit-mosfet-driver/pinouts"
+PUMP_PAGE = "https://www.dfrobot.com/product-2321.html"
+GUIDE = "https://learn.adafruit.com/adafruit-clue/pinouts"
+CLUE_BOARD = "https://github.com/adafruit/Adafruit-CLUE-PCB"
+BUCK_BOARD = "https://github.com/adafruit/Adafruit-Bonsai-Buckaroo-PCB"
+BOARD_FILE = "the maker's own board file"
+QWIIC = ("What every board with this plug runs on", "https://www.sparkfun.com/qwiic", "Boards must be 3.3V")
+LEFT = ("GP0", "GP1", "GND", "GP2", "GP3", "GP4", "GP5", "GND", "GP6", "GP7", "GP8", "GP9", "GND", "GP10", "GP11", "GP12", "GP13", "GND", "GP14", "GP15")
+RIGHT = ("VBUS", "VSYS", "GND", "EN", "3V3", "VREF", "GP28", "GND", "GP27", "GP26", "RUN", "GP22", "GND", "GP21", "GP20", "GP19", "GP18", "GND", "GP17", "GP16")
+GP = tuple(p for p in (*LEFT, *RIGHT) if p.startswith("GP"))
+USED = (*GP, "VSYS", "3V3", "GND")
+# A Pico as it sits in the screw board, seen from above: its pins go down, and their names are on its other side.
+FROM_ABOVE = {"name": "Pico", "size": [21, 51], "color": "green", "corner": 1, "pieces": [
+    *({"piece": "pins", "names": [""] * 20, "pins": [p if p in USED else "" for p in side], "from": [x, 1.37], "to": [x, 49.63], "high": 1} for side, x in ((LEFT, 1.61), (RIGHT, 19.39))),
+    {"piece": "usb", "at": [6.5, -1.3], "size": [8, 5.6], "side": "top"}, {"piece": "button", "at": [6.9, 11.6], "size": 3, "name": "BOOTSEL"}, {"piece": "chip", "at": [7, 21.5], "size": [7, 7]},
+]}
+COLORS = part_face.SMALL_PLUG
+CABLE = tuple(COLORS)  # the small plug's four, in their order, on every board that has one
+
+
+# ---------------------------------------------------------------- boards a program goes on
+
+
+def _pico():
+    return component(
+        "Raspberry Pi Pico H, with its pins already on",
+        pins={
+            "USB": need(5.0, low=1.8, high=5.5, end="usb-micro"), "USB GND": ground(end="usb-micro"), "VSYS": supply(5.0, gives=500, fed=["USB"], end="pin"),
+            "3V3": supply(3.3, gives=300, fed=["USB"], converter=True, end="pin"), "GND": ground(end="pin", count=8),
+            **{p: io(3.3, code=f"board.{p}", analog=p in ("GP26", "GP27", "GP28"), end="pin") for p in GP},
+            "GP4": io(3.3, code="board.GP4", bus="i2c.sda", end="pin"), "GP5": io(3.3, code="board.GP5", bus="i2c.scl", end="pin"),
+        },
+        runs="raspberry_pi_pico",
+        sources=[
+            ("What 3V3 gives", SHEET, "3V3 is the main 3.3 V supply to RP2040 and its I/O"),
+            ("How much of it", SHEET, "it is recommended to keep the load on this pin less than 300 mA"),
+            ("What it runs from", SHEET, "VSYS is the main system input voltage, which can vary in the allowed range 1.8 V to 5.5 V"),
+            ("The plug's 5 V", SHEET, "VBUS is the micro-USB input voltage, connected to micro-USB port pin 1. This is nominally 5 V"),
+        ],
+        unsure=["How much VSYS may give. nurb plans with 500 mA"],
+        face={"name": "Pico", "size": [21, 51], "color": "green", "corner": 1, "pieces": [
+            # Seen from below: there its pins stick out, and there their names are printed. So left and right are the other way round.
+            {"piece": "pins", "names": list(RIGHT), "pins": [p if p in USED else "" for p in RIGHT], "from": [1.61, 1.37], "to": [1.61, 49.63], "header": True},
+            {"piece": "pins", "names": list(LEFT), "pins": [p if p in USED else "" for p in LEFT], "from": [19.39, 1.37], "to": [19.39, 49.63], "header": True},
+            {"piece": "usb", "at": [6.5, -1.3], "size": [8, 1.6], "side": "top"},
+        ]},
+    )
+
+
+def _pico_on_batteries():
+    """The same board, fed at VSYS by batteries and not by its USB plug."""
+    kind = _pico()
+    pins = {p: it for p, it in kind.record["pins"].items() if not p.startswith("USB")}
+    pins["VSYS"] = need(low=1.8, high=5.5, end="pin")
+    pins["3V3"] = supply(3.3, gives=300, fed=["VSYS"], converter=True, end="pin")
+    record = {**kind.record, "pins": {p: dict(it) for p, it in pins.items()}}
+    return Component(record["name"], record)
+
+
+def _clue():
+    return component(
+        "Adafruit CLUE (4500)",
+        pins={
+            "USB": need(5.0, low=4.35, high=5.5, end="usb-micro"), "USB GND": ground(end="usb-micro"), "BAT": need(low=3.0, high=6.0, end="ph2"), "BAT GND": ground(end="ph2"),
+            "QT 3V": supply(3.3, gives=250, fed=["USB", "BAT"], end="qt"), "QT GND": ground(end="qt"),
+            "QT SDA": io(3.3, code="board.SDA", bus="i2c.sda", pulls_up=4700, pulls_to="QT 3V", end="qt"), "QT SCL": io(3.3, code="board.SCL", bus="i2c.scl", pulls_up=4700, pulls_to="QT 3V", end="qt"),
+            "0": io(3.3, code="board.P0", analog=True, at=(4.4, 7), end="screw"),
+            "1": io(3.3, code="board.P1", analog=True, at=(14.3, 7), end="screw"),
+            "2": io(3.3, code="board.P2", analog=True, at=(25.9, 7), end="screw"),
+            "3V": supply(3.3, gives=250, fed=["USB"], at=(37.4, 7), end="screw"),
+            "GND": ground(at=(47.4, 7), end="screw"),
+        },
+        one_of=[("USB", "BAT")],
+        runs="clue_nrf52840_express",
+        sources=[("Pins and what they are called in code. Power from 3 to 6 V", GUIDE, "Power the CLUE from any 3V-6V power source"), ("Its regulator gives 3.3 V", "https://www.diodes.com/assets/Datasheets/AP2112.pdf", "fixed output voltage of 1.2V, 1.8V, 2.5V, 2.6V, or 3.3V"), ("Where the pins sit, the regulator, the resistors that hold pins 0 to 2 at 0 V", CLUE_BOARD), ("4700 ohms on QT SDA and QT SCL", BOARD_FILE)],
+        unsure=["What the 3V pad may give. The regulator does 600 mA for the board and the wires together, and gets hot before that, so nurb plans with 250 mA", "How much the board itself draws. nurb keeps 250 mA free for it", "How far USB may be from 5 V. nurb plans with 4.35 to 5.5 V"],
+        face={
+            "name": "CLUE",
+            "size": [51.4, 42], "color": "black", "corner": 2.6,
+            "pieces": [
+                {"piece": "edge", "names": ["0", "1", "2", "3V", "GND"], "x": [4.1, 14.1, 25.6, 37.2, 47.3], "y": 35, "across": 4, "deep": 5},
+                {"piece": "screen", "at": [9.4, 4.2], "size": [29.4, 26.6], "ribbon": "left"},
+                {"piece": "button", "at": [5.6, 21], "name": "A"},
+                {"piece": "button", "at": [45.6, 21], "name": "B"},
+                {"piece": "light", "at": [[18.9, 1.9], [32.3, 1.9]]},
+                {"piece": "chip", "at": [23.6, 0.8], "size": [4, 2.4]},
+                {"piece": "word", "says": "CLUE", "at": [45.3, 6.6], "high": 3},
+                # On its back, at the upper edge
+                {"piece": "plug", "at": [31.3, -2.9], "size": [6, 3.4], "names": list(CABLE), "printed": False},
+                {"piece": "plug", "at": [2.9, -2.9], "size": [7, 3.4], "names": ["BAT", "BAT GND"], "printed": False},
+            ],
+        },
+    )
+
+
+# ---------------------------------------------------------------- what joins them
+
+
+def _screws():
+    names = lambda side: [p if p in USED else "" for p in side]  # noqa: E731
+    printed = {"3V3": "3V", "VSYS": "VS", "VBUS": "VB", "VREF": "Vr", "RUN": "R", "GP26": "A0", "GP27": "A1", "GP28": "A2", **{f"GP{n}": str(n) for n in range(23)}}
+    rows = lambda side, x: [  # noqa: E731
+        {"piece": "terminal", "at": [x, 0.4 + 25.9 * half], "size": [6.8, 25.4], "wires_from": "left" if x < 20 else "right", "kind": "screw", "color": "green", "names_on": True,
+         "names": [printed.get(p, p) for p in side[10 * half:10 * half + 10]], "pins": [f"{p} screw" if p else "" for p in names(side)[10 * half:10 * half + 10]]} for half in (0, 1)]
+    return component(
+        "Screw board for a Pico, Adafruit Terminal PiCowbell (5907)",
+        pins={
+            **{p: pad(end="socket", count=8 if p == "GND" else 1) for p in USED},
+            **{f"{p} screw": pad(end="screw", label=printed.get(p, p), count=8 if p == "GND" else 1) for p in USED},
+            **{p: pad(end="qt") for p in CABLE},
+        },
+        same=[*((p, f"{p} screw") for p in USED if p not in ("GND", "3V3", "GP4", "GP5")), ("GND", "GND screw", "QT GND"), ("3V3", "3V3 screw", "QT 3V"), ("GP4", "GP4 screw", "QT SDA"), ("GP5", "GP5 screw", "QT SCL")],
+        sources=[("A screw for each pin, sockets already on it, and the small plug", "https://www.adafruit.com/product/5907", "Provides 3V, GND, IO4 (SDA), and IO5 (SCL)")],
+        face={"name": "Screw board", "size": [43.2, 52.1], "color": "black", "corner": 1, "pieces": [
+            *rows(LEFT, 4.4), *rows(RIGHT, 32),
+            *({"piece": "pins", "names": [""] * 20, "pins": names(side), "from": [x, 1.9], "to": [x, 50.2], "header": True} for side, x in ((LEFT, 12.7), (RIGHT, 30.5))),
+            {"piece": "plug", "at": [18.6, 0], "size": [6, 5], "names": list(CABLE[::-1]), "printed": False},
+            {"piece": "hole", "at": [[2.5, 2.5], [40.7, 2.5], [2.5, 49.5], [40.7, 49.5]], "across": 2.5},
+        ]},
+    )
+
+
+def _cable():
+    return component(
+        "Small 4-pin cable, Qwiic or STEMMA QT, 300 mm (Adafruit 5384)",
+        pins={f"{COLORS[p]} {n}": pad(end="qt") for n in (1, 2) for p in CABLE},
+        same=[(f"{COLORS[p]} 1", f"{COLORS[p]} 2") for p in CABLE],
+        sources=[("The same four wires at both ends", "https://www.sparkfun.com/qwiic", "All cables must follow the same color scheme")],
+    )
+
+
+def _cable_to_sockets():
+    return component(
+        "Cable with four sockets, SparkFun Qwiic CAB-17261",
+        pins={**{f"{c} plug": pad(end="qt") for c in COLORS.values()}, **{c: pad(end="socket") for c in COLORS.values()}},
+        same=[(f"{c} plug", c) for c in COLORS.values()],
+        sources=[("A plug at one end, four single sockets at the other, 150 mm", "https://www.sparkfun.com/flexible-qwiic-cable-female-jumper-4-pin.html", "female Qwiic JST connector on one end and female connectors on the other")],
+    )
+
+
+def _charger():
+    return component(
+        "USB charger, 2.4 A or more, and a micro USB data cable", pins={"USB": supply(5.0, gives=2400, end="usb-micro"), "GND": ground(end="usb-micro")}, sources=[("5 V, 2.4 A or more", "printed on the charger")],
+    )
+
+
+def _batteries():
+    link = "https://www.adafruit.com/product/4779"
+    return component(
+        "Holder for 3 AA batteries with a switch and a small plug (4779)",
+        pins={"red": supply(4.5, gives=1000, end="ph2"), "black": ground(end="ph2")},
+        sources=[("What three batteries give", link, "the output will range from 4.5V with new batteries to 3.3V at the end of life")],
+        unsure=["How much red may give. Three good AA batteries give 1000 mA, and nurb plans with that"],
+        face={"name": "Batteries", "size": [48.3, 77.6], "color": "black", "corner": 3, "thick": 18, "pieces": [
+            {"piece": "lead", "names": ["red", "black"], "at": [30, 0], "side": "top"}, {"piece": "word", "at": [24, 42], "says": "3 AA", "high": 6}]},
+    )
+
+
+def _batteries_with_wires():
+    link = "https://www.adafruit.com/product/771"
+    return component(
+        "Holder for 3 AA batteries, waterproof, with a switch and bare wires (771)",
+        pins={"red": supply(4.5, gives=1000, end="bare"), "black": ground(end="bare")},
+        sources=[("What three batteries give", link, "Use with any alkaline or rechargeable batteries for about 4.5V output")],
+        unsure=["How much red may give. Three good AA batteries give 1000 mA, and nurb plans with that"],
+        face={"name": "Batteries", "size": [63, 77], "color": "black", "corner": 4, "thick": 20, "pieces": [
+            {"piece": "lead", "names": ["red", "black"], "at": [44, 0], "side": "top"}, {"piece": "word", "at": [31, 42], "says": "3 AA", "high": 6}]},
+    )
+
+
+# ---------------------------------------------------------------- parts on the cable
+
+
+def _on_cable(name, size, holes, pieces, *, draws, ohms, address, sources, unsure=(), color="red", corner=1.0, called=None, plugs=None):
+    """A board with the small plug at both sides, so the next one goes on it."""
+    w, h = size
+    plugs = plugs or [([w - 4.8, h / 2 - 3], [4.8, 6]), ([0, h / 2 - 3], [4.8, 6])]
+    return component(
+        name,
+        pins={
+            "QT 3V": need(3.3, takes=draws, end="qt", count=2), "QT GND": ground(end="qt", count=2),
+            "QT SDA": io(3.3, bus="i2c.sda", pulls_up=ohms, pulls_to="QT 3V", end="qt", count=2), "QT SCL": io(3.3, bus="i2c.scl", pulls_up=ohms, pulls_to="QT 3V", end="qt", count=2),
+        },
+        address=address, sources=[*sources, (f"{ohms} ohms on QT SDA and QT SCL", BOARD_FILE)], unsure=unsure,
+        face={"name": called, "size": list(size), "color": color, "corner": corner, "pieces": [
+            {"piece": "hole", "at": [list(p) for p in holes[0]], "across": holes[1]},
+            *({"piece": "plug", "at": at, "size": big, "names": list(_order(at, big, size)), "printed": False} for at, big in plugs), *pieces]},
+    )
+
+
+def _order(at, big, size):
+    """Which wire is where in a small plug, from the left or the top. In the makers' board files the black one is at the
+    top of a plug at the left edge, and each other edge is that one turned."""
+    (x, y), (across, down), (w, h) = at, big, size
+    if across > down:
+        return CABLE if y > h / 2 else CABLE[::-1]
+    return CABLE if x < w / 2 else CABLE[::-1]
+
+
+def _corners(w, h, across):
+    return [(x, y) for y in (2.54, round(h - 2.54, 2)) for x in (2.54, round(w - 2.54, 2))], across
+
+
+def _air():
+    link = "https://www.adafruit.com/product/4566"
+    return _on_cable(
+        "Temperature and humidity sensor, Adafruit AHT20 (4566)", (25.4, 17.8), _corners(25.4, 17.8, 2.5), [{"piece": "chip", "at": [11.2, 7.4], "size": [3, 3]}],
+        draws=5, ohms=10000, address=0x38, color="black", corner=2.5, called="Temperature sensor",
+        sources=[("What it runs on, and where it still works", link, "Use with 3.3V or 5V power/logic I2C address 0x38 Operational Temperature range: -40 to 85 °C")],
+        unsure=["How much it draws on QT 3V. nurb plans with 5 mA"],
+    )
+
+
+def _button():
+    return _on_cable(
+        "Button with a light, SparkFun Qwiic Button (BOB-15932)", (25.4, 25.4), ([(2.54, 2.54), (22.86, 2.54)], 3.3),
+        [{"piece": "box", "at": [6.7, 1.6], "size": [12, 12], "color": "white", "high": 4.5}, {"piece": "round", "at": [12.7, 7.6], "across": 7, "kind": "plain", "color": "red"}, {"piece": "chip", "at": [8.4, 16.4], "size": [8.6, 4]}],
+        draws=30, ohms=2200, address=0x6F, called="Button", sources=[QWIIC, ("It can be plugged in and used", "https://www.sparkfun.com/sparkfun-qwiic-button-red-led.html", "no soldering is required")],
+        unsure=["How much it draws on QT 3V with its light on. nurb plans with 30 mA"],
+    )
+
+
+def _lights():
+    return _on_cable(
+        "Stick with ten colored lights, SparkFun Qwiic LED Stick (COM-18354)", (91.4, 25.4), ([(x, y) for x in (2.54, 22.86, 68.58, 88.9) for y in (2.54, 22.86)], 3.3),
+        [{"piece": "box", "at": [round(25.5 + 6.1 * n, 1), 10.2], "size": [5, 5], "color": "white", "high": 1.6} for n in range(10)],
+        draws=110, ohms=4700, address=0x23, called="Lights", plugs=[([13.5, 0], [6, 4.8]), ([13.5, 20.6], [6, 4.8])],
+        sources=[QWIIC, ("Only with all ten at full brightness it needs a supply of its own, and nurb's program stays far under that", "https://www.sparkfun.com/sparkfun-qwiic-led-stick-apa102c.html", "If you expect your LED chain to draw more than 600mA of current")],
+        unsure=["How much it draws on QT 3V. nurb's program keeps it under 110 mA"],
+    )
+
+
+def _motion():
+    return _on_cable(
+        "Motion sensor, SparkFun Qwiic PIR 170uA (SEN-17374)", (25.4, 25.4), ([(2.54, 2.54), (22.86, 2.54)], 3.3),
+        [{"piece": "round", "at": [12.7, 6.4], "across": 11, "kind": "lens", "color": "black"}, {"piece": "chip", "at": [8.4, 16.4], "size": [8.6, 4]}],
+        draws=10, ohms=2200, address=0x12, called="Motion sensor",
+        sources=[QWIIC, ("How far it sees", "https://www.sparkfun.com/sparkfun-qwiic-pir-170ua-ekmc4607112k.html", "5m detection distance with 90° x 90° detection area")],
+        unsure=["How much it draws on QT 3V. nurb plans with 10 mA"],
+    )
+
+
+def _distance():
+    link = "https://www.sparkfun.com/sparkfun-ultrasonic-distance-sensor-tct40-qwiic.html"
+    kind = _on_cable(
+        "Distance sensor, SparkFun Ultrasonic TCT40 Qwiic (SEN-24805)", (44.5, 21.5), ([(2.54, 19), (41.91, 19)], 3),
+        [{"piece": "round", "at": [10.2, 8.8], "across": 16, "kind": "mesh"}, {"piece": "round", "at": [34.3, 8.8], "across": 16, "kind": "mesh"}],
+        draws=20, ohms=4700, address=0x2F, called="Distance sensor", plugs=[([9.7, 17], [6, 4.5]), ([28.8, 17], [6, 4.5])],
+        sources=[("What it runs on, and how far it reaches", link, "Operating Voltage 3.3V Detecting Angle: 80 degrees Sensor range: 2cm to 400cm")],
+        unsure=["How much it draws on QT 3V. nurb plans with 20 mA"],
+    )
+    # Its plugs are on its back, so from the front they are the other way round.
+    face = {**kind.record["face"], "pieces": [{**piece, "names": piece["names"][::-1]} if piece["piece"] == "plug" else piece for piece in kind.record["face"]["pieces"]]}
+    return Component(kind.name, {**kind.record, "face": face})
+
+
+def _daylight():
+    link = "https://www.adafruit.com/product/4162"
+    return _on_cable(
+        "Light sensor, Adafruit VEML7700 (4162)", (25.4, 17.8), _corners(25.4, 17.8, 2.5), [{"piece": "chip", "at": [9.3, 1], "size": [6.8, 3]}],
+        draws=5, ohms=4700, address=0x10, color="black", corner=2.5, called="Light sensor",
+        sources=[("What it runs on", link, "We put this sensor on a breakout board with a 3.3V regulator and logic level shifter so you can use it with 3.3V or 5V")],
+        unsure=["How much it draws on QT 3V. nurb plans with 5 mA"],
+    )
+
+
+def _knob():
+    link = "https://www.adafruit.com/product/5880"
+    return _on_cable(
+        "Turning knob, Adafruit I2C QT Rotary Encoder with encoder (5880)", (25.4, 25.4), _corners(25.4, 25.4, 2.5), [{"piece": "round", "at": [12.7, 12.7], "across": 6, "kind": "plain", "color": "gray"}],
+        draws=30, ohms=10000, address=0x36, color="black", corner=2.5, called="Knob",
+        sources=[QWIIC, ("What it runs on", link, "Power with 3 to 5V DC and then use 3 or 5V logic I2C data")],
+        unsure=["How much it draws on QT 3V. nurb plans with 30 mA"],
+    )
+
+
+def _screen():
+    link = "https://www.adafruit.com/product/326"
+    return _on_cable(
+        'Small screen, Adafruit 0.96" 128x64 OLED (326)', (29.2, 31.8), _corners(29.2, 31.8, 2.5), [{"piece": "screen", "at": [2.1, 5.6], "size": [25, 19], "ribbon": "bottom"}],
+        draws=40, ohms=10000, address=0x3D, color="blue", corner=2.5, called="Small screen", plugs=[([0, 12.2], [1.7, 6]), ([27.5, 12.2], [1.7, 6])],
+        sources=[QWIIC, ("What it runs on", link, "easier than ever to connect directly to your 3V or 5V microcontroller without needing any kind of level shifter"), ("What it draws", link, "They tend to draw ~20mA or so in practice")],
+        unsure=["How much it draws on QT 3V with every dot lit. nurb plans with 40 mA"],
+    )
+
+
+def _beeper():
+    link = "https://docs.sparkfun.com/SparkFun_Qwiic_Buzzer/hardware_overview/"
+    return _on_cable(
+        "Buzzer, SparkFun Qwiic Buzzer (BOB-24474)", (25.4, 25.4), _corners(25.4, 25.4, 3.3), [{"piece": "round", "at": [12.7, 10.2], "across": 9, "kind": "plain", "color": "gray"}, {"piece": "chip", "at": [8.4, 17], "size": [8.6, 4]}],
+        draws=100, ohms=2200, address=0x34, called="Buzzer",
+        sources=[("What it runs on", link, "The recommended input voltage is 3.3V"), ("What it draws when it is loud", link, "At full volume, it allows the full current of about ~95mA")],
+        unsure=["How much its chip draws on QT 3V beside the 95 mA. nurb plans with 5 mA"],
+    )
+
+
+def _shaking():
+    link = "https://www.adafruit.com/product/2809"
+    return _on_cable(
+        "Shake and tilt sensor, Adafruit LIS3DH (2809)", (17.8, 25.4), _corners(17.8, 25.4, 2.5), [{"piece": "chip", "at": [7.4, 11.2], "size": [3, 3]}],
+        draws=5, ohms=10000, address=0x18, color="black", corner=2.5, called="Shake sensor", plugs=[([5.9, 0], [6, 4.8]), ([5.9, 20.6], [6, 4.8])],
+        sources=[("What it runs on", link, "allow you to use it with either 3.3V or 5V systems")],
+        unsure=["How much it draws on QT 3V. nurb plans with 5 mA"],
+    )
+
+
+def _scale():
+    kind = _on_cable(
+        "Scale board, Adafruit NAU7802 (4538)", (25.4, 22.9), _corners(25.4, 22.9, 2.5), [
+            {"piece": "terminal", "at": [5, 0], "size": [15.4, 6.6], "wires_from": "top", "names": ["B+", "B-", "A+", "A-", "E-", "E+"], "pins": ["", "", "A+", "A-", "E-", "E+"], "kind": "screw", "color": "green"},
+            {"piece": "chip", "at": [8, 11], "size": [9.5, 4]}],
+        draws=20, ohms=10000, address=0x2A, color="black", corner=2.5, called="Scale board",
+        sources=[QWIIC, ("Its screws are on it already", "https://www.adafruit.com/product/4538", "We updated this breakout to have the terminal block pre-soldered")],
+        unsure=["How much it draws on QT 3V with a load cell. nurb plans with 20 mA"],
+    )
+    pins = {**kind.record["pins"], **{p: dict(pad(end="clamp")) for p in ("E+", "E-", "A-", "A+")}}
+    return Component(kind.name, {**kind.record, "pins": pins})
+
+
+def _load_cell(kg=5):
+    number = {1: 4540, 5: 4541, 10: 4542, 20: 4543}[kg]
+    return component(
+        f"Load cell, 4 wires, {kg} kg ({number})",
+        pins={c: pad(end="bare") for c in ("red", "black", "white", "green")},
+        sources=[("Four wires, for a board like the scale's", f"https://www.adafruit.com/product/{number}", "A strain gauge is a type of electronic sensor used to measure force or strain")],
+        face={"name": "Load cell", "size": [75, 12.7], "color": "silver", "corner": 0.5, "thick": 12.7, "pieces": [
+            {"piece": "lead", "names": ["red", "black", "white", "green"], "at": [0, 6.3], "side": "left"}, {"piece": "word", "at": [37, 8], "says": f"{kg} kg", "high": 4}]},
+    )
+
+
+# ---------------------------------------------------------------- parts with wires of their own
+
+
+def _door():
+    link = "https://www.sparkfun.com/magnetic-door-switch-set.html"
+    return component(
+        "Magnetic door switch, SparkFun (COM-13247)",
+        pins={"A": out(0, end="bare", label="either white wire"), "B": ground(end="bare", label="the other white wire")},
+        either=[("A", "B")], comes_with=[("magnet", 1), ("screw", 4)],
+        sources=[("When it closes", link, "When the magnet pieces come within 20mm of each other, they complete the circuit")],
+        face={"name": "Door switch", "size": [34, 14], "color": "white", "corner": 1.5, "thick": 6.5, "pieces": [
+            {"piece": "lead", "names": ["A", "B"], "at": [0, 7], "side": "left"}, {"piece": "word", "at": [18, 8.4], "says": "Door switch", "high": 2.6}], "guessed": ["how wide each half is"]},
+    )
+
+
+def _servo():
+    link = "https://www.adafruit.com/product/169"
+    return component(
+        "Micro servo, TowerPro SG92R (169)",
+        pins={"brown": ground(end="servo"), "red": need(4.8, low=3.0, high=6.0, takes=220, peak=700, end="servo"), "yellow": io(3.3, high=6.0, end="servo")},
+        comes_with=[("servo arm", 3), ("small screw", 3)],
+        sources=[("What it runs on", link, "Voltage : 4.8V nominal (3V to 6V DC)")],
+        unsure=["How much it draws on red. nurb plans with 220 mA, and 700 mA for the moment it starts", "What yellow needs. Its makers and many projects drive it with 3.3 V"],
+        # Its maker gives the body. Its ears and where its shaft sits are what every servo of this size has.
+        face={"name": "Servo", "size": [32.3, 29], "color": "blue", "thick": 11.8, "guessed": ["its ears and its shaft"], "outline": [
+            [4.7, 6.3], [4.7, 4], [8.2, 4], [8.2, 0], [13, 0], [13, 4], [16.5, 4], [16.5, 6.3], [27.6, 6.3], [27.6, 10.6], [32.3, 10.6], [32.3, 13.1], [27.6, 13.1], [27.6, 29], [4.7, 29], [4.7, 13.1], [0, 13.1], [0, 10.6], [4.7, 10.6]], "pieces": [
+            {"piece": "cable", "names": ["brown", "red", "yellow"], "colors": ["brown", "red", "yellow"], "at": [4.7, 25], "side": "left"}, {"piece": "word", "at": [16.2, 20], "says": "Servo", "high": 3.4}]},
+    )
+
+
+def _servo_cable():
+    return component(
+        "Servo cable, to three single pins, Adafruit 5515",
+        pins={**{f"{c} plug": pad(end="servo") for c in ("black", "red", "white")}, **{c: pad(end="pin") for c in ("black", "red", "white")}},
+        same=[(f"{c} plug", c) for c in ("black", "red", "white")],
+        sources=[("The servo goes into one end, and the other has three single pins, 170 mm", "https://www.adafruit.com/product/5515", "three separated jumper wire ends that plug into a breadboard")],
+    )
+
+
+def _driver():
+    return component(
+        "Adafruit MOSFET Driver (5648)",
+        pins={"VIN": need(low=3.0, high=30, end="ph3"), "GND": ground(end="ph3"), "SIG": io(3.3, high=20, reads=2.5, end="ph3"), "OUT+": pad(end="clamp"), "OUT-": switch(1500, by="SIG", peak=3000, end="clamp")},
+        same=[("VIN", "OUT+")], diode=True,
+        sources=[("What it carries", "https://www.adafruit.com/product/5648", "1.5 Amps continuous draw, 3 Amp peak"), ("What it runs on", DRIVER_PINS, "It is rated for 3V to 30V"), ("What it takes as on", DRIVER_PINS, "The signal can be between 2.5V and 20V")],
+        unsure=["SIG takes what the board gives, here 3.3 V"],
+        face={"name": "Motor driver", "size": [25.4, 17.7], "color": "black", "corner": 2.5, "pieces": [
+            {"piece": "plug", "at": [-1.2, 4.6], "size": [7, 8.5], "names": ["GND", "V+", "In"], "pins": ["GND", "VIN", "SIG"]},
+            {"piece": "terminal", "at": [16.5, 3.6], "size": [8, 10.5], "wires_from": "right", "names": ["+", "-"], "pins": ["OUT+", "OUT-"], "kind": "screw", "color": "black"},
+            {"piece": "chip", "at": [10, 7], "size": [3, 3]},
+        ], "guessed": ["which clamp is + and where the plug sits"]},
+    )
+
+def _driver_cable():
+    return component(
+        "Cable for the driver, JST PH 3-pin to female sockets (3894)",
+        pins={**{f"{c} plug": pad(end="ph3") for c in ("red", "black", "white")}, **{c: pad(end="socket") for c in ("red", "black", "white")}},
+        same=[(f"{c} plug", c) for c in ("red", "black", "white")],
+        sources=[("A plug on one end, three sockets on the other, 200 mm", "https://www.adafruit.com/product/3894", "This cable will let you turn a JST PH 3-pin cable port into 3 individual wires")],
+    )
+
+def _fan():
+    link = "https://www.adafruit.com/product/3368"
+    return component(
+        "Small 5 V fan, 30 mm (3368)",
+        pins={"red": need(5.0, low=4.5, high=5.5, takes=200, end="block"), "black": back(end="block")},
+        motor=True, comes_with=[("screw", 4), ("nut", 4)],
+        sources=[("What it runs on and draws", link, "Operating voltage: 5V Current: 0.2 A")],
+        unsure=["How far red may be from 5 V. nurb plans with 4.5 to 5.5 V", "How much it draws as it starts. The driver carries far more"],
+        face={"name": "Fan", "size": [30, 30], "color": "black", "corner": 2, "thick": 8, "pieces": [
+            {"piece": "lead", "names": ["red", "black"], "at": [0, 26], "side": "left"}, {"piece": "round", "at": [15, 15], "across": 26, "kind": "plain", "color": "gray"}]},
+    )
+
+
+def _motor():
+    return component(
+        "Small DC motor, 130 size (711)",
+        pins={"red": need(low=4.5, high=9.0, takes=250, peak=500, end="bare"), "black": back(end="bare")},
+        motor=True, either=[("red", "black")],
+        sources=[("What it runs on", "https://www.adafruit.com/product/711", "from 4.5 to 9VDC instead of 1.5-4.5V"), ("What it draws, turning and blocked", "https://www.adafruit.com/product/711", "Loaded Current: 250 mA max"), ("Blocked", "https://www.adafruit.com/product/711", "Stall Current: 500mA max")],
+        face={"name": "Motor", "size": [27.5, 20], "color": "silver", "corner": 2, "thick": 15, "pieces": [
+            {"piece": "lead", "names": ["red", "black"], "at": [0, 10], "side": "left"}, {"piece": "word", "at": [15, 11.2], "says": "Motor", "high": 3.2}]},
+    )
+
+def _pump():
+    return component(
+        "Submersible pump with a meter of tube, DFRobot FIT0800",
+        pins={"red": need(low=3.0, high=6.0, takes=370, end="bare"), "black": back(end="bare")},
+        motor=True, pumps=25, either=[("red", "black")],
+        sources=[("What it runs on", PUMP_PAGE, "Power Supply Voltage: DC 3-6V"), ("How much water it gives", PUMP_PAGE, "Flow: 80-100L/H"), ("What it draws", PUMP_PAGE, "Current: 150~370mA")],
+        unsure=["How much it draws as it starts. The driver carries eight times what it draws while it runs, for a moment"],
+        face={"name": "Pump", "size": [44, 23.5], "color": "cream", "corner": 2.4, "thick": 23.5, "pieces": [
+            {"piece": "lead", "names": ["red", "black"], "at": [0, 11.8], "side": "left"}, {"piece": "word", "at": [20, 13], "says": "Pump", "high": 3.6}], "guessed": ["its size"]},
+    )
+
+def _pump_3v():
+    return component(
+        "Submersible pump, 3 V (4546)",
+        pins={"red": need(3.0, takes=100, end="bare"), "black": back(end="bare")},
+        motor=True, pumps=20, either=[("red", "black")],
+        sources=[("3 V and 100 mA", "https://www.adafruit.com/product/4546", "powered with 3V and draws 100mA")],
+        unsure=["How much it draws as it starts. The code starts it softly", "How much water it gives. The pretend week takes 20 ml a second"],
+        face={
+            "name": "Pump",
+            "size": [46, 23.5], "color": "cream", "corner": 2.4, "thick": 23.5,
+            "pieces": [
+                {"piece": "box", "at": [35, -9], "size": [8, 13], "color": "cream", "corner": 1.2, "high": 0.1},
+                {"piece": "lead", "names": ["red", "black"], "at": [0, 11.8], "side": "left"},
+                {"piece": "line", "from": [3.2, 0.3], "to": [3.2, 23.2], "thick": 0.2},
+                {"piece": "line", "from": [32.2, 0.3], "to": [32.2, 23.2], "thick": 0.2},
+                {"piece": "line", "from": [41.7, 0.3], "to": [41.7, 23.2], "thick": 0.2},
+                {"piece": "word", "at": [17.5, 13], "says": "3 V pump", "high": 3.4},
+            ],
+        },
+    )
+
+def _buckaroo():
+    return component(
+        "Adafruit Bonsai Buckaroo (4534)",
+        pins={
+            "0": pad(at=(4.4, 20.2), end="pin"), "1": pad(at=(14.4, 20.2), end="pin"), "2": io(3.3, at=(25.9, 20.2), end="pin"),
+            "3V": need(3.3, low=3.0, high=3.6, at=(37.4, 20.2), end="pin"), "GND": ground(at=(47.4, 20.2), end="pin"),
+            "MOTOR+": pad(at=(43.4, 10), end="clamp", label="3V MOTOR"), "MOTOR-": switch(200, by="2", at=(43.4, 6), end="clamp", label="3V MOTOR"),
+        },
+        diode=True,
+        same=[("3V", "MOTOR+")],
+        proven=[("Submersible pump, 3 V (4546)", "https://www.adafruit.com/product/4534")],
+        comes_with=[("screw", 5)],
+        sources=[("The pump is switched by pin 2 through a BSS138, with a diode and a resistor that keeps it off", BUCK_BOARD), ("A BSS138 carries 200 mA", "https://www.diodes.com/assets/Datasheets/BSS138.pdf", "Continuous ID 200 mA"), ("Its five screws are in the package", "https://learn.adafruit.com/adafruit-bonsai-buckaroo/pinouts", "The Bonsai Buckaroo ships with screws for attaching to your micro:bit or CLUE")],
+        unsure=["How far 3V may be from 3.3 V. nurb plans with 3.0 to 3.6 V"],
+        face={
+            "name": "Bonsai Buckaroo",
+            "size": [51.4, 25.4], "color": "green", "corner": 2.6,
+            "pieces": [
+                {"piece": "posts", "names": ["0", "1", "2", "3V", "GND"], "x": [4.1, 14.1, 25.6, 37.2, 47.3], "y": 5.2},
+                {"piece": "box", "at": [1.4, 13.4], "size": [7.9, 7.9], "color": "gray"},
+                {"piece": "word", "says": "SPEAKER", "at": [6, 24], "high": 1.8},
+                {"piece": "clips", "names": ["3V", "PIN #1", "GND"], "x": [17.6, 23.9, 30.3]},
+                {"piece": "chip", "at": [11.2, 13.6], "size": [1.6, 2.8]},
+                {"piece": "chip", "at": [32.6, 12.9], "size": [2.8, 1.6]},
+                {"piece": "small", "at": [[14.4, 12.9], [36.4, 17.6]]},
+                {"piece": "terminal", "at": [38.7, 13.2], "size": [11.9, 8.3], "kind": "spring", "color": "orange", "wires": 2, "wires_from": "right", "pins": ["MOTOR+", "MOTOR-"]},
+                {"piece": "word", "says": "3V MOTOR", "at": [44.2, 24], "high": 1.8},
+                {"piece": "word", "says": "Bonsai Buckaroo", "at": [24.1, 15.6], "high": 1.8},
+            ],
+        },
+    )
+
+def _soil():
+    return component(
+        "Capacitive soil sensor with its cable, DFRobot SEN0193",
+        pins={"VCC": need(3.3, low=3.3, high=5.5, takes=5, end="block"), "GND": ground(end="block"), "AOUT": out(3.0, analog=True, end="block")},
+        feels=("water", 2.6, 1.2),
+        sources=[("3.3 to 5.5 V, 5 mA, gives 0 to 3.0 V. Said of DFRobot's version", "https://wiki.dfrobot.com/sen0193/", "Operating Voltage 3.3 ~ 5.5 VDC Output Voltage 0 ~ 3.0VDC Operating Current 5mA")],
+        unsure=["Whether this copy works at 3.3 V", "What it gives in air and in water. The code learns it, and the pretend week takes 2.6 and 1.2 V"],
+        face={
+            "name": "Soil sensor",
+            "size": [23, 98], "color": "black", "outline": [[0, 0], [23, 0], [23, 90], [11.5, 98], [0, 90]],
+            "pieces": [
+                {"piece": "box", "at": [2.6, 33], "size": [17.8, 55], "color": "black", "corner": 1, "high": 0.1},
+                {"piece": "plug", "at": [5.2, -1.2], "size": [12.6, 7.4], "wires": 3, "names": ["GND", "VCC", "AOUT"]},
+                {"piece": "chip", "at": [8, 13], "size": [4.4, 3.6]},
+                {"piece": "small", "at": [[15.6, 13.7], [15.6, 16.5], [9.2, 21]]},
+                {"piece": "line", "from": [0, 30.5], "to": [23, 30.5]},
+                {"piece": "word", "at": [12.4, 60], "says": "Capacitive Soil Moisture Sensor", "high": 2.6, "turned": True},
+            ],
+        },
+    )
+
+
+KNOWN = {name[1:]: make for name, make in list(globals().items()) if name.startswith("_") and getattr(make, "__module__", None) == __name__ and name not in ("_on_cable", "_corners", "_order")}
+
+
+def known(name, **size):
+    if name not in KNOWN:
+        raise ValueError(f"nurb doesn't know a part called {name!r}. It knows {', '.join(sorted(KNOWN))}. Describe any other with component()")
+    try:
+        return _made(name, **size)
+    except (KeyError, TypeError):
+        raise ValueError(f"known({name!r}) doesn't come in that size. A load cell has kg=1, 5, 10 or 20, and the others have none") from None
+
+
+@functools.lru_cache(maxsize=None)
+def _made(name, **size):
+    return KNOWN[name](**size)
+
+
+def chain(*boards):
+    if len(boards) < 2:
+        raise ValueError("chain() needs the board with the program first, and at least one thing with the small plug: chain(pico, air)")
+    first, second = (_pins(piece) for piece in boards[:2])
+    if "GP4" in first and "GP4 screw" in second:
+        from .electronics import _said
+
+        _, said = _said("chain()")
+        plug(boards[0], boards[1], {p: p for p in USED if p in first}, how="Its USB port goes over the small white socket, and all forty pins into the two black rows")
+        said.devices[boards[0]._nurb_called]["face"] = part_face.clean(FROM_ABOVE)
+        boards = boards[1:]
+    for n, (a, b) in enumerate(zip(boards, boards[1:]), 1):
+        called = f"cable_{n}"
+        if n == 1 and "GP4" in _pins(a) and "QT SDA" not in _pins(a):
+            cable = device(known("cable_to_sockets"), called=called)
+            for color, pin, signal in (("red", "3V3", None), ("black", "GND", None), ("blue", "GP4", "sda"), ("yellow", "GP5", "scl")):
+                wire((cable, color), (a, pin), color, signal=signal)
+            plug(cable, b, {f"{COLORS[p]} plug": p for p in CABLE})
+            continue
+        # The cable is only bought and plugged in at both ends, so what it joins is the two boards.
+        device(known("cable"), called=called)
+        _join("chain()", "plug", [((a, p), (b, p)) for p in CABLE], None, cable=called, signals={"QT SDA": "sda", "QT SCL": "scl"} if n == 1 else None)
+
+
+def _pins(piece):
+    from .electronics import _said
+
+    _, said = _said("chain()")
+    return said.devices.get(getattr(piece, "_nurb_called", None), {}).get("pins", {})
+
+
+# How far each kind of piece stands out of its board, in mm, and what a part has that differs.
+TALL = {"box": 3.0, "round": 8.0, "plug": 3.0, "terminal": 10.0, "screen": 1.6, "usb": 2.7}
+OTHER = {"Button": {"round": 9.4}, "Motion sensor": {"round": 10.9}, "Distance sensor": {"round": 12.0}, "Buzzer": {"round": 4.5}, "Screw board": {"pins": 8.5}, "Knob": {"round": 20.0}, "Fan": {"round": 0}, "Lights": {"box": 1.6}}
+
+
+def true_shape(kind):
+    from build123d import Box, Cylinder, Polyline, Pos, RectangleRounded, extrude, make_face
+
+    from .color import add_color
+
+    recipe = kind.record.get("face") if isinstance(kind, Component) else None
+    if not recipe:
+        raise ValueError("true_shape() needs a part with a face, like known(\"air\")")
+    face = part_face.of(kind.record)
+    w, h, thick = face.w, face.h, face.thick
+    at = lambda x, y, z=0.0: Pos(x - w / 2, h / 2 - y, z)  # noqa: E731
+    if "outline" in recipe:
+        line = [(x - w / 2, h / 2 - y) for x, y in recipe["outline"]]
+        solid = extrude(make_face(Polyline(*line, close=True)), thick)
+    else:
+        solid = extrude(RectangleRounded(w, h, min(max(recipe.get("corner", 0.5), 0.1), min(w, h) / 2 - 0.1)), thick)
+    for piece in recipe["pieces"]:
+        if piece["piece"] == "hole":
+            for x, y in piece["at"]:
+                solid -= at(x, y) * Cylinder(piece["across"] / 2, 3 * thick)
+    stands = []
+    tall = {**TALL, **OTHER.get(recipe.get("name"), {})}
+    for it in recipe["pieces"]:
+        high = it.get("high", tall.get(it["piece"], 0)) if it["piece"] in ("box",) else tall.get(it["piece"], 0)
+        if not high:
+            continue
+        if it["piece"] == "round":
+            body, color = at(*it["at"], thick + high / 2) * Cylinder(it["across"] / 2, high), {"lens": "#1a1d21", "mesh": "#c9ced4"}.get(it.get("kind"), part_face.BODIES[it.get("color", "black")])
+        else:
+            if it["piece"] == "pins":
+                (x, y), (_, y1) = it["from"], it["to"]
+                x, y, across, down = x - 1.27, y - 1.27, 2.54, y1 - y + 2.54
+            else:
+                (x, y), (across, down) = it["at"], it["size"]
+            x0, x1, y0, y1 = max(0, x), min(w, x + across), max(0, y), min(h, y + down)
+            if x1 - x0 < 0.2 or y1 - y0 < 0.2:
+                continue
+            body = at((x0 + x1) / 2, (y0 + y1) / 2, thick + high / 2) * Box(x1 - x0, y1 - y0, high)
+            color = {"screen": "#0b0d10", "pins": "#15181c", "usb": "#c2c8cf", "plug": "#f1efe8", "terminal": part_face.TERMINALS.get(it.get("color", "green"))}.get(it["piece"]) or part_face.BODIES[it.get("color", "black")]
+        solid += body
+        stands.append((color, body))
+    solid = add_color(solid, part_face.BOARDS[recipe["color"]][0])
+    for color, body in stands:
+        solid = add_color(solid, color, body)
+    return solid

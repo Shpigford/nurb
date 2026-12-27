@@ -47,6 +47,11 @@ def checked(things, said, photos, saved):
             raise Refused(f"{name}: nurb doesn't help with mains wiring. Use a finished USB charger or power supply, or a smart plug, and say so to the person.")
         if where == HAVE:
             _known(name, _plain(f"{name} {thing['note']}"), _plain(thing.get("known_from", "")), heard, known, photos)
+        if "known" in thing and "face" not in thing:
+            try:
+                thing = {**thing, **({"face": face} if (face := electronics.known(thing["known"]).record.get("face")) else {})}
+            except ValueError as why:
+                raise Refused(f"{name}: {why}") from None
         row = {"name": name, "note": " ".join(thing["note"].split()), "where": where}
         if "face" in thing:
             try:
