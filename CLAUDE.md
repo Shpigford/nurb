@@ -73,7 +73,7 @@ uv run pytest                 run the suite
 
 The default suite skips integrations that launch installed slicers. Use `uv run pytest --installed-slicers` only for an intentional slicer integration run. On macOS, point `NURB_SLICER_APPLICATIONS` at an empty directory when exercising the desktop or serve with scratch data so automatic estimates do not launch Bambu Studio.
 
-The suite includes the parts in `engine/examples/`. The npm workspace (`desktop/`, `packages/*`) is rooted at the repo root: `npm ci` there, then `npm run build --workspace packages/workbench` writes the page into `engine/src/nurb/workbench/`.
+The suite includes the parts in `engine/examples/`. The programs for boards in `engine/examples/electronics/` also run in CircuitPython's own interpreter, against a pretend board (`tests/on_a_board.py`): the workflow `boards` builds it, and without `NURB_CIRCUITPYTHON` those tests are skipped. The npm workspace (`desktop/`, `packages/*`) is rooted at the repo root: `npm ci` there, then `npm run build --workspace packages/workbench` writes the page into `engine/src/nurb/workbench/`.
 
 Run `sh .claude/scripts/session-setup.sh` once in a fresh checkout. It runs in the foreground, installs missing dependencies and builds the missing workbench. A failed step exits nonzero. The install log at `.claude/session-setup.log` ends with `SESSION_SETUP_DONE` on success. A warm run needs no log. Use `--sync` to fetch and fast-forward a clean branch with no local commits or `--json` for Claude Code SessionStart output.
 
