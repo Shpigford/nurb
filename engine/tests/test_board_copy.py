@@ -308,3 +308,16 @@ def test_an_answer_counts_only_whole_in_order_and_for_what_was_asked(monkeypatch
         with pytest.raises(Trouble) as wrong:
             ask(bad)
         assert wrong.value.why == "busy"
+
+
+def test_a_watchdog_that_can_be_switched_off_is_and_nobody_waits_for_it(tmp_path):
+    board = Board(fill(tmp_path / "d", code="old"), dog=5, dog_goes=True)
+    before = board_copy.time.monotonic()
+    go(board, tmp_path)
+    assert board.restarts == 0 and board.dog is None and board_copy.time.monotonic() - before < 4 and board.ran[-1] == ONE
+
+
+def test_a_pico_w_takes_a_design_for_a_pico(tmp_path):
+    board = Board(fill(tmp_path / "d", board="raspberry_pi_pico_w"), board="raspberry_pi_pico_w")
+    put(board.wire(), board.folder, CODE, "thirsty", "raspberry_pi_pico", board.uid, tmp_path / "kept", again(board))
+    assert board.ran[-1] == ONE

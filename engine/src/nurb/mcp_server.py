@@ -3144,15 +3144,15 @@ def _code_answer(conn, project_id, name, **said):
     """What a program is worth as it is now, held against the wires of every board that runs it. Builds nothing."""
     code = {row["name"]: row["source"] for row in db.programs_of(conn, project_id)}
     boards = [
-        (told["part"], program)
+        (told["part"], program, next(d.get("runs") for d in told["devices"] if d["called"] == program["device"]))
         for told in circuit.of_project(conn, project_id)
         for program in told["programs"]
         if program["code"] in code and name in programs.group(program["code"], code)
     ]
-    found = [row for _, program in boards for row in programs.check(program["code"], code, program["signals"])] or programs.check(name, code)
+    found = [row for _, program, kind in boards for row in programs.check(program["code"], code, program["signals"], kind)] or programs.check(name, code)
     return _ok({
         **said,
-        "runs_on": [{"design": part, "board": program["device"], "program": program["code"], "wiring": sorted(s.upper() for s in program["signals"])} for part, program in boards],
+        "runs_on": [{"design": part, "board": program["device"], "program": program["code"], "wiring": sorted(s.upper() for s in program["signals"])} for part, program, _ in boards],
         "findings": [row for n, row in enumerate(found) if row not in found[:n]],
         "passed": not any(row["severity"] == "fail" for row in found),
         **({} if boards else {"note": f'No built design runs this yet, so nurb only read it. An assembly says so with runs(board, "{name}").'}),
