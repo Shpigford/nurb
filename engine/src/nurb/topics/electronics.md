@@ -14,11 +14,11 @@ A new wish starts with `read_guide(topic="electronics-start")`: what to say firs
 from nurb.electronics import *
 
 CLUE = component("Adafruit CLUE (4500)", pins={
-    "USB": need(5.0, low=4.35, high=5.5), "BAT": need(4.5, low=3.0, high=6.0),
+    "USB": need(5.0, low=4.35, high=5.5),
     "1": io(3.3, code="board.P1", analog=True, at=(14.3, 7)),
     "3V": supply(3.3, gives=250, fed=["USB"], at=(37.4, 7)),
     "GND": ground(at=(47.4, 7)),
-}, one_of=[("USB", "BAT")], runs="clue_nrf52840_express",
+}, runs="clue_nrf52840_express",
    sources=[("Pins and their names in code", "https://learn.adafruit.com/adafruit-clue/pinouts")],
    unsure=["What the 3V pad may give. nurb plans with 250 mA"])
 
@@ -36,12 +36,10 @@ CLUE = component("Adafruit CLUE (4500)", pins={
 
 - **Look up every number and link where you read it:** the maker's page or datasheet, never memory. What you can't find, leave out and name in `unsure`: a guessed limit makes a wrong check pass. **When you can't look anything up, or a number is missing, take a part from `read_guide(topic="electronics-parts")`.** They have theirs. Of two numbers for one thing, write the worse one.
 - A pin's name is the one printed on the thing, `"3V"`. `code=` is what code calls it, and `label=` what is printed when the name differs. `face` is its picture: `read_guide(topic="part-faces")`.
-- `need` takes power, `supply` gives it, and `fed` says which needs it comes in by. A buck or boost is `converter=True`. A board's 3V pin gives well under its regulator's maximum.
-- `io` is a pin code sets or reads: `io(3.3, high=5.5)` gives 3.3 V and survives 5.5. `out` always drives its wire. For I2C and serial add `bus="i2c.sda"`, `"i2c.scl"`, `"uart.tx"` or `"uart.rx"`, and the component's `address`.
+- A buck or boost is `converter=True`. A board's 3V pin gives well under its regulator's maximum. `io(3.3, high=5.5)` gives 3.3 V and survives 5.5. For I2C and serial add `bus="i2c.sda"`, `"i2c.scl"`, `"uart.tx"` or `"uart.rx"`, and the component's `address`.
 - **5 V on a pin of a 3.3 V board breaks it.** A sensor fed with 5 V often gives 5 V on its signal, and most I2C boards pull their wires up to whatever feeds them. Write what comes out at the voltage you feed it, and feed it from 3.3 V when it can live on that.
-- `pad` is bare metal joined to another pin by `same`. `select` is a pin tied to plus or ground on purpose.
 - A motor, pump or lamp is `need` and `back`, with `motor=True` for a coil and `always=True` for a fan that may just run. A driver's output is `switch(200, by="2")`, where `by` is the pin that turns it on, and `diode=True` when it has one. Few makers say what a motor draws as it starts: take the driver its maker sells for it, `proven=[(the motor's name, link)]`.
-- A button is `{"A": out(0), "B": ground()}`. An LED with its resistor is one thing, `need` and `back`. A charger and a cable are things too.
+- A button a board reads is `{"A": out(0), "B": ground()}`. One that switches a motor by itself is two `pad()`, joined by `same`, and the motor is `always=True`. An LED with its resistor is one thing, `need` and `back`. A charger and a cable are things too.
 
 ### What is joined
 

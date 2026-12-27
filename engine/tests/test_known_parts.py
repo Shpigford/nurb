@@ -75,3 +75,23 @@ def test_the_small_motor_runs_from_the_same_board(parts):
 
     found = circuit.check(circuit.clean(fan()._nurb_scene.circuit))["findings"]
     assert [f["plain"] for f in found if f["severity"] == "fail"] == []
+
+
+def test_a_plain_button_switches_a_motor_the_way_the_guide_says(parts):
+    from nurb import Box, assembly
+    from nurb.electronics import back, component, device, ground, need, pad, supply, wire
+
+    here = [("made up", "printed on it")]
+    button = component("Button that stays in", pins={"1": pad(), "2": pad()}, same=[("1", "2")], sources=here)
+    motor = component("Motor", pins={"red": need(low=3.0, high=6.0, takes=250, peak=500), "black": back()}, motor=True, always=True, sources=here)
+    holder = component("Holder for 3 AA batteries", pins={"red": supply(4.5, gives=1000), "black": ground()}, sources=here)
+
+    @assembly
+    def fan():
+        cells, press, spins = (device(kind, Box(20, 5, 20), called=name) for kind, name in ((holder, "cells"), (button, "press"), (motor, "spins")))
+        wire((cells, "red"), (press, "1"), "red")
+        wire((press, "2"), (spins, "red"), "red")
+        wire((spins, "black"), (cells, "black"), "black")
+        return [cells, press, spins]
+
+    assert circuit.check(circuit.clean(fan()._nurb_scene.circuit))["findings"] == []
