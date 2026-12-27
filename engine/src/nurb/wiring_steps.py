@@ -1,4 +1,4 @@
-"""The wires as steps of an assembly: everything on the table before the case, one move of the hand each, and water last.
+"""The wires as steps of an assembly: everything on the table before the case, one move of the hand each, and water before the plug.
 
 `instructions.assembly_plan` puts them in front of the steps for the case. What is wired together on the table is one
 thing from then on, which goes into the piece that holds it before the piece its cables run through closes it.
@@ -69,7 +69,7 @@ class Table:
         # The boards that are one thing once they are wired: what sits on each other in the middle.
         self.boards = [record["devices"][c]["piece"] for c in self.map.clusters[self.map.hub] if "piece" in record["devices"][c]]
         through = [join["through_piece"] for join in record["joins"] if "through_piece" in join]
-        self.lifts = []  # what has to come off again for the water, once the case is worked out
+        self.lifts = None  # (what has to come off again for the water, the glass it is on), once the case is worked out
         self.through = max(set(through), key=through.count) if through else None
 
     def rows(self):
@@ -174,12 +174,15 @@ class Table:
         return {"text": said["text"], "more": said["more"], "pictures": pictures, "printed": pictures[-1:], "check": {"test": "unplug", "states": said["states"], "looks": ["in", "out"]}}
 
     def after(self):
-        """What comes once the case is closed: the plug, and then the water."""
-        out = [self._join(n) for n in self.map.cords]
+        """What comes once the case is closed: the water, and then the plug, because a pump must never run dry."""
+        out, plugs = [], [self._join(n) for n in self.map.cords]
         if any("submersible" in device["name"].lower() for device in self.record["devices"].values()):
-            how = [*self.lifts, *(wiring_words.fill(row) for row in self.record.get("water", ()))]
-            out.append({"text": "Water, last.", "more": " ".join([*how, "The pump must always be under water."]), "pictures": None})
-        return out
+            lid, glass = self.lifts or (None, None)
+            how = [*([f"Lift {lid} for that."] if lid else []), *(wiring_words.fill(row) for row in self.record.get("water", ()))]
+            out.append({"text": f"Fill {glass} with water." if glass else "Now the water.", "more": " ".join([*how, "The pump must always be under water."]), "pictures": None})
+            for plug in plugs[:1]:
+                plug["more"] = " ".join(filter(None, ["Wipe up any drops first.", plug["more"]]))
+        return out + plugs
 
     def _push(self, place, leaves):
         """All cables that run through one piece, before the first wire is fastened: what hangs on them is often thicker than the hole."""

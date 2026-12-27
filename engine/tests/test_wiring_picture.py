@@ -460,7 +460,7 @@ def plan(wired):
     return instructions.assembly_plan(found["glb_bytes"], "Thirsty plant", lambda n: n.replace("_", " ").capitalize(), hardware=found["stats"]["hardware"], wired=wired)
 
 
-def test_the_table_comes_before_the_case_and_water_last():
+def test_the_table_comes_before_the_case_and_water_before_the_plug():
     steps = [s for s in plan(wiring_steps.of(DESIGNS["plant"]())) if s["heading"].isdigit()]
     assert [s["text"] for s in steps] == [
         "Lay the CLUE on the five posts.", "Push both cables through the back.",
@@ -473,13 +473,14 @@ def test_the_table_comes_before_the_case_and_water_last():
         "Stand your pot on your saucer, and the box and a drinking glass next to it.",
         "Hang the pot clip on the rim of your pot.", "Push the soil sensor through the pot clip into the soil.",
         "Push the soft tube onto the pump, then put the pump into the drinking glass.", "Put the jar lid on the drinking glass.", "Push the other end of the soft tube into the pot clip.",
-        "Plug the USB charger and a micro USB data cable into the CLUE.", "Water, last.",
+        "Fill the drinking glass with water.", "Plug the USB charger and a micro USB data cable into the CLUE.",  # a pump never runs dry
     ]
     assert [s["wire"] for s in steps if "wire" in s] == [1, 2, 3, 4, 5, 6, 7]
     assert "No wire may sit under the rim." in steps[13]["more"]
     assert steps[4]["more"].endswith("Now tighten the other two too.") and steps[8]["more"].startswith("Press the tab of the empty hole")
     assert steps[13]["use"] == "2.5 mm hex key"
-    assert steps[-1]["more"] == "Lift the jar lid to fill the drinking glass. The glass can be full: it holds about 190 ml, and the saucer 260 ml. The pump must always be under water."
+    assert steps[-1]["more"] == "Wipe up any drops first. Any USB charger will do."
+    assert steps[-2]["more"] == "Lift the jar lid for that. The glass can be full: it holds about 190 ml, and the saucer 260 ml. The pump must always be under water."
     # Everything that has to be got is still used by one step, and the CLUE goes in only once.
     assert sum("Adafruit CLUE (4500)" in s["uses"] for s in steps) == 1
 
@@ -497,7 +498,7 @@ def test_a_box_whose_wires_come_out_at_the_front_is_closed_from_behind():
         "Take the face, its open side towards you.", "Put the Brain into the face.", "Close it with the back.", "Put the front on the face, over the opening.",
         "Stand your pot on your saucer, and the box and a drinking glass next to it.", "Hang the clip on the rim of your pot.", "Push the soil sensor through the clip into the soil.",
         "Push the tube onto the pump, then put the pump into the drinking glass.", "Put the jar lid on the drinking glass.",
-        "Lay the pump driver on the jar lid.", "Put the hat on the jar lid, over the pump driver.", "Push the other end of the tube into the clip.", "Water, last.",
+        "Lay the pump driver on the jar lid.", "Put the hat on the jar lid, over the pump driver.", "Push the other end of the tube into the clip.", "Fill the drinking glass with water.",
     ]
     # Both pieces only have gaps for the cables, so nobody pushes one through a hole that isn't there.
     said = " ".join(s["text"] + " " + (s.get("more") or "") for s in steps)
@@ -544,7 +545,7 @@ def test_how_full_is_said_on_the_safe_side_or_not_at_all():
     assert say(262, 264) == "Pour at most 260 ml into the glass: that is all the saucer can hold."  # too close to call it full
     dry = copy.deepcopy(DESIGNS["plant"]())
     del dry["water"]
-    assert wiring_steps.of(dry).after()[-1]["more"] == "The pump must always be under water."
+    assert [step["more"] for step in wiring_steps.of(dry).after()] == ["The pump must always be under water.", "Wipe up any drops first. Any USB charger will do."]
     for wrong in ([{"pump": "nobody", "holds": ["glass", 1], "catches": ["saucer", 2]}], [{"pump": "pump", "holds": ["glass", float("nan")], "catches": ["saucer", 2]}], "water"):
         with pytest.raises(ValueError):
             circuit.clean({**DESIGNS["plant"](), "water": wrong})

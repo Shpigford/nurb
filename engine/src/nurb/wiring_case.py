@@ -21,7 +21,7 @@ UP = np.array([0, 0, 1.0])
 
 
 def order(table, blocks, things, joins, way_of):
-    """(the steps for `blocks`, what to lift off again to fill the water in). The steps are None when the design doesn't say what closes it or where a piece goes."""
+    """(the steps for `blocks`, (what to lift off again for the water, what it is on) or None). The steps are None when the design doesn't say what closes it or where a piece goes."""
     case = _Case(table, blocks, things, joins, way_of)
     return case.steps(), case.lifts
 
@@ -37,7 +37,7 @@ class _Case:
     def __init__(self, table, blocks, things, joins, way_of):
         self.table, self.blocks, self.joins, self.way_of = table, blocks, joins, way_of
         self.things = {f"shown {n}": t for n, t in enumerate(things) if t["name"] not in ("", "an obstacle")}
-        self.solid, self.kept, self.lifts, self.cables, self.exit = {}, {}, [], {}, None
+        self.solid, self.kept, self.lifts, self.cables, self.exit = {}, {}, None, {}, None
         self.boards = next((i for i, b in blocks.items() if set(table.boards) & set(b["leaves"])), None)
 
     # ---- what is where
@@ -235,7 +235,7 @@ class _Case:
                 waiting.remove(i)
                 if self.printed(i) and any(WET_PLACE.search(self.things[t]["name"]) and self.touch(i, t) for t in places[n]):
                     glass = next(t for t in places[n] if WET_PLACE.search(self.things[t]["name"]) and self.touch(i, t))
-                    self.lifts = [f"Lift {self.name(i)} to fill {self.name(glass)}."]
+                    self.lifts = self.name(i), self.name(glass)
         if any(t not in there for t in tubes):
             return None
         for t in ends:
