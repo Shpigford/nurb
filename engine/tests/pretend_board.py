@@ -22,6 +22,8 @@ from nurb.board_copy import IS_STARTER
 from nurb.board_finding import Port, Trouble
 
 UID = "4C5E1A2B3D4F6071"
+# What a CLUE has besides the modules below, as far as the programs here use it.
+BUILT_IN = {"struct", "displayio", "terminalio", "vectorio", "watchdog"}
 PRESS = b"\r\nPress any key to enter the REPL. Use CTRL-D to reload.\r\n"
 OUT = "Adafruit CircuitPython {} on 2026-11-30; Adafruit CLUE nRF52840 Express with nRF52840\r\nBoard ID:{}\r\nUID:{}\r\n"
 
@@ -237,6 +239,11 @@ class Board:
             def __init__(self, pin):
                 pass
 
+        def stat(path):
+            name = path.strip("/")
+            if not any(n == name or n.startswith(name + "/") for n in self.has()):
+                raise OSError(2, path)
+
         dog = types.SimpleNamespace(feed=feed, mode="watchdog.WatchDogMode.RESET" if self.dog else None, timeout=self.dog)
         reason = "supervisor.SafeModeReason." + ("USER" if self.safe else "NONE")
         made = {
@@ -245,7 +252,8 @@ class Board:
             "pwmio": dict(PWMOut=PWM), "analogio": dict(AnalogIn=Analog), "digitalio": dict(DigitalInOut=Digital, Pull=types.SimpleNamespace(UP=1)),
             "supervisor": dict(runtime=types.SimpleNamespace(safe_mode_reason=reason)),
             "binascii": dict(crc32=binascii.crc32),
-            "os": dict(sync=lambda: None, statvfs=lambda path: (1, 1, self.size or shutil.disk_usage(self.folder).total)),
+            "sys": dict(path=["", "/", ".frozen", "/lib"]),
+            "os": dict(stat=stat, sync=lambda: None, statvfs=lambda path: (1, 1, self.size or shutil.disk_usage(self.folder).total)),
             "time": dict(sleep=nap, monotonic=time.monotonic),
         }
         return {k: types.SimpleNamespace(**v) for k, v in made.items()}, opened
@@ -260,6 +268,8 @@ class Board:
                     self.out += " ".join(map(str, words)).encode() + b"\r\n"
 
         def bring(name, *_, **__):
+            if name in BUILT_IN and name not in have:
+                return types.SimpleNamespace()
             if name not in have:
                 raise ImportError(name)
             return have[name]

@@ -18,8 +18,8 @@ ONE, TWO = f"nurb_{revision(CODE)}", f"nurb_{revision(NEXT)}"
 CLUE = "clue_nrf52840_express"
 
 
-def go(board, tmp_path, files=CODE, entry="thirsty", backup="kept", **more):
-    return put(board.wire(), board.folder, files, entry, CLUE, tmp_path / backup, again(board), **more)
+def go(board, tmp_path, files=CODE, entry="thirsty", backup="kept", uid=None, **more):
+    return put(board.wire(), board.folder, files, entry, CLUE, uid or board.uid, tmp_path / backup, again(board), **more)
 
 
 def on(board):
@@ -147,6 +147,17 @@ def test_a_program_the_board_cant_read_never_replaces_one_that_works(tmp_path):
     assert board.ran[-1] == ONE and board.mode == "running" and board_copy.running(board.folder) == (ONE[5:], True)
 
 
+def test_a_program_that_needs_a_library_the_board_lacks_never_replaces_one_that_works(tmp_path):
+    board = Board(fill(tmp_path / "d"))
+    go(board, tmp_path)
+    needs = {**CODE, "watering.py": b"import board, neopixel\n"}
+    assert "Watering needs neopixel" in said("not_there", board, tmp_path, files=needs)
+    assert board.ran[-1] == ONE and board.mode == "running"
+    (board.folder / "lib").mkdir()
+    (board.folder / "lib" / "neopixel.mpy").write_bytes(b"never opened")
+    assert go(board, tmp_path, needs, backup="second")[1] == revision(needs), "somebody put it there themselves"
+
+
 def test_after_a_copy_that_fails_the_version_before_runs_on(tmp_path, monkeypatch):
     real = board_copy._write
     for on_file in CODE:
@@ -191,6 +202,12 @@ def test_a_locked_or_full_drive_changes_nothing_and_the_old_program_goes_on(tmp_
         patch.setattr(shutil, "disk_usage", lambda p: types.SimpleNamespace(free=100, total=2**21))
         said("full", board, tmp_path, backup="k2")
     assert on(board)["code.py"] == b"old" and board.mode == "running" and set(board.ran) == {"old"}
+
+
+def test_only_the_board_that_was_meant_gets_the_code(tmp_path):
+    board = Board(fill(tmp_path / "d", code="old"))
+    said("swapped", board, tmp_path, uid="BBBBBBBBBBBBBBBB")
+    assert on(board) == {"code.py": b"old"} and board.mode == "running"
 
 
 def test_a_copy_of_the_boards_files_on_another_drive_is_not_the_board(tmp_path):
