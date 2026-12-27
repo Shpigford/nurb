@@ -121,7 +121,38 @@ def test_a_face_hears_what_is_wrong_with_it():
 def test_the_faces_that_nurb_ships_are_right():
     for name in ("plant", "robot"):
         for device in circuit.told(DESIGNS[name]())["devices"]:
-            assert [w for w in device.get("face_trouble", []) if "which" in w or "edge" in w] == []
+            assert device.get("face_trouble", []) == [], device["called"]
+
+
+def test_a_word_on_an_area_that_is_printed_on_the_board_can_be_read():
+    says = {"piece": "word", "at": [10, 11], "says": "Moisture", "high": 2.5}
+    area = lambda high: {"piece": "box", "at": [2, 5], "size": [16, 12], "high": high}  # noqa: E731
+    flat, tall, bare = (part_face.Face(part_face.clean({"size": [20, 20], "color": "black", "pieces": pieces})) for pieces in ([area(0.1), says], [area(3), says], [area(0.1)]))
+    assert flat.wrong == [] and "lies on the box" in tall.wrong[0]
+
+    def light(face):
+        c = Canvas(200, 200)
+        with c.moved(10, 0, 0, 10, 0, 0):
+            for item in face.items:
+                c.fill(item.path, item.side)
+                item.paint(c)
+        return int((c.pixels(1)[50:170, 20:180, :3].min(axis=2) > 180).sum())
+
+    assert light(flat) > light(bare) + 200
+
+
+def test_a_long_name_stays_on_its_plain_board():
+    face = part_face.of(component("A very useful board with quite a long name on it", {"VCC": need(5), "GND": ground()}, SAID).record)
+    assert face.wrong == []
+
+
+def test_the_middle_is_the_board_that_runs_the_code():
+    """A cable with a plug, or a driver, can have more wires than the board."""
+    board = component("Brain", {"GND": ground(), "3V": supply(3.3), "D1": io(3.3)}, SAID, runs="brain")
+    driver = component("Driver", {p: pad() for p in ("G", "V", "S", "M+", "M-")}, SAID)
+    pump = component("Pump", {"red": pad(), "black": pad()}, SAID, motor=True)
+    made = table({"brain": board, "driver": driver, "pump": pump}, ["driver.G brain.GND black", "driver.V brain.3V red", "driver.S brain.D1 white", "pump.red driver.M+ red", "pump.black driver.M- black"])
+    assert Map(made).hub == "brain"
 
 
 def test_a_thing_nobody_described_gets_its_names_in_order():

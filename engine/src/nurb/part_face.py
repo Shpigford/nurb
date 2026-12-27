@@ -171,7 +171,7 @@ def plain(device, flip=False):
         left, right = names[: (len(names) + 1) // 2], names[(len(names) + 1) // 2 :]
     h = max(20.0, max(len(left), len(right)) * 3.6 + 8)
     w = max(28.0, 10 + 1.1 * (max(map(len, left)) + max(map(len, right), default=0)), min(len(word), 24) * 1.3 + 4)
-    pieces = [{"piece": "word", "at": [w / 2, 3.6], "says": word, "high": 2.0}]
+    pieces = [{"piece": "word", "at": [w / 2, 3.6], "says": word, "high": min(2.0, (w - 2) / len(word) / 0.62)}]
     if flip:
         left, right = right, left
     for names, x in ((left, 2.6), (right, w - 2.6)):
@@ -402,7 +402,6 @@ class Face:
         (x, y), (w, h), name = p["at"], p["size"], p.get("color", "black")
         color, high = BODIES[name], p.get("high", 3)
         over = x < 0 or y < 0 or x + w > self.w or y + h > self.h
-        self._box("box", x, y, w, h, over)
         path = box(x, y, w, h, p.get("corner", 0.5))
 
         def paint(c):
@@ -412,6 +411,10 @@ class Face:
                 c.fill(box(x + 0.2, y + 0.2, w - 0.4, h * 0.28, 0.3), "#ffffff", 0.1)
             self._named(c, p, x, y, w, h, "#2b3138" if name in LIGHT_BODIES else "#e9edf0")
 
+        if high < 0.5 and not over:  # an area printed on the board, and a word may lie on it
+            self.flat.append(paint)
+            return
+        self._box("box", x, y, w, h, over)
         self._on(path, high, mix(color, "#000000", 0.25), paint, "under" if over else "", low=0 if over else None)
 
     def _draw_round(self, p):
@@ -572,6 +575,8 @@ class Face:
                 say(f"The {kind} at {x:g}, {y:g} reaches over the edge. The board is {self.w:g} x {self.h:g}.")
         for i, a in enumerate(self.boxes):
             for b in self.boxes[i + 1 :]:
+                if {a[0], b[0]} <= {"box", "round"}:  # a servo's horn on its body: that is how a shape is built
+                    continue
                 if hit(a[1:5], b[1:5], 0.35):
                     say(f"The {a[0]} at {a[1]:g}, {a[2]:g} and the {b[0]} at {b[1]:g}, {b[2]:g} are in the same place.")
         for i, a in enumerate(self.words):
