@@ -128,6 +128,8 @@ engine/src/nurb/programs.py      the programs a project keeps for its boards: th
 engine/src/nurb/consent.py       the person's yes before somebody else's program goes on a board, by hash, for every file that runs; what loads a board uses only what `consent.bundle` hands out
 engine/src/nurb/quotes.py        every number of a bought thing against the words its source quotes, and those words against the page
 engine/src/nurb/pages.py         opens those pages after a build: only links written or approved on this computer, only public https; page_text.py reads what came back in a process of its own
+engine/src/nurb/weeks.py         a pretend week for a board's program: what is on its pins, whose program may run, the cases in the background, and the sentence, which only says what happened
+engine/src/nurb/week_run.py      one such week, in a process of its own with nothing of nurb's in it: the pretend board, the soil and the power cuts. `sandbox.confine_alone` is its wall on a Mac
 engine/src/nurb/motion.py        what moves and what it meets on the way: the positions checked, the marks, the size at each and the room it needs
 engine/src/nurb/inplace.py       print_in_place(), for the bodies of a part and for a whole assembly: the one object it prints as, and the checks for that print
 engine/src/nurb/orient.py        stand(), the diagonal print stance with its bed facet, and laid(), a part turned to the side its card names

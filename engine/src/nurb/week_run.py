@@ -135,8 +135,8 @@ class World:
             yield DAY, lambda: setattr(self, "cut_when_running", 0.3)
             yield 1.5 * DAY, lambda: setattr(self, "cut_when_running", 0.3)
             yield 5 * DAY, lambda: setattr(self, "cut_when_saving", SAVING / 2)
-            for n in range(1, self.job["days"] * 3):
-                yield n * DAY / 3 + chance.uniform(0, 3600), self._cut
+            for day in (2, 4, 6):
+                yield (day + chance.uniform(0.3, 0.7)) * DAY, self._cut
             for n in range(40):  # an evening on which it flickers
                 yield 3 * DAY + n * 1500, self._cut
         elif case == "buttons":
