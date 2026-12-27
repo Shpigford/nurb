@@ -2,6 +2,7 @@ import { Fragment, useEffect, useLayoutEffect, useRef, useState, type KeyboardEv
 import clsx from "clsx"
 import { Button, decimals, readSize, rangeFor, saidIn, tidy, unitOf, type Param } from "@nurb/ui"
 import type { Axis } from "./sizeHandles"
+import type { Loose } from "./NotSaved"
 import { lineText, nameOf, valueSaid, wasSaid, type TypedRow } from "./useTypedSizes"
 
 /** One of the three numbers. Without `param` it is only read. */
@@ -315,11 +316,17 @@ export function SizeField({ param, value, shown, label, bad, focused, onOpen, on
 }
 
 /** What the last typed size did, with the way back. */
-export function SizeRow({ row, checking, where = "", onUndo, onUse, onAgain }: { row: TypedRow | null; /** "4 trays", while they are all being checked. */ checking?: string | null; /** " in 4 trays", after a size they share. */ where?: string; onUndo: () => void; onUse: (param: Param, value: number) => void; onAgain: () => void }) {
+export function SizeRow({ row, checking, where = "", loose, onUndo, onUse, onAgain }: { row: TypedRow | null; /** "4 trays", while they are all being checked. */ checking?: string | null; /** " in 4 trays", after a size they share. */ where?: string; /** Another size on the page that is not saved, which the row says too. */ loose?: Loose | null; onUndo: () => void; onUse: (param: Param, value: number) => void; onAgain: () => void }) {
   const link = "shrink-0 rounded-[2px] font-medium text-accent-ink hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
   const near = row?.kind === "held" ? row.near : undefined
   return (
     <div role="status" className="text-xs leading-4 empty:hidden">
+      {loose ? (
+        <div className="flex min-h-9 items-center gap-2 border-b border-line px-3.5">
+          <span className="min-w-0 flex-1 font-semibold text-fail">{loose.said}</span>
+          <button type="button" onClick={loose.onUndo} aria-label={`Undo: ${loose.said}`} className={link}>Undo</button>
+        </div>
+      ) : null}
       {checking && !row ? <p className="border-b border-line px-3.5 py-2.5 text-muted">Checking {checking}…</p> : null}
       {row ? (
         <div className="border-b border-line px-3.5">

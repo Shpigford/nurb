@@ -1002,6 +1002,14 @@ async fn a_panel_reaches_a_phone_with_the_size_of_the_checked_plan() {
     assert_eq!(*computer.desk.posts.lock().unwrap(), [(sheets, json!({ "values": { "width": 4.0 } }))]);
 }
 
+#[test]
+fn nothing_is_made_from_a_size_the_computer_did_not_save() {
+    let part = json!({ "id": "p", "overrides": { "wall_height": 90.0 }, "not_saved": ["wall_height"] });
+    let said = ops::kept(&part).unwrap_err();
+    assert_eq!((said.code, said.message.as_str()), ("not_saved", "Wall height isn’t saved on your computer. Undo it there first."));
+    assert_eq!(ops::kept(&json!({ "overrides": { "wall_height": 60.0 } })).unwrap(), json!({ "wall_height": 60.0 }));
+}
+
 #[tokio::test]
 async fn a_part_is_handed_over_as_it_was_built() {
     let mut computer = Computer::new();

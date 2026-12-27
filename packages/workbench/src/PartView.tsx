@@ -84,6 +84,7 @@ import {
   unprinted,
   exportInstructions,
   exportPart,
+  letGo,
   fetchFonts,
   fetchPrinters,
   labelFeature,
@@ -118,6 +119,7 @@ import { numbersOf } from "./SizesCard"
 import { ChangesContext } from "./SavedChange"
 import { inUnit, lineText, moveSaid, onlyShared, sizeOf, valueSaid, nameOf as sizeName, useTypedSizes } from "./useTypedSizes"
 import { inParts, partsSaid, sharedSaid } from "./sharedSizes"
+import { LooseNotice, looseIn, looseSaid, type Loose } from "./NotSaved"
 import { sizeHandles, type Axis } from "./sizeHandles"
 import { changedParams, shows, sizeChange } from "./sizeChange"
 import { aloneIn, besideProject } from "./partTree"
@@ -536,7 +538,10 @@ export default function PartView({
         : `${plateLaid.plates} ${plateLaid.plates === 1 ? "plate" : "plates"}`
   const plateNote = useMemo(() => (plateText ? { text: plateText, warn: plateText === "Does not fit" } : null), [plateText])
   // Sizes typed over the button, which are saved at once. Until the page has read them back it goes by what was typed.
-  const typed = useTypedSizes(part, (name, value, variant) => showValue.current(name, value, variant))
+  // Sizes typed or picked on this part, which are nobody's once it is left unless nurb saved them.
+  const tried = useRef(new Set<string>())
+  const looseNow = useRef<string[]>([])
+  const typed = useTypedSizes(part, tried, (name, value, variant) => showValue.current(name, value, variant))
   const showValue = useRef<(name: string, value: Params[string], variant: string | null) => void>(() => {})
   const values = useMemo(() => (Object.keys(typed.patch.values).length ? { ...shownValues, ...typed.patch.values } : shownValues), [shownValues, typed.patch])
   const build = part?.build ?? null
@@ -700,6 +705,16 @@ export default function PartView({
     setValues(part?.overrides ?? {})
   }, [part?.revision_id])
 
+  useEffect(() => {
+    if (!part) return
+    const { id, not_saved: left } = part
+    tried.current = new Set(left)
+    if (left?.length) void letGo(id).catch(() => {})
+    return () => {
+      if (tried.current.size) void letGo(id).catch(() => {})
+    }
+  }, [part?.id])
+
   // ?variant=<name> opens the part at that saved variant: a link to one configuration.
   useEffect(() => {
     const query = new URLSearchParams(location.search)
@@ -753,15 +768,17 @@ export default function PartView({
       moved.current = changed[0]
       // Let typing settle longer than a numeric nudge. A switch is one click.
       const kinds = changed.map((key) => typeof (next[key] ?? values[key]))
-      sendParams(partId, next, kinds.includes("string") ? 250 : kinds.includes("number") ? 75 : 0, seen ? part.revision_id : undefined)
+      sendParams(partId, next, kinds.includes("string") ? 250 : kinds.includes("number") ? 75 : 0, seen ? part.revision_id : undefined, [...tried.current].filter((name) => name in next))
     },
     [part?.id, part?.revision_id, sendParams, values]
   )
 
   const onParamsChange = useCallback((next: Params) => {
+    // Set some other way now, so it is not what was typed any more.
+    for (const name of tried.current) if (values[name] !== next[name]) tried.current.delete(name)
     typed.release(next)
     tryValues(next)
-  }, [tryValues, typed.release])
+  }, [tryValues, typed.release, values])
 
   const onHold = useCallback(
     (on: boolean) => hold(on, (next) => changedParams(part?.params ?? [], next, part?.overrides ?? {}).length === 0),
@@ -1267,7 +1284,7 @@ export default function PartView({
   const settingsShown = settingsOpen && !nothingToSet
   const sizesShown = settingsShown && (sizesOpen || !choosing)
   // Folded, the card still says what is not saved, unless a saved variant holds exactly that.
-  const unsaved = !viewing && !currentPicked && Object.keys(dirtyValues(rest, values)).some((name) => name !== told)
+  const unsaved = !viewing && !currentPicked && Object.keys(dirtyValues(rest, values)).some((name) => name !== told && !tried.current.has(name))
   const said = note ?? saveError
   const settingsPending = !viewing && (unsaved || !!said)
   // What a folded card said is read in a moment, and then it is a button again.
@@ -1513,6 +1530,8 @@ export default function PartView({
   shownPart.current = part?.id
   /** A choice is on the part before it is saved, so what it was is what the part holds. */
   const saveChoice = (param: Param, value: Params[string]) => {
+    setLive(null)
+    tried.current.add(param.name)
     const variant = currentPicked?.name ?? standing.current
     if (!part) return
     const from = typed.holds(part, param.name, variant)
@@ -1531,24 +1550,30 @@ export default function PartView({
   const stood = variants.find((v) => v.name === standing.current)
   if (currentPicked) standing.current = currentPicked.name
   else if (!trying.size || !stood || settled.some((p) => !trying.has(p.name) && (values[p.name] ?? p.default) !== (stood.values[p.name] ?? p.default))) standing.current = null
+  // The choice whose field somebody is still in, or whose count still rests, which is saved in a moment.
+  const [live, setLive] = useState<string | null>(null)
   const tryChoice = (name: string, value: Params[string]) => {
+    setLive(name)
+    tried.current.add(name)
     if (!trying.has(name)) setTrying(new Set(trying).add(name))
     tryValues({ ...values, [name]: value })
   }
   const saveTyped = (param: Param, value: number) => {
     const { name } = param
+    const variant = currentPicked?.name ?? standing.current
     const own = part?.params.find((p) => p.name === name)
     if (!own) return
     const from = (values[name] ?? own.default) as number
     if (value === from) return typed.setRow(null)
     const over = limitOf(param, value)
-    if (over) return typed.setRow({ kind: "held", param, from, to: value, why: over.why, near: over.near, limit: true, variant: currentPicked?.name ?? null })
-    const variant = currentPicked?.name ?? null
+    if (over) return typed.setRow({ kind: "held", param, from, to: value, why: over.why, near: over.near, limit: true, variant })
+    tried.current.add(name)
+    if (!trying.has(name)) setTrying(new Set(trying).add(name))
     const next = { ...values, [name]: value }
     if (!variant && value === own.default) delete next[name]
     if (variant) setPreferred({ part: part!.id, name: variant })
-    const { [name]: _, ...trying } = variant ? {} : dirtyValues(settled, values)
-    typed.save(part!, param, from, value, variant, trying)
+    const { [name]: _, ...others } = variant ? {} : dirtyValues(settled, values)
+    typed.save(part!, param, from, value, variant, others)
     tryValues(next, false)
   }
   // What was put back is what shows, so a change to a saved variant brings that one up.
@@ -1560,17 +1585,36 @@ export default function PartView({
   showValue.current = (name, value, variant) => {
     // No build of this part takes it. Every part that does is built by the save.
     if (onlyShared(name)) return
+    tried.current.add(name)
     const own = part?.params.find((p) => p.name === name)
     const its = variant === null ? undefined : variants.find((v) => v.name === variant)?.values
-    const next = { ...(its ?? (currentPicked ? {} : values)), [name]: value }
+    const next = { ...(its ?? (currentPicked || standing.current ? {} : values)), [name]: value }
     if (variant === null && own?.default === value) delete next[name]
     if (variant) setPreferred({ part: part!.id, name: variant })
     tryValues(next, false)
   }
+  // What the page is at and the part is not, against the saved size it stands on or its own.
+  const standsOn = variants.find((v) => v.name === (currentPicked?.name ?? standing.current))
+  const savedAt = (p: Param) => standsOn?.values[p.name] ?? p.default
+  const notSaved = viewing || currentPicked ? [] : settled.filter((p) => (values[p.name] ?? p.default) !== savedAt(p)).map((p) => p.name)
+  const looseOf = (names: string[]): Loose | null => names.length ? {
+    said: looseSaid(settled, values, names),
+    onUndo: () => {
+      const next = { ...(standsOn?.values ?? {}), ...values }
+      for (const p of settled) if (names.includes(p.name)) standsOn ? (next[p.name] = savedAt(p)) : delete next[p.name]
+      typed.setRow(null)
+      onParamsChange(next)
+    },
+  } : null
+  // In Design a size left in the settings panel is said there, and one just refused has the row with its reason.
+  const heldName = typed.row?.kind === "held" || typed.row?.kind === "lost" ? typed.row.param.name : null
+  const looseHere = looseOf(failedBuild ? [] : notSaved.filter((name) => tried.current.has(name) && name !== heldName && name !== live))
+  looseNow.current = notSaved.filter((name) => name !== live)
+  const looseAway = <LooseNotice loose={looseOf(notSaved)} />
   const flushChoices = useRef(() => {})
   const undoTyped = () => {
     flushChoices.current()
-    return typed.undo(currentPicked ? {} : dirtyValues(settled, values))
+    return typed.undo(currentPicked || standing.current ? {} : dirtyValues(settled, values))
   }
   typed.onOwed.current = undoTyped
   const showSizeNow = useRef<(of: Part, size: string | null) => void>(() => {})
@@ -1581,6 +1625,7 @@ export default function PartView({
       if (own) void typed.putBack(of, inUnit(own, of.unit), change)
     },
     values: (of: Part) => (of.id === part?.id ? values : of.overrides ?? {}),
+    loose: (of: Part) => (of.id === part?.id ? looseNow.current : looseIn(of)),
     save: (of: Part, param: Param, value: number) => {
       if (of.id === part?.id && !onlyShared(param.name)) return saveNumber.current(param, value)
       const own = sizeOf(of, param.name)
@@ -1833,7 +1878,7 @@ export default function PartView({
     removeSize: (_, name) => removeSize(name),
   }
   const strip = (stripShown || sizesOnly) && project ? (
-    <ProjectStrip key={project.id} project={project.name} parts={parts} view={folderView} lit={lit} size={viewing ? viewing.variant?.name ?? null : currentPicked?.name ?? null} lone={stripShown ? undefined : inFolder ? "project" : "part"} plate={plateNote} added={partAdded} actions={stripActions} />
+    <ProjectStrip key={project.id} project={project.name} parts={parts} view={folderView} lit={lit} size={viewing ? viewing.variant?.name ?? null : currentPicked?.name ?? standing.current} lone={stripShown ? undefined : inFolder ? "project" : "part"} plate={plateNote} added={partAdded} actions={stripActions} />
   ) : null
 
   const headerEl = (
@@ -1942,6 +1987,7 @@ export default function PartView({
               partId={part.id}
               share={part.share ?? null}
               values={values}
+              loose={notSaved.length ? looseSaid(settled, values, notSaved) : null}
               onCopy={onCopyText}
               onOpenLink={onOpenLink}
               onModel={making?.printed === 0 && sheetTabs(making).length ? () => runExport("step") : undefined}
@@ -2090,7 +2136,7 @@ export default function PartView({
           hardware={hardware}
           savedHardware={savedHardware}
           onManageHardware={onManageHardware}
-          notices={<>{working}{stageError ? <StageNotice>{stageError}</StageNotice> : null}</>}
+          notices={<>{working}{stageError ? <StageNotice>{stageError}</StageNotice> : null}{looseAway}</>}
           onInstructions={() => runInstructions(part.name)}
           onDesign={() => setOpen("design")}
         />
@@ -2112,7 +2158,7 @@ export default function PartView({
             <>
               {strip}
               {working}
-              {stageError ? <StageNotice>{stageError}</StageNotice> : null}
+              {stageError ? <StageNotice>{stageError}</StageNotice> : null}{looseAway}
             </>
           }
           save={save}
@@ -2138,7 +2184,7 @@ export default function PartView({
             <>
               {strip}
               {working}
-              {stageError ? <StageNotice>{stageError}</StageNotice> : null}
+              {stageError ? <StageNotice>{stageError}</StageNotice> : null}{looseAway}
             </>
           }
           onExport={() => runExport("step")}
@@ -2167,7 +2213,7 @@ export default function PartView({
             <>
               {strip}
               {working}
-              {stageError ? <StageNotice>{stageError}</StageNotice> : null}
+              {stageError ? <StageNotice>{stageError}</StageNotice> : null}{looseAway}
             </>
           }
           save={save}
@@ -2538,7 +2584,7 @@ export default function PartView({
                 top={top}
                 details={details}
                 // Folded, it only says what is not saved, and a typed size has said that over the button.
-                params={settingsShown || !told ? rest : rest.filter((p) => p.name !== told)}
+                params={settingsShown ? rest : rest.filter((p) => p.name !== told && !tried.current.has(p.name))}
                 holes={holes}
                 revealSize={size.reveal}
                 onSizeHighlight={highlightSize}
@@ -2653,6 +2699,7 @@ export default function PartView({
                   row={failedSize || (typed.row?.kind === "saved" && typed.row.variant !== (currentPicked?.name ?? standing.current)) ? null : typed.row}
                   checking={typed.checking ? partsSaid(typed.checking.shared!.parts, parts).said : null}
                   where={typed.row?.kind === "saved" && typed.row.variant === null ? inParts(typed.row.param.shared, parts) : ""}
+                  loose={looseHere}
                   onUndo={undoTyped}
                   onUse={saveTyped}
                   onAgain={() => typed.again(currentPicked ? {} : dirtyValues(settled, values))}

@@ -15,6 +15,7 @@ export function ShareMenu({
   buildId,
   share,
   values,
+  loose,
   onCopy,
   onOpenLink,
   onModel,
@@ -24,6 +25,8 @@ export function ShareMenu({
   share: PartShare | null
   /** The slider values on screen, which is what the link will show. */
   values: Params
+  /** What the link would show and the part does not have. */
+  loose?: string | null
   /** The desktop copies through its own clipboard; a browser uses the page's. */
   onCopy?: (text: string) => Promise<void>
   onOpenLink?: (url: string) => void
@@ -142,6 +145,7 @@ export function ShareMenu({
                 ) : null}
               </div>
               <div className="flex flex-col gap-3 p-3">
+                {loose ? <p role="status" className="text-[13px] leading-[18px] font-medium text-fail">{loose}, but the link would show it.</p> : null}
                 {share ? (
                   <>
                     <div className="flex gap-2">

@@ -511,6 +511,19 @@ pub fn row<'a>(read: &'a Value, id: &str) -> Result<&'a Value, Trouble> {
     parts(read).iter().find(|part| part["id"] == id).ok_or_else(|| trouble("gone", "That part is no longer in your library."))
 }
 
+/// The sizes a part is made at, for a file or a link. A size typed on the computer that nurb did not save is on its
+/// screen and nowhere else, and a phone can't show that, so nothing is made from it.
+pub fn kept(part: &Value) -> Result<Value, Trouble> {
+    match part["not_saved"].as_array().and_then(|names| names.first()).and_then(Value::as_str) {
+        Some(name) => {
+            let name = name.replace('_', " ");
+            let said = name[..1].to_uppercase() + &name[1..];
+            Err(trouble("not_saved", &format!("{said} isn’t saved on your computer. Undo it there first.")))
+        }
+        None => Ok(part["overrides"].clone()),
+    }
+}
+
 fn parts(read: &Value) -> &[Value] {
     read["parts"].as_array().map(Vec::as_slice).unwrap_or_default()
 }
@@ -521,7 +534,7 @@ pub fn cut_plan(read: &Value, id: &str) -> Option<(String, Value)> {
     let part = row(read, id).ok()?;
     let build = &part["build"];
     let cut = build["stats"]["making"]["rows"].as_array()?.iter().any(|row| row["how"] == "sheet");
-    (cut && build["status"] == "ok" && build["stale"] != true).then(|| (format!("/api/parts/{id}/sheets"), json!({ "values": part["overrides"] })))
+    (cut && build["status"] == "ok" && build["stale"] != true && part["not_saved"].is_null()).then(|| (format!("/api/parts/{id}/sheets"), json!({ "values": part["overrides"] })))
 }
 
 /// Puts each panel's size from the checked plan on its row of the read, by its letter.

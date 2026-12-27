@@ -1507,11 +1507,14 @@ def _part_to_print(conn, args):
 def slice_part(conn, args, base_url, lent):
     _, row = _part_to_print(conn, args)
     slicer = _lent_action(lent, "slice")
+    run = db.latest_ok_run(conn, row["id"])
+    trying = [n.replace("_", " ") for n in typed.only_tried(conn, row, run)]
 
     def work():
         answer = slicer(row["id"])
         if answer["kind"] == "slice":
-            return _ok({k: answer[k] for k in ("seconds", "spoken", "grams", "weight", "settings")})
+            said = {"not_saved": f"This is for sizes the person is only trying: {', '.join(trying)}. Tell them."} if trying else {}
+            return _ok({**{k: answer[k] for k in ("seconds", "spoken", "grams", "weight", "settings")}, **said})
         if answer["kind"] == "choose":
             raise Refused("this project has no printer chosen. Ask the person to choose theirs in the app's print time row, then slice again.")
         raise Refused(answer["error"])
@@ -1567,14 +1570,16 @@ def export_part(conn, args, base_url, lent):
     # part the person sees and the one slice_part priced.
     run = db.latest_ok_run(conn, row["id"])
     values = (json.loads(run["overrides"]) or None) if run else None
+    trying = [f"{n.replace('_', ' ')} {edit._said(values[n])}" for n in typed.only_tried(conn, row, run) if n in values]
     exporter = _lent_action(lent, "export_part")
 
     def work():
         name, fmt, data, note = exporter(row["id"], args.get("format", "3mf"), values)
         path = _save_export(folder, f"{name}.{fmt}", data)
+        said = {"not_saved": f"The file has sizes the person is only trying: {', '.join(trying)}. Tell them."} if trying else {}
         if fmt == "gif":  # a picture to post carries no print settings to report
-            return _ok({"files": [{"path": str(path)}]})
-        return _ok(_export_answer([(path, note)]))
+            return _ok({"files": [{"path": str(path)}], **said})
+        return _ok({**_export_answer([(path, note)]), **said})
 
     return Later(work)
 
