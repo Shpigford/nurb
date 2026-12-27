@@ -62,13 +62,14 @@ CLUE = component("Adafruit CLUE (4500)", pins={
 - **A program can't write files.** What has to survive a power cut goes in `microcontroller.nvm`, only when it changes.
 - A dictionary doesn't keep its order: use a tuple of pairs. Catch `OSError`: there is no `FileNotFoundError`. Text has no `zfill`, `ljust` or `title`. Write `deque((), 3)`. Under a second, use `time.monotonic_ns()`: `monotonic()` gets coarse after days.
 - **No Wi-Fi yet.** nurb refuses networks and passwords. Say so before you design for one, and never ask for a password.
-- Switch every motor off before anything else can fail. Limit how long and how often it runs, also while a button is held and after a power cut.
+- **A program that switches a motor says how much is allowed:** `runs(board, "name", most={"pump": (3, 7)})`, 3 seconds at a time and 7 times in 24 hours. nurb then runs it through a pretend week: topic `live-board`.
+- Switch every motor off before anything else can fail. Keep its limit while a button is held and after a power cut.
 - A watchdog is `RAISE` on a CLUE, and on a Pico `RESET` with at most 8 seconds.
 
 ### What nurb found
 
 - `fail`: take another wire or part, and build again until none is left. Never change a limit to make it pass, and never end with one: `ways_out` says how. `warn`: say what it means for them.
 - **Never ask the person to measure or test something for you.** When a number isn't published, choose a part or a design where it doesn't matter.
-- nurb doesn't check resistor values, signals too weak to be read, which way code sets a pin, or a wire that is loose.
+- nurb doesn't check resistor values, which way code sets a pin, or a loose wire.
 
 **When it doesn't work on their desk,** look before you change code: `read_guide(topic="live-board")`.

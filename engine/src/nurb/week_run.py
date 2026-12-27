@@ -1,0 +1,882 @@
+"""One pretend week for one program, in a process of its own.
+
+`weeks.py` starts it and hands it a line of JSON: the program's files, what is on each pin, and what
+goes wrong this time. It runs the program against a board, a pot and a glass that are only numbers,
+in full detail: every sleep moves one clock, and nothing is skipped. It answers with what the motors
+did, and nothing else.
+
+A program is somebody's code. So before it starts, this process gives up all it can: on a Mac the
+walls of the build worker with no project folder in them, so no file of the person's, no network, no
+other program. It has no environment, a limit on its time and its memory, and it ends when nurb does.
+What the program itself is given, below, is a small board and not a wall: Python can always reach
+around that. So what comes back is only as true as the program is honest: this finds mistakes. It
+loads nothing of nurb's but the walls.
+
+How the boards behave is from CircuitPython 11.0.1's own source.
+"""
+
+import array
+import binascii
+import collections
+import ctypes
+import errno
+import importlib.util
+import json
+import math
+import os
+import pathlib
+import random
+import re
+import struct
+import sys
+import threading
+import time
+import traceback
+import types
+
+DAY = 86400
+CPU = 600  # seconds of the computer's time for one case
+OPERATION = 2e-5  # seconds a board takes to read or set a pin
+STUCK = 4  # seconds of the computer's time in which the program touched nothing
+POT, DRIES = 1500.0, 0.12  # ml from bone dry to wet, and how much of that a plant uses a day
+MOST_RUNS = 5000  # of one motor
+SAVING = 0.08  # seconds in which the board's memory is erased and written again
+THINKS = 0.02, 2e-5  # seconds of the computer's time a program may use while a motor runs, and more for each thing it does
+
+# {board: ({another name: the pin it is}, the pins that measure)}, from each board's pins.c.
+_CLUE = {**{f"D{n}": f"P{n}" for n in range(21)}, "RX": "P0", "TX": "P1", "A2": "P0", "A3": "P1", "A4": "P2", "A5": "P3", "A6": "P4", "A7": "P10", "A0": "P12", "A1": "P16",
+         "BUTTON_A": "P5", "BUTTON_B": "P11", "SCK": "P13", "MISO": "P14", "MOSI": "P15", "L": "P17", "LED": "P17", "NEOPIXEL": "P18", "SCL": "P19", "SDA": "P20"}
+_PICO = {"GP26_A0": "GP26", "A0": "GP26", "GP27_A1": "GP27", "A1": "GP27", "GP28_A2": "GP28", "A2": "GP28", "A3": "GP29", "VOLTAGE_MONITOR": "GP29"}
+BOARDS = {
+    "clue_nrf52840_express": (
+        {**_CLUE, **{f"P{n}": f"P{n}" for n in range(21)}, **{n: n for n in ("SPEAKER", "WHITE_LEDS", "MICROPHONE_CLOCK", "MICROPHONE_DATA", "PROXIMITY_LIGHT_INTERRUPT", "ACCELEROMETER_GYRO_INTERRUPT")}},
+        {"P0", "P1", "P2", "P3", "P4", "P10", "P12", "P16"}),
+    "raspberry_pi_pico": ({**_PICO, "LED": "GP25", "SMPS_MODE": "GP23", "VBUS_SENSE": "GP24", **{f"GP{n}": f"GP{n}" for n in range(29)}}, {"GP26", "GP27", "GP28", "GP29"}),
+    "raspberry_pi_pico_w": ({**_PICO, "LED": "LED", "SMPS_MODE": "SMPS_MODE", "VBUS_SENSE": "VBUS_SENSE", **{f"GP{n}": f"GP{n}" for n in range(29) if n not in (23, 24, 25)}}, {"GP26", "GP27", "GP28", "GP29"}),
+}
+
+
+class _End(BaseException):
+    """What the program can't catch for good: once it is there, everything it touches raises it again."""
+
+
+class Over(_End):
+    pass
+
+
+class PowerCut(_End):
+    pass
+
+
+class Restart(_End):
+    pass
+
+
+class CantTry(_End):
+    """The program uses something the pretend board hasn't got."""
+
+
+class WatchDogTimeout(Exception):
+    pass
+
+
+def cant(why):
+    """The program needs something the pretend board hasn't got. Nothing it does after that counts."""
+    WORLD.invalid = WORLD.invalid or why
+    WORLD.die(CantTry(why))
+
+
+WORLD = None
+
+
+class World:
+    def __init__(self, job):
+        self.job, self.t, self.booted, self.dead = job, 0.0, 0.0, None
+        self.end = job["days"] * DAY
+        self.nvm = bytearray(b"\xff" * 4096)
+        self.invalid, self.hung = "", False
+        self.motors = {name: {"on": False, "since": 0.0, "runs": [], "ml": ml, "by": set(), "used": (0.0, 0)} for name, ml in job["motors"].items()}
+        self.taken = set()  # pins somebody holds
+        self.soil, self.glass, self.at = 0.30, 40.0 if job["case"] == "empty" else 300.0, 0.0
+        self.feels = "air"  # what the sensor is in
+        self.wire = True
+        self.pressed = set()
+        self.cut_when_running = self.cut_when_saving = None
+        self.restarts, self.errors, self.level, self.ops = 0, [], [], 0
+        self.dog = None  # when the watchdog bites
+        self.dog_mode, self.dog_timeout = None, 0.0
+        chance = random.Random(job["case"])
+        self.noise = [chance.gauss(0, 0.004) for _ in range(4096)]
+        drift = 0.5
+        self.loose = [drift := min(1.0, max(0.0, drift + chance.uniform(-0.1, 0.1))) for _ in range(4096)]
+        self.n, self.wet, self.fresh = 0, 0.0, 0.0  # which bit of noise, and what the sensor last felt and until when
+        self.plans = sorted(self._plans(chance), key=lambda plan: plan[0])
+        self._next()
+
+    def _plans(self, chance):
+        """[(when, what)]: the person sets the sensor up, and then this case's own trouble."""
+        buttons, case = self.job["buttons"], self.job["case"]
+        hold = lambda at, long, pin: [(at, lambda: self.pressed.add(pin)), (at + long, lambda: self.pressed.discard(pin))]  # noqa: E731
+        for n, pin in enumerate(buttons):  # once in the air, once in water
+            yield from hold(10 + 2 * n, 0.4, pin)
+            yield from hold(45 + 2 * n, 0.4, pin)
+        yield 30, lambda: setattr(self, "feels", "water")
+        yield 60 + 2 * len(buttons), lambda: setattr(self, "feels", "soil")
+        for n in range(self.job["days"] * 4):
+            yield n * DAY / 4 + 3600, self._write_down
+        if case != "empty":
+            for n in range(self.job["days"]):  # somebody fills the glass every day
+                yield (n + 0.5) * DAY, self._fill
+        if case == "wire":
+            yield 2 * DAY, lambda: setattr(self, "wire", False)
+        elif case == "fallen":
+            yield 2 * DAY, lambda: setattr(self, "feels", "air")
+        elif case == "power":
+            yield DAY, lambda: setattr(self, "cut_when_running", 0.3)
+            yield 1.5 * DAY, lambda: setattr(self, "cut_when_running", 0.3)
+            yield 5 * DAY, lambda: setattr(self, "cut_when_saving", SAVING / 2)
+            for day in (2, 4, 6):
+                yield (day + chance.uniform(0.3, 0.7)) * DAY, self._cut
+            for n in range(40):  # an evening on which it flickers
+                yield 3 * DAY + n * 1500, self._cut
+        elif case == "buttons":
+            for n, pin in enumerate(buttons):
+                yield from hold(DAY + n * DAY / 4, 5 * 3600, pin)
+                for k in range(600):
+                    yield from hold(3 * DAY + n * DAY / 4 + 5 * k, 0.4, pin)
+
+    def _cut(self):
+        raise PowerCut
+
+    def _write_down(self):
+        self.settle()
+        self.level.append([round(self.soil, 3), round(self.glass)])
+
+    def _fill(self):
+        self.settle()
+        self.glass = 300.0
+
+    def _next(self):
+        if self.dead:
+            self.next = -math.inf
+            return
+        self.next = min(self.end, self.plans[0][0] if self.plans else math.inf, self.dog if self.dog is not None else math.inf)
+
+    def die(self, why):
+        self.dead = self.dead or why
+        self._next()
+        raise self.dead
+
+    def cut_in(self, seconds):
+        self.plans.insert(0, (self.t + seconds, self._cut))
+        self._next()
+
+    def alive(self):
+        self.ops += 1
+        if self.dead:
+            raise self.dead
+
+    def pass_time(self, seconds):
+        self.t += seconds
+        while self.t >= self.next:
+            self._event()
+
+    def _event(self):
+        """Something is due. The clock goes back to that moment, for whatever it does to the motors."""
+        if self.dead:
+            raise self.dead
+        later, self.t = self.t, max(self.next, self.booted)
+        try:
+            if self.t >= self.end:
+                self.die(Over())
+            if self.dog is not None and self.t >= self.dog:
+                self.bite()
+            _, what = self.plans.pop(0)
+            try:
+                what()
+            except PowerCut as cut:
+                self.die(cut)
+        except BaseException:
+            raise
+        self.t = later
+        self._next()
+
+    def bite(self):
+        mode, self.dog, self.dog_mode = self.dog_mode, None, None
+        if mode == "RESET":
+            self.die(Restart())
+        self._next()
+        raise WatchDogTimeout
+
+    def settle(self):
+        """The soil and the glass up to now."""
+        long, self.at = self.t - self.at, self.t
+        if long <= 0:
+            return
+        flow = sum(m["ml"] for m in self.motors.values() if m["on"])
+        came = min(self.glass, flow * long)
+        self.glass -= came
+        self.soil = min(1.0, max(0.0, self.soil - long / DAY * DRIES + came / POT))
+
+    def drive(self, pin, on):
+        """A pin that switches motors goes on or off."""
+        self.alive()
+        for name in pin.does.get("switches", ()):
+            motor = self.motors[name]
+            motor["by"].add(pin.name) if on else motor["by"].discard(pin.name)
+            self._turn(motor, bool(motor["by"]))
+        self.pass_time(OPERATION)
+
+    def _turn(self, motor, on):
+        if on == motor["on"]:
+            return
+        self.settle()
+        motor["on"] = on
+        if on:
+            motor["since"] = self.t
+            if self.cut_when_running is not None:
+                soon, self.cut_when_running = self.cut_when_running, None
+                self.cut_in(soon)
+            motor["used"] = time.thread_time(), self.ops
+        else:
+            motor["runs"].append((motor["since"], self.t - motor["since"]))
+            thought, did = time.thread_time() - motor["used"][0], self.ops - motor["used"][1]
+            if thought > THINKS[0] + did * THINKS[1] and not self.hung:
+                self.invalid = self.invalid or "calculates while a motor runs, and nurb can't say how long that takes on the board"
+            if len(motor["runs"]) > MOST_RUNS:
+                self.invalid = self.invalid or "switches a motor more often than nurb can follow"
+
+    def still(self):
+        """Every pin lets go, as when the program ends or the power is gone."""
+        self.taken.clear()
+        for motor in self.motors.values():
+            motor["by"].clear()
+            self._turn(motor, False)
+
+    def water(self, sensor):
+        """What this sensor gives now, from its reading in the air to the one in water, or None with a loose wire."""
+        if not self.wire:
+            return None
+        if self.t >= self.fresh:
+            self.settle()
+            self.wet = {"air": 0.0, "water": 1.0}.get(self.feels, self.soil)
+            self.fresh = self.t + 0.05  # soil doesn't get wetter faster than a sensor can tell
+        self.n = n = (self.n + 1) & 4095
+        return sensor["dry"] + (sensor["wet"] - sensor["dry"]) * (self.wet + self.noise[n])
+
+
+# ---------------------------------------------------------------- the board
+
+
+class Pin:
+    def __init__(self, name, does):
+        self.name, self.does = name, does
+
+    def __repr__(self):
+        return self.name
+
+
+class Held:
+    """Something that holds pins until it lets them go. One pin has one owner."""
+
+    _pins = ()
+
+    def _hold(self, *pins):
+        WORLD.alive()
+        for pin in pins:
+            if not isinstance(pin, Pin):
+                raise TypeError(f"pin must be of type Pin, not {type(pin).__name__}")
+            if pin.name in WORLD.taken:
+                raise ValueError(f"{pin.name} in use")
+        self._pins = pins
+        WORLD.taken.update(pin.name for pin in pins)
+
+    def _there(self):
+        if not self._pins:
+            raise ValueError("Object has been deinitialized and can no longer be used. Create a new object.")
+
+    def deinit(self):
+        for pin in self._pins:
+            WORLD.drive(pin, False)
+            WORLD.taken.discard(pin.name)
+        self._pins = ()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.deinit()
+
+
+class Quiet:
+    """Something that is there and does nothing that matters here, like a screen."""
+
+    def __init__(self, *_, **__):
+        pass
+
+    def __getattr__(self, name):
+        if name.startswith("__"):
+            raise AttributeError(name)
+        return Quiet()
+
+    def __call__(self, *_, **__):
+        return Quiet()
+
+    def __getitem__(self, _):
+        return Quiet()
+
+    def __setitem__(self, *_):
+        pass
+
+    def __iter__(self):
+        return iter(())
+
+    def __len__(self):
+        return 0
+
+    def __bool__(self):
+        return True
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+    def _number(self, *_):
+        cant("asks a screen or a light for a number")
+
+    __add__ = __radd__ = __sub__ = __rsub__ = __mul__ = __rmul__ = __floordiv__ = __rfloordiv__ = __truediv__ = __rtruediv__ = _number
+    __int__ = __float__ = __index__ = __lt__ = __gt__ = __le__ = __ge__ = __neg__ = __mod__ = _number
+
+
+class Font:
+    bitmap = Quiet()
+
+    def get_bounding_box(self):
+        return 6, 12
+
+    def get_glyph(self, letter):
+        return types.SimpleNamespace(tile_index=letter, width=6, height=12, bitmap=Quiet(), shift_x=6)
+
+
+class Screen(Quiet):
+    width = height = 240
+    brightness = 1.0
+
+
+def board_modules(w):
+    """{name: module} as a freshly started board has them."""
+    job = w.job
+    names, measures = BOARDS[job["board"]]
+    pins = {names[name]: does for name, does in job["pins"].items()}
+    chip = "RESET" if job["watchdog"] == "RESET" else "RAISE"
+
+    def sleep(seconds):
+        if seconds < 0:
+            raise ValueError("sleep length must be non-negative")
+        w.t += seconds
+        w.ops += 1
+        if w.t >= w.next:
+            w.pass_time(0)
+
+    def monotonic():
+        w.ops += 1
+        w.pass_time(OPERATION)
+        # It counts milliseconds, in a number with 22 bits for it. So after days it moves in steps.
+        now = math.floor((w.t - w.booted) * 1000) / 1000
+        if not now:
+            return 0.0
+        step = 2.0 ** (math.frexp(now)[1] - 22)
+        return math.floor(now / step) * step
+
+    def exact():
+        w.ops += 1
+        w.pass_time(OPERATION)
+        return math.floor((w.t - w.booted) * 1000) / 1000
+
+    class DigitalInOut(Held):
+        def __init__(self, pin):
+            self._hold(pin)
+            self._pin, self._out, self._on, self.pull = pin, False, False, None
+            self.drive_mode = None
+
+        def switch_to_output(self, value=False, drive_mode=None):
+            self._there()
+            self._out = True
+            self.value = value
+
+        def switch_to_input(self, pull=None):
+            self._there()
+            if self._out:
+                w.drive(self._pin, False)
+            self._out, self.pull = False, pull
+
+        direction = property(lambda self: "OUTPUT" if self._out else "INPUT", lambda self, way: self.switch_to_output() if way == "OUTPUT" else self.switch_to_input())
+
+        @property
+        def value(self):
+            self._there()
+            w.alive()
+            w.pass_time(OPERATION)
+            if self._out:
+                return self._on
+            if "unknown" in self._pin.does:
+                cant(f"reads {self._pin.does['unknown']}, which nurb can't pretend to be yet")
+            return (self._pin.name in w.pressed) != (self.pull != "DOWN") if self._pin.name in w.job["buttons"] else self.pull == "UP"
+
+        @value.setter
+        def value(self, on):
+            self._there()
+            if not self._out:
+                raise AttributeError("Cannot set value when direction is input.")
+            self._on = bool(on)
+            w.drive(self._pin, self._on)
+
+    class PWMOut(Held):
+        def __init__(self, pin, *, duty_cycle=0, frequency=500, variable_frequency=False):
+            self._hold(pin)
+            self._pin, self.frequency = pin, frequency
+            self.duty_cycle = duty_cycle
+
+        @property
+        def duty_cycle(self):
+            return self._duty
+
+        @duty_cycle.setter
+        def duty_cycle(self, duty):
+            self._there()
+            if not isinstance(duty, int) or not 0 <= duty <= 65535:
+                raise ValueError("PWM duty_cycle must be between 0 and 65535 inclusive (16 bit resolution)")
+            self._duty = duty
+            w.drive(self._pin, duty > 0)
+
+    class AnalogIn(Held):
+        reference_voltage = 3.3
+
+        def __init__(self, pin):
+            if isinstance(pin, Pin) and pin.name not in measures:
+                raise ValueError("Pin does not have ADC capabilities")
+            self._hold(pin)
+            self._sensor = pin.does.get("water")
+            if "unknown" in pin.does:
+                cant(f"reads {pin.does['unknown']}, which nurb can't pretend to be yet")
+
+        @property
+        def value(self):
+            w.t += OPERATION
+            w.ops += 1
+            if w.t >= w.next:
+                w.pass_time(0)
+            sensor = self._sensor
+            if not self._pins:
+                self._there()
+            if sensor and w.wire and w.t < w.fresh:  # read fifty times in a row, most often
+                w.n = n = (w.n + 1) & 4095
+                volts = sensor["dry"] + (sensor["wet"] - sensor["dry"]) * (w.wet + w.noise[n])
+            else:
+                volts = w.water(sensor) if sensor else None
+            if volts is None:  # nothing on it: 0 V where the board holds it there, and anything elsewhere
+                w.n = (w.n + 1) & 4095
+                volts = 0.0 if self._pins[0].does.get("held_low") else w.loose[w.n] * 3.3
+            return 0 if volts <= 0 else 65535 if volts >= 3.3 else int(volts * 19859.09)
+
+    class I2C(Held):
+        def __init__(self, scl=None, sda=None, *, frequency=100000, timeout=255):
+            if scl is None:  # the board's own, with nothing on it that the design says
+                w.alive()
+                self._pins, self._chips = (Pin("I2C", {}),), {}
+            else:
+                clock, data = scl.does.get("scl") if isinstance(scl, Pin) else None, sda.does.get("sda") if isinstance(sda, Pin) else None
+                if clock is None and scl.does.get("sda") or data is None and sda.does.get("scl"):
+                    raise ValueError("Invalid pins")
+                self._hold(scl, sda)
+                both = set(clock or ()) & set(data or ())
+                self._chips = {int(a): chip for a, chip in job["chips"].items() if int(a) in both}
+            self._asked, self._locked = None, False
+            self._lines = max(0.1, 100000 / frequency) * 1e-3
+
+        def try_lock(self):
+            self._there()
+            w.alive()
+            w.pass_time(OPERATION)
+            if self._locked:
+                return False
+            self._locked = True
+            return True
+
+        def unlock(self):
+            self._there()
+            self._locked = False
+
+        def _ready(self):
+            self._there()
+            if not self._locked:
+                raise RuntimeError("Function requires lock")
+
+        def scan(self):
+            self._ready()
+            w.pass_time(0.02)
+            if self._pins[0].name == "I2C" and job["board"].startswith("clue"):
+                cant("looks for the sensors on the board itself")
+            return sorted(self._chips) if w.wire else []
+
+        def _chip(self, address):
+            self._ready()
+            w.alive()
+            w.pass_time(self._lines)
+            if self._pins[0].name == "I2C" and address not in self._chips and job["board"].startswith("clue"):
+                cant("talks to a sensor on the board itself")
+            if address not in self._chips or not w.wire and "water" in self._chips[address]:
+                raise OSError(errno.ENODEV, "No such device")
+            if "water" not in self._chips[address]:
+                cant(f"talks to {self._chips[address]['name']}, which nurb can't pretend to be yet")
+            return self._chips[address]
+
+        def writeto(self, address, buffer, *, start=0, end=sys.maxsize):
+            self._chip(address)
+            self._asked = bytes(buffer[start:end])
+
+        def readfrom_into(self, address, buffer, *, start=0, end=sys.maxsize):
+            chip = self._chip(address)
+            asked, room = self._asked, len(buffer[start:end])
+            if asked == b"\x0f\x10":  # the soil sensor's own words, from its maker's driver
+                said = struct.pack(">H", int(min(max(w.water(chip["water"]), 0), 65535)))
+            elif asked == b"\x00\x04":
+                said = struct.pack(">I", int(21.5 * 65536))
+            elif asked == b"\x00\x01":
+                said = b"\x55"
+            elif asked == b"\x00\x02":
+                said = struct.pack(">I", 4026 << 16)
+            else:
+                cant("asks a sensor something nurb can't answer for it")
+            said = said[:room].ljust(room, b"\xff")
+            for n, byte in enumerate(said):
+                buffer[start + n] = byte
+
+        def writeto_then_readfrom(self, address, out_buffer, in_buffer, *, out_start=0, out_end=sys.maxsize, in_start=0, in_end=sys.maxsize):
+            self.writeto(address, out_buffer, start=out_start, end=out_end)
+            self.readfrom_into(address, in_buffer, start=in_start, end=in_end)
+
+    class SPI(Quiet):
+        def try_lock(self):
+            w.alive()
+            w.pass_time(1e-4)
+            return True
+
+    class Board(types.ModuleType):
+        board_id = job["board"]
+
+        def __getattr__(self, name):
+            if name.startswith("__"):
+                raise AttributeError(name)
+            if name in ("I2C", "STEMMA_I2C"):
+                return I2C
+            if name == "SPI":
+                return SPI
+            if name == "DISPLAY":
+                return screen
+            if name in ("UART", "NEOPIXEL"):
+                return Quiet
+            if name not in names:
+                raise AttributeError(f"'module' object has no attribute '{name}'")
+            return Pin(names[name], pins.get(names[name], {}))
+
+    screen = Screen()
+
+    class Memory:
+        """What stays when the power goes."""
+
+        def __len__(self):
+            return len(w.nvm)
+
+        def __getitem__(self, at):
+            return w.nvm[at] if isinstance(at, int) else bytearray(w.nvm[at])
+
+        def __setitem__(self, at, said):
+            w.alive()
+            if not isinstance(at, int) and len(w.nvm[at]) != len(said):
+                raise ValueError("Slice and value different lengths.")
+            after = bytearray(w.nvm)
+            after[at] = said
+            if w.cut_when_saving is not None:
+                soon, w.cut_when_saving = w.cut_when_saving, None
+                w.cut_in(soon)
+            # The page is erased before it is written, so whoever loses power now has lost all of it.
+            w.nvm[:] = b"\xff" * len(w.nvm)
+            w.pass_time(SAVING)
+            w.nvm[:] = after
+
+    class Dog:
+        def feed(self):
+            w.alive()
+            if w.dog_mode is not None:  # feeding one that isn't on does nothing
+                w.dog = w.t + w.dog_timeout
+                w._next()
+
+        timeout = property(lambda self: w.dog_timeout)
+        mode = property(lambda self: w.dog_mode)
+
+        @timeout.setter
+        def timeout(self, seconds):
+            if not seconds * 1000 >= 1:
+                raise ValueError("Invalid timeout")
+            if chip == "RESET" and seconds > 8:
+                raise ValueError("timeout must be <= 8")
+            if chip == "RAISE" and w.dog_mode == "RESET":
+                raise RuntimeError("timeout cannot be changed once mode is set to RESET")
+            w.dog_timeout = float(seconds)
+            if w.dog_mode:
+                self.feed()
+
+        @mode.setter
+        def mode(self, mode):
+            w.alive()
+            if mode == "RAISE" and chip == "RESET":
+                raise NotImplementedError
+            if mode is None and w.dog_mode == "RESET" and chip == "RAISE":
+                raise RuntimeError("WatchDogTimer cannot be deinitialized once mode is set to RESET")
+            if mode and w.dog_timeout <= 0:
+                raise ValueError("Invalid timeout")
+            w.dog_mode = mode
+            w.dog = w.t + w.dog_timeout if mode else None
+            w._next()
+
+        def deinit(self):
+            self.mode = None
+
+    def restart():
+        w.die(Restart())
+
+    def module(name, **held):
+        made = Module(name)
+        made.__dict__.update(held)
+        return made
+
+    class Module(types.ModuleType):
+        def __getattr__(self, name):
+            if name.startswith("__"):
+                raise AttributeError(name)
+            cant(f"uses {self.__name__}.{name}, which the pretend board hasn't got")
+
+    class Silent(types.ModuleType):
+        def __getattr__(self, name):
+            if name.startswith("__"):
+                raise AttributeError(name)
+            return Quiet
+
+    enum = lambda *names: types.SimpleNamespace(**{name: name for name in names})  # noqa: E731
+    chance = random.Random(7)
+    return {
+        "time": module("time", sleep=sleep, monotonic=monotonic, monotonic_ns=lambda: int(exact() * 1e9), time=lambda: int(exact()) + 946684800),
+        "board": Board("board"),
+        "digitalio": module("digitalio", DigitalInOut=DigitalInOut, Direction=enum("INPUT", "OUTPUT"), Pull=enum("UP", "DOWN"), DriveMode=enum("PUSH_PULL", "OPEN_DRAIN")),
+        "analogio": module("analogio", AnalogIn=AnalogIn),
+        "pwmio": module("pwmio", PWMOut=PWMOut),
+        "busio": module("busio", I2C=I2C, SPI=SPI),
+        "microcontroller": module(
+            "microcontroller", nvm=Memory(), watchdog=Dog(), reset=restart, delay_us=lambda us: sleep(us / 1e6),
+            cpu=types.SimpleNamespace(temperature=24.0, frequency=64_000_000, uid=b"nurbnurb", voltage=3.3, reset_reason=None)),
+        "watchdog": module("watchdog", WatchDogMode=enum("RAISE", "RESET"), WatchDogTimeout=WatchDogTimeout),
+        "supervisor": module("supervisor", ticks_ms=lambda: int(exact() * 1000 + 2**29 - 65536) % 2**29, reload=restart, runtime=types.SimpleNamespace(autoreload=True, usb_connected=False, serial_connected=False)),
+        "gc": module("gc", collect=lambda: None, mem_free=lambda: 100_000, mem_alloc=lambda: 50_000, enable=lambda: None, disable=lambda: None),
+        "terminalio": module("terminalio", FONT=Font()),
+        "random": module("random", **{name: getattr(chance, name) for name in ("random", "randint", "uniform", "choice", "randrange", "getrandbits", "seed")}),
+        "collections": module("collections", namedtuple=collections.namedtuple, OrderedDict=collections.OrderedDict, deque=collections.deque),
+        "math": math, "struct": struct, "json": module("json", loads=json.loads, dumps=json.dumps), "array": module("array", array=array.array),
+        "binascii": module("binascii", hexlify=binascii.hexlify, unhexlify=binascii.unhexlify, crc32=binascii.crc32),
+        "errno": errno, "re": module("re", compile=re.compile, match=re.match, search=re.search, sub=re.sub),
+        "traceback": module("traceback", print_exception=lambda *_, **__: None),
+        **{name: Silent(name) for name in ("displayio", "vectorio", "fourwire", "busdisplay", "i2cdisplaybus", "bitmaptools", "fontio", "neopixel_write", "paralleldisplaybus")},
+    }
+
+
+HIDDEN = {"open", "input", "breakpoint", "help", "exit", "quit", "copyright", "credits", "license", "compile", "eval", "exec", "__import__", "__loader__", "__spec__"}
+
+
+def start(w):
+    """Switch the board on and run the program until it ends, one way or another."""
+    import builtins
+
+    files, there = w.job["files"], board_modules(w)
+
+    def bring(name, held=None, _local=None, wanted=(), level=0):
+        w.alive()
+        if level or "." in name or name not in there and name not in files:
+            cant(f"uses {name}, which the pretend board hasn't got")
+        if name not in there:
+            made = there[name] = types.ModuleType(name)
+            made.__dict__["__builtins__"] = given
+            exec(compile(files[name], f"{name}.py", "exec"), made.__dict__)
+        return there[name]
+
+    def missing(name):
+        def gone(*_, **__):
+            cant(f"uses {name}(), which the pretend board hasn't got")
+        return gone
+
+    def say(*said, **__):
+        w.alive()
+        w.pass_time(1e-3 + 1e-5 * sum(len(str(one)) for one in said))
+
+    given = {name: held for name, held in vars(builtins).items() if name not in HIDDEN}
+    given.update({name: missing(name) for name in ("open", "eval", "exec", "input")}, __import__=bring, print=say)
+    bring(w.job["main"])
+
+
+def hangs(w, thread):
+    """Beside the program: one that touches nothing any more is stuck, and on a real board only its watchdog or the power helps."""
+    seen, since = None, time.process_time()
+    while True:
+        time.sleep(0.5)
+        now = w.t, w.ops
+        if now != seen:
+            seen, since = now, time.process_time()
+        elif time.process_time() - since > STUCK:
+            since = time.process_time()
+            if w.dead or w.hung:  # it doesn't let go either
+                w.hung = True
+                w.t = w.end
+                answer(w, "hang")
+            w.hung = True
+            w.errors.append([w.t, "hang", ""])
+            why = None
+            try:
+                w.pass_time(math.inf)  # until something on the outside stops it, in the order things happen
+            except (_End, WatchDogTimeout) as exc:
+                why = type(exc)
+            ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(thread), ctypes.py_object(why or Over))
+
+
+def where(exc):
+    """The line of the program it stopped at."""
+    line, trace = "", exc.__traceback__
+    while trace:
+        name = trace.tb_frame.f_code.co_filename
+        if not os.path.isabs(name) and name.endswith(".py"):
+            line = f"{name} line {trace.tb_lineno}"
+        trace = trace.tb_next
+    return line
+
+
+def live(w):
+    """The whole week, through every restart. Says how it ended."""
+    while True:
+        failed = False
+        try:
+            start(w)
+            w.errors.append([w.t, "ended", ""])
+        except _End:
+            pass
+        except SystemExit:
+            w.errors.append([w.t, "ended", ""])
+        except BaseException as exc:
+            failed = True
+            if w.dead is None:
+                w.errors.append([w.t, "error", f"{type(exc).__name__}: {str(exc)[:200]} ({where(exc)})"])
+        if w.dead is None:
+            # It stopped, so its pins let go, and nothing happens until somebody pulls the plug. Only a watchdog
+            # that restarts the board stays on after an error.
+            w.still()
+            if not (failed and w.dog_mode == "RESET"):
+                w.dog = w.dog_mode = None
+            w._next()
+            try:
+                w.pass_time(math.inf)
+            except _End:
+                pass
+        over, w.dead = isinstance(w.dead, Over), None
+        w.t = min(w.t, w.end)
+        w.still()
+        if w.invalid:
+            return "cant", w.invalid
+        if over or w.t >= w.end:
+            return "over", ""
+        w.restarts += 1
+        w.dog = w.dog_mode = None
+        w.dog_timeout, w.hung = 0.0, False
+        w._next()
+        while True:
+            try:
+                w.pass_time(2.0)  # until the program runs again
+                break
+            except Over:
+                w.dead = None
+                return "over", ""
+            except _End:  # it flickers
+                w.dead = None
+                w._next()
+        w.booted = w.t
+
+
+def answer(w, how, why=""):
+    """The one line that goes back, and the end of this process."""
+    for motor in w.motors.values():
+        if motor["on"]:
+            w.hung = True  # what it thought is of no matter here
+            w._turn(motor, False)
+    said = {
+        "case": w.job["case"], "ended": "cant" if w.invalid else how, "why": (w.invalid or why)[:300], "days": min(w.t, w.end) / DAY, "restarts": w.restarts,
+        "motors": {name: [[round(at, 4), round(long, 4)] for at, long in motor["runs"][:MOST_RUNS]] for name, motor in w.motors.items()},
+        "stops": [[round(at), kind, text[:300]] for at, kind, text in w.errors[:20]], "soil": w.level[:200],
+    }
+    said = json.dumps(said).encode() + b"\n"
+    while said:
+        said = said[os.write(OUT, said):]
+    os._exit(0)
+
+
+def limits():
+    """What the system itself holds this process to. Raises when it doesn't take them."""
+    try:
+        import resource
+    except ImportError:  # Windows, where nurb's own side sets them: see weeks._job
+        return
+    most = {"RLIMIT_CPU": CPU, "RLIMIT_CORE": 0, "RLIMIT_FSIZE": 0, "RLIMIT_NOFILE": 3}
+    if sys.platform == "linux":
+        # The threads below are there already, and there will be no other, nor any process.
+        most.update(RLIMIT_AS=1 << 29, RLIMIT_NPROC=1)
+    for what, limit in most.items():
+        resource.setrlimit(getattr(resource, what), (limit, limit))
+
+
+def lifeline():
+    """nurb holds the other end. When it is gone, so is this."""
+    try:
+        while os.read(0, 4096):
+            pass
+    except OSError:
+        pass
+    os._exit(1)
+
+
+OUT = 1
+
+
+def main():
+    spec = importlib.util.spec_from_file_location("sandbox", pathlib.Path(__file__).with_name("sandbox.py"))
+    walls = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(walls)
+    said = b""
+    while not said.endswith(b"\n"):
+        piece = os.read(0, 65536)
+        if not piece:
+            return
+        said += piece
+    job = json.loads(said)
+    global WORLD
+    WORLD = w = World(job)
+    # Everything that is needed later is loaded here, because behind the walls no file can be opened.
+    json.dumps([0.5, "\u00e9"]), re.compile("a"), "a".encode("idna"), traceback.format_exc()
+    go = threading.Event()
+    threading.Thread(target=lifeline, daemon=True).start()
+    threading.Thread(target=lambda main: go.wait() and hangs(w, main), args=(threading.get_ident(),), daemon=True).start()
+    walls.confine_alone()
+    limits()
+    sys.setrecursionlimit(400)  # a board has room for fewer
+    go.set()
+    answer(w, *live(w))
+
+
+if __name__ == "__main__":
+    main()

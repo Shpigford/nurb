@@ -85,7 +85,7 @@ jobs:
       - run: uv sync --locked --all-extras --dev
         working-directory: engine
 
-      - run: uv run pytest -q -n auto tests/test_sandbox.py tests/test_engine_run.py tests/test_print_view.py tests/test_project_export.py tests/test_installed_fonts.py tests/test_starters.py tests/test_objects.py
+      - run: uv run pytest -q -n auto tests/test_sandbox.py tests/test_weeks.py tests/test_engine_run.py tests/test_print_view.py tests/test_project_export.py tests/test_installed_fonts.py tests/test_starters.py tests/test_objects.py
         working-directory: engine
         env:
           PYTHONUTF8: "1"

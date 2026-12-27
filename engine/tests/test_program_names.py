@@ -8,7 +8,7 @@ import test_code_tools
 from test_code_tools import call, conn, project, rules  # noqa: F401
 from test_programs import two  # noqa: F401
 
-from nurb import consent, db, mcp_server, programs
+from nurb import consent, db, mcp_server, programs, weeks
 
 PLATE = 'from nurb import *\n\n\n@part\ndef cube(size=10.0):\n    """é runs thirsty"""\n    box = Box(size, size, size); runs(clue, "thirsty"); runs(board=x, program=\'thirsty\')\n    return box  # thirsty\n'
 MAIN = "import time, watering\nimport watering as w, struct\nfrom watering import Plant as P, PULSE\n\n# watering\nPlant = watering.Plant\nsaid = 'watering'\n"
@@ -242,3 +242,30 @@ def test_a_new_name_is_one_row_in_history(conn, plant, client):  # noqa: F811
     assert said() == ["Code: when renamed from watering"]
     call(conn, "rename_code", plant, name="thirsty", new_name="drinks")
     assert said() == ["thirsty renamed to drinks", "Code: when renamed from watering"]
+
+
+@pytest.mark.parametrize("ours", [True, False])
+def test_a_program_stays_this_computers_after_a_new_name_and_a_step_back(conn, plant, ours):  # noqa: F811
+    """Where no walls hold a program, the pretend week runs only what was written here. What nurb rewrites is as much ours as it was."""
+    row = of(conn, plant, "thirsty")
+    program, first, message = row["id"], row["current_revision_id"], db.add_message(conn, plant, "user", "Before", {})
+
+    def only_the_first():
+        weeks._written().unlink(missing_ok=True)
+        if ours:
+            weeks.wrote(program, MAIN)
+
+    def now():
+        source = code(conn, plant)["thirsty"]
+        assert "when as watering" in source
+        return weeks.written_here(program, source)
+
+    assert weeks.written_here(program, MAIN)  # as write_code leaves it
+    only_the_first()
+    call(conn, "rename_code", plant, name="watering", new_name="when")
+    assert now() is ours
+    for back in (lambda: db.restore_program(conn, program, first), lambda: db.rewind_project(conn, plant, message)):
+        db.add_revision(conn, program, "X = 1\n")
+        only_the_first()
+        back()
+        assert now() is ours

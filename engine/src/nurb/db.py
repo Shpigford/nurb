@@ -1637,6 +1637,12 @@ def _users_of_program(conn, project_id, name):
     return runs, imported
 
 
+def _rewritten(program_id, old, new):
+    from . import weeks  # it reads this module
+
+    weeks.rewritten(program_id, old, new)
+
+
 def rename_program(conn, program_id, new):
     """Call a program something else, everywhere the project says its name, or change nothing. Returns the ids of the parts that changed."""
     _check_name(new, CODE_KIND)
@@ -1651,8 +1657,11 @@ def rename_program(conn, program_id, new):
         add_revision(conn, program_id, conn.execute("SELECT r.source FROM parts p JOIN part_revisions r ON r.id = p.current_revision_id WHERE p.id = ?", (program_id,)).fetchone()[0], note=f"Renamed from {old}")
         for user in runs:
             add_revision(conn, user["id"], programs.with_new_name(user["source"], old, new, design=True), card_md=user["card_md"], note=said)
-        for user in imported:
-            add_revision(conn, user["id"], programs.with_new_name(user["source"], old, new, design=False), note=said)
+        again = [(user, programs.with_new_name(user["source"], old, new, design=False)) for user in imported]
+        for user, source in again:
+            add_revision(conn, user["id"], source, note=said)
+    for user, source in again:
+        _rewritten(user["id"], user["source"], source)
     return [user["id"] for user in runs]
 
 
@@ -2169,7 +2178,9 @@ def restore_program(conn, program_id, revision_id):
         source, ordinal = restored_source(conn, row, old), revision_ordinal(conn, revision_id)
         if source == row["source"]:
             raise ValueError(f"{row['name']} already says what it said in rev {ordinal}")
-        return add_revision(conn, program_id, source, note=f"Restored rev {ordinal}")
+        revision = add_revision(conn, program_id, source, note=f"Restored rev {ordinal}")
+    _rewritten(program_id, old["source"], source)
+    return revision
 
 
 def restored_size(conn, old):
@@ -2337,7 +2348,7 @@ def rewind_project(conn, project_id, message_id, check=None):
             validate()
         if changes != rewind_changes(conn, project_id, message_id)[0]:
             raise RevisionMoved("The project changed during the check. Open the history again.")
-        restored = []
+        restored, again = [], []
         for row, then, card in changes:
             if row["kind"] == "part":
                 note = f"Restored rev {revision_ordinal(conn, then['id'])}"
@@ -2348,6 +2359,11 @@ def rewind_project(conn, project_id, message_id, check=None):
             else:
                 if row["kind"] == CODE_KIND and row["archived"]:
                     _bring_program_back(conn, row)
-                add_revision(conn, row["id"], restored_source(conn, row, then), note=f"Restored rev {revision_ordinal(conn, then['id'])}")
+                source = restored_source(conn, row, then)
+                add_revision(conn, row["id"], source, note=f"Restored rev {revision_ordinal(conn, then['id'])}")
+                if row["kind"] == CODE_KIND:
+                    again.append((row["id"], then["source"], source))
             restored.append(row["id"])
+    for program_id, old, new in again:
+        _rewritten(program_id, old, new)
     return restored, later

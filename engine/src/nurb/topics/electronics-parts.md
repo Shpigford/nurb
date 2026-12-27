@@ -76,8 +76,8 @@ PUMP_PAGE = "https://www.dfrobot.com/product-2321.html"
 PUMP = component(
     "Submersible pump with a meter of tube, DFRobot FIT0800",
     pins={"red": need(low=3.0, high=6.0, takes=370, end="bare"), "black": back(end="bare")},
-    motor=True, either=[("red", "black")],
-    sources=[("What it runs on", PUMP_PAGE, "Power Supply Voltage: DC 3-6V"), ("What it draws", PUMP_PAGE, "Current: 150~370mA")],
+    motor=True, pumps=25, either=[("red", "black")],
+    sources=[("What it runs on", PUMP_PAGE, "Power Supply Voltage: DC 3-6V"), ("How much water it gives", PUMP_PAGE, "Flow: 80-100L/H"), ("What it draws", PUMP_PAGE, "Current: 150~370mA")],
     unsure=["How much it draws as it starts. The driver carries eight times what it draws while it runs, for a moment"],
     face={"name": "Pump", "size": [44, 23.5], "color": "cream", "corner": 2.4, "thick": 23.5, "pieces": [
         {"piece": "lead", "names": ["red", "black"], "at": [0, 11.8], "side": "left"}, {"piece": "word", "at": [20, 13], "says": "Pump", "high": 3.6}], "guessed": ["its size"]},
@@ -88,9 +88,9 @@ BUCK_BOARD = "https://github.com/adafruit/Adafruit-Bonsai-Buckaroo-PCB"
 PUMP_3V = component(
     "Submersible pump, 3 V (4546)",
     pins={"red": need(3.0, takes=100, end="bare"), "black": back(end="bare")},
-    motor=True, either=[("red", "black")],
+    motor=True, pumps=20, either=[("red", "black")],
     sources=[("3 V and 100 mA", "https://www.adafruit.com/product/4546", "powered with 3V and draws 100mA")],
-    unsure=["How much it draws as it starts. The code starts it softly"],
+    unsure=["How much it draws as it starts. The code starts it softly", "How much water it gives. The pretend week takes 20 ml a second"],
     face={
         "name": "Pump",
         "size": [46, 23.5], "color": "cream", "corner": 2.4, "thick": 23.5,
@@ -107,8 +107,9 @@ PUMP_3V = component(
 SOIL = component(
     "Capacitive soil sensor",
     pins={"VCC": need(3.3, low=3.3, high=5.5, takes=5, end="socket"), "GND": ground(end="socket"), "AOUT": out(3.0, analog=True, end="socket")},
+    feels=("water", 2.6, 1.2),
     sources=[("3.3 to 5.5 V, 5 mA, gives 0 to 3.0 V. Said of DFRobot's version", "https://wiki.dfrobot.com/sen0193/", "Operating Voltage 3.3 ~ 5.5 VDC Output Voltage 0 ~ 3.0VDC Operating Current 5mA")],
-    unsure=["Whether this copy works at 3.3 V"],
+    unsure=["Whether this copy works at 3.3 V", "What it gives in air and in water. The code learns it, and the pretend week takes 2.6 and 1.2 V"],
     face={
         "name": "Soil sensor",
         "size": [23, 98], "color": "black", "outline": [[0, 0], [23, 0], [23, 90], [11.5, 98], [0, 90]],
