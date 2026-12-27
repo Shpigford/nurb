@@ -82,7 +82,7 @@ it("traps nobody: without a board they go on after a while", async () => {
   await wait(100)
   expect(result.current).toMatchObject({ line: ["Plug it in.", ""], look: 0, skip: false })
   await wait(21_000)
-  expect(result.current).toMatchObject({ line: ["Plug it in.", "The engine's own words."], skip: true })
+  expect(result.current).toMatchObject({ line: ["Plug it in.", "The engine’s own words."], skip: true })
   expect(asked).toEqual([])
 })
 

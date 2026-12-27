@@ -27,6 +27,8 @@ export interface Checking {
   here: boolean
 }
 
+/** The engine writes plain apostrophes. */
+const curly = (text: string) => text.replace(/(\p{L})'(\p{L})/gu, "$1’$2")
 const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms))
 
 /** What the board on the desk says to a step that checks something, for as long as the step is open. */
@@ -133,7 +135,7 @@ export function useWireCheck(check: WireCheck | undefined, projectId: string): C
     const out = board !== null && !here
     return { ...common, look: at(out ? "out" : "in"), line: out ? states.out : late ? states.waited : states.in, done: out || late }
   }
-  const away: [string, string] = [states.no_board[0], late && board ? board.says : states.no_board[1]]
+  const away: [string, string] = [states.no_board[0], late && board ? curly(board.says) : states.no_board[1]]
   if (check.test === "nudge") {
     // A program that a motor test stopped has to start again too.
     if (here) tested.current = true

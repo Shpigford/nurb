@@ -39,11 +39,15 @@ function usePlan(part: Part, values: Params, failed: boolean) {
 const placeKey = (partId: string) => `nurb.assemble.${partId}`
 const words = (step: AssemblyStep) => `${step.heading} ${step.text}`
 
-/** Where the person left off, or the start when that step says something else now. */
+/**
+ * Where the person left off, or the start when that step says something else now. A wire is known by its number: "mine
+ * is blue" changes its words, and nobody wants to look for their place because of it.
+ */
 export function placeIn(partId: string, steps: AssemblyStep[]): number {
   try {
-    const { at, step } = JSON.parse(localStorage.getItem(placeKey(partId)) ?? "{}") as { at?: number; step?: string }
-    return at !== undefined && steps[at] && words(steps[at]) === step ? at : 0
+    const { at, step, wire } = JSON.parse(localStorage.getItem(placeKey(partId)) ?? "{}") as { at?: number; step?: string; wire?: number }
+    if (at !== undefined && steps[at] && words(steps[at]) === step) return at
+    return wire === undefined ? 0 : Math.max(0, steps.findIndex((one) => one.wire === wire))
   } catch {
     return 0
   }
@@ -51,7 +55,7 @@ export function placeIn(partId: string, steps: AssemblyStep[]): number {
 
 function keepPlace(partId: string, at: number, step: AssemblyStep) {
   try {
-    localStorage.setItem(placeKey(partId), JSON.stringify({ at, step: words(step) }))
+    localStorage.setItem(placeKey(partId), JSON.stringify({ at, step: words(step), wire: step.wire }))
   } catch {
     // It opens at the start next time.
   }

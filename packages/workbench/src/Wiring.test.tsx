@@ -105,3 +105,13 @@ it("marks several wires that are in already", () => {
   expect(rows.map((row) => row.getAttribute("aria-current"))).toEqual(["step", "step"])
   expect(screen.getAllByRole("img", { name: "Connected" })).toHaveLength(2)
 })
+
+it("stays at a wire whose color somebody corrected", async () => {
+  const { rerender } = render(view())
+  await screen.findByText("Get these ready.")
+  await userEvent.keyboard("{ArrowRight}{ArrowRight}{ArrowRight}")
+  expect(screen.getByText(/Yellow wire/)).toBeInTheDocument()
+  plan = { ...PLAN, steps: PLAN.steps.map((s) => (s.wire === 2 ? { ...s, text: "Blue wire: under the screw marked 1." } : s)) }
+  rerender(view({ part: { ...part, build: { ...part.build!, id: "r2" } } }))
+  expect(await screen.findByText("3. Blue wire: under the screw marked 1.")).toBeInTheDocument()
+})

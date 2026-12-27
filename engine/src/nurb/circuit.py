@@ -525,6 +525,12 @@ NOTE = (
 )
 
 
+SAY = (
+    "Speak of a wire as its step in Assemble does, by the names printed on the parts: from AOUT to the screw marked 1. Its color is only "
+    "what the person has. When theirs is another one, change that word in its wire() and say that it still goes to the same place."
+)
+
+
 def brief(circuit):
     """The same for an agent: a line for each join, and what is wrong."""
     lines = []
@@ -540,6 +546,7 @@ def brief(circuit):
     return {
         "devices": {d["called"]: d["name"] for d in circuit["devices"]},
         "joins": lines,
+        "say": SAY,
         **({"programs": circuit["programs"]} if circuit["programs"] else {}),
         "current_ma": circuit["budget"],
         "findings": circuit["findings"],
