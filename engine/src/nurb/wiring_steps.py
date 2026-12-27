@@ -8,10 +8,10 @@ import json
 
 import numpy as np
 
-from . import wiring_words
+from . import board_bench, wiring_words
 from .part_face import wire_colors
 from .wiring_map import Map
-from .wiring_picture import loose, picture
+from .wiring_picture import check, loose, picture
 
 _kept = {}
 
@@ -36,9 +36,20 @@ class Drawn:
         return picture(self.table.map, self.n, width, height, dark).pixels(scale)
 
 
+class Checked:
+    """The picture of a check in one state."""
+
+    def __init__(self, table, n, test, state, small):
+        self.table, self.n, self.test, self.state, self.small = table, n, test, state, small
+
+    def pixels(self, width, height, dark=False, scale=2.0):
+        return check(self.small, self.table.map, self.n, self.test, self.state, width, height, dark).pixels(scale)
+
+
 class Table:
     def __init__(self, record):
         self.record, self.map = record, Map(record)
+        self.tests = board_bench.tests(record)
         self.devices = {device["piece"]: called for called, device in record["devices"].items() if "piece" in device}
         # The boards that are one thing once they are wired: what sits on each other in the middle.
         self.boards = [record["devices"][c]["piece"] for c in self.map.clusters[self.map.hub] if "piece" in record["devices"][c]]
@@ -65,16 +76,49 @@ class Table:
 
     def before(self, leaves):
         """The steps on the table, as dicts. Cables from outside, like a USB charger's, wait until the end."""
-        out, pushed = [], set()
+        out, pushed, power, last = [], set(), False, 0
         for n, join in enumerate(self.record["joins"], 1):
             if n in self.map.cords:
                 continue
             place = join.get("through_piece")
+            if power:
+                out.append(self._unplug(last, n))
+                power = False
             if place in leaves and place not in pushed:
                 pushed.add(place)
                 out.append(self._push(place, leaves))
             out.append(self._join(n))
+            last = n
+            if n in self.tests:
+                out.append(self._check(n))
+                power = True
+        if power:
+            out.append(self._unplug(last, None))
         return out
+
+    def _only(self, called, joins):
+        """The record with the boards in the middle and one more thing, or none."""
+        keep = {*self.map.clusters[self.map.hub], *([called] if called else [])}
+        rows = [join for n, join in enumerate(self.record["joins"], 1) if n <= joins and n not in self.map.cords and all(d in keep for pair in join["pairs"] for d, _ in pair)]
+        return {"devices": {d: it for d, it in self.record["devices"].items() if d in keep}, "joins": rows, "programs": {}}
+
+    def _check(self, n):
+        it = self.tests[n]
+        said = wiring_words.check(self.map, n, it["test"], it["device"])
+        thing = said.pop("thing")
+        # A sensor that feels water and a pump that lies in it have a glass. Anything else is seen as it lies on the table.
+        wet = bool(said.get("wet")) or "water" in said["text"]
+        small = Map(self._only(thing, n), stand=thing) if wet else Map(self._only(thing, n))
+        states = ["out", "in", "water"] if said.get("wet") else ["in"] if it["test"] == "nudge" and wet else ["out", "in"]
+        pictures = [(Checked(self, n, it["test"] if wet else "plain", state, small), None, "") for state in states]
+        return {"text": said["text"], "more": said["more"], "pictures": pictures, "printed": pictures[-1:],
+                "check": {"test": it["test"], "wire": n, "states": said["states"], "looks": states, **{k: said[k] for k in ("wet", "run", "wires") if said.get(k)}}}
+
+    def _unplug(self, last, n):
+        said = wiring_words.unplug(self.map, n)
+        small = Map(self._only(None, last))
+        pictures = [(Checked(self, last, "unplug", state, small), None, "") for state in ("in", "out")]
+        return {"text": said["text"], "more": said["more"], "pictures": pictures, "printed": pictures[-1:], "check": {"test": "unplug", "states": said["states"], "looks": ["in", "out"]}}
 
     def after(self):
         """What comes once the case is closed: the plug, and then the water."""

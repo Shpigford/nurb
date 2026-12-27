@@ -4,6 +4,8 @@ Everything comes from the record. A name is the one printed on the part, never t
 nothing is said that nobody checked: what happens when a plug sits the wrong way round, for one.
 """
 
+import re
+
 from .part_face import OWN, short, wire_colors
 
 NUMBERS = ("no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve")
@@ -209,6 +211,64 @@ def captions(map_, n):
     else:
         here = f"{_big(which)}, on the {name}" if (which := hole(map_, wire.tail)) else f"From {start} on the {name}"
     return there, here
+
+
+WET = re.compile(r"soil|moisture|water|rain", re.I)
+
+
+def _listed(words):
+    return words[0] if len(words) == 1 else f"{', '.join(words[:-1])} and {words[-1]}"
+
+
+def check(map_, n, test, board):
+    """The step that checks what the wire `n` made possible: {"text", "more", "states": {state: [a line, a smaller one]}}.
+    `board` is the one the cable goes to, by its own name in the design."""
+    wires = [w for ws in map_.wires.values() for w in ws]
+    first = _wires(map_, n)[0]
+    called = first.tail[0] if first.tail[0] != board else first.head[0]
+    what, name = _small(thing(map_, called)), thing(map_, board)
+    own = [w for w in wires if w.tail[0] == called]
+    count = f"{'both' if len(own) == 2 else f'all {number(len(own))}'} wires" if len(own) > 1 else "the wire"
+    later = [w for w in wires if w.n > n and w.tail[0] != called]
+    then = _small(thing(map_, later[0].tail[0])) if later else None
+    states = {"no_board": [f"Plug the {name} into this computer.", f"The {then} isn’t connected yet, so nothing can run." if then and test == "feel" else "nurb sees it by itself."]}
+    if test == "nudge":
+        wet = "submersible" in map_.record["devices"][called]["name"].lower()
+        states |= {
+            "ready": [f"Is all of the {what} under water?", "Then let it run for half a second."] if wet else [f"Can the {what} turn freely?", "Then let it run for half a second."],
+            "ran": ["Did it hum?", "It ran for half a second."],
+        }
+        return {"text": f"Try the {what}{' in a cup of water' if wet else ''}.", "more": f"The {what} only works with all of it under water." if wet else "Half a second is enough to hear it.", "states": states, "thing": called, "run": f"Run the {what}", "wires": [w.n for w in own]}
+    if test == "pressed":
+        states |= {"ready": [f"Press the {what} now.", "nurb waits five seconds for it."], "works": [f"The {what} works.", f"{_big(count)} {'is' if len(own) == 1 else 'are'} right."]}
+        return {"text": f"Plug in USB and press the {what}.", "more": "nurb checks its wires.", "states": states, "thing": called}
+    signal = next((w for w in own if map_.record["devices"][called]["pins"][w.tail[1]]["does"] == "out"), own[-1])
+    plus = next((w for w in own if map_.record["devices"][called]["pins"][w.tail[1]]["does"] == "need"), None)
+    screws = all(_kinds(map_, w)[1] == "screw" for w in own)
+    places = [printed(map_, w.head) for w in sorted(own, key=lambda w: w is not signal)]
+    where = f"{'screw ' if screws else ''}{_listed(places)}"
+    wet = WET.search(map_.record["devices"][called]["name"])
+    states |= {
+        "first": ["It feels air. Now dip the tip in water.", "Only the dark part below the white line."] if wet else [f"nurb hears the {what}. Now change what it feels.", "Cover it, warm it or move it, whatever it is made for."],
+        "works": [f"It feels {'water' if wet else 'the difference'}. {_big(count)} {'is' if len(own) == 1 else 'are'} right.", f"Now the {then} can come." if then else "Go on."],
+        "zero": [f"I feel nothing. The {signal.colors[0]} wire is loose, or the {'sensor' if 'sensor' in what else what} has no power.", f"Unplug USB, then check {where}."],
+        "plus": [f"{_big(signal.colors[0])} touches {plus.colors[0] if plus else 'plus'}.", f"Unplug USB, then look at {'screws ' if screws else ''}{_listed([printed(map_, signal.head), *([printed(map_, plus.head)] if plus else [])])}."],
+        "jumps": ["A wire is almost loose.", "Move them one by one. I’ll say when it jumps."],
+        "same": ["Air and water feel the same." if wet else "It always feels the same.", "This sensor may need more than 3.3 volts. Ask in the chat."],
+    }
+    return {
+        "text": "Plug in USB and let the sensor feel." if "sensor" in what else f"Plug in USB and try the {what}.",
+        "more": _big(f"{f'before the {then} comes, ' if then else ''}nurb checks the {number(len(own)) + ' wires' if len(own) > 1 else 'wire'}."),
+        "states": states, "thing": called, "wires": [signal.n], **({"wet": ["in air", "in water"]} if wet else {}),
+    }
+
+
+def unplug(map_, n):
+    """The step before anybody touches a wire again. `n` is the next wire, or None when the case comes."""
+    wires = _wires(map_, n) if n else None
+    then = f"Now it’s safe to add the {_small(thing(map_, wires[0].tail[0]))}." if wires else "Now it’s safe to go on."
+    return {"text": "Unplug USB.", "more": "Always before you touch a wire.", "states": {
+        "in": ["The board still has power.", "nurb sees when the cable is out."], "out": ["The cable is out. Go on.", then], "waited": ["Is the cable out? Then go on.", then]}}
 
 
 def good_and_loose(kind):

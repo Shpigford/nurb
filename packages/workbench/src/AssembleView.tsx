@@ -5,6 +5,7 @@ import { Button, duration, EmptyProject, HardwareList, plainRow, StageBuilding, 
 import { fetchSteps, type AssemblyPlan, type AssemblyStep, type Needed, type Part } from "./api"
 import AssemblySteps from "./AssemblySteps"
 import { withClosing, type ShownStep } from "./closing"
+import LooseWire from "./LooseWire"
 import WireList from "./WireList"
 import { progressLine, progressWords, type Progress } from "./progress"
 
@@ -87,9 +88,10 @@ function grouped(pieces: Needed[], title: string): { title: string; items: Neede
 const heading = "text-label px-4 pb-1.5 font-semibold text-ink"
 
 /** How do I put it together? One step at a time in place of the design, beside what the job takes. */
-export default function AssembleView({ ref, part, named, values, building, progress = null, expected = [], hardware, savedHardware, onManageHardware, notices, onInstructions, onDesign, onAsk }: {
+export default function AssembleView({ ref, part, projectId, named, values, building, progress = null, expected = [], hardware, savedHardware, onManageHardware, notices, onInstructions, onDesign, onAsk }: {
   ref?: Ref<HTMLDivElement>
   part: Part
+  projectId: string
   /** What the page calls a part, from its name. */
   named: (name: string) => string
   values: Params
@@ -124,6 +126,8 @@ export default function AssembleView({ ref, part, named, values, building, progr
     setAt(to)
     if (plan && steps[to]) keepPlace(part.id, to, steps[to])
   }
+  // Wires somebody is looking at because a motor stayed silent, in place of the step they came from.
+  const [loose, setLoose] = useState<number[] | null>(null)
   const [drawing, setDrawing] = useState(false)
   const still = useReducedMotion() === true
   const waiting = !failed && !plan && !error
@@ -136,8 +140,11 @@ export default function AssembleView({ ref, part, named, values, building, progr
   const things = plan?.needs.things ?? []
   // While somebody wires it, the list is the wires: which are in, and which is this one.
   const wire = steps[at]?.wire
-  const next = wire ?? steps.slice(at).find((step) => step.wire !== undefined)?.wire
-  const wiring = plan?.wires?.length && next !== undefined && steps.slice(0, at + 1).some((step) => step.wire !== undefined) && plan.wires.some(({ rows }) => rows.some((row) => row.n >= next)) ? plan.wires : null
+  const wires = plan?.wires ?? []
+  const checked = steps[at]?.check
+  // With every wire in, a check still has them beside it.
+  const next = wire ?? steps.slice(at).find((step) => step.wire !== undefined && wires.some(({ rows }) => rows.some((row) => row.n === step.wire)))?.wire ?? (checked ? Infinity : undefined)
+  const wiring = wires.length && next !== undefined && steps.slice(0, at + 1).some((step) => step.wire !== undefined) ? wires : null
   const trouble = !failed && plan?.trouble
   const card = useRef<HTMLElement>(null)
   // A long list follows the steps.
@@ -163,7 +170,15 @@ export default function AssembleView({ ref, part, named, values, building, progr
               <div className="pointer-events-none absolute inset-x-0 top-2 z-20 flex justify-center">
                 <StageBuilding open={building || busy} label={(progress && progressLine(progress, named)) ?? undefined} />
               </div>
-              <AssemblySteps steps={steps} at={at} onStep={go} onRetry={refresh} className={clsx("transition-opacity duration-300", (building || busy) && "opacity-45")} />
+              {loose ? (
+                <LooseWire part={part} wires={loose}>
+                  <Button size="md" onClick={() => setLoose(null)}>Close</Button>
+                  <span className="text-label font-normal text-muted">Looking for the fault</span>
+                  <Button variant="ink" size="md" onClick={() => setLoose(null)}>Try it again</Button>
+                </LooseWire>
+              ) : (
+              <AssemblySteps steps={steps} at={at} projectId={projectId} onStep={go} onFault={setLoose} onRetry={refresh} className={clsx("transition-opacity duration-300", (building || busy) && "opacity-45")} />
+              )}
             </motion.div>
           ) : error ? (
             <div role="alert" className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4">
@@ -184,7 +199,7 @@ export default function AssembleView({ ref, part, named, values, building, progr
 
       <aside ref={card} aria-label="What you need" className={clsx("panel z-10 flex max-h-full w-[288px] shrink-0 flex-col self-start overflow-hidden", plan?.wires && "max-[1280px]:w-[232px]")}>
         <div className="min-h-0 overflow-y-auto">
-          {wiring ? <WireList groups={wiring} now={wire} next={next!} /> : null}
+          {wiring ? <WireList groups={wiring} now={loose ?? wire} next={next!} /> : null}
           {!wiring && pieces.length ? grouped(pieces, `Pieces of ${named(part.name)}`).map(({ title, items }) => (
             <div key={title} className="border-line-soft pt-3.5 pb-2.5 not-first:border-t">
               <h2 className={heading}>{title}</h2>

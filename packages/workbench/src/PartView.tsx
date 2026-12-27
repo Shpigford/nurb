@@ -2028,6 +2028,7 @@ export default function PartView({
           ref={awayStage}
           key={part.id}
           part={part}
+          projectId={project.id}
           named={nameOf}
           values={values}
           building={building}

@@ -1176,6 +1176,8 @@ export interface AssemblyStep {
   wire?: number
   /** What a wiring picture shows, in words. */
   says?: string
+  /** What nurb checks on the real board before the next step. */
+  check?: WireCheck
   hardware: { url: string; count: number; name: string }[]
   /** The names of what goes on in this step, as `AssemblyPlan.needs` and the hardware list say them. */
   uses: string[]
@@ -1205,6 +1207,23 @@ export interface AssemblyPlan {
   wires?: WireGroup[]
   /** Why there are no steps: a check of the wiring fails. */
   trouble?: string
+}
+
+/** A step where nurb looks at the board on the desk: a sensor feels, a motor runs for a moment, the cable comes out. */
+export interface WireCheck {
+  test: "feel" | "pressed" | "nudge" | "unplug"
+  /** The wire that made the test possible, for `testWire`. */
+  wire?: number
+  /** Wires to look at when it fails. */
+  wires?: number[]
+  /** What each picture of the step shows: the USB plug out or in, or the sensor in water. */
+  looks: ("out" | "in" | "water")[]
+  /** A line and a smaller one for each state. */
+  states: Record<string, [string, string]>
+  /** The words over the readings before and after, for a sensor that feels water. */
+  wet?: [string, string]
+  /** The button that runs a motor. */
+  run?: string
 }
 
 export interface WireGroup {
@@ -2129,4 +2148,25 @@ export interface BoardState {
   trouble?: { is: "error" | "safe_mode"; kind?: string; said: string; why?: string; at?: { file: string; line: number; in: string | null } | null }
   /** Why the last attempt failed. */
   last?: { why: string; says: string }
+}
+
+export function fetchBoard(projectId: string, signal?: AbortSignal): Promise<{ board: BoardState | null }> {
+  return get(projectUrl(projectId, "board"), signal)
+}
+
+/** What a test of one wire on the real board found. `why` is null where plain code has no answer. */
+export interface WireTest {
+  test: "feel" | "pressed" | "nudge"
+  why: "nothing" | "zero" | "plus" | "jumps" | "works" | "same" | "down" | null
+  says: string
+  volts?: { low: number; middle: number; high: number }
+}
+
+export function testWire(projectId: string, wire: number, step: "first" | "changed" = "first"): Promise<WireTest> {
+  return post(projectUrl(projectId, "board/test"), { wire, step })
+}
+
+/** The tests are over, so the board's own program runs again. */
+export function restBoard(projectId: string): Promise<unknown> {
+  return post(projectUrl(projectId, "board/rest"), {})
 }

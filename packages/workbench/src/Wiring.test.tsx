@@ -38,7 +38,7 @@ afterEach(() => {
 const part = { id: "p", name: "plant", title: null, params: [], overrides: {}, revision: 1, uses: ["back"], build: { id: "r1", status: "ok", glb_url: "/p.glb", stats: {} } } as unknown as Part
 const onAsk = vi.fn()
 const view = (over: Partial<ComponentProps<typeof AssembleView>> = {}) => (
-  <AssembleView part={part} named={(n) => n} values={{}} building={false} hardware={[]} savedHardware={null} onInstructions={async () => {}} onDesign={() => {}} onAsk={onAsk} {...over} />
+  <AssembleView part={part} projectId="p1" named={(n) => n} values={{}} building={false} hardware={[]} savedHardware={null} onInstructions={async () => {}} onDesign={() => {}} onAsk={onAsk} {...over} />
 )
 const list = () => within(screen.getByRole("complementary")).getAllByRole("listitem").map((li) => li.textContent + (li.getAttribute("aria-current") ? " now" : "") + (within(li).queryByRole("img", { name: "Connected" }) ? " in" : ""))
 
