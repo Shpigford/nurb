@@ -1,6 +1,7 @@
 import {
   CatmullRomCurve3,
   Color,
+  DoubleSide,
   ExtrudeGeometry,
   Float32BufferAttribute,
   Group,
@@ -81,7 +82,7 @@ function face(told: InsideFace, picture: Texture): Group {
   for (const block of told.blocks) {
     const sides = new ExtrudeGeometry(shapeOf(block.outline), { depth: block.high - block.low, bevelEnabled: false })
     sides.translate(0, 0, block.low)
-    add(sides, new MeshStandardMaterial({ color: block.side, metalness: 0, roughness: 0.6, side: 2 }))
+    add(sides, new MeshStandardMaterial({ color: block.side, metalness: 0, roughness: 0.6, side: DoubleSide }))
     add(painted(block.outline, block.high + FRONT, told.picture), front)
   }
   return group
@@ -129,13 +130,15 @@ export function openCase(part: Object3D, look: InsideLook, much: number): void {
     mesh.visible = inCase || held
     if (isHardware(mesh.name) || !(inCase || held)) continue
     if (!mesh.userData.closed) {
-      const { transparent, opacity, depthWrite, clippingPlanes } = mesh.material
-      mesh.userData.closed = { transparent, opacity, depthWrite, clippingPlanes, receiveShadow: mesh.receiveShadow, castShadow: mesh.castShadow }
+      const { transparent, opacity, depthWrite, clippingPlanes, side } = mesh.material
+      mesh.userData.closed = { transparent, opacity, depthWrite, clippingPlanes, side, receiveShadow: mesh.receiveShadow, castShadow: mesh.castShadow }
     }
     if (inCase) {
       mesh.material.transparent = true
       mesh.material.opacity = 1 + (FACES - 1) * much
       mesh.material.depthWrite = false
+      // The inside of its walls too, so it keeps the color it is printed in.
+      mesh.material.side = DoubleSide
       mesh.receiveShadow = mesh.castShadow = false
       mesh.renderOrder = 5
       for (const edge of mesh.children as Mesh<BufferGeometry, MeshStandardMaterial>[]) {
@@ -170,7 +173,7 @@ export function closeCase(part: Object3D): void {
     const was = mesh.userData.closed
     if (!was) continue
     delete mesh.userData.closed
-    Object.assign(mesh.material, { transparent: was.transparent, opacity: was.opacity, depthWrite: was.depthWrite, clippingPlanes: was.clippingPlanes, needsUpdate: true })
+    Object.assign(mesh.material, { transparent: was.transparent, opacity: was.opacity, depthWrite: was.depthWrite, clippingPlanes: was.clippingPlanes, side: was.side, needsUpdate: true })
     mesh.receiveShadow = was.receiveShadow
     mesh.castShadow = was.castShadow
     mesh.renderOrder = 0

@@ -117,3 +117,10 @@ def test_a_page_that_asks_for_all_the_pictures_at_once_gets_them():
     rows = [thing(name, drawing=name) for name in needed.DRAWINGS] * 6
     with ThreadPoolExecutor(8) as pool:
         assert all(png.startswith(b"\x89PNG") for png in pool.map(needed.picture, rows))
+
+
+def test_a_board_sold_by_a_name_alone_can_be_kept(conn, basil):
+    _, kept = call(conn, "save_hardware", project_id=basil, kind="electronics", size="Bonsai Buckaroo")
+    _, kept = call(conn, "save_hardware", project_id=basil, kind="pump", size="3 V pump")
+    assert [row["name"] for row in kept["hardware"]] == ["Bonsai Buckaroo", "3 V pump"]
+    assert "short size or model" in call(conn, "save_hardware", project_id=basil, kind="sensor", size="moisture")[0]

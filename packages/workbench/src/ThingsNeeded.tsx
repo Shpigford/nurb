@@ -1,8 +1,10 @@
 import { useIsDark } from "@nurb/ui"
 import { absolute, type WhatItTakes } from "./api"
 
-/** As wide as it is drawn, and less when the words beside it leave no more height, or four of them no more width. */
-const roomFor = (width: number) => `max(${width * 0.4}px, min(${width}px, calc((100cqh - 300px) * ${width / 490}), ${width / 9.2}cqw))`
+/** As wide as it is drawn, and less when the words and the other lines of pictures leave no more height, or four of them no more width. */
+const roomFor = (width: number, titles: number, lines: number) =>
+  `max(${width * 0.4}px, min(${width}px, calc((100cqh - ${50 * (titles + lines)}px) * ${width / (163 * lines)}), ${width / 9.2}cqw))`
+const A_LINE = 4
 
 /**
  * What an electronics project takes, on the stage until its first shape: what the person has, what to get, and what
@@ -10,6 +12,7 @@ const roomFor = (width: number) => `max(${width * 0.4}px, min(${width}px, calc((
  */
 export default function ThingsNeeded({ needed }: { needed: WhatItTakes }) {
   const dark = useIsDark()
+  const lines = needed.groups.reduce((sum, { things }) => sum + Math.ceil(things.length / A_LINE), 0)
   return (
     <div className="@container-[size] absolute inset-0">
       <div className="absolute inset-0 overflow-y-auto overscroll-contain px-8 pt-3 pb-6 [@container(max-height:680px)]:pt-0 [@container(max-height:680px)]:pb-0">
@@ -27,7 +30,7 @@ export default function ThingsNeeded({ needed }: { needed: WhatItTakes }) {
                     src={absolute(dark ? `${thing.url}?theme=dark` : thing.url)}
                     alt=""
                     draggable={false}
-                    style={{ width: roomFor(thing.width), aspectRatio: `${thing.width} / ${thing.height}` }}
+                    style={{ width: roomFor(thing.width, needed.groups.length, lines), aspectRatio: `${thing.width} / ${thing.height}` }}
                   />
                   <span className="mt-2.5 text-[13px] [@container(max-height:680px)]:mt-1.5 leading-[18px] font-medium text-ink">{thing.name}</span>
                   <span className="text-[12px] leading-4 text-on-stage-muted">{thing.note}</span>
