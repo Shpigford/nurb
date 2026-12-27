@@ -221,12 +221,18 @@ def test_a_quiet_process_becomes_an_ordinary_one_again():
             level = lambda: None  # noqa: E731
         before = level()
         crew.quiet(process, True)
-        assert level() != before or sys.platform != "darwin"  # on Linux there would be no way back
+        quiet = level()
         crew.quiet(process, False)
-        assert level() == before
+        if sys.platform == "darwin":
+            # A busy Mac takes a point or two off by itself; being quiet takes most of it.
+            assert quiet < before / 2 < level()
+        else:
+            assert quiet == level() == before  # on Linux there would be no way back
+        started = os.getpriority(os.PRIO_PROCESS, process.pid) if sys.platform != "win32" else None
         crew.lower(process)
-        if sys.platform != "win32":
-            assert os.getpriority(os.PRIO_PROCESS, process.pid) == 10
+        if started is not None:
+            # Tests run under `nice` too, and nobody can raise a process above where it started.
+            assert os.getpriority(os.PRIO_PROCESS, process.pid) == max(started, 10)
     finally:
         process.kill()
         process.wait()
