@@ -331,7 +331,7 @@ function Parts({ parts, options, x, done }: StepProps) {
       <div className="min-h-0 overflow-y-auto px-5 pb-2">
         <div className="flex flex-col border-b border-line-soft py-2.5">
           {x.written.some((part) => part.assembly) ? <Option checked={x.pieces} onChange={x.setPieces}>Print and 3D files for each piece of an assembly too</Option> : null}
-          {x.written.some((part) => part.variants?.length) ? <Option checked={x.variants} onChange={x.setVariants}>Print and 3D files for saved variants too</Option> : null}
+          {x.written.some((part) => part.variants?.length) ? <Option checked={x.variants} onChange={x.setVariants}>Print and 3D files for saved sizes too</Option> : null}
           <Option checked={x.changed} onChange={x.setChanged}>Only files that are new or changed since the last export</Option>
         </div>
         <div className="flex h-11 items-center justify-between border-b border-line-soft">

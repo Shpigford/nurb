@@ -34,12 +34,12 @@ class VariantError(ValueError):
 
 def check_name(name):
     if not isinstance(name, str) or not name.strip():
-        raise VariantError("a variant needs a name")
+        raise VariantError("a saved size needs a name")
     name = name.strip()
     if len(name) > NAME_MAX:
-        raise VariantError(f"a variant's name is at most {NAME_MAX} characters")
+        raise VariantError(f"a saved size's name is at most {NAME_MAX} characters")
     if any(ord(c) < 32 or ord(c) == 0x7F or 0xD800 <= ord(c) <= 0xDFFF for c in name):
-        raise VariantError("a variant's name has a character that cannot be shown")
+        raise VariantError("a saved size's name has a character that cannot be shown")
     return name
 
 
@@ -97,7 +97,7 @@ def save(card_md, name, values):
 def delete(card_md, name):
     """The card without variant `name`, its own settings and accepted findings included."""
     if find(card_md, name) is None:
-        raise VariantError(f"no variant called {name}")
+        raise VariantError(f"no saved size called {name}")
     out = _rewrite(card_md, _swap(lambda path: path[:2] == ("variants", name)))
     if find(out, name) is not None:
         raise VariantError(f"{name} is written in this part's card in a way nurb cannot change.")
@@ -170,7 +170,7 @@ def said(move):
     if move["was"] is None or move["now"] is None:
         return f"{'Made' if move['was'] is None else 'Deleted'} {move['name']}"
     sizes = edit.moves(move["was"].get("params", {}), move["now"].get("params", {}))
-    return f"{move['name']}: {sizes or 'other settings'}"
+    return f"{move['name']}: {sizes}" if sizes else f"Changed {move['name']}"
 
 
 def _saved(card_md):

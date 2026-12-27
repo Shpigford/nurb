@@ -2398,7 +2398,7 @@ export default function PartView({
       )}
 
       {/* Sheet 30: an empty project has no rail; the stage runs to the edge. So does a
-       * part with no shape yet, which has nothing to adjust or download. */}
+       * part with no shape yet, which has nothing to change or download. */}
       {part && !noDesign && !drawing && !(checking && !part.params.length) && !history.comparing && !away ? (
         <PartRail
           printRef={printCard}

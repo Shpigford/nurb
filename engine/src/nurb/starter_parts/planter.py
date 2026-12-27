@@ -2,10 +2,10 @@ from nurb import *
 
 @assembly
 def planter(
-    length: Annotated[float, Main]=609.6,  # Overall length across the posts.
-    depth: Annotated[float, Main]=254.0,  # Front to back across the posts.
-    height: Annotated[float, Main]=254.0,  # From the patio to the post tops.
-    thickness: Annotated[float, Main]=18.25625,  # Actual thickness of the plywood sheet.
+    length: float=609.6,  # Overall length across the posts.
+    depth: float=254.0,  # Front to back across the posts.
+    height: float=254.0,  # From the patio to the post tops.
+    thickness: float=18.25625,  # Actual thickness of the plywood sheet.
 ):
     """Patio herb planter
     length: Overall length including the corner posts.

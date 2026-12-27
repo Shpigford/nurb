@@ -2823,7 +2823,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 return moved
             full = mcp_server._part(conn, part["project_id"], part["name"])
             saved_sizes = [("at the part's saved sizes", {}), *(
-                (f"in the saved variant {v['name']}", v["values"]) for v in variants.of(full["card_md"], _params_of(conn, part)))]
+                (f"in {v['name']}", v["values"]) for v in variants.of(full["card_md"], _params_of(conn, part)))]
             placed = _grouping(conn, part["project_id"])[1]
             done = engine_run.by_hand(conn, part, "write", made=made, size=size, stay=stay, saved=saved_sizes,
                                       assemblies=[name for name, uses in placed.items() if part["name"] in uses])

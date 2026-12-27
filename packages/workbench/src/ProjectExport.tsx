@@ -225,7 +225,7 @@ function PartPicks({ parts, options, x }: Editing & { x: PrintSetup }) {
           </button>
         </div>
         {written.some(p => p.assembly) && <label><input type="checkbox" checked={pieces} onChange={e => setPieces(e.target.checked)} /> Include assembly pieces separately</label>}
-        {written.some(p => p.variants?.length) && <label><input type="checkbox" checked={variants} onChange={e => setVariants(e.target.checked)} /> Include saved variants</label>}
+        {written.some(p => p.variants?.length) && <label><input type="checkbox" checked={variants} onChange={e => setVariants(e.target.checked)} /> Include saved sizes</label>}
         {!combined && <label><input type="checkbox" checked={changed} onChange={e => setChanged(e.target.checked)} /> Only new or changed since last export</label>}
         {written.length < parts.length && <p className="text-muted">{parts.length - written.length} drafts omitted</p>}
         <div className="max-h-[43vh] min-h-24 flex-1 overflow-auto border-y border-line-soft">

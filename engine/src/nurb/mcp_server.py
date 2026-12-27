@@ -1351,7 +1351,7 @@ def choose_side(conn, part_row, up):
     with contextlib.suppress(ValueError):
         for name, variant in checks.settings_of(part_row["card_md"] or "").get("variants", {}).items():
             if "up" in {**variant.get("printer", {}), **variant.get("part", {})}:
-                raise Refused(f"The variant {name} says which side it prints on, so the side is set in the part's card. Ask for it in the chat.")
+                raise Refused(f"{name} says which side it prints on, so the side is set in the part's card. Ask for it in the chat.")
     try:
         card_md = card.with_side(part_row["card_md"], up)
     except ValueError as exc:
@@ -1384,7 +1384,7 @@ def choose_in_place(conn, part_row, together):
     with contextlib.suppress(ValueError):
         for name, variant in checks.settings_of(part_row["card_md"] or "").get("variants", {}).items():
             if "in_place" in {**variant.get("printer", {}), **variant.get("part", {})}:
-                raise Refused(f"The variant {name} says how it prints, so that is set in the part's card. Ask for it in the chat.")
+                raise Refused(f"{name} says how it prints, so that is set in the part's card. Ask for it in the chat.")
     try:
         card_md = card.with_in_place(part_row["card_md"], together)
     except ValueError as exc:
@@ -1861,8 +1861,6 @@ def get_project(conn, args, base_url):
     if drawings:
         payload["artwork"] = drawings
         payload["artwork_note"] = 'Logos and drawings, by name: add_artwork(body, "name") on a face, artwork("name", size) as an outline.'
-    if part_name is not None and rows[0]["kind"] == "part" and (at := _on_screen(conn, rows[0])):
-        payload["on_screen"] = f"The person is looking at {at}, a saved size of this part. For a change to it, call save_variant with that name and only the value that changes."
     if part_name is not None:
         offset = int(args.get("source_offset") or 0)
         limit = int(args.get("source_limit") or SOURCE_PAGE_CHARS)
@@ -2970,6 +2968,9 @@ def edit_part_source(conn, args, base_url, deadline=None):
 
     # A plain replace, never re.sub: backslashes and \0 are ordinary text in Python source.
     source = row["source"].replace(old, args["new_string"], 1)
+    if edit.only_values(row["source"], source) and (at := _on_screen(conn, row)):
+        raise Refused(f"The person is looking at {at}, a saved size with values of its own, so this would not change what they see. "
+                      f"Call save_variant with the name {at} and only the value that changes. If they asked to change the part's own sizes instead, use write_part_source.")
     _keep_hand_edits(row["source"], source, args)
     _keep_typed_sizes(conn, row, source)
     late = _guard_source(conn, project["id"], name, source, deadline)

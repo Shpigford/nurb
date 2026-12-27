@@ -146,10 +146,10 @@ def prepare(conn, project, sent):
             raise ValueError("The project changed. Reopen Export to review the parts.")
         variant = pick.get("variant")
         if variant is not None and (not isinstance(variant, str) or not variants.find(row["card_md"], variant)):
-            raise ValueError(f"Choose a saved variant of {row['name']}.")
+            raise ValueError(f"Choose a saved size of {row['name']}.")
         key = plate.key(row["id"], variant)
         if key in seen:
-            raise ValueError("Choose each variant only once.")
+            raise ValueError("Choose each saved size only once.")
         seen.add(key)
         items.append((row["name"], 1, plate._values(conn, row, variant), plate.label(row["name"], variant)))
     path = str(conn.execute("PRAGMA database_list").fetchone()["file"])

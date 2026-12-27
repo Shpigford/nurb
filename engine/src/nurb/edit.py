@@ -38,6 +38,21 @@ def _part_function(tree, what):
     raise EditError(f"no @part function in {what}")
 
 
+def only_values(before, after):
+    """Whether two sources are one design that keeps other values."""
+
+    def bare(source):
+        tree = ast.parse(source)
+        args = _part_function(tree, "it").args
+        args.defaults, args.kw_defaults = [None] * len(args.defaults), [None if node is None else 0 for node in args.kw_defaults]
+        return ast.dump(tree)
+
+    try:
+        return before != after and bare(before) == bare(after)
+    except (EditError, SyntaxError, ValueError):
+        return False
+
+
 def _defaults(fn):
     """Parameter name -> the AST node of its default, for those that have one."""
     out = {}
