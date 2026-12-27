@@ -2,6 +2,7 @@ import { Fragment, useEffect, useLayoutEffect, useRef, useState, type KeyboardEv
 import clsx from "clsx"
 import { Button, decimals, readSize, rangeFor, saidIn, tidy, unitOf, type Param } from "@nurb/ui"
 import type { Axis } from "./sizeHandles"
+import type { Loose } from "./NotSaved"
 import { lineText, nameOf, valueSaid, wasSaid, type TypedRow } from "./useTypedSizes"
 
 /** One of the three numbers. Without `param` it is only read. */
@@ -27,6 +28,7 @@ export interface Typing {
 }
 
 const HINT_KEY = "nurb.size-hint"
+const FIRST_KEY = "nurb.size-line-seen"
 const HINTS = 3
 
 /** Whether to say what Enter and Tab do, which somebody has read after three times. */
@@ -35,6 +37,17 @@ function hintLeft(): boolean {
     const seen = Number(localStorage.getItem(HINT_KEY)) || 0
     if (seen >= HINTS) return false
     localStorage.setItem(HINT_KEY, String(seen + 1))
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** Whether to say, this once ever, that a number can be clicked. Not to somebody who has clicked one. */
+export function firstLook(): boolean {
+  try {
+    if (localStorage.getItem(FIRST_KEY) || Number(localStorage.getItem(HINT_KEY))) return false
+    localStorage.setItem(FIRST_KEY, "1")
     return true
   } catch {
     return false
@@ -58,7 +71,7 @@ export function limitOf(param: Param, value: number): { why: string; near?: numb
  * it saves, and Escape puts it back. Tab goes on to the next number, then through the sizes that are not on the line,
  * one at a time in its place, and then to the button.
  */
-export default function SizeLine({ sizes, others = [], unit, fading, called = "part", shared, onLight, onPoint, onTyping, onSave }: {
+export default function SizeLine({ sizes, others = [], unit, fading, called = "part", fresh, shared, onLight, onPoint, onTyping, onSave }: {
   sizes: LineSize[]
   /** The rest of the design's sizes, in its own order. */
   others?: { param: Param; value: number }[]
@@ -66,6 +79,8 @@ export default function SizeLine({ sizes, others = [], unit, fading, called = "p
   fading?: boolean
   /** What the part is, for "nurb will redraw the clip for this". */
   called?: string
+  /** A finished part, so this is the moment to say once that its numbers can be clicked. */
+  fresh?: boolean
   /** What typing this size does to other parts. */
   shared?: (param: Param) => { said: string; parts: string[] } | null
   /** Those parts, while somebody points at that sentence. */
@@ -92,13 +107,19 @@ export default function SizeLine({ sizes, others = [], unit, fading, called = "p
     next?.focus()
     return !!next
   }
+  const canType = sizes.some((s) => s.param && !s.ask)
+  const [first, setFirst] = useState(false)
+  useEffect(() => {
+    if (fresh && canType && firstLook()) setFirst(true)
+  }, [fresh && canType])
   const goTo = (name: string | null) => {
     setInside(name)
     setBack(null)
   }
   const on = other?.param ?? sizes.find((s) => s.axis === open && !s.ask)?.param
   return (
-    <div ref={root}>
+    // The whole strip of the card answers to the pointer, so a number is never the only place that shows it can be clicked.
+    <div ref={root} className="group/line -mx-3.5 -my-2 px-3.5 py-2">
       {(open || other) && hint ? <p className="pb-[9px] text-xs leading-4 text-muted">Enter to change it, Tab for the next size</p> : null}
       {other ? (
         <div role="group" aria-label="Size inside the part" className="mono-value flex h-4 items-center gap-[7px]">
@@ -139,6 +160,7 @@ export default function SizeLine({ sizes, others = [], unit, fading, called = "p
                     shown={lineText(value * (param.mm ?? 1), unit)}
                     bad={size.bad}
                     onOpen={(on) => {
+                      if (on) setFirst(false)
                       setOpen((was) => (on ? axis : was === axis ? null : was))
                       // Tab goes from one to the next without closing the line, so that is still the same time.
                       if (on && open === null) setHint(hintLeft())
@@ -162,6 +184,7 @@ export default function SizeLine({ sizes, others = [], unit, fading, called = "p
           <span className="font-normal text-muted">{unit ?? "mm"}</span>
         </div>
       )}
+      {first && !open && !other ? <p className="pt-[9px] text-xs leading-4 text-muted">Click a number to change it</p> : null}
       {on ? <SharedNote note={shared?.(on) ?? null} onLight={onLight} className="pt-[9px]" /> : null}
       {sizes.some((s) => s.ask && s.axis === open) ? <p role="status" className="pt-[9px] text-xs leading-4 text-muted">nurb will redraw the {called} for this</p> : null}
     </div>
@@ -273,7 +296,7 @@ export function SizeField({ param, value, shown, label, bad, focused, onOpen, on
             ? "-inset-y-1 -inset-x-px border-2 border-accent bg-ground"
             : bad
               ? "-inset-y-1 -inset-x-[7px] border-2 border-fail"
-              : "-inset-x-[5px] -inset-y-[3px] transition-colors group-hover/size:bg-raised"
+              : "-inset-x-[5px] -inset-y-[3px] transition-colors group-hover/line:bg-raised group-hover/size:bg-line!"
         )}
       />
       {/* The line's whole height answers, and more under a finger. */}
@@ -309,17 +332,23 @@ export function SizeField({ param, value, shown, label, bad, focused, onOpen, on
         )}
       />
       {/* The dashed line that says it can be changed. */}
-      {!typing && !bad ? <span aria-hidden="true" className="pointer-events-none absolute inset-x-0 -bottom-0.5 border-b border-dashed border-panel-edge group-hover/size:opacity-0" /> : null}
+      {!typing && !bad ? <span aria-hidden="true" className="pointer-events-none absolute inset-x-0 -bottom-0.5 border-b border-dashed border-panel-edge group-hover/size:opacity-0 group-hover/line:opacity-0" /> : null}
     </span>
   )
 }
 
 /** What the last typed size did, with the way back. */
-export function SizeRow({ row, checking, where = "", onUndo, onUse, onAgain }: { row: TypedRow | null; /** "4 trays", while they are all being checked. */ checking?: string | null; /** " in 4 trays", after a size they share. */ where?: string; onUndo: () => void; onUse: (param: Param, value: number) => void; onAgain: () => void }) {
+export function SizeRow({ row, checking, where = "", loose, onUndo, onUse, onAgain }: { row: TypedRow | null; /** "4 trays", while they are all being checked. */ checking?: string | null; /** " in 4 trays", after a size they share. */ where?: string; /** Another size on the page that is not saved, which the row says too. */ loose?: Loose | null; onUndo: () => void; onUse: (param: Param, value: number) => void; onAgain: () => void }) {
   const link = "shrink-0 rounded-[2px] font-medium text-accent-ink hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
   const near = row?.kind === "held" ? row.near : undefined
   return (
     <div role="status" className="text-xs leading-4 empty:hidden">
+      {loose ? (
+        <div className="flex min-h-9 items-center gap-2 border-b border-line px-3.5">
+          <span className="min-w-0 flex-1 font-semibold text-fail">{loose.said}</span>
+          <button type="button" onClick={loose.onUndo} aria-label={`Undo: ${loose.said}`} className={link}>Undo</button>
+        </div>
+      ) : null}
       {checking && !row ? <p className="border-b border-line px-3.5 py-2.5 text-muted">Checking {checking}…</p> : null}
       {row ? (
         <div className="border-b border-line px-3.5">

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import type { Params } from "@nurb/ui"
 import { buildWithParams, callOffParams } from "./api"
 
-type Edit = { partId: string; values: Params; revision?: string | null }
+type Edit = { partId: string; values: Params; revision?: string | null; typed?: string[] }
 
 /** Aborting a fetch doesn't stop the kernel. Give it one job at a time and keep
  * just the newest edit while it works. A size being dragged waits until it is let go;
@@ -43,12 +43,12 @@ export function useParamBuild() {
     current.current = controller
     setBuilding(true)
     while (queued.current && timer.current === null && !held.current) {
-      const { partId, values, revision } = queued.current
+      const { partId, values, revision, typed } = queued.current
       queued.current = null
       const attempt = crypto.randomUUID()
       sent.current = { partId, attempt }
       try {
-        const { build } = await buildWithParams(partId, values, controller.signal, revision, attempt)
+        const { build } = await buildWithParams(partId, values, controller.signal, revision, attempt, typed)
         if (controller.signal.aborted) return
         if (!queued.current) setBuildError(build.status === "error" ? build.error : null)
       } catch (failure) {
@@ -60,8 +60,8 @@ export function useParamBuild() {
     if (!queued.current || held.current) setBuilding(false)
   }, [])
 
-  const sendParams = useCallback((partId: string, values: Params, wait = 0, revision?: string | null) => {
-    queued.current = { partId, values, revision }
+  const sendParams = useCallback((partId: string, values: Params, wait = 0, revision?: string | null, typed?: string[]) => {
+    queued.current = { partId, values, revision, typed }
     if (timer.current !== null) clearTimeout(timer.current)
     timer.current = null
     if (held.current) return

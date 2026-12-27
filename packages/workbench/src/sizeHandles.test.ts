@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { Param } from "@nurb/ui"
-import { sizeHandles } from "./sizeHandles"
+import { sideCalled, sizeHandles } from "./sizeHandles"
 
 const float = (name: string, value: number): Param => ({ name, kind: "float", default: value })
 
@@ -44,4 +44,11 @@ describe("sizeHandles", () => {
   it("has nothing to say without a box", () => {
     expect(sizeHandles([float("width", 80)], {}, undefined)).toEqual([])
   })
+})
+
+it("never calls two sides of one part the same", () => {
+  expect(sideCalled("z", ["length", "height", "thickness_base"]).name).toBe("height")
+  expect(sideCalled("z", ["length", "height"])).toEqual({ name: "thickness", word: "thick" })
+  expect(sideCalled("z", ["width", "wall"])).toEqual({ name: "height", word: "high" })
+  expect(sideCalled("x", ["shelf_width"]).name).toBe("length")
 })

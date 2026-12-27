@@ -94,6 +94,20 @@ def shared_sizes(conn, part):
     return links, loose
 
 
+def why_tied(conn, part, name):
+    """Why a size can't be written into this part's own design, for whoever is looking at it. None when it can."""
+    said = _name(name).capitalize()
+    link = _shared(conn, part, name)
+    if link and link["plain"]:
+        count = len(link["parts"])
+        return f"{said} is shared by {count} parts. Type it over the print button to change it in all of them." if count > 1 else (
+            f"{said} comes from a file this project shares. Type it over the print button to change it.")
+    if link:
+        shared_name = _name(link["name"].lower())
+        return f"{said} follows the shared {shared_name}, which is {_said(_setting(conn, part, link)[1])}. Change that one instead."
+    return f"{said} is worked out from other sizes in this design. Ask for it in the chat."
+
+
 def _setting(conn, part, link):
     """(the shared file's source, what the setting is now or None)"""
     row = next((r for r in db.parts_of(conn, part["project_id"]) if r["kind"] == "module" and r["name"] == link["file"]), None)
@@ -139,10 +153,14 @@ def _save_shared(conn, part, link, name, value, was, trying, undo):
     return {"revision_id": part["current_revision_id"], "change": change}
 
 
-def save(conn, part_of, *args, **kwargs):
+def save(conn, part_of, *args, typed=(), **kwargs):
     # A second save of the same part waits for the first, or each would call the other's check off.
     with engine_run._taken(_saving.setdefault(part_of()["id"], threading.Lock())):
-        return _save(conn, part_of, *args, **kwargs)
+        answer = _save(conn, part_of, *args, **kwargs)
+        # What else was typed and is not saved came along with this build, and is no more saved than before.
+        if answer.get("change") and typed:
+            tried(conn, db.latest_run(conn, part_of()["id"], summary=True)["id"], typed)
+        return answer
 
 
 def _save(conn, part_of, name, value, was, *, variant=None, trying=None, undo=False):
@@ -169,11 +187,9 @@ def _save(conn, part_of, name, value, was, *, variant=None, trying=None, undo=Fa
         if variant is None:
             source, _, skipped = edit.apply_to_source(source, {name: value})
             if link:
-                said = _name(link["name"].lower())
-                return {"refused": f"This follows the shared {said}, which is {_said(_setting(conn, part, link)[1])}. Change that one instead.",
-                        "why": "tied", "follows": f"{link['file']}.{link['name']}"}
+                return {"refused": why_tied(conn, part, name), "why": "tied", "follows": f"{link['file']}.{link['name']}"}
             if skipped:
-                return {"refused": f"{_name(name).capitalize()} {skipped[0][1]}", "why": "tied"}
+                return {"refused": why_tied(conn, part, name), "why": "tied"}
         if now != was and now != value:
             return {"refused": f"{_name(name).capitalize()} is {_said(now)} now, so nothing was changed.", "why": "moved", "now": now}
         if now == value:
@@ -237,6 +253,68 @@ def _save(conn, part_of, name, value, was, *, variant=None, trying=None, undo=Fa
         db.changed("message", message_id, part["project_id"])
         return {"revision_id": revision_id, "change": change}
     return {"refused": "The part kept changing, so this size was not saved.", "why": "slow"}
+
+
+def tried(conn, run_id, names):
+    """Remember which sizes of a build were typed or picked and may never be saved: only somebody looking at the part
+    right now has any use for them."""
+    if names:
+        with db.transaction(conn):
+            conn.execute("UPDATE build_runs SET stats=json_set(stats, '$._typed', json(?)) WHERE id=?", (json.dumps(sorted(set(names))), run_id))
+
+
+def _standing(conn, part, run, but=()):
+    """What a build was made at: {size: the saved value it stands on}, from the saved set of sizes it is on but for the
+    sizes in `but`, or from the part's own."""
+    params = variants.settable(json.loads(run["params"]) or db.params_of(conn, part["id"]))
+    own = {p["name"]: p["default"] for p in params}
+    now = own | {k: v for k, v in json.loads(run["overrides"]).items() if k in own}
+    card = conn.execute("SELECT card_md FROM part_revisions WHERE id=?", (part["current_revision_id"],)).fetchone()["card_md"]
+    for found in variants.of(card, params):
+        base = own | {k: v for k, v in found["values"].items() if k in own}
+        if base != own and all(now[k] == v for k, v in base.items() if k not in but):
+            return now, base
+    return now, own
+
+
+def not_saved(conn, part, run):
+    """The sizes of a build that were typed or picked and that the part does not have."""
+    names = json.loads(run["stats"]).get("_typed") if run is not None and '"_typed"' in run["stats"] else None
+    if not names:
+        return []
+    now, base = _standing(conn, part, run, names)
+    return [name for name in names if name in base and now[name] != base[name]]
+
+
+def only_tried(conn, part, run):
+    """Every size of a build that is saved nowhere, whichever way it got there."""
+    if run is None or run["overrides"] == "{}":
+        return []
+    now, base = _standing(conn, part, run)
+    return [name for name in base if now[name] != base[name]]
+
+
+def let_go(conn, part_of):
+    """Back to what is saved, once nobody looks at the part any more. Only sizes that were typed or picked go; one left
+    unsaved in the settings panel was left there on purpose. True when there was one."""
+    with engine_run._taken(_saving.setdefault(part_of()["id"], threading.Lock())):
+        part = part_of()
+        run = db.latest_run(conn, part["id"], summary=True)
+        names = not_saved(conn, part, run)
+        if not names:
+            return False
+        now, base = _standing(conn, part, run, names)
+        own = {p["name"]: p["default"] for p in json.loads(run["params"]) or db.params_of(conn, part["id"])}
+        settled = {k: base[k] if k in names else v for k, v in now.items()}
+        engine_run.run_build(conn, part["id"], overrides={k: v for k, v in settled.items() if base != own or v != own[k]} or None)
+        return True
+
+
+def left_over(conn):
+    """The parts an app that closed left at a size nobody saved."""
+    return [row["id"] for row in conn.execute(
+        "SELECT p.id FROM parts p WHERE p.archived=0 AND p.kind='part' AND (SELECT instr(b.stats, '\"_typed\"') FROM build_runs b"
+        " JOIN part_revisions r ON r.id=b.revision_id WHERE r.part_id=p.id ORDER BY b.started_at DESC LIMIT 1)")]
 
 
 def nearest(conn, part, name, value, was, *, grid=None, variant=None):

@@ -24,6 +24,20 @@ const PREFERS: [RegExp, Axis][] = [
   [/height|tall|thick/, "z"],
 ]
 
+/** What each way across a part is called, and what else when another number on the line has that name. */
+const CALLED: Record<Axis, [string, string][]> = {
+  x: [["width", "wide"], ["length", "long"]],
+  y: [["depth", "deep"], ["length", "long"]],
+  z: [["height", "high"], ["thickness", "thick"]],
+}
+
+/** The name and the word for a side no size of the design is, so no two numbers on the line are called the same. A sign's
+ * height goes up the letters, and what stands off the bed is how thick it is. */
+export function sideCalled(axis: Axis, taken: string[]): { name: string; word: string } {
+  const [name, word] = CALLED[axis].find(([called]) => !taken.some((t) => t.toLowerCase().split("_").includes(called))) ?? CALLED[axis][0]
+  return { name, word }
+}
+
 /** The bounding box is rounded to 0.01 mm by the engine; this is that rounding and a hair more. */
 const SAME_MM = 0.02
 

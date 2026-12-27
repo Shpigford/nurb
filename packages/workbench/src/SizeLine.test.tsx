@@ -4,6 +4,7 @@ import type { Message, SavedChange } from "@nurb/ui"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import App from "./App"
 import type { Part, Project } from "./api"
+import SizeLine from "./SizeLine"
 import { changeLines, changeSaid, newestOf } from "./SavedChange"
 import { part, project, summaries } from "./fixtures"
 import { FakeSocket, installSocket } from "./socket-stub"
@@ -273,4 +274,28 @@ describe("sizes in the chat", () => {
     expect(lines(all)).toEqual(["Width 100 → 110 mm", "Width 110 → 100 mm"])
     expect([...newestOf(all, changeLines(all))]).toEqual(["b"])
   })
+})
+
+it("says once ever that a number can be clicked, and never to somebody who has clicked one", async () => {
+  const kept = new Map<string, string>()
+  vi.stubGlobal("localStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => kept.set(k, v) })
+  const sizes = [{ axis: "x" as const, mm: 80, value: 80, param: { name: "width", kind: "float" as const, default: 80 } }]
+  const line = (fresh: boolean) => <SizeLine fresh={fresh} sizes={sizes} onPoint={() => {}} onTyping={() => {}} onSave={() => {}} />
+  const said = () => screen.queryByText("Click a number to change it")
+  const { rerender, unmount } = render(line(false))
+  expect(said()).toBeNull()
+  rerender(line(true))
+  expect(said()).toBeInTheDocument()
+  // A rebuild in between doesn't take it away before it was read.
+  rerender(line(false))
+  rerender(line(true))
+  expect(said()).toBeInTheDocument()
+  await userEvent.click(screen.getByRole("textbox"))
+  expect(said()).toBeNull()
+  unmount()
+  render(line(true)).unmount()
+  kept.clear()
+  kept.set("nurb.size-hint", "1")
+  render(line(true))
+  expect(said()).toBeNull()
 })

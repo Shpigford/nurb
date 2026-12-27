@@ -146,6 +146,8 @@ export interface Part {
   set_by_plan?: string[]
   /** The slider values the newest run was built at; empty when it ran on the defaults. */
   overrides: Params
+  /** Those of them that were typed or picked and never saved. */
+  not_saved?: string[]
   /** Named sets of slider values saved on the part. */
   variants?: Variant[]
   /** The part at its own sizes, sent with saved ones, because its last build may be of one of those. */
@@ -569,9 +571,21 @@ export function buildWithParams(
   values: Params,
   signal?: AbortSignal,
   expected?: string | null,
-  attempt?: string
+  attempt?: string,
+  /** Those that were typed or picked, and are the part's only once they are saved. */
+  typed?: string[]
 ): Promise<{ build: PartBuild }> {
-  return post(partUrl(partId, "params"), { values, expected_revision_id: expected, attempt }, signal)
+  return post(partUrl(partId, "params"), { values, expected_revision_id: expected, attempt, ...(typed?.length && { typed }) }, signal)
+}
+
+/** Put the list of the part's sizes in its chat. nurb knows them, so no AI is asked. */
+export function listSizes(partId: string): Promise<unknown> {
+  return post(partUrl(partId, "sizes"), {})
+}
+
+/** Back to the saved sizes, when somebody leaves a part or opens one that was left at a size nurb didn't save. */
+export function letGo(partId: string): Promise<unknown> {
+  return post(partUrl(partId, "params/let-go"), {})
 }
 
 /** A newer size is waiting: the engine stops checking the one this attempt was for. */
@@ -608,6 +622,8 @@ export interface SizeAsked {
   /** Everything else on the page that is not saved. */
   trying?: Params
   undo?: boolean
+  /** Of what is being tried, the sizes that were typed or picked and not saved. */
+  typed?: string[]
 }
 
 /** Save one size on the part as it is by then. It says what it was, so nothing else has to have stood still. */

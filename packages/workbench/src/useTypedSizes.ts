@@ -81,7 +81,7 @@ const held = (part: Part, name: string, variant: string | null): Value | undefin
  * is lost, and each says what it was, so nothing the agent did since is either. A part that is left while its size is
  * on the way still gets it.
  */
-export function useTypedSizes(part: Part | null, onShow: (name: string, value: Value, variant: string | null) => void) {
+export function useTypedSizes(part: Part | null, tried: { current: Set<string> }, onShow: (name: string, value: Value, variant: string | null) => void) {
   const [row, setRow] = useState<TypedRow | null>(null)
   const [moving, setMoving] = useState<Moving[]>([])
   const [waiting, setWaiting] = useState(false)
@@ -164,7 +164,8 @@ export function useTypedSizes(part: Part | null, onShow: (name: string, value: V
     const drop = () => setMoving((was) => was.filter((m) => m.param.name !== name || m.variant !== variant || m.to !== to))
     queue.current = queue.current.then(async () => {
       const was = (here() ? saved(latest.current?.id === of.id ? latest.current : of, name, variant) : change.from) ?? change.from
-      const asked = { name, value: to, was, variant, trying, undo }
+      const typed = Object.keys(trying).filter((other) => tried.current.has(other))
+      const asked = { name, value: to, was, variant, trying, undo, ...(typed.length && { typed }) }
       const wrote = mine.current.get(key)?.seen ?? []
       let answer: SizeSaved | null = null
       try {

@@ -894,7 +894,7 @@ impl Phones {
     async fn export(&self, part: &Id) -> Result<(String, Vec<u8>, Value), Trouble> {
         let library = self.library().await?;
         let row = ops::row(&library, part.as_str())?.clone();
-        let file = self.desk.export(part.as_str(), row["overrides"].clone()).await?;
+        let file = self.desk.export(part.as_str(), ops::kept(&row)?).await?;
         Ok((format!("{}.3mf", row["name"].as_str().unwrap_or("part")), file, row))
     }
 
@@ -915,7 +915,7 @@ impl Phones {
 
     async fn review(&self, part: &Id) -> Result<Value, Trouble> {
         let library = self.library().await?;
-        let values = ops::row(&library, part.as_str())?["overrides"].clone();
+        let values = ops::kept(ops::row(&library, part.as_str())?)?;
         let path = format!("/api/parts/{}/share/review", part.as_str());
         let review = self.desk.post(path, json!({ "values": values, "offer_fixed": true })).await?;
         Ok(ops::link_review(&review))
@@ -923,7 +923,7 @@ impl Phones {
 
     async fn link(&self, part: &Id, digest: Option<String>) -> Result<Value, Trouble> {
         let library = self.library().await?;
-        let values = ops::row(&library, part.as_str())?["overrides"].clone();
+        let values = ops::kept(ops::row(&library, part.as_str())?)?;
         let mut body = json!({ "values": values });
         if let Some(digest) = digest {
             body["digest"] = json!(digest);

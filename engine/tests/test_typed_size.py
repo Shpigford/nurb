@@ -214,7 +214,7 @@ def test_a_saved_set_of_sizes_changes_and_the_part_does_not(conn, part, client):
 
 def test_a_size_worked_out_from_another_says_so(conn, part, client):  # noqa: F811
     tied = put(client, part, "inner", 6, 8)
-    assert tied["why"] == "tied" and "2 * 3.0" in tied["refused"]
+    assert tied["why"] == "tied" and tied["refused"] == "Inner is worked out from other sizes in this design. Ask for it in the chat."
     assert now(conn, part)["source"] == SOURCE
 
 

@@ -1864,8 +1864,9 @@ function Chat({
             steps={steps}
             onPick={(step) => {
               dropSteps();
-              if (step.say) send(step.say, Promise.resolve([]));
-              else step.run?.();
+              // What the page can answer itself never waits for the agent.
+              if (step.run) step.run();
+              else if (step.say) send(step.say, Promise.resolve([]));
             }}
           />
         )}

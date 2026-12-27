@@ -75,6 +75,10 @@ function ProjectStrip({ project, parts, view, size = null, lit, lone, plate, add
     [open, tree]
   )
 
+  // The open part and its sizes need more room than there is, so what stands before them says less.
+  const [tight, setTight] = useState(false)
+  useEffect(() => setTight(false), [open?.id])
+
   const measure = () => {
     const el = row.current
     if (!el) return
@@ -89,8 +93,10 @@ function ProjectStrip({ project, parts, view, size = null, lit, lone, plate, add
     const showOpen = () => {
       const tile = strip.current?.querySelector<HTMLElement>("[aria-current]")
       // With what can be done to it, which stands at its end.
-      const whole = tile?.closest("[data-open]") ?? tile
+      const whole = tile?.closest<HTMLElement>("[data-open]") ?? tile
       whole?.scrollIntoView?.({ inline: "nearest", block: "nearest" })
+      // Once is enough for this part: with the room that gives they may fit, and it would go back and forth.
+      if (row.current && whole && showTogether(row.current, whole)) setTight(true)
       measure()
       return tile
     }
@@ -103,7 +109,7 @@ function ProjectStrip({ project, parts, view, size = null, lit, lone, plate, add
     const observer = new ResizeObserver(showOpen)
     observer.observe(el)
     return () => observer.disconnect()
-  }, [here, beside.length, renaming, making])
+  }, [here, beside.length, renaming, making, tight])
   useEffect(() => {
     setRenaming(null)
     setDeleting(null)
@@ -208,8 +214,8 @@ function ProjectStrip({ project, parts, view, size = null, lit, lone, plate, add
         </span>
       )
     }
-    const button = <PartTile key={key} name={name} label={name} of={spokenName(part)} archived={false} thumbnail={pictureOf(part, name, part.id === open?.id ? size : null)} dark={dark} on={on} onOpen={() => openSize(part, name)} />
-    return on ? withMenu(key, button, name, [
+    const button = <PartTile key={key} group={part.id} name={name} label={name} of={spokenName(part)} archived={false} thumbnail={pictureOf(part, name, part.id === open?.id ? size : null)} dark={dark} on={on} onOpen={() => openSize(part, name)} />
+    return on ? withMenu(key, part.id, button, name, [
       ...makeAnother(part),
       { label: "Rename…", onSelect: () => setTimeout(() => setRenaming({ size: name })) },
       { label: "Delete…", tone: "danger", separated: true, onSelect: () => setDeleting({ size: name }) },
@@ -232,9 +238,9 @@ function ProjectStrip({ project, parts, view, size = null, lit, lone, plate, add
         </span>
       )
     }
-    const button = <PartTile key={part.id} name={part.name} label={name} archived={!!part.archived} thumbnail={pictureOf(part, null, part.id === open?.id ? size : null)} dark={dark} on={on} lit={!!lit?.includes(part.name)} onOpen={part.variants?.length ? () => openAt(part) : openPart} />
+    const button = <PartTile key={part.id} group={part.id} name={part.name} label={name} archived={!!part.archived} thumbnail={pictureOf(part, null, part.id === open?.id ? size : null)} dark={dark} on={on} lit={!!lit?.includes(part.name)} onOpen={part.variants?.length ? () => openAt(part) : openPart} />
     if (!on) return button
-    return withMenu(part.id, button, name, [
+    return withMenu(part.id, part.id, button, name, [
       ...makeAnother(part),
       // The field opens once the menu has closed, or the menu's going would blur it shut.
       { label: "Rename…", onSelect: () => setTimeout(() => setRenaming(part.id)) },
@@ -246,8 +252,8 @@ function ProjectStrip({ project, parts, view, size = null, lit, lone, plate, add
       ]),
     ])
   }
-  const withMenu = (key: string, button: ReactNode, name: string, items: MenuItem[]) => (
-    <span key={key} data-open className="flex min-w-0 shrink-0 scroll-mx-10 items-center rounded-[5px] bg-raised pr-1.5">
+  const withMenu = (key: string, group: string, button: ReactNode, name: string, items: MenuItem[]) => (
+    <span key={key} data-open data-of={group} className="flex min-w-0 shrink-0 scroll-mx-10 items-center rounded-[5px] bg-raised pr-1.5">
       {button}
       <Menu
         label={`More for ${name}`}
@@ -300,9 +306,9 @@ function ProjectStrip({ project, parts, view, size = null, lit, lone, plate, add
         ) : open?.archived || lone ? null : (
           <>
             {prints ? (
-              <TileButton on={view.kind === "plate"} className="px-2.5" onClick={() => go({ kind: "plate" })}>
+              <TileButton on={view.kind === "plate"} className="px-2.5" aria-label={tight ? "Print plate" : undefined} title={tight ? "Print plate" : undefined} onClick={() => go({ kind: "plate" })}>
                 <Icon name="box" className={view.kind === "plate" ? "text-ink" : "text-ink-soft"} />
-                Print plate
+                {tight ? null : "Print plate"}
                 {plateNote && view.kind === "plate" ? <span className="font-normal">{plateNote}</span> : null}
               </TileButton>
             ) : null}
@@ -365,6 +371,30 @@ function ProjectStrip({ project, parts, view, size = null, lit, lone, plate, add
 
 export default memo(ProjectStrip)
 
+/** How much of each end of the row the fade can cover. */
+const FADE = 32
+
+/**
+ * Scrolls the row so the open part and the sizes it has saved are in view together, or as many as fit from the part on,
+ * with the open one always among them. True when they don't all fit.
+ */
+function showTogether(row: HTMLElement, open: HTMLElement): boolean {
+  const of = open.dataset.of
+  const all = of ? [...row.querySelectorAll<HTMLElement>(`[data-of="${of}"]`)] : []
+  if (all.length < 2) return false
+  const at = row.getBoundingClientRect().left - row.scrollLeft
+  const [first, last, own] = [all[0], all.at(-1)!, open].map((el) => el.getBoundingClientRect())
+  const start = first.left - at
+  const end = last.right - at
+  // An end of the row has nothing past it and so no fade.
+  const before = start > 1 ? FADE : 0
+  const after = end < row.scrollWidth - 1 ? FADE : 0
+  const whole = end - start <= row.clientWidth - before - after
+  const to = whole ? Math.min(Math.max(row.scrollLeft, end + after - row.clientWidth), start - before) : Math.max(start - before, own.right - at + FADE - row.clientWidth)
+  if (Math.abs(to - row.scrollLeft) > 1) row.scrollLeft = to
+  return !whole
+}
+
 const Rule = () => <span aria-hidden="true" className="h-7 w-px shrink-0 bg-line" />
 
 function TileButton({ on, className, children, ...rest }: { on: boolean } & ButtonHTMLAttributes<HTMLButtonElement>) {
@@ -388,7 +418,9 @@ function TileButton({ on, className, children, ...rest }: { on: boolean } & Butt
   )
 }
 
-const PartTile = memo(function PartTile({ name, label, of, archived, thumbnail, dark, on, lit, onOpen }: {
+const PartTile = memo(function PartTile({ group, name, label, of, archived, thumbnail, dark, on, lit, onOpen }: {
+  /** The part it belongs to, so that one's tiles are found together. */
+  group: string
   name: string
   label: string
   /** The part a saved size is of. */
@@ -402,7 +434,7 @@ const PartTile = memo(function PartTile({ name, label, of, archived, thumbnail, 
 }) {
   const url = thumbnail && absolute(thumbnail)
   return (
-    <TileButton on={on} className={clsx("pl-1", on ? "pr-1.5" : "pr-2.5", lit && "bg-accent-wash! text-ink!")} title={of ? `${label}, a size of ${of}` : label.length > 24 ? label : undefined} onClick={() => onOpen(name)}>
+    <TileButton on={on} data-of={on ? undefined : group} className={clsx("pl-1", on ? "pr-1.5" : "pr-2.5", lit && "bg-accent-wash! text-ink!")} title={of ? `${label}, a size of ${of}` : label.length > 24 ? label : undefined} onClick={() => onOpen(name)}>
       <span className="flex h-[27px] w-9 shrink-0 items-center justify-center">
         {/* Only the pictures near the strip's window are fetched and held. */}
         {url ? <img src={dark ? `${url}&theme=dark` : url} alt="" loading="lazy" decoding="async" draggable={false} className="size-full object-contain" onError={(e) => (e.currentTarget.style.visibility = "hidden")} onLoad={(e) => (e.currentTarget.style.visibility = "")} /> : null}

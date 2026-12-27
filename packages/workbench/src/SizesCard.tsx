@@ -74,6 +74,7 @@ function Row({ row, part, changes }: { row: Param | [Param, Param]; part: Part; 
     <li className="hover:bg-raised">
       <div className={line}>
         <span title={params[0].description} className="min-w-0 flex-1 truncate text-ink">{name}</span>
+        {params.some((p) => changes.loose(part).includes(p.name)) ? <span className="shrink-0 text-xs text-fail">not saved</span> : null}
         <span className="mono-value flex items-center gap-[7px]">
           {params.map((param, i) => (
             <span key={param.name} className="contents">

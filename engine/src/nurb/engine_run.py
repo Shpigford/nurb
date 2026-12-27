@@ -2534,6 +2534,7 @@ def _build_and_record(conn, row, overrides, profile, timeout, deadline, plan, in
         if stored is not None:
             result = _result_of(stored)
             result["stats"].pop("_review", None)  # an answer about that run, not about this one
+            result["stats"].pop("_typed", None)
             result["slice"] = stored["slice"]
             announce(result)
         elif remaining <= 0:

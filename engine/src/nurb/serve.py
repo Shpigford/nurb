@@ -1128,6 +1128,8 @@ def _part_entry(conn, project_id, part, grouping=({}, {})):
         **({"shared": loose} if loose else {}),
         # What the sliders are standing on: the values that last build used.
         "overrides": json.loads(run["overrides"]) if run is not None else {},
+        # Those of them somebody typed or picked and the part does not have, so nothing is made from them unsaid.
+        **({"not_saved": loose_sizes} if (loose_sizes := typed.not_saved(conn, part, run)) else {}),
         # The named sets of slider values saved on the part, for the picker.
         **saved_sizes.with_pictures(conn, part, params),
         "build": build,
@@ -1135,7 +1137,8 @@ def _part_entry(conn, project_id, part, grouping=({}, {})):
         **_to_make(conn, part, build, shown),
         "next_steps": next_steps.offered(part, revision, build, uses, fit_tests.is_coupon(part),
                                          any(p.get("kind") == "color" for p in params),
-                                         making=(build or {}).get("stats", {}).get("making")),
+                                         making=(build or {}).get("stats", {}).get("making"),
+                                         sizes=sum(p.get("kind") in ("int", "float") and p.get("name") not in poses for p in params) + len(loose)),
         # What the plate and the overview add up: the part as it prints, at its defaults.
         "default_slice": json.loads(priced) if (priced := db.default_slice(conn, part["current_revision_id"])) else None,
         "fixed_copy": part["source"] == share.fixed_source(part["name"]),
@@ -2605,10 +2608,32 @@ def _routes(conn, lock, server, token, pid, lent=None):
                     and (ask.get("section") or ask.get("projection"))
                     and mcp_server._outdated_card(ask, current.get(ask["name"])),
                 )
+            typed.tried(conn, run_id, names_in(sent, "typed"))
             run = _run_row(conn, run_id)
             return {"build": _part_build(conn, part["project_id"], part, run)}
 
         return await acted(work)
+
+    def names_in(sent, key):
+        names = sent.get(key) or []
+        if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
+            raise _Refused(400, f"{key} takes a list of names")
+        return names
+
+    async def part_sizes(request):
+        """The list of the part's sizes in its chat, for somebody who picked that question. nurb has the answer itself."""
+
+        def work(conn):
+            part = _part_row(conn, request.path_params["part_id"])
+            row = mcp_server._part(conn, part["project_id"], part["name"])
+            words, card = mcp_server.sizes_card(row, mcp_server.sizes_of(conn, row))
+            return {"message": db.add_message(conn, part["project_id"], "assistant", words, {"tool": "show_sizes", **card}, part=part["name"])}
+
+        return await acted(work)
+
+    async def part_let_go(request):
+        """The page has left the part, or just opened it: a size typed there and never saved goes."""
+        return await acted(lambda conn: {"let_go": typed.let_go(conn, lambda: _part_row(conn, request.path_params["part_id"]))})
 
     async def part_params_call_off(request):
         """A newer size is waiting, so stop checking the one before it. Touches no store."""
@@ -2684,7 +2709,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 source, written, skipped = edit.apply_to_source(current["source"], values)
             except edit.EditError as exc:
                 raise _Refused(400, str(exc)) from None
-            skipped = [{"name": name, "why": why} for name, why in skipped]
+            skipped = [{"name": name, "why": typed.why_tied(conn, part, name)} for name, _ in skipped]
             if not written:
                 # Nothing moved off its default, so there is nothing to commit and
                 # nothing to rebuild. A revision here would be a diff of nothing.
@@ -2767,6 +2792,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 return {"value": typed.nearest(conn, part, name, value, was, variant=variant,
                                                grid=grid if type(grid) in (int, float) and 0 < grid < 1e6 else None)}
             return typed.save(conn, lambda: _part_row(conn, part["id"]), name, value, was, variant=variant, undo=sent.get("undo") is True,
+                              typed=[n for n in names_in(sent, "typed") if n != name],
                               trying=lambda now: _values(conn, now, sent.get("trying")))
 
         return await acted(work)
@@ -5257,6 +5283,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/parts/{part_id}/views", endpoint=answering(part_view), methods=["POST"]),
         Route("/api/parts/{part_id}/views/{name:path}", endpoint=answering(part_view_delete), methods=["DELETE"]),
         Route("/api/parts/{part_id}/params/call-off", endpoint=answering(part_params_call_off), methods=["POST"]),
+        Route("/api/parts/{part_id}/sizes", endpoint=answering(part_sizes), methods=["POST"]),
+        Route("/api/parts/{part_id}/params/let-go", endpoint=answering(part_let_go), methods=["POST"]),
         Route("/api/parts/{part_id}/params", endpoint=answering(part_params), methods=["POST"]),
         # A new workbench must never send a save to an older host that writes before checking.
         # Keep the original routes for installed clients. Both use the same checks.
@@ -5380,6 +5408,11 @@ def build_unbuilt(wake, stop):
     conn = db.connect()
     tried = set()
     try:
+        for part_id in typed.left_over(conn):
+            try:
+                typed.let_go(conn, lambda part_id=part_id: conn.execute("SELECT * FROM parts WHERE id = ?", (part_id,)).fetchone())
+            except Exception as exc:
+                print(f"  could not take {part_id} back to its saved sizes: {exc}", flush=True)
         while not stop.is_set():
             wake.wait()
             wake.clear()
