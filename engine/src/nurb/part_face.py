@@ -233,7 +233,7 @@ class Face:
             key, n = f"{name} {n}", n + 1
         self.pins[key], self.ends[key], self.outs[key], self.rows[key] = (x, y), kind, out, self.now
 
-    def _put(self, says, x, y, high, align="middle", color=None, turned=False, room=True):
+    def _write_name(self, says, x, y, high, align="middle", color=None, turned=False, room=True):
         if not says:
             return
         long = _wide(says, high)
@@ -287,9 +287,9 @@ class Face:
             elif tilt:
                 self._tilted(name, x + 0.45, y + (gap + 0.5 if side == "below" else -gap), 60 if side == "below" else -60)
             elif side in ("left", "right"):
-                self._put(name, x + (gap if side == "right" else -gap), y + high * 0.36, high, "left" if side == "right" else "right")
+                self._write_name(name, x + (gap if side == "right" else -gap), y + high * 0.36, high, "left" if side == "right" else "right")
             else:
-                self._put(name, x, y + (gap + high * 0.72 if side == "below" else -gap), high)
+                self._write_name(name, x, y + (gap + high * 0.72 if side == "below" else -gap), high)
 
     def _tilted(self, name, x, y, turn):
         self.top.append(lambda c: c.text(x, y, name, 1.35, self.ink, anchor="left", turn=turn))
@@ -321,7 +321,7 @@ class Face:
             self._pin(p, i, name, x, y, "edge", SIDES["bottom"])
             self._box("pin", x - d / 2, y - d / 2, d, d)
             self.flat.append(lambda c, x=x: (c.fill(ring(x, y, d / 2 + 0.75), GOLD), c.fill(box(x - d / 2 - 0.4, y, d + 0.8, self.h - deep - y + 0.1), GOLD), c.fill(ring(x, y, d / 2 - 0.2), HOLE)))
-            self._put(name, x, self.h - 1.35, 2, color="#2a2418")
+            self._write_name(name, x, self.h - 1.35, 2, color="#2a2418")
 
     def _draw_posts(self, p):
         y, d = p["y"], p.get("across", 5.4)
@@ -329,7 +329,7 @@ class Face:
             self._pin(p, i, name, x, y, "hole", self._nearest(x, y, ("top", "bottom")))
             self._box("post", x - d / 2, y - d / 2, d, d)
             self._on(ring(x, y, d / 2), 4, "#9aa2ab", lambda c, x=x: (c.fill(ring(x, y, d / 2), SILVER), c.line(ring(x, y, d / 2), "#8b949c", 0.2), c.fill(ring(x, y, d / 2 - 0.5), "#dfe3e7"), c.fill(ring(x, y, 1.5), HOLE)), "stand")
-            self._put(name, x, y + d / 2 + 1.9, 1.75)
+            self._write_name(name, x, y + d / 2 + 1.9, 1.75)
 
     def _draw_clips(self, p):
         for i, (name, x) in enumerate(zip(p["names"], p["x"])):
@@ -337,7 +337,7 @@ class Face:
             self._pin(p, i, f"clip {name}", x, y, "hole", SIDES["bottom"])
             self._box("clip", x - 2.5, self.h - 5.4, 5, 5.2)
             self.flat.append(lambda c, x=x: (c.fill(box(x - 2.5, y - 2.5, 5, 5.3, 2.5), "#c6ccd2"), c.fill(box(x - 2.5, y, 5, 2.8), "#c6ccd2"), c.fill(ring(x, y, 1.5), HOLE)))
-            self._put(name, x, self.h - 6.1, 1.35)
+            self._write_name(name, x, self.h - 6.1, 1.35)
 
     def _draw_screen(self, p):
         (x, y), (w, h), side = p["at"], p["size"], p.get("ribbon")
@@ -364,7 +364,7 @@ class Face:
             self.flat.append(lambda c: [c.fill(box(x + a * s * 0.33 - 0.6, y + b * s * 0.62 - 0.6, 1.2, 1.2, 0.1), "#aeb6be") for a in (-1, 1) for b in (-1, 1)])
         self._on(path, 2.4, mix(face, "#000000", 0.3), lambda c: (c.fill(path, face), c.line(path, "#59616a", 0.2), c.fill(ring(x, y, s * 0.29), "#d5dade" if white else "#23282e")))
         if p.get("name"):
-            self._put(p["name"], x, y - s / 2 - 1.3 if s > 4 else y + s / 2 + 1.7, 2.6 if s > 4 else 1.2)
+            self._write_name(p["name"], x, y - s / 2 - 1.3 if s > 4 else y + s / 2 + 1.7, 2.6 if s > 4 else 1.2)
 
     def _named(self, c, p, x, y, w, h, color):
         if name := p.get("name"):
@@ -461,9 +461,9 @@ class Face:
         for i, (name, (a, b)) in enumerate(zip(names, spots)):
             self._pin(p, i, name, a, b, "socket", way)
             if along:
-                self._put(name, x + w / 2 + (i - (n - 1) / 2) * 5.2, y + h + 2.2 if oy < 0 else y - 1, 1.75)
+                self._write_name(name, x + w / 2 + (i - (n - 1) / 2) * 5.2, y + h + 2.2 if oy < 0 else y - 1, 1.75)
             else:
-                self._put(name, x + w + 1 if ox < 0 else x - 1, y + h / 2 + (i - (n - 1) / 2) * 2.4 + 0.6, 1.6, "left" if ox < 0 else "right")
+                self._write_name(name, x + w + 1 if ox < 0 else x - 1, y + h / 2 + (i - (n - 1) / 2) * 2.4 + 0.6, 1.6, "left" if ox < 0 else "right")
         self._on(path, 4.4, "#d3d0c4", paint, "socket", names)
 
     def _draw_terminal(self, p):
@@ -497,9 +497,9 @@ class Face:
         for i, (name, (u, v)) in enumerate(zip(names, mouths)):
             self._pin(p, i, name, u, v, "clamp" if spring else "terminal", (ox, oy))
             if ox:
-                self._put(name, x - 1 if ox > 0 else x + w + 1, v + 0.6, 1.6, "right" if ox > 0 else "left")
+                self._write_name(name, x - 1 if ox > 0 else x + w + 1, v + 0.6, 1.6, "right" if ox > 0 else "left")
             else:
-                self._put(name, u, y - 1 if oy > 0 else y + h + 2, min(1.7, pitch * 0.9 / (max(1, len(name)) * 0.62)))
+                self._write_name(name, u, y - 1 if oy > 0 else y + h + 2, min(1.7, pitch * 0.9 / (max(1, len(name)) * 0.62)))
         self._on(path, 4.4 if spring else 7, mix(color, "#000000", 0.26), paint, "clamp" if spring else "terminal", tuple(p.get("pins") or names))
         self.stand[-1].mouths = (ox, oy), min(pitch * 0.68, 2.9), mouths
 
@@ -526,7 +526,7 @@ class Face:
         self.flat.append(lambda c: c.line(poly([p["from"], p["to"]], False), ink, p.get("thick", 0.45), flat=True))
 
     def _draw_word(self, p):
-        self._put(p["says"], *p["at"], p.get("high", 1.8), p.get("align", "middle"), turned=p.get("turned", False))
+        self._write_name(p["says"], *p["at"], p.get("high", 1.8), p.get("align", "middle"), turned=p.get("turned", False))
 
     def _draw_lead(self, p):
         """One cable that splits into single wires, like a pump's."""

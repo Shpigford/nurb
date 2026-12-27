@@ -211,7 +211,7 @@ class Map:
         rows = [self.places[c].bounds() for c in self.clusters[root]]
         return min(r[0] for r in rows), min(r[1] for r in rows), max(r[2] for r in rows), max(r[3] for r in rows)
 
-    def _put(self, root, x, y):
+    def _move_to(self, root, x, y):
         x0, y0, *_ = self._bounds(root)
         for c in self.clusters[root]:
             self.places[c].x += x - x0
@@ -258,7 +258,7 @@ class Map:
         for name, roots in groups:
             left = x
             for root in roots:
-                self._put(root, x, y)
+                self._move_to(root, x, y)
                 x = self._bounds(root)[2] + 1.1
             if name:
                 self.groups.append((name, (left + x - 1.1) / 2, max(self._bounds(r)[3] for r in roots)))
@@ -287,17 +287,17 @@ class Map:
                 y = hy0 if row else max(hy0, (hy0 + hy1) / 2 - high / 2) + (0 if len(order) == 1 else 4)
                 for root in order:
                     x0, y0, x1, y1 = self._bounds(root)
-                    self._put(root, hx1 + room if way == "right" else hx0 - room - (x1 - x0), y)
+                    self._move_to(root, hx1 + room if way == "right" else hx0 - room - (x1 - x0), y)
                     y += y1 - y0 + gap
                 for down in range(0, 1 if row else 25, 4):
                     if down:
                         for root in order:
-                            self._put(root, self._bounds(root)[0], self._bounds(root)[1] + 4)
+                            self._move_to(root, self._bounds(root)[0], self._bounds(root)[1] + 4)
                     cost = self._tangle(order) + down * 0.12
                     if best is None or cost < best[0] - 1e-6:
                         best = cost, [(r, *self._bounds(r)[:2]) for r in order]
             for root, x, y in best[1]:
-                self._put(root, x, y)
+                self._move_to(root, x, y)
 
     def _exit(self, end):
         place, pin = self.places[end[0]], end[1]
