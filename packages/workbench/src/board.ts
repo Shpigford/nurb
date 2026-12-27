@@ -219,11 +219,17 @@ export interface LiveWords {
 const pumps = (circuit: Circuit) => circuit.devices.some((d) => /pump/i.test(d.name))
 const number = (text: string | undefined) => (text === undefined || !Number.isFinite(Number(text)) ? null : Number(text))
 
+/** "submersible pump": what hangs on a wire, in a sentence. */
+export const thingOn = (circuit: Circuit, wire: number) => {
+  const from = circuit.joins.find(({ n }) => n === wire)?.pairs[0][0].split(".")[0]
+  return circuit.devices.find((d) => d.called === from)?.name.split(/[,(]/)[0].trim().toLowerCase()
+}
+
 /** What an agent's own test of a wire asks the person, or null. Only somebody in the room hears a motor. */
-export function triedWords(board: BoardState): { big: string; small: string; asks: boolean; wires: number[] } | null {
+export function triedWords(board: BoardState, circuit: Circuit): { big: string; small: string; asks: boolean; wires: number[] } | null {
   const { tried } = board
   if (tried?.by !== "agent" || !tried.wires.length || !["starting", "running", "stopped", "newer_here"].includes(board.state)) return null
-  if (tried.test === "nudge") return { big: "Did it hum?", small: "nurb ran it for half a second.", asks: true, wires: tried.wires }
+  if (tried.test === "nudge") return { big: "Did it hum?", small: `nurb ran the ${thingOn(circuit, tried.wires[0]) ?? "motor"} for half a second.`, asks: true, wires: tried.wires }
   const [big, small] = tried.why === "zero" || tried.why === "nothing" ? ["The sensor feels nothing.", "One of its wires is probably loose."] : split(tried.says)
   return { big, small, asks: false, wires: tried.wires }
 }

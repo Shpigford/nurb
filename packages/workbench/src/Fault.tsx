@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Button } from "@nurb/ui"
 import { restBoard, testWire, type Circuit, type Motor, type LooseWires, type Part } from "./api"
-import { causes, type Desk } from "./board"
+import { causes, thingOn, type Desk } from "./board"
 import LooseWire from "./LooseWire"
 import { MotorButton, SilentButton, useMotor } from "./TryMotor"
 
@@ -86,7 +86,7 @@ export default function Fault({ part, projectId, circuit, desk, wires, onWires, 
     : away ? (motor ? "Plug the cable in again to try it." : "Plug the cable in again. nurb feels by itself.")
     : at > 0 ? (motor ? "So look here next." : `${said ?? "Still nothing."} So look here next.`)
     : said ?? "Looking for the fault"
-  const thing = circuit.devices.find((d) => circuit.joins.find(({ n }) => n === wires[0])?.pairs.some(([a]) => a.startsWith(`${d.called}.`)))?.name.split(/[,(]/)[0].trim().toLowerCase() ?? "it"
+  const thing = thingOn(circuit, wires[0]) ?? "part"
   return (
     <LooseWire part={part} projectId={projectId} wires={look} onWires={onWires}>
       {trying?.phase === "asked" ? <SilentButton trying={trying} onSilent={next} /> : <Button size="md" className="min-w-20" onClick={onClose}>Close</Button>}

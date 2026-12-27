@@ -62,7 +62,7 @@ export default function BoardCard({ ref, desk, circuit, onWire, onLook, onAsk }:
   const offer = words.offer === "put" && board.ask ? "look" : words.offer
   // What a test in the chat came to is asked about once.
   const [settled, settle] = useState<number | null>(null)
-  const tried = board.tried?.at === settled ? null : triedWords(board)
+  const tried = board.tried?.at === settled ? null : triedWords(board, circuit)
   const story = board.story
   const values = board.values ?? {}
   const long = !!story?.since && story.points.at(-1)![0] - story.since >= ENOUGH
