@@ -1174,8 +1174,12 @@ export interface AssemblyStep {
   pictures: { url: string; label: string; fits?: boolean }[]
   /** The number of the wire this step connects, as `AssemblyPlan.wires` has it. */
   wire?: number
+  /** Its one wire can be drawn onto the picture: `fetchWay` has the way. */
+  draws?: boolean
   /** What a wiring picture shows, in words. */
   says?: string
+  /** What nurb checks on the real board before the next step. */
+  check?: WireCheck
   hardware: { url: string; count: number; name: string }[]
   /** The names of what goes on in this step, as `AssemblyPlan.needs` and the hardware list say them. */
   uses: string[]
@@ -1207,9 +1211,53 @@ export interface AssemblyPlan {
   trouble?: string
 }
 
+/** A step where nurb looks at the board on the desk: a sensor feels, a motor runs for a moment, the cable comes out. */
+export interface WireCheck {
+  test: "feel" | "pressed" | "nudge" | "unplug"
+  /** The wire that made the test possible, for `testWire`. */
+  wire?: number
+  /** Wires to look at when it fails. */
+  wires?: number[]
+  /** What each picture of the step shows: the USB plug out or in, or the sensor in water. */
+  looks: ("out" | "in" | "water")[]
+  /** A line and a smaller one for each state. */
+  states: Record<string, [string, string]>
+  /** The words over the readings before and after, for a sensor that feels water. */
+  wet?: [string, string]
+  /** The button that runs a motor. */
+  run?: string
+}
+
+/** A motor that a person can run for half a second, and what to say meanwhile. */
+export interface Motor {
+  wire: number
+  /** "Run the pump" */
+  run: string
+  states: Record<string, [string, string]>
+}
+
 export interface WireGroup {
   title: string
   rows: { n: number; colors: string[]; edge: string; name: string; to: string }[]
+}
+
+/** What to look at when some wires may be loose. */
+export interface LooseWires {
+  title: string
+  more: string
+  /** What the picture shows, in words. */
+  says: string
+  /** The picture, for `WiringPicture`. */
+  url: string
+  /** Every wire of the design, for `WireList`. */
+  wires: WireGroup[]
+  /** The motor these wires go to, to try it again. */
+  motor?: Motor
+}
+
+/** `wires` are numbers as the design counts its wires from 1: what a wire test and a finding of the board give. */
+export function fetchLooseWires(partId: string, wires: number[], closed: boolean, signal?: AbortSignal): Promise<LooseWires> {
+  return post(partUrl(partId, "wiring"), { wires, closed }, signal)
 }
 
 export function fetchSteps(partId: string, values: Params, signal?: AbortSignal): Promise<AssemblyPlan> {
@@ -2118,4 +2166,40 @@ export interface BoardState {
   loses?: boolean
   /** Why the last attempt failed. */
   last?: { why: string; says: string }
+}
+
+/** Asking keeps nurb looking for the board for half a minute. */
+export function fetchBoard(projectId: string): Promise<{ board: BoardState | null }> {
+  return get(projectUrl(projectId, "board"))
+}
+
+/** What a test of one wire on the real board found. `why` is null where plain code has no answer. */
+export interface WireTest {
+  test: "feel" | "pressed" | "nudge"
+  why: "nothing" | "zero" | "plus" | "jumps" | "works" | "same" | "down" | null
+  says: string
+  volts?: { low: number; middle: number; high: number }
+  /** What the sensor read, about ten times a second. */
+  readings?: number[]
+}
+
+export function testWire(projectId: string, wire: number, step: "first" | "changed" = "first"): Promise<WireTest> {
+  return post(projectUrl(projectId, "board/test"), { wire, step })
+}
+
+/** The tests are over, so the board's own program runs again. */
+export function restBoard(projectId: string): Promise<unknown> {
+  return post(projectUrl(projectId, "board/rest"), {})
+}
+
+/** The way of a wire on its picture, from its own end to where it goes, a line for each of its colors. */
+export interface WireWay {
+  lines: { d: string; color: string; edge?: string }[]
+  width: number
+}
+
+export async function fetchWay(url: string): Promise<WireWay> {
+  const res = await fetch(url)
+  if (!res.ok) throw new Error(`${url} answered ${res.status}`)
+  return (await res.json()) as WireWay
 }

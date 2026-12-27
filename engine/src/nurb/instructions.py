@@ -806,6 +806,16 @@ def _lettered(said, block):
 PILOTS = {6: "3/32 in", 8: "7/64 in", 10: "1/8 in"}
 
 
+HEX_KEYS = {"2": "1.5", "2.5": "2", "3": "2.5", "4": "3", "5": "4", "6": "5"}  # mm, for socket-head screws, by ISO 4762
+
+
+def hex_key(names):
+    """"2.5 mm hex key", or None when any of these is another kind of screw."""
+    sizes = [re.match(r"\s*M(\d+(?:\.\d+)?)\b.*socket-head", name) for name in names]
+    keys = {HEX_KEYS.get(size[1]) if size else None for size in sizes}
+    return f"{keys.pop()} mm hex key" if len(keys) == 1 and None not in keys else None
+
+
 def tools_for(names):
     """What a person picks up to put these in: "Drill, 7/64 in bit, screwdriver". None for nothing bought that fastens."""
     out = []
@@ -847,19 +857,19 @@ def drawn(plan, title):
     """Every step of a plan as a page."""
     def draw(at):
         n, step = at
-        return page(step["heading"], "\n".join([step["text"], *([step["more"]] if step.get("more") else [])]) + (f"\nUse: {step['use']}." if "use" in step else ""), step["pictures"], (title, f"{n} / {len(plan)}"), step["hardware"], compact=step["heading"] == "Hardware")
+        return page(step["heading"], "\n".join([step["text"], *([step["more"]] if step.get("more") else []), *([step["on_paper"]] if "on_paper" in step else [])]) + (f"\nUse: {step['use']}." if "use" in step else ""), step.get("printed", step["pictures"]), (title, f"{n} / {len(plan)}"), step["hardware"], compact=step["heading"] == "Hardware")
 
     # Threads for the reason raster.turntable has them: a page is mostly numpy on whole images.
     with concurrent.futures.ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 1)) as pool:
         return list(pool.map(draw, enumerate(plan, 1)))
 
 
-def picture(step, n, width, height, dark=False):
+def picture(step, n, width, height, dark=False, bare=False):
     """The nth picture of a step by itself, for the app: its pictures, then its hardware."""
     shots = [(glb, view, raster.SHADOW_DARK if dark else raster.SHADOW) for glb, view, _ in step["pictures"]] + [(glb, None, None) for glb, *_ in step["hardware"]]
     glb, view, shadow = shots[n]
     if hasattr(glb, "pixels"):  # the wiring, drawn to the page's own size
-        return glb.pixels(width / 2, height / 2, dark)
+        return glb.pixels(width / 2, height / 2, dark, **({"bare": True} if bare else {}))
     if not isinstance(glb, tuple):
         return raster.frame(glb, view, width, height, shadow=shadow)
     return raster.pointed_out(*glb, view, width, height, dark=dark)
@@ -978,7 +988,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
     home = {place: i for i, block in blocks.items() for place in block["leaves"]}
     built = set()
     for i, block in blocks.items():
-        if len(block["leaves"]) < 2 or block.get("wired"):
+        if len(block["leaves"]) < 2 or block.get("wired") or (wired and all(leaf.get("how") == "bought" for leaf in block["leaves"].values())):
             continue
         mine = [item for item in joins if all(home[p] == i for p in item["through"])]
         joins = [item for item in joins if any(home[p] != i for p in item["through"])]
@@ -992,9 +1002,19 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
                      for n, (heading, text, pictures, boxed, uses) in enumerate(pages)]
         for place in block["leaves"]:
             fitted[place] = fitted[place] + _of([item for item in mine if item["piece"] == place])
-    if wired and (case := wired.order(blocks, lambda rest: _order(rest, [], _driven(joins)))):
-        order = case
-    if len(blocks) > 1 or joins:
+    wired_only = False
+    if wired:
+        from . import wiring_case
+
+        blocks = wiring_case.stood(blocks)
+        for block in blocks.values():
+            if _shop(block):  # the list beside the steps has the shop's name
+                block["label"] = wired.called(block)
+        order = wired.order(blocks, lambda rest: _order(rest, [], _driven(joins)), things, joins)
+    if wired and not joins and all(leaf.get("how") == "bought" for b in blocks.values() for leaf in b["leaves"].values()):
+        wired_only = True
+        standing = [m for meshes in fitted.values() for m in meshes]  # nothing to build: it is wired, and that is all
+    elif len(blocks) > 1 or joins:
         pages, standing = _built(blocks, joins, leaves, fitted, cut, title if len(blocks) == 1 else None, order)
         plan += pages
     else:
@@ -1012,7 +1032,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
     for step in wired.after() if wired else ():
         plan.append({**step, "pictures": step["pictures"] or [(_scene(standing), _corners(blocks)[0], "")]})
     careful = _try_it(title, every) if mixed else ""
-    plan.append(("Done", f"That is the whole {title}." + careful, [(_scene(standing), _corners(blocks)[0], "")], (), ()))
+    plan.append(("Done", (f"That is all the wiring of the {title[:1].lower() + title[1:]}." if wired_only else f"That is the whole {title[:1].lower() + title[1:] if wired else title}.") + careful, [(wired.whole(), None, "")] if wired_only else [(_scene(standing), _corners(blocks)[0], "")], (), ()))
 
     # A crowded page is one nobody can tell the parts on.
     pages = []
@@ -1033,7 +1053,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
     if mixed:
         plan[0]["groups"] = [{"title": label, "text": words} for _, _, label, words in _grouped(every, sawn, beamed, bladed, routed)]
         for step in plan:
-            if step["heading"].isdigit() and (use := tools_for(name for *_, name in step["hardware"])):
+            if step["heading"].isdigit() and (use := (wired and hex_key(name for *_, name in step["hardware"])) or tools_for(name for *_, name in step["hardware"])):
                 step["use"] = use
             # These names come with a multiplication sign, and the counts beside them are written 2x.
             step["text"] = plain(step["text"])
@@ -1261,22 +1281,31 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None):
     corner = corners[0]
     plan = []
     standing = [m for i in place for m in meshes_of[i]]
-    there, shut = list(place), set()
+    there, shut, loose = list(place), set(), {}
     for n, step in enumerate(steps):
         ids, first = step["ids"], not there
-        added = [m for i in ids for m in meshes_of[i]]
-        text, looking, pictures = _said(blocks, step, place, there, first), corner, []
+        # A tube whose other end is still free, or a cable that hangs out of the box, looks different until its step comes.
+        gone = {id(mesh) for key in step.get("settles", ()) for _, mesh in loose.pop(key, ())}
+        standing = [m for m in standing if id(m[1]) not in gone] + step.get("also", [])
+        looks = step.get("looks", {})
+        loose.update(looks)
+        now = {**meshes_of, **{i: looks[i] for i in ids if i in looks}}
+        if ids:
+            now[ids[0]] = now[ids[0]] + [m for key, meshes in looks.items() if key not in ids for m in meshes]
+        added = [m for i in ids for m in now[i]]
+        text, looking, pictures = step.get("said") or _said(blocks, step, place, there, first), corner, []
         if first:
             apart = added
+            if "said" in step:  # seen from the side the next piece comes from
+                looking = max(corners, key=lambda c: (sum(way @ c > 0 for way in step["ways"].values()), c is corner))
         else:
-            apart = _apart(step, meshes_of, standing, size)
+            apart = _apart(step, now, standing, size)
             # From where each comes off towards the eye, when the usual corner is behind them all.
-            if all(way @ looking < -0.1 for way in step["ways"].values()):
+            if ids and all(way @ looking < -0.1 for way in step["ways"].values()):
                 looking = max(corners, key=lambda c: sum(way @ c > 0 for way in step["ways"].values()))
         if not alone:
             pictures.append((_scene(standing + apart), looking, "" if looking is corner else (_turned(looking) or "from the other side").capitalize()))
         said, glues = _glued(blocks, ids, there)
-        text = step.get("said", text)
         if not first and not said and "said" not in step and not step["tilt"] and (on := _rests(blocks, ids, there)):
             text = f"Put {_some(blocks, ids, ids) if len(ids) == 1 else f'{len(ids)} x {blocks[ids[0]]["label"]}'} {on}{', one at a time' if step.get('stack') else ''}."
         text = " ".join([text, *said])
@@ -1300,9 +1329,9 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None):
             text = " ".join(([] if alone else [text]) + said)
             pictures += _labelled(_hardware_views(standing, mine, leaves, _size(standing)))
             standing = standing + _of(mine)
-        if kept:
+        if kept and "said" not in step:
             text = f"{text} That holds {_some(blocks, kept, there)} in place."
-        uses = [_spoken(leaf["name"]) if blocks[i]["thing"] else leaf["label"] for i in ids for leaf in blocks[i]["leaves"].values()]
+        uses = [_spoken(leaf["name"]) if blocks[i]["thing"] else leaf["label"] for i in step.get("names", ids) for leaf in blocks[i]["leaves"].values()]
         glue = {"pins": ["1.75 mm filament", "Glue"], None: []}.get(step.get("joint"), ["Glue"])
         plan.append((None, (text, step["more"]) if "more" in step else text, pictures, _boxed(mine), [*dict.fromkeys(uses), *([] if first else glue), *dict.fromkeys(glues), *_names(mine)]))
     return plan, standing
@@ -1394,6 +1423,8 @@ def _apart(step, meshes_of, standing, size):
         mine = [m for i in ids for m in meshes_of[i]]
         mlow, mhigh = _span(mine)
         reach = np.where(way > 0, high - mlow, mhigh - low) @ np.abs(way)
+        if step.get("near"):  # right over its place, where it is clear what it goes to
+            reach = min(reach, (mhigh - mlow) @ np.abs(way))
         out += _moved(mine, way * max(reach + size * 0.08, size * 0.15))
     return out
 

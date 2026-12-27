@@ -5,6 +5,7 @@ import { Button, duration, EmptyProject, HardwareList, plainRow, StageBuilding, 
 import { fetchSteps, type AssemblyPlan, type AssemblyStep, type Needed, type Part } from "./api"
 import AssemblySteps from "./AssemblySteps"
 import { withClosing, type ShownStep } from "./closing"
+import LooseWire from "./LooseWire"
 import WireList from "./WireList"
 import { progressLine, progressWords, type Progress } from "./progress"
 
@@ -38,11 +39,15 @@ function usePlan(part: Part, values: Params, failed: boolean) {
 const placeKey = (partId: string) => `nurb.assemble.${partId}`
 const words = (step: AssemblyStep) => `${step.heading} ${step.text}`
 
-/** Where the person left off, or the start when that step says something else now. */
+/**
+ * Where the person left off, or the start when that step says something else now. A wire is known by its number: "mine
+ * is blue" changes its words, and nobody wants to look for their place because of it.
+ */
 export function placeIn(partId: string, steps: AssemblyStep[]): number {
   try {
-    const { at, step } = JSON.parse(localStorage.getItem(placeKey(partId)) ?? "{}") as { at?: number; step?: string }
-    return at !== undefined && steps[at] && words(steps[at]) === step ? at : 0
+    const { at, step, wire } = JSON.parse(localStorage.getItem(placeKey(partId)) ?? "{}") as { at?: number; step?: string; wire?: number }
+    if (at !== undefined && steps[at] && words(steps[at]) === step) return at
+    return wire === undefined ? 0 : Math.max(0, steps.findIndex((one) => one.wire === wire))
   } catch {
     return 0
   }
@@ -50,7 +55,7 @@ export function placeIn(partId: string, steps: AssemblyStep[]): number {
 
 function keepPlace(partId: string, at: number, step: AssemblyStep) {
   try {
-    localStorage.setItem(placeKey(partId), JSON.stringify({ at, step: words(step) }))
+    localStorage.setItem(placeKey(partId), JSON.stringify({ at, step: words(step), wire: step.wire }))
   } catch {
     // It opens at the start next time.
   }
@@ -87,9 +92,10 @@ function grouped(pieces: Needed[], title: string): { title: string; items: Neede
 const heading = "text-label px-4 pb-1.5 font-semibold text-ink"
 
 /** How do I put it together? One step at a time in place of the design, beside what the job takes. */
-export default function AssembleView({ ref, part, named, values, building, progress = null, expected = [], hardware, savedHardware, onManageHardware, notices, onInstructions, onDesign, onAsk }: {
+export default function AssembleView({ ref, part, projectId, named, values, building, progress = null, expected = [], hardware, savedHardware, onManageHardware, notices, onInstructions, onDesign, onAsk }: {
   ref?: Ref<HTMLDivElement>
   part: Part
+  projectId: string
   /** What the page calls a part, from its name. */
   named: (name: string) => string
   values: Params
@@ -124,6 +130,8 @@ export default function AssembleView({ ref, part, named, values, building, progr
     setAt(to)
     if (plan && steps[to]) keepPlace(part.id, to, steps[to])
   }
+  // Wires somebody is looking at because a motor stayed silent, in place of the step they came from.
+  const [loose, setLoose] = useState<number[] | null>(null)
   const [drawing, setDrawing] = useState(false)
   const still = useReducedMotion() === true
   const waiting = !failed && !plan && !error
@@ -136,8 +144,11 @@ export default function AssembleView({ ref, part, named, values, building, progr
   const things = plan?.needs.things ?? []
   // While somebody wires it, the list is the wires: which are in, and which is this one.
   const wire = steps[at]?.wire
-  const next = wire ?? steps.slice(at).find((step) => step.wire !== undefined)?.wire
-  const wiring = plan?.wires?.length && next !== undefined && steps.slice(0, at + 1).some((step) => step.wire !== undefined) && plan.wires.some(({ rows }) => rows.some((row) => row.n >= next)) ? plan.wires : null
+  const wires = plan?.wires ?? []
+  const checked = steps[at]?.check
+  // With every wire in, a check still has them beside it.
+  const next = wire ?? steps.slice(at).find((step) => step.wire !== undefined && wires.some(({ rows }) => rows.some((row) => row.n === step.wire)))?.wire ?? (checked ? Infinity : undefined)
+  const wiring = wires.length && next !== undefined && steps.slice(0, at + 1).some((step) => step.wire !== undefined) ? wires : null
   const trouble = !failed && plan?.trouble
   const card = useRef<HTMLElement>(null)
   // A long list follows the steps.
@@ -163,7 +174,22 @@ export default function AssembleView({ ref, part, named, values, building, progr
               <div className="pointer-events-none absolute inset-x-0 top-2 z-20 flex justify-center">
                 <StageBuilding open={building || busy} label={(progress && progressLine(progress, named)) ?? undefined} />
               </div>
-              <AssemblySteps steps={steps} at={at} onStep={go} onRetry={refresh} className={clsx("transition-opacity duration-300", (building || busy) && "opacity-45")} />
+              {loose ? (
+                <LooseWire
+                  part={part}
+                  projectId={projectId}
+                  wires={loose}
+                  closed={false}
+                  onClose={() => setLoose(null)}
+                  onHums={() => {
+                    setLoose(null)
+                    go(at + 1)
+                  }}
+                  onSilent={onAsk && (() => onAsk("The motor still doesn’t run. I tugged its wires, and they are tight. What else can it be?"))}
+                />
+              ) : (
+              <AssemblySteps steps={steps} at={at} projectId={projectId} onStep={go} onFault={setLoose} onRetry={refresh} className={clsx("transition-opacity duration-300", (building || busy) && "opacity-45")} />
+              )}
             </motion.div>
           ) : error ? (
             <div role="alert" className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4">
@@ -184,7 +210,7 @@ export default function AssembleView({ ref, part, named, values, building, progr
 
       <aside ref={card} aria-label="What you need" className={clsx("panel z-10 flex max-h-full w-[288px] shrink-0 flex-col self-start overflow-hidden", plan?.wires && "max-[1280px]:w-[232px]")}>
         <div className="min-h-0 overflow-y-auto">
-          {wiring ? <WireList groups={wiring} now={wire} next={next!} /> : null}
+          {wiring ? <WireList groups={wiring} now={loose ?? wire} next={next!} /> : null}
           {!wiring && pieces.length ? grouped(pieces, `Pieces of ${named(part.name)}`).map(({ title, items }) => (
             <div key={title} className="border-line-soft pt-3.5 pb-2.5 not-first:border-t">
               <h2 className={heading}>{title}</h2>

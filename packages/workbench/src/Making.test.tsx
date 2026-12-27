@@ -52,7 +52,7 @@ it("is still Print, with nothing new in it, when everything is printed", async (
 })
 
 it("starts Assemble with what to get ready, and lists each piece under what it is made of", async () => {
-  render(<AssembleView part={stool(making)} named={named} values={{}} building={false} hardware={[]} savedHardware={null} onInstructions={async () => {}} onDesign={() => {}} />)
+  render(<AssembleView projectId="p1" part={stool(making)} named={named} values={{}} building={false} hardware={[]} savedHardware={null} onInstructions={async () => {}} onDesign={() => {}} />)
   expect(await screen.findByRole("heading", { name: "Cut 3 panels" })).toBeInTheDocument()
   expect(screen.getByText("Before you start")).toBeInTheDocument()
   expect(screen.getByRole("complementary", { name: "What you need" })).toHaveTextContent("3/4 in plywoodTop×1Side×2PrintedFoot×4You’ll also need#8 × 2 in wood screw×8")

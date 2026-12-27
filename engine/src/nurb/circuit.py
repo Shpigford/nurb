@@ -75,6 +75,10 @@ def clean(record):
         need(isinstance(value, str) and CALLED.fullmatch(value))
         return value
 
+    def pair(value):
+        need(isinstance(value, (list, tuple)) and len(value) == 2)
+        return value
+
     def number(value, most):
         need(type(value) in (int, float) and math.isfinite(value) and 0 <= value <= most)
         return value
@@ -156,7 +160,10 @@ def clean(record):
         })
     programs = {name: called(code) for name, code in record["programs"].items()}
     need(all(name in devices for name in programs))
-    return {"devices": devices, "joins": joins, "programs": programs}
+    waters = record.get("water", [])
+    need(isinstance(waters, list) and len(waters) <= MOST_DEVICES and all(isinstance(row, dict) and isinstance(row.get("pump"), str) and row["pump"] in devices for row in waters))
+    waters = [{"pump": row["pump"], **{k: [text(what, 40), number(ml, 1e6)] for k in ("holds", "catches") for what, ml in [pair(row.get(k))]}} for row in waters]
+    return {"devices": devices, "joins": joins, "programs": programs, **({"water": waters} if waters else {})}
 
 
 def link_ok(link):
@@ -691,6 +698,12 @@ NOTE = (
 )
 
 
+SAY = (
+    "Speak of a wire as its step in Assemble does, by the names printed on the parts: from AOUT to the screw marked 1. Its color is only "
+    "what the person has. When theirs is another one, change that word in its wire() and say that it still goes to the same place."
+)
+
+
 def brief(circuit, opening=0):
     """The same for an agent: a line for each join, and what is wrong. `opening` is how many pages nurb is still looking at."""
     lines = []
@@ -706,6 +719,7 @@ def brief(circuit, opening=0):
     return {
         "devices": {d["called"]: d["name"] for d in circuit["devices"]},
         "joins": lines,
+        "say": SAY,
         **({"programs": circuit["programs"]} if circuit["programs"] else {}),
         "current_ma": circuit["budget"],
         "findings": circuit["findings"],

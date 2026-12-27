@@ -2,8 +2,8 @@ import { Icon, useIsDark } from "@nurb/ui"
 import clsx from "clsx"
 import type { WireGroup } from "./api"
 
-/** The black of a wire, which gets a light edge on a dark ground. */
-const BLACK = "#23282f"
+/** The edge of a wire. A black one gets a light edge on a dark ground. */
+export const edgeOn = (dark: boolean, color: string, edge: string) => (dark && color === "#23282f" ? "#97a3b1" : edge)
 
 /** A short piece of the wire, or of a flat cable with all its colors. */
 function Piece({ colors, edge }: { colors: string[]; edge: string }) {
@@ -14,7 +14,7 @@ function Piece({ colors, edge }: { colors: string[]; edge: string }) {
         colors.map((color, i) => <path key={i} d={`M1.5 ${5 + (i - (colors.length - 1) / 2) * 2.6}H20.5`} stroke={color} strokeWidth="2.6" />)
       ) : (
         <>
-          <path d="M3 5H19" stroke={dark && colors[0] === BLACK ? "#97a3b1" : edge} strokeWidth="5" strokeLinecap="round" />
+          <path d="M3 5H19" stroke={edgeOn(dark, colors[0], edge)} strokeWidth="5" strokeLinecap="round" />
           <path d="M3 5H19" stroke={colors[0]} strokeWidth="3.6" strokeLinecap="round" />
         </>
       )}
@@ -22,15 +22,19 @@ function Piece({ colors, edge }: { colors: string[]; edge: string }) {
   )
 }
 
-/** Every wire, what it comes from and where it goes. The ones before `next` are in, and `now` is this step's. */
-export default function WireList({ groups, now, next }: { groups: WireGroup[]; now?: number; next: number }) {
+/**
+ * Every wire, what it comes from and where it goes. The ones before `next` are in. `now` is this step's, or several at
+ * once: somebody who looks for a loose one looks at wires that are in, so those keep their check.
+ */
+export default function WireList({ groups, now, next }: { groups: WireGroup[]; now?: number | number[]; next: number }) {
+  const these = now === undefined ? [] : [now].flat()
   return groups.map(({ title, rows }) => (
     <div key={title} className="border-line-soft px-2.5 py-3 not-first:border-t">
       <h2 className="text-label px-1.5 pb-1 font-semibold text-ink">{title}</h2>
       <ul className="flex flex-col">
         {rows.map((row, i) => {
-          const current = row.n === now
-          const done = !current && row.n < next
+          const current = these.includes(row.n)
+          const done = row.n < next
           return (
             <li key={i} aria-current={current ? "step" : undefined} className={clsx("flex min-h-6 items-center gap-2.5 rounded-sm px-1.5 text-[13px] leading-[18px]", current ? "bg-raised font-semibold text-ink" : done ? "text-ink-soft" : "text-muted")}>
               <Piece colors={row.colors} edge={row.edge} />

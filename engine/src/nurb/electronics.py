@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from . import circuit, making, part_face, quotes
 from .assembly import _recorder
 
-__all__ = ["component", "supply", "need", "ground", "io", "out", "back", "switch", "pad", "select", "device", "wire", "plug", "runs"]
+__all__ = ["component", "supply", "need", "ground", "io", "out", "back", "switch", "pad", "select", "device", "wire", "plug", "runs", "water"]
 
 SAFE = "nurb doesn't help with mains wiring or anything over 30 V. Use a finished power supply or USB charger that gives a low voltage, and describe only that side"
 LOOSE = re.compile(r"\b(18650|21700|26650|16340)\b|\b(loose|bare|single|raw)\b.*\b(li-?ion|li-?po|lithium)\b|\blithium(-ion)? cells?\b", re.I)
@@ -216,7 +216,7 @@ class Said:
     """What an assembly said about its electronics, while it runs."""
 
     def __init__(self):
-        self.devices, self.joins, self.programs = {}, [], {}
+        self.devices, self.joins, self.programs, self.waters = {}, [], {}, []
         self.nests = 0  # smaller assemblies with electronics of their own that use() placed
 
 
@@ -337,6 +337,28 @@ def runs(board, program):
     said.programs[called] = _word(program, "the program's name")
 
 
+def water(pump, holds, catches):
+    """How much water a pump can move, and what catches all of it if it never stops.
+
+    pump: what device() returned for the pump.
+    holds: what it drinks from and how much goes in, in ml, like ("glass", 190).
+    catches: where the water ends up, and how much that holds, like ("saucer", 260). Work both out from the design's sizes.
+    """
+    rec, said = _said("water()")
+    if rec.missing is not None:
+        return
+    called = getattr(pump, "_nurb_called", None)
+    if called not in said.devices:
+        raise ValueError("water() needs what device() returned for the pump")
+    row = {"pump": called}
+    for key, given in (("holds", holds), ("catches", catches)):
+        ok = isinstance(given, (tuple, list)) and len(given) == 2 and isinstance(given[0], str) and 0 < len(given[0].strip()) <= 40
+        if not ok or type(given[1]) not in (int, float) or not 0 < given[1] < 1e6:
+            raise ValueError(f'water(): {key} is a name and how many ml, like ("glass", 190), not {given!r}')
+        row[key] = [given[0].strip(), round(float(given[1]), 1)]
+    said.waters.append(row)
+
+
 def settled(rec, returned, at):
     """The assembly's plain record, once it is known what it returned. `at` is {id(piece): its place}."""
     said = rec.circuit
@@ -346,7 +368,7 @@ def settled(rec, returned, at):
             if called in pieces:
                 raise ValueError(f"{called!r} is returned twice. Call device() once for each, with a name of its own")
             pieces[called] = str(at[id(solid)])
-    devices, joins, programs, prefix = {}, [], {}, {}
+    devices, joins, programs, prefix, waters = {}, [], {}, {}, []
 
     def add(called, record):
         if called in devices:
@@ -376,6 +398,7 @@ def settled(rec, returned, at):
                 **({"through_piece": f"{place}.{join['through_piece']}"} if "through_piece" in join else {}),
             })
         programs.update({before + called: program for called, program in inner["programs"].items()})
+        waters += [{**row, "pump": before + row["pump"]} for row in inner.get("water", ())]
     for called, record in said.devices.items():
         if "piece" in record:
             if called not in pieces:
@@ -396,7 +419,8 @@ def settled(rec, returned, at):
     programs.update(said.programs)
     if len(devices) > circuit.MOST_DEVICES or len(joins) > circuit.MOST_JOINS:
         raise ValueError(f"nurb checks up to {circuit.MOST_DEVICES} devices and {circuit.MOST_JOINS} wires in one design")
-    return {"devices": devices, "joins": joins, "programs": programs}
+    waters += said.waters
+    return {"devices": devices, "joins": joins, "programs": programs, **({"water": waters} if waters else {})}
 
 
 def unseen(shape, hardware=()):
