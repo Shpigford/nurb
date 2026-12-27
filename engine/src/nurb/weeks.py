@@ -17,10 +17,12 @@ import os
 import pathlib
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
 from . import board_finding, circuit, consent, crew, db, programs
+from .platform_support import patiently
 from .week_run import BOARDS
 
 VERSION = 1  # of what is pretended: another one runs everything again
@@ -62,10 +64,17 @@ def _job(process):
     job = kernel.CreateJobObjectW(None, None)
     # Its own time, how many processes, the memory of one, and ending with this handle.
     limits = Limits(basic=Basic(process_time=600 * 10**7, flags=0x2 | 0x8 | 0x100 | 0x2000, processes=1), process_memory=MOST_MEMORY)
-    if not job or not kernel.SetInformationJobObject(ctypes.c_void_p(job), 9, ctypes.byref(limits), ctypes.sizeof(limits)) \
-            or not kernel.AssignProcessToJobObject(ctypes.c_void_p(job), ctypes.c_void_p(int(process._handle))):
-        raise OSError("Windows would not hold the program to its limits")
-    return job
+    if job and kernel.SetInformationJobObject(ctypes.c_void_p(job), 9, ctypes.byref(limits), ctypes.sizeof(limits)) \
+            and kernel.AssignProcessToJobObject(ctypes.c_void_p(job), ctypes.c_void_p(int(process._handle))):
+        return job
+    if job:
+        kernel.CloseHandle(ctypes.c_void_p(job))
+    raise OSError("Windows would not hold the program to its limits")
+
+
+def _python():
+    """Python itself. In a virtual environment on Windows `sys.executable` starts another one, which would be outside the job."""
+    return getattr(sys, "_base_executable", None) or sys.executable if sys.platform == "win32" else sys.executable
 
 
 def run(job, stop=None):
@@ -80,7 +89,7 @@ def run(job, stop=None):
     flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
     env = {"SYSTEMROOT": os.environ.get("SYSTEMROOT", "C:\\Windows")} if sys.platform == "win32" else {}
     process = subprocess.Popen(
-        [sys.executable, "-P", "-S", "-E", str(RUNNER)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        [_python(), "-P", "-S", "-E", str(RUNNER)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
         env=env, cwd=RUNNER.parent, creationflags=flags, close_fds=True, bufsize=0)
     heard, holds = bytearray(), None
 
@@ -90,8 +99,9 @@ def run(job, stop=None):
 
     def tell():
         try:
-            for at in range(0, len(said), 65536):
-                process.stdin.write(said[at:at + 65536])
+            at = 0
+            while at < len(said):  # a pipe may take less than it is given
+                at += process.stdin.write(said[at:at + 65536])
         except (OSError, ValueError):
             pass  # it is gone, which the loop below sees
 
@@ -260,9 +270,51 @@ def plan(record, board):
     return {"board": runs, "watchdog": programs.WATCHDOG.get(runs), "pins": pins, "chips": chips, "motors": motors, "buttons": buttons}, cases
 
 
+def _written():
+    return db.home() / "written-here.json"
+
+
+def _write(file, value):
+    """Whole or not at all, through a file nobody else can have put there."""
+    file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    handle, scratch = tempfile.mkstemp(dir=file.parent, prefix=".new-")
+    try:
+        with open(handle, "w", encoding="utf-8") as out:
+            json.dump(value, out)
+        patiently(lambda: os.replace(scratch, file))
+    except BaseException:
+        pathlib.Path(scratch).unlink(missing_ok=True)
+        raise
+
+
+def _mark(program_id, source):
+    return hashlib.sha256(json.dumps([program_id, source]).encode()).hexdigest()
+
+
+def _marks():
+    try:
+        held = json.loads(_written().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return held if isinstance(held, list) else []
+
+
+def wrote(program_id, source):
+    """Somebody on this computer wrote this program, or their agent did. Kept here alone and never synced. It is about this
+    program with this text: the same words in another one say nothing about who wrote that."""
+    with _lock:
+        held, said = _marks(), _mark(program_id, source)
+        if said not in held:
+            _write(_written(), [*held, said][-20000:])
+
+
+def written_here(program_id, source):
+    return _mark(program_id, source) in _marks()
+
+
 def _ours(conn, project_id, files):
     rows = {row["name"]: row["id"] for row in db.programs_of(conn, project_id)}
-    return all(one in rows and not db.came_in(conn, rows[one]) and consent.written_here(text) for one, text in files.items())
+    return all(one in rows and not db.came_in(conn, rows[one]) and written_here(rows[one], text) for one, text in files.items())
 
 
 def may_run(conn, project_id, name, signals):
@@ -362,7 +414,7 @@ WAITS = {
 # ---------------------------------------------------------------- in the background
 
 _lock = threading.Lock()
-_queue = collections.OrderedDict()  # (project, board) -> what waits or runs: {"key", "jobs", "ran", "stop"}
+_queue = collections.OrderedDict()  # (assembly, board) -> what waits or runs: {"key", "jobs", "ran", "stop"}
 _worker = None
 
 
@@ -370,42 +422,71 @@ def _file(key):
     return db.home() / "weeks" / f"{key}.json"
 
 
-def looked(conn, project_id, record, board, name, signals):
+def looked(conn, part, record, board, name, signals):
     """What a pretend week says of the program on this board, and None when there is nothing to try. One that hasn't been
     tried yet is tried in the background, and the answer says how far that is."""
+    who = part["id"], board
+    said, key, jobs = _judged(conn, part, record, board, name, signals)
+    with _lock:
+        if (now := _queue.get(who)) and now["key"] != key:
+            now["stop"].set()  # the program or its wires have changed since
+    return said or (_want(who, part["project_id"], key, jobs) if jobs else None)
+
+
+def _judged(conn, part, record, board, name, signals):
+    """(what there is to say already, the key of this week, what is to be run for it)."""
     if not circuit.on():
-        return None
+        return None, None, None
     try:
         planned = plan(record, board)
     except ValueError as why:
-        return {"state": "cant", "say": f"I couldn't try this code: {why}.", "findings": []}
+        return {"state": "cant", "say": f"I couldn't try this code: {why}.", "findings": []}, None, None
     if planned is None:
-        return None
+        return None, None, None
     try:
-        files, why = may_run(conn, project_id, name, signals)
+        files, why = may_run(conn, part["project_id"], name, signals)
     except ValueError:
-        return None  # not written yet, or a wire without a name
+        return None, None, None  # not written yet, or a wire without a name
     if files is None:
-        return {"state": "waiting", "why": why, "say": WAITS[why], "findings": []}
+        return {"state": "waiting", "why": why, "say": WAITS[why], "findings": []}, None, None
     job, cases = planned
     job = {**job, "files": files, "main": name, "days": DAYS}
     key = hashlib.sha256(json.dumps([VERSION, job, cases], sort_keys=True).encode()).hexdigest()[:32]
     most = record.get("most", {}).get(board, {})
+    jobs = [{**job, "case": case} for case in cases]
+    if ran := _kept(key, jobs):
+        return {**tell(ran, most), "days": DAYS, "note": NOTE}, key, jobs
+    return None, key, jobs
+
+
+def _kept(key, jobs):
+    """The cases as they were kept, or None when they aren't what `clean` gave: then they run again."""
     try:
-        return {**tell(json.loads(_file(key).read_text(encoding="utf-8")), most), "days": DAYS, "note": NOTE}
-    except (OSError, ValueError, KeyError, TypeError):
-        pass
-    return _want((project_id, board), key, [{**job, "case": case} for case in cases])
+        if _file(key).stat().st_size > 2 * MOST_ANSWER:
+            return None
+        held = json.loads(_file(key).read_text(encoding="utf-8"))
+        if [one["case"] for one in held] != [job["case"] for job in jobs]:
+            return None
+        ran = []
+        for one, job in zip(held, jobs):
+            if one["ended"] == "stopped":
+                ran.append({"case": one["case"], "ended": "stopped", "why": str(one["why"])[:300]})
+                continue
+            row = {k: one[k] for k in ("case", "ended", "why", "days", "restarts", "stops", "soil")}
+            row["motors"] = {m: {k: one["motors"][m][k] for k in ("longest", "total", "most_seconds_a_day", "times", "most_times_a_day", "runs")} for m in job["motors"]}
+            ran.append(row)
+        tell(ran, {})
+        return ran
+    except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError, RecursionError):
+        return None
 
 
-def _want(who, key, jobs):
+def _want(who, project_id, key, jobs):
     global _worker
     with _lock:
         now = _queue.get(who)
         if now is None or now["key"] != key:
-            if now:
-                now["stop"].set()  # the program has changed since
-            now = _queue[who] = {"key": key, "jobs": jobs, "ran": [], "stop": threading.Event()}
+            now = _queue[who] = {"key": key, "project": project_id, "jobs": jobs, "ran": [], "stop": threading.Event()}
         if _worker is None:
             _worker = threading.Thread(target=_work, name="weeks", daemon=True)
             _worker.start()
@@ -450,17 +531,14 @@ def _work():
             if _queue.get(who) is now:
                 del _queue[who]
         if not now["stop"].is_set():
-            db.changed("project", who[0], who[0])
+            db.changed("project", now["project"], now["project"])
 
 
 def _keep(key, ran):
     file = _file(key)
     try:
-        file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        scratch = file.with_suffix(".tmp")
-        scratch.write_text(json.dumps(ran), encoding="utf-8")
-        scratch.replace(file)
-        for old in sorted(file.parent.glob("*.json"), key=lambda one: -one.stat().st_mtime)[200:]:
+        _write(file, ran)
+        for old in sorted((one for one in file.parent.glob("*.json") if len(one.stem) == 32), key=lambda one: -one.stat().st_mtime)[200:]:
             old.unlink(missing_ok=True)
     except OSError as exc:  # a full disk: it is tried again the next time somebody looks
         print(f"  could not keep a pretend week: {exc}", file=sys.stderr, flush=True)

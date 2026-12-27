@@ -29,7 +29,7 @@ from mcp.server import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
-from . import __version__, callouts, circuit, consent, db, designs, edit, engine_run, family, fit_tests, guide, labels, library_story, machines, objects, owned, pages, plate, programs, raster, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, workshop
+from . import __version__, callouts, circuit, db, designs, edit, engine_run, family, fit_tests, guide, labels, library_story, machines, objects, owned, pages, plate, programs, raster, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, weeks, workshop
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -3173,14 +3173,14 @@ def _save_code(conn, project, name, source, note, tool):
             raise Refused(f"{name} is a part or a shared file in this project; pick another name for the program")
         if any(path["path"].lower() == f"{programs.FOLDER}/{name}.py" for path in db.project_files_of(conn, project["id"])):
             raise Refused(f"this project already keeps a file code/{name}.py; pick another name for the program")
-        db.create_part(conn, project["id"], name, source, kind=db.CODE_KIND)
+        weeks.wrote(db.create_part(conn, project["id"], name, source, kind=db.CODE_KIND), source)
     elif row["source"] == source:
         return _code_answer(conn, project["id"], name, changed=False)
     else:
         db.add_revision(conn, row["id"], source, note=note)
-    # A change to a text that came from another computer doesn't make the rest of it this one's.
-    if row is None or tool == "write_code" or consent.written_here(row["source"]):
-        consent.wrote(source)
+        # A change to a text that came from another computer doesn't make the rest of it this one's.
+        if tool == "write_code" or weeks.written_here(row["id"], row["source"]):
+            weeks.wrote(row["id"], source)
     _record(conn, project["id"], tool, note, f"Saved the program {name}", {"program": name})
     return _code_answer(conn, project["id"], name, changed=True)
 

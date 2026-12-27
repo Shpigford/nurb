@@ -660,7 +660,7 @@ def of_part(conn, part, stats):
         return None
     said = told(record, code_of(conn, part["project_id"]), pages.looked(record, part["project_id"]))
     for row in said["programs"]:
-        if week := weeks.looked(conn, part["project_id"], record, row["device"], row["code"], row["signals"]):
+        if week := weeks.looked(conn, part, record, row["device"], row["code"], row["signals"]):
             said["findings"] = sorted([*said["findings"], *week.pop("findings")], key=lambda one: ORDER[one["severity"]])
             row["week"] = week
     return said

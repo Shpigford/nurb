@@ -4,6 +4,7 @@ import json
 import os
 import pathlib
 import sys
+import threading
 import time
 
 import pytest
@@ -229,10 +230,10 @@ def test_nothing_is_shared_with_other_programs():
 g['close'](2)
 c = g['sys'].modules['ctypes']; l = c.CDLL(None, use_errno=True)
 p = c.c_uint(0)
-raise Exception(str([l.shmget(28951, 4096, 0o1600), l.semget(28952, 1, 0o1600), l.msgget(28953, 0o1600), l.bootstrap_look_up(c.c_uint.in_dll(l, 'bootstrap_port'), b'com.apple.pasteboard.1', c.byref(p)),
+raise Exception(str([l.shmget(28951, 4096, 0o1600), l.semget(28952, 1, 0o1600), l.msgget(28953, 0o1600), l.semctl(65536, 0, 0), l.msgctl(65536, 0, None), l.bootstrap_look_up(c.c_uint.in_dll(l, 'bootstrap_port'), b'com.apple.pasteboard.1', c.byref(p)),
     l.proc_pidpath(g['getppid'](), c.create_string_buffer(4096), 4096), l.connect(l.socket(2, 1, 0), c.create_string_buffer(bytes([16, 2, 1, 187, 1, 1, 1, 1]) + bytes(8), 16), 16)]))
 """
-    assert "[-1, -1, -1, 1100, 0, -1]" in attack(body)["stops"][0][2]
+    assert "[-1, -1, -1, -1, -1, 1100, 0, -1]" in attack(body)["stops"][0][2]
 
 
 def test_a_forged_answer_has_to_add_up():
@@ -307,7 +308,7 @@ def test_nobody_elses_program_runs_before_the_yes(conn, tmp_path, monkeypatch, p
         save(conn, ours, name, CODE[name])
     assert may(ours) is None
     # As if it had come by sync: the same rows, and nothing on this computer that says it was written here.
-    consent._written().unlink()
+    weeks._written().unlink()
     assert may(ours) == (None if walls else "elsewhere")
     save(conn, ours, "thirsty", None, "edit_code", old_string="PINK, WHITE", new_string="PINK , WHITE")
     assert may(ours) == (None if walls else "elsewhere")  # one changed line doesn't make the rest of it ours
@@ -326,7 +327,7 @@ def test_the_week_comes_in_the_background_and_again_when_the_program_changes(con
     project_id = db.create_project(conn, "Ours")
     for name in ("watering", "thirsty"):
         save(conn, project_id, name, CODE[name])
-    look = lambda: weeks.looked(conn, project_id, record(), "clue", "thirsty", SIGNALS)  # noqa: E731
+    look = lambda: weeks.looked(conn, {"id": "an assembly", "project_id": project_id}, record(), "clue", "thirsty", SIGNALS)  # noqa: E731
 
     def finished():
         for _ in range(500):
@@ -345,3 +346,93 @@ def test_the_week_comes_in_the_background_and_again_when_the_program_changes(con
     assert look()["state"] == "running" and finished() and len(ran) == 12
     monkeypatch.delenv("NURB_ELECTRONICS")
     assert look() is None
+
+
+def test_the_same_words_in_another_program_say_nothing_about_who_wrote_it(conn, monkeypatch):
+    monkeypatch.setattr(sys, "platform", "win32")
+    ours, theirs = db.create_project(conn, "Ours"), db.create_project(conn, "By sync")
+    for name in ("watering", "thirsty"):
+        save(conn, ours, name, CODE[name])
+        db.create_part(conn, theirs, name, CODE[name], kind=db.CODE_KIND)
+    assert weeks.may_run(conn, ours, "thirsty", SIGNALS)[1] is None
+    assert weeks.may_run(conn, theirs, "thirsty", SIGNALS)[1] == "elsewhere"
+
+
+@pytest.fixture
+def held(conn, monkeypatch):
+    """Weeks that start and wait to be let go: (look at one assembly, the runs that were stopped, let them go)."""
+    stopped, go = [], threading.Event()
+
+    def run(job, stop=None):
+        while not go.wait(0.01):
+            if stop.is_set():
+                stopped.append(job["files"]["thirsty"][-9:])
+                break
+        return case(job["case"], [(0, 2.0)])
+
+    monkeypatch.setattr(weeks, "run", run)
+    monkeypatch.setattr(crew, "memory", lambda: (16, 9))
+    project_id = db.create_project(conn, "Ours")
+    for name in ("watering", "thirsty"):
+        save(conn, project_id, name, CODE[name])
+    yield project_id, lambda part="one": weeks.looked(conn, {"id": part, "project_id": project_id}, record(), "clue", "thirsty", SIGNALS), stopped, go
+    go.set()
+
+
+def until(there):
+    for _ in range(500):
+        if there():
+            return
+        time.sleep(0.01)
+    pytest.fail("it never came")
+
+
+def test_a_program_that_has_to_wait_for_a_yes_stops_the_week_of_the_one_before(conn, held, monkeypatch):
+    project_id, look, stopped, _ = held
+    assert look()["state"] == "running"
+    monkeypatch.setattr(weeks, "may_run", lambda *a: (None, "yes"))
+    assert look()["state"] == "waiting"
+    until(lambda: stopped)
+
+
+def test_two_assemblies_with_a_board_of_one_name_dont_stop_each_other(held):
+    _, look, stopped, go = held
+    assert look("one")["state"] == look("two")["state"] == look("one")["state"] == "running" and len(weeks._queue) == 2
+    go.set()
+    until(lambda: look("one")["state"] == look("two")["state"] == "done")
+    assert not stopped
+
+
+@pytest.mark.parametrize("spoilt", ["[]", "{", "[1]", '[{"case": "dry"}]', "[" * 5000])
+def test_a_kept_week_that_isnt_one_runs_again(held, spoilt):
+    _, look, _, go = held
+    go.set()
+    until(lambda: look()["state"] == "done")
+    [file] = weeks._file("x" * 32).parent.glob("*.json")
+    good = json.loads(file.read_text())
+    file.write_text(spoilt)
+    until(lambda: look()["state"] == "done")
+    file.write_text(json.dumps([{**one, "more": "x"} for one in good]))
+    assert "more" not in look()["cases"][0]
+
+
+def test_a_pipe_that_takes_a_little_at_a_time(monkeypatch):
+    real = weeks.subprocess.Popen
+
+    class Slow:
+        def __init__(self, pipe):
+            self.pipe = pipe
+
+        def write(self, said):
+            return self.pipe.write(said[:max(1, len(said) - 1)])
+
+        def close(self):
+            self.pipe.close()
+
+    def start(*a, **k):
+        process = real(*a, **k)
+        process.stdin = Slow(process.stdin)
+        return process
+
+    monkeypatch.setattr(weeks.subprocess, "Popen", start)
+    assert pump(ran("pump.value = True\ntime.sleep(5)\npump.value = False"))["longest"] == pytest.approx(5, abs=0.01)
