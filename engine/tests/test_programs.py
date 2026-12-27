@@ -6,7 +6,7 @@ import sqlite3
 
 import pytest
 
-from nurb import db, engine_run, family, folder, materialize, mcp_server, programs, publication, requirements, saved_sizes, share, sync
+from nurb import circuit, db, engine_run, family, folder, materialize, mcp_server, programs, publication, requirements, saved_sizes, share, sync
 
 CUBE = "from nurb import *\n\n\n@part\ndef cube(size=10.0):\n    return Box(size, size, size)\n"
 # Running or importing this anywhere fails the test that holds it.
@@ -89,7 +89,7 @@ def test_out_to_a_folder_and_back(conn, tmp_path):
     project, _, _ = plant(conn)
     root = folder.checkout(conn, project, tmp_path / "Plant")
     assert (root / "code" / "thirsty.py").read_text(encoding="utf-8") == THIRSTY
-    (root / "code" / "wiring.py").write_text(folder.WIRING_MARK + " in the design.\nimport board\n", encoding="utf-8")
+    (root / "code" / "wiring.py").write_text(programs.wiring_py({"soil": "board.P1"}), encoding="utf-8")
     (root / "code" / "notes.txt").write_text("dry is 1.9 V", encoding="utf-8")
 
     back, parts = folder.import_folder(conn, root)
@@ -97,6 +97,20 @@ def test_out_to_a_folder_and_back(conn, tmp_path):
     assert parts == 1 and code(conn, back) == {"thirsty": THIRSTY, "watering": WATERING}
     assert [row["path"] for row in db.project_files_of(conn, back)] == ["code/notes.txt"]
     assert db.get_project(conn, back)["needs_approval"]
+
+
+def test_the_file_with_the_pins_goes_out_and_is_not_taken_back(conn, tmp_path, monkeypatch):
+    project, _, _ = plant(conn)
+    boards = [{"device": "clue", "code": "thirsty", "signals": {"soil": "board.P1"}}]
+    monkeypatch.setattr(circuit, "of_project", lambda conn, project: [{"part": "cube", "programs": boards}])
+    root = folder.checkout(conn, project, tmp_path / "One")
+    assert (root / "code" / "wiring.py").read_text(encoding="utf-8").endswith("import board\n\nSOIL = board.P1\n")
+
+    boards.append({"device": "clue", "code": "watering", "signals": {"soil": "board.P2"}})
+    root = folder.checkout(conn, project, tmp_path / "Two")
+    assert sorted(p.name for p in (root / "code").iterdir()) == ["thirsty.py", "watering.py", "wiring_clue.py", "wiring_cube_clue.py"]
+    back, _ = folder.import_folder(conn, root)
+    assert code(conn, back) == {"thirsty": THIRSTY, "watering": WATERING} and not list(db.project_files_of(conn, back))
 
 
 @pytest.mark.parametrize("why", ["a part imports it", "a part reads it", "its wiring.py is somebody's own", "its name is the board's", "it can't be read"])

@@ -16,6 +16,9 @@ LIMIT = 200_000
 FOLDER = "code"
 # Written by nurb from the wires, so nobody else writes it.
 WIRING = "wiring"
+WIRING_MARK = "# Written by nurb from the wires"
+# With these a board is more to the computer than a drive and a line of text: it can type.
+USB = {"usb_cdc", "usb_hid", "usb_host", "usb_midi"}
 # What a board starts by itself or reads its settings from, and what comes with its language.
 # A program under one of these names would run in its place, or hide it from every other.
 TAKEN = sys.stdlib_module_names | {
@@ -91,3 +94,117 @@ def imports(source):
         elif isinstance(node, ast.ImportFrom):
             names += [node.module.split(".")[0]] if node.module else [a.name for a in node.names]
     return list(dict.fromkeys(names))
+
+
+def group(name, code):
+    """The program and everything of the project's own it imports, which run on the board as one."""
+    found = [name]
+    for one in found:
+        found += [other for other in imports(code[one]) if other in code and other not in found]
+    return found
+
+
+def _names_of_wiring(tree):
+    """(the names this takes from wiring, whether it takes them all at once)."""
+    called, names, every = set(), set(), False
+    nodes = list(ast.walk(tree))
+    for node in nodes:
+        if isinstance(node, ast.Import):
+            called |= {a.asname or a.name for a in node.names if a.name == WIRING}
+        elif isinstance(node, ast.ImportFrom) and node.module == WIRING:
+            every = every or any(a.name == "*" for a in node.names)
+            names |= {a.name for a in node.names if a.name != "*"}
+    for node in nodes:
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id in called:
+            names.add(node.attr)
+    return {name for name in names if not name.startswith("__")}, every
+
+
+def _too_new(tree, source):
+    """[(line, what)] that a computer reads and a board can't, because its Python is a smaller one. Each was refused by
+    CircuitPython 11.0.1's own interpreter."""
+    lines, found = source.encode().split(b"\n"), []
+    for n in ast.walk(tree):
+        what = None
+        if isinstance(n, (ast.Tuple, ast.List, ast.Set)) and not isinstance(getattr(n, "ctx", None), ast.Store) and any(isinstance(e, ast.Starred) for e in n.elts):
+            what = "* inside a tuple, list or set"
+        elif isinstance(n, ast.Dict) and None in n.keys:
+            what = "** inside a dictionary"
+        elif isinstance(n, ast.Match):
+            what = "match"
+        elif isinstance(n, ast.TryStar):
+            what = "except*"
+        elif isinstance(n, ast.TypeAlias):
+            what = "type statement"
+        elif getattr(n, "type_params", None):
+            what = "[T] after a name"
+        elif isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)) and n.args.posonlyargs:
+            what = "/ in a function's parameters"
+        elif isinstance(n, (ast.With, ast.AsyncWith)) and (last := n.items[-1].optional_vars) is not None:
+            # The tree doesn't keep the parentheses, so look at what follows the last name.
+            rest = b"\n".join([lines[last.end_lineno - 1][last.end_col_offset:], *lines[last.end_lineno:last.end_lineno + 2]])
+            if rest.lstrip(b", \t\r\n").startswith(b")"):
+                what = "parentheses around what with opens"
+        if what:
+            found.append((n.lineno, what))
+    return sorted(found)
+
+
+def check(name, code, signals=None):
+    """What is wrong with a program, by its text alone: no shape is built and nothing runs. It finds mistakes, and is
+    no wall against somebody who hides something: that wall is the person's yes (see consent.py).
+
+    `code` is {name: source}, all of the project's. `signals` is {signal: pin} as the wires of the board it
+    runs on say it, and None while no design runs it on one: then there is nothing to hold it against."""
+    found, used, every, own = [], set(), False, set()
+
+    def say(severity, rule, plain):
+        found.append({"rule": rule, "severity": severity, "plain": plain, "where": []})
+
+    whole = True
+    for one in group(name, code):
+        try:
+            tree = parse(code[one])
+        except ValueError as exc:
+            say("fail", "code_broken", f"{one}.py can't run: {exc}.")
+            whole = False
+            continue
+        for line, what in _too_new(tree, code[one]):
+            say("fail", "code_broken", f"{one}.py can't run: line {line}: a board's Python has no {what}.")
+        names, all_of_them = _names_of_wiring(tree)
+        used, every = used | names, every or all_of_them
+        brings = {name.split(".")[0] for name in imports(code[one])}
+        if brings & USB:
+            say("fail", "acts_as_keyboard", f"{one}.py lets the board act as a keyboard or another USB device. That needs the person's yes.")
+        if brings & {"storage", "supervisor"}:
+            say("warn", "touches_drive", f"{one}.py can lock or restart the board.")
+        if any(isinstance(n, ast.Attribute) and n.attr == "RESET" and "WatchDogMode" in {getattr(n.value, "id", None), getattr(n.value, "attr", None)} for n in ast.walk(tree)):
+            say("fail", "watchdog_reset", f"{one}.py uses a watchdog that can't be switched off. Use RAISE.")
+        own |= {
+            n.attr for n in ast.walk(tree)
+            if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == "board" and re.fullmatch(r"(P|D|A|GP|IO)\d+", n.attr)
+        }
+    if signals is None:
+        return found
+    pins = {signal.upper(): pin for signal, pin in signals.items()}
+    for pin in sorted(own):
+        say("warn", "pin_in_code", f"The program names {pin} itself. Take it from wiring, so the wires and the program can't differ.")
+    for missing in sorted(used - set(pins)):
+        say("fail", "not_wired", f"The program uses {missing.lower()}, and nothing is wired as that.")
+    if every:
+        say("warn", "all_of_wiring", "The program takes everything from wiring at once, so nurb can't see which wires it uses. Use import wiring.")
+    elif whole:
+        for spare in sorted(set(pins) - used):
+            say("warn", "unused_wire", f"{spare.capitalize()} is wired, and the program never uses it.")
+    return found
+
+
+def wiring_py(signals):
+    """The file nurb puts beside a board's programs, so that none of them has to name a pin."""
+    from . import circuit
+
+    for signal, pin in signals.items():
+        if not circuit.CALLED.fullmatch(signal) or not circuit.CODE.fullmatch(pin):
+            raise ValueError(f"not a pin: {signal!r} {pin!r}")
+    pins = "".join(f"{signal.upper()} = {pin}\n" for signal, pin in sorted(signals.items()))
+    return f"{WIRING_MARK} in the design. A change here is lost.\nimport board\n\n{pins}"

@@ -29,7 +29,9 @@ def conn(tmp_path, monkeypatch):
 
 
 @pytest.mark.anyio
-async def test_the_served_tools_are_the_file(conn):
+@pytest.mark.parametrize("electronics", ["", "1"])
+async def test_the_served_tools_are_the_file(conn, monkeypatch, electronics):
+    monkeypatch.setenv("NURB_ELECTRONICS", electronics)
     server = mcp_server.make_server(conn, "http://127.0.0.1:0")
     async with Client(server, raise_exceptions=True) as client:
         result = await client.list_tools()
@@ -41,7 +43,9 @@ async def test_the_served_tools_are_the_file(conn):
     served = [
         tool.model_dump(by_alias=True, exclude_none=True, mode="json") for tool in result.tools
     ]
-    assert served == json.loads(TOOLS_FILE.read_text(encoding="utf-8"))
+    file = json.loads(TOOLS_FILE.read_text(encoding="utf-8"))
+    # Until electronics has its screens, nobody is told of the tools for it.
+    assert served == [tool for tool in file if electronics or tool["name"] not in ("write_code", "edit_code")]
 
 
 CUBE = """from nurb import *
