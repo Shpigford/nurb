@@ -11,7 +11,7 @@ import math
 import threading
 import time
 
-from . import checks, db, edit, engine_run, family, materialize, shared, spec, trials, variants
+from . import checks, consent, db, edit, engine_run, family, materialize, shared, spec, trials, variants
 
 # How often a save starts over because the part moved on under it, before it says so.
 TRIES = 6
@@ -266,7 +266,8 @@ def _save(conn, part_of, name, value, was, *, variant=None, trying=None, undo=Fa
                     else:
                         plan = spec.follow(conn, part["project_id"], part["name"], {name: value}, trial.get("requirements", []))
                     plans = [before, _newest_plan(conn, part)] if plan else None
-                    revision_id = db.add_revision(conn, part["id"], source, card_md=row["card_md"], note=f"Applied {_name(name)} by hand")
+                    with consent.from_here(conn, part["project_id"]):
+                        revision_id = db.add_revision(conn, part["id"], source, card_md=row["card_md"], note=f"Applied {_name(name)} by hand")
                 else:
                     revision_id = db.edit_card(conn, part["id"], lambda card: variants.save(card, variant, held | {name: value}),
                                                note=f"Applied {_name(name)} in {variant} by hand")

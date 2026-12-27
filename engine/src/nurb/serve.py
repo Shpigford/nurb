@@ -29,7 +29,7 @@ import uuid
 from dataclasses import dataclass
 
 from . import bambu, board_link, board_story, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, board_finding, circuit, cnc, cutlist, cutter, db, edit, engine_run, failures, family, fit_tests, labels, laser, library_story, machines, making, materialize, mcp_server, nest, next_steps, og, ordered, owned, pdfium, plate, print_compare, progress, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, sync, trials, true_size, turntable, typed, units, variants, workshop
+from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, fit_tests, labels, laser, library_story, machines, making, materialize, mcp_server, nest, next_steps, og, ordered, owned, pdfium, plate, print_compare, progress, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, sync, trials, true_size, turntable, typed, units, variants, workshop
 from .lettered import letter
 from .platform_support import HeldOpen, migrate_windows_home, patiently, take_lock
 
@@ -2979,7 +2979,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
             where = done["where"]
             hole = made["kind"] == "hole"
             note = f"{size:g} mm hole by hand" if hole else f"Rounded {size:g} mm by hand"
-            saved = db.add_revision(conn, part_id, done["source"], card_md=part["card_md"], note=note)
+            with consent.from_here(conn, part["project_id"]):
+                saved = db.add_revision(conn, part_id, done["source"], card_md=part["card_md"], note=note)
             if late:
                 trials.unfinished(conn, [part_id])
             hand_plans.pop(sent.get("plan"), None)

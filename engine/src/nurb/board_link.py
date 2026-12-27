@@ -314,7 +314,7 @@ class Desk:
         said = self.log(10) if state["state"] in ("starting", "running", "stopped", "newer_here", "changed_there") else []
         out["printed"] = [[ago, _printed(event)] for ago, event in said if event["is"] in ("values", "said")][-20:]
         out["wires"] = circuit_lines(told)
-        out["tests"] = {str(n): it["says"] for n, it in sorted(board_bench.tests(record).items())} if record else {}
+        out["tests"] = {str(n): {"test": it["test"], "says": it["says"]} for n, it in sorted(board_bench.tests(record).items())} if record else {}
         return out
 
     # ---- looking and listening
@@ -659,7 +659,7 @@ class Desk:
             raise Trouble("no_test", "nurb has no test for this wire by itself.")
         if kind not in (None, it["test"]):
             # The wires were counted anew since the page asked, and a sensor's number may be a motor's by now.
-            raise Trouble("changed", "The wires have changed meanwhile. Look at them again.")
+            raise Trouble("changed", "The wires have changed meanwhile, so this number means another test now. Look at them again.")
         if wrong := next((f for f in told["findings"] if f["severity"] == "fail"), None):
             raise Trouble("blocked", wrong["plain"])
         kind = record["devices"][it["device"]].get("runs")

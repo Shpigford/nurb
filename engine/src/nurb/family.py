@@ -1,12 +1,13 @@
 """Check a shared edit in isolation and publish the checked defaults together."""
 
+import contextlib
 import hashlib
 import json
 import pathlib
 import sqlite3
 import time
 
-from . import db, engine_run, materialize, requirements, shared, trials, variants
+from . import consent, db, engine_run, materialize, requirements, shared, trials, variants
 from .failures import said as failures_said
 
 
@@ -257,11 +258,13 @@ def save(conn, project, sources, note, deadline, *, expected=None, undo=False, e
         with db.transaction(conn):
             validate()
             revisions = {}
-            for (_, name), source in files.items():
-                if name in rows:
-                    revisions[name] = db.add_revision(conn, rows[name]["id"], source, note=note)
-                else:
-                    db.create_part(conn, project, name, source, kind="module")
+            # An undo brings back what may have come from another computer.
+            with contextlib.nullcontext() if undo else consent.from_here(conn, project):
+                for (_, name), source in files.items():
+                    if name in rows:
+                        revisions[name] = db.add_revision(conn, rows[name]["id"], source, note=note)
+                    else:
+                        db.create_part(conn, project, name, source, kind="module")
             for key, part in users.items():
                 conn.execute("DELETE FROM unfinished_checks WHERE part_id=?", (key,))
                 if key not in defaults:
