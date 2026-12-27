@@ -190,8 +190,9 @@ def _caller_root():
     return project_root(pathlib.Path(here).resolve().parent if here else None)
 
 
-_built = {}  # (path, stamp, overrides, draft) -> (shape, measurements it read)
-_KEPT = 64  # shapes are large, and a slider that feeds use() makes a new one per value
+_built = {}  # (part, stamp, overrides, draft, the folder it can't leave or None) -> (shape, measurements it read)
+_KEPT = 64  # besides what the build in hand uses: shapes are large, and a slider that feeds use() makes a new one per value
+_in_use = set()  # what the build in hand has placed, however much that is
 
 
 @functools.lru_cache(maxsize=512)
@@ -249,7 +250,8 @@ def _stamp(root, path=None):
     out = hashlib.blake2b(repr((PLATE_WALL.get(), settings_digest())).encode(), digest_size=16)
     for file in files:
         stat = file.stat()
-        out.update(repr((str(file), _digest(str(file), stat.st_mtime_ns, stat.st_size))).encode())
+        # By its place in the project: a size is checked in a copy of the folder, and what says the same is the same.
+        out.update(repr((file.relative_to(root).as_posix(), _digest(str(file), stat.st_mtime_ns, stat.st_size))).encode())
     return out.hexdigest()
 
 
@@ -260,15 +262,30 @@ def _sibling(root, name):
     return path
 
 
+def _next_build():
+    """Another build begins. What the last one used stays, and of the rest only what was used lately."""
+    spare = [k for k in _built if k not in _in_use]
+    for key in spare[: max(0, len(spare) - _KEPT)]:
+        del _built[key]
+    _in_use.clear()
+
+
 def _build(root, path, overrides, draft, count=(None, None)):
     """A sibling part as built, cached on what the project's files say. `count` is which of
     the assembly's parts it is, and of how many."""
     from . import builder, built_parts, measurements
 
-    key = (str(path), _stamp(root, path), tuple(sorted(overrides.items())), draft)
-    if key not in _built:
-        held = built_parts.find(key)
-        if held is None:
+    if not _active:
+        _next_build()
+    # `1`, `1.0` and `True` are equal and can still make three different parts.
+    made_of = (path.stem, _stamp(root, path), tuple((k, type(v).__name__, v) for k, v in sorted(overrides.items())), draft)
+    # An assembly names the files it placed, and a scan is read from its file later, so those stay with their folder.
+    key = next((k for k in ((*made_of, None), (*made_of, str(root))) if k in _built), None)
+    if key is None:
+        for key in ((*made_of, None), (*made_of, str(root))):
+            if held := built_parts.find(key):
+                break
+        else:
             progress.say("building", path.stem, *count)
             read = set()
             token = measurements.READ.set(read)
@@ -279,12 +296,10 @@ def _build(root, path, overrides, draft, count=(None, None)):
                 _active.pop()
                 measurements.READ.reset(token)
             held = shape, read
-        # One stamp per file: a save invalidates, history does not accumulate.
-        for k in [k for k in _built if k[0] == key[0] and k[1] != key[1]]:
-            del _built[k]
-        while len(_built) >= _KEPT:
-            del _built[next(iter(_built))]
+            if getattr(shape, "_nurb_scene", None) is None and getattr(shape, "_nurb_shown", None) is None:
+                key = (*made_of, None)
         _built[key] = held
+    _in_use.add(key)
     shape, read = _built[key] = _built.pop(key)  # the last one used is the last one dropped
     # The assembly read these too, built just now or not, or its fit would never go stale.
     used = measurements.READ.get()
@@ -551,6 +566,8 @@ def assembly(fn):
 
         draft = bool(kwargs.pop("draft", False))
         rec = _Recorder(draft=draft)
+        if not _active:
+            _next_build()
         _active.append(rec)
         try:
             if takes_draft:

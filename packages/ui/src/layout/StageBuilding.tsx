@@ -9,12 +9,12 @@ const OUT = ease.out as [number, number, number, number]
 // the eye already is, counts the wait, and fills a bar over the last build's time so the
 // wait has a length. The bar stops short of full: the new model arriving is what ends it.
 // It owns its presence, like the failure banner, so the caller flips `open`.
-// `label` names other work the stage is waiting on.
-export function StageBuilding({ open, expected, label = "Rebuilding" }: { open: boolean; expected?: number | null; label?: string }) {
-  return <AnimatePresence>{open ? <Pill key="building" expected={expected ?? null} label={label} /> : null}</AnimatePresence>
+// `label` names other work the stage is waiting on, and `onStop` ends it.
+export function StageBuilding({ open, expected, label = "Rebuilding", onStop }: { open: boolean; expected?: number | null; label?: string; onStop?: () => void }) {
+  return <AnimatePresence>{open ? <Pill key="building" expected={expected ?? null} label={label} onStop={onStop} /> : null}</AnimatePresence>
 }
 
-function Pill({ expected, label }: { expected: number | null; label: string }) {
+function Pill({ expected, label, onStop }: { expected: number | null; label: string; onStop?: () => void }) {
   const reduced = useReducedMotion()
   const [started] = useState(() => performance.now())
   const [seconds, setSeconds] = useState(0)
@@ -45,6 +45,16 @@ function Pill({ expected, label }: { expected: number | null; label: string }) {
       />
       <span className="text-label whitespace-nowrap text-ink">{label}</span>
       <span className="text-label min-w-9 text-right font-normal whitespace-nowrap text-muted tabular-nums">{elapsedLabel(seconds)}</span>
+      {onStop ? (
+        <button
+          type="button"
+          title="Stop, and put the old value back"
+          onClick={onStop}
+          className="text-label pointer-events-auto -mr-1.5 rounded-[4px] px-1.5 py-0.5 font-medium text-accent-ink hover:text-accent focus-visible:outline-2 focus-visible:outline-accent"
+        >
+          Stop
+        </button>
+      ) : null}
       {expected ? (
         <span aria-hidden className="absolute inset-x-0 bottom-0 h-0.5 bg-accent/15">
           <span

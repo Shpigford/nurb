@@ -98,7 +98,7 @@ def settings(conn, project, sent, deadline=None):
     return save(conn, project, sources, note, deadline, expected=sent.get("version"), undo=bool(undo), edits=changed)
 
 
-def _trial(root, part, plan, deadline, before=None):
+def _trial(root, part, plan, deadline, before=None, attempt=None):
     """The part's default build, or None, and whether everything it saves was checked in time. `before` is the project as
     it is now: what already failed there refuses nothing."""
     name = part["name"]
@@ -111,7 +111,14 @@ def _trial(root, part, plan, deadline, before=None):
 
     def build(preset=None):
         values = preset["values"] if preset else None
-        tried = lambda at: engine_run.trial_build(at, name, values, bool(plan), deadline, lambda: False, check_mates=True)  # noqa: E731
+
+        def tried(at):
+            made = engine_run.trial_build(at, name, values, bool(plan), deadline, lambda: False, check_mates=True,
+                                          project_id=part["project_id"], attempt=attempt)
+            if made and made.get("unwanted"):
+                raise trials.Stopped("Stopped.")
+            return made
+
         result = tried(root)
         if not result or result["timed_out"] or time.monotonic() >= deadline:
             return None
@@ -192,7 +199,7 @@ def _settle(conn, part_id, token, part=None, said=None):
             db.changed("part", part_id, part["project_id"])
 
 
-def check(conn, project, files, users, deadline, known=False):
+def check(conn, project, files, users, deadline, known=False, attempt=None):
     """Return a check to run inside the write transaction, the results that are ready, and
     the parts that ran out of time. Running out of time is no answer, so it never refuses. With
     `known`, neither does what already failed before the change."""
@@ -213,7 +220,7 @@ def check(conn, project, files, users, deadline, known=False):
                 (target / f"{name}.py").write_text(source, encoding="utf-8")
             # A piece before what places it, so the one it does not work for is named.
             for part in sorted(users, key=lambda p: bool(shared.placed(p["source"]))):
-                built, done = _trial(root, part, before[1][part["id"]], deadline, now)
+                built, done = _trial(root, part, before[1][part["id"]], deadline, now, attempt)
                 if built:
                     defaults[part["id"]] = built
                 if not done:
@@ -226,7 +233,7 @@ def check(conn, project, files, users, deadline, known=False):
     return validate, defaults, late
 
 
-def save(conn, project, sources, note, deadline, *, expected=None, undo=False, edits=None, typed=False):
+def save(conn, project, sources, note, deadline, *, expected=None, undo=False, edits=None, typed=False, attempt=None):
     """Check every part a change of shared files reaches, then save all of it or nothing. `typed` is a size typed on
     a part's page, where a refusal is said beside it, and an old failure is no reason for one."""
     from .mcp_server import importers
@@ -246,7 +253,7 @@ def save(conn, project, sources, note, deadline, *, expected=None, undo=False, e
         for part in importers(conn, project, key, new_module=None if key else name):
             users[part["id"]] = part
     try:
-        validate, defaults, late = check(conn, project, files, list(users.values()), deadline, typed)
+        validate, defaults, late = check(conn, project, files, list(users.values()), deadline, typed, attempt)
         with db.transaction(conn):
             validate()
             revisions = {}

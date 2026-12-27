@@ -24,6 +24,10 @@ class TimedOut(Refused):
     """The check never answered, which says nothing about the size."""
 
 
+class Stopped(Refused):
+    """Somebody stopped the check, or picked something else."""
+
+
 def unfinished(conn, part_ids, presets=False):
     """These parts were saved before their check finished. The background builder does the rest."""
     with db.transaction(conn):
@@ -81,8 +85,9 @@ def _neighbors(params, values, locked):
     yield {}
 
 
-def _sample(conn, part, values, plan, deadline, cancelled, source, variant, *, files=None, verify=None, wrong=None):
-    """One build and what its checks say. `wrong` takes every failure, where the answer names the first."""
+def _sample(conn, part, values, plan, deadline, cancelled, source, variant, *, files=None, verify=None, wrong=None, made=None, **page):
+    """One build and what its checks say. `wrong` takes every failure, where the answer names the first, and `made` the
+    build itself. `page` is the attempt and who hears of its shape: see `engine_run.trial_build`."""
     # Materialize under the store lock so an edit cannot change the inputs
     # while this sample waits for the kernel. Never lend the worker the store.
     with materialize.trial_folder(part["project_id"]) as folder:
@@ -100,8 +105,12 @@ def _sample(conn, part, values, plan, deadline, cancelled, source, variant, *, f
             current = card.read_text(encoding="utf-8") if card.exists() else ""
             card.write_text(variants.save(current, variant, values), encoding="utf-8")
         result = engine_run.trial_build(
-            root, part["name"], None if source is not None else values, bool(plan), deadline, cancelled
+            root, part["name"], None if source is not None else values, bool(plan), deadline, cancelled, project_id=part["project_id"], **page
         )
+    if result and result.get("unwanted"):
+        raise Stopped("Stopped.")
+    if made is not None:
+        made.append(result)
     if cancelled():
         raise Overtaken("The part changed during the check. Check the new size again.")
     if result is None or result["timed_out"] or time.monotonic() >= deadline:
@@ -120,8 +129,7 @@ def _sample(conn, part, values, plan, deadline, cancelled, source, variant, *, f
         if plan:
             results = requirements.evaluate(plan, result["values"], result["findings"])
             sample["requirements"] = results
-            missed = [(c["id"], _off(c), next(requirements.notices([c]))["message"]) for c in results
-                      if "metric" in c and c["status"] != "pass" and requirements.binds(c)]
+            missed = _missed(results)
             if wrong is not None:
                 wrong += missed
         if wrong is not None:
@@ -149,6 +157,23 @@ def _off(check):
     """How far a missed size is from what was asked, or nothing to compare."""
     actual, target = check.get("actual"), check.get("target")
     return abs(actual - target) if type(actual) in (int, float) and type(target) in (int, float) else 0
+
+
+def _stood(conn, part, standing, plan, before, build):
+    """Puts what already failed at the saved values in `before`, from the build of them that is stored, or else from
+    one made now. False when they do not build."""
+    run = engine_run.stored_build(conn, part, standing)
+    if run is None:
+        return build(standing or {}, None, before).get("rule") != "build"
+    before += _missed((run["stats"].get("_request") or {}).get("results", []) if plan else [])
+    before += [(f["rule"], 0, f["message"]) for f in run["findings"] if f["severity"] == "fail"]
+    return True
+
+
+def _missed(results):
+    """The fixed sizes a build is off, as (id, how far, the sentence for it)."""
+    return [(c["id"], _off(c), next(requirements.notices([c]))["message"]) for c in results
+            if "metric" in c and c["status"] != "pass" and requirements.binds(c)]
 
 
 def _new_trouble(before, now):
@@ -180,11 +205,12 @@ def _advice(params, values, samples):
 
 
 def check(conn, part, values, *, explore=False, source=None, deadline=None, variant=None, verify=None, seconds=SECONDS,
-          known=False, anyway=False, standing=None, advise=True):
+          known=False, anyway=False, standing=None, advise=True, made=None, **page):
     """Always check the exact choice. Search nearby on failure or by explicit request.
 
     With `known`, what already failed at the saved values (`standing`, for a variant) refuses nothing: only a failure
-    the change brings does. `anyway` passes whatever the checks say, for putting back what was there."""
+    the change brings does. `anyway` passes whatever the checks say, for putting back what was there. `made` and `page`
+    are as in `_sample`, for the choice itself."""
     deadline = min(deadline if deadline is not None else math.inf, time.monotonic() + seconds)
     params = db.params_of(conn, part["id"])
     locked = spec.locked(spec.current(conn, part["project_id"], part["name"]))
@@ -195,9 +221,9 @@ def check(conn, part, values, *, explore=False, source=None, deadline=None, vari
     def cancelled():
         return _active.get(key) is not token
 
-    def build(point, rewritten=None, wrong=None):
+    def build(point, rewritten=None, wrong=None, **shown):
         result = _sample(conn, part, point, parent[1], deadline, cancelled, rewritten, variant if point else None,
-                         verify=verify if rewritten is not None else None, wrong=wrong)
+                         verify=verify if rewritten is not None else None, wrong=wrong, attempt=page.get("attempt"), **shown)
         if cancelled() or _parent(conn, part) != parent:
             raise Overtaken("The part changed during the check. Check the new size again.")
         return result
@@ -206,7 +232,8 @@ def check(conn, part, values, *, explore=False, source=None, deadline=None, vari
     try:
         for point in (values, *_neighbors(params, values, locked)):
             wrong = []
-            result = build(point, source if not samples else None, wrong)
+            shown = {} if samples else dict(made=made, on_shape=page.get("on_shape"))
+            result = build(point, source if not samples else None, wrong, **shown)
             if result.pop("check_preview", False):
                 wrong = []
                 result = build(point, None, wrong)
@@ -214,7 +241,7 @@ def check(conn, part, values, *, explore=False, source=None, deadline=None, vari
                 before, new = [], None
                 if not anyway:
                     new = result["message"]
-                    if result["rule"] != "build" and build(standing or {}, None, before).get("rule") != "build":
+                    if result["rule"] != "build" and _stood(conn, part, standing, parent[1], before, build):
                         new = _new_trouble(before, wrong)
                 if new is None:
                     del result["rule"], result["message"]

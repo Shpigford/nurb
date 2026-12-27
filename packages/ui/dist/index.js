@@ -14454,23 +14454,23 @@ function q6({ children: e, plain: t }) {
   ] });
 }
 const sd = se.out;
-function K6({ open: e, expected: t, label: n = "Rebuilding" }) {
-  return /* @__PURE__ */ f(_e, { children: e ? /* @__PURE__ */ f(U3, { expected: t ?? null, label: n }, "building") : null });
+function K6({ open: e, expected: t, label: n = "Rebuilding", onStop: i }) {
+  return /* @__PURE__ */ f(_e, { children: e ? /* @__PURE__ */ f(U3, { expected: t ?? null, label: n, onStop: i }, "building") : null });
 }
-function U3({ expected: e, label: t }) {
-  const n = me(), [i] = F(() => performance.now()), [r, s] = F(0), [o, a] = F(!1);
+function U3({ expected: e, label: t, onStop: n }) {
+  const i = me(), [r] = F(() => performance.now()), [s, o] = F(0), [a, l] = F(!1);
   return O(() => {
-    const l = setInterval(() => s((performance.now() - i) / 1e3), 100), c = requestAnimationFrame(() => a(!0));
+    const c = setInterval(() => o((performance.now() - r) / 1e3), 100), u = requestAnimationFrame(() => l(!0));
     return () => {
-      clearInterval(l), cancelAnimationFrame(c);
+      clearInterval(c), cancelAnimationFrame(u);
     };
-  }, [i]), /* @__PURE__ */ k(
+  }, [r]), /* @__PURE__ */ k(
     G.div,
     {
       role: "status",
-      initial: { opacity: 0, y: n ? 0 : -6 },
+      initial: { opacity: 0, y: i ? 0 : -6 },
       animate: { opacity: 1, y: 0, transition: { duration: Q.settle, ease: sd, delay: 0.15 } },
-      exit: { opacity: 0, y: n ? 0 : -6 },
+      exit: { opacity: 0, y: i ? 0 : -6 },
       transition: { duration: Q.settle, ease: sd },
       className: "panel chrome pointer-events-none relative flex h-8 shrink-0 items-center gap-2.5 overflow-hidden rounded-[8px] pr-3.5 pl-3",
       children: [
@@ -14482,15 +14482,25 @@ function U3({ expected: e, label: t }) {
           }
         ),
         /* @__PURE__ */ f("span", { className: "text-label whitespace-nowrap text-ink", children: t }),
-        /* @__PURE__ */ f("span", { className: "text-label min-w-9 text-right font-normal whitespace-nowrap text-muted tabular-nums", children: Qn(r) }),
+        /* @__PURE__ */ f("span", { className: "text-label min-w-9 text-right font-normal whitespace-nowrap text-muted tabular-nums", children: Qn(s) }),
+        n ? /* @__PURE__ */ f(
+          "button",
+          {
+            type: "button",
+            title: "Stop, and put the old value back",
+            onClick: n,
+            className: "text-label pointer-events-auto -mr-1.5 rounded-[4px] px-1.5 py-0.5 font-medium text-accent-ink hover:text-accent focus-visible:outline-2 focus-visible:outline-accent",
+            children: "Stop"
+          }
+        ) : null,
         e ? /* @__PURE__ */ f("span", { "aria-hidden": !0, className: "absolute inset-x-0 bottom-0 h-0.5 bg-accent/15", children: /* @__PURE__ */ f(
           "span",
           {
             className: "block h-full origin-left bg-accent ease-out",
             style: {
-              transform: `scaleX(${o ? 0.92 : 0})`,
+              transform: `scaleX(${a ? 0.92 : 0})`,
               transitionProperty: "transform",
-              transitionDuration: n ? "0ms" : `${Math.max(0.3, e) * 1e3}ms`
+              transitionDuration: i ? "0ms" : `${Math.max(0.3, e) * 1e3}ms`
             }
           }
         ) }) : null

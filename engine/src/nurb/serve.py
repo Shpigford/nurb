@@ -2563,7 +2563,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
             if sent.get("expected_revision_id", part["current_revision_id"]) != part["current_revision_id"]:
                 raise _Refused(409, "The part changed. Check the new size again.")
             values = _values(conn, part, sent.get("values"))
-            trials.cancel(part["id"])
+            if not typed.saving(part["id"]):
+                trials.cancel(part["id"])
             try:
                 run_id, result = engine_run.run_build(conn, part["id"], overrides=values or None, attempt=sent.get("attempt"))
             except engine_run.Unwanted as moved_on:
@@ -2607,8 +2608,13 @@ def _routes(conn, lock, server, token, pid, lent=None):
         return await acted(lambda conn: {"let_go": typed.let_go(conn, lambda: _part_row(conn, request.path_params["part_id"]))})
 
     async def part_params_call_off(request):
-        """A newer size is waiting, so stop checking the one before it. Touches no store."""
-        return JSONResponse({"called_off": engine_run.call_off((await body_of(request)).get("attempt"))})
+        """A newer size is waiting, so stop checking the one before it. With `stop` somebody stopped it, and it ends also
+        where it has not begun. Touches no store."""
+        sent = await body_of(request)
+        if sent.get("stop") is True and isinstance(sent.get("attempt"), str):
+            engine_run.stop(sent["attempt"])
+            return JSONResponse({"called_off": True})
+        return JSONResponse({"called_off": engine_run.call_off(sent.get("attempt"))})
 
     async def part_variant_save(request):
         """Save the slider values under a name on the part, or replace that variant's."""
@@ -2762,7 +2768,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 grid = sent.get("grid")
                 return {"value": typed.nearest(conn, part, name, value, was, variant=variant,
                                                grid=grid if type(grid) in (int, float) and 0 < grid < 1e6 else None)}
-            return typed.save(conn, lambda: _part_row(conn, part["id"]), name, value, was, variant=variant, undo=sent.get("undo") is True,
+            return typed.save(conn, lambda: _part_row(conn, part["id"]), name, value, was, variant=variant, undo=sent.get("undo") is True, attempt=sent.get("attempt"),
                               typed=[n for n in names_in(sent, "typed") if n != name],
                               trying=lambda now: _values(conn, now, sent.get("trying")))
 
@@ -5363,6 +5369,10 @@ def build_unbuilt(wake, stop):
                     if engine_run.at_own_sizes(revision_id):
                         continue
                 else:
+                    if left := typed.owed():
+                        with contextlib.suppress(Exception):  # it is done when the part is opened or left again
+                            typed.let_go(conn, lambda: conn.execute("SELECT * FROM parts WHERE id = ?", (left[0],)).fetchone(), only=left[1])
+                        continue
                     part_id = engine_run.take_rebuild()
                     if part_id is None and (owed := next_unfinished(conn, tried)):
                         tried.add(owed[1])
@@ -5379,10 +5389,18 @@ def build_unbuilt(wake, stop):
                         except Exception as exc:
                             print(f"  could not report the kernel rebuild: {exc}", flush=True)
                         break
-                    if conn.execute("SELECT 1 FROM parts WHERE id = ? AND archived = 0", (part_id,)).fetchone() is None:
+                    row = conn.execute("SELECT project_id FROM parts WHERE id = ? AND archived = 0", (part_id,)).fetchone()
+                    if row is None:
                         continue
                 try:
-                    engine_run.run_build(conn, part_id, unbuilt=bool(next_part))
+                    with engine_run.own_work():
+                        engine_run.run_build(conn, part_id, unbuilt=bool(next_part), attempt=db.new_id())
+                except engine_run.Unwanted:
+                    # Somebody asked for something, and that comes first. What was built of it is kept.
+                    if next_part:
+                        tried.discard(revision_id)
+                    else:
+                        engine_run.want_rebuild([part_id], row["project_id"])
                 except Exception as exc:
                     print(f"  background build of {part_id} failed: {exc}", flush=True)
                     # An import holding the write lock past the busy timeout is not

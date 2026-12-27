@@ -119,24 +119,26 @@ describe("sizes", { timeout: 15000 }, () => {
     state = withPart({ params: [width], build: wide })
     let finish!: () => void
     const slow = new Promise<void>((resolve) => { finish = resolve })
-    install({ ...saved, "POST /api/parts/part-lid/params": async () => {
+    install({ ...saved, "POST /api/parts/part-lid/size": async (asked: unknown) => {
+      const { name, was, value } = asked as { name: string; was: number; value: number }
+      if (value !== 81) return { revision_id: "r2", change: { name, from: was, to: value, variant: null } }
       await slow
-      return { build: base.build }
+      return { refused: "Stopped.", why: "stopped" }
     } })
     render(<App />)
     const box = await field()
-    vi.useFakeTimers()
     for (const value of [81, 82, 83]) {
       type(box, value)
-      act(() => void vi.advanceTimersByTime(100))
-      expect(sent("/params")).toHaveLength(1)
+      await waitFor(() => expect(sent("/size")).toHaveLength(1))
     }
     await act(async () => finish())
-    expect(sent("/params").map((c) => c.body!.values)).toEqual([{ width: 81 }, { width: 83 }])
-    // Nobody waits for the checks of the value that was left, and only that one is named.
+    await waitFor(() => expect(sent("/size").map((c) => c.body!.value)).toEqual([81, 83]))
+    // The save builds it, so the page asks for no build of its own.
+    expect(sent("/params")).toEqual([])
+    // The work on the value that was left ends, and only that one is named.
     const called = sent("/params/call-off").map((c) => c.body)
     expect(called.length).toBeGreaterThan(0)
-    for (const body of called) expect(body).toEqual({ attempt: (sent("/params")[0].body as { attempt: string }).attempt })
+    for (const body of called) expect(body).toEqual({ attempt: (sent("/size")[0].body as { attempt: string }).attempt, stop: true })
   })
 
   it("cues once when a rebuild the user watched comes back passing", async () => {

@@ -1,5 +1,5 @@
-import { describe, it, expect, afterEach } from "vitest"
-import { render, screen, cleanup, waitFor } from "@testing-library/react"
+import { describe, it, expect, afterEach, vi } from "vitest"
+import { fireEvent, render, screen, cleanup, waitFor } from "@testing-library/react"
 import { StageBuilding } from "./StageBuilding"
 
 describe("StageBuilding", () => {
@@ -16,5 +16,14 @@ describe("StageBuilding", () => {
   it("names other work the stage waits on", () => {
     render(<StageBuilding open label="Still checking sizes" />)
     expect(screen.getByRole("status")).toHaveTextContent("Still checking sizes")
+  })
+
+  it("stops the work in one click, where it can be stopped", () => {
+    const stop = vi.fn()
+    const { rerender } = render(<StageBuilding open onStop={stop} />)
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }))
+    expect(stop).toHaveBeenCalledOnce()
+    rerender(<StageBuilding open />)
+    expect(screen.queryByRole("button")).toBeNull()
   })
 })

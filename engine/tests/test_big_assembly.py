@@ -7,6 +7,7 @@ the shape of the assemblies people make, small enough to build in a test.
 import importlib
 import json
 import pathlib
+import shutil
 
 import pytest
 
@@ -249,6 +250,57 @@ def test_only_what_changed_is_built_and_meshed_again(rack, monkeypatch):
     assert built == ["rack", "wheel"]
 
 
+def test_a_copy_of_the_project_uses_what_was_built_in_the_other(rack, tmp_path_factory, monkeypatch):
+    """A size is checked in a throwaway copy of the folder. Built from nothing there, a big assembly ran out of time."""
+    outcome(rack)
+    copy = tmp_path_factory.mktemp("project.trials") / "copy"
+    shutil.copytree(rack, copy)
+    path = copy / "parts/rack.py"
+    path.write_text(path.read_text().replace("lift=0.0", "lift=4.0"))
+    built = counted(monkeypatch)
+    kept = outcome(copy)
+    assert built == ["rack"]
+    # What says something else there is something else.
+    (copy / "system.py").write_text(SHARED.replace("WALL = 3.0", "WALL = 4.0"))
+    built.clear()
+    thicker = outcome(copy)
+    assert "plate" in built and thicker[0] != kept[0]
+    forget()
+    assert outcome(copy) == thicker
+    (copy / "system.py").write_text(SHARED)
+    forget()
+    assert outcome(copy) == kept
+
+
+def test_an_assembly_inside_one_stays_with_its_folder(rack, tmp_path_factory):
+    """It names the files it placed, whose cards are read later, and a copy's are gone by then."""
+    (rack / "parts/room.py").write_text('from nurb import *\n\n@assembly\ndef room():\n    return [use("rack"), Pos(200, 0, 0) * use("pin")]\n')
+    copy = tmp_path_factory.mktemp("project.trials") / "copy"
+    shutil.copytree(rack, copy)
+    for root in (copy, rack):
+        shape = builder.build(root / "parts/room.py")[0]
+        assert {pathlib.Path(i.path).parent.parent for i in shape._nurb_scene.instances} == {root}
+
+
+def test_however_many_pieces_one_assembly_has_they_are_all_kept(rack, disk, monkeypatch):
+    monkeypatch.setattr(assembly, "_KEPT", 2)
+    first = outcome(rack)
+    built = counted(monkeypatch)
+    assert outcome(rack) == first
+    assert built == ["rack"]
+    # What a slider left behind goes.
+    for word in "ABCDEF":
+        outcome(rack, {"first": word})
+    assert len(assembly._built) <= 7 + 2 + 1  # what the last one used, two more, and its own new tag
+
+
+def test_values_that_are_equal_and_not_the_same_make_their_own_part(rack, disk):
+    (rack / "parts/tag.py").write_text("from nurb import *\n\n@part\ndef tag(legend=1):\n    return add_text(Box(40, 12, 2), str(legend), size=6)\n")
+    (rack / "parts/rack.py").write_text('from nurb import *\n\n@assembly\ndef rack():\n    return [Pos(0, i * 20, 0) * use("tag", legend=v) for i, v in enumerate((1, 1.0, True))]\n')
+    volumes = {round(s.volume, 3) for s in builder.build(rack / "parts/rack.py")[0].children}
+    assert len(volumes) == 3
+
+
 @pytest.mark.parametrize("says, builds", [
     ("# plate is what this goes on\n", True),  # it only talks about it, and a word is enough to be careful
     ("import importlib\n", True),
@@ -276,6 +328,32 @@ def stored(tmp_path, monkeypatch):
         db.create_part(conn, project, name, source)
     yield conn, project, db.create_part(conn, project, "rack", RACK)
     conn.close()
+
+
+def test_the_first_build_of_a_new_worker_is_used_again(stored):
+    """Looking up the kernel's version once counted as reading outside the project, and such a build is never used again."""
+    conn, _, part = stored
+    engine_run._stop_all()
+    engine_run.run_build(conn, part)
+    assert engine_run.stored_build(conn, dict(id=part)) is not None
+
+
+def test_two_projects_with_a_part_of_one_name_keep_their_own(rack, tmp_path_factory, disk):
+    """One process and one folder of kept parts here, which is more than they ever share."""
+    other = tmp_path_factory.mktemp("other")
+    shutil.copytree(rack, other, dirs_exist_ok=True)
+    wheel = other / "parts/wheel.py"
+    wheel.write_text(wheel.read_text().replace("Cylinder(1, 10)", "Cylinder(1.6, 10)"))
+    mine, theirs = outcome(rack), outcome(other)
+    built_parts.keep(assembly._built)
+    assert mine[0] != theirs[0]
+    assert outcome(rack) == mine and outcome(other) == theirs
+    for forgotten in (rack, other):
+        forget()  # and read back from the folder
+        assert outcome(forgotten) == (mine if forgotten == rack else theirs)
+    forget()
+    shutil.rmtree(disk)
+    assert outcome(other) == theirs
 
 
 def test_the_page_hears_what_the_engine_is_doing(stored, monkeypatch):

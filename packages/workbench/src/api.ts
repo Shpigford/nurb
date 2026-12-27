@@ -593,6 +593,11 @@ export function callOffParams(partId: string, attempt: string): Promise<unknown>
   return post(partUrl(partId, "params/call-off"), { attempt })
 }
 
+/** Somebody stopped this attempt: it ends, also where it has not begun, and nothing of it is saved. */
+export function stopAttempt(partId: string, attempt: string): Promise<unknown> {
+  return post(partUrl(partId, "params/call-off"), { attempt, stop: true })
+}
+
 // A legacy host accepts the same payload on the original paths without checking the size.
 async function checkedSave<T>(partId: string, action: "apply" | "variants", body: unknown): Promise<T> {
   try {
@@ -611,8 +616,8 @@ export function applyParams(partId: string, values: Params, expected?: string | 
 
 export type SizeSaved =
   | { revision_id: string; change: SavedChange | null }
-  /** "check" is a size that breaks something, "moved" one that is no longer what it was, "tied" one worked out from another. */
-  | { refused: string; why: "check" | "moved" | "tied" | "slow"; now?: SavedChange["from"] }
+  /** "check" is a size that breaks something, "moved" one that is no longer what it was, "tied" one worked out from another, "stopped" that this page asked for. */
+  | { refused: string; why: "check" | "moved" | "tied" | "slow" | "stopped"; now?: SavedChange["from"] }
 
 export interface SizeAsked {
   name: string
@@ -624,6 +629,8 @@ export interface SizeAsked {
   undo?: boolean
   /** Of what is being tried, the sizes that were typed or picked and not saved. */
   typed?: string[]
+  /** Names this save, to stop it by. */
+  attempt?: string
 }
 
 /** Save one size on the part as it is by then. It says what it was, so nothing else has to have stood still. */

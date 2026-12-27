@@ -13,6 +13,7 @@ import faulthandler
 import functools
 import hashlib
 import json
+import math
 import multiprocessing
 import os
 import pathlib
@@ -385,7 +386,7 @@ def _build_in_process(
     # same faces, so they share one memo for this unchanged shape.
     with checks.shared_spans():
         try:
-            found = checks.run(shape, ctx, stop=_unwanted if early else None, triangles=triangles)
+            found = checks.run(shape, ctx, stop=_unwanted, triangles=triangles)
             if tuple(ctx.up) != orient.Z_UP and getattr(shape, "_nurb_scene", None) is None and not orient.fixed(shape):
                 found = checks.propped(found, ctx)
             scene = getattr(shape, "_nurb_scene", None)
@@ -1323,7 +1324,11 @@ UNWANTED = "a newer size took this one's place"
 
 
 class Unwanted(ValueError):
-    """The checks were called off because a newer size is waiting. Nothing was recorded."""
+    """The build was called off, because a newer size is waiting or somebody stopped it. Nothing was recorded."""
+
+
+# How long a build that was called off may take to notice, before its worker is stopped.
+GRACE = 3
 
 
 def _worker_main(connection):
@@ -1335,8 +1340,9 @@ def _worker_main(connection):
     """
     global _say_early, _unwanted, _ask
     from . import answers, built_parts
-    from .assembly import _built
+    from .assembly import Interrupted, _built
 
+    building = False  # only a build has an answer for being called off
     current = [None]  # the nonce of the request being served, stamped on every reply
     say = lambda value: connection.send_bytes(answers.write({**value, "n": current[0]}))  # noqa: E731
     _say_early = lambda shape: say({"early": shape})  # noqa: E731
@@ -1355,7 +1361,12 @@ def _worker_main(connection):
             called_off = said["call_off"]
         return said["answer"]
 
-    progress.listener = lambda what: say({"progress": what})
+    def _heard(what):
+        say({"progress": what})
+        if building and _unwanted():
+            raise Interrupted  # between two parts, so what is built by now is kept
+
+    progress.listener = _heard
     refused = None
     reports.held = []
     while True:
@@ -1374,6 +1385,7 @@ def _worker_main(connection):
         ticket = request.pop("ticket", None)
         current[0] = request.pop("nonce", None)
         op = request.pop("op", "build")
+        building = op == "build"
         try:
             if refused:
                 # Fail closed: a worker that could not be walled in runs no part at all.
@@ -1395,7 +1407,7 @@ def _worker_main(connection):
             if request.get("check_mates"):
                 # A disposable family directory is never reused by a later edit.
                 for key in list(_built):
-                    if pathlib.Path(key[0]).is_relative_to(request["scratch_root"]):
+                    if key[-1] and pathlib.Path(key[-1]).is_relative_to(request["scratch_root"]):
                         del _built[key]
         if isinstance(result, dict) and reports.held:
             # A copy: a cached result would otherwise carry these into every later hit.
@@ -1411,6 +1423,7 @@ def _move_in(root, room, fonts):
     """In the worker: settle in one project's folders, and put the walls up around them."""
     from . import built_parts, installed_fonts, measurements
 
+    _engine()  # asks the system for a version, which in a build would count as reading something outside the project
     given = [root, room, f"{room}.trials", f"{room}.settings"]
     work = pathlib.Path(f"{room}.work")
     built_parts.folder = work / ".built"
@@ -1530,9 +1543,12 @@ class _EngineWorker:
         self.connection = None
         self.process = None
         self.room = None
+        self.busy = False  # with a project's work, so it may not be stopped or given to another
+        self.wanted = None  # that project, while this worker has not settled in it yet
         # Which attempt at a size is on the worker, and the ticket that names that run.
         self.trying = (None, 0)
         self.talking = threading.Lock()
+        self.stop_by = math.inf  # when a build that was told to stop is stopped for it
 
     def call_off(self, attempt):
         """Tell the worker that the size it is checking is no longer wanted. A late call about
@@ -1541,9 +1557,12 @@ class _EngineWorker:
             running, ticket = self.trying
             if not attempt or running != attempt:
                 return False
-            with contextlib.suppress(OSError):
-                self.connection.send({"call_off": ticket})
+            self._call_off(ticket)
             return True
+
+    def _call_off(self, ticket):
+        with contextlib.suppress(OSError):
+            self.connection.send({"call_off": ticket})
 
     def _start(self):
         context = multiprocessing.get_context("spawn")
@@ -1622,16 +1641,28 @@ class _EngineWorker:
             self._settle(root)
             nonce = secrets.token_hex(8)
             with self.talking:
-                self.trying = (attempt, self.trying[1] + 1)
+                self.trying, self.stop_by = (attempt, self.trying[1] + 1), math.inf
+                if attempt and attempt in _STOPPED:  # while the worker was starting
+                    return {**_empty_result(UNWANTED), "unwanted": True}
                 self.connection.send({**request, "ticket": self.trying[1], "nonce": nonce})
             deadline = time.monotonic() + timeout
+            late = _empty_result(f"build exceeded the {timeout:g} second deadline; simplify the part and try again", timed_out=True)
+            asked = request.get("op", "build") != "build"
             while True:
-                if not self.connection.poll(max(0, deadline - time.monotonic())):
+                now = time.monotonic()
+                if now >= self.stop_by:
                     self._stop()
-                    return _empty_result(
-                        f"build exceeded the {timeout:g} second deadline; simplify the part and try again",
-                        timed_out=True,
-                    )
+                    return {**_empty_result(UNWANTED), "unwanted": True}
+                if now >= deadline:
+                    if asked:
+                        self._stop()
+                        return late
+                    # Asked first: a worker that is stopped forgets every part it built.
+                    asked, deadline = True, now + GRACE
+                    with self.talking:
+                        self._call_off(self.trying[1])
+                if not self.connection.poll(max(0, min(deadline - now, self.stop_by - now, 0.5))):
+                    continue
                 result = answers.read(self.connection.recv_bytes())
                 if not isinstance(result, dict) or result.get("n") != nonce:
                     # Not this request's reply: a build tried to slip an extra one onto the
@@ -1652,6 +1683,8 @@ class _EngineWorker:
                     continue
                 break
             result.pop("n", None)
+            if result.get("unwanted") and asked:
+                return late
             answers.say_reports(result.pop("reports", []))
             return answers.checked(result, kits)
         except answers.Garbled as exc:
@@ -1688,8 +1721,9 @@ class _EngineWorker:
 
 
 # The worker for the project in hand. A few others, for projects opened lately, stay warm
-# in `_PARKED` (room -> worker) so going back to one does not pay to start it again. Only one
-# of them ever builds at a time, behind `_WORKER_LOCK`; the rest sit idle.
+# in `_PARKED` (room -> worker) so going back to one does not pay to start it again. Each project has
+# a line of its own (`_LINES`), so nothing in one ever waits for another. `_WORKER_LOCK` is held only
+# to say which worker is whose.
 _WORKER = _EngineWorker()
 _WORKER_LOCK = threading.Lock()
 _PARKED = collections.OrderedDict()  # room(str) -> _EngineWorker, least recent first
@@ -1733,29 +1767,31 @@ def _drop_worker(room):
 def _trim(keep):
     """Hold the warm set to its limits: a big worker whose project is not in hand goes first,
     then the oldest, until at most WARM_WORKERS remain (the one in hand included)."""
-    for room in [r for r in _PARKED if r != keep]:
+    for room in [r for r in _PARKED if r != keep and not _busy(_PARKED[r])]:
         worker = _PARKED.get(room)
         if worker is not None and worker.process is not None and _rss_bytes(worker.process.pid) > BIG_WORKER_BYTES:
             _drop_worker(room)
-    while len(_PARKED) + 1 > WARM_WORKERS and _PARKED:
-        oldest, worker = _PARKED.popitem(last=False)
-        _USED.pop(oldest, None)
-        worker._stop()
+    for room in [r for r in _PARKED if not _busy(_PARKED[r])][: max(0, len(_PARKED) + 1 - WARM_WORKERS)]:
+        _drop_worker(room)
+
+
+def _busy(worker):
+    return getattr(worker, "busy", False)
 
 
 def _activate(room):
-    """Make `_WORKER` the worker for `room`, parking the one in hand so it stays warm. Called
-    holding `_WORKER_LOCK`, so no build runs on another worker meanwhile."""
+    """Make `_WORKER` the worker for `room`, parking the one in hand so it stays warm, or goes on with
+    what it is at. Called holding `_WORKER_LOCK`."""
     global _WORKER
     if room is None:
         return  # nothing to route by; the current worker will settle on whatever runs
     _start_reaper()
     _USED[room] = time.monotonic()
     current = _WORKER
-    here = getattr(current, "room", None)
+    here = getattr(current, "room", None) or getattr(current, "wanted", None)
     if here is not None and str(here) == room:
         return  # already the project in hand
-    if here is not None and getattr(current, "process", None) is not None and current.process.is_alive():
+    if here is not None and (_busy(current) or getattr(current, "process", None) is not None and current.process.is_alive()):
         _PARKED[str(here)] = current
         _PARKED.move_to_end(str(here))
         _USED[str(here)] = time.monotonic()
@@ -1765,7 +1801,7 @@ def _activate(room):
         if here is None and getattr(current, "process", None) is not None and current.process.is_alive() and current is not warm:
             current._stop()
         _WORKER = warm
-    elif here is None:
+    elif here is None and not _busy(current):
         _WORKER = current  # an unsettled worker (or a spare) takes this project
     else:
         if warm is not None:
@@ -1805,7 +1841,7 @@ def _reap_idle():
             continue  # a build holds it; the workers are not idle, try again later
         try:
             now = time.monotonic()
-            for room in [r for r in _PARKED if now - _USED.get(r, now) > IDLE_SECONDS]:
+            for room in [r for r in _PARKED if not _busy(_PARKED[r]) and now - _USED.get(r, now) > IDLE_SECONDS]:
                 _drop_worker(room)
         finally:
             _WORKER_LOCK.release()
@@ -1895,7 +1931,7 @@ def warm():
     if not _WORKER_LOCK.acquire(blocking=False):
         return
     try:
-        if _WORKER.process is None:
+        if _WORKER.process is None and not _busy(_WORKER):  # a busy one is about to start by itself
             _WORKER._start()
     except (OSError, RuntimeError) as exc:
         # The next build can retry. A failed start must not hide a saved model.
@@ -1907,8 +1943,8 @@ def warm():
 # What the engine is doing for each part somebody waits on, by (project, part name), for
 # the page: see `progress`. Gone when the work is.
 PROGRESS = {}
-# The name of the part on the worker, for whoever waits behind it.
-_on_it = None
+# The name of the part each project's worker is on, for whoever waits behind it.
+_ON_IT = {}
 
 
 def _telling(request):
@@ -1932,25 +1968,98 @@ def _telling(request):
     return tell
 
 
+# Each project's line for its worker, by room. What people wait for goes before what nurb does by itself:
+# `_ASKED` counts the first, `_OWN` has the attempt nurb is on by itself, and `own_work` marks its thread.
+_LINES = collections.defaultdict(threading.Lock)
+_ASKED = collections.Counter()
+_ASKED_LOCK = threading.Lock()
+_OWN = {}
+_mine = threading.local()
+# Attempts somebody stopped, for one that is still waiting in line.
+_STOPPED = collections.deque(maxlen=64)
+
+
+@contextlib.contextmanager
+def own_work():
+    """nurb builds something by itself on this thread, and steps aside when somebody asks for something."""
+    _mine.on = True
+    try:
+        yield
+    finally:
+        _mine.on = False
+
+
+@contextlib.contextmanager
+def _in_line(room, attempt=None, until=math.inf, wait=lambda: None):
+    """The project's worker, held for its own use, or None when `until` came first. Raises Unwanted for an attempt
+    that was stopped before its turn."""
+    own, line, worker = getattr(_mine, "on", False), _LINES[room], None
+    if not own:
+        with _ASKED_LOCK:
+            _ASKED[room] += 1
+    try:
+        while worker is None:
+            if attempt and attempt in _STOPPED:
+                raise Unwanted(UNWANTED)
+            left = until - time.monotonic()
+            if left <= 0:
+                break
+            if own and _ASKED[room]:
+                time.sleep(0.05)
+                continue
+            if not line.acquire(blocking=False):
+                if not own and room in _OWN:
+                    call_off(_OWN[room])
+                wait()
+                if not line.acquire(timeout=min(left, 0.1)):
+                    continue
+            if own:
+                _OWN[room] = attempt
+            if own and _ASKED[room] or not _WORKER_LOCK.acquire(timeout=max(0, min(left, 60))):  # somebody came in between
+                _OWN.pop(room, None)
+                line.release()
+                continue
+            try:
+                _activate(room)
+                worker = _WORKER
+                worker.busy, worker.wanted = True, room
+            finally:
+                _WORKER_LOCK.release()
+                if worker is None:
+                    line.release()
+        yield worker
+    finally:
+        if worker is not None:
+            worker.busy, worker.wanted = False, None
+            if own:
+                _OWN.pop(room, None)
+            line.release()
+        if not own:
+            with _ASKED_LOCK:
+                _ASKED[room] -= 1
+
+
 @contextlib.contextmanager
 def _worker_for(request):
     """The worker, once it is free: `run` for this request, which tells the pages how it goes."""
-    global _on_it
     tell = _telling(request)
     room = _request_room(request)
+
+    def wait():
+        if (request.get("project_id"), request.get("part_name")) not in PROGRESS:  # or it is this part that is being worked on
+            tell({"doing": "waiting", "name": _ON_IT.get(room), "done": None, "total": None})
+
     with store_released():
-        if not _WORKER_LOCK.acquire(blocking=False):
-            tell({"doing": "waiting", "name": _on_it, "done": None, "total": None})
-            _WORKER_LOCK.acquire()
         try:
-            _on_it = request.get("part_name")
-            _activate(room)
-            if _WORKER.process is None or not _WORKER.process.is_alive():
-                tell({"doing": "starting", "name": None, "done": None, "total": None})
-            yield lambda timeout: _WORKER.run({**request, "on_progress": tell}, timeout)
+            with _in_line(room, request.get("attempt"), wait=wait) as worker:
+                _ON_IT[room] = request.get("part_name")
+                try:
+                    if getattr(worker, "process", None) is None or not worker.process.is_alive():
+                        tell({"doing": "starting", "name": None, "done": None, "total": None})
+                    yield lambda timeout: worker.run({**request, "on_progress": tell}, timeout)
+                finally:
+                    _ON_IT.pop(room, None)
         finally:
-            _on_it = None
-            _WORKER_LOCK.release()
             tell(None)
 
 
@@ -1961,26 +2070,42 @@ def _on_worker(request, timeout):
 
 
 def call_off(attempt):
-    """A newer size is waiting, so stop checking the one before it. Its shape is already on
-    the page; only the checks are dropped. A share, a download or a saved build goes on."""
-    return _WORKER.call_off(attempt)
+    """Nobody waits for this attempt any more. A share, a download or a saved build goes on."""
+    return _worker_on(attempt) is not None
 
 
-def trial_build(root, name, values, measure, deadline, cancelled, *, check_mates=False, comparison=False):
-    """A pre-approved scratch copy. Time in the build queue counts against the trial."""
+def _worker_on(attempt):
+    with contextlib.suppress(RuntimeError):  # the parked ones changed under this, and whoever waits asks again
+        return next((w for w in (_WORKER, *_PARKED.values()) if w.call_off(attempt)), None)
+
+
+def stop(attempt):
+    """Somebody stopped this attempt: it ends now, or before it begins."""
+    _STOPPED.append(attempt)
+    worker = _worker_on(attempt)
+    if worker is not None:
+        worker.stop_by = time.monotonic() + GRACE
+
+
+def trial_build(root, name, values, measure, deadline, cancelled, *, check_mates=False, comparison=False, project_id=None,
+                attempt=None, on_shape=None):
+    """A pre-approved scratch copy. Time in the build queue counts against the trial. With `project_id` the page
+    of that part hears how it goes. `attempt` and `on_shape` are as for a build."""
     request = dict(scratch_root=str(root), part_name=name, overrides=values, measure=measure, defer_render=True,
-                   check_mates=check_mates, comparison=comparison)
-    with store_released():
-        if not _WORKER_LOCK.acquire(timeout=max(0, deadline - time.monotonic())):
+                   check_mates=check_mates, comparison=comparison, project_id=project_id, attempt=attempt,
+                   early=on_shape is not None, on_shape=on_shape)
+    tell = _telling(request)
+    room = _request_room(request)
+    with store_released(), _in_line(room, attempt, deadline) as worker:
+        remaining = deadline - time.monotonic()
+        if worker is None or remaining <= 0 or cancelled():
             return None
         try:
-            remaining = deadline - time.monotonic()
-            if remaining <= 0 or cancelled():
-                return None
-            _activate(_request_room(request))
-            return _WORKER.run(request, remaining)
+            _ON_IT[room] = name
+            return worker.run({**request, "on_progress": tell}, remaining)
         finally:
-            _WORKER_LOCK.release()
+            _ON_IT.pop(room, None)
+            tell(None)
 
 
 # How long nurb looks for a safe place for a change made by hand, and how long it then checks it.
@@ -2358,6 +2483,56 @@ def prepare_fits(conn, part):
     return True
 
 
+def _tracked_inputs(conn, row):
+    track = prepare_fits(conn, row) or conn.execute(
+        "SELECT 1 FROM parts p JOIN part_revisions r ON r.id=p.current_revision_id"
+        " WHERE p.project_id=? AND (p.id=? OR p.kind!='part') AND instr(r.source, 'check_bending') LIMIT 1",
+        (row["project_id"], row["id"]),
+    ).fetchone()
+    return requirements.input_digest(conn, row) if track else None
+
+
+def stored_build(conn, part, overrides=None):
+    """What was stored of this part as it stands, at these sizes or its own, or None when it has to be built."""
+    row = _part_row(conn, part["id"])
+    plan = requirements.snapshot(conn, row, overrides)
+    stored = _stored(conn, row["current_revision_id"], _build_key(conn, row, overrides, None, plan, _tracked_inputs(conn, row)))
+    return stored and _result_of(stored)
+
+
+def announcing(conn, part, overrides):
+    """(run id, `on_shape`) for a check whose build is the one that gets stored, so its shape is on the page at once."""
+    run_id, started = db.new_id(), db.now()
+    return run_id, functools.partial(_announce, run_id, _part_row(conn, part["id"]), started, overrides)
+
+
+def store_checked(conn, part_id, result, overrides, run_id, again=True):
+    """Store the build a check made as the part's own. Only for a check of exactly what the part says now, with the
+    settings of now. `again` is whether it may stand in for the next build of the same. The caller lets go of its shape
+    once this is written."""
+    row = _part_row(conn, part_id)
+    inputs, plan = _tracked_inputs(conn, row), requirements.snapshot(conn, row, overrides)
+    tracked = [] if overrides else [r for r in db.labels_of(conn, part_id) if r["role"]]
+    if again and _reusable(conn, row, result):
+        _name_build(conn, row, result, overrides, _build_key(conn, row, overrides, None, plan, inputs))
+    record_build(conn, row, result, db.now(), overrides, tracked, plan, inputs, run_id=run_id)
+    if not overrides:
+        _rebuild_cut_from(conn, row)
+
+
+def _reusable(conn, row, result):
+    """Whether this build can stand in for another one of the same design."""
+    whole = result["glb_bytes"] is not None and not any(f["rule"] == "check" for f in result["findings"])
+    return whole and not result.get("outside") and not _imports_cad(conn, row["project_id"])
+
+
+def _name_build(conn, row, result, overrides, key):
+    from . import saved_sizes
+
+    result["stats"]["_build_key"] = key
+    result["stats"]["_shape"] = saved_sizes.shape_key(conn, row, result["params"], overrides or {})
+
+
 def run_build(
     conn,
     part_id,
@@ -2385,12 +2560,7 @@ def run_build(
         deadline = time.monotonic() + timeout
     row = _part_row(conn, part_id)
     revision_id = row["current_revision_id"]
-    track = prepare_fits(conn, row) or conn.execute(
-        "SELECT 1 FROM parts p JOIN part_revisions r ON r.id=p.current_revision_id"
-        " WHERE p.project_id=? AND (p.id=? OR p.kind!='part') AND instr(r.source, 'check_bending') LIMIT 1",
-        (row["project_id"], part_id),
-    ).fetchone()
-    inputs = requirements.input_digest(conn, row) if track else None
+    inputs = _tracked_inputs(conn, row)
     plan = requirements.snapshot(conn, row, overrides)
     key = (revision_id, json.dumps(plan, sort_keys=True), str(profile), inputs)
     with _INFLIGHT_LOCK:
@@ -2422,7 +2592,7 @@ def run_build(
 
 def building():
     """Whether any build is running or waiting for the worker."""
-    return bool(_INFLIGHT) or _WORKER_LOCK.locked()
+    return bool(_INFLIGHT) or any(line.locked() for line in list(_LINES.values()))
 
 
 # Revisions being built at sizes the person is trying. A build at the saved sizes finishing
@@ -2471,7 +2641,7 @@ SHAPES = {}
 LINGER = 10
 
 
-def _drop(run_id, project_id):
+def drop_shape(run_id, project_id):
     if SHAPES.pop(run_id, None):
         db.changed("shape", run_id, project_id)
 
@@ -2563,18 +2733,13 @@ def _build_and_record(conn, row, overrides, profile, timeout, deadline, plan, in
             )
             if result.get("unwanted"):
                 kept = True
-                timer = threading.Timer(LINGER, _drop, (run_id, row["project_id"]))
+                timer = threading.Timer(LINGER, drop_shape, (run_id, row["project_id"]))
                 timer.daemon = True  # it must not hold up a serve that is closing
                 timer.start()
                 raise Unwanted(UNWANTED)
             # The store was free while this built. Whatever moved in it may have reached the build.
-            whole = result["glb_bytes"] is not None and not any(f["rule"] == "check" for f in result["findings"])
-            whole = whole and not result.get("outside") and not _imports_cad(conn, row["project_id"])
-            if whole and _build_key(conn, row, overrides, profile, plan, inputs) == key:
-                from . import saved_sizes
-
-                result["stats"]["_build_key"] = key
-                result["stats"]["_shape"] = saved_sizes.shape_key(conn, row, result["params"], overrides or {})
+            if _reusable(conn, row, result) and _build_key(conn, row, overrides, profile, plan, inputs) == key:
+                _name_build(conn, row, result, overrides, key)
 
         record_build(conn, row, result, started, overrides, tracked, plan, inputs, run_id=run_id)
         recorded = True
