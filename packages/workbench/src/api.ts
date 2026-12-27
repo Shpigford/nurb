@@ -1254,8 +1254,8 @@ export interface LooseWires {
 }
 
 /** `wires` are numbers as the design counts its wires from 1: what a wire test and a finding of the board give. */
-export function fetchLooseWires(partId: string, wires: number[], signal?: AbortSignal): Promise<LooseWires> {
-  return post(partUrl(partId, "wiring"), { wires }, signal)
+export function fetchLooseWires(partId: string, wires: number[], closed: boolean, signal?: AbortSignal): Promise<LooseWires> {
+  return post(partUrl(partId, "wiring"), { wires, closed }, signal)
 }
 
 export function fetchSteps(partId: string, values: Params, signal?: AbortSignal): Promise<AssemblyPlan> {

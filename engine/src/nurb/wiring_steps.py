@@ -5,11 +5,12 @@ thing from then on, which goes into the piece that holds it before the piece its
 """
 
 import json
+import re
 
 import numpy as np
 
 from . import board_bench, wiring_words
-from .part_face import wire_colors
+from .part_face import short, wire_colors
 from .wiring_map import Map
 from .wiring_picture import check, loose, picture
 
@@ -59,11 +60,11 @@ class Table:
     def rows(self):
         return wiring_words.rows(self.map)
 
-    def loose(self, wires):
+    def loose(self, wires, closed=True):
         """What the page shows when these wires may be loose: {"title", "more", "says"}. Raises ValueError for a number that is no wire."""
         if not wires or len(wires) > 12 or any(n not in self.map.wires for n in wires):
             raise ValueError("this design has no such wire")
-        title, more = wiring_words.tug(self.map, wires)
+        title, more = wiring_words.tug(self.map, wires, closed)
         kind = self.map.places[self.map.wires[wires[0]][0].head[0]].kind(self.map.wires[wires[0]][0].head[1])
         out = {"title": title, "more": more, "says": " ".join(f"{words}." for words in wiring_words.good_and_loose(kind))}
         # A motor among them can be tried again right there.
@@ -154,7 +155,7 @@ class Table:
 
     # ---- the case
 
-    def order(self, blocks, way_of):
+    def order(self, blocks, way_of, things=()):
         """The steps for the case in the order hands can do them, or None when the design doesn't say what closes it: first
         what holds the boards, then the boards, then the piece the cables run through, then everything else."""
         boards = next((i for i, b in blocks.items() if set(self.boards) & set(b["leaves"])), None)
@@ -179,7 +180,74 @@ class Table:
         ]
         there = [hold, boards, lid]
         rest = {i: b for i, b in blocks.items() if i not in there}
-        return steps + (way_of(rest) if rest else [])
+        return steps + (self._places(rest, things) or way_of(rest) if rest else [])
+
+    def _places(self, blocks, things):
+        """What stands apart from the case, one step for each place it goes to: on your pot, into the glass. None when
+        the design doesn't show where that is. A thing that reaches both goes with the last."""
+        named = [t for t in things if t["name"] not in ("", "an obstacle")]
+        if not named or not blocks:
+            return None
+        solid = {id(it): _closed(it["meshes"]) for it in (*named, *blocks.values())}
+        touch = lambda a, b: _gap(solid[id(a)], solid[id(b)], a["meshes"], b["meshes"]) < 1.5  # noqa: E731
+        # A pot with its soil, its saucer and its plant is one place.
+        places = []
+        for thing in named:
+            mine = [p for p in places if any(touch(thing, other) for other in p)]
+            places = [p for p in places if p not in mine] + [[one for p in mine for one in p] + [thing]]
+        wet = [bool(WET_PLACE.search(" ".join(t["name"] for t in p))) for p in places]
+        places = [p for _, p in sorted(zip(wet, places), key=lambda it: it[0])]
+        goes = {}
+        for i, block in blocks.items():
+            at = [n for n, p in enumerate(places) if any(touch(block, thing) for thing in p)]
+            goes[i] = at[-1] if at else None
+        if all(at is None for at in goes.values()):
+            return None
+        while lost := [i for i, at in goes.items() if at is None]:
+            near = {i: max((goes[k] for k in blocks if goes[k] is not None and touch(blocks[i], blocks[k])), default=None) for i in lost}
+            if not any(at is not None for at in near.values()):
+                return None  # something floats, and the usual order has words for that
+            goes.update({i: at for i, at in near.items() if at is not None})
+        steps = []
+        for n, place in enumerate(places):
+            ids = [i for i in blocks if goes[i] == n]
+            if not ids:
+                continue
+            direct = [sum(touch(blocks[i], thing) for i in ids) for thing in place]
+            name = max(zip(direct, [float(np.prod(np.diff(_span(t["meshes"]), axis=0))) for t in place], [t["name"] for t in place]))[2]
+            ids.sort(key=lambda i: round(float(_span(blocks[i]["meshes"])[0][2])))  # what goes to the bottom first
+            first, rest = name.split(" ", 1) if " " in name else (name, "")
+            where = f"the {rest}" if first.lower() in ("a", "an", "the") else name[:1].lower() + name[1:] if first.lower() in ("your", "my") else f"the {name[:1].lower() + name[1:]}"
+            what = wiring_words._listed([f"the {self._called(blocks[i])}" for i in ids])
+            up = np.array([0, 0, 1.0])
+            steps.append({"ids": ids, "ways": {i: up for i in ids}, "tilt": False, "also": [m for t in place for m in t["meshes"]], "said": f"Put {what} {'into' if WET_PLACE.search(name) else 'on'} {where}."})
+        return steps
+
+    def _called(self, block):
+        """A piece in a sentence: "soil sensor", "soft tube"."""
+        called = next((self.devices[p] for p in block["leaves"] if p in self.devices), None)
+        return wiring_words._small(wiring_words.thing(self.map, called)) if called else (lambda n: n[:1].lower() + n[1:])(short(block["label"]))
+
+
+WET_PLACE = re.compile(r"glass|jar|cup|bowl|water|bucket|tank", re.I)
+
+
+def _closed(meshes):
+    """These meshes as one solid to measure from, or None when they don't close."""
+    import manifold3d
+    import trimesh
+
+    whole = trimesh.util.concatenate([trimesh.Trimesh(m.vertices, m.faces, process=False) for _, m in meshes])
+    whole.merge_vertices(digits_vertex=3)
+    made = manifold3d.Manifold(manifold3d.Mesh(vert_properties=np.asarray(whole.vertices, dtype=np.float32), tri_verts=np.asarray(whole.faces, dtype=np.uint32)))
+    return None if made.is_empty() else made
+
+
+def _gap(a, b, meshes_a, meshes_b):
+    """How far apart two things are, up to 2 mm, from their boxes when one of them has no solid."""
+    (low, high), (other_low, other_high) = _span(meshes_a), _span(meshes_b)
+    apart = float(np.linalg.norm(np.maximum(0, np.maximum(other_low - high, low - other_high))))
+    return apart if apart > 2 or a is None or b is None else a.min_gap(b, 2)
 
 
 def _span(meshes):

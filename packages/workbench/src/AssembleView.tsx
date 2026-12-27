@@ -175,6 +175,7 @@ export default function AssembleView({ ref, part, projectId, named, values, buil
                   part={part}
                   projectId={projectId}
                   wires={loose}
+                  closed={false}
                   onClose={() => setLoose(null)}
                   onHums={() => {
                     setLoose(null)

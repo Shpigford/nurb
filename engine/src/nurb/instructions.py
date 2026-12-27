@@ -992,7 +992,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
                      for n, (heading, text, pictures, boxed, uses) in enumerate(pages)]
         for place in block["leaves"]:
             fitted[place] = fitted[place] + _of([item for item in mine if item["piece"] == place])
-    if wired and (case := wired.order(blocks, lambda rest: _order(rest, [], _driven(joins)))):
+    if wired and (case := wired.order(blocks, lambda rest: _order(rest, [], _driven(joins)), things)):
         order = case
     if len(blocks) > 1 or joins:
         pages, standing = _built(blocks, joins, leaves, fitted, cut, title if len(blocks) == 1 else None, order)
@@ -1265,6 +1265,7 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None):
     for n, step in enumerate(steps):
         ids, first = step["ids"], not there
         added = [m for i in ids for m in meshes_of[i]]
+        standing = standing + step.get("also", [])  # the pot or the glass it goes to
         text, looking, pictures = _said(blocks, step, place, there, first), corner, []
         if first:
             apart = added

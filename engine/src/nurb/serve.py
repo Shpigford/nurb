@@ -3642,7 +3642,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             run = _run_for(conn, part, _values(conn, part, sent.get("values")))
             table = _wiring(conn, part, run)
             try:
-                return run["id"], table.loose(wires), table.rows()
+                return run["id"], table.loose(wires, sent.get("closed") is not False), table.rows()
             except ValueError as why:
                 raise _Refused(404, str(why)) from None
 

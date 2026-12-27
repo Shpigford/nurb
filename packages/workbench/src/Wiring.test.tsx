@@ -91,7 +91,7 @@ it("shows where a loose wire is, with the caller's own buttons", async () => {
   const onWires = vi.fn()
   render(<LooseWire part={part} projectId="p1" wires={[5, 6]} onWires={onWires}><button type="button">Try the pump</button></LooseWire>)
   expect(await screen.findByText("Tug both pump wires.")).toBeInTheDocument()
-  expect(bodies).toEqual(['/api/parts/p/wiring {"wires":[5,6]}'])
+  expect(bodies).toEqual(['/api/parts/p/wiring {"wires":[5,6],"closed":true}'])
   await waitFor(() => expect(images.some((i) => i.src === "/w/5-6.png?theme=light&w=704&h=640")).toBe(true))
   act(() => images.forEach((i) => i.onload?.()))
   expect(screen.getByRole("img", { name: "Tug both pump wires. Loose: copper shows. Unplug USB first." })).toBeInTheDocument()

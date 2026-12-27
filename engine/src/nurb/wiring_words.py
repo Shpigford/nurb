@@ -279,8 +279,9 @@ def good_and_loose(kind):
     }.get(kind, ("Good: no copper to see", "Loose: copper shows"))
 
 
-def tug(map_, steps):
-    """(title, sentence) for looking whether these wires are loose. The numbers are those of the design's joins."""
+def tug(map_, steps, closed=True):
+    """(title, sentence) for looking whether these wires are loose. The numbers are those of the design's joins.
+    `closed` is whether the case is shut already, so that it has to be opened."""
     wires = [w for n in steps for w in _wires(map_, n)]
     first, whose = wires[0], {w.tail[0] for w in wires}
     one = len(wires) == 1
@@ -291,7 +292,7 @@ def tug(map_, steps):
         title = f"Tug the {first.colors[0]} {_whose(map_, first) or ''}wire."
     else:
         title = f"Tug {'both' if len(wires) == 2 else f'all {number(len(wires))}'} {f'{name} ' if len(whose) == 1 else ''}wires."
-    through = next((join["through"] for n, join in enumerate(map_.record["joins"], 1) if n in steps and "through" in join), None)
+    through = next((join["through"] for n, join in enumerate(map_.record["joins"], 1) if closed and n in steps and "through" in join), None)
     fix = {
         "screw": "Loosen its screw, wind the bare end round it clockwise, tighten.", "clamp": "Press its tab, push the bare end in, let go.",
         "terminal": "Loosen its screw, push the bare end in, tighten.", "post": "Push it back on, all the way.",

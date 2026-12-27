@@ -8,10 +8,12 @@ import WiringPicture from "./WiringPicture"
  * "This wire may be loose": where it is, and how a good one and a loose one look. A panel for the stage, with the
  * caller's own buttons at its foot. `wires` are the numbers of the design's wires, several for a motor's two leads.
  */
-export default function LooseWire({ part, projectId, wires, children, onWires, onClose, onHums, onSilent }: {
+export default function LooseWire({ part, projectId, wires, closed = true, children, onWires, onClose, onHums, onSilent }: {
   part: Part
   projectId: string
   wires: number[]
+  /** Whether the case is shut, so that it has to be opened first. */
+  closed?: boolean
   /** A foot of the caller's own. Without one it has Close, and for a motor the button that tries it again. */
   children?: ReactNode
   onClose?: () => void
@@ -30,7 +32,7 @@ export default function LooseWire({ part, projectId, wires, children, onWires, o
   useEffect(() => {
     const controller = new AbortController()
     setFailed(false)
-    fetchLooseWires(part.id, which.split(",").map(Number), controller.signal).then(
+    fetchLooseWires(part.id, which.split(",").map(Number), closed, controller.signal).then(
       (now) => {
         setFound(now)
         onWires?.(now.wires)
@@ -39,7 +41,7 @@ export default function LooseWire({ part, projectId, wires, children, onWires, o
     )
     return () => controller.abort()
     // A caller's new function is no reason to ask again.
-  }, [part.id, part.build?.id, which, again])
+  }, [part.id, part.build?.id, which, closed, again])
   const motor = found?.motor
   const trying = useMotor(projectId, motor)
   const asked = trying?.phase === "asked"
