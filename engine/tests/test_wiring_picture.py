@@ -166,6 +166,22 @@ def test_parts_lie_apart_unless_one_sits_on_the_other(name):
                 assert au <= bx + 0.01 or bu <= ax + 0.01 or av <= by + 0.01 or bv <= ay + 0.01, (a, b)
 
 
+@pytest.mark.parametrize("sits", ["ab ba ca", "ab bc ca", "ca ab", "ab ba"])
+def test_boards_plugged_in_a_circle_still_get_a_picture(sits):
+    """An agent can write that, and it is no reason to wait forever. What closes the circle is drawn as wires."""
+    board = component("Small board", {"GND": ground(), "VCC": need(3.3), "SCL": io(3.3), "SDA": io(3.3)}, SAID)
+    made = table({called: board for called in "abc"}, [])
+    made["joins"] = [{"kind": "plug", "color": None, "pairs": [[[over, p], [under, p]] for p in board.record["pins"]]} for over, under in sits.split()]
+    map_ = Map(made)
+    for over, under in map_.stacked.values():
+        a, b = map_.places[over], map_.places[under]
+        assert a.base > b.base and math.dist(a.pin("SDA"), b.pin("SDA")) < 0.8, (sits, over, under)
+    assert set(map_.stacked) | set(map_.wires) == set(range(1, len(made["joins"]) + 1))
+    for n in range(1, len(made["joins"]) + 1):
+        assert picture(map_, n, 900, 600), (sits, n)
+        assert wiring_words.title(map_, n)
+
+
 def test_twelve_servos_never_cross():
     ways = [w.way() for ws in laid("robot").wires.values() for w in ws if w.flat]
     assert len(ways) == 12
