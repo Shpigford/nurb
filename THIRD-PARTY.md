@@ -10,6 +10,8 @@ Other dependencies: trimesh (MIT), manifold3d (Apache-2.0) for the mesh booleans
 
 The drawing reader renders PDFs with [pypdfium2](https://github.com/pypdfium2-team/pypdfium2) (Apache-2.0 or BSD-3-Clause). Its wheels include PDFium and the accompanying third-party licenses.
 
+nurb talks to boards on USB with [pyserial](https://github.com/pyserial/pyserial) (BSD-3-Clause).
+
 Fill the plate nests copies with [spyrrow](https://github.com/PaulDL-RS/spyrrow) (MIT), which wraps the [sparrow](https://github.com/JeroenGar/sparrow) solver (MIT) and its collision engine [jagua-rs](https://github.com/JeroenGar/jagua-rs) (MPL-2.0). The Windows runtime archive includes the published wheel unmodified, and other platforms install it. The links above have the source.
 
 The Android app has [its own notices](android/NOTICE.md).
