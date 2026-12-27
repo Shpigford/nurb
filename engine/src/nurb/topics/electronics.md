@@ -57,10 +57,11 @@ CLUE = component("Adafruit CLUE (4500)", pins={
 ### The program on the board
 
 - `write_code` writes it and `edit_code` changes it, in CircuitPython. Pins come from `wiring`, which nurb writes: `wiring.SOIL` for `signal="soil"`. A button on the board itself is `board.BUTTON_A`.
-- **Use only what is built into CircuitPython.** nurb puts no libraries on a board, so `adafruit_clue`, `neopixel` and most others from a tutorial aren't there. Draw with `displayio`, `vectorio` and `terminalio`. Read I2C through `board.I2C()`, with the datasheet's registers.
-- **Print one line every 10 seconds: `print("nurb soil=1.42 state=happy")`.** It starts with `nurb`, then lowercase names with their values. It is all the person sees live.
+- **Use only what is built into CircuitPython.** There are no libraries, so no `adafruit_clue` or `neopixel`. Draw with `displayio`, `vectorio` and `terminalio`. Read I2C through `board.I2C()`, with the datasheet's registers.
+- **Print one line every 10 seconds: `print("nurb soil=1.42 state=happy")`.** Lowercase names with values. It is all the person sees live.
 - **A program can't write files.** What has to survive a power cut goes in `microcontroller.nvm`, only when it changes.
-- What gives no error and still goes wrong: a dictionary doesn't keep its order, so use a tuple of pairs. Catch `OSError`, because there is no `FileNotFoundError`. Text has no `zfill`, `ljust` or `title`. Write `deque((), 3)`. `time.monotonic()` gets coarse after days, so under a second use `time.monotonic_ns()`.
+- A dictionary doesn't keep its order: use a tuple of pairs. Catch `OSError`: there is no `FileNotFoundError`. Text has no `zfill`, `ljust` or `title`. Write `deque((), 3)`. Under a second, use `time.monotonic_ns()`: `monotonic()` gets coarse after days.
+- **No Wi-Fi yet.** nurb refuses networks and passwords. Say so before you design for one, and never ask for a password.
 - Switch every motor off before anything else can fail. Limit how long and how often it runs, also while a button is held and after a power cut.
 - A watchdog is `RAISE` on a CLUE, and on a Pico `RESET` with at most 8 seconds.
 

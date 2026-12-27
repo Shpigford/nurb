@@ -79,7 +79,7 @@ class Refused(Exception):
 LENT_TOOLS = {"slice_part", "export_part", "export_plate", "look_at_board", "try_on_board", "load_board"}
 
 # Tools for programs on boards. No agent is told of them until electronics has its screens (see `circuit.on`).
-ELECTRONICS_TOOLS = {"write_code", "edit_code", "show_things_needed", "show_inside", "look_at_board", "try_on_board", "load_board"}  # listed only while circuit.on()
+ELECTRONICS_TOOLS = {"write_code", "edit_code", "rename_code", "delete_code", "choose_code", "show_things_needed", "show_inside", "look_at_board", "try_on_board", "load_board"}  # listed only while circuit.on()
 
 
 class Later:
@@ -3236,6 +3236,9 @@ def _save_code(conn, project, name, source, note, tool, was=None):
         programs.parse(source)
     except ValueError as exc:
         raise Refused(f"Not saved. {name} does not parse: {exc}") from None
+    if line := programs.password_in(source):
+        # Once it is saved, it is in the history and on every computer that syncs.
+        raise Refused(f"Not saved. Line {line} has a password in it. {programs.NO_WIFI}. Leave it out, and tell the person that plainly.")
     row, change = _program(conn, project["id"], name), {}
     if row is None:
         if any(other["name"] == name for other in db.parts_of(conn, project["id"])):
@@ -3304,6 +3307,47 @@ def edit_code(conn, args, base_url):
     if row is None:
         raise Refused(f"no program called {args['name']}; call write_code first")
     return _save_code(conn, project, args["name"], _replaced(row["source"], args), args.get("note"), "edit_code", (args.get("was") or "").strip()[:120] or None)
+
+
+def _the_program(conn, args):
+    project = _project(conn, args["project_id"])
+    row = _program(conn, project["id"], args["name"])
+    if row is None:
+        raise Refused(f"no program called {args['name']} in this project; call get_project")
+    return project["id"], row
+
+
+def rename_code(conn, args, base_url):
+    project, row = _the_program(conn, args)
+    old, new = row["name"], args["new_name"]
+    try:
+        changed = db.rename_program(conn, row["id"], new)
+    except ValueError as exc:
+        raise Refused(f"Nothing was renamed: {exc}.".replace("..", ".")) from None
+    users = {user["id"] for one in changed for user in importers(conn, project, one)}
+    engine_run.want_rebuild(sorted(users), project)
+    _record(conn, project, "rename_code", args.get("note"), f"Renamed the program {old} to {new}", {"program": new})
+    return _code_answer(conn, project, new, renamed=True, was=old)
+
+
+def delete_code(conn, args, base_url):
+    project, row = _the_program(conn, args)
+    try:
+        db.hide_program(conn, row["id"])
+    except ValueError as exc:
+        raise Refused(f"Not deleted: {exc}") from None
+    _record(conn, project, "delete_code", args.get("note"), f"Deleted the program {row['name']}", {"program": row["name"]})
+    return _ok({"deleted": row["name"], "note": "Its versions are kept: restore_to_message brings it back as it was at that message."})
+
+
+def choose_code(conn, args, base_url):
+    project, row = _the_program(conn, args)
+    try:
+        db.choose_program(conn, project, row["name"], args["keep"])
+    except ValueError as exc:
+        raise Refused(str(exc)) from None
+    _record(conn, project, "choose_code", args.get("note"), f"Chose which program {row['name']} counts", {"program": row["name"]})
+    return _code_answer(conn, project, row["name"], chosen=args["keep"])
 
 
 def _replaced(source, args):
@@ -3843,10 +3887,10 @@ def restore_revision(conn, args, base_url, deadline=None):
     if row["kind"] == db.CODE_KIND:
         if "parameter" in args or "comparison_key" in args:
             raise Refused("A program comes back whole: leave out parameter and comparison_key.")
-        source = db.get_revision(conn, row["id"], chosen["id"])["source"]
-        if source == row["source"]:
-            raise Refused(f"{row['name']} already says what it said in rev {chosen['ordinal']}")
-        db.add_revision(conn, row["id"], source, note=f"Restored rev {chosen['ordinal']}")
+        try:
+            db.restore_program(conn, row["id"], chosen["id"])
+        except ValueError as exc:
+            raise Refused(str(exc)) from None
         _record(conn, project["id"], "restore_revision", f"Restored rev {chosen['ordinal']} of {row['name']}.", f"Saved the program {row['name']}", {"program": row["name"]})
         return _code_answer(conn, project["id"], row["name"], restored=chosen["ordinal"])
     try:
@@ -3934,6 +3978,9 @@ HANDLERS = {
     "apply_shared_settings": apply_shared_settings,
     "write_code": write_code,
     "edit_code": edit_code,
+    "rename_code": rename_code,
+    "delete_code": delete_code,
+    "choose_code": choose_code,
     "look_at_board": look_at_board,
     "try_on_board": try_on_board,
     "load_board": load_board,

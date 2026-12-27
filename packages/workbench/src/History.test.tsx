@@ -398,6 +398,33 @@ describe("history", { timeout: 15000 }, () => {
     expect(screen.queryByText("Restored rev 1 as rev 4.")).not.toBeInTheDocument()
     expect(screen.getByText("Wall 3 mm")).toBeVisible()
   })
+
+  it("shows a version of the program with its code, and restores only that", async () => {
+    const code: RevisionEntry = { id: "c1", revision: 1, created_at: "2026-08-29T00:00:00Z", note: null, change: "Code: waters for 2 seconds", current: false, status: "ok", prompt: null, message: null, group: "c1", thumbnail_url: null, program: "thirsty" }
+    const newest = { ...code, id: "c2", revision: 2, created_at: "2026-09-02T00:00:00Z", change: "Code: waters for 1 second", current: true, group: "c2" }
+    const { params: _params, can_compare: _compare, ...rest } = rev1
+    install({
+      ...history,
+      "GET /api/parts/part-lid/revisions": () => ({ revisions: [newest, ...rows, code] }),
+      "GET /api/parts/part-lid/revisions/c1": () => ({ ...rest, params: [], id: "c1", change: code.change, program: "thirsty", source: "PULSE = 2.0", build: base.build }),
+      "POST /api/parts/part-lid/revisions/c1/restore": () => ({ revision_id: "r1", revision: 3, build: base.build, program: "thirsty" }),
+    })
+    render(<App />)
+    await userEvent.click(await screen.findByRole("button", { name: /history/i }))
+    const panel = await screen.findByRole("dialog", { name: "Part history" })
+    await within(panel).findByText("Code: waters for 1 second")
+    // The design's own newest version is the one on the stage, not the program's.
+    expect(within(panel).getAllByRole("button", { current: true })).toHaveLength(1)
+    await userEvent.click(within(panel).getByText("Code: waters for 2 seconds"))
+    await waitFor(() => expect(banner()).toHaveTextContent(/Viewing earlier code/))
+    // The stage keeps the design as it is.
+    expect(stage()).toHaveAttribute("data-glb-url", "/glb/p2/lid.glb?run=b1")
+    expect(within(banner()).queryByRole("button", { name: /Compare/ })).toBeNull()
+    await userEvent.click(within(banner()).getByRole("button", { name: "Show code" }))
+    expect(within(banner()).getByText("PULSE = 2.0")).toBeInTheDocument()
+    await userEvent.click(within(banner()).getByRole("button", { name: "Restore this code" }))
+    expect(await screen.findByText("Restored the earlier code. The design stays as it is.")).toBeInTheDocument()
+  })
 })
 
 const download = {

@@ -411,6 +411,8 @@ export interface RevisionEntry {
   thumbnail_url: string | null
   /** The one saved size it is about, when it changed no design. `deleted` when that size went with it. */
   variant?: { name: string; deleted: boolean }
+  /** The program it is a version of: what a board of this design runs. The design didn't change. */
+  program?: string
 }
 
 /** One value an earlier build was made at. `value` differs from `default` when a drag moved it. */
@@ -467,11 +469,14 @@ export interface RevisionView {
   /** The values that run was built at. */
   params: RevisionParam[]
   variant?: RevisionEntry["variant"]
+  program?: string
 }
 
 export interface RestoreResult {
   /** The saved size that came back, when it was one. */
   variant?: string
+  /** The program that came back, when it was one. */
+  program?: string
   revision_id: string
   revision: number
   build: PartBuild

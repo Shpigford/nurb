@@ -28,7 +28,7 @@ import tempfile
 import threading
 import time
 
-from . import db, engine_run, fit_tests
+from . import db, engine_run, fit_tests, programs
 from .platform_support import patiently
 
 SUFFIX = ".nurblib"
@@ -413,7 +413,8 @@ def merge(conn, remote, stale=None):
             for row_id, touched_at in touched.items():
                 conn.execute(f"UPDATE {table} SET touched_at = ? WHERE {key} = ?", (touched_at, row_id))
             changed += len(touched)
-            if not fields:
+            newly_named = _named_elsewhere(conn, remote, here, fields) if table == "parts" else []
+            if not fields and not newly_named:
                 continue
             columns = [r[1] for r in conn.execute(f"PRAGMA table_info({table})")]
             incoming = [
@@ -426,7 +427,7 @@ def merge(conn, remote, stale=None):
                     values["touched_at"] = max(values["touched_at"], here[values[key]][1])
                     if table == "parts":
                         _keep_newer_source(conn, remote, values)
-            updating = [v for v in incoming if v[key] in here]
+            updating = [v for v in incoming if v[key] in here] + newly_named
             inserting = [v for v in incoming if v[key] not in here]
             if table in NATURAL_KEYS and updating:
                 changed += _apply_natural_updates(conn, table, key, columns, updating, problems, stale_projects)
@@ -451,6 +452,26 @@ def _keep_newer_source(conn, remote, values):
     if mine and theirs and mine[1] > theirs[1]:
         values["current_revision_id"] = mine[0]
         values["updated_at"] = db.now()
+    if values["kind"] == db.CODE_KIND:
+        # The designs already say the new name of a program, so an edit made elsewhere later must not bring the old one back.
+        if _renamed(conn, values["id"]) > _renamed(remote, values["id"]):
+            values["name"] = conn.execute("SELECT name FROM parts WHERE id = ?", (values["id"],)).fetchone()[0]
+            values["updated_at"] = db.now()
+
+
+def _renamed(conn, part_id):
+    """When the program last got a new name, or ''."""
+    return conn.execute("SELECT MAX(created_at) FROM part_revisions WHERE part_id = ? AND note LIKE 'Renamed from %'", (part_id,)).fetchone()[0] or ""
+
+
+def _named_elsewhere(conn, remote, here, fields):
+    """The programs here that the other computer renamed before this one's last edit: the row as it is here, with that name."""
+    out = []
+    for theirs in remote.execute("SELECT id, name FROM parts WHERE kind = ?", (db.CODE_KIND,)).fetchall():
+        if theirs["id"] in here and theirs["id"] not in fields and _renamed(remote, theirs["id"]) > _renamed(conn, theirs["id"]):
+            mine = conn.execute("SELECT * FROM parts WHERE id = ?", (theirs["id"],)).fetchone()
+            out.append({**dict(mine), "name": theirs["name"], "updated_at": db.now()})
+    return out
 
 
 def _apply_rows(conn, table, key, columns, rows, exists, problems, stale_projects):
@@ -541,12 +562,11 @@ def _put(conn, table, key, columns, row, exists, problems):
         if "UNIQUE" not in str(exc):
             # Its parent was deleted here, or never arrived because it clashed.
             return 0
+    if table == "parts" and row["kind"] == db.CODE_KIND:
+        return _set_apart(conn, sql, columns, row, exists)
     if table == "parts":
         project = conn.execute("SELECT name FROM projects WHERE id = ?", (row["project_id"],)).fetchone()
         where = f" in {project['name']}" if project else ""
-        if row["kind"] == db.CODE_KIND:
-            problems.append(f"A program called {row['name']} was made{where} on two computers. Each computer keeps its own.")
-            return 0
         problems.append(
             f"A part called {row['title'] or row['name']} was made{where} on two computers. Rename one of them and it will sync."
         )
@@ -563,6 +583,20 @@ def _put(conn, table, key, columns, row, exists, problems):
         "INSERT OR REPLACE INTO deleted (tbl, id, at) VALUES (?, ?, ?)", (table, other[0], row["updated_at"])
     )
     return _write(conn, sql, values, table, row[key], exists)
+
+
+def _set_apart(conn, sql, columns, row, exists):
+    """Two computers each made a program under one name. Nothing is dropped or merged: the one with the smallest id
+    keeps the name, and the other's comes from its own row, so any number of computers end the same in any order.
+    Neither goes on a board until somebody chose (see `programs.twins`)."""
+    other = conn.execute(
+        "SELECT id FROM parts WHERE project_id = ? AND kind = ? AND name = ?", (row["project_id"], row["kind"], row["name"])
+    ).fetchone()[0]
+    if other < row["id"]:
+        row = {**row, "name": programs.set_apart(row["name"], row["id"])}
+    else:
+        conn.execute("UPDATE parts SET name = ? WHERE id = ?", (programs.set_apart(row["name"], other), other))
+    return _write(conn, sql, [row[c] for c in columns] + ([row["id"]] if exists else []), "parts", row["id"], exists)
 
 
 def _write(conn, sql, values, table, row_id, exists):

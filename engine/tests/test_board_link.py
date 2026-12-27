@@ -484,6 +484,16 @@ def test_a_pico_from_the_cable_to_running_code_in_one_press(desk, library, monke
     assert (done["copy"] is not None) == (mode == "python")
 
 
+def test_two_versions_of_one_program_wait_for_the_chat(desk, library):
+    conn, project, *_ = library
+    db.create_part(conn, project, "thirsty_0a1b2c3d", CODE + "\n# the other one\n", kind=db.CODE_KIND)
+    now = until(desk, project, "ready")
+    assert "Say in the chat which one counts first." in now["blocked"] and "ask" not in now
+    with pytest.raises(Trouble) as wrong:
+        desk.load(project, "person")
+    assert wrong.value.why == "blocked" and (desk.table.board.folder / "code.py").read_text() == "print('mine')"
+
+
 def test_nobody_waits_for_the_board_while_a_chat_message_waits_for_the_library(library, tmp_path):
     held, seen = threading.Event(), threading.Event()
 

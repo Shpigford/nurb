@@ -26,6 +26,9 @@ def _file():
     return db.home() / "board-consent.json"
 
 
+WHICH = "Two computers wrote a program called {}. Say in the chat which one counts first."
+
+
 def _given():
     try:
         saved = json.loads(_file().read_text(encoding="utf-8"))
@@ -97,6 +100,8 @@ def bundle(conn, project_id, name, signals):
     ask = None
     if engine_run.needs_approval(conn, project_id):
         ask = "project"
+    elif any(programs.twins(one, code) for one in group):
+        ask = "which"
     elif said not in given:
         # One's own program needs no yes, unless the board would act as a keyboard: that is said out loud, always.
         ask = "keyboard" if keyboard else "code" if unseen() else None
@@ -108,6 +113,8 @@ def give(conn, project_id, name, signals, shown):
     now = bundle(conn, project_id, name, signals)
     if now["ask"] == "project":
         raise ValueError("Approve the project first.")
+    if now["ask"] == "which":
+        raise ValueError(WHICH.format(name))
     if now["hash"] != shown:
         raise ValueError("The program changed while you were looking. Look at it again.")
     from . import circuit

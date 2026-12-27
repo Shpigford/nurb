@@ -76,7 +76,11 @@ def wants(conn, project, device=None):
             files = {path: text.encode() for path, text in goes["files"].items()}
             # The keyboard is a question for the person, and consent asks it.
             wrong = [f for f in (*told["findings"], *programs.check(name, code, signals, out["board"])) if f["severity"] == "fail" and f["rule"] != "acts_as_keyboard"]
-            return {**out, "rev": board_copy.revision(files), "ask": goes["ask"], "hash": goes["hash"], "files": files, "blocked": wrong[0]["plain"] if wrong else None}
+            out |= {"rev": board_copy.revision(files), "hash": goes["hash"], "files": files}
+            if goes["ask"] == "which":
+                # Not a yes or a no: the chat settles it, so nothing goes on until then.
+                return {**out, "blocked": consent.WHICH.format(name)}
+            return {**out, "ask": goes["ask"], "blocked": wrong[0]["plain"] if wrong else None}
     return None
 
 

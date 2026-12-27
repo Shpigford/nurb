@@ -44,7 +44,7 @@ export function useRevisionHistory(
     /** The stage is about to show an older shape: stop anything acting on the current one. */
     enter: () => void
     /** The restore landed as a new revision. */
-    restored: (from: number, to: number, parameter?: string, size?: string) => void
+    restored: (from: number, to: number, parameter?: string, size?: string, program?: string) => void
     /** A revision did not open. */
     failed: (message: string) => void
   }
@@ -88,7 +88,7 @@ export function useRevisionHistory(
         const view = await fetchRevision(part.id, entry.id)
         if (mine === op.current) {
           setComparing(false)
-          setViewing({ ...view, targets: rows.filter((r) => r.id !== entry.id && r.status === "ok" && !r.variant) })
+          setViewing({ ...view, targets: rows.filter((r) => r.id !== entry.id && r.status === "ok" && !r.variant && !r.program) })
         }
       } catch (failure) {
         if (mine === op.current) handlers.current.failed(failure instanceof Error ? failure.message : "That revision did not open.")
@@ -107,7 +107,7 @@ export function useRevisionHistory(
       const result = await restoreRevision(part.id, viewing.id, part.revision_id, choice)
       if (mine !== op.current) return
       back()
-      handlers.current.restored(viewing.revision, result.revision, choice?.parameter, result.variant)
+      handlers.current.restored(viewing.revision, result.revision, choice?.parameter, result.variant, result.program)
     } catch (failure) {
       if (mine !== op.current) return
       inFlight.current = false
@@ -165,7 +165,8 @@ function HistoryGroup({
   onView: (entry: RevisionEntry) => void
 }) {
   const { steps, shown } = group
-  const isOn = (row: RevisionEntry) => (viewing ? viewing.id === row.id : row.current)
+  // A program's newest version is in force beside the design's own, which is the one the stage shows.
+  const isOn = (row: RevisionEntry) => (viewing ? viewing.id === row.id : row.current && !row.program)
   const on = steps.some(isOn)
   const current = steps.some((step) => step.current)
   const prompt = steps[0].prompt ?? null
@@ -187,7 +188,7 @@ function HistoryGroup({
           className="flex min-w-0 flex-1 items-center gap-2.5 py-1.5 pl-2 text-left focus-visible:outline-none"
         >
           <span className="flex h-[36px] w-12 shrink-0 items-center justify-center overflow-hidden rounded-[3px] bg-raised">
-            {url ? <img src={dark ? `${url}&theme=dark` : url} alt="" loading="lazy" className="size-full object-contain p-0.5" /> : null}
+            {url ? <img src={dark ? `${url}&theme=dark` : url} alt="" loading="lazy" className="size-full object-contain p-0.5" /> : shown.program ? <span className="text-muted"><Icon name="file" /></span> : null}
           </span>
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span className="flex items-center gap-2">
@@ -200,10 +201,10 @@ function HistoryGroup({
               <span className="text-caption ml-auto shrink-0 text-muted">{relativeTime(shown.created_at)}</span>
             </span>
             <span className="flex items-center gap-1.5">
-              <Dot status={shown.status} />
+              {shown.program ? null : <Dot status={shown.status} />}
               <span className="text-caption truncate text-ink-soft">
                 {[
-                  rev(shown.revision),
+                  shown.program ? paramWords({ name: shown.program } as Param) : rev(shown.revision),
                   steps.length > 1 ? `${steps.length} edits` : null,
                   steps[0].message ? `Message ${steps[0].message}` : null,
                   shown.status === "ok" ? null : STATUS_WORD[shown.status],
@@ -242,8 +243,8 @@ function HistoryGroup({
                   isOn(step) ? "bg-accent-wash" : "hover:bg-raised"
                 )}
               >
-                <Dot status={step.status} />
-                <span className="text-caption w-11 shrink-0 text-ink">{rev(step.revision)}</span>
+                {step.program ? null : <Dot status={step.status} />}
+                {step.program ? null : <span className="text-caption w-11 shrink-0 text-ink">{rev(step.revision)}</span>}
                 <span className="truncate text-[12px] leading-4 text-ink-soft">{changeOf(step) ?? STATUS_WORD[step.status]}</span>
                 <span className="text-caption ml-auto shrink-0 text-muted">{relativeTime(step.created_at)}</span>
               </button>
@@ -339,7 +340,7 @@ export function HistoryMenu({
     }
   }, [open])
 
-  const label = viewing ? `${comparing ? "Comparing" : "Viewing"} ${rev(viewing.revision).toLowerCase()}` : "History"
+  const label = viewing?.program ? "Viewing code" : viewing ? `${comparing ? "Comparing" : "Viewing"} ${rev(viewing.revision).toLowerCase()}` : "History"
   return (
     <>
       <button
@@ -408,7 +409,7 @@ export function HistoryMenu({
 
 /** What bringing a revision back is called: one about a saved size brings back that size, and nothing else. */
 export const restoreSaid = (view: RevisionView) =>
-  view.variant ? (view.variant.deleted ? `Bring back ${view.variant.name}` : `Restore this ${view.variant.name}`) : `Restore ${rev(view.revision).toLowerCase()}`
+  view.program ? "Restore this code" : view.variant ? (view.variant.deleted ? `Bring back ${view.variant.name}` : `Restore this ${view.variant.name}`) : `Restore ${rev(view.revision).toLowerCase()}`
 
 /** The pill over the stage while an earlier revision is on it: which one, and the two ways out. */
 export function RevisionBanner({
@@ -433,6 +434,7 @@ export function RevisionBanner({
   const when = relativeTime(view.created_at)
   const target = view.targets[0]
   const [sizes, showSizes] = useState(false)
+  const code = view.program !== undefined
   const unavailable = !view.can_compare ? "This revision has no saved shape to compare." : !target ? "No other revision has a saved shape." : null
   return (
     <div
@@ -445,7 +447,7 @@ export function RevisionBanner({
         <span className="size-1.5 shrink-0 rounded-full bg-accent" />
         <span className="flex min-w-[160px] flex-col">
           <span className="text-label whitespace-nowrap text-ink">
-            Viewing {rev(view.revision).toLowerCase()}
+            {code ? "Viewing earlier code" : `Viewing ${rev(view.revision).toLowerCase()}`}
             {when ? ` · ${when}` : ""}
           </span>
           <span className="text-caption truncate text-muted">
@@ -453,11 +455,11 @@ export function RevisionBanner({
           </span>
         </span>
         <span className="flex flex-wrap gap-1.5">
-          <Button variant="outline" size="sm" aria-expanded={sizes} title="What it was built at" onClick={() => showSizes(!sizes)}>
-            {sizes ? "Hide sizes" : "Sizes"}
+          <Button variant="outline" size="sm" aria-expanded={sizes} title={code ? "What the program said" : "What it was built at"} onClick={() => showSizes(!sizes)}>
+            {code ? (sizes ? "Hide code" : "Show code") : sizes ? "Hide sizes" : "Sizes"}
           </Button>
           <Button variant="outline" size="sm" onClick={onBack}>
-            {view.current ? "Back" : `Back to ${rev(current).toLowerCase()}`}
+            {view.current || code ? "Back" : `Back to ${rev(current).toLowerCase()}`}
           </Button>
           {view.can_compare !== undefined ? (
             <Button variant="outline" size="sm" disabled={restoring || !!unavailable} onClick={onCompare}>
@@ -471,7 +473,15 @@ export function RevisionBanner({
       </div>
       {view.can_compare !== undefined && unavailable ? <p className="pb-1 text-[13px] text-ink-soft">{unavailable}</p> : null}
       {error ? <p className="text-caption pb-0.5 text-fail">{error}</p> : null}
-      {sizes ? <RevisionSizes view={view} /> : null}
+      {sizes ? (
+        code ? (
+          <pre aria-label="Earlier code" tabIndex={0} className="-mr-1.5 -ml-3 max-h-[40vh] overflow-auto border-t border-line-soft px-3.5 py-3 font-mono text-[12px] leading-[18px] text-ink">
+            {view.source}
+          </pre>
+        ) : (
+          <RevisionSizes view={view} />
+        )
+      ) : null}
     </div>
   )
 }
