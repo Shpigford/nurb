@@ -165,8 +165,8 @@ def test_lost_role_and_changed_brief_cannot_authorize_a_write(conn, plate, monke
     payload(call(conn, "pin_spec", dict(plan, **address)))
     original = engine_run.trial_build
 
-    def change(*args):
-        result = original(*args)
+    def change(*args, **kwargs):
+        result = original(*args, **kwargs)
         spec.pin(conn, project, plan)
         return result
 

@@ -198,7 +198,13 @@ def test_a_sibling_rebuilds_for_what_the_files_say_and_not_for_when(project, tmp
     # are the same length. A person's save never comes that soon after a build has read the file.
     os.utime(shared, ns=(before + 10**9,) * 2)
     assert rebuilds() == (True, 12.0)
-    assert len(_built) == 1  # the old entry was evicted, not joined
+    # Going back to what it said before is that piece again, and never the newer one.
+    shared.write_text("WIDE = 10.0\n")
+    os.utime(shared, ns=(before + 2 * 10**9,) * 2)
+    assert rebuilds() == (False, 10.0)
+    shared.write_text("WIDE = 12.0\n")
+    os.utime(shared, ns=(before + 3 * 10**9,) * 2)
+    assert rebuilds() == (False, 12.0)
     hardware = tmp_path / "config" / "nurb" / "hardware.toml"
     hardware.parent.mkdir(parents=True)
     hardware.write_text("hardware = []\n")
