@@ -204,6 +204,7 @@ def test_the_wires_of_a_plug_have_the_colors_the_design_names():
     made = table({"sensor": sensor, "cable": cable}, [])
     made["joins"] = [{"kind": "plug", "pairs": [[["sensor", c], ["cable", f"{c} plug"]] for c in colors]}]
     assert [w.colors for w in Map(made).wires[1]] == [[c] for c in colors]
+    assert wiring_words.captions(Map(made), 1) == ("The sensor cable", "The soil sensor")
 
 
 def strange(r):

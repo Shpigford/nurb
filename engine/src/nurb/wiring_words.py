@@ -177,6 +177,8 @@ def captions(map_, n):
     if not wires:
         return "", ""
     wire = wires[0]
+    if len(wires) > 1:  # one plug with several wires, and no one of them is meant
+        return tuple(f"The {_small(thing(map_, d))}" for d in (wire.head[0], wire.tail[0]))
     tail, head = _kinds(map_, wire)
     to, start = printed(map_, wire.head), printed(map_, wire.tail)
     color = _big(wire.colors[0])
@@ -196,7 +198,7 @@ def captions(map_, n):
         there = f"{to}{_among(map_, wire.head)}"
     name = _small(thing(map_, wire.tail[0]))
     if tail == "lead":
-        here = f"{color}, where the {name}’s cable splits"
+        here = f"{color}, where the {name if name.endswith('cable') else f'{name}’s cable'} splits"
     elif tail == "cable":
         several = sum(d["name"] == map_.record["devices"][wire.tail[0]]["name"] for d in map_.record["devices"].values()) > 1
         here = f"The cable with “{name}” on it" if several else f"The {name}’s cable"
