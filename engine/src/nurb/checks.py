@@ -68,6 +68,7 @@ LABELS = {
     # Covers both of the sweep's findings: a pose where the motion stops, and a pass
     # with less than the moving gap to spare.
     "motion": "jams or rubs",
+    "pieces_overlap": "pieces collide",
     "how_made": "how it is made",
     "glue": "glue misses",
     "panel_flat": "can't be cut",
@@ -193,6 +194,7 @@ WOOD = ("panel_flat", "cnc_flat", "laser_flat", "cutter_flat", "panel_overlap", 
 ACROSS = (
     "opening",  # A pocket and the real sizes that pass through it.
     "motion",
+    "pieces_overlap",  # Two pieces of an assembly that stand in one place.
     "how_made",  # A piece of a mixed assembly nobody will print, cut or buy.
     "glue",  # A piece somebody is told to glue on that touches nothing it is glued to.
     *WOOD,
@@ -295,6 +297,10 @@ def _run(shape, ctx=None, only=None, stop=None, *, triangles=None):
         from .assembly import sweep
 
         found = sweep(scene, stop)
+        if not only or "pieces_overlap" in only:
+            from .clashes import findings as clashes
+
+            found.extend(clashes(shape, (ctx or Context()).accepted.get("pieces_overlap", 0), stop))
         if not only or "screw_fit" in only:
             from .builder import placed_hardware
             from .holes import screw_findings

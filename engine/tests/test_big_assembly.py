@@ -11,7 +11,7 @@ import shutil
 
 import pytest
 
-from nurb import builder, built_parts, checks, db, engine_run, saved_beds
+from nurb import builder, built_parts, checks, clashes, db, engine_run, saved_beds
 
 assembly = importlib.import_module("nurb.assembly")  # `nurb.assembly` is the decorator
 
@@ -66,7 +66,7 @@ def rack(shelves=4, first="ONE", turned=0, lift=0.0):
 
 def forget():
     """What a new build worker knows: nothing."""
-    for kept in (builder._facets, assembly._built, assembly._walked, checks._KEPT, engine_run._whole, engine_run._prints, built_parts._written):
+    for kept in (builder._facets, assembly._built, assembly._walked, clashes._pairs, checks._KEPT, engine_run._whole, engine_run._prints, built_parts._written):
         kept.clear()
 
 

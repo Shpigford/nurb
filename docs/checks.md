@@ -32,6 +32,10 @@ The limits follow the printer you chose, its nozzle and its bed.
 
 `motion` swings each joint through its range and names the position where something hits.
 
+## Pieces that stand in one place
+
+`pieces_overlap` names two pieces of an assembly that cut into each other, how deep and where. What goes together on purpose stays quiet: screws, press fits, snaps, threads, glued pieces, plugs, and pieces that print in place.
+
 ## Pieces you cut or order
 
 nurb compares every cutting file with the design before you get it. If the two don’t match, you get the reason instead of the file.

@@ -93,6 +93,7 @@ class Drive:
     repose: object = field(default=None, repr=False)
     rest: list = field(default_factory=list, repr=False)  # the solids at `at`
     posed: dict = field(default_factory=dict, repr=False)  # what `_stand_ins` looked at, for the sweep to start from
+    pairs: list = field(default_factory=list, repr=False)  # the places in `rest` that move against each other, once the sweep has looked
 
 
 @dataclass
@@ -1376,24 +1377,30 @@ class _Meshes:
     """Each solid as a manifold where it is placed, made once per shape and kept with its
     triangles (`builder._facets`), so the next build only makes the solids that changed."""
 
-    def __init__(self):
-        self.local = {}
+    def __init__(self, tolerance=None):
+        from .meshpart import SOLID_TOLERANCE
+
+        self.local, self.tolerance = {}, tolerance or SOLID_TOLERANCE
 
     def __call__(self, solid):
+        return self.closed(solid).transform(_matrix(solid)[:3])
+
+    def closed(self, solid):
+        """The solid where it was modeled."""
         import manifold3d
         import numpy as np
         from build123d import Location
 
         from . import builder
-        from .meshpart import SOLID_TOLERANCE, _from_solid
+        from .meshpart import _from_solid
 
         key = (solid.wrapped.TShape(), solid.wrapped.Orientation())
         if key not in self.local:
-            held = builder._facets_of(solid, SOLID_TOLERANCE, 0.1)
+            held = builder._facets_of(solid, self.tolerance, 0.1)
             if held.manifold is None:
                 at_origin = copy.copy(solid)
                 at_origin.location = Location()
-                tri = _from_solid(at_origin)
+                tri = _from_solid(at_origin, self.tolerance)
                 held.manifold = manifold3d.Manifold(
                     manifold3d.Mesh(
                         vert_properties=np.asarray(tri.vertices, dtype=np.float32),
@@ -1401,7 +1408,7 @@ class _Meshes:
                     )
                 )
             self.local[key] = held.manifold
-        return self.local[key].transform(_matrix(solid)[:3])
+        return self.local[key]
 
 
 def _label(solid, i):
@@ -1567,6 +1574,7 @@ def _drive_findings(d, stop, walk, hits, marks):
     values = samples(d)
     poses = [d.repose(v) for v in values if v != d.at]
     pairs = _moved_pairs(d.rest, poses)
+    d.pairs[:] = pairs
     if not pairs:
         return []
     meshes = _Meshes()

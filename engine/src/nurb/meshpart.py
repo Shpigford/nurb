@@ -250,13 +250,13 @@ def load_mesh(path, units=None, object=None):
     return Mesh(mesh, sources=(given.as_posix(),))
 
 
-def _from_solid(shape):
+def _from_solid(shape, tolerance=SOLID_TOLERANCE):
     """A build123d shape's triangles, welded closed so manifold accepts them."""
     from .builder import to_mesh
 
     if not hasattr(shape, "faces"):
         raise TypeError(f"a Mesh combines with another Mesh or a build123d solid, not {type(shape).__name__}")
-    split = to_mesh(shape, SOLID_TOLERANCE)
+    split = to_mesh(shape, tolerance)
     welded = trimesh.Trimesh(vertices=split.vertices, faces=split.faces, process=True)
     welded.merge_vertices()
     return welded
