@@ -15,7 +15,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from nurb import circuit, db, engine_run, instructions, part_face, wiring_picture, wiring_steps, wiring_words
+from nurb import circuit, db, engine_run, instructions, part_face, wiring_case, wiring_picture, wiring_steps, wiring_words
 from nurb.canvas import Canvas, box
 from nurb.electronics import back, component, ground, io, need, out, pad, supply, switch
 from nurb.wiring_map import Map, Place
@@ -367,7 +367,7 @@ def test_a_canvas_turns_and_fades():
 def test_the_words_are_the_ones_printed_on_the_parts():
     m = laid("plant")
     assert [wiring_words.title(m, n) for n in range(1, 7)] == [
-        "Lay the CLUE on the five posts.", "Black wire: under the screw marked GND.", "Red wire: under the screw marked 3V.", "Yellow wire: under the screw marked 1.",
+        "Lay the CLUE on the five posts.", "Black wire of the soil sensor: under the screw marked GND.", "Red wire of the soil sensor: under the screw marked 3V.", "Yellow wire of the soil sensor: under the screw marked 1.",
         "Red pump wire: into 3V MOTOR.", "Black pump wire: into 3V MOTOR."]
     assert wiring_words.sentence(m, 1) == "Put in the five screws. Not tight yet: three of them get a wire."
     assert wiring_words.sentence(m, 5) == "Press the tab, push the bare end in, let go. Either hole works, the pump runs both ways round."
@@ -375,7 +375,7 @@ def test_the_words_are_the_ones_printed_on_the_parts():
     assert wiring_words.captions(m, 5) == ("3V MOTOR, on the green board", "Red, where the pump’s cable splits")
     assert "MOTOR+" not in json.dumps(wiring_words.rows(m))
     r = laid("robot")
-    assert wiring_words.title(r, 11) == "Push the back right knee onto 10." and wiring_words.sentence(r, 11) == "Orange next to the number, brown at the edge of the board."
+    assert wiring_words.title(r, 11) == "Push the back right knee’s plug onto the pins marked 10." and wiring_words.sentence(r, 11) == "Orange next to the number, brown at the edge of the board."
     assert wiring_words.captions(r, 11) == ("On 10, third in its group, brown at the edge", "The cable with “back right knee” on it")
     assert [g["title"] for g in wiring_words.rows(r)] == ["Front left", "Front right", "Back left", "Back right", "5 V supply"]
 
@@ -446,7 +446,7 @@ def test_mine_is_blue():
     said = copy.deepcopy(DESIGNS["plant"]())
     said["joins"][3]["color"] = "blue"
     m = Map(said)
-    assert wiring_words.title(m, 4) == "Blue wire: under the screw marked 1." and wiring_words.captions(m, 4)[1] == "Blue comes from AOUT"
+    assert wiring_words.title(m, 4) == "Blue wire of the soil sensor: under the screw marked 1." and wiring_words.captions(m, 4)[1] == "Blue comes from AOUT"
     assert wiring_words.rows(m)[0]["rows"][2]["colors"] == [part_face.WIRES["blue"][0]]
     assert m.wires[4][0].points == laid("plant").wires[4][0].points
     assert (picture(m, 4, 700, 640).pixels(1) != picture(laid("plant"), 4, 700, 640).pixels(1)).any()
@@ -464,19 +464,77 @@ def test_the_table_comes_before_the_case_and_water_last():
     steps = [s for s in plan(wiring_steps.of(DESIGNS["plant"]())) if s["heading"].isdigit()]
     assert [s["text"] for s in steps] == [
         "Lay the CLUE on the five posts.", "Push both cables through the back.",
-        "Black wire: under the screw marked GND.", "Red wire: under the screw marked 3V.", "Yellow wire: under the screw marked 1.",
+        # The pump has a black and a red one too.
+        "Black wire of the soil sensor: under the screw marked GND.", "Red wire of the soil sensor: under the screw marked 3V.", "Yellow wire of the soil sensor: under the screw marked 1.",
         "Plug in USB and let the sensor feel.", "Unplug USB.",  # never a wire on a board with power
         "Red pump wire: into 3V MOTOR.", "Black pump wire: into 3V MOTOR.",
         "Try the pump in a cup of water.", "Unplug USB.",
-        "Start with the face.", "Lay the boards into the face.", "Close it with the back. Fasten it with 4 screws.",
-        "Put the soil sensor and the pot clip on your pot.", "Put the pump, the soft tube and the jar lid into the drinking glass.",
-        "Plug in the USB charger and a micro USB data cable.", "Water, last.",
+        "Take the face, its open side towards you.", "Put the boards into the face.", "Close it with the back. Fasten it with 4 screws.",
+        "Stand your pot on your saucer, and the box and a drinking glass next to it.",
+        "Hang the pot clip on the rim of your pot.", "Push the soil sensor through the pot clip into the soil.",
+        "Push the soft tube onto the pump, then put the pump into the drinking glass.", "Put the jar lid on the drinking glass.", "Push the other end of the soft tube into the pot clip.",
+        "Plug the USB charger and a micro USB data cable into the CLUE.", "Water, last.",
     ]
     assert [s["wire"] for s in steps if "wire" in s] == [1, 2, 3, 4, 5, 6, 7]
     assert "No wire may sit under the rim." in steps[13]["more"]
-    assert steps[-1]["more"] == "The glass can be full: it holds about 190 ml, and the saucer 260 ml. The pump must always be under water."
+    assert steps[4]["more"].endswith("Now tighten the other two too.") and steps[8]["more"].startswith("Press the tab of the empty hole")
+    assert steps[13]["use"] == "2.5 mm hex key"
+    assert steps[-1]["more"] == "Lift the jar lid to fill the drinking glass. The glass can be full: it holds about 190 ml, and the saucer 260 ml. The pump must always be under water."
     # Everything that has to be got is still used by one step, and the CLUE goes in only once.
     assert sum("Adafruit CLUE (4500)" in s["uses"] for s in steps) == 1
+
+
+def front():
+    found = built(HERE / "wired" / "front", "planter")
+    made = circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"])))
+    return instructions.assembly_plan(found["glb_bytes"], "Planter", lambda n: n.replace("_", " ").capitalize(), hardware=found["stats"].get("hardware") or [], wired=wiring_steps.of(made))
+
+
+def test_a_box_whose_wires_come_out_at_the_front_is_closed_from_behind():
+    """What the wires run through isn't always what shuts the box, and nothing goes on a saucer because it touches it."""
+    steps = [s for s in front() if s["heading"].isdigit()]
+    assert [s["text"] for s in steps if "wire" not in s] == [
+        "Take the face, its open side towards you.", "Put the Brain into the face.", "Close it with the back.", "Put the front on the face, over the opening.",
+        "Stand your pot on your saucer, and the box and a drinking glass next to it.", "Hang the clip on the rim of your pot.", "Push the soil sensor through the clip into the soil.",
+        "Push the tube onto the pump, then put the pump into the drinking glass.", "Put the jar lid on the drinking glass.",
+        "Lay the pump driver on the jar lid.", "Put the hat on the jar lid, over the pump driver.", "Push the other end of the tube into the clip.", "Water, last.",
+    ]
+    # Both pieces only have gaps for the cables, so nobody pushes one through a hole that isn't there.
+    said = " ".join(s["text"] + " " + (s.get("more") or "") for s in steps)
+    assert "Push both cables" not in said and "with a meter of tube" not in said and "Your" not in said
+    assert "First put both cables out through the opening in the face" in said and "gaps at its edges" in said
+    uses = [name for s in steps for name in s["uses"]]
+    assert "Submersible pump with a meter of tube" in uses  # the list keeps the name the shop has
+    assert {"Sensor cable, three wires, 200 mm", "Soil sensor, with a plug"} <= {*next(s for s in steps if "into the soil" in s["text"])["uses"]}
+
+
+def test_the_free_end_of_a_tube_stands_up_from_the_pump():
+    """Drawn whole, it would be in the clip before anybody has put it there."""
+    leaves, _ = instructions._leaves(built(HERE / "wired" / "front", "planter")["glb_bytes"])
+    tube, pump = (next(leaf["meshes"] for leaf in leaves.values() if leaf.get("called", "").startswith(name)) for name in ("Tube", "Submersible"))
+    free = wiring_case._span(wiring_case._below(tube, 114, wiring_case._span(pump)))
+    whole = wiring_case._span(tube)
+    assert whole[0][0] < 15 and whole[1][2] > 125  # it goes over to the clip
+    assert free[0][0] > 90 and 113 < free[1][2] < 115 and abs(free[0][2] - whole[0][2]) < 1
+
+
+def test_a_design_that_says_less_still_has_short_names():
+    """Without the pot and the glass nobody knows where a piece goes, and then the usual words have to do."""
+    found = built(HERE / "wired" / "front", "planter")
+    leaves, things = instructions._leaves(found["glb_bytes"])
+    wired = wiring_steps.of(circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"]))))
+    instructions._called(list(leaves.values()), str, "")
+    blocks = instructions._on_the_table(instructions._blocks(leaves, [], str), wired.boards)
+    steps = wired.order(blocks, lambda rest: [{"ids": list(rest), "ways": {}, "tilt": False}], [])
+    assert [s.get("said") for s in steps] == ["Take the face, its open side towards you.", "Put the Brain into the face.", "Close it with the back.", "Put the front on the face, over the opening.", None]
+
+
+def test_many_of_the_same_get_a_name_first_and_no_case_is_made_up():
+    found = built(ROBOT, "robot")
+    steps = instructions.assembly_plan(found["glb_bytes"], "Robot", str, hardware=[], wired=wiring_steps.of(DESIGNS["robot"]()))
+    texts = [s["text"] for s in steps]
+    assert texts[2] == "Give each micro servo a name." and len(steps[2]["pictures"]) == 12 and "front left hip" in steps[2]["more"]
+    assert texts[-1] == "That is all the wiring of the robot." and steps[-2]["wire"] == 15
 
 
 def test_how_full_is_said_on_the_safe_side_or_not_at_all():
@@ -495,7 +553,7 @@ def test_how_full_is_said_on_the_safe_side_or_not_at_all():
 def test_the_case_closes_across_its_thin_side():
     """Up and back are equally far from the boards in the plant, and the picture once showed them coming from above."""
     steps = {s["text"]: s for s in plan(wiring_steps.of(DESIGNS["plant"]()))}
-    for text in ("Lay the boards into the face.", "Close it with the back. Fasten it with 4 screws."):
+    for text in ("Take the face, its open side towards you.", "Put the boards into the face.", "Close it with the back. Fasten it with 4 screws."):
         _, view, label = steps[text]["pictures"][0]
         assert view[1] > 0 and label == "From the other side"
 
@@ -556,7 +614,7 @@ def test_the_page_gets_the_wires_and_their_pictures(page, monkeypatch):
     url = f"/api/parts/{parts['thirsty_plant']}/steps"
     said = client.post(url, json={}).json()
     yellow = next(s for s in said["steps"] if s.get("wire") == 4)
-    assert yellow["text"] == "Yellow wire: under the screw marked 1." and yellow["pictures"][0]["fits"] and "Yellow comes from AOUT." in yellow["says"]
+    assert yellow["text"] == "Yellow wire of the soil sensor: under the screw marked 1." and yellow["pictures"][0]["fits"] and "Yellow comes from AOUT." in yellow["says"]
     assert [g["title"] for g in said["wires"]] == ["Soil sensor", "Pump"]
     shot = yellow["pictures"][0]["url"]
     for asked, size in (({"w": "598", "h": "400"}, (1196, 800)), ({}, (1432, 1300)), ({"w": "9999999999", "h": "-3"}, (1432, 1300)), ({"w": "1", "h": "99999"}, (480, 3200))):

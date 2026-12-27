@@ -206,6 +206,7 @@ class Face:
         self.color, self.ink = BOARDS[recipe["color"]]
         self.light = recipe["color"] in ("white", "yellow", "cream", "silver", "gray")
         self.pins, self.ends, self.outs, self.rows, self.colors = {}, {}, {}, {}, {}
+        self.says = {}  # what is printed beside a pin, where that isn't its name in the design
         self.stands_for = {}  # {"GND 2": "GND"}, for a name that is there more than once
         self.taken = {p for piece in recipe["pieces"] for p in (piece.get("pins") or piece.get("names") or ())}
         self.boxes, self.words, self.wrong, self.outside, self.which = [], [], [], [], None
@@ -234,7 +235,7 @@ class Face:
 
     def _pin(self, piece, i, name, x, y, kind, out):
         """Where a wire ends. A name that is there twice gets a number: GND, GND 2."""
-        name = piece["pins"][i] if "pins" in piece else name
+        says, name = name, piece["pins"][i] if "pins" in piece else name
         if not name:
             return
         key, n = name, 2
@@ -242,6 +243,8 @@ class Face:
             key, n = f"{name} {n}", n + 1
         if key != name:
             self.stands_for[key] = name
+        if says and says != name:
+            self.says[key] = says
         self.pins[key], self.ends[key], self.outs[key], self.rows[key] = (x, y), kind, out, self.now
 
     def _write_name(self, says, x, y, high, align="middle", color=None, turned=False, room=True):
@@ -281,6 +284,8 @@ class Face:
         high = min(p.get("high", 1.6), step * 0.56) if up and n > 1 else min(p.get("high", 1.6), step * 0.86 / (longest * 0.62)) if n > 1 else p.get("high", 1.6)
         tilt = not up and high < 0.95 and printed
         way = self._nearest(sum(x for x, _ in spots) / n, sum(y for _, y in spots) / n, ("left", "right") if up else ("top", "bottom"))
+        if up and printed and p.get("names_go") == ("left" if way[0] < 0 else "right"):
+            way = (-way[0], way[1])  # a wire that left over the names would hide the one it goes to
         if header:
             strip = box(min(x0, x1) - 1.27, min(y0, y1) - 1.27, abs(x1 - x0) + 2.54, abs(y1 - y0) + 2.54, 0.25)
             posts = list(spots)

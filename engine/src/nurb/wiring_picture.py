@@ -569,7 +569,10 @@ def _faint_ends(c, view, scene, wires):
             continue
         (x, y), (ox, oy) = place.tip(pin), place.leaves(pin)
         x0, y0, x1, y1 = scene.map._bounds(scene.map.hub)
-        far = 1 + max(0.0, (x1 - x) * ox if ox > 0 else (x0 - x) * ox if ox < 0 else (y1 - y) * oy if oy > 0 else (y0 - y) * oy)
+        edge = lambda ox, oy: (x1 - x) * ox if ox > 0 else (x0 - x) * ox if ox < 0 else (y1 - y) * oy if oy > 0 else (y0 - y) * oy  # noqa: E731
+        if edge(-ox, -oy) < edge(ox, oy) and place.kind(pin) in ("post", "hole"):
+            ox, oy = -ox, -oy  # over the nearer edge, and not across the boards
+        far = 1 + max(0.0, edge(ox, oy))
         if place.kind(pin) == "screw":
             scene._copper(c, view, place, pin, 1.5)
         scene._tube(c, view, [(x, y, 1), (x + ox * far, y + oy * far, 1)], wire.colors[0], 1.5, flat_end=True)
@@ -660,8 +663,11 @@ def _stacking(c, map_, scene, over, under):
     screwed, a.screwed = a.screwed, False
     try:
         scene._shadow(c, view, b)
-        for item in b.face.items:
-            scene._item(c, view, b, item)
+        # And what sits on it since an earlier step.
+        step = next(n for n, two in map_.stacked.items() if two == (over, under))
+        for place in (b, *(map_.places[top] for n, (top, low) in sorted(map_.stacked.items()) if n < step and low == under and top != over)):
+            for item in place.face.items:
+                scene._item(c, view, place, item)
         a.base = rest + lift
         for pin in pins:
             (u, v), (x, y) = a.pin(pin[over]), b.pin(pin[under])
