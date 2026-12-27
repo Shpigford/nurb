@@ -132,6 +132,14 @@ def wide(text, size, bold=True):
 # ---- the canvas
 
 
+@functools.cache
+def _one_at_a_time():
+    """The pages of a PDF are drawn side by side in threads, also where no serve has seen to this."""
+    from . import pdfium
+
+    pdfium.one_at_a_time()
+
+
 class Canvas:
     def __init__(self, width, height):
         self.size = width, height
@@ -223,6 +231,7 @@ class Canvas:
         """RGBA, `scale` pixels to a point, clear where nothing is drawn."""
         import pypdfium2
 
+        _one_at_a_time()
         with pypdfium2.PdfDocument(self.pdf()) as doc:
             return np.array(doc[0].render(scale=scale, fill_color=(255, 255, 255, 0), maybe_alpha=True, rev_byteorder=True).to_pil().convert("RGBA"))
 
