@@ -1015,7 +1015,12 @@ def profiles_for(machine_path, layer="0.20", filament="PLA"):
     """
     printer = machine_path.stem
     _, vendor, _, _ = _vendor_parts(machine_path)
-    process = _compatible(vendor / "process", printer, [f"{layer}mm Standard", f"{layer}mm", "Standard"])
+    # A 0.2 nozzle has no 0.20mm profile, and the first "Standard" by name is its slowest: 0.06mm
+    # layers, five times as long. What the maker opens the printer with is the one to take.
+    usual = _flatten(machine_path).get("default_print_profile")
+    process = _compatible(
+        vendor / "process", printer, [f"{layer}mm Standard", f"{layer}mm", *([usual] if isinstance(usual, str) and usual else []), "Standard"]
+    )
     stock = _compatible(
         vendor / "filament",
         printer,
@@ -1151,9 +1156,42 @@ def run(model, target, machine_path, process, filament, exe=None, plate=PLATE, s
     return predicted, target
 
 
-def kit(root, material=None, target=None):
+def finer_filament(exe, name, machine_path):
+    """The preset for the person's spool on a machine with a finer nozzle: their own when it
+    fits, otherwise its maker's for that nozzle. Refuses when the maker has none, which is
+    how they say a filament clogs it (wood, fiber, most glitter)."""
+    own = user_presets(exe, "filament", machine_path).get(name)
+    if own:
+        return own
+    path = user_presets(exe, "filament").get(name)
+    came_from = (_readable(path).get("inherits") if path else None) or name
+    spool = came_from.split("@")[0].strip()
+    _, vendor, _, _ = _vendor_parts(machine_path)
+    for path in sorted((vendor / "filament").rglob("*.json")):
+        data = _readable(path)
+        if path.stem.split("@")[0].strip() == spool and data.get("instantiation") == "true" and machine_path.stem in data.get("compatible_printers", []):
+            return path
+    raise Unavailable(f"{label(exe)} has no preset for {spool} on the {machine_path.stem}")
+
+
+@functools.lru_cache(maxsize=64)
+def takes(printer, nozzle, filament, preferred=None):
+    """Whether the spool in the person's saved preset prints through this nozzle, by its maker's own list."""
+    exe = app(printer=printer, nozzle=nozzle, preferred=preferred) if preferred else app(printer=printer, nozzle=nozzle)
+    bundle = vendors(exe) if exe else None
+    if bundle is None:
+        return False
+    try:
+        finer_filament(exe, filament, machine(bundle, printer, nozzle))
+    except Unavailable:
+        return False
+    return True
+
+
+def kit(root, material=None, target=None, nozzle=None):
     """What upgrading a 3MF to carry print settings needs, or why it cannot. `material`
-    is a part's own, when its card names one; otherwise the project's.
+    is a part's own, when its card names one; otherwise the project's. `nozzle` is another
+    one on the same printer, for a plate of fine pieces.
 
     Returns ((machine, process, filament, exe), None) when everything is in place,
     and (None, reason) when it is not. The reason is one line because a bare 3MF is
@@ -1168,7 +1206,7 @@ def kit(root, material=None, target=None):
         wanted, _ = checks.slicer_name(root, profile)
         if not wanted:
             return None, "no printer is chosen for this project"
-        size = target["nozzle"] if target else checks.nozzle(root)
+        size = nozzle or (target["nozzle"] if target else checks.nozzle(root))
         preferred = checks.slicer_app(root, profile)
         exe = app(printer=wanted, nozzle=size, preferred=preferred) if preferred else app(printer=wanted, nozzle=size)
         if exe is None:
@@ -1183,8 +1221,12 @@ def kit(root, material=None, target=None):
         own_process, own_filament = (None, None) if target else checks.presets(root)
         if material != project_material:
             own_filament = None  # a saved filament is the project's plastic, not this part's
-        process = own_preset(exe, "process", own_process, machine_path) or process
-        filament = own_preset(exe, "filament", own_filament, machine_path) or filament
+        if nozzle:
+            # Their own print preset is for the nozzle they usually have on.
+            filament = finer_filament(exe, own_filament, machine_path) if own_filament else filament
+        else:
+            process = own_preset(exe, "process", own_process, machine_path) or process
+            filament = own_preset(exe, "filament", own_filament, machine_path) or filament
     except (ValueError, Unavailable) as exc:
         return None, str(exc).splitlines()[0]
     return (machine_path, process, filament, exe), None

@@ -4930,7 +4930,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             body, filename, note = await anyio.to_thread.run_sync(
                 lambda: engine_run.plate_geometry(
                     plan.database, project_id, plan.groups[machine_id], plan.names, split=plan.settings["split"],
-                    fmt="3mf", plate=index, name=name, target=plan.target(machine_id),
+                    fmt="3mf", plate=index, name=name, target=plan.target(machine_id), finer=plan.finer(machine_id),
                 )
             )
         except ValueError as exc:

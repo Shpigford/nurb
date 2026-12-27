@@ -751,17 +751,17 @@ TREE_SUPPORT_NOTE = ", turn on tree supports from the build plate only in your s
 _ask = None
 
 
-def _slicer(root, material=None, target=None, materials=None):
+def _slicer(root, material=None, target=None, materials=None, nozzle=None):
     """What the project's slicer says about its printer, or (None, why not)."""
     if _ask is not None:
-        return _ask({"material": material, "materials": materials})
-    return _slicer_here(root, material, target, materials)
+        return _ask({"material": material, "materials": materials, "nozzle": nozzle})
+    return _slicer_here(root, material, target, materials, nozzle)
 
 
-def _slicer_here(root, material=None, target=None, materials=None):
+def _slicer_here(root, material=None, target=None, materials=None, nozzle=None):
     from . import slicing
 
-    kit, why = slicing.kit(root, material, target)
+    kit, why = slicing.kit(root, material, target, nozzle)
     if kit is None:
         return None, why
     try:
@@ -776,19 +776,20 @@ def _slicer_here(root, material=None, target=None, materials=None):
     return said, None
 
 
-def _print_finish(root, plate, machine, colors, materials=None, pauses=(), target=None):
+def _print_finish(root, plate, machine, colors, materials=None, pauses=(), target=None, nozzle=None):
     """(finish, note): the print settings to embed in a 3MF of `plate`, or, when the
     project cannot have them, the note saying why the file is bare. `machine.material`
     is what the plate prints in; `materials`, one per filament slot, is a plate whose
-    parts print in different ones. `pauses` are the heights embedded hardware asks for."""
+    parts print in different ones. `pauses` are the heights embedded hardware asks for, and
+    `nozzle` another one than the printer usually has on."""
     from . import slicing
     from .printsettings import carried
 
-    kit, why = _slicer(root, machine.material, target, materials)
+    kit, why = _slicer(root, machine.material, target, materials, nozzle)
     if kit:
         # The slicer runs outside the walls, on the file rather than the part's
         # code, so this hands over what it needs and `export_geometry` runs it.
-        settings, notes = slicing.tuned(plate, machine, own=None if target else checks.presets(root)[0])
+        settings, notes = slicing.tuned(plate, machine, own=None if target or nozzle else checks.presets(root)[0])
         if materials:
             notes = [*notes, " and ".join(m.upper() for m in dict.fromkeys(materials)) + " on their own filaments"]
         if pauses:
@@ -895,6 +896,7 @@ def _plate_in_process(
     name="plate",
     profile=None,
     target=None,
+    finer=None,
     tolerance=0.1,
     database_path=None,
     project_id=None,
@@ -909,10 +911,13 @@ def _plate_in_process(
     plate numbered `plate`, as the file to print, which is refused while anything on
     it hangs off the bed: a slicer opens that as an error. `plate="all"` is the whole
     set for a slicer that takes print settings to arrange onto its own plates.
+
+    `finer` is {"now", "size", "on"} from `plate.Plan.finer`, or None. On, the small pieces whose letters
+    need it stand on plates of their own, after the others, for a finer nozzle (see `fine`).
     """
     import tempfile
 
-    from . import slicing
+    from . import fine, slicing
     from .grille import PLATE_WALL
 
     root = _root_for(scratch_root, database_path, project_id)
@@ -959,37 +964,55 @@ def _plate_in_process(
     # slicer's profile for it knows.
     kit, _ = _slicer(root, None, target)
     front = kit["front"] if kit else 0.0
+    better = {
+        i for i, (row, solid) in enumerate(pieces)
+        if finer and fine.sharper(solid, _part_material(root, sources[row], machine), finer["now"], finer["size"])
+    }
+    sets = [(None, pieces)]
+    if better and finer["on"]:
+        rest = [p for i, p in enumerate(pieces) if i not in better]
+        sets = ([(None, rest)] if rest else []) + [(finer["size"], [pieces[i] for i in sorted(better)])]
+    if plate == "all" and len(sets) > 1:
+        raise ValueError("These plates print with two nozzle sizes. Export them one at a time.")
+
+    def rows(split):
+        return [(nozzle, placed) for nozzle, group in sets for placed in builder.plates(group, bed, split=split, front=front)]
+
     # The whole set goes to the slicer unsplit, for it to arrange onto its own plates.
-    laid = builder.plates(pieces, bed, split=split and plate != "all", front=front)
+    laid = rows(split and plate != "all")
     if fmt == "glb":
         return {
             "bed": [bed[0], bed[1]],
             # The slicer that can take the whole set and arrange it onto its own plates,
             # which packs tighter than rows; None when the plates go out one file each.
-            "arranger": kit["label"] if kit else None,
+            "arranger": kit["label"] if kit and len(sets) == 1 else None,
             "oversize": oversize,
             "broken": broken,
             # How many plates splitting would take, which the overflow offer names.
-            "needed": len(laid) if split else len(builder.plates(pieces, bed, split=True, front=front)),
+            "needed": len(laid) if split else len(rows(True)),
+            # What a finer nozzle would print sharper: how many pieces of each row.
+            "finer": {"nozzle": finer["size"], "pieces": dict(collections.Counter(pieces[i][0] for i in sorted(better)))} if better else None,
             # Pieces per part, so keeping what fits can count whole sets of an assembly.
             "pieces": {row: len(built) for row, built in shapes.items()},
             "plates": [
                 {
                     "pieces": [{"name": k, "on": builder.on_plate(s, bed)} for k, s in placed],
                     "glb": builder.plate_glb([s for _, s in placed], bed, tolerance) if placed else None,
+                    "nozzle": nozzle or (finer["now"] if finer else None),
+                    "finer": nozzle is not None,
                 }
-                for placed in laid
+                for nozzle, placed in laid
             ],
         }
     if plate == "all":
         # Hanging pieces and all: the slicer lays them onto as many plates as they need.
-        placed = laid[0]
+        nozzle, placed = laid[0]
         if not placed:
             raise ValueError(NOTHING_ON_PLATE)
-    elif plate is None or not 0 <= plate < len(laid) or not laid[plate]:
+    elif plate is None or not 0 <= plate < len(laid) or not laid[plate][1]:
         raise ValueError("That plate has nothing on it. Put a part on the plate first.")
     else:
-        placed = laid[plate]
+        nozzle, placed = laid[plate]
         if not all(builder.on_plate(s, bed) for _, s in placed):
             raise ValueError(PLATE_TOO_FULL)
     chosen = [solid for _, solid in placed]
@@ -1012,9 +1035,12 @@ def _plate_in_process(
 
     heights = pauses(chosen)
     with tempfile.TemporaryDirectory() as scratch:
-        output = pathlib.Path(scratch) / f"{name}.3mf"
+        both = len(sets) > 1
+        output = pathlib.Path(scratch) / (f"{name}_{nozzle or finer['now']}mm_nozzle.3mf" if both else f"{name}.3mf")
         builder.write_3mf(by_filament, output, colors, heights)
-        finish, note = _print_finish(root, chosen, plate_machine, colors, slot_materials, pauses=heights, target=target)
+        finish, note = _print_finish(root, chosen, plate_machine, colors, slot_materials, pauses=heights, target=target, nozzle=nozzle)
+        if both:
+            note = ", ".join(n for n in (f"for the {nozzle or finer['now']} mm nozzle", note) if n)
         if plate == "all" and not finish:
             raise ValueError(
                 "Only Bambu Studio or OrcaSlicer, with the project's printer chosen, can arrange "
@@ -1151,6 +1177,8 @@ def _beside(shape):
         from .holes import bill
 
         out.update(unseen(shape, bill(builder.placed_hardware(shape))))
+    # Glued prints have no list of their own to be on.
+    out.update({group["glue"]: 0 for group in making.glue(shape, making.gluing(shape))} if not ways and making.gluing(shape) else {})
     # With made() in a design, that is how it says what to get, and what it only shows is already there.
     for item in [] if ways else (scene.obstacles if scene else getattr(shape, "_nurb_shown", None)) or []:
         name = (item.name if isinstance(item, Scan) else getattr(item, "label", "")) or ""
@@ -1837,7 +1865,10 @@ class _EngineWorker:
         for name in (material, *(materials or ())):
             if name is not None and not (isinstance(name, str) and answers.MATERIAL.fullmatch(name)):
                 return None, f"{name!r} is not a material"
-        said, why = _slicer_here(root, material, target, materials)
+        nozzle = question.get("nozzle")
+        if nozzle is not None and nozzle not in checks.NOZZLES:
+            return None, "That is not a nozzle size."
+        said, why = _slicer_here(root, material, target, materials, nozzle)
         if said is None:
             return None, why
         kits.append(said["kit"])
@@ -2439,7 +2470,7 @@ def part_identity(conn, part_id):
     return database_path, row["project_id"], row["name"]
 
 
-def plate_geometry(database_path, project_id, items, part_names, *, split=False, fmt="glb", plate=None, name="plate", target=None):
+def plate_geometry(database_path, project_id, items, part_names, *, split=False, fmt="glb", plate=None, name="plate", target=None, finer=None):
     """A folder's print plate, laid out in the worker; see `_plate_in_process`.
 
     As "3mf", (bytes, filename, note) with print settings embedded when the project can
@@ -2450,6 +2481,7 @@ def plate_geometry(database_path, project_id, items, part_names, *, split=False,
         "op": "plate",
         "profile": target["profile"] if target else None,
         "target": target,
+        "finer": finer,
         "scratch_root": None,
         "database_path": database_path,
         "project_id": project_id,

@@ -1189,6 +1189,8 @@ export interface PlateItem {
   pieces: number | null
   /** Bigger than the bed, so no plate can hold it. */
   too_big: boolean
+  /** Some of it prints with a finer nozzle than its price is for. */
+  finer?: boolean
   /** Why it did not build for the plate, when it did not. */
   error: string | null
 }

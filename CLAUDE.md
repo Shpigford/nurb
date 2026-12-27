@@ -159,6 +159,7 @@ engine/src/nurb/built_parts.py   the parts an assembly places, kept on disk as b
 engine/src/nurb/crew.py          the helper processes that make an assembly's missing parts side by side, and how little of the computer they take
 engine/src/nurb/saved_beds.py    a part's Print view kept on disk, so a second visit is instant after a restart too
 engine/src/nurb/slicing.py       the handoff to an installed slicer, and the two numbers back
+engine/src/nurb/fine.py          the small pieces whose letters a finer nozzle draws cleanly, on a plate of their own with that nozzle's presets
 engine/src/nurb/nest.py          as many copies of one part as a bed holds: the outline, the bed's usable area, the search and its plates; and different flat pieces on as few sheets as it finds
 engine/src/nurb/nest_search.py   the nesting solver in a process of its own, because nothing else can stop it
 engine/src/nurb/opc.py           OrcaSlicer 2.5's packed vendor profiles, unpacked into scratch as the JSON tree slicing reads

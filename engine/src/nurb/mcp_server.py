@@ -1249,6 +1249,8 @@ def choose_printer(conn, project_id, changes):
         reset["filament"] = None
     if reset:
         printer_toml = _rewrite(printer_toml, reset)
+    if changed or changes.get("filament"):
+        printer_toml = machines.with_finer(printer_toml, None)  # the finer nozzle was that printer's, for that spool
     reset_fit = db.set_printer(conn, project_id, printer_toml)
     if reset_fit or machines.check_dimensions(current, have) != machines.check_dimensions(updated, have):
         rebuild_print_checks(conn, project_id)
@@ -3178,10 +3180,18 @@ def _plate_answer(conn, project_id, deadline, machine_id=None):
         entry = {"plate": len(plates) + 1, "pieces": dict(collections.Counter(piece["name"] for piece in pieces))}
         if mid := laid["machine_id"]:
             entry.update(machine_id=mid, printer=plan.printers[mid]["name"], bed_mm=laid["bed"])
+        if drawn["finer"].get(mid):
+            entry["nozzle_mm"] = laid["nozzle"]
         if hanging := sum(not piece["on"] for piece in pieces):
             entry["past_edge"] = hanging
         plates.append(entry)
     answer = {"bed_mm": drawn["bed"], "split": drawn["split"], "parts": parts, "plates": plates}
+    if drawn["finer"]:
+        # One entry per printer, and nearly everybody has one.
+        answer["small_letters"] = [
+            {"pieces": found["pieces"], "sharper_with_nozzle_mm": found["nozzle"], "own_plate": any(p["nozzle"] == found["nozzle"] for p in drawn["plates"] if p["machine_id"] == mid)}
+            for mid, found in drawn["finer"].items()
+        ]
     if not drawn["split"] and any("past_edge" in p for p in plates):
         answer["fits"] = f"Not on one plate: splitting would take {drawn['needed']} plates. Ask the person whether to split or print fewer."
     return answer
@@ -3212,6 +3222,8 @@ def set_plate(conn, args, base_url, deadline=None):
             change.setdefault("machine_id", args["machine_id"])
         changes[row] = None if wanted.get("remove") else change
     plate.change(conn, project["id"], changes, args.get("split"))
+    if "finer_nozzle" in args and plate.change_finer(conn, project["id"], args["finer_nozzle"]):
+        rebuild_print_checks(conn, project["id"])
     _record(conn, project["id"], "set_plate", args.get("note"), "set up the print plate")
     return _ok(_plate_answer(conn, project["id"], deadline))
 
