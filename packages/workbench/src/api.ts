@@ -2243,6 +2243,8 @@ export const fetchBoard = (projectId: string) => get<BoardAnswer>(projectUrl(pro
 export const sayYesToCode = (projectId: string, hash: string) => post<unknown>(projectUrl(projectId, "board/yes"), { hash })
 /** `copy` is where what was on the board before is kept. An old board is updated first. */
 export const putOnBoard = (projectId: string) => post<{ rev: string; copy: string | null; stopped: string | null }>(projectUrl(projectId, "board/load"), {})
+/** A new board can't be asked anything yet, so this gives it CircuitPython before the first check of a wire. */
+export const updateBoard = (projectId: string) => post<{ copy: string | null }>(projectUrl(projectId, "board/update"), {})
 /** `test` is the one that is meant: a wire can have another number by now, and a motor never runs by mistake. */
 export const testWire = (projectId: string, wire: number, test: WireTest["test"], step: "first" | "changed" = "first") => post<WireTest>(projectUrl(projectId, "board/test"), { wire, test, step })
 /** Takes back one change to a program, when it is the last one. */
@@ -2254,7 +2256,7 @@ export const restBoard = (projectId: string) => post<unknown>(projectUrl(project
 export interface Circuit {
   /** `piece` is its number in the assembly, for one that is drawn. */
   devices: { called: string; name: string; piece?: string; runs?: string | null; /** Of its glass, in mm. */ screen?: [number, number]; pins: { pin: string; does: string }[] }[]
-  joins: { n: number; kind: "wire" | "plug"; pairs: [string, string][]; color?: string; how?: string; signal?: string }[]
+  joins: { n: number; kind: "wire" | "plug"; pairs: [string, string][]; color?: string; how?: string; signal?: string; /** It turns something on, and brings in nothing a sensor reads. */ drives?: boolean }[]
   programs: { device: string; code: string; signals: Record<string, string>; week?: PretendWeek }[]
 }
 

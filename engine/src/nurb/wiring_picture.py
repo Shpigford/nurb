@@ -306,7 +306,7 @@ class Scene:
 
     def socketed(self, wire):
         """Does this wire end in a little socket of its own, for one pin?"""
-        return self.map.places[wire.tail[0]].device["pins"].get(wire.tail[1], {}).get("end") == "socket"
+        return self.map.places[wire.tail[0]].device["pins"].get(wire.tail[1], {}).get("end") in ("socket", "block")
 
     def _socket(self, c, view, at, out, z, halo=None, long=9.0):
         """That socket on its pin, with its wire going this way out of its back."""
@@ -377,7 +377,7 @@ class Scene:
         ways = [out(long * t, o * (2.4 if kind == "lead" else 1.0) * t * t) for t in (i / 10 for i in range(11))]
         a, b = ways[-2], ways[-1]
         d = math.dist(a, b)
-        if place.device["pins"].get(pin, {}).get("end") == "socket":  # a little black socket of its own, for one pin
+        if place.device["pins"].get(pin, {}).get("end") in ("socket", "block"):  # a little black socket of its own, for one pin
             tip = tuple(q + (q - p) / d * 6 for p, q in zip(a, b))
             c.line(poly([view.at(*b), view.at(*tip)], False), "#15181c" if not self.dark else "#59626d", 2.3 * view.scale, flat=True)
         else:

@@ -137,6 +137,10 @@ class _Case:
         near = _span([m for i in {self.boards, hold, *shuts, *([through] if through else [])} for m in self.meshes(i)])
         hang = {f"{i} hangs": cut for i in self.blocks if through and self.cable(i) and (cut := _near(self.meshes(i), near, 30))}
         steps = [self.step([hold], f"Take {self.name(hold)}, its open side towards you.", way), self.step([self.boards], f"Put {what} into {self.name(hold)}.", way, looks=hang if through not in shuts else {}, **out)]
+        # What else lies in the box has to be in it before it closes.
+        low, high = near
+        tucked = [i for i in self.blocks if i not in line and self.device(i) and not self.cable(i) and (self.span(i)[0] > low - 1).all() and (self.span(i)[1] < high + 1).all()]
+        steps += [self.step([i], f"Put {self.name(i)} into {self.name(hold)}.", way) for i in tucked]
         self.port(hold, shuts, [i for i in line if i != self.boards], way, near)
         for n, i in enumerate(shuts):
             if self.power and self.power["inside"] == i:

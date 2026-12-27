@@ -222,6 +222,11 @@ def test_what_nurb_says_when_the_board_isnt_right(desk, library, monkeypatch, tm
     assert "only charges" in desk.state(project)["says"]
     table.board = board
     until(desk, project, "ready")
+    # Somebody who just pulled the cable, because nurb said so, hasn't waited for anything.
+    monkeypatch.setattr(board_link, "PATIENT", 3)
+    desk.wanted[project] = (*desk.wanted[project][:2], time.monotonic() - 100)
+    table.board = None
+    assert "USB cable" in until(desk, project, "no_board")["says"]
 
 
 def test_an_error_on_the_board_is_said_with_its_line(desk, library):

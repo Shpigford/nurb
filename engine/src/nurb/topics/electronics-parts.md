@@ -6,9 +6,11 @@ covers: boards, a pump, a small motor, a motor driver and a soil sensor whose nu
 Every number here was read where its source says, so a design with these passes the checks. Copy what the project uses into its shared file and leave the rest out.
 
 - **The board:** nurb puts a program on a Pico, a Pico W and a CLUE, and on no other board yet. A Pico is the one to buy. Take it with its pins on, a "Pico H". The CLUE has a screen, buttons and sensors, and is often sold out: take it when they have one.
-- **The pump:** `PUMP` goes with a Pico, on `VSYS`, and comes with its tube. `PUMP_3V` goes with a CLUE and the Buckaroo, and takes a tube of 6 mm inside. A pump always lies under water.
+- **A Pico lies on its back:** its pins and their names are on its lower side, so in the case the pins point up, `front="+Z"`, and the sockets go on from above. Leave 25 mm over them with `room`. Its USB port still looks out at the end.
+- **The pump:** `PUMP` goes with a Pico, on `VSYS`, and comes with its tube. That it "may ask for more for a moment" is true and no reason for a second power supply: take a charger of 2.4 A or more, and let the code bring it up to speed over half a second, `pwmio.PWMOut(wiring.PUMP, frequency=20000)` in 25 steps. `PUMP_3V` goes with a CLUE and the Buckaroo, and takes a tube of 6 mm inside. A pump always lies under water.
 - **A small motor for a fan or a wheel** is made for 4.5 to 9 V, so its power comes from `VSYS` on a Pico or straight from the charger. Its maker says what it draws even when it's blocked, 500 mA. It has the size most toys use: 27.5 x 20 x 15 mm, with a 2 mm shaft.
 - **What switches it:** the driver goes with any board, and with any motor that has a number of up to 300 mA, and with the small motor. A motor without a board hangs on a button that carries its current. The Buckaroo is screwed onto a CLUE and switches a pump from pin 2.
+- **The soil sensor's cable** is black, red and blue, and blue is the signal. It ends in one block of three sockets, which never fits onto a Pico, because its pins aren't next to each other. On a Pico it takes three jumper wires with a pin at one end and a socket at the other, and on a CLUE three clip leads with a pin at one end. They belong on the first list too.
 - **One pin holds one wire.** A Pico has a single `3V3`, so the sensor takes that and the driver takes `VSYS`. Its `GND` is there eight times.
 - **How they go together:** `plug(cable, driver, {"red plug": "VIN", "black plug": "GND", "white plug": "SIG"})`, then `wire((cable, "red"), (pico, "VSYS"), "red")` and so on, and last `plug(charger, pico, {"USB": "USB", "GND": "USB GND"})`.
 
@@ -40,9 +42,10 @@ PICO = component(
     ],
     unsure=["How much VSYS may give. nurb plans with 500 mA"],
     face={"name": "Pico", "size": [21, 51], "color": "green", "corner": 1, "pieces": [
-        {"piece": "pins", "names": list(LEFT), "pins": [p if p in USED else "" for p in LEFT], "from": [1.61, 1.37], "to": [1.61, 49.63], "printed": False},
-        {"piece": "pins", "names": list(RIGHT), "pins": [p if p in USED else "" for p in RIGHT], "from": [19.39, 1.37], "to": [19.39, 49.63], "printed": False},
-        {"piece": "usb", "at": [6.5, -1.3], "size": [8, 5.6], "side": "top"}, {"piece": "chip", "at": [7, 22], "size": [7, 7]},
+        # Seen from below: there its pins stick out, and there their names are printed. So left and right are the other way round.
+        {"piece": "pins", "names": list(RIGHT), "pins": [p if p in USED else "" for p in RIGHT], "from": [1.61, 1.37], "to": [1.61, 49.63], "header": True},
+        {"piece": "pins", "names": list(LEFT), "pins": [p if p in USED else "" for p in LEFT], "from": [19.39, 1.37], "to": [19.39, 49.63], "header": True},
+        {"piece": "usb", "at": [6.5, -1.3], "size": [8, 1.6], "side": "top"},
     ]},
 )
 MOTOR = component(
@@ -104,9 +107,10 @@ PUMP_3V = component(
         ],
     },
 )
+# Its cable comes with it and ends in one block of three sockets: each takes a jumper wire, and nurb puts those on the list
 SOIL = component(
-    "Capacitive soil sensor",
-    pins={"VCC": need(3.3, low=3.3, high=5.5, takes=5, end="socket"), "GND": ground(end="socket"), "AOUT": out(3.0, analog=True, end="socket")},
+    "Capacitive soil sensor with its cable, DFRobot SEN0193",
+    pins={"VCC": need(3.3, low=3.3, high=5.5, takes=5, end="block"), "GND": ground(end="block"), "AOUT": out(3.0, analog=True, end="block")},
     feels=("water", 2.6, 1.2),
     sources=[("3.3 to 5.5 V, 5 mA, gives 0 to 3.0 V. Said of DFRobot's version", "https://wiki.dfrobot.com/sen0193/", "Operating Voltage 3.3 ~ 5.5 VDC Output Voltage 0 ~ 3.0VDC Operating Current 5mA")],
     unsure=["Whether this copy works at 3.3 V", "What it gives in air and in water. The code learns it, and the pretend week takes 2.6 and 1.2 V"],
@@ -181,5 +185,5 @@ BUCKAROO = component(
         ],
     },
 )
-CHARGER = component("USB charger and a micro USB data cable", pins={"USB": supply(5.0, gives=1000, end="usb-micro"), "GND": ground(end="usb-micro")}, sources=[("5 V, 1 A or more", "printed on the charger")])
+CHARGER = component("USB charger, 2.4 A or more, and a micro USB data cable", pins={"USB": supply(5.0, gives=2400, end="usb-micro"), "GND": ground(end="usb-micro")}, sources=[("5 V, 2.4 A or more", "printed on the charger")])
 ```

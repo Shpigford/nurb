@@ -214,6 +214,8 @@ def sentence(map_, n):
         return "Press the tab, push the bare end in, let go." + same
     if head == "terminal":
         return f"Loosen the screw, push the bare end in, tighten. {'The same at both ends. ' if tail == 'terminal' else ''}Then tug gently."
+    if not how and head == "post" and map_.places[wire.tail[0]].device["pins"].get(wire.tail[1], {}).get("end") == "block":
+        return f"Use a jumper wire. Its pin goes into the {wire.colors[0]} wire’s hole in the block at the end of the cable, its socket goes onto this pin."
     if tail == "terminal":
         second = any(wire.tail in (w.tail, w.head) for w in _before(map_, wire, wire.tail))
         return " ".join(filter(None, [f"At the {spoken(map_, wire.tail[0])}, loosen the screw, push the bare end in{' beside the first wire' if second else ''}, tighten.", how]))
@@ -224,13 +226,14 @@ def _among(map_, end):
     """Its place among its neighbors, as the close-up shows them: counted from the nearer side up to the third, and by
     its neighbors' names after that."""
     place = map_.places[end[0]]
-    row = [p for p in place.beside(end[1]) if p in place.face.pins]
+    # A pin that the design doesn't use is still one that somebody counts.
+    row = [(place.face.pins[p], p, None) for p in place.beside(end[1]) if p in place.face.pins] + [(at, None, says) for at, says in place.face.others.get(place.face.rows[end[1]], ())]
     if len(row) < 3:
         return ""
-    xs, ys = zip(*(place.face.pins[p] for p in row))
+    xs, ys = zip(*(at for at, _, _ in row))
     across = max(xs) - min(xs) >= max(ys) - min(ys)
-    row.sort(key=lambda p: place.face.pins[p][0 if across else 1])
-    i, n = row.index(end[1]), len(row)
+    row.sort(key=lambda it: it[0][0 if across else 1])
+    i, n = next(i for i, (_, p, _) in enumerate(row) if p == end[1]), len(row)
     first, last = ("left", "right") if across else ("top", "bottom")
     if n % 2 and i == n // 2 and n < 6:
         return ", in the middle"
@@ -239,7 +242,8 @@ def _among(map_, end):
         return f", at the {side} end" if across else f", at the {side}"
     if near < 3:
         return f", {ORDER[near]} from the {side}"
-    return f", between {printed(map_, (end[0], row[i - 1]))} and {printed(map_, (end[0], row[i + 1]))}"
+    beside = [printed(map_, (end[0], p)) if p else says for _, p, says in (row[i - 1], row[i + 1])]
+    return f", between {beside[0]} and {beside[1]}" if all(beside) else f", number {near + 1} from the {side}"
 
 
 def _which_row(map_, end):
@@ -353,7 +357,7 @@ def check(map_, n, test, board, code=None, last=None):
     plus = next((w for w in own if pins[mine(w)[1]]["does"] == "need"), None)
     screws = all(map_.places[other(w)[0]].kind(other(w)[1]) == "screw" for w in own)
     places = [printed(map_, other(w)) for w in sorted(own, key=lambda w: w is not signal)]
-    wet = WET.search(map_.record["devices"][called]["name"])
+    wet = WET.search(map_.record["devices"][called]["name"]) or map_.record["devices"][called].get("feels", ("",))[0] == "water"
     states |= {
         "first": ["It feels air. Now dip the tip in water.", "Only the dark part below the white line."] if wet else [f"nurb hears the {what}. Now change what it feels.", "Cover it, warm it or move it, whatever it is made for."],
         "works": [f"It feels {'water' if wet else 'the difference'}. {right}", f"Now the {then} can come." if then else "Go on."],

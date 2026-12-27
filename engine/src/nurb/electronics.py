@@ -46,7 +46,7 @@ def _pin(does, **said):
             if type(v) is not int or not 0 < v <= 100:
                 raise ValueError(f"{does}(): count is how many of this pin there are, like 8, not {v!r}")
         elif k == "end" and not (isinstance(v, str) and circuit.END.fullmatch(v)):
-            raise ValueError(f'{does}(): end is how the pin is held: "pin", "socket", "hole", "screw", "clamp" or "bare", or the kind of its plug, like "usb-c"')
+            raise ValueError(f'{does}(): end is how the pin is held: "pin", "socket", "block", "hole", "screw", "clamp" or "bare", or the kind of its plug, like "usb-c"')
         elif k == "at":
             if not isinstance(v, (tuple, list)) or len(v) != 2 or not all(type(n) in (int, float) and math.isfinite(n) for n in v):
                 raise ValueError(f"{does}(): at is where the pin sits on the board in mm, like at=(4.4, 7)")

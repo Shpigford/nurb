@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react"
-import { fetchBoard, restBoard, testWire, type BoardState, type WireCheck } from "./api"
+import { fetchBoard, restBoard, testWire, updateBoard, type BoardState, type WireCheck } from "./api"
+import { codeScreen } from "./board"
 
 /** How often to ask for the board, and how long until somebody without one can go on. */
 const ASK = 1500
@@ -10,6 +11,8 @@ const SAME = 60_000
 /** Readings on the line: about half a minute of them. */
 const MOST = 300
 const AWAY: BoardState["state"][] = ["no_board", "other_board", "two_boards"]
+/** A new board answers nothing before it has its update. */
+const NEW: BoardState["state"][] = ["needs_python", "old_python"]
 
 export interface Checking {
   /** Which of the step's pictures to show. */
@@ -25,6 +28,8 @@ export interface Checking {
   fault: boolean
   /** The board is there, so a motor can run. */
   here: boolean
+  /** Gives a new board what it needs before it can be asked anything. */
+  update?: () => void
 }
 
 /** The engine writes plain apostrophes. */
@@ -38,6 +43,8 @@ export function useWireCheck(check: WireCheck | undefined, projectId: string): C
   const [said, setSaid] = useState<string | null>(null)
   const [readings, setReadings] = useState<number[]>([])
   const [late, setLate] = useState(false)
+  const [updating, setUpdating] = useState(false)
+  const [refused, setRefused] = useState<string | null>(null)
   const key = check ? `${check.test}:${check.wire ?? ""}` : ""
   const [was, setWas] = useState(key)
   if (was !== key) {
@@ -48,8 +55,11 @@ export function useWireCheck(check: WireCheck | undefined, projectId: string): C
     setSaid(null)
     setReadings([])
     setLate(false)
+    setRefused(null)
   }
-  const here = board !== null && !AWAY.includes(board.state)
+  const plugged = board !== null && !AWAY.includes(board.state)
+  const fresh = check?.test !== "unplug" && (updating || (board !== null && NEW.includes(board.state)))
+  const here = plugged && !fresh
   const tested = useRef(false)
 
   // Asking also keeps the engine looking for the board.
@@ -69,7 +79,7 @@ export function useWireCheck(check: WireCheck | undefined, projectId: string): C
     }
   }, [key, projectId])
 
-  const waiting = check?.test === "unplug" ? here : !here
+  const waiting = check?.test === "unplug" ? here : !plugged && !fresh
   useEffect(() => {
     setLate(false)
     if (!key || !waiting) return
@@ -127,6 +137,19 @@ export function useWireCheck(check: WireCheck | undefined, projectId: string): C
     }
   }, [reads, here, wire, projectId, key])
 
+  const update = async () => {
+    setUpdating(true)
+    setRefused(null)
+    try {
+      await updateBoard(projectId)
+    } catch (failure) {
+      setRefused(failure instanceof Error ? failure.message : "The update didn’t work.")
+    }
+    // What the page last heard is from before the update.
+    await fetchBoard(projectId).then((now) => setBoard(now.board), () => {})
+    setUpdating(false)
+  }
+
   if (!check) return null
   const { states, looks } = check
   const at = (look: (typeof looks)[number]) => Math.max(0, looks.indexOf(look))
@@ -134,6 +157,11 @@ export function useWireCheck(check: WireCheck | undefined, projectId: string): C
   if (check.test === "unplug") {
     const out = board !== null && !here
     return { ...common, look: at(out ? "out" : "in"), line: out ? states.out : late ? states.waited : states.in, done: out || late }
+  }
+  if (fresh) {
+    const { big, small } = codeScreen(board, updating)
+    const line: [string, string] = refused && !updating ? ["The update didn’t work.", curly(refused)] : [big, small]
+    return { ...common, look: at("in"), line, done: false, ...(updating ? {} : { update: () => void update() }) }
   }
   const away: [string, string] = [states.no_board[0], late && board ? curly(board.says) : states.no_board[1]]
   if (check.test === "nudge") {

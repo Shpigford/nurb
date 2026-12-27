@@ -97,3 +97,14 @@ it("shows the real screen's face on the model, and water only in the one tube th
   expect(drinking(drinks, drawn, tube, [...pieces, { part: "", index: 8 }]), "two things it could be").toBeNull()
   expect(drinking(drinks, drawn, null, pieces)).toBeNull()
 })
+
+it("points at the sensor's wire when it can't feel, wherever the pump's comes in the list", () => {
+  const pump = { n: 1, kind: "wire" as const, color: "white", signal: "pump", drives: true, pairs: [["cable.white", "pico.GP15"]] as [string, string][] }
+  const said = liveWords(running({ state: "wire?" }), { ...plant, joins: [pump, ...plant.joins] })
+  expect(said).toMatchObject({ small: "The yellow wire is probably loose.", wire: 4, offer: "wire" })
+})
+
+it("says hours when it waits for hours", () => {
+  expect(liveWords(running({ state: "thirsty", wait: "21660" }), plant).small).toBe("It waits about 6 hours after each drink.")
+  expect(liveWords(running({ state: "thirsty", wait: "1800" }), plant).small).toBe("It waits 30 minutes after each drink.")
+})
