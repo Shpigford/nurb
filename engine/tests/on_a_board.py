@@ -107,7 +107,7 @@ class AnalogIn(Holds):
     reference_voltage = 3.3
 
     def __init__(self, pin):
-        if not CLUE or pin.name not in ("P0", "P1", "P2", "P3", "P4", "P10", "P12", "P16"):
+        if pin.name not in (("P0", "P1", "P2", "P3", "P4", "P10", "P12", "P16") if CLUE else ("GP26", "GP27", "GP28")):
             raise ValueError("Invalid pin")
         self.hold(pin)
 
@@ -115,7 +115,8 @@ class AnalogIn(Holds):
     def value(self):
         later(20)
         wet = feels()
-        return 300 if wet is None else int((2.4 - 1.3 * wet) / 3.3 * 65535)      # dry soil gives more volts
+        air, water = JOB.get("volts", (2.4, 1.1))       # dry soil gives more
+        return 300 if wet is None else int((air + (water - air) * wet) / 3.3 * 65535)
 
 
 class DigitalInOut(Holds):
@@ -385,7 +386,7 @@ board = {"P%d" % n: Pin("P%d" % n) for n in range(21)} if CLUE else {"GP%d" % n:
 if CLUE:
     board.update({name: board[CLUE_NAMES[name]] for name in CLUE_NAMES})
     board["DISPLAY"] = Screen()
-    Module("analogio", AnalogIn=AnalogIn)
+Module("analogio", AnalogIn=AnalogIn)
 Module("board", board_id=JOB["board"], **board)
 pull, mode = Names(), Names()
 pull.UP, pull.DOWN, mode.RAISE, mode.RESET = "UP", "DOWN", "RAISE", "RESET"

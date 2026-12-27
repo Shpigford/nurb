@@ -8,6 +8,8 @@ on:
     paths: &paths
       - "engine/examples/electronics/**"
       - "engine/src/nurb/ready/**"
+      # says which CircuitPython nurb puts on a board
+      - "engine/src/nurb/board_update.py"
       - "engine/src/nurb/electronics.py"
       - "engine/src/nurb/circuit.py"
       - "engine/src/nurb/programs.py"
