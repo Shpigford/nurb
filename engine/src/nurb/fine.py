@@ -22,14 +22,9 @@ def floor(lettered, nozzle):
     return (checks.TEXT_LINES if lettered.typed else checks.WALL_LINES) * float(nozzle)
 
 
-def suits(solid, material):
-    """Whether a piece is worth printing through a finer nozzle at all."""
-    return (material or "pla").lower() in MATERIALS and solid.volume <= SMALL
-
-
 def sharper(solid, material, now, finer):
     """Whether the `finer` nozzle draws this piece's letters cleanly and the one on `now` doesn't."""
     from .text import lettering
 
     lettered = lettering(solid)
-    return lettered is not None and floor(lettered, finer) - 1e-6 <= lettered.stroke < floor(lettered, now) - 1e-6 and suits(solid, material)
+    return lettered is not None and floor(lettered, finer) - 1e-6 <= lettered.stroke < floor(lettered, now) - 1e-6 and (material or "pla").lower() in MATERIALS and solid.volume <= SMALL

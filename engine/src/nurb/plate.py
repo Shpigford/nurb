@@ -110,7 +110,7 @@ class Plan:
         own = machine_id == self.default
         choice = machines.resolve(self.block) if own else self.printers[machine_id]
         size = finer_nozzle(choice, self.block.get("filament") if own else None)
-        return size and {"now": choice["nozzle"], "size": size, "on": bool(self.block.get("finer_nozzle"))}
+        return size and {"now": choice["nozzle"], "size": size, "on": self.settings["finer"]}
 
     def filename(self, project_name, machine_id, index):
         stem = db.part_name_from(project_name) or "plate"
@@ -174,9 +174,9 @@ def inputs(conn, project_id, machine_id=None):
     return plan
 
 
-def change(conn, project_id, parts=None, split=None):
-    """Save how many of each row go on the plate, which are left off, and whether a set
-    too big for one plate is split. `parts` maps a row's `key` to {"count", "on", "machine_id"},
+def change(conn, project_id, parts=None, split=None, finer=None):
+    """Save how many of each row go on the plate, which are left off, whether a set too big
+    for one plate is split, and whether small letters get a plate for a finer nozzle. `parts` maps a row's `key` to {"count", "on", "machine_id"},
     in any combination, which adds a variant's row when it has none; None takes a variant's
     row off. Refuses with a sentence before saving anything."""
     settings, rows, _ = items(conn, project_id)
@@ -215,29 +215,18 @@ def change(conn, project_id, parts=None, split=None):
         if not isinstance(split, bool):
             raise PlateError(400, "split must be true or false")
         settings["split"] = split
-    db.set_plate(conn, project_id, settings)
-
-
-def change_finer(conn, project_id, on):
-    """Give small letters a plate of their own for a finer nozzle, or put them back with the
-    rest. True when that is a change, which the checks have to hear about."""
-    if not isinstance(on, bool):
-        raise PlateError(400, "finer must be true or false")
-    text = db.get_project(conn, project_id)["printer_toml"]
-    block = machines.project_settings(text or "")
-    size = None
-    if on:
-        choice = machines.resolve(block)
-        size = finer_nozzle(choice, block.get("filament"))
-        if size is None:
+    if finer is not None:
+        if not isinstance(finer, bool):
+            raise PlateError(400, "finer must be true or false")
+        block = machines.project_settings(db.get_project(conn, project_id)["printer_toml"] or "")
+        choice, spool = machines.resolve(block), block.get("filament")
+        if finer and finer_nozzle(choice, spool) is None:
             raise PlateError(409, (
-                f"{block['filament']} does not print through a finer nozzle, or its slicer has no preset for it." if block.get("filament")
+                f"{spool} does not print through a finer nozzle, or its slicer has no preset for it." if spool
                 else f"No slicer on this computer has a preset for this printer with a nozzle finer than {choice['nozzle']} mm."
             ))
-    if (float(size) if size else None) == block.get("finer_nozzle"):
-        return False
-    db.set_printer(conn, project_id, machines.with_finer(text, size))
-    return True
+        settings["finer"] = finer
+    db.set_plate(conn, project_id, settings)
 
 
 def forget(conn, part, variant):

@@ -171,7 +171,6 @@ class Context:
     forward: tuple | None = None  # which way a wall-mounted part cantilevers, if it does
     projection_limit: float = 2.5  # reach over height, past which height is the fix
     cosmetic_chamfer: float = 1.0  # the size the polish pass uses
-    finer_nozzle: float | None = None  # what small letters print with on a plate of their own: see `fine`
     min_wall: float = 1.0  # what this printer lays down reliably: WALL_LINES nozzle widths unless set
     sliver_area: float = 1.0
     warp_area: float = 20000.0  # first-layer mm2 past which contraction peels sharp corners
@@ -302,6 +301,8 @@ def _run(shape, ctx=None, only=None, stop=None, *, triangles=None):
 
             found = [*found, *screw_findings(placed_hardware(shape))]
         found.extend(_pieces_print(scene, only))
+        if not only or "text" in only:
+            found.extend(_small_letters(scene))
         if not only or {"how_made", "glue"} & set(only):
             found.extend(f for f in making.findings(shape) if not only or f.rule in only)
         found.extend(_wood(shape, only))
@@ -445,6 +446,23 @@ def propped(found, ctx):
     if tuple(ctx.up) == (0.0, 0.0, 1.0):
         return found
     return [replace(f, severity=WARN) if f.rule in ("overhang", "floating") else f for f in found]
+
+
+def _small_letters(scene):
+    """The pieces whose letters are too small for the nozzle, each part once at its smallest, whether
+    they print by themselves or as assembled: the file is for the same nozzle."""
+    from .builder import lies
+
+    found = {}
+    for instance in scene.instances:
+        if making.of(instance.solid) is not None:
+            continue
+        ctx, name = lies(instance), pathlib.Path(instance.path).stem
+        for f in once(instance.solid, (repr(ctx), "text"), lambda: text(instance.solid, ctx)):
+            # Only the size has a value. The rest is about the side it lies on, and its own page says it.
+            if f.value is not None and (name not in found or f.value < found[name].value):
+                found[name] = replace(f, message=f"{name}: {f.message}", plain=f"{name}: {f.said}", where=None)
+    return list(found.values())
 
 
 def _pieces_print(scene, only):
@@ -875,11 +893,9 @@ def text(shape, ctx):
                 "Install it to see them as they were designed, or ask for another font",
             )
         )
-    from . import fine
-
+    # Always this printer's own nozzle: a part's Print makes a file for that one, also when the project's
+    # plate has small letters on a finer nozzle (see `fine`).
     floor = ctx.min_wall * TEXT_LINES / WALL_LINES if lettered.typed else ctx.min_wall
-    if ctx.finer_nozzle and fine.suits(shape, ctx.material):
-        floor = min(floor, fine.floor(lettered, ctx.finer_nozzle))
     if lettered.stroke >= floor:
         return found
 

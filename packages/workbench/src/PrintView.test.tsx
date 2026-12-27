@@ -109,6 +109,12 @@ describe("Print", () => {
     expect(screen.queryByText(/Rough/)).toBeNull()
   })
 
+  it("says when letters are too small for the nozzle the file is for", async () => {
+    const message = "tag: the Standard letters are too small to print cleanly. Make them at least 7.2mm"
+    show({ part: { ...part, build: { ...part.build!, findings: [{ rule: "text", label: "lettering", severity: "warn", message, where: null }] } } as typeof part })
+    expect(await screen.findByText(`${message}.`)).toBeInTheDocument()
+  })
+
   it("opens the slicer first when there is one, and still downloads without", async () => {
     const { unmount } = show(bambu)
     await screen.findByText("about 6 g")
