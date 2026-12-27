@@ -191,21 +191,6 @@ describe("the size line", { timeout: 15000 }, () => {
     await waitFor(() => expect(sent[0]).toMatchObject({ name: "width", trying: { wall: 3 } }))
   })
 
-  it("shows the size it saved in the settings card too, as saved", async () => {
-    localStorage.setItem("nurb.part-settings-open", "true")
-    localStorage.setItem("nurb.sizes-open", "true")
-    await start()
-    let done = (_: unknown) => {}
-    answer = () => new Promise((resolve) => { done = resolve })
-    await put("Width in mm", "120")
-    await waitFor(() => expect(sent).toHaveLength(1))
-    expect(screen.getByLabelText("width value")).toHaveValue("120")
-    expect(screen.queryByText(/unsaved/)).toBeNull()
-    act(() => done({ revision_id: "s2", change: { name: "width", from: 100, to: 120, variant: null } }))
-    await line().findByText("Width was 100 mm")
-    expect(screen.queryByText(/unsaved/)).toBeNull()
-  })
-
   it("lets go of the row when somebody else changes the part", async () => {
     await start()
     await put("Width in mm", "120")

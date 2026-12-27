@@ -6,7 +6,6 @@ it.each([
   "Icon",
   "ViewerIsland",
   "PartSize",
-  "SizeRow",
   "ExportMenu",
   "BuildCard",
   "SpecCard",

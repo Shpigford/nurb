@@ -113,11 +113,9 @@ it("plays a motion out and back, and lets go when somebody takes hold of it", ()
   vi.useRealTimers()
 })
 
-it("offers colors in the chat, and nowhere in the settings", async () => {
+it("offers colors in the chat", async () => {
   const said: string[] = []
   show([PRINT, { id: "colors", label: "Suggest colors", say: "Suggest colors for it." }], { params: [{ name: "body_color", kind: "color", default: "#1a1a1a" }] }, (text) => said.push(text))
-  // With a color to pick in the card there is nothing left for the settings.
-  expect(screen.queryByRole("button", { name: "Part settings" })).toBeNull()
   await userEvent.click(screen.getByRole("button", { name: /Suggest/ }))
   expect(said).toEqual(["Suggest colors for it."])
 })

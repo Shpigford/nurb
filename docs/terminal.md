@@ -2,7 +2,7 @@
 
 **Settings > Connect another agent** has one command each for Claude Code, Codex, Antigravity and Cursor. Paste it once and that tool works on the same parts, with the app showing what it does.
 
-For the curious, a part is a small Python function, and its defaults are the sizes you see in Part settings:
+For the curious, a part is a small Python function, and its defaults are the sizes you see on its page:
 
 ```python
 from nurb import *

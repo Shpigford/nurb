@@ -159,7 +159,6 @@ it("gives the last press to the part it was made on when somebody goes on to ano
 
 it("keeps a change with the saved variant on screen, and with the part once its own sizes are back", async () => {
   const sent: { value: number; variant: string | null }[] = []
-  vi.stubGlobal("localStorage", { getItem: (key: string) => (key === "nurb.part-settings-open" ? "true" : null), setItem: () => {} })
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     const body = init?.body ? JSON.parse(String(init.body)) : null
     if (!url.endsWith("/size")) return new Response("{}", { status: 404 })
@@ -173,8 +172,7 @@ it("keeps a change with the saved variant on screen, and with the part once its 
   await userEvent.click(more)
   await waitFor(() => expect(sent).toHaveLength(1), { timeout: 3000 })
   expect(sent[0]).toMatchObject({ value: 6, variant: "Tall" })
-  await userEvent.click(within(screen.getByRole("region", { name: "Part settings" })).getByRole("button", { name: /variant/i }))
-  await userEvent.click(await screen.findByText("Defaults"))
+  await userEvent.click(screen.getByRole("button", { name: "Rack" }))
   await userEvent.click(more)
   await waitFor(() => expect(sent).toHaveLength(2), { timeout: 3000 })
   expect(sent[1]).toMatchObject({ value: 4, was: 3, variant: null })

@@ -27,8 +27,8 @@ describe("the font picker", () => {
     expect(trigger).toHaveTextContent("BiscuitHeavy")
     await userEvent.click(trigger)
     const options = within(screen.getByRole("listbox")).getAllByRole("option")
-    expect(options.map((o) => o.textContent)).toEqual(["BiscuitStandard", "BiscuitHeavy", "BiscuitStencil"])
-    expect(options[1]).toHaveAttribute("aria-selected", "true")
+    expect(options.map((o) => o.textContent)).toEqual(["BiscuitHeavy", "BiscuitStandard", "BiscuitStencil"])
+    expect(options[0]).toHaveAttribute("aria-selected", "true")
     expect(options[2].querySelector("span span")).toHaveStyle({ fontFamily: '"nurb Stencil"' })
     // Three fonts need no kinds to narrow by.
     expect(screen.queryByRole("group", { name: "Kind of lettering" })).toBeNull()
@@ -45,6 +45,8 @@ describe("the font picker", () => {
     }))
     render(picker(fonts))
     await userEvent.click(screen.getByRole("button", { name: "Font" }))
+    expect(screen.getAllByRole("option")).toHaveLength(6)
+    await userEvent.click(screen.getByRole("button", { name: /^All / }))
     expect(screen.getAllByRole("option")).toHaveLength(10)
     await userEvent.click(screen.getByRole("button", { name: "Script" }))
     expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["Face 0Face 0", "Face 1Face 1", "Face 2Face 2", "Face 3Face 3"])
@@ -60,6 +62,8 @@ describe("the font picker", () => {
     const onChange = vi.fn()
     render(picker(fonts, { onValue: onChange }))
     await userEvent.click(screen.getByRole("button", { name: "Font" }))
+    expect(screen.getAllByRole("option")).toHaveLength(6)
+    await userEvent.click(screen.getByRole("button", { name: /^All / }))
     expect(screen.getAllByRole("option")).toHaveLength(10)
     expect(screen.getByText("Installed on this computer")).toBeInTheDocument()
     const futura = screen.getAllByRole("option").find((o) => o.textContent === "FuturaFutura")!

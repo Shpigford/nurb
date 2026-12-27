@@ -296,7 +296,7 @@ def only_tried(conn, part, run):
 
 def let_go(conn, part_of):
     """Back to what is saved, once nobody looks at the part any more. Only sizes that were typed or picked go; one left
-    unsaved in the settings panel was left there on purpose. True when there was one."""
+    unsaved by an older nurb was left there on purpose, and the page says so. True when there was one."""
     with engine_run._taken(_saving.setdefault(part_of()["id"], threading.Lock())):
         part = part_of()
         run = db.latest_run(conn, part["id"], summary=True)

@@ -307,8 +307,8 @@ fn test_hook(app: AppHandle) {
                         _ => Ok(()),
                     }
                 } else if let Some(assignment) = text.strip_prefix("param:") {
-                    // "param:<name>=<value>" moves a slider through the range
-                    // input's own events, the same path a drag takes.
+                    // "param:<name>=<value>" sets a choice in the card beside the part, or a
+                    // motion's slide, through the control's own events.
                     app.emit("test-param", assignment.to_string())
                 } else if text == "close:" {
                     // The window's own close button, which nothing else can press unseen.

@@ -65,15 +65,36 @@ it("lets a typed size go when the part is left, and when one is opened that was 
 })
 
 it("says it wherever something is made from it, whichever way it got there", async () => {
-  // Left in the settings panel, so nobody typed it over the button.
+  // Left by an older nurb or tried by an agent, so nobody typed it over the button.
   render(page(tray({ overrides: { height: 90 } })))
   expect(left()).toEqual([])
+  expect(card().getByText("Not saved yet")).toBeVisible()
+  expect(card().getByText("Height 90 mm")).toBeVisible()
   fireEvent.click(screen.getByRole("button", { name: /^Share/ }))
   expect(await screen.findByText("Height 90 mm is not saved, but the link would show it.")).toBeInTheDocument()
   fireEvent.click(screen.getByRole("button", { name: "Print this part" }))
   expect(await screen.findByText("Height 90 mm is not saved, but it is what you get here")).toBeVisible()
   fireEvent.click(screen.getByRole("button", { name: "Undo" }))
   expect(screen.queryByText(/is not saved/)).toBeNull()
+})
+
+it("saves one that was left the way a typed one is, and several at once", async () => {
+  const { unmount } = render(page(tray({ overrides: { width: 85 } })))
+  await userEvent.click(card().getByRole("button", { name: "Save" }))
+  expect(await screen.findByText("Width was 80 mm")).toBeVisible()
+  expect(sent.find((s) => s.url.endsWith("/size"))!.body).toMatchObject({ name: "width", value: 85, was: 80, variant: null, trying: {} })
+  expect(card().queryByText("Not saved yet")).toBeNull()
+  unmount()
+  sent = []
+  render(page(tray({ overrides: { width: 85, depth: 65 } })))
+  expect(card().getByText("Width 85 mm, Depth 65 mm")).toBeVisible()
+  await userEvent.click(card().getByRole("button", { name: "Save" }))
+  await waitFor(() => expect(sent.find((s) => s.url.endsWith("/apply"))!.body).toMatchObject({ values: { width: 85, depth: 65 }, trying: {} }))
+  // A save that fails says so and leaves them where they were.
+  expect(card().getByText("Not saved yet")).toBeVisible()
+  await userEvent.click(card().getByRole("button", { name: "Undo" }))
+  expect(card().queryByText("Not saved yet")).toBeNull()
+  expect(left()).toEqual([])
 })
 
 it("says nothing over a size that is saved, as the part's own or as one of its saved ones", async () => {

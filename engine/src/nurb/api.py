@@ -105,7 +105,7 @@ SAID = {
     ),
     "Group": (
         'Group("Size")',
-        'Put a parameter under a heading in the panel, `width: Annotated[float, Group("Size")] = 40.0`.',
+        'Say what a parameter belongs to, for whoever reads the part, `width: Annotated[float, Group("Size")] = 40.0`.',
     ),
     "sdf": (
         "sdf.sphere(r), sdf.union(a, b, blend=4), field.displace(sdf.noise(5), 0.5), field.mesh(detail=0.4)",

@@ -205,14 +205,11 @@ describe("the View menu", () => {
     const view = () => <PartView project={bracket} partName="bracket" chat={chat} />
     const first = render(view())
     fold()
-    // Folded until somebody opens it.
-    fireEvent.click(screen.getByRole("button", { name: "Part settings", expanded: false }))
     toggle("Problem markers")
     first.unmount()
 
     render(view())
     expect(screen.getByText("Conversation text")).not.toBeVisible()
-    expect(screen.getByRole("button", { name: "Part settings", expanded: true })).toBeVisible()
     expect(viewer()).toHaveAttribute("data-findings", "0")
     expect(viewer()).toHaveAttribute("data-anchors", "1")
   })
