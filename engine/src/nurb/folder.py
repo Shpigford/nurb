@@ -167,7 +167,7 @@ def _read_into(conn, project_id, root, parts_dir):
 
     kept, wiring = _programs(root, [py.read_text(encoding="utf-8") for py in [*part_files, *root_modules]])
     for path, source in kept.items():
-        db.create_part(conn, project_id, path.stem, source, kind=db.CODE_KIND)
+        db.create_part(conn, project_id, path.stem, source, kind=db.CODE_KIND, note=db.CAME_IN)
 
     modeled = {*root_modules, *part_files, *cards, book, root / "printer.toml", *kept, *([wiring] if wiring else [])}
     for directory, names, filenames in os.walk(root, followlinks=False):

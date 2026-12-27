@@ -58,11 +58,11 @@ def parse(source):
 def needed(source, programs):
     """The programs a design puts on its boards with runs(board, "name"), and the ones those import, by name.
 
-    `programs` is {name: source}. Returns (those it has, those it names and doesn't have)."""
+    `programs` is {name: source}. One that isn't written yet is left out."""
     try:
         calls = [n for n in ast.walk(ast.parse(source or "")) if isinstance(n, ast.Call)]
     except (SyntaxError, ValueError, RecursionError, MemoryError):
-        return [], []
+        return []
     waiting = [
         value.value
         for call in calls
@@ -70,15 +70,12 @@ def needed(source, programs):
         for value in [*call.args[1:2], *(k.value for k in call.keywords)]
         if isinstance(value, ast.Constant) and isinstance(value.value, str)
     ]
-    found, missing = [], []
+    found = []
     for name in waiting:
-        if name not in programs:
-            if name not in missing:
-                missing.append(name)
-        elif name not in found:
+        if name in programs and name not in found:
             found.append(name)
-            waiting.extend(other for other in imports(programs[name]) if other in programs)
-    return found, missing
+            waiting.extend(imports(programs[name]))
+    return found
 
 
 def imports(source):

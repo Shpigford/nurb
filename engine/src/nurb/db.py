@@ -33,6 +33,9 @@ PARTS_MODULE_KIND = "parts_module"
 # deletion are a part's too. It needed no migration, which would have kept every older nurb out of
 # the whole library; one that finds this kind can't build that project, and leaves the row alone.
 CODE_KIND = "code"
+# What the first revision of a program says when somebody else wrote it. Approving a project clears its
+# own mark, and whoever puts a program on a board has to know this for good. A revision syncs, and stays.
+CAME_IN = "Came with a shared or imported project"
 
 # A local transcript owner. Real project ids are hex, including those accepted by phones.
 LIBRARY_CHAT = "library"
@@ -896,7 +899,7 @@ def _carry_programs(conn, was, project_id, source, everything):
     it again; out of a folder it is a copy of the ones the part puts on its boards, which a sibling may use too."""
     mine = {row["name"]: row for row in programs_of(conn, was)}
     if not everything:
-        wanted, _ = programs.needed(source, {name: row["source"] for name, row in mine.items()})
+        wanted = programs.needed(source, {name: row["source"] for name, row in mine.items()})
         mine = {name: mine[name] for name in wanted}
     there = {row["name"]: row["source"] for row in programs_of(conn, project_id)}
     for name, row in mine.items():
@@ -906,7 +909,7 @@ def _carry_programs(conn, was, project_id, source, everything):
         elif everything:
             conn.execute("UPDATE parts SET project_id = ? WHERE id = ?", (project_id, row["id"]))
         else:
-            create_part(conn, project_id, name, row["source"], kind=CODE_KIND)
+            create_part(conn, project_id, name, row["source"], kind=CODE_KIND, note=CAME_IN if came_in(conn, row["id"]) else None)
 
 
 def _check_name(name, kind):
@@ -918,7 +921,7 @@ def _check_name(name, kind):
         raise ValueError(f"not a part name: {name!r}")
 
 
-def create_part(conn, project_id, name, source, card_md=None, kind="part"):
+def create_part(conn, project_id, name, source, card_md=None, kind="part", note=None):
     _check_name(name, kind)
     part_id, revision_id, stamp = new_id(), new_id(), now()
     with transaction(conn):
@@ -927,8 +930,8 @@ def create_part(conn, project_id, name, source, card_md=None, kind="part"):
             (part_id, project_id, name, kind, stamp),
         )
         conn.execute(
-            "INSERT INTO part_revisions (id, part_id, source, card_md, created_at) VALUES (?, ?, ?, ?, ?)",
-            (revision_id, part_id, source, card_md, stamp),
+            "INSERT INTO part_revisions (id, part_id, source, card_md, note, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (revision_id, part_id, source, card_md, note, stamp),
         )
         conn.execute(
             "UPDATE parts SET current_revision_id = ? WHERE id = ?", (revision_id, part_id)
@@ -1604,6 +1607,11 @@ def parts_of(conn, project_id):
 def programs_of(conn, project_id):
     """The programs the project keeps for its boards, by name."""
     return conn.execute(_CURRENT.format("="), (project_id, CODE_KIND)).fetchall()
+
+
+def came_in(conn, program_id):
+    """Did somebody else write this program? A change made to it here doesn't make it one's own."""
+    return conn.execute("SELECT 1 FROM part_revisions WHERE part_id = ? AND note = ?", (program_id, CAME_IN)).fetchone() is not None
 
 
 def measurements_of(conn, project_id):
