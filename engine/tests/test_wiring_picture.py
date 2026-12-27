@@ -13,7 +13,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from nurb import circuit, db, engine_run, instructions, part_face, wiring_steps, wiring_words
+from nurb import circuit, db, engine_run, instructions, part_face, wiring_picture, wiring_steps, wiring_words
 from nurb.canvas import Canvas, box
 from nurb.electronics import component, ground, io, need, out, supply, switch
 from nurb.wiring_map import Map
@@ -226,6 +226,46 @@ def test_the_words_are_the_ones_printed_on_the_parts():
     assert wiring_words.title(r, 11) == "Push the back right knee onto 10." and wiring_words.sentence(r, 11) == "Orange next to the number, brown at the edge of the board."
     assert wiring_words.captions(r, 11) == ("On 10, third in its group", "The cable with “back right knee” on it")
     assert [g["title"] for g in wiring_words.rows(r)] == ["Front left", "Front right", "Back left", "Back right", "5 V supply"]
+
+
+def terminals():
+    """A supply to a board whose terminal has minus above plus: the wrong hole is a wrong connection."""
+    def ends(kind, side, names):
+        return {"size": [40, 30], "color": "red", "pieces": [{"piece": "terminal", "at": [-1, 10] if side == "left" else [14, 22], "size": [9, 10] if side == "left" else [10, 9], "wires_from": side, "kind": kind, "names": names}]}
+
+    pins = {"-": ground(), "+": need(12)}
+    power = component("12 V supply", {"+": supply(12), "-": ground()}, SAID, face={"size": [34, 22], "color": "black", "thick": 14, "pieces": [{"piece": "terminal", "at": [31, 4], "size": [6, 14], "wires_from": "right", "names": ["+", "-"]}]})
+    return table({"power": power, "strip": component("LED driver", pins, SAID, face=ends("spring", "left", ["-", "+"])), "fan": component("Fan driver", pins, SAID, face=ends("screw", "bottom", ["-", "+"]))},
+                 ["power.+ strip.+ red", "power.- strip.- black", "power.+ fan.+ red"])
+
+
+def test_the_words_say_which_hole_when_it_matters():
+    m = Map(terminals())
+    assert wiring_words.title(m, 1) == "Red wire: from + on the 12 V supply, into the lower hole, marked +."
+    assert wiring_words.title(m, 2) == "Black wire: from − on the 12 V supply, into the upper hole, marked −."
+    assert wiring_words.captions(m, 1) == ("The lower hole, marked +", "The upper hole, marked +, on the 12 V supply")
+    assert wiring_words.title(m, 3).endswith("into the right hole, marked +.") and "The same at both ends." in wiring_words.sentence(m, 3)
+    assert "hole" not in wiring_words.title(laid("plant"), 5)  # a pump runs both ways round
+
+
+def test_the_hole_that_stays_empty_is_dark_and_the_other_has_its_wire():
+    """In the close-up of each end, right at both holes of the terminal."""
+    m = Map(terminals())
+    scene = Scene(m, 1, False)
+    place = m.places["strip"]
+    view = View(12, (*place.pin("+"), 3), (150, 150), *wiring_picture._seen(place, "+"))
+    c = Canvas(300, 300)
+    scene.draw(c, view, "#ffffff")
+    pixels = c.pixels(1)
+    item = next(i for i in place.face.items if i.mouths)
+
+    def at(pin):
+        x, y = view.at(*place.pin(pin), place.base + (item.low + item.high) / 2)
+        return pixels[int(y), int(x)][:3].astype(int)
+
+    assert at("-").max() < 40  # empty
+    red, green, blue = at("+")
+    assert red > 150 and green < 120  # the red wire
 
 
 def test_mine_is_blue():
