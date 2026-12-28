@@ -19,15 +19,16 @@ import pytest
 from nurb import answers, checks, db, engine_run, failures, objects, sandbox
 from test_serve import home
 
-walled = pytest.mark.skipif(not sandbox.walled(), reason="no walls on this system")
+REAL_NEEDS_APPROVAL = engine_run.needs_approval  # before conftest neutralizes it
+walled = pytest.mark.skipif(not sandbox.walled(wait=True), reason="no walls on this system")
 mac = pytest.mark.skipif(sys.platform != "darwin", reason="macOS's own")
 linux = pytest.mark.skipif(sys.platform != "linux", reason="Linux's own")
 
 
 @pytest.mark.skipif("GITHUB_ACTIONS" not in os.environ, reason="somebody's kernel may be older")
-def test_there_are_walls_on_every_mac_and_linux_these_run_on():
+def test_there_are_walls_on_every_system_these_run_on():
     """Without this, a mistake in finding out would skip everything below."""
-    assert sandbox.walled() is (sys.platform != "win32")
+    assert sandbox.walled(wait=True)
 
 HOSTILE = '''from nurb import *
 import pathlib, socket, subprocess, sqlite3
@@ -192,7 +193,7 @@ def test_a_part_reads_nothing_outside_its_project(shut, tmp_path):
     paths = {
         "file": str(secret), "login": str(settings / checks.LOGINS), "token": str(settings / "connect.json"),
         "library": str(db.path()), "neighbor": str(settings / "scratch" / neighbor / "parts" / "hook.py"),
-        "passwd": "/etc/passwd",
+        **({} if sys.platform == "win32" else {"passwd": "/etc/passwd"}),
     }
     assert all(pathlib.Path(p).is_file() for p in paths.values())
     _, result = built(shut, db.create_project(shut, "nosy"), "reads", READS.format(paths=paths))
@@ -201,6 +202,7 @@ def test_a_part_reads_nothing_outside_its_project(shut, tmp_path):
 
 
 @walled
+@pytest.mark.skipif(sys.platform == "win32", reason="an ordinary account makes no links there")
 def test_a_link_in_the_project_leads_nowhere(shut, tmp_path):
     secret = tmp_path / "secret.txt"
     secret.write_text("PLANTED")
@@ -495,15 +497,87 @@ print(json.dumps([
 @pytest.mark.skipif(not sandbox.walled("program"), reason="no walls on this system")
 def test_a_program_behind_walls_starts_only_what_is_in_its_kit(tmp_path):
     """Python stands in for the kit, because it can say what happened."""
-    secret, work, python = tmp_path / "secret", tmp_path / "work", os.path.realpath(sys.executable)
+    secret, work, python = tmp_path / "secret", tmp_path / "work", os.path.realpath(getattr(sys, "_base_executable", None) or sys.executable)
     secret.write_text("PLANTED")
     work.mkdir()
-    done = subprocess.run(sandbox.behind([python, "-I", "-S", "-c", STARTS, str(secret), str(work), python, str(os.getpid())], sys.base_prefix, [], work), cwd=work, env={"TMPDIR": str(work)}, capture_output=True, text=True, timeout=60)
+    done = subprocess.run(sandbox.behind([python, "-I", "-S", "-c", STARTS, str(secret), str(work), python, str(os.getpid())], sys.base_prefix, [], work), cwd=work, env={"TMPDIR": str(work), **{k: v for k, v in os.environ.items() if k == "SYSTEMROOT"}}, capture_output=True, text=True, timeout=60)
     assert done.returncode == 0, done.stderr
     refused, works = json.loads(done.stdout)
     assert "done" not in refused.values() and "ConnectionRefusedError" not in refused.values(), refused
     assert set(works.values()) == {"done"}, works
     assert secret.read_text() == "PLANTED"
+
+
+windows = pytest.mark.skipif(sys.platform != "win32" or not sandbox.walled(wait=True), reason="Windows' own")
+
+
+def _registered():
+    return list(pathlib.Path(os.environ["LOCALAPPDATA"], "Packages").glob(f"nurb.build.{os.getpid()}.*"))
+
+
+@windows
+def test_a_worker_leaves_nothing_behind_on_windows(shut):
+    project = db.create_project(shut, "left")
+    assert built(shut, project, "hook", HOOK)[1]["error"] is None
+    assert isinstance(engine_run._WORKER.process, engine_run._Walled) and _registered()
+    homes = db.home() / "scratch" / engine_run.HOMES
+    assert list(homes.iterdir())
+    engine_run._stop_all()
+    assert not _registered() and not list(homes.iterdir())
+
+
+@windows
+@pytest.mark.parametrize("how", ["never answers", "is refused"])
+def test_when_windows_has_no_walls_after_all_nurb_goes_on_and_asks_where_it_has_to(shut, monkeypatch, how):
+    from nurb import appcontainer
+
+    monkeypatch.setattr(engine_run, "needs_approval", REAL_NEEDS_APPROVAL)
+
+    def gone():
+        engine_run._stop_all()
+        monkeypatch.setattr(appcontainer, "_state", True)
+
+    if how == "never answers":
+        monkeypatch.setattr(engine_run, "WAKES", 0)
+    else:
+        monkeypatch.setattr(appcontainer, "Program", lambda *a, **k: (_ for _ in ()).throw(OSError("no")))
+    gone()
+    assert built(shut, db.create_project(shut, "own"), "hook", HOOK)[1]["error"] is None
+    assert not sandbox.walled() and not isinstance(engine_run._WORKER.process, engine_run._Walled)
+    gone()
+    theirs = db.create_project(shut, "theirs")
+    db.open_behind_walls(shut, theirs)
+    part_id = db.create_part(shut, theirs, "hook", HOOK)
+    with pytest.raises(engine_run.NeedsApproval):
+        engine_run.run_build(shut, part_id)
+    db.approve_project(shut, theirs)
+    assert engine_run.run_build(shut, part_id)[1]["error"] is None
+    engine_run._stop_all()
+    assert not _registered()
+
+
+@windows
+def test_a_font_the_person_installed_draws_inside_the_walls(shut, monkeypatch, tmp_path):
+    """Windows keeps it in their own folder, which stays closed. nurb brings a copy."""
+    from fontTools.ttLib import TTFont
+
+    from nurb import installed_fonts
+
+    theirs = tmp_path / "local/Microsoft/Windows/Fonts"
+    theirs.mkdir(parents=True)
+    face = TTFont(installed_fonts.installed()["Arial"].path)
+    for record in face["name"].names:
+        if record.nameID in (1, 4, 16):
+            record.string = "Zebra Hand"
+    face.save(str(theirs / "zebra.ttf"))
+    monkeypatch.setattr(installed_fonts, "font_dirs", lambda: [pathlib.Path("C:/Windows/Fonts"), theirs])
+    engine_run.ready_walls()
+    source = 'from nurb import *\n\n@part\ndef tag(width=60.0):\n    return add_text(Box(width, 20, 3), "Zoe", font="Zebra Hand", size=9)\n'
+    _, result = built(shut, db.create_project(shut, "font"), "tag", source)
+    assert result["error"] is None, result["traceback"]
+    (theirs / "zebra.ttf").unlink()
+    installed_fonts.bring(db.home() / "scratch" / engine_run.BROUGHT)
+    assert not list((db.home() / "scratch" / engine_run.BROUGHT).iterdir())
 
 
 def test_nobody_asks_for_walls_of_a_kind_there_is_none_of():

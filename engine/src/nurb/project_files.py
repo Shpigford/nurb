@@ -12,7 +12,7 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 
-from . import circuit, cnc, consent, cutlist, cutter, db, engine_run, failures, laser, making, ordered, owned, progress, programs, sheets, sketches, true_size, typed, weeks
+from . import circuit, cnc, consent, cutlist, cutter, db, engine_run, failures, laser, making, moving, ordered, owned, progress, programs, sheets, sketches, true_size, typed, weeks
 from .board_finding import called
 from .lettered import letter
 
@@ -96,7 +96,7 @@ def wires_of(conn, part, run):
         return None
     bad = circuit.problems(stats["_circuit"])
     told = None if bad else circuit.of_part(conn, part, stats)
-    bad = bad or [{"message": f["plain"]} for f in told["findings"] if f["severity"] == circuit.FAIL]
+    bad = bad or [{"message": f["plain"]} for f in told["findings"] if f["severity"] == circuit.FAIL and f["rule"] != "no_board"]  # the step for the board says that one itself
     if bad:
         raise Miswired(bad[0]["message"])  # the words Design has for it
     return {**weeks.with_dry(told, stats["_circuit"]), "own": all(row["own"] for row in told["programs"]), **({"check_first": told["check_first"]} if told.get("check_first") else {})}
@@ -180,11 +180,11 @@ def together(conn, part, run, **plans):
     )
 
 
-def steps_pdf(steps, title, cut):
+def steps_pdf(steps, title, cut, number=1):
     """The steps to print, after the cut list, because the cutting comes first."""
     from . import document, instructions
 
-    body = document.pdf(instructions.drawn(steps, title))
+    body = document.pdf(instructions.drawn(steps, title, number))
     return cutlist.before(cutlist.pdf(cut, title, "letter"), body) if cut else body
 
 
@@ -196,7 +196,9 @@ def without_nurb(steps, boards):
         step, test = dict(step), (step.get("check") or {}).get("test")
         if test and test != "unplug" or test == "unplug" and not powered:
             continue
-        if step.get("code"):
+        if "first" in step:  # which way its wheels turn is found out with nurb, and its code waits for that
+            step["on_paper"] = step.get("on_paper", "")
+        elif step.get("code"):
             step["on_paper"], powered = " ".join(_by_hand(board, len(boards) > 1) for board in boards), True
         elif test == "unplug":
             powered = False
@@ -359,6 +361,9 @@ def _boards(conn, part, stats, wires, lost):
     for row in told["programs"]:
         if row.get("missing"):
             lost.append(("Code", f"The program {row['code']} isn't written yet."))
+            continue
+        if moving.drives(row["signals"]):
+            lost.append(("Code", "What drives gets its code from nurb, in Assemble: on its stand it shows first which way each wheel turns, and a copy made by hand wouldn't know that."))
             continue
         given = consent.bundle(conn, part["project_id"], row["code"], row["signals"], row["runs"])
         if given["ask"] == "which":

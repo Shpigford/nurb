@@ -8,16 +8,18 @@ import type { Desk } from "./board"
 import { withClosing, type ShownStep } from "./closing"
 import CodeStep, { CodeButton } from "./CodeStep"
 import { whichOne } from "./WhichOne"
+import { useFirstTry } from "./FirstTry"
 import { pressButtons, pressing, usePresses } from "./PressButtons"
 import FirstDrink from "./FirstDrink"
 import TryIt from "./TryIt"
 import Fault from "./Fault"
 import LooseWire from "./LooseWire"
+import { useOwnBoard } from "./OwnBoard"
 import WireList from "./WireList"
 import { progressLine, progressWords, type Progress } from "./progress"
 
 /** Whether nurb has to talk to the board at this step. */
-const needsBoard = (step: ShownStep) => !!(step.code || step.try || step.watch || step.turn || (step.check && step.check.test !== "unplug"))
+const needsBoard = (step: ShownStep) => !!(step.code || step.try || step.watch || step.turn || step.first?.is === "wheels" || (step.check && step.check.test !== "unplug"))
 
 /** The steps, worked out again whenever the part's build changes. The old ones stay until the new are here. */
 function usePlan(part: Part, values: Params, failed: boolean) {
@@ -129,7 +131,7 @@ function grouped(pieces: Needed[], title: string): { title: string; items: Neede
 const heading = "text-label px-4 pb-1.5 font-semibold text-ink"
 
 /** How do I put it together? One step at a time in place of the design, beside what the job takes. */
-export default function AssembleView({ ref, part, named, values, building, progress = null, expected = [], hardware, savedHardware, onManageHardware, notices, onInstructions, onDesign, desk = null, projectId, fault = null, onFault, toCode = false, onShowFolder, onAsk, onBuilt, closing }: {
+export default function AssembleView({ ref, part, named, values, building, progress = null, expected = [], hardware, savedHardware, onManageHardware, notices, onInstructions, onDesign, desk = null, projectId, fault = null, onFault, toCode = false, toBoard = false, onShowFolder, onAsk, onKeepFile, onBuilt, onOpenLink, onMake, onShopping, closing }: {
   ref?: Ref<HTMLDivElement>
   part: Part
   projectId: string
@@ -156,10 +158,19 @@ export default function AssembleView({ ref, part, named, values, building, progr
   onFault?: (wires: number[] | null) => void
   /** Opens on the step for the code. */
   toCode?: boolean
+  /** Opens on the step in which their circuit board is ordered. */
+  toBoard?: boolean
   /** Shows a folder on this computer. */
   onShowFolder?: (path: string) => void
   /** Writes a message in the chat for the person to send. */
   onAsk?: (text: string) => void
+  /** Puts a file on this computer, and says where when it knows. */
+  onKeepFile?: (filename: string, blob: Blob) => Promise<string | void>
+  onOpenLink?: (url: string) => void
+  /** Goes to Make, where the prints and the shopping list are. */
+  onMake?: () => void
+  /** Goes to the shopping list of the whole project. Without one it is in Make. */
+  onShopping?: () => void
   /** They have put it together, in this many steps. */
   onBuilt?: (steps: number) => void
   /** What stands under the finished thing on the page after the last step. */
@@ -175,7 +186,7 @@ export default function AssembleView({ ref, part, named, values, building, progr
   // Before the first of them is drawn, so the page never shows one step and jumps to another.
   if (plan && plan !== placed) {
     setPlaced(plan)
-    setAt(toCode ? Math.max(0, steps.findIndex((step) => step.code)) : placeIn(part.id, steps))
+    setAt(toCode || toBoard ? Math.max(0, steps.findIndex((step) => (toCode ? step.code : step.board))) : placeIn(part.id, steps))
   }
   const step = steps[at]
   useEffect(() => {
@@ -197,6 +208,13 @@ export default function AssembleView({ ref, part, named, values, building, progr
   // Wires somebody is looking at because a motor stayed silent, in place of the step they came from.
   const [loose, setLoose] = useState<number[] | null>(null)
   const presses = usePresses(desk ?? null, at)
+  const ordering = useOwnBoard({ part, values, on: !!onKeepFile && steps.some((step) => step.board), onKeepFile: onKeepFile!, onShowFile: onShowFolder, onOpenLink, onAsk, onMake, onShopping: onShopping ?? onMake })
+  // Nobody solders the board they ordered by the steps for another one.
+  const order = ordering?.older ? steps.findIndex((step) => step.board) : -1
+  useEffect(() => {
+    if (order >= 0 && at > order) go(order)
+  }, [order])
+  const firstTry = useFirstTry({ step: steps[at], desk, circuit, wires: plan?.wires ?? [], projectId, onAsk, onShowFolder, toWheels: () => go(Math.max(0, steps.findIndex((step) => step.first?.is === "wheels"))) })
   const [drawing, setDrawing] = useState(false)
   const still = useReducedMotion() === true
   const waiting = !failed && !plan && !error
@@ -213,9 +231,11 @@ export default function AssembleView({ ref, part, named, values, building, progr
   const wires = plan?.wires ?? []
   // The step for the code has all of them in, and so has a check.
   const coding = steps[at]?.code
-  const checked = steps[at]?.check
-  const next = (steps[at]?.wires?.length ? Math.min(...steps[at].wires) : wire) ?? steps.slice(at).find((step) => step.wire !== undefined && wires.some(({ rows }) => rows.some((row) => row.n === step.wire)))?.wire ?? (checked || coding ? Infinity : undefined)
-  const wiring = wires.length && next !== undefined && steps.slice(0, at + 1).some((step) => step.wire !== undefined || step.wires) ? wires : null
+  const checked = steps[at]?.check ?? steps[at]?.first
+  const next = (steps[at]?.wires?.length ? Math.min(...steps[at].wires) : wire) ?? steps.slice(at).flatMap((step) => (step.wires?.length ? [Math.min(...step.wires)] : step.wire ?? [])).find((n) => wires.some(({ rows }) => rows.some((row) => row.n === n))) ?? (checked || coding ? Infinity : undefined)
+  // Nothing plugs in before their own circuit board is here and soldered.
+  const soldering = steps.some((step) => step.board) && steps.slice(at).some((step) => step.board || step.arrived || (step.joints && !step.wires))
+  const wiring = wires.length && next !== undefined && !soldering && steps.slice(0, at + 1).some((step) => step.wire !== undefined || step.wires) ? wires : null
   const trouble = !failed && plan?.trouble
   // The wires beside a fault, and the ones it looks at.
   const [allWires, setAllWires] = useState<LooseWires["wires"] | null>(null)
@@ -262,7 +282,7 @@ export default function AssembleView({ ref, part, named, values, building, progr
                   onSilent={onAsk && (() => onAsk("The motor still doesn’t run. I tugged its wires, and they are tight. What else can it be?"))}
                 />
               ) : (
-              <AssemblySteps steps={steps} at={at} end={closing} projectId={projectId} onStep={go} onFault={setLoose} onAsk={onAsk} onRetry={refresh} own={(step, next, button, picture) => (desk && pressing(desk.board) && needsBoard(step) ? pressButtons(desk, presses, !!step.code, button) : desk && (desk.connecting || desk.board.state === "which") && needsBoard(step) ? whichOne(desk, button) : step.watch ? { body: <FirstDrink desk={desk} watch={step.watch} projectId={projectId} picture={picture} /> } : step.try && circuit ? { body: <TryIt desk={desk} circuit={circuit} tries={step.try} picture={picture} onFault={onFault} onAsk={onAsk} /> } : step.code && circuit ? {
+              <AssemblySteps steps={steps} at={at} end={closing} projectId={projectId} onStep={go} onFault={setLoose} onAsk={onAsk} onRetry={refresh} paint={ordering?.color} after={(step) => (step.arrived ? ordering?.fits : null)} own={(step, next, button, draw) => (step.board && ordering ? ordering.order(next, button) : desk && pressing(desk.board) && needsBoard(step) ? pressButtons(desk, presses, !!step.code, button) : desk && (desk.connecting || desk.board.state === "which") && needsBoard(step) ? whichOne(desk, button) : step.first && firstTry ? firstTry.show(next, button, draw) : step.watch ? { body: <FirstDrink desk={desk} watch={step.watch} projectId={projectId} picture={draw(0)} /> } : step.try && circuit ? { body: <TryIt desk={desk} circuit={circuit} tries={step.try} picture={draw(0)} onFault={onFault} onAsk={onAsk} /> } : step.code && circuit ? {
                 body: <CodeStep desk={desk} circuit={circuit} projectId={projectId} onShowFolder={onShowFolder} />,
                 button: <CodeButton ref={button} desk={desk} circuit={circuit} onNext={next} onFix={onAsk} />,
               } : null)} className={clsx("transition-opacity duration-300", (building || busy) && "opacity-45")} />
@@ -287,7 +307,7 @@ export default function AssembleView({ ref, part, named, values, building, progr
 
       <aside ref={card} aria-label="What you need" className={clsx("panel z-10 flex max-h-full w-[288px] shrink-0 flex-col self-start overflow-hidden", plan?.wires && "max-[1280px]:w-[232px]")}>
         <div className="min-h-0 overflow-y-auto">
-          {fault && allWires ? <WireList groups={allWires} now={looking} next={Infinity} /> : wiring ? <WireList groups={wiring} now={loose ?? these} next={next!} /> : null}
+          {fault && allWires ? <WireList groups={allWires} now={looking} next={Infinity} /> : wiring ? <WireList groups={wiring} now={loose ?? firstTry?.looking ?? these} next={next!} /> : null}
           {!wiring && !fault && pieces.length ? grouped(pieces, `Pieces of ${named(part.name)}`).map(({ title, items }) => (
             <div key={title} className="border-line-soft pt-3.5 pb-2.5 not-first:border-t">
               <h2 className={heading}>{title}</h2>

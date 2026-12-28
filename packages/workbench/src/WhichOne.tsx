@@ -69,6 +69,21 @@ function Board({ color, dark }: { color?: string; dark: boolean }) {
   )
 }
 
+/** An Uno the same way round: its square plug and the round one for power, the black rows for wires, and the long chip. */
+function Uno({ color, dark }: { color?: string; dark: boolean }) {
+  return (
+    <g transform="translate(5.4 14)">
+      <path d="M1 0H24L29.4 4V37.6H0V1A1 1 0 0 1 1 0Z" fill={BODIES[color ?? ""] ?? BODIES.blue} stroke={dark ? "#56616f" : "none"} strokeWidth=".5" />
+      <rect x="1" y="5" width="2.2" height="26" rx=".3" fill="#1d2126" />
+      <rect x="26.2" y="9" width="2.2" height="19" rx=".3" fill="#1d2126" />
+      <rect x="17.6" y="8" width="4.6" height="18" rx=".4" fill="#1d2126" />
+      <circle cx="19.9" cy="8.6" r=".8" fill="#56616f" />
+      <rect x="5.2" y="30.6" width="6.8" height="8.8" rx=".5" fill="#cdd3d9" stroke="#aeb6be" strokeWidth=".4" />
+      <rect x="21.4" y="30.6" width="5.2" height="8" rx=".5" fill="#1d2126" stroke={dark ? "#56616f" : "none"} strokeWidth=".4" />
+    </g>
+  )
+}
+
 function Plug({ x, y, fill }: { x: number; y: number; fill: string }) {
   return (
     <>
@@ -97,7 +112,7 @@ function Cables({ board }: { board: BoardState }) {
     <svg viewBox="-4 0 372 200" className="min-h-[120px] w-full max-w-[670px] flex-1" role="img" aria-label={`The ${name} on a cable to this computer: ${says}`}>
       <path d={`M126 142C104 150 100 178 50 178V${140 + out}`} fill="none" stroke={cable} strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
       <Plug x={50} y={124 + out} fill={cable} />
-      <g transform="translate(26 26) scale(1.7)"><Board color={board.color} dark={dark} /></g>
+      <g transform="translate(26 26) scale(1.7)">{name === "Arduino Uno" ? <Uno color={board.color} dark={dark} /> : <Board color={board.color} dark={dark} />}</g>
       {other ? (
         <>
           <g opacity={theirs ? 1 : 0.5}>

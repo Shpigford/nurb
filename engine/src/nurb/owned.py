@@ -21,8 +21,7 @@ from . import checks
 # depends on what it cuts, so that width is a material's `kerf`. A CNC router has the width of its `bit`, and the
 # `room` its joints need to go together.
 PRINTER = "3D printer"
-HAND, FILE, WIRES = "Saws and drills", "Machines that cut from a file", "Electronics"
-IRON = "Soldering iron"
+HAND, FILE = "Saws and drills", "Machines that cut from a file"
 COMMON = (
     {"name": "Drill", "group": HAND},
     {"name": "Hand saw", "group": HAND},
@@ -33,7 +32,6 @@ COMMON = (
     {"name": "Laser cutter", "group": FILE, "takes": "Cutting area"},
     {"name": "Cricut", "group": FILE, "takes": "Mat size"},
     {"name": "CNC machine", "group": FILE, "takes": "Cutting area", "bit": True},
-    {"name": IRON, "group": WIRES},
 )
 KINDS = {"tools": ("blade", "takes", "bit", "room"), "materials": ("thickness", "sheet", "kerf")}
 UNITS = {"mm": 1.0, "cm": 10.0, "m": 1000.0, "in": 25.4, "ft": 304.8}
@@ -296,24 +294,28 @@ def told_printer(tools, other):
 
 
 SOLDER = r"[^.,;!?\n]{0,30}\bsolder"
-NO_SOLDERING = re.compile(rf"\b(no|not|never|without|avoid|skip|don.?t|do not|can.?t|cannot|won.?t|rather not|hate){SOLDER}|\bsolder(ing)?[- ]?(free|less)\b", re.I)
-CAN_SOLDER = re.compile(
-    rf"\b(don.?t|do not|wouldn.?t) mind{SOLDER}|\b(i|we)( can|.?ll| will| could| do| like to| love to| know how to| usually){SOLDER}|\b(have|has|own|got|bought|borrow){SOLDER}ing (iron|station)"
-    rf"|\b(happy|able|fine|ok|okay|good){SOLDER}|\bsoldering is (fine|ok|okay|no problem|good)|^\W*(please |just |yes,? )*solder (it|them|that|the)\b", re.I)
-ASKS_WHY = re.compile(r"\bwhy\b", re.I)
+NO_SOLDERING = re.compile(rf"\b(no|not|never|without|avoid|skip|don.?t|do not|can.?t|cannot|won.?t|rather not|hate|instead of)\b{SOLDER}|\bsolder(ing)?[- ]?(free|less)\b", re.I)
+SOLDERING = re.compile(
+    rf"\b(don.?t|do not|wouldn.?t) mind{SOLDER}|\b(i|we)( can|.?ll| will| could| do| like to| love to| know how to| usually){SOLDER}"
+    rf"|\b(happy|able|fine|ok|okay|good){SOLDER}|\bsoldering is (fine|ok|okay|no problem|good)|\bsolder (it|them|that|the|everything)\b", re.I)
+BREADBOARD = re.compile(r"\b(on|onto|with|use|using|want|prefer|try|take)\b[^.,;!?\n]{0,20}\bbreadboards?\b|^\W*(please |just |maybe )*(a |the )?breadboard\b", re.I)
+TRYING = re.compile(r"\b(just|only|first|quickly)\b( want to| wanna| like to|)( be)? ?(try|test)(ing)? (it|this|that|something|things)\b|\bplug[- ]?in (build|version|one)\b", re.I)
+NO_BREADBOARD = re.compile(r"\b(no|not|never|without|don.?t|do not|instead of|rather than|off|from)\b[^.,;!?\n]{0,30}\bbreadboard", re.I)
+ASKS = re.compile(r"\bwhy\b|\b(do|must|should) (i|we)\b|\bwhat (is|are|does)\b", re.I)
 
 
-def solders(have, said=()):
-    """Whether joints may be soldered: what the person said last about it, in `said`, their messages in this project, and
-    without a word there whether an iron is among their tools."""
+def solders(said=()):
+    """Whether joints are soldered. They always are, until the person says in `said`, their messages in this project, that
+    they don't want that, ask for a breadboard, or only want to try something out. What they said last counts, and owning an
+    iron says nothing."""
     for clause in reversed([part for text in said for part in re.split(r"(?<=[.,;!?])\s+|\n", text)]):
-        if ASKS_WHY.search(clause):
+        if ASKS.search(clause):
             continue  # "why no soldering?" asks for it, if anything
-        if "mind" not in clause.lower() and NO_SOLDERING.search(clause):
+        if "mind" not in clause.lower() and NO_SOLDERING.search(clause) or TRYING.search(clause) or BREADBOARD.search(clause) and not NO_BREADBOARD.search(clause):
             return False
-        if CAN_SOLDER.search(clause):
+        if SOLDERING.search(clause) or NO_BREADBOARD.search(clause):
             return True
-    return any(re.search(r"\bsolder", row["name"], re.I) for row in have["tools"])
+    return True
 
 
 def has_printer(have):

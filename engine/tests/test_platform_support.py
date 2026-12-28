@@ -258,8 +258,11 @@ def test_slicing_uses_a_windows_console_wrapper_without_changing_the_gui_handoff
     assert slicing._cli_command(("flatpak", "run", "com.orcaslicer.OrcaSlicer")) == ["flatpak", "run", "com.orcaslicer.OrcaSlicer"]
 
 
-def test_process_isolation_does_not_claim_windows_filesystem_or_network_confinement(monkeypatch):
+def test_process_isolation_claims_only_the_walls_that_are_there(monkeypatch):
     monkeypatch.setattr(sandbox, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(sandbox, "_appcontainer", lambda wait: True)
+    assert sandbox.walled() and sandbox.capabilities()["kind"] == "appcontainer" and not sandbox.walled("program")
+    monkeypatch.setattr(sandbox, "_appcontainer", lambda wait: False)
     assert sandbox.capabilities() == {"kind": "process", "filesystem": False, "network": False, "programs": False}
     monkeypatch.setattr(sandbox, "sys", SimpleNamespace(platform="linux"))
     monkeypatch.setattr(sandbox, "_landlock", lambda: 0)

@@ -12,7 +12,7 @@ import math
 
 import numpy as np
 
-from . import part_face
+from . import footprints, part_face
 from .canvas import bend, flattened
 from .part_face import OWN
 
@@ -241,9 +241,15 @@ class Map:
                 tail, head = head, tail  # a wire belongs to the part, and goes to the board
             tail, head = self._free(tail) if self.soldered(tail) else tail, self._free(head)
             does = {self.places[d].device["pins"][self.named(d, p)]["does"] for d, p in pair}
-            color = join.get("color") or own or ("black" if "ground" in does else "red" if does & {"supply", "need"} else next(spare))
+            color = join.get("color") or own or self._of_plug(pair) or ("black" if "ground" in does else "red" if does & {"supply", "need"} else next(spare))
             out.append(Wire(n, tail, head, [color], [(tail, head)]))
         self.wires[n] = out
+
+    def _of_plug(self, pair):
+        """The color of a wire in the plug that goes onto a circuit board of their own: it is known, and theirs has no other."""
+        if "own_board" not in self.record or "board" not in {d for d, _ in pair}:
+            return None
+        return next((footprints.COLORS[name][p] for d, p in pair if (name := self.record["devices"][d]["name"]) in footprints.COLORS), None)
 
     def color(self, called, pin):
         """The color of the wire that comes out of a part there."""

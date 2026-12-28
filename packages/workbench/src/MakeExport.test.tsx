@@ -36,7 +36,7 @@ beforeEach(() => {
     if (route in answers) return Response.json(answers[route])
     sent.push({ url, body })
     if (route === "sheets/pdf" && id === "part-broken") return Response.json({ error: "The saw is gone." }, { status: 409 })
-    const filename = { "sheets/pdf": `${id} cut list.pdf`, instructions: `${id} instructions.pdf`, "laser/file": `${id}, birch, sheet ${body?.sheet}.svg`, "order/file": `${body?.name}, mild steel.dxf` }[route]
+    const filename = { "sheets/pdf": `${id} cut list.pdf`, instructions: `${id} instructions.pdf`, "laser/file": `${id}, birch, sheet ${body?.sheet}.svg`, "order/file": `${body?.name}, mild steel.dxf`, "own-board/save": `${id}-board-1.zip` }[route]
     return new Response("file", { headers: { "Content-Disposition": `attachment; filename="${filename}"` } })
   })
 })
@@ -198,4 +198,14 @@ it("numbers the files of two designs with one name", async () => {
   const job = () => ({ name: "Birdhouse cut list", folder: "Cut with the saw", design: "Birdhouse", history: {}, make: async () => ({ blob: new Blob(["x"]), filename: "Birdhouse cut list.pdf" }) })
   await runWork([job(), job()], { write, finish: async () => "" }, new AbortController().signal, () => {}, () => {}, true)
   expect(write.mock.calls.map((call) => (call as unknown[])[0])).toEqual(["Birdhouse cut list.pdf", "Birdhouse cut list 2.pdf"])
+})
+
+it("saves the ZIP of a circuit board beside the prints", async () => {
+  const plant = design("plant", "bought", {}, 2)
+  plant.build!.stats.making = { printed: 2, rows: [{ how: "bought", name: "Circuit board, 60 × 46 mm", count: 1, board: true }] }
+  show([plant])
+  expect(await box("Circuit board")).toBeChecked()
+  press("Save 3 files")
+  await screen.findByText("Saved to Den")
+  expect(written()).toContain("Order/part-plant-board-1.zip")
 })

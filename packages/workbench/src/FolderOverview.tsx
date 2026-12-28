@@ -7,6 +7,7 @@ import AssembleHint from "./AssembleHint"
 import DeletePartDialog from "./DeletePartDialog"
 import { archivePart, deletePart, nothingPrints, renamePart, type Part } from "./api"
 import { partTree } from "./partTree"
+import type { Mark } from "./mine"
 import { partCard, spokenName } from "./cards"
 import type { Way } from "./made"
 import MakeProject, { brokenOf } from "./MakeProject"
@@ -55,10 +56,13 @@ export default function FolderOverview({
   onManageHardware,
   onPlate,
   onMake,
+  onOrderBoard,
+  counts,
   onCopy,
   printer = false,
   plateKey = "",
   onSettings,
+  marks,
 }: {
   folder: string
   exportProps?: ExportActions
@@ -68,6 +72,8 @@ export default function FolderOverview({
   walled?: boolean
   /** Every part in the project, the ones inside assemblies included. */
   parts: Part[]
+  /** Which of them others can see on nurb.app, by id. */
+  marks?: Record<string, Mark>
   onOpen: (name: string) => void
   onNewPart?: () => void
   onMovePart?: (part: Part) => void
@@ -80,6 +86,10 @@ export default function FolderOverview({
   onPlate?: () => void
   /** Opens a design where one of its tools has its files: the saw's sheets, the laser's, or what is ordered. */
   onMake?: (name: string, way: Way) => void
+  /** Goes to the step in which this design's circuit board is ordered. */
+  onOrderBoard?: (name: string) => void
+  /** What is on the print plate, by part. */
+  counts?: Record<string, { count?: number; on?: boolean }>
   onCopy?: (text: string) => Promise<unknown> | void
   /** Has the project a printer to print on? */
   printer?: boolean
@@ -217,6 +227,8 @@ export default function FolderOverview({
                 onMark={mark}
                 onOpen={(part) => onOpen(part.name)}
                 onMake={(part, way) => (onMake ? onMake(part.name, way) : onOpen(part.name))}
+                onOrder={onOrderBoard && ((part) => onOrderBoard(part.name))}
+                counts={counts}
                 onPlate={onPlate && !nothingPrints(parts) ? onPlate : undefined}
                 onAddPrinter={exportProps?.manage}
                 onManageHardware={onManageHardware}
@@ -236,6 +248,7 @@ export default function FolderOverview({
                       <PartCard
                         part={partCard(part, {
                           folder: parent ? `In ${spokenName(parent)}` : null,
+                          mark: marks?.[part.id],
                           // An assembly at the top stands for everything inside it, nested ones included.
                           pieces: part.assembly ? 0 : active.filter((p) => p.assembly === part.name).length,
                         })}

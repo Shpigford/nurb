@@ -5,14 +5,14 @@ covers: a plant that waters itself, from the list to the program, all tried toge
 
 These parts, wires and programs were tried together: the wiring has only the note about the moment a pump starts, which is fine as it is, and the soil stays moist in a pretend week. **Take them as they are, and put your work into the box.** Every other choice has to be checked before it is on the list.
 
-**With a Pico,** which is the one to buy. nurb knows all its parts by name, as in the design below. The list for `show_things_needed`, all of it: Raspberry Pi Pico H; soil sensor, DFRobot SEN0193, with its cable; submersible pump with a meter of tube, DFRobot FIT0800; motor driver, Adafruit MOSFET Driver 5648; cable for the motor driver, Adafruit 3894; 3 jumper wires, pin to socket; micro USB data cable. From the house: a USB charger of 2.4 A or more, a drinking glass, a saucer.
+**With a Pico,** which is the one to buy. nurb knows all its parts by name, as in the design below. The list for `show_things_needed`, all of it: Raspberry Pi Pico without pins, `pico_bare`; soil sensor, DFRobot SEN0193, with its cable; submersible pump with a meter of tube, DFRobot FIT0800; motor driver, Adafruit MOSFET Driver 5648; cable for the motor driver, Adafruit 3894; solder, 0.8 mm, with a rosin core; micro USB data cable. From the house: a USB charger of 2.4 A or more, a drinking glass, a saucer.
 
 **With a CLUE they own:** `known("clue")`, `"buckaroo"`, `"pump_3v"`, `"soil"` and `"charger"`. The list: Adafruit Bonsai Buckaroo 4534, its five screws are in the package; 3 V submersible pump, Adafruit 4546; soft tube, 6 mm inside, 50 cm; the soil sensor; micro USB data cable.
 
 **What it costs** is under the list, and `show_things_needed` answers with it. Say that number and no other.
 
 **Where it is sold,** looked up on December 27, 2026:
-- With a Pico, two shops. DFRobot: sensor, pump. Adafruit: motor driver, its cable, jumper wires (product 1954), USB cable (592), Pico H. The Pico H was sold out there, and PiShop.us had it. A Pico WH does the same.
+- With a Pico, two shops. DFRobot: sensor, pump. Adafruit: motor driver, its cable, USB cable (592), Pico (4864).
 - For a CLUE. Adafruit: Buckaroo, pump, USB cable, tube, which was sold out, and any soft tube with 6 mm inside will do. DFRobot: sensor. The CLUE itself was sold out.
 
 ### The program
@@ -25,7 +25,8 @@ Never write the watering yourself. `save_code(name="waterer", source="ready")` t
 from nurb import *
 from nurb.electronics import *
 
-PICO, DRIVER, DRIVER_CABLE, PUMP, SOIL, CHARGER = (known(name) for name in ("pico", "driver", "driver_cable", "pump", "soil", "charger"))
+PICO, DRIVER_CABLE, SOIL = (known(name, soldered=True) for name in ("pico", "driver_cable", "soil"))
+DRIVER, PUMP, CHARGER = known("driver"), known("pump"), known("charger")
 
 
 def pipe(points, r):
@@ -69,7 +70,7 @@ def basil_waterer(pot_height=130.0, glass_height=80.0):
     return [box, lid, pico, driver, soil, pump, tube, *plant, *glass]
 ```
 
-What is left is yours: the box with its lid, held shut without glue, an opening for the USB plug and one for the cables, seats for both boards, and one small clip on the rim of the pot that holds the tube and lets the sensor through. Read `electronics-case`, and give it some charm.
+What is left is yours: the box with its lid, held shut without glue, an opening for the USB plug and one for the cables, seats for both boards, and one small clip on the rim of the pot that holds the tube and lets the sensor through. Read `electronics-case`, and give it some charm. **Without solder,** when they asked for that: `known(...)` without `soldered`, a Pico H, and 3 jumper wires, pin to socket, for the soil sensor.
 
 ### Beside any other design
 

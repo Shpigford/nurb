@@ -2,7 +2,7 @@ import clsx from "clsx"
 import { useEffect, useRef, useState, type ReactNode, type Ref } from "react"
 import { Button, EmptyProject, ExportMenu, HardwareList, Icon, StageBuilding, StageColumn, StageWaiting, ViewerIsland, type ExportFormat, type ExportStatus, type HardwareItem, type Params } from "@nurb/ui"
 import { activity } from "./activity"
-import { absolute, exportCopies, exportPrintFile, fetchPartFiner, fetchPrintBed, makingOf, setPrintInPlace, setPrintSide, slicePrintBed, slicerName, type Part, type PrintBed, type PrintPiece, type Purging, type SliceResult } from "./api"
+import { absolute, exportCopies, exportPrintFile, fetchPartFiner, fetchPrintBed, circuitOf, makingOf, setPrintInPlace, setPrintSide, slicePrintBed, slicerName, type Part, type PrintBed, type PrintPiece, type Purging, type SliceResult } from "./api"
 import { printTime, spokenName } from "./cards"
 import { CopiesOptions, CopiesStepper, FillingBar, useCopies, type CopiesPrinter } from "./Copies"
 import { FinerNozzleOffer, TwoNozzles, useFinerOffer } from "./FinerNozzle"
@@ -524,6 +524,8 @@ export default function PrintView({
                 ))}
               </ul>
             )}
+            {/* What drives gets one from nurb itself. Nobody asked for it, so it says what it is for. */}
+            {circuitOf(part) && pieces.some((piece) => piece.name === "Stand") ? <p className="text-xs leading-4 text-pretty text-muted">Print the stand first. The robot sits on it for its first try.</p> : null}
             <div className="flex items-center gap-3">
               <div className="flex min-w-0 flex-1 flex-col">
                 <span className={clsx("text-label truncate", one ? "font-medium text-ink" : "font-normal text-ink-soft")} title={name}>{one ? name : "Sets"}</span>

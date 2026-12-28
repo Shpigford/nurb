@@ -28,6 +28,9 @@ on:
       - "engine/tests/test_ready_parts.py"
       - "engine/tests/test_board_arduino.py"
       - "engine/tests/arduino/**"
+      - "engine/src/nurb/week_uno.cjs"
+      - "engine/src/nurb/avr8js/**"
+      - "engine/tests/test_week_uno.py"
       - "engine/tests/online_on_a_board.py"
       - "engine/tests/test_ready_online.py"
       - ".github/workflows/boards.yml"
@@ -106,7 +109,10 @@ jobs:
           enable-cache: true
       - run: uv sync --locked --all-extras --dev
         working-directory: engine
-      - run: uv run pytest -q tests/test_board_arduino.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.19.0 # the app's
+      - run: uv run pytest -q tests/test_board_arduino.py tests/test_week_uno.py
         working-directory: engine
         env:
           PYTHONUTF8: "1"

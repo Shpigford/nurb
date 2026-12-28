@@ -30,6 +30,7 @@ import traceback
 from dataclasses import replace
 
 from . import answers, builder, checks, crew, db, edit, failures, fit_tests, hand, inplace, making, materialize, ordered, orient, pieces, probe, progress, raster, registry, reports, requirements, sandbox, wood
+from .platform_support import PRIVATE
 from .polish import stats as polish_stats
 
 BUILD_TIMEOUT_SECONDS = 240
@@ -1611,6 +1612,8 @@ def _worker_main(connection):
             raise Interrupted  # between two parts, so what is built by now is kept
 
     progress.listener = _heard
+    if sandbox.INSIDE in os.environ:
+        connection.send_bytes(b"here")
     refused = None
     reports.held = []
     while True:
@@ -1775,7 +1778,7 @@ def _own_folder(path):
     """A folder nurb made, and never a link that something put in its place."""
     if path.is_symlink() or path.exists() and not path.is_dir():
         path.unlink()
-    path.mkdir(parents=True, exist_ok=True, mode=0o700)
+    path.mkdir(parents=True, exist_ok=True, mode=PRIVATE)
 
 
 def _settings_for(room):
@@ -1850,6 +1853,74 @@ class _Alone:
             self.ran.wait(timeout)
 
 
+class _Walled(_Alone):
+    """The same inside Windows' walls, which it is in from its first moment (see `appcontainer`)."""
+
+    def __init__(self, child):
+        from . import appcontainer
+
+        scratch = pathlib.Path(os.path.realpath(db.home() / "scratch"))
+        # Libraries want a home folder that they can look into, and it has no project yet.
+        self.home = scratch / HOMES / f"{os.getpid()}-{secrets.token_hex(6)}"
+        self.home.mkdir(parents=True)
+        self.identity, self.shared = appcontainer.Identity(), []
+        try:
+            self._begin(child, scratch)
+        except OSError:
+            self.identity.forget()
+            self.gone()
+            raise
+
+    def _begin(self, child, scratch):
+        from . import appcontainer, installed_fonts
+
+        appcontainer.share(self.home, self.identity, change=True)
+        python, extra = appcontainer.python()
+        code = "import sys; from multiprocessing.connection import PipeConnection; from nurb import engine_run; engine_run._worker_main(PipeConnection(int(sys.argv[1])))"
+        self.ran = appcontainer.Program(
+            [python, "-P", "-c", code, str(child.fileno())], self.identity,
+            {**{k: v for k, v in os.environ.items() if ENVIRONMENT.fullmatch(k)}, **extra, "SYSTEMROOT": os.environ["SYSTEMROOT"], "USERPROFILE": str(self.home), sandbox.INSIDE: "1", installed_fonts.BROUGHT: str(scratch / BROUGHT)},
+            os.environ["SYSTEMROOT"], handles=[child.fileno()], errors=2,
+        )
+        self.pid, self.terminate, self.kill = self.ran.pid, self.ran.terminate, self.ran.kill
+
+    def settle(self, read, change):
+        from . import appcontainer
+
+        self.shared = [*read, *change]
+        for folder in self.shared:
+            appcontainer.share(folder, self.identity, change=folder in change)
+
+    def gone(self):
+        from . import appcontainer
+
+        for folder in self.shared:
+            with contextlib.suppress(OSError):
+                appcontainer.unshare(folder, self.identity)
+        shutil.rmtree(self.home, ignore_errors=True)
+
+
+HOMES, BROUGHT = ".homes", ".brought-fonts"
+WAKES = 60  # seconds a walled worker has to say that it is there, before nurb goes on without walls
+
+
+def ready_walls():
+    """On Windows, as the serve starts: whether there are walls, and what a worker inside them can't fetch itself."""
+    if sys.platform != "win32" or not sandbox.walled(wait=True):
+        return
+    from . import appcontainer, installed_fonts
+
+    scratch = pathlib.Path(os.path.realpath(db.home() / "scratch"))
+    for home in (scratch / HOMES).glob("*"):
+        if not home.name.startswith(f"{os.getpid()}-"):
+            shutil.rmtree(home, ignore_errors=True)
+    try:
+        installed_fonts.bring(scratch / BROUGHT)
+        appcontainer.open_engine([scratch / BROUGHT])
+    except OSError as exc:
+        print(f"walls: the person's own fonts stay out: {exc}", file=sys.stderr, flush=True)
+
+
 class _EngineWorker:
     """One process that builds one project. Another project gets another, because the walls go
     up once and a part can leave anything behind in memory."""
@@ -1884,9 +1955,17 @@ class _EngineWorker:
     def _start(self):
         context = multiprocessing.get_context("spawn")
         parent, child = context.Pipe()
+        process = None
         if sys.platform != "win32":
             process = _Alone(child)
-        else:
+        elif sandbox.walled(wait=True):
+            from . import appcontainer
+
+            try:
+                process = _Walled(child)
+            except OSError as exc:
+                appcontainer.give_up(exc)
+        if process is None:
             process = context.Process(target=_worker_main, args=(child,), daemon=True)
             process.start()
         child.close()
@@ -1913,6 +1992,8 @@ class _EngineWorker:
         if process.is_alive():
             process.kill()
         process.join()
+        if isinstance(process, _Walled):
+            process.gone()
         if room is not None:
             shutil.rmtree(pathlib.Path(f"{room}.work") / ".tmp" / str(process.pid), ignore_errors=True)
 
@@ -1922,6 +2003,11 @@ class _EngineWorker:
         if self.process is None or not self.process.is_alive() or self.room not in (None, room):
             self._stop()
             self._start()
+        if self.room is None and not self._awake():
+            self._stop()
+            self._start()
+        if self.room is None and sys.platform == "win32" and not isinstance(self.process, _Walled):
+            _ask_again(room.name)
         _settings_for(room)
         if self.room is None:
             fonts = room.parent / ".fonts"
@@ -1929,8 +2015,27 @@ class _EngineWorker:
             for folder in (room, fonts, pathlib.Path(f"{room}.work"), pathlib.Path(f"{room}.trials")):
                 _own_folder(folder)
             _make_room(room.parent)
+            if isinstance(self.process, _Walled):
+                self.process.settle(read=[room, pathlib.Path(f"{room}.trials"), pathlib.Path(f"{room}.settings")], change=[pathlib.Path(f"{room}.work"), fonts])
             self.connection.send({"room": {"root": str(root), "room": str(room), "fonts": str(fonts)}})
             self.room = room
+
+    def _awake(self):
+        """Whether a worker inside Windows' walls says that it is there, before it hears of any design. One that doesn't is the last."""
+        if not isinstance(self.process, _Walled):
+            return True
+        from . import appcontainer
+
+        try:
+            if self.connection.poll(WAKES):
+                self.connection.recv_bytes(100)
+                return True
+            why = "it never answered"
+        except (EOFError, OSError) as exc:
+            why = f"it ended: {type(exc).__name__}"
+        if not self.ending:
+            appcontainer.give_up(why)
+        return False
 
     def _faults(self):
         """The stack a crashed worker left, if it left one."""
@@ -2274,6 +2379,16 @@ def needs_approval(conn, project_id):
     published project). One opened with a click waits only where no walls stand around it."""
     row = conn.execute("SELECT needs_approval FROM projects WHERE id = ?", (project_id,)).fetchone()
     return bool(row and row[0]) and not (row[0] == db.ONLY_BEHIND_WALLS and sandbox.walled("part"))
+
+
+def _ask_again(project_id):
+    """On Windows the walls can go while a worker starts, under a build that was let through because of them."""
+    conn = db.connect()
+    try:
+        if needs_approval(conn, project_id):
+            raise ask_first()
+    finally:
+        conn.close()
 
 
 def _check_approved(request):

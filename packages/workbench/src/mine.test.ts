@@ -1,7 +1,7 @@
 import { expect, test } from "vitest"
 import type { LibraryPart } from "./api"
 import type { Publication, SiteProject } from "./publishing"
-import { buildSaid, couldPublish, goesOnPage, lineOf, madeLine, madeSaid, markOf, printedLately, type Build, type Made, type OwnProject } from "./mine"
+import { buildSaid, couldPublish, goesOnPage, lineOf, madeLine, madeSaid, markOf, printedLately, projectMark, type Build, type Made, type OwnProject } from "./mine"
 
 const assertSame = (is: unknown, wanted: unknown) => expect(is).toEqual(wanted)
 const at = (project: Partial<SiteProject>, changed = false): Publication => ({ project: { id: "a", address: null, state: "public", shown: true, latest: 1, waiting: null, ...project }, changed })
@@ -18,6 +18,16 @@ test("a card says Public only while others can see the design", () => {
   assertSame(markOf(undefined), undefined)
 })
 
+test("a project's card says how much of it others can see", () => {
+  const up = { says: "Public", seen: true }, older = { says: "Public, older version", seen: true }, waits = { says: "Being checked", seen: false }
+  const lamp = { id: "lamp" }, foot = { id: "foot", assembly: "lamp" }, hook = { id: "hook" }
+  assertSame(projectMark([lamp, foot], { lamp: up }), up)
+  assertSame(projectMark([lamp, foot, hook], { lamp: up }), { says: "1 public", seen: true })
+  assertSame(projectMark([lamp, hook], { lamp: up, hook: older }), older)
+  assertSame(projectMark([lamp, hook], { hook: waits }), waits)
+  assertSame(projectMark([lamp, hook], {}), undefined)
+})
+
 test("My page says since when", () => {
   const one = (more: object) => ({ ...at({}), part: null, title: "Tea chest", picture: null, photo: false, on: "2026-11-18", ...more }) as OwnProject
   assertSame(lineOf(one({})), "Public since November 18")
@@ -27,16 +37,15 @@ test("My page says since when", () => {
 
 test("what others made is said as a sentence", () => {
   const said = (title: string, more: Partial<Build> = {}) => buildSaid({ id: "b", by: { name: "ruth", shown: "Ruth Adair" }, how: "worked", note: "The boots fit.", photo: null, on: "2026-12-20", project: { id: "a", title, address: null }, ...more })
-  assertSame(said("Hall bench"), { title: "Ruth Adair built your hall bench", note: "The boots fit." })
+  assertSame(said("Hall bench"), { title: "Ruth Adair built your Hall bench", note: "The boots fit." })
   assertSame(said("Raspberry Pi case").title, "Ruth Adair built your Raspberry Pi case")
-  assertSame(said("LEGO box").title, "Ruth Adair built your LEGO box")
-  assertSame(said("Bag hooks", { how: "didnt", by: { name: "tom", shown: "" }, note: "" }), { title: "tom tried your bag hooks", note: "It didn’t work." })
+  assertSame(said("Bag hooks", { how: "didnt", by: { name: "tom", shown: "" }, note: "" }), { title: "tom tried your Bag hooks", note: "It didn’t work." })
 })
 
 test("what they built themselves says whose it is, and what others can see of it", () => {
   const made = (more: object = {}, project: object = {}) => madeSaid({ id: "b", how: "worked", note: "", photo: null, on: "2026-12-20", state: "public", waiting: null, ...more, project: { id: "a", title: "Bag hooks", address: "https://x", by: { name: "tom", shown: "Tom Brandt" }, ...project } } as Made, "maya")
   assertSame(made(), { title: "Bag hooks", lines: ["You built it, Tom Brandt designed it"], note: "", seen: true, own: false })
-  assertSame(made({}, { by: { name: "maya", shown: "Maya" } }).title, "You built your bag hooks")
+  assertSame(made({}, { by: { name: "maya", shown: "Maya" } }).title, "You built your Bag hooks")
   assertSame(made({ how: "didnt", note: "It broke." }), { title: "Bag hooks", lines: ["You tried it, Tom Brandt designed it"], note: "It didn’t work. It broke.", seen: true, own: false })
   assertSame(made({ state: "new", waiting: { state: "held" } }).lines[1], "Waiting for a look")
   assertSame(made({ waiting: { state: "checking" } }).lines[1], "Your change is being checked")

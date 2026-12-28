@@ -933,12 +933,12 @@ def try_wheels():
     press()
     assert wheels.awake() and wheels.first_run()
     began = clock[0]
-    assert wheels.go(1, 1, 1) is True and turns() == [0.45, 0.45] and dog.mode == "RESET" and dog.timeout == 1
+    assert wheels.go(1, 1, 1) is True and turns() == [0.7, 0.7] and dog.mode == "RESET" and dog.timeout == 1
     assert wheels.go(1, 1, 5) is False and turns() == [0, 0] and dog.mode is None     # it rests by itself
     assert 1.85 < clock[0] - began < 2.0
     assert wheels.go(1, 1) is False
     sleep(1.2)
-    assert wheels.go(-1, 0.5, 0.5) and turns() == [-0.55, 0.5]
+    assert wheels.go(-1, 0.5, 0.5) and turns() == [-0.7, 0.7]
     press()                                                 # stops it, and the first run is still to come
     assert turns() == [0, 0] and not wheels.awake()
     sleep(30)
@@ -949,13 +949,13 @@ def try_wheels():
         if wheels.go(1, -1):
             most.append(turns()[0])
         sleep(0.05)
-    assert max(most[:20]) == 0.45 and max(most) == most[-1] == 0.75, "it gets stronger until its limit"
+    assert set(most) == {0.7}
     assert 18 < clock[0] - ran < 21 and turns() == [0, 0] and memory.nvm[-20:-16] == b"abcd"
     assert wheels.go(1, 1) is False
     press()                                                 # now at full speed
     sleep(1.2)
     assert not wheels.first_run() and wheels.go(9, 1, 1) and turns() == [0.9, 0.9]
-    assert wheels.go(0.1, 0.1, 0.35) and 0.45 < turns()[0] < 0.5, "less would only hum"
+    assert wheels.go(0.1, 0.1, 0.35) and 0.7 < turns()[0] < 0.75, "less would only hum"
     names["GP20"].low = True                                # held down is one press
     sleep(0.05)
     assert wheels.go(1, 1) is False
@@ -988,13 +988,9 @@ def try_look():
     out = PWMOut.made["GP0"]
     assert not wheels.first_run() and look.to(90) is False and out.duty_cycle == 0
     press()
-    us = lambda: out.duty_cycle / 65535 * 20000
     assert wheels.go(1, 1, 0.5) and look.to(90) is True and turns() == [0, 0] and dog.mode is None
-    near(us(), 1500, 1)
-    assert look.to(0)
-    near(us(), 700 + 1600 / 6, 1)
-    look.rest()
-    assert out.duty_cycle == 0
+    assert look._at == 90 and out.duty_cycle == 0, "it lets go by itself, before the wheels can turn"
+    assert look.to(0) and look._at == 30 and out.duty_cycle == 0
     Runtime.usb_connected = True
     assert look.to(90) is False and out.duty_cycle == 0
 

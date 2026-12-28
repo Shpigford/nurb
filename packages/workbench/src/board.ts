@@ -267,6 +267,8 @@ function onTheDesk(board: BoardState | null, putting: boolean, circuit: Circuit 
   if (!board) return { big: "Looking for the board.", small: "", ...missing }
   if (board.state === "working" || (putting && board.state !== "running")) {
     if (/^Connecting/.test(board.says)) return { big: `${board.says}.`, small: "Please leave the cable in.", ...still, offer: { do: "wait", label: "Connecting…" } }
+    // For an Arduino, before anything is copied.
+    if (/^(Getting (what|your code)|Trying)/.test(board.says)) return { big: `${split(board.says)[0].replace(/\.$/, "")}.`, small: `${split(board.says)[1] ? `${split(board.says)[1]}. ` : ""}Please leave the cable in.`, ...still, offer: { do: "wait", label: "Putting it on…" }, progress: board.progress }
     const updating = /CircuitPython|updat|loader|copy of|ready$/i.test(board.says) || !!board.press || (goesOnline(board) && board.state !== "working")
     const step = board.state === "working" ? board.says : ""
     const label = { ...still, offer: { do: "wait", label: "Putting it on…" }, progress: board.progress } as const
@@ -328,7 +330,7 @@ function onTheDesk(board: BoardState | null, putting: boolean, circuit: Circuit 
     case "ready":
       if (goesOnline(board) && !board.theirs) return { big: `Your ${board.called?.[1] ?? "board"} is plugged in.`, small: "nurb asks for your Wi-Fi next.", ...put() }
       if (board.theirs) return { big: "There’s other code on this board.", small: "nurb first saves a copy of it on this computer.", ...put("Save it, then put mine on") }
-      return { big: `The ${name} is here.`, small: "There’s nothing to install.", ...put() }
+      return { big: `The ${name} is here.`, small: board.fetches ? `The first time, nurb gets about ${board.fetches} MB from the internet that it needs for this board.` : "There’s nothing to install.", ...put() }
     case "other_project":
       return { big: `Another project’s code is on this ${name}.`, small: "It runs one project at a time. That project itself stays as it is.", ...put() }
     case "changed_there":

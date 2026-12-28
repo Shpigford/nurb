@@ -200,3 +200,25 @@ def test_the_list_of_sizes_comes_without_an_agent(conn, client, trays):  # noqa:
     assert message["content"] == "Width 70, height 60, rim 65, wall 2." and message["part"] == "spoon_tray"
     failed, said = call(conn, "show_sizes", {"project_id": project, "part_name": "spoon_tray"})
     assert not failed and said["sizes"]["wall"] == 2.0
+
+
+def test_a_big_project_reads_each_design_once(monkeypatch):
+    """Every part of a page asks which parts each setting changes. Reading them all again for each took minutes."""
+    modules = shared.Modules({"system": "".join(f"SIZE_{n} = {n}.0  # size {n}\n" for n in range(10))})
+    parts = {f"tray_{n}": f"from system import SIZE_{n % 10}\n@part\ndef tray_{n}(h=SIZE_{n % 10}):\n    return Box(1, 1, h)\n" for n in range(40)}
+    parts["drawer"] = "from system import SIZE_0\n@part\ndef drawer():\n    return use('tray_0', h=SIZE_0)\n"
+    read, tree = [], shared._tree
+    monkeypatch.setattr(shared, "_tree", lambda source: read.append(source) or tree(source))
+    for _ in parts:
+        for n in range(10):
+            assert shared.changed_by(parts, modules, "system", f"SIZE_{n}") == [f"tray_{m}" for m in range(n, 40, 10)]
+    assert max(read.count(source) for source in parts.values()) <= 2
+    # A changed design is read again, and its answer follows.
+    parts["tray_1"] = parts["tray_1"].replace("SIZE_1", "SIZE_2")
+    assert "tray_1" in shared.changed_by(parts, modules, "system", "SIZE_2")
+    assert "tray_1" not in shared.changed_by(parts, modules, "system", "SIZE_1")
+
+
+def test_what_is_kept_of_the_settings_is_not_the_callers_to_change():
+    shared.settings("HEIGHT = 60.0\n")[0]["value"] = 1
+    assert shared.settings("HEIGHT = 60.0\n")[0]["value"] == 60.0

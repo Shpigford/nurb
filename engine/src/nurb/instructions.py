@@ -15,7 +15,7 @@ import re
 
 import numpy as np
 
-from . import facing, making, ordered, progress, raster, seat, step_tools
+from . import facing, first_steps, making, ordered, progress, raster, seat, step_tools
 from .document import page
 from .lettered import letter
 
@@ -958,11 +958,13 @@ def assembly_pages(glb_bytes, title, named, hardware=()):
     return drawn(assembly_plan(glb_bytes, title, named, hardware), title)
 
 
-def drawn(plan, title):
-    """Every step of a plan as a page."""
+def drawn(plan, title, number=1):
+    """Every step of a plan as a page. `number` is the one on a circuit board of their own, which is drawn for black ink here."""
+    onto = lambda shots: [(shot.painted("paper", title, number) if hasattr(shot, "painted") else shot, *rest) for shot, *rest in shots]  # noqa: E731
+
     def draw(at):
         n, step = at
-        return page(step["heading"], "\n".join([step["text"], *([step["more"]] if step.get("more") else []), *([step["on_paper"]] if "on_paper" in step else []), *(f"{note['title']} {note['text']}" for note in step.get("notes", ()))]) + (f"\nUse: {step['use']}." if "use" in step else ""), step.get("printed", step["pictures"]), (title, f"{n} / {len(plan)}"), step["hardware"], compact=step["heading"] == "Hardware")
+        return page(step["heading"], "\n".join([step["text"], *([step["more"]] if step.get("more") else []), *([step["on_paper"]] if "on_paper" in step else []), *(f"{note['title']} {note['text']}" for note in step.get("notes", ()))]) + (f"\nUse: {step['use']}." if "use" in step else ""), onto(step.get("printed", step["pictures"])), (title, f"{n} / {len(plan)}"), step["hardware"], compact=step["heading"] == "Hardware")
 
     # Threads for the reason raster.turntable has them: a page is mostly numpy on whole images.
     with concurrent.futures.ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 1)) as pool:
@@ -980,6 +982,10 @@ def picture(step, n, width, height, dark=False, bare=False):
     if not isinstance(glb, tuple):
         return raster.frame(glb, view, width, height, shadow=shadow, page=raster.PAGE[dark])
     return raster.pointed_out(*glb, view, width, height, dark=dark)
+
+
+class Nothing(ValueError):
+    """A design that has no steps, and needs none."""
 
 
 def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, bladed=None, routed=None, wired=None):
@@ -1004,7 +1010,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
     `wiring_steps.of`: its wires go in before the case, each a step with `more` to say and the number of its `wire`."""
     leaves, things = _leaves(glb_bytes)
     if not leaves:
-        raise ValueError("there is nothing here to put together")
+        raise Nothing("there is nothing here to put together")
     painted = wired.painted(leaves) if wired else {}  # only drawn, and never measured with
     _called(list(leaves.values()), named, title)
     every, bought = leaves, {}
@@ -1032,7 +1038,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
     for item in items:
         item["piece"] = _owned(item, leaves)
     if len(leaves) < 2 and not items and not bought:
-        raise ValueError("this part prints in one piece and needs no hardware, so there is nothing to put together")
+        raise Nothing("this part prints in one piece and needs no hardware, so there is nothing to put together")
 
     # What holds it to the wall goes in last, because screws from behind can't be reached once it hangs there.
     hung = [item for item in bought.values() if item["fastens"] and (making.WALL_SCREW.search(item["name"]) or any(_reaches(item, blocks[i]["meshes"]) for i in wall))]
@@ -1152,6 +1158,9 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
         standing = standing + step.pop("with", [])
         up = {id(mesh) for place in step.pop("raises", ()) for _, mesh in fitted[place]}
         seen = [m for m in standing if id(m[1]) not in up] + _moved([m for m in standing if id(m[1]) in up], UP * 45)
+        if "first" in step:
+            plan.append(first_steps.pictures(step, standing, wired.record, every))
+            continue
         step = {**step, "pictures": step["pictures"] or [(_scene(seen), _corners(blocks, eyes)[0], "")]}
         if "watch" in step and (flow := _flowing(step["pictures"][0], wired, leaves)):
             step["watch"] = {**step["watch"], "flow": flow}

@@ -307,14 +307,14 @@ def test_it_gets_nothing_of_ours(monkeypatch):
 
 @WALLED
 @pytest.mark.parametrize("body", [
-    "g['open'](PATH, 0)", "g['listdir'](HOME)", "g['stat'](PATH)", "g['open'](PATH + 'x', 0x201)", "g['fork']()", "g['posix_spawn']('/bin/ls', ['ls'], {})", "g['kill'](g['getppid'](), 0)",
+    "g['open'](PATH, 0)", "g['listdir'](HOME)", "g['stat'](PATH)", *(["g['open'](PATH + 'x', 0x101)", "g['spawnv'](0, 'C:/Windows/System32/whoami.exe', ['whoami'])", "g['kill'](g['getppid'](), 9)"] if sys.platform == "win32" else ["g['open'](PATH + 'x', 0x201)", "g['fork']()", "g['posix_spawn']('/bin/ls', ['ls'], {})", "g['kill'](g['getppid'](), 0)"]),
 ])
 def test_the_walls_hold(tmp_path, body):
     if os.environ.get("CODEX_SANDBOX"):
         pytest.skip("inside other walls there is no week at all")
     (tmp_path / "mine.txt").write_text("s3cret")
     said = attack("g['close'](2)\n" + body.replace("PATH", repr(str(tmp_path / "mine.txt"))).replace("HOME", repr(str(tmp_path))))
-    assert "PermissionError" in said["stops"][0][2], said
+    assert re.match("PermissionError|OSError" if sys.platform == "win32" else "PermissionError", said["stops"][0][2]), said
 
 
 @pytest.mark.skipif(sys.platform != "linux" or not sandbox.walled(), reason="Linux's own")
@@ -456,7 +456,7 @@ def test_the_week_comes_in_the_background_and_again_when_the_program_changes(con
 
 
 def test_the_same_words_in_another_program_say_nothing_about_who_wrote_it(conn, monkeypatch):
-    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(sandbox, "walled", lambda: False)
     ours, theirs = db.create_project(conn, "Ours"), db.create_project(conn, "By sync")
     for name in ("memory", "watering", "thirsty"):
         save(conn, ours, name, CODE[name])

@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from . import board_bench, board_finding, circuit, solder_picture, step_tools, wiring_case, wiring_words
+from . import board_bench, board_finding, circuit, first_steps, solder_picture, step_tools, wiring_case, wiring_words
 from .part_face import short, wire_colors
 from .wiring_case import _span
 from .wiring_map import Map
@@ -221,15 +221,18 @@ class Table:
 
     def before(self, leaves):
         """The steps on the table, as dicts. Cables from outside, like a USB charger's, wait until the end."""
-        out, pushed, power, last = [*self._coin(), *self._named(leaves)], set(), False, 0
+        out, pushed, power, last = [*self._board(), *self._coin(), *self._named(leaves)], set(), False, 0
         pin, self.know = self._first_pin(), self._know(leaves)
         every = max((n for n in range(1, len(self.record["joins"]) + 1) if n not in self.map.cords), default=0)
         batch_of, told = {n: batch for batch in self.batches for some in batch[0] for n in some}, set()
+        onto = self._onto_board()
         for n, join in enumerate(self.record["joins"], 1):
             batch = batch_of.get(n)
             if n in self.map.cords or batch and n != batch[0][0][0]:
                 continue  # the wires of a batch come with its first
-            numbers = [m for some in batch[0] for m in some] if batch else [n]
+            if n in onto and n != max(onto[n][0]):
+                continue  # these go in with the last of them
+            numbers = [m for some in batch[0] for m in some] if batch else onto[n][0] if n in onto else [n]
             if power:
                 out.append(self._unplug(last, n))
                 power = False
@@ -237,15 +240,15 @@ class Table:
                 if place in leaves and place not in pushed and _holed(leaves[place]["meshes"]):
                     pushed.add(place)
                     out.append(self._push(place, leaves))
-            if pin and n == pin[0]:
+            if pin and n == pin[0] and n not in onto:
                 out.append(pin[1])
-            out += self._solder(*batch, told) if batch else [self._join(n)]
+            out += onto[n][1] if n in onto else self._solder(*batch, told) if batch else [self._join(n)]
             last = numbers[-1]
             ready = [test for m in numbers for test in self.ready.get(m, ())]
             if self.know and (ready or last == every and self.record["programs"]):
                 out.append(self.know)  # before the very first time it gets power
                 self.know = None
-            if last == every and self.record["programs"]:
+            if last == every and self.record["programs"] and not first_steps.drives(self.record):
                 out.append(self._code())
                 power = True
             for test in ready:
@@ -256,6 +259,35 @@ class Table:
             self.know, power = None, True
         if power:
             out.append(self._unplug(last, None))
+        return out
+
+    def _board(self):
+        """A circuit board of their own comes by mail, so somebody orders it before anything else."""
+        if "own_board" not in self.record:
+            return []
+        from . import board_page, board_solder
+
+        return [{"text": "Order your board.", "more": "A company makes it from one file. It comes by mail in one to three weeks.", "board": True, "on_paper": board_page.on_paper(self.record), "pictures": [(board_solder.Picture(board_page.draw, self.record), None, "")]}]
+
+    def _onto_board(self):
+        """{join: (the joins that are made together, their steps)} for what goes onto a board of their own: first the Pico with
+        everything that is soldered, and then what plugs in, two things at a time, because a picture has room for two."""
+        if "own_board" not in self.record:
+            return {}
+        from . import board_solder, own_board
+
+        own, out, goes = self.record["own_board"], {}, {}
+        for n, join in enumerate(self.record["joins"], 1):
+            if other := next((a if b == "board" else b for (a, _), (b, _) in map(tuple, join["pairs"]) if "board" in (a, b)), None):
+                goes.setdefault(other, []).append(n)
+        out[goes[own["module"]][0]] = goes[own["module"]], board_solder.after_the_mail(self.record)
+        holes = own_board.laid(self.record).holes
+        rows = sorted(own["rows"], key=lambda row: min(hole.at[0] for hole in holes if hole.part == row["called"]))
+        for k in range(0, len(rows), 2):
+            two = rows[k:k + 2]
+            numbers = sorted(n for row in two for n in goes[row["called"]])
+            step = {**board_solder.plug_in(self.record, two, [wiring_words.on_row(self.map, row["called"]) for row in two], k == 0), "wires": numbers}
+            out |= dict.fromkeys(numbers, (numbers, [step]))
         return out
 
     def _tubes(self, wires):
@@ -426,6 +458,8 @@ class Table:
                 plugs[0]["more"] = plugs[0]["more"].removeprefix("Wipe up any drops first. ").removeprefix("Wipe up any drops first.")
             elif plugs:
                 plugs[0]["more"] = " ".join(filter(None, [plugs[0]["more"], wiring_words.begins(self.record)]))
+        if first_steps.drives(self.record):  # its code comes after its stand, and its own words after neither
+            return out + plugs + first_steps.words(self.record)
         tried = wiring_words.tried(self.record)
         return out + plugs + ([{**tried, "pictures": None}] if tried and not any("watch" in step for step in out) else [])
 
