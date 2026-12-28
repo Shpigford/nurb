@@ -7,7 +7,8 @@ import { Button, TaskSteps } from "@nurb/ui";
 import EngineFile from "./EngineFile";
 import WrongMac from "./WrongMac";
 import { engineFailure, type EngineFailure } from "./engineFailure";
-import { setupErrorMessage, setupReportUrl } from "./setupReport";
+import { whenBackOnline } from "./backOnline";
+import { isOffline, setupErrorMessage, setupReportUrl } from "./setupReport";
 import { AIChoices, choiceName, FirstRunPanel } from "./ConnectAI";
 
 type ProvisionEvent =
@@ -108,6 +109,9 @@ export default function Setup({
       .then((wrong) => (wrong ? setWrongMac(true) : start(repair)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const offline = Boolean(error && isOffline(error.message));
+  useEffect(() => (offline ? whenBackOnline(() => void start(true)) : undefined), [offline]);
 
   // Before the first stage event the first row is the one in flight.
   const current = Math.max(0, STAGES.findIndex((s) => s.id === stage));
