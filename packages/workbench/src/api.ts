@@ -1205,6 +1205,8 @@ export interface AssemblyStep {
   code?: boolean
   /** What nurb checks on the real board before the next step. */
   check?: WireCheck
+  /** A servo that turns to where its arm goes on, by its name in the design. nurb holds it there until the step where USB comes out. */
+  turn?: { device: string; at: number }
   /** The step where somebody sees the first drink. */
   watch?: WatchStep
   /** The step where somebody tries it, in the project’s own words: what to do, what happens then, and the state its board says for it. Empty when the design doesn’t say. */
@@ -1254,7 +1256,7 @@ export interface AssemblyPlan {
 
 /** A step where nurb looks at the board on the desk: a sensor feels, a motor runs for a moment, the cable comes out. */
 export interface WireCheck {
-  test: "feel" | "pressed" | "nudge" | "unplug"
+  test: "feel" | "pressed" | "nudge" | "turn" | "unplug"
   /** The wire that made the test possible, for `testWire`. */
   wire?: number
   /** Wires to look at when it fails. */
@@ -1269,9 +1271,11 @@ export interface WireCheck {
   run?: string
 }
 
-/** A motor that a person can run for half a second, and what to say meanwhile. */
+/** A motor that a person can run for half a second, or a servo that turns and is held there, and what to say meanwhile. */
 export interface Motor {
   wire: number
+  /** The servo to turn instead, by its name in the design. */
+  servo?: string
   /** "Run the pump" */
   run: string
   states: Record<string, [string, string]>
@@ -2220,6 +2224,8 @@ export interface BoardState {
   loses?: boolean
   /** With "other_board": why nurb puts nothing on that one, when there is more to say than that it is another. */
   why_not?: string
+  /** The servo that nurb holds right now where its arm goes on, by its name in the design. */
+  holds?: string
   /** Why the last attempt failed. */
   last?: { why: string; says: string }
   /** With "no_board": nurb has looked for a while. */
@@ -2284,6 +2290,9 @@ export const testWire = (projectId: string, wire: number, test: WireTest["test"]
 /** Takes back one change to a program, when it is the last one. */
 export const undoCode = (projectId: string, programId: string, revision: string, part?: string | null) => post<unknown>(projectUrl(projectId, `code/${encodeURIComponent(programId)}/undo`), { revision, ...(part ? { part } : {}) })
 /** The tests are over, so the board's own program runs again. */
+/** Turns a servo to the angle the design says and holds it there. `wires` are the ones to look at when it doesn’t move. */
+export const turnServo = (projectId: string, device: string) => post<WireTest & { wires: number[] }>(projectUrl(projectId, "board/turn"), { device })
+export const letGoServo = (projectId: string) => post<unknown>(projectUrl(projectId, "board/let-go"), {})
 export const restBoard = (projectId: string) => post<unknown>(projectUrl(projectId, "board/rest"), {})
 
 /** A design's wires and programs, as the engine tells them. */
@@ -2311,7 +2320,7 @@ export function circuitOf(part: Pick<Part, "build"> | null | undefined): Circuit
 
 /** What a test of one wire on the real board found. `why` is null where plain code has no answer. */
 export interface WireTest {
-  test: "feel" | "pressed" | "nudge"
+  test: "feel" | "pressed" | "nudge" | "turn"
   why: "nothing" | "zero" | "plus" | "jumps" | "works" | "same" | "down" | null
   says: string
   volts?: { low: number; middle: number; high: number }
