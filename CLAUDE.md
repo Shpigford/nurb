@@ -63,7 +63,7 @@ study/      study.nurb.app, the blind design vote, results, Worker and research 
 relay/      the Cloudflare Worker a phone and a computer meet at; its own lockfile and wrangler.jsonc, outside the npm workspace
 ios/        the iPhone and iPad app: SwiftUI, RealityKit, no packages (ios/README.md)
 android/    the Android phone app: Kotlin, Jetpack Compose, its own Gradle build (docs/android-app/PROGRESS.md)
-functions/  nurb.app's Pages Functions: shared-part links at /s/<id>, stored in the R2 bucket bound as SHARES
+functions/  nurb.app's Pages Functions: shared-part links at /s/<id>, stored in the R2 bucket bound as SHARES, and the door to people's pages, closed without its binding (_door.js says how to close it)
 video/      the launch video for a release: Remotion scenes cut to music, one scene list per version, outside the npm workspace (`/launch-video`), and short clips of one feature cut from recordings of the real app (`/feature-clip`)
 ```
 
@@ -189,6 +189,7 @@ engine/src/nurb/board_serial.py  the same over the serial line, for a board with
 engine/src/nurb/board_kept.py    where the copies of somebody's board go, which can hold a Wi-Fi password: closed to other accounts, left out of backups, and never in the library
 engine/src/nurb/board_update.py  CircuitPython onto a board that has none or an old one, through its loader, with a copy of what was there; the maker's files by hash
 engine/src/nurb/board_esp.py     CircuitPython onto an ESP32 over its serial line, with espflash: the chip has to fit and not be locked, and all of its memory is kept first
+engine/src/nurb/board_press.py   hold BOOT, press RST: sees on the list of ports when somebody did that on an ESP32-S2 or S3, and what to say when it only started again. It opens only a port that came while they pressed
 engine/src/nurb/board_drivers.py CircuitPython's own drivers, which a program just imports: which others each needs and what it may do, from board_data/drivers.json, and its files out of the maker's bundle, known by hash. They lie in a folder of their own on the board
 engine/src/nurb/board_tools.py   what nurb fetches for a board from its maker, files and programs, each by its hash, and how it runs such a program
 engine/src/nurb/board_link.py    the board on the desk: its state for the page, live values, and the one way code gets onto it, from `consent.bundle` alone
@@ -210,6 +211,7 @@ engine/src/nurb/nest_search.py   the nesting solver in a process of its own, bec
 engine/src/nurb/opc.py           OrcaSlicer 2.5's packed vendor profiles, unpacked into scratch as the JSON tree slicing reads
 engine/src/nurb/project_files.py every file of a design from one build, each saying what it is for and what it assumes, and what has none with its reason; Make, Assemble and Export save theirs through the same functions
 engine/src/nurb/project_pages.py the shopping list and the whole wiring as pages to print, and as plain data for a page on a screen
+engine/src/nurb/project_plan.py  the same plan for a page on a screen: what it takes, cuts, prints, steps and wires as words and numbers, with a clear picture beside each
 engine/src/nurb/share.py         a part as a public link on nurb.app (NURB_SHARE_HOST overrides it), and a shared link back into the library
 engine/src/nurb/published.py     a published project as a list and its files: written, read, and refused with a reason; docs/people/PROTOCOL.md is its contract with the site
 engine/src/nurb/og.py            the link card a shared part shows when its link is pasted somewhere
@@ -242,7 +244,7 @@ engine/tests/                    rules and examples, both cases per rule
 
 The phone's side of the desktop is `desktop/src-tauri/src/phone/`, in Rust with no window involved, and `relay/PROTOCOL.md` is the contract it shares with `relay/` and `ios/`. A phone may ask only for what `ops.rs` lists, and no operation takes a path. A paired computer may also ask for `http` and `ws.open`, which reach the whole engine: that is how one computer uses another one's engine (`phone/client.rs`, `docs/remote-engine/`). `ios/bin/e2e` runs all three together against a scratch library, and `/release-ios` ships the phone app on its own version.
 
-What only a person may say yes to, or may type without anybody else reading it, goes through the app's own small window (`private_window.rs`, `private.html`) and over the private line (`private_line.rs`, `private_line.py`) to the engine this app started. The window shows what the engine says a press would do, never what a page says, and its page imports nothing of the app's page. A new one is a pair of functions in `serve.PRIVATE`. In a browser, on a phone and with another computer's engine there is no such line, so there the page says where to do it.
+What only a person may say yes to, or may type without anybody else reading it, goes through the app's own small window (`private_window.rs`, `private.html`) and over the private line (`private_line.rs`, `private_line.py`) to the engine this app started. The window shows what the engine says a press would do, never what a page says, and its page imports nothing of the app's page. A new one is a pair of functions in `serve.PRIVATE`. Signing in at nurb.app uses the same window, with screens from `people.rs`: that file alone holds the session, in the system's keychain, and neither the page nor the engine ever gets it. `OPEN` there is the switch for all of it, and it is off. A debug build shows it with `NURB_PEOPLE_HOST`, for example against `uv run python tests/people_server.py <port>` in `engine/`, a pretend site that prints its codes. In a browser, on a phone and with another computer's engine there is no such line, so there the page says where to do it.
 
 A SpaceMouse is read by the desktop shell (`desktop/src-tauri/src/spacemouse.rs`) as plain HID, and on a Mac also from 3Dconnexion's own software over its local socket (`spacemouse/driver.rs`), because that software keeps the device to itself. Nothing of the maker's ships, and the app takes no entitlement for it. What the cap does to the camera is in one place, `packages/ui/src/viewer/spaceMouse.ts`, through the same `PartControls` as the mouse. Without a device, `front:true` on the debug hook has nurb listen from the background, `eval:` can emit `spacemouse`, and `NURB_SPACEMOUSE_HOST` points a debug build at a stand-in server.
 

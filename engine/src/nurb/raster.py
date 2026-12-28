@@ -136,16 +136,20 @@ def along(shot, view, width, height, points):
 FADE = 0.55
 
 
-def pointed_out(glb_bytes, over_bytes, view, width, height, dark=False):
+def pointed_out(glb_bytes, over_bytes, view, width, height, dark=False, clear=False):
     """One picture of two GLBs through one camera, as `frame` returns it: the first faded,
     the second in full color in front of it. A screw drawn against the part it goes in is
-    a speck the same darkness as the part's own edges."""
+    a speck the same darkness as the part's own edges. `clear` is one for any page: nothing lies under it, and what is
+    faded lets the page through."""
     under, over = _split(glb_bytes)[0], _split(over_bytes)[0]
     direction = _direction(view)
     bounds = np.vstack([under.vertices, over.vertices])
-    faded = _frame(under, None, None, width, height, direction, SHADOW_DARK if dark else SHADOW, bounds=bounds, page=PAGE[dark])
+    faded = _frame(under, None, None, width, height, direction, None if clear else SHADOW_DARK if dark else SHADOW, bounds=bounds, page=PAGE[dark])
     ground = SHADOW_DARK if dark else PAPER
-    faded[..., :3] = (faded[..., :3] + (np.array(ground, dtype=float) - faded[..., :3]) * FADE).astype(np.uint8)
+    if clear:
+        faded[..., 3] = (faded[..., 3] * (1 - FADE)).astype(np.uint8)
+    else:
+        faded[..., :3] = (faded[..., :3] + (np.array(ground, dtype=float) - faded[..., :3]) * FADE).astype(np.uint8)
     out = _over(_frame(over, None, None, width, height, direction, shadow=None, bounds=bounds, page=PAGE[dark]), faded)
     _spent(under, over)
     return out

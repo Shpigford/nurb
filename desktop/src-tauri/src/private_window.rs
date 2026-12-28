@@ -1,11 +1,11 @@
 //! The app's own small window, for what only a person may say yes to and for words that
 //! nobody else may read.
 //!
-//! What it shows comes from the engine over the private line and never from the page that
-//! asked for it, so a page can't put other words on it. What is typed goes back the same
-//! way. Its page is a file of its own with nothing else in it: no chat, no crash reports.
-//! Tauri lets every window of the app call every command of the app, so each command here
-//! looks at who calls.
+//! What it shows comes from the engine over the private line, or for signing in from
+//! `people.rs`, and never from the page that asked for it, so a page can't put other words
+//! on it. What is typed goes back the same way. Its page is a file of its own with nothing
+//! else in it: no chat, no crash reports. Tauri lets every window of the app call every
+//! command of the app, so each command here looks at who calls.
 
 use std::io::Write;
 use std::sync::{Arc, Mutex};
@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
+use crate::people::{self, Step};
 use crate::phone::Things;
 use crate::private_line::Line;
 
@@ -29,16 +30,29 @@ const SETTLE: Duration = Duration::from_millis(600);
 #[derive(Default)]
 pub struct Private {
     open: Mutex<Option<Open>>,
-    /// What the engine is doing after a press, for somebody who doesn't want to wait.
-    doing: Mutex<Option<(Arc<Line>, Value)>>,
+    /// What a press started, for somebody who doesn't want to wait.
+    doing: Mutex<Option<Doing>>,
+}
+
+/// Whose screens these are, with what a press on this one is about.
+enum By {
+    Engine {
+        line: Arc<Line>,
+        ticket: Value,
+        /// The thing it is about, when that sends messages to a phone.
+        thing: Option<String>,
+    },
+    People(Step),
+}
+
+enum Doing {
+    Engine(Arc<Line>, Value),
+    People,
 }
 
 struct Open {
-    line: Arc<Line>,
+    by: By,
     shows: Value,
-    ticket: Value,
-    /// The thing it is about, when that sends messages to a phone.
-    thing: Option<String>,
     /// When its page was first there to be read. No press counts before that.
     seen: Option<Instant>,
 }
@@ -51,12 +65,21 @@ pub fn open(app: &AppHandle, kind: &str, about: Value) -> Result<(), String> {
     let line = app.state::<crate::supervisor::Supervisor>().private_line()?;
     let thing = about["thing"].as_str().map(str::to_string);
     let said = line.ask(json!({ "what": "look", "kind": kind, "about": about }), LOOK)?;
+    put(app, By::Engine { line, ticket: said["ticket"].clone(), thing }, said["shows"].clone())
+}
+
+/// Shows a screen of signing in.
+pub fn open_people(app: &AppHandle, shows: Value, step: Step) -> Result<(), String> {
+    put(app, By::People(step), shows)
+}
+
+fn put(app: &AppHandle, by: By, shows: Value) -> Result<(), String> {
     if let Some(before) = app.get_webview_window(LABEL) {
         // What stands there may be about something else, or on its way.
         let _ = before.set_focus();
         return Err("Finish the other question first.".into());
     }
-    *app.state::<Private>().open.lock().unwrap() = Some(Open { line, shows: said["shows"].clone(), ticket: said["ticket"].clone(), thing, seen: None });
+    *app.state::<Private>().open.lock().unwrap() = Some(Open { by, shows, seen: None });
     let mut window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("private.html".into()))
         .title("nurb")
         .inner_size(WIDE, 420.0)
@@ -109,29 +132,67 @@ pub fn private_high(window: WebviewWindow, high: f64) -> Result<(), String> {
 #[tauri::command]
 pub async fn private_press(window: WebviewWindow, private: State<'_, Private>, act: String, words: Value) -> Result<Value, String> {
     own(&window)?;
-    let (line, ticket, thing) = {
+    let by = {
         let mut held = private.open.lock().unwrap();
         let open = held.as_ref().ok_or("Start again.")?;
         if open.seen.is_none_or(|seen| seen.elapsed() < SETTLE) {
             return Ok(json!({ "soon": true }));
         }
-        let open = held.take().expect("looked at above");
-        (open.line, open.ticket, open.thing)
+        held.take().expect("looked at above").by
     };
-    *private.doing.lock().unwrap() = Some((line.clone(), ticket.clone()));
-    let things = thing.clone().and_then(|id| Some((crate::phone::things(window.app_handle())?, id)));
+    *private.doing.lock().unwrap() = Some(match &by {
+        By::Engine { line, ticket, .. } => Doing::Engine(line.clone(), ticket.clone()),
+        By::People(_) => Doing::People,
+    });
+    let app = window.app_handle();
+    let signing_in = matches!(by, By::People(_));
     let wanted = || private.doing.lock().unwrap().is_some();
-    let said = pressed(&line, things, json!({ "what": "do", "ticket": ticket, "act": act, "words": words }), wanted).await;
+    let said = match by {
+        By::Engine { line, ticket, thing } => {
+            let things = thing.clone().and_then(|id| Some((crate::phone::things(app)?, id)));
+            pressed(&line, things, json!({ "what": "do", "ticket": ticket, "act": act, "words": words }), wanted).await.map(|said| {
+                said.get("shows").map(|shows| (shows.clone(), By::Engine { line, ticket: said["ticket"].clone(), thing }))
+            })
+        }
+        By::People(step) => match app.state::<people::Door>().open() {
+            Ok(people) => people.press(step, &act, &words, wanted).await.map(|next| next.map(|(shows, step)| (shows, By::People(step)))),
+            Err(why) => Err(why),
+        },
+    };
     let stopped = private.doing.lock().unwrap().take().is_none();
-    let said = said?;
-    let next = !stopped && said.get("shows").is_some();
-    if next {
-        // Its first moment: the person has been looking at this window all along.
-        *private.open.lock().unwrap() = Some(Open { line, shows: said["shows"].clone(), ticket: said["ticket"].clone(), thing, seen: Some(Instant::now()) });
-    } else {
+    let Some((shows, by)) = said?.filter(|_| !stopped) else {
         let _ = window.close();
+        if signing_in {
+            people::changed(app);
+        }
+        return Ok(json!({ "shows": null }));
+    };
+    // Its first moment: the person has been looking at this window all along.
+    *private.open.lock().unwrap() = Some(Open { by, shows: shows.clone(), seen: Some(Instant::now()) });
+    Ok(json!({ "shows": shows }))
+}
+
+/// What is known of a name while somebody types it. Null when there is nothing to say.
+#[tauri::command]
+pub async fn private_check(window: WebviewWindow, private: State<'_, Private>, name: String, shown: String) -> Result<Value, String> {
+    own(&window)?;
+    if !matches!(private.open.lock().unwrap().as_ref(), Some(Open { by: By::People(Step::Name { .. }), .. })) {
+        return Ok(Value::Null);
     }
-    Ok(json!({ "shows": if next { said["shows"].clone() } else { Value::Null } }))
+    Ok(window.state::<people::Door>().open()?.check(&name, &shown).await)
+}
+
+/// Opens a link of the screen in the browser. The page says only which one.
+#[tauri::command]
+pub fn private_link(window: WebviewWindow, private: State<Private>, which: String) -> Result<(), String> {
+    own(&window)?;
+    let people = window.state::<people::Door>().open()?;
+    let to = match private.open.lock().unwrap().as_ref() {
+        Some(Open { by: By::People(step), .. }) => people.link(step, &which),
+        _ => None,
+    };
+    use tauri_plugin_opener::OpenerExt;
+    window.opener().open_url(to.ok_or("There is no such link.")?, None::<&str>).map_err(|e| e.to_string())
 }
 
 /// Sends the press to the engine. A thing that sends messages needs more: its board gets a key
@@ -182,9 +243,11 @@ pub fn private_leave(window: WebviewWindow) -> Result<(), String> {
 /// The window is gone, however it went. What the engine was at for it ends.
 pub fn closed(app: &AppHandle) {
     let private = app.state::<Private>();
-    private.open.lock().unwrap().take();
+    if matches!(private.open.lock().unwrap().take(), Some(Open { by: By::People(_), .. })) {
+        people::changed(app);
+    }
     let doing = private.doing.lock().unwrap().take();
-    if let Some((line, ticket)) = doing {
+    if let Some(Doing::Engine(line, ticket)) = doing {
         // On its own, because this runs on the main thread.
         std::thread::spawn(move || line.ask(json!({ "what": "stop", "ticket": ticket }), LOOK));
     }

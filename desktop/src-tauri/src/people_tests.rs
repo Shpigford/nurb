@@ -1,0 +1,168 @@
+use super::*;
+use std::io::{Read, Write};
+use std::net::TcpListener;
+
+type Heard = Arc<Mutex<Vec<String>>>;
+
+/// A site that gives these answers in turn, a text as it is, and remembers what it was asked.
+fn site(answers: Vec<(u16, Value)>) -> (Arc<People>, Heard, std::path::PathBuf) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let host = format!("http://{}", listener.local_addr().unwrap());
+    let heard = Heard::default();
+    let hears = heard.clone();
+    std::thread::spawn(move || {
+        for (status, body) in answers {
+            let (mut stream, _) = listener.accept().unwrap();
+            let (mut text, mut bytes) = (String::new(), [0; 4096]);
+            loop {
+                let read = stream.read(&mut bytes).unwrap();
+                text.push_str(&String::from_utf8_lossy(&bytes[..read]));
+                let Some((head, sent)) = text.split_once("\r\n\r\n") else { continue };
+                let long = head.lines().find_map(|line| line.to_lowercase().strip_prefix("content-length: ").and_then(|n| n.parse().ok())).unwrap_or(0);
+                if sent.len() >= long {
+                    break;
+                }
+            }
+            hears.lock().unwrap().push(text);
+            let body = body.as_str().map_or_else(|| body.to_string(), str::to_string);
+            write!(stream, "HTTP/1.1 {status} X\r\ncontent-length: {}\r\nlocation: https://example.com/\r\nconnection: close\r\n\r\n{body}", body.len()).unwrap();
+        }
+    });
+    let dir = std::env::temp_dir().join(format!("nurb-people-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    (Arc::new(People::new(host, Vault::File(dir.join("key.json"))).unwrap()), heard, dir)
+}
+
+fn signed_in(people: &People, name: Option<&str>) {
+    people.keep(Kept { host: people.host.clone(), session: "s3ss10n".into(), email: "maya@example.com".into(), name: name.map(str::to_string), shown: String::new() }).unwrap();
+}
+
+async fn press(people: &People, step: Step, act: &str, words: Value) -> Next {
+    people.press(step, act, &words, || true).await.unwrap()
+}
+
+#[test]
+fn only_a_safe_address_is_a_site_and_nothing_is_open_yet() {
+    assert_eq!(secure("https://people-preview.nurb.app/"), Some("https://people-preview.nurb.app".into()));
+    assert_eq!(secure("http://127.0.0.1:7000"), Some("http://127.0.0.1:7000".into()));
+    for bad in ["http://nurb.app", "http://127.0.0.1.example.com", "ftp://127.0.0.1", "nurb.app"] {
+        assert_eq!(secure(bad), None, "{bad}");
+    }
+    assert!(!OPEN);
+}
+
+#[tokio::test]
+async fn somebody_new_goes_from_an_address_to_a_name() {
+    let (people, heard, dir) = site(vec![
+        (200, json!({ "ok": true })),
+        (403, json!({ "code": "wrong_code", "error": "No.", "tries": 3 })),
+        (200, json!({ "session": "s3ss10n", "name": null })),
+        (409, json!({ "code": "name_taken", "error": "Taken.", "free": ["maya-okafor", "../x"] })),
+        (200, json!({ "email": "maya@example.com", "name": "maya-okafor", "shown": "Maya Okafor" })),
+    ]);
+    let (screen, step) = people.start(true).unwrap().unwrap();
+    assert_eq!(screen["title"], "Your first page needs a name on it");
+    let (screen, step) = press(&people, step, "send", json!({ "email": " maya@example.com " })).await.unwrap();
+    assert!(screen["before"].to_string().contains("It went to maya@example.com"));
+    let (screen, step) = press(&people, step, "go", json!({ "code": "407122" })).await.unwrap();
+    assert!(screen["before"].to_string().contains("three more tries"));
+    assert_eq!(screen["fields"][0]["value"], "407122");
+    assert!(people.kept().unwrap().is_none());
+    let (screen, step) = press(&people, step, "go", json!({ "code": "407112" })).await.unwrap();
+    assert_eq!(screen["buttons"][0]["act"], "back");
+    let words = |name: &str| json!({ "shown": "Maya Okafor", "name": name, "is_16": "yes" });
+    let (screen, step) = press(&people, step, "me", words("maya")).await.unwrap();
+    assert_eq!(screen["fields"][1]["seen"]["ideas"], json!(["maya-okafor"]), "only what can be a name");
+    assert_eq!((&screen["fields"][0]["value"], &screen["fields"][2]["value"]), (&json!("Maya Okafor"), &json!("yes")), "nothing typed is lost");
+    assert!(press(&people, step, "me", words("maya-okafor")).await.is_none(), "the window closes");
+    let told = people.told().await.unwrap().unwrap();
+    assert_eq!((&told["address"], &told["shown"]), (&json!("nurb.app/@maya-okafor"), &json!("Maya Okafor")));
+    assert!(!told.to_string().contains("s3ss10n"), "the page never gets the session");
+    assert!(people.start(true).unwrap().is_none());
+    let heard = heard.lock().unwrap();
+    assert!(heard[0].starts_with("POST /api/v1/sign-in/code ") && !heard[0].to_lowercase().contains("authorization"));
+    assert!(heard[4].starts_with("PATCH /api/v1/me ") && heard[4].contains("Bearer s3ss10n") && heard[4].contains("\"agree\":true") && heard[4].contains("\"is_16\":true"));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn nobody_under_16_leaves_anything_behind() {
+    let (people, heard, dir) = site(vec![(200, json!({ "email": "kid@example.com", "name": null })), (200, json!({})), (401, json!({ "code": "signed_out" }))]);
+    signed_in(&people, None);
+    let (screen, _) = press(&people, Step::Name { back: true }, "me", json!({ "shown": "Kid", "name": "kiddo", "is_16": "no" })).await.unwrap();
+    assert_eq!(screen["title"], "A page of your own comes at 16");
+    assert!(people.kept().unwrap().is_none() && !dir.join("key.json").exists());
+    assert!(heard.lock().unwrap()[1].starts_with("DELETE /api/v1/me "));
+
+    // It got a name on another computer meanwhile, so it is somebody's page and stays.
+    let (people, heard, _dir) = site(vec![(200, json!({ "email": "a@example.com", "name": "maya" })), (200, json!({}))]);
+    signed_in(&people, None);
+    press(&people, Step::Name { back: false }, "me", json!({ "shown": "A", "name": "abc", "is_16": "no" })).await.unwrap();
+    assert!(heard.lock().unwrap().iter().all(|asked| !asked.starts_with("DELETE")));
+}
+
+#[tokio::test]
+async fn a_name_kept_for_its_owner_leads_to_a_letter_and_back() {
+    let (people, _, dir) = site(vec![(422, json!({ "code": "name", "state": "held", "write_to": "hello@nurb.app" }))]);
+    signed_in(&people, None);
+    let (screen, step) = press(&people, Step::Name { back: true }, "me", json!({ "shown": "Buzz", "name": "NASA", "is_16": "yes" })).await.unwrap();
+    assert_eq!(screen["title"], "“nasa” is kept for its owner");
+    assert_eq!(people.link(&step, "write").unwrap(), "mailto:hello@nurb.app?subject=The%20name%20nasa");
+    assert!(people.link(&step, "https://example.com").is_none());
+    let (screen, _) = press(&people, step, "pick", json!({})).await.unwrap();
+    assert_eq!((&screen["fields"][0]["value"], &screen["fields"][1]["value"]), (&json!("Buzz"), &Value::Null));
+    let odd = Step::Held { back: true, shown: String::new(), name: "nasa".into(), write_to: "a@b.c?bcc=d@e.f".into() };
+    assert!(people.link(&odd, "write").is_none(), "nothing else hides in the address");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn a_window_that_was_closed_keeps_nobody_signed_in() {
+    let (people, heard, _dir) = site(vec![(200, json!({ "session": "s3ss10n", "name": "maya" })), (200, json!({}))]);
+    let step = Step::Code { email: "maya@example.com".into() };
+    assert!(people.press(step, "go", &json!({ "code": "407112" }), || false).await.is_err());
+    assert!(people.kept().unwrap().is_none());
+    assert!(heard.lock().unwrap()[1].starts_with("POST /api/v1/sign-out "));
+}
+
+#[tokio::test]
+async fn offline_is_said_where_they_are_and_signing_out_still_works_here() {
+    let (people, _, _dir) = site(vec![]);
+    std::thread::sleep(Duration::from_millis(50)); // its listener is gone
+    let (screen, _) = press(&people, Step::Email, "send", json!({ "email": "maya@example.com" })).await.unwrap();
+    assert!(screen["problem"].as_str().unwrap().contains("can’t reach nurb.app"));
+    assert_eq!(screen["fields"][0]["value"], "maya@example.com");
+    assert!(people.told().await.unwrap().is_none(), "no answer counts as not open");
+    signed_in(&people, Some("maya"));
+    assert!(people.sign_out(true).await.is_err());
+    assert!(people.kept().unwrap().is_some(), "elsewhere it is still signed in");
+    people.sign_out(false).await.unwrap();
+    assert!(people.kept().unwrap().is_none());
+}
+
+/// nurb.app answers every address it doesn't know with 200 and its home page, also this one
+/// until the hosted part is behind it.
+#[tokio::test]
+async fn only_a_clear_yes_counts_as_open() {
+    for closed in [json!("<!doctype html><title>nurb</title>"), json!("true"), json!([{ "open": true }]), json!({}), json!({ "open": "true" }), json!({ "open": false })] {
+        let (people, _, _dir) = site(vec![(200, closed.clone())]);
+        assert!(people.told().await.unwrap().is_none(), "{closed}");
+    }
+    let (people, _, _dir) = site(vec![(200, json!({ "open": true }))]);
+    assert_eq!(people.told().await.unwrap(), Some(json!({ "email": null })));
+    let (people, _, _dir) = site(vec![(200, json!("<!doctype html>"))]);
+    let (screen, _) = press(&people, Step::Email, "send", json!({ "email": "maya@example.com" })).await.unwrap();
+    assert_eq!(screen["fields"][0]["name"], "email", "no code is on its way");
+}
+
+#[tokio::test]
+async fn a_session_goes_to_its_own_site_only_and_ends_when_the_site_says_so() {
+    let (people, heard, dir) = site(vec![(302, json!({})), (401, json!({ "code": "signed_out" }))]);
+    signed_in(&people, Some("maya"));
+    let elsewhere = People::new("https://people-preview.nurb.app".into(), Vault::File(dir.join("key.json"))).unwrap();
+    assert!(elsewhere.kept().unwrap().is_none());
+    assert!(!people.look().await.unwrap(), "a forward is no answer, and isn't followed");
+    assert!(people.look().await.unwrap());
+    assert!(people.kept().unwrap().is_none());
+    assert_eq!(heard.lock().unwrap().len(), 2);
+}

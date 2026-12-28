@@ -397,6 +397,13 @@ def make(design):
     return files, lost
 
 
+def as_page(design):
+    """(what `plan.json` says, {the name of a picture: its PNG}): the same plan as in the files, for a page that shows it."""
+    from . import project_plan
+
+    return project_plan.plan(design)
+
+
 def _slug(text):
     plain = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower()
     return re.sub(r"[^a-z0-9]+", "-", plain).strip("-")[:60].strip("-")
@@ -507,6 +514,21 @@ def _cutter_files(design, add, lose):
             yield "Set the fold lines to score, and attach them to the outline."
 
     _sheets(design, add, cutter, plan, "mat", says)
+
+
+def on_the_bed(design):
+    """[(its name, the solid, how it prints)] for every different piece, in the words of a page about all of them."""
+    made, out = design.prints(), []
+    pieces, called_ = made["pieces"], prints_called(made["pieces"], {**design.names, design.part["name"]: design.title})
+    for solid in made["solids"]:
+        i = solid["piece"]
+        piece, pauses = pieces[i], sorted({at for plate in made["plates"] if i in plate["pieces"] for at in plate["pauses"]})
+        name = called_[piece["make"], piece["name"]]["label"] if "make" in piece else piece["piece"] or f"Piece {i + 1}"
+        out.append((name, solid, " ".join([
+            f"{(piece['material'] or 'pla').upper()}, roughly {max(1, round(piece['grams'])):g} g{' each' if solid['count'] > 1 else ''}.", "Turn on supports." if piece["supports"] else "No supports.",
+            *([f"Some plates pause at {_and([f'{at:g} mm' for at in pauses])}, to put in the hardware."] if pauses else []),
+        ])))
+    return out
 
 
 def _print_files(design, add, lose):
