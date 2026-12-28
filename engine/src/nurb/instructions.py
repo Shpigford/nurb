@@ -110,14 +110,15 @@ def hardware_pieces(glb_bytes):
     return [_hardware(name, row, mesh) for name, row, mesh in _rows(glb_bytes) if "way" in row and row.get("listed") is not False]
 
 
-def _in_reach(leaves):
+def _in_reach(leaves, own=()):
     """What is bought and goes on with something bigger, as hardware: {place: item}. A screw
     waits for the last piece it holds, and a caster goes on with the piece it is fixed to. A
     bought thing that touches nothing bigger is a piece of its own, like a tabletop, and so is
-    one that several pieces hold, like a circuit board."""
+    one that several pieces hold, like a circuit board, or one of `own`: a thing with wires has a place of its own in the
+    order, and the screws that hold it wait for it."""
     sizes = {place: _size(leaf["meshes"]) for place, leaf in leaves.items()}
     fastener = {place: bool(FASTENS.search(leaf["label"].lower())) for place, leaf in leaves.items()}
-    held = {place: on for place, on in _touched(leaves, sizes).items() if fastener[place] or len(on) == 1 or SITS.search(leaves[place]["label"].lower())}
+    held = {place: on for place, on in _touched(leaves, sizes).items() if place not in own and (fastener[place] or len(on) == 1 or SITS.search(leaves[place]["label"].lower()))}
 
     def standing(place):
         """The pieces it is really on: a nut on a bolt is where the bolt is."""
@@ -904,9 +905,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
     _called(list(leaves.values()), named, title)
     every, bought = leaves, {}
     if mixed := any("how" in leaf for leaf in leaves.values()):
-        bought = _in_reach(leaves)
-        if wired:  # a thing with wires has a place of its own in the order
-            bought = {place: item for place, item in bought.items() if place not in wired.devices}
+        bought = _in_reach(leaves, wired.devices if wired else ())
         for leaf in leaves.values():
             leaf["mixed"] = True
         leaves = {place: leaf for place, leaf in leaves.items() if place not in bought}
@@ -1368,6 +1367,7 @@ def _built(blocks, joins, leaves, fitted, cut, alone=None, order=None):
                 said.append(f"Glue the {_listed([_plural(noun) if nouns.count(noun) > 1 else noun for noun in dict.fromkeys(nouns)])} in place{name}.")
             glues += [row["glue"] for item in mine for row in item.get("glued") or ()]
             text = " ".join(([] if alone else [text]) + said)
+            text = re.sub(r"^(Fasten .+ to the box)\. Fasten it with", r"\1 with", text)
             pictures += _labelled(_hardware_views(standing, mine, leaves, _size(standing)))
             standing = standing + _of(mine)
         if kept and "said" not in step:
