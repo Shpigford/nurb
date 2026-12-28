@@ -127,7 +127,7 @@ function Answer({ picture, mark, back = false, disabled, onClick, children }: { 
   return (
     <button type="button" disabled={disabled} onClick={onClick} className="flex h-[430px] max-h-full min-h-[240px] min-w-0 flex-1 cursor-pointer flex-col overflow-hidden rounded-content border border-panel-edge text-ink hover:border-ink-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-default [@media(max-height:760px)]:h-[292px]">
       {/* The word is the whole answer: a picture's own name in front of it would be read out first. */}
-      <span aria-hidden className="relative block min-h-0 w-full flex-1 bg-raised">
+      <span aria-hidden className="relative block min-h-0 w-full flex-1 overflow-hidden bg-raised">
         {/* A step's picture has room around it for words, and here are none. */}
         <span className="absolute inset-0 block scale-[1.3]">
           {picture}

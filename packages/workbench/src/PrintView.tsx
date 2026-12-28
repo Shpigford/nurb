@@ -516,7 +516,7 @@ export default function PrintView({
               </ul>
             )}
             {/* What drives gets one from nurb itself. Nobody asked for it, so it says what it is for. */}
-            {circuitOf(part) && pieces.some((piece) => piece.name === "stand") ? <p className="text-xs leading-4 text-pretty text-muted">Print the stand first. The robot sits on it for its first try.</p> : null}
+            {circuitOf(part) && pieces.some((piece) => piece.name === "Stand") ? <p className="text-xs leading-4 text-pretty text-muted">Print the stand first. The robot sits on it for its first try.</p> : null}
             <div className="flex items-center gap-3">
               <div className="flex min-w-0 flex-1 flex-col">
                 <span className={clsx("text-label truncate", one ? "font-medium text-ink" : "font-normal text-ink-soft")} title={name}>{one ? name : "Sets"}</span>

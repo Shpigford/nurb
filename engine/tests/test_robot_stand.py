@@ -78,7 +78,7 @@ def test_it_is_the_first_thing_to_print_and_lies_flat():
     prints = builder.printing(shape._nurb_scene)
     assert [place for _, place in prints][0] == "stand"
     first = builder.print_set(shape, (220, 220, 250))[0]
-    assert first.label == "stand" and first.bounding_box().size.Z < 40
+    assert first.label == "Stand" and first.bounding_box().size.Z < 40
 
 
 @pytest.mark.parametrize("how", [{"wide": 16, "long": 20, "foot": False}, {"belly": 60.0}])

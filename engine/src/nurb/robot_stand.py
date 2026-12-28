@@ -164,4 +164,4 @@ def of(shape):
     if not all(place in pieces for side in rolls for place in side) or (stand := lay(pieces, *rolls)) is None:
         return
     record["stand"] = stand
-    scene.stand = PrintInstance(str(pathlib.Path(scene.uses[0]).with_name("stand.py") if scene.uses else "stand.py"), solid=solid(stand))
+    scene.stand = PrintInstance(str(pathlib.Path(scene.uses[0]).with_name("Stand.py") if scene.uses else "Stand.py"), solid=solid(stand))
