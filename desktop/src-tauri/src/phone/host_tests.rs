@@ -1532,6 +1532,15 @@ async fn a_press_brings_the_key_and_what_the_board_has_by_then_is_what_counts() 
     let asked = computer.relay_hears(now()).remove(0);
     computer.phones.answered(&json!({ "t": "tested", "id": asked["id"], "status": 200, "phones": 2 }), now());
     assert_eq!(pressed.await.unwrap().unwrap()["shows"]["title"], "sent 2");
+    // nurb.app hasn't heard from the board lately. It says hello, and the message goes out with the same press.
+    let pressed = press("test", json!({ "password": "" }), true);
+    for (status, phones) in [(409, 0), (200, 1)] {
+        until("a test", || computer.phones.things.inner_asks()).await;
+        let asked = computer.relay_hears(now()).remove(0);
+        computer.phones.answered(&json!({ "t": "tested", "id": asked["id"], "status": status, "phones": phones }), now());
+    }
+    assert_eq!(pressed.await.unwrap().unwrap()["shows"]["title"], "sent 1");
+    assert_eq!(computer.phones.things.find("p", "pico"), Some(thing.clone()));
     // Its Wi-Fi didn't come off, and then it did.
     assert!(press("off", json!({ "password": "early" }), true).await.unwrap().is_err());
     assert_eq!(computer.phones.state().things.len(), 1);
