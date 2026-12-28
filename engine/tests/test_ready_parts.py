@@ -21,8 +21,8 @@ CIRCUITPYTHON = os.environ.get("NURB_CIRCUITPYTHON")
 @pytest.mark.parametrize("board", [PICO, CLUE])
 @pytest.mark.parametrize("piece", PIECES)
 def test_it_does_what_its_page_says(piece, board, interpreter):
-    if piece == "clue_own" and board != CLUE:
-        pytest.skip("a CLUE's own")
+    if (piece == "clue_own" and board != CLUE) or (piece == "microphone" and board == CLUE):
+        pytest.skip("a CLUE has its own")
     if interpreter == "circuitpython" and not CIRCUITPYTHON:
         pytest.skip("NURB_CIRCUITPYTHON doesn't name CircuitPython's interpreter")
     command = [CIRCUITPYTHON] if interpreter == "circuitpython" else [sys.executable, "-B"]
@@ -33,6 +33,6 @@ def test_it_does_what_its_page_says(piece, board, interpreter):
 @pytest.mark.parametrize("piece", PIECES)
 def test_nurb_has_nothing_to_say_about_it(piece):
     code = {path.stem: path.read_text(encoding="utf-8") for folder in (READY / piece, READY / "shared") for path in folder.glob("*.py")}
-    wired = {name: signal for name, signal in (("scl", "board.GP5"), ("sda", "board.GP4"), ("door", "board.GP14"), ("servo", "board.GP16"), ("fan", "board.GP15")) if f"wiring.{name.upper()}" in "".join(code[one] for one in programs.group(piece, code))}
+    wired = {name: signal for name, signal in (("scl", "board.GP5"), ("sda", "board.GP4"), ("door", "board.GP14"), ("servo", "board.GP16"), ("fan", "board.GP15"), ("mic_data", "board.GP20"), ("mic_clock", "board.GP21")) if f"wiring.{name.upper()}" in "".join(code[one] for one in programs.group(piece, code))}
     assert not programs.name_problem(piece)
     assert programs.check(piece, code, wired, CLUE if piece == "clue_own" else PICO) == []

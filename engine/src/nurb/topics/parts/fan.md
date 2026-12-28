@@ -1,4 +1,4 @@
-place: 16
+place: 17
 covers: moves a little air: a case, a small box, a desk
 
 ## A small fan
