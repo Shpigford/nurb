@@ -5,7 +5,7 @@
   for the wheels, and a program that doesn't ask for a second is ended by the watchdog.
 - Never longer than about 3 seconds without 1 second of rest: a motor that is stuck gets hot, and nothing on it notices.
 - When the program hangs, the watchdog ends it within a second, and then it stands still.
-- The first run of new code starts gently, gets a little stronger every 2 seconds up to a limit, and is over after 20 seconds.
+- The first run of new code is a slow one, with the least power there is, and is over after 20 seconds.
   The press after that is for full speed.
 """
 import time
@@ -20,12 +20,11 @@ import watchdog
 import wiring
 
 # Of the power there is. The motor nurb knows turns from 3 volts on at the latest, with nothing on it, and four rechargeable
-# cells give 4.4 to 5.2. Under less than that it may only hum, so no speed is less than LEAST.
-LEAST, MOST = 0.45, 0.9
+# cells give 4.4 to 5.2. Under less than that it may only hum, so no speed is less than LEAST: 3.08 volts of 4.4.
+LEAST, MOST = 0.7, 0.9
 LONGEST, REST = 1.9, 1.1        # seconds. With the watchdog's one it is never more than 3
 SOFT = 0.3                      # seconds from still to full
 FIRST = 20                      # seconds of the first run
-LEVELS, EACH = (0.45, 0.55, 0.65, 0.75), 2      # the most power in it, and seconds of driving at each
 NEW = getattr(wiring, "NEW", None)              # four bytes from nurb: which code this is
 _PLACE = slice(len(microcontroller.nvm) - 20, len(microcontroller.nvm) - 16)    # and here stays which one had its first run
 
@@ -43,7 +42,7 @@ _dog = microcontroller.watchdog
 _now = [0.0, 0.0]               # how fast each side turns now, from -1 to 1
 _awake, _up, _seen = False, False, 0
 _on, _last, _worked = False, 0, 0
-_first, _drove = None, 0        # when the first run began to move, and how long it has driven
+_first = None                   # when the first run began to move
 
 
 def _new():
@@ -57,7 +56,7 @@ if NEW is None and any(microcontroller.nvm[_PLACE]):
 
 def _turn(side, speed):
     _now[side] = speed
-    most = LEVELS[min(int(_drove / EACH), len(LEVELS) - 1)] if _slow else MOST
+    most = LEAST if _slow else MOST
     power = int(65535 * (LEAST + (most - LEAST) * abs(speed))) if speed else 0
     for ahead, back in _sides[side]:
         on, off = (ahead, back) if speed > 0 else (back, ahead)
@@ -67,13 +66,12 @@ def _turn(side, speed):
 
 def stop():
     """Both sides stand still, at once."""
-    global _on, _last, _worked, _drove
+    global _on, _last, _worked
     _turn(0, 0)
     _turn(1, 0)
     if _on:
         now = time.monotonic()
         _worked += now - _last                  # a program may wait long before it says stop
-        _drove += now - _last
         _on, _last = False, now
         _dog.mode = None
 
@@ -112,7 +110,7 @@ def first_run():
 
 
 def _step(left, right):
-    global _on, _last, _worked, _first, _drove
+    global _on, _last, _worked, _first
     now = time.monotonic()
     if not awake():
         stop()
@@ -125,7 +123,6 @@ def _step(left, right):
             stop()
             return False
         _worked += now - _last
-        _drove += now - _last
         more = (now - _last) / SOFT
     else:
         if now - _last >= REST:
@@ -133,7 +130,7 @@ def _step(left, right):
         elif _worked >= LONGEST:
             return False
         if _slow and _first is None:
-            _first, _drove = now, 0
+            _first = now
         _dog.timeout = 1
         _dog.mode = watchdog.WatchDogMode.RESET
         _on, more = True, 0.1

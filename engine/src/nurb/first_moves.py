@@ -140,7 +140,8 @@ def test(program):
     """What `board_link.wants` gives, with nurb's own test in place of the project's program. It goes by the wires as the design has them."""
     signals, looks = program["wired"], HEAD in program["wired"]
     left, right = motors(signals)
-    source = TEST.format(brings="import look\n" if looks else "", first="0.8, 0, 1", second="0, 0.8, 1", head=LOOKS if looks else "")
+    # With the least power that `wheels` ever gives: a wheel that somebody saw turn here turns at every speed.
+    source = TEST.format(brings="import look\n" if looks else "", first="0.01, 0, 1", second="0, 0.01, 1", head=LOOKS if looks else "")
     files = {f"{NAME}.py": source, **{f"{one}.py": (READY / one / f"{one}.py").read_text(encoding="utf-8") for one in (moving.PIECE, *(["look"] if looks else []))}}
     files[f"{programs.WIRING}.py"] = programs.wiring_py({name: pin for name, pin in signals.items() if name in (HEAD, "button", f"{left}_a", f"{left}_b", f"{right}_a", f"{right}_b")})
     files = {path: text.encode() for path, text in files.items()}

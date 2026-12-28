@@ -313,7 +313,7 @@ export function useFirstTry({ step, desk, circuit, wires, projectId, onAsk, onSh
           return shown(scene("Both wheels hang in the air.", "Turn each one by hand. It should touch nothing.", <Pointer mark={mark} to={mark.stand} says="The stand" side="right" />), ink("Next", next))
         case "off":
           if (again && board?.first && !board.first.passed) return shown(scene("Try the wheels first.", "nurb doesn’t know yet which way they turn."), ink("Show me how", toWheels))
-          return shown(scene(again ? "Switch the batteries off again." : "Switch the batteries off.", again ? "The robot can stay on its stand." : first.switch ?? "", battery("Off")), ink("They’re off", () => go({ is: "cable" })))
+          return shown(scene(again ? "Switch the batteries off again." : "Switch the batteries off.", again ? "The robot can stay on its stand." : [first.switch, "Use freshly charged ones for the first drive."].filter(Boolean).join(" "), battery("Off")), ink("They’re off", () => go({ is: "cable" })))
         case "cable": {
           const working = busy || desk?.putting || board?.state === "working"
           if (!working && (!board || away)) return shown(scene(again ? "Plug in the cable, one last time." : "Now plug in the cable.", board?.waited ? "nurb doesn’t see the robot yet. Push the plug in all the way, or try another cable: some carry no data." : "The wheels stay still as long as it’s in.", null, "in"), waits("Waiting for the cable…"))
@@ -326,7 +326,7 @@ export function useFirstTry({ step, desk, circuit, wires, projectId, onAsk, onSh
             return shown(<CodeStep desk={now} circuit={about} projectId={projectId} onShowFolder={onShowFolder} />, <CodeButton ref={button} desk={now} circuit={circuit} onNext={() => go({ is: "out" })} onFix={onAsk} />)
           }
           const put = <Button ref={button} variant="accent" size="md" onClick={again ? desk!.put : () => void test()}>{wrong ? "Try again" : again ? "Put the code on the robot" : "Put the test on the robot"}</Button>
-          return shown(scene(wrong ? "That didn’t work." : "The robot is connected.", wrong ?? (again ? "Now it gets its own code. The first drive will be gentle and short." : "nurb puts a short test on it. The wheels stay still as long as the cable is in."), null, "still"), put)
+          return shown(scene(wrong ? "That didn’t work." : "The robot is connected.", wrong ?? (again ? "Now it gets its own code. The first drive will be slow and short." : "nurb puts a short test on it. The wheels stay still as long as the cable is in."), null, "still"), put)
         }
         case "out":
           return shown(scene("Pull the cable out.", again ? "The robot has its own code now." : "The test is on the robot now.", null, "out"), waits("Waiting until it’s out…"))
@@ -365,7 +365,7 @@ export function useFirstTry({ step, desk, circuit, wires, projectId, onAsk, onSh
         case "moves":
           return shown(scene("It moves, and you built it.", whatNurbDoes(turns)), ink("Next", next))
         case "nothing":
-          return shown(scene("Nothing at all? Check three things.", "The cable is out, the switch is on, and all batteries sit the right way round.", battery("On")), two(plain("Check the wires", () => go({ is: "still", what: "batteries" })), ink("Try again", () => go({ is: "press" }))))
+          return shown(scene("Nothing at all? Check three things.", "The cable is out, the switch is on, and all batteries are charged and sit the right way round.", battery("On")), two(plain("Check the wires", () => go({ is: "still", what: "batteries" })), ink("Try again", () => go({ is: "press" }))))
         case "still": {
           const one = still!.rows.length === 1
           const title = at.what === "batteries" ? "Nothing moved." : at.what === "head" ? "The head didn’t move." : `The ${say(named(at.what))} wheel didn’t turn.`
@@ -388,7 +388,7 @@ export function useFirstTry({ step, desk, circuit, wires, projectId, onAsk, onSh
           const tracks = mark.tracks?.map((line, n) => <path key={n} d={`M${line.map(([x, y]) => `${x} ${y}`).join("L")}`} fill="none" stroke="var(--color-panel-edge)" strokeWidth={9 * (mark.width / 1200)} strokeDasharray={`${22 * (mark.width / 1200)} ${18 * (mark.width / 1200)}`} />)
           if (at.is === "full") return shown(scene("Press it again. Now it really drives.", "Full speed this time. It stops when its code says so, or when you switch the batteries off.", tracks), ink("Done", next))
           return shown(
-            scene("Press its button.", "New code starts gently, so it may only hum at first, and after 20 seconds it stops by itself. To stop it sooner, switch the batteries off.", <>{tracks}{press}{battery("To stop")}</>),
+            scene("Press its button.", "The first drive of new code is slow, and after 20 seconds it stops by itself. To stop it sooner, switch the batteries off.", <>{tracks}{press}{battery("To stop")}</>),
             two(onAsk ? plain("Something was wrong", () => onAsk("I let it drive for the first time, and something was wrong. This is what it did: ")) : null, ink("It drove well", () => go({ is: "full" }))),
           )
         }
