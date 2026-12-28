@@ -3,7 +3,7 @@ covers: a board that goes online over Wi-Fi: the weather or anything else from t
 
 ## A thing that goes online
 
-It takes a board with Wi-Fi: a Pico W, a Pico 2 W or an ESP32. Say that before anything is bought. The network has to be an ordinary one at home, and many of these boards only know 2.4 GHz. One where a web page asks for a name, as in a hotel, doesn't work.
+It takes a board with Wi-Fi. To buy: `known("pico_w")`, a Pico WH. When they have a Pico 2 W or an ESP32, take that. Say that before anything is bought. The network has to be an ordinary one at home, and many of these boards only know 2.4 GHz. One where a web page asks for a name, as in a hotel, doesn't work.
 
 **Take nurb's own piece, and nothing else:** `save_code(name="online", source="ready")`, before your own program. Never change it: one that was changed is refused. No other network and no driver that goes online by itself.
 
@@ -30,7 +30,7 @@ while True:
 - **The thing does its work without the internet.** A freezer alarm still beeps, a plant still drinks. Never wait for a network.
 - `step()` and `get()` can take half a minute when the internet is bad. Turn every motor off before, and never call them while a button has to answer at once. The piece looks after the watchdog on the way.
 - It keeps four addresses of `get()`. Call `fine()` at least every ten minutes: what was fine longer ago doesn't count.
-- **nurb tries it for a pretend week,** also with no network, a slow one, one that comes and goes, a wrong password, a nurb.app that doesn't answer and a router that restarts at night. What the thing does by itself has to stay the same: an alarm beeps just as soon, a pump never runs closer together. It knows the sensor `air`, the beeper, the button and the weather of `api.open-meteo.com`. What it can't pretend, it says.
+- **nurb tries it for a pretend week,** also with no network, a slow one, one that comes and goes, a wrong password, a nurb.app that doesn't answer and a router that restarts at night. What the thing does by itself has to stay the same: an alarm beeps just as soon, a pump never runs closer together. It knows the sensor `air`, the small screen, the beeper, the button and the weather of `api.open-meteo.com`, with its search for a town. What it can't pretend, it says.
 - `online.utc()` is the time in Greenwich, or None. For a thing that does something at a certain hour take `known("clock")`, which also knows it after a power cut.
 
 ### A message on the phone

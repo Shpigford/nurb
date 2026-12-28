@@ -390,6 +390,9 @@ class Screen(Quiet):
     width = height = 240
     brightness = 1.0
 
+    def __init__(self, *_, width=240, height=240, **__):
+        self.width, self.height = width, height
+
 
 def board_modules(w):
     """{name: module} as a freshly started board has them."""
@@ -556,7 +559,7 @@ def board_modules(w):
                 cant("talks to a sensor on the board itself")
             if address not in self._chips or not w.wire and self._chips[address].keys() & {"water", "air"}:
                 raise OSError(errno.ENODEV, "No such device")
-            if not self._chips[address].keys() & {"water", "air", "beeper", "press"}:
+            if not self._chips[address].keys() & {"water", "air", "beeper", "press", "shows"}:
                 cant(f"talks to {self._chips[address]['name']}, which nurb can't pretend to be yet")
             return self._chips[address]
 
@@ -582,7 +585,7 @@ def board_modules(w):
                     for _ in range(8):
                         crc = (crc << 1 ^ 0x31 if crc & 0x80 else crc << 1) & 0xFF
                 said += bytes([crc])
-            elif chip.keys() & {"beeper", "press"}:
+            elif chip.keys() & {"beeper", "press", "shows"}:
                 said = b"\0" * room
             elif asked == b"\x0f\x10":  # the soil sensor's own words, from its maker's driver
                 said = struct.pack(">H", int(min(max(w.water(chip["water"]), 0), 65535)))
@@ -786,6 +789,8 @@ def board_modules(w):
         first = said.split(b"\r\n")[0].decode().split(" ")
         if host == RELAY:
             text = {"every": 3600, "phones": 1}
+        elif host == "geocoding-api.open-meteo.com":
+            text = {"results": [{"name": "Springfield", "latitude": 52.5, "longitude": 13.4, "country": "Germany", "country_code": "DE", "timezone": "Europe/Berlin"}]}
         elif host == "api.open-meteo.com":
             asked = dict(one.split("=", 1) for one in first[1].partition("?")[2].split("&") if "=" in one)
             day = int(w.t // DAY)
@@ -838,7 +843,7 @@ def board_modules(w):
         def __getattr__(self, name):
             if name.startswith("__"):
                 raise AttributeError(name)
-            return Quiet
+            return Screen if name == "BusDisplay" else Quiet
 
     enum = lambda *names: types.SimpleNamespace(**{name: name for name in names})  # noqa: E731
     chance = random.Random(7)

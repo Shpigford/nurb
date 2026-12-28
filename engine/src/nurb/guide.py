@@ -205,7 +205,7 @@ def parts():
     """{name: (what it is for, its page)} for every bought part nurb knows, in the order an agent chooses in."""
     found = {}
     for path in (TOPICS / "parts").glob("*.md"):
-        head, _, body = path.read_text(encoding="utf-8").partition("\n\n")
+        head, _, body = _now(path.read_text(encoding="utf-8")).partition("\n\n")
         fields = {key: value.strip() for key, _, value in (line.partition(":") for line in head.splitlines())}
         found[path.stem] = (int(fields["place"]), fields["covers"], body.strip())
     return {name: (covers, body) for name, (_, covers, body) in sorted(found.items(), key=lambda one: one[1][0])}
@@ -215,7 +215,7 @@ def _parts_text(names):
     from . import known_parts, learned
 
     known = parts()
-    wanted = list(dict.fromkeys(name.strip() for name in names.split(",") if name.strip()))
+    wanted = list(dict.fromkeys(known_parts.RADIO.get(name.strip(), name.strip()) for name in names.split(",") if name.strip()))
     # Every board of the book has a page too, by its id or by what somebody calls it.
     boards = {name: page for name in wanted if name not in known and (page := known_parts.board_page(name))}
     # And what somebody looked up for this person comes first.

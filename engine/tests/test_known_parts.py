@@ -169,7 +169,7 @@ def test_every_page_is_for_a_part_and_every_part_has_its_program():
     assert {name for name in ON_CABLE if code[name] != {name}} == set()
     assert all((READY / one / f"{one}.py").is_file() for ones in code.values() for one in ones)
     said = {name for _, body in pages.values() for name in re.findall(r'known\("(\w+)"', body)}
-    assert said == set(known_parts.KNOWN)
+    assert said == set(known_parts.KNOWN) - set(known_parts.RADIO), "and those with Wi-Fi are on the page once anything may go online"
     assert len(guide.topic_text("electronics-parts")) < 5400 and all(len(body) < 2500 for _, body in pages.values())
 
 

@@ -115,6 +115,48 @@ while True:
     assert other["ended"] == "cant" and "other.example.com" in other["why"]
 
 
+TOMORROW = """import time
+import microcontroller
+import nurb_private
+from watchdog import WatchDogMode
+import online
+import screen
+
+SEARCH = "https://geocoding-api.open-meteo.com/v1/search?count=1&name="
+WEATHER = "https://api.open-meteo.com/v1/forecast?daily=weather_code,temperature_2m_max,precipitation_probability_max&forecast_days=2&timezone=auto&latitude="
+dog = microcontroller.watchdog
+dog.timeout = 8
+dog.mode = WatchDogMode.RESET
+while True:
+    dog.feed()
+    found = online.get(SEARCH + nurb_private.PLACE, every=86400)
+    day = None
+    if found and found.get("results"):
+        there = found["results"][0]
+        day = online.get(WEATHER + "%.1f&longitude=%.1f" % (there["latitude"], there["longitude"]), every=3600)
+    if day:
+        shown = screen.show("Tomorrow", "%d C" % round(day["daily"]["temperature_2m_max"][1]))
+    else:
+        shown = screen.show("No weather", "yet")
+    print("nurb state=%s" % ("fine" if day and shown else "no_weather"))
+    online.step()
+    dog.feed()
+    time.sleep(5)
+"""
+
+
+def test_tomorrows_weather_on_the_small_screen_goes_through_every_network():
+    pieces = {name: (READY / folder / f"{name}.py").read_text(encoding="utf-8") for folder, name in (("screen", "screen"), ("shared", "words"))}
+    net = {"talks_to": ["geocoding-api.open-meteo.com", "api.open-meteo.com"], "moves": False, "tells": None, "asks": {"PLACE": "Which town is the weather for?"}}
+    files = {"main_one": TOMORROW, "online": PIECES["online"], "chain": PIECES["chain"], **pieces, "wiring": "import board\nSDA = board.GP4\nSCL = board.GP5\n"}
+    look = job(TOMORROW, days=2, tells=None, chips={"61": {"name": "OLED", "shows": True}}, pins={"GP4": {"sda": [61]}, "GP5": {"scl": [61]}})
+    look["files"] = {**files, **going_online.pretended(files.values(), net)}
+    with concurrent.futures.ThreadPoolExecutor(3) as pool:
+        ran = list(pool.map(lambda case: weeks.run({**look, "case": case}), ("dry", *weeks.NETS)))
+    assert [(one["ended"], one["stops"], one["restarts"], one["why"]) for one in ran] == [("over", [], 0, "")] * 7
+    assert rules(ran) == set() and "without stopping" in weeks.tell(ran, {})["short"]
+
+
 def test_a_pump_that_runs_twice_because_of_the_network_is_found():
     source = HEAD + """import online
 last = -90000
