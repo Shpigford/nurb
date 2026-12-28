@@ -275,13 +275,14 @@ AXES = {"+X": (1, 0, 0), "-X": (-1, 0, 0), "+Y": (0, 1, 0), "-Y": (0, -1, 0), "+
 SIDES = ("above", "below", "left", "right", "in front", "behind")
 
 
-def known(name, **size):
+def known(name, soldered=False, **size):
     """One of the bought parts nurb knows, as component() would return it: `known("air")`. Its page has the names:
     read_guide(topic="electronics-parts"). A load cell comes in sizes: known("load_cell", kg=1), and a board by its id
-    in the size somebody measured."""
+    in the size somebody measured. soldered=True is the same part with its holes in place of pins, for somebody who can solder:
+    read_guide(topic="soldering")."""
     from . import known_parts
 
-    return known_parts.known(name, **size)
+    return known_parts.known(name, soldered, **size)
 
 
 def chain(*boards, far=()):

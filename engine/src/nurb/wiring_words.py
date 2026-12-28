@@ -368,8 +368,10 @@ def wires_in(map_, numbers):
     below = [spoken(map_, called) for called in _boards(map_, numbers) if names_below(map_, called)]
     turned = f"The {below[0]}’s names are only on its underside, so lay it with its chips down." if below else ""
     push = f"Push {'each' if both or len(wires) > 1 else 'the bare'} end in from the side with the names until its colored cover meets the board. Bend the copper over a little underneath."
+    cut = map_.record["devices"][first.tail[0]].get("cut")
+    off = f"Cut {cut} off its cable first, and bare 4 mm of each wire." if cut and numbers[0] == min(n for n, ws in map_.wires.items() if ws[0].tail[0] == first.tail[0]) else ""
     how = dict.fromkeys(_big(join["how"].rstrip(".")) + "." for join in joins if join.get("how"))
-    return {"text": text, "more": " ".join(filter(None, [turned, push, *how])), "says": " ".join(f"{words}." for words in captions_of(map_, numbers))}
+    return {"text": text, "more": " ".join(filter(None, [off, turned, push, *how])), "says": " ".join(f"{words}." for words in captions_of(map_, numbers))}
 
 
 def captions_of(map_, numbers):

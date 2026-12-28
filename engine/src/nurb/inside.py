@@ -230,6 +230,7 @@ def _frames(record, placed):
     }
 
 
+BENDS = 5.0  # mm over a hole with a soldered wire in it
 SOCKETS = 25.0  # mm over a board's pins: the pin, the socket on it and the bend of its wire
 
 
@@ -240,7 +241,12 @@ def _pushed_on(record, frames):
     for join in record["joins"]:
         for called, pin in (end for pair in join["pairs"] for end in pair if join["kind"] == "wire"):
             f = frames.get(called)
-            if f is None or not f.face or "runs" not in f.device or (called, "in front") in asked or f.face.ends.get(pin) != "post":
+            if f is None or not f.face or (called, "in front") in asked:
+                continue
+            if f.device["pins"].get(pin, {}).get("end") == "hole" and pin in f.face.pins:
+                out.append({"device": called, "side": "in front", "needs": BENDS, "why": "For its soldered wires, which stand up before they bend", "wide": 2.5, "at": [round(float(v), 2) for v in f.face.pins[pin]]})
+                continue
+            if "runs" not in f.device or f.face.ends.get(pin) != "post":
                 continue
             out.append({"device": called, "side": "in front", "needs": SOCKETS, "why": "For the sockets on its pins", "wide": 2.5, "at": [round(float(v), 2) for v in f.face.pins[pin]]})
     return out

@@ -128,7 +128,7 @@ def words(things):
     for one in things:
         if one["where"] != GET or SCREWS.match(one["name"]):
             continue
-        each = next((price for pattern, price in ALSO if re.search(pattern, one["name"], re.I)), None) or known_parts.PRICES.get(one.get("known"))
+        each = next((price for pattern, price in ALSO if re.search(pattern, one["name"], re.I)), None) or (known_parts.PRICES | known_parts.BARE).get(one.get("known"))
         if each is None:
             unknown.append(one["name"])
         else:

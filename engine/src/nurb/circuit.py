@@ -160,6 +160,7 @@ def clean(record):
             **({"comes_with": [[text(what, 60), number(many, 999)] for what, many in map(pair, it["comes_with"])]} if isinstance(it.get("comes_with"), list) and len(it["comes_with"]) <= 20 else {}),
             **({"own": number(it["own"], 1e6)} if "own" in it else {}),
             **({"pumps": number(it["pumps"], 1000)} if "pumps" in it else {}),
+            **({"cut": text(it["cut"], 60)} if "cut" in it else {}),
             **({"feels": ["water", number(it["feels"][1], 65535), number(it["feels"][2], 65535)]} if "feels" in it and need(isinstance(it["feels"], (list, tuple)) and len(it["feels"]) == 3) is None else {}),
             **({"address": number(it["address"], 127)} if type(it.get("address")) is int else {}),
             **{k: True for k in ("motor", "diode", "always", "isolated", "like") if it.get(k) is True},

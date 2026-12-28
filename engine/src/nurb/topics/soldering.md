@@ -20,6 +20,17 @@ Not for what comes off again: a battery holder that gets replaced, a sensor in t
     wire((pump, "red"), (batteries, "red"), "red", solder=True)                        # two bare ends
 ```
 
+**Parts nurb knows:** `known("pico", soldered=True)` is a Pico without its pins, $4.00. With `soldered=True` these have holes at their edge, beside their plugs: `air`, `clock`, `co2`, `daylight`, `shaking`, `scale`, `knob`, `motion`, `button`, `beeper`, `lights`. `soil` and `fan` come with bare wires, because their plug is cut off. Whatever has bare wires already, like `pump` or `door`, stays as it is. The program is the same.
+
+```python
+PICO, MOTION, LIGHTS = known("pico", soldered=True), known("motion", soldered=True), known("lights")
+    chain(pico, motion, lights)      # four wires from hole to hole, and the small cable from there on
+    wire((pump, "red"), (pico, "VSYS"), "red")
+```
+
+- **One part goes straight onto the board, the next ones onto its plug:** a Pico has one `3V3` hole, and a hole takes one wire. Put the part first whose place in the case is nearest to the board.
+- `chain(pico, screen)` with a part without holes takes the cable with its sockets cut off, soldered at the Pico. A screen stays on its plug, because wires in front of it would keep it from its window.
+- On the first list a Pico without pins is `"known": "pico_bare"`. The others keep their names.
 - A pin with `end="hole"` is always soldered. Two bare ends, or a bare end and a metal pin, need `solder=True`: twisted together without solder they come apart, and nurb refuses them.
 - Only a `"hole"`, a `"bare"` end and a `"pin"` take solder. A socket or a spring terminal would melt.
 - One hole takes one wire. Several to GND go to several GND holes.
@@ -34,4 +45,6 @@ nurb puts these on the list itself: the wire by color with its length, measured 
 
 - Each wire goes in from the side with the printed names and is soldered on the other. The solder points stand 2 mm out there: leave 3 mm free, with posts or a ledge under its corners or its edges, and nothing under its holes.
 - On the side with the names a wire leaves its hole upright and bends over: 5 mm.
+- `true_shape()` of a soldered part has its solder points, 2 mm under Z 0, so nothing may be in their place. nurb warns with `no_room` when less than 5 mm is free over a hole with a wire in it.
+- **A Pico lies with its chips down,** `front="+Z"`, as its names are below. Its USB plug and chips are then on the side of the solder points: leave 3.5 mm there, and open the wall for the port at that side.
 - The USB port still needs its opening, and the board its seat.

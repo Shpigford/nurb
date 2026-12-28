@@ -2,8 +2,9 @@
 
 import pytest
 from test_circuit import HERE, table
+from test_electronics import build, project
 
-from nurb import circuit, inside, owned
+from nurb import circuit, footprints, inside, known_parts, needed, owned, part_face
 from nurb.electronics import back, component, ground, io, need, pad, supply
 from nurb.wiring_steps import Table
 
@@ -182,3 +183,86 @@ def test_a_bare_wire_goes_into_a_hole_of_one_board():
     steps = Table(record).before({})
     assert [step["text"] for step in steps] == ["Red and black pump wires: into the small board.", "How one joint is made.", "Turn the small board over and solder the 2 wires."]
     assert steps[-1]["joints"] == 2  # nothing is cut from a roll, and the pump has no holes
+
+
+# ---- the parts nurb knows, for somebody who can
+
+
+def test_a_pico_without_pins_has_its_holes_where_its_maker_draws_them():
+    """The picture is seen from below, where the names are, and the footprint from above: left and right change places."""
+    pico = known_parts.known("pico", soldered=True)
+    assert "without pins" in pico.name and known_parts.known("pico_bare") is pico
+    left, right = (piece for piece in pico.record["face"]["pieces"] if piece["piece"] == "pins")
+    assert left["names"][:5] == ["VBUS", "VSYS", "GND", "EN", "3V3"] and right["names"][:3] == ["GP0", "GP1", "GND"]
+    places = {(round(21 - pad.at[0], 2), round(51 - pad.at[1], 2)): pad.name for pad in footprints.MODULES["raspberry_pi_pico"].pads}
+    drawn = {(row["from"][0], round(row["from"][1] + n * 2.54, 2)): name for row in (left, right) for n, name in enumerate(row["names"])}
+    assert drawn == places and len(drawn) == 40
+    plain = known_parts.known("pico").record
+    assert pico.record["runs"] == plain["runs"] and {p: {k: v for k, v in it.items() if k not in ("end", "count")} for p, it in pico.record["pins"].items()} == {p: {k: v for k, v in it.items() if k not in ("end", "count")} for p, it in plain["pins"].items()}
+
+
+@pytest.mark.parametrize("name", sorted(known_parts.HOLES))
+def test_the_holes_of_a_known_part_are_on_its_board_and_joined_to_its_plug(name):
+    kind = known_parts.known(name, soldered=True)
+    face = part_face.of(kind.record)
+    assert not face.wrong
+    start, end, printed = known_parts.HOLES[name]
+    assert round(((end[0] - start[0]) ** 2 + (end[1] - start[1]) ** 2) ** 0.5, 2) == round(2.54 * (len(printed.split()) - 1), 2)
+    holes = [p for p, it in kind.record["pins"].items() if it.get("end") == "hole"]
+    assert len(holes) == 4 and all(0.9 < face.pins[p][0] < face.w - 0.9 and 0.9 < face.pins[p][1] < face.h - 0.9 for p in holes)
+    assert {tuple(pair) for pair in kind.record["same"]} >= {(known_parts.ON_LINE[p], p) for p in holes}
+    assert name in known_parts.HOLES_FROM and not any(it.get("end") == "hole" for it in known_parts.known(name).record["pins"].values())
+
+
+def test_what_has_no_holes_is_refused_with_the_ones_that_have():
+    with pytest.raises(ValueError, match="nurb knows no holes for solder on 'screen'.*air.*pico"):
+        known_parts.known("screen", soldered=True)
+    assert known_parts.known("pump", soldered=True) is known_parts.known("pump")
+    assert [it["end"] for it in known_parts.known("soil", soldered=True).record["pins"].values()] == ["bare"] * 3
+
+
+def light(tmp_path, soldered, **more):
+    said = f", soldered={soldered}"
+    source = f"""from nurb import *
+from nurb.electronics import *
+
+PICO, MOTION, LIGHTS = known("pico"{said}), known("motion"{said}), known("lights")
+
+@assembly
+def night_light():
+    pico = device(PICO, Pos(0, 0, 10) * true_shape(PICO), called="pico", front="+Z", top="+Y")
+    motion = device(MOTION, Pos(40, 0, 10) * true_shape(MOTION), called="motion", front="+Z", top="+Y")
+    lights = device(LIGHTS, Pos(0, 60, 10) * true_shape(LIGHTS), called="lights", front="+Z", top="+Y")
+    charger = device(known("charger"), called="charger")
+    chain(pico, motion, lights)
+    plug(charger, pico, {{"USB": "USB", "GND": "USB GND"}})
+    return [pico, motion, lights]
+"""
+    return build(project(tmp_path, night_light=source), "night_light")
+
+
+def test_a_night_light_is_soldered_from_hole_to_hole(tmp_path):
+    found = light(tmp_path, True)
+    assert found["error"] is None, found["error"]
+    record = circuit.clean(found["stats"]["_circuit"])
+    wires = [(join["pairs"][0], join["color"]) for join in record["joins"] if join["kind"] == "wire"]
+    assert wires == [([["pico", "3V3"], ["motion", "3V3"]], "red"), ([["pico", "GND"], ["motion", "GND"]], "black"), ([["pico", "GP4"], ["motion", "SDA"]], "blue"), ([["pico", "GP5"], ["motion", "SCL"]], "yellow")]
+    assert said(record, True) == [] and said(record, False) == ["needs_soldering"]
+    assert circuit.told(record, solders=True)["joins"][2]["signal"] == "sda"
+    names = [row["name"] for row in found["stats"]["making"]["rows"]]
+    assert "Raspberry Pi Pico, without pins (4864)" in names and not any("four sockets" in name for name in names)
+    steps = Table(record).before({})
+    assert [step["text"] for step in steps][:5] == ["Cut four wires.", "Red and black wires: Pico to motion sensor.", "Blue and yellow wires: Pico to motion sensor.", "How one joint is made.", "Turn both boards over and solder the 4 wires."]
+    assert "chips down" in steps[1]["more"]
+
+
+def test_without_an_iron_the_same_light_is_what_it_was(tmp_path):
+    found = light(tmp_path, False)
+    assert found["error"] is None, found["error"]
+    record = circuit.clean(found["stats"]["_circuit"])
+    assert circuit.supplies(record) == {} and any("four sockets" in row["name"] for row in found["stats"]["making"]["rows"])
+
+
+def test_a_pico_without_pins_has_its_own_price_on_the_first_list():
+    [line, *_] = needed.words([{"name": "Pico without pins", "note": "", "where": "get", "known": "pico_bare"}])
+    assert line.startswith("About $4 ")

@@ -2,7 +2,7 @@
 
 Every number was read at the maker's, and stands there in the words quoted beside it. Every size, hole and plug is from the
 maker's own board file, and what is in the bag and how each cable ends from the maker's own photo, December 2026. Nothing
-here has to be soldered. What an agent reads about each is its page in topics/parts, and what a program does with it is in
+here has to be soldered, and `known(name, soldered=True)` is the same part for somebody who can. What an agent reads about each is its page in topics/parts, and what a program does with it is in
 ready/ under the same name.
 
 A design keeps the name, so a name that was here once stays, with the same pins.
@@ -13,7 +13,7 @@ import json
 import pathlib
 import re
 
-from . import board_book, board_press, circuit, going_online, moving, part_face
+from . import board_book, board_press, circuit, footprints, going_online, moving, part_face
 from .electronics import Component, _join, back, bridge, component, device, ground, io, need, out, pad, plug, supply, switch, wire
 
 SHEET = "https://datasheets.raspberrypi.com/pico/pico-datasheet.pdf"
@@ -725,6 +725,30 @@ LONG = {"17261": 150, "17912": 150, "5515": 170, "SG92R": 190}
 
 # These are described by hand, with their power, their size and their holes.
 BY_HAND = {"clue_nrf52840_express": "clue", "raspberry_pi_pico": "pico", "raspberry_pi_pico_w": "pico_w", "raspberry_pi_pico2": "pico_2", "raspberry_pi_pico2_w": "pico_2_w"}
+# A Pico without its pins, for wires that are soldered into its holes: (what it is called in a shop, its price there on December 28, 2026).
+WITHOUT_PINS = {
+    "pico": ("Raspberry Pi Pico, without pins (4864)", 4.00), "pico_2": ("Raspberry Pi Pico 2, without pins (6006)", 6.25),
+    "pico_w": ("Raspberry Pi Pico W, with Wi-Fi and without pins (5526)", 6.00), "pico_2_w": ("Raspberry Pi Pico 2 W, with Wi-Fi and without pins (6087)", 7.00),
+}
+BARE = {f"{name}_bare": price for name, (_, price) in WITHOUT_PINS.items()}
+# The holes at the edge of a board with the small plug: (the first and the last one, in mm from the left upper corner of its
+# face, what is printed at each). Read with what each is joined to from the makers' board files, December 28, 2026: the
+# repositories are HOLES_FROM. A screen has them too, and stays on its plug, because wires in front of it keep it from its window.
+HOLES = {
+    "air": ((8.89, 15.24), (16.51, 15.24), "VIN GND SCL SDA"), "clock": ((7.62, 15.24), (17.78, 15.24), "VIN GND SCL SDA SQW"),
+    "co2": ((7.62, 20.32), (17.78, 20.32), "VIN 3Vo GND SCL SDA"), "daylight": ((7.62, 15.24), (17.78, 15.24), "VIN 3Vo GND SCL SDA"),
+    "shaking": ((15.24, 6.35), (15.24, 19.05), "INT SDA SCL GND 3Vo VIN"), "scale": ((6.35, 20.32), (19.05, 20.32), "VIN AV GND SCL SDA DRDY"),
+    "knob": ((6.35, 22.86), (19.05, 22.86), "INT SDA SCL GND 3Vo VIN"), "motion": ((7.62, 24.13), (15.24, 24.13), "GND 3V3 SDA SCL"),
+    "button": ((7.62, 24.13), (15.24, 24.13), "GND 3V3 SDA SCL"), "beeper": ((8.89, 24.13), (16.51, 24.13), "GND 3V3 SDA SCL"), "lights": ((1.27, 6.35), (1.27, 13.97), "GND 3V3 SDA SCL"),
+}
+HOLES_FROM = {
+    "air": "adafruit/Adafruit-AHT20-PCB", "clock": "adafruit/Adafruit-PCF8523-RTC-Breakout-PCB", "co2": "adafruit/Adafruit-SCD-4x-PCB", "daylight": "adafruit/Adafruit-VEML7700-PCB",
+    "shaking": "adafruit/Adafruit-LIS3DH-Breakout-PCB", "scale": "adafruit/Adafruit-NAU7802-PCB", "knob": "adafruit/Adafruit-I2C-QT-Rotary-Encoder-PCB", "motion": "sparkfun/Qwiic_PIR",
+    "button": "sparkfun/Qwiic_Button", "beeper": "sparkfun/SparkFun_Qwiic_Buzzer", "lights": "sparkfun/SparkFun_Qwiic_LED_Stick",
+}
+ON_LINE = {"VIN": "QT 3V", "3V3": "QT 3V", "GND": "QT GND", "SDA": "QT SDA", "SCL": "QT SCL"}  # what each hole is one piece of metal with
+# What sits at the end of a part's own cable and has to come off before its wires are soldered.
+CUT = {"soil": "the black block", "fan": "the little plug", "cable_to_sockets": "the four black sockets"}
 RADIO = {"pico_w": "pico", "pico_2_w": "pico_2"}  # while nothing may go online, the one with a radio is only another Pico
 
 
@@ -734,7 +758,11 @@ def by_hand(kind):
     return name if going_online.OPEN else RADIO.get(name, name)
 
 
-def known(name, **size):
+def known(name, soldered=False, **size):
+    if name in BARE:  # how a list calls it
+        name, soldered = name.removesuffix("_bare"), True
+    if soldered:
+        return _soldered(by_hand(name) or name)
     name = by_hand(name) or name
     if name not in (here := names()) and name in board_book.BOARDS:
         return _of_the_book(name, **size)
@@ -750,6 +778,45 @@ def known(name, **size):
 @functools.lru_cache(maxsize=None)
 def _made(name, **size):
     return KNOWN[name](**size)
+
+
+@functools.lru_cache(maxsize=None)
+def _soldered(name):
+    """The same part for somebody who solders: a Pico without its pins, a sensor with the holes at its edge, a cable without
+    the block at its end. Its program and its plugs stay what they are."""
+    if name in WITHOUT_PINS and name in names():
+        record = _made(name).record
+        pads = footprints.MODULES[record["runs"]]
+        wide, high = pads.size
+        # A footprint is seen from above, and the names are below: left and right change places.
+        columns = {}
+        for one in pads.pads:
+            columns.setdefault(round(wide - one.at[0], 2), []).append((round(high - one.at[1], 2), one))
+        rows = []
+        for x, column in sorted(columns.items()):
+            column.sort(key=lambda it: it[0])
+            named = [one.name for _, one in column]
+            rows.append({"piece": "pins", "names": named, "pins": [one.pin if one.pin in USED and not one.quiet else "" for _, one in column], "from": [x, column[0][0]], "to": [x, column[-1][0]]})
+        pins = {p: {**it, "end": "hole"} if it.get("end") == "pin" else dict(it) for p, it in record["pins"].items()}
+        pins["GND"]["count"] = sum(row["pins"].count("GND") for row in rows)
+        face = {**record["face"], "pieces": [*rows, *(piece for piece in record["face"]["pieces"] if piece["piece"] != "pins")]}
+        return Component(WITHOUT_PINS[name][0], {**record, "name": WITHOUT_PINS[name][0], "pins": pins, "face": face, "sources": [*record["sources"], *([what, link] for what, link in pads.sources[:1])]})
+    if name in HOLES:
+        kind = _made(name)
+        start, end, printed = HOLES[name]
+        holes = printed.split()
+        pins = {**kind.record["pins"], **{p: dict(pad(end="hole")) for p in holes if p in ON_LINE}}
+        face = {**kind.record["face"], "pieces": [*kind.record["face"]["pieces"], {"piece": "pins", "names": holes, "pins": [p if p in ON_LINE else "" for p in holes], "from": list(start), "to": list(end)}]}
+        source = ["Its holes, and what each is joined to, from its maker's own board file", f"https://github.com/{HOLES_FROM[name]}"]
+        return Component(kind.name, {**kind.record, "pins": pins, "face": face, "same": [*kind.record.get("same", ()), *([ON_LINE[p], p] for p in holes if p in ON_LINE)], "sources": [*kind.record["sources"], source],
+                                     "unsure": [*kind.record["unsure"], *(["How its hole for 3.3 V is marked. It is the one beside GND"] if "3V3" in holes else [])]})
+    if name in CUT:
+        kind = _made(name)
+        pins = {p: {**it, "end": "bare"} if it["end"] in ("block", "socket") else dict(it) for p, it in kind.record["pins"].items()}
+        return Component(kind.name, {**kind.record, "pins": pins, "cut": CUT[name]})
+    if name in names() and any(it.get("end") == "bare" for it in _made(name).record["pins"].values()):
+        return _made(name)  # its wires are bare already
+    raise ValueError(f"nurb knows no holes for solder on {name!r}. With soldered=True there are {', '.join(sorted([*(one for one in WITHOUT_PINS if one in names()), *HOLES, *CUT]))}, and every part whose wires are bare already. Leave the others on their plugs")
 
 
 @functools.lru_cache(maxsize=1)
@@ -853,8 +920,15 @@ def chain(*boards, far=()):
             bus = {it.get("bus"): pin for pin, it in pins.items()}
             if not {"i2c.sda", "i2c.scl"} <= set(bus):
                 raise ValueError("chain(): this board has no pins that nurb knows as SDA and SCL. Take a Pico, or join each wire with wire()")
-            cable = device(known("cable_to_sockets"), called=called)
-            for color, pin, signal in (("red", "3V3" if "3V3" in pins else "3V", None), ("black", "GND", None), ("blue", bus["i2c.sda"], "sda"), ("yellow", bus["i2c.scl"], "scl")):
+            holes = pins[bus["i2c.sda"]].get("end") == "hole"
+            line = (("red", "3V3" if "3V3" in pins else "3V", None, ("VIN", "3V3")), ("black", "GND", None, ("GND",)), ("blue", bus["i2c.sda"], "sda", ("SDA",)), ("yellow", bus["i2c.scl"], "scl", ("SCL",)))
+            there = {color: next((p for p in names if _pins(b).get(p, {}).get("end") == "hole"), None) for color, _, _, names in line}
+            if holes and all(there.values()):  # from hole to hole, with nothing in between
+                for color, pin, signal, _ in line:
+                    wire((a, pin), (b, there[color]), color, signal=signal)
+                continue
+            cable = device(known("cable_to_sockets", soldered=holes), called=called)
+            for color, pin, signal, _ in line:
                 wire((cable, color), (a, pin), color, signal=signal)
             plug(cable, b, {f"{COLORS[p]} plug": p for p in CABLE})
             continue
@@ -877,6 +951,9 @@ OTHER = {"Button": {"round": 9.4}, "Motion sensor": {"round": 10.9}, "Distance s
 
 # What a body seen from the front has only at its back: the rest of that spot is free, from this height over its back on.
 NOT_THERE = {"Gear motor": ([0, 10], [12.2, 7.5], 8.0)}
+
+
+TIN = 2.0  # mm: how far solder points and the snipped wires stand out
 
 
 def _standing(recipe, w, h):
@@ -962,4 +1039,10 @@ def true_shape(kind):
     solid = add_color(solid, part_face.BOARDS[recipe["color"]][0])
     for color, body in stands:
         solid = add_color(solid, color, body)
+    # What the solder needs on the side without the names: its points stand 2 mm out there, so nothing else may.
+    for it in recipe["pieces"] if any(pin.get("end") == "hole" for pin in kind.record["pins"].values()) else ():
+        if it["piece"] == "pins" and not it.get("header"):
+            (x0, y0), (x1, y1) = it["from"], it["to"]
+            points = at((x0 + x1) / 2, (y0 + y1) / 2, -TIN / 2) * Box(abs(x1 - x0) + 2, abs(y1 - y0) + 2, TIN)
+            solid = add_color(solid + points, "#c6ced8", points)
     return solid
