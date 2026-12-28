@@ -25,8 +25,11 @@ import pathlib
 import plistlib
 import re
 import shutil
+import signal
 import subprocess
 import sys
+import threading
+import time
 import zipfile
 
 # Where macOS apps live. The suite points it at an empty folder, so a slicer installed on
@@ -475,6 +478,55 @@ def _cli_command(exe, *paths):
     return [str(path)]
 
 
+# A slicer at work keeps the processor busy. One that used less than this in so many seconds, both
+# in seconds, is waiting for somebody.
+IDLE = 12.0
+BUSY = 0.1
+
+
+def _start(command, exe, out_dir, timeout):
+    """Run a slicer's command line and hand back what it said.
+
+    After one crash, macOS can ask an app at its next start whether to open its windows again,
+    command line or not, and nobody sees that question: the slicer then waits for good. It takes
+    no argument against it, and the switch is in the person's own settings, which are not nurb's to change.
+    """
+    over, stuck = threading.Event(), []
+    if sys.platform == "darwin":
+        threading.Thread(target=_watch, args=(str(out_dir), over, stuck), daemon=True).start()
+    try:
+        done = subprocess.run(
+            command, capture_output=True, text=True, timeout=timeout,
+            creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
+        )
+    finally:
+        over.set()
+    if stuck:
+        name = DISPLAY_NAMES.get(label(exe), label(exe))
+        raise Unavailable(f"{name} is waiting for an answer, most likely whether to open its windows again. Open {name} once, answer its question, then print again")
+    return done
+
+
+def _watch(out_dir, over, stuck):
+    """End the slicer that writes to `out_dir` once it only waits, and say so in `stuck`."""
+    def told(*command):
+        with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True) as process:
+            return process.communicate()[0]
+
+    worked = {}  # what it had used of the processor when it last did something, and when that was
+    while not over.wait(IDLE / 4):
+        for pid in told("/usr/bin/pgrep", "-P", str(os.getpid()), "-f", re.escape(out_dir)).split():
+            clock = re.findall(r"[\d.]+", told("/bin/ps", "-o", "time=", "-p", pid))
+            now = sum(float(part) * 60**n for n, part in enumerate(reversed(clock)))
+            before, since = worked.get(pid, (-1.0, 0.0))
+            if now - before >= BUSY:
+                worked[pid] = now, time.monotonic()
+            elif clock and time.monotonic() - since >= IDLE and not over.is_set():
+                stuck.append(pid)
+                os.kill(int(pid), signal.SIGKILL)
+                return
+
+
 # PrusaSlicer speaks a different CLI and keeps its profiles as INI bundles, so it never
 # slices here. It is still the slicer a Prusa owner has tuned, so a part for a Prusa
 # opens in it. Prusa's own installer puts it inside a folder of its drivers.
@@ -721,12 +773,9 @@ def prusa_run(model, target, exe, presets, settings=None, timeout=None, arrange=
             full = out_dir / f"{kind}.ini"
             full.write_text("".join(f"{k} = {v}\n" for k, v in data.items()), encoding="utf-8")
             loads += ["--load", str(full)]
-        done = subprocess.run(
+        done = _start(
             [*_cli_command(exe, out_dir, model, target.parent), "--datadir", str(out_dir / "data"), *loads, *place, *([] if arrange else ["--dont-arrange"]), "--export-gcode", "--output", str(target), str(model)],
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
+            exe, out_dir, timeout,
         )
         if done.returncode != 0 or not target.is_file():
             raise Unavailable(f"PrusaSlicer refused this model: {_why(done, out_dir)}")
@@ -1129,7 +1178,7 @@ def run(model, target, machine_path, process, filament, exe=None, plate=PLATE, s
             sliced_from = out_dir / "arranged.3mf"
             write_project(model, sliced_from, machine_path, process, filament, exe, settings, plate, colors, timeout, hotends=True)
             command, loads, arrange = _cli_command(exe, out_dir, sliced_from), [], False
-        done = subprocess.run(
+        done = _start(
             [
                 *command,
                 "--curr-bed-type", plate,
@@ -1139,10 +1188,7 @@ def run(model, target, machine_path, process, filament, exe=None, plate=PLATE, s
                 "--outputdir", str(out_dir),
                 str(sliced_from),
             ],
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
+            exe, out_dir, timeout,
         )
         gcode = out_dir / "plate_1.gcode"
         if done.returncode != 0 or not gcode.is_file():
@@ -1416,7 +1462,7 @@ def write_project(model, target, machine_path, process, filament, exe=None, sett
             """The project the slicer makes of the model, arranged clear of what is excluded."""
             # The arrange keeps clear of the start lines only when they are excluded.
             kept = keep_clear(machine) + list(around)
-            done = subprocess.run(
+            done = _start(
                 [
                     *_cli_command(exe, out_dir, model),
                     "--curr-bed-type", plate,
@@ -1426,10 +1472,7 @@ def write_project(model, target, machine_path, process, filament, exe=None, sett
                     "--outputdir", str(out_dir),
                     str(model),
                 ],
-                capture_output=True,
-                text=True,
-                timeout=timeout,
-                creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
+                exe, out_dir, timeout,
             )
             if done.returncode != 0 or not (out_dir / name).is_file():
                 raise Unavailable(f"the slicer refused this model: {_why(done, out_dir)}")
