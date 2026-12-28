@@ -698,11 +698,34 @@ def _sampled(triangles, step):
 def _cables(record, frames, placed, case, held, box, first):
     """[{color, edge, r, points}] of every wire with an end on a face in the case, and the names of those that find no way."""
     ends, rows = lambda pair: [(d, p) if (f := frames.get(d)) and p in (f.face.pins if f.face else f.loose) and f.piece.place in held else None for d, p in pair], []  # noqa: E731
+    boxes = _boxes(placed, case)
+    lies_in = lambda f: next((n for n, b in enumerate(boxes) if _meets((f.middle, f.middle), b)), None) if len(boxes) > 1 else None  # noqa: E731
     for join, pair in _wired(record):
-        if any(ends(pair)):
-            rows.append((join, ends(pair), [d for d, _ in pair]))
+        (a, b), names = ends(pair), [d for d, _ in pair]
+        at = [lies_in(frames[end[0]]) if end else None for end in (a, b)]
+        if None not in at and at[0] != at[1]:  # from one box to another: it leaves both
+            for n, end, mine in zip(at, ((a, None), (None, b)), (a, b)):  # a strip of lights in its rail needs no way out of a box
+                rows.append((n, ({**join, "quiet": "cable" in join or frames[mine[0]].face is None}, end, names)))
+        elif a or b:
+            rows.append((at[0] if at[0] == at[1] or not b else at[1] if not a else None, (join, (a, b), names)))
     if not rows or not case:
         return [], []
+    out, lost = [], []
+    for n in dict.fromkeys(n for n, _ in rows):  # each box by itself, or a long strip on the wall makes the grid too coarse
+        mine = [row for m, row in rows if m == n]
+        if n is None:
+            found = _laid(record, frames, placed, case, held, box, first, mine)
+        else:
+            there = boxes[n]
+            held_there = {p for p in held if _meets(((placed[p].bounds[0] + placed[p].bounds[1]) / 2,) * 2, there, 5)}
+            found = _laid(record, frames, placed, {p for p in case if _meets(placed[p].bounds, there)}, held_there, there, first, mine)
+        out += found[0]
+        lost += found[1]
+    return out, lost
+
+
+def _laid(record, frames, placed, case, held, box, first, rows):
+    """The same for these wires, [(join, its ends in here, the things at both ends)], in one box."""
     room = _Room(_triangles(placed[p] for p in case | held), box, [placed[p] for p in case])
     starts = {}
     for _, pair, _ in rows:
@@ -745,7 +768,7 @@ def _cables(record, frames, placed, case, held, box, first):
                 break
         way = laid.setdefault(cable, way) if cable else way
         if way is None:
-            if cable:
+            if cable or join.get("quiet"):
                 continue  # it has more than enough of itself, and goes round
             shut = [said for end in (a, b) if end and (said := _shut(frames, placed, case | held, end, starts[end]))]
             lost.append(f"{join['color']} from {'.'.join(join['pairs'][0][0])} to {'.'.join(join['pairs'][0][1])}{': ' if shut else ''}{', and '.join(shut)}")
@@ -779,6 +802,15 @@ def _cables(record, frames, placed, case, held, box, first):
         room._fill(others, piece)
     _coil(room, inner & ~plugs & ~others, over, int(np.argmax(fronts)), out)
     return [{k: v for k, v in row.items() if k[0] != "_"} for row in out], lost
+
+
+def _boxes(placed, case):
+    """The bounds of each box, where a design has several that stand apart, like a sensor's own little one."""
+    out = []
+    for piece in (placed[p].bounds for p in sorted(case)):
+        near = [b for b in out if _meets(b, piece, 1)]
+        out = [b for b in out if not any(b is one for one in near)] + [_joined([*near, piece])]
+    return out
 
 
 def _length(record, join, ends):
@@ -903,7 +935,7 @@ def _wired(record):
         if "piece" not in device and all(it.get("end") not in part_face.FREE for it in device["pins"].values()):
             for one, other in (pair for pair in device.get("same", ()) if len(pair) == 2):
                 if (a := there.get((d, one))) and (b := there.get((d, other))):
-                    out.append(({"kind": "plug", "cable": d, "color": part_face.color_in(one) or "gray", "pairs": [[list(a), list(b)]]}, [a, b]))
+                    out.append(({"kind": "plug", "cable": d, "color": part_face.color_in(one) or part_face.SMALL_PLUG.get(map_.named(*a)) or "gray", "pairs": [[list(a), list(b)]]}, [a, b]))
     for n, join in enumerate(record["joins"], 1):
         if join["kind"] == "plug" and "cable" in join:
             out += [({"kind": "plug", "cable": join["cable"], "color": wire.colors[0], "pairs": [[list(wire.tail), list(wire.head)]]}, [wire.tail, wire.head]) for wire in map_.wires.get(n, ())]

@@ -1269,6 +1269,32 @@ def test_a_small_cable_lies_in_the_box_also_where_each_plug_is_a_step_of_its_own
     assert len(old["joins"]) > len(made["joins"]) and lie(old) == lie(made) and len(lie(made)) >= 8
 
 
+def test_the_wires_that_leave_the_box_are_on_its_picture_up_to_their_opening():
+    found, made = small_cables("freezer_alarm", "magnet")
+    table_ = wiring_steps.of(made)
+    steps = instructions.assembly_plan(found["glb_bytes"], "Freezer alarm", lambda n: n.replace("_", " "), hardware=[], wired=table_)
+    lie = next(s for s in steps if s["text"] == "Lay the wires as in the picture.")
+    drawn = {id(mesh) for _, mesh in lie["pictures"][0][0].meshes}
+    out = [it for it in table_.lies if it.leaves]
+    assert len(out) == 2 and {d for it in out for d in it.ends} == {"door", "screws"}
+    assert all(id(it.tube[1]) in drawn for it in table_.lies) and lie["more"].startswith("Lead the cable out through the opening first.")
+
+
+def test_a_wire_from_a_thing_on_the_lid_waits_for_the_box_it_leaves_by():
+    """The buzzer is on the front, and its cable goes out at the back: with the front alone there is no hole for it."""
+    points = np.array([[0.0, 0, z] for z in range(0, 40, 2)])
+    it = wiring_steps.Lies(wiring_steps._tube(points, 0.75, "#ff0000"), "#ff0000", points, ["buzzer", "sensor"], True)
+    case = types.SimpleNamespace(table=types.SimpleNamespace(devices={"p": "buzzer"}, lies=[it]), blocks={"front": {"leaves": {}}, "box": {"leaves": {}}, "b": {"leaves": {"p": 1}}}, spare=lambda *_: "")
+    steps = lambda: [{"ids": ["front"]}, {"ids": ["b"]}, {"ids": ["box"], "apart": "front"}, {"ids": [], "brings": ("front", np.array([0, 0, 1.0]))}]  # noqa: E731
+    _, on, box_, shut = waits = steps()
+    wiring_case._Case.lay(case, waits, "box", {"b"})
+    assert list(on["looks"]) == ["buzzer-sensor from b"] and "then" not in on and "then" not in box_ and "looks" not in box_ and shut["then"] == [it.tube]
+    # From a thing in the box itself it lies there at once.
+    _, on, *_ = there = steps()
+    wiring_case._Case.lay(case, there, "box", set())
+    assert on["then"] == [it.tube]
+
+
 def test_what_is_left_over_of_a_cable_lies_in_a_loop_and_is_said():
     found, made = small_cables()
     seen = inside.look(made, found["glb_bytes"])

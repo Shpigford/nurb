@@ -330,14 +330,15 @@ class _Case:
             boards["more"] = words
         # A look straight in, to hold beside the real one, where the wires lie on the open side.
         inside = {self.table.devices[p] for i in halves[hold] for p in self.blocks[i]["leaves"] if p in self.table.devices}
-        lies = [it for it in self.table.lies if inside.issuperset(it.ends)]
+        # With the first bit of those that go out, up to the opening. Through a lid they come in with it.
+        lies = [it for it in self.table.lies if inside.issuperset(it.ends) or it.leaves and through not in shuts and inside & set(it.ends)]
         if lies and np.mean([float(it.points.mean(axis=0) @ way) for it in lies]) > float(self.span(self.boards).mean(axis=0) @ way):
             from . import instructions
 
             seen = [m for i in (hold, *halves[hold]) for m in [*self.meshes(i), *(face for p in self.blocks[i]["leaves"] for face in self.table.faces.get(p, ()))]]
             lean = np.array([0, -0.3, 0]) if abs(way[2]) > 0.5 else UP * 0.25  # not quite straight, so that the box still looks like one
             steps.append({"ids": [], "ways": {}, "page": {"text": "Lay the wires as in the picture.", "more": "Whatever is too long goes in a loop beside the boards. No wire may lie on the rim.",
-                          "pictures": [(instructions._scene([*seen, *(it.tube for it in lies)]), tuple(way + lean), "")]}})
+                          "pictures": [(instructions._scene([*seen, *(it.tube for it in lies)]), tuple(way + lean), "")]}, "out": any(it.leaves for it in lies)})
         steps += self.open_try({i for step in steps for i in step["ids"]}, way)
         for n, i in enumerate(shuts):
             if self.power and self.power["inside"] == i:
@@ -354,7 +355,7 @@ class _Case:
             if self.boards not in halves[hold]:
                 how["more"] = f"{out['more']} {how['more']}"
             steps.append(self.closes(i, f"Put {self.name(i)} on {self.name(hold)}, over the opening.", -way, i in brings, **how))
-        self.lay(steps)
+        self.lay(steps, None if through in halves and through != hold else hold, {i for half in halves if half != hold for i in halves[half]})
         return steps, {i for step in steps for i in step["ids"]}
 
     def open_try(self, there, way):
@@ -372,13 +373,17 @@ class _Case:
         # The same box in both, and only the plug moves.
         return [{**seen, "page": wiring_words.early(self.table.map)}, {**seen, "page": {k: v for k, v in unplug.items() if k not in ("pictures", "printed")}, "pulls": self.power["out"] * PULLED}]
 
-    def lay(self, steps):
-        """The wires while the box fills: one hangs from its thing until the other end is in too, and then it lies in its place."""
+    def lay(self, steps, hold, brought):
+        """The wires while the box fills: one hangs from its thing until the other end is in too, and then it lies in its place.
+        One that goes out through `hold`, from a thing that is `brought` on another piece, waits until the two are together."""
         home = {self.table.devices[p]: i for step in steps for i in step["ids"] for p in self.blocks[i]["leaves"] if p in self.table.devices}
         groups = {}
         for it in self.table.lies:
             groups.setdefault(frozenset(it.ends), []).append(it)
         there, aside, waits = set(), {}, {ends: {home[d] for d in ends if d in home} for ends in groups}
+        for ends, blocks in waits.items():
+            if hold is not None and blocks & brought and any(it.leaves for it in groups[ends]):
+                blocks.add(hold)
         for step in steps:
             if "board" in step:  # it is tried with the other half beside it
                 other = set().union(*aside.values())
@@ -398,7 +403,7 @@ class _Case:
                         hang += [(it, home.get(it.ends[0]) in comes) for it in groups[ends]]
                     if (said := self.spare(ends, groups[ends], "brings" in step)) and "left over" not in (step.get("more") or "") and "Loop the" not in (step.get("more") or ""):
                         step["more"] = " ".join(filter(None, [step.get("more"), said]))
-                elif step["ids"] and (i := step["ids"][0]) in blocks:
+                elif step["ids"] and (i := step["ids"][0]) in blocks and i != hold:
                     step["looks"] = {**step.get("looks", {}), f"{'-'.join(sorted(ends))} from {i}": [_hangs(it, home.get(it.ends[0]) == i, out) for it in groups[ends]]}
             if hang:
                 step["between"] = lambda by, hang=hang, out=out: [_hangs(it, not first, out, by) for it, first in hang]
@@ -671,9 +676,13 @@ class _Case:
             return
         self.exit, way = found
         hung = self.hung(far, way)
+        said = f"Lead {'the cable' if len(far) == 1 else 'both cables' if len(far) == 2 else 'all cables'} out through the opening first."
+        shown = next((step["page"] for step in steps if step.get("out")), None)  # said where one sees it
+        if shown:
+            shown["more"] = f"{said} {shown['more']}"
         for step in steps:
             if step.get("said", "").startswith("Close it"):
-                step["more"] = f"Lead {'the cable' if len(far) == 1 else 'both cables' if len(far) == 2 else 'all cables'} out through the opening first. {step.get('more', '')}".strip()
+                step["more"] = step.get("more", "") if shown else f"{said} {step.get('more', '')}".strip()
                 step["rests"] = hung
 
     def led(self, i, place, lift=0.0):
