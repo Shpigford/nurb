@@ -1,3 +1,4 @@
+import json
 import os
 import sys
 import zlib
@@ -23,6 +24,14 @@ def pytest_collection_modifyitems(config, items):
         (keep if zlib.crc32(item.nodeid.encode()) % n == i else drop).append(item)
     config.hook.pytest_deselected(items=drop)
     items[:] = keep
+
+
+def pytest_runtest_logreport(report):
+    """NURB_TEST_TIMES=<file> keeps what each step of each test took."""
+    file = os.environ.get("NURB_TEST_TIMES")
+    if file and "PYTEST_XDIST_WORKER" not in os.environ:
+        with open(file, "a", encoding="utf-8") as out:
+            out.write(json.dumps([report.nodeid, report.when, round(report.duration, 3), getattr(report, "worker_id", ""), round(report.start, 2), report.outcome]) + "\n")
 
 
 @pytest.fixture(autouse=True)
@@ -73,7 +82,7 @@ def no_real_boards(monkeypatch):
     """A board on the developer's desk is theirs. No test may even look for one."""
     from nurb import board_finding
 
-    monkeypatch.setattr(board_finding, "ports", lambda: [])
+    monkeypatch.setattr(board_finding, "ports", list)
 
 
 @pytest.fixture(autouse=True)

@@ -83,7 +83,15 @@ class Worker:
 def _serve(sock):
     from multiprocessing.connection import Connection
 
-    from nurb import answers, assembly, built_parts, engine_run, features, probe, slicing  # noqa: F401
+    from nurb import (  # noqa: F401
+        answers,
+        assembly,
+        built_parts,
+        engine_run,
+        features,
+        probe,
+        slicing,
+    )
 
     gc.collect()
     gc.freeze()  # so the workers go on sharing this memory
