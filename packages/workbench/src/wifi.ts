@@ -37,7 +37,7 @@ export interface Wifi {
 export const NO_WIFI: Wifi = { door: null, messages: false, at: null, why: null, said: null, show: () => {}, goOn: () => {} }
 
 /** Whether this board's program goes online, so that a press opens the window. */
-export const goesOnline = (board: BoardState | null | undefined) => board?.wifi !== undefined
+export const goesOnline = (board: BoardState | null | undefined) => !!board?.connects
 
 export interface WifiWords {
   big: string
@@ -65,13 +65,15 @@ export function onlineWords(board: BoardState, circuit: Circuit): { big: string;
   if (!board.wifi) return null
   const [, short] = board.called ?? ["thing", "thing"]
   const tells = !!circuit.programs[0]?.tells
+  // Without that nobody can type anything new, so nothing says to.
+  const can = goesOnline(board)
   switch (board.online) {
     case "yes": return { big: "Online", small: tells ? "It can send messages to your phone." : "", again: false }
-    case "wrong_password": return { big: "The password doesn’t seem right.", small: "Big and small letters count.", again: true }
+    case "wrong_password": return { big: "The password doesn’t seem right.", small: can ? "Big and small letters count." : "", again: true }
     case "not_found": return { big: `Your ${short} can’t find your Wi-Fi.`, small: "Is your router on? Or does your Wi-Fi have another name now?", again: true }
     case "no_wifi": return { big: `Your ${short} didn’t get online.`, small: "It doesn’t say why, and keeps trying. Try it closer to your router.", again: true }
     case "no_answer": return { big: "On your Wi-Fi, but not online yet.", small: `It can’t reach ${tells ? "nurb.app" : "the internet"}, and keeps trying. Does your phone get online on the same Wi-Fi?`, again: false }
-    case "refused": return { big: `nurb.app doesn’t know your ${short} any more.`, small: "Connect it once more, then it can send messages again.", again: true }
+    case "refused": return { big: `nurb.app doesn’t know your ${short} any more.`, small: can ? "Connect it once more, then it can send messages again." : "It can’t send messages now.", again: true }
     default: return { big: "Not online yet", small: "It says so here as soon as it is.", again: false }
   }
 }

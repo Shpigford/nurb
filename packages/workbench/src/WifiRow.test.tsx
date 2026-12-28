@@ -30,7 +30,7 @@ beforeEach(() => {
 })
 afterEach(() => vi.unstubAllGlobals())
 
-const board = (over: Partial<BoardState> = {}): BoardState => ({ state: "ready", says: "", board: "Pico W", wifi: false, called: ["freezer alarm", "alarm"], ...over })
+const board = (over: Partial<BoardState> = {}): BoardState => ({ state: "ready", says: "", board: "Pico W", connects: true, wifi: false, called: ["freezer alarm", "alarm"], ...over })
 const door = (over: Partial<WifiDoor> = {}): WifiDoor => ({
   phones: 1,
   things: [],
@@ -81,6 +81,27 @@ it("goes back to the one that worked, and opens the window for its last press", 
   expect(await card.findByText("Look at the small window.")).toBeInTheDocument()
   expect(did).toEqual(["/back", "ask p1 pico", "wifi p1 pico"])
   await act(async () => close())
+})
+
+it("lets a password be taken off and a message be tested when nothing new may go online", async () => {
+  answer.board = board({ state: "running", connects: undefined, wifi: true, online: "yes", values: { state: "cold" } })
+  render(<Page />)
+  const row = within(await screen.findByRole("region", { name: "Wi-Fi" }))
+  await userEvent.click(row.getByRole("button", { name: "Send a test message" }))
+  await act(async () => close())
+  await waitFor(() => expect(row.getByRole("button", { name: "Take my Wi-Fi off it" })).toBeEnabled())
+  await userEvent.click(row.getByRole("button", { name: "Take my Wi-Fi off it" }))
+  expect(did).toEqual(["wifi_online p1 pico", "wifi_off p1 pico"])
+  await act(async () => close())
+})
+
+it("asks for no new password when none can be typed", async () => {
+  answer.board = board({ state: "running", connects: undefined, wifi: true, online: "wrong_password", values: { state: "cold" } })
+  render(<Page />)
+  const row = within(await screen.findByRole("region", { name: "Wi-Fi" }))
+  expect(row.getByText("The password doesn’t seem right.")).toBeInTheDocument()
+  expect(row.queryByRole("button", { name: "Connect it again" })).toBeNull()
+  expect(row.getByRole("button", { name: "Take my Wi-Fi off it" })).toBeEnabled()
 })
 
 it("goes on without the phone's answer when somebody wants that", async () => {

@@ -1,7 +1,7 @@
 import { Button } from "@nurb/ui"
 import type { Circuit } from "./api"
 import type { Desk } from "./board"
-import { onlineWords } from "./wifi"
+import { goesOnline, onlineWords } from "./wifi"
 
 /** The card's own row for a board that has somebody's Wi-Fi on it: how it is with the internet, and what they can do about it. */
 export default function WifiRow({ desk, circuit }: { desk: Desk; circuit: Circuit }) {
@@ -24,7 +24,7 @@ export default function WifiRow({ desk, circuit }: { desk: Desk; circuit: Circui
       </div>
       {wifi.door ? (
         <div className="flex flex-col items-start gap-2">
-          {alone && words.again ? <Button variant="ink" size="md" className="w-full" disabled={busy} onClick={() => wifi.show("wifi")}>Connect it again</Button> : null}
+          {alone && words.again && goesOnline(board) ? <Button variant="ink" size="md" className="w-full" disabled={busy} onClick={() => wifi.show("wifi")}>Connect it again</Button> : null}
           {alone && board.online === "yes" && wifi.messages ? <Button size="md" className="w-full" disabled={busy} onClick={() => wifi.show("wifi_online")}>Send a test message</Button> : null}
           <button type="button" disabled={busy} onClick={() => wifi.show("wifi_off")} className="rounded-[3px] text-[13px] leading-[18px] text-muted underline decoration-line underline-offset-2 hover:text-ink focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-50">Take my Wi-Fi off it</button>
         </div>

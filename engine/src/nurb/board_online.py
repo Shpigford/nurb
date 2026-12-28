@@ -146,6 +146,8 @@ class Online:
         if came == "missing":
             self.tried[it["uid"]] = network, heard
         title, picture = it["title"], it["picture"]
+        if it.get("only_tests") and came not in ("online", "joined"):
+            return wifi_words.no_reason(title, picture)  # nobody can type a new password for it now
         return {
             "online": lambda: wifi_words.online(title, it["messages"], picture),
             "joined": lambda: wifi_words.no_answer(title, picture),
@@ -157,9 +159,18 @@ class Online:
     # ---- a test message, once it is online
 
     def look_online(self, about):
-        exactly = self._exactly(about)
-        if not exactly["messages"] or not self.desk.keeps(exactly):
+        """It is about what is on the board already, so it asks nothing of the design as it is now."""
+        project, device, thing, _ = _about(about)
+        program = self.desk.wanting(project, device)
+        board = self.desk.the_one(program["board"])
+        whose = self.desk.words_of(board) or {}
+        if not thing or (whose.get("project"), whose.get("thing")) != (project, thing) or going_online.RELAY not in program["talks_to"] or not program["tells"]:
             raise No("Put its code on the board first.")
+        if program["private"] and not program["blocked"] and not program["ask"]:
+            exactly = self._exactly(about)
+        else:
+            title, picture = self.desk.drawn(project, program["device"])
+            exactly = {"project": project, "device": program["device"], "uid": board.uid, "program": program, "messages": True, "thing": thing, "title": title, "picture": picture, "only_tests": True}
         return wifi_words.online(exactly["title"], True, exactly["picture"]), exactly
 
     # ---- and off it

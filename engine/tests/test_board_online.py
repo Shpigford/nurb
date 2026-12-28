@@ -346,3 +346,42 @@ def test_no_copy_of_a_whole_memory_has_a_password():
     for n in range(4):
         blocks[n * 512 + 32:n * 512 + 288] = flash[n * 256:n * 256 + 256]
     assert board_kept.holds_words(bytes(blocks))
+
+
+def test_a_board_that_is_online_keeps_its_buttons_when_going_online_is_closed_again(window, desk, library, monkeypatch):  # noqa: F811
+    _, project, _, told = library
+    window.look()
+    window.press("connect", **GOOD)
+    assert until(desk, project, "running")["connects"] is True
+    monkeypatch.setattr(going_online, "OPEN", False)
+    # What nurb says then of every program that goes online.
+    told["findings"] = [{"severity": "fail", "rule": "no_wifi", "plain": "nurb can't take a board online yet."}]
+    # The same code runs on it as before, and nothing says that it changed.
+    now = until(desk, project, "running")
+    assert now["wifi"] is True and "connects" not in now and now["called"] == ("freezer alarm", "alarm")
+    assert desk.offers(project, "clue")["name"] == "Freezer alarm"
+    assert window.look("wifi_online")["title"] == "Your freezer alarm is online"
+    assert window.press("test", tested={"came": "sent", "phones": 1})["title"] == "The test message is on its way"
+    window.look("wifi_online")
+    assert window.press("test", tested={"came": "quiet", "phones": 0})["title"] == "Your freezer alarm is online", "it says hello once more"
+    # Nothing new is connected.
+    assert window.look("wifi") == "nurb can't take a board online yet."
+    assert window.look("wifi_off")["title"] == "Take your Wi-Fi off the alarm?"
+    assert window.press("off")["title"] == "Your Wi-Fi is off the alarm" and window.words() is None
+    end = time.monotonic() + 10
+    while "wifi" in (now := desk.state(project)):
+        assert time.monotonic() < end, now
+        time.sleep(0.05)
+    with pytest.raises(Trouble):
+        desk.offers(project, "clue")
+
+
+def test_when_it_is_closed_a_refused_board_asks_for_no_new_password(window, desk, library, monkeypatch):  # noqa: F811
+    window.look()
+    window.press("connect", **GOOD)
+    until(desk, library[1], "running")
+    monkeypatch.setattr(going_online, "OPEN", False)
+    desk.table.board.air["Home"] = "another by now"
+    window.look("wifi_online")
+    said = window.press("test", tested={"came": "quiet", "phones": 0})
+    assert said["title"] == "Your alarm didn’t get online" and "fields" not in said

@@ -90,7 +90,7 @@ def _ready(board):
 
 def wants(conn, project, device=None):
     """What a project's design wants on a board: {"device", "name", "board", "rev", "ask", "hash", "blocked", "files", "code": the
-    revision of each program by its id, the one it starts first, "called": how a design is said that a person types something for, whole and short, "private": None or what they type: its "names", the "numbers" and "says" that may be told, and whether a "stranger" wrote it}, or None
+    revision of each program by its id, the one it starts first, "called": how the design is said in a sentence, whole and short, "private": None or what they type: its "names", the "numbers" and "says" that may be told, and whether a "stranger" wrote it}, or None
     for a design without a program. `device` picks one when there are several boards."""
     from . import circuit, consent, programs
 
@@ -102,7 +102,7 @@ def wants(conn, project, device=None):
             name, signals = program["code"], program["signals"]
             rows = {row["name"]: row for row in db.programs_of(conn, project) if row["source"] is not None}
             code = {n: row["source"] for n, row in rows.items()}
-            out = {"device": program["device"], "name": name, "board": kinds[program["device"]], "rev": None, "ask": None, "hash": None, "signals": signals, "files": {}, "drivers": [], "talks_to": program.get("talks_to", []), "tells": program.get("tells"), "asks": program.get("asks") or {}, "moves": program.get("moves", True), "private": None, "code": {}}
+            out = {"device": program["device"], "name": name, "board": kinds[program["device"]], "rev": None, "ask": None, "hash": None, "signals": signals, "files": {}, "drivers": [], "talks_to": program.get("talks_to", []), "tells": program.get("tells"), "asks": program.get("asks") or {}, "moves": program.get("moves", True), "called": wifi_words.called(told.get("part") or ""), "private": None, "code": {}}
             if on_a_line(out["board"]):
                 # Somebody has to find it among other things on the desk, so nurb says what it looks like.
                 _, record = _circuit(conn, project)
@@ -117,7 +117,6 @@ def wants(conn, project, device=None):
             if going_online.OPEN and (names := _asks_for(goes["files"], out["talks_to"])):
                 came = any(db.came_in(conn, row["id"]) for row in db.programs_of(conn, project) if f"{row['name']}.py" in files)
                 out["private"] = {"names": names, "numbers": sorted({*program.get("numbers", {}), *(slot for text in program.get("says", {}).values() for slot in own_words.SLOT.findall(text))}), "says": sorted(program.get("says", {})), "stranger": came}
-                out["called"] = wifi_words.called(told.get("part") or "")
             if goes["ask"] == "which":
                 # Not a yes or a no: the chat settles it, so nothing goes on until then.
                 return {**out, "blocked": consent.WHICH.format(name)}
@@ -189,7 +188,7 @@ def _off(at, said):
 
 def _rev(program, private):
     """The version of nurb's that this program comes to on a board, with the file about its sentences that went on beside it."""
-    return board_copy.revision(program["files"] | beside(program, (private or {}).get("list"))) if program["private"] else program["rev"]
+    return board_copy.revision(program["files"] | beside(program, (private or {}).get("list"))) if program["private"] or private is not None else program["rev"]
 
 
 def beside(program, listed):
@@ -324,8 +323,8 @@ class Desk:
         name = board_finding.called(program["board"])
         with self.lock:
             job, found, has, last = self.job, self.found, self.has, self.last.get(project)
-        # Whether a password is on it, only a board with CircuitPython can say.
-        online = {"wifi": False, "called": program["called"]} if program["private"] else {}
+        # `connects`: a press on its code opens the app's window. Whether a password is on it, only a board with CircuitPython can say.
+        online = {"connects": True, "wifi": False, "called": program["called"]} if program["private"] else {}
         if job:
             busy = {"state": "working", "says": job["step"], **({"press": job["press"]} if job["press"] else {}), **({"progress": job["progress"]} if job["progress"] is not None else {}), **({"buttons": job["buttons"], "board": name, **_names(program["board"])} if job.get("buttons") else {}), **online}
             return busy if job["project"] == project else {"state": "busy", "says": "nurb is working on a board for another project."}
@@ -371,8 +370,9 @@ class Desk:
             return {"state": "old_python", "says": f"The {name} has an old version of CircuitPython. nurb updates it first, and keeps a copy of what is on it.", **out}
         if board.read_only:
             return {"state": "locked", "says": f"The {name} has locked its drive. {by_hand(board.board, 'to_safe')}", **out}
-        if program["private"]:
-            out["wifi"] = bool(self.private_on.get(board.uid))
+        if program["private"] or self.private_on.get(board.uid):
+            # A password that is on it can always be taken off, also when nothing new may go online.
+            out |= {"wifi": bool(self.private_on.get(board.uid)), "called": program["called"]}
         out["pressed"] = project in _known().get(board.uid, {"projects": []})["projects"]
         has = has.get(board.uid)
         if isinstance(has, Trouble):
@@ -889,8 +889,16 @@ class Desk:
         now = board.version if board.mode == "python" and board.version and board.version >= OLDEST else BOARDS[program["board"]]["python"]["version"]
         return board_drivers.files(names, now[0], db.home() / "board-files")
 
+    def wanting(self, project, device):
+        """What `wants` says, whether it may go on a board or not."""
+        with self.read() as conn:
+            program = wants(conn, project, device)
+        if program is None:
+            raise Trouble("no_program", "This design has no program for a board.")
+        return program
+
     def goes(self, project, device):
-        """What `wants` says, when all of it may go on a board right now."""
+        """The same, when all of it may go on a board right now."""
         with self.read() as conn:
             program = wants(conn, project, device)
         if program is None:
@@ -1196,9 +1204,13 @@ class Desk:
         return (told or {}).get("part") or "", wifi_words.pictured(its) if its else None
 
     def offers(self, project, device):
-        """What the app asks a phone about before the window: `going_online.offer`, or None for a thing that sends no messages."""
-        program = self.goes(project, device)
-        if not program["private"] or not program["tells"] or going_online.RELAY not in program["talks_to"]:
+        """What the app asks a phone about before the window: `going_online.offer`, or None for a thing that sends no messages.
+        One that is online already is asked about whatever its design may do by now."""
+        with self.lock:
+            here = [board.uid for board in self.found]
+        on = any(self.private_on.get(uid) and _known().get(uid, {}).get("private", {}).get("project") == project for uid in here)
+        program = self.wanting(project, device) if on else self.goes(project, device)
+        if not program["private"] and not on or not program["tells"] or going_online.RELAY not in program["talks_to"]:
             return None
         return going_online.offer(project, program["device"], program["tells"])
 
