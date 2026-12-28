@@ -458,7 +458,7 @@ Whoever published the project can report it, and can't change or remove it.
 | `how`, `note`, `photo` | what others see. While it is `new`, the words that wait, and `photo` is `null` |
 | `waiting` | `{"edit", "state", "how", "note", "reason"}` for words that aren't public, or `null`. `state` is `draft` (its photo is missing), `checking`, `held` or `refused` |
 | `edit` | the last one, for `after` when it is changed |
-| `project` | `{"id", "title", "address", "by"}`, with its designer in `by`. While others can't see the project, `address` is `null`, and so is `photo`. Once the designer's account has ended, `name` in `by` is `null` and `shown` is empty |
+| `project` | `{"id", "title", "address", "by"}`, with its designer in `by`. While others can't see the project, `address` is `null`, and so is `photo`. Once the designer's account has ended, `name` in `by` is `null` and `shown` is empty. The same goes for a designer who was stopped, and `title` is `null` while the site has hidden the project or once it has removed it, because either may have been the reason. When the designer took the project down, the title stays |
 
 ## Your picture
 

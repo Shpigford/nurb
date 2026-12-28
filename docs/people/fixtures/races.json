@@ -644,5 +644,27 @@
    {"by": "laptop", "ask": "GET /me/projects", "answer": 200, "has": {"projects": [{"id": "{P}", "state": "public", "shown": true, "waiting": null, "title": "Hall bench, longer", "picture": "https://", "is_photo": false}]}},
    {"by": "laptop", "ask": "DELETE /projects/{P}", "answer": 200, "has": {"state": "down"}},
    {"by": "laptop", "ask": "GET /me/projects", "answer": 200, "has": {"projects": [{"id": "{P}", "state": "down", "shown": false, "waiting": null, "title": null, "picture": null, "is_photo": false, "on": null}]}}
+  ]},
+ {"race": "Somebody made a project that is hidden, whose designer is stopped, and that is removed in the end",
+  "who_wins": "What they made stays in their own list. It doesn’t repeat a title or a name that may have been the reason.",
+  "steps": [
+   {"by": "laptop", "ask": "POST /projects", "send": {"design": "d1"}, "answer": 201, "keep": "P"},
+   {"by": "laptop", "ask": "POST /projects/{P}/versions?after=0", "list": "hook", "answer": 201, "has": {"version": 1}, "key": "press-1"},
+   {"by": "laptop", "upload": "hook", "to": "{P}"},
+   {"by": "laptop", "ask": "POST /projects/{P}/versions/1/publish", "yes_to": "hook", "answer": 200, "has": {"state": "checking"}},
+   {"site": "look", "project": "{P}", "version": 1, "came_to": "fine"},
+   {"by": "friend", "ask": "POST /projects/{P}/builds", "key": "made", "send": {"how": "worked", "note": "Holds my coat.", "version": 1, "photo": null}, "answer": 201, "has": {}, "keep": "B"},
+   {"site": "look at build", "build": "{B}", "edit": 1, "came_to": "fine"},
+   {"by": "friend", "ask": "GET /me/made", "answer": 200, "has": {"builds": [{"id": "{B}", "note": "Holds my coat.", "state": "public", "waiting": null, "project": {"id": "{P}", "title": "Coat hook 🧥", "address": "https://", "by": {"name": "ann", "shown": ""}}}], "next": null}},
+   {"site": "desk", "project": "{P}", "does": "hide"},
+   {"by": "friend", "ask": "GET /me/made", "answer": 200, "has": {"builds": [{"id": "{B}", "note": "Holds my coat.", "state": "public", "waiting": null, "project": {"id": "{P}", "title": null, "address": null, "by": {"name": "ann", "shown": ""}}}], "next": null}},
+   {"site": "desk", "project": "{P}", "does": "free"},
+   {"by": "friend", "ask": "GET /me/made", "answer": 200, "has": {"builds": [{"id": "{B}", "note": "Holds my coat.", "state": "public", "waiting": null, "project": {"id": "{P}", "title": "Coat hook 🧥", "address": "https://", "by": {"name": "ann", "shown": ""}}}], "next": null}},
+   {"site": "stop", "person": "ann"},
+   {"by": "friend", "ask": "GET /me/made", "answer": 200, "has": {"builds": [{"id": "{B}", "note": "Holds my coat.", "state": "public", "waiting": null, "project": {"id": "{P}", "title": "Coat hook 🧥", "address": null, "by": {"name": null, "shown": ""}}}], "next": null}},
+   {"site": "back", "person": "ann"},
+   {"by": "friend", "ask": "GET /me/made", "answer": 200, "has": {"builds": [{"id": "{B}", "note": "Holds my coat.", "state": "public", "waiting": null, "project": {"id": "{P}", "title": "Coat hook 🧥", "address": "https://", "by": {"name": "ann", "shown": ""}}}], "next": null}},
+   {"site": "desk", "project": "{P}", "does": "remove", "reason": {"code": "copied", "say": "It copies somebody’s work."}},
+   {"by": "friend", "ask": "GET /me/made", "answer": 200, "has": {"builds": [{"id": "{B}", "note": "Holds my coat.", "state": "public", "waiting": null, "project": {"id": "{P}", "title": null, "address": null, "by": {"name": "ann", "shown": ""}}}], "next": null}}
   ]}
 ]

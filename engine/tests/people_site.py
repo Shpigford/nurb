@@ -409,9 +409,9 @@ class Site:
                 continue
             by, open = project["by"], project["state"] == "public" and self.people[project["by"]]["state"] == "fine"
             seen = self._shown({**one, "shown": one["shown"] or {**one["waiting"], "photo": None}})
-            left = self.people[by]["state"] == "deleted"
+            left = self.people[by]["state"] != "fine"
             out.append({**seen, "photo": seen["photo"] if open else None, **{key: self._said(one)[key] for key in ("state", "edit", "waiting")},
-                "project": {"id": project["id"], "title": self._title(project), "address": f"https://nurb.app/@{by}/{project['id']}" if open else None, "by": {"name": None if left else by, "shown": ""}}})
+                "project": {"id": project["id"], "title": None if project["state"] in ("hidden", "removed") else self._title(project), "address": f"https://nurb.app/@{by}/{project['id']}" if open else None, "by": {"name": None if left else by, "shown": ""}}})
         return 200, {"builds": out, "next": None}
 
     def _title(self, project):
