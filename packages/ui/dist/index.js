@@ -14497,7 +14497,7 @@ function q6({
             e.designing ? "Being designed" : "No design yet"
           ] }) : /* @__PURE__ */ h("span", { className: "shrink-0", children: a ? `Built ${a}` : "Not built yet" }),
           e.mark && !l ? /* @__PURE__ */ k("span", { title: e.mark.says, className: `order-first flex min-w-0 items-center gap-1.5 pl-3 normal-case ${e.mark.seen ? "text-ink" : ""}`, children: [
-            e.mark.seen ? /* @__PURE__ */ h(ee, { name: "eye", className: "shrink-0" }) : null,
+            e.mark.seen ? /* @__PURE__ */ h(J, { name: "eye", className: "shrink-0" }) : null,
             /* @__PURE__ */ h("span", { className: "truncate", children: e.mark.says })
           ] }) : /* @__PURE__ */ h("span", { className: `min-w-0 truncate pl-3 ${l ? "text-warn" : ""}`, children: l ? "Failed" : o ?? (u ? "" : nl(e.revision)) })
         ] })
