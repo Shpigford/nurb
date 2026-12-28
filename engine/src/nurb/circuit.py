@@ -14,6 +14,7 @@ import math
 import re
 
 from . import own_words, part_face, programs, quotes
+from .board_book import CODE
 
 FAIL, WARN = "fail", "warn"
 ORDER = {FAIL: 0, WARN: 1}
@@ -32,7 +33,6 @@ JUMPER = [
     ({"screw"}, "Jumper wire, pin to pin"), ({"clamp"}, "Jumper wire, pin to pin"), ({"screw", "clamp"}, "Jumper wire, pin to pin"),
 ]
 CALLED = re.compile(r"[a-z][a-z0-9_]{0,59}")
-CODE = re.compile(r"board\.[A-Za-z_][A-Za-z0-9_]{0,30}")  # nurb writes it into a file that runs on the board, so nothing else
 SCHEME = re.compile(r"\s*[a-z][a-z0-9+.-]*:(?!\s)", re.I)
 MOST_DEVICES, MOST_PINS, MOST_JOINS, MOST_ROOMS = 100, 2000, 1000, 50
 SIDES = ("above", "below", "left", "right", "in front", "behind")

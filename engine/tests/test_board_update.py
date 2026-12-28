@@ -226,10 +226,10 @@ class PicoDesk:
             self.mode, self.version = "python", "11.0.1"
             self.drive = fill(self.root / "CIRCUITPY", version="11.0.1", board=self.first)
         if self.mode == "loader":
-            return Found("loader", Port("", board_update.BOARDS[self.first]["loader"], ""), self.first, str(self.boot), False, (3, 0, 0))
+            return Found("loader", Port("", board_update.BOARDS[self.first]["loader"][0], ""), self.first, str(self.boot), False, (3, 0, 0))
         if self.mode == "other":
             return Found("other", Port("A", board_update.BOARDS[self.first]["sketch"][0], UID), self.first)
-        return Found("python", Port("P", board_update.BOARDS[self.kind]["runs"], UID), self.kind, str(self.drive), False, tuple(map(int, self.version.split("."))))
+        return Found("python", Port("P", board_update.BOARDS[self.kind]["runs"][0], UID), self.kind, str(self.drive), False, tuple(map(int, self.version.split("."))))
 
     def say(self, words, press=None, done=None):
         self.said.append(done)
