@@ -172,6 +172,7 @@ engine/src/nurb/labels.py        a person's names for spots on a part, snapped t
 engine/src/nurb/hand.py          hand_round() and hand_hole(), what a person changed on the part by hand, and the refusal when its place is gone
 engine/src/nurb/hand_plan.py     from a click to that step in the source: how the spot moves with each size, and the builds that prove it before it is saved
 engine/src/nurb/text.py          add_text(), lettering in the bundled fonts in engine/src/nurb/fonts/, carried as its own body for colour
+engine/src/nurb/reading.py       words that stand on their head or are mirrored once the thing is together, said only when the design shows which way is up
 engine/src/nurb/installed_fonts.py  the fonts installed on this computer: found by family, one face copied out, judged before use
 engine/src/nurb/drawings.py      add_artwork() and artwork(), a logo or drawing kept with the project: SVG read, PNG traced
 engine/src/nurb/render.py        headless PNG through the numpy rasterizer in raster.py
