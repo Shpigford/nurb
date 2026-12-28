@@ -24,6 +24,7 @@ MOST = 200
 SECONDS = 25  # for all pages together. What is still being opened then counts as not looked at
 TAKES = 3.6  # volts: no chip in nurb's book survives more on a pin
 GUARDS = {"need": ("volts", "low", "high", "takes", "peak"), "supply": ("volts", "gives", "watts"), "io": ("volts", "high", "gives"), "out": ("volts",), "switch": ("limit", "peak")}
+DOES = ("supply", "need", "ground", "io", "out", "back", "switch", "pad", "select")
 MAY = ("same", "one_of", "either", "own", "address", "motor", "always")
 FROM = {  # {where a source is from: how a person reads it}
     "photo": "Read on your photo", "printed": "Printed on it", "told": "You said so", "maker": "From its maker’s page", "chip_maker": "From the chip maker’s page",
@@ -78,6 +79,8 @@ def _short(words, most):
 def _component(name, given, sources):
     pins = {}
     for pin, it in given["pins"].items():
+        if not isinstance(it, dict) or it.get("does") not in DOES:
+            raise ValueError(f"{pin}: say what the pin does, one of {', '.join(DOES)}, like {{\"does\": \"ground\"}}")
         does, more = it["does"], {key: value for key, value in it.items() if key != "does"}
         try:
             pins[pin] = getattr(electronics, does)(**more)
