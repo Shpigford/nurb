@@ -441,9 +441,9 @@ def _servo_cable():
 def _driver():
     return component(
         "Motor driver, Adafruit MOSFET Driver (5648)",
-        pins={"VIN": need(low=3.0, high=30, end="ph3"), "GND": ground(end="ph3"), "SIG": io(3.3, high=20, reads=2.5, end="ph3"), "OUT+": pad(end="clamp"), "OUT-": switch(1500, by="SIG", peak=3000, end="clamp")},
+        pins={"VIN": need(low=3.0, high=30, end="ph3"), "GND": ground(end="ph3"), "SIG": io(3.3, high=20, reads=2.5, end="ph3"), "OUT+": pad(end="clamp"), "OUT-": switch(1500, by="SIG", peak=3000, end="clamp", rests_off=True)},
         same=[("VIN", "OUT+")], diode=True,
-        sources=[("What it carries", "https://www.adafruit.com/product/5648", "1.5 Amps continuous draw, 3 Amp peak"), ("What it runs on", DRIVER_PINS, "It is rated for 3V to 30V"), ("What it takes as on", DRIVER_PINS, "The signal can be between 2.5V and 20V")],
+        sources=[("What it carries", "https://www.adafruit.com/product/5648", "1.5 Amps continuous draw, 3 Amp peak"), ("What it runs on", DRIVER_PINS, "It is rated for 3V to 30V"), ("What it takes as on", DRIVER_PINS, "The signal can be between 2.5V and 20V"), ("It keeps itself off: R2, 10 kΩ from the signal to ground", "https://github.com/adafruit/Adafruit-MOSFET-Driver-STEMMA-PCB")],
         unsure=["SIG takes what the board gives, here 3.3 V"],
         face={"name": "Motor driver", "size": [25.4, 17.7], "color": "black", "corner": 2.5, "pieces": [
             {"piece": "plug", "at": [-0.2, 3.9], "size": [6.5, 10.2], "names": ["In", "V+", "GND"], "pins": ["SIG", "VIN", "GND"], "printed": False},
@@ -521,7 +521,7 @@ def _buckaroo():
         pins={
             "0": pad(at=(4.4, 20.2), end="pin"), "1": pad(at=(14.4, 20.2), end="pin"), "2": io(3.3, at=(25.9, 20.2), end="pin"),
             "3V": need(3.3, low=3.0, high=3.6, at=(37.4, 20.2), end="pin"), "GND": ground(at=(47.4, 20.2), end="pin"),
-            "MOTOR+": pad(at=(43.4, 10), end="clamp", label="3V MOTOR"), "MOTOR-": switch(200, by="2", at=(43.4, 6), end="clamp", label="3V MOTOR"),
+            "MOTOR+": pad(at=(43.4, 10), end="clamp", label="3V MOTOR"), "MOTOR-": switch(200, by="2", at=(43.4, 6), end="clamp", label="3V MOTOR", rests_off=True),
         },
         diode=True,
         same=[("3V", "MOTOR+")],

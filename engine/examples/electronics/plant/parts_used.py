@@ -38,7 +38,7 @@ BUCKAROO = component(
     pins={
         "0": pad(at=(4.4, 20.2)), "1": pad(at=(14.4, 20.2)), "2": io(3.3, at=(25.9, 20.2)),
         "3V": need(3.3, low=3.0, high=3.6, at=(37.4, 20.2)), "GND": ground(at=(47.4, 20.2)),
-        "MOTOR+": pad(at=(43.4, 10), label="3V MOTOR"), "MOTOR-": switch(200, by="2", at=(43.4, 6), label="3V MOTOR"),
+        "MOTOR+": pad(at=(43.4, 10), label="3V MOTOR"), "MOTOR-": switch(200, by="2", at=(43.4, 6), label="3V MOTOR", rests_off=True),
     },
     diode=True,
     same=[("3V", "MOTOR+")],

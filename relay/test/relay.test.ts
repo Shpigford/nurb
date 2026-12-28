@@ -67,7 +67,7 @@ async function host(token = newToken()) {
 async function allow(h: Awaited<ReturnType<typeof host>>, ...joins: [string, number | null][]) {
   const list = await Promise.all(joins.map(async ([join, ttl]) => ({ join: await hash(join), ttl })));
   h.peer.socket.send(JSON.stringify({ t: "phones", allow: list }));
-  expect(await h.peer.control()).toEqual({ t: "phones", push: ["sandbox"], printAlerts: true });
+  expect(await h.peer.control()).toEqual({ t: "phones", push: ["sandbox"], printAlerts: true, android: true });
 }
 const knock = (room: string, join: string) => open("/v1/phone", join, { "X-Nurb-Room": room });
 async function paired() {
@@ -317,5 +317,48 @@ it("routes print alerts to the library without exposing printer or file names", 
     const body = apns.asked.at(-1)!.body;
     expect(body).toMatchObject({ kind, ref, aps: { alert: { title: kind === "print_finished" ? "Your print finished" : "Your print stopped" } } });
     expect(JSON.stringify(body)).not.toMatch(/Desk|hook/);
+  }
+});
+
+it("alerts an Android phone with a pass from Google that is signed for once", async () => {
+  const fid = "cXz5b0kMTe6-_x9aQkS0Wd";
+  const sent: { url: string; init: RequestInit }[] = [];
+  let status = 200;
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    sent.push({ url, init });
+    if (url.endsWith("/token")) return Response.json({ access_token: `pass ${sent.length}`, expires_in: 3599 });
+    return new Response(status === 200 ? "{}" : '{"error":{"details":[{"errorCode": "UNAVAILABLE"}]}}', { status });
+  });
+  const h = await host();
+  const android = (more: object = {}) => push({ token: fid, env: "android", ...more });
+  h.peer.socket.send(android({ kind: "print_finished", printer: "Desk" }));
+  expect(await h.peer.control()).toMatchObject({ status: 200 });
+  h.peer.socket.send(android());
+  expect(await h.peer.control()).toMatchObject({ status: 200 });
+  expect(sent.map((one) => one.url.split("/").pop())).toEqual(["token", "messages:send", "messages:send"]);
+  expect(JSON.parse(sent[1].init.body as string).message).toEqual({ fid, data: { kind: "print_finished", ref }, android: { priority: "HIGH", ttl: expect.stringMatching(/^86\d{3}s$/) } });
+
+  const assertion = (sent[0].init.body as URLSearchParams).get("assertion")!;
+  const [head, claims, signature] = assertion.split(".");
+  const read = (text: string) => Uint8Array.from(atob(text.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+  expect(JSON.parse(new TextDecoder().decode(read(claims)))).toMatchObject({ iss: "relay@nurb-test.iam.gserviceaccount.com", scope: "https://www.googleapis.com/auth/firebase.messaging", aud: "https://oauth2.googleapis.com/token" });
+  const key = await crypto.subtle.importKey("spki", read((env as unknown as { GOOGLE_PUBLIC: string }).GOOGLE_PUBLIC), { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
+  expect(await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, read(signature), new TextEncoder().encode(`${head}.${claims}`))).toBe(true);
+
+  // A pass Google won't take is asked for again, and a bad moment is Google's to say.
+  status = 401;
+  h.peer.socket.send(android());
+  expect(await h.peer.control()).toMatchObject({ status: 403 });
+  expect(sent.filter((one) => one.url.endsWith("/token"))).toHaveLength(2);
+  status = 503;
+  h.peer.socket.send(android());
+  expect(await h.peer.control()).toMatchObject({ status: 503 });
+});
+
+it("ends a computer that gives one company's address for the other's", async () => {
+  for (const bad of [{ env: "android", token: "a/b" }, { env: "android", token: "short" }, { env: "production", token: "cXz5b0kMTe6-_x9aQkS0Wd" }]) {
+    const h = await host();
+    h.peer.socket.send(push(bad));
+    expect(await h.peer.ending()).toBe(1008);
   }
 });

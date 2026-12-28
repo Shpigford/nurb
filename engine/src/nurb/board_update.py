@@ -48,7 +48,7 @@ def update(board, look, wire_to, backup, files, say=lambda words, press=None, do
     `look()` gives the one Found board of this kind that is plugged in, or None. `wire_to(port)` opens its line,
     `backup` is a new folder, `files` the folder for downloads. `say(words, press)` tells the person what happens,
     and `press` is what they have to do, when nurb can't. Returns the Found board, and how many files were kept."""
-    if board not in BOARDS:
+    if BOARDS.get(board, {}).get("install") != "uf2" or "python" not in BOARDS[board]:
         raise Trouble("unknown_board", "nurb can't update this board yet. Its maker's website says how to put CircuitPython on it.")
     known, name, press = BOARDS[board], BOARDS[board]["name"], by_hand(board, "to_loader")
 
