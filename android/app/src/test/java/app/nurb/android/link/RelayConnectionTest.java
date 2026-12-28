@@ -106,6 +106,36 @@ public class RelayConnectionTest {
         byte[] secret = Noise.sha256("nurb-code-17RKM4Q".getBytes(StandardCharsets.US_ASCII));
         assertEquals(PairingCode.encode(Noise.sha256("nurb-join-1".getBytes(StandardCharsets.US_ASCII), secret)), code.joinToken());
     }
+    /** How a connection ended for the app, after the relay did [answer] and, once it is a WebSocket, closed it with [close]. */
+    private static RelayConnection.Ending ending(String answer, int close) throws Exception {
+        try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+            Events events = new Events();
+            RelayConnection connection = new RelayConnection(computer(), "ws://127.0.0.1:" + server.getLocalPort(), events, Runnable::run);
+            connection.open();
+            try (Socket accepted = server.accept()) {
+                accepted.setSoTimeout(5000);
+                if (answer != null) { headers(accepted.getInputStream()); accepted.getOutputStream().write(answer.getBytes(StandardCharsets.US_ASCII)); }
+                else { upgrade(accepted); if (close > 0) accepted.getOutputStream().write(new byte[]{(byte) 0x88, 2, (byte) (close >> 8), (byte) close}); else accepted.close(); }
+                if (!accepted.isClosed()) accepted.getOutputStream().flush();
+                return events.closed.get(5, TimeUnit.SECONDS);
+            } finally { connection.close(); }
+        }
+    }
+    @Test(timeout = 30000) public void theSavedPartsOutliveEverythingButARemoval() throws Exception {
+        RelayConnection.Ending.Kind removed = RelayConnection.Ending.Kind.REFUSED;
+        assertEquals(removed, ending(null, 4003).kind);
+        assertEquals(removed, ending(http(403, ""), 0).kind);
+        // Dropped by the computer, also over a request too big for it; too big for the relay; and a line that just broke.
+        for (int close : new int[]{4002, 1009, 0}) assertEquals("close " + close, RelayConnection.Ending.Kind.LOST, ending(null, close).kind);
+        for (int code : new int[]{400, 401, 404, 426, 500}) assertEquals("answer " + code, RelayConnection.Ending.Kind.LOST, ending(http(code, ""), 0).kind);
+        assertEquals("a firewall's page", RelayConnection.Ending.Kind.LOST, ending("HTTP/1.1 403 Forbidden\r\nContent-Type: text/html\r\nContent-Length: 2\r\nConnection: close\r\n\r\nno", 0).kind);
+    }
+    @Test public void onlyBeingRemovedCountsAsRemoved() {
+        assertEquals(RelayConnection.Ending.Kind.REFUSED, RelayConnection.closeReason(4003).kind);
+        // The phone deletes its saved parts when it was removed, so nothing else may look like that.
+        for (int code : new int[]{1000, 1006, 1008, 1009, 4001, 4002}) assertEquals(String.valueOf(code), RelayConnection.Ending.Kind.LOST, RelayConnection.closeReason(code).kind);
+        for (int code : new int[]{1013, 4008}) assertEquals(String.valueOf(code), RelayConnection.Ending.Kind.WAIT, RelayConnection.closeReason(code).kind);
+    }
     @Test(timeout = 15000) public void aWrongOrOldCodeSaysSo() {
         java.util.concurrent.atomic.AtomicReference<String> asked = new java.util.concurrent.atomic.AtomicReference<>();
         assertTrue(assertThrows(ExecutionException.class, () -> find(http(404, ""), asked)).getCause().getMessage().contains("isn't right"));
