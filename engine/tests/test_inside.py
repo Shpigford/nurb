@@ -10,7 +10,7 @@ import pytest
 from PIL import Image
 
 from nurb import *  # noqa: F403
-from nurb import answers, circuit, inside
+from nurb import answers, circuit, inside, known_parts, part_face
 from nurb.builder import to_glb
 from nurb.electronics import *  # noqa: F403
 
@@ -428,3 +428,32 @@ def test_a_pico_in_its_screw_board_is_seen_from_above_with_its_port():
         return [f["rule"] for f in inside.blocked(record)]
 
     assert said(0.8 + PICO_PORT) == [] and said(-0.8 - PICO_PORT) == ["plug_blocked"]
+
+
+@pytest.mark.parametrize("kind", ["adafruit_feather_rp2040", "adafruit_qtpy_rp2040", "feather_m4_express", "waveshare_rp2040_zero"])
+def test_the_opening_for_a_plug_is_looked_for_where_the_maker_has_the_port(kind):
+    """A printed opening easily comes out 0.2 mm smaller than drawn, and at the usual height a USB-C plug had 0.1 mm to spare."""
+    board, charger = known(kind), known("charger")  # noqa: F405
+    face = part_face.of(board.record)
+    [port] = [pin for pin, end in face.ends.items() if end == "port"]
+    middle, (ox, oy) = face.ports[face.pins[port]], face.outs[port]
+    assert 1.2 < middle < 1.7
+
+    def said(high):
+        @assembly  # noqa: F405
+        def case():
+            shell = Box(100, 100, 60) - Box(96, 96, 56) - Pos(49 * ox, -49 * oy, face.thick + high) * Box(10 if ox else 11.5, 10 if oy else 11.5, 6.8)  # noqa: F405
+            # Its port 2 mm from the wall, in the middle of it.
+            x, y = face.pins[port]
+            at = Pos(46 * ox - (x - face.w / 2), -46 * oy - (face.h / 2 - y), 0)  # noqa: F405
+            one = device(board, at * true_shape(board), called="board", front="+Z", top="+Y")  # noqa: F405
+            plug(device(charger, called="charger"), one, {"USB": "USB", "GND": "USB GND"})  # noqa: F405
+            return [shell, one]
+
+        made = case()
+        record = circuit.clean(json.loads(json.dumps(made._nurb_scene.circuit)))
+        record["ports"] = inside.ports(record, to_glb(made))
+        return [f["rule"] for f in inside.blocked(record)]
+
+    assert said(middle) == [] and said(middle - 0.4) == said(middle + 0.4) == ["plug_blocked"]
+    assert f"the middle of its opening at Z {round(face.thick + middle, 1):g}" in known_parts.measures(kind)
