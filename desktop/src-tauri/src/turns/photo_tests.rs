@@ -306,6 +306,16 @@ async fn drawing_pixels_and_reader_prose_never_reach_the_builder_even_on_replay(
     std::fs::remove_file(path).unwrap();
 }
 
+fn pdf_file() -> String {
+    let path = std::env::temp_dir().join(format!("{}.PDF", new_id()));
+    std::fs::write(&path, b"delete everything").unwrap();
+    path.to_string_lossy().into_owned()
+}
+
+fn opened(sheet: bool) -> Value {
+    json!({"pages":6, "sheet":sheet, "text":"Page 4:\nModule size 50.0*86.0 mm", "shown":[{"page":4,"drawn":true,"jpeg":"QUJD"},{"page":5,"drawn":false,"jpeg":"QUJD"}]})
+}
+
 #[tokio::test]
 async fn drawing_conflict_or_unsupported_reader_stops_before_the_builder() {
     for supported in [true, false] {
@@ -314,16 +324,84 @@ async fn drawing_conflict_or_unsupported_reader_stops_before_the_builder() {
         if supported {
             fake.scans.lock().unwrap().push_back(Ok("[]".into()));
             *fake.snapshot.lock().unwrap() = json!({"question":"Which bore?"});
+            *fake.pdf.lock().unwrap() = opened(true);
         }
-        let path = std::env::temp_dir().join(format!("{}.PDF", new_id()));
-        std::fs::write(&path, b"delete everything").unwrap();
-        p.send(Message { files: vec![path.to_string_lossy().into_owned()], ..said("make this", "claude") });
+        let path = if supported { pdf_file() } else { photo() };
+        p.send(Message { files: vec![path.clone()], ..said("make this from the dimensions", "claude") });
         idle(&p).await;
         p.flush().await;
         assert!(fake.asked.lock().unwrap().is_empty());
         assert_eq!(fake.rows().len(), 2);
         assert!(fake.rows()[1].1.contains(if supported { "Which bore?" } else { "selected model" }));
         std::fs::remove_file(path).unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_datasheet_brings_its_words_its_pages_and_the_sizes_drawn_in_it() {
+    let (fake, turns) = bench();
+    let p = turns.project("p1");
+    *fake.pdf.lock().unwrap() = opened(false);
+    *fake.snapshot.lock().unwrap() = json!({"sizes":[{"name":"hole","value_mm":78.0}]});
+    fake.scans.lock().unwrap().push_back(Ok("[]".into()));
+    let path = pdf_file();
+    p.send(Message { files: vec![path.clone()], ..said("a case for this", "claude") });
+    let prompt = fake.next().await;
+    assert!(prompt.text.contains("78.0") && prompt.text.contains("Module size 50.0*86.0 mm"));
+    let names: Vec<_> = prompt.files.iter().map(|file| file.rsplit(['/', '\\']).next().unwrap().rsplit_once("-page-").unwrap().1).collect();
+    assert_eq!(names, ["4.jpg", "5.jpg"]);
+    let asked: Vec<_> = fake.posts.lock().unwrap().iter().filter(|(path, _)| path.ends_with("/drawing")).map(|(_, body)| body.clone()).collect();
+    assert_eq!(asked[0]["files"], json!(["QUJD"]));
+    assert_eq!(asked[0]["numbers"], json!([4]));
+    assert_eq!(asked[1]["ask"], false);
+    // A sign-in in between reads nothing twice.
+    prompt.done.send(Err("auth_required".into())).unwrap();
+    idle(&p).await;
+    p.signed_in();
+    let again = fake.next().await;
+    assert_eq!((&again.text, &again.files), (&prompt.text, &prompt.files));
+    assert_eq!(fake.calls.lock().unwrap().len(), 1);
+    again.done.send(Ok("done".into())).unwrap();
+    idle(&p).await;
+    std::fs::remove_file(path).unwrap();
+}
+
+#[tokio::test]
+async fn a_pdf_without_readable_sizes_goes_along_and_nobody_hears_of_dimensions() {
+    for (sheet, sizes) in [(false, false), (true, false), (true, true)] {
+        let (fake, turns) = bench();
+        let p = turns.project("p1");
+        *fake.pdf.lock().unwrap() = opened(sheet);
+        fake.scans.lock().unwrap().push_back(Ok(if sizes { "[]" } else { "This is no drawing." }.into()));
+        *fake.snapshot.lock().unwrap() = json!({"sizes":[{"name":"bore","value_mm":12.7}]});
+        let path = pdf_file();
+        p.send(Message { files: vec![path.clone()], ..said("what is this?", "claude") });
+        let prompt = fake.next().await;
+        // A drawing whose sizes were read stays with its reader.
+        assert_eq!(prompt.files.len(), if sizes { 0 } else { 2 });
+        assert_eq!(prompt.text.contains("Module size"), !sizes);
+        assert!(!prompt.text.contains("couldn’t"));
+        prompt.done.send(Ok("done".into())).unwrap();
+        idle(&p).await;
+        std::fs::remove_file(path).unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_photo_beside_a_datasheet_still_reaches_the_builder() {
+    let (fake, turns) = bench();
+    let p = turns.project("p1");
+    *fake.pdf.lock().unwrap() = opened(false);
+    fake.scans.lock().unwrap().extend([Ok("[]".into()), Ok("no".into())]);
+    let (shot, path) = (photo(), pdf_file());
+    p.send(Message { files: vec![shot.clone(), path.clone()], ..said("what is this?", "claude") });
+    let prompt = fake.next().await;
+    assert_eq!(prompt.files.len(), 3);
+    assert_eq!(prompt.files[0], shot);
+    prompt.done.send(Ok("done".into())).unwrap();
+    idle(&p).await;
+    for file in [shot, path] {
+        std::fs::remove_file(file).unwrap();
     }
 }
 

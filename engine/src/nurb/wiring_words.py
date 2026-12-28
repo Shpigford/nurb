@@ -212,6 +212,8 @@ def title(map_, n):
     into = _into(map_, wire) or (to if re.search(r"\w", to) else f"the hole marked {to}")
     where = {"screw": f"under the screw marked {to}", "clamp": f"into {into}", "terminal": f"into {into}", "post": f"onto the pin marked {to}", "hole": f"into the hole marked {to}"}.get(head, f"to {to}")
     name = spoken(map_, wire.tail[0])
+    if tail == head == "lead":
+        where = f"to the {to} wire of the {spoken(map_, wire.head[0])}"
     if tail in OWN and not _whose(map_, wire) and _alike(map_, wire):
         return f"{_big(join.get('color') or wire.colors[0])} wire of the {name}: {where}."
     start = f"{_big(join.get('color') or wire.colors[0])} {_whose(map_, wire)}wire{f' of the {name}' if name.endswith('cable') else ''}: "
@@ -283,6 +285,8 @@ def sentence(map_, n):
         if _said_by(map_, wire) != wire.head:  # the board's own names for them stand at its edge
             return f"{_big(outer)} at the edge of the board, beside that name, and {inner} on the inside."
         return f"{_big(inner)} next to the number, {outer} at the edge of the board."
+    if circuit.soldered(map_.record, join):
+        return " ".join(filter(None, [_solder(map_, join, wire), how]))
     first, end = _in_hand(map_, wire)
     first = first and first + " "
     if head == "screw":
@@ -302,6 +306,24 @@ def sentence(map_, n):
         second = any(wire.tail in (w.tail, w.head) for w in _before(map_, wire, wire.tail))
         return " ".join(filter(None, [f"At the {spoken(map_, wire.tail[0])}, loosen the screw, push the {end} in{' beside the first wire' if second else ''}, tighten.", how]))
     return how
+
+
+def _solder(map_, join, wire):
+    """What the hands do for a soldered wire. A tube never goes on afterwards, so it comes first."""
+    record, holes = map_.record, [map_.places[d].device["pins"].get(map_.named(d, p), {}).get("end") == "hole" for d, p in (wire.tail, wire.head)]
+    out = []
+    if circuit.cut_from_roll(record, join):
+        out.append(f"Cut {f'{join["long"] / 10:g} cm of' if 'long' in join else 'a piece of'} {wire.colors[0]} wire and bare 4 mm at each end.")
+    if circuit.spliced(record, join):
+        many = 1 if not any(holes) and not circuit.cut_from_roll(record, join) else 2 - sum(holes)
+        out.append(f"Slide {'a 2 cm piece' if many == 1 else 'two 2 cm pieces'} of heat-shrink tube onto the wire first, away from the joint{'' if many == 1 else 's'}.")
+    if all(holes):
+        out.append("Push each end through its hole from the side with the names, and solder it on the other side.")
+    elif any(holes):
+        out.append("Push the bare end through the hole from the side with the names, and solder it on the other side.")
+    if not all(holes):
+        out.append(f"{'Hold the metal ends together' if 'pin' in {map_.places[d].device['pins'].get(map_.named(d, p), {}).get('end') for d, p in (wire.tail, wire.head)} else 'Twist the bare ends together'}, solder them, slide the tube over the joint and warm it until it sits tight." if join.get("solder") else "")
+    return " ".join([*filter(None, out), "Then tug gently."])
 
 
 def _among(map_, end):
@@ -642,6 +664,8 @@ def tug(map_, steps, closed=True):
         "screw": f"Loosen its screw, {'wind the bare end round it clockwise' if end == 'bare end' else f'push the {end} under it'}, tighten.", "clamp": f"Press its tab, push the {end} in, let go.",
         "terminal": f"Loosen its screw, push the {end} in, tighten.", "post": "Push it back on, all the way.",
     }.get(_kinds(map_, first)[1], "Push it back in, all the way.")
+    if circuit.soldered(map_.record, map_.record["joins"][first.n - 1]):
+        fix = "Solder it once more."
     return title, f"Unplug USB{f' and open the {through}' if through else ''} first. {'It' if one else 'One'} comes out? {fix}"
 
 
