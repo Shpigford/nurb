@@ -36,7 +36,8 @@ def page(tmp_path, monkeypatch, built):
     from starlette.testclient import TestClient
 
     home, project = built
-    shutil.copytree(home, tmp_path / "home")
+    # A build process that has just ended may still be clearing its own folder in .tmp away.
+    shutil.copytree(home, tmp_path / "home", ignore=shutil.ignore_patterns(".tmp"))
     monkeypatch.setenv("NURB_HOME", str(tmp_path / "home"))
     monkeypatch.setenv("NURB_ELECTRONICS", "1")
     table = Table(tmp_path)
