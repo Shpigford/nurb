@@ -4,7 +4,8 @@
 (see board_finding.py), or `board_serial.Files` for a board that has none. The steps are the same, and are here. On the board:
 
     /nurb_1a2b3c4d/thirsty.py, watering.py, wiring.py    a folder for each version, named by its content
-    /code.py                                             five lines that start that folder, the last to come
+    /nurb_lib_5e6f7a8b/adafruit_bme280/...               the drivers it needs, when it needs any, also named by content
+    /code.py                                             a few lines that start that folder, the last to come
 
 - So a copy that fails leaves the version before whole, and it runs on. nurb writes into no file that
   is there already, and believes no list on the board: a folder is nurb's when its name fits its content.
@@ -29,16 +30,17 @@ import re
 import time
 import zlib
 
-from . import board_kept, programs
+from . import board_drivers, board_kept, programs
 from .board_drive import full, on_drive
 from .board_finding import Trouble, by_hand, fits
 
 OURS = re.compile(r"[a-z][a-z0-9_]{0,59}\.(?:py|mpy|bmp)")
-FOLDER = re.compile(r"nurb_[0-9a-f]{8}[b-z]?")  # with a letter when somebody changed the first one
+FOLDER = re.compile(r"nurb_(?:lib_)?([0-9a-f]{8})[b-z]?")  # with a letter when somebody changed the first one
 # After a reset it waits a moment, in which nurb can stop it: nurb restarts a board at the end of a copy, and a program
 # that waters or feeds at its start would do that twice.
-STARTER = "# Put here by nurb. The program is in the folder {0}.\nimport supervisor\nimport sys\nimport time\nif supervisor.runtime.run_reason is supervisor.RunReason.STARTUP:\n    time.sleep(3)\nprint('nurb rev={1}')\nsys.path.insert(0, '/{0}')\nimport {2}\n"
-IS_STARTER = re.compile(re.escape(STARTER).replace(r"\{0\}", "(nurb_[0-9a-f]{8}[b-z]?)", 1).replace(r"\{0\}", "nurb_[0-9a-f]{8}[b-z]?").replace(r"\{1\}", "[0-9a-f]{8}").replace(r"\{2\}", "[a-z][a-z0-9_]{0,59}"))
+STARTER = "# Put here by nurb. The program is in the folder {0}.\nimport supervisor\nimport sys\nimport time\nif supervisor.runtime.run_reason is supervisor.RunReason.STARTUP:\n    time.sleep(3)\nprint('nurb rev={1}')\nsys.path.insert(0, '/{0}')\n{3}import {2}\n"
+LIB = "sys.path.insert(1, '/{}')\n"
+IS_STARTER = re.compile(re.escape(STARTER).replace(r"\{0\}", "(nurb_[0-9a-f]{8}[b-z]?)", 1).replace(r"\{0\}", "nurb_[0-9a-f]{8}[b-z]?").replace(r"\{1\}", "[0-9a-f]{8}").replace(r"\{2\}", "[a-z][a-z0-9_]{0,59}").replace(r"\{3\}", f"(?:{re.escape(LIB).replace(r'\{\}', 'nurb_lib_[0-9a-f]{8}[b-z]?')})?"))
 PART = "nurb.new"
 TIME, STARTS_IN = "nurb_time.txt", 6  # seconds until the program reads it: the last check, the restart and its pause
 # What a board runs by itself besides code.py. They go when nurb's code comes, after a copy is kept.
@@ -207,12 +209,13 @@ for n in %s:
 """
 
 
-def importable(wire, files):
+def importable(wire, files, drivers=()):
     """Whether the board has what the programs import. Only what is built into it is loaded to find out: a library
     somebody put on it counts by its name, and none of its lines run."""
-    own = {n.rpartition(".")[0] for n in files}
+    own = {n.rpartition(".")[0] for n in files} | {*drivers}
     for name in sorted(n for n in files if n.endswith(".py")):
         names = [n for n in programs.imports(files[name].decode("utf-8", "replace")) if n not in own and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", n)]
+        names += sorted(board_drivers.uses([one for one in drivers if one in board_drivers.all_of_them()]) - own - {*names})
         said, wrong = ask(wire, LACKS % json.dumps(names), 10)
         if wrong:
             raise Trouble("busy", STOPPED)
@@ -358,25 +361,32 @@ def numbers_changed(on, rev, files):
     return out
 
 
-def _inside(on, folder):
-    """{name: content} of a folder, or None when there is more in it than files a program could be."""
-    sizes = on.list(folder)
-    if any(size is None or size > 2_000_000 for size in sizes.values()):
-        return None
-    return {name: on.read(f"{folder}/{name}") for name in sizes}
+def _inside(on, folder, deep=3):
+    """{path: content} of a folder and the ones in it, or None when there is more in it than a program and its drivers could be."""
+    out = {}
+    for name, size in on.list(folder).items():
+        if size is None:
+            if not deep or (more := _inside(on, f"{folder}/{name}", deep - 1)) is None:
+                return None
+            out |= {f"{name}/{path}": data for path, data in more.items()}
+        elif size > 2_000_000:
+            return None
+        else:
+            out[name] = on.read(f"{folder}/{name}")
+    return out
 
 
 def _whole(on, folder):
     """Whether a folder of nurb's holds exactly what its name says."""
-    return (inside := _inside(on, folder)) is not None and f"nurb_{revision(inside)}" == folder[:13]
+    return (inside := _inside(on, folder)) is not None and revision(inside) == FOLDER.fullmatch(folder)[1]
 
 
-def _place(on, rev, files):
-    """(the folder this version goes into, whether it is there already): the one that has it, or a new one. One that somebody
+def _place(on, called, files):
+    """(the folder these go into, which is `called` or has a letter more, whether it is there already): the one that has it, or a new one. One that somebody
     changed is left alone, and so nothing is ever written over a program that runs."""
     there = on.list()
     for letter in ("", *"bcdefghijklmnopqrstuvwxyz"):
-        folder = f"nurb_{rev}{letter}"
+        folder = f"{called}{letter}"
         if folder not in there:
             return folder, False
         if there[folder] is not None:
@@ -422,8 +432,23 @@ def _keep(on, folder, into):
 # ---------------------------------------------------------------- all of it
 
 
-def put(wire, on, files, entry, board, uid, backup, reopen, say=lambda words, press=None, done=None: None, hear=lambda data: None):
-    """Put {name: bytes} on the board and start `entry`.
+def _copy(on, folder, files, say):
+    made = {""}
+    on.make(folder)
+    whole, sent = sum(map(len, files.values())) or 1, 0
+    for path in sorted(files):
+        for up in reversed(pathlib.PurePosixPath(path).parents[:-1]):
+            if str(up) not in made:
+                on.make(f"{folder}/{up}")
+                made.add(str(up))
+        say(sent / whole)
+        on.write(f"{folder}/{path}", files[path])
+        sent += len(files[path])
+    on.settle(folder)
+
+
+def put(wire, on, files, entry, board, uid, backup, reopen, say=lambda words, press=None, done=None: None, hear=lambda data: None, drivers=None):
+    """Put {name: bytes} on the board and start `entry`. `drivers` is the same for the drivers it needs, with their folders.
 
     `board` is the kind the design is for, `uid` the number of the very board that is meant, `backup` a folder that doesn't exist yet, `reopen(wire, seconds)` waits
     until the board has restarted and gives its new wire, and `hear` gets what the new program says. Returns
@@ -452,24 +477,22 @@ def put(wire, on, files, entry, board, uid, backup, reopen, say=lambda words, pr
             if theirs or others:
                 say("Keeping a copy of what is on the board", done=0.05)
                 kept = keep(on, backup)
-            folder, there = _place(on, rev, files)
-            starter = STARTER.format(folder, rev, entry).encode()
+            folder, there = _place(on, f"nurb_{rev}", files)
+            lib, lib_there = _place(on, f"nurb_lib_{revision(drivers)}", drivers) if drivers else (None, True)
+            starter = STARTER.format(folder, rev, entry, LIB.format(lib) if lib else "").encode()
+            new = [*([] if lib_there else drivers.values()), *([] if there else files.values())]
+            if new and on.free() < sum(map(len, new)) + SPARE:
+                raise full()
+            if not lib_there:
+                _copy(on, lib, drivers, lambda part: say("Copying the drivers", done=0.1 + 0.3 * part))
             if not there:
-                if on.free() < sum(map(len, files.values())) + SPARE:
-                    raise full()
-                on.make(folder)
-                whole, sent = sum(map(len, files.values())) or 1, 0
-                for name in sorted(files):
-                    say("Copying the code", done=0.2 + 0.4 * sent / whole)
-                    on.write(f"{folder}/{name}", files[name])
-                    sent += len(files[name])
-                on.settle(folder)
+                _copy(on, folder, files, lambda part: say("Copying the code", done=0.4 + 0.2 * part))
             on.write(PART, starter)
             on.settle()
         say("Checking that it arrived", done=0.6)
-        arrived(wire, {**{f"{folder}/{n}": d for n, d in files.items()}, PART: starter})
+        arrived(wire, {**{f"{folder}/{n}": d for n, d in files.items()}, **{f"{lib}/{n}": d for n, d in (drivers or {}).items()}, PART: starter})
         readable(wire, folder, files)
-        importable(wire, files)
+        importable(wire, files, {n.split("/")[0].rpartition(".")[0] or n.split("/")[0] for n in drivers or {}})
         say("Checking that it arrived", done=0.8)
         # Both versions are whole on the board, so whichever one code.py names from here on may run.
         with _writing(wire, on):
@@ -481,7 +504,7 @@ def put(wire, on, files, entry, board, uid, backup, reopen, say=lambda words, pr
             on.settle()
         arrived(wire, {"code.py": starter, PART: None, **dict.fromkeys(others)})
         with contextlib.suppress(OSError, Trouble), _writing(wire, on):  # the new version is in place, so what goes wrong here doesn't matter
-            for old in _older(on, folder):
+            for old in _older(on, (folder, lib)):
                 on.drop(old)
             on.settle()
     except (OSError, Trouble) as wrong:
@@ -506,7 +529,7 @@ def _is_starter(data):
 
 def _older(on, but):
     """nurb's folders of other versions, when they are still as nurb wrote them. One that somebody changed stays."""
-    return [name for name, size in on.list().items() if size is None and FOLDER.fullmatch(name) and name != but and _whole(on, name)]
+    return [name for name, size in on.list().items() if size is None and FOLDER.fullmatch(name) and name not in but and _whole(on, name)]
 
 
 def run(wire):

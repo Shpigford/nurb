@@ -45,7 +45,7 @@ SMALLER = {
     "__future__", "array", "atexit", "binascii", "builtins", "codeop", "collections", "errno", "gc", "getpass", "hashlib", "hmac", "io",
     "ipaddress", "json", "locale", "math", "os", "platform", "random", "re", "select", "ssl", "struct", "sys", "time", "traceback", "warnings", "zlib",
 }
-# What a program can import besides the project's own. nurb puts no libraries on a board.
+# What a program can import besides the project's own and CircuitPython's drivers (board_drivers.py).
 BUILT_IN = (TAKEN - sys.stdlib_module_names | SMALLER | {"_bleio", "audiodelays", "audiofreeverb", "audiospeed", "spitarget"}) - {"boot", "code", "lib", "machine", "main", "safemode", "settings"}
 
 
@@ -344,7 +344,7 @@ def check(name, code, signals=None, board=None):
     `code` is {name: source}, all of the project's. `signals` is {signal: pin} as the wires of the board it
     runs on say it, and None while no design runs it on one: then there is nothing to hold it against. `board` is
     the kind of that board, as `runs` says it: boards differ in what their watchdog can do."""
-    from . import board_book
+    from . import board_book, board_drivers
     from .board_finding import called
 
     kind, absent = board_book.BOARDS.get(board, {}), board_book.lacks(board)
@@ -369,9 +369,14 @@ def check(name, code, signals=None, board=None):
         names, all_of_them = _names_of_wiring(tree)
         used, every = used | names, every or all_of_them
         brings = {name.split(".")[0] for name in imports(code[one])}
-        for lacks in sorted(brings - BUILT_IN - NETWORK - set(code)):
-            say("fail", "not_on_board", f"{one}.py imports {lacks}. That isn't built into a board, nurb puts no libraries on one, and the project has no program called that.")
-        for lacks in sorted((brings & BUILT_IN & absent) - NETWORK - set(code)):
+        drivers = board_drivers.needed(brings - set(code), board)
+        for lacks in sorted(brings - BUILT_IN - NETWORK - set(code) - set(drivers)):
+            say("fail", "not_on_board", f"{one}.py imports {lacks}. That isn't built into a board, CircuitPython has no driver called that, and the project has no program called that.")
+        for lacks in sorted(board_drivers.uses(drivers) & absent - set(drivers)):
+            say("fail", "not_on_board", f"{one}.py imports a driver that needs {lacks}, and the CircuitPython of a {called(board)} has no {lacks}. Do it without.")
+        # A driver can type or go online for the program, so it counts as if the program did.
+        brings |= set(drivers) | board_drivers.uses(drivers) | board_drivers.uses(drivers, at_times=True) & USB
+        for lacks in sorted((brings & BUILT_IN & absent) - NETWORK - set(code) - set(drivers) - board_drivers.uses(drivers)):
             say("fail", "not_on_board", f"{one}.py imports {lacks}, and the CircuitPython of a {called(board)} has no {lacks}. Do it without.")
         if brings & USB:
             say("fail", "acts_as_keyboard", f"{one}.py lets the board act as a keyboard or another USB device. That needs the person's yes.")
@@ -430,11 +435,15 @@ HIDES = {"exec", "eval", "__import__"}
 def can(code, devices):
     """What these programs can do on a board, as short lines for the question before a stranger's code goes on. It is read
     from their text, so it finds what they say and not what somebody hides, and a program that could hide something says so."""
+    from . import board_drivers
+
     brings, hides = set(), False
     for source in code.values():
         brings |= set(imports(source))
         with contextlib.suppress(ValueError):
             hides = hides or any(isinstance(n, ast.Call) and getattr(n.func, "id", None) in HIDES for n in ast.walk(parse(source)))
+    drivers = board_drivers.needed(brings - set(code))
+    brings |= set(drivers) | board_drivers.uses(drivers) | board_drivers.uses(drivers, at_times=True) & USB
     said = [words for modules, words in CAN if brings & modules]
     name = lambda d: re.split(r"[,(]", d["name"])[0].strip()  # noqa: E731
     small = lambda n: n if n[:2].isupper() else n[:1].lower() + n[1:]  # noqa: E731
@@ -444,6 +453,8 @@ def can(code, devices):
             said.append(f"Turn the {small(name(d))} on and off")
         elif not d.get("runs") and "out" in does:
             said.append(f"Read the {small(name(d))}")
+    if drivers := [name for name in drivers if name not in BUILT_IN]:
+        said.append(f"Use {len(drivers)} of CircuitPython’s own drivers: {', '.join(drivers)}" if len(drivers) > 1 else f"Use one of CircuitPython’s own drivers: {drivers[0]}")
     if hides:
         said.insert(0, "Do things that nurb can’t see by reading it")
     return said
