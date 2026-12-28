@@ -151,8 +151,8 @@ def test_what_would_run_in_its_place_goes_and_the_board_starts_fresh(tmp_path):
 @pytest.mark.parametrize("late", [0, 0.6])
 def test_a_watchdog_nothing_can_switch_off(tmp_path, monkeypatch, late):
     real = Drive.write
-    monkeypatch.setattr(Drive, "write", lambda *a: (time.sleep(0.25), real(*a)))  # a slow drive
-    board = Board(fill(tmp_path / "d", code="old"), dog=0.5, late=late)
+    monkeypatch.setattr(Drive, "write", lambda *a: (time.sleep(0.8), real(*a)))  # a slow drive
+    board = Board(fill(tmp_path / "d", code="old"), dog=1.6, late=late)
     go(board, tmp_path)
     assert board.restarts == 2, "it bit once after the copy, and the board was started again out of safe mode"
     assert board.ran[-1] == ONE and board.dog is None
