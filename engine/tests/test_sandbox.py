@@ -192,7 +192,7 @@ def test_a_part_reads_nothing_outside_its_project(shut, tmp_path):
     paths = {
         "file": str(secret), "login": str(settings / checks.LOGINS), "token": str(settings / "connect.json"),
         "library": str(db.path()), "neighbor": str(settings / "scratch" / neighbor / "parts" / "hook.py"),
-        "passwd": "/etc/passwd",
+        **({} if sys.platform == "win32" else {"passwd": "/etc/passwd"}),
     }
     assert all(pathlib.Path(p).is_file() for p in paths.values())
     _, result = built(shut, db.create_project(shut, "nosy"), "reads", READS.format(paths=paths))
@@ -201,6 +201,7 @@ def test_a_part_reads_nothing_outside_its_project(shut, tmp_path):
 
 
 @walled
+@pytest.mark.skipif(sys.platform == "win32", reason="an ordinary account makes no links there")
 def test_a_link_in_the_project_leads_nowhere(shut, tmp_path):
     secret = tmp_path / "secret.txt"
     secret.write_text("PLANTED")

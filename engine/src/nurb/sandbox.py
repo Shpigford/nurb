@@ -92,7 +92,7 @@ def _quoted(path):
 def use_temp(folder):
     """Point this process's temp files at `folder`, before the walls go up."""
     folder = pathlib.Path(folder)
-    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    folder.mkdir(parents=True, exist_ok=True, mode=0o777 if os.name == "nt" else 0o700)  # see platform_support.PRIVATE
     for name in ("TMPDIR", "TEMP", "TMP"):
         os.environ[name] = str(folder)
     tempfile.tempdir = str(folder)

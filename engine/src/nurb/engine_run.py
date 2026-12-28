@@ -1857,13 +1857,23 @@ class _Walled(_Alone):
     """The same inside Windows' walls, which it is in from its first moment (see `appcontainer`)."""
 
     def __init__(self, child):
-        from . import appcontainer, installed_fonts
+        from . import appcontainer
 
         scratch = pathlib.Path(os.path.realpath(db.home() / "scratch"))
         # Libraries want a home folder that they can look into, and it has no project yet.
         self.home = scratch / HOMES / f"{os.getpid()}-{secrets.token_hex(6)}"
         self.home.mkdir(parents=True)
-        self.identity = appcontainer.Identity()
+        self.identity, self.shared = appcontainer.Identity(), []
+        try:
+            self._begin(child, scratch)
+        except OSError:
+            self.identity.forget()
+            self.gone()
+            raise
+
+    def _begin(self, child, scratch):
+        from . import appcontainer, installed_fonts
+
         appcontainer.share(self.home, self.identity, change=True)
         python, extra = appcontainer.python()
         code = "import sys; from multiprocessing.connection import PipeConnection; from nurb import engine_run; engine_run._worker_main(PipeConnection(int(sys.argv[1])))"
@@ -1872,7 +1882,7 @@ class _Walled(_Alone):
             {**{k: v for k, v in os.environ.items() if ENVIRONMENT.fullmatch(k)}, **extra, "SYSTEMROOT": os.environ["SYSTEMROOT"], "USERPROFILE": str(self.home), sandbox.INSIDE: "1", installed_fonts.BROUGHT: str(scratch / BROUGHT)},
             os.environ["SYSTEMROOT"], handles=[child.fileno()], errors=2,
         )
-        self.pid, self.terminate, self.kill, self.shared = self.ran.pid, self.ran.terminate, self.ran.kill, []
+        self.pid, self.terminate, self.kill = self.ran.pid, self.ran.terminate, self.ran.kill
 
     def settle(self, read, change):
         from . import appcontainer
