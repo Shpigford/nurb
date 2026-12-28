@@ -9,12 +9,14 @@ This runs in the serve. A helper is a worker like any other, behind the same wal
 """
 
 import collections
+import contextlib
 import ctypes
 import os
 import shutil
 import sys
-import tempfile
 import threading
+
+from .platform_support import temporary_folder
 
 IDLE = 20  # seconds a helper waits for more before it goes
 FEWEST = 3  # parts to make before starting a helper pays
@@ -105,7 +107,8 @@ class Copy:
     helper may still be reading it, and what it made of both would be kept as made of the first."""
 
     def __init__(self, root, beside, users):
-        self.path = tempfile.mkdtemp(dir=beside, prefix="crew-")
+        self.folder = temporary_folder(beside, "crew-")
+        self.path = self.folder.name
         self.users, self.lock = users, threading.Lock()
         shutil.copytree(root, self.path, dirs_exist_ok=True, ignore=shutil.ignore_patterns("__pycache__"))
 
@@ -114,7 +117,8 @@ class Copy:
         with self.lock:
             self.users -= 1
             if self.users == 0:
-                shutil.rmtree(self.path, ignore_errors=True)
+                with contextlib.suppress(OSError):
+                    self.folder.cleanup()
 
 
 def _done(request):

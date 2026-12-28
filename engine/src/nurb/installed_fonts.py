@@ -19,6 +19,7 @@ import json
 import logging
 import os
 import pathlib
+import shutil
 import sys
 import tempfile
 from dataclasses import dataclass
@@ -35,13 +36,33 @@ class Installed:
     weight: int
 
 
+BROUGHT = "NURB_BROUGHT_FONTS"
+
+
+def bring(into):
+    """Copies of the fonts the person installed for themselves on Windows, where a walled worker may read them. Only what changed."""
+    into.mkdir(parents=True, exist_ok=True)
+    have = {f.name: f for f in font_dirs()[1].glob("*") if f.suffix.lower() in (".ttf", ".otf", ".ttc")} if font_dirs()[1].is_dir() else {}
+    for old in into.iterdir():
+        if old.name not in have:
+            old.unlink()
+    for name, font in have.items():
+        copy, its = into / name, font.stat()
+        if not copy.exists() or (copy.stat().st_size, copy.stat().st_mtime_ns) != (its.st_size, its.st_mtime_ns):
+            part = copy.with_suffix(".part")
+            shutil.copyfile(font, part)
+            os.utime(part, ns=(its.st_atime_ns, its.st_mtime_ns))
+            part.replace(copy)
+
+
 def font_dirs():
     home = pathlib.Path.home()
     if sys.platform == "darwin":
         return [pathlib.Path("/System/Library/Fonts"), pathlib.Path("/Library/Fonts"), home / "Library/Fonts"]
     if sys.platform == "win32":
         local = pathlib.Path(os.environ.get("LOCALAPPDATA", home / "AppData/Local"))
-        return [pathlib.Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts", local / "Microsoft/Windows/Fonts"]
+        # A walled worker gets copies of the person's own, because no rule is ever changed on their folder.
+        return [pathlib.Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts", pathlib.Path(os.environ.get(BROUGHT) or local / "Microsoft/Windows/Fonts")]
     return [pathlib.Path("/usr/share/fonts"), pathlib.Path("/usr/local/share/fonts"), home / ".local/share/fonts", home / ".fonts"]
 
 

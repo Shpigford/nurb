@@ -23,7 +23,7 @@ import threading
 import time
 import urllib.parse
 
-from . import db, quotes
+from . import appcontainer, db, quotes, sandbox
 from .platform_support import kept_json, patiently
 
 MOST_BYTES = 40_000_000
@@ -146,11 +146,15 @@ def read(url):
         raise
     flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
     try:
-        done = subprocess.run([sys.executable, "-P", str(READER)], input=data, capture_output=True, timeout=SECONDS, creationflags=flags)
+        if sys.platform == "win32" and sandbox.walled(wait=True):
+            code, said = appcontainer.run([appcontainer.python()[0], "-P", str(READER)], data, SECONDS)
+        else:
+            done = subprocess.run([sys.executable, "-P", str(READER)], input=data, capture_output=True, timeout=SECONDS, creationflags=flags)
+            code, said = done.returncode, done.stdout
     except (subprocess.TimeoutExpired, OSError):
         raise Closed("it can't be read") from None
-    text = done.stdout.decode("utf-8", "replace")
-    if done.returncode or len(text.split()) < FEWEST_WORDS:
+    text = said.decode("utf-8", "replace")
+    if code or len(text.split()) < FEWEST_WORDS:
         raise Closed("it can't be read")
     return text
 
