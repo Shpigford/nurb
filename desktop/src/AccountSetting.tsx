@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { openUrl } from "@tauri-apps/plugin-opener";
 import { Button, ConfirmDialog } from "@nurb/ui";
 import { CARVED, carved, EDGE, FRONT } from "./carved";
 import { signIn, signOut, type Person } from "./people";
@@ -39,9 +38,8 @@ export default function AccountSetting({ person }: { person: Person }) {
       </SettingPage>
     );
   }
-  const { page } = person;
   return (
-    <SettingPage title="Your account" note="Your name and your page are public. Your email address isn’t.">
+    <SettingPage title="Your account" note="Your page becomes public with the first thing you put on it. Nobody else sees your email address.">
       {person.name ? (
         <div className="flex items-center gap-3.5 rounded-[6px] bg-stage p-3.5">
           <Letter name={person.shown || person.name} />
@@ -49,7 +47,6 @@ export default function AccountSetting({ person }: { person: Person }) {
             <span className="truncate text-[16px] leading-6 font-semibold text-ink">{person.shown || person.name}</span>
             <span className="truncate text-[14px] leading-5 text-ink-soft">{person.address}</span>
           </div>
-          {page ? <Button onClick={() => void openUrl(page).catch((e) => setError(said(e)))}>Open your page</Button> : null}
         </div>
       ) : (
         <Setting title="You have no name yet" note="Pick one before you publish. It’s also the address of your page.">

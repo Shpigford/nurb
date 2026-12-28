@@ -128,13 +128,17 @@ pub fn bin(launcher: &crate::env::Launcher) -> PathBuf {
         .join(if cfg!(windows) { "bin/opencode.exe" } else { "bin/opencode" })
 }
 
-/// Every built-in opencode tool denied during a nurb session, Code Mode
-/// included, so the model sees nurb's tools directly and nothing else.
+/// Every built-in opencode tool that reaches this computer denied during a nurb session, Code Mode
+/// included, so the model sees nurb's tools directly, and the two that look things up on the web.
 pub(crate) fn denied_permissions() -> Vec<serde_json::Value> {
-    let denied = ["shell", "edit", "glob", "grep", "subagent", "skill", "webfetch", "websearch", "question", "execute", "generate_image"];
+    let denied = ["shell", "edit", "glob", "grep", "subagent", "skill", "question", "execute", "generate_image"];
+    // Its page reader opens what runs on this computer too, like the engine beside the tools.
+    let here = ["localhost", "127.", "0.0.0.0", "[::1]"].map(|host| ("webfetch", format!("*://{host}*")));
     denied
         .iter()
-        .map(|action| serde_json::json!({ "action": action, "resource": "*", "effect": "deny" }))
+        .map(|action| (*action, "*".to_string()))
+        .chain(here)
+        .map(|(action, resource)| serde_json::json!({ "action": action, "resource": resource, "effect": "deny" }))
         .collect()
 }
 
@@ -145,6 +149,7 @@ pub(crate) fn opencode_session_env() -> Vec<(String, String)> {
     let overlay = serde_json::json!({
         "autoupdate": false,
         "permissions": denied_permissions(),
+        "websearch": searches_with(),
     });
     vec![
         ("OPENCODE_CONFIG_CONTENT".into(), overlay.to_string()),
@@ -154,14 +159,19 @@ pub(crate) fn opencode_session_env() -> Vec<(String, String)> {
     ]
 }
 
-/// The whole opencode config for one choice. Every built-in tool is denied,
-/// Code Mode included, so the model sees nurb's tools directly and nothing else.
+/// Without a provider opencode asks which one to search with, in a form that ACP has no place for. Any of its own will do.
+fn searches_with() -> serde_json::Value {
+    serde_json::json!({ "provider": "random" })
+}
+
+/// The whole opencode config for one choice, with the same tools denied.
 fn config(choice: &Choice) -> serde_json::Value {
     let mut config = serde_json::json!({
         "$schema": "https://opencode.ai/config.json",
         "model": choice.reference(),
         "autoupdate": false,
         "permissions": denied_permissions(),
+        "websearch": searches_with(),
     });
     if choice.source == Source::Server {
         let mut settings = serde_json::json!({ "baseURL": choice.url });
@@ -543,7 +553,7 @@ mod tests {
     }
 
     #[test]
-    fn the_config_denies_every_built_in_tool_and_names_the_model() {
+    fn the_config_denies_what_reaches_the_computer_and_names_the_model() {
         let config = config(&choice(Source::Ollama, "qwen4:35b-a3b"));
         assert_eq!(config["model"], "ollama/qwen4:35b-a3b");
         assert_eq!(config["autoupdate"], false);
@@ -552,11 +562,13 @@ mod tests {
             .unwrap()
             .iter()
             .inspect(|rule| assert_eq!(rule["effect"], "deny"))
+            .filter(|rule| rule["resource"] == "*")
             .map(|rule| rule["action"].as_str().unwrap())
             .collect();
-        for action in ["shell", "edit", "skill", "execute", "webfetch"] {
+        for action in ["shell", "edit", "skill", "execute"] {
             assert!(denied.contains(&action), "{action} is not denied");
         }
+        assert!(!denied.iter().any(|action| action.starts_with("web")));
         assert!(config.get("providers").is_none());
     }
 
@@ -592,7 +604,7 @@ mod tests {
     }
 
     #[test]
-    fn opencode_session_env_denies_built_in_tools_without_overriding_providers_or_model() {
+    fn opencode_session_env_denies_the_same_without_overriding_providers_or_model() {
         let vars = opencode_session_env();
         let raw = vars
             .iter()
@@ -608,11 +620,13 @@ mod tests {
             .unwrap()
             .iter()
             .inspect(|rule| assert_eq!(rule["effect"], "deny"))
+            .filter(|rule| rule["resource"] == "*")
             .map(|rule| rule["action"].as_str().unwrap())
             .collect();
-        for action in ["shell", "edit", "skill", "execute", "webfetch"] {
+        for action in ["shell", "edit", "skill", "execute"] {
             assert!(denied.contains(&action), "{action} is not denied");
         }
+        assert!(!denied.iter().any(|action| action.starts_with("web")));
         assert!(vars.iter().any(|(name, _)| name == "OPENCODE_DISABLE_CLAUDE_CODE_SKILLS"));
     }
 }
