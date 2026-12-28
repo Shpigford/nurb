@@ -117,6 +117,8 @@ Responses come in any order. `message` is a sentence a person can read. Unknown 
 | `part.unlink` | `part` | empty, once the page is gone |
 | `blob.get` | `blob`, `offset` | one `0x02` piece |
 | `alerts.set` | `token`, `env` | empty. Where alerts for this phone go, or nowhere without a token |
+| `things.list` | none | `things`, each with `thing`, `list`, `name`, `called` and `says`, see below. Read again on library changes |
+| `things.answer` | `thing`, `list`, `yes` | empty. What the person said, once the relay has it |
 | `unpair` | none | empty, then the computer forgets the phone |
 | `chat.open` | `chat`, `part` | the conversation now, and a `chat` event each time it moves on, until another is opened. One replaced before its answer is refused with `closed` |
 | `chat.close` | none | empty |
@@ -230,7 +232,16 @@ A test message goes out when the computer asks with `test`. It comes only when t
 
 `list` here is the one phones are asked about. The program on the board carries its own, so in the time between a new program, the relay and a new yes, a phone never reads a number off the wrong one.
 
-**The phone** gets the thing's name and all its sentences from the computer, encrypted as everything else. It shows them and asks. Only then it tells the relay, itself:
+**The phone** gets the thing's name and all its sentences from the computer, encrypted as everything else:
+
+```
+things.list     {"things":[{"thing":"<32 hex>","list":"<32 hex>","name":"Freezer alarm","called":"the freezer alarm",
+                            "says":["The freezer is getting warm.","The freezer is cold again."]}]}
+```
+
+`says` is in the order of the numbers, so number 1 is the first. `name` stands alone, as over an alert, and `called` stands inside a sentence of the phone's, like "May the freezer alarm send you messages?". They come from the project, which can be somebody else's: a phone shows all of it as plain text, cuts a name at 40 characters and a sentence at 120, and makes no link of anything in it. The computer lists a thing only when the relay answered 200 for exactly that `list`.
+
+A phone asks about each `list` it has no answer for, once, and shows every sentence before it asks. "Not now" is an answer. It keeps what it said yes to, with the name and the sentences as they were shown, because an alert is read from that with no computer in reach. A yes goes to the relay first, from the phone itself, and then to the computer with `things.answer`, which can only wait for it and never give it:
 
 ```
 PUT /v1/follow      Authorization: Bearer <joinToken>    X-Nurb-Room: <hex room>
