@@ -228,7 +228,15 @@ def mount_board(body, board, at=(0, 0, 0), standoff=6.0, kind="insert", ports=Tr
     and so on, from BOARDS). The board, its screws and inserts are drawn in the viewer
     and listed in the part's hardware.
     """
-    key, b = _board(board)
+    if own := isinstance(board, (tuple, list)):
+        from . import own_board
+
+        if not own_board.OPEN:
+            raise ValueError(own_board.NOT_YET)
+        size = own_board.size_ok(board)
+        key, b = None, dict(name="circuit board", size=size, thick=own_board.THICK, holes=own_board.screws(size), screw=own_board.SCREW, ports=[])
+    else:
+        key, b = _board(board)
     if kind not in ("insert", "self-tap"):
         raise ValueError(f'mount_board() has no kind {kind!r}. Pick "insert" or "self-tap".')
     if standoff <= 0:
@@ -247,7 +255,7 @@ def mount_board(body, board, at=(0, 0, 0), standoff=6.0, kind="insert", ports=Tr
         body = body + _cradles(b, corner, standoff)
     else:
         body = _posts(body, b, corner, standoff, kind)
-    if placed is not None:
+    if placed is not None and not own:  # the assembly draws one of the person's own
         placed.append((dict(kind="board", size=key), frame))
     return body
 

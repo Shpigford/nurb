@@ -15,6 +15,7 @@ import json
 import pathlib
 import re
 import uuid
+import zipfile
 from dataclasses import dataclass, field
 
 from . import (
@@ -27,6 +28,7 @@ from . import (
     project_files,
     project_pages,
     published,
+    published_plan,
     share,
 )
 from .project_files import Refused
@@ -134,6 +136,8 @@ class Gathered:
     notes: list = field(repr=False)  # what stays at home: [{"what", "where", "text"}]
     exposed: list  # what somebody may not want to show in the design, see `exposed`
     fixed: str | None  # why it goes along as a shape only
+    sources: list  # what it was made from, each owed its credit, see `sources_of`
+    plan: dict | None = field(default=None, repr=False)  # how to make it, as `plan.json` says it, once `add_plan` made it
 
     def asks(self):
         """Why this won't open with one click for others: [{"where", "what"}], see `plain`."""
@@ -145,7 +149,7 @@ class Gathered:
             "asks": self.asks(),
             "kind": self.kind, "size_mm": self.size, "pieces": self.pieces, "buy": self.buy, "tools": self.tools, "files": [{**entry, "bytes": len(data)} for entry, data in self.entries],
             # With `in_make` there is a file as soon as the person picks their machine there, so the page can take them to it.
-            "lost": [{"what": what, "why": why, "in_make": why.endswith(project_files.NOT_PICKED)} for what, why in self.lost], "design": self.design, "notes": self.notes, "exposed": self.exposed, "fixed": self.fixed,
+            "lost": [{"what": what, "why": why, "in_make": why.endswith(project_files.NOT_PICKED)} for what, why in self.lost], "design": self.design, "notes": self.notes, "exposed": self.exposed, "fixed": self.fixed, "sources": self.sources,
         }
 
 
@@ -176,8 +180,9 @@ def gather(conn, part, run):
     except (ValueError, SyntaxError) as why:
         raise Refused(str(why)) from None
     glb = run["glb"]
+    sources = sources_of(conn, row, whole)
     with engine_run.store_released():
-        gathered = _gathered(design, whole, fixed, glb)
+        gathered = _gathered(design, whole, fixed, glb, sources)
     if not unchanged(conn, gathered):
         raise Refused(project_files.CHANGED)
     return gathered
@@ -188,18 +193,83 @@ def unchanged(conn, gathered):
     return project_files.unchanged(conn, gathered.key)
 
 
-def pack(gathered, said, *, photos=(), sources=(), app):
+def sources_of(conn, part, shared):
+    """[{"host", "id", "version", "title", "name", "license"}] of what this design and the parts in it were opened from. Refused
+    when somebody has to be asked first: a link says nothing about whether others may publish what it holds."""
+    own = {row["share_id"] for row in conn.execute("SELECT share_id FROM shares")}
+    ids = [part["id"], *(one["id"] for one in db.parts_of(conn, part["project_id"]) if one["name"] in {used["name"] for used in shared.get("parts") or ()})]
+    out = {}
+    for origin in filter(None, (db.origin_of(conn, id) for id in ids)):
+        if origin["id"] in own:
+            continue
+        if origin["version"] is None or origin["license"] not in published.LICENSES:
+            raise Refused(f"“{origin['title'] or part['name']}” came from a link, and a link doesn't say that you may publish it. Ask whoever sent it to publish it first, and open that.")
+        out[origin["host"], origin["id"], origin["version"]] = dict(origin)
+    return list(out.values())
+
+
+def pack(gathered, said, *, photos=(), sources=None, app):
     """That, with what the person says: `title`, `license`, and maybe `about`, `news` and `built`. `photos` come from `photo`,
-    and `sources` are the projects it was made from. published.Refused says what is missing or not right."""
+    and `sources` are the projects it was made from, when they are others than the design itself knows: an update keeps those
+    its public version names. published.Refused says what is missing or not right."""
+    add_plan(gathered)
+    sources = [{"id": one["id"], "version": one["version"]} for one in (gathered.sources if sources is None else sources)]
+    if said.get("license") == published.LICENSES[0] and any(one["license"] == published.LICENSES[1] for one in gathered.sources):
+        raise Refused("You made this from a project that nobody may sell, so nobody may sell this either. Choose “Anything but selling it”.")
     entries, view = list(gathered.entries), next(data for entry, data in gathered.entries if entry["kind"] == "view")
     entries[3:3] = [({"path": "social.png", "kind": "social"}, og.card(view, said.get("title") or "", gathered.size)), *(({"path": f"photos/{n}.jpg", "kind": "photo"}, data) for n, data in enumerate(photos, 1))]
     words = {key: said[key] for key in ("title", "about", "news", "license", "built") if said.get(key) not in (None, "")}
     size = {"size_mm": gathered.size} if gathered.size else {}
-    raw = published.write({**words, "from": list(sources), "kind": gathered.kind, **size, "tools": gathered.tools, "pieces": gathered.pieces, "buy": gathered.buy, "app": app}, entries)
+    raw = published.write({**words, "from": sources, "kind": gathered.kind, **size, "tools": gathered.tools, "pieces": gathered.pieces, "buy": gathered.buy, "app": app}, entries)
     return Packed(raw, {entry["path"]: data for entry, data in entries})
 
 
-def _gathered(design, whole, fixed, glb):
+def _timeless(path, data):
+    """The same design gives the same files, so an update can say what is new. And nobody has to know at what time, in which
+    time zone, somebody made them."""
+    if path.endswith(".pdf"):  # with as many characters as before, because a PDF counts them
+        data = re.sub(rb"\(D:\d{14}[^)]*\)", lambda m: b"(D:20000101000000Z".ljust(len(m[0]) - 1) + b")", data)
+        return re.sub(rb"/ID\s*\[<[0-9A-Fa-f]+>\s*<[0-9A-Fa-f]+>\]", lambda m: re.sub(rb"(?<=<)[0-9A-Fa-f]+", lambda n: b"0" * len(n[0]), m[0]), data)
+    if path.endswith(".3mf"):
+        out, ids = io.BytesIO(), {}
+        named = lambda m: ids.setdefault(m[0], str(uuid.UUID(int=len(ids) + 1)).encode())  # noqa: E731
+        with zipfile.ZipFile(io.BytesIO(data)) as was, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as now:
+            for one in was.infolist():
+                now.writestr(zipfile.ZipInfo(one.filename), re.sub(rb"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", named, was.read(one)), zipfile.ZIP_DEFLATED)
+        return out.getvalue()
+    return data
+
+
+def add_plan(gathered):
+    """How to make it, for the project's page, with a picture for each step. It takes the longest, so a page that waits can have
+    everything else first. A design whose plan nurb can't make goes along without one, and its page shows the lists."""
+    if gathered.plan is not None:
+        return gathered.plan
+    try:
+        plan, pictures = project_files.as_page(gathered.key)
+        plan.pop("buy", None)  # it stands in the list
+        if gathered.fixed:
+            plan.pop("wiring", None)
+        used = published_plan.named(plan)
+        plan["pictures"] = {name: one for name, one in plan["pictures"].items() if name in used}
+        files = {"plan.json": json.dumps(plan, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode()}
+        files |= {path: pictures[path.removeprefix("steps/").removesuffix(".png")] for path in sorted(published_plan.files(plan))}
+        for path, data in files.items():
+            published.look("plan" if path == "plan.json" else "step", path, data)
+        if sum(map(len, files.values())) > published_plan.ALL:
+            raise published.Refused("big", "plan.json")
+    except (ValueError, KeyError) as why:
+        print(f"a project without its plan: {type(why).__name__}: {why} {getattr(why, 'where', '')}", flush=True)
+        gathered.plan = {}
+        return gathered.plan
+    gathered.entries += [({"path": path, "kind": "plan" if path == "plan.json" else "step"}, data) for path, data in files.items()]
+    # A project is found by its tools, and they are ones its plan names.
+    gathered.tools = [one["name"] for one in plan.get("need", ()) if one["name"] in FOUND_BY][:30]
+    gathered.plan = plan
+    return plan
+
+
+def _gathered(design, whole, fixed, glb, sources):
     if fixed:
         whole["files"][0]["content"] = base64.b64encode(engine_run.export_geometry(design.identity, "stl", overrides=design.values or None)[0]).decode()
     notes = published.notes(whole)
@@ -210,12 +280,12 @@ def _gathered(design, whole, fixed, glb):
     made, lost = project_files.make(design)
     pieces, buy, tools = _lists(design, made)
     names = {one["name"] for one in pieces}
-    entries = [({"path": "design.json", "kind": "design"}, data), ({"path": "view.glb", "kind": "view"}, glb), ({"path": "picture.png", "kind": "picture"}, share.picture(glb))]
+    entries = [({"path": "design.json", "kind": "design"}, data), ({"path": "view.glb", "kind": "view"}, glb), ({"path": "picture.png", "kind": "picture"}, share.cutout(glb))]
     code = {f"code/{one['name']}.py": one["source"].encode() for one in whole.get("programs") or ()}
     if texts := _licenses(whole.get("programs") or ()):
         entries.append(({"path": "code/LICENSES.txt", "kind": "licenses", "label": "Licenses", "note": "For the code in here that somebody else wrote."}, texts.encode()))
-    # The card for links and the photos come later, and there has to be room for them.
-    most, room = published.MOST - 1 - PHOTOS, published.WHOLE - 2 * published.MB - PHOTOS * PHOTO - sum(len(data) for _, data in entries)
+    # The card for links, the photos and the plan come later, and there has to be room for them.
+    most, room = published.MOST - 1 - PHOTOS, published.WHOLE - 2 * published.MB - published_plan.ALL - PHOTOS * PHOTO - sum(len(data) for _, data in entries)
     for file in made:
         if fixed and file.kind in ("code", "wiring"):
             continue  # a shape has no boards
@@ -223,7 +293,7 @@ def _gathered(design, whole, fixed, glb):
         if on := [name for name in file.about.get("for", ()) if name in names]:
             about["for"] = on
         # The programs go without their comments, as they are in the design.
-        data = code.get(file.path, file.data)
+        data = _timeless(file.path, code.get(file.path, file.data))
         try:
             published.look(file.kind, file.path, data)
         except published.Refused as why:
@@ -237,7 +307,7 @@ def _gathered(design, whole, fixed, glb):
         entries.append(({"path": file.path, "kind": file.kind, "label": file.label, "note": file.note, **about}, data))
     shown = _shown(whole)
     risks = [one for part in shown for one in (_exposed_code(part["text"], part["name"]) if part["what"] in ("part", "helper", "code") else exposed(part["text"], part["name"], prose=False))]
-    return Gathered(design, "fixed" if fixed else "whole", whole.get("size_mm"), entries, pieces, buy, tools, lost, shown, notes, risks, fixed)
+    return Gathered(design, "fixed" if fixed else "whole", whole.get("size_mm"), entries, pieces, buy, tools, lost, shown, notes, risks, fixed, sources)
 
 
 def _licenses(code):
@@ -268,7 +338,9 @@ def _shown(design):
 
 
 # What it takes to make a piece that way. None of it says what the person has.
-TOOL = {"print": "3D printer", "sheet": "Saw", "cnc": "CNC machine", "laser": "Laser cutter", "cutter": "Cutting machine"}
+TOOL = {"print": "3D printer", "sheet": "Saw", "cnc": "CNC router", "laser": "Laser cutter", "cutter": "Cutting machine"}
+
+FOUND_BY = {*TOOL.values(), "Drill", "Soldering iron"}
 
 
 def _lists(design, made):
@@ -293,8 +365,9 @@ def _lists(design, made):
     tools = list(dict.fromkeys(TOOL[one["how"]] for one in pieces if one["how"] in TOOL))
     buy = []
     for group in project_pages.shopping(design):
-        if group["title"] == "Buy":
-            buy = [{"name": row["name"][:200], "count": max(1, row["count"] or 1), "note": (row["note"] or "")[:200]} for row in group["rows"]]
+        if group["title"] in ("Material", "Buy"):
+            link = lambda row: re.sub(r"^https://(www\.)?", "", row["link"] or "").rstrip("/")  # noqa: E731
+            buy += [{"name": row["name"][:200], "count": row["count"] or 0, "note": (row["note"] or link(row))[:200]} for row in group["rows"]]
         elif group["title"] == "Tools":
             tools += [row["name"] for row in group["rows"] if row["name"] in ("Drill", "Soldering iron")]
     return pieces[:300], buy[:300], tools[:30]
