@@ -330,7 +330,7 @@ def _wiring(conn, part, stats):
         return None
     first = needed.list_of(conn, part)
     differs = needed.changes(first, stats, None if wired.get("looking") else wired.get("tools")) if first else None
-    return {**circuit.brief(wired, pages.waiting(part["project_id"])), **({"list_changed": differs} if differs else {}), **({"stand": STAND} if stats["_circuit"].get("stand") else {})}
+    return {**circuit.brief(wired, pages.waiting(part["project_id"])), **({"list_changed": differs} if differs else {}), **({"stand": STAND} if (stats.get("_circuit") or {}).get("stand") else {})}
 
 
 def _controls(conn, project_id, part, params, stats=None):
