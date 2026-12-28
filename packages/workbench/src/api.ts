@@ -2268,7 +2268,8 @@ export interface BoardState {
   clock?: string
   clock_off?: number
   ended?: boolean
-  trouble?: { is: "error" | "safe_mode"; kind?: string; said: string; why?: string; at?: { file: string; line: number; in: string | null } | null }
+  /** "again" is a program that keeps starting anew, for a reason nurb doesn't know. */
+  trouble?: { is: "error" | "safe_mode" | "again"; kind?: string; said: string; why?: string; at?: { file: string; line: number; in: string | null } | null }
   /** With "working": how much is done, from 0 to 1. It never goes back. */
   progress?: number
   /** What the last test of a wire came to, for ten minutes. `wires` are the ones to look at, the likeliest first; after a motor's test they are for a "no, I heard nothing". */
@@ -2290,6 +2291,8 @@ export interface BoardState {
   /** With "newer_here": the numbers in the code that differ, as [on the board, here]. */
   changes?: [number, number][]
   story?: BoardStory
+  /** The version of the code to go back to on this board: the last one that worked when this one is broken, and otherwise the one before. `at` is when it first went on, `newer` whether that was after the one that is on now, and `fits` whether the design still has its wires. */
+  back?: { rev: string; worked: boolean; failed: boolean; at: number; newer: boolean; fits: boolean }
 }
 
 /** What a board has told lately. Times are in seconds, and a point without a value is where nurb stopped hearing it. */
@@ -2338,6 +2341,8 @@ export const fetchBoard = (projectId: string) => get<BoardAnswer>(projectUrl(pro
 export const sayYesToCode = (projectId: string, hash: string) => post<unknown>(projectUrl(projectId, "board/yes"), { hash })
 /** `copy` is where what was on the board before is kept. An old board is updated first. */
 export const putOnBoard = (projectId: string) => post<{ rev: string; copy: string | null; stopped: string | null }>(projectUrl(projectId, "board/load"), {})
+/** Brings that version back in the history and on the board. `window` is for one that needs the app's own window for its last press. */
+export const goBackOnBoard = (projectId: string, rev: string) => post<{ rev?: string; copy?: string | null; window?: boolean }>(projectUrl(projectId, "board/back"), { rev })
 /** Whether what somebody just plugged in is the board. After a yes nurb opens its port, and before that none. */
 export const thatOne = (projectId: string, which: number, yes: boolean) => post<unknown>(projectUrl(projectId, "board/which"), { which, yes })
 /** Nobody is at the step with the buttons any more. */

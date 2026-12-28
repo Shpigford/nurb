@@ -44,7 +44,7 @@ const onAsk = vi.fn()
 const part = { id: "p", build: { id: "r" } } as unknown as Part
 const page = (state: BoardState["state"], wires: number[]) => (
   <Fault part={part} projectId="p1" circuit={plant} wires={wires} onClose={() => {}} onAsk={onAsk}
-    desk={{ board: { state, says: "", board: "CLUE" }, tests, asks: null, picture: null, putting: false, copy: null, put: () => {}, press: () => {}, leave: () => {}, that: () => {}, wifi: NO_WIFI, refresh: () => {} } satisfies Desk} />
+    desk={{ board: { state, says: "", board: "CLUE" }, tests, asks: null, picture: null, putting: false, copy: null, put: () => {}, goBack: () => {}, stayed: null, press: () => {}, leave: () => {}, that: () => {}, wifi: NO_WIFI, refresh: () => {} } satisfies Desk} />
 )
 const says = (text: string) => waitFor(() => expect(screen.getAllByRole("status").map((el) => el.textContent)).toContain(text))
 
