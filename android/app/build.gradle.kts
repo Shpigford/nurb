@@ -80,6 +80,8 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.bouncycastle:bcprov-jdk18on:1.83")
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
+    // Alerts. Without its plugin: the four public numbers it needs are in res/values/firebase.xml.
+    implementation("com.google.firebase:firebase-messaging:26.0.3")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
