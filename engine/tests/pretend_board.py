@@ -61,6 +61,8 @@ class Board:
         self.restarts, self.ran, self.plugged, self.life = 0, [], True, 0
         self.size = None  # of its storage: the same as the drive's, when not set
         self.volts, self.motor, self.motor_ran = lambda: 1.42, 0, 0.0  # what its pins read, and the motor on one
+        # Networks and their passwords, the one it is on, whether nurb.app answers, what a router says to everybody, and the day.
+        self.air, self.joined, self.answers, self.router, self.day = {"Home": "right horse", "Next door": "theirs"}, None, True, None, None
         self.turned = []  # every pulse a servo on one of them got, in millionths of a second, and 0 when it was let go
         self.serial, self.lost, self.came = serial, set(lost), 0  # which bytes of all that are sent to it get lost
         self.card = card  # somebody's own, in /sd
@@ -281,7 +283,52 @@ class Board:
                     raise RuntimeError("WatchDogTimer cannot be deinitialized once mode is set to RESET")
                 board.dog = None
 
-        dog = Dog()
+        class Radio:
+            enabled = True
+
+            def start_scanning_networks(self):
+                return [types.SimpleNamespace(ssid=name, rssi=-40 - 10 * n) for n, name in enumerate(["", *board.air])]
+
+            def stop_scanning_networks(self):
+                pass
+
+            start_station = stop_scanning_networks
+
+            def stop_station(self):
+                board.joined = None
+
+            def connect(self, ssid, password=b"", *, timeout=0):
+                assert 0 < timeout <= 5, "longer than a watchdog waits"
+                if board.joined == ssid:
+                    return  # as a real one: the password isn't looked at
+                if board.router:
+                    raise ConnectionError(board.router)
+                if ssid not in board.air:
+                    raise ConnectionError("No network with that ssid")
+                if board.air[ssid] != password:
+                    raise ConnectionError("Authentication failure")
+                board.joined = ssid
+
+        class Socket:
+            def settimeout(self, seconds):
+                assert seconds <= 5
+
+            def connect(self, where):
+                assert board.joined and board.day, "a certificate can't be judged without the day"
+                if not board.answers:
+                    raise OSError(116)
+
+            send = close = lambda self, *_: None
+
+            def recv_into(self, into):
+                into[:] = b"HTTP/1.1 404"
+                return 12
+
+        class Clock:
+            def __setattr__(self, name, value):
+                board.day = value
+
+        radio, dog = Radio(), Dog()
         reason = "supervisor.SafeModeReason." + ("USER" if self.safe else "NONE")
         made = {
             "microcontroller": dict(watchdog=dog, reset=reset, cpu=types.SimpleNamespace(uid=bytes.fromhex(self.uid))),
@@ -289,10 +336,12 @@ class Board:
             "pwmio": dict(PWMOut=PWM), "analogio": dict(AnalogIn=Analog), "digitalio": dict(DigitalInOut=Digital, Pull=types.SimpleNamespace(UP=1)),
             "supervisor": dict(runtime=types.SimpleNamespace(safe_mode_reason=reason)),
             "binascii": dict(crc32=binascii.crc32, a2b_base64=binascii.a2b_base64, b2a_base64=binascii.b2a_base64),
-            "sys": dict(path=["", "/", ".frozen", "/lib"]),
+            "sys": dict(path=["", "/", ".frozen", "/lib"], modules={}),
+            "wifi": dict(radio=radio), "rtc": dict(RTC=Clock), "socketpool": dict(SocketPool=lambda radio: types.SimpleNamespace(socket=Socket)),
+            "ssl": dict(create_default_context=lambda: types.SimpleNamespace(wrap_socket=lambda socket, server_hostname: socket)),
             "gc": dict(collect=lambda: None),
             "os": {n: getattr(disk, n) for n in ("stat", "statvfs", "listdir", "mkdir", "remove", "rename", "rmdir", "sync")},
-            "time": dict(sleep=nap, monotonic=time.monotonic),
+            "time": dict(sleep=nap, monotonic=time.monotonic, struct_time=tuple),
         }
         return {k: types.SimpleNamespace(**v) for k, v in made.items()}, opened
 
@@ -308,6 +357,10 @@ class Board:
         def bring(name, *_, **__):
             if name in BUILT_IN and name not in have:
                 return types.SimpleNamespace()
+            if name == "nurb_private" and "nurb_private.py" in self.has():
+                words = {}
+                exec(self.has()["nurb_private.py"].decode(), {}, words)
+                return types.SimpleNamespace(**words)
             if name not in have:
                 raise ImportError(name)
             return have[name]
