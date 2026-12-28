@@ -10,12 +10,13 @@ import time
 
 import pytest
 
-from nurb import board_finding, circuit, consent, crew, db, folder, mcp_server, pages, programs, weeks
+from nurb import board_finding, circuit, consent, crew, db, folder, mcp_server, pages, programs, sandbox, weeks
 
 PLANT = pathlib.Path(__file__).parents[1] / "examples" / "electronics" / "plant"
 CODE = {path.stem: path.read_text(encoding="utf-8") for path in (PLANT / "code").glob("*.py")}
 WIRING = "import board\nPUMP = board.P2\nSOIL = board.P1\n"
-MAC = pytest.mark.skipif(sys.platform != "darwin", reason="the walls are macOS's")
+MAC = pytest.mark.skipif(sys.platform != "darwin", reason="macOS's own")
+WALLED = pytest.mark.skipif(not sandbox.walled(), reason="no walls on this system")
 
 
 def job(source, case="dry", days=1, board="clue_nrf52840_express", **more):
@@ -291,7 +292,7 @@ raise Exception(str([there, l.mach_make_memory_entry_64(me, c.byref(got), at, 3,
     assert "[0, True]" in said["stops"][0][2], said
 
 
-@MAC
+@WALLED
 @pytest.mark.parametrize("size", [30, 300, 1000, 5000, 40000])
 def test_the_walls_leave_a_program_the_memory_it_may_have(size):
     said = attack(f"x = [bytearray(b'x') * {size} for _ in range(200_000_000 // ({size} + 60))]\nraise Exception('has it all')")
@@ -304,7 +305,7 @@ def test_it_gets_nothing_of_ours(monkeypatch):
     assert "SECRET" not in said["stops"][0][2]
 
 
-@MAC
+@WALLED
 @pytest.mark.parametrize("body", [
     "g['open'](PATH, 0)", "g['listdir'](HOME)", "g['stat'](PATH)", "g['open'](PATH + 'x', 0x201)", "g['fork']()", "g['posix_spawn']('/bin/ls', ['ls'], {})", "g['kill'](g['getppid'](), 0)",
 ])
@@ -314,6 +315,16 @@ def test_the_walls_hold(tmp_path, body):
     (tmp_path / "mine.txt").write_text("s3cret")
     said = attack("g['close'](2)\n" + body.replace("PATH", repr(str(tmp_path / "mine.txt"))).replace("HOME", repr(str(tmp_path))))
     assert "PermissionError" in said["stops"][0][2], said
+
+
+@pytest.mark.skipif(sys.platform != "linux" or not sandbox.walled(), reason="Linux's own")
+def test_nothing_is_shared_with_other_programs_on_linux():
+    body = """
+g['close'](2)
+l = g['sys'].modules['ctypes'].CDLL(None)
+raise Exception(str([l.shmget(28951, 4096, 0o1600), l.semget(28952, 1, 0o1600), l.msgget(28953, 0o1600), l.socket(1, 1, 0), l.memfd_create(b'x', 0), l.syscall(425, 8, 0), l.prctl(1, 9)]))
+"""
+    assert str([-1] * 7) in attack(body)["stops"][0][2]
 
 
 @MAC
@@ -383,11 +394,13 @@ def save(conn, project_id, name, source, tool="save_code", **more):
     assert not said.is_error, said.content[0].text
 
 
-@pytest.mark.parametrize("platform, held", [("darwin", True), ("darwin", False), ("win32", False), ("linux", False)])
+@pytest.mark.parametrize("platform, held", [("darwin", True), ("darwin", False), ("win32", False), ("linux", True), ("linux", False)])
 def test_nobody_elses_program_runs_before_the_yes(conn, tmp_path, monkeypatch, platform, held):
     """And never where the system itself doesn't hold it. One's own runs everywhere."""
     monkeypatch.setattr(sys, "platform", platform)
-    monkeypatch.setattr(weeks, "held", lambda: held)
+    # What is missing is the hold on its memory on a Mac, and on Linux the walls, on an old kernel.
+    monkeypatch.setattr(weeks, "held", lambda: held or platform == "linux")
+    monkeypatch.setattr(sandbox, "walled", lambda: platform == "darwin" or platform == "linux" and held)
     may = lambda project_id: weeks.may_run(conn, project_id, "thirsty", SIGNALS)[1]  # noqa: E731
     theirs, _ = folder.import_folder(conn, PLANT)
     walls = held

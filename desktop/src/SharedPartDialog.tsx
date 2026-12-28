@@ -1,5 +1,5 @@
-import { useEffect, useRef, type ReactNode } from "react";
-import { Button } from "@nurb/ui";
+import type { ReactNode } from "react";
+import { Button, useModal } from "@nurb/ui";
 import type { SharedPeek } from "@nurb/workbench/api";
 import { reach } from "@nurb/workbench/ApproveBuild";
 
@@ -15,11 +15,7 @@ export function LinkDialog({ picture, reading, kind, title, busy, onCancel, acti
   actions: ReactNode;
   children: ReactNode;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
-
-  useEffect(() => {
-    ref.current?.showModal();
-  }, []);
+  const ref = useModal();
 
   return (
     <dialog
@@ -33,7 +29,7 @@ export function LinkDialog({ picture, reading, kind, title, busy, onCancel, acti
       onClick={(e) => {
         if (e.target === e.currentTarget && !busy) onCancel();
       }}
-      className="panel m-auto w-[360px] max-w-[calc(100vw-32px)] overflow-hidden p-0 text-ink backdrop:bg-scrim/30"
+      className="modal panel m-auto w-[360px] max-w-[calc(100vw-32px)] overflow-hidden p-0 text-ink backdrop:bg-scrim/30"
     >
       <div className="flex aspect-[1200/630] items-center justify-center bg-stage">
         {picture ? (

@@ -125,8 +125,10 @@ def test_sandbox_keeps_access_code_private(tmp_path):
     import subprocess
     import sys
 
-    if sys.platform != "darwin":
-        pytest.skip("macOS build sandbox")
+    from nurb import sandbox
+
+    if not sandbox.walled():
+        pytest.skip("no walls on this system")
     file = tmp_path / "printer-connections.toml"
     file.write_text("example", encoding="utf-8")
     result = subprocess.run([sys.executable, "-c", """
@@ -134,7 +136,7 @@ import sys
 from nurb import sandbox
 sandbox.confine([], [])
 open(sys.argv[2]).read()
-""", str(tmp_path), str(file)], capture_output=True, text=True)
+""", str(tmp_path), str(file)], capture_output=True, text=True, env={**os.environ, "OPENBLAS_NUM_THREADS": "1"})
     assert result.returncode and "PermissionError" in result.stderr and str(file) in result.stderr
 
 

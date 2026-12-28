@@ -5,7 +5,7 @@ goes wrong this time. It runs the program against a board, a pot and a glass tha
 in full detail: every sleep moves one clock, and nothing is skipped. It answers with what the motors
 did, and nothing else.
 
-A program is somebody's code. So before it starts, this process gives up all it can: on a Mac the
+A program is somebody's code. So before it starts, this process gives up all it can: on a Mac and on Linux the
 walls of the build worker with no project folder in them, so no file of the person's, no network, no
 other program. It has no environment, a limit on its time and its memory, and it ends when nurb does.
 What the program itself is given, below, is a small board and not a wall: Python can always reach
@@ -390,6 +390,9 @@ class Screen(Quiet):
     width = height = 240
     brightness = 1.0
 
+    def __init__(self, *_, width=240, height=240, **__):
+        self.width, self.height = width, height
+
 
 def board_modules(w):
     """{name: module} as a freshly started board has them."""
@@ -556,7 +559,7 @@ def board_modules(w):
                 cant("talks to a sensor on the board itself")
             if address not in self._chips or not w.wire and self._chips[address].keys() & {"water", "air"}:
                 raise OSError(errno.ENODEV, "No such device")
-            if not self._chips[address].keys() & {"water", "air", "beeper", "press"}:
+            if not self._chips[address].keys() & {"water", "air", "beeper", "press", "shows"}:
                 cant(f"talks to {self._chips[address]['name']}, which nurb can't pretend to be yet")
             return self._chips[address]
 
@@ -582,7 +585,7 @@ def board_modules(w):
                     for _ in range(8):
                         crc = (crc << 1 ^ 0x31 if crc & 0x80 else crc << 1) & 0xFF
                 said += bytes([crc])
-            elif chip.keys() & {"beeper", "press"}:
+            elif chip.keys() & {"beeper", "press", "shows"}:
                 said = b"\0" * room
             elif asked == b"\x0f\x10":  # the soil sensor's own words, from its maker's driver
                 said = struct.pack(">H", int(min(max(w.water(chip["water"]), 0), 65535)))
@@ -786,6 +789,8 @@ def board_modules(w):
         first = said.split(b"\r\n")[0].decode().split(" ")
         if host == RELAY:
             text = {"every": 3600, "phones": 1}
+        elif host == "geocoding-api.open-meteo.com":
+            text = {"results": [{"name": "Springfield", "latitude": 52.5, "longitude": 13.4, "country": "Germany", "country_code": "DE", "timezone": "Europe/Berlin"}]}
         elif host == "api.open-meteo.com":
             asked = dict(one.split("=", 1) for one in first[1].partition("?")[2].split("&") if "=" in one)
             day = int(w.t // DAY)
@@ -838,13 +843,13 @@ def board_modules(w):
         def __getattr__(self, name):
             if name.startswith("__"):
                 raise AttributeError(name)
-            return Quiet
+            return Screen if name == "BusDisplay" else Quiet
 
     enum = lambda *names: types.SimpleNamespace(**{name: name for name in names})  # noqa: E731
     chance = random.Random(7)
     return {
         "time": module("time", sleep=sleep, monotonic=monotonic, monotonic_ns=lambda: int(exact() * 1e9), time=lambda: int(exact() + clock["set"]) + 946684800,
-                       **({"struct_time": lambda parts: Moment(*parts), "localtime": lambda secs=None: Clock().datetime if secs is None else moment(secs)} if online else {})),
+                       **({"struct_time": lambda parts: Moment(*parts), "mktime": lambda parts: calendar.timegm((*tuple(parts)[:6], 0, 0, 0)), "localtime": lambda secs=None: Clock().datetime if secs is None else moment(secs)} if online else {})),
         # Only a thing that goes online has these: a week without its cases for the network would say nothing about them.
         **({"rtc": module("rtc", RTC=Clock), "wifi": module("wifi", radio=Radio()), "socketpool": module("socketpool", SocketPool=Pool),
             "ssl": module("ssl", create_default_context=lambda: types.SimpleNamespace(wrap_socket=lambda plain, server_hostname=None: Socket(plain.wait, server_hostname)))} if online else {}),

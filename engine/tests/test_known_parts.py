@@ -8,7 +8,7 @@ import re
 
 import pytest
 
-from nurb import Box, assembly, board_book, board_finding, circuit, color, guide, known_parts, moving, needed, part_face, quotes, wiring_words
+from nurb import Box, Pos, Rot, assembly, board_book, board_finding, circuit, color, guide, known_parts, moving, needed, part_face, quotes, wiring_words
 from nurb.wiring_map import Map
 from nurb.electronics import back, chain, component, device, ground, known, need, pad, plug, runs, supply, true_shape, wire
 
@@ -169,13 +169,24 @@ def test_its_true_shape_is_one_solid_as_big_as_its_face(name):
     assert max(abs(float(x) - size.X), abs(float(y) - size.Y), abs(float(z) - size.Z)) < 0.06
 
 
+def test_a_part_keeps_its_colors_where_a_design_puts_it():
+    """A screen stays black and its plugs white, also with something written on it, and not all of it the blue of its board."""
+    @assembly
+    def leaning():
+        shape = color.add_color(true_shape(known("screen")), "#f2f2ef", Pos(0, 5, 3.1) * Box(12, 2, 0.4))
+        return [device(known("screen"), Rot(-15, 0, 0) * Pos(0, 9, 30) * shape, called="screen"), device(known("air"), Pos(0, 0, 60) * true_shape(known("air")), called="air"), device(known("pump"), Pos(0, 0, 90) * Box(44, 23, 23), called="pump")]
+
+    seen = [{one for one, _ in color.placed_bodies(solid) or color.bodies(solid)} for solid in leaning()._nurb_scene.statics]
+    assert {"#1f49a5", "#0b0d10", "#f1efe8", "#f2f2ef"} <= seen[0] and len(seen[1]) > 1 and len(seen[2]) == 1
+
+
 def test_every_page_is_for_a_part_and_every_part_has_its_program():
     pages = guide.parts()
     code = {name: set(re.findall(r'save_code\(name="(\w+)"', body)) for name, (_, body) in pages.items()}
     assert {name for name in ON_CABLE if code[name] != {name}} == set()
     assert all((READY / one / f"{one}.py").is_file() for ones in code.values() for one in ones)
     said = {name for _, body in pages.values() for name in re.findall(r'known\("(\w+)"', body)}
-    assert said == set(known_parts.KNOWN)
+    assert said == set(known_parts.KNOWN) - set(known_parts.RADIO), "and those with Wi-Fi are on the page once anything may go online"
     assert len(guide.topic_text("electronics-parts")) < 5400 and all(len(body) < 2500 for _, body in pages.values())
 
 
@@ -183,6 +194,7 @@ def test_a_page_is_read_by_itself_or_with_others():
     text = guide.topic_text("electronics-parts/motion, air")
     assert 'known("motion")' in text and "holes of 3.3 at (-10.2, 10.2), (10.2, 10.2)" in text and "plug at" in text
     assert "Somebody moves" in text and "in a freezer" in text and "servo" not in text
+    assert guide.topic_text("electronics-parts/cable_to_sockets, charger") == guide.topic_text("electronics-parts/pico, power"), "each is on the page of what it belongs to"
     with pytest.raises(LookupError, match="no page for lamp"):
         guide.topic_text("electronics-parts/lamp")
 
