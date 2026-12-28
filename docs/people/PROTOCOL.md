@@ -1,0 +1,376 @@
+# Published projects: the format, and how nurb and the site talk
+
+Version 1. The app and the site both follow this page. Nothing described here is reachable for people yet.
+
+Three things settle an argument, in this order: the test projects in [fixtures](fixtures/README.md), this page, and `engine/src/nurb/published.py`, which writes, reads and refuses the way it says here. A change to one is a change to all three.
+
+Words used here: the **list** is the JSON that describes one version of a project. The **mark** is the SHA-256 of the list's bytes exactly as the app sent them. **Refused** means that nothing was kept.
+
+## A published project
+
+A project is one design, a part or an assembly, with everything it needs. It has an **id**, ten letters and digits like a link today, that never changes. It has **versions**, numbered by the site. A number is never used twice, so there can be gaps. What a person published as a version never changes after it is public, and its files stay as long as the project is up.
+
+```json
+{
+  "nurb": 1,
+  "title": "Hall bench",
+  "about": "Two people can sit on it and pull their shoes on.",
+  "license": "CC-BY-4.0",
+  "from": [{ "id": "k3F9xQ2mPa", "version": 2 }],
+  "kind": "whole",
+  "built": true,
+  "size_mm": [700, 280, 420],
+  "tools": ["Circular saw", "Drill"],
+  "pieces": [{ "name": "Leg", "how": "sheet", "count": 2, "material": "3/4 in plywood", "size": [402, 280], "thick": 18 }],
+  "buy": [{ "name": "#8 × 2 in flat head wood screw", "count": 8, "note": "" }],
+  "files": [
+    { "path": "design.json", "kind": "design", "bytes": 2445, "sha256": "…" },
+    { "path": "files/cut-list-letter.pdf", "kind": "cut-list", "label": "Cut list, US Letter", "note": "For a 4 × 8 ft sheet and a 1/8 in blade", "for": ["Seat", "Leg"], "paper": "letter", "bytes": 38361, "sha256": "…" }
+  ],
+  "app": "1.49.0"
+}
+```
+
+| Field | Rule |
+| :-- | :-- |
+| `nurb` | the version of this format, 1 |
+| `title` | 1 to 80 characters, not only spaces |
+| `about` | up to 2,000 characters. Plain text with line breaks. Links in it are not clickable |
+| `news` | what's new in this version, in a sentence of up to 200 characters. May be left out |
+| `license` | `CC-BY-4.0` or `CC-BY-NC-4.0`, see Licenses and credit |
+| `from` | the projects this was made from, each with the version it was opened from. Up to 20, no pair of id and version twice. Empty for one's own. A design can hold parts from several projects, or from two versions of one, and each of them is owed its credit |
+| `kind` | `whole` opens and changes in nurb. `fixed` is the shape only |
+| `built` | the person says they have built it |
+| `size_mm` | three numbers, or left out |
+| `tools` | what it takes, up to 30, 60 characters each. Use the names of nurb's own list where it has one. Never what the person owns. The site may sort only by names it knows |
+| `pieces` | up to 300. `name` (100 characters) and `count` are needed. `how` is `print`, `sheet`, `cnc`, `laser`, `cutter` or `ordered`. `material`, `size` (two or three numbers) and `thick` in mm when they are known |
+| `buy` | up to 300: `name` (200 characters), `count`, `note` (200 characters) |
+| `files` | up to 60, see Files |
+| `app` | the nurb that made it, as three numbers |
+
+A field that may be left out may also be `null`.
+
+**How to count and compare,** because two languages do it differently:
+
+- The list is JSON in UTF-8, at most 256 KB, without a byte order mark. A TypeScript reader needs `new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })`. When a key stands there twice, the last one counts.
+- Numbers are doubles. `NaN`, `Infinity` and a number that is too big for a double, anywhere in the list, make it unreadable (`json`).
+- Whatever is wrong with a list or a file, the answer is one of the reasons below and never a crash.
+- Characters are Unicode code points, so an emoji of two UTF-16 units is one. Nobody trims or normalizes: what is sent is what counts.
+- Refused in any text: control characters, half a surrogate pair, U+061C, U+200B, U+200E, U+200F, U+2028 to U+202E, U+2060 to U+2069, U+FEFF and U+FFF9 to U+FFFB. `about` may have U+000A, and no other text may.
+- A whole number is one by its value: `2.0` is 2. `true` is not a number. Counts go from 1 to 10,000 and sizes from 0 to 1,000,000.
+- 1 MB is 1,048,576 bytes. `sha256` is 64 small hex digits.
+
+## Files
+
+| Kind | Path | |
+| :-- | :-- | :-- |
+| `design` | `design.json` | needed |
+| `view` | `view.glb` | needed. What the 3D view shows |
+| `picture` | `picture.png` | needed. What an older nurb shows before opening |
+| `social` | `social.png` | needed. For a link in a message |
+| `photo` | `photos/1.jpg` to `photos/8.jpg` | up to 8 |
+| `stl`, `3mf`, `dxf`, `svg` | `files/<name>` with that ending | |
+| `cut-list`, `steps`, `true-size` | `files/<name>.pdf` | |
+| `shopping` | `files/<name>.pdf` or `.txt` | |
+| `wiring` | `files/<name>.pdf` or `.png` | |
+| `code` | `code/<program>.py` | |
+
+`<name>` is 1 to 80 small letters, digits, `-` and `_`, and starts with a letter or digit. `<program>` starts with a letter and has no `-`, because programs import each other by it.
+
+Each entry has `path`, `kind`, `bytes` and `sha256`. It can say what it is for: `label` (100 characters), `note` (200 characters, what the file assumes), `for` (names from `pieces`), `number` and `of` together (sheet 2 of 3), `unit` (`mm` or `in`), `paper` (`letter` or `a4`), `copies`.
+
+**A file that was sent for an earlier version** isn't sent again, and still is looked at again under its new path and kind. When the yes comes, the site looks at the whole version together, with every file in it.
+
+**Limits:** 40 MB for a file, 5 MB for a photo, 100 MB for the sum of all `bytes` in a version. The site also has limits for a person and a day.
+
+No two entries share a path. Two entries may have the same bytes, and then they have the same kind.
+
+**Kept free for the plan.** The page may show how to make the project itself, and not only as PDFs: tools, shopping list, cuts, and steps with a picture each. For that, two kinds are reserved: `plan` at `plan.json`, one, needed by nobody, and `step` at `steps/<name>.png` for its pictures, which won't count toward the 60. What is in `plan.json` isn't decided. Until it is, both sides refuse the two with `kind`, and nobody uses the names for something else. `tools`, `pieces` and `buy` stay where they are, so the plan points at them and doesn't repeat them.
+
+**What is looked at in every file, by both sides:**
+
+| | Rule |
+| :-- | :-- |
+| `design.json` | what `share.checked` takes, in a format this nurb knows. `fixed` in it agrees with `kind` in the list. See the next section for what is inside |
+| GLB | version 2 in one piece, a JSON chunk and at most one binary chunk. No `uri` in buffers or images, no `extensionsRequired` |
+| PNG | whole chunks from `IHDR` to `IEND` and nothing after, at most 8,000 pixels a side. No `tEXt`, `zTXt`, `iTXt`, `eXIf` or `tIME` |
+| JPEG photo | at most 8,000 pixels a side. Before the picture only JFIF and a color profile: no EXIF, XMP, IPTC or comment. The app takes them off |
+| STL | binary, and exactly as long as its number of triangles says |
+| 3MF | stored or deflated, nothing encrypted, no name twice in any spelling of its capitals, at most 200 MB unpacked, no DOCTYPE or ENTITY. Only `[Content_Types].xml`, `_rels/.rels`, models and their relations under `3D/`, and `Metadata/model_settings.config`, whose elements are `config`, `object`, `part` and `metadata`, with the keys `name`, `extruder`, `wall_loops` and `sparse_infill_density`. No slicer project, because that holds the person's printer and its start commands. For a pause, PrusaSlicer's `Metadata/Prusa_Slicer_custom_gcode_per_print_z.xml` together with an empty `Metadata/Slic3r_PE.config`, never one without the other: at least one `code` element, each with `type` 1 and `gcode` M601. XML is compared by what it means and not by how it is spelled |
+| SVG | only `svg`, `g`, `path`, `rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`, `text`, `tspan`, `title` and `desc`. No `style`, no attribute that starts with `on`, no address other than `#…`, no DOCTYPE, CDATA or processing instruction |
+| DXF | text in pairs from `SECTION` to `EOF`. What is drawn is `LINE`, `ARC`, `CIRCLE` and `LWPOLYLINE`. Blocks are empty |
+| PDF | one table of objects that points only at objects found by reading the file from front to back. Every stream has its length as a number. No packed objects, no encryption, no attached files, no forms, no `#` in a name. `/S` is followed by `/URI` or `/Transparency` and nothing else, so the only action there is goes to an address, and the only address is `https://nurb.app` |
+| TXT, code | UTF-8 without a zero byte. Code at most 200,000 characters |
+
+Each program under `code/` is, letter for letter, the program of that name in the design. The exception is what nurb writes from the wires, `code/wiring.py` or `code/wiring_<board>.py`: its first line, `import board`, and names for pins (`SOIL_DATA = board.GP4`), nothing else. Whether they are the right pins only a build can say. So nurb never puts this file on a board: it writes its own from the design.
+
+### Inside `design.json`
+
+It is today's `part.json`, formats 1 to 3, unchanged (`share.bundle` writes it, `share.land` opens it). A nurb that knows the format opens it without knowing anything about projects. It holds more than one file, so whoever looks at a project has to look in here too:
+
+- `source`, `modules[].source`, `parts[].source`: Python that builds the shape. It runs on the computer of whoever opens it, behind the same question and the same walls as a link today.
+- `programs[].source`: code for boards.
+- `files[]`: base64. The endings allowed are `.stl`, `.3mf`, `.step`, `.stp`, `.obj`, `.ply`, `.glb`, `.svg`, `.png`, `.jpg`, `.jpeg`, `.py`, `.json`, `.csv`, `.txt` and `.toml`, and each file is what its ending says. 3MF, GLB and PNG follow the table above. An STL may also be text. A JPEG follows the rule for photos. An SVG somebody drew may have more elements than nurb's own, as long as nothing in it runs, moves, fetches or links: no script, no `image`, `a`, `set`, `animate…` or `foreignObject`, and in styles no `@`, `animation`, `transition`, backslash or `url()` other than `url(#…)`.
+- Text people wrote: `title`, `card_md`, `parts[].title`, `parts[].card_md`, `measurements[].how`, `hardware`, `print_settings`.
+
+A `fixed` design is its shape and what loads it: the source of `share.fixed_source`, one file, `meshes/snapshot.stl`, a binary STL, and no `modules`, `parts`, `programs` or `measurements`.
+
+### Notes stay at home
+
+What a person or their agent wrote down for themselves is not published. `published.without_notes` takes it out, and what the design builds stays the same:
+
+| | What goes along |
+| :-- | :-- |
+| Comments in the code of the design and of its boards | nothing |
+| Explanations in the code (docstrings, texts that stand alone) | of a `@part` or `@assembly` only the lines that explain one of its sizes, `width: from end to end`, because nurb shows them beside that size. Of everything else nothing |
+| The card (`card_md`) | only settings nurb knows by name, see below |
+| Saved sizes | nothing. They have names somebody gave them, and the project is one size |
+| How something was measured (`measurements[].how`) | the words `from a published project`, instead |
+| Texts in a PNG inside the design | nothing |
+
+A card that goes along is one block and nothing around it: ` ```toml `, then lines, then ` ``` ` and a line break. A line is `[printer]`, `[part]` or `[accepted]`, each at most once and in this order, or `name = value`. A name is small letters and `_`. A value is a JSON number, and outside `[accepted]` also `true`, `false` or a list of numbers. `material` alone is a text, and one of `"pla"`, `"petg"`, `"tpu"`, `"abs"`, `"asa"`, `"pc"` and `"pp"`. No comments and no other table.
+
+If the notes can't be taken out without changing what the code does, for example because it reads its own explanations, the project isn't published. The site checks the card and `how`, which needs no Python. The app checks the code too, and that the names in a card are ones nurb knows.
+
+What nurb can't tell from a note is a text the code keeps or uses: `reason = "for Anna"` stays. So the app shows the code before the yes, too.
+
+What does go along, and what the app therefore shows before the yes: names of parts, sizes, measurements and files, the lines that explain a size, words that are part of the design such as an engraving, and data files the design reads.
+
+## Reasons to refuse
+
+The site answers 422 with `{"error": "a sentence for the person", "code": "…", "where": "…"}`. `where` is the field or the path. The app refuses for the same reasons before it sends anything. When they disagree, the site is right, and the app shows its sentence.
+
+| Code | When |
+| :-- | :-- |
+| `json` | the list can't be read as JSON |
+| `newer` | the list or the design is in a format from a newer nurb |
+| `field` | a field is missing or isn't what the table says |
+| `title` | no title, or more than 80 characters |
+| `about` | more than 2,000 characters |
+| `text` | characters nobody can see |
+| `license` | not one of the two |
+| `source` | an entry in `from` isn't a project's id and a version that was public, or stands there twice |
+| `source_license` | made from an NC version, and not NC itself |
+| `license_kept` | stricter than the version that is public |
+| `credit_kept` | a project that the public version names in `from` is missing |
+| `kind` | a kind of file nobody knows |
+| `path` | a path that isn't the one for its kind |
+| `twice` | two entries with one path |
+| `missing` | a needed file isn't in the list |
+| `many` | too many entries |
+| `big` | a list, file, picture or version over its limit |
+| `piece` | `for` names a piece that isn't there |
+| `differs` | the bytes aren't the ones in the list |
+| `type` | a file isn't what its ending says |
+| `design` | the design can't be opened, or isn't of the `kind` in the list |
+| `inside` | a file inside the design that isn't allowed |
+| `3mf` | a print file with more than the table allows |
+| `svg` | a drawing with more than the table allows |
+| `pdf` | a page with more than the table allows |
+| `photo` | a photo that still has EXIF or the like |
+| `code` | a program that isn't the one in the design |
+| `notes` | the design still has notes in it, see Notes stay at home |
+
+## Newer and older
+
+| | What happens |
+| :-- | :-- |
+| A field the reader doesn't know | It is left out. The site never hands out a field it doesn't know, because nobody looked at it, and tells the app in `ignored`, as JSON Pointers like `/files/4/color`. So the app can say what won't show before the person says yes. What was left out when the version was made stays left out, also when the site learns the field before the yes |
+| A kind of file the site doesn't know | Refused with `kind`: nobody could look at it |
+| A kind of file or a `how` the app doesn't know, in a list from the site | The file is left out, the piece is shown without its `how`. The rest opens |
+| `nurb` higher than the reader knows | "Update nurb, then open it again." This number goes up only when leaving something out would be wrong |
+| `design.json` in a format the nurb doesn't know | The same sentence. The page and its files work without nurb |
+| A nurb from before projects, given a project's link | It asks `/s/<id>/part.json` and `/s/<id>/part.png`, as for any link. The site answers with `design.json` and `picture.png` of the public version, so it opens like a shared part, without a credit. If the picture is hidden, `part.png` is a plain one |
+| The same nurb, when the project can't be shown | 404 with `{"error": "no shared part at that link"}`, whatever the reason. That is the one answer it has a sentence for |
+| An app older than `min_app` | It opens projects and takes them down. It doesn't offer Publish |
+
+## Talking to the site
+
+The base is `https://nurb.app/api/v1`, or `NURB_PEOPLE_HOST`. Only `https`, except for this computer itself. An id belongs to the host it came from, so the app keeps both.
+
+JSON in and out. The app sends `Authorization: Bearer <session>` to the base and to nothing else. Addresses of files lead to another host: the app fetches them without the session, and doesn't take the session along when it is forwarded. A web page uses a cookie, and a changing request that comes from another site is refused.
+
+| Request | Who | Does |
+| :-- | :-- | :-- |
+| `GET /hello` | all | `{"open": true, "publish": true, "min_app": "1.49.0", "say": null}`. The app shows Publish only when `open` is true. No answer counts as not open. `say` is a sentence for a pause |
+| `POST /sign-in/code` | all | `{email}`. A code by email. The answer is the same whether there is an account or not |
+| `POST /sign-in` | all | `{email, code}`, answers `{session, name}`. `name` is `null` for somebody new |
+| `POST /sign-out` | signed in | `{everywhere}`, true or false |
+| `POST /me/email/codes` | signed in | `{email}`. A code to the new address and one to the old |
+| `POST /me/email` | signed in | `{email, new_code, old_code?}`. With both codes the address changes now, answered with `{"changed": true}`. Without the old one it changes after a wait: `{"changed": false, "id": "…", "on": "2027-01-04"}`, and the old address is told |
+| `DELETE /me/email?change=<id>` | signed in | keeps the old address: calls off that change and no other |
+| `GET /names/{name}` | signed in | `free`, `taken` or `held` |
+| `GET`, `PATCH`, `DELETE /me` | signed in | own profile. The first `PATCH` with a `name` also needs `"agree": true`, the yes to the rules, and `"is_16": true`, the yes to being 16 or older. The site keeps when that was and no date of birth. `DELETE` ends the account |
+| `GET /me/everything` | signed in | all that is one's own, with the addresses of the files |
+| `GET /me/projects` | signed in | own projects with their states |
+| `POST /projects` | signed in | `{"design": "…", "old_link": {"id", "token"}}`. 201 with a new `id`, or 200 with the one there is, and `old_link`, the link that belongs to it |
+| `POST /projects/{id}/versions?after=N` | owner | the body is the list itself. Needs an `Idempotency-Key`. 201 with `version`, `state`, `mark`, `news`, `missing` and `ignored` |
+| `PUT /projects/{id}/files/{sha256}` | owner | one file from `missing`, as its plain bytes |
+| `POST /projects/{id}/versions/{n}/publish` | owner | `{"mark": "…"}`. Starts the look |
+| `DELETE /projects/{id}/versions/{n}` | owner | calls off a version that waits |
+| `GET /projects/{id}`, `GET /projects/{id}/versions/{n}` | all | the project, see below |
+| `DELETE /projects/{id}` | owner | takes it down |
+| `GET /projects?tool=&next=` | all | newest first. `next` comes from the answer before |
+| `GET /projects/{id}/builds?next=` | all | what people made from it, each with its `version` |
+| `POST /projects/{id}/builds` | signed in | "I made this", see below. Needs an `Idempotency-Key` |
+| `PUT /builds/{id}?after=N`, `PUT /builds/{id}/files/{sha256}`, `DELETE /builds/{id}` | who made it | changes it, sends its photo, takes it down |
+| `PUT`, `DELETE /people/{name}/follow` | signed in | |
+| `POST /reports` | all | `about`, `why`, `words`, `email` for an answer |
+
+**`design`** in `POST /projects` is the SHA-256 of `nurb-design-1:` and the part's id in the library, as hex. The library is the same on a person's computers, so both say the same, and the site gives them one project. It is never shown to anybody. A copy of a part has an id of its own and becomes a project of its own.
+
+**A project as the site tells it:**
+
+| | |
+| :-- | :-- |
+| `id`, `address`, `by` | `by` has the name and the shown name |
+| `state` and `shown` | `shown` is true only when others can see it right now. The app says "Public" by `shown` and never by `state`: a stopped person's project is `public` and not shown |
+| `version` and `latest` | the version this answer is about, and the newest public one. `origins` and `from` take `version` |
+| `list` | that version's list, with only what the site knows |
+| `versions` | every public version with its `news` and the day it became public |
+| `credits` | title, name, address and license of each source, as the site kept them |
+| `addresses` | one for each `sha256` in the list |
+| `yours` | for the owner, who also gets `waiting` (`version`, `state`, `mark`, `news`, `missing`, `ignored`, `reason`), `refused` for a last version that was refused, with its `reason`, and `reason` for a project that was hidden or removed |
+
+**An address of a file asks each time** whether the file belongs to a public version of a project that is shown, also when it was handed out before. So it stops working with the project, and nobody can keep one. The same is true of `/s/<id>/…` and of small pictures made from a file.
+
+The site makes `address` from the first title. It never changes with a title, but it does with the person's name. So the app never puts one together or keeps it as the truth.
+
+**What the site may change** between what was sent and what it hands out, and nothing else: photos and pictures are made anew, so their `bytes` and `sha256` are different. Fields it doesn't know are gone. A picture it has hidden is gone. The app checks what it downloads against the list the site hands out. It holds the person's yes against the mark.
+
+**Why something was refused or waits** comes in a form that the app has its own words for:
+
+```json
+"reason": { "code": "child", "where": "photos/1.jpg", "say": "The photo shows a child’s face." }
+```
+
+`where` is a path from the list, or `title`, `about`, `news`, `note`, `code` or `design`, and is left out when it is about the whole. `say` is always there. The app uses its own words for a code it knows, with `where` ("The photo shows a child's face", "Try without the photo"), and `say` for every other code. While a version is `held`, nobody has decided yet, so the app says "may".
+
+| Code | It shows, says or is |
+| :-- | :-- |
+| `child` | a child who can be recognized |
+| `person` | somebody who may not want to be seen |
+| `nudity`, `violence`, `hateful` | |
+| `weapon` | a weapon or a part of one |
+| `mains` | something that is wired to a wall outlet |
+| `private` | an address, a phone number or the like |
+| `spam` | advertising, or something that isn't a project |
+| `copied` | somebody else's work |
+| `file` | a file that didn't pass, with `where` |
+| `unsure` | nothing in particular: a person has to look |
+| `other` | only `say` says it |
+
+**Other answers:**
+
+| Status and code | Means |
+| :-- | :-- |
+| 401 `signed_out` | no session, or one that ended |
+| 403 `not_yours` | it belongs to somebody else, for example because this computer is signed in as another person |
+| 403 `not_your_link` | the token isn't the link's, or the link is gone |
+| 403 `wrong_code` | the code by email is wrong, used or too old. The app offers a new one |
+| 403 `no_name` | publishing and "I made this" need a name first |
+| 422 `agree`, `is_16`, `name` | a yes is missing, or the name can't be used |
+| 409 `name_taken` | somebody was faster |
+| 409 `email_changed` | too late to keep the old address, or the change that waits is another one by now. `GET /me` says which |
+| 403 `stopped` | this person can't publish. Taking down still works |
+| 404 `unknown` | never was there, or never was public |
+| 404 `hidden` | can't be shown right now. It may come back |
+| 410 `gone` | down or removed for good. For a version: called off, too old or refused |
+| 409 `waiting` | another version waits. `version` says which |
+| 409 `changed` | another version became public since `after`, and `version` says which. For "I made this": it was changed since |
+| 409 `key_used` | the `Idempotency-Key` came with something else before |
+| 409 `hidden` | the project is hidden, so it takes no update |
+| 409 `files_missing` | publish came before the files. `missing` says which |
+| 409 `other_list` | the mark isn't this version's |
+| 409 `no_draft` | no version waits for this file |
+| 409 `already_public` | too late to call off |
+| 409 `link_taken` | the old link belongs to another project, or the project has another link |
+| 409 `moved` | the old link shows a project now |
+| 429 `too_many` | a limit, with `Retry-After` |
+| 503 `paused` | nothing new right now. Showing, downloading, calling off and taking down still work |
+
+The app goes by the code. A code it doesn't know is shown as its sentence, and nothing is tried again by itself.
+
+## States
+
+A **project** is `new` (nothing public yet), `public`, `hidden`, `down` (by its owner) or `removed` (by the site, with a reason). Only `public` is shown to others.
+
+A **version** is `draft` (files missing or no yes yet), `checking`, `held` (waits for a person to look), `public`, `refused` (with a reason) or `gone`. Older versions stay `public` beside the newest one. A refused update doesn't touch the project: what was public stays public.
+
+```
+draft ─ publish ─> checking ─ fine ─> public
+  │                  │  └─ not sure ─> held ─ fine ─> public
+  └─ a day, called off ─> gone         └─ no ─> refused
+```
+
+## Who wins
+
+1. **The site decides, and the app asks.** What the app remembers about a project is never the truth about whether it is public. After an answer that got lost, the app sends the same request again or asks `GET /projects/{id}`. It never guesses. It says "taken down" only after the site has said so.
+2. **The first to reach the site wins.** The order is the one in which the site takes requests, never a clock on somebody's computer. The site does each step that changes a state as one: it checks the state and changes it together.
+3. **One version waits at a time.** A second one is refused with `waiting`, until the first is public, refused or called off, or a day old as a draft. The day counts from when the draft was made. A version that is called off keeps its place in the limits of the day.
+4. **An update names what it was made from.** `after` is the version that was public when the person began, 0 for the first. If it isn't any more, the update is refused with `changed`, and the app says: "Changed on another computer."
+5. **A yes is to one list.** It carries the mark. After that, the list and its files are frozen, and "fine" counts for that version alone.
+6. **Each look has a number and counts once.** It is for one version, and an answer that comes a second time, or for a look that is over, changes nothing. When a version is `held`, the look that got it there is over, so it needs another. **"Fine" makes a version public only if** it still waits, the project is `new` or `public`, and the person isn't stopped. In a hidden project, or for a stopped person, it becomes `held`. In one that is down or removed, nothing happens.
+7. **Down beats everything that still runs.** Taking down, removing and ending an account make every waiting version `gone`. `removed` beats `down`, and neither comes back. Publishing the design again makes a new project with a new id.
+8. **Calling off never takes anything down.** If the version is public already, the answer is `already_public`, and the app offers to take the project down.
+9. **A hidden picture stays hidden,** in every version of that project, also when it is sent again. The site remembers it by the bytes that came and by the bytes it made of them.
+10. **An uploaded file belongs to the project.** It counts for later versions too and isn't asked for twice. A file that arrives after its draft is gone is thrown away with `no_draft`. Unused files go after a day.
+
+**Asking twice changes nothing.** `POST /projects` with the same `design` gives the same project while it isn't down or removed. A file, a yes and a takedown can be repeated as they are. `POST …/versions`, `POST …/builds` and `POST /reports` need an `Idempotency-Key`, a new UUID for each time a person presses the button. The app writes it down before it asks, and asks again with the same one. The site keeps the key as long as what it made, and answers with how that is now: a version that somebody called off meanwhile comes back as `gone` and is never made again by itself. The same key with another body, or another `after`, is refused with `key_used`.
+
+**Instead of the one that waits:** the app calls it off and sends a new one with a new key, which gets a number, a yes and a look of its own. If calling off says `already_public`, the app stops and says so, and the change becomes an ordinary update. After a `refused` version nothing waits, so there is nothing to call off. Only one of two computers can be first, and the other gets `waiting`.
+
+A file or page can stay in a browser for up to five minutes after it was taken down.
+
+[races.json](fixtures/races.json) plays each of these through, event by event, with the answer each side gets.
+
+## "I made this"
+
+`POST /projects/{id}/builds` takes `version`, `how` (`worked`, `changed` or `didnt`), `note` (up to 500 characters, with the rules for text above, line breaks allowed) and `photo`, `{bytes, sha256}` or `null`. The photo follows the rules for a photo. The answer has `id`, `version`, `state`, `edit`, `waiting` and `missing`, the photo if it has to be sent. The look starts by itself once nothing is missing.
+
+- It belongs to the version it names, for good. That version has to be public, and the page says which it was. A new version of the project changes nothing about it.
+- **It can be changed.** `PUT /builds/{id}?after=N` takes `how`, `note` and `photo`, all of them each time, and `after`, the `edit` the person saw. If it was changed on another computer since, the answer is `changed`. The same words again under the same `after` are the same change.
+- Each change gets a new `edit` and the same look as the first words. Until it passes, the old words stay up, and a refused change leaves them there. A newer change takes the place of one that still waits, without calling anything off.
+- A look counts for the `edit` it looked at and for no other, and once, as for a version.
+- The photo is part of what was said. The same words with another photo, or without one, are another change, and under the same `Idempotency-Key` they are `key_used`. Before the photo is there, nothing is looked at.
+- Taking it down beats everything that still runs, and is final. It also stops showing with the project, or when either person is stopped or gone.
+
+Whoever published the project can report it, and can't change or remove it.
+
+## Signing in
+
+A code works once. If the answer to `POST /sign-in` gets lost, the app asks for a new code. 401 on `POST /sign-out` counts as signed out.
+
+After a change of the address, and after keeping the old one, every session ends, also the one that asked. While a change waits, `GET /me` says so in `email_change`, with its `id`, the new address and the day. Whichever reaches the site first counts. A new `POST /me/email` takes the place of one that waits and has an `id` of its own, and the timer too changes the address only for the `id` it was set for.
+
+## Licenses and credit
+
+- A version made from an NC version has to be NC. What counts is the license of the version in `from`, not the source's newest one.
+- The license of a project may get freer from one version to the next, never stricter. Nobody can take back what they gave, so an older version keeps its own.
+- An update keeps every project in `from` that the public version names. It may name another version of it, and more projects.
+- `from` can name a version that isn't up any more, as long as it was public once. The site keeps title, name, address and license of every such version, so the credit survives.
+- `from` proves nothing. A person can leave a source out, and the site can't tell.
+- A copy opened from a link without a license can't be published, unless the link is one's own. Then `from` stays empty. nurb's own starters are no source either.
+
+## Who may publish
+
+A person, in a window of nurb's own. It shows exactly the list that waits, with what the site left out, and the yes carries its mark. An AI has no tool for it, and the plain address on this computer can't do it either. The session lives in the system's keychain, never in the library, in a log or in anything that is synced.
+
+The app keeps two things in the library, and both are synced. `origins`: where a copy came from, with host, id, version, title, name and license. `publications`: which design belongs to which project on which host.
+
+## Opening
+
+`nurb://open/<id>`, as today. The app asks `GET /projects/{id}`. If that says 404 `unknown`, it is a link from before, and the app asks `/s/<id>/part.json`. On any other answer it doesn't try the link. When a project answers there, because the link moved between the two requests, the answer has the header `Nurb-Project: <id>/<version>`. An app that sees it throws the answer away and starts again with that id, so the credit is never lost.
+
+The app goes by the `id` in the answer, which is another one when an old link has moved. It loads `design.json`, compares it with the list, and asks before it builds, as for every link. What the person saw and said yes to is that one version.
+
+## Links from before
+
+A link made with "Create link" has no account, no name and no license, and is listed nowhere. It keeps working as it is.
+
+- **"Put it on your profile"** starts a project with `old_link`. The token proves that the link is theirs. The site only passes it on to compare it, and doesn't keep it.
+- The link belongs to the project from the moment the project has it. Until the project is public, it still shows what it always did, and can be changed or removed. If it is removed meanwhile, it stays gone.
+- In the moment the project becomes public, the link forwards to it, for a browser and for `part.json` and `part.png` alike. From then on the old upload answers `moved` to a change or a removal, with the sentence: "This link shows your project now. Change it there, or take the project down."
+- A link belongs to one project, and a project has at most one link. If the design has a project already, `old_link` is added to it, and forwards at once when that is public. A link that belongs to another project, or a project that has another link, is `link_taken`. The answer always says in `old_link` what belongs together.
+- When the project is taken down, so is the link, also when the project was never public. The app says so before it does it.
+- The site gives no project an id that a link has, and no link one that a project has.
