@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Button, FloatingHeader, HeaderCell, HeaderDivider, Icon, Lockup, PRINTER, Stage, StageWaiting } from "@nurb/ui";
+import { Button, Icon, PRINTER, Stage, StageWaiting } from "@nurb/ui";
 import { drawingOf } from "@nurb/workbench/toolKinds";
 import { haveOf } from "@nurb/workbench/starterPicks";
 import { link, Tick } from "@nurb/workbench/ToolFields";
 import ToolPicture from "@nurb/workbench/ToolPicture";
 import { useOwned } from "@nurb/workbench/useOwned";
-import WindowControls, { TrafficLights } from "./WindowControls";
 import OtherProjectPage from "./OtherProjectPage";
+import PlaceHeader from "./PlaceHeader";
 import Tile from "./Tile";
 import { findOthers, otherPicture, whyNot, type OtherProject } from "./others";
 
@@ -16,8 +16,11 @@ const PAUSE_MS = 250;
 type Found = { projects: OtherProject[]; next: string | null };
 
 /** Other people's projects, newest first, and the page of each one before somebody opens it. */
-export default function Find({ hidden, tabs, onHome, onNewPart, onTaken, onTools, onDesign }: {
+export default function Find({ hidden, look, onLooked, tabs, onHome, onNewPart, onTaken, onTools, onDesign }: {
   hidden: boolean;
+  /** A project somebody chose in the library, to look at first. */
+  look: OtherProject | null;
+  onLooked: () => void;
   /** What is open, the same cells as on every other screen. */
   tabs: ReactNode;
   onHome: () => void;
@@ -59,6 +62,11 @@ export default function Find({ hidden, tabs, onHome, onNewPart, onTaken, onTools
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState<OtherProject | null>(null);
+  useEffect(() => {
+    if (!look) return;
+    setOpen(look);
+    onLooked();
+  }, [look]);
   const asked = useRef(0);
   // The tools as they are now decide what fits, so a new one asks again.
   const tools = mine ? JSON.stringify([owned?.tools.map((tool) => tool.name), owned?.printers.length, owned?.has_printer]) : "";
@@ -92,28 +100,8 @@ export default function Find({ hidden, tabs, onHome, onNewPart, onTaken, onTools
     <Stage
       dragRegion
       header={
-        <FloatingHeader
-          dragRegion
-          start={
-            <>
-              <TrafficLights />
-              <HeaderCell>
-                <Lockup onNavigate={onHome} />
-              </HeaderCell>
-              <HeaderDivider />
-              {tabs}
-            </>
-          }
-          end={
-            <div className="flex h-full shrink-0 items-center">
-              <div className="px-3">
-                {/* On a project's own page, the one thing to press is Open. */}
-                <Button variant={open ? "outline" : "accent"} size="md" icon="plus" onClick={onNewPart}>New part</Button>
-              </div>
-              <WindowControls />
-            </div>
-          }
-        />
+        // On a project's own page, the one thing to press is Open.
+        <PlaceHeader tabs={tabs} onHome={onHome} onNewPart={onNewPart} quiet={open !== null} />
       }
     >
       {open ? <OtherProjectPage key={open.id} project={open} onBack={() => setOpen(null)} onTaken={onTaken} /> : null}

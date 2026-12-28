@@ -1,7 +1,7 @@
 """The stand for the first try of something that drives: its wheels hang free over the table while a person sees which way they turn.
 
 It comes out of the finished design and nobody draws it. Four posts reach up to flat places on the underside of what is
-printed, one in each corner round the middle, clear of the wheels, and low walls in front and behind keep it from sliding off.
+printed, one in each corner round where its weight sits, clear of the wheels, and low walls in front and behind keep it from sliding off.
 Where there are no four such places there is no stand, and the design is told what is missing: never a stand it could tip off.
 """
 
@@ -19,7 +19,7 @@ FLAT = 0.4  # mm that a place may be uneven
 TALL = 60.0  # mm a post may be high, before it wobbles
 WALL, OVER, GAP = 3, 5.0, 1  # mm: how thick a wall is, how far it reaches over the underside, and its distance from the body
 MOST = 400  # mm of a design, in spots
-NONE = "nurb found no way to make a stand for its first try. Its underside needs four flat places of 10 x 10 mm, one in each corner round the middle and 5 mm away from the wheels."
+NONE = "nurb found no way to make a stand for its first try. Its underside needs four flat places of 10 x 10 mm, one in each corner round where its weight sits and 5 mm away from the wheels."
 
 
 def wheels(record):
@@ -52,6 +52,17 @@ def _below(meshes, low, size):
     for points, faces in meshes:
         depth, _ = _rasterize((points[:, :2] - low) / STEP, -points[:, 2], faces, np.ones(len(faces), dtype=bool), size[0], size[1])
         out = np.minimum(out, -depth)
+        # A rib can be thinner than a spot and lie between two of them. Its edges can't.
+        ends = np.unique(np.sort(faces[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2), axis=1), axis=0)
+        a, b = points[ends[:, 0]], points[ends[:, 1]]
+        many = np.ceil(np.linalg.norm((b - a)[:, :2], axis=1) / STEP * 2).astype(int) + 1
+        which = np.repeat(np.arange(len(ends)), many)
+        along = (np.arange(len(which)) - np.repeat(np.cumsum(many) - many, many)) / np.maximum(many - 1, 1)[which]
+        spots = a[which] + (b - a)[which] * along[:, None]
+        for part, deep in ((spots, spots[:, 2]), (a, np.minimum(a[:, 2], b[:, 2]))):  # an edge that stands up counts with its lower end
+            at = np.clip(((part[:, :2] - low) / STEP).astype(int), 0, np.array(size) - 1)
+            keep = np.ones(len(part), dtype=bool) if part is spots else np.linalg.norm((b - a)[:, :2], axis=1) < STEP / 2
+            np.minimum.at(out, (at[keep, 1], at[keep, 0]), deep[keep])
     return out
 
 
@@ -61,10 +72,11 @@ def _spans(spots, side):
     return total[side:, side:] - total[:-side, side:] - total[side:, :-side] + total[:-side, :-side]
 
 
-def lay(pieces, left, right):
+def lay(pieces, left, right, weight):
     """{"boxes": [[x0, y0, z0, x1, y1, z1]], "turn": degrees} for these pieces where they stand, or None.
 
-    `pieces` is {place: (points, faces, whether it is printed)}, `left` and `right` the places of the wheels. The boxes are in a
+    `pieces` is {place: (points, faces, whether it is printed)}, `left` and `right` the places of the wheels, and
+    `weight` the point where its weight sits. The boxes are in a
     frame turned by `turn` about the z axis, in which the left wheel is at -x and it looks along y."""
     from scipy.ndimage import maximum_filter, minimum_filter
 
@@ -97,7 +109,7 @@ def lay(pieces, left, right):
     top = pick(minimum_filter)
     good = whole & (pick(maximum_filter) - top <= FLAT) & (top - table > THICK - FREE) & (top - table < TALL)
     rows, cols = np.nonzero(np.isfinite(body))
-    centre = np.array([cols.mean(), rows.mean()])
+    centre = (np.array([weight[0] * c + weight[1] * s, weight[1] * c - weight[0] * s]) - low) / STEP
     ys, xs = np.nonzero(good)
     away = np.column_stack([xs, ys]) + POST / 2 - centre
     reach = np.maximum(np.array([np.ptp(cols), np.ptp(rows)]) / 2, 1)
@@ -159,7 +171,7 @@ def clean(it, need, number):
 
 def of(shape):
     """Give an assembly that drives its stand: in its record, and as the first thing it prints."""
-    from . import making, moving
+    from . import making, moving, standing
     from .assembly import PrintInstance
     from .builder import _triangulate, printed_parts
 
@@ -169,12 +181,13 @@ def of(shape):
         return
     if (rolls := wheels(record)) is None:
         return
-    pieces = {}
+    pieces, weighs = {}, []
     for place, _, leaf in printed_parts(shape):
         points, faces, _ = _triangulate(leaf, 0.1)
         if len(points):
             pieces[place] = np.asarray(points, dtype=float), np.asarray(faces, dtype=np.int64), making.of(leaf) is None
-    if not all(place in pieces for side in rolls for place in side) or (stand := lay(pieces, *rolls)) is None:
+            weighs.append((*pieces[place][:2], getattr(leaf, "label", "") or "", making.of(leaf)))
+    if not all(place in pieces for side in rolls for place in side) or (stand := lay(pieces, *rolls, standing.middle(weighs))) is None:
         return
     record["stand"] = {**stand, **({"swapped": True} if backward(record, stand["turn"]) else {})}
     scene.stand = PrintInstance(str(pathlib.Path(scene.uses[0]).with_name("Stand.py") if scene.uses else "Stand.py"), solid=solid(stand))

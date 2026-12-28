@@ -1,18 +1,20 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import clsx from "clsx";
-import { Button, duration, ease, Icon, useIsDark } from "@nurb/ui";
+import { Button, duration, ease, Icon, StageWaiting, useIsDark } from "@nurb/ui";
 import type { Owned, PrinterProfile } from "@nurb/workbench/api";
 import type { Have, Reach, StarterPick } from "@nurb/workbench/starterPicks";
 import { link } from "@nurb/workbench/ToolFields";
 import { answered, type Draft } from "@nurb/workbench/toolsDraft";
 import { pictureOf, useStarters } from "@nurb/workbench/useStarters";
+import { findOthers, otherPicture, type OtherProject } from "./others";
+import Tile from "./Tile";
 import { MachineRows, tilesOf, ToolTiles } from "./ToolWall";
 
 const OUT = ease.out as [number, number, number, number];
 
 /** The library before its first part: what somebody makes things with, while nurb doesn't know, and finished parts to start from. */
-export default function EmptyLibrary({ question, have, reach, onPick, onDescribe }: {
+export default function EmptyLibrary({ question, have, reach, onPick, onDescribe, hidden, onFind }: {
   /** Absent once nurb knows a tool. */
   question?: QuestionProps;
   /** Null while nobody knows, for something of everything. */
@@ -22,7 +24,12 @@ export default function EmptyLibrary({ question, have, reach, onPick, onDescribe
   onPick: (pick: StarterPick) => Promise<void>;
   /** Puts the cursor in the chat. */
   onDescribe: () => void;
+  hidden: boolean;
+  /** Opens other people's projects, or one of them. Absent while there is no site with projects. */
+  onFind?: (project?: OtherProject) => void;
 }) {
+  // Until the question is answered nurb knows no tool, so there is something of everything.
+  const others = useOthers(Boolean(onFind) && !hidden, !question && have !== null, JSON.stringify(have));
   const box = useRef<HTMLDivElement>(null);
   const [room, setRoom] = useState(768);
   const still = useReducedMotion() === true;
@@ -40,14 +47,21 @@ export default function EmptyLibrary({ question, have, reach, onPick, onDescribe
   return (
     <div ref={box} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto pb-4">
       <div style={{ width, marginLeft: (room - width) / 2 }} className="flex flex-col">
-        <div className="flex flex-col items-center gap-[3px] pt-1.5 pb-[18px] text-center">
-          <h2 className="font-display text-[20px] leading-[26px] text-ink">Empty shelf. What’s rattling around your bench?</h2>
-          <p className="text-[13px] leading-[19px] text-ink-soft">{picks && !picks.length ? "Describe a part in the chat." : "Describe a part in the chat, or start from a finished one."}</p>
-        </div>
+        {onFind && others === undefined ? null : onFind && others?.length ? (
+          <div className="flex flex-col items-center gap-1 pt-3 pb-6 text-center">
+            <h2 className="font-display text-[30px] leading-9 font-bold tracking-[-0.03em] text-ink">What could you make?</h2>
+            <p className="max-w-[660px] text-[15px] leading-[22px] text-balance text-ink-soft">Made by other people{question || have === null ? "" : ", with the tools you have"}. Open one and change it, or describe your own in the chat.</p>
+          </div>
+        ) : (
+          <div className="flex flex-col items-center gap-[3px] pt-1.5 pb-[18px] text-center">
+            <h2 className="font-display text-[20px] leading-[26px] text-ink">Empty shelf. What’s rattling around your bench?</h2>
+            <p className="text-[13px] leading-[19px] text-ink-soft">{picks && !picks.length ? "Describe a part in the chat." : "Describe a part in the chat, or start from a finished one."}</p>
+          </div>
+        )}
         <AnimatePresence initial={false}>
           {question ? (
             <motion.div key="question" exit={still ? undefined : { height: 0, opacity: 0 }} transition={{ duration: still ? 0 : duration.settle, ease: OUT }} className="overflow-hidden">
-              <Question {...question} onDone={async () => {
+              <Question {...question} follow={onFind && others?.length ? "Tick what you have, and nurb shows what you can make with it." : "Tick what you have. The parts below follow."} onDone={async () => {
                 await question.onDone();
                 // The question goes, so the keyboard goes on at the parts.
                 box.current?.querySelector<HTMLElement>("ul button")?.focus({ preventScroll: true });
@@ -56,11 +70,39 @@ export default function EmptyLibrary({ question, have, reach, onPick, onDescribe
           ) : null}
         </AnimatePresence>
         <div className="pt-4">
-          {picks ? <Cards picks={picks} width={width} four={Boolean(question)} onPick={onPick} onDescribe={onDescribe} /> : null}
+          {onFind && others === undefined ? (
+            <StageWaiting title="Looking for projects" doing="Getting the newest ones" />
+          ) : onFind && others?.length ? (
+            <>
+              <ul className="grid grid-cols-3 gap-x-4 gap-y-6">
+                {others.map((one) => (
+                  <li key={one.id} className="flex min-w-0">
+                    <Tile title={one.title} picture={one.picture ? otherPicture(one.id, one.picture) : null} photo={one.photo} lines={[one.made_with, `By ${one.by.shown}`]} onOpen={() => onFind(one)} />
+                  </li>
+                ))}
+              </ul>
+              <div className="flex justify-center pt-7"><Button size="md" onClick={() => onFind()}>Show all of them</Button></div>
+            </>
+          ) : picks ? <Cards picks={picks} width={width} four={Boolean(question)} onPick={onPick} onDescribe={onDescribe} /> : null}
         </div>
       </div>
     </div>
   );
+}
+
+const SHOWN = 6;
+
+/** The newest projects of other people for the empty library. Undefined while nurb asks, and none when the site doesn't
+ *  answer or nothing fits: then the finished parts that come with nurb stand there. */
+function useOthers(asks: boolean, mine: boolean, tools: string): OtherProject[] | undefined {
+  const [others, setOthers] = useState<OtherProject[]>();
+  useEffect(() => {
+    if (!asks) return;
+    let live = true;
+    findOthers({ mine }).then(({ projects }) => { if (live) setOthers(projects.slice(0, SHOWN)); }, () => { if (live) setOthers((had) => had ?? []); });
+    return () => { live = false; };
+  }, [asks, mine, tools]);
+  return others;
 }
 
 type QuestionProps = {
@@ -74,7 +116,7 @@ type QuestionProps = {
   onManage: () => void;
 };
 
-function Question({ owned, printers, draft, setDraft, onDone, onFind, onManage, narrow }: QuestionProps & { narrow: boolean }) {
+function Question({ owned, printers, draft, setDraft, onDone, onFind, onManage, narrow, follow }: QuestionProps & { narrow: boolean; /** What ticking does. */ follow: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const still = useReducedMotion() === true;
@@ -101,7 +143,7 @@ function Question({ owned, printers, draft, setDraft, onDone, onFind, onManage, 
       <div className="flex min-h-[65px] items-center justify-between gap-4 pr-3.5 pl-4">
         <div className="flex flex-col gap-px">
           <h3 className="text-[14px] leading-5 font-semibold text-ink">What do you make things with?</h3>
-          <p role={error ? "alert" : undefined} className={clsx("text-[13px] leading-[18px]", error ? "text-fail" : "text-ink-soft")}>{error || <>Tick what you have. The parts below follow.{rows ? null : <> <button type="button" className={link} onClick={() => setTyping(true)}>Add another tool</button></>}</>}</p>
+          <p role={error ? "alert" : undefined} className={clsx("text-[13px] leading-[18px]", error ? "text-fail" : "text-ink-soft")}>{error || <>{follow}{rows ? null : <> <button type="button" className={link} onClick={() => setTyping(true)}>Add another tool</button></>}</>}</p>
         </div>
         {answered(draft) ? <Button size="md" variant="ink" className="h-8! px-3.5!" disabled={busy} onClick={() => void done()}>{busy ? "Saving…" : "Done"}</Button> : null}
       </div>

@@ -64,7 +64,7 @@ PIECES = {  # what each needs, and what it may have
     "chip": ({"at": _PLACE, "size": _PLACE}, {"name": _WORD, "legs": _YES}),
     "shield": ({"at": _PLACE, "size": _PLACE}, {"name": _WORD}),
     "round": ({"at": _PLACE, "across": _NUMBER}, {"kind": ("can", "mesh", "lens", "plain"), "color": tuple(BODIES)}),
-    "usb": ({"at": _PLACE}, {"size": _PLACE, "side": tuple(SIDES)}),
+    "usb": ({"at": _PLACE}, {"size": _PLACE, "side": tuple(SIDES), "middle": _NUMBER}),
     "plug": ({"at": _PLACE, "size": _PLACE, "names": _WORDS}, {"wires": _NUMBER, "printed": _YES}),
     "terminal": ({"at": _PLACE, "size": _PLACE, "wires_from": tuple(SIDES)}, {"names": _WORDS, "wires": _NUMBER, "kind": ("screw", "spring"), "color": tuple(TERMINALS), "names_on": _YES}),
     "box": ({"at": _PLACE, "size": _PLACE}, {"color": tuple(BODIES), "name": _WORD, "corner": _NUMBER, "high": _NUMBER}),
@@ -240,6 +240,7 @@ class Face:
         self.others = {}  # {row: [(place, what is printed there)]} of the pins that the design has no name for
         self.stands_for = {}  # {"GND 2": "GND"}, for a name that is there more than once
         self.taken = {p for piece in recipe["pieces"] for p in (piece.get("pins") or piece.get("names") or ())}
+        self.ports = {}  # {where a USB port opens: how high its middle is over the board, when its maker says it}
         self.boxes, self.words, self.wrong, self.outside, self.which = [], [], [], [], None
         self.around, self.housing = "black", None  # of its own cable: what is round the wires, and the color of the plug at their end
         self.flat, self.top, self.stand = [], [], []
@@ -489,13 +490,15 @@ class Face:
 
         self._on(ring(x, y, r), {"mesh": 12, "lens": 8}.get(kind, 4), {"mesh": "#aab2ba", "lens": "#0c0e11"}.get(kind, mix(color or "#4a5057", "#000000", 0.25)), paint)
 
-    def _draw_usb(self, p):
+    def _draw_usb(self, p):  # `middle` is how far the middle of its opening is over the board
         (x, y), (w, h), side = p["at"], p.get("size", (7.5, 5.6)), p.get("side", "top")
         self._box("usb", x, y, w, h, True)
         mouth = {"top": (x + w * 0.14, y + 0.5, w * 0.72, 0.9), "bottom": (x + w * 0.14, y + h - 1.4, w * 0.72, 0.9), "left": (x + 0.5, y + h * 0.14, 0.9, h * 0.72), "right": (x + w - 1.4, y + h * 0.14, 0.9, h * 0.72)}[side]
         ox, oy = SIDES[side]
         for i, name in enumerate(p.get("pins", ["USB"])):
-            self._pin({}, i, name, x + w / 2 + ox * w / 2, y + h / 2 + oy * h / 2, "port", (ox, oy))
+            at = x + w / 2 + ox * w / 2, y + h / 2 + oy * h / 2
+            self._pin({}, i, name, *at, "port", (ox, oy))
+            self.ports[at] = p.get("middle")
         path = box(x, y, w, h, 0.6)
         self._on(path, 2.7, "#99a2ab", lambda c: (c.fill(path, "#cdd3d9"), c.line(path, "#8b949c", 0.2), c.fill(box(*mouth, 0.3), "#8b949c")), "port")
 

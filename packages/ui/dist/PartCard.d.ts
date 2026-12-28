@@ -19,6 +19,11 @@ export interface PartCardPart {
     buildingSince?: string | null;
     /** How many parts an assembly places; the card stands for all of them. */
     pieces?: number;
+    /** Whether others can see it, on nurb.app. The footer says that instead of the revision. */
+    mark?: {
+        says: string;
+        seen: boolean;
+    };
     /** Some of it is cut, ordered or bought instead of printed. */
     mixed?: boolean;
 }

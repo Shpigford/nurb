@@ -390,6 +390,8 @@ export interface LibraryPart extends CardPart {
   project_name: string
   /** Whether that project is a folder the person named, or a container for this part alone. */
   folder: boolean
+  /** It came from somebody else, by a link or from nurb.app. */
+  opened?: boolean
 }
 
 export interface ApplyResult {
@@ -1216,6 +1218,12 @@ export interface AssemblyStep {
   pictures: { url: string; label: string; fits?: boolean }[]
   /** The number of the wire this step connects, as `AssemblyPlan.wires` has it. */
   wire?: number
+  /** Every wire this step is about: two that go in together, or all that are soldered in it. None while they are being cut. */
+  wires?: number[]
+  /** How many joints are made in it, for its button. */
+  joints?: number
+  /** What stands in place of its words while somebody compares a joint with a good and a bad one. That is its second picture. */
+  compare?: { text: string; more: string }
   /** Its one wire can be drawn onto the picture: `fetchWay` has the way. */
   draws?: boolean
   /** What a wiring picture shows, in words. */

@@ -1161,7 +1161,7 @@ def assembly_plan(glb_bytes, title, named, hardware=(), sawn=None, beamed=None, 
             if step["heading"].isdigit():
                 step["tools"] = [*dict.fromkeys([*step.get("tools", ()), *step_tools.of([name for *_, name in step["hardware"]], printed if mixed else ())])]
                 if step["tools"]:
-                    step["use"] = step_tools.said(step["tools"])
+                    step["use"] = step.get("use") or step_tools.said(step["tools"])
         needs["things"] += [{"name": name, "count": 1} for name in step_tools.among(plan)]
     if mixed and wired:
         # Everything to have on the table, each with its picture: a name alone is no help to somebody who sees these for the first time.

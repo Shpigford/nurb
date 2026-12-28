@@ -12,7 +12,7 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 
-from . import circuit, cnc, consent, cutlist, cutter, db, engine_run, failures, laser, making, ordered, owned, progress, programs, sheets, sketches, true_size, typed, weeks
+from . import circuit, cnc, consent, cutlist, cutter, db, engine_run, failures, laser, making, moving, ordered, owned, progress, programs, sheets, sketches, true_size, typed, weeks
 from .board_finding import called
 from .lettered import letter
 
@@ -361,6 +361,9 @@ def _boards(conn, part, stats, wires, lost):
     for row in told["programs"]:
         if row.get("missing"):
             lost.append(("Code", f"The program {row['code']} isn't written yet."))
+            continue
+        if moving.drives(row["signals"]):
+            lost.append(("Code", "What drives gets its code from nurb, in Assemble: on its stand it shows first which way each wheel turns, and a copy made by hand wouldn't know that."))
             continue
         given = consent.bundle(conn, part["project_id"], row["code"], row["signals"], row["runs"])
         if given["ask"] == "which":

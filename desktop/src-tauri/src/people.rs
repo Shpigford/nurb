@@ -182,11 +182,11 @@ impl People {
         if let Some(session) = session { request.bearer_auth(session) } else { request }
     }
 
-    /// Makes a request of the engine's with the session, which it never sees. Projects only:
-    /// who somebody is stays between this file and the site.
+    /// Makes a request of the engine's with the session, which it never sees. Projects, and what
+    /// others made from them. Of who somebody is, it hears only what their page shows of them.
     async fn relay(&self, asks: &Value) -> Option<(u16, Value)> {
         let path = asks["path"].as_str()?;
-        if !(path == "/me/projects" || path == "/projects" || path.starts_with("/projects/")) || path.contains("..") || path.contains('#') {
+        if !may_ask(asks["method"].as_str()?, path) {
             return None;
         }
         let kept = self.kept().ok()??;
@@ -202,6 +202,9 @@ impl People {
         let said = answered(request).await?;
         if said.1["code"] == "signed_out" {
             let _ = self.forget(&kept.session);
+        }
+        if path == "/me" && said.0 == 200 {
+            return Some((200, json!({ "about": said.1["about"], "picture": said.1["picture"] })));
         }
         Some(said)
     }
@@ -427,6 +430,13 @@ async fn answered(request: reqwest::RequestBuilder) -> Option<(u16, Value)> {
 
 fn short(text: &str) -> String {
     text.chars().take(LONGEST).collect()
+}
+
+/// What the engine may ask for with the session. The account itself can be read there and never
+/// changed, because the same address ends it.
+fn may_ask(method: &str, path: &str) -> bool {
+    let reads = method == "GET" && (path == "/me" || path == "/me/projects" || matches!(path.split('?').next(), Some("/me/builds" | "/me/made")));
+    (reads || path == "/projects" || path.starts_with("/projects/")) && !path.contains("..") && !path.contains('#')
 }
 
 /// An address the site named, so that nothing else can hide in the link made of it.
