@@ -28,24 +28,28 @@ export function cardPicture(part: CardPart): { thumbnailUrl: string | null; bbox
   }
 }
 
+export function cardStatus(part: CardPart): PartCardPart["status"] {
+  const build = part.build
+  return part.source === null
+    ? "draft"
+    : !build
+      ? "unbuilt"
+      : !build.finished_at
+        ? "building"
+        : build.status !== "ok"
+          ? "failed"
+          : build.passed === false || build.findings?.some((f) => f.severity === "fail")
+            ? "fix"
+            : "built"
+}
+
 /** A part as a card draws it, in the library and on a folder's overview. */
 export function partCard(
   part: CardPart,
-  { folder = null, designing = false, pieces = 0 }: { folder?: string | null; designing?: boolean; pieces?: number } = {}
+  { folder = null, designing = false, pieces = 0, mark }: { folder?: string | null; designing?: boolean; pieces?: number; mark?: PartCardPart["mark"] } = {}
 ): PartCardPart {
   const build = part.build
-  const status: PartCardPart["status"] =
-    part.source === null
-      ? "draft"
-      : !build
-        ? "unbuilt"
-        : !build.finished_at
-          ? "building"
-          : build.status !== "ok"
-            ? "failed"
-            : build.passed === false || build.findings?.some((f) => f.severity === "fail")
-              ? "fix"
-              : "built"
+  const status = cardStatus(part)
   return {
     ...cardPicture(part),
     unit: part.unit,
@@ -57,6 +61,7 @@ export function partCard(
     buildingSince: status === "building" ? (build?.started_at ?? null) : null,
     folder,
     designing,
+    mark,
     pieces: pieces || undefined,
     mixed: !!build?.stats?.making,
   }

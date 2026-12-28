@@ -14466,12 +14466,15 @@ function _6({
           ] }),
           /* @__PURE__ */ h("p", { className: "text-caption truncate text-muted normal-case", children: [s ? `${s} ${e.unit ?? "mm"}` : null, e.pieces ? `${e.pieces} ${e.pieces === 1 ? "part" : "parts"}` : null].filter(Boolean).join(" · ") || " " })
         ] }),
-        /* @__PURE__ */ k("div", { className: "text-caption flex items-center justify-between border-t border-line-soft px-[13px] py-2 text-muted", children: [
+        /* @__PURE__ */ k("div", { className: `text-caption flex items-center justify-between border-t border-line-soft px-[13px] text-muted ${e.mark && !l ? "h-[33px] flex-row-reverse flex-wrap content-start overflow-hidden [&>*]:h-8 [&>*]:leading-8" : "py-2"}`, children: [
           u ? /* @__PURE__ */ k("span", { className: "flex items-center gap-2", children: [
             e.designing ? /* @__PURE__ */ h("span", { "aria-hidden": "true", className: "size-1.5 rounded-full bg-accent motion-safe:animate-pulse" }) : null,
             e.designing ? "Being designed" : "No design yet"
           ] }) : /* @__PURE__ */ h("span", { className: "shrink-0", children: a ? `Built ${a}` : "Not built yet" }),
-          /* @__PURE__ */ h("span", { className: `min-w-0 truncate pl-3 ${l ? "text-warn" : ""}`, children: l ? "Failed" : o ?? (u ? "" : nl(e.revision)) })
+          e.mark && !l ? /* @__PURE__ */ k("span", { title: e.mark.says, className: `order-first flex min-w-0 items-center gap-1.5 pl-3 normal-case ${e.mark.seen ? "text-ink" : ""}`, children: [
+            e.mark.seen ? /* @__PURE__ */ h(ee, { name: "eye", className: "shrink-0" }) : null,
+            /* @__PURE__ */ h("span", { className: "truncate", children: e.mark.says })
+          ] }) : /* @__PURE__ */ h("span", { className: `min-w-0 truncate pl-3 ${l ? "text-warn" : ""}`, children: l ? "Failed" : o ?? (u ? "" : nl(e.revision)) })
         ] })
       ]
     }

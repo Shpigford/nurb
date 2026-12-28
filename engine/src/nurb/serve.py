@@ -1429,6 +1429,7 @@ def _card_entry(conn, project_id, part, grouping):
 def _all_parts(conn, *, cards=False):
     """Every part in the store, which is what the library's one grid draws."""
     entry = _card_entry if cards else _part_entry
+    opened = {row["part_id"] for row in conn.execute("SELECT part_id FROM origins")}
     out = []
     for row in conn.execute("SELECT * FROM projects WHERE id != ? ORDER BY created_at", (db.LIBRARY_CHAT,)).fetchall():
         rows = db.parts_of(conn, row["id"])
@@ -1442,6 +1443,7 @@ def _all_parts(conn, *, cards=False):
                     "project_id": row["id"],
                     "project_name": row["name"],
                     "folder": bool(row["folder"]),
+                    **({"opened": True} if part["id"] in opened else {}),
                 }
             )
     return out

@@ -20,7 +20,7 @@ import urllib.parse
 import zipfile
 from dataclasses import dataclass
 
-from . import __version__, db, packing, private_line, project_files, published, requirements
+from . import __version__, db, others, packing, private_line, project_files, published, requirements
 
 FIELDS = {"title": str, "about": str, "news": str, "license": str, "built": bool, "photos": list, "left": list}
 
@@ -310,6 +310,25 @@ def _plain(address):
     return address.split("://")[-1] if address else None
 
 
+def _changed(conn, part_id, host, told):
+    """Is the design another one than what everybody sees? Only this computer knows which design it sent. Of a version sent
+    from another one nurb says nothing."""
+    sent = _read(part_id, "sent.json")
+    if sent.get("host") != host or sent.get("project") != told["id"] or sent.get("version") != told["latest"]:
+        return False
+    part = conn.execute("SELECT * FROM parts WHERE id = ?", (part_id,)).fetchone()
+    return bool(part) and sent["design"] != requirements.input_digest(conn, part)
+
+
+def _ours(conn, host):
+    return {row["project"]: row["part_id"] for row in conn.execute("SELECT project, part_id FROM publications WHERE host = ?", (host,))}
+
+
+def _shown(host, id, address):
+    """The name for a picture on the site, for the page: it comes through `others.picture`."""
+    return others.named(host, id, address) if isinstance(address, str) else None
+
+
 def answers(library):
     """What the app asks without a window. The page draws its button and the cards from these."""
 
@@ -327,9 +346,7 @@ def answers(library):
                 if why.status not in (404, 410):
                     raise
                 return {"project": None, "down": False}
-            part = conn.execute("SELECT * FROM parts WHERE id = ?", (part_id,)).fetchone()
-            # Only this computer knows which design it sent. Of a version sent from another one nurb says nothing.
-            changed = bool(sent.get("project") == project and sent.get("version") == told["latest"] and sent["design"] != requirements.input_digest(conn, part))
+            changed = _changed(conn, part_id, host, told)
         return {"project": told, "changed": changed, "down": told["state"] == "down"}
 
     def call_off(about):
@@ -339,13 +356,53 @@ def answers(library):
     def mine(about):
         """{a design's id: how it is on the site} for the marks in the library."""
         with library() as conn, _said():
-            ours = {row["project"]: row["part_id"] for row in conn.execute("SELECT project, part_id FROM publications WHERE host = ?", (about["host"],))}
+            ours = _ours(conn, about["host"])
             if not ours:
                 return {}
             told = packing._asked(private_line.ask, "GET", "/me/projects")["projects"]
-        return {ours[one["id"]]: {key: one.get(key) for key in ("id", "address", "state", "shown", "latest", "waiting")} for one in told if one["id"] in ours}
+            return {ours[one["id"]]: {"project": one, "changed": _changed(conn, ours[one["id"]], about["host"], one)} for one in told if one["id"] in ours}
 
-    return {"state": state, "call-off": call_off, "mine": mine}
+    def page(about):
+        """The person's own page: what they say about themselves, and each project that is public or on its way there. `part` is
+        its design, when that is in this library."""
+        host, projects = about["host"], []
+        with library() as conn, _said():
+            me, ours = packing._asked(private_line.ask, "GET", "/me"), _ours(conn, host)
+            for one in packing._asked(private_line.ask, "GET", "/me/projects")["projects"]:
+                if one["state"] in ("down", "removed") or not (one["latest"] or one.get("waiting")):
+                    continue
+                said, title, picture, photo, on = {}, None, None, False, None
+                if one["latest"]:
+                    try:
+                        said = packing._asked(private_line.ask, "GET", f"/projects/{one['id']}")
+                    except packing.No as why:
+                        if why.status not in (404, 410):
+                            raise
+                        continue  # gone since
+                if listed := said.get("list"):
+                    file = next((file for kind in ("photo", "picture") for file in listed["files"] if file["kind"] == kind), None)
+                    title, photo = listed["title"], bool(file) and file["kind"] == "photo"
+                    picture = file and _shown(host, one["id"], (said.get("addresses") or {}).get(file["sha256"]))
+                    on = next((version["on"] for version in said.get("versions") or () if version["version"] == one["latest"]), None)
+                part = ours.get(one["id"])
+                projects.append({"project": one, "part": part, "changed": bool(part) and _changed(conn, part, host, one), "title": title, "picture": picture, "photo": photo, "on": on})
+        # The newest first, as on the page itself. What has no day yet stands before it.
+        projects.sort(key=lambda one: one["on"] or "9", reverse=True)
+        return {"about": me.get("about") or "", "projects": projects}
+
+    def me(about):
+        """The picture beside their name, when they have chosen one."""
+        with library(), _said():
+            return {"picture": _shown(about["host"], "me", packing._asked(private_line.ask, "GET", "/me").get("picture"))}
+
+    def builds(about):
+        """What others made from all of their projects, the newest first. `next` leads on."""
+        following = about.get("next")
+        with library(), _said():
+            told = packing._asked(private_line.ask, "GET", "/me/builds" + (f"?next={urllib.parse.quote(following, safe='')}" if isinstance(following, str) else ""))
+        return {"builds": [{**one, "photo": _shown(about["host"], one["id"], one.get("photo"))} for one in told["builds"]], "next": told.get("next")}
+
+    return {"state": state, "call-off": call_off, "mine": mine, "me": me, "page": page, "builds": builds}
 
 
 def forget(part_id):

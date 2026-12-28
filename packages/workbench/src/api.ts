@@ -390,6 +390,8 @@ export interface LibraryPart extends CardPart {
   project_name: string
   /** Whether that project is a folder the person named, or a container for this part alone. */
   folder: boolean
+  /** It came from somebody else, by a link or from nurb.app. */
+  opened?: boolean
 }
 
 export interface ApplyResult {

@@ -2,7 +2,8 @@
 
     uv run python tests/people_server.py 7399
 
-With `full` behind the port it starts with the projects of docs/people/fixtures, by a few made-up people.
+With `full` behind the port it starts with the projects of docs/people/fixtures, by a few made-up people. With `mine` too, some
+are by maya@example.com, and others have built them.
 
 With `closed` behind the port it is nurb.app before the hosted part is there: every address answers 200 with the home page.
 
@@ -44,7 +45,7 @@ class Accounts(Site):
 
     def __init__(self):
         super().__init__()
-        self.users, self.codes, self.tokens = {}, {}, {}
+        self.users, self.codes, self.tokens, self.photos = {}, {}, {}, {}
 
     def account(self, method, path, query, token, body):
         """(status, answer), or None when it isn't about accounts."""
@@ -91,7 +92,15 @@ class Accounts(Site):
                 no(403, "no_name", error="Please pick a name first.")
             return self.ask(token, f"{method} {path}", body) if user["name"] else (200, self.picture_of(None))
         if path == "/me/builds":
-            return self.ask(token, f"{method} {path}") if user["name"] else (200, {"builds": [], "next": None})
+            if not user["name"]:
+                return 200, {"builds": [], "next": None}
+            told = self.ask(token, f"{method} {path}")[1]
+            shown = {one["name"]: one["shown"] for one in self.users.values()}
+            for one in told["builds"]:
+                one["by"]["shown"] = shown.get(one["by"]["name"], "")
+                one["photo"] = one["photo"] and f"http://127.0.0.1:{self.port}/b/{one['id']}"
+                one["project"]["address"] = self.told(self.show(None, b"", one["project"]["id"])[1])["address"]
+            return 200, told
         if path == "/me" and method == "PATCH":
             self._change(user, email, body)
         if path == "/me" and method == "DELETE":
@@ -120,7 +129,7 @@ class Accounts(Site):
         """A test project, public at once. Returns its id. With `clear` its picture has no ground, as nurb sends it today."""
         self.users.setdefault(f"{by}@example.com", {"name": by, "shown": shown})
         self.person(by, by)
-        raw, files = listed(FIXTURES, folder, **changes)
+        raw, files = listed(FIXTURES, folder, **{"from": [], **changes})  # what they name as a source isn't here
         if clear:
             said, drawn = json.loads(raw), share.cutout((FIXTURES / folder / "view.glb").read_bytes())
             entry = next(one for one in said["files"] if one["kind"] == "picture")
@@ -133,6 +142,16 @@ class Accounts(Site):
         self.look(id, 1, "fine")
         return id
 
+    def say_built(self, by, id, how, note, photo=None):
+        """Somebody says "I made this", and it's public at once."""
+        self.asked = getattr(self, "asked", 0) + 1
+        about = {"bytes": len(photo), "sha256": published.fingerprint(photo)} if photo else None
+        one = self.ask(by, f"POST /projects/{id}/builds?key={self.asked}", {"version": 1, "how": how, "note": note, "photo": about})[1]["id"]
+        if photo:
+            self.photos[one] = photo
+            self.ask(by, f"PUT /builds/{one}/files/{about['sha256']}", photo)
+        self.look_at_build(one, 1, "fine")
+
     def told(self, said):
         """A project as the real one tells it: with an address, the days, and who made it."""
         if not isinstance(said, dict) or "latest" not in said:
@@ -140,9 +159,9 @@ class Accounts(Site):
         project = self.projects[said["id"]]
         first = next((v["read"].said["title"] for v in project["versions"].values() if v["state"] == "public"), None)
         slug = first and "-".join(re.findall("[a-z0-9]+", first.lower()))
-        shown = next((user["shown"] for user in self.users.values() if user["name"] == said["by"]), "")
+        shown = next((user["shown"] for user in self.users.values() if user["name"] == said["by"]["name"]), "")
         days = [{"version": n, "news": v["read"].said.get("news"), "on": time.strftime("%Y-%m-%d", time.gmtime())} for n, v in project["versions"].items() if v["state"] == "public"]
-        return {**said, "by": {"name": said["by"], "shown": shown}, **({"addresses": {one["sha256"]: f"http://127.0.0.1:{self.port}/p/{project['id']}/{one['sha256']}" for one in said["list"]["files"]}} if "list" in said else {}), "address": slug and f"http://127.0.0.1:{self.port}/@{said['by']}/{slug}", **({"versions": days} if "list" in said else {})}
+        return {**said, "by": {"name": said["by"]["name"], "shown": shown}, **({"addresses": {one["sha256"]: f"http://127.0.0.1:{self.port}/p/{project['id']}/{one['sha256']}" for one in said["list"]["files"]}} if "list" in said else {}), "address": slug and f"http://127.0.0.1:{self.port}/@{said['by']['name']}/{slug}", **({"versions": days} if "list" in said else {})}
 
     def look_alone(self):
         """What the machine's look would come to."""
@@ -207,6 +226,9 @@ class Handler(BaseHTTPRequestHandler):
                 fine = project in self.site.projects and self.site.ask(None, f"GET /files/{project}/{sha256}")[0] == 200
                 data = self.site.projects[project]["have"].get(sha256) if fine else None
             return self.send(200, "application/octet-stream", data) if data else self.send(404, "text/plain", b"")
+        if url.path.startswith("/b/"):
+            data = self.site.photos.get(url.path.removeprefix("/b/"))
+            return self.send(200, "application/octet-stream", data) if data else self.send(404, "text/plain", b"")
         if url.path in ("/pause", "/open") or url.path.startswith("/look/"):
             with self.lock:
                 return self.say(200, {"now": self.site.decide(url.path[1:])})
@@ -227,7 +249,10 @@ class Handler(BaseHTTPRequestHandler):
         except AssertionError as why:
             said = 404, {"code": "not_found", "error": str(why)}
         else:
-            said = said[0], self.site.told({**said[1], "projects": [self.site.told(one) for one in said[1]["projects"]]} if "projects" in said[1] else said[1])
+            if path == "/me/projects":  # where they stand and nothing more, as the real one says it
+                keys = ("id", "address", "state", "shown", "latest", "waiting", "reason")
+                said = said[0], {"projects": [{key: one[key] for key in keys if key in one} for one in map(self.site.told, said[1]["projects"])]}
+            said = said[0], self.site.told(said[1])
         self.say(*said)
 
     do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = answer
@@ -254,5 +279,12 @@ if __name__ == "__main__":
     if "full" in sys.argv[2:]:
         for folder, by, shown in (("plate", "sam", "Sam Whitlock"), ("fixed", "tom", "Tom Brandt"), ("riser", "ruth", "Ruth Adair"), ("box", "ines", "Ines Moreau"), ("gadget", "sam", "Sam Whitlock"), ("hook", "tom", "Tom Brandt"), ("bench", "ruth", "Ruth Adair")):
             Handler.site.put_up(folder, by, shown, clear=True)
+    if "mine" in sys.argv[2:]:
+        bench, box, hook = (Handler.site.put_up(folder, "maya", "Maya Okafor", clear=True, **more) for folder, more in (("bench", {}), ("box", {"title": "Tea chest"}), ("hook", {"title": "Bag hooks"})))
+        Handler.site.users["maya@example.com"]["about"] = "I make things for our small apartment, mostly from one sheet of plywood."
+        photo = (FIXTURES / "bench" / "photos" / "1.jpg").read_bytes()
+        Handler.site.say_built("sam", box, "worked", "The second drawer sticks a little.")
+        Handler.site.say_built("tom", hook, "didnt", "It broke at the bend.")
+        Handler.site.say_built("ruth", bench, "changed", "One shelf instead of two, so the boots fit.", photo)
     print(f"the pretend nurb.app is at http://127.0.0.1:{sys.argv[1]}", flush=True)
     ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()

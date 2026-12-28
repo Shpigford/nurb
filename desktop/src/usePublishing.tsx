@@ -14,14 +14,27 @@ const now = <T,>(kind: "state" | "call-off", about: object) => invoke<T>("people
 /** The last question, in the app's own window. It comes back once the window stands there. */
 const question = (kind: "publish" | "take-down", about: object) => invoke<void>("people_ask", { kind, about });
 
-/** Everything public about the open design, for the header and the stage. Undefined while there is no site to publish on,
- *  and then nothing of it is shown. */
-export function usePublishing(): PublishView | undefined {
+/** Everything public about the open design, for the header and the stage. `publish` is undefined while there is no site to
+ *  publish on, and then nothing of it is shown. */
+export function usePublishing(): {
+  publish: PublishView | undefined;
+  person: Person | null;
+  /** Changes whenever the open design may stand somewhere else. */
+  stands: unknown;
+  /** Opens the publish screen of a design that is being opened. */
+  preview: (part: string) => void;
+} {
   const [person, setPerson] = useState<Person | null>(null);
   const [part, setPart] = useState<string | null>(null);
   const [at, setAt] = useState<{ part: string; publication: Publication } | null>(null);
   const [failed, setFailed] = useState<{ part: string; failure: Failure } | null>(null);
   const [here, setHere] = useState<string | null>(null);
+  // The design whose publish screen opens once it is on the stage.
+  const wanted = useRef<string | null>(null);
+  const preview = (id: string) => {
+    if (id !== part) wanted.current = id;
+    setHere(id);
+  };
   const publication = at?.part === part ? at.publication : null;
   const failure = failed?.part === part ? failed.failure : null;
   const signedIn = !!person?.email;
@@ -73,7 +86,7 @@ export function usePublishing(): PublishView | undefined {
   // What was sent is not on the screen any more.
   useEffect(() => { if (stands === "checking") setHere(null); }, [stands]);
 
-  return useMemo(() => {
+  const publish = useMemo<PublishView | undefined>(() => {
     if (!person) return undefined;
     const project = publication?.project;
     const callOff = async () => {
@@ -82,7 +95,13 @@ export function usePublishing(): PublishView | undefined {
       look();
     };
     return {
-      onPart: (id) => { setPart(id); setHere((was) => (was === id ? was : null)); },
+      onPart: (id) => {
+        setPart(id);
+        // Nothing is on the stage while the one they want is still opening.
+        if (id === null && wanted.current) return;
+        setHere((was) => (was === id ? was : null));
+        wanted.current = null;
+      },
       look,
       open: here !== null && here === part,
       leave: () => setHere(null),
@@ -143,4 +162,5 @@ export function usePublishing(): PublishView | undefined {
       ),
     };
   }, [person, part, here, publication, failure, look]);
+  return { publish, person, stands: publication, preview };
 }

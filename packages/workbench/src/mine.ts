@@ -1,0 +1,65 @@
+import type { LibraryPart } from "./api"
+import { dayOf, standing, type Publication, type SiteProject } from "./publishing"
+import { cardStatus } from "./cards"
+
+/** One of the person's own projects on nurb.app. */
+export type OwnProject = Publication & {
+  project: SiteProject
+  /** Its design in this library, when it's here. */
+  part: string | null
+  /** What the public version is called, and null while there is none. */
+  title: string | null
+  /** The name of its picture, for `otherPicture`. */
+  picture: string | null
+  photo: boolean
+  /** The day the public version came out. */
+  on: string | null
+}
+/** What somebody else made from one of them. */
+export type Build = {
+  id: string
+  by: { name: string; shown: string }
+  how: "worked" | "changed" | "didnt"
+  note: string
+  photo: string | null
+  on: string
+  project: { id: string; title: string; address: string | null }
+}
+/** How a design stands on nurb.app, for its card in the library. `seen` is true while others can see it. */
+export type Mark = { says: string; seen: boolean }
+
+/** Nothing for a design that others neither see nor will soon. While a new version waits, they still see the older one. */
+export function markOf(at: Publication | undefined): Mark | undefined {
+  if (!at?.project) return undefined
+  const stands = standing(at)
+  if (at.project.shown) return { says: stands === "public" ? "Public" : "Public, older version", seen: true }
+  if (stands === "checking") return { says: "Being checked", seen: false }
+  if (stands === "held") return { says: "Waiting for a look", seen: false }
+  return undefined
+}
+
+/** What stands under a project on My page. */
+export function lineOf(one: OwnProject): string {
+  const mark = markOf(one)
+  if (!mark) return "Nobody can see it right now"
+  return mark.says === "Public" && one.on ? `Public since ${dayOf(one.on)}` : mark.says
+}
+
+/** In the middle of a sentence: "hall bench", and "Raspberry Pi case" as it is. */
+const within = (title: string) => (/^\p{Lu}\p{Ll}*(?![\p{L}\p{N}])/u.test(title) && !/\p{Lu}/u.test(title.slice(1)) ? title[0].toLowerCase() + title.slice(1) : title)
+
+export function buildSaid({ by, how, note, project }: Build): { title: string; note: string } {
+  return {
+    title: `${by.shown || by.name} ${how === "didnt" ? "tried" : "built"} your ${within(project.title)}`,
+    note: [how === "didnt" ? "It didn’t work." : "", note].filter(Boolean).join(" "),
+  }
+}
+
+/** Up to three designs of their own to start with, the last built first and one from each project. One that came from somebody else isn't theirs to
+ *  show, and one that needs a fix isn't ready to be. */
+export const couldPublish = (parts: LibraryPart[]): LibraryPart[] =>
+  parts
+    .filter((part) => !part.archived && !part.assembly && !part.opened && cardStatus(part) === "built")
+    .sort((a, b) => (b.build!.finished_at ?? "").localeCompare(a.build!.finished_at ?? ""))
+    .filter((part, n, all) => all.findIndex((one) => one.project_id === part.project_id) === n)
+    .slice(0, 3)
