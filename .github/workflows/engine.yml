@@ -62,6 +62,8 @@ jobs:
   test:
     if: &full github.event.action != 'closed' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository || contains(github.event.pull_request.labels.*.name, 'full-round'))
     runs-on: ubuntu-latest
+    # A part takes 6 to 15 minutes. One that hangs would hold up main's next round for hours.
+    timeout-minutes: &limit 30
     # The suite is split by a hash of each test's id (tests/conftest.py).
     env:
       SHARDS: 6
@@ -104,6 +106,7 @@ jobs:
   windows:
     if: *full
     runs-on: windows-2022
+    timeout-minutes: *limit
     env:
       SHARDS: 8
     strategy:
@@ -118,6 +121,7 @@ jobs:
   sandbox:
     if: *full
     runs-on: ${{ matrix.os }}
+    timeout-minutes: *limit
     strategy:
       fail-fast: false
       max-parallel: ${{ github.event_name == 'pull_request' && 3 || 1 }}

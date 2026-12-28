@@ -17,7 +17,10 @@ import re
 import tempfile
 import urllib.parse
 
-from . import board_book, circuit, electronics, owned, pages, part_face, quotes
+import numpy as np
+
+from . import board_book, circuit, electronics, owned, pages, part_face, quotes, raster
+from .canvas import Canvas, poly, wide
 
 TOOL = "save_component"
 MOST = 200
@@ -44,8 +47,10 @@ def checked(given):
     """(the record as it is kept, what nurb couldn't check) of what an agent sent. Raises Refused with everything there is to fix."""
     name = " ".join(given["name"].split())
     sources = [{**one, "says": " ".join(one["says"].split()), **({"quote": one["quote"].strip()} if one.get("quote") else {})} for one in given["sources"]]
-    fix = [f"The source \"{one['says']}\" is from a page, so it needs its link and a quote, the words with the number as they stand there." for one in sources if one["from"] not in SEEN and not (one.get("link") and one.get("quote"))]
+    fix = [f"The source \"{one['says']}\" is from a page, so it needs its link." for one in sources if one["from"] not in SEEN and not one.get("link")]
     chip, book = chip_of(given.get("chip")), board_book.BOARDS.get(given.get("runs_like"))
+    # Every chip in the book works with 3.3 V, so nobody has to look that up.
+    given = {**given, "pins": {pin: {"volts": 3.3, **it} if chip and isinstance(it, dict) and it.get("does") == "io" else it for pin, it in (given.get("pins") or {}).items()}}
     try:
         kind = _component(name, given, sources).record
     except (ValueError, TypeError) as why:
@@ -58,13 +63,15 @@ def checked(given):
         fix += _unquoted(pin, it, sources, chip, unsure)
         if chip and it["does"] in ("io", "out") and max(it["volts"], it.get("high", 0)) > TAKES:
             fix.append(f"{pin}: nurb's book says that no pin of the {given['chip']} takes more than {TAKES} V. What a page says can't change that. Describe it with the chip's own 3.3 V.")
+    if any("?" in piece.get("names", ()) for piece in kind.get("face", {}).get("pieces", ())) and not given.get("open"):
+        fix.append('There is a "?" on the face, so ask for it in `open`: what it is, and why nobody can read it. A pin that doesn\'t matter has the name "" instead.')
     fix += _of_the_board(kind["pins"], given, chip, book)
     if fix:
         raise Refused("Not saved yet. Fix all of this and send it again:\n- " + "\n- ".join(fix))
     looked = _looked(sources)
     if wrong := [one for one in sources if looked.get((one.get("link"), one.get("quote"))) == "missing"]:
         raise Refused("Not saved yet. These words are not on their page. Open it again, and copy them letter by letter or leave the number out:\n- " + "\n- ".join(f"{one['link']}: \"{one['quote']}\"" for one in wrong))
-    closed = [n for n, one in enumerate(sources) if one["from"] not in SEEN and looked.get((one["link"], one["quote"])) != "found"]
+    closed = [n for n, one in enumerate(sources) if one.get("quote") and one["from"] not in SEEN and looked.get((one["link"], one["quote"])) != "found"]
     out = {key: given[key] for key in ("pins", "unsure", "face", "runs_like", "chip", *MAY) if given.get(key) not in (None, [], "")}
     out.update(name=name, sources=sources, called=_short(given.get("called", ()), 80), facts=given.get("facts", []), open=given.get("open", []), unread=closed)
     if "face" in out:
@@ -77,6 +84,7 @@ def _short(words, most):
 
 
 def _component(name, given, sources):
+    """The same thing as component() makes. With no pin at all, for one nobody says anything about, a pretend one is only there to have the rest checked."""
     pins = {}
     for pin, it in given["pins"].items():
         if not isinstance(it, dict) or it.get("does") not in DOES:
@@ -87,9 +95,13 @@ def _component(name, given, sources):
         except TypeError as why:
             raise ValueError(f"{pin}: {str(why).replace('_pin', does)}") from None
     return electronics.component(
-        name, pins, sources=[(one["says"], one["link"], one["quote"]) if one.get("link") and one.get("quote") else (one["says"], FROM[one["from"]]) for one in sources],
+        name, pins or {"-": electronics.pad()}, sources=[_source(one) for one in sources],
         unsure=_short(given.get("unsure", ()), 160), face=given.get("face"), runs_like=given.get("runs_like"), **{key: given[key] for key in MAY if key in given},
     )
+
+
+def _source(one):
+    return (one["says"], *((one["link"], one["quote"]) if one.get("quote") and one.get("link") else (one.get("link") or FROM[one["from"]].lower(),)))
 
 
 def _unquoted(pin, it, sources, chip, unsure):
@@ -97,7 +109,7 @@ def _unquoted(pin, it, sources, chip, unsure):
     said = set()
     for one in sources:
         if pin in one.get("about", ()) or it["does"] == "io" and "io" in one.get("about", ()):
-            said |= quotes.numbers(one["says"] if one["from"] in SEEN else one.get("quote", ""))
+            said |= quotes.numbers(one["says"] if one["from"] in SEEN else one.get("quote", "") if one.get("link") else "")
     if re.search(rf"(?<![\w+-]){re.escape(pin)}(?![\w+-])", unsure):
         return []
     lost = []
@@ -128,12 +140,17 @@ def _of_the_board(pins, given, chip, book):
     if book["chip"] != chip:
         return [f"runs_like: the {book['name']} has another chip, {book['chip']}, and this one has {given.get('chip') or 'none you named'}. Its program would not run."]
     names, reads = board_book.names(like), board_book.measures(like)
-    out = [f"{pin}: the {book['name']} has no pin that its language calls {code}." for pin, code in coded.items() if code.removeprefix("board.") not in names]
+    out = []
+    for pin, code in coded.items():
+        if code.removeprefix("board.") not in names:
+            number = re.search(r"\d+$", code)
+            same = [f"board.{its}" for its, (leg, *_) in book["pins"].items() if number and re.fullmatch(rf"\D*0*{int(number[0])}", leg)]
+            out.append(f"{pin}: the {book['name']} has no pin that its language calls {code}.{f' The chip pin with that number is {circuit._and(same)} there.' if same else ''}")
     return out + [f"{pin}: by nurb's book {code} can't measure a voltage, so leave `analog` out." for pin, code in coded.items() if pins[pin].get("analog") and code.removeprefix("board.") in names and names[code.removeprefix("board.")] not in reads]
 
 
 def _looked(sources):
-    rows = [(one["link"], one["quote"]) for one in sources if one["from"] not in SEEN]
+    rows = [(one["link"], one["quote"]) for one in sources if one["from"] not in SEEN and one.get("quote")]
     return pages.look(rows, SECONDS) if rows else {}
 
 
@@ -160,6 +177,13 @@ def keep(record):
     kept[name] = {**record, "day": datetime.date.today().isoformat()}
     _write(dict(list(kept.items())[-MOST:]))
     return name
+
+
+def drop(name):
+    """It has another name now."""
+    kept = read()
+    if kept.pop(id_of({"name": name}), None):
+        _write(kept)
 
 
 def forget(hardware):
@@ -211,18 +235,26 @@ def page(name):
     closed = [host(one["sources"][n]["link"]) for n in one.get("unread", ()) if n < len(one["sources"])]
     return "\n\n".join(filter(None, [
         f"## {one['name']}",
-        f"Looked up for this person on {one.get('day', 'an earlier day')}. It is not one of nurb's own, so `known()` doesn't have it: write this into `parts_used.py`, as it is. In `show_things_needed` it is `\"known\": \"{name}\"`, for its picture.",
+        f"Looked up for this person on {one.get('day', 'an earlier day')}. It is not one of nurb's own, so `known()` doesn't have it{": write this into `parts_used.py`, as it is" if one["pins"] else ""}. In `show_things_needed` it is `\"known\": \"{name}\"`, for its picture.",
         f"nurb couldn't open {circuit._and(list(dict.fromkeys(closed)))}, so nobody has checked what is quoted from there." if closed else "",
-        f"```python\nfrom nurb.electronics import *\n\n{source(one)}\n```",
+        f"```python\nfrom nurb.electronics import *\n\n{source(one)}\n```" if one["pins"] else NO_PINS,
+        f"Its size, {one['face']['size'][0]:g} x {one['face']['size'][1]:g} mm, is a guess. Ask for it before you make a case." if _guessed(one) else "",
         "" if one.get("runs_like") or not one.get("chip") else "nurb can't put a program on it. It can be drawn, wired and put into a case, and another board runs the program.",
         "Something was wrong, or they told you more: `save_component` with the same name and only what changes.",
     ]))
 
 
+NO_PINS = "Nobody says what its pins can take, so nothing is wired to it. It can be drawn and put into a case: made(Box(...), \"bought\", its name)."
+
+
+def _guessed(one):
+    return any(re.search(r"width|height|size|length", word) and "screen" not in word for word in one.get("face", {}).get("guessed", ()))
+
+
 def source(one):
     """The component() for a design, from the record."""
     said = lambda it: f"{it['does']}({', '.join(f'{key}={_value(value)}' for key, value in it.items() if key != 'does')})"  # noqa: E731
-    rows = [(row["says"], row["link"], row["quote"]) if row.get("link") and row.get("quote") else (row["says"], FROM[row["from"]].lower()) for row in one["sources"]]
+    rows = [_source(row) for row in one["sources"]]
     called = re.sub(r"\W+", "_", part_face.short(one["name"]).upper()).strip("_")
     called = called if called[:1].isalpha() else f"THE_{called}"
     more = "".join(f"\n    {key}={_value(one[key])}," for key in ("runs_like", *MAY, "unsure", "face") if one.get(key))
@@ -234,6 +266,110 @@ def source(one):
 
 def _value(value):
     return repr([tuple(one) if isinstance(one, list) else one for one in value] if isinstance(value, list) else value)
+
+
+# ---------------------------------------------------------------- on the stage
+
+PIXELS, WIDEST, TALLEST = 14.0, 520.0, 780.0  # px to a mm at most, and the room its drawing gets
+NAMES = 1.5  # mm
+
+
+def of(conn, part):
+    """What the page shows of the thing looked up last for a part without a shape, or None when a list of what it takes came after it."""
+    row = conn.execute(
+        "SELECT id, payload FROM messages WHERE project_id = ? AND json_extract(payload, '$.for_part') = ? AND (json_extract(payload, '$.things') IS NOT NULL OR json_extract(payload, '$.learned') IS NOT NULL) ORDER BY sequence_number DESC LIMIT 1",
+        (part["project_id"], part["id"]),
+    ).fetchone()
+    if row is None or not (one := json.loads(row["payload"]).get("learned")):
+        return None
+    width, height = _room(one)[4:]
+    known = not one["open"]
+    return {
+        "title": "nurb knows this one now" if known else "What I found out", "rows": _rows(one, known),
+        **({"under": f"Next time just say “{one['called'][0]}”, in any project."} if known and one.get("called") else {}),
+        "open_title": "What I don’t know yet", "open": [{"what": it["what"], "value": "?", "note": it["why"]} for it in one["open"]],
+        "picture": {"url": f"/api/looked-up/{row['id']}.png", "width": width, "height": height, "says": f"Drawing of the {one['name']}"},
+    }
+
+
+def _rows(one, known):
+    """What was found, each with where it is from. Once nurb knows the thing, only what nobody could check says so."""
+    def row(what, value, *sources):
+        note = ""
+        if sources:
+            whose = FROM[one["sources"][sources[0]]["from"]]
+            note = f"{whose}. nurb couldn’t open it to check" if sources[0] in one["unread"] else "" if known else whose
+        return {"what": what, "value": value, **({"note": note} if note else {})}
+
+    about = lambda ok: [n for n, it in enumerate(one["sources"]) if ok(it)]  # noqa: E731
+    names = [name for piece in one.get("face", {}).get("pieces", ()) if piece["piece"] in part_face.WIRED and piece["piece"] != "usb" for name in piece["names"] if name]
+    out = [row("Its chip", one["chip"], *about(lambda it: _in(one["chip"], it)))] if one.get("chip") else []
+    lost = names.count("?")
+    photo = {"note": "Names read on your photo"} if not known and about(lambda it: it["from"] == "photo" and it.get("about")) else {}
+    if names:
+        out.append({"what": "Holes for wires", "value": f"{len(names) - lost} of {len(names)}" if lost or one.get("chip") else str(len(names)), **photo})
+    needs = [(pin, it) for pin, it in one["pins"].items() if it["does"] == "need" and ("volts" in it or "high" in it)]
+    if needs:
+        pin, it = needs[0]
+        volts = f"{it['low']:g} to {it['high']:g}" if "low" in it and "high" in it and "volts" not in it else f"{it.get('volts', it.get('high')):g}"
+        out.append(row("Runs on", f"{'USB, ' if re.search('usb|vbus', pin, re.I) else ''}{volts} volts", *about(lambda it: pin in it.get("about", ()))))
+    if "face" in one and not any("size" in it for it in one["open"]):
+        size = f"{max(one['face']['size']):g} × {min(one['face']['size']):g} mm"
+        out.append({"what": "Its size", "value": f"about {size}", "note": "A guess. nurb asks you before it makes a case"} if _guessed(one) else {"what": "Its size", "value": size})
+    for fact in one["facts"]:
+        out.append({"what": fact["what"], "value": fact["value"], **({} if known else {"note": FROM[fact["from"]]})})
+    return out
+
+
+def _in(chip, it):
+    plain = lambda text: re.sub(r"[^a-z0-9]", "", (text or "").lower())  # noqa: E731
+    return plain(chip) in plain(f"{it['says']} {it.get('quote')}")
+
+
+def _face(one):
+    if "face" not in one and not one["pins"]:  # nothing is known of its looks
+        word = part_face.short(one["name"])[:24]
+        one = {**one, "face": part_face.clean({"size": [44, 28], "color": "gray", "corner": 3, "pieces": [{"piece": "word", "says": word, "at": [22, 15.2], "high": min(3.4, 38 / len(word) / 0.56)}]})}
+    return part_face.of({key: one[key] for key in ("name", "pins", "face", "motor", "same") if key in one})
+
+
+def _room(one):
+    """(its face, the left top corner of what is drawn, px to a mm, width, height)."""
+    found, sides = _face(one), {it.get("size") for it in one["open"]}
+    pts = [p for item in found.items for p in item.points]
+    x, y = min(p[0] for p in pts), min(p[1] for p in pts)
+    w, h = max(p[0] for p in pts) - x, max(p[1] for p in pts) - y
+    beside = max((wide(says, NAMES) for says, *_ in found.outside), default=-1.4) + 1.4  # names that are printed on the other side only
+    x, w = x - beside, w + 2 * beside
+    room = 0.13 * max(w, h)  # for the line with the "?" beside it
+    if "high" in sides:
+        x, w = x - room, w + room
+    if "wide" in sides:
+        h += room
+    k = min(PIXELS, WIDEST / w, TALLEST / h)
+    return found, x, y, k, round(w * k) + 12, round(h * k) + 12
+
+
+def picture(one, dark=False):
+    """PNG bytes on nothing: the thing from the front, a "?" at each name nobody could read and beside each size nobody knows."""
+    found, x, y, k, width, height = _room(one)
+    canvas, ink, paper = Canvas(width, height), "#eef1f4" if dark else "#15181c", "#15181c" if dark else "#ffffff"
+    with canvas.moved(k, 0, 0, k, 6 - x * k, 6 - y * k):
+        for n, item in enumerate(found.items):
+            item.paint(canvas)
+            if n == 0 and dark and not found.light:
+                canvas.line(found.outline, "#56616f", 1.5 / k)
+        for says, px, py, align in found.outside:
+            canvas.text(px, py, says, NAMES, ink, anchor=align)
+        thick, far = 1.5 / k, 0.07 * max(found.w, found.h)
+        for side in {it["size"] for it in one["open"] if "size" in it}:
+            ends = [(x + far * 0.9, 0), (x + far * 0.9, found.h)] if side == "high" else [(0, found.h + far), (found.w, found.h + far)]
+            tick = far * 0.22
+            canvas.line(poly(ends)[:2], ink, thick, flat=True, dash=[4 / k, 4 / k])
+            for px, py in ends:
+                canvas.line(poly([(px - tick, py), (px + tick, py)] if side == "high" else [(px, py - tick), (px, py + tick)])[:2], ink, thick)
+            part_face.asked(canvas, (ends[0][0] + ends[1][0]) / 2, (ends[0][1] + ends[1][1]) / 2, min(far * 0.8, 18 / k), paper, ink)
+    return raster.encode_png(np.asarray(canvas.pixels(2.0)))
 
 
 def last(conn, project_id, name):

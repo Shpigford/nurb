@@ -546,7 +546,12 @@
      "type": "string",
      "minLength": 2,
      "maxLength": 60,
-     "description": "What to ask for in the shop. The same in every call about it."
+     "description": "What to ask for in the shop. The same in every call about it, or say `was`."
+    },
+    "was": {
+     "type": "string",
+     "maxLength": 60,
+     "description": "The name it had in the call before, when you know its real one now."
     },
     "called": {
      "type": "array",
@@ -590,7 +595,7 @@
     },
     "pins": {
      "type": "object",
-     "description": "{name printed on it: what the pin does, and its numbers under the names component() uses}, only for the pins whose names you know: {\"VCC\": {\"does\": \"need\", \"low\": 3.0, \"high\": 5.5, \"takes\": 20}, \"GND\": {\"does\": \"ground\"}}. does is supply, need, ground, io, out, back, switch, pad or select."
+     "description": "{name printed on it: what the pin does, and its numbers under the names component() uses}, only for the pins whose names you know: {\"VCC\": {\"does\": \"need\", \"low\": 3.0, \"high\": 5.5, \"takes\": 20}, \"GND\": {\"does\": \"ground\"}}. does is supply, need, ground, io, out, back, switch, pad or select. None when nobody says what they take. In a later call only those that change: null takes one out."
     },
     "sources": {
      "type": "array",
@@ -632,7 +637,7 @@
        "quote": {
         "type": "string",
         "maxLength": 400,
-        "description": "The words with the number, letter by letter as they stand there."
+        "description": "The words with the number, letter by letter as they stand there. A number without one counts as not known."
        },
        "about": {
         "type": "array",
@@ -678,7 +683,7 @@
        },
        "value": {
         "type": "string",
-        "maxLength": 30,
+        "maxLength": 60,
         "description": "\"1.9 inch, color\""
        },
        "from": {
@@ -715,7 +720,7 @@
        },
        "why": {
         "type": "string",
-        "maxLength": 60,
+        "maxLength": 100,
         "description": "\"Your thumb is on them\", \"Without the silver plug. For the case\""
        },
        "size": {

@@ -123,17 +123,17 @@ def _tools(design, steps, named):
 
     if plan := design.plans["cut"]:
         add("Saw", "A table saw or a circular saw, for long straight cuts")
-        add("Tape measure")
+        add("Tape measure", "To mark every cut")
         unit, bits, sinks = plan["unit"], {}, {}
         for hole in (hole for panel in plan["panels"] for hole in panel["holes"] if not hole.get("pilot") and hole["d"] <= cutlist.BIGGEST_BIT):
             bits[cutlist.bit(hole["d"], unit)] = hole["d"]
             sinks |= {cutlist._small(max(s[1:3]), unit, up=True): max(s[1:3]) for s in hole["steps"] if s[0] == "sink"}
         if bits:
-            add("Drill")
+            add("Drill", "For the screw holes")
         for size in sorted(bits, key=bits.get):
-            add(f"{size} {unit} drill bit")
+            add(f"{size} {unit} drill bit", "For the holes in the panels")
         if sinks:
-            add("Countersink bit", f"At least {max(sinks, key=sinks.get)} {unit} wide")
+            add("Countersink bit", f"At least {max(sinks, key=sinks.get)} {unit} wide, so the screw heads sit flush")
     if design.plans["bit"]:
         add("CNC router")
     if design.plans["beam"]:
@@ -144,9 +144,18 @@ def _tools(design, steps, named):
         add("3D printer", f"The files are laid out for a bed of {' × '.join(f'{v:g}' for v in prints['bed'][:2])} mm")
     for step in steps:
         for tool in (step.get("use") or "").split(", ") if not step.get("tools") else ():
-            add(re.sub(r" bit$", " drill bit", tool) if tool and "drill" not in tool.lower() else tool) if tool else None
+            if tool.endswith(" bit"):
+                add(re.sub(r"(?<!drill) bit$", " drill bit", tool), "A small hole first, so the wood doesn’t split")
+            elif tool:
+                add(tool, "For the screws" if tool.lower() == "screwdriver" else "")
+    if not design.plans["wires"] and not any(step.get("use") for step in steps):
+        # What a print is held with says its tools by its name. Only one that goes into the wall needs a hole first.
+        for name in (item["name"] for item in design.stats.get("hardware") or ()):
+            wall = "wall screw" in name
+            for tool in step_tools.of([name], () if wall else (name,)):
+                add(tool, "For the wall" if "rill" in tool else "For the screws")
     for tool in named:
-        add(tool)
+        add(tool, "For the screws that hold the wires" if tool == step_tools.FLAT else "For the screws" if re.search("screwdriver|hex key", tool) else "")
     if design.boards:
         add("Computer with a USB port", "Once, to put the code on, with a USB cable for the board that carries data and doesn’t only charge")
     # Together what is picked up together, and otherwise in the order it is used.

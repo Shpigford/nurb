@@ -7,7 +7,9 @@ import pathlib, re, sys
 tests = pathlib.Path("engine/tests")
 picked = {"test_api.py", "test_version.py", "test_tools.py", "test_release_script.py", "test_workflows.py"}
 for name in map(pathlib.PurePosixPath, sys.stdin.read().split()):
-    if name.parent.as_posix() == "engine/tests" and name.name.startswith("test_"):
+    if name.parent.as_posix() == "engine/src/nurb/topics" or name.as_posix() == "site/can-do.json":
+        picked.update({"test_can_do.py", "test_guide.py"})
+    elif name.parent.as_posix() == "engine/tests" and name.name.startswith("test_"):
         picked.add(name.name)
     elif name.name == "tools.json":
         picked.update({"test_toolschema.py", "test_contract.py", "test_can_do.py", "test_tool_boundaries.py"})

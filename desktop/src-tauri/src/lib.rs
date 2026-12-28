@@ -33,6 +33,7 @@ mod export_settings;
 mod hardware;
 mod gemini;
 mod own_model;
+mod people;
 mod phone;
 mod prefs;
 mod private_line;
@@ -336,6 +337,14 @@ fn test_hook(app: AppHandle) {
                     let opened = private_window::open(&app, kind, serde_json::from_str(about).unwrap_or_default());
                     diagnostic!("[private] {opened:?}");
                     Ok(())
+                } else if text == "sign-in:" {
+                    // Opens the first screen of signing in, as the button in Settings does.
+                    let app = app.clone();
+                    tauri::async_runtime::spawn(async move {
+                        let opened = people::people_sign_in(app.clone(), app.state()).await;
+                        diagnostic!("[people] {opened:?}");
+                    });
+                    Ok(())
                 } else if text == "close:" {
                     // The window's own close button, which nothing else can press unseen.
                     app.get_webview_window("main").map_or(Ok(()), |window| window.close())
@@ -591,6 +600,7 @@ pub fn run() {
             ));
             app.manage(launcher);
             app.manage(private_window::Private::default());
+            app.manage(people::Door::at(&dir));
             app.manage(sessions::SessionStore::load(&dir));
             app.manage(prefs::PrefStore::load(&dir));
             app.manage(AppData(dir.clone()));
@@ -669,7 +679,12 @@ pub fn run() {
             private_window::private_shows,
             private_window::private_high,
             private_window::private_press,
+            private_window::private_check,
+            private_window::private_link,
             private_window::private_leave,
+            people::people_state,
+            people::people_sign_in,
+            people::people_sign_out,
             serve_info,
             serve_log,
             phone::open_in_slicer,
