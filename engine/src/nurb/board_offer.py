@@ -1,11 +1,11 @@
-"""The one time nurb offers a circuit board of their own by itself: somebody who solders makes several of something with loose
-wires. It is said once in a project, with what it costs, how long it takes and how much there is to solder, and with two
-answers of the same weight. Whoever asks for one gets it anyway.
+"""The one time nurb offers a circuit board of their own by itself: somebody makes several of something with loose wires. It is
+said once in a project, with what it costs, how long it takes and how much there is to solder, and with two answers of the
+same weight. Whoever asks for one gets it anyway.
 """
 
 import json
 
-from . import board_makers, db, footprints, own_board, owned, plate
+from . import board_makers, db, footprints, known_parts, own_board, plate
 
 SEVERAL = 2
 SIZE = (60, 46)  # mm: with two or three things on it
@@ -13,16 +13,18 @@ SHOW, KEEP = "Show me with a circuit board of its own.", "Keep the wires."
 
 
 def _plugs(record):
-    """(the Pico, how many pins each thing has that could plug into a board), or None without a Pico."""
+    """(the Pico, how many pins each thing has that plugs into a board), or None without a Pico or with something that can't."""
     hub = next((d for d, it in record["devices"].items() if it.get("runs") in footprints.MODULES), None)
     if hub is None or "own_board" in record:
         return None
     out = {}
     for join in record["joins"]:
         for a, b in join["pairs"]:
-            for (d, p), (other, _) in ((a, b), (b, a)):
+            for (d, p), (other, there) in ((a, b), (b, a)):
                 name = record["devices"][d]["name"]
-                if other == hub and (name in footprints.BLOCKS or name in footprints.CABLES):
+                if other == hub and there in known_parts.USED:
+                    if name not in footprints.BLOCKS and name not in footprints.CABLES:
+                        return None
                     out.setdefault(d, set()).add(p)
     return hub, [len(pins) for pins in out.values()]
 
@@ -37,7 +39,7 @@ def due(conn, project_id):
         run = db.latest_ok_run(conn, row["id"]) if many >= SEVERAL else None
         record = json.loads(run["stats"] or "{}").get("_circuit") if run else None
         found = _plugs(record) if record else None
-        if not found or not found[1] or not owned.solders(owned.read(), db.said_in(conn, project_id)):
+        if not found or not found[1]:
             continue
         wires, joints = sum(found[1]), 40 + sum(found[1])
         price = next((about for maker in board_makers.table()["makers"] if (about := board_makers.about(maker, SIZE, many))), None)

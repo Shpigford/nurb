@@ -5,9 +5,9 @@ covers: a circuit board of the person's own in place of loose wires, ordered fro
 
 The Pico sits in two rows of sockets on it, each thing plugs in at a place with its name, and the board joins them. nurb lays it out, finds its traces, checks its files and leads the person through ordering, soldering and plugging in. You never draw a trace and never write a file.
 
-**Only for somebody who solders,** 40 joints for the Pico and one for each pin. **And only when they ask for it,** "without the loose wires", or make several. nurb tells you when to offer it. For one thing that stands on a shelf loose wires are fine, and there they can still move one.
+**It takes soldering,** 40 joints for the Pico and one for each pin: say so, and never ask whether they have an iron. **Only when they ask for it,** "without the loose wires", or make several. nurb tells you when to offer it. For one thing that stands on a shelf loose wires are fine, and there they can still move one.
 
-**What plugs in** is what nurb has checked with two sources, because a board can't be changed once it is made: `known("soil")`, `known("servo")`, and `known("driver_cable")` for a pump, a fan or a motor behind its driver. Everything else keeps its wires, in the same design, on what is left. A copy without a maker's name keeps them too: its pins can be in another order. Say that in one sentence.
+**What plugs in** is what nurb has checked with two sources, because a board can't be changed once it is made: `known("soil")`, `known("servo")`, and `known("driver_cable")` for a pump, a fan or a motor behind its driver. **Everything that is wired to the Pico has to be one of these,** because its pins sit in the board and no loose wire gets to them. With one other thing in it, or a copy without a maker's name, whose pins can be in another order, the whole design keeps its loose wires. Look at that before you promise a board, and say it in one sentence, with the thing's name.
 
 ### In the design
 

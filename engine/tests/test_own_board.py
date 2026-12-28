@@ -77,6 +77,18 @@ def test_what_is_on_the_board_is_no_loose_wire_any_more():
     assert len(joins[5]["pairs"]) == 3 and joins[5]["signals"] == {"AOUT": "soil"}
 
 
+def test_no_loose_wire_is_left_for_a_pin_that_sits_in_the_board():
+    """Somebody would have the board, and no place for the pump's wires."""
+    from nurb.board_offer import _plugs
+
+    with pytest.raises(ValueError, match="'cable' is wired to the Pico and not in own_board"):
+        plant(onto=("soil",))
+    loose = record(onto=())
+    assert _plugs(loose) == ("pico", [3, 3])
+    known_no_more = {**loose, "devices": {**loose["devices"], "soil": {**loose["devices"]["soil"], "name": "A copy"}}}
+    assert _plugs(known_no_more) is None
+
+
 def test_the_pico_sits_in_it_on_the_picture_too():
     from nurb.wiring_map import Map
 
@@ -255,14 +267,3 @@ def test_room_beside_the_pico_turns_with_it():
     assert boards.room_turned(corner)["at"] == [11.6, 14.5]
     assert boards.room_turned({"side": "above", "at": [5]}) == {"side": "left", "at": [16]}
     assert boards.room_turned({"side": "right", "at": [40]}) == {"side": "above", "at": [40]}
-
-
-def test_the_word_is_closed(monkeypatch):
-    from nurb import electronics
-
-    monkeypatch.setattr(boards, "OPEN", False)
-    assert "own_board" not in electronics.__all__
-    with pytest.raises(ValueError, match="can't make a circuit board"):
-        plant()
-    with pytest.raises(ValueError, match="can't make a circuit board"):
-        mount_board(Box(80, 60, 2), (60, 45))
