@@ -54,7 +54,7 @@ def _pin(does, **said):
             said[k] = list(v)
         elif k == "fed":
             said[k] = [v] if isinstance(v, str) else list(v)
-        elif k in ("analog", "converter", "optional", "parallel"):
+        elif k in ("analog", "converter", "optional", "parallel", "rests_off"):
             said[k] = True
         elif not isinstance(v, str) or not v.strip():
             raise ValueError(f"{does}(): {k} is a word or two, not {v!r}")
@@ -89,9 +89,10 @@ def io(volts, high=None, gives=None, analog=False, code=None, bus=None, busy=Non
     return _pin("io", volts=volts, high=volts if high is None else high, gives=gives, analog=analog, code=code, bus=bus, busy=busy, at=at, label=label, end=end, count=count, reads=reads, pulls_up=pulls_up, pulls_to=pulls_to)
 
 
-def out(volts, analog=False, gives=None, at=None, *, label=None, end=None, count=None, pulls_up=None, pulls_to=None):
-    """A pin that always drives its wire, like a sensor's signal: `volts` at most. A button is out(0) and ground()."""
-    return _pin("out", volts=volts, analog=analog, gives=gives, at=at, label=label, end=end, count=count, pulls_up=pulls_up, pulls_to=pulls_to)
+def out(volts, analog=False, gives=None, at=None, *, label=None, end=None, count=None, pulls_up=None, pulls_to=None, pulls_down=None):
+    """A pin that always drives its wire, like a sensor's signal: `volts` at most. A button is out(0) and ground(). `pulls_down`
+    is the ohms of the resistor that alone brings it to 0 V, when nothing else in the thing does."""
+    return _pin("out", volts=volts, analog=analog, gives=gives, at=at, label=label, end=end, count=count, pulls_up=pulls_up, pulls_to=pulls_to, pulls_down=pulls_down)
 
 
 def back(at=None, *, label=None, end=None, count=None):
@@ -99,10 +100,11 @@ def back(at=None, *, label=None, end=None, count=None):
     return _pin("back", at=at, label=label, end=end, count=count)
 
 
-def switch(limit, by, at=None, *, label=None, end=None, count=None, peak=None):
+def switch(limit, by, at=None, *, label=None, end=None, count=None, peak=None, rests_off=False):
     """A driver's output that joins a motor's or lamp's lead to ground when the pin `by` of the same thing says so. It
-    carries `limit` mA all the time, and `peak` for a moment."""
-    return _pin("switch", limit=limit, by=by, at=at, label=label, end=end, count=count, peak=peak)
+    carries `limit` mA all the time, and `peak` for a moment. `rests_off` when a resistor in it keeps it off while nothing
+    drives `by`, as its schematic or its maker says."""
+    return _pin("switch", limit=limit, by=by, at=at, label=label, end=end, count=count, peak=peak, rests_off=rests_off)
 
 
 def pad(at=None, *, label=None, end=None, count=None):

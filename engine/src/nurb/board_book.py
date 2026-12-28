@@ -17,10 +17,13 @@ nurb doesn't know is left out of a record and never guessed. A record is flat, w
     to_loader, to_safe     what a person does with its button
     pins           {what the board calls a pin: [the chip's own pin, its other names in code...]}
     measures       the chip's pins that read volts
+    only_in        the chip's pins that can switch nothing and have no resistor inside, so a button there needs one of its own
+    motor_ok       the chip's pins a motor's driver may hang on. A list of what is allowed: a pin nobody has read about isn't in it
+    watchdog       the mode there is, "RAISE", "RESET" or "both". Without one, `modules` has no watchdog either
     held_low       the pins that a resistor on the board holds at 0 V
     also           the boards that a design for this one runs on too
     modules        what its CircuitPython has built in, beside the language's own
-    why_not        why nurb puts nothing on it, for the person
+    why_not        why nurb puts nothing on it, for the person: nobody has written down yet what its chip survives, or how a program gets onto it
     python         the maker's file, with its size and hash. The only one nurb ever puts on. Missing where nurb doesn't know it
 
 An id is CircuitPython's own name for the board. A design keeps it, so it is never taken away. Nothing is read until
@@ -36,19 +39,30 @@ from collections.abc import Mapping
 
 CODE = re.compile(r"board\.[A-Za-z_][A-Za-z0-9_]{0,30}")  # a pin in code. nurb writes it into files that run on a board, so nothing else
 _ROOM = 128 * 1024 * 1024  # what the boot program in these chips says of its made-up drive
+_DOUBLE = {  # what the loaders of these chips share
+    "to_loader": "Press the reset button on the {} twice, quickly.",
+    "to_safe": "Press the reset button on the {}. When its light blinks yellow, press it once more. Then try again.",
+}
+_BOOT = {
+    "to_loader": "Unplug the {}. Hold its BOOT button down, plug it in again, then let go. On some boards it says BOOTSEL or B.",
+    "to_safe": _DOUBLE["to_safe"],
+}
 _WHITE_BUTTON = {
     "to_loader": "Unplug the {}. Hold the white button on it down, plug it in again, then let go.",
     "to_safe": "Unplug the {} and plug it in again. Press its white button once, within a second. Then try again.",
 }
 _FOUR = ("GPIO26", "GPIO27", "GPIO28", "GPIO29")
+_LEGS = tuple(f"GPIO{n}" for n in range(48))
+_NOT_ON_SAMD21 = {("A", n) for n in (0, 1, 24, 25, 30, 31)}  # its crystal, USB and the debugger
 CHIPS = {  # `measures` is from each chip's data sheet
     # The CLUE's
     "nrf52840": {
         "measures": ("P0_02", "P0_03", "P0_04", "P0_05", "P0_28", "P0_29", "P0_30", "P0_31"),
         "watchdog": "RAISE",  # RESET can never be switched off there
         "pages": 2,  # of its memory for programs, which is erased a page at a time
-        "to_loader": "Press the small button on the back of the {} twice, quickly.",
-        "to_safe": "Press the small button on the back of the {}. When the light blinks yellow, press it once more. Then try again.",
+        # Each is a disconnected input after a reset. Not the crystal's, the radio plug's (NFC) and the reset's.
+        "motor_ok": tuple(f"P{n // 32}_{n % 32:02d}" for n in range(48) if n not in (0, 1, 9, 10, 18)),
+        **_DOUBLE,
     },
     # The Pico's. Its loader is part of the chip: it can't be too old, and nothing can break it.
     "rp2040": {
@@ -59,7 +73,8 @@ CHIPS = {  # `measures` is from each chip's data sheet
         "dog_most": 8,  # seconds
         "pages": 1, "adds": True,  # where nothing was written since the page was erased, it writes without erasing
         "loses": True,  # its loader gives no copy of the program that is on it
-        **_WHITE_BUTTON,
+        "motor_ok": _LEGS,  # each is pulled down in a reset, by its data sheet
+        **_BOOT,
     },
     # The Pico 2's. Its first edition, A2, has a fault the maker calls E9: a pin that is let go while it is between about 1.2
     # and 2.3 V stays there by itself, and only 8200 ohms to ground or less are sure to pull it down. It needs an input that
@@ -70,8 +85,39 @@ CHIPS = {  # `measures` is from each chip's data sheet
         "measures": _FOUR,
         "sketch": ((0x2E8A, 0x0009),),
         "loader": ((0x2E8A, 0x000F),), "loader_id": "RP2350", "label": "RP2350", "by_id": "RPI_RP2350", "bytes": _ROOM,
-        "watchdog": "RESET", "dog_most": 8, "pages": 1, "adds": True, "loses": True, "sticks": True,
-        **_WHITE_BUTTON,
+        "watchdog": "RESET", "dog_most": 8, "pages": 1, "adds": True, "loses": True, "sticks": True, "motor_ok": _LEGS,
+        **_BOOT,
+    },
+    # The small one of many Feathers, Trinkets and XIAOs. By its data sheet its pins do nothing after a reset. It has no watchdog in CircuitPython.
+    "samd21": {
+        "measures": tuple(f"P{p}" for p in ("A02", "A03", "A04", "A05", "A06", "A07", "A08", "A09", "A10", "A11", "B00", "B01", "B02", "B03", "B04", "B05", "B06", "B07", "B08", "B09")),
+        "motor_ok": tuple(f"P{port}{n:02d}" for port in "AB" for n in range(32) if (port, n) not in _NOT_ON_SAMD21),
+        **_DOUBLE,
+    },
+    # Its data sheet couldn't be read yet, so no motor hangs on it.
+    "samd51": {
+        "measures": tuple(f"PA{n:02d}" for n in range(2, 12)) + tuple(f"PB{n:02d}" for n in range(10)),
+        "motor_ok": (), "watchdog": "RESET", "dog_most": 16, **_DOUBLE,
+    },
+    # The ESP32 kinds, each from chapters 2 and 3 of its data sheet (ESP32 v5.2, S2 v1.9, S3 v2.2, C3 v2.5, C6 v1.6) and CircuitPython's own list of
+    # what measures. CircuitPython pulls a pin up when it lets go of it, so a motor's driver has to hold itself off: `rests_off`.
+    # Left out of motor_ok: what decides how it starts, what talks or goes high while it does, USB, the debugger, and where its memory
+    # sits, which depends on the module. Of what measures, the plain one can't use 0, 2, 4, 12 to 15 and 25 to 27 while Wi-Fi is on.
+    "esp32": {
+        "measures": tuple(f"GPIO{n}" for n in (*range(32, 40), 0, 2, 4, *range(12, 16), 25, 26, 27)), "only_in": tuple(f"GPIO{n}" for n in range(34, 40)),
+        "motor_ok": tuple(f"GPIO{n}" for n in (4, 18, 19, 21, 22, 23, 25, 26, 27, 32, 33)), "watchdog": "both", **_BOOT,
+    },
+    "esp32c3": {  # 18 goes high for a moment as it gets power
+        "measures": tuple(f"GPIO{n}" for n in range(5)), "motor_ok": ("GPIO0", "GPIO1", "GPIO3", "GPIO10"), "watchdog": "both", **_BOOT,
+    },
+    "esp32c6": {
+        "measures": tuple(f"GPIO{n}" for n in range(7)), "motor_ok": tuple(f"GPIO{n}" for n in (0, 1, 2, 3, *range(18, 24))), "watchdog": "both", **_BOOT,
+    },
+    "esp32s2": {
+        "measures": tuple(f"GPIO{n}" for n in range(1, 21)), "motor_ok": tuple(f"GPIO{n}" for n in (*range(1, 17), 21, 38)), "watchdog": "both", **_BOOT,
+    },
+    "esp32s3": {  # 18, 19 and 20 go high for a moment as it gets power, by its data sheet
+        "measures": tuple(f"GPIO{n}" for n in range(1, 21)), "motor_ok": tuple(f"GPIO{n}" for n in (1, 2, *range(4, 18), 21, 38)), "watchdog": "both", **_BOOT,
     },
 }
 CHIPS["rp2350b"] = {**CHIPS["rp2350"], "measures": tuple(f"GPIO{n}" for n in range(40, 48))}  # the same chip with more legs
@@ -79,6 +125,8 @@ CHIPS["rp2350b"] = {**CHIPS["rp2350"], "measures": tuple(f"GPIO{n}" for n in ran
 MORE = {
     "clue_nrf52840_express": {
         "sketch": ((0x239A, 0x8071),),  # with a program from Arduino on it, as it leaves the factory
+        "to_loader": "Press the small button on the back of the {} twice, quickly.",
+        "to_safe": "Press the small button on the back of the {}. When the light blinks yellow, press it once more. Then try again.",
         "loader_file": {
             "version": (0, 11, 0),
             "url": "https://github.com/adafruit/Adafruit_nRF52_Bootloader/releases/download/0.11.0/update-clue_nrf52840_bootloader-0.11.0_nosd.uf2",
@@ -92,8 +140,10 @@ MORE = {
         "own_cable": True,  # sensors of its own hang on board.I2C()
     },
     # The same pins with a radio, and a design for the one runs on the other.
-    "raspberry_pi_pico": {"also": ("raspberry_pi_pico_w",)},
-    "raspberry_pi_pico2": {"also": ("raspberry_pi_pico2_w",)},
+    "raspberry_pi_pico": {"also": ("raspberry_pi_pico_w",), **_WHITE_BUTTON},
+    "raspberry_pi_pico_w": _WHITE_BUTTON,
+    "raspberry_pi_pico2": {"also": ("raspberry_pi_pico2_w",), **_WHITE_BUTTON},
+    "raspberry_pi_pico2_w": _WHITE_BUTTON,
 }
 _FILE = "https://downloads.circuitpython.org/bin/{0}/en_US/adafruit-circuitpython-{0}-en_US-{1}.{2}"
 TRIED = ("clue_nrf52840_express", "raspberry_pi_pico", "raspberry_pi_pico_w", "raspberry_pi_pico2", "raspberry_pi_pico2_w")
@@ -118,7 +168,7 @@ def _record(kind, it, now, modules):
     if "sha256" in it:
         url = _FILE.format(kind, now, "uf2" if it["install"] == "uf2" else "bin")
         out["python"] = {"version": tuple(map(int, now.split("."))), "url": url, "size": it["size"], "sha256": it["sha256"]}
-    if not out["tried"]:
+    if it["chip"] not in CHIPS or it["carry"] != "drive":
         out["why_not"] = NOT_YET
     return out
 
@@ -148,6 +198,31 @@ def measures(kind):
     """The pins that read volts, as the board calls them."""
     known = BOARDS[kind]
     return [pin for pin, (its, *_) in known["pins"].items() if its in known["measures"]]
+
+
+# A name that says what the board itself does with a pin. As it starts, its loader may switch such a pin too.
+OWN = (
+    (r"L|(\w+_)?LEDS?(_\w+)?|NEOPIXEL\w*|DOTSTAR\w*|APA102\w*|RGB\w*", "a light on the board"), (r"BUTTON\w*|BTN\w*|BOOT\w*|\w+_BUTTON", "a button on the board"),
+    (r"(TFT|DISPLAY|LCD|OLED|EPD|MATRIX|MTX)_\w+", "its screen"), (r"(SD|SDCARD|SDIO)_\w+", "its card slot"), (r"SPEAKER\w*|BUZZER\w*|AMP_\w+", "its speaker"),
+    (r"(MICROPHONE|MIC|PDM)_\w+", "its microphone"), (r"BATTERY\w*|VOLTAGE_MONITOR|VBAT\w*|VBUS_SENSE|SMPS_MODE", "watching its power"),
+    (r"(ACCELEROMETER|IMU|GYRO|PROXIMITY)\w*", "its own sensor"), (r"(ESP|WIFI|CYW|FLASH|QSPI|CAM|CAMERA|USB_HOST|RFM|LORA|TOUCH)_\w+", "something on the board"),
+)
+
+
+def busy(kind, pin):
+    """What the board itself does with a pin, for the person, or None."""
+    return next((what for name in (pin, *BOARDS[kind]["pins"][pin][1:]) for named, what in OWN if re.fullmatch(named, name)), None)
+
+
+def motor_pins(kind):
+    """The pins a motor's driver may hang on, as the board calls them: allowed for its chip, and of no use to the board itself."""
+    known = BOARDS[kind]
+    return [pin for pin, (its, *_) in known["pins"].items() if its in known.get("motor_ok", ()) and not busy(kind, pin)]
+
+
+def lacks(kind):
+    """The modules that CircuitPython has on other boards and not on this one."""
+    return frozenset().union(*(known["modules"] for known in BOARDS.values())) - BOARDS[kind]["modules"] if kind in BOARDS else frozenset()
 
 
 def find(words):

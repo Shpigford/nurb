@@ -36,13 +36,13 @@ CLUE = component("Adafruit CLUE (4500)", pins={
 
 ### What a thing is
 
-- **Look up every number and link where you read it:** the maker's page or datasheet, never memory. What you can't find, leave out and name in `unsure`. Of two numbers, write the worse one.
+- **Look up every number and link where you read it:** the maker's page or datasheet, never memory. What you can't find goes into `unsure`. Of two, write the worse.
 - **Quote the words with the number in them, copied letter by letter,** as the third part of the source. nurb opens the link and looks for them. `source_closed`: take the maker's datasheet instead. What is printed on the thing has no link: `("5 V, 2.5 A", "printed on the charger")`.
 - A pin's name is the one printed on the thing, `"3V"`. `code=` is what code calls it, and `label=` what is printed when the name differs. `face` is its picture: `read_guide(topic="part-faces")`.
 - A buck or boost is `converter=True`. A board's 3V pin gives well under its regulator's maximum. `io(3.3, high=5.5)` gives 3.3 V and survives 5.5. For I2C and serial add `bus="i2c.sda"`, `"i2c.scl"`, `"uart.tx"` or `"uart.rx"`, and the component's `address`.
-- **5 V on a pin of a 3.3 V board breaks it.** A sensor fed with 5 V often gives 5 V on its signal, and most I2C boards pull their wires up to whatever feeds them. Write what comes out at the voltage you feed it, say where its pull-ups go, `pulls_up=10000, pulls_to="VIN"`, and feed it from 3.3 V when it can live on that.
-- **Say how each pin is held:** `end="pin"`, `"socket"`, `"block"` (several sockets in one housing: each takes a jumper wire), `"hole"` (to be soldered), `"screw"`, `"clamp"`, `"bare"`, or a plug's kind like `"usb-c"`. Choose parts nobody has to solder. A cable with two different ends is a thing of its own, all `pad()`. `count=8` when a board has eight of a pin.
-- A motor, pump or lamp is `need` and `back`, with `motor=True` for a coil and `always=True` for a fan that may just run. A driver's output is `switch(200, by="2")`, where `by` is the pin that turns it on, and `diode=True` when it has one. `reads=` on that pin is the lowest voltage it notices. `proven=[(the motor's name, link)]` is a driver its maker sells for that motor.
+- **5 V on a pin of a 3.3 V board breaks it.** A sensor fed with 5 V often gives 5 V on its signal, and I2C boards pull up to what feeds them. Write what comes out at that voltage, say where its pull-ups go, `pulls_up=10000, pulls_to="VIN"`, and feed it from 3.3 V when it can live on that.
+- **Say how each pin is held:** `end="pin"`, `"socket"`, `"block"` (sockets in one housing, each takes a jumper wire), `"hole"` (to be soldered), `"screw"`, `"clamp"`, `"bare"`, or a plug's kind like `"usb-c"`. Choose parts nobody has to solder. A cable with two different ends is a thing of its own, `pad()`s. `count=8` when a board has eight of a pin.
+- A motor, pump or lamp is `need` and `back`, with `motor=True` for a coil and `always=True` for a fan that may just run. A driver's output is `switch(200, by="2")`, `by` the pin that turns it on, and `diode=True` when it has one. `rests_off=True` when a resistor holds it off: most boards need that. `reads=` on that pin is the lowest voltage it notices. `proven=[(the motor's name, link)]` is a driver its maker sells for that motor.
 - A button a board reads is `{"A": out(0), "B": ground()}`. One that switches a motor by itself is two `pad()`, joined by `same`, and the motor is `always=True`. An LED with its resistor is one thing, `need` and `back`.
 
 ### What is joined
