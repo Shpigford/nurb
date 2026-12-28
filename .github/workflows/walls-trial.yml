@@ -1,0 +1,43 @@
+name: walls trial
+on:
+  push:
+    branches: [casablanca-v1/windows-walls]
+concurrency:
+  group: walls-trial-windows
+  cancel-in-progress: true
+jobs:
+  windows:
+    name: ${{ matrix.link }}
+    runs-on: windows-2022
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        link: [hardlink, copy]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Defender's live protection
+        shell: powershell
+        run: |
+          (Get-MpPreference).ExclusionPath | ForEach-Object { if ($_) { Remove-MpPreference -ExclusionPath $_ } }
+          Set-MpPreference -DisableRealtimeMonitoring $false
+          Start-Sleep 5
+          Get-MpComputerStatus | Select-Object AMServiceEnabled, RealTimeProtectionEnabled, OnAccessProtectionEnabled, IsTamperProtected | Format-List
+          "exclusions: $((Get-MpPreference).ExclusionPath)"
+      - name: As an ordinary account
+        shell: powershell
+        run: |
+          Add-Type -AssemblyName System.Web
+          $word = ConvertTo-SecureString ([System.Web.Security.Membership]::GeneratePassword(24, 6) + "aA1!") -AsPlainText -Force
+          New-LocalUser ordinary -Password $word | Out-Null
+          Add-LocalGroupMember -Group Users -Member ordinary
+          $who = New-Object System.Management.Automation.PSCredential("$env:COMPUTERNAME\ordinary", $word)
+          mkdir C:\trial | Out-Null; icacls C:\trial /grant "ordinary:(OI)(CI)M" | Out-Null
+          $uv = (Get-Command uv).Source; copy $uv C:\trial\uv.exe
+          robocopy engine C:\trial\src\engine /E /XD .venv /NFL /NDL /NJH /NJS | Out-Null; copy README.md C:\trial\src\
+          $p = Start-Process C:\trial\src\engine\tests\trial\ordinary.cmd -ArgumentList "C:\trial\src","${{ matrix.link }}","C:\trial\uv.exe" -Credential $who -LoadUserProfile -WorkingDirectory C:\trial -RedirectStandardOutput C:\trial\out.txt -RedirectStandardError C:\trial\err.txt -PassThru
+          $p | Wait-Process -Timeout 900 -ErrorAction SilentlyContinue
+          Get-Content C:\trial\out.txt; Get-Content C:\trial\err.txt -Tail 40
+          Get-MpThreatDetection | Select-Object ThreatID, Resources | Format-List
+          exit 0
