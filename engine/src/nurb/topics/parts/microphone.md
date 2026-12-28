@@ -5,7 +5,7 @@ covers: how loud it is: a dog that barks, a doorbell, a baby, a noisy room
 
 `known("microphone")`, Adafruit PDM Mic with the small plug (4346), $4.95, for a Pico. A CLUE has one of its own, `clue_own.loud()`.
 
-**It has the small plug, and never goes into a `chain()`:** it needs two pins of its own. So take `known("cable_to_pins")`, SparkFun PRT-17912, $1.95, whose four pins are soldered into the Pico's holes. With other parts on `3V3` it takes the screw board, page `no_solder`:
+**It has the small plug, and never goes into a `chain()`:** it needs two pins of its own. So take `known("cable_to_pins")`, SparkFun PRT-17912, $1.95, whose four pins are soldered into the Pico's holes:
 
 ```python
 ears = device(known("cable_to_pins"), called="ears_cable")

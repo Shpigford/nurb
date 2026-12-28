@@ -615,6 +615,23 @@ def spliced(record, join):
     return bool(join.get("solder")) and join["kind"] == "wire" and any(record["devices"][d]["pins"][p].get("end") != "hole" for d, p in join["pairs"][0])
 
 
+TAIL, AT_MOST = 50.0, 4  # mm of the short wire that goes from a hole to a joint of several wires, and how many of them one tube holds
+
+
+def shared(record):
+    """[(the hole, [the numbers of the joins that share it])]: more wires than a board has holes for that pin. They are
+    soldered to one short wire, and that one goes into the hole. The first of them is the one whose step puts it in."""
+    if "own_board" in record:
+        return []
+    at = {}
+    for n, join in enumerate(record["joins"], 1):
+        for d, p in join["pairs"][0] if join["kind"] == "wire" else ():
+            if record["devices"][d]["pins"][p].get("end") == "hole":
+                at.setdefault((d, p), []).append(n)
+    room = lambda end: record["devices"][end[0]]["pins"][end[1]].get("count", 1)  # noqa: E731
+    return [(end, [ns[0], *ns[room(end):]]) for end, ns in at.items() if len(ns) > room(end)]
+
+
 def supplies(record):
     """{name: count} of what soldering uses up: the wire by its color and how much of it, the solder, and the tube over a joint in the open."""
     from . import own_board
@@ -624,9 +641,11 @@ def supplies(record):
     for join in joins:
         if cut_from_roll(record, join):
             long.setdefault(join["color"], []).append(join.get("long"))
+    for _, ns in shared(record):
+        long.setdefault(record["joins"][ns[0] - 1]["color"], []).append(TAIL)
     out = {f"{HOOKUP}, {color}" + ("" if None in mm else f", {math.ceil(sum(mm) / 50) * 5} cm"): 1 for color, mm in long.items()}
     own = footprints.bought(own_board.pins(record)) if "own_board" in record else {}
-    return {**out, **own, **({SOLDER: 1} if joins or own else {}), **({SHRINK: 1} if any(spliced(record, join) for join in joins) else {})}
+    return {**out, **own, **({SOLDER: 1} if joins or own else {}), **({SHRINK: 1} if shared(record) or any(spliced(record, join) for join in joins) else {})}
 
 
 def rows_to_buy(record):
@@ -674,8 +693,13 @@ def _held(w, say, solders=True):
         say(WARN, "needs_soldering", f"{w.pin(a)} and {w.pin(b)} are soldered together, and you said no to soldering. A clamp or a plug joins them too.", a, b)
     for x in () if solders else bare.values():
         say(WARN, "needs_soldering", f"{w.name(x[0])} has bare holes, so it has to be soldered, and you said no to that. There is one with its pins already on, or another that plugs in.", x)
+    joints = {end: len(ns) for end, ns in shared(w.record)}
     for x, wires in taken.items():
-        if "end" in w.pins[x] and wires > (room := w.pins[x].get("count", 1) * (2 if w.pins[x]["end"] == "screw" else 1)):
+        if joints.get(x, AT_MOST + 1) <= AT_MOST:
+            continue
+        if x in joints:
+            say(FAIL, "pin_full", f"{joints[x]} wires would meet at {w.pin(x)}, and one joint holds {AT_MOST}. Lead some of them through another part that has the same on it.", x)
+        elif "end" in w.pins[x] and wires > (room := w.pins[x].get("count", 1) * (2 if w.pins[x]["end"] == "screw" else 1)):
             say(FAIL, "pin_full", f"{wires} wires go to {w.pin(x)}, and there is room for {room}. Use another pin with the same on it.", x)
 
 

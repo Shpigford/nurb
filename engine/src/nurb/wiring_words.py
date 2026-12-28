@@ -355,12 +355,33 @@ def _colors(wires, joined=" and "):
 def cut_wires(map_):
     """The step before the first soldered wire: every piece from the roll, and [(its color, its length, how many)] for the picture."""
     rows = [(join["color"], join.get("long")) for join in map_.record["joins"] if circuit.cut_from_roll(map_.record, join)]
+    rows += [(map_.record["joins"][ns[0] - 1]["color"], circuit.TAIL) for _, ns in circuit.shared(map_.record)]
     each = [(color, mm, 1) for color, mm in rows] if len(rows) <= 12 else [(*row, rows.count(row)) for row in dict.fromkeys(rows)]
     return {"text": f"Cut {number(len(rows))} wire{'s' if len(rows) > 1 else ''}.", "more": "Bare 4 mm at both ends and twist the strands."}, each
 
 
-def wires_in(map_, numbers):
-    """{"text", "more", "says"} of the step in which these wires go into their holes."""
+def _cut_off(map_, called, of=""):
+    """What comes off the end of this part's own cable before its wires can be soldered."""
+    cut = map_.record["devices"][called].get("cut")
+    return f"Cut {cut} off {of or 'its cable '}first, and bare 4 mm of each wire." if cut else ""
+
+
+def gather(map_, numbers):
+    """The step in which several wires for one hole are soldered to a short one, which then goes into it alone."""
+    wires = [map_.wires[n][0] for n in numbers]
+    color, things = wires[0].colors[0], list(dict.fromkeys(w.tail[0] for w in wires))
+    names = [f"the {spoken(map_, called)}" for called in things]
+    said = " and ".join([", ".join(names[:-1]), names[-1]] if len(names) > 1 else names)
+    pins = [spoken(map_, w.tail[0]) for w in wires if map_.places[w.tail[0]].device["pins"].get(map_.named(*w.tail), {}).get("end") == "pin"]
+    cuts = [_cut_off(map_, called, f"the {spoken(map_, called)} ") for called in things] + [f"Cut the metal pin off the {color} wire of the {name}." for name in pins]
+    to = f"{printed(map_, wires[0].head)} on the {spoken(map_, wires[0].head[0])}"
+    return {"text": f"Join the {color} wires of {said} to one short {color} wire.",
+            "more": " ".join(filter(None, [f"All of them belong to {to}, and that is a single hole.", *cuts, "Bare 10 mm where they meet. Heat the tube tight, with a heat gun or the side of the hot iron."])),
+            "says": "The tube goes on the short wire first. Twist all of them together, solder, push the tube over the joint, then heat it."}
+
+
+def wires_in(map_, numbers, short=()):
+    """{"text", "more", "says"} of the step in which these wires go into their holes. In place of those in `short` it is the short wire of `gather`."""
     wires = [map_.wires[n][0] for n in numbers]
     first, joins = wires[0], [map_.record["joins"][n - 1] for n in numbers]
     to, start = spoken(map_, first.head[0]), spoken(map_, first.tail[0])
@@ -380,7 +401,11 @@ def wires_in(map_, numbers):
     cut = map_.record["devices"][first.tail[0]].get("cut")
     off = f"Cut {cut} off{'' if of else ' its cable'} first, and bare 4 mm of each wire." if cut and numbers[0] == min(n for n, ws in map_.wires.items() if ws[0].tail[0] == first.tail[0]) else ""
     how = dict.fromkeys(_big(join["how"].rstrip(".")) + "." for join in joins if join.get("how"))
-    return {"text": text, "more": " ".join(filter(None, [off, turned, push, *how])), "says": " ".join(f"{words}." for words in captions_of(map_, numbers))}
+    if list(numbers) == list(short):  # nothing but the short wire itself
+        text = f"Short {' and '.join(w.colors[0] for w in wires)} wire{'s' if len(wires) > 1 else ''}: into {'' if len(wires) > 1 else f'{printed(map_, first.head)} on '}the {to}."
+        push, off = f"Push {'each' if len(wires) > 1 else 'the'} bare end in from the side with the names until its colored cover meets the board. Bend the copper over a little underneath.", ""
+    hang = [f"The {map_.wires[n][0].colors[0]} one is the short wire, with the others on it." for n in short if list(numbers) != list(short)]
+    return {"text": text, "more": " ".join(filter(None, [off, turned, push, *hang, *how])), "says": " ".join(f"{words}." for words in captions_of(map_, numbers))}
 
 
 def captions_of(map_, numbers):
