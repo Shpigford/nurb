@@ -11,6 +11,7 @@ on:
       - "engine/src/nurb/electronics.py"
       - "engine/src/nurb/circuit.py"
       - "engine/src/nurb/programs.py"
+      - "engine/src/nurb/going_online.py"
       - "engine/src/nurb/board_listen.py"
       - "engine/src/nurb/board_copy.py"
       - "engine/src/nurb/board_serial.py"
@@ -23,6 +24,8 @@ on:
       - "engine/tests/test_plants_in_circuitpython.py"
       - "engine/tests/parts_on_a_board.py"
       - "engine/tests/test_ready_parts.py"
+      - "engine/tests/online_on_a_board.py"
+      - "engine/tests/test_ready_online.py"
       - ".github/workflows/boards.yml"
   pull_request:
     types: [opened, reopened, synchronize, closed]
@@ -81,7 +84,7 @@ jobs:
       - run: uv sync --locked --all-extras --dev
         working-directory: engine
 
-      - run: uv run pytest -q -n 2 --dist loadscope tests/test_plants_in_circuitpython.py tests/test_ready_parts.py tests/test_board_serial.py tests/test_board_drivers.py
+      - run: uv run pytest -q -n 2 --dist loadscope tests/test_plants_in_circuitpython.py tests/test_ready_parts.py tests/test_ready_online.py tests/test_board_serial.py tests/test_board_drivers.py
         working-directory: engine
         env:
           PYTHONUTF8: "1"
