@@ -12,7 +12,7 @@ on:
       - "engine/src/nurb/circuit.py"
       - "engine/src/nurb/programs.py"
       - "engine/src/nurb/board_listen.py"
-      - "engine/src/nurb/board_update.py"
+      - "engine/src/nurb/board_kinds.*"
       - "engine/tests/on_a_board.py"
       - "engine/tests/test_plants_in_circuitpython.py"
       - "engine/tests/parts_on_a_board.py"
@@ -34,7 +34,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      # The version nurb puts on a board (board_update.py), by its commit, because a tag can move.
+      # The version nurb puts on a board (board_kinds.json), by its commit, because a tag can move.
       VERSION: 11.0.1
       COMMIT: 228e03512682270807d8d6384144f4b55b30454d
     steps:

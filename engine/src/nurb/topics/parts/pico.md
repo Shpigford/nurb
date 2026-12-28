@@ -5,6 +5,8 @@ covers: the board to buy when they have none, and how one or more parts join it
 
 `known("pico")`: a Pico with its pins already on, a "Pico H". Say in the shop's words "Pico H" or "Pico WH", which has a radio nurb doesn't use yet and does the same. A plain Pico has bare holes and has to be soldered.
 
+`known("pico_2")` is the Pico 2 H, or a Pico 2 WH: the same in everything on this page, for somebody who has one already. A button on it goes between its pin and GND, with `Pull.UP`: some of them can't hold a pin at 0 V themselves, and nurb refuses `Pull.DOWN`.
+
 **It has one `3V3` pin and takes one wire on it.** So:
 
 - **Only parts with the small plug** (`air`, `button`, `lights` and so on): `chain(pico, air, screen)`. It takes `known("cable_to_sockets")` to the first and `known("cable")` from each to the next. Both on the list.

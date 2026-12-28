@@ -433,7 +433,7 @@ def test_what_nurb_says_of_a_pico(desk, library):
     assert now["loses"] and "will be gone" in now["says"] and "keeps a copy" not in now["says"]
     table.more = [Found("loader", Port("", (0x2E8A, 15), ""), "raspberry_pi_pico2", "/x", False, (1, 0, 0))]
     now = until(desk, project, "other_board")
-    assert now["says"].startswith("This is a Pico 2. Some of them have a fault") and now["says"].endswith("The design is for a Pico.")
+    assert now["says"] == "This is a Pico 2. The design is for a Pico."
     table.more = [Found("python", Port("x", (0x239A, 0x8120), "W"), "raspberry_pi_pico_w", None, True, (11, 0, 1))]
     assert "Pico W" in until(desk, project, "no_drive")["says"]
 

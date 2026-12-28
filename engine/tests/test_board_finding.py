@@ -75,16 +75,18 @@ def test_a_new_pico_is_a_drive_and_nothing_else(tmp_path):
     two = Mount(str(rp2(tmp_path / "RPI-RP2 1")), label="RPI-RP2", size=128 * 1024**2)
     assert [f.drive for f in board_finding.boards([], [drive, two])] == [None, None], "which of the two is meant?"
     newer = Mount(str(rp2(tmp_path / "RP2350", "RP2350", "1.0")), label="RP2350", size=128 * 1024**2)
-    assert board_finding.boards([], [newer])[0].name == "Pico 2"
+    one, = board_finding.boards([], [newer])
+    assert (one.board, one.name, one.version) == ("raspberry_pi_pico2", "Pico 2", (1, 0, 0))
+    assert {f.board for f in board_finding.boards([], [drive, newer])} == {"raspberry_pi_pico", "raspberry_pi_pico2"}
 
 
-@pytest.mark.parametrize("name", ["RPI-RP2", "RPI-RP2 1", "RPI-RP21"])
+@pytest.mark.parametrize("name", ["RPI-RP2", "RPI-RP2 1", "RPI-RP21", "RP2350", "RP23501"])
 def test_a_new_pico_is_found_through_each_systems_own_list(tmp_path, monkeypatch, name):
     """From the text the system gives to the board, with nothing set by hand between."""
     import shutil
     import types
 
-    where = rp2(tmp_path / name)
+    where = rp2(tmp_path / name, "RPI-RP2" if name.startswith("RPI") else "RP2350")
     monkeypatch.setattr(shutil, "disk_usage", lambda p: types.SimpleNamespace(total=134_193_152))
     texts = {
         "darwin": (board_finding._mac, f"/dev/disk9s1 on {where} (msdos, local, nodev, nosuid, noowners, fskit)\n"),
@@ -119,10 +121,11 @@ def test_a_design_for_a_pico_runs_on_a_pico_w_and_on_nothing_else():
     fits = board_finding.fits
     assert fits("raspberry_pi_pico", "raspberry_pi_pico") and fits("raspberry_pi_pico", "raspberry_pi_pico_w")
     assert not fits("raspberry_pi_pico_w", "raspberry_pi_pico") and not fits("raspberry_pi_pico", "raspberry_pi_pico2") and not fits("x", None)
+    assert fits("raspberry_pi_pico2", "raspberry_pi_pico2_w") and not fits("raspberry_pi_pico2", "raspberry_pi_pico")
 
 
 def test_every_board_says_what_to_do_by_hand():
-    for board in ("clue_nrf52840_express", "raspberry_pi_pico", "raspberry_pi_pico_w"):
+    for board in board_finding.BOARDS:
         for what in ("to_loader", "to_safe"):
             assert board_finding.called(board) in board_finding.by_hand(board, what)
     assert "small button" not in board_finding.by_hand("raspberry_pi_pico", "to_safe") and board_finding.by_hand("another", "to_safe").startswith("Unplug")

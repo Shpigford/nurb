@@ -5,7 +5,7 @@ UF2 format copied onto it becomes the board's program. The board then restarts b
 that vanishes is how it looks when it worked.
 
 - What was on the board is kept first: its files, and the program itself, where the loader hands it out. A
-  Pico's doesn't, and then the page says so before anybody presses the button (`loses` in board_finding.BOARDS).
+  Pico's doesn't, and then the page says so before anybody presses the button (`loses` in board_kinds.py).
 - A loader older than 0.6.1 loses a file as big as today's CircuitPython (the maker's own notes say
   so), so the loader is updated first. One older than 0.4.0 can't update itself, and nurb says so.
 - The files come from their maker, over https, only when somebody has asked for this. nurb knows their
@@ -28,42 +28,6 @@ from . import board_copy, board_kept
 from .board_finding import BOARDS, Trouble, by_hand
 from .board_wire import knock
 
-FILES = {
-    "clue_nrf52840_express": {
-        "python": {
-            "version": (11, 0, 1),
-            "url": "https://downloads.circuitpython.org/bin/clue_nrf52840_express/en_US/adafruit-circuitpython-clue_nrf52840_express-en_US-11.0.1.uf2",
-            "size": 1352704,
-            "sha256": "e321ac7f94f8538c23c5f0a8af2bc04db1dcc1996ab7a3b9cc3ca00a080dfcbc",
-        },
-        "loader": {
-            "version": (0, 11, 0),
-            "url": "https://github.com/adafruit/Adafruit_nRF52_Bootloader/releases/download/0.11.0/update-clue_nrf52840_bootloader-0.11.0_nosd.uf2",
-            "size": 77312,
-            "sha256": "45e6b5b25b18588447f4dac1de3312371316cda47354274a667771f96141b174",
-        },
-        "loader_enough": (0, 6, 1),
-        "loader_updates_itself": (0, 4, 0),
-        "help": "https://learn.adafruit.com/adafruit-clue/update-bootloader",
-    },
-    # Their loader is part of the chip: it can't be too old, and nothing can break it.
-    "raspberry_pi_pico": {
-        "python": {
-            "version": (11, 0, 1),
-            "url": "https://downloads.circuitpython.org/bin/raspberry_pi_pico/en_US/adafruit-circuitpython-raspberry_pi_pico-en_US-11.0.1.uf2",
-            "size": 1828864,
-            "sha256": "ce8943f41f8e04aee73f86dc36ffe707f2886f83a80959442b1c24a09fae2765",
-        },
-    },
-    "raspberry_pi_pico_w": {
-        "python": {
-            "version": (11, 0, 1),
-            "url": "https://downloads.circuitpython.org/bin/raspberry_pi_pico_w/en_US/adafruit-circuitpython-raspberry_pi_pico_w-en_US-11.0.1.uf2",
-            "size": 2841600,
-            "sha256": "59e7aa1df53ba710b98a1bf1d5a3da7c937ecfc632bb8444d62ccab6f2f9bd8a",
-        },
-    },
-}
 STEP = 64 * 1024
 SETTLES = 10  # seconds until a board that got all of a program has left its loader
 
@@ -106,9 +70,9 @@ def update(board, look, wire_to, backup, files, say=lambda words, press=None, do
     `look()` gives the one Found board of this kind that is plugged in, or None. `wire_to(port)` opens its line,
     `backup` is a new folder, `files` the folder for downloads. `say(words, press)` tells the person what happens,
     and `press` is what they have to do, when nurb can't. Returns the Found board, and how many files were kept."""
-    if board not in FILES:
+    if board not in BOARDS:
         raise Trouble("unknown_board", "nurb can't update this board yet. Its maker's website says how to put CircuitPython on it.")
-    known, name, press = FILES[board], BOARDS[board]["name"], by_hand(board, "to_loader")
+    known, name, press = BOARDS[board], BOARDS[board]["name"], by_hand(board, "to_loader")
 
     def wait(ok, seconds, twice=False):
         end = time.monotonic() + seconds
@@ -123,7 +87,7 @@ def update(board, look, wire_to, backup, files, say=lambda words, press=None, do
     first = look()
     say("Getting CircuitPython", done=0.0)
     python = fetch(known["python"], files)
-    loader = fetch(known["loader"], files) if "loader" in known else None
+    loader = fetch(known["loader_file"], files) if "loader_file" in known else None
     now = look()
     if now is None:
         raise Trouble("gone", f"The {name} isn't plugged in.")

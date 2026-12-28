@@ -25,7 +25,7 @@ import time
 
 from . import board_finding, circuit, consent, crew, db, programs
 from .platform_support import patiently
-from .week_run import BOARDS, LEFT
+from .week_run import LEFT
 
 VERSION = 3  # of what is pretended: another one runs everything again
 RUNNER = pathlib.Path(__file__).with_name("week_run.py")
@@ -298,14 +298,24 @@ def plan(record, board):
                             motors[hung] = w.devices[hung].get("pumps", 0)
     if not motors:
         return None
-    if runs not in BOARDS:
+    kind = board_finding.BOARDS.get(runs)
+    if kind is None:
         raise ValueError(f"nurb can't pretend to be {w.devices[board]['name']} yet")
-    names = BOARDS[runs][0]
+    names = kind["pins"]
     if gone := [name for name in pins if name not in names]:
         raise ValueError(f"{w.devices[board]['name']} has no pin that its language calls board.{gone[0]}")
     buttons = sorted({names[name] for name in buttons} | {names[name] for name in names if name.startswith("BUTTON_")})
     cases = ["dry", *(["wire", "fallen"] if water else []), *(["empty", "refilled"] if any(motors.values()) else []), "power", *(["buttons"] if buttons else [])]
-    return {"board": runs, "watchdog": board_finding.BOARDS.get(runs, {}).get("watchdog"), "pins": pins, "chips": chips, "motors": motors, "buttons": buttons}, cases
+    return {"board": runs, **of_board(runs), "pins": pins, "chips": chips, "motors": motors, "buttons": buttons}, cases
+
+
+def of_board(kind):
+    """What the pretend board needs to know of a real one. It loads nothing of nurb's, so it is told."""
+    known = board_finding.BOARDS[kind]
+    return {
+        "names": known["pins"], "measures": sorted(known["measures"]), "watchdog": known["watchdog"], "dog_most": known.get("dog_most"), "pages": known["pages"],
+        "adds": known.get("adds", False), "own_cable": known.get("own_cable", False), "sticks": known.get("sticks", False),
+    }
 
 
 def _written():

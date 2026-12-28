@@ -68,5 +68,6 @@ source-include = [
     "src/nurb/lasers.json",
     "src/nurb/cutters.json",
     "src/nurb/cnc.json",
+    "src/nurb/board_kinds.json",
     "src/nurb/workbench/**/*",
 ]

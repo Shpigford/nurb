@@ -206,7 +206,7 @@ def test_the_plants_parts_are_the_same_here():
 
 
 def test_every_board_among_them_is_one_nurb_loads():
-    for name in ("pico", "pico_on_batteries", "clue"):
+    for name in ("pico", "pico_2", "pico_on_batteries", "clue"):
         assert "why_not" not in board_finding.BOARDS[known(name).record["runs"]]
 
 

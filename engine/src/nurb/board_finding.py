@@ -18,46 +18,12 @@ import sys
 import time
 from dataclasses import dataclass
 
+from .board_kinds import BOARDS
+
 MOST_BYTES = 64 * 1024 * 1024
 MOST_LOADER = 136 * 1024 * 1024  # a Pico's loader says that it has 128 MB
 OLDEST = (10, 0, 0)  # the CircuitPython nurb's code is written for
-
-# What nurb knows how to update. Every other board with CircuitPython on it is found by its files alone.
-# What nurb knows of each board. Every other one with CircuitPython on it is found by its files alone.
-_PICO = {
-    "sketch": ((0x2E8A, 0x0005), (0x2E8A, 0x000A), (0x2E8A, 0xF00A)),  # with MicroPython, or a program made with the maker's tools or Arduino
-    "loader": (0x2E8A, 0x0003),
-    "loader_id": "RPI-RP2",
-    "label": "RPI-RP2",
-    "bytes": 128 * 1024 * 1024,  # what the boot program in the chip says of its made-up drive
-    "watchdog": "RESET",  # it has no other mode, and stopping the program switches it off
-    "to_loader": "Unplug the {}. Hold the white button on it down, plug it in again, then let go.",
-    "to_safe": "Unplug the {} and plug it in again. Press its white button once, within a second. Then try again.",
-    "loses": True,  # its loader gives no copy of the program that is on it
-}
-BOARDS = {
-    "clue_nrf52840_express": {
-        "name": "CLUE",
-        "runs": (0x239A, 0x8072),
-        "sketch": ((0x239A, 0x8071),),  # with a program from Arduino on it, as it leaves the factory
-        "loader": (0x239A, 0x0071),
-        "loader_id": "nRF52840-CLUE-revA",
-        "watchdog": "RAISE",  # RESET can never be switched off there
-        "held_low": ("board.P0", "board.P1", "board.P2"),  # resistors pull these to 0 V, so one with nothing on it reads 0
-        "to_loader": "Press the small button on the back of the {} twice, quickly.",
-        "to_safe": "Press the small button on the back of the {}. When the light blinks yellow, press it once more. Then try again.",
-    },
-    # The same pins as a Pico W, and a design for the one runs on the other.
-    "raspberry_pi_pico": {"name": "Pico", "runs": (0x239A, 0x80F4), "also": ("raspberry_pi_pico_w",), **_PICO},
-    "raspberry_pi_pico_w": {"name": "Pico W", "runs": (0x239A, 0x8120), **_PICO, "sketch": ()},
-    **{
-        kind: {
-            "name": name, "runs": runs, "sketch": (), "loader": (0x2E8A, 0x000F), "loader_id": "RP2350", "label": "RP2350", "bytes": 128 * 1024 * 1024, "watchdog": "RESET",
-            "why_not": "Some of them have a fault that can switch a motor on by itself while they start, so nurb doesn't use them yet.",
-        }
-        for kind, name, runs in (("raspberry_pi_pico2", "Pico 2", (0x2E8A, 0x000B)), ("raspberry_pi_pico2_w", "Pico 2 W", (0x239A, 0x8162)))
-    },
-}
+BY_ID = tuple(dict.fromkeys(known["by_id"] for known in BOARDS.values() if "by_id" in known))  # what Linux calls a loader that has no number
 
 
 class Trouble(Exception):
@@ -112,7 +78,7 @@ def fits(kind, board):
 
 def same_loader(kind, found):
     """Whether a board in its loader can be the kind that is meant: a Pico and a Pico W look the same there."""
-    return found.mode == "loader" and found.board in BOARDS and kind in BOARDS and BOARDS[found.board]["loader"] == BOARDS[kind]["loader"]
+    return found.mode == "loader" and found.board in BOARDS and kind in BOARDS and BOARDS[found.board].get("loader") == BOARDS[kind].get("loader")
 
 
 def by_hand(board, what):
@@ -237,7 +203,7 @@ def about(drive):
             return None
         its = re.search(r"^Board-ID:\s*(\S{1,80})\s*$", text, re.M)
         if its and text.startswith("UF2 Bootloader"):
-            board = next((b for b, known in BOARDS.items() if known["loader_id"] == its[1]), None)
+            board = next((b for b, known in BOARDS.items() if known.get("loader_id") == its[1]), None)
             return {"mode": "loader", "board": board, "version": _number(text, r"^UF2 Bootloader v?(\d+)\.(\d+)(?:\.(\d+))?"), "uid": None}
     return None
 
@@ -258,7 +224,7 @@ def boards(seen=None, drives=None):
             closed = True
     out = []
     for port in seen:
-        board, mode = next(((b, m) for b, k in BOARDS.items() for m, ids in (("python", (k["runs"],)), ("loader", (k["loader"],)), ("other", k["sketch"])) if port.usb in ids), (None, None))
+        board, mode = next(((b, m) for b, k in BOARDS.items() for m, ids in (("python", (k["runs"],)), ("loader", (k.get("loader"),)), ("other", k["sketch"])) if port.usb in ids), (None, None))
         if mode == "loader":
             # It gives no number, so it counts only while there is one of each.
             mine = [(m, it) for m, it in told if it["mode"] == "loader" and it["board"] == board]
@@ -280,8 +246,14 @@ def boards(seen=None, drives=None):
     return out
 
 
+def mount_loaders():
+    """The same for the loaders without a number, while there is one of a name."""
+    for name in BY_ID:
+        mount_by_hand(name)
+
+
 def _usb(known):
-    return known["runs"], *known["sketch"], known["loader"]
+    return known["runs"], *known["sketch"], known.get("loader")
 
 
 def _same(it, port, board, seen, told):
@@ -304,12 +276,12 @@ _tried = {}
 
 def mount_by_hand(uid, by_id="/dev/disk/by-id", run=subprocess.run):
     """Ask Linux to mount the drive of one board, where nothing does that by itself. The device is named
-    after the board's own number, so it can be no other drive. "RPI_RP2" is the name a Pico's loader has there."""
-    if not sys.platform.startswith("linux") or not re.fullmatch(r"[0-9A-F]{8,64}|RPI_RP2", uid) or time.monotonic() - _tried.get(uid, -60) < 10:
+    after the board's own number, so it can be no other drive. One of BY_ID is the name a Pico's loader has there."""
+    if not sys.platform.startswith("linux") or not (uid in BY_ID or re.fullmatch(r"[0-9A-F]{8,64}", uid)) or time.monotonic() - _tried.get(uid, -60) < 10:
         return False
     names = sorted(p for p in pathlib.Path(by_id).glob("usb-*") if re.search(rf"[-_]{uid}[-_]", p.name.upper()))
     parts = [p for p in names if "-part" in p.name] or names
-    if not parts or uid == "RPI_RP2" and len(parts) != 1:
+    if not parts or uid in BY_ID and len(parts) != 1:
         return False
     _tried[uid] = time.monotonic()
     try:

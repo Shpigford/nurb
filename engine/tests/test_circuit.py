@@ -411,7 +411,7 @@ def test_an_agent_is_never_left_at_a_number_it_cannot_find():
     assert "ways_out" not in circuit.brief(circuit.told(plant()))
 
 
-@pytest.mark.parametrize("board, ok", [("raspberry_pi_pico", True), ("clue_nrf52840_express", True), ("raspberry_pi_pico2", False), ("circuitplayground_express", False)])
+@pytest.mark.parametrize("board, ok", [("raspberry_pi_pico", True), ("clue_nrf52840_express", True), ("raspberry_pi_pico2", True), ("a_board_nobody_knows", False), ("circuitplayground_express", False)])
 def test_a_board_nurb_cannot_load_is_said_before_somebody_buys_it(board, ok):
     record = plant()
     record["devices"]["clue"]["runs"] = board
