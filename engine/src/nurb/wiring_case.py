@@ -384,7 +384,9 @@ class _Case:
         (i, t), what = held, "the box"
         self.on = t
         name, (l, h), (tl, th) = self.name(t), self.span(i), tops[t]
-        if l[2] < tl[2] - 1 and h[2] > th[2] + 1:
+        if self.inside(t, i) > 0.8:
+            said = f"Put {name} into {self.name(i)}."  # a bowl in its cradle
+        elif l[2] < tl[2] - 1 and h[2] > th[2] + 1:
             said = f"Clip {what} onto the edge of {name}."
         elif l[2] < th[2] - 2:
             said = f"Hang {what} on {f'the rim of {name}' if re.search(r'pot', name) else name}."

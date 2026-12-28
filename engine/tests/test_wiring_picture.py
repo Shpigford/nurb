@@ -954,3 +954,10 @@ def test_a_magnetic_switch_is_never_pressed_and_nobody_puts_down_a_freezer():
     assert "Plug in USB and hold the magnet beside the door switch." in said and "press" not in str(test["states"]).lower()
     at = said.index("Put the box on the left freezer side.")
     assert said[at + 1] == "Put the door switch on the left freezer side." and steps[at + 1]["more"].startswith("Its magnet goes on the part that moves")
+
+
+def test_a_bowl_goes_into_its_cradle_and_the_box_never_hangs_on_it():
+    found = built(HERE / "wired" / "bowl", "noon_feeder")
+    made = circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"])))
+    said = [s["text"] for s in instructions.assembly_plan(found["glb_bytes"], "Noon feeder", lambda n: n.replace("_", " "), hardware=[], wired=wiring_steps.of(made))]
+    assert "Put your steel bowl into the cradle." in said and not any("Hang" in s for s in said), said
