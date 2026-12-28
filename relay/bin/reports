@@ -1,0 +1,10 @@
+#!/bin/sh
+# What people reported about a reply, newest first. The key is what REPORTS_KEY was set to.
+set -e
+key="${REPORTS_KEY:-$(cat "$HOME/.nurb-reports-key")}"
+# From a file and not the command line, where any program on this computer could read it.
+printf 'header = "Authorization: Bearer %s"\n' "$key" | curl -sSf -K - "${RELAY_URL:-https://relay.nurb.app}/v1/report" |
+  python3 -c 'import json, sys
+found = json.load(sys.stdin)
+for r in found: print(r["day"], "\nWhat they said:", r["reason"] or "(nothing)", "\nThe reply:", r["reply"], "\n")
+print(len(found), "in the last 30 days")'

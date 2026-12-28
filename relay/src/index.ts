@@ -4,10 +4,11 @@
 import { DurableObject } from "cloudflare:workers";
 import { DAY_BYTES, DAY_FRAMES, ROOM_PUSHES } from "./limits";
 import { alert, Push, reaches, type Alert, type PushEnv } from "./push";
+import { report, Reports, type ReportEnv } from "./reports";
 
-export { Push };
+export { Push, Reports };
 
-export interface Env extends PushEnv {
+export interface Env extends PushEnv, ReportEnv {
   ROOM: DurableObjectNamespace<Room>;
   CODE: DurableObjectNamespace<Code>;
   PUSH: DurableObjectNamespace<Push>;
@@ -40,6 +41,7 @@ export default {
     if (env.RELAY !== "on") return refuse(503, 3600);
     const path = new URL(request.url).pathname;
     const ip = request.headers.get("CF-Connecting-IP") ?? "";
+    if (path === "/v1/report") return report(request, env);
     // A device that cannot scan the squares finds the computer by the six letters under them.
     if (path === "/v1/code") {
       const find = request.headers.get("X-Nurb-Code") ?? "";

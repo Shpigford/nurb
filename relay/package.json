@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "wrangler dev",
     "check": "tsc --noEmit && wrangler deploy --dry-run --outdir dist",
-    "test": "vitest run"
+    "test": "vitest run",
+    "reports": "sh bin/reports"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.10.2",

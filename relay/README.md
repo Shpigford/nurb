@@ -25,4 +25,15 @@ APNS_SANDBOX_KEY_ID
 
 `APNS_TOPIC` in `wrangler.jsonc` is the iOS app's bundle id. Apple only takes a key from the team that owns it, so your own build needs your own.
 
+## Reports about a reply
+
+The phone app can report something the AI said. Google Play asks that of apps that make things with AI. A report is a `POST` to `/v1/report` with the reply and the person's reason. The Durable Object `Reports` keeps those two and the day, nothing about who sent them, and deletes them after 30 days. Cloudflare's own recovery copy of the object goes back up to 30 days more.
+
+They need a key that only the people who read them have, and without one the relay takes none:
+
+```
+umask 077; openssl rand -hex 32 | tee ~/.nurb-reports-key | npx wrangler secret put REPORTS_KEY
+npm run reports         prints what is there, newest first
+```
+
 To stop the relay, set `RELAY` to `off` in `wrangler.jsonc` and deploy with `--durable-objects-code-update-mode immediate`. New connections get 503, and open ones end on their next frame.
