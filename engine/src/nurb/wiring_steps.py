@@ -241,7 +241,7 @@ class Table:
     def _know(self, leaves):
         """What a friend would say before the first plug-in of something that stands beside water, or None for anything else."""
         said = wiring_words.know(self.map, any(wiring_case.TUBE.search(leaf["label"]) for leaf in leaves.values()))
-        return said and {**said, "pictures": [(Alone(lambda *size: water(self.record, *size)), None, "")]}
+        return said and {**said, "pictures": [(Alone(lambda *size: water(self.map, *size)), None, "")]}
 
     def _named(self, leaves):
         """A step for a name on each of many things that look the same, before anybody has to know which one the left knee is."""
