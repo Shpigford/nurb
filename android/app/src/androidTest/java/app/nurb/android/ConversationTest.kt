@@ -58,7 +58,7 @@ class ConversationTest {
         rule.onNode(hasScrollToIndexAction()).performScrollToIndex(25)
         rule.runOnIdle { model.outbox.messages.add(message); ui.tick++ }
         rule.onNodeWithText(message.text).assertIsDisplayed()
-        rule.onNodeWithText("Waiting for your computer").assertIsDisplayed()
+        rule.onNodeWithText("Waiting for your computer", substring = true).assertIsDisplayed()
     }
 
     @Test fun sendingReturnsToTheBottomAndRepliesRespectScrolling() {
@@ -70,7 +70,7 @@ class ConversationTest {
             ui.tick++
         }
         rule.onNodeWithText(message.text).assertIsDisplayed()
-        rule.onNodeWithText("Waiting for your computer").assertIsDisplayed()
+        rule.onNodeWithText("Waiting for your computer", substring = true).assertIsDisplayed()
         rule.runOnIdle {
             model.outbox.messages.remove(message)
             append(message.text, mine = true)

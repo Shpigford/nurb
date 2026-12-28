@@ -38,6 +38,21 @@ class CompanionModelTest {
         assertEquals("returned", box.messages.single().state)
         assertEquals(0, box.acknowledged("2".repeat(32)).length())
     }
+    @Test fun waitingMessagesGoInOrderAndOneThatCameBackStays() {
+        val box = Outbox().apply {
+            messages.add(pending("returned").apply { why = "Sign in to Claude on your computer." })
+            messages.add(pending().copy(id = "a", photos = listOf("p")))
+            messages.add(pending().copy(id = "b", files = listOf("f")))
+        }
+        val restored = Outbox(JSONObject(box.saved().toString()))
+        assertEquals("Sign in to Claude on your computer.", restored.messages.first().why)
+        assertEquals("a", restored.next()?.id)
+        assertEquals(setOf("p", "f"), restored.kept())
+        restored.next()?.state = "accepted"
+        assertEquals("b", restored.next()?.id)
+        restored.next()?.state = "accepted"
+        assertNull(restored.next())
+    }
     @Test fun anotherConversationCannotRemovePendingMessage() {
         val box = Outbox().apply { messages.add(pending("accepted")) }
         box.reconcile("9".repeat(32), json("rows" to JSONArray().put(json("id" to "1".repeat(32)))))

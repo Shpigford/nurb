@@ -6,9 +6,11 @@ import java.util.UUID
 
 data class PendingMessage(val id: String, val chat: String, val text: String, val agent: String,
     val newPart: Boolean, val part: String?, val photos: List<String> = emptyList(), val files: List<String> = emptyList(),
-    val fileNames: List<String> = emptyList(), var state: String = "waiting") {
+    val fileNames: List<String> = emptyList(), var state: String = "waiting",
+    /** Why it came back, in the computer's words. */
+    var why: String? = null) {
     fun toJson(): JSONObject = json("id" to id, "chat" to chat, "text" to text, "agent" to agent, "new" to newPart, "part" to part,
-        "photos" to JSONArray(photos), "files" to JSONArray(files), "fileNames" to JSONArray(fileNames), "state" to state)
+        "photos" to JSONArray(photos), "files" to JSONArray(files), "fileNames" to JSONArray(fileNames), "state" to state, "why" to why)
     fun request(): JSONObject = json("msg" to id, "chat" to chat, "text" to text, "agent" to agent, "new" to newPart, "part" to part,
         "photos" to JSONArray(photos)).apply { if (files.isNotEmpty()) put("files", JSONArray(files)) }
     companion object {
@@ -18,7 +20,7 @@ data class PendingMessage(val id: String, val chat: String, val text: String, va
             value.optJSONArray("photos")?.strings() ?: emptyList(),
             value.optJSONArray("files")?.strings() ?: emptyList(),
             value.optJSONArray("fileNames")?.strings() ?: emptyList(),
-            value.optString("state", "waiting"))
+            value.optString("state", "waiting"), value.stringOrNull("why"))
     }
 }
 
@@ -26,6 +28,10 @@ data class PendingMessage(val id: String, val chat: String, val text: String, va
 class Outbox(value: JSONObject? = null) {
     val messages: MutableList<PendingMessage> = value?.optJSONArray("messages")?.objects()?.map(PendingMessage::from)?.toMutableList() ?: mutableListOf()
     fun saved(): JSONObject = json("messages" to JSONArray(messages.map { it.toJson() }))
+    /** What goes out next. In the order it was written, and nothing that came back, which waits for the person. */
+    fun next(): PendingMessage? = messages.firstOrNull { it.state == "waiting" }
+    /** Files whose bytes are still needed, to send them again or to put them back in the message box. */
+    fun kept(): Set<String> = messages.flatMapTo(mutableSetOf()) { it.photos + it.files }
     fun forChat(chat: String): List<PendingMessage> = messages.filter { it.chat == chat }
     fun acknowledged(chat: String): JSONArray = JSONArray(forChat(chat).filter { it.state == "accepted" }.map { it.id })
     fun reconcile(chat: String, history: JSONObject) {
