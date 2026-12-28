@@ -2,6 +2,8 @@
 
     uv run python tests/people_server.py 7399
 
+With `closed` behind the port it is nurb.app before the hosted part is there: every address answers 200 with the home page.
+
 Codes don't go out by email. They are printed, and a mailbox's newest is at GET /codes/<email>."""
 
 import json
@@ -97,11 +99,13 @@ class Accounts(Site):
 
 
 class Handler(BaseHTTPRequestHandler):
-    site, lock = Accounts(), Lock()
+    site, lock, closed = Accounts(), Lock(), False
 
     def answer(self):
         url = urlsplit(self.path)
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        if self.closed:
+            return self.send(200, "text/html", b"<!doctype html><title>nurb</title>")
         if url.path.startswith("/codes/"):
             return self.say(200, {"code": self.site.codes.get(url.path.removeprefix("/codes/"), {}).get("code")})
         path, query = url.path.removeprefix("/api/v1"), {key: all[0] for key, all in parse_qs(url.query).items()}
@@ -125,8 +129,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def say(self, status, body):
         out = json.dumps({"error": f"The pretend site says {body['code']}.", **body} if status > 399 else body).encode()
+        self.send(status, "application/json", out)
+
+    def send(self, status, kind, out):
         self.send_response(status)
-        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(out)))
         self.end_headers()
         self.wfile.write(out)
@@ -137,5 +144,6 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     Handler.site.person("maya")
+    Handler.closed = "closed" in sys.argv[2:]
     print(f"the pretend nurb.app is at http://127.0.0.1:{sys.argv[1]}", flush=True)
     ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()

@@ -4,7 +4,7 @@ use std::net::TcpListener;
 
 type Heard = Arc<Mutex<Vec<String>>>;
 
-/// A site that gives these answers in turn and remembers what it was asked.
+/// A site that gives these answers in turn, a text as it is, and remembers what it was asked.
 fn site(answers: Vec<(u16, Value)>) -> (Arc<People>, Heard, std::path::PathBuf) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let host = format!("http://{}", listener.local_addr().unwrap());
@@ -24,7 +24,7 @@ fn site(answers: Vec<(u16, Value)>) -> (Arc<People>, Heard, std::path::PathBuf) 
                 }
             }
             hears.lock().unwrap().push(text);
-            let body = body.to_string();
+            let body = body.as_str().map_or_else(|| body.to_string(), str::to_string);
             write!(stream, "HTTP/1.1 {status} X\r\ncontent-length: {}\r\nlocation: https://example.com/\r\nconnection: close\r\n\r\n{body}", body.len()).unwrap();
         }
     });
@@ -138,6 +138,21 @@ async fn offline_is_said_where_they_are_and_signing_out_still_works_here() {
     assert!(people.kept().unwrap().is_some(), "elsewhere it is still signed in");
     people.sign_out(false).await.unwrap();
     assert!(people.kept().unwrap().is_none());
+}
+
+/// nurb.app answers every address it doesn't know with 200 and its home page, also this one
+/// until the hosted part is behind it.
+#[tokio::test]
+async fn only_a_clear_yes_counts_as_open() {
+    for closed in [json!("<!doctype html><title>nurb</title>"), json!("true"), json!([{ "open": true }]), json!({}), json!({ "open": "true" }), json!({ "open": false })] {
+        let (people, _, _dir) = site(vec![(200, closed.clone())]);
+        assert!(people.told().await.unwrap().is_none(), "{closed}");
+    }
+    let (people, _, _dir) = site(vec![(200, json!({ "open": true }))]);
+    assert_eq!(people.told().await.unwrap(), Some(json!({ "email": null })));
+    let (people, _, _dir) = site(vec![(200, json!("<!doctype html>"))]);
+    let (screen, _) = press(&people, Step::Email, "send", json!({ "email": "maya@example.com" })).await.unwrap();
+    assert_eq!(screen["fields"][0]["name"], "email", "no code is on its way");
 }
 
 #[tokio::test]
