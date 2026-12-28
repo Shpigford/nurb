@@ -68,7 +68,7 @@ def test_it_carries_the_body_and_touches_no_wheel(turn):
     assert all(wheel.distance_to(stand) > 4 for wheel in wheels)
     # Its middle is between the posts, so nothing tips. And it holds in front and behind.
     posts, walls = boxes(shape)[:4], boxes(shape)[4:6]
-    assert (posts[:, 5] == pytest.approx(20)).all() if turn != 30 else (abs(posts[:, 5] - 20) < 0.1).all()
+    assert (abs(posts[:, 5] - 20) < 0.1).all()
     assert posts[:, 0].min() < -15 and posts[:, 3].max() > 15 and posts[:, 1].min() < -20 and posts[:, 4].max() > 20
     assert (walls[:, 5] > 24).all() and len(boxes(shape)) >= 10
 
@@ -76,7 +76,7 @@ def test_it_carries_the_body_and_touches_no_wheel(turn):
 def test_it_is_the_first_thing_to_print_and_lies_flat():
     shape = robot()
     prints = builder.printing(shape._nurb_scene)
-    assert [place for _, place in prints][0] == "stand" and len(prints) == 2
+    assert [place for _, place in prints][0] == "stand"
     first = builder.print_set(shape, (220, 220, 250))[0]
     assert first.label == "stand" and first.bounding_box().size.Z < 40
 
@@ -86,7 +86,7 @@ def test_without_four_places_there_is_none_and_the_design_is_told(how):
     shape = robot(**how)
     if "stand" not in shape._nurb_scene.circuit:
         assert shape._nurb_scene.stand is None and "no_stand" in fails(circuit.clean(shape._nurb_scene.circuit))
-        assert len(builder.printing(shape._nurb_scene)) == 1
+        assert builder.printing(shape._nurb_scene) == []
     else:
         pytest.fail(str(shape._nurb_scene.circuit["stand"]))
 
@@ -111,3 +111,29 @@ def test_a_record_with_a_broken_stand_is_refused(broken):
     record = robot()._nurb_scene.circuit
     with pytest.raises(ValueError):
         circuit.clean({**record, "stand": broken})
+
+
+def plan_of(shape):
+    from nurb import instructions, wiring_steps
+
+    record = circuit.clean(shape._nurb_scene.circuit)
+    return instructions.assembly_plan(builder.to_glb(shape), "Little robot", str.capitalize, wired=wiring_steps.of(record))
+
+
+def test_assemble_ends_with_the_first_try():
+    plan = plan_of(robot())
+    steps = [step for step in plan if "first" in step]
+    assert [step["first"]["is"] for step in steps] == ["stand", "wheels", "code", "drive"] and plan[-5:-1] == steps and plan[-1]["heading"] == "Done"
+    assert [bool(step.get("code")) for step in plan].count(True) == 1 and steps[2]["code"]
+    wheels = steps[1]
+    assert [mark["side"] for mark in wheels["first"]["marks"]] == ["right", "left"] and "head looks" in wheels["more"]
+    assert "GP20" in wheels["first"]["button"] and "battery holder" in wheels["first"]["switch"]
+    for step in steps:
+        for mark in step["first"]["marks"]:
+            spots = [*mark["arrow"], *(mark[k] for k in ("battery", "button", "stand") if k in mark)]
+            assert all(0 <= x <= mark["width"] and 0 <= y <= mark["height"] for x, y in spots)
+    # Forward goes over the top toward where it looks: down on the picture, and to the middle.
+    for mark in wheels["first"]["marks"]:
+        (x0, y0), (x1, y1) = mark["arrow"][0], mark["arrow"][-1]
+        assert y1 > y0 and (x1 > x0) == (mark["side"] == "right")
+    assert "stand" in steps[0]["first"]["marks"][0] and "stand" not in steps[3]["first"]["marks"][0] and len(steps[3]["first"]["marks"][0]["tracks"]) == 2

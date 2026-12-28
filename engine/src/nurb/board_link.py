@@ -355,6 +355,8 @@ class Desk:
         if len(mine) > 1:
             return {"state": "two_boards", "says": f"Two {name}s are plugged in. Unplug the one you don't mean.", "board": name, **extra}
         board = mine[0]
+        if (it := program.get("first")) and it["board"] != board.uid:
+            extra["first"] = {**extra["first"], "turns": [{"motor": one["motor"]} for one in extra["first"]["turns"]], "passed": False}
         name = name if board.mode == "loader" else board.name
         if program["blocked"]:
             extra["blocked"] = program["blocked"]
@@ -387,8 +389,6 @@ class Desk:
             return {"state": "ready", "says": f"The {name} is ready.", **({"theirs": True} if self.theirs.get(board.uid) else {}), **out}
         rev = _rev(program, _known().get(board.uid, {}).get("private"))
         if "wired" in program:
-            if (it := program["first"]) and it["board"] != board.uid:
-                out["first"] = {**out["first"], "passed": False}
             if has == (first_moves.test(program)["rev"], True):
                 return {"state": "testing", "says": f"nurb's test is on the {name}. It turns the wheels when somebody presses its button and the cable is out.", **out, **({"trouble": live["trouble"]} if "trouble" in (live := self._live(board)) else {})}
         if has[0] != rev:

@@ -121,7 +121,7 @@ class Scene:
     whole: object = field(default=None, repr=False)  # the PrintInstance it prints as in place: see `inplace.settle`
     settled: str = ""  # the settings `whole` was worked out with
     circuit: dict | None = None  # its electronics as a plain record, when it has any: see electronics.py
-    stand: PrintInstance | None = field(default=None, repr=False)  # what it stands on for its first try, when it drives: see robot_stand.py
+    stand: object = field(default=None, repr=False)  # what it stands on for its first try, when it drives: see robot_stand.py
 
     def stand_ins(self):
         """The obstacles that move with the motion, as places in `obstacles`. Each is a mesh of its

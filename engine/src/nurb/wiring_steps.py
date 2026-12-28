@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from . import board_bench, board_finding, step_tools, wiring_case, wiring_words
+from . import board_bench, board_finding, first_steps, step_tools, wiring_case, wiring_words
 from .circuit import _jumper
 from .part_face import short, wire_colors
 from .wiring_case import _span
@@ -201,7 +201,7 @@ class Table:
             if self.know and (self.ready.get(n) or n == every and self.record["programs"]):
                 out.append(self.know)  # before the very first time it gets power
                 self.know = None
-            if n == every and self.record["programs"]:
+            if n == every and self.record["programs"] and not first_steps.drives(self.record):
                 out.append(self._code())
                 power = True
             for test in self.ready.get(n, ()):
@@ -330,6 +330,8 @@ class Table:
                 plugs[0]["more"] = plugs[0]["more"].removeprefix("Wipe up any drops first. ").removeprefix("Wipe up any drops first.")
             elif plugs:
                 plugs[0]["more"] = " ".join(filter(None, [plugs[0]["more"], wiring_words.begins(self.record)]))
+        if first_steps.drives(self.record):  # its code comes after its stand, and its own words after neither
+            return out + plugs + first_steps.words(self.record)
         tried = wiring_words.tried(self.record)
         return out + plugs + ([{**tried, "pictures": None}] if tried and not any("watch" in step for step in out) else [])
 
