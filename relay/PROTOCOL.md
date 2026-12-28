@@ -38,11 +38,13 @@ The relay keeps a code's room and key only while the code is up. Six letters are
 GET /v1/host     Authorization: Bearer <hostToken>
 GET /v1/phone    Authorization: Bearer <joinToken>     X-Nurb-Room: <hex room>
 
-400 bad room | 401 no token | 403 not allowed here | 404 | 426 not a WebSocket
+400 bad room | 401 no token | 403 not allowed here | 404 nothing known of that room | 426 not a WebSocket
 429 too fast, or the room used its day | 503 the relay is off. Both can carry Retry-After.
 ```
 
 Tokens travel in headers and never in a URL.
+
+A phone deletes the parts it saved only when its computer removed it: after close code 4003, or a 403 at the door. The relay's 403 has no body, so one with a page comes from something on the way and means nothing. The relay forgets a computer that hasn't connected for 180 days and then answers 404 until it is back. Every other ending keeps the parts.
 
 Text frames are between one side and the relay. They never carry anything between the phone and the computer.
 

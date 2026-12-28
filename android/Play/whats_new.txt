@@ -1,13 +1,3 @@
-Large parts open now, and all parts open faster.
+If a computer removed this phone, the app says so and lets you scan a new code right away.
 
-Can't scan? Connect with the code under the squares on your computer.
-
-No connection? Write anyway, with photos and files. It goes out when your computer is back, and the app says what's wrong.
-
-Parts show their real colors, and screws look like metal.
-
-On tablets, the chat stands beside the part.
-
-A part somebody shared says that it waits for your yes on the computer.
-
-On Android 9, a black bar no longer hides the part's name.
+Parts saved on this phone stay when a connection drops or the app needs an update. They go only when you disconnect, or when the computer removes this phone.

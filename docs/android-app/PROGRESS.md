@@ -62,7 +62,9 @@ The phone hears when a part is ready or needs an answer, when a print finished o
 - **A yes to a thing goes from the phone to the relay itself**, with a key only the phone has, and taking it back works without the computer. Without internet it counts on the phone at once, and the relay hears of it when nurb is opened again.
 
 #### Evidence
-- On an Android 15 emulator, against the real relay code on this computer, with small programs in place of the computer, the board and Google: all of it in light and dark, with the largest text, with the app closed, and without a connection. 64 unit tests pass.
+- On an Android 15 emulator, against the real relay code on this computer, with small programs in place of the computer, the board and Google: all of it in light and dark, with the largest text, with the app closed, and without a connection. 66 unit tests pass.
+- With the real desktop app in place of that small program, and a pretend printer: pairing, a print that finished and one that stopped, a thing asked about, tested, heard, changed and taken off, all of it also with the phone's app closed, then a restart of the desktop app and of the relay, disconnecting on either side and pairing again. The board and Google were still small programs.
+- A phone its computer took off says so and offers Scan a new code, and a new code works at once. Only that ending deletes the saved parts: 4003, or a bare 403 at the door. A connection that dropped, a request too big, an app too old, a firewall's page and a computer the relay forgot keep them. `SavedPartsTest` holds each of them against the whole app, and runs on an emulator with `-Pfresh`.
 - On 2026-12-28 through Google itself, from a local relay with the real key to the same emulator: a finished print, a stopped one, a thing's sentence and a test, each within about 2 seconds, also with the app closed and in the shrunk release build.
 - Not tried: a real phone, a real board, a real print.
 
@@ -99,6 +101,6 @@ A debug build takes `--es relay ws://127.0.0.1:<port> --es stand_in <22 letters>
 An emulator without a window (`-no-window -gpu host`) runs everything but the code scanner. Pair it with a debug build of the desktop app that has its own `HOME`, `XDG_CONFIG_HOME` and `NURB_DESKTOP_DATA`: `phones_offer` and `phones_state` through the test hook give the code and the link, and `ios/bin/stub-claude` stands in for the AI. Set `ANDROID_SERIAL` to the emulator, or Gradle may install on a phone that is plugged in.
 
 #### Releasing a version
-1.0.0 (6) needs nurb 1.43 on the computer for most things, and works with 1.46.0 and with the electronics projects on main. Its release notes are `android/Play/whats_new.txt` and its pictures are in `android/Play`. The next version starts by raising `versionCode` by one and `versionName` there, because Play refuses a code it has seen.
+1.0.1 (7) is ready on main and not uploaded: it is (6) with what the phone keeps and how it pairs again put right, and with alerts, which show only once the relay has them. 1.0.0 (6) needs nurb 1.43 on the computer for most things, and works with 1.46.0 and with the electronics projects on main. Its release notes are `android/Play/whats_new.txt` and its pictures are in `android/Play`. The next version starts by raising `versionCode` by one and `versionName` there, because Play refuses a code it has seen.
 
 The `/release-android` skill has the steps, and `android/bin/play` talks to Google: `status` changes nothing, and the others send only with `--send`.
