@@ -78,4 +78,4 @@ def test_a_test_message_is_on_its_way_and_never_said_to_have_arrived():
 
 def test_a_word_that_opens_something_is_hidden_as_it_is_typed():
     place, key = SCREENS["asks"]["fields"][2:]
-    assert "secret" not in place and key["secret"] is True and "All of this stays on the alarm" in said(SCREENS["asks"])
+    assert "secret" not in place and key["secret"] is True and "The password stays on the alarm" in said(SCREENS["asks"]) and "It can send your answers there" in said(SCREENS["asks"]) and "answer" not in said(SCREENS["ask"])

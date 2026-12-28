@@ -849,7 +849,7 @@ def board_modules(w):
     chance = random.Random(7)
     return {
         "time": module("time", sleep=sleep, monotonic=monotonic, monotonic_ns=lambda: int(exact() * 1e9), time=lambda: int(exact() + clock["set"]) + 946684800,
-                       **({"struct_time": lambda parts: Moment(*parts), "localtime": lambda secs=None: Clock().datetime if secs is None else moment(secs)} if online else {})),
+                       **({"struct_time": lambda parts: Moment(*parts), "mktime": lambda parts: calendar.timegm((*tuple(parts)[:6], 0, 0, 0)), "localtime": lambda secs=None: Clock().datetime if secs is None else moment(secs)} if online else {})),
         # Only a thing that goes online has these: a week without its cases for the network would say nothing about them.
         **({"rtc": module("rtc", RTC=Clock), "wifi": module("wifi", radio=Radio()), "socketpool": module("socketpool", SocketPool=Pool),
             "ssl": module("ssl", create_default_context=lambda: types.SimpleNamespace(wrap_socket=lambda plain, server_hostname=None: Socket(plain.wait, server_hostname)))} if online else {}),

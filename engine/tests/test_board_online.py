@@ -89,7 +89,7 @@ def test_a_word_of_the_designs_own_is_asked_for_with_the_designs_question(window
     assert "what to ask the person for it" in window.look(), "without a question nobody knows what to type"
     told["programs"][0]["asks"] = {"PLACE": "Which town is it for?"}
     first = window.look()
-    assert first["fields"][2] == {"name": "PLACE", "label": "Which town is it for?"} and "All of this stays" in json.dumps(first["after"])
+    assert first["fields"][2] == {"name": "PLACE", "label": "Which town is it for?"} and "It can send your answer there" in json.dumps(first["after"])
     assert window.press("connect", **GOOD, PLACE=" ") == "Something is still empty." or window.said["shows"]["fields"][2]["wrong"]
     window.look()
     # Nothing typed is kept, so all of it is asked for again.

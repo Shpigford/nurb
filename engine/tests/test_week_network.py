@@ -104,6 +104,8 @@ import beeper
 while True:
     now = online.get("https://api.open-meteo.com/v1/forecast?latitude=52.5&longitude=13.4&current=temperature_2m,weather_code&daily=temperature_2m_max")
     if now:
+        noon = time.mktime((2026, 12, 28, 12, 0, 0, 0, -1, -1))
+        assert noon == 1798459200 and time.localtime(noon + 86400).tm_mday == 29 and time.mktime(online.utc()) > noon
         assert len(now["daily"]["time"]) == 7 and now["current"]["weather_code"] == 3 and online.utc().tm_year == 2027
         beeper.beep()
         time.sleep(5000)

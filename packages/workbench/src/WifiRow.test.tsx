@@ -115,6 +115,14 @@ it("says why the window didn't come, and offers it again", async () => {
   expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled()
 })
 
+it("never says twice that it didn't work, and has nothing to close on the page", async () => {
+  render(<Page of={weather} at={door({ open: () => Promise.reject("That didn’t work. Close this and try again.") })} />)
+  await screen.findByText("Your alarm is plugged in.")
+  await press("Put it on the board")
+  expect(await screen.findByText("Leave the cable in and try it once more.")).toBeInTheDocument()
+  expect(screen.getAllByText(/didn’t work/)).toHaveLength(1)
+})
+
 it("has no window in a browser, and says where there is one", async () => {
   answer.board = board({ state: "running", wifi: true, online: "no_wifi", values: { state: "cold" } })
   const { unmount } = render(<Page at={null} />)

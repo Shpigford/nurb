@@ -25,6 +25,7 @@ while True:
 ```
 
 - **`online.get("https://api.open-meteo.com/v1/forecast?...", every=1800)`** gives json or text, or None while there is none. Ask in each round: it fetches only every so many seconds and gives the last answer in between. Always say in the program what happens with None.
+- **Name the design after the thing you can touch:** `weather_box`, not `door_weather`. The person reads "Connect your weather box to your Wi-Fi".
 - **Name every address** in the design: `runs(board, "lamp", talks_to=("api.open-meteo.com",))`. In the program an address is written out up to the first `/` after it. What changes comes after that.
 - **Where something moves or gets hot,** a pump, a motor, a servo, a heater, the program fetches nothing. It can only send a message, as below. Nothing from outside may start a motor.
 - **The thing does its work without the internet.** A freezer alarm still beeps, a plant still drinks. Never wait for a network.

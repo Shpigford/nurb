@@ -90,7 +90,7 @@ def test_a_password_written_out_is_still_refused(opened):
 
 
 def test_the_question_says_where_it_goes():
-    said = programs.can({"one": "import online\n", "online": PIECE}, [], ["relay.nurb.app", "api.open-meteo.com", "example.co.uk"])
+    said = programs.can({"one": "import online\n", "online": PIECE}, [], ["relay.nurb.app", "api.open-meteo.com", "geocoding-api.open-meteo.com", "example.co.uk"])
     assert said == ["Go online, to nurb.app and open-meteo.com and example.co.uk"]
     assert programs.can({"one": "import wifi\n"}, []) == ["Go online over Wi-Fi"]
 

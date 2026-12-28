@@ -84,8 +84,9 @@ def ask(title, hosts, network="", heard=(), messages=False, stranger=False, boar
         "title": f"Connect your {whole} to your Wi-Fi", "picture": _picture(title, "to_board", board),
         "fields": [name, _password("Its password", (wrong or {}).get("password")), *(_own(word, question, (wrong or {}).get(word)) for word, question in (asks or {}).items())],
         "after": [
-            _line(_bold("Somebody else wrote its program."), " It can read the password and send it on.") if stranger else _line(_bold(f"{'All of this' if asks else 'The password'} stays on the {it},"), " not in nurb or the chat."),
-            _goes(it, hosts, only and not stranger),
+            _line(_bold("Somebody else wrote its program."), " It can read the password and send it on.") if stranger else _line(_bold(f"The password stays on the {it},"), " not in nurb or the chat."),
+            # What the design asks for is there to be used, like a town for its weather, so nobody may promise that it stays.
+            [*_goes(it, hosts, only and not stranger), *([[" It can send your answer there, and nurb doesn’t keep it." if len(asks) == 1 else " It can send your answers there, and nurb doesn’t keep them.", False]] if asks and not stranger else [])],
             UNPLUG],
         "buttons": [NOT_NOW, _button("connect", "Connect it to my Wi-Fi", "accent")], "working": _trying(title, board)}
 

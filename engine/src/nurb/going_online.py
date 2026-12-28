@@ -49,8 +49,8 @@ def hosts(given):
 
 
 def said(given):
-    """The addresses as somebody reads them."""
-    return [re.sub(r"^(?:api|www|relay)\.(?=[^.]+\.)", "", one) for one in given]
+    """The addresses as somebody reads them, each house once: geocoding-api.open-meteo.com is open-meteo.com too."""
+    return list(dict.fromkeys(re.sub(r"^(?:(?:[a-z0-9-]+-)?api|www|relay)\.(?=[^.]+\.)", "", one) for one in given))
 
 
 def _starts(node, names, deep=5):
