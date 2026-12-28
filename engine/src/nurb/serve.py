@@ -3678,7 +3678,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 **({"groups": step["groups"]} if "groups" in step else {}),
                 **({"use": step["use"]} if "use" in step else {}),
                 **({"careful": True} if step.get("careful") else {}),
-                **{k: step[k] for k in ("more", "wire", "draws", "says", "check", "code", "notes", "watch", "turn") if step.get(k)},
+                **{k: step[k] for k in ("more", "wire", "draws", "says", "check", "code", "notes", "watch", "turn", "first") if step.get(k)},
                 **({"try": step["try"]} if "try" in step else {}),
                 "heading": step["heading"], "text": step["text"], "uses": step["uses"],
                 "pictures": [{"url": f"{url}/{n}/{k}.png", "label": label, **({"fits": True} if hasattr(shot, "pixels") else {})} for k, (shot, _, label) in enumerate(step["pictures"])],
@@ -5649,6 +5649,18 @@ def _routes(conn, lock, server, token, pid, lent=None):
         sent = await body_of(request)
         return await on_desk(desk.load, request.path_params["project_id"], "person", word(sent, "device", "device is a word") or None)
 
+    async def project_board_try(request):
+        """nurb's own test for the wheels onto the board."""
+        sent = await body_of(request)
+        return await on_desk(desk.load, request.path_params["project_id"], "person", word(sent, "device", "device is a word") or None, test=True)
+
+    async def project_board_saw(request):
+        """What the person saw as that test turned one motor."""
+        sent = await body_of(request)
+        if not isinstance(sent.get("forward"), bool):
+            raise _Refused(400, "forward is true or false")
+        return await on_desk(desk.saw, request.path_params["project_id"], word(sent, "turn", "Say which turn it was."), word(sent, "wheel", "Say which wheel turned."), sent["forward"], word(sent, "device", "device is a word") or None)
+
     async def project_board_back(request):
         sent = await body_of(request)
         return await on_desk(desk.go_back, request.path_params["project_id"], word(sent, "rev", "Say which version."), word(sent, "device", "device is a word") or None)
@@ -5806,6 +5818,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/projects/{project_id}/board/which", endpoint=answering(project_board_which), methods=["POST"]),
         Route("/api/projects/{project_id}/board/load", endpoint=answering(project_board_load), methods=["POST"]),
         Route("/api/projects/{project_id}/board/leave", endpoint=answering(project_board_leave), methods=["POST"]),
+        Route("/api/projects/{project_id}/board/try", endpoint=answering(project_board_try), methods=["POST"]),
+        Route("/api/projects/{project_id}/board/saw", endpoint=answering(project_board_saw), methods=["POST"]),
         Route("/api/projects/{project_id}/board/back", endpoint=answering(project_board_back), methods=["POST"]),
         Route("/api/projects/{project_id}/board/update", endpoint=answering(project_board_update), methods=["POST"]),
         Route("/api/projects/{project_id}/code/{program_id}/undo", endpoint=answering(project_code_undo), methods=["POST"]),

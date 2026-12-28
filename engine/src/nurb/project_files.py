@@ -196,7 +196,9 @@ def without_nurb(steps, boards):
         step, test = dict(step), (step.get("check") or {}).get("test")
         if test and test != "unplug" or test == "unplug" and not powered:
             continue
-        if step.get("code"):
+        if "first" in step:  # which way its wheels turn is found out with nurb, and its code waits for that
+            step["on_paper"] = step.get("on_paper", "")
+        elif step.get("code"):
             step["on_paper"], powered = " ".join(_by_hand(board, len(boards) > 1) for board in boards), True
         elif test == "unplug":
             powered = False

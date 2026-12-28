@@ -5,7 +5,7 @@ import concurrent.futures
 import pytest
 from test_rooms import PIECES, READY, _open, rules, wired  # noqa: F401
 
-from nurb import circuit, programs, rooms, weeks
+from nurb import circuit, first_moves, programs, rooms, weeks
 
 COMES = '''import time
 import distance
@@ -32,11 +32,11 @@ while True:
 OWN = {name: (READY / name / f"{name}.py").read_text(encoding="utf-8") for name in ("wheels", "look")}
 
 
-def tried(source, *cases, new="", presses=None):
+def tried(source, *cases, new="", presses=None, files=None):
     record = wired()
     job, every = weeks.plan(record, "robot")
     signals = {**circuit.check(record)["signals"]["robot"], "head": "board.GP0"}
-    job = {**job, "files": {"main_one": source, **PIECES, **OWN, "wiring": programs.wiring_py(signals) + new}, "main": "main_one"}
+    job = {**job, "files": files or {"main_one": source, **PIECES, **OWN, "wiring": programs.wiring_py(signals) + new}, "main": "main_one" if files is None else first_moves.NAME}
     with concurrent.futures.ThreadPoolExecutor(3) as pool:
         ran = list(pool.map(lambda case: weeks.run({**job, "case": case, "presses": presses or rooms.PRESSES.get(case, [10])}), cases or every))
     return rooms.tell(ran, {}), {one["case"]: one for one in ran}
@@ -68,3 +68,13 @@ def test_the_first_run_is_gentle_and_over_after_20_seconds():
     assert runs and runs[-1][0] + runs[-1][1] - runs[0][0] <= 20.2
     _, by = tried(goes, "open", new="NEW = b'abcd'\n", presses=[10, 100])
     assert by["open"]["room"]["top"] == pytest.approx(0.9, abs=0.01) and any(at > 100 for at, _ in by["open"]["motors"]["left"]["runs"])
+
+
+def test_nurbs_test_turns_one_wheel_after_the_other_at_each_press():
+    out = first_moves.test({"wired": {"left_a": "board.GP8", "left_b": "board.GP9", "right_a": "board.GP10", "right_b": "board.GP11", "head": "board.GP0"}})
+    files = {path.removesuffix(".py"): text.decode() for path, text in out["files"].items()}
+    said, by = tried("", "open", "cable", "weak", files=files, presses=[10, 40])
+    left, right = (by["open"]["motors"][side]["runs"] for side in ("left", "right"))
+    assert len(left) == len(right) == 2 and all(0.9 < long < 1.2 for _, long in left + right)
+    assert all(a + long + 1 < b for (a, long), (b, _) in zip(left, right))
+    assert by["cable"]["motors"]["left"]["times"] == 0 and rules(said) == set(), said["say"]

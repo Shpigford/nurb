@@ -183,7 +183,7 @@ def test_a_whole_robot_is_an_assembly_with_steps():
         return [board, cells, left, right, head, eyes, wheel]
 
     record = circuit.clean(little_robot()._nurb_scene.circuit)
-    assert fails(record) == []
+    assert fails(record) == ["no_stand"]  # all of it lies in one heap here: test_robot_stand.py has one that stands
     map_ = Map(record)
     said = [wiring_words.title(map_, n) for n in range(1, len(record["joins"]) + 1)]
     assert said == ["Red left wire: into M1A.", "White left wire: into M1B.", "Red right wire: into M2A.", "White right wire: into M2B.", "Red batteries wire: into the lower hole, marked +.",

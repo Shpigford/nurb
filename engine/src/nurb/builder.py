@@ -389,7 +389,7 @@ def printing(scene):
     """[(instance, place)] for what an assembly prints. A part that says it is cut, bought or
     ordered is placed like any other and never printed, so everything that lays out, prices or
     judges prints asks here. Pieces that print together, in place, are one thing to print."""
-    sets, out = in_place(scene), []
+    sets, out = in_place(scene), [(scene.stand, "stand")] if scene.stand else []  # it prints first
     if "" in sets:
         return [(sets[""], "")]
     for instance, place in zip(scene.instances, scene.places):
