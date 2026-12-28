@@ -313,7 +313,7 @@ export function useFirstTry({ step, desk, circuit, wires, projectId, onAsk, onSh
           return shown(scene("Both wheels hang in the air.", "Turn each one by hand. It should touch nothing.", <Pointer mark={mark} to={mark.stand} says="The stand" side="right" />), ink("Next", next))
         case "off":
           if (again && board?.first && !board.first.passed) return shown(scene("Try the wheels first.", "nurb doesn’t know yet which way they turn."), ink("Show me how", toWheels))
-          return shown(scene(again ? "Switch the batteries off again." : "Switch the batteries off.", again ? "The robot can stay on its stand." : [first.switch, "Use freshly charged ones for the first drive."].filter(Boolean).join(" "), battery("Off")), ink("They’re off", () => go({ is: "cable" })))
+          return shown(scene(again ? "Switch the batteries off again." : "Switch the batteries off.", again ? "The robot can stay on its stand." : [first.switch, "Use freshly charged batteries for the first drive."].filter(Boolean).join(" "), battery("Off")), ink("They’re off", () => go({ is: "cable" })))
         case "cable": {
           const working = busy || desk?.putting || board?.state === "working"
           if (!working && (!board || away)) return shown(scene(again ? "Plug in the cable, one last time." : "Now plug in the cable.", board?.waited ? "nurb doesn’t see the robot yet. Push the plug in all the way, or try another cable: some carry no data." : "The wheels stay still as long as it’s in.", null, "in"), waits("Waiting for the cable…"))
