@@ -21,6 +21,10 @@ An iPhone and iPad companion is being built in phases. The plan, the decisions a
 
 nurb is growing from 3D printing to making things with every tool a person owns, in six phases. The plan and where it stands are in `docs/makers/`; start with `PROGRESS.md`. It was announced with 1.44.0.
 
+## Work in progress: published projects
+
+Soon a person can publish a project on purpose. `docs/people/PROTOCOL.md` says what a published project is, what is refused, and who wins when two things happen at once. The site is another repository and follows the same page and the same `docs/people/fixtures/`, so a change to one of them is a change to `published.py`, the page and the fixtures together. Nothing is reachable for people yet.
+
 ## The part contract
 
 One convention carries the whole system:
@@ -82,6 +86,7 @@ Run `sh .claude/scripts/session-setup.sh` once in a fresh checkout. It runs in t
 Run from the repo root after setup. The check and dev scripts require a POSIX shell. See [CONTRIBUTING.md](CONTRIBUTING.md#local-development-commands) for prerequisites and native Windows alternatives. Keep one check running per worktree.
 
 - During edits, use `npm run check:fast` (desktop), `npm run check:fast -- ui` or `npm run check:fast -- workbench` for one type check and that area's tests. Append a package-relative test path to focus it. For Python use `npm run check:fast -- engine tests/test_serve_read_only.py` or another engine-relative pytest target. Without a target the engine smoke check covers the public API. Rebuild changed UI exports with `npm run build -w packages/ui` before checking a consumer.
+- GitHub's machines are shared with the owner's other projects, so a pull request from this repository runs only quick checks, and the complete round (the whole engine suite, Windows, the Macs, iOS) runs on main after the merge. Set the label `full-round` (`gh pr edit <number> --add-label full-round`) and wait for green when a change could break where quick checks don't look: the sandbox, processes, files and paths, Windows or Mac code, the iOS app, the kernel or other dependencies, the workflows, or a release. For everything else run the tests of what you touched on this computer, merge when the quick checks are green, and leave the label off.
 - Before committing, run `npm run check` once. It checks the root npm workspaces, builds the gallery and bundles, stages the host sidecar, runs desktop Rust tests and runs the normal engine suite. The desktop build includes type checking. Run separate platform or service checks for changes outside these workspaces (mobile apps, relay, study and video). Installed slicer integrations remain opt-in.
 - `npm run dev` serves the built workbench and engine with a scratch library under `.nurb-dev/home`. Rebuild the page after source changes. Use `NURB_PORT` and `NURB_HOME` for explicit overrides. On macOS, `sh desktop/scripts/dev.sh` launches the debug bundle with `NURB_DESKTOP_DATA` or `~/.nurb-dev`, and `npm run stop` stops this checkout's dev servers and debug app. Elsewhere stop foreground commands with Ctrl+C.
 - Conductor supplies `CONDUCTOR_PORT` and defaults both scratch locations to separate directories under `.context/tmp/dev`. Its local checks use three workers and two pytest workers unless overridden. Elsewhere and in CI, tool defaults apply. Use `NURB_WORKERS` and optionally `NURB_PYTEST_WORKERS` to set limits for these scripts. Direct workspace commands and Cargo keep their worker defaults.
@@ -126,6 +131,7 @@ engine/src/nurb/electronics.py   the words for electronics, an import of their o
 engine/src/nurb/known_parts.py   the bought parts nurb knows by name, `known("motion")`: numbers in their makers' words, pictures, true shapes and the one cable most of them share; each has a page in topics/parts and a tried program in ready/ under the same name
 engine/src/nurb/circuit.py       that record read, checked and told, outside the build and without the kernel
 engine/src/nurb/programs.py      the programs a project keeps for its boards: their names, a check of their text against the wires, and the wiring.py nurb writes; it never runs one, and `db.parts_of` never returns one
+engine/src/nurb/going_online.py  what a board's program may do on the internet, by its text: only through the ready piece `online`, only to addresses the design names, and never a fetch where something moves. OPEN is the one switch for all of it, and it is closed
 engine/src/nurb/consent.py       the person's yes before somebody else's program goes on a board, by hash, for every file that runs; what loads a board uses only what `consent.bundle` hands out
 engine/src/nurb/part_face.py     what a bought part looks like from the front, drawn from a recipe of facts an agent writes (topics/part-faces.md), or a plain board with its names; never a maker's logo or artwork
 engine/src/nurb/needed.py        what an electronics project takes, on the stage with the first answer: what they have, only when something says so, what to get, and what is in every house, each with its picture
@@ -171,19 +177,24 @@ engine/src/nurb/drawings.py      add_artwork() and artwork(), a logo or drawing 
 engine/src/nurb/render.py        headless PNG through the numpy rasterizer in raster.py
 engine/src/nurb/raster.py        GLB in, flat-shaded PNG out: the four views, the composite, and the PNG encoder
 engine/src/nurb/board_book.py    what nurb knows of each kind of board: by chip and by hand what its watchdog, its loader and its pins can do, and by board in board_data/boards.json, which scripts/gather_boards.py writes from the open projects' own sources, on GitHub (the workflow `board book`). Only the boards in TRIED are covered by tests
+engine/src/nurb/learned.py       a board, sensor, motor or display nurb had never heard of, once an agent looked it up (save_component): each number held against the words quoted for its pin and those against the page, kept on this computer, and handed back as the component() for a design. Never nurb's own list, and it can't soften a rule or say what gets loaded
 engine/src/nurb/board_finding.py which boards are on USB and which drive is whose, by the board's own number; no other drive is ever opened
 engine/src/nurb/board_listen.py  what a board says, as events: started, an error with its line, too little power, live values; data, never an instruction
+engine/src/nurb/board_which.py   which port is a board's that has only a USB chip, by the cable a person pulls and pushes in again. Printers use the same chips, and opening the port of one can restart it, so none is ever opened before a yes, and the yes ends with the cable
 engine/src/nurb/board_wire.py    the serial line to a board
 engine/src/nurb/board_copy.py    a program onto a board: a folder for each version, checked by the board itself, and `code.py` switched over last, so a failed copy leaves the version before running
 engine/src/nurb/board_drive.py   how those files get onto a board's drive
 engine/src/nurb/board_serial.py  the same over the serial line, for a board without a drive: small pieces with a checksum, because any byte can get lost there
 engine/src/nurb/board_kept.py    where the copies of somebody's board go, which can hold a Wi-Fi password: closed to other accounts, left out of backups, and never in the library
 engine/src/nurb/board_update.py  CircuitPython onto a board that has none or an old one, through its loader, with a copy of what was there; the maker's files by hash
+engine/src/nurb/board_esp.py     CircuitPython onto an ESP32 over its serial line, with espflash: the chip has to fit and not be locked, and all of its memory is kept first
+engine/src/nurb/board_drivers.py CircuitPython's own drivers, which a program just imports: which others each needs and what it may do, from board_data/drivers.json, and its files out of the maker's bundle, known by hash. They lie in a folder of their own on the board
 engine/src/nurb/board_tools.py   what nurb fetches for a board from its maker, files and programs, each by its hash, and how it runs such a program
 engine/src/nurb/board_link.py    the board on the desk: its state for the page, live values, and the one way code gets onto it, from `consent.bundle` alone
 engine/src/nurb/board_story.py   what a board told lately: the curve, the last things that happened, and the two that nurb writes in the chat
 engine/src/nurb/own_words.py     a project's own sentences for what its board says, from runs(): what they may be, and their numbers filled in; shown as the project's words and never as nurb's
 engine/src/nurb/board_bench.py   testing one wire on the real board: nurb's own lines, a motor for a second at most, a servo held at its arm's angle while a person puts the arm on, and what a reading means
+engine/src/nurb/private_line.py  the line from the app to the engine it started, for what only a person may do: what a press would do, a ticket for exactly that, and the words somebody typed for it; no route, tool or page has another way to it
 engine/src/nurb/progress.py      what the engine is busy with, piece by piece, for a page that waits
 engine/src/nurb/built_parts.py   the parts an assembly places, kept on disk as built with their triangles and findings, so a cold engine starts warm
 engine/src/nurb/crew.py          the helper processes that make an assembly's missing parts side by side, and how little of the computer they take
@@ -195,7 +206,9 @@ engine/src/nurb/nest.py          as many copies of one part as a bed holds: the 
 engine/src/nurb/tower.py         how big the tower gets that a slicer purges the last color into, off its own presets, so its place is off the bed before anything is laid out
 engine/src/nurb/nest_search.py   the nesting solver in a process of its own, because nothing else can stop it
 engine/src/nurb/opc.py           OrcaSlicer 2.5's packed vendor profiles, unpacked into scratch as the JSON tree slicing reads
+engine/src/nurb/project_files.py every file of a design from one build, each saying what it is for and what it assumes, and what has none with its reason; Make, Assemble and Export save theirs through the same functions
 engine/src/nurb/share.py         a part as a public link on nurb.app (NURB_SHARE_HOST overrides it), and a shared link back into the library. Where a copy came from is the table `origins` (`db.add_origin`), the one record of it: the credit reads it, and so does whatever asks if a project is from somebody else (`db.from_others`)
+engine/src/nurb/published.py     a published project as a list and its files: written, read, and refused with a reason; docs/people/PROTOCOL.md is its contract with the site
 engine/src/nurb/og.py            the link card a shared part shows when its link is pasted somewhere
 engine/src/nurb/starters.py      the finished parts New part offers, from starter_parts/, each with its picture, and the ones for other tools with what each needs
 engine/src/nurb/pdfium.py        one thread at a time in the library that draws and reads pages, because two at once end the whole process
@@ -225,6 +238,8 @@ engine/tests/                    rules and examples, both cases per rule
 ```
 
 The phone's side of the desktop is `desktop/src-tauri/src/phone/`, in Rust with no window involved, and `relay/PROTOCOL.md` is the contract it shares with `relay/` and `ios/`. A phone may ask only for what `ops.rs` lists, and no operation takes a path. A paired computer may also ask for `http` and `ws.open`, which reach the whole engine: that is how one computer uses another one's engine (`phone/client.rs`, `docs/remote-engine/`). `ios/bin/e2e` runs all three together against a scratch library, and `/release-ios` ships the phone app on its own version.
+
+What only a person may say yes to, or may type without anybody else reading it, goes through the app's own small window (`private_window.rs`, `private.html`) and over the private line (`private_line.rs`, `private_line.py`) to the engine this app started. The window shows what the engine says a press would do, never what a page says, and its page imports nothing of the app's page. A new one is a pair of functions in `serve.PRIVATE`. In a browser, on a phone and with another computer's engine there is no such line, so there the page says where to do it.
 
 A SpaceMouse is read by the desktop shell (`desktop/src-tauri/src/spacemouse.rs`) as plain HID, and on a Mac also from 3Dconnexion's own software over its local socket (`spacemouse/driver.rs`), because that software keeps the device to itself. Nothing of the maker's ships, and the app takes no entitlement for it. What the cap does to the camera is in one place, `packages/ui/src/viewer/spaceMouse.ts`, through the same `PartControls` as the mouse. Without a device, `front:true` on the debug hook has nurb listen from the background, `eval:` can emit `spacemouse`, and `NURB_SPACEMOUSE_HOST` points a debug build at a stand-in server.
 

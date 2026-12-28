@@ -43,7 +43,7 @@ One PR, riding the current branch when it has work in flight:
 - For an App Store release, the phone app's own entry in `site/changelog.html`: an `<article class="release" id="ios-vX.Y.Z">` at the top of `<main>`, whose `.meta` starts with `<span class="app">iPhone and iPad</span>`, dated today. Its lines follow the `/changelog` skill's voice and tags, and say the same things as `whats_new`. Copy the shape of the last `ios-v` entry. Skip it for TestFlight only. Look at the page before pushing, as the `/changelog` skill's Step 5 says.
 - `docs/ios-app/PROGRESS.md`: the status line at the top.
 
-Open the PR, wait for its checks (`gh pr checks <n> --watch`), squash-merge it, and move to the merged main. A red check is a stop: say which one.
+Open the PR with `--label full-round`, because only that runs the Mac checks, wait for its checks (`gh pr checks <n> --watch`), squash-merge it, and move to the merged main. A red check is a stop: say which one.
 
 ## 3. The build
 
@@ -53,7 +53,7 @@ ios/bin/testflight
 
 It archives, checks the archive, uploads, and prints the build number. It refuses an archive that points at another relay, another bundle id, or has no Satoshi, no demo or no privacy manifest. Xcode has to be signed in to the team's Apple account on this Mac, because the App Store Connect key cannot sign for distribution. If it fails, report the error and stop: do not retry an upload blind.
 
-One failure has a known fix. "Provisioning profile ... doesn't match the entitlements file's value for the com.apple.security.application-groups entitlement" means an App ID has the App Groups capability with no group in it: `-allowProvisioningUpdates` switches the capability on but never registers or assigns a group, and the App Store Connect API cannot either. In a browser signed in to developer.apple.com, register the group under Identifiers, App Groups (the identifier field already starts with `group.`), then open each App ID that carries it (`app.nurb.ios` and `app.nurb.ios.share` today), click Configure next to App Groups, tick it and save. Then run `ios/bin/testflight` again. This comes up only when a release adds an app group or a new extension.
+One failure has a known fix. "Provisioning profile ... doesn't match the entitlements file's value for the com.apple.security.application-groups entitlement" means an App ID has the App Groups capability with no group in it: `-allowProvisioningUpdates` switches the capability on but never registers or assigns a group, and the App Store Connect API cannot either. In a browser signed in to developer.apple.com, register the group under Identifiers, App Groups (the identifier field already starts with `group.`), then open each App ID that carries it (`app.nurb.ios`, `app.nurb.ios.share` and `app.nurb.ios.notify` today), click Configure next to App Groups, tick it and save. Then run `ios/bin/testflight` again. This comes up only when a release adds an app group or a new extension.
 
 ## 4. TestFlight
 

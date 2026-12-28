@@ -1,0 +1,152 @@
+"""Every file of a design out of one build: the same ones Make and Assemble save, each saying what it is for."""
+
+import io
+import json
+import pathlib
+import re
+import threading
+import zipfile
+
+import pypdfium2
+import pytest
+from starlette.applications import Starlette
+from starlette.testclient import TestClient
+from test_make_export import PLATE, same
+
+from nurb import consent, db, engine_run, folder, programs, project_files, serve, starters, typed
+
+PLANT = pathlib.Path(__file__).parents[1] / "examples" / "electronics" / "plant"
+MIXED = '''from nurb import *
+
+@assembly
+def stand():
+    good = made(Pos(0, 0, 2) * Box(120, 80, 4), "ordered", "Good plate", material="mild steel")
+    half = made(Pos(0, 0, 30) * (Box(60, 60, 6) - Pos(0, 0, 3) * Cylinder(5, 4)), "ordered", "Half plate", material="mild steel")
+    return [good, half]
+'''
+
+
+@pytest.fixture(scope="module")
+def shop(tmp_path_factory):
+    conn = db.connect(tmp_path_factory.mktemp("files") / "nurb.db", check_same_thread=False)
+    _, routes, _ = serve._routes(conn, threading.Lock(), None, "t", 0)
+    client = TestClient(Starlette(routes=[r for r in routes if getattr(r, "path", "").startswith("/api/")]))
+    project = db.create_project(conn, "Shop", folder=True)
+    for name in ("step_stool", "pencil_cup", "jar_labels", "catch_all_tray"):
+        for part, title, source in [*starters.placed(name), (name, starters.TITLES[name], starters.source(name))]:
+            conn.execute("UPDATE parts SET title = ? WHERE id = ?", (title, db.create_part(conn, project, part, source)))
+    conn.commit()
+    db.create_part(conn, project, "vise_plate", PLATE)
+    yield client, conn, project
+    conn.close()
+
+
+def built(conn, project, name):
+    part = conn.execute("SELECT * FROM parts WHERE project_id = ? AND name = ?", (project, name)).fetchone()
+    run_id, result = engine_run.run_build(conn, part["id"])
+    assert result["error"] is None, result["error"]
+    return part, conn.execute("SELECT * FROM build_runs WHERE id = ?", (run_id,)).fetchone()
+
+
+def test_a_bench_with_printed_feet_has_everything_for_saw_and_printer(shop):
+    client, conn, project = shop
+    part, run = built(conn, project, "step_stool")
+    files, lost = project_files.collect(conn, part, run)
+    assert lost == []
+    by = {f.path: f for f in files}
+    assert list(by) == ["files/cut-list-letter.pdf", "files/cut-list-a4.pdf", "files/print.3mf", "files/step-stool-foot.stl", "files/building-steps.pdf"]
+    assert by["files/step-stool-foot.stl"].about["copies"] == 4
+    assert "4 × 8 ft sheet of 3/4 in plywood, 0.719 in thick" in by["files/cut-list-letter.pdf"].note, "a sheet is sold by one number and is another"
+    # The same file as the button in Make gives, for both papers.
+    for paper in ("letter", "a4"):
+        page = client.post(f"/api/parts/{part['id']}/sheets/pdf", json={"values": {}, "paper": paper})
+        assert same(page.content) == same(by[f"files/cut-list-{paper}.pdf"].data)
+    # A stranger's printer is another one: no presets of whoever made it, and no start code.
+    with zipfile.ZipFile(io.BytesIO(by["files/print.3mf"].data)) as printed:
+        assert not [n for n in printed.namelist() if "project_settings" in n or "gcode" in n.lower()]
+    for file in files:
+        told = file.told()
+        if told["path"].endswith(".pdf"):
+            with pypdfium2.PdfDocument(file.data) as pages:
+                assert len(pages) > 1
+        assert re.fullmatch(r"files/[a-z0-9-]+\.[a-z0-9]+", told["path"]) and told["note"].endswith(".") and told["bytes"] and json.dumps(told)
+
+
+@pytest.mark.parametrize("name, tool, tail", [("jar_labels", "cutter", "cutter/file"), ("catch_all_tray", "cnc", "cnc/file"), ("pencil_cup", "laser", "laser/file")])
+def test_no_file_for_a_machine_nobody_named_and_the_buttons_own_one_after(shop, monkeypatch, name, tool, tail):
+    client, conn, project = shop
+    part, run = built(conn, project, name)
+    files, lost = project_files.collect(conn, part, run)
+    assert "svg" not in {f.kind for f in files} and "Pick it in Make first." in lost[0][1]
+    machine = {"cutter": "Cricut Maker 3", "cnc": "Shapeoko 4 XL", "laser": "xTool S1"}[tool]
+    have = {**project_files.owned.read(), "tools": [{"name": machine}]}
+    monkeypatch.setattr(project_files.owned, "read", lambda **_: have)
+    files, lost = project_files.collect(conn, part, run)
+    (svg,) = [f for f in files if f.kind == "svg"]
+    assert lost == [] and svg.data == client.post(f"/api/parts/{part['id']}/{tail}", json={"values": {}, "sheet": 1}).content
+
+
+def test_what_can_not_be_made_is_named_and_the_rest_goes_on(shop):
+    _, conn, _ = shop
+    project = db.create_project(conn, "Mixed")
+    db.create_part(conn, project, "stand", MIXED)
+    files, lost = project_files.collect(conn, *built(conn, project, "stand"))
+    assert [why for what, why in lost if what == "Files for the cutting service"] and all("Half plate" in why for _, why in lost), lost
+    assert {"dxf", "true-size"} <= {f.kind for f in files}
+    assert [f.about["for"] for f in files if f.kind in ("dxf", "true-size")] == [["Good plate"]] * 3
+
+
+def test_nothing_from_a_build_that_is_not_the_design_any_more(shop):
+    _, conn, project = shop
+    part, run = built(conn, project, "vise_plate")
+    with pytest.raises(project_files.Refused, match="isn't built yet"):
+        project_files.collect(conn, part, None)
+    design = project_files.read(conn, part, run)
+    assert project_files.unchanged(conn, design)
+    db.add_revision(conn, part["id"], PLATE.replace("120", "130"))
+    assert not project_files.unchanged(conn, design)
+    now = conn.execute("SELECT * FROM parts WHERE id = ?", (part["id"],)).fetchone()
+    with pytest.raises(project_files.Refused, match="changed since it was built"):
+        project_files.collect(conn, now, run)
+
+
+def test_nothing_at_sizes_nobody_saved(shop, monkeypatch):
+    _, conn, project = shop
+    monkeypatch.setattr(typed, "not_saved", lambda *_: ["width"])
+    with pytest.raises(project_files.Refused, match="aren't saved"):
+        project_files.read(conn, *built(conn, project, "step_stool"))
+
+
+def test_a_wired_thing_goes_together_without_nurb(shop):
+    _, conn, _ = shop
+    project, _ = folder.import_folder(conn, PLANT)
+    part, run = built(conn, project, "thirsty_plant")
+    design = project_files.read(conn, part, run)
+    files, lost = [], []
+    project_files._code(design, lambda called, end, kind, label, note, data, **about: files.append((label, data.decode())), lost.append)
+    files = dict(files)
+    (board,) = design.boards
+    given = consent.bundle(conn, project, board["code"], next(row["signals"] for row in project_files.circuit.told(design.stats["_circuit"], {})["programs"]))["files"]
+    assert files == {"code.py": f"# Starts {board['code']}.py, which is the program.\nimport {board['code']}\n", **given}, "what nurb itself would put on"
+    assert programs.WIRING_MARK in files["wiring.py"]
+    steps = design.together.steps()
+    alone = project_files.without_nurb(steps, design.boards)
+    said = " ".join(" ".join(str(step.get(k, "")) for k in ("text", "more", "on_paper")) for step in alone)
+    assert "nurb" not in said and "CIRCUITPY" in said and "circuitpython.org/board/clue_nrf52840_express" in said
+    numbers = [int(step["heading"]) for step in alone if step["heading"].isdigit()]
+    assert numbers == list(range(1, len(numbers) + 1))
+    # Whoever plugs it in for the code unplugs it before the next wire, and nobody unplugs what isn't in.
+    plugs = [("in" if step.get("code") else "out") for step in alone if step.get("code") or step.get("check")]
+    assert plugs == ["in", "out"]
+    assert any("open this step in nurb" in step.get("on_paper", "") for step in steps), "the ones in nurb stay as they were"
+
+
+def test_two_boards_have_files_of_their_own():
+    boards = [{"device": d, "runs": "raspberry_pi_pico", "code": "lamp", "files": {"lamp.py": "import wiring\n", "wiring.py": f"# {d}\n"}} for d in ("left", "right")]
+    files = {}
+    design = type("Design", (), {"boards": boards})
+    project_files._code(design, lambda called, end, kind, label, note, data, **about: files.update({label: (data.decode(), note)}), None)
+    assert set(files) == {"lamp.py", "code_left.py", "wiring_left.py", "code_right.py", "wiring_right.py"}
+    assert files["wiring_left.py"][0] == "# left\n" and "On the board it is called wiring.py." in files["wiring_left.py"][1]
+    (step,) = project_files.without_nurb([{"heading": "3", "text": "Put the code on.", "code": True}], boards)
+    assert step["heading"] == "1" and "Call wiring_right.py there wiring.py and code_right.py there code.py." in step["on_paper"]

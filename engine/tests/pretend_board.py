@@ -26,7 +26,7 @@ from nurb.board_finding import Port, Trouble
 
 UID = "4C5E1A2B3D4F6071"
 # What a CLUE has besides the modules below, as far as the programs here use it.
-BUILT_IN = {"struct", "displayio", "neopixel_write", "terminalio", "vectorio", "watchdog"}
+BUILT_IN = {"busio", "math", "struct", "displayio", "neopixel_write", "terminalio", "vectorio", "watchdog"}
 PRESS = b"\r\nPress any key to enter the REPL. Use CTRL-D to reload.\r\n"
 OUT = "Adafruit CircuitPython {} on 2026-11-30; Adafruit CLUE nRF52840 Express with nRF52840\r\nBoard ID:{}\r\nUID:{}\r\n"
 
@@ -291,7 +291,7 @@ class Board:
             "binascii": dict(crc32=binascii.crc32, a2b_base64=binascii.a2b_base64, b2a_base64=binascii.b2a_base64),
             "sys": dict(path=["", "/", ".frozen", "/lib"]),
             "gc": dict(collect=lambda: None),
-            "os": {n: getattr(disk, n) for n in ("stat", "statvfs", "listdir", "mkdir", "remove", "rename", "rmdir", "sync")},
+            "os": {n: getattr(disk, n) for n in ("stat", "statvfs", "listdir", "mkdir", "remove", "rename", "rmdir", "sync")} | {"uname": lambda: types.SimpleNamespace(release="11.0.1")},
             "time": dict(sleep=nap, monotonic=time.monotonic),
         }
         return {k: types.SimpleNamespace(**v) for k, v in made.items()}, opened

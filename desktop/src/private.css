@@ -1,0 +1,11 @@
+/* A plain one until its design is there. */
+:root { color-scheme: light dark; font: 13px/18px system-ui, sans-serif; }
+body { margin: 0; }
+form { box-sizing: border-box; display: flex; flex-direction: column; gap: 12px; min-height: 100vh; padding: 24px; }
+h1 { margin: 0; font-size: 18px; line-height: 24px; text-wrap: balance; }
+#lines p, #said { margin: 0 0 6px; overflow-wrap: anywhere; }
+label { display: block; font-weight: 600; margin-bottom: 8px; }
+input { box-sizing: border-box; display: block; width: 100%; height: 36px; margin-top: 4px; padding: 0 10px; font: inherit; }
+footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: auto; }
+button { height: 36px; padding: 0 14px; font: inherit; }
+#press { font-weight: 600; }

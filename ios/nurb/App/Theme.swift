@@ -15,6 +15,7 @@ enum Theme {
         "ink-soft": (0x38424f, 0xc2cad5),
         "ink": (0x121821, 0xedf1f6),
         "accent": (0xff5230, 0xff5230),
+        "accent-ink": (0xd6380e, 0xff7a5c),
         "raised": (0xeef2f8, 0x1e252f),
         "pass": (0x00a45a, 0x2bc27a),
         "warn": (0xe08700, 0xf0a024),
@@ -32,6 +33,8 @@ enum Theme {
     static let inkSoft = color("ink-soft")
     static let ink = color("ink")
     static let accent = color("accent")
+    /// Words that lead somewhere.
+    static let accentInk = color("accent-ink")
     static let raised = color("raised")
     static let pass = color("pass")
     static let warn = color("warn")

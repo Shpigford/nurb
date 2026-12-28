@@ -35,6 +35,8 @@ mod gemini;
 mod own_model;
 mod phone;
 mod prefs;
+mod private_line;
+mod private_window;
 mod process;
 mod provision;
 mod sessions;
@@ -298,7 +300,7 @@ fn test_hook(app: AppHandle) {
                     Ok(())
                 } else if let Some(name) = text.strip_prefix("part:") {
                     app.emit("test-part", name.to_string())
-                } else if let Some(js) = text.strip_prefix("eval:") {
+                } else if let Some((label, js)) = text.strip_prefix("eval:").map(|js| ("main", js)).or_else(|| Some((private_window::LABEL, text.strip_prefix("eval-private:")?))) {
                     // Evaluated by the webview itself, so it answers even when the
                     // page's own script never ran; the result comes back through
                     // `debug_log`.
@@ -309,7 +311,7 @@ fn test_hook(app: AppHandle) {
                         // rejection lands in the very error log this reports to.
                         "(async () => {{ let text; try {{ const v = await ({js}); text = typeof v === 'string' ? v : JSON.stringify(v) ?? String(v); }} catch (e) {{ text = 'error: ' + String(e); }} window.__TAURI_INTERNALS__.invoke('debug_log', {{ text }}).catch(() => {{}}); }})()"
                     );
-                    match app.get_webview_window("main") {
+                    match app.get_webview_window(label) {
                         Some(window) => window.eval(&wrapped).map_err(Into::into),
                         None => Ok(()),
                     }
@@ -328,6 +330,12 @@ fn test_hook(app: AppHandle) {
                     // "param:<name>=<value>" sets a choice in the card beside the part, or a
                     // motion's slide, through the control's own events.
                     app.emit("test-param", assignment.to_string())
+                } else if let Some(asked) = text.strip_prefix("private:") {
+                    // "private:<kind>=<json>" opens the app's own window as a press on the page will.
+                    let (kind, about) = asked.split_once('=').unwrap_or((asked, "null"));
+                    let opened = private_window::open(&app, kind, serde_json::from_str(about).unwrap_or_default());
+                    diagnostic!("[private] {opened:?}");
+                    Ok(())
                 } else if text == "close:" {
                     // The window's own close button, which nothing else can press unseen.
                     app.get_webview_window("main").map_or(Ok(()), |window| window.close())
@@ -337,6 +345,9 @@ fn test_hook(app: AppHandle) {
                 } else if let Some(front) = text.strip_prefix("front:") {
                     // "front:true" has a SpaceMouse heard as if this window were in front.
                     spacemouse::front(&app, front == "true");
+                    Ok(())
+                } else if let Some(asked) = text.strip_prefix("thing:") {
+                    phone::thing(&app, asked);
                     Ok(())
                 } else if text == "send:" {
                     app.emit("test-send", ())
@@ -579,6 +590,7 @@ pub fn run() {
                 app.package_info().version.to_string(),
             ));
             app.manage(launcher);
+            app.manage(private_window::Private::default());
             app.manage(sessions::SessionStore::load(&dir));
             app.manage(prefs::PrefStore::load(&dir));
             app.manage(AppData(dir.clone()));
@@ -625,7 +637,8 @@ pub fn run() {
         })
         .on_window_event(|window, event| {
             use tauri::WindowEvent;
-            if let Some(window) = window.app_handle().get_webview_window(window.label()) {
+            // Only the main window has a place to remember.
+            if let Some(window) = window.app_handle().get_webview_window(window.label()).filter(|window| window.label() == "main") {
                 match event {
                     WindowEvent::Moved(_) | WindowEvent::Resized(_) => window_place::changed(&window),
                     WindowEvent::CloseRequested { .. } => window_place::closing(&window),
@@ -635,6 +648,9 @@ pub fn run() {
             }
             if let WindowEvent::CloseRequested { api, .. } = event {
                 background::closing(window, api);
+            }
+            if window.label() == private_window::LABEL && matches!(event, WindowEvent::Destroyed) {
+                private_window::closed(window.app_handle());
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -650,6 +666,9 @@ pub fn run() {
             spacemouse::set_spacemouse,
             platform_info,
             relaunch_app,
+            private_window::private_shows,
+            private_window::private_press,
+            private_window::private_leave,
             serve_info,
             serve_log,
             phone::open_in_slicer,

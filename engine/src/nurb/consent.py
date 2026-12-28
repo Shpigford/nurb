@@ -16,7 +16,7 @@ import json
 import os
 import threading
 
-from . import db, engine_run, programs
+from . import board_drivers, db, engine_run, programs
 from .platform_support import patiently
 
 _lock = threading.Lock()
@@ -77,7 +77,8 @@ def from_here(conn, project_id):
 def bundle(conn, project_id, name, signals):
     """What goes on a board to run this program, and what has to be asked first.
 
-    `signals` is what `circuit.told` says of the board. Returns {"files": {path: text}, "hash", "ask": why or None,
+    `signals` is what `circuit.told` says of the board. Returns {"files": {path: text}, "drivers": [the ones of CircuitPython's
+    that the programs import, by name], "hash", "ask": why or None,
     "keyboard": whether it is one that acts as a keyboard or another USB device}."""
     rows = {row["name"]: row for row in db.programs_of(conn, project_id) if row["source"] is not None}
     code = {n: row["source"] for n, row in rows.items()}
@@ -85,7 +86,10 @@ def bundle(conn, project_id, name, signals):
         raise ValueError(f"this project has no program called {name}")
     group = programs.group(name, code)
     files = {f"{one}.py": code[one] for one in group} | {f"{programs.WIRING}.py": programs.wiring_py(signals)}
-    said = hashlib.sha256(json.dumps([project_id, name, sorted(files.items())]).encode()).hexdigest()
+    # A name can only mean the one driver that nurb knows by hash, so the yes to the names is one to what goes on.
+    brings = [one for source in (code[n] for n in group) for one in programs.imports(source) if one not in code]
+    drivers = [one for one in dict.fromkeys(brings) if one in board_drivers.all_of_them()]
+    said = hashlib.sha256(json.dumps([project_id, name, sorted(files.items()), *([drivers] if drivers else [])]).encode()).hexdigest()
     keyboard = any(row["rule"] == "acts_as_keyboard" for row in programs.check(name, code))
     given = set(_given())
 
@@ -105,7 +109,7 @@ def bundle(conn, project_id, name, signals):
     elif said not in given:
         # One's own program needs no yes, unless the board would act as a keyboard: that is said out loud, always.
         ask = "keyboard" if keyboard else "code" if unseen() else None
-    return {"files": files, "hash": said, "ask": ask, "keyboard": keyboard}
+    return {"files": files, "drivers": drivers, "hash": said, "ask": ask, "keyboard": keyboard}
 
 
 def give(conn, project_id, name, signals, shown):

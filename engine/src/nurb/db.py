@@ -470,7 +470,7 @@ def _add_origins(conn):
             project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
             part_id TEXT,
             how TEXT NOT NULL,
-            source_id TEXT, version INTEGER, title TEXT, name TEXT, license TEXT,
+            host TEXT, source_id TEXT, version INTEGER, title TEXT, name TEXT, license TEXT,
             mine INTEGER NOT NULL DEFAULT 0,
             created_at TEXT NOT NULL
         )
@@ -1626,7 +1626,8 @@ def delete_view(conn, part_id, name, by):
 
 def add_origin(conn, project_id, how, part_id=None, source=None, mine=False):
     """Remember that this came from outside: `how` is "link" or "file", and `source` what is known of it, its
-    `id`, `version`, `title`, `name` (who made it) and `license`. All of it is somebody else's words."""
+    `host` and `id` (one means nothing without the other), `version`, `title`, `name` (who made it) and `license`.
+    All of it is somebody else's words."""
     source = source if isinstance(source, dict) else {}
 
     def said(key):
@@ -1636,9 +1637,9 @@ def add_origin(conn, project_id, how, part_id=None, source=None, mine=False):
     version = source.get("version")
     with transaction(conn):
         conn.execute(
-            "INSERT INTO origins (id, project_id, part_id, how, source_id, version, title, name, license, mine, created_at)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (new_id(), project_id, part_id, how, said("id"), version if type(version) is int and 0 < version < 2**31 else None,
+            "INSERT INTO origins (id, project_id, part_id, how, host, source_id, version, title, name, license, mine, created_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (new_id(), project_id, part_id, how, said("host"), said("id"), version if type(version) is int and 0 < version < 2**31 else None,
              said("title"), said("name"), said("license"), int(mine), now()),
         )
 
@@ -1651,7 +1652,7 @@ def from_others(conn, project_id):
 def origin_of(conn, part_id, project_id):
     """What to credit for this part, or None."""
     return conn.execute(
-        "SELECT source_id AS id, version, title, name, license FROM origins"
+        "SELECT host, source_id AS id, version, title, name, license FROM origins"
         " WHERE part_id = ? AND project_id = ? AND source_id IS NOT NULL", (part_id, project_id)
     ).fetchone()
 

@@ -29,7 +29,7 @@ from mcp.server import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
-from . import __version__, callouts, circuit, consent, db, designs, edit, engine_run, facing, family, fit_tests, guide, inside, labels, library_story, machines, needed, objects, owned, pages, plate, programs, raster, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, weeks, workshop
+from . import __version__, callouts, circuit, consent, db, designs, edit, engine_run, facing, family, fit_tests, guide, inside, labels, learned, library_story, machines, needed, objects, owned, pages, part_face, plate, programs, raster, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, weeks, workshop
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -2076,6 +2076,49 @@ def show_things_needed(conn, args, base_url):
     })
 
 
+def save_component(conn, args, base_url):
+    from .holes import hardware_name
+
+    project = _project(conn, args["project_id"])
+    name = " ".join(args["name"].split())
+    try:
+        row = _to_sketch(conn, project, args.get("part_name"))
+    except Refused:  # it is about no design in particular
+        row = None
+    # What they answered comes with a second call, which only says what is new.
+    given = {**{key: value for key, value in learned.last(conn, project["id"], name).items() if key not in ("open", "unread", "hardware")}, **args, "name": name}
+    if "pins" not in given or "sources" not in given:
+        raise Refused(f"The first time, {name} needs its pins and its sources: read_guide(topic=\"electronics-new\").")
+    try:
+        with engine_run.store_released():  # it may wait for the pages
+            record, closed = learned.checked(given)
+    except learned.Refused as refused:
+        raise Refused(str(refused)) from None
+    record["kind"], record["theirs"] = given.get("kind", "other"), bool(given.get("theirs"))
+    known = None
+    if not record["open"]:
+        if record["theirs"]:
+            for kind in (record["kind"], "electronics"):  # that list takes a name without a number only for the second
+                item = {"kind": kind, "size": name.replace(",", "")}
+                try:
+                    workshop.save_hardware(item)
+                except (ValueError, TypeError):
+                    continue  # and one it doesn't take at all, nurb knows all the same
+                record["hardware"] = hardware_name(workshop._clean(item))
+                db.changed("workshop", "workshop", None)
+                break
+        known = learned.keep(record)
+    _record(conn, project["id"], learned.TOOL, args.get("note"), f"knows {name} now" if known else f"looked up {name}", {"learned": record, **({"for_part": row["id"]} if row else {})})
+    wrong = part_face.of({"name": name, "pins": {}, "face": record["face"]}).wrong if "face" in record else []
+    more = {**({"faces_to_fix": wrong} if wrong else {}), **({"not_opened": closed, "about_these": "nurb couldn't open these pages, so nobody has checked their numbers. When the maker has another page with the same number, like the data sheet, take that one and send it again."} if closed else {})}
+    if row and row["current_revision_id"] is None:
+        sketch.drop(row["id"])
+        db.changed("sketch", row["id"], project["id"])
+    if not known:
+        return _ok({"saved": False, "asks": [one["what"] for one in record["open"]], **more, "next": "Ask them exactly these things now, in one message and in plain words, and end your turn. Then call save_component again with the same name, only what they told you, and what is still open."})
+    return _ok({"saved": known, "source": learned.source(record), **more, "next": f"nurb knows it from now on, in every project: read_guide(topic=\"electronics-parts/{known}\") has it. Copy `source` into parts_used.py as it is when a design takes it."})
+
+
 def _measurement(row):
     payload = {
         "name": row["name"],
@@ -3231,7 +3274,7 @@ def _code_answer(conn, project_id, name, **said):
         for program in told["programs"]
         if program["code"] in code and name in programs.group(program["code"], code)
     ]
-    found = [row for _, program, kind in boards for row in programs.check(program["code"], code, program["signals"], kind)] or programs.check(name, code)
+    found = [row for _, program, kind in boards for row in programs.check(program["code"], code, program["signals"], kind, program.get("talks_to", ()), program.get("moves", False))] or programs.check(name, code)
     return _ok({
         **said,
         "runs_on": [{"design": part, "board": program["device"], "program": program["code"], "wiring": sorted(s.upper() for s in program["signals"])} for part, program, _ in boards],
@@ -3251,7 +3294,7 @@ def _save_code(conn, project, name, source, note, tool, was=None):
         raise Refused(f"Not saved. {name} does not parse: {exc}") from None
     if line := programs.password_in(source):
         # Once it is saved, it is in the history and on every computer that syncs.
-        raise Refused(f"Not saved. Line {line} has a password in it. {programs.NO_WIFI}. Leave it out, and tell the person that plainly.")
+        raise Refused(f"Not saved. Line {line} has a password in it. {programs.no_password()}. Leave it out, and tell the person that plainly.")
     row, change = _program(conn, project["id"], name), {}
     if row is None:
         if any(other["name"] == name for other in db.parts_of(conn, project["id"])):
@@ -4000,6 +4043,7 @@ HANDLERS = {
     "create_project": create_project,
     "sketch_part": sketch_part,
     "show_things_needed": show_things_needed,
+    "save_component": save_component,
     "show_inside": show_inside,
     "read_guide": read_guide,
     "pin_spec": pin_spec,

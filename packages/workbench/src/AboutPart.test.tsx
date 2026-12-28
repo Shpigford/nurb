@@ -89,7 +89,7 @@ it("marks a closed row when something in it needs a look, and says what", async 
 })
 
 it("credits who made it, also when there is nothing else to know", () => {
-  const origin = { id: "k3F9xQ2mPa", version: 2, title: "Shelf", name: "Tom", license: "CC-BY-NC-4.0" }
+  const origin = { host: "nurb.app", id: "k3F9xQ2mPa", version: 2, title: "Shelf", name: "Tom", license: "CC-BY-NC-4.0" }
   render(page({ ...rack({ bbox: [80, 60, 20] } as never), origin }, []))
   fireEvent.click(screen.getByRole("button", { name: "Print this part" }))
   expect(about().getByText("From Tom’s Shelf")).toBeVisible()

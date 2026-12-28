@@ -16,6 +16,7 @@ import math
 import os
 import re
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 
@@ -262,17 +263,9 @@ def peek(link):
     }
 
 
-def _own(conn, found):
-    """Is this link the person's own, to something that didn't come from somebody else first?"""
-    row = conn.execute(
-        "SELECT parts.project_id FROM shares JOIN parts ON parts.id = shares.part_id WHERE share_id = ?", (found,)
-    ).fetchone()
-    return row is not None and not db.from_others(conn, row["project_id"])
-
-
-def land(conn, shared, origin=None):
-    """A shared bundle as a new part in this library. `origin` is what is known of where it is from (see
-    `db.add_origin`). Returns (project id, part name)."""
+def checked(shared):
+    """What a shared bundle holds, once everything in it is something nurb knows: (name, modules, parts, programs,
+    files, measurements). A ShareError says why it can't be opened. Nothing is written and nothing in it runs."""
     if not isinstance(shared, dict) or shared.get("format") not in (FORMAT, MIXED, WIRED):
         raise ShareError(NEWER)
     name, source = shared.get("name"), shared.get("source")
@@ -363,6 +356,26 @@ def land(conn, shared, origin=None):
             or not math.isfinite(row["value"])
         ):
             raise ShareError("this shared part carries a measurement nurb cannot read, so it was not opened.")
+    return name, modules, parts, code, files, rows
+
+
+def host():
+    """Where links live. An id means something only together with it."""
+    return urllib.parse.urlsplit(HOST).netloc.lower()
+
+
+def _own(conn, source):
+    """Is this link the person's own, to something that didn't come from somebody else first?"""
+    row = conn.execute(
+        "SELECT parts.project_id FROM shares JOIN parts ON parts.id = shares.part_id WHERE share_id = ?", (source.get("id"),)
+    ).fetchone()
+    return row is not None and source.get("host") == host() and not db.from_others(conn, row["project_id"])
+
+
+def land(conn, shared, origin=None):
+    """A shared bundle as a new part in this library. `origin` is what is known of where it is from (see
+    `db.add_origin`). Returns (project id, part name)."""
+    name, modules, parts, code, files, rows = checked(shared)
     with db.transaction(conn):
         project_id = db.create_project(conn, name, needs_approval=True)
         for path, content in files:
@@ -384,7 +397,7 @@ def land(conn, shared, origin=None):
                 provisional=provisional,
             )
         source = {"title": shared.get("title") or name, **(origin or {})}
-        mine = _own(conn, source.get("id"))
+        mine = _own(conn, source)
         for entry in [*parts, shared]:
             db.add_origin(conn, project_id, "link", _add_part(conn, project_id, entry), source, mine)
     return project_id, name

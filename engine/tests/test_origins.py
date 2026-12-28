@@ -10,7 +10,7 @@ from nurb import share
 SLAB = "from nurb import *\n\n\n@part\ndef slab(width=20.0):\n    return Box(width, 10, 2)\n"
 CLIP = SLAB.replace("slab", "clip")
 SHARED = {"format": 1, "name": "slab", "title": "Wide slab", "source": SLAB, "parts": [{"name": "clip", "source": CLIP}]}
-TOM = {"id": "k3F9xQ2mPa", "version": 2, "title": "Shelf", "name": "Tom", "license": "CC-BY-4.0"}
+TOM = {"host": "nurb.app", "id": "k3F9xQ2mPa", "version": 2, "title": "Shelf", "name": "Tom", "license": "CC-BY-4.0"}
 
 
 @pytest.fixture
@@ -30,7 +30,7 @@ def test_a_link_leaves_a_credit_on_every_part_of_it(conn):
 
 
 def test_a_link_of_today_knows_its_id_and_title(conn):
-    project, _ = share.land(conn, SHARED, {"id": TOM["id"]})
+    project, _ = share.land(conn, SHARED, {"host": "nurb.app", "id": TOM["id"]})
     credit = db.origin_of(conn, ids(conn, project)["slab"], project)
     assert (credit["id"], credit["title"], credit["name"], credit["license"]) == (TOM["id"], "Wide slab", None, None)
 
@@ -57,10 +57,13 @@ def test_ones_own_link_is_ones_own_until_what_it_shows_came_from_somebody_else(c
     own = db.create_project(conn, "Mine")
     part = db.create_part(conn, own, "slab", SLAB)
     conn.execute("INSERT INTO shares (part_id, share_id, token, shared_at) VALUES (?, ?, 'x', ?)", (part, TOM["id"], db.now()))
-    back, _ = share.land(conn, SHARED, {"id": TOM["id"]})
+    back, _ = share.land(conn, SHARED, {"host": "nurb.app", "id": TOM["id"]})
     assert not db.from_others(conn, back)
+    # The same id somewhere else is another project.
+    other, _ = share.land(conn, SHARED, {"host": "people-preview.nurb.app", "id": TOM["id"]})
+    assert db.from_others(conn, other)
     db.add_origin(conn, own, "link", part, {"id": "another0ne"})
-    again, _ = share.land(conn, SHARED, {"id": TOM["id"]})
+    again, _ = share.land(conn, SHARED, {"host": "nurb.app", "id": TOM["id"]})
     assert db.from_others(conn, again)
 
 
