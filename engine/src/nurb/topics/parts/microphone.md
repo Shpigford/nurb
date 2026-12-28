@@ -5,15 +5,15 @@ covers: how loud it is: a dog that barks, a doorbell, a baby, a noisy room
 
 `known("microphone")`, Adafruit PDM Mic with the small plug (4346), $4.95, for a Pico. A CLUE has one of its own, `clue_own.loud()`.
 
-**It has the small plug, and never goes into a `chain()`:** it needs two pins of its own. So take the screw board, and `known("cable_to_pins")`, SparkFun PRT-17912, $1.95, whose four pins go under screws:
+**It has the small plug, and never goes into a `chain()`:** it needs two pins of its own. So take `known("cable_to_pins")`, SparkFun PRT-17912, $1.95, whose four pins are soldered into the Pico's holes. With other parts on `3V3` it takes the screw board, page `no_solder`:
 
 ```python
 ears = device(known("cable_to_pins"), called="ears_cable")
 plug(ears, microphone, {"black plug": "GND", "red plug": "VDD", "blue plug": "DAT", "yellow plug": "CLK"})
-wire((ears, "red"), (screws, "3V3 screw"), "red")
-wire((ears, "black"), (screws, "GND screw"), "black")
-wire((ears, "blue"), (screws, "GP20 screw"), "blue", signal="mic_data")
-wire((ears, "yellow"), (screws, "GP21 screw"), "yellow", signal="mic_clock")
+wire((ears, "red"), (pico, "3V3"), "red")
+wire((ears, "black"), (pico, "GND"), "black")
+wire((ears, "blue"), (pico, "GP20"), "blue", signal="mic_data")
+wire((ears, "yellow"), (pico, "GP21"), "yellow", signal="mic_clock")
 ```
 
 `save_code(name="microphone", source="ready")`: `microphone.loud()`, rough decibels over 20 ms, takes 30. A quiet room is about 40, talking beside it 60, a dog in the same room 80 to 100. These are worked out from its data sheet, so let the program show what it hears, or learn the usual noise, before a number decides. None is a loose wire: never show it as silence.

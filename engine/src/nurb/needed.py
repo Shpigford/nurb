@@ -11,7 +11,7 @@ import re
 
 import numpy as np
 
-from . import board_book, electronics, learned, part_face, raster, step_tools
+from . import board_book, electronics, learned, own_board, part_face, raster, step_tools
 from .canvas import Canvas, bend, box, mix, poly, ring
 
 TOOL = "show_things_needed"
@@ -80,8 +80,7 @@ def _tools(things, saved):
     takes = [
         (step_tools.PHILLIPS, "For the small screws", any(re.search(r"\bscrews?\b(?! (board|terminal))", name, re.I) for name in listed) or any(one.get("known") == "buckaroo" for one in things)),
         (step_tools.FLAT, "For the screws that hold the wires", any(piece["piece"] == "terminal" and piece.get("kind") == "screw" for one in things if one.get("known") for piece in electronics.known(one["known"]).record.get("face", {}).get("pieces", ()))),
-        (step_tools.IRON, "For the solder joints", any(re.search(r"^solder\b(?!ing iron)", name, re.I) for name in listed)),
-        (step_tools.CUTTER, "To cut the wires", any(re.search(r"^solder\b(?!ing iron)|\bhook-?up wire\b", name, re.I) for name in listed)),
+        (step_tools.CUTTER, "To cut the wires", any(re.search(rf"{SOLDER}|\bhook-?up wire\b", name, re.I) for name in listed)),
         (step_tools.STRIPPER, "To bare the ends of the wires", any(re.search(r"\bhook-?up wire\b", name, re.I) for name in listed)),
     ]
     has = lambda name: any(step_tools.IS.search(whole) and step_tools.same(name, whole) for _, whole in saved)  # noqa: E731
@@ -98,10 +97,11 @@ def _board(thing):
     return bool(BOARD.search(thing["name"])) or thing.get("known") in board_book.BOARDS
 
 
+SOLDER = r"^solder\b(?!ing)|(?<!to )\bsolder\s*(,|$)"
 SCREWS = re.compile(r"(?!.*\b(with|for)\b)[^,]*\bscrews?\s*(,|$)", re.I)  # and no switch with three of them
 # What else is bought for nearly every one of these, and what it costs where the parts are.
 ALSO = [(r"\bmicro\W?usb\b.*\bcable|\bcable\b.*\bmicro\W?usb\b", 2.95), (r"\bcr\W?1220\b", 0.95), (r"\bscd\W?40\b", 44.95), (r"\bscrewdriver\b(?!.*\bset\b)", 1.50), (r"\bhex key", 12.50), (r"^soft tube\b", 1.50), (JUMPERS := r"\bjumper wires?\b", 1.95),
-        (r"\bhook-?up wire\b", 19.95), (r"^solder\b(?!ing)", 9.25), (r"\bheat.?shrink\b", 4.95), (r"\bwire stripper", 6.95), (r"\bwire cutter", 7.25)]  # six rolls of wire, 50 g of solder and a pack of tubes, read a day after the others
+        *(LASTS := [(r"\bhook-?up wire\b", 19.95), (SOLDER, 9.25), (r"\bheat.?shrink\b", 4.95), (r"\bwire stripper", 6.95), (r"\bwire cutter", 7.25)])]  # six rolls of wire, 50 g of solder and a pack of tubes, read a day after the others
 
 
 def _numbered(thing):
@@ -123,13 +123,15 @@ def words(things):
     """What stands under the first list, for the person: what it costs together, and that it takes a computer once."""
     from . import known_parts
 
-    total, unknown, out = 0.0, [], []
+    total, once, unknown, out = 0.0, 0.0, [], []
     screws = any(one["where"] == GET and SCREWS.match(one["name"]) for one in things)
     for one in things:
         if one["where"] != GET or SCREWS.match(one["name"]):
             continue
-        each = next((price for pattern, price in ALSO if re.search(pattern, one["name"], re.I)), None) or known_parts.PRICES.get(one.get("known"))
-        if each is None:
+        each = next((price for pattern, price in ALSO if re.search(pattern, one["name"], re.I)), None) or (known_parts.PRICES | known_parts.BARE).get(one.get("known"))
+        if any(re.search(pattern, one["name"], re.I) for pattern, _ in LASTS):
+            once += each
+        elif each is None:
             unknown.append(one["name"])
         else:
             total += each * (int(many[1]) if (many := MANY.match(one["name"])) and not re.search(JUMPERS, one["name"], re.I) else 1)  # those come 20 in a pack
@@ -138,6 +140,8 @@ def words(things):
         out.append(f"About ${round(total)} to buy, without shipping{' and the screws' if screws else ''}. Prices from {known_parts.READ}, in US dollars.{f' Not counted, because nurb has no price: {listed}.' if unknown else ''}")
     elif unknown:
         out.append(f"nurb has no price for {listed}.")
+    if once:
+        out.append(f"About ${round(once)} more for wire, solder and their tools, if they aren't there yet. They last for many projects.")
     if screws:
         out.append("Wait with the screws: their size and number come with the design. Order everything then, and you order once.")
     if any(map(_board, things)):
@@ -175,10 +179,17 @@ def _known(name, about, source, heard, known, photos):
 
 def groups(things):
     """The rows of the stage: [{title, things}], and nothing for a row that is empty."""
-    by = {where: [(n, one) for n, one in enumerate(things) if one["where"] == where] for where in (HAVE, GET, HOUSE)}
+    board = [(n, one) for n, one in enumerate(things) if own_board.OPEN and ON_BOARD.search(one["name"])]
+    by = {where: [(n, one) for n, one in enumerate(things) if one["where"] == where and (n, one) not in board] for where in (HAVE, GET, HOUSE)}
     count = len(by[GET])
     get = "What it takes" if not by[HAVE] else "One thing to get" if count == 1 else f"{COUNTS[count] if count < len(COUNTS) else count} things to get"
-    return [{"title": title, "things": by[where]} for where, title in ((HAVE, "You have these"), (GET, get), (HOUSE, "From around the house")) if by[where]]
+    if board:
+        get = "What plugs in"
+    return [*([{"title": "For the board", "things": board}] if board else []), *({"title": title, "things": by[where]} for where, title in ((HAVE, "You have these"), (GET, get), (HOUSE, "From around the house")) if by[where])]
+
+
+# A circuit board of their own, and what is soldered onto it, as somebody or a shop calls these.
+ON_BOARD = re.compile(r"\b(your|own) (circuit )?boards?\b|\bcircuit boards?\b(?=, \d|$)|\brows? of 20 sockets\b|\bstrips? of 40 pins\b|\bfemale header\b|\bpin header\b", re.I)
 
 
 def latest(conn, part):
@@ -706,7 +717,39 @@ def _cutter(c, dark):
 SMALL_TO = r"^(?!.*\b(?:three|3)\b)(?=.*\bcables?\b)(?=.*\b(?:qwiic|stemma|small)\b).*(?:{})"
 
 # What a thing on either list looks like by its name, when nothing else says it: the first that fits.
+def _own_board(c, dark):
+    c.fill(box(0.5, 0.5, 60, 46, 2), "#2b8a58")
+    c.line(box(0.5, 0.5, 60, 46, 2), "#1b5a39", 0.4)
+    c.line(box(1.5, 18.5, 51, 21, 1), "#ffffff", 0.3)
+    for x, y in ((3.4, 3.4), (57.6, 3.4), (3.4, 43.6), (57.6, 43.6)):
+        c.fill(ring(x, y, 2.05), "#d9a441")
+        c.fill(ring(x, y, 1.35), "#161b22" if dark else "#e8f0fa")
+    for x, y in [(2.9 + 2.54 * n, y) for y in (20.1, 37.9) for n in range(20)] + [(x + 2.54 * n, 7.4) for x in (15, 26.4) for n in range(3)]:
+        c.fill(ring(x, y, 0.8), "#d9a441")
+        c.fill(ring(x, y, 0.45), "#0b0d10")
+    for x in (13, 24.4):
+        c.line(box(x, 1.8, 9.2, 14, 1), "#ffffff", 0.3)
+
+
+def _sockets(c, dark):
+    c.fill(box(0.5, 0.5, 51, 8.5, 0.6), "#20252c")
+    c.line(box(0.5, 0.5, 51, 8.5, 0.6), "#7c8798" if dark else "#000000", 0.3)
+    for n in range(20):
+        x = 1.8 + 2.54 * n
+        c.line(poly([(x - 0.6, 2), (x + 0.6, 2)], False), "#8b97a6", 0.7)
+        c.line(poly([(x, 9), (x, 12.2)], False), "#c39a3a", 0.7)
+
+
+def _strip(c, dark):
+    for n in range(40):
+        x = 1.8 + 2.54 * n
+        c.line(poly([(x, 0.5), (x, 12)], False), "#c39a3a", 0.75)
+    c.fill(box(0.5, 6.4, 101.6, 2.6, 0.3), "#20252c")
+    c.line(box(0.5, 6.4, 101.6, 2.6, 0.3), "#7c8798" if dark else "#000000", 0.3)
+
+
 BY_NAME = [
+    (r"\brows? of 20 sockets\b|\bfemale header\b", ((0, 0, 52, 12.8), _sockets)), (r"\bstrips? of 40 pins\b|\bpin header\b", ((0, 0, 102.6, 12.5), _strip)), (r"\b(your|own) (circuit )?boards?\b|\bcircuit board(?=, \d|$)", ((0, 0, 61, 47), _own_board)),
     *(ENDS := [(r"\bservo\b.*\bcable|\b5515\b", ((-4, 2, 81, 20), _servo_adapter)), (r"\b17261\b|\bcable\b.*\bfour (single )?sockets\b|" + SMALL_TO.format(r"sockets?\b|female"), ((2, 1, 69, 28), lambda c, dark: _strands(c, dark, ("black", "red", "blue", "yellow"), "plug", "socket"))), (r"\b17912\b|\bcable\b.*\bfour (single )?pins\b|" + SMALL_TO.format(r"(?:(?<!-)\bpins\b)|\bmale"), ((2, 1, 75, 28), _plug_to_pins))]),  # how these end is known
     (r"\bsoldering iron", ((-5, 3, 69, 21), _iron)), (r"\bwire stripper", ((0, 1, 59, 22), _stripper)), (r"\bwire cutter", ((0, 1, 48, 22), _cutter)), (r"\bheat.?shrink", ((1, 1, 50, 26), _shrink)), (r"^solder\b", ((1, 1, 53, 38), _solder)),
     *((rf"\bhook-?up wire\b.*\b{color}\b", ((3, 2, 65, 31), lambda c, dark, color=color: _hookup(c, dark, color))) for color in ("red", "black", "yellow", "green", "blue", "white", "orange", "purple", "brown", "gray")), (r"\bhook-?up wire", DRAWINGS["wires"]),

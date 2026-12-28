@@ -14,9 +14,17 @@ Hold the wish against this list before you answer:
 [closed]**When the wish needs one of these, say so in one sentence and name what would do it:** "An Uno has no Wi-Fi, so it can't fetch the weather: a Pico W has it, and nurb can't put that online yet." or "An Uno can't show pictures. A Pico with a small screen does." Then ask whether they want that, or what the Uno can do instead, which you name. **Never design something smaller without a word.**
 [open]**When the wish needs one of these, say so in one sentence and name what would do it:** "An Uno has no Wi-Fi, so it can't fetch the weather. A Pico W does." or "An Uno can't show pictures. A Pico with a small screen does." Then ask whether they want that, or what the Uno can do instead, which you name. **Never design something smaller without a word.**
 
+**With a motor or a pump only what nurb can pretend:** buttons, and a soil sensor that gives a voltage, with `feels=("water", volts in dry air, volts in water)` on its `component()`. Nothing on this chip stops a pump that a mistake left on, so nurb runs the code through a pretend week and puts it on the board only after one without a mistake. With any other sensor beside the pump say that, and offer a Pico.
+
 It is good at: a button, a knob, a light sensor or a soil sensor that gives a voltage, an LED with its resistor, a small buzzer, a relay board, a pump or motor behind a driver, counting, waiting, remembering a few numbers.
 
 To buy a board, take a Pico. This is for somebody who has one of these.
+
+## Onto the board
+
+As with the others: the person presses "Put it on the board" at the step for the code in Assemble. Before that nurb asks which cable it is, because a 3D printer can look just the same, and they pull it out and push it in. The first time nurb fetches what it needs, which takes a minute. After that `load_board` works for you too. There are no tests for single wires, so `check_wire` has none.
+
+**A day is any 24 hours,** and not from midnight to midnight: six drinks before a new count and six after it are twelve. Leave enough time between two runs, or remember when each was.
 
 ## In the design
 

@@ -79,10 +79,12 @@ def _on_the_way(part, wired, inside):
     return [*steps, *([{"id": "fits", "label": FITS, "say": FITS}] if inside else [])]
 
 
-def offered(part, revision, build, uses, fit_test=False, colored=False, making=None, sizes=0, words=(), bolder=False, inside=False, wired=None):
+def offered(part, revision, build, uses, fit_test=False, colored=False, making=None, sizes=0, words=(), bolder=False, inside=False, wired=None, answers=None):
     """The steps for one part, the most useful first. `making` is what its build says is not printed, `sizes` how
     many sizes it has, `words` the names of its values that are text, `bolder` whether its letters are too small for the nozzle,
-    and `wired` how far somebody is with a thing with electronics: see `journey`."""
+    `wired` how far somebody is with a thing with electronics: see `journey`, and `answers` the ones to a question that waits for them."""
+    if answers:
+        return answers
     if build is None or not build["finished_at"] or part["source"] is None or part["archived"]:
         return []
     problems = [f for f in build["findings"] if f.get("severity") == "fail"]

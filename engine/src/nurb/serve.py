@@ -29,8 +29,8 @@ import urllib.parse
 import uuid
 from dataclasses import dataclass
 
-from . import bambu, board_link, board_online, board_story, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, finished, fit_tests, inside, labels, laser, learned, library_story, machines, making, materialize, mcp_server, needed, nest, next_steps, og, ordered, others, owned, pages, pdfium, plate, print_compare, private_line, project_files, publish_desk, published, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sync, trials, turntable, typed, units, variants, workshop
+from . import bambu, board_files, board_link, board_offer, board_online, board_orders, board_page, board_picture, board_story, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
+from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, finished, fit_tests, inside, labels, laser, learned, library_story, machines, making, materialize, mcp_server, needed, nest, next_steps, og, ordered, others, own_board, owned, pages, pdfium, plate, print_compare, private_line, project_files, publish_desk, published, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sync, trials, turntable, typed, units, variants, workshop
 from .platform_support import HeldOpen, migrate_windows_home, patiently, take_lock
 
 STATE = "serve.json"
@@ -1352,6 +1352,7 @@ def _part_entry(conn, project_id, part, grouping=({}, {}), project=None):
                                          any(p.get("kind") == "color" for p in params),
                                          making=(build or {}).get("stats", {}).get("making"),
                                          inside=bool((build or {}).get("stats", {}).get("inside")),
+                                         answers=board_offer.answers() if board_offer.waiting(conn, part) else None,
                                          wired=next_steps.journey((build or {}).get("stats", {}).get("circuit"), print_compare.printed(conn, part["project_id"])),
                                          sizes=sum(units.is_size(p) and p.get("name") not in poses for p in params) + sum(map(units.is_size, loose)),
                                          words=[p["name"] for p in params if p.get("kind") == "str" and p.get("default")],
@@ -1813,7 +1814,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             if number is None:
                 raise _Refused(404, "this chat has no such message")
             try:
-                return mcp_server.rewind(conn, project_id, message_id, number)
+                return mcp_server.rewind(conn, project_id, message_id, f"message {number}")
             except mcp_server.Refused as exc:
                 raise _Refused(409, str(exc)) from None
 
@@ -3439,7 +3440,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
         def work(conn):
             part = _part_row(conn, request.path_params["part_id"])
             rows = db.with_programs(conn, part, db.list_revisions(conn, part["id"]))
-            return {"revisions": [_revision_entry(part["project_id"], part, row) for row in rows]}
+            boards = board_orders.by_revision(conn, part["id"])
+            return {"revisions": [{**_revision_entry(part["project_id"], part, row), **({"board": boards[row["id"]]} if row["id"] in boards else {})} for row in rows]}
 
         return await acted(work)
 
@@ -3686,7 +3688,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 **({"groups": step["groups"]} if "groups" in step else {}),
                 **({"use": step["use"]} if "use" in step else {}),
                 **({"careful": True} if step.get("careful") else {}),
-                **{k: step[k] for k in ("more", "wire", "draws", "says", "check", "code", "notes", "watch", "turn", "joints", "compare", "first") if step.get(k)},
+                **{k: step[k] for k in ("more", "wire", "draws", "says", "check", "code", "notes", "watch", "turn", "joints", "compare", "board", "arrived", "first") if step.get(k)},
                 **({"wires": step["wires"]} if "wires" in step else {}),
                 **({"try": step["try"]} if "try" in step else {}),
                 "heading": step["heading"], "text": step["text"], "uses": step["uses"],
@@ -3727,7 +3729,20 @@ def _routes(conn, lock, server, token, pid, lent=None):
             # One of the wiring lays itself out for the room it gets, and its words stay readable in it.
             width, height = _asked_size(request)
         bare = bool(step.get("draws")) and big and request.query_params.get("bare") == "1"
-        key = params["run_id"], params["step"], params["picture"], dark, width, height, bare
+        shot, look = step["pictures"][params["picture"]][0] if big else None, None
+        if hasattr(shot, "painted"):
+            # A board of their own looks like the one they ordered: in its company's color, with its name and number.
+            def name(conn):
+                part = _part_row(conn, params["part_id"])
+                try:
+                    return project_files.titled(part), board_orders.state(conn, part["id"], shot.record)["number"]
+                except own_board.Refused:
+                    return project_files.titled(part), 1
+
+            color = request.query_params.get("board")
+            look = color if color in board_picture.COLORS else "green", *await query(name)
+            step = {**step, "pictures": [(shot.painted(*look), None, "") if n == params["picture"] else one for n, one in enumerate(step["pictures"])]}
+        key = params["run_id"], params["step"], params["picture"], dark, width, height, bare, look
         async with one_picture:  # the page asks for the next ones ahead, and may ask for one twice
             body = step_pictures.get(key)
             if body is None and await request.is_disconnected():
@@ -3742,6 +3757,92 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 for old in list(step_pictures)[:-PICTURES_KEPT]:
                     step_pictures.pop(old)
         return Response(body, media_type="image/png", headers={"Cache-Control": "private, max-age=86400"})
+
+    def own_board_of(conn, request, sent=None):
+        """(part, run, record) of a design with a circuit board of its own, or a refusal."""
+        part = _part_row(conn, request.path_params["part_id"])
+        if "run_id" in request.path_params:
+            run = conn.execute("SELECT r.* FROM build_runs r JOIN part_revisions v ON v.id = r.revision_id WHERE r.id = ? AND v.part_id = ?", (request.path_params["run_id"], part["id"])).fetchone()
+        else:
+            run = _run_for(conn, part, _values(conn, part, (sent or {}).get("values")))
+        record = json.loads(run["stats"] or "{}").get("_circuit") or {} if run else {}
+        if "own_board" not in record:
+            raise _Refused(404, "this design has no circuit board of its own")
+        return part, run, record
+
+    async def part_own_board(request):
+        """What the step "Order your board" shows: the board, its file, who makes it, and why there is none."""
+        sent = await body_of(request)
+
+        def work(conn):
+            part, run, record = own_board_of(conn, request, sent)
+            return {**board_page.told(conn, part, record, project_files.titled(part)), "pictures": f"/api/parts/{part['id']}/own-board/{run['id']}"}
+
+        return await acted(work)
+
+    async def part_own_board_picture(request):
+        color, hole = request.query_params.get("color", "green"), "#161b22" if request.query_params.get("theme") == "dark" else "#ffffff"
+        if request.query_params.get("on") == "raised":
+            hole = "#1e252f" if hole == "#161b22" else "#eef2f8"
+        wide = _asked_size(request)[0]
+
+        def work(conn):
+            part, _, record = own_board_of(conn, request)
+            try:
+                return board_page.picture(conn, part, record, project_files.titled(part), request.path_params["which"], wide, color, hole)
+            except (LookupError, KeyError) as why:
+                raise _Refused(404, str(why)) from None
+
+        from . import raster
+
+        pixels = await query(work)
+        body = await anyio.to_thread.run_sync(lambda: raster.encode_png(pixels))
+        return Response(body, media_type="image/png", headers={"Cache-Control": "no-store"})
+
+    async def part_own_board_save(request):
+        """The ZIP for a company, read back before anybody gets it. From here on it has its number."""
+        sent = await body_of(request)
+
+        def work(conn):
+            part, run, record = own_board_of(conn, request, sent)
+            if json.loads(run["overrides"] or "{}") or typed.not_saved(conn, part, run):
+                raise _Refused(409, "Save the new size first. The board is ordered as the design is saved.")
+            number = board_orders.state(conn, part["id"], record)["number"]
+            try:
+                name, data = board_orders.save(conn, part["id"], run["revision_id"], record, project_files.titled(part))
+            except board_files.Faulty as why:
+                raise _Refused(409, str(why)) from None
+            db.add_message(conn, part["project_id"], "event", f"Saved the files of board {number}.", {"tool": board_page.SAVED, "board": number}, part=part["name"])
+            return name, data
+
+        name, data = await query(work)
+        return Response(data, media_type="application/zip", headers={"Content-Disposition": _named(name), "Cache-Control": "no-store"})
+
+    async def part_own_board_ordered(request):
+        """This board is on its way, from that company. With `back`, the design goes back to it too."""
+        sent = await body_of(request)
+        number, maker = sent.get("number"), word(sent, "maker", "maker must be the company's name", most=40)
+        if type(number) is not int:
+            raise _Refused(400, "number must be the board's number")
+
+        def work(conn):
+            part = _part_row(conn, request.path_params["part_id"])
+            if sent.get("back"):
+                if (then := board_page.said(conn, part, number)) is None:
+                    raise _Refused(409, f"The chat no longer has the place where you saved board {number}. Open History and restore the design from that day.")
+                try:
+                    mcp_server.rewind(conn, part["project_id"], then, f"board {number}")
+                except mcp_server.Refused as why:
+                    raise _Refused(409, str(why)) from None
+            try:
+                board_orders.ordered(conn, part["id"], number, maker)
+            except LookupError as why:
+                raise _Refused(404, str(why)) from None
+            if not sent.get("back"):
+                db.add_message(conn, part["project_id"], "event", f"Ordered board {number}{f' at {maker}' if maker else ''}.", {"tool": "order_board", "board": number}, part=part["name"])
+            return {"number": number}
+
+        return await acted(work)
 
     def _wiring(conn, part, run):
         """The wired table of one build, also while a check of it fails."""
@@ -3832,8 +3933,17 @@ def _routes(conn, lock, server, token, pid, lent=None):
         from . import raster
 
         try:
-            cut = await query(lambda conn: project_files.sheets_of(_run_row(conn, run_id)))
-            body = await anyio.to_thread.run_sync(lambda: project_files.steps_pdf(steps, title, cut))
+            def read(conn):
+                run = _run_row(conn, run_id)
+                record = json.loads(run["stats"] or "{}").get("_circuit") or {}
+                try:
+                    number = board_orders.state(conn, request.path_params["part_id"], record)["number"] if "own_board" in record else 1
+                except own_board.Refused as no:
+                    raise _Refused(409, no.people) from None
+                return project_files.sheets_of(run), number
+
+            cut, number = await query(read)
+            body = await anyio.to_thread.run_sync(lambda: project_files.steps_pdf(steps, title, cut, number))
         except (ValueError, raster.Unrenderable) as exc:
             raise _Refused(409, str(exc)) from None
         headers = {"Content-Disposition": _named(f"{title} instructions.pdf"), "Cache-Control": "no-store"}
@@ -5921,6 +6031,10 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/parts/{part_id}/revisions/{revision_id}/restore", endpoint=answering(part_restore), methods=["POST"]),
         Route("/api/parts/{part_id}/export", endpoint=answering(part_export), methods=["POST"]),
         Route("/api/parts/{part_id}/steps", endpoint=answering(part_steps), methods=["POST"]),
+        Route("/api/parts/{part_id}/own-board", endpoint=answering(part_own_board), methods=["POST"]),
+        Route("/api/parts/{part_id}/own-board/save", endpoint=answering(part_own_board_save), methods=["POST"]),
+        Route("/api/parts/{part_id}/own-board/ordered", endpoint=answering(part_own_board_ordered), methods=["POST"]),
+        Route("/api/parts/{part_id}/own-board/{run_id}/{which}.png", endpoint=answering(part_own_board_picture)),
         Route("/api/parts/{part_id}/wiring", endpoint=answering(part_loose_wires), methods=["POST"]),
         Route("/api/parts/{part_id}/wiring/{run_id}/{wires}.png", endpoint=answering(part_loose_picture)),
         Route("/api/parts/{part_id}/steps/{run_id}/{step:int}/way", endpoint=answering(part_step_way)),
