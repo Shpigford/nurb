@@ -57,8 +57,9 @@ function Pointer({ mark, to, says, side }: { mark: FirstMark; to?: [number, numb
   const end = [Math.min(Math.max(to[0] + way * 230 * k, 190 * k), mark.width - 190 * k), Math.max(to[1] - 70 * k, 40 * k)]
   return (
     <g>
+      <path d={`M${to[0]} ${to[1]}L${end[0]} ${end[1]}`} stroke="var(--color-ground)" strokeWidth={9 * k} />
       <path d={`M${to[0]} ${to[1]}L${end[0]} ${end[1]}`} stroke="var(--color-ink)" strokeWidth={3.5 * k} />
-      <circle cx={to[0]} cy={to[1]} r={8 * k} fill="var(--color-ink)" />
+      <circle cx={to[0]} cy={to[1]} r={9 * k} fill="var(--color-ink)" stroke="var(--color-ground)" strokeWidth={4 * k} />
       <text x={end[0] + way * 14 * k} y={end[1] + 11 * k} textAnchor={side === "right" ? "start" : "end"} fontSize={36 * k} fontWeight="600" fill="var(--color-ink)">{says}</text>
     </g>
   )
@@ -69,14 +70,14 @@ function Arrow({ points, k }: { points: [number, number][]; k: number }) {
   const [tip, before] = [points.at(-1)!, points.at(-4)!]
   const long = Math.hypot(tip[0] - before[0], tip[1] - before[1]) || 1
   const [ux, uy] = [(tip[0] - before[0]) / long, (tip[1] - before[1]) / long]
-  const [size, half] = [58 * k, 34 * k]
+  const [size, half] = [66 * k, 40 * k]
   const base = [tip[0] - ux * size * 0.2, tip[1] - uy * size * 0.2]
   const head = `M${base[0] + ux * size} ${base[1] + uy * size}L${base[0] - uy * half} ${base[1] + ux * half}L${base[0] + uy * half} ${base[1] - ux * half}Z`
   const line = `M${points.map(([x, y]) => `${x} ${y}`).join("L")}`
   return (
     <g strokeLinejoin="round" strokeLinecap="round" fill="none">
-      <path d={line} stroke="var(--color-panel)" strokeWidth={34 * k} />
-      <path d={head} stroke="var(--color-panel)" strokeWidth={18 * k} />
+      <path d={line} stroke="var(--color-ground)" strokeWidth={34 * k} />
+      <path d={head} stroke="var(--color-ground)" strokeWidth={18 * k} />
       <path d={line} stroke="var(--color-ink)" strokeWidth={17 * k} />
       <path d={head} fill="var(--color-ink)" />
     </g>
@@ -88,7 +89,7 @@ function Cable({ mark, moves }: { mark: FirstMark; moves: "in" | "out" | "still"
   const dark = useIsDark()
   const k = mark.width / 1200
   if (!mark.usb) return null
-  const plug = moves === "in" ? [mark.usb[0] - 90 * k, mark.usb[1] - 10 * k] : mark.usb
+  const plug = moves === "in" && !mark.behind ? [mark.usb[0] - 90 * k, mark.usb[1] - 10 * k] : mark.usb
   const [x, y] = [70 * k, mark.height - 250 * k]
   const from = [x + 220 * k, y + 150 * k]
   const line = "var(--color-ink)"
@@ -96,8 +97,8 @@ function Cable({ mark, moves }: { mark: FirstMark; moves: "in" | "out" | "still"
   return (
     <g>
       <g transform={`translate(${x} ${y}) scale(${3.4 * k})`}><Laptop dark={dark} /></g>
-      <path data-cable={moves} d={`M${from[0]} ${from[1]}C${from[0] + 130 * k} ${from[1]} ${plug[0] - 200 * k} ${plug[1] + 20 * k} ${plug[0]} ${plug[1]}`} fill="none" stroke={line} strokeWidth={9 * k} strokeLinecap="round" />
-      <circle cx={plug[0]} cy={plug[1]} r={15 * k} fill={line} />
+      <path data-cable={moves} d={`M${from[0]} ${from[1]}C${from[0] + 130 * k} ${from[1]} ${plug[0] - 150 * k} ${plug[1] + 20 * k} ${plug[0]} ${plug[1]}`} fill="none" stroke={line} strokeWidth={9 * k} strokeLinecap="round" />
+      {mark.behind ? null : <circle cx={plug[0]} cy={plug[1]} r={15 * k} fill={line} />}
       {moves !== "still" ? <path d={moves === "in" ? `M${tip[0]} ${tip[1]}h${70 * k}m${-24 * k} ${-20 * k}l${24 * k} ${20 * k}l${-24 * k} ${20 * k}` : `M${tip[0] + 70 * k} ${tip[1]}h${-70 * k}m${24 * k} ${-20 * k}l${-24 * k} ${20 * k}l${24 * k} ${20 * k}`} fill="none" stroke={line} strokeWidth={9 * k} strokeLinecap="round" strokeLinejoin="round" /> : null}
     </g>
   )
@@ -109,9 +110,8 @@ function Scene({ picture, mark, big, small, cable, children }: { picture: ReactN
     <div className="flex min-h-0 flex-1 flex-col">
       {/* The computer needs its room beside the robot. */}
       <div className={clsx("relative min-h-[120px] flex-1", cable && "translate-x-[7%]")}>
-        {mark && cable && mark.behind ? <svg viewBox={box(mark)} className="pointer-events-none absolute inset-0 size-full overflow-visible" aria-hidden><Cable mark={mark} moves={cable} /></svg> : null}
         {picture}
-        {mark && cable && !mark.behind ? <svg viewBox={box(mark)} className="pointer-events-none absolute inset-0 size-full overflow-visible" aria-hidden><Cable mark={mark} moves={cable} /></svg> : null}
+        {mark && cable ? <svg viewBox={box(mark)} className="pointer-events-none absolute inset-0 size-full overflow-visible" aria-hidden><Cable mark={mark} moves={cable} /></svg> : null}
         {mark ? <svg viewBox={box(mark)} className="pointer-events-none absolute inset-0 size-full overflow-visible" aria-hidden>{children}</svg> : null}
       </div>
       <div role="status" className="flex min-h-[152px] w-full shrink-0 flex-col items-center gap-1 pt-4 text-center [@media(max-height:760px)]:min-h-[104px]">
@@ -128,10 +128,13 @@ function Answer({ picture, mark, back = false, disabled, onClick, children }: { 
     <button type="button" disabled={disabled} onClick={onClick} className="flex h-[430px] max-h-full min-h-[240px] min-w-0 flex-1 cursor-pointer flex-col overflow-hidden rounded-content border border-panel-edge text-ink hover:border-ink-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-default [@media(max-height:760px)]:h-[292px]">
       {/* The word is the whole answer: a picture's own name in front of it would be read out first. */}
       <span aria-hidden className="relative block min-h-0 w-full flex-1 bg-raised">
-        {picture}
-        <svg viewBox={box(mark)} className="pointer-events-none absolute inset-0 size-full overflow-visible" aria-hidden data-testid={back ? "backward" : "forward"}>
-          <Arrow points={back ? [...mark.arrow].reverse() : mark.arrow} k={mark.width / 1200} />
-        </svg>
+        {/* A step's picture has room around it for words, and here are none. */}
+        <span className="absolute inset-0 block scale-[1.3]">
+          {picture}
+          <svg viewBox={box(mark)} className="pointer-events-none absolute inset-0 size-full overflow-visible" aria-hidden data-testid={back ? "backward" : "forward"}>
+            <Arrow points={back ? [...mark.arrow].reverse() : mark.arrow} k={mark.width / 1200} />
+          </svg>
+        </span>
       </span>
       <span className="flex h-14 w-full shrink-0 items-center justify-center text-[20px] leading-7 font-semibold">{children}</span>
     </button>
@@ -203,6 +206,7 @@ export function useFirstTry({ step, desk, circuit, wires, projectId, onAsk, onSh
   useEffect(() => {
     if (at.is === "cable" && there && !busy && !desk?.putting) setAt({ is: "out" })
     if (at.is === "out" && away) setAt({ is: "on" })
+    if (away && !busy) setWrong(null)
   }, [at.is, there, away, busy, desk?.putting])
 
   if (!step?.first || !circuit) return null
@@ -278,11 +282,13 @@ export function useFirstTry({ step, desk, circuit, wires, projectId, onAsk, onSh
           return shown(scene(again ? "Switch the batteries off again." : "Switch the batteries off.", again ? "The robot can stay on its stand." : first.switch ?? "", battery("Off")), ink("They’re off", () => go({ is: "cable" })))
         case "cable": {
           const working = busy || desk?.putting || board?.state === "working"
-          if (!working && !wrong && (!board || away)) return shown(scene(again ? "Plug in the cable, one last time." : "Now plug in the cable.", board?.waited ? "nurb doesn’t see the robot yet. Push the plug in all the way, or try another cable: some carry no data." : "The wheels stay still as long as it’s in.", null, "in"), waits("Waiting for the cable…"))
+          if (!working && (!board || away)) return shown(scene(again ? "Plug in the cable, one last time." : "Now plug in the cable.", board?.waited ? "nurb doesn’t see the robot yet. Push the plug in all the way, or try another cable: some carry no data." : "The wheels stay still as long as it’s in.", null, "in"), waits("Waiting for the cable…"))
           // Copying, somebody else's code and whatever is wrong with a board look here as they do for every board.
           if (working || !board || !HERE.includes(board.state) || board.ask || board.blocked || (again && (board.last || board.trouble))) {
             const now = desk && { ...desk, putting: !!working, put: again ? desk.put : () => void test() }
-            return shown(<CodeStep desk={now} circuit={circuit} projectId={projectId} onShowFolder={onShowFolder} />, <CodeButton ref={button} desk={now} circuit={circuit} onNext={() => go({ is: "out" })} onFix={onAsk} />)
+            // What the pretend room said is about its own code, and this is nurb's test.
+            const about = again ? circuit : { ...circuit, programs: circuit.programs.map((one) => ({ ...one, week: undefined })) }
+            return shown(<CodeStep desk={now} circuit={about} projectId={projectId} onShowFolder={onShowFolder} />, <CodeButton ref={button} desk={now} circuit={circuit} onNext={() => go({ is: "out" })} onFix={onAsk} />)
           }
           const put = <Button ref={button} variant="accent" size="md" onClick={again ? desk!.put : () => void test()}>{wrong ? "Try again" : again ? "Put the code on the robot" : "Put the test on the robot"}</Button>
           return shown(scene(wrong ? "That didn’t work." : "The robot is connected.", wrong ?? (again ? "Now it gets its own code. The first drive will be slow and short." : "nurb puts a short test on it. The wheels stay still as long as the cable is in."), null, "still"), put)

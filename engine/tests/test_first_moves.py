@@ -63,10 +63,12 @@ def test_the_test_comes_first_and_then_its_own_code_with_every_wheel_forward(rob
     until(desk, project, "running")
     files = on_it(desk)
     assert pins(files["wiring.py"]) == {**NAMES, "left_a": "board.GP9", "left_b": "board.GP8"} and "NEW = b" in files["wiring.py"]
+    assert "again" not in desk.state(project)["first"]
     # New code needs no test, and is new to the wheels.
     db.add_revision(conn, next(r["id"] for r in db.programs_of(conn, project) if r["name"] == "thirsty"), DRIVES + "# slower\n")
     until(desk, project, "newer_here")
     desk.load(project, "agent")
+    assert until(desk, project, "running")["first"]["again"] is True
     assert on_it(desk)["wiring.py"].splitlines()[-1] != files["wiring.py"].splitlines()[-1]
 
 

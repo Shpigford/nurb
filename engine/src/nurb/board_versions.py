@@ -34,6 +34,11 @@ def noted(versions, one, now):
     return [v for n, v in enumerate(every) if n >= len(every) - MOST or v is good.get((v["project"], v["device"]))]
 
 
+def known(versions, project, was, rev):
+    """Whether `was` is a version of this project's own code that another one, `rev`, takes the place of. nurb's test for the wheels is none."""
+    return was != rev and any(v["project"] == project and v["rev"] == was for v in versions)
+
+
 def back(versions, program, project, rev, broken):
     """The version to go back to from `rev`, or None: the last one that worked when this one is broken, and otherwise the one that
     was on the board before."""

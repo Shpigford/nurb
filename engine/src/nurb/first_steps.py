@@ -121,6 +121,8 @@ def pictures(step, standing, record, leaves):
     for side in views:
         view = eye[side]
         flat = lambda points, view=view: [[round(float(v), 1) for v in p] for p in raster.along(shot, view, width, height, np.asarray(points))]  # noqa: E731
+        covered = raster.frame(shot, view=tuple(view), width=width // 4, height=height // 4, shadow=None)[:, :, 3] > 0
+        over = lambda x, y, covered=covered: 0 <= x < width and 0 <= y < height and bool(covered[int(y) // 4, int(x) // 4])  # noqa: E731
         at = {}
         for name, called in (("battery", _batteries(record)), ("button", _signal(record, "button"))):
             if called in meshes and (point := _on_top(meshes[called], view, triangles)) is not None:
@@ -128,8 +130,12 @@ def pictures(step, standing, record, leaves):
         for name, point in frames.items():
             seen = _seen(point, view, triangles, 4.0)
             if name == "usb" and not seen:
-                at["behind"] = True  # the cable goes round the robot to it, so the page draws it under the picture
-            if name not in at and (seen or name == "usb"):
+                # Its cable goes round the robot, so on the picture it ends where the robot begins to hide it.
+                x, y = flat([point])[0]
+                while over(x, y):
+                    x -= 4
+                at |= {"usb": [round(x, 1), y], "behind": True}
+            elif name not in at and seen:
                 at[name] = flat([point])[0]
         if is_ != "drive":
             spots = np.array([[(b[0] + b[3]) / 2, (b[1] + b[4]) / 2, b[5]] for b in stand["boxes"][6:]]) @ np.array([[np.cos(angle), np.sin(angle), 0], [-np.sin(angle), np.cos(angle), 0], [0, 0, 1]])
@@ -148,7 +154,10 @@ def pictures(step, standing, record, leaves):
             for places in sides.values():
                 own = np.concatenate([np.asarray(m.vertices) for place in places for _, m in leaves[place]["meshes"]])
                 start = (own.min(axis=0) + own.max(axis=0)) / 2
-                tracks.append(flat([[*(start - ahead * far)[:2], floor] for far in np.linspace(round_ * 0.6, BEHIND, 12)]))
+                line = flat([[*(start - ahead * far)[:2], floor] for far in np.linspace(round_ * 0.6, BEHIND, 40)])
+                hidden = max((n for n, spot in enumerate(line) if over(*spot)), default=-1)
+                if len(line) - hidden > 3:
+                    tracks.append(line[hidden + 1:])
             at["tracks"] = tracks
         out.append((shot, tuple(view), ""))
         marks.append({"width": width, "height": height, "side": side, **at})

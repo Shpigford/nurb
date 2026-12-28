@@ -298,6 +298,7 @@ class Desk:
         self.differs = {}  # (board number, version on it, version here) -> the numbers that differ
         self.there = 0  # when a board was last plugged in: somebody who just pulled the cable hasn't waited for it
         self.looks = 0  # how often nurb has looked for boards, so somebody can wait for the next time
+        self.again = {}  # board number -> the version that took another one's place there, for what drives: its first run is slow
         self.tried = {}  # project -> what the last test of a wire came to, for the page
 
     # ---- what the page and the agent read
@@ -400,6 +401,8 @@ class Desk:
         if not has[1]:
             return {"state": "changed_there", "says": f"Somebody changed the code on the {name} itself. nurb leaves that where it is, and puts its own beside it.", **out, **self._live(board)}
         live = self._live(board)
+        if self.again.get(board.uid) == rev:
+            out["first"] = {**out["first"], "again": True}
         out |= self._way_back(board, project, program, has[0], live)
         if self._again_and_again(board.uid):
             live.pop("ended", None)
@@ -891,6 +894,7 @@ class Desk:
             before = _known().get(board.uid, {})
             self.starts.pop(board.uid, None)
             _remember(board.uid, project, rev, None if test else board_versions.of(program, project, rev), private)
+            self.again[board.uid] = rev if "wired" in program and not test and before.get("project") == project and board_versions.known(before.get("versions", []), project, before.get("rev"), rev) else None
             if test:
                 first_moves.began(project, program["device"], kind, program["wired"], board.uid)
             with self.lock:

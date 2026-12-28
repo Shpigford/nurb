@@ -93,6 +93,17 @@ export default function BoardCard({ ref, desk, circuit, onWire, onLook, onAsk }:
         </div>
       </aside>
     )
+  // New code drives slowly once, and somebody has to carry it to the floor for that.
+  if (board.first?.again && !quiet && !offer && !asked)
+    return (
+      <aside ref={ref} aria-label="On the board" className="panel absolute right-0 bottom-0 z-10 flex w-[320px] flex-col gap-3.5 p-4">
+        <div role="status" className="flex flex-col gap-1">
+          <p className="text-[17px] leading-6 font-semibold text-pretty text-ink">Try it on the floor again.</p>
+          <p className="text-[13px] leading-[18px] text-pretty text-muted">Its code has changed, so the first drive is slow and ends by itself after 20 seconds.</p>
+        </div>
+        <Button variant="ink" size="md" className="w-full" onClick={onLook}>Show me how</Button>
+      </aside>
+    )
   return (
     <aside ref={ref} aria-label="On the board" className="panel absolute right-0 bottom-0 z-10 flex max-h-full w-[320px] flex-col overflow-y-auto">
       <div className="flex items-start gap-2 px-4 pt-4 pb-3.5">
