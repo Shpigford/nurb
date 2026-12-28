@@ -75,7 +75,7 @@ class Accounts(Site):
                 if user["name"]:
                     self.sessions[new] = user["name"]
                 return 200, {"session": new, "name": user["name"]}
-        if not path.startswith(("/sign-out", "/names/", "/me")) or path == "/me/projects":
+        if not path.startswith(("/sign-out", "/names/", "/me")):
             return None
         if not email:
             no(401, "signed_out", error="You're signed out.")
@@ -91,16 +91,10 @@ class Accounts(Site):
             if not user["name"] and method == "PUT":
                 no(403, "no_name", error="Please pick a name first.")
             return self.ask(token, f"{method} {path}", body) if user["name"] else (200, self.picture_of(None))
-        if path == "/me/builds":
+        if path in ("/me/projects", "/me/builds", "/me/made"):
             if not user["name"]:
-                return 200, {"builds": [], "next": None}
-            told = self.ask(token, f"{method} {path}")[1]
-            shown = {one["name"]: one["shown"] for one in self.users.values()}
-            for one in told["builds"]:
-                one["by"]["shown"] = shown.get(one["by"]["name"], "")
-                one["photo"] = one["photo"] and f"http://127.0.0.1:{self.port}/b/{one['id']}"
-                one["project"]["address"] = self.told(self.show(None, b"", one["project"]["id"])[1])["address"]
-            return 200, told
+                return 200, {"projects": []} if path == "/me/projects" else {"builds": [], "next": None}
+            return 200, self.here(self.ask(token, f"{method} {path}")[1])
         if path == "/me" and method == "PATCH":
             self._change(user, email, body)
         if path == "/me" and method == "DELETE":
@@ -142,15 +136,30 @@ class Accounts(Site):
         self.look(id, 1, "fine")
         return id
 
-    def say_built(self, by, id, how, note, photo=None):
-        """Somebody says "I made this", and it's public at once."""
+    def here(self, told):
+        """The names, addresses and pictures of these lists as this server has them."""
+        shown, seen = {one["name"]: one["shown"] for one in self.users.values()}, {}
+        for one in told.get("projects", ()):
+            if one["shown"]:
+                one |= {"address": self.told(self.show(None, b"", one["id"])[1])["address"], "picture": one["picture"] and one["picture"].replace("https://files.example.com", f"http://127.0.0.1:{self.port}")}
+        for one in told.get("builds", ()):
+            one["photo"] = one["photo"] and f"http://127.0.0.1:{self.port}/b/{one['id']}"
+            project = one["project"]
+            if project["address"]:
+                project["address"] = seen.setdefault(project["id"], self.told(self.show(None, b"", project["id"])[1])["address"])
+            for by in (one["by"], project.get("by", {})):
+                by["shown"] = shown.get(by.get("name"), "")
+        return told
+
+    def say_built(self, by, id, how, note, photo=None, came_to="fine"):
+        """Somebody says "I made this", and the look at it is over at once."""
         self.asked = getattr(self, "asked", 0) + 1
         about = {"bytes": len(photo), "sha256": published.fingerprint(photo)} if photo else None
         one = self.ask(by, f"POST /projects/{id}/builds?key={self.asked}", {"version": 1, "how": how, "note": note, "photo": about})[1]["id"]
         if photo:
             self.photos[one] = photo
             self.ask(by, f"PUT /builds/{one}/files/{about['sha256']}", photo)
-        self.look_at_build(one, 1, "fine")
+        self.look_at_build(one, 1, came_to)
 
     def told(self, said):
         """A project as the real one tells it: with an address, the days, and who made it."""
@@ -249,9 +258,6 @@ class Handler(BaseHTTPRequestHandler):
         except AssertionError as why:
             said = 404, {"code": "not_found", "error": str(why)}
         else:
-            if path == "/me/projects":  # where they stand and nothing more, as the real one says it
-                keys = ("id", "address", "state", "shown", "latest", "waiting", "reason")
-                said = said[0], {"projects": [{key: one[key] for key in keys if key in one} for one in map(self.site.told, said[1]["projects"])]}
             said = said[0], self.site.told(said[1])
         self.say(*said)
 
@@ -286,5 +292,9 @@ if __name__ == "__main__":
         Handler.site.say_built("sam", box, "worked", "The second drawer sticks a little.")
         Handler.site.say_built("tom", hook, "didnt", "It broke at the bend.")
         Handler.site.say_built("ruth", bench, "changed", "One shelf instead of two, so the boots fit.", photo)
+        ids = {one["design"]: id for id, one in Handler.site.projects.items()}
+        Handler.site.say_built("maya", bench, "worked", "It stands in our hallway.", photo)
+        Handler.site.say_built("maya", next(id for design, id in ids.items() if design.startswith("hook")), "changed", "In yellow, for the bags.")
+        Handler.site.say_built("maya", next(id for design, id in ids.items() if design.startswith("gadget")), "worked", "It says when to open a window.", came_to="hold")
     print(f"the pretend nurb.app is at http://127.0.0.1:{sys.argv[1]}", flush=True)
     ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler).serve_forever()

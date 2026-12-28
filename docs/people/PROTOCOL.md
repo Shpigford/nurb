@@ -281,8 +281,9 @@ JSON in and out. The app sends `Authorization: Bearer <session>` to the base and
 | `PUT`, `DELETE /me/picture` | signed in | the picture beside one's name, see Your picture |
 | `GET /me/everything` | signed in | all that is one's own, with the addresses of the files |
 | `GET /me/everything.zip` | signed in | the same as one ZIP with every file in it, also what others can't see. A file that stayed the same is in it once, in the first version that had it. `everything.json` in it says which file belongs where. The two requests share one limit a day |
-| `GET /me/projects` | signed in | own projects with their states |
+| `GET /me/projects` | signed in | own projects with their states, see Lists of projects |
 | `GET /me/builds?next=` | signed in | what others made from all of one's own projects, see "I made this" |
+| `GET /me/made?next=` | signed in | what one made, from anybody's projects, see "I made this" |
 | `POST /projects` | signed in | `{"design": "…", "old_link": {"id", "token"}}`. 201 with a new `id`, or 200 with the one there is, and `old_link`, the link that belongs to it |
 | `POST /projects/{id}/versions?after=N` | owner | the body is the list itself. Needs an `Idempotency-Key`. 201 with `version`, `state`, `mark`, `news`, `missing` and `ignored` |
 | `PUT /projects/{id}/files/{sha256}` | owner | one file from `missing`, as its plain bytes |
@@ -290,7 +291,7 @@ JSON in and out. The app sends `Authorization: Bearer <session>` to the base and
 | `DELETE /projects/{id}/versions/{n}` | owner | calls off a version that waits |
 | `GET /projects/{id}`, `GET /projects/{id}/versions/{n}` | all | the project, see below |
 | `DELETE /projects/{id}` | owner | takes it down |
-| `GET /projects?tool=&next=` | all | newest first, see below. `next` comes from the answer before, and is `null` at the end |
+| `GET /projects?tool=&next=` | all | what others can see, newest first, see Lists of projects. `next` comes from the answer before |
 | `GET /projects/{id}/builds?next=` | all | what people made from it, see "I made this" |
 | `POST /projects/{id}/builds` | signed in | "I made this", see below. Needs an `Idempotency-Key` |
 | `PUT /builds/{id}?after=N`, `PUT /builds/{id}/files/{sha256}`, `DELETE /builds/{id}` | who made it | changes it, sends its photo, takes it down |
@@ -312,7 +313,19 @@ JSON in and out. The app sends `Authorization: Bearer <session>` to the base and
 | `addresses` | one for each `sha256` in the list |
 | `yours` | for the owner, who also gets `waiting` (`version`, `state`, `mark`, `news`, `missing`, `ignored`, `reason`), `refused` for a last version that was refused, with its `reason`, and `reason` for a project that was hidden or removed |
 
-**A list of projects** is `{"projects": […], "next": "…"}`. Each has `id`, `address`, `title`, `by`, `tools`, `made_with` (in a few words, "Saw and drill"), `picture` (an address, or `null`), `is_photo` and `on`, the day it became public. "Only what I can make with my tools" and words to look for are the app's own work: it goes through the newest projects itself, so the site never hears what somebody owns or looks for.
+**Lists of projects:** `GET /projects` answers `{"projects": […], "next": …}`. Each one has:
+
+| Field | |
+| :-- | :-- |
+| `id`, `address`, `title`, `tools` | as above, from the newest public version |
+| `by` | `{"name", "shown"}` |
+| `made_with` | the tools in a few words, "Saw and drill" |
+| `picture` and `is_photo` | the address of its first photo, and `true`. Without a photo, the address of its `picture`, and `false`. `null` when the site has hidden those |
+| `on` | the day the project first became public. An update doesn't move it |
+
+`GET /me/projects` answers `{"projects": […]}`, all in one, the one that changed last first. Each has `id`, `address` (`null` before it was ever public), `state`, `shown`, `latest`, `waiting` (`version`, `state` and `reason`, or `null`) and `reason` for one that was hidden or removed. It also has `title`, `picture`, `is_photo` and `on` as in the list above, while others can see the project. While `shown` is false, `is_photo` is `false` and the other three are `null`: the app has the design, and its own words and picture for it.
+
+"Only what I can make with my tools" and words to look for are the app's own work: it goes through the newest projects itself, so the site never hears what somebody owns or looks for.
 
 **An address of a file asks each time** whether the file belongs to a public version of a project that is shown, also when it was handed out before. So it stops working with the project, and nobody can keep one. The same is true of `/s/<id>/…` and of small pictures made from a file.
 
@@ -436,6 +449,16 @@ Whoever published the project can report it, and can't change or remove it.
 
 - It has exactly what others can see in the lists of these projects, without what the person made from their own. So nothing that waits is in it, and nothing for a project that is hidden or down.
 - Where there is nothing, `builds` is empty, also for somebody without a name yet and for a stopped person.
+
+**What one made** is in `GET /me/made`, in the same form and order, from other people's projects and from one's own. Only the person who made them gets this list, so it also has what others can't see:
+
+| Field | |
+| :-- | :-- |
+| `state` | `new` while nothing of it has been public, `public`, or `removed` by the site, with a `reason`. What the person took down isn't in the list |
+| `how`, `note`, `photo` | what others see. While it is `new`, the words that wait, and `photo` is `null` |
+| `waiting` | `{"edit", "state", "how", "note", "reason"}` for words that aren't public, or `null`. `state` is `draft` (its photo is missing), `checking`, `held` or `refused` |
+| `edit` | the last one, for `after` when it is changed |
+| `project` | `{"id", "title", "address", "by"}`, with its designer in `by`. While others can't see the project, `address` is `null`, and so is `photo`. Once the designer's account has ended, `name` in `by` is `null` and `shown` is empty |
 
 ## Your picture
 

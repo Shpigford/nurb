@@ -55,6 +55,34 @@ export function buildSaid({ by, how, note, project }: Build): { title: string; n
   }
 }
 
+/** What the person built themselves, from their own projects or somebody else's, also while others can't see it. */
+export type Made = Omit<Build, "by" | "project"> & {
+  state: "new" | "public" | "removed"
+  waiting: { state: "draft" | "checking" | "held" | "refused" } | null
+  /** Without a title once the project is gone, and without a name once whoever designed it is. */
+  project: { id: string; title: string | null; address: string | null; by: { name: string | null; shown: string } | null }
+}
+
+const ALONE = { draft: "Its photo is missing", checking: "Being checked", held: "Waiting for a look", refused: "It wasn’t published" }
+const CHANGE = { draft: "", checking: "Your change is being checked", held: "Your change is waiting for a look", refused: "Your change wasn’t published" }
+
+export function madeSaid({ how, note, state, waiting, project }: Made, own: string | null): { title: string; lines: string[]; note: string; seen: boolean; own: boolean } {
+  const seen = state === "public" && project.address !== null
+  const did = how === "didnt" ? "tried" : "built"
+  const stands = state === "removed" ? "nurb took it down" : waiting ? (seen ? CHANGE : ALONE)[waiting.state] : seen ? "" : "Nobody can see it right now"
+  const words = [how === "didnt" ? "It didn’t work." : "", note].filter(Boolean).join(" ")
+  if (project.title === null) return { title: `You ${did} something that isn’t public anymore`, lines: [], note: words, seen: false, own: false }
+  const mine = own !== null && project.by?.name === own
+  const designer = project.by?.shown || project.by?.name
+  return {
+    title: mine ? `You ${did} your ${within(project.title)}` : project.title,
+    lines: [mine ? "" : `You ${did} it${designer ? `, ${designer} designed it` : ""}`, stands].filter(Boolean),
+    note: words,
+    seen,
+    own: mine,
+  }
+}
+
 /** Up to three designs of their own to start with, the last built first and one from each project. One that came from somebody else isn't theirs to
  *  show, and one that needs a fix isn't ready to be. */
 export const couldPublish = (parts: LibraryPart[]): LibraryPart[] =>

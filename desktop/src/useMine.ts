@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { Publication } from "@nurb/workbench/publishing";
-import { markOf, type Build, type Mark, type OwnProject } from "@nurb/workbench/mine";
+import { markOf, type Build, type Made, type Mark, type OwnProject } from "@nurb/workbench/mine";
 import type { Person } from "./people";
 
-const ask = <T,>(kind: "mine" | "me" | "page" | "builds", about: object = {}) => invoke<T>("people_now", { kind, about });
+const ask = <T,>(kind: "mine" | "me" | "page" | "builds" | "made", about: object = {}) => invoke<T>("people_now", { kind, about });
 export const readPage = () => ask<{ about: string; projects: OwnProject[] }>("page");
 export const readBuilds = (next?: string) => ask<{ builds: Build[]; next: string | null }>("builds", { next });
+
+export const readMade = () => ask<{ builds: Made[] }>("made").then(({ builds }) => builds);
 
 /** How each design in the library stands on nurb.app, by its id, and the name of the person's own picture, for `otherPicture`.
  *  `ready` once the engine answers, and `at` is something that changes when a design may stand somewhere else. */

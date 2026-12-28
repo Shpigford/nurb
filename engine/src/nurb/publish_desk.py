@@ -191,6 +191,7 @@ def pack(conn, part_id, run_id, keeps=()):
 # --- the way to the site ------------------------------------------------------
 
 
+MADE = 200  # that somebody built, at most on their page
 OFFLINE = "nurb can’t reach nurb.app. Check your internet connection and try again."
 UNKNOWN = "No answer came back, so nurb doesn’t know yet whether it arrived. The button at the top says it as soon as nurb can ask."
 
@@ -371,21 +372,11 @@ def answers(library):
             for one in packing._asked(private_line.ask, "GET", "/me/projects")["projects"]:
                 if one["state"] in ("down", "removed") or not (one["latest"] or one.get("waiting")):
                     continue
-                said, title, picture, photo, on = {}, None, None, False, None
-                if one["latest"]:
-                    try:
-                        said = packing._asked(private_line.ask, "GET", f"/projects/{one['id']}")
-                    except packing.No as why:
-                        if why.status not in (404, 410):
-                            raise
-                        continue  # gone since
-                if listed := said.get("list"):
-                    file = next((file for kind in ("photo", "picture") for file in listed["files"] if file["kind"] == kind), None)
-                    title, photo = listed["title"], bool(file) and file["kind"] == "photo"
-                    picture = file and _shown(host, one["id"], (said.get("addresses") or {}).get(file["sha256"]))
-                    on = next((version["on"] for version in said.get("versions") or () if version["version"] == one["latest"]), None)
                 part = ours.get(one["id"])
-                projects.append({"project": one, "part": part, "changed": bool(part) and _changed(conn, part, host, one), "title": title, "picture": picture, "photo": photo, "on": on})
+                projects.append({
+                    "project": one, "part": part, "changed": bool(part) and _changed(conn, part, host, one),
+                    "title": one.get("title"), "picture": _shown(host, one["id"], one.get("picture")), "photo": one.get("is_photo") is True, "on": one.get("on"),
+                })
         # The newest first, as on the page itself. What has no day yet stands before it.
         projects.sort(key=lambda one: one["on"] or "9", reverse=True)
         return {"about": me.get("about") or "", "projects": projects}
@@ -402,7 +393,17 @@ def answers(library):
             told = packing._asked(private_line.ask, "GET", "/me/builds" + (f"?next={urllib.parse.quote(following, safe='')}" if isinstance(following, str) else ""))
         return {"builds": [{**one, "photo": _shown(about["host"], one["id"], one.get("photo"))} for one in told["builds"]], "next": told.get("next")}
 
-    return {"state": state, "call-off": call_off, "mine": mine, "me": me, "page": page, "builds": builds}
+    def made(about):
+        """What they built themselves, their own projects too, and also what others can't see yet."""
+        found, following = [], ""
+        with library(), _said():
+            while following is not None and len(found) < MADE:
+                told = packing._asked(private_line.ask, "GET", "/me/made" + (f"?next={urllib.parse.quote(following, safe='')}" if following else ""))
+                found += [{**one, "photo": _shown(about["host"], one["id"], one.get("photo"))} for one in told["builds"]]
+                following = told.get("next")
+        return {"builds": found}
+
+    return {"state": state, "call-off": call_off, "mine": mine, "me": me, "page": page, "builds": builds, "made": made}
 
 
 def forget(part_id):
