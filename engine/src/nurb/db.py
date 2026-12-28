@@ -1707,30 +1707,6 @@ def end_press(conn, part_id, host):
         conn.execute("DELETE FROM publish_presses WHERE part_id = ? AND host = ?", (part_id, host))
 
 
-def add_origin(conn, part_id, source):
-    """Remember what this part was opened from: `host` and `id`, which mean nothing without each other, and as far as
-    it's known `version`, `title`, `name` (who made it) and `license`. All of it is somebody else's words."""
-
-    def said(key):
-        value = source.get(key)
-        return " ".join(value.split())[:NAME_LIMIT] or None if isinstance(value, str) else None
-
-    if not said("host") or not said("id"):
-        return
-    version = source.get("version")
-    with transaction(conn):
-        conn.execute(
-            "INSERT INTO origins (part_id, host, source_id, version, title, name, license, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            (part_id, said("host"), said("id"), version if type(version) is int and 0 < version < 2**31 else None,
-             said("title"), said("name"), said("license"), now()),
-        )
-
-
-def origin_of(conn, part_id):
-    """What to credit for this part, or None."""
-    return conn.execute("SELECT host, source_id AS id, version, title, name, license FROM origins WHERE part_id = ?", (part_id,)).fetchone()
-
-
 def approve_project(conn, project_id):
     """The person said to build this project's code, so nothing asks again."""
     with transaction(conn):
