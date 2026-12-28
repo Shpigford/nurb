@@ -170,6 +170,12 @@ def have(name, folder):
     return False
 
 
+def missing(folder):
+    """How many MB still have to be fetched for an Arduino, or 0."""
+    sizes = [its[1] for name, it in KITS.items() if (its := it["for"].get(None) or it["for"].get(_here())) and not have(name, folder)]
+    return round(sum(sizes) / 1e6)
+
+
 def kit(name, folder):
     """The folder of the kit `name`, whole. It is fetched when it isn't there."""
     known = KITS[name]

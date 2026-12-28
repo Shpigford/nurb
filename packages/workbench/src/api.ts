@@ -2381,6 +2381,8 @@ export interface BoardState {
   loses?: boolean
   /** With "other_board": why nurb puts nothing on that one, when there is more to say than that it is another. */
   why_not?: string
+  /** With "ready": how many MB nurb fetches first, only once. */
+  fetches?: number
   /** With "other_board": it is the right one, and nurb can't put CircuitPython on it. */
   bare?: boolean
   /** The servo that nurb holds right now where its arm goes on, by its name in the design. */
