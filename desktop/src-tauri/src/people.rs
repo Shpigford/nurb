@@ -409,7 +409,7 @@ fn short(text: &str) -> String {
 /// What the engine may ask for with the session. The account itself can be read there and never
 /// changed, because the same address ends it.
 fn may_ask(method: &str, path: &str) -> bool {
-    let reads = method == "GET" && (path == "/me" || path == "/me/projects" || path == "/me/builds" || path.starts_with("/me/builds?"));
+    let reads = method == "GET" && (path == "/me" || path == "/me/projects" || matches!(path.split('?').next(), Some("/me/builds" | "/me/made")));
     (reads || path == "/projects" || path.starts_with("/projects/")) && !path.contains("..") && !path.contains('#')
 }
 

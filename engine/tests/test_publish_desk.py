@@ -157,6 +157,9 @@ def test_their_page_has_what_is_public_or_on_its_way_and_what_others_made(conn, 
     app.site.look_at_build(build, 1, "fine")
     said = app.now("builds")["said"]
     assert said["next"] is None and said["builds"][0]["note"] == "Holds my coat." and said["builds"][0]["project"]["title"] == "Coat hook"
+    mine = app.site.ask("laptop", f"POST /projects/{project}/builds?key=2", {"version": 1, "how": "worked", "note": "In my hall."})[1]["id"]
+    (own,) = app.now("made")["said"]["builds"]
+    assert (own["id"], own["state"], own["waiting"]["state"], own["project"]["by"]["name"]) == (mine, "new", "checking", "ann")
     # Only what is on this computer has a design to open, and what is down is nowhere.
     conn.execute("DELETE FROM publications")
     assert app.now("page")["said"]["projects"][0]["part"] is None and app.now("mine")["said"] == {}

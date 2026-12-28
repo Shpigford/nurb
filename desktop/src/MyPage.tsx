@@ -9,12 +9,12 @@ import { link } from "@nurb/workbench/ToolFields";
 import Letter from "./Letter";
 import PlaceHeader from "./PlaceHeader";
 import Tile from "./Tile";
-import { buildSaid, couldPublish, lineOf, madeLine, type Build, type OwnProject } from "@nurb/workbench/mine";
+import { buildSaid, couldPublish, lineOf, madeLine, madeSaid, type Build, type Made, type OwnProject } from "@nurb/workbench/mine";
 import { otherPicture, whyNot } from "./others";
 import { signIn, type Person } from "./people";
-import { readBuilds, readPage } from "./useMine";
+import { readBuilds, readMade, readPage } from "./useMine";
 
-type Seen = { about: string; projects: OwnProject[] };
+type Seen = { about: string; projects: OwnProject[]; own: Made[] };
 type Builds = { builds: Build[]; next: string | null };
 
 /** The person's own page: what others built of theirs, and what everybody sees. Before that, what it would be. */
@@ -40,9 +40,9 @@ export default function MyPage({ hidden, person, face, stands, parts, tabs, onHo
   const [older, setOlder] = useState(false);
   const load = useCallback(() => {
     if (!name) return;
-    Promise.all([readPage(), readBuilds()]).then(
-      ([page, builds]) => {
-        setSeen(page);
+    Promise.all([readPage(), readBuilds(), readMade()]).then(
+      ([page, builds, own]) => {
+        setSeen({ ...page, own });
         setMade(builds);
         setError("");
       },
@@ -61,7 +61,7 @@ export default function MyPage({ hidden, person, face, stands, parts, tabs, onHo
     window.addEventListener("focus", load);
     return () => window.removeEventListener("focus", load);
   }, [hidden, load, stands]);
-  const waits = seen?.projects.some((one) => one.project.waiting?.state === "checking");
+  const waits = seen?.projects.some((one) => one.project.waiting?.state === "checking") || seen?.own.some((one) => one.waiting?.state === "checking");
   useEffect(() => {
     if (hidden || !waits) return;
     const timer = setInterval(load, 5_000);
@@ -81,7 +81,7 @@ export default function MyPage({ hidden, person, face, stands, parts, tabs, onHo
     }
   };
 
-  const nothing = !name || (seen && made && !seen.projects.length && !made.builds.length);
+  const nothing = !name || (seen && made && !seen.projects.length && !seen.own.length && !made.builds.length);
   return (
     <Stage dragRegion header={<PlaceHeader tabs={tabs} onHome={onHome} onNewPart={onNewPart} />}>
       <div className="@container -mr-4 -mb-4 min-w-0 flex-1 overflow-y-auto pr-8 pb-8 pl-4">
@@ -89,14 +89,14 @@ export default function MyPage({ hidden, person, face, stands, parts, tabs, onHo
           <Nothing person={person} parts={parts} onPreview={onPreview} />
         ) : (
           <>
-            <Who person={person} name={name} about={seen?.about ?? ""} face={face} open={Boolean(seen?.projects.some((one) => one.project.shown))} />
+            <Who person={person} name={name} about={seen?.about ?? ""} face={face} open={Boolean(seen?.projects.some((one) => one.project.shown) || seen?.own.some((one) => madeSaid(one, name).seen))} />
             {error ? (
               <div role="alert" className="flex items-center gap-4 pt-6">
                 <p className="text-[15px] leading-[22px] text-ink">{error}</p>
                 <Button onClick={load}>Try again</Button>
               </div>
             ) : null}
-            {seen && made ? <Filled seen={seen} made={made} parts={parts} onOpen={onOpen} older={older} onOlder={() => void more()} /> : error ? null : <StageWaiting title="Getting your page" doing="What’s public, and what others built" />}
+            {seen && made ? <Filled name={name} page={person.email === null ? null : person.page} seen={seen} made={made} parts={parts} onOpen={onOpen} older={older} onOlder={() => void more()} /> : error ? null : <StageWaiting title="Getting your page" doing="What’s public, and what others built" />}
           </>
         )}
       </div>
@@ -120,7 +120,7 @@ function Who({ person, name, about, face, open }: { person: Person; name: string
       <div className="min-w-0 flex-1">
         <h1 className="truncate font-display text-[30px] leading-9 font-bold tracking-[-0.03em] text-ink">{person.shown || name}</h1>
         {about ? <p className="line-clamp-2 text-[15px] leading-[22px] text-pretty wrap-anywhere text-ink-soft">{about}</p> : null}
-        <p className="truncate text-[14px] leading-[22px] text-on-stage-muted select-text">{open ? address : "Nothing you designed is public yet."}</p>
+        <p className="truncate text-[14px] leading-[22px] text-on-stage-muted select-text">{open ? address : "Nothing on it is public yet."}</p>
       </div>
       <div className="flex shrink-0 gap-2">
         {/* Until something is on it, there is nothing at that address for anybody else. */}
@@ -154,7 +154,7 @@ function Row({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function Filled({ seen, made, parts, onOpen, older, onOlder }: { seen: Seen; made: Builds; parts: LibraryPart[]; onOpen: (part: LibraryPart) => void; older: boolean; onOlder: () => void }) {
+function Filled({ name, page, seen, made, parts, onOpen, older, onOlder }: { name: string; page: string | null; seen: Seen; made: Builds; parts: LibraryPart[]; onOpen: (part: LibraryPart) => void; older: boolean; onOlder: () => void }) {
   const dark = useIsDark();
   const visit = (address: string | null) => { if (address) void openUrl(address).catch(() => {}); };
   const tile = (one: OwnProject) => {
@@ -173,8 +173,20 @@ function Filled({ seen, made, parts, onOpen, older, onOlder }: { seen: Seen; mad
       </li>
     );
   };
+  const self = (one: Made) => {
+    const { title, lines, note, own } = madeSaid(one, name);
+    const thing = own ? seen.projects.find(({ project }) => project.id === one.project.id) : undefined;
+    const picture = one.photo ? otherPicture(one.id, one.photo) : thing?.picture ? otherPicture(one.project.id, thing.picture) : null;
+    return (
+      <li key={one.id} className="flex min-w-0">
+        <Tile title={title} picture={picture} photo={one.photo ? true : Boolean(thing?.photo)} words={note} lines={lines} note={picture ? note : undefined} hint="Opens it in the browser" onOpen={() => visit(one.project.address ? `${one.project.address}#people` : page)} />
+      </li>
+    );
+  };
   const everybody = seen.projects.filter((one) => one.project.shown);
   const own = seen.projects.filter((one) => !one.project.shown);
+  const built = seen.own.filter((one) => madeSaid(one, name).seen);
+  const alone = seen.own.filter((one) => !built.includes(one));
   return (
     <>
       {made.builds.length ? (
@@ -202,8 +214,8 @@ function Filled({ seen, made, parts, onOpen, older, onOlder }: { seen: Seen; mad
           {made.next ? <div className="flex justify-center pt-6"><Button size="md" disabled={older} onClick={onOlder}>{older ? "Getting more…" : "Show older ones"}</Button></div> : null}
         </>
       ) : null}
-      {everybody.length ? <Row title="What everybody sees">{everybody.map(tile)}</Row> : null}
-      {own.length ? <Row title="Only you see these">{own.map(tile)}</Row> : null}
+      {everybody.length || built.length ? <Row title="What everybody sees">{everybody.map(tile)}{built.map(self)}</Row> : null}
+      {own.length || alone.length ? <Row title="Only you see these">{own.map(tile)}{alone.map(self)}</Row> : null}
     </>
   );
 }
