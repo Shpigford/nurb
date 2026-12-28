@@ -176,7 +176,8 @@ def _depths(meshes, view, bounds, size=160):
 class Spot:
     """One of the two pictures: the thing in front of its empty spot, or in its place with its screws in front of their holes."""
 
-    def __init__(self, eye, there, thing, lifted=None, screws=()):
+    def __init__(self, eye, there, thing, lifted=None, screws=(), shines=None):
+        self.shines = shines  # the way its lights look
         self.eye, self.there, self.thing, self.lifted, self.screws = eye, list(there), list(thing), lifted, list(screws)
 
     def _away(self, view):
@@ -212,10 +213,11 @@ class Spot:
             out = layer(self.there, shadow)
             out = _marked(out, layer(self.thing)[..., 3], (255, 255, 255) if _orange(self.eye.case) else SPOT)
             out = raster._over(layer(_moved([*self.thing, *self.lifted], away)), out)
+            out = self._beam(out, project, view, away)
             ends, _ = project(np.array([(low + high) / 2 + away, (low + high) / 2]))
             edge, _ = project(_corners(low, high) + away)
             return _arrow(out, *_between(ends, edge))
-        out = layer([*self.there, *self.thing], shadow)
+        out = self._beam(layer([*self.there, *self.thing], shadow), project, view, 0)
         if self.screws:
             pulled = []
             holes = []
@@ -228,6 +230,20 @@ class Spot:
             for line in holes:
                 out = _arrow(out, *line, wide=0.55)
         return out
+
+
+    def _beam(self, picture, project, view, away):
+        """The light that comes out of its lights, because from the side nobody can tell which side has them."""
+        if self.shines is None or abs(np.dot(self.shines, view) / np.linalg.norm(view)) > 0.6:
+            return picture  # one looks at them, or at the back
+        front = np.asarray(self.shines, dtype=float)
+        low, high = _box(self.thing)
+        long = np.eye(3)[int(np.argmax((high - low) * (1 - np.abs(front))))]
+        half, middle = float((high - low) @ long) * 0.36, (low + high) / 2 + away
+        middle = middle + front * float((high - low) @ np.abs(front)) / 2
+        far = half * 0.62
+        at = lambda t, u: middle + long * u * (half + far * 0.35 * t) + front * far * t  # noqa: E731
+        return _shone(picture, lambda t, u: project(np.array([at(t, u)]))[0][0])
 
 
 def _box(meshes):
@@ -289,3 +305,23 @@ def _arrow(picture, start, end, wide=1.0):
     draw.line([*points, points[0], points[1]], fill=(255, 255, 255, 255), width=round(thick * 0.55 * scale), joint="curve")
     draw.polygon(points, fill=(*SPOT, 255))
     return raster._over(np.asarray(layer.resize((picture.shape[1], picture.shape[0]), Image.BOX)), picture)
+
+
+def _shone(picture, at, color=(255, 190, 40)):
+    """A picture with light on it, brightest where it comes from. `at(t, u)` is a place in it: how far out, and how far to the side."""
+    from PIL import Image, ImageDraw
+
+    height, width = picture.shape[:2]
+    mask = Image.new("L", (width * 2, height * 2), 0)
+    draw = ImageDraw.Draw(mask)
+    spot = lambda t, u: tuple(float(v) * 2 for v in at(t, u))  # noqa: E731
+    steps = 24
+    for n in range(steps):
+        a, b = n / steps, (n + 1) / steps
+        draw.polygon([spot(a, -1), spot(a, 1), spot(b, 1), spot(b, -1)], fill=round(150 * (1 - a)))
+    wide = max(3, round(height * 2 * 0.011))
+    for u in np.linspace(-0.9, 0.9, 6):  # rays, for a picture whose ground is as bright as light
+        draw.line([spot(0.14, u), spot(0.62, u)], fill=255, width=wide)
+    light = np.zeros((height, width, 4), dtype=np.uint8)
+    light[..., :3], light[..., 3] = color, np.asarray(mask.resize((width, height), Image.LANCZOS))
+    return raster._over(light, picture)

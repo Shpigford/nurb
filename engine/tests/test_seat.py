@@ -109,6 +109,21 @@ def test_both_pictures_look_from_one_place_and_the_spot_is_seen():
     assert (np.abs(before - after).max(axis=2)[still] < 60).mean() > 0.98
 
 
+def test_lights_that_look_to_the_side_shine_on_the_picture():
+    """From behind and from the side a stick with lights is a plain board. Where one looks at them, nothing is added."""
+    case = rows(((80, 80, 2), (0, 0, -1)), ((80, 2, 30), (0, 39, 15)))
+    stick = rows(((40, 3, 12), (0, 0, 8)), color="1010F0")
+    eye = seat.Eye(case, UP)
+    eye.spots.append(stick)
+    lit = lambda shines, *more: seat.Spot(eye, case, stick, *more, shines=shines).drawn(300, 330).astype(int)  # noqa: E731
+    yellow = lambda picture: (picture[..., 0] - picture[..., 2] > 90) & (picture[..., 1] > 150) & (picture[..., 3] > 0)  # noqa: E731
+    for more in ((), ([],)):
+        plain, down, up = (yellow(lit(way, *more)) for way in (None, [0, -1, 0], [0, 1, 0]))
+        assert not plain.any() and down.sum() > 300 and up.sum() > 300
+        assert np.argwhere(down)[:, 0].mean() > np.argwhere(up)[:, 0].mean() + 10, "on the side that has them"
+        assert not yellow(lit([0, 0, 1], *more)).any()
+
+
 def built(name, folder):
     found = engine_run._build_in_process(WIRED / folder, name, {}, defer_render=True)
     assert found["error"] is None, found["error"]
