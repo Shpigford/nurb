@@ -188,6 +188,8 @@ def _lengths(text):
 def _alike(one, name):
     """How surely this thing of the first list is the one the design calls `name`: 0 is not at all."""
     text, into = f"{one['name']} {one['note']}", _words(_plain(name))
+    if one.get("known") not in (None, "cable"):  # the cable comes in lengths, each with a number of its own
+        text += f" {electronics.known(one['known']).record['name']}"  # "Beeper" is what the design calls a buzzer
     numbers = {n for n in re.findall(r"\d{3,}", LONG.sub(" ", text))}
     if numbers & set(re.findall(r"\d{3,}", LONG.sub(" ", name))):
         return 2.0
@@ -217,8 +219,9 @@ def changes(first, stats):
             if was and now and not was & now:
                 other.append(f"{one['name']}: the design has {name}")
         said = [MANY.match(one["name"]) for one in ones]
-        if said and all(said) and (was := sum(int(it[1]) for it in said)) != count:
-            other.append(f"{ones[0]['name']}: the design takes {count}, not {was}")
+        takes = count * int(each[1]) if (each := MANY.match(name)) else count
+        if said and all(said) and (was := sum(int(it[1]) for it in said)) != takes:
+            other.append(f"{ones[0]['name']}: the design takes {takes}, not {was}")
     new = [name for name, _ in rows if not any(_alike(one, name) for one in first)]  # "Small screws" may be two kinds
     found = {key: value for key, value in (("only_on_the_first_list", gone), ("only_in_the_design", new), ("different", other)) if value}
     return {**found, "note": DRAW_IT} if found else None

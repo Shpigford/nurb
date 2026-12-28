@@ -6,7 +6,7 @@ import json
 import pytest
 from PIL import Image
 
-from nurb import db, mcp_server, needed, part_face, sketch
+from nurb import db, electronics, mcp_server, needed, part_face, sketch
 
 BASE = "http://127.0.0.1:0"
 SCREEN = {"name": "Screen", "size": [27, 27], "color": "blue", "pieces": [{"piece": "pins", "names": ["GND", "VCC"], "from": [10, 2], "to": [17, 2]}]}
@@ -162,6 +162,14 @@ def test_the_first_list_is_held_against_the_design():
     assert found["only_on_the_first_list"] == ["Double-sided mounting tape"] and found["only_in_the_design"] == ["Magnetic door switch, SparkFun (COM-13247)"]
     cable, screws = found["different"]  # and not the tube, whose length the first list left open
     assert "100 mm" in cable and "300 mm" in cable and "takes 6, not 12" in screws
+
+
+def test_one_thing_under_two_names_is_still_one():
+    """The agent said "Beeper" for the part whose design says "Buzzer", and drew eight batteries as one pack."""
+    first = [{"name": "Beeper", "note": "The alarm", "where": "get", "known": "beeper"}, {"name": "8 AA batteries, alkaline", "note": "All new", "where": "get"}]
+    rows = lambda many: {"making": {"rows": [{"how": "bought", "name": electronics.known("beeper").record["name"], "count": 1}, {"how": "bought", "name": many, "count": 1}]}}  # noqa: E731
+    assert needed.changes(first, rows("8 AA batteries, alkaline")) is None
+    assert needed.changes(first, rows("6 AA batteries, alkaline"))["different"] == ["8 AA batteries, alkaline: the design takes 6, not 8"]
 
 
 def test_the_agent_hears_of_it_with_the_build(conn, basil, monkeypatch):
