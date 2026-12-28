@@ -189,12 +189,18 @@ export class Room extends DurableObject<Env> {
     tell(host, { t: "senders", id, status: failed ?? (taken(this.env) || !list.length ? 200 : 503) });
   }
 
+  private async test(host: WebSocket, id: number, thing: string) {
+    const { room } = host.deserializeAttachment() as { room: string };
+    const answer = taken(this.env) ? await this.asked(room, (things) => things.sendTest(thing)) : 503;
+    tell(host, { t: "tested", id, ...(typeof answer === "number" ? { status: answer, phones: 0 } : answer) });
+  }
+
   private host() {
     return this.ctx.getWebSockets("host").find((socket) => socket.readyState === WebSocket.OPEN);
   }
 
   private control(host: WebSocket, text: string) {
-    let said: { t?: unknown; allow?: unknown; conn?: unknown; id?: unknown; things?: unknown };
+    let said: { t?: unknown; allow?: unknown; conn?: unknown; id?: unknown; things?: unknown; thing?: unknown };
     try {
       said = JSON.parse(text) ?? {};
     } catch {
@@ -223,6 +229,8 @@ export class Room extends DurableObject<Env> {
       const list = senders(said.things);
       if (!list) return end(host, 1008, "bad control");
       this.ctx.waitUntil(this.senders(host, said.id, list));
+    } else if (said.t === "test" && typeof said.id === "number" && typeof said.thing === "string") {
+      this.ctx.waitUntil(this.test(host, said.id, said.thing));
     } else if (said.t === "drop" && typeof said.conn === "number") {
       for (const socket of this.ctx.getWebSockets(`conn:${said.conn}`)) end(socket, 4002, "dropped");
     } else if (said.t === "push" && typeof said.id === "number") {

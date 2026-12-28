@@ -105,7 +105,7 @@ it("sends a number to the phone that said yes, and no word of what the thing is"
   expect(asked.url).toBe(`https://api.sandbox.push.apple.com/3/device/${who.token}`);
   expect(asked.body).toEqual({
     aps: { alert: { title: "Something you made has news", body: "Open nurb to see what." }, sound: "default", "mutable-content": 1 },
-    kind: "thing_says", thing: entry.thing, list: entry.list, say: 2,
+    kind: "thing_says", thing: entry.thing, list: entry.list, say: 2, at: expect.any(Number),
   });
   // Gone after an hour, and the same sentence takes its own place.
   expect(Math.abs(Number(asked.headers.get("apns-expiration")) - Date.now() / 1000 - 3600)).toBeLessThan(5);
@@ -263,13 +263,14 @@ it("tells once that a thing fell silent, and once that it is back", async () => 
   later(HOUR);
   await runDurableObjectAlarm(at.stub);
   await speak(at.room, board);
+  const last = Date.now();
   later(THING_QUIET - MINUTE);
   await runDurableObjectAlarm(at.stub);
   expect(apple.asked).toHaveLength(0);
   later(2 * MINUTE);
   await runDurableObjectAlarm(at.stub);
   await alerts(1);
-  expect(apple.asked[0].body).toMatchObject({ kind: "thing_quiet", thing: entry.thing, hours: 3, aps: { alert: { title: "Something you made is silent", body: "It hasn't been heard from for 3 hours." } } });
+  expect(apple.asked[0].body).toMatchObject({ kind: "thing_quiet", thing: entry.thing, at: Math.floor(last / 1000), aps: { alert: { title: "Something you made is silent", body: "It hasn't been heard from for 3 hours or more." } } });
   later(5 * HOUR);
   await runDurableObjectAlarm(at.stub);
   expect(apple.asked).toHaveLength(1);
@@ -470,6 +471,53 @@ it("leaves the phone with what is true, however the answers come in", async () =
   await running;
   await alerts(2);
   expect(kinds()).toEqual(["thing_quiet", "thing_back"]);
+});
+
+it("warns of nothing that was taken off on purpose, by the computer or the phone, also while a warning is on its way", async () => {
+  for (const off of [(one: Awaited<ReturnType<typeof set>>) => one.at.ask({ t: "senders", id: 2, things: [] }), (one: Awaited<ReturnType<typeof set>>) => unfollow(one.at.room, one.who.stop)]) {
+    const fine = await set();
+    await speak(fine.at.room, fine.board);
+    await off(fine);
+    await alarm(fine.at, THING_QUIET + MINUTE);
+    const silent = await set();
+    apple.status = 503;
+    await fall(silent.at, silent.board);
+    await settled(silent.at);
+    apple = { status: 200, body: "", asked: [] };
+    await off(silent);
+    await alarm(silent.at, DAY);
+    expect(apple.asked).toHaveLength(0);
+  }
+});
+
+it("sends a test when the computer asks and the thing was just heard, off no other count", async () => {
+  const { at, who, board, entry } = await set();
+  const test = (thing = entry.thing) => at.ask({ t: "test", id: 7, thing });
+  expect(await test()).toEqual({ t: "tested", id: 7, status: 409, phones: 0 });
+  await speak(at.room, board);
+  await runInDurableObject(at.stub, (things) => {
+    const { all } = things as any;
+    Object.assign(all, { day: Math.floor(Date.now() / DAY), pushes: ROOM_THING_PUSHES, silences: 100 });
+    Object.assign(all.things[0], { day: all.day, sent: 20 });
+  });
+  expect(await test()).toEqual({ t: "tested", id: 7, status: 200, phones: 1 });
+  expect(apple.asked[0].url).toContain(who.token);
+  expect(apple.asked[0].body).toMatchObject({ kind: "thing_test", thing: entry.thing, aps: { alert: { title: "A test from something you made" } } });
+  expect(await test(hex(16))).toMatchObject({ status: 404 });
+  expect(await test("Freezer")).toMatchObject({ status: 404 });
+  apple.status = 503;
+  expect(await test()).toMatchObject({ status: 502, phones: 0 });
+  apple.status = 200;
+  for (let i = 0; i < 18; i++) expect(await test()).toMatchObject({ status: 200 });
+  expect(await test()).toMatchObject({ status: 429 });
+  expect(await runInDurableObject(at.stub, (things) => [(things as any).all.pushes, (things as any).all.things[0].sent])).toEqual([ROOM_THING_PUSHES, 20]);
+  later(11 * MINUTE);
+  expect(await test()).toMatchObject({ status: 409 });
+  // A board can't ask for one.
+  expect((await speak(at.room, board, { test: true })).status).toBe(200);
+  expect(apple.asked.filter((one) => one.body.kind === "thing_test")).toHaveLength(21);
+  (vars as { THINGS: string }).THINGS = "off";
+  expect(await test()).toMatchObject({ status: 503 });
 });
 
 it("counts silence from the moment this went on again", async () => {

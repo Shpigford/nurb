@@ -2,7 +2,7 @@
 // for a whole team, so one object signs for every room. It keeps that signature and a
 // count for the day, and no phone's token.
 import { DurableObject } from "cloudflare:workers";
-import { DAY_PUSHES, DAY_QUIET_PUSHES, DAY_THING_PUSHES, THING_QUIET } from "./limits";
+import { DAY_PUSHES, DAY_QUIET_PUSHES, DAY_TESTS, DAY_THING_PUSHES, THING_QUIET } from "./limits";
 
 export interface PushEnv {
   /** The app's bundle id, which Apple calls the topic. */
@@ -40,8 +40,9 @@ export interface Alert {
 const HOURS = THING_QUIET / 36e5;
 const THING_WORDS = {
   thing_says: ["Something you made has news", "Open nurb to see what."],
-  thing_quiet: ["Something you made is silent", `It hasn't been heard from for ${HOURS} hours.`],
+  thing_quiet: ["Something you made is silent", `It hasn't been heard from for ${HOURS} hours or more.`],
   thing_back: ["Something you made is back", "It can be heard from again."],
+  thing_test: ["A test from something you made", "It can reach this phone."],
 };
 
 export interface ThingAlert {
@@ -51,6 +52,8 @@ export interface ThingAlert {
   thing: string;
   list?: string;
   say?: number;
+  /** When it happened: what was said, or for silence the last time anything was. */
+  at: number;
   /** When it is too late to be of use. */
   until: number;
 }
@@ -94,16 +97,17 @@ export class Push extends DurableObject<PushEnv> {
   }
 
   /** The same for something somebody made. The phone finds its own sentence by the numbers, which Apple allows it to when `mutable-content` is there. */
-  async thing({ token, env, kind, thing, list, say, until }: ThingAlert): Promise<number> {
+  async thing({ token, env, kind, thing, list, say, at, until }: ThingAlert): Promise<number> {
     const [title, body] = THING_WORDS[kind];
-    const [count, most] = kind === "thing_says" ? (["things", DAY_THING_PUSHES] as const) : (["quiet", DAY_QUIET_PUSHES] as const);
-    return this.deliver(count, most, token, env, `${thing}-${say ?? 0}`, until, {
+    const counts = { thing_says: ["things", DAY_THING_PUSHES], thing_test: ["tests", DAY_TESTS] } as const;
+    const [count, most] = kind === "thing_says" || kind === "thing_test" ? counts[kind] : (["quiet", DAY_QUIET_PUSHES] as const);
+    return this.deliver(count, most, token, env, `${thing}-${kind === "thing_test" ? "test" : (say ?? 0)}`, until, {
       aps: { alert: { title, body }, sound: "default", "mutable-content": 1 },
       kind,
       thing,
       list,
       say,
-      hours: kind === "thing_quiet" ? HOURS : undefined,
+      at: Math.floor(at / 1000),
     });
   }
 

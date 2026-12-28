@@ -4,7 +4,7 @@
 // stays away and a freezer has to be watched all the same.
 import { DurableObject } from "cloudflare:workers";
 import type { Room } from "./index";
-import { ROOM_QUIET_PUSHES, ROOM_THING_PUSHES, THING_EVERY, THING_IDLE, THING_QUIET, THING_SAYS, THING_WORDS, THINGS } from "./limits";
+import { ROOM_QUIET_PUSHES, ROOM_TESTS, ROOM_THING_PUSHES, THING_EVERY, THING_IDLE, THING_LATELY, THING_QUIET, THING_SAYS, THING_WORDS, THINGS } from "./limits";
 import { reaches, type Push, type PushEnv, type ThingAlert } from "./push";
 
 export interface ThingEnv extends PushEnv {
@@ -72,6 +72,7 @@ interface Waiting {
   join: string;
   list: string;
   say: number;
+  at: number;
   until: number;
   next: number;
   tries: number;
@@ -84,6 +85,7 @@ interface All {
   day: number;
   pushes: number;
   silences: number;
+  tests: number;
   last: number;
 }
 
@@ -169,7 +171,7 @@ const tomorrow = () => (today() + 1) * DAY;
 export class Things extends DurableObject<ThingEnv> {
   // One record, read when this wakes up. Nothing is written for a room that has no things,
   // so asking about rooms that don't exist leaves nothing behind.
-  private all = this.ctx.storage.kv.get<All>("all") ?? { things: [], follows: [], waiting: [], day: 0, pushes: 0, silences: 0, last: 0 };
+  private all = this.ctx.storage.kv.get<All>("all") ?? { things: [], follows: [], waiting: [], day: 0, pushes: 0, silences: 0, tests: 0, last: 0 };
   /** What is with Apple now. One word about silence at a time, so two never pass each other. */
   private sending = new Set<Yes | Waiting>();
 
@@ -252,8 +254,24 @@ export class Things extends DurableObject<ThingEnv> {
     this.all.pushes += to.length;
     thing.said[`${list}-${say}`] = now;
     // On disk before Apple is asked. A warning about a warm freezer is no use tomorrow.
-    for (const { join } of to) this.all.waiting.push({ id: ++this.all.last, thing: thing.thing, join, list, say, until: now + HOUR, next: 0, tries: 0 });
+    for (const { join } of to) this.all.waiting.push({ id: ++this.all.last, thing: thing.thing, join, list, say, at: now, until: now + HOUR, next: 0, tries: 0 });
     return { status: 200, phones: to.length };
+  }
+
+  /** The computer asks for a test, which comes off no other count. Apple's answer is the answer, and it is not tried again. */
+  async sendTest(id: string): Promise<{ status: number; phones: number }> {
+    const thing = this.all.things.find((one) => one.thing === id);
+    if (!thing) return { status: 404, phones: 0 };
+    const now = Date.now();
+    if (now - thing.heard > THING_LATELY) return { status: 409, phones: 0 };
+    this.count();
+    if (this.all.tests >= ROOM_TESTS) return { status: 429, phones: 0 };
+    this.all.tests++;
+    const to = this.following(thing);
+    const answers = await Promise.all(to.map((one) => this.ask({ ...one }, one, { kind: "thing_test", at: now, until: now + THING_LATELY })));
+    await this.save();
+    const phones = answers.filter((status) => status === 200).length;
+    return { status: phones || !to.length ? 200 : 502, phones };
   }
 
   private following = (thing: Thing) => this.all.follows.filter((one) => one.thing === thing.thing);
@@ -268,7 +286,7 @@ export class Things extends DurableObject<ThingEnv> {
   private count(thing?: Thing) {
     const day = today();
     if (thing && thing.day !== day) Object.assign(thing, { day, sent: 0, silences: 0 });
-    if (this.all.day !== day) Object.assign(this.all, { day, pushes: 0, silences: 0 });
+    if (this.all.day !== day) Object.assign(this.all, { day, pushes: 0, silences: 0, tests: 0 });
   }
 
   /** Tells the phones whatever is due. Each answer is written down, and what didn't get through is tried again. */
@@ -297,7 +315,8 @@ export class Things extends DurableObject<ThingEnv> {
     if (!truth || this.sending.has(one)) return;
     if (this.all.silences >= ROOM_QUIET_PUSHES) return void (one.next = tomorrow());
     this.all.silences++;
-    const status = await this.ask(one, one, { kind: truth === "silent" ? "thing_quiet" : "thing_back", until: Date.now() + DAY });
+    const at = this.all.things.find((thing) => thing.thing === one.thing)!.heard;
+    const status = await this.ask(one, one, { kind: truth === "silent" ? "thing_quiet" : "thing_back", at, until: Date.now() + DAY });
     one.knows = status === 200 ? truth : "unsure";
     if (status === 200) Object.assign(one, { next: 0, tries: 0 });
     else if (status) one.next = pause(one.tries++);
@@ -307,7 +326,7 @@ export class Things extends DurableObject<ThingEnv> {
     const to = this.all.follows.find((phone) => phone.join === one.join && phone.thing === one.thing);
     if (this.sending.has(one)) return;
     let status = 200;
-    if (to && one.until > Date.now()) status = await this.ask(one, to, { kind: "thing_says", list: one.list, say: one.say, until: one.until });
+    if (to && one.until > Date.now()) status = await this.ask(one, to, { kind: "thing_says", list: one.list, say: one.say, at: one.at, until: one.until });
     if (status === 403 || status === 429 || status >= 500) one.next = pause(one.tries++);
     else if (status) this.all.waiting = this.all.waiting.filter((other) => other !== one);
   }

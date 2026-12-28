@@ -51,9 +51,11 @@ computer -> relay   {"t":"phones","allow":[{"join":"<hex H(joinToken)>","ttl":30
                     {"t":"drop","conn":N}
                     {"t":"push","id":N,"token":"<hex>","env":"production|sandbox","kind":"…","ref":"<32 hex>"}
                     {"t":"senders","id":N,"things":[…]}      only when `phones` said `things`, see below
+                    {"t":"test","id":N,"thing":"<32 hex>"}
 relay -> computer   {"t":"phones","push":["production"]}   the list is in force
                     {"t":"open","conn":N,"join":"<hex>"}   {"t":"close","conn":N}
                     {"t":"pushed","id":N,"status":200}   {"t":"senders","id":N,"status":200}
+                    {"t":"tested","id":N,"status":200,"phones":1}
 relay -> phone      {"t":"host","up":true}
 ```
 
@@ -222,7 +224,9 @@ The relay offers this only when its answer to `phones` carries `things: true`. A
 {"t":"senders","id":N,"things":[{"thing":"<32 hex>","key":"<hex H(thingKey)>","list":"<32 hex>","most":20}]}
 ```
 
-This replaces the whole list. A thing that is no longer on it is gone, with every phone's yes to it. A computer that has none left says so with an empty list. `most` is how many sentences the thing may send in a day, 20 at most and without the field. A computer has at most 10 things with 20 sentences each, numbered from 1. The answer has `status` 200 once the list is in force, 502 when it isn't and should be sent again, and 503 when this is off, where things can only go.
+This replaces the whole list. A thing that is no longer on it is gone, with every phone's yes to it and the watch over its silence. So when somebody takes their Wi-Fi off a thing, the computer takes it off this list in the same step, and when the relay can't be reached just then, as soon as it can. Otherwise the phone would warn of a thing that was switched off on purpose. The phone's own no ends the warning for that phone. A computer that has none left says so with an empty list. `most` is how many sentences the thing may send in a day, 20 at most and without the field. A computer has at most 10 things with 20 sentences each, numbered from 1. The answer has `status` 200 once the list is in force, 502 when it isn't and should be sent again, and 503 when this is off, where things can only go.
+
+A test message goes out when the computer asks with `test`. It comes only when the relay heard from that thing in the last 10 minutes, so one that arrives shows that the thing, the relay and the phone all work. `tested` says how many phones Apple took it for: 200, 404 no such thing, 409 not heard from lately, 429 after 20 a day, 502 Apple took none, or 503 when this is off. It isn't tried again and counts toward no other limit.
 
 `list` here is the one phones are asked about. The program on the board carries its own, so in the time between a new program, the relay and a new yes, a phone never reads a number off the wrong one.
 
@@ -252,17 +256,20 @@ It says that it is there only when its sensors gave sensible values. The body ne
 **What the phone receives:**
 
 ```
-{"aps":{"alert":{…},"sound":"default","mutable-content":1},"kind":"thing_says","thing":"…","list":"…","say":2}
-{"aps":{…},"kind":"thing_quiet","thing":"…","hours":3}
+{"aps":{"alert":{…},"sound":"default","mutable-content":1},"kind":"thing_says","thing":"…","list":"…","say":2,"at":1798459200}
+{"aps":{…},"kind":"thing_quiet","thing":"…","at":1798448400}
 
 thing_says    a sentence, `say`. Of use for an hour
-thing_quiet   nothing was heard from the thing for `hours`
+thing_quiet   nothing was heard from the thing for 3 hours or more
 thing_back    it was silent and is heard again
+thing_test    a test the person asked for on the computer
 ```
+
+`at` is when it happened, in seconds since 1970: when the sentence was said, or for silence when the thing was last heard from, to within 5 minutes. The phone says it in its own time, like "since 3 o'clock".
 
 The relay's own words are plain and true for any thing: "Something you made has news". The phone puts the thing's name and its sentence there when it said yes to exactly that `list`, and leaves the plain words when it didn't. The words for silence are the phone's own and never the project's. It says "hasn't been heard from" and never "is off", because it can be the Wi-Fi as well.
 
-Silence is watched from the first time a thing speaks. The relay keeps what each phone was last told and tells it until that is what is true, so this word survives a day without Apple, a new token and a yes that came late. A phone can therefore hear the same thing twice, and the later alert takes the place of the earlier one. A thing that comes and goes counts as silent at most twice a day, and all things of a computer make 100 alerts about silence a day. Sentences can't use these up, and what is over comes the next day. No alert is certain to arrive, and an app that offers this has to say that it is a help and not a safety device.
+Silence is watched from the first time a thing speaks. The relay keeps what each phone was last told and tells it until that is what is true, so this word survives a day without Apple, a new token and a yes that came late. A phone can therefore hear the same thing twice, and the later alert takes the place of the earlier one. A thing that comes and goes counts as silent at most twice a day, and all things of a computer make 100 alerts about silence a day. Sentences can't use these up, and what is over comes the next day. A list of a thing's latest messages is the phone's own, from the alerts that reached it. The relay has none to give. No alert is certain to arrive.
 
 For this the relay keeps, for each room and apart from it: the things with the hash of each key, when each was last heard, what it sent that day and when each number last went out, and for each yes what the phone was last told, its push token, the hash of its `joinToken` and the hash of its `stopKey`. A yes goes when the phone ends it, the computer removes the phone or the thing, Apple says the token is no use any more, or the thing hasn't been heard from for 180 days.
 
