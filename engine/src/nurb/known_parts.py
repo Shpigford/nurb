@@ -11,7 +11,7 @@ A design keeps the name, so a name that was here once stays, with the same pins.
 import functools
 import re
 
-from . import board_book, circuit, part_face
+from . import board_book, board_press, circuit, part_face
 from .electronics import Component, _join, back, component, device, ground, io, need, out, pad, plug, supply, switch, wire
 
 SHEET = "https://datasheets.raspberrypi.com/pico/pico-datasheet.pdf"
@@ -669,7 +669,7 @@ def board_page(words):
     rows = [
         f"## {known['name']}",
         f'`known("{kind}")`, for somebody who has one. To buy, a Pico is the better choice, because nurb knows its power, its size and its holes.' + ("" if known["tried"] else f" The {known['name']} should work. nurb hasn't tried this one yet, so say that to the person once."),
-        f"- **No program goes on it yet:** {known['why_not']} Take another board." if "why_not" in known else "- nurb puts CircuitPython on it together with the code." if known["install"] == "uf2" and "python" in known else "- nurb puts CircuitPython on it together with the code. It shows up as no drive, so Assemble first asks the person to pull its cable out and push it in again. Then nurb knows which port it is." if board_book.by_line(kind) else "- **It needs CircuitPython first,** and nurb can't put it on this one yet. Its maker's website says how. Tell them that before they buy anything.",
+        f"- **No program goes on it yet:** {known['why_not']} Take another board." if "why_not" in known else "- nurb puts CircuitPython on it together with the code." if known["install"] == "uf2" and "python" in known else "- nurb puts CircuitPython on it together with the code. The first time, the person holds its BOOT button and presses RST: Assemble shows how, and sees when it worked. After that new code only needs the cable." if board_press.by_press(kind) else "- nurb puts CircuitPython on it together with the code. It shows up as no drive, so Assemble first asks the person to pull its cable out and push it in again. Then nurb knows which port it is." if board_book.by_line(kind) else "- **It needs CircuitPython first,** and nurb can't put it on this one yet. Its maker's website says how. Tell them that before they buy anything.",
         f"- Its pins, as `code` calls them: {said(known['pins'])}. {'; '.join(also)}{'.' if also else ''} What is printed can be only the number.",
         f"- They read volts: {said(board_book.measures(kind))}.",
         f"- The board uses these itself, so leave them free: {'; '.join(used) or 'none that nurb knows of'}.",

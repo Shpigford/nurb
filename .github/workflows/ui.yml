@@ -10,6 +10,7 @@ on:
       - "desktop/**"
       - "functions/**"
       - "site/shared-view.js"
+      - "site/_routes.json"
       - ".github/workflows/ui.yml"
   pull_request:
     types: [opened, reopened, synchronize, closed]
@@ -20,6 +21,7 @@ on:
       - "desktop/**"
       - "functions/**"
       - "site/shared-view.js"
+      - "site/_routes.json"
       - ".github/workflows/ui.yml"
 
 # Closing or merging a pull request starts a run that only ends the one before it. It goes by the number, because the

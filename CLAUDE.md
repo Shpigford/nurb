@@ -63,7 +63,7 @@ study/      study.nurb.app, the blind design vote, results, Worker and research 
 relay/      the Cloudflare Worker a phone and a computer meet at; its own lockfile and wrangler.jsonc, outside the npm workspace
 ios/        the iPhone and iPad app: SwiftUI, RealityKit, no packages (ios/README.md)
 android/    the Android phone app: Kotlin, Jetpack Compose, its own Gradle build (docs/android-app/PROGRESS.md)
-functions/  nurb.app's Pages Functions: shared-part links at /s/<id>, stored in the R2 bucket bound as SHARES
+functions/  nurb.app's Pages Functions: shared-part links at /s/<id>, stored in the R2 bucket bound as SHARES, and the door to people's pages, closed without its binding (_door.js says how to close it)
 video/      the launch video for a release: Remotion scenes cut to music, one scene list per version, outside the npm workspace (`/launch-video`), and short clips of one feature cut from recordings of the real app (`/feature-clip`)
 ```
 
