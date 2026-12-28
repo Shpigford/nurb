@@ -3,6 +3,8 @@ package app.nurb.android.ui
 import androidx.activity.compose.LocalActivity
 import android.app.Activity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -25,6 +27,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.nurb.android.alerts.Alerts
 import app.nurb.android.link.PairingCode
 import app.nurb.android.model.NurbModel
 import com.google.mlkit.vision.barcode.common.Barcode
@@ -157,8 +160,9 @@ private fun ComputerSheet(ui: Ui) {
             Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Dot(reachColor(model, palette)); Text(if (model.ready) "Connected" else model.status, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodyMedium.copy(color = palette.inkSoft))
             }
-            Text("Your parts and messages travel between here and this computer, encrypted on the way. It has to be awake, with nurb running.",
+            Text("Your parts and messages travel between here and this computer, encrypted on the way. It has to be awake, with nurb running" + (if (model.alertable) ", also for alerts." else "."),
                 Modifier.padding(top = 16.dp), style = MaterialTheme.typography.bodyMedium.copy(color = palette.muted))
+            AlertsOffer(model, Modifier.padding(top = 20.dp), always = true)
             if (!model.ready) MainButton("Reconnect", Modifier.padding(top = 24.dp)) { model.retryConnection() }
             MainButton("Disconnect", Modifier.padding(top = if (model.ready) 24.dp else 10.dp), fill = palette.raised, label = palette.fail) { asking = true }
         }
@@ -169,6 +173,29 @@ private fun ComputerSheet(ui: Ui) {
         confirmButton = { TextButton({ asking = false; ui.computerSheet = false; model.forget() }) { Text("Disconnect", color = palette.fail) } },
         dismissButton = { TextButton({ asking = false }) { Text("Cancel", color = palette.ink) } },
         containerColor = palette.sheet)
+}
+
+/**
+ * Asks for alerts where it is clear what they are for: at the computer, and while a part is being made. Android asks once,
+ * and after a no only its settings can turn them on, so that is what [always] offers then.
+ */
+@Composable
+fun AlertsOffer(model: NurbModel, modifier: Modifier = Modifier, always: Boolean = false) {
+    observe()
+    val palette = LocalPalette.current
+    val context = LocalContext.current
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { Alerts.answered(context.applicationContext) }
+    if (!model.alertable) return
+    when (model.alertAnswer) {
+        Alerts.Answer.UNASKED -> MainButton("Turn on alerts for parts and prints", modifier, fill = palette.raised, label = palette.ink, icon = Glyph.bell) {
+            if (Alerts.asks) ask.launch(android.Manifest.permission.POST_NOTIFICATIONS) else Alerts.answered(context.applicationContext)
+        }
+        Alerts.Answer.NO -> if (always) Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Alerts for parts and prints are off.", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium.copy(color = palette.inkSoft))
+            TextButton({ context.startActivity(Alerts.settings(context)) }) { Text("Open settings", color = palette.accentInk, style = MaterialTheme.typography.labelLarge) }
+        }
+        Alerts.Answer.YES -> if (always) Text("Alerts for parts and prints are on.", modifier, style = MaterialTheme.typography.bodyMedium.copy(color = palette.inkSoft))
+    }
 }
 
 fun reachColor(model: NurbModel, palette: Palette): Color = when {
