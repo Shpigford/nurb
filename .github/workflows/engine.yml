@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "engine/**"
+      - "desktop/src-tauri/src/acp/shut.sb"
       - "desktop/benchmarks/hardware/*.py"
       - "desktop/benchmarks/hardware/*.jsonl"
       - "packages/workbench/**"
@@ -14,6 +15,7 @@ on:
     types: [opened, reopened, synchronize, labeled, closed]
     paths:
       - "engine/**"
+      - "desktop/src-tauri/src/acp/shut.sb"
       - "desktop/benchmarks/hardware/*.py"
       - "desktop/benchmarks/hardware/*.jsonl"
       - "packages/workbench/**"
