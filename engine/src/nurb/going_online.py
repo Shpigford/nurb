@@ -15,12 +15,15 @@ import re
 
 OPEN = False  # nurb refuses all of this until the app can ask for a password in a window of its own
 
-PIECE, PRIVATE = "online", "nurb_private"
+PIECE, PRIVATE, LIST = "online", "nurb_private", "nurb_list"
 RELAY = "relay.nurb.app"
 HOST = re.compile(r"(?=.{4,100}\Z)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}")
 MOST = 8  # addresses
+SAYS = 20  # sentences, as many as the relay takes
 # The piece as nurb has ever written it. A project keeps the one it began with, so a hash is never taken away.
-PIECES = frozenset()
+PIECES = frozenset({
+    "0c5d3c1deaba6464a950ee6184df1ba75899ace079f4dc42ad2e0579396bc3fd",
+})
 WIFI, THING = ("WIFI_NAME", "WIFI_PASSWORD"), ("THING_KEY", "THING_ROOM")
 NAME = re.compile(r"[A-Z][A-Z0-9_]{1,39}")
 GETS = "get"  # what fetches an address: online.get("https://...")
@@ -91,6 +94,18 @@ def _uses(tree, module):
             (taken if isinstance(n.ctx, ast.Load) else other).append((n.lineno, n.attr) if isinstance(n.ctx, ast.Load) else n.lineno)
     other += [n.lineno for n in ast.walk(tree) if isinstance(n, ast.Name) and n.id in called and id(n) not in plain]
     return taken, sorted(other)
+
+
+def sentences(says):
+    """[(state, its sentence)] that a thing can send to a phone. The first has number 1 at the relay, so this order is everybody's."""
+    return list(says.items())[:SAYS]
+
+
+def list_py(list_id, says):
+    """The file beside a program that says which list of sentences it sends from. It holds no secret and none of the sentences."""
+    if not re.fullmatch(r"[0-9a-f]{32}", list_id):
+        raise ValueError(f"not a list: {list_id!r}")
+    return f"# Written by nurb: the states this thing can tell a phone, in the order of their numbers.\nLIST = {list_id!r}\nSAYS = {tuple(state for state, _ in sentences(says))!r}\n"
 
 
 def private(sources, talks_to):

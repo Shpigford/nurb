@@ -380,7 +380,7 @@ def check(name, code, signals=None, board=None, talks_to=(), moves=False):
         brings = {name.split(".")[0] for name in imports(code[one])}
         drivers = board_drivers.needed(sorted(brings - set(code)), board)
         piece = going_online.OPEN and going_online.is_piece(one, code[one])
-        for lacks in sorted(brings - BUILT_IN - NETWORK - set(code) - set(drivers) - {going_online.PRIVATE, *([] if going_online.OPEN else [going_online.PIECE])}):
+        for lacks in sorted(brings - BUILT_IN - NETWORK - set(code) - set(drivers) - {going_online.PRIVATE, going_online.LIST, *([] if going_online.OPEN else [going_online.PIECE])}):
             say("fail", "not_on_board", f"{one}.py imports {lacks}. That isn't built into a board, CircuitPython has no driver called that, and the project has no program called that.")
         for lacks in sorted(board_drivers.uses(drivers) & absent - set(drivers)):
             say("fail", "not_on_board", f"{one}.py imports a driver that needs {lacks}, and the CircuitPython of a {called(board)} has no {lacks}. Do it without.")

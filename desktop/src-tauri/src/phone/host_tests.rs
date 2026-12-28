@@ -1484,3 +1484,60 @@ fn what_a_phone_could_not_show_whole_is_never_offered() {
     assert!(computer.phones.thing_offer(freezer(WARM)).unwrap_err().contains("Ten"));
     assert_eq!(computer.phones.state().things.len(), 10);
 }
+
+/// The window's press on one side, the engine's own half on the other, and the relay by hand.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_press_brings_the_key_and_what_the_board_has_by_then_is_what_counts() {
+    let (line, mut child, _log) = crate::private_line::tests::engine(
+        "shows = {'title': 'Wi-Fi', 'fields': [{'name': 'password'}], 'buttons': [{'act': a, 'empty': True} for a in ('connect', 'off', 'test')]}\n\
+         def do(exactly, act, words, stop, thing):\n    \
+             if act == 'test': return {**shows, 'fields': [], 'title': f'{thing.came} {thing.phones}'}\n    \
+             if act == 'connect': assert len(thing.key) == 43 and len(thing.room) == 64\n    \
+             if words['password'] == 'early': raise private_line.No('The cable is out.')\n    \
+             if act == 'connect': thing.there = True\n    \
+             if words['password'] == 'late': raise private_line.No('No Wi-Fi.')\n\
+         private_line.Line({'wifi': (lambda about: (shows, None), do)}).listen(line)",
+    );
+    let mut computer = Computer::new();
+    paired(&mut computer, 1);
+    computer.phones.things.greeted(true);
+    let (thing, _) = computer.phones.thing_offer(freezer(WARM)).unwrap();
+    let first = computer.relay_takes()[0]["key"].clone();
+    let seen = |line: &crate::private_line::Line| line.ask(json!({ "what": "look", "kind": "wifi", "about": null }), std::time::Duration::from_secs(20)).unwrap()["ticket"].clone();
+    let press = |act: &str, words: Value, wanted: bool| {
+        let (line, phones, thing, ticket, act) = (line.clone(), computer.phones.clone(), thing.clone(), seen(&line), act.to_string());
+        tokio::spawn(async move {
+            crate::private_window::pressed(&line, Some((phones, thing)), json!({ "what": "do", "ticket": ticket, "act": act, "words": words }), || wanted).await
+        })
+    };
+    for (word, wanted, says, there) in [("early", true, "The cable is out.", false), ("right", false, "Stopped.", false), ("late", true, "No Wi-Fi.", true), ("right", true, "", true)] {
+        let pressed = press("connect", json!({ "password": word }), wanted);
+        until("the key's hash", || computer.phones.things.inner_due()).await;
+        let new = computer.relay_takes()[0]["key"].clone();
+        let said = pressed.await.unwrap();
+        assert_eq!(said.err().unwrap_or_default(), says);
+        // What the relay believes after it is what the board has.
+        if there {
+            assert!(computer.relay_hears(now()).is_empty(), "{word}");
+            computer.phones.things.lost();
+            computer.phones.things.greeted(true);
+            assert_eq!(computer.relay_takes()[0]["key"], new);
+        } else {
+            assert_eq!(computer.relay_takes()[0]["key"], first, "{word}");
+        }
+    }
+    // A test goes to the relay from here, and the engine only finds the words for it.
+    let pressed = press("test", json!({ "password": "" }), true);
+    until("a test", || computer.phones.things.inner_asks()).await;
+    let asked = computer.relay_hears(now()).remove(0);
+    computer.phones.answered(&json!({ "t": "tested", "id": asked["id"], "status": 200, "phones": 2 }), now());
+    assert_eq!(pressed.await.unwrap().unwrap()["shows"]["title"], "sent 2");
+    // Its Wi-Fi didn't come off, and then it did.
+    assert!(press("off", json!({ "password": "early" }), true).await.unwrap().is_err());
+    assert_eq!(computer.phones.state().things.len(), 1);
+    press("off", json!({ "password": "" }), true).await.unwrap().unwrap();
+    assert!(computer.phones.state().things.is_empty());
+    assert_eq!(computer.relay_takes(), json!([]));
+    child.kill().unwrap();
+    child.wait().unwrap();
+}

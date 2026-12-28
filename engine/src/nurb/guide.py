@@ -123,8 +123,12 @@ def _split_sections(text):
 
 def _heads():
     """{slug: (header fields, body)} for every topic, in name order."""
+    from . import going_online
+
     found = {}
     for path in sorted(TOPICS.glob("*.md")):
+        if path.stem == "electronics-online" and not going_online.OPEN:
+            continue  # what nurb refuses isn't taught
         head, _, body = path.read_text(encoding="utf-8").partition("\n\n")
         fields = {key: value.strip() for key, _, value in (line.partition(":") for line in head.splitlines())}
         found[path.stem] = (fields, body.strip())

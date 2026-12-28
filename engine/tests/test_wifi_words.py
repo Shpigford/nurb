@@ -13,6 +13,7 @@ SCREENS = {
     "refused": words.refused(T, "Birkenweg"), "refused_esp": words.refused(T, "Birkenweg", other_reason=True), "missing": words.not_heard(T, "Birkenwek"),
     "fast": words.not_heard(T, "Birkenweg 5G", ["Birkenweg"]), "no_reason": words.no_reason(T), "no_answer": words.no_answer(T),
     "online": words.online(T, messages=True), "take_off": words.take_off(T, messages=True), "is_off": words.is_off(T),
+    "sent": words.tested(T, "sent", 1), "nobody": words.tested(T, "nobody"), "quiet": words.tested(T, "quiet"), "failed": words.tested(T, "?"),
 }
 
 
@@ -67,3 +68,8 @@ def test_the_board_is_shown_as_it_looks():
     board = words.pictured(electronics.known("pico").record)
     assert board.startswith("data:image/png;base64,") and words.pictured({"name": "Some board"}) is None
     assert words.online(T, board=board)["picture"]["board"] == board and len(board) < private_line.LONGEST * 4
+
+
+def test_a_test_message_is_on_its_way_and_never_said_to_have_arrived():
+    assert "your phone" in said(SCREENS["sent"]) and "2 phones" in said(words.tested(T, "sent", 2)) and "arrived" not in said(SCREENS["sent"])
+    assert [SCREENS[n]["buttons"][-1]["label"] for n in ("sent", "nobody", "quiet", "failed")] == ["Close", "Try again", "Try again", "Try again"]
