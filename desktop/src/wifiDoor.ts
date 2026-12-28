@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { WifiDoor } from "@nurb/workbench/wifi";
 import { onPhones, readPhones, type PhonesState } from "./phones";
+import { wayBack } from "./wayBack";
 
 /** Opens the app's own window, and is done once it is gone again. */
 async function open(kind: string, project: string, board: string) {
@@ -32,14 +33,11 @@ export function useWifiDoor(own: boolean, connectPhone: () => void, connected: (
     };
   }, [own]);
   const phones = state?.phones.filter((phone) => !phone.computer).length ?? 0;
-  const waiting = useRef(false);
-  useEffect(() => {
-    if (!phones || !waiting.current) return;
-    waiting.current = false;
-    // Long enough to read that it is connected.
-    const back = setTimeout(connected, 1500);
-    return () => clearTimeout(back);
-  }, [phones]);
+  const goBack = useRef(connected);
+  goBack.current = connected;
+  const [way] = useState(() => wayBack(() => goBack.current()));
+  useEffect(() => way.phones(phones), [way, phones]);
+  useEffect(() => way.stop, [way]);
   return useMemo(
     () =>
       own && {
@@ -48,7 +46,7 @@ export function useWifiDoor(own: boolean, connectPhone: () => void, connected: (
         ask: (project: string, board: string) => invoke("wifi_messages", { project, board }),
         open,
         connectPhone: () => {
-          waiting.current = true;
+          way.left();
           connectPhone();
         },
       } || null,

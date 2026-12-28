@@ -42,7 +42,7 @@ The design says what the thing is called and every sentence it can send, up to 2
 runs(pico, "freezer", called="the freezer alarm", tells={"too_warm": "The freezer is getting warm."})
 ```
 
-- The program sends one with `online.tell("too_warm")`, its state written out. One the design has no sentence for is refused.
+- The program sends one with `online.tell("too_warm")`, its state written out there and never from a variable. One the design has no sentence for is refused.
 - The phone shows that sentence and nothing else, so it can't carry a number. `says=` is what the page shows, and those sentences go to no phone.
 - `called` begins with "the", because the phone also says "Nothing was heard from the freezer alarm".
 - The person needs nurb's app on that phone, connected under Devices in nurb's Settings. Say so before anything is bought.

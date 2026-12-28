@@ -1,7 +1,7 @@
 import { useState, type Ref } from "react"
-import { Button, useIsDark } from "@nurb/ui"
+import { Button, Menu, useIsDark } from "@nurb/ui"
 import type { BoardState, BoardStory, Circuit } from "./api"
-import { clock, happened, liveWords, measured, plural, triedWords, waters, type Desk } from "./board"
+import { clock, happened, liveWords, measured, plural, triedWords, waters, when, type Desk } from "./board"
 import { whatFailed } from "./CodeStep"
 import { goesOnline, wifiWords } from "./wifi"
 import WifiRow from "./WifiRow"
@@ -61,7 +61,8 @@ export default function BoardCard({ ref, desk, circuit, onWire, onLook, onAsk }:
   const { board } = desk
   const words = liveWords(board, circuit, desk.again)
   // What goes online needs the phone's yes and the app's own window first, and says here how far that is.
-  const stop = words.offer === "put" && !board.ask && goesOnline(board) && !desk.putting ? wifiWords(board, desk.wifi) : null
+  // On the way back to a version that worked, too.
+  const stop = goesOnline(board) && !desk.putting && (desk.wifi.at || (words.offer === "put" && !board.ask)) ? wifiWords(board, desk.wifi) : null
   const { big, small, wire } = stop ? { ...words, big: [stop.big], small: stop.small } : words
   // A yes is given only where the code can be read.
   const offer = words.offer === "put" && board.ask ? "look" : words.offer
@@ -74,7 +75,9 @@ export default function BoardCard({ ref, desk, circuit, onWire, onLook, onAsk }:
   const long = !!story?.since && story.points.at(-1)![0] - story.since >= ENOUGH
   const asked = desk.putting || board.state === "working"
   // What is wrong stands alone, so that the one thing to do about it is all there is to read.
-  const quiet = offer === "wire" || offer === "fix"
+  const quiet = !!stop || offer === "wire" || offer === "fix" || offer === "back"
+  const back = offer === "back" || asked || stop ? undefined : board.back
+  const fix = onAsk ? <Button size="md" icon="chat" className="w-full" title="Writes the request in the chat for you to send" onClick={() => onAsk(whatFailed(board))}>Ask for a fix</Button> : null
   const section = "border-t border-line px-4"
   if (tried)
     return (
@@ -92,9 +95,22 @@ export default function BoardCard({ ref, desk, circuit, onWire, onLook, onAsk }:
     )
   return (
     <aside ref={ref} aria-label="On the board" className="panel absolute right-0 bottom-0 z-10 flex max-h-full w-[320px] flex-col overflow-y-auto">
-      <div role="status" className="flex flex-col gap-1 px-4 pt-4 pb-3.5">
-        <p className="text-[17px] leading-6 font-semibold text-pretty text-ink">{big.map((line) => <span key={line} className="block">{line}</span>)}</p>
-        {small ? <p className="text-[13px] leading-[18px] text-pretty text-muted">{small}</p> : null}
+      <div className="flex items-start gap-2 px-4 pt-4 pb-3.5">
+        <div role="status" className="flex min-w-0 flex-1 flex-col gap-1">
+          <p className="text-[17px] leading-6 font-semibold text-pretty text-ink">{big.map((line) => <span key={line} className="block">{line}</span>)}</p>
+          {small ? <p className="text-[13px] leading-[18px] text-pretty text-muted">{small}</p> : null}
+          {desk.stayed ? <p className="text-[13px] leading-[18px] text-pretty text-fail">{desk.stayed}</p> : null}
+        </div>
+        {back ? (
+          <Menu
+            label="More for the code on the board"
+            className="-mr-1.5"
+            triggerClassName="size-6 rounded-[4px]"
+            menuClassName="max-w-[270px]"
+            items={[{ label: back.newer ? "Go to the newer version" : "Go back to the version before", trailing: <span className="text-caption text-muted">{when(back.at)}</span>, disabled: !back.fits, onSelect: desk.goBack }]}
+            footer={!back.fits ? "The wiring in the design has changed since, so that code doesn’t fit any more." : back.failed ? "That one stopped with an error." : undefined}
+          />
+        ) : null}
       </div>
       {!quiet && story?.name ? (
         <div className={`${section} flex flex-col gap-2 pt-3 pb-3.5`}>
@@ -117,15 +133,22 @@ export default function BoardCard({ ref, desk, circuit, onWire, onLook, onAsk }:
       ) : null}
       {offer ? (
         <div className={quiet ? "px-4 pb-4" : `${section} py-3 pb-4`}>
-          {offer === "wire" ? <Button variant="accent" size="md" className="w-full" onClick={() => onWire([wire!])}>Show me the wire</Button>
+          {stop && stop.offer.do !== "put" ? (
+            <div className="flex flex-col gap-2">
+              <Button variant="accent" size="md" className="w-full" disabled={stop.offer.do === "wait"} onClick={desk.wifi.door?.connectPhone}>{stop.offer.label}</Button>
+              {stop.goOn ? <Button size="md" className="w-full" onClick={desk.wifi.goOn}>Go on without my phone</Button> : null}
+            </div>
+          )
+            : offer === "wire" ? <Button variant="accent" size="md" className="w-full" onClick={() => onWire([wire!])}>Show me the wire</Button>
             : offer === "look" ? <Button variant="accent" size="md" className="w-full" onClick={onLook}>Look at the new code</Button>
-            : offer === "fix" ? onAsk ? <Button size="md" icon="chat" className="w-full" title="Writes the request in the chat for you to send" onClick={() => onAsk(whatFailed(board))}>Ask for a fix</Button> : null
-            : stop && stop.offer.do !== "put" ? (
+            : offer === "fix" ? fix
+            : offer === "back" ? (
               <div className="flex flex-col gap-2">
-                <Button variant="accent" size="md" className="w-full" disabled={stop.offer.do === "wait"} onClick={desk.wifi.door?.connectPhone}>{stop.offer.label}</Button>
-                {stop.goOn ? <Button size="md" className="w-full" onClick={desk.wifi.goOn}>Go on without my phone</Button> : null}
+                <Button variant="accent" size="md" className="w-full" disabled={asked} onClick={desk.goBack}>{asked ? "Going back…" : "Go back to the one that worked"}</Button>
+                {fix}
               </div>
-            ) : <Button variant="accent" size="md" className="w-full" disabled={asked} onClick={desk.put}>{asked ? "Putting it on…" : board.state === "stopped" ? "Start it again" : "Put it on the board"}</Button>}
+            )
+            : <Button variant="accent" size="md" className="w-full" disabled={asked} onClick={desk.put}>{asked ? "Putting it on…" : board.state === "stopped" ? "Start it again" : "Put it on the board"}</Button>}
         </div>
       ) : story?.happened.length ? (
         <ul className={`${section} flex flex-col gap-1.5 pt-2.5 pb-3`} aria-label="What happened">

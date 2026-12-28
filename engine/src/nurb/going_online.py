@@ -187,6 +187,10 @@ def unsaid(trees, tells):
     return out
 
 
+# What only a design can answer. A program is often written before it, and is not wrong for that.
+WAITS = ("not_named", "no_sentence", "no_question")
+
+
 def check(one, tree, brings, network, talks_to, moves, tells=None, asks=None):
     """[(rule, what is wrong)] with the way this program goes online. `brings` is all it imports, also through a driver, and
     `network` what of that is a network."""

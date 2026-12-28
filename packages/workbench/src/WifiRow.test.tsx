@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react"
+import { act, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import type { BoardAnswer, BoardState, Circuit } from "./api"
@@ -25,7 +25,7 @@ beforeEach(() => {
   answer = { board: board(), tests: {}, asks: null, picture: null }
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     if (init?.method === "POST") did.push(url.split("/board")[1])
-    return new Response(JSON.stringify(init?.method === "POST" ? { copy: null } : answer))
+    return new Response(JSON.stringify(init?.method === "POST" ? (url.endsWith("/back") ? { window: true } : { copy: null }) : answer))
   })
 })
 afterEach(() => vi.unstubAllGlobals())
@@ -45,7 +45,7 @@ const door = (over: Partial<WifiDoor> = {}): WifiDoor => ({
 function Page({ of = alarm, at = door() }: { of?: Circuit; at?: WifiDoor | null }) {
   const desk = useBoard("p1", true, of, at)
   if (!desk) return null
-  return <><div data-testid="step"><CodeStep desk={desk} circuit={of} projectId="p1" /><CodeButton desk={desk} circuit={of} onNext={() => {}} /></div>{desk.board.state === "running" || desk.board.state === "newer_here" ? <BoardCard desk={desk} circuit={of} onWire={() => {}} onLook={() => {}} /> : null}</>
+  return <><div data-testid="step"><CodeStep desk={desk} circuit={of} projectId="p1" /><CodeButton desk={desk} circuit={of} onNext={() => {}} /></div>{["running", "newer_here", "stopped"].includes(desk.board.state) ? <BoardCard desk={desk} circuit={of} onWire={() => {}} onLook={() => {}} /> : null}</>
 }
 const press = (name: string) => userEvent.click(screen.getByRole("button", { name }))
 
@@ -68,6 +68,19 @@ it("asks the phone first, and the window comes by itself once it said yes", asyn
   await act(async () => close())
   await waitFor(() => expect(screen.getByRole("button", { name: "Put it on the board" })).toBeEnabled())
   expect(did).toHaveLength(2)
+})
+
+it("goes back to the one that worked, and opens the window for its last press", async () => {
+  answer.board = board({ state: "stopped", says: "The program on the Pico W stopped.", wifi: true, trouble: { is: "error", said: "" }, back: { rev: "abc", worked: true, failed: false, at: 1, newer: false, fits: true } })
+  const { rerender } = render(<Page />)
+  await press((await screen.findByRole("button", { name: "Go back to the one that worked" })).textContent!)
+  const card = within(screen.getByRole("complementary", { name: "On the board" }))
+  expect(await card.findByText("Your phone has a question for you.")).toBeInTheDocument()
+  expect(card.queryByRole("button", { name: "Go back to the one that worked" })).toBeNull()
+  rerender(<Page at={door({ things: [thing({ yes: ["Sam’s iPhone"] })] })} />)
+  expect(await card.findByText("Look at the small window.")).toBeInTheDocument()
+  expect(did).toEqual(["/back", "ask p1 pico", "wifi p1 pico"])
+  await act(async () => close())
 })
 
 it("goes on without the phone's answer when somebody wants that", async () => {

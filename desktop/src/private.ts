@@ -156,7 +156,6 @@ function named(form: HTMLFormElement, field: Field, hint: HTMLElement, all: HTML
     hint.replaceChildren(...(seen?.wrong ? [seen.wrong] : seen?.fine ? [TICK(), seen.fine] : []));
     ideas.replaceChildren(...(seen?.ideas ?? []).map((idea) => el("button", { type: "button", textContent: idea, onclick: () => ((input.value = idea), (own = true), change()) })));
     card?.classList.toggle("gone", !!seen?.ideas?.length);
-    void fit();
   };
   const paint = () => {
     if (!card) return;
@@ -249,7 +248,6 @@ function put(screen: Screen, buttons: HTMLButtonElement[], moves = false) {
   );
   form.querySelector(".lines")?.setAttribute("role", "status");
   ready();
-  void fit();
 }
 
 /** What a system counts in besides the page, like its title bar: found once, by what the page really got. */
@@ -263,6 +261,8 @@ async function fit() {
     besides += high() - innerHeight;
   }
 }
+// Its words can take another line once the font is there, which is after the first look.
+new ResizeObserver(() => void fit()).observe(form);
 function ready() {
   const words = typed();
   const empty = inputs().some((field) => !words[field.name]?.trim() || (field.inputMode === "numeric" && words[field.name].length < field.maxLength));
