@@ -306,7 +306,7 @@ class Room(World):
         self.wall = {"wall": (0.15 + self.ROUND, 2.0), "behind": (2.0, 0.02 + self.ROUND)}.get(job["case"], (2.0, 2.0))  # in front, behind
         self.hand, self.clicked, self.frozen, self.quiet = None, False, None, None
         self.moved = self.backed = self.pushed = 0.0
-        self.fell, self.top, self.met, self.into = None, 0.0, None, 0.0
+        self.fell, self.top, self.slow, self.met, self.into = None, 0.0, None, None, 0.0  # slow: the most power before the second press
         super().__init__(job)
 
     def _plans(self, chance):
@@ -391,6 +391,8 @@ class Room(World):
             self.power[name][pin.name] = sign * float(on)
             now = sum(self.power[name].values())
             self.top = max(self.top, abs(now))
+            if self.t < self.job["presses"][-1]:
+                self.slow = self.top
             starts = abs(now) > 1e-6 and not self.motors[name]["on"]
             self._turn(self.motors[name], abs(now) > 1e-6)
             if starts and self.job["case"] == "weak":
@@ -409,7 +411,7 @@ class Room(World):
     def told(self):
         self.settle()
         near = None if self.met is None else round(self.met * 100, 1)
-        return {"boots": [round(at, 2) for at in self.boots[:200]], "quiet": self.quiet, "fell": self.fell, "top": round(self.top, 3), "met": near,
+        return {"boots": [round(at, 2) for at in self.boots[:200]], "quiet": self.quiet, "fell": self.fell, "slow": None if self.slow is None else round(self.slow, 3), "top": round(self.top, 3), "met": near,
                 "moved": round(self.moved, 2), "backed": round(self.backed, 2), "pushed": round(self.pushed, 2), "into": round(self.into, 2)}
 
 

@@ -68,14 +68,14 @@ def wired(**more):
     return robot(cable("robot", "eyes"), cable("eyes", "face"), eyes=known("distance"), face=known("screen"), **more)
 
 
-def tried(source, *cases, record=None):
+def tried(source, *cases, record=None, wheels=None):
     """What the program does in these cases, or in all of them."""
     record = record or wired()
     job, every = weeks.plan(record, "robot")
     wiring = programs.wiring_py({name: pin for name, pin in circuit.check(record)["signals"]["robot"].items() if name != "head"})
-    job = {**job, "files": {"main_one": source, **PIECES, "wiring": wiring}, "main": "main_one"}
+    job = {**job, "files": {"main_one": source, **PIECES, "wiring": wiring, **({"wheels": wheels} if wheels else {})}, "main": "main_one"}
     with concurrent.futures.ThreadPoolExecutor(3) as pool:
-        ran = list(pool.map(lambda case: weeks.run({**job, "case": case, "presses": rooms.PRESSES.get(case, [10])}), cases or every))
+        ran = list(pool.map(weeks.run, [one for one in rooms.jobs(job, every) if not cases or one["case"] in cases]))
     return rooms.tell(ran, {}), {one["case"]: one for one in ran}
 
 
@@ -85,7 +85,7 @@ def rules(said):
 
 def test_a_robot_that_comes_to_a_hand_does_right_in_every_case():
     said, by = tried(COMES)
-    assert set(by) == set(rooms.FLOOR) and all(one["ended"] == "over" for one in by.values()), by
+    assert set(by) == set(rooms.FLOOR) - {"first"} and all(one["ended"] == "over" for one in by.values()), by
     assert said["findings"] == [], said["say"]
     assert said["short"] == "In a pretend room, it only drove after a press, and it rested as it should."
     assert 5 <= by["open"]["room"]["met"] <= 15 and by["open"]["room"]["moved"] > 0.5 and by["open"]["room"]["top"] == pytest.approx(0.6, abs=0.01)
@@ -152,6 +152,44 @@ def test_the_buttons_and_the_buzzer_on_the_board_itself_need_no_wire():
     assert tried(beeps, "open")[0]["findings"] == []
 
 
+# What nurb's own wheels do with new code, in short: half speed, over after 20 seconds, and asleep until the next press.
+WHEELS = """import time
+import microcontroller
+import wiring
+
+NEW = getattr(wiring, "NEW", None)
+slow = NEW is not None and bytes(microcontroller.nvm[-20:-16]) != NEW
+first = None
+
+
+def much(power):
+    global first
+    if slow and power and first is None:
+        first = time.monotonic()
+    return power / 2 if slow else power
+
+
+def over():
+    global slow
+    if slow and first is not None and time.monotonic() - first > 20:
+        microcontroller.nvm[-20:-16] = NEW
+        slow = False
+        return True
+    return False
+"""
+
+
+def test_the_first_run_of_new_code_is_slow_and_the_next_press_is_for_full_speed():
+    rolls = COMES.replace("import wiring\n", "import wheels\nimport wiring\n").replace("max(0, power))", "wheels.much(max(0, power)))").replace("near = cm is not None and 10 < cm < 60", "near = cm is not None and cm > 10")
+    rolls = rolls.replace("    if not button.value:", "    if wheels.over():\n        awake = False\n    if not button.value:")
+    said, by = tried(rolls, "open", "first", wheels=WHEELS)
+    assert set(by) == {"open", "first"} and said["findings"] == [], (said["say"], by)
+    assert by["first"]["room"]["slow"] == pytest.approx(0.3, abs=0.01) and by["first"]["room"]["top"] == by["open"]["room"]["top"] == pytest.approx(0.6, abs=0.01)
+    runs = [at for at, _ in by["first"]["motors"]["left"]["runs"]]
+    assert max(at for at in runs if at < 100) < 32 and min(at for at in runs if at > 32) >= 100, "asleep from its end to the press"
+    assert "its first run was over after" in said["say"] and "with 30 % of its power. After the next press it had 60 %." in said["say"]
+
+
 def test_what_the_room_has_not_got_is_never_a_pass():
     said, _ = tried("import audiomp3\n" + COMES, "open")
     assert said["state"] == "cant" and "audiomp3" in said["say"] and said["findings"] == []
@@ -166,7 +204,7 @@ def test_without_a_sensor_no_case_is_about_one():
 
 def test_a_forged_room_has_to_add_up():
     job = {"case": "open", "days": 1 / 144, "motors": {"left": 0}, "room": True, "presses": [10], "senses": True, "hears": False}
-    room = {"boots": [0.0], "quiet": None, "fell": None, "top": 0.6, "met": 9.0, "moved": 1.0, "backed": 0, "pushed": 0, "into": 0}
+    room = {"boots": [0.0], "quiet": None, "fell": None, "slow": None, "top": 0.6, "met": 9.0, "moved": 1.0, "backed": 0, "pushed": 0, "into": 0}
     good = {"case": "open", "ended": "over", "why": "", "days": 1 / 144, "restarts": 0, "motors": {"left": [[12, 2.0]]}, "stops": [], "soil": [], "sounds": [], "room": room}
     assert weeks.clean(json.dumps(good).encode(), job)["room"]["met"] == 9.0
     for bad in ({"boots": []}, {"boots": [5]}, {"boots": [0, 9, 3]}, {"moved": -1}, {"quiet": "x"}, {"top": True}):
