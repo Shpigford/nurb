@@ -1,4 +1,4 @@
-place: 3
+place: 31
 covers: the same, smaller
 
 ## An Arduino Nano

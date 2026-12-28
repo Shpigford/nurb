@@ -1,4 +1,4 @@
-place: 3
+place: 30
 covers: for simple things, when they own one
 
 ## An Arduino Uno

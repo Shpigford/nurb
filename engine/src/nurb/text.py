@@ -403,7 +403,8 @@ def add_text(body, text, face=None, *, size=None, depth=0.6, style="raised", fon
         of a font installed on this computer, like "Futura", which draws in Standard
         wherever it is not installed. Declare a `Font` parameter to offer them all as a
         picker.
-    rotation: degrees, counter-clockwise as you look at the face.
+    rotation: degrees, counter-clockwise as you look at the face. On the underside the letters stand with their top
+        towards -Y, so the front of a case that is printed face down and then stood up with +Y at the top takes rotation=180.
     color: "#rrggbb" for the letters. Declare a `FilamentColor` parameter to make it
         adjustable. Leave it out for light raised or flush letters, or to engrave in the
         part's own color.

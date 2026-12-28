@@ -101,7 +101,7 @@ it("says what came of the pretend week, holds nobody up for it, and says before 
     return <><CodeStep desk={desk} circuit={{ ...plant, programs: [{ ...plant.programs[0], week }] }} projectId="p1" /><CodeButton desk={desk} onNext={() => {}} /></>
   }
   const { rerender } = render(step({ state: "running", short: "I’m running the code through a pretend week." }))
-  expect(screen.getByText("nurb is still trying the code in a pretend week.")).toBeInTheDocument()
+  expect(screen.getByText("nurb is still trying the code on a pretend board.")).toBeInTheDocument()
   expect(screen.getByRole("button", { name: "Put it on the board" })).toBeEnabled()
   rerender(step({ state: "done", short: "In a pretend week, the pump never ran for more than 2 seconds at a time." }))
   expect(screen.getByText("In a pretend week, the pump never ran for more than 2 seconds at a time.")).toBeInTheDocument()

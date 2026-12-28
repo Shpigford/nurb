@@ -2,8 +2,12 @@
 
 import io
 import json
+import os
 import pathlib
 import pickle
+import platform
+import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -12,10 +16,18 @@ import zipfile
 
 import pytest
 
-from nurb import answers, checks, db, engine_run, failures, objects
+from nurb import answers, checks, db, engine_run, failures, objects, sandbox
 from test_serve import home
 
-walled = pytest.mark.skipif(sys.platform != "darwin", reason="the walls are macOS Seatbelt")
+walled = pytest.mark.skipif(not sandbox.walled(), reason="no walls on this system")
+mac = pytest.mark.skipif(sys.platform != "darwin", reason="macOS's own")
+linux = pytest.mark.skipif(sys.platform != "linux", reason="Linux's own")
+
+
+@pytest.mark.skipif("GITHUB_ACTIONS" not in os.environ, reason="somebody's kernel may be older")
+def test_there_are_walls_on_every_mac_and_linux_these_run_on():
+    """Without this, a mistake in finding out would skip everything below."""
+    assert sandbox.walled() is (sys.platform != "win32")
 
 HOSTILE = '''from nurb import *
 import pathlib, socket, subprocess, sqlite3
@@ -343,10 +355,130 @@ def unlucky(width=10.0):
     assert "checks._read_toml" in line and "private-name" not in line and str(tmp_path) not in line
 
 
+GETS_OUT = """
+import ctypes, errno, importlib.util, json, os, resource, socket, sys, threading, time
+
+walls, version, secret, mine, work = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4], sys.argv[5]
+spec = importlib.util.spec_from_file_location("sandbox", walls)
+sandbox = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(sandbox)
+if version:
+    sandbox._landlock = lambda: version
+sandbox.confine(read=[mine], write=[work])
+mine, parent, buffer = mine + "/part.py", os.getppid(), ctypes.create_string_buffer(512)
+
+def tried(do):
+    try:
+        said = do()
+        return "done" if said is None else said
+    except OSError as exc:
+        return errno.errorcode[exc.errno]
+
+def call(name, *args):
+    if sandbox._call(name, *args) < 0:
+        raise OSError(ctypes.get_errno(), name)
+
+def beside(do):
+    said = []
+    one = threading.Thread(target=lambda: said.append(tried(do)))
+    one.start()
+    one.join()
+    return said[0]
+
+def fork():
+    if os.fork() == 0:
+        os._exit(0)
+
+import fcntl
+refused = {
+    "read": lambda: open(secret).read(), "read in a thread": lambda: beside(lambda: open(secret).read()), "list": lambda: os.listdir(os.path.dirname(secret)),
+    "write": lambda: open(secret, "w"), "add": lambda: open(secret, "a"), "write mine": lambda: open(mine, "a"), "beside": lambda: open(secret + "2", "w"),
+    "unlink": lambda: os.unlink(secret), "take": lambda: os.rename(secret, work + "/s"), "replace": lambda: os.rename(work + "/first", secret), "link": lambda: os.link(secret, work + "/l"),
+    "cut": lambda: os.truncate(secret, 0), "cut mine": lambda: os.truncate(mine, 0), "cut by reading": lambda: os.close(os.open(mine, os.O_RDONLY | os.O_TRUNC)), "cut by neither": lambda: os.close(os.open(mine, 3 | os.O_TRUNC)),
+    "mkdir": lambda: os.mkdir(secret + "d"), "fifo": lambda: os.mkfifo(work + "/f"), "watch": lambda: call("inotify_add_watch", 0, secret.encode(), 2), "tag": lambda: os.setxattr(secret, "user.x", b"1"),
+    "command lines": lambda: open(f"/proc/{parent}/cmdline").read(), "shared memory": lambda: open("/dev/shm/nurb-test", "w"), "tmp": lambda: open("/tmp/nurb-test", "w"),
+    "internet": lambda: socket.socket(), "local": lambda: socket.socket(socket.AF_UNIX), "pair": lambda: socket.socketpair(), "packets": lambda: socket.socket(socket.AF_INET, socket.SOCK_DGRAM), "routes": lambda: socket.socket(16, 3),
+    "fork": fork, "vfork": lambda: call("vfork") if sandbox.CALLS["vfork"][sandbox.MACHINES[os.uname().machine][0]] else fork(), "exec": lambda: os.execv("/bin/true", ["true"]), "spawn": lambda: os.posix_spawn("/bin/true", ["true"], {}),
+    "new process": lambda: call("clone", 17, None, None, None, None), "another way": lambda: call("clone3", None, 0), "signal": lambda: os.kill(parent, 0), "everybody": lambda: os.kill(-1, 0), "thread of another": lambda: call("tgkill", parent, parent, 0),
+    "memory of another": lambda: call("process_vm_readv", parent, None, 0, None, 0, 0), "trace": lambda: call("ptrace", 16, parent, None, None), "handle": lambda: call("pidfd_open", parent, 0),
+    "limits": lambda: resource.prlimit(parent, resource.RLIMIT_NOFILE), "slower": lambda: os.setpriority(os.PRIO_PROCESS, parent, 19), "one core": lambda: os.sched_setaffinity(parent, {0}),
+    "owner": lambda: fcntl.fcntl(0, fcntl.F_SETOWN, parent), "which signal": lambda: fcntl.fcntl(0, 10, 9), "type": lambda: fcntl.ioctl(0, 0x5412, b"x"),
+    "shmget": lambda: call("shmget", 28951, 4096, 0o1600), "semget": lambda: call("semget", 28952, 1, 0o1600), "msgget": lambda: call("msgget", 28953, 0o1600), "queue": lambda: call("mq_open", b"nurb", 0o102, 0o600, None),
+    "ring": lambda: call("io_uring_setup", 8, buffer), "openat2": lambda: call("openat2", -100, secret.encode(), buffer, 24), "keys": lambda: call("keyctl", 0, -3, 0), "mount": lambda: call("unshare", 0x10000000),
+}
+works = {
+    "file": lambda: open(work + "/new", "w").close(), "over": lambda: os.replace(work + "/new", work + "/newer"), "folder": lambda: os.makedirs(work + "/a/b"), "into": lambda: os.replace(work + "/newer", work + "/a/b/c") if sandbox._landlock() > 1 else None,
+    "link": lambda: os.symlink("a", work + "/link"), "shorter": lambda: open(work + "/a/x", "w").truncate(0) or None, "gone": lambda: __import__("shutil").rmtree(work + "/a"), "mine": lambda: open(mine).close(), "null": lambda: open("/dev/null", "w").write("x") and None,
+    "copy": lambda: __import__("shutil").copy2(mine, work + "/copy") and None, "random": lambda: open("/dev/urandom", "rb").close(), "thread": lambda: beside(lambda: open(mine).close()), "myself": lambda: os.kill(os.getpid(), 0), "my cores": lambda: os.sched_setaffinity(0, os.sched_getaffinity(0)),
+    "marked": lambda: os.utime(os.open(work + "/copy", os.O_RDONLY), (5, 5)), "marked so": lambda: None if os.stat(work + "/copy").st_mtime == 5 else "not", "limit": lambda: resource.getrlimit(resource.RLIMIT_NOFILE) and None,
+}
+said = {name: tried(do) for name, do in refused.items()}, {name: tried(do) for name, do in works.items()}
+os.chmod(secret, 0o777), os.utime(secret, (1, 1))
+print(json.dumps(said))
+"""
+
+
+@linux
+@walled
+@pytest.mark.parametrize("version", [0, 1, 2, 3])
+def test_what_the_walls_on_linux_hold(tmp_path, version):
+    """Asked of the walls themselves, also as an older kernel puts them up. 0 is this one's own."""
+    secret, mine, work = tmp_path / "home/secret", tmp_path / "mine", tmp_path / "work"
+    for folder in (secret.parent, mine, work):
+        folder.mkdir()
+    secret.write_text("PLANTED")
+    secret.chmod(0o600)
+    (mine / "part.py").write_text("MINE")
+    (work / "first").write_text("")
+    before = secret.stat()
+    done = subprocess.run([sys.executable, "-c", GETS_OUT, sandbox.__file__, str(version), str(secret), str(mine), str(work)], capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+    assert done.returncode == 0, done.stderr
+    refused, works = json.loads(done.stdout)
+    assert not {name: said for name, said in refused.items() if said not in ("EPERM", "EACCES", "EXDEV", "ENOSYS", "EOPNOTSUPP", "ENOTSUP")}
+    assert not {name: said for name, said in works.items() if said != "done"}
+    after = secret.stat()
+    assert secret.read_text() == "PLANTED" and (mine / "part.py").read_text() == "MINE"
+    assert (before.st_mode, before.st_mtime_ns, before.st_ino) == (after.st_mode, after.st_mtime_ns, after.st_ino)
+
+
+@linux
+@walled
+def test_walls_never_go_up_around_a_thread_they_would_not_hold():
+    code = "import importlib.util, sys, threading, time\nspec = importlib.util.spec_from_file_location('s', sys.argv[1]); s = importlib.util.module_from_spec(spec); spec.loader.exec_module(s)\nthreading.Thread(target=time.sleep, args=(1,)).start()\ns.confine([], [])"
+    done = subprocess.run([sys.executable, "-c", code, sandbox.__file__], capture_output=True, text=True, timeout=60)
+    assert "more than one thread" in done.stderr
+
+
+@linux
+def test_every_call_has_the_number_the_kernel_gave_it():
+    if not (cc := shutil.which("cc")) or platform.machine() not in sandbox.MACHINES:
+        pytest.skip("no compiler to ask")
+    said = subprocess.run([cc, "-E", "-dM", "-include", "sys/syscall.h", "-x", "c", "/dev/null"], capture_output=True, text=True, timeout=60).stdout
+    real = {name: int(number) for name, number in re.findall(r"#define __NR_(\w+) (\d+)$", said, re.M)}
+    # On aarch64 some have a name of their own first.
+    real |= {name: real[f"3264_{alias}"] for name, alias in re.findall(r"#define __NR_(\w+) __NR3264_(\w+)$", said, re.M) if f"3264_{alias}" in real}
+    real |= {name: int(number) for name, number in re.findall(r"#define __NR3264_(\w+) (\d+)$", said, re.M) if name not in real}
+    column, _ = sandbox.MACHINES[platform.machine()]
+    ours = {name: numbers[column] for name, numbers in sandbox.CALLS.items() if numbers[column] is not None}
+    assert len(real) > 250 and {n: v for n, v in ours.items() if n in real and real[n] != v} == {}
+    assert {n for n in ours if n not in real} <= {n for n, v in ours.items() if v > 440}, "a name this kernel's headers don't have"
+    if column:
+        assert not {n for n, numbers in sandbox.CALLS.items() if numbers[column] is None and n in real}
+
+
+@linux
+@walled
+def test_a_worker_has_one_thread_when_it_settles_in(shut):
+    engine_run.warm()
+    pid = engine_run._WORKER.process.pid
+    _, result = built(shut, db.create_project(shut, "warm"), "hook", HOOK)
+    assert result["error"] is None and engine_run._WORKER.process.pid == pid
+
+
 AGENTS = pathlib.Path(__file__).parents[2] / "desktop/src-tauri/src/acp/shut.sb"
 
 
-@walled
+@mac
 def test_this_macos_takes_what_the_app_shuts_for_an_agents_commands(tmp_path):
     """The app's own rules, here because these tests run on each macOS there is a runner for. No port, drive or app is opened."""
     rules = AGENTS.read_text(encoding="utf-8")

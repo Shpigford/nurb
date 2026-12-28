@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Button, Icon, IconButton } from "@nurb/ui";
+import { Button, Icon, IconButton, useModal } from "@nurb/ui";
 import { search, type CanDoItem } from "./canDo";
 import { canDo } from "./canDoList";
 
@@ -15,14 +15,13 @@ export default function CanDoDialog({
   onAsk: (text: string) => void;
   onClose: () => void;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
+  const ref = useModal();
   const searchRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const found = search(canDo, query);
   const typed = query.trim();
 
   useEffect(() => {
-    ref.current?.showModal();
     // showModal focuses the first control, the close button; the search is where typing belongs.
     searchRef.current?.focus();
   }, []);
@@ -38,7 +37,7 @@ export default function CanDoDialog({
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
-      className="panel m-auto flex h-[min(620px,calc(100vh-64px))] w-[460px] max-w-[calc(100vw-32px)] flex-col p-0 text-ink backdrop:bg-scrim/30"
+      className="modal panel m-auto flex h-[min(620px,calc(100vh-64px))] w-[460px] max-w-[calc(100vw-32px)] flex-col p-0 text-ink backdrop:bg-scrim/30"
     >
       <div className="flex flex-col gap-3 border-b border-line-soft px-4 pt-4 pb-3.5">
         <div className="flex items-center justify-between gap-2">

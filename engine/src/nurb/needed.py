@@ -110,6 +110,8 @@ def _numbered(thing):
         return found
     if SMALL_CABLE.search(name) and not OTHER_ENDS.search(re.sub(r"\b4-pin\b", "", name)):
         return "cable"
+    if known_parts.going_online.OPEN and re.search(r"\bpico wh\b", name, re.I):
+        return "pico_w"
     return "pico" if re.search(r"\bpico (w?h)\b", name, re.I) and not re.search(r"\b(for|board|cable)\b", name, re.I) else "co2" if re.search(r"\bscd\W?41\b", name, re.I) else None
 
 

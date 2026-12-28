@@ -324,6 +324,12 @@ def get():
     assert online.get("http://api.open-meteo.com/") is None and len(Net.asked) == 2, "never without a certificate"
 
 
+def get_a_town():
+    Net.answer = answer("200 OK", "Content-Type: application/json\r\n", "{}")
+    assert online.get("https://a.example.com/v1/search?name=" + "San José del Cabo") == {}
+    assert Net.asked[0].startswith(b"GET /v1/search?name=San%20Jos%C3%A9%20del%20Cabo HTTP/1.0\r\n"), Net.asked
+
+
 def get_day():
     Net.answer = answer("200 OK", "Content-Type: text/plain\r\n", "rain")
     assert online.get("https://a.example.com") == "rain" and Net.asked[0].startswith(b"GET / HTTP")
