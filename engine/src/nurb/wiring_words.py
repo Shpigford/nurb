@@ -49,6 +49,11 @@ def spoken(map_, called):
     return name if first in own else _small(name)
 
 
+def on_row(map_, called):
+    """What is plugged into a circuit board of their own, in a sentence: the motor driver, and not its cable."""
+    return spoken(map_, called).removeprefix("cable for the ")
+
+
 def printed(map_, end):
     """The name on the part, beside this pin. A face also has pins no wire goes to: another GND, or one the design never names."""
     called, pin = end
@@ -787,17 +792,22 @@ def brought(map_):
 def rows(map_):
     """The list beside the steps: [{"title", "rows": [{"n", "colors", "edges", "name", "to"}]}], one group for each part
     or smaller assembly the wires come from."""
-    groups = {}
+    groups, rank = {}, {}
     for n, wires in map_.wires.items():
         for wire in wires:
             device = map_.record["devices"][wire.tail[0]]
             inside = device.get("inside")
             title = _big(inside if inside else thing(map_, wire.tail[0]))
+            if row := next((row for row in map_.record.get("own_board", {}).get("rows", ()) if wire.head[0] == "board" and row["called"] == wire.tail[0]), None):
+                title = f"{_big(on_row(map_, wire.tail[0]))}, at {row['title']}"
             name = _big(device["own_name"].replace("_", " ")) if inside and wire.flat else thing(map_, wire.tail[0]) if wire.flat else _big(printed(map_, wire.tail)) if map_.places[wire.tail[0]].kind(wire.tail[1]) == "lead" else printed(map_, wire.tail)
             kind = _kinds(map_, wire)[1]
             to = printed(map_, wire.head)
             paint = [wire_colors(c) for c in wire.colors]
             if map_.soldered(wire.tail) and map_.soldered(wire.head):  # both names are on boards, and the wire itself has only its color
                 name, to, kind = _big(wire.colors[0]), printed(map_, wire.head), "hole"
+            if row:  # a plug on a circuit board of their own: its colors in the order they lie beside each other there
+                name = _big(wire.colors[0])
+                rank[title] = {label: k for k, (_, label, _) in enumerate(row["pins"])}
             groups.setdefault(title, []).append({"n": n, "colors": [c for c, _ in paint], "edge": paint[0][1], "name": name, "to": f"screw {to}" if kind == "screw" else to})
-    return [{"title": title, "rows": rows} for title, rows in groups.items()]
+    return [{"title": title, "rows": sorted(rows, key=lambda one: rank[title].get(one["to"], 0)) if title in rank else rows} for title, rows in groups.items()]

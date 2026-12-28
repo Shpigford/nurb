@@ -223,8 +223,10 @@ export default function AssembleView({ ref, part, named, values, building, progr
   // The step for the code has all of them in, and so has a check.
   const coding = steps[at]?.code
   const checked = steps[at]?.check ?? steps[at]?.first
-  const next = (steps[at]?.wires?.length ? Math.min(...steps[at].wires) : wire) ?? steps.slice(at).find((step) => step.wire !== undefined && wires.some(({ rows }) => rows.some((row) => row.n === step.wire)))?.wire ?? (checked || coding ? Infinity : undefined)
-  const wiring = wires.length && next !== undefined && !steps[at]?.board && steps.slice(0, at + 1).some((step) => step.wire !== undefined || step.wires) ? wires : null
+  const next = (steps[at]?.wires?.length ? Math.min(...steps[at].wires) : wire) ?? steps.slice(at).flatMap((step) => (step.wires?.length ? [Math.min(...step.wires)] : step.wire ?? [])).find((n) => wires.some(({ rows }) => rows.some((row) => row.n === n))) ?? (checked || coding ? Infinity : undefined)
+  // Nothing plugs in before their own circuit board is here and soldered.
+  const soldering = steps.some((step) => step.board) && steps.slice(at).some((step) => step.board || step.arrived || (step.joints && !step.wires))
+  const wiring = wires.length && next !== undefined && !soldering && steps.slice(0, at + 1).some((step) => step.wire !== undefined || step.wires) ? wires : null
   const trouble = !failed && plan?.trouble
   // The wires beside a fault, and the ones it looks at.
   const [allWires, setAllWires] = useState<LooseWires["wires"] | null>(null)
@@ -271,7 +273,7 @@ export default function AssembleView({ ref, part, named, values, building, progr
                   onSilent={onAsk && (() => onAsk("The motor still doesn’t run. I tugged its wires, and they are tight. What else can it be?"))}
                 />
               ) : (
-              <AssemblySteps steps={steps} at={at} end={closing} projectId={projectId} onStep={go} onFault={setLoose} onAsk={onAsk} onRetry={refresh} own={(step, next, button, draw) => (step.board && ordering ? ordering(next, button) : desk && pressing(desk.board) && needsBoard(step) ? pressButtons(desk, presses, !!step.code, button) : desk && (desk.connecting || desk.board.state === "which") && needsBoard(step) ? whichOne(desk, button) : step.first && firstTry ? firstTry.show(next, button, draw) : step.watch ? { body: <FirstDrink desk={desk} watch={step.watch} projectId={projectId} picture={draw(0)} /> } : step.try && circuit ? { body: <TryIt desk={desk} circuit={circuit} tries={step.try} picture={draw(0)} onFault={onFault} onAsk={onAsk} /> } : step.code && circuit ? {
+              <AssemblySteps steps={steps} at={at} end={closing} projectId={projectId} onStep={go} onFault={setLoose} onAsk={onAsk} onRetry={refresh} paint={ordering?.color} after={(step) => (step.arrived ? ordering?.fits : null)} own={(step, next, button, draw) => (step.board && ordering ? ordering.order(next, button) : desk && pressing(desk.board) && needsBoard(step) ? pressButtons(desk, presses, !!step.code, button) : desk && (desk.connecting || desk.board.state === "which") && needsBoard(step) ? whichOne(desk, button) : step.first && firstTry ? firstTry.show(next, button, draw) : step.watch ? { body: <FirstDrink desk={desk} watch={step.watch} projectId={projectId} picture={draw(0)} /> } : step.try && circuit ? { body: <TryIt desk={desk} circuit={circuit} tries={step.try} picture={draw(0)} onFault={onFault} onAsk={onAsk} /> } : step.code && circuit ? {
                 body: <CodeStep desk={desk} circuit={circuit} projectId={projectId} onShowFolder={onShowFolder} />,
                 button: <CodeButton ref={button} desk={desk} circuit={circuit} onNext={next} onFix={onAsk} />,
               } : null)} className={clsx("transition-opacity duration-300", (building || busy) && "opacity-45")} />

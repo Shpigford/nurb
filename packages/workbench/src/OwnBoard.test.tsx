@@ -21,8 +21,8 @@ const next = vi.fn()
 
 function Step() {
   const ordering = useOwnBoard({ part: { id: "p", build: { id: "r" } } as unknown as Part, values: NONE, on: true, ...props })!
-  const { first, body, button } = ordering(next, () => {})
-  return <><h2>{first.title}</h2><p>{first.more}</p>{body}<footer>{first.back}{button}</footer></>
+  const { first, body, button } = ordering.order(next, () => {})
+  return <><h2>{first.title}</h2><p>{first.more}</p>{body}<footer>{first.back}{button}</footer>{ordering.fits}<i data-testid="color">{ordering.color}</i></>
 }
 const NONE = {}
 
@@ -75,8 +75,17 @@ it("goes from the board to the mail, one screen after the other", async () => {
 
   await screen.findByText("Now you wait for the mail.")
   expect(sent).toContainEqual([expect.stringContaining("/own-board/ordered"), { number: 1, maker: "OSH Park" }])
+  expect(screen.getByTestId("color")).toHaveTextContent("purple")
   await press("It’s here")
   expect(next).toHaveBeenCalled()
+
+  // One that is wrong is heard of, in the chat and at nurb, and nobody's name or design goes along.
+  await press("Something doesn’t fit")
+  expect(props.onAsk).toHaveBeenCalledWith("My circuit board 1 is here, and something doesn’t fit: ")
+  await press("Report it to nurb")
+  const report = new URL(props.onOpenLink.mock.lastCall![0] as string)
+  expect(report.origin + report.pathname).toBe("https://github.com/Shpigford/nurb/issues/new")
+  expect(report.searchParams.get("what-happened")).toContain("60 × 46 mm, 51 holes, with Soil, Pump, Pico, made by OSH Park")
 })
 
 it("opens where somebody left off, also after a restart", async () => {
@@ -104,7 +113,11 @@ it("never lets the file of an older board pass for this one", async () => {
   await screen.findByText("Your saved file is of an older board.")
   expect(screen.queryByText("Now pick a company.")).toBeNull()
   await press("Go back to board 1")
-  await screen.findByText("Now you wait for the mail.")
+  await screen.findByText("Back to the board you ordered.")
+  screen.getByText("Board 1")
+  await press("Next")
+  expect(next).toHaveBeenCalled()
+  screen.getByText("Now you wait for the mail.")
   expect(sent).toContainEqual([expect.stringContaining("/own-board/ordered"), { number: 1, maker: "", back: true }])
 })
 

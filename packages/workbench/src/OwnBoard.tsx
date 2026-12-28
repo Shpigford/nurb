@@ -5,8 +5,8 @@ import { absolute, fetchOwnBoard, orderedOwnBoard, saveOwnBoard, type OwnBoard, 
 
 type Color = "green" | "purple"
 type Which = "front" | "back" | "missing" | "now" | "before"
-/** Where somebody is once the file is saved: picking a company, on its page, or comparing pictures. */
-type Place = { at: "pick" | "company" | "compare"; company?: string; /** Where the file lies on this computer. */ path?: string }
+/** Where somebody is once the file is saved: picking a company, on its page, comparing pictures, or just back at a board they ordered. */
+type Place = { at: "pick" | "company" | "compare" | "back"; company?: string; /** Where the file lies on this computer. */ path?: string }
 
 /** Times, prices and tax hold for the US only. Everybody else gets the names. */
 const inUs = () => /-US\b/.test(navigator.language)
@@ -155,7 +155,7 @@ export function useOwnBoard({ part, values, on, onKeepFile, onShowFile, onOpenLi
   /** Writes a message in the chat for the person to send. */
   onAsk?: (text: string) => void
   onMake?: () => void
-}): ((next: () => void, button: Ref<HTMLButtonElement>) => OwnBoardStep) | null {
+}): { /** The step in which it is ordered. */ order: (next: () => void, button: Ref<HTMLButtonElement>) => OwnBoardStep; /** What its company makes it in. */ color: Color; /** Under the first step after the mail. */ fits: ReactNode } | null {
   const dark = useIsDark()
   const [board, setBoard] = useState<OwnBoard | null>(null)
   const [place, setPlace] = useState<Place>({ at: "pick" })
@@ -201,7 +201,8 @@ export function useOwnBoard({ part, values, on, onKeepFile, onShowFile, onOpenLi
     }
   }
 
-  return (next, button) => {
+  const bought = board?.ordered || (board?.saved ? place.company : undefined)
+  const order = (next: () => void, button: Ref<HTMLButtonElement>): OwnBoardStep => {
     const said = (title: string, more: string, body: ReactNode, right?: ReactNode, back?: ReactNode): OwnBoardStep => ({
       first: { title, more, back },
       body: (
@@ -246,6 +247,19 @@ export function useOwnBoard({ part, values, on, onKeepFile, onShowFile, onOpenLi
     const colorOf = (name?: string | null): Color => makers.find((maker) => maker.name === name)?.color ?? "green"
     const alt = `Your board from above, with ${listed(board.words!)}`
 
+    if (board.ordered !== null && board.ordered !== undefined && place.at === "back") {
+      return said("Back to the board you ordered.", "The design is the way it was when you saved its file.", (
+        <figure className="my-auto flex flex-col items-center gap-0.5 text-center">
+          <div className="mb-3 flex w-full justify-center rounded-content bg-raised p-3.5"><img src={picture("front", colorOf(board.ordered), true)} alt={alt} className="max-h-[300px] max-w-full object-contain" /></div>
+          <Title>{`Board ${number}${board.ordered ? `, from ${board.ordered}` : ""}`}</Title>
+          <Small>The number is printed on it, at the bottom.</Small>
+        </figure>
+      ), <Button ref={button} variant="ink" size="md" className="min-w-20" onClick={() => {
+        go({ at: "company" })
+        next()
+      }}>Next</Button>)
+    }
+
     if (board.ordered !== null && board.ordered !== undefined) {
       return said("Now you wait for the mail.", "Two things you can do until your board is here.", (
         <>
@@ -276,7 +290,13 @@ export function useOwnBoard({ part, values, on, onKeepFile, onShowFile, onOpenLi
       ), (
         <div className="flex gap-2">
           <Button size="md" disabled={busy} onClick={() => void act(async () => {
-            await orderedOwnBoard(part.id, { number: before.number, maker: kept(part.id, before.number).company ?? "", back: true })
+            const was = kept(part.id, before.number)
+            await orderedOwnBoard(part.id, { number: before.number, maker: was.company ?? "", back: true })
+            try {
+              localStorage.setItem(keptAt(part.id, before.number), JSON.stringify({ ...was, at: "back" }))
+            } catch {
+              // Then it goes straight on to the wait for the mail.
+            }
             await read()
           })}>{`Go back to board ${before.number}`}</Button>
           <Button ref={button} variant="accent" size="md" disabled={busy} onClick={() => void save()}>Save the new files</Button>
@@ -391,4 +411,26 @@ export function useOwnBoard({ part, values, on, onKeepFile, onShowFile, onOpenLi
       </div>
     ), <Button size="md" className="min-w-20" onClick={() => go({ at: "pick" })}>Back</Button>)
   }
+  return { order, color: board?.makers?.find((maker) => maker.name === bought)?.color ?? "green", fits: <DoesntFit board={board} maker={bought} onAsk={onAsk} onOpenLink={onOpenLink} /> }
+}
+
+const REPORT = "https://github.com/Shpigford/nurb/issues/new"
+
+/** The board is here and is wrong: the chat helps, and nurb hears of it. A board can't be changed any more, but the next one can. */
+function DoesntFit({ board, maker, onAsk, onOpenLink }: { board: OwnBoard | null; maker?: string; onAsk?: (text: string) => void; onOpenLink?: (url: string) => void }) {
+  const [asked, setAsked] = useState(false)
+  if (!board?.number) return null
+  const which = `${mm(board.size[0])} × ${mm(board.size[1])} mm, ${board.holes} holes, with ${listed(board.words!)}${maker ? `, made by ${maker}` : ""}`
+  const report = `${REPORT}?${new URLSearchParams({ template: "bug_report.yml", surface: "Desktop app", "what-happened": `My circuit board came, and something doesn’t fit.\n\nThe board: ${which}.\n\nWhat doesn’t fit: ` })}`
+  return asked ? (
+    <div role="status" className="-my-1 flex shrink-0 flex-wrap items-center justify-center gap-x-3 gap-y-2 text-[14px] leading-5 text-ink-soft">
+      {onAsk ? "Say in the chat what doesn’t fit. A photo helps." : "Tell nurb what doesn’t fit."}
+      <Button size="md" onClick={() => (onOpenLink ? onOpenLink(report) : window.open(report, "_blank", "noopener"))}>Report it to nurb</Button>
+    </div>
+  ) : (
+    <button type="button" className="-my-1 flex h-9 shrink-0 items-center self-center rounded-sm px-3 text-[14px] leading-5 font-medium text-ink-soft hover:text-ink" onClick={() => {
+      setAsked(true)
+      onAsk?.(`My circuit board ${board.number} is here, and something doesn’t fit: `)
+    }}>Something doesn’t fit</button>
+  )
 }

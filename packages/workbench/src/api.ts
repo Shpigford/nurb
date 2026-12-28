@@ -1277,6 +1277,8 @@ export interface AssemblyStep {
   code?: boolean
   /** The step in which somebody orders the design's own circuit board, with screens of its own. */
   board?: boolean
+  /** That board is in somebody's hand for the first time, so this is where they see whether everything fits. */
+  arrived?: boolean
   /** What nurb checks on the real board before the next step. */
   check?: WireCheck
   /** A servo that turns to where its arm goes on, by its name in the design. nurb holds it there until the step where USB comes out. */
