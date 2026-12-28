@@ -1209,7 +1209,7 @@ def test_the_wires_stay_in_the_picture_while_the_box_fills():
     for n in cables:
         ends = {d for pair in made["joins"][n - 1]["pairs"] for d, _ in pair}
         assert between.count(ends) == 4, (ends, between)
-    assert sum("Loop the spare cable beside the board." in (s.get("more") or "") for s in steps) == len(cables)
+    assert sum("of cable is left over: lay it in a loop, as in the picture." in (s.get("more") or "") for s in steps) == len(cables)
 
 
 def test_usb_and_the_small_cable_have_a_socket_each_in_every_picture_with_a_usb_cable():
@@ -1265,8 +1265,29 @@ def test_a_small_cable_lies_in_the_box_also_where_each_plug_is_a_step_of_its_own
         for end in (0, 1):
             joins.append({"kind": "plug", "pairs": [[[cable, f"{colors[pair[end][1].split()[-1]]} {end + 1}"], pair[end]] for pair in join["pairs"]]})
     old["joins"] = joins
-    lie = lambda made: sorted(tuple(sorted(ends)) for _, _, ends, _ in inside.in_the_box(made, found["glb_bytes"]))  # noqa: E731
+    lie = lambda made: sorted(tuple(sorted(ends)) for _, _, ends, *_ in inside.in_the_box(made, found["glb_bytes"]))  # noqa: E731
     assert len(old["joins"]) > len(made["joins"]) and lie(old) == lie(made) and len(lie(made)) >= 8
+
+
+def test_what_is_left_over_of_a_cable_lies_in_a_loop_and_is_said():
+    found, made = small_cables()
+    seen = inside.look(made, found["glb_bytes"])
+    long = lambda row: float(np.linalg.norm(np.diff(row["points"], axis=0), axis=1).sum())  # noqa: E731
+    loops = [row for row in seen["cables"] if row.get("loop")]
+    assert len(loops) == 12, "the two small cables and the one with four sockets, four wires each"
+    middles = {}
+    for row in loops:
+        assert 80 < row["spare"] < 300 and 100 < long(row) < 330
+        assert (np.array(row["points"]) >= np.array(seen["box"][0]) - 1).all() and (np.array(row["points"]) <= np.array(seen["box"][1]) + 1).all()
+        middles.setdefault(tuple(sorted(row["ends"])), []).append(np.median(row["points"], axis=0))
+    assert all(np.ptp(m, axis=0).max() < 14 for m in middles.values()), "the four of one cable go round together"
+    # Nobody knows how long a cable is that doesn't say it, and a short rest is no loop.
+    for name in ("Small 4-pin cable", "Small 4-pin cable, 200 mm or longer", "Small 4-pin cable, 60 mm"):
+        plain = json.loads(json.dumps(made))
+        for device in plain["devices"].values():
+            if device["name"].startswith("Small 4-pin cable"):
+                device["name"] = name
+        assert not any("spare" in row and row["spare"] > 150 for row in inside.look(plain, found["glb_bytes"])["cables"]), name
 
 
 def shape(*boxes):
