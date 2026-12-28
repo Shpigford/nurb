@@ -285,8 +285,6 @@ def sentence(map_, n):
         if _said_by(map_, wire) != wire.head:  # the board's own names for them stand at its edge
             return f"{_big(outer)} at the edge of the board, beside that name, and {inner} on the inside."
         return f"{_big(inner)} next to the number, {outer} at the edge of the board."
-    if circuit.soldered(map_.record, join):
-        return " ".join(filter(None, [_solder(map_, join, wire), how]))
     first, end = _in_hand(map_, wire)
     first = first and first + " "
     if head == "screw":
@@ -308,22 +306,128 @@ def sentence(map_, n):
     return how
 
 
-def _solder(map_, join, wire):
-    """What the hands do for a soldered wire. A tube never goes on afterwards, so it comes first."""
-    record, holes = map_.record, [map_.places[d].device["pins"].get(map_.named(d, p), {}).get("end") == "hole" for d, p in (wire.tail, wire.head)]
-    out = []
-    if circuit.cut_from_roll(record, join):
-        out.append(f"Cut {f'{join["long"] / 10:g} cm of' if 'long' in join else 'a piece of'} {wire.colors[0]} wire and bare 4 mm at each end.")
-    if circuit.spliced(record, join):
-        many = 1 if not any(holes) and not circuit.cut_from_roll(record, join) else 2 - sum(holes)
-        out.append(f"Slide {'a 2 cm piece' if many == 1 else 'two 2 cm pieces'} of heat-shrink tube onto the wire first, away from the joint{'' if many == 1 else 's'}.")
-    if all(holes):
-        out.append("Push each end through its hole from the side with the names, and solder it on the other side.")
-    elif any(holes):
-        out.append("Push the bare end through the hole from the side with the names, and solder it on the other side.")
-    if not all(holes):
-        out.append(f"{'Hold the metal ends together' if 'pin' in {map_.places[d].device['pins'].get(map_.named(d, p), {}).get('end') for d, p in (wire.tail, wire.head)} else 'Twist the bare ends together'}, solder them, slide the tube over the joint and warm it until it sits tight." if join.get("solder") else "")
-    return " ".join([*filter(None, out), "Then tug gently."])
+USB_OUT = "Pull the USB cable out first."
+NEAR = 5.2  # mm: how far apart two holes may be so that one close-up shows both with a neighbor
+
+
+def together(map_, n, m):
+    """Whether these two wires go in with one step: both ends of the one lie beside those of the other, and nobody can take
+    the one for the other."""
+    (a,), (b,) = map_.wires[n], map_.wires[m]
+    if a.colors == b.colors:
+        return False
+    for one, other in ((a.tail, b.tail), (a.head, b.head)):
+        place = map_.places[one[0]]
+        if one[0] != other[0] or place.kind(one[1]) != place.kind(other[1]) or place.leaves(one[1]) != place.leaves(other[1]):
+            return False
+        if map_.soldered(one) and math.dist(place.pin(one[1]), place.pin(other[1])) > NEAR:
+            return False
+    return True
+
+
+def names_below(map_, called):
+    """A Pico has its names on its underside only, so there the side with the names is its back."""
+    return map_.record["devices"][called].get("runs", "").startswith("raspberry_pi_pico")
+
+
+def _boards(map_, numbers):
+    """The things whose holes these wires go through."""
+    return list(dict.fromkeys(end[0] for n in numbers for w in map_.wires[n] for end in (w.head, w.tail) if map_.soldered(end)))
+
+
+def sides(map_):
+    """What stands under the two pages of the boards that are turned over."""
+    below = any(names_below(map_, called) for called in map_.places if called not in map_.outside)
+    return "The side with the names", "Turned over: the chips" if below else "Turned over"
+
+
+def _colors(wires, joined=" and "):
+    said = [w.colors[0] for w in wires]
+    return _big(joined.join(said))
+
+
+def cut_wires(map_):
+    """The step before the first soldered wire: every piece from the roll, and [(its color, its length, how many)] for the picture."""
+    rows = [(join["color"], join.get("long")) for join in map_.record["joins"] if circuit.cut_from_roll(map_.record, join)]
+    each = [(color, mm, 1) for color, mm in rows] if len(rows) <= 12 else [(*row, rows.count(row)) for row in dict.fromkeys(rows)]
+    return {"text": f"Cut {number(len(rows))} wire{'s' if len(rows) > 1 else ''}.", "more": "Bare 4 mm at both ends and twist the strands."}, each
+
+
+def wires_in(map_, numbers):
+    """{"text", "more", "says"} of the step in which these wires go into their holes."""
+    wires = [map_.wires[n][0] for n in numbers]
+    first, joins = wires[0], [map_.record["joins"][n - 1] for n in numbers]
+    to, start = spoken(map_, first.head[0]), spoken(map_, first.tail[0])
+    both = map_.soldered(first.tail)
+    if len(wires) > 1:
+        text = f"{_colors(wires)} wires: {to} to {start}." if both else f"{_colors(wires)} {start} wires: into the {to}."
+    elif both:
+        text = f"{_colors(wires)} wire: from {printed(map_, first.head)} on the {to} into {printed(map_, first.tail)} on the {start}."
+    else:
+        text = f"{_colors(wires)} {start} wire: into {printed(map_, first.head)} on the {to}."
+    below = [spoken(map_, called) for called in _boards(map_, numbers) if names_below(map_, called)]
+    turned = f"The {below[0]}’s names are only on its underside, so lay it with its chips down." if below else ""
+    push = f"Push {'each' if both or len(wires) > 1 else 'the bare'} end in from the side with the names until its colored cover meets the board. Bend the copper over a little underneath."
+    how = dict.fromkeys(_big(join["how"].rstrip(".")) + "." for join in joins if join.get("how"))
+    return {"text": text, "more": " ".join(filter(None, [USB_OUT, turned, push, *how])), "says": " ".join(f"{words}." for words in captions_of(map_, numbers))}
+
+
+def captions_of(map_, numbers):
+    """(under the close-up of the board, under the one of the part) for one wire or two."""
+    wires = [map_.wires[n][0] for n in numbers]
+
+    def into(ends):
+        return ", ".join(f"{_big(w.colors[0]) if i == 0 else w.colors[0]} into {printed(map_, end)}" for i, (w, end) in enumerate(zip(wires, ends)))
+
+    if map_.soldered(wires[0].tail):
+        return into([w.head for w in wires]), into([w.tail for w in wires])
+    return into([w.head for w in wires]), captions(map_, numbers[0])[1] if len(wires) == 1 else f"{_big(' and '.join(w.colors[0] for w in wires))} at the {spoken(map_, wires[0].tail[0])}"
+
+
+def joints(map_, numbers):
+    """How many holes get solder for these wires: a wire from board to board has two."""
+    return sum(map_.soldered(end) for n in numbers for w in map_.wires[n] for end in (w.tail, w.head))
+
+
+def _times(n):
+    return {1: "once", 2: "twice"}.get(n, f"{number(n)} times")
+
+
+def how_joint(many):
+    return {"text": "How one joint is made.", "more": f"You do this {_times(many)} in the next step.", "says": "Heat ring and wire, touch the solder to both, take the solder away first and then the iron, and snip the wire above it."}
+
+
+def turn_over(map_, numbers):
+    """The step in which the joints of these wires are made."""
+    boards, many = _boards(map_, numbers), len(numbers)
+    what = f"Turn the {spoken(map_, boards[0])} over" if len(boards) == 1 else f"Turn {'both' if len(boards) == 2 else f'all {number(len(boards))}'} boards over"
+    chips = next((spoken(map_, called) for called in boards if names_below(map_, called)), None)
+    return {"text": f"{what} and solder {'the wire' if many == 1 else f'the {many} wires'}.",
+            "more": " ".join(filter(None, [USB_OUT, "Every hole with a wire end in it gets a joint.", f"On the {chips} that is the side with the chips." if chips else ""])),
+            "says": "The iron on the ring and the wire, then the solder. Done is a small shiny hill.", "joints": joints(map_, numbers),
+            "compare": {"text": "Compare it with these.", "more": "Loose and too much can both be done again. No wire has to come out."}}
+
+
+def join_wires(map_, numbers):
+    """The step in which bare ends are soldered to each other."""
+    wires = [map_.wires[n][0] for n in numbers]
+    mine, theirs = _of(spoken(map_, wires[0].tail[0])), _of(spoken(map_, wires[0].head[0]))
+    pairs = [(w.colors[0], map_.color(*w.head)) for w in wires]
+    text = f"Join the {mine} two wires to the {theirs}." if len(wires) == 2 else f"Join the {mine} {pairs[0][0]} wire to the {theirs}."
+    meet = ", ".join(f"{a} to {b}" for a, b in pairs)
+    tube = "the tubes until they sit" if len(wires) > 1 else "the tube until it sits"
+    return {"text": text, "more": f"{USB_OUT} {_big(meet)}. Heat {tube} tight, with a heat gun or the side of the hot iron.", "says": "The tube goes on first, far from the ends. Twist, solder, push the tube over the joint, then heat it."}
+
+
+def tug_soldered(map_, numbers, closed=True):
+    """(title, sentence) for looking whether a joint of these wires is loose."""
+    title, _ = tug(map_, numbers, closed)
+    through = next((join["through"] for n, join in enumerate(map_.record["joins"], 1) if closed and n in numbers and "through" in join), None)
+    boards, many = _boards(map_, numbers), joints(map_, numbers)
+    first = USB_OUT if not through else f"Pull the USB cable out and open the {through} first."
+    if not boards:
+        return title, f"{first} If it moves in its tube, cut the tube off, solder it again and put a new one over it."
+    return title, f"{first} If an end moves, turn {'the boards' if len(boards) > 1 else f'the {spoken(map_, boards[0])}'} over and look at its joint. {'It is' if many == 1 else 'Both are' if many == 2 else 'They are'} marked."
 
 
 def _among(map_, end):
@@ -693,5 +797,7 @@ def rows(map_):
             kind = _kinds(map_, wire)[1]
             to = printed(map_, wire.head)
             paint = [wire_colors(c) for c in wire.colors]
+            if map_.soldered(wire.tail) and map_.soldered(wire.head):  # both names are on boards, and the wire itself has only its color
+                name, to, kind = _big(wire.colors[0]), printed(map_, wire.head), "hole"
             groups.setdefault(title, []).append({"n": n, "colors": [c for c, _ in paint], "edge": paint[0][1], "name": name, "to": f"screw {to}" if kind == "screw" else to})
     return [{"title": title, "rows": rows} for title, rows in groups.items()]
