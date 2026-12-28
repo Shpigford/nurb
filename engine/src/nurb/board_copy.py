@@ -1,7 +1,7 @@
 """Putting a project's code on a CircuitPython board: stop, keep, copy, check, switch over, start.
 
-`wire` is a `board_wire.Wire`, `drive` the folder of that board's own drive (see board_finding.py).
-On the board:
+`wire` is a `board_wire.Wire`. `on` is where the files go: a `board_drive.Drive` with the folder of that board's own drive
+(see board_finding.py), or `board_serial.Files` for a board that has none. The steps are the same, and are here. On the board:
 
     /nurb_1a2b3c4d/thirsty.py, watering.py, wiring.py    a folder for each version, named by its content
     /code.py                                             five lines that start that folder, the last to come
@@ -24,16 +24,14 @@ import errno
 import hashlib
 import itertools
 import json
-import os
 import pathlib
 import re
-import shutil
 import time
 import zlib
 
 from . import board_kept, programs
-from .board_finding import Trouble, about, by_hand, fits
-from .platform_support import patiently
+from .board_drive import full, on_drive
+from .board_finding import Trouble, by_hand, fits
 
 OURS = re.compile(r"[a-z][a-z0-9_]{0,59}\.(?:py|mpy|bmp)")
 FOLDER = re.compile(r"nurb_[0-9a-f]{8}[b-z]?")  # with a letter when somebody changed the first one
@@ -54,21 +52,6 @@ REPLUG = "Unplug the board and plug it in again."
 
 RAW = b"raw REPL; CTRL-B to exit\r\n>"
 STOPPED = "The board stopped answering. Unplug it, plug it in again and try once more."
-
-
-def closed():
-    return Trouble("closed", "nurb may not open the board's drive. Allow it when your computer asks. On a Mac it's in System Settings, Privacy & Security, Files & Folders.")
-
-
-def on_drive(wrong, board=None):
-    """What a failed read or write on the board's drive means."""
-    if wrong.errno == errno.EROFS or getattr(wrong, "winerror", None) == 19:
-        return Trouble("read_only", f"The board has locked its drive, so nurb can't put code on it. {by_hand(board, 'to_safe')}")
-    if wrong.errno == errno.ENOSPC:
-        return Trouble("full", "The board's drive is full. Other files are on it.")
-    if isinstance(wrong, PermissionError):
-        return closed()
-    return Trouble("gone", "The board went away during the copy. Plug it in again and try once more: nothing is broken.")
 
 
 # ---------------------------------------------------------------- talking to the board
@@ -125,6 +108,8 @@ def ask(wire, code, seconds=5):
         said, wrong, got = _answer(wire, got, seconds)
         if said.startswith(mark):
             return said[len(mark) :], wrong
+        if wrong and not said:
+            break  # they didn't arrive whole, so not even the first one ran
     raise Trouble("busy", STOPPED)
 
 
@@ -301,7 +286,7 @@ def arrived(wire, want):
         time.sleep(0.3)
 
 
-# ---------------------------------------------------------------- the drive
+# ---------------------------------------------------------------- what is on it
 
 
 def revision(files):
@@ -312,27 +297,27 @@ def revision(files):
     return h.hexdigest()[:8]
 
 
-def running(drive):
+def running(on):
     """The version of nurb's that code.py starts, as (revision, whether its folder is still as nurb wrote it), or None."""
     try:
-        text = (_read(pathlib.Path(drive) / "code.py") or b"").decode("utf-8", "replace").replace("\r\n", "\n")
-    except PermissionError:
-        raise closed() from None
+        text = (on.read("code.py") or b"").decode("utf-8", "replace").replace("\r\n", "\n")
+    except PermissionError as wrong:
+        raise on_drive(wrong) from None
     except OSError:
         return None
     if not (found := IS_STARTER.fullmatch(text)):
         return None
     try:
-        return found[1][5:13], _whole(pathlib.Path(drive) / found[1])
+        return found[1][5:13], _whole(on, found[1])
     except OSError:
         return found[1][5:13], False
 
 
-def somebodys(drive):
+def somebodys(on):
     """Whether a program is on the board that isn't nurb's: not nothing, and not the line a new CircuitPython brings."""
     for name in ("code.py", *STARTS, "main.py"):
         try:
-            text = (_read(pathlib.Path(drive) / name) or b"").strip()
+            text = (on.read(name) or b"").strip()
         except OSError:
             continue
         if text and HELLO.fullmatch(text) is None:
@@ -350,11 +335,11 @@ def worth_a_word(kept):
     return False
 
 
-def numbers_changed(drive, rev, files):
+def numbers_changed(on, rev, files):
     """The numbers with a name at the top of the programs that differ between the version on the board and these files,
     as [[on the board, here]]. Both are read and none is run."""
     try:
-        old = _inside(pathlib.Path(drive) / f"nurb_{rev}")
+        old = _inside(on, f"nurb_{rev}")
     except OSError:
         return []
 
@@ -373,195 +358,134 @@ def numbers_changed(drive, rev, files):
     return out
 
 
-def _inside(folder):
+def _inside(on, folder):
     """{name: content} of a folder, or None when there is more in it than files a program could be."""
-    out = {}
-    for p in folder.iterdir():
-        if _is_macs(p):
-            continue
-        if p.is_symlink() or not p.is_file() or p.stat().st_size > 2_000_000:
-            return None
-        out[p.name] = p.read_bytes()
-    return out
-
-
-def _whole(folder):
-    """Whether a folder of nurb's holds exactly what its name says."""
-    if folder.is_symlink() or not folder.is_dir():
-        return False
-    return (inside := _inside(folder)) is not None and f"nurb_{revision(inside)}" == folder.name[:13]
-
-
-def _place(drive, rev, files):
-    """The folder this version goes into: the one that has it already, or a new one. One that somebody changed is
-    left alone, and so nothing is ever written over a program that runs."""
-    for letter in ("", *"bcdefghijklmnopqrstuvwxyz"):
-        folder = drive / f"nurb_{rev}{letter}"
-        if not folder.exists() or _whole(folder):
-            return folder
-        # What an earlier copy left when it was cut off: the beginnings of the same files, and nothing else.
-        inside = _inside(folder)
-        if inside is not None and all(n in files and files[n].startswith(d) for n, d in inside.items()):
-            shutil.rmtree(folder)
-            return folder
-    raise Trouble("full", "The board's drive is full. Other files are on it.")
-
-
-def _read(path):
-    try:
-        return None if path.is_dir() else path.read_bytes()
-    except FileNotFoundError:
+    sizes = on.list(folder)
+    if any(size is None or size > 2_000_000 for size in sizes.values()):
         return None
+    return {name: on.read(f"{folder}/{name}") for name in sizes}
 
 
-def keep(drive, into):
+def _whole(on, folder):
+    """Whether a folder of nurb's holds exactly what its name says."""
+    return (inside := _inside(on, folder)) is not None and f"nurb_{revision(inside)}" == folder[:13]
+
+
+def _place(on, rev, files):
+    """(the folder this version goes into, whether it is there already): the one that has it, or a new one. One that somebody
+    changed is left alone, and so nothing is ever written over a program that runs."""
+    there = on.list()
+    for letter in ("", *"bcdefghijklmnopqrstuvwxyz"):
+        folder = f"nurb_{rev}{letter}"
+        if folder not in there:
+            return folder, False
+        if there[folder] is not None:
+            continue
+        inside = _inside(on, folder)
+        if inside == files:
+            return folder, True
+        # What an earlier copy left when it was cut off: the beginnings of the same files, and nothing else.
+        if inside is not None and all(n in files and files[n].startswith(d) for n, d in inside.items()):
+            on.drop(folder)
+            return folder, False
+    raise full()
+
+
+def keep(on, into):
     """Copy everything on the board into the new folder `into`, and compare it. nurb's own folders are left out while
     they are as nurb wrote them. Returns the number of files."""
-    drive, into, n = pathlib.Path(drive), pathlib.Path(into), 0
-
-    def stop(wrong):
-        raise wrong
-
+    into = pathlib.Path(into)
     into.mkdir(parents=True, exist_ok=True, mode=0o700)
-    for folder, inside, names in os.walk(drive, onerror=stop):
-        top = pathlib.Path(folder) == drive
-        inside[:] = [d for d in inside if not d.startswith(".") and d != "System Volume Information" and not (top and FOLDER.fullmatch(d) and _whole(drive / d))]
-        for name in names:
-            path = pathlib.Path(folder) / name
-            if _is_macs(path) or path.is_symlink() or top and name == "boot_out.txt":
-                continue
-            to = into / path.relative_to(drive)
-            to.parent.mkdir(parents=True, exist_ok=True)
-            data = path.read_bytes()
-            to.write_bytes(data)
-            if len(data) != path.stat().st_size or to.read_bytes() != data:
-                raise OSError(errno.EIO, "the copy differs")
-            n += 1
+    n = _keep(on, "", into)
     board_kept.close(into)
     return n
 
 
-def _flush(folder):
-    if os.name == "nt":
-        return  # Windows doesn't hold back what it writes on a removable drive
-    with contextlib.suppress(OSError):
-        fd = os.open(folder, os.O_RDONLY)
-        try:
-            os.fsync(fd)
-        finally:
-            os.close(fd)
-
-
-def _is_macs(path):
-    """The second file a Mac writes beside every file on such a drive, for what a small drive can't hold."""
-    if path.name == ".DS_Store":
-        return True
-    if not path.name.startswith("._"):
-        return False
-    try:
-        with open(path, "rb") as f:
-            return f.read(4) == b"\0\x05\x16\x07"
-    except OSError:
-        return False
-
-
-def _tidy(drive, name):
-    """Take that second file away. It would fill the board."""
-    with contextlib.suppress(OSError):
-        if _is_macs(beside := drive / f"._{name}"):
-            beside.unlink()
-
-
-def _write(drive, name, data):
-    with open(drive / name, "wb") as f:
-        f.write(data)
-        f.flush()
-        os.fsync(f.fileno())
-    _tidy(drive, name)
-
-
-def _remove(drive, name):
-    with contextlib.suppress(FileNotFoundError):
-        patiently((drive / name).unlink)
-    _tidy(drive, name)
+def _keep(on, folder, into):
+    n = 0
+    for name, size in on.list(folder).items():
+        path = f"{folder}/{name}" if folder else name
+        if size is None:
+            if not (name.startswith(".") or name == "System Volume Information" or FOLDER.fullmatch(path) and _whole(on, path)):
+                n += _keep(on, path, into)
+        elif path != "boot_out.txt":
+            to = into / path
+            to.parent.mkdir(parents=True, exist_ok=True)
+            data = on.read(path) or b""
+            to.write_bytes(data)
+            if len(data) != size or to.read_bytes() != data:
+                raise OSError(errno.EIO, "the copy differs")
+            n += 1
+    return n
 
 
 # ---------------------------------------------------------------- all of it
 
 
-def put(wire, drive, files, entry, board, uid, backup, reopen, say=lambda words, press=None, done=None: None, hear=lambda data: None):
+def put(wire, on, files, entry, board, uid, backup, reopen, say=lambda words, press=None, done=None: None, hear=lambda data: None):
     """Put {name: bytes} on the board and start `entry`.
 
     `board` is the kind the design is for, `uid` the number of the very board that is meant, `backup` a folder that doesn't exist yet, `reopen(wire, seconds)` waits
     until the board has restarted and gives its new wire, and `hear` gets what the new program says. Returns
     (the wire, the revision, how many files of the person's were kept in `backup`)."""
-    drive = pathlib.Path(drive)
     if f"{entry}.py" not in files or any(not OURS.fullmatch(n) for n in files):
         raise ValueError(f"not files for a board: {sorted(files)}")
     rev = revision(files)
-    try:
-        says = about(drive)
-    except PermissionError:
-        raise closed() from None
-    if says is None or says["mode"] != "python":
-        raise Trouble("gone", "The board's drive isn't there. Plug it in again and try once more.")
+    says = on.says()
+    kind = says["board"] if says else board
     say("Stopping what runs now", done=0.0)
-    quiet(wire, says["board"])
+    quiet(wire, kind)
     kept = 0
     try:
-        it = who(wire, says["board"])
+        it = who(wire, kind)
         # The number could be on a copy of the board's files, on another drive. Its size couldn't.
-        size = shutil.disk_usage(drive).total
-        if says["uid"] != it["uid"] or says["board"] != it["board"] or abs(size - it["size"]) > it["size"] // 50:
+        if says and (says["uid"] != it["uid"] or says["board"] != it["board"] or abs(says["size"] - it["size"]) > it["size"] // 50):
             raise Trouble("two_boards", "nurb isn't sure that this drive belongs to this board, so it wrote nothing. Unplug other boards and drives, then try again.")
         if it["uid"] != uid:
             raise Trouble("swapped", "Another board was plugged in meanwhile, so nurb wrote nothing. Try again with the board you mean.")
         if not fits(board, it["board"]):
             raise Trouble("other_board", "This is another board than the one in the design.")
-        with held(wire):
-            code, part = _read(drive / "code.py"), _read(drive / PART)
-            others = [n for n in STARTS if _read(drive / n) is not None]
+        with _writing(wire, on):
+            code, part = on.read("code.py"), on.read(PART)
+            others = [n for n in STARTS if on.read(n) is not None]
             theirs = [d for d in (code, part) if d is not None and not _is_starter(d)]
             if theirs or others:
                 say("Keeping a copy of what is on the board", done=0.05)
-                kept = keep(drive, backup)
-            folder = _place(drive, rev, files)
-            starter = STARTER.format(folder.name, rev, entry).encode()
-            if not folder.exists():
-                if shutil.disk_usage(drive).free < sum(map(len, files.values())) + SPARE:
-                    raise Trouble("full", "The board's drive is full. Other files are on it.")
-                folder.mkdir()
-                _tidy(drive, folder.name)
-                whole, there = sum(map(len, files.values())) or 1, 0
+                kept = keep(on, backup)
+            folder, there = _place(on, rev, files)
+            starter = STARTER.format(folder, rev, entry).encode()
+            if not there:
+                if on.free() < sum(map(len, files.values())) + SPARE:
+                    raise full()
+                on.make(folder)
+                whole, sent = sum(map(len, files.values())) or 1, 0
                 for name in sorted(files):
-                    say("Copying the code", done=0.2 + 0.4 * there / whole)
-                    _write(folder, name, files[name])
-                    there += len(files[name])
-                _flush(folder)
-            _write(drive, PART, starter)
-            _flush(drive)
+                    say("Copying the code", done=0.2 + 0.4 * sent / whole)
+                    on.write(f"{folder}/{name}", files[name])
+                    sent += len(files[name])
+                on.settle(folder)
+            on.write(PART, starter)
+            on.settle()
         say("Checking that it arrived", done=0.6)
-        arrived(wire, {**{f"{folder.name}/{n}": d for n, d in files.items()}, PART: starter})
-        readable(wire, folder.name, files)
+        arrived(wire, {**{f"{folder}/{n}": d for n, d in files.items()}, PART: starter})
+        readable(wire, folder, files)
         importable(wire, files)
         say("Checking that it arrived", done=0.8)
         # Both versions are whole on the board, so whichever one code.py names from here on may run.
-        with held(wire):
+        with _writing(wire, on):
             if "clock.py" in files:  # the clock on the cable takes its time from here, once
-                _write(drive, TIME, time.strftime("%Y %m %d %H %M %S\n", time.localtime(time.time() + STARTS_IN)).encode())
-            patiently(lambda: os.replace(drive / PART, drive / "code.py"))
-            _tidy(drive, "code.py")
+                on.write(TIME, time.strftime("%Y %m %d %H %M %S\n", time.localtime(time.time() + STARTS_IN)).encode())
+            on.rename(PART, "code.py")
             for name in others:
-                _remove(drive, name)
-            _flush(drive)
+                on.remove(name)
+            on.settle()
         arrived(wire, {"code.py": starter, PART: None, **dict.fromkeys(others)})
-        with contextlib.suppress(OSError), held(wire):  # the new version is in place, so what goes wrong here doesn't matter
-            for path in _older(drive, folder.name):
-                shutil.rmtree(path)
-                _tidy(drive, path.name)
-            _flush(drive)
+        with contextlib.suppress(OSError, Trouble), _writing(wire, on):  # the new version is in place, so what goes wrong here doesn't matter
+            for old in _older(on, folder):
+                on.drop(old)
+            on.settle()
     except (OSError, Trouble) as wrong:
-        trouble = on_drive(wrong, says["board"]) if isinstance(wrong, OSError) else wrong
+        trouble = on_drive(wrong, kind) if isinstance(wrong, OSError) else wrong
         with contextlib.suppress(Trouble):
             quiet(wire)
             run(wire)
@@ -571,13 +495,18 @@ def put(wire, drive, files, entry, board, uid, backup, reopen, say=lambda words,
     return start(wire, rev, it["dog"], hard, reopen, say, hear), rev, kept
 
 
+def _writing(wire, on):
+    """While the computer writes on a drive, the board is held. Over the line the board writes itself."""
+    return contextlib.nullcontext() if on.alone else held(wire)
+
+
 def _is_starter(data):
     return IS_STARTER.fullmatch(data.decode("utf-8", "replace").replace("\r\n", "\n")) is not None
 
 
-def _older(drive, but):
+def _older(on, but):
     """nurb's folders of other versions, when they are still as nurb wrote them. One that somebody changed stays."""
-    return [p for p in drive.iterdir() if FOLDER.fullmatch(p.name) and p.name != but and _whole(p)]
+    return [name for name, size in on.list().items() if size is None and FOLDER.fullmatch(name) and name != but and _whole(on, name)]
 
 
 def run(wire):

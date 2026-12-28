@@ -25,6 +25,7 @@ import urllib.error
 import urllib.request
 
 from . import board_copy, board_kept
+from .board_drive import Drive, closed, on_drive
 from .board_finding import BOARDS, Trouble, by_hand
 from .board_wire import knock
 
@@ -108,7 +109,7 @@ def update(board, look, wire_to, backup, files, say=lambda words, press=None, do
         if not found.drive:
             found = wait(lambda f: f.mode == "loader" and f.drive, 20) or found
         if not found.drive:
-            raise board_copy.closed() if found.closed else Trouble("no_drive", f"The {name} is ready for the update, and its drive doesn't show up on this computer. Unplug it, plug it in again and try once more.")
+            raise closed() if found.closed else Trouble("no_drive", f"The {name} is ready for the update, and its drive doesn't show up on this computer. Unplug it, plug it in again and try once more.")
         if found.read_only:
             raise Trouble("read_only", f"This computer doesn't let nurb write on the drive of the {name}.")
         program = backup / "program.uf2"
@@ -148,9 +149,9 @@ def _keep_files(found, wire_to, backup):
         wire = wire_to(found.port)
         board_copy.quiet(wire)
     try:
-        return board_copy.keep(found.drive, backup)
+        return board_copy.keep(Drive(found.drive), backup)
     except OSError as wrong:
-        if (trouble := board_copy.on_drive(wrong, found.board)).why == "gone":
+        if (trouble := on_drive(wrong, found.board)).why == "gone":
             trouble = Trouble("gone", "nurb couldn't copy what is on the board, so it changed nothing. Plug it in again and try once more.")
         raise trouble from None
     finally:
