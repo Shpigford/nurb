@@ -137,7 +137,8 @@ class Gathered:
         """All of it for the page, without the files themselves."""
         return {
             "kind": self.kind, "size_mm": self.size, "pieces": self.pieces, "buy": self.buy, "tools": self.tools, "files": [{**entry, "bytes": len(data)} for entry, data in self.entries],
-            "lost": [{"what": what, "why": why} for what, why in self.lost], "design": self.design, "notes": self.notes, "exposed": self.exposed, "fixed": self.fixed,
+            # With `in_make` there is a file as soon as the person picks their machine there, so the page can take them to it.
+            "lost": [{"what": what, "why": why, "in_make": why.endswith(project_files.PICK)} for what, why in self.lost], "design": self.design, "notes": self.notes, "exposed": self.exposed, "fixed": self.fixed,
         }
 
 

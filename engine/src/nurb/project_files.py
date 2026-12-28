@@ -450,9 +450,12 @@ def _sheets(design, add, tool, plan, kind_of_sheet, says):
             **{"for": list(dict.fromkeys(names[p["letter"]] for p in told["pieces"]))}, unit=plan["unit"], **({"number": n, "of": many} if many > 1 else {}))
 
 
+PICK = "Pick it in Make first."
+
+
 def _unknown(machine, what):
     if machine["models"]:
-        raise Refused(f"nurb doesn't know which {what} this is for. Pick it in Make first.")
+        raise Refused(f"nurb doesn't know which {what} this is for. {PICK}")
 
 
 def _laser_files(design, add, lose):
