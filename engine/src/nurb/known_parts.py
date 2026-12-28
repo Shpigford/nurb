@@ -633,41 +633,43 @@ def _robot_board():
 
 
 def _gear_motor():
-    """Its shaft looks out at both sides. The shape has the one in front, 9 mm long, and the other one is the same."""
-    link, drawn = "https://www.adafruit.com/product/3777", "https://github.com/adafruit/Adafruit_CAD_Parts/tree/main/3777%20TT%20Motor"
+    """It is seen from the front, where its shaft looks out. Its small board at the back is longer than the motor: see NOT_THERE."""
+    link, data = "https://www.adafruit.com/product/4639", "https://cdn-shop.adafruit.com/product-files/4639/n20+motors_C15011+6V.pdf"
     return component(
-        "Yellow gear motor for a wheel, with its wires on it (3777)",
-        pins={"red": need(low=3.0, high=6.0, takes=160, peak=1500, end="pin"), "black": back(end="pin")},
-        motor=True, either=[("red", "black")],
-        sources=[("What it runs on", link, "You can power these motors with 3VDC up to 6VDC"), ("What it draws, turning freely and stuck", link, "At 6VDC we measured 160mA @ 250 RPM no-load, and 1.5 Amps when stalled."),
-                 ("How strong it is", link, "Stall Torque (6V): 0.8kg.cm"), ("Its size, its two holes and where its shaft is", drawn)],
-        unsure=["How much it draws on the floor with a robot on it. It is between the 160 mA and the 1500 mA of a stuck one, which nurb counts with"],
-        face={"name": "Gear motor", "size": [70.6, 22.4], "color": "yellow", "thick": 18.6, "outline": [[0, 8.7], [4.8, 8.7], [4.8, 0], [52.8, 0], [52.8, 1.2], [70.6, 1.2], [70.6, 21.2], [52.8, 21.2], [52.8, 22.4], [4.8, 22.4], [4.8, 13.7], [0, 13.7]], "pieces": [
-            {"piece": "round", "at": [16, 11.2], "across": 5.4, "kind": "plain", "color": "white"}, {"piece": "hole", "at": [[36.6, 2.4], [36.6, 20]], "across": 3},
-            {"piece": "lead", "names": ["red", "black"], "at": [70.6, 11.2], "side": "right", "around": "none", "housing": "black"}, {"piece": "word", "at": [44, 12.2], "says": "Motor", "high": 3.2}]},
+        "Small metal gear motor for a wheel, 6 V, 1:100 (4639)",
+        pins={"red": need(low=4.5, high=6.0, takes=150, peak=350, end="bare"), "white": back(end="bare"), **{color: pad(end="bare") for color in ("black", "yellow", "green", "blue")}},
+        motor=True, either=[("red", "white")],
+        sources=[("What it runs on, and by which wires", link, "Provide 4.5 to 6V DC (nominal) to the white and red wires"), ("What it draws when it is stuck, at most", data, "马达两端电压必须保持稳定 12.0V） ≤（0.35）A"), ("What it draws while it pulls, at most", data, "Load Torque 1000 g.cm 20rpm±12% ≤（150）mA"),
+                 ("What the shop measured", link, "draws about 100mA (200mA when stalled)"), ("Its size, its two holes and where its shaft is", data),
+                 ("How long it may be held still with the power on", data, "The motor will be burnt out after the motor shaft was locked")],
+        unsure=["Which way it turns. Its data sheet is the one of its slower brother, 1:298, which has the same motor inside"],
+        face={"name": "Gear motor", "size": [12.2, 17.5], "color": "silver", "corner": 1, "thick": 31, "pieces": [
+            {"piece": "round", "at": [6.1, 5], "across": 3, "kind": "plain", "color": "white"},
+            {"piece": "lead", "names": ["red", "black", "yellow", "green", "blue", "white"], "at": [6.1, 17.5], "side": "bottom", "around": "none"}], "guessed": ["the order of its wires"]},
     )
 
 
 def _wheel():
     """It has no wires. It is here for its size and its place on the list."""
-    link = "https://www.adafruit.com/product/3766"
+    link = "https://www.adafruit.com/product/4205"
     kind = component(
-        "Wheel for a yellow gear motor, 63 mm (3766)", pins={"-": pad()}, sources=[("How it goes on", link, "equipped with a nice, thick silicone tread and a press-fit design"), ("Its size", link, "Wheel body: 63 x 29mm")],
-        unsure=["How far it goes onto the shaft. Leave 2 mm between it and the body"],
-        face={"name": "Wheel", "size": [63, 63], "color": "cream", "corner": 31.4, "thick": 29, "pieces": [{"piece": "round", "at": [31.5, 31.5], "across": 44, "kind": "plain", "color": "orange"}]},
+        "Wheel for a small gear motor, 65 mm (4205)", pins={"-": pad()}, sources=[("How it goes on", link, "DC/N20 geared motor hub: 2.8mm diameter")],
+        unsure=["How wide it is. One shop says 14 mm, and its maker says nothing", "How far it goes onto the shaft. Leave 2 mm between it and the body"],
+        face={"name": "Wheel", "size": [65, 65], "color": "black", "corner": 32.4, "thick": 14, "pieces": [{"piece": "round", "at": [32.5, 32.5], "across": 50, "kind": "plain", "color": "white"}]},
     )
     return Component(kind.name, {**kind.record, "pins": {}})
 
 
 def _batteries_4():
-    """What drives takes far more at once than a sensor, and what the cells give there is measured. What the holder carries nobody says."""
+    """What its cells and its wires carry is known, and what its contacts and its switch do nobody says. So nurb plans with far less."""
     link, cells = "https://www.pololu.com/product/1159", "https://www.kronium.cz/uploads/BK-3MCCE.pdf"
     return component(
         "Holder for 4 AA batteries with a lid and a switch, Pololu 1159",
-        pins={"red": supply(5.2, gives=4000, end="bare"), "black": ground(end="bare")},
+        pins={"red": supply(5.2, gives=2000, end="bare"), "black": ground(end="bare")},
         sources=[("What four rechargeable ones give", "https://www.adafruit.com/product/830", "4.8V DC for rechargeables (5.2V when fully charged, 4.4V when discharged)"), ("Its wires", link, "This battery holder features two 6″, 24-gauge leads"),
-                 ("Good rechargeable ones, like Panasonic's eneloop, were measured by their maker with up to 6000 mA", cells, "Dischaerge : 400,1000,2000,4000,6000mA")],
-        unsure=["How much its contacts, its switch and red carry. nurb plans with 4000 mA for some seconds, and no maker of such a holder says it"],
+                 ("Good rechargeable ones, like Panasonic's eneloop, were measured by their maker with up to 6000 mA", cells, "Dischaerge : 400,1000,2000,4000,6000mA"),
+                 ("Even thinner leads, of 26 gauge, carry 4.1 A on a holder, says Takachi, who makes such holders too", "https://www.takachi-el.co.jp/assets/attachments/images/aa_battey_holder_2022-2024.pdf", "26AWGは4.1A、24AWGは")],
+        unsure=["How much its contacts and its switch carry. No maker of such a holder says it, so nurb plans with 2000 mA, less than half of what its cells and its wires do"],
         face={"name": "Batteries", "size": [65, 71], "color": "black", "corner": 3, "thick": 20, "pieces": [
             {"piece": "lead", "names": ["red", "black"], "at": [50, 0], "side": "top", "around": "none"}, {"piece": "word", "at": [32, 38], "says": "4 AA", "high": 6}], "guessed": ["where its wires come out"]},
     )
@@ -682,7 +684,7 @@ PRICES = {
     "pico": 5.00, "pico_2": 6.60, "pico_on_batteries": 5.00, "screws": 12.50, "cable_to_sockets": 1.95, "cable_to_pins": 1.95, "cable": 1.25, "air": 4.50, "clock": 4.95, "co2": 49.95, "button": 5.50, "lights": 12.50, "motion": 9.00,
     "distance": 11.50, "daylight": 4.95, "knob": 7.95, "screen": 17.50, "beeper": 10.50, "shaking": 4.95, "scale": 5.95, "load_cell": 3.95, "door": 4.50, "microphone": 4.95, "servo": 5.95, "servo_cable": 0.95,
     "driver": 3.95, "driver_cable": 1.25, "fan": 3.50, "pump": 2.90, "pump_3v": 2.95, "buckaroo": 4.95, "soil": 5.90, "batteries": 2.95, "batteries_with_wires": 3.95,
-    "robot_board": 31.25, "gear_motor": 2.95, "wheel": 1.50, "batteries_4": 4.34,
+    "robot_board": 31.25, "gear_motor": 12.50, "wheel": 1.95, "batteries_4": 4.34,
 }
 
 
@@ -832,7 +834,11 @@ def _pins(piece):
 
 # How far each kind of piece stands out of its board, in mm, and what a part has that differs.
 TALL = {"box": 3.0, "round": 8.0, "plug": 3.0, "terminal": 10.0, "screen": 1.6, "usb": 2.7}
-OTHER = {"Button": {"round": 9.4}, "Motion sensor": {"round": 10.9}, "Distance sensor": {"round": 12.0}, "Buzzer": {"round": 4.5}, "Screw board": {"pins": 8.5}, "Knob": {"round": 20.0}, "Fan": {"round": 0}, "Gear motor": {"round": 9.0}, "Wheel": {"round": 0}, "Robot board": {"pins": 8.5, "usb": 3.3}, "Lights": {"box": 1.6}}
+OTHER = {"Button": {"round": 9.4}, "Motion sensor": {"round": 10.9}, "Distance sensor": {"round": 12.0}, "Buzzer": {"round": 4.5}, "Screw board": {"pins": 8.5}, "Knob": {"round": 20.0}, "Fan": {"round": 0}, "Gear motor": {"round": 10.0}, "Wheel": {"round": 0}, "Robot board": {"pins": 8.5, "usb": 3.3}, "Lights": {"box": 1.6}}
+
+
+# What a body seen from the front has only at its back: the rest of that spot is free, from this height over its back on.
+NOT_THERE = {"Gear motor": ([0, 10], [12.2, 7.5], 8.0)}
 
 
 def _standing(recipe, w, h):
@@ -902,6 +908,9 @@ def true_shape(kind):
         if piece["piece"] == "hole":
             for x, y in piece["at"]:
                 solid -= at(x, y) * Cylinder(piece["across"] / 2, 3 * thick)
+    if recipe.get("name") in NOT_THERE:
+        (x, y), (across, down), low = NOT_THERE[recipe["name"]]
+        solid -= at(x + across / 2, y + down / 2, low + thick / 2) * Box(across, down, thick)
     stands = []
     for it, (x0, x1, y0, y1), high in _standing(recipe, w, h):
         middle = at((x0 + x1) / 2, (y0 + y1) / 2, thick + high / 2)

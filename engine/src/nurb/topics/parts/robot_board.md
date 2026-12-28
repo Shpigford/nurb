@@ -5,7 +5,7 @@ covers: a board for what drives, with motor drivers
 
 `known("robot_board")`, Cytron MOTION 2350 Pro (Adafruit 6080), $31.25. A board and a driver for four motors in one, with eight places for servos, the small plug, screws for the batteries and its own switch. Nothing is soldered.
 
-- **A motor** goes with its two wires into the two screws of one number: `wire((left, "red"), (robot, "M1A"), "red")`, `wire((left, "black"), (robot, "M1B"), "black")`. Never one wire to `M1A` and the other to `M2B`, to plus or to ground.
+- **A motor** goes with its two wires into the two screws of one number: `wire((left, "red"), (robot, "M1A"), "red")`, `wire((left, "white"), (robot, "M1B"), "white")`. Never one wire to `M1A` and the other to `M2B`, to plus or to ground.
 - **In the program** it has two names, by its `called`: `wiring.LEFT_A` and `wiring.LEFT_B`. One of them on turns it one way, the other one the other way, both off lets it roll out. Which way is forward nobody knows before it has run once.
 - **Batteries:** `wire((cells, "red"), (robot, "VIN"), "red")`, `wire((cells, "black"), (robot, "VIN GND"), "black")`, with `known("batteries_4")`.
 - **Servos** plug right on, without a cable: `plug(head, robot, {"orange": "GP0", "red": "5V", "brown": "SERVO GND"}, signals={"orange": "head"})`, on `GP0` to `GP7`.
