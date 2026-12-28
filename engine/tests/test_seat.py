@@ -116,7 +116,7 @@ def test_lights_that_look_to_the_side_shine_on_the_picture():
     eye = seat.Eye(case, UP)
     eye.spots.append(stick)
     lit = lambda shines, *more: seat.Spot(eye, case, stick, *more, shines=shines).drawn(300, 330).astype(int)  # noqa: E731
-    yellow = lambda picture: (picture[..., 0] - picture[..., 2] > 90) & (picture[..., 1] > 150) & (picture[..., 3] > 0)  # noqa: E731
+    yellow = lambda picture: (picture[..., 0] > 200) & (picture[..., 1] - picture[..., 2] > 60) & (picture[..., 3] > 0)  # noqa: E731
     for more in ((), ([],)):
         plain, down, up = (yellow(lit(way, *more)) for way in (None, [0, -1, 0], [0, 1, 0]))
         assert not plain.any() and down.sum() > 300 and up.sum() > 300
