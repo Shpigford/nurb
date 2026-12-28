@@ -5,7 +5,7 @@ a design, and again when it opens one, because the site can't read Python.
 
 This reads the code without running it, and it is a list of what is allowed. A name that could lead out of the design always
 asks, unless it is a function's own: what a name means anywhere else is a guess, and each guess was a way through. It is no
-wall. The sandbox is one, on a Mac. When something common and harmless asks, add it here and never have people change their
+wall. The sandbox is one, where there is one (`sandbox.walled`). When something common and harmless asks, add it here and never have people change their
 designs.
 
 The answer never depends on what this process did before. So whatever asks Python what there is goes by the files, and not by
@@ -25,10 +25,7 @@ import sys
 import tokenize
 import types
 
-# Where a plain design opens with one click. Elsewhere it asks like a link does: this rule makes it hard to get out of a
-# design and not impossible, so a system belongs here once walls stand around its build (`sandbox.walled`), or once the
-# person who answers for nurb has decided so.
-ONE_CLICK = {"darwin": True, "win32": False, "linux": False}
+from . import sandbox
 
 # Modules a design may import, with everything they say is theirs.
 WHOLE = {"math", "cmath", "random", "itertools", "colorsys", "fractions", "decimal", "statistics", "bisect", "heapq", "copy", "numbers", "time"}
@@ -93,8 +90,9 @@ ORDINARY = {"array", "binascii", "collections", "errno", "json", "math", "random
 
 
 def one_click(design):
-    """Does this published design open without a question, here?"""
-    return ONE_CLICK.get(sys.platform, False) and not problems(design)
+    """Does this published design open without a question, here? Only where walls stand around its build. Elsewhere it asks
+    like a link does: this rule makes it hard to get out of a design and not impossible."""
+    return sandbox.walled("part") and not problems(design)
 
 
 def problems(design):

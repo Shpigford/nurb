@@ -63,8 +63,12 @@ def capabilities():
     return {"kind": kind, "filesystem": confined, "network": confined, "programs": confined}
 
 
-def walled():
-    """Whether nurb keeps the code of a design away from the person's files and the internet here."""
+def walled(kind="part"):
+    """Whether nurb keeps code away from the person's files and the internet here. There are walls of two kinds: around the
+    code of a "part", which starts no program (`confine`), and around a "program" of nurb's own that reads what somebody else
+    wrote and starts others from its folder (`behind`)."""
+    if kind not in ("part", "program"):
+        raise ValueError(f"no such walls: {kind!r}")
     here = capabilities()
     return here["filesystem"] and here["network"]
 
@@ -293,17 +297,20 @@ def _own(name, *values):
     return _when(name, 0, 0xFFFFFFFF, [*values, os.getpid()], _ALLOW, _ERRNO | errno.EPERM)
 
 
-def _not():
-    """Everything but what a design has no business with."""
+STARTS = ("fork", "vfork", "execve", "execveat")
+
+
+def _not(starts=False):
+    """Everything but what a design has no business with. `starts` is for a program that starts others: Landlock says which."""
     no = _ERRNO | errno.EPERM
-    said = [*((n, no) for n in REFUSED), *((n, _ERRNO) for n in IDLE), *((n, _ERRNO | errno.EOPNOTSUPP) for n in UNKNOWN),
+    said = [*((n, no) for n in REFUSED if not (starts and n in STARTS)), *((n, _ERRNO) for n in IDLE), *((n, _ERRNO | errno.EOPNOTSUPP) for n in UNKNOWN),
             # Their arguments are out of a filter's sight, and the C library has another way for both.
             ("clone3", _ERRNO | errno.ENOSYS), ("openat2", _ERRNO | errno.ENOSYS)]
     # Emptying a file while opening it for reading, and opening it for neither: early Landlock looks at neither.
     opens = lambda name, arg: _when(name, arg, 0x203, [0x200, 0x203, 3], no, _ALLOW)  # noqa: E731
     return _filter([
         *(line for name, answer in said for line in _on(name, (_RETURN, 0, 0, answer))),
-        *_when("clone", 0, 0x10000, [0x10000], _ALLOW, no),  # a thread, and never a process
+        *([] if starts else _when("clone", 0, 0x10000, [0x10000], _ALLOW, no)),  # a thread, and never a process
         *_own("kill"), *_own("tgkill"), *(line for name in ("prlimit64", "sched_setaffinity", "sched_setparam", "sched_setscheduler", "sched_setattr") for line in _own(name, 0)),
         *_when("fcntl", 1, 0xFFFFFFFF, [8, 10, 15], no, _ALLOW),  # whom a file sends a signal to, and which
         *_when("ioctl", 1, 0xFFFFFFFF, [0x8901, 0x8902, 0x5412, 0x541C], no, _ALLOW),  # the same for a socket, and typing into the terminal
@@ -347,20 +354,20 @@ def _as_on_a_mac(asks):
     return answer
 
 
-def _confine_linux(read, write):
+def _confine_linux(read, write, run=()):
     # Landlock holds the thread that asks and those it starts later, never one that is there already.
     if len(os.listdir("/proc/self/task")) > 1:
         raise OSError("nurb had started more than one thread before the walls went up")
     version = _landlock()
     # All there is to say about files in this version. What isn't said here stays open.
     known = (1 << 13) - 1 | (1 << 13 if version > 1 else 0) | (1 << 14 if version > 2 else 0) | (1 << 15 if version > 4 else 0)
-    look, change = 1 << 2 | 1 << 3, 1 << 1 | 1 << 4 | 1 << 5 | 1 << 7 | 1 << 8 | 1 << 12 | 1 << 13 | 1 << 14
-    of_a_file = 1 << 1 | 1 << 2 | 1 << 14
+    start, look, change = 1 << 0, 1 << 2 | 1 << 3, 1 << 1 | 1 << 4 | 1 << 5 | 1 << 7 | 1 << 8 | 1 << 12 | 1 << 13 | 1 << 14
+    of_a_file = 1 << 0 | 1 << 1 | 1 << 2 | 1 << 14
     rules = _call("landlock_create_ruleset", struct.pack("=Q", known), 8, 0)
     if rules < 0:
         raise OSError(ctypes.get_errno(), "Linux would not make walls")
     try:
-        for paths, may in ((read, look), (write, look | change)):
+        for paths, may in ((read, look), (write, look | change), (run, look | start)):
             for path in dict.fromkeys(os.path.realpath(p) for p in paths):
                 try:
                     folder = os.open(path, os.O_PATH | os.O_CLOEXEC)
@@ -377,7 +384,45 @@ def _confine_linux(read, write):
             raise OSError(ctypes.get_errno(), "Linux would not put the walls up")
     finally:
         os.close(rules)
-    _seccomp(_not())
+    _seccomp(_not(starts=bool(run)))
+
+
+# What the kernel itself opens to start a program that uses the system's libraries.
+LOADERS = ("/lib64/ld-linux-x86-64.so.2", "/lib/ld-linux-aarch64.so.1")
+
+
+NOT_STARTED = 126  # what `behind` ends with when the program never ran, as a shell says it
+
+
+def behind(line, kit, read, write):
+    """The command `line` inside walls: it reads its `kit`, the folders in `read` and the system's libraries, writes into the
+    folder `write`, starts only what is in the kit, and reaches no network. Only where `walled("program")`."""
+    if sys.platform == "darwin":
+        return ["/usr/bin/sandbox-exec", "-p", _program_profile(kit, read, write), *line]
+    # A small Python with one thread puts the walls up and becomes the program. Whatever that starts is inside them too.
+    return [sys.executable, "-I", "-S", __file__, str(kit), str(write), *map(str, read), "--", *line]
+
+
+def _program_profile(kit, read, write):
+    kit, write, *read = (pathlib.Path(os.path.realpath(path)) for path in (kit, write, *read))
+    above = sorted({str(p) for folder in (kit, write, *read) for p in folder.parents} | {"/dev", "/etc", "/tmp", "/var"})
+    said = lambda kind, paths: " ".join(f"({kind} {_quoted(p)})" for p in paths)  # noqa: E731
+    return "\n".join([
+        "(version 1)",
+        "(deny default)",
+        f"(allow file-read* {said('subpath', [kit, write, *read, *SYSTEM])} {said('literal', ['/dev/null', '/dev/urandom'])})",
+        f"(allow file-read-metadata {said('literal', above)})",
+        '(allow file-read-data (literal "/"))',  # macOS reads the names in there as it starts any program
+        f"(allow file-map-executable {said('subpath', [kit, *SYSTEM])})",
+        f'(allow file-write* (require-all (subpath {_quoted(write)}) (require-not (literal {_quoted(write)}))) (literal "/dev/null"))',
+        "(allow process-fork)",
+        f"(allow process-exec* (subpath {_quoted(kit)}))",
+        "(allow sysctl-read)",
+        '(deny sysctl-read (sysctl-name-regex #"^kern[.]proc"))',
+        "(deny process-info*)",
+        "(allow process-info* (target self))",
+        "(allow signal (target same-sandbox))",
+    ])
 
 
 def closed(path):
@@ -399,3 +444,15 @@ def named_closed(exc):
     named = [exc.filename, exc.filename2] if isinstance(exc, OSError) else []
     named = [os.fsdecode(n) for n in named if isinstance(n, (str, bytes))] or re.findall(r"/[^'\"\n]+", str(exc))
     return any(os.path.isabs(n) and closed(n) for n in named)
+
+
+if __name__ == "__main__":  # see `behind`
+    _to = sys.argv.index("--")
+    _kit, _write, *_read = sys.argv[1:_to]
+    _line = sys.argv[_to + 1 :]
+    try:
+        # Its libraries and nothing else of the system: a program needs none of the rest.
+        _confine_linux([*(p for p in LINUX if "/lib" in p or p == "/etc/ld.so.cache"), "/dev/urandom", *_read], [_write, "/dev/null"], [_kit, *LOADERS])
+        os.execv(_line[0], _line)
+    except OSError:
+        sys.exit(NOT_STARTED)

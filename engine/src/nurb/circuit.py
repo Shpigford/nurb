@@ -13,7 +13,7 @@ import json
 import math
 import re
 
-from . import board_book, going_online, moving, own_words, part_face, programs, quotes
+from . import board_book, going_online, moving, own_words, part_face, programs, quotes, sketches
 from .board_book import CODE
 
 FAIL, WARN = "fail", "warn"
@@ -412,6 +412,16 @@ def check(record, names=_Wired, solders=False):
     moving.named(w, signals, say)
     for d in record["programs"]:
         _on_board(w, d, budget, say)
+    if "own_board" in record:
+        from . import own_board
+
+        try:
+            own_board.made(record)
+        except own_board.Refused as no:
+            # An agent reads how to change it, and a person only what it means.
+            size = f"{no.size[0]:g} × {no.size[1]:g} mm" if no.size else None
+            plain = (f"This needs a larger board, {size}." if size else "This keeps its wires, because a board can't carry them all.") if w.people else f"{str(no)[0].upper()}{str(no)[1:]}."
+            say(FAIL, "no_board", plain)
     for one in record.get("rooms", ()):
         # `mm` is what nurb measured itself, on the shape the build gave (inside.measured).
         if "mm" in one and one["mm"] < one["needs"] - 0.05:
@@ -935,7 +945,7 @@ def told(record, code=None, looked=None, solders=False):
              **({"wire": name} if (name := _jumper(record, join)) else {}), **({"drives": True} if join.get("signal") and _drives(wired, join) else {})}
             for n, join in enumerate(record["joins"], 1)
         ],
-        "programs": [{"device": d, "runs": record["devices"][d].get("runs"), "code": name, "signals": result["signals"][d], **record.get("words", {}).get(d, {}), **(net(record, d) if d in record.get("talks", {}) else {}), **({} if code is None or name in code else {"missing": True})} for d, name in record["programs"].items()],
+        "programs": [{"device": d, "runs": record["devices"][d].get("runs"), "code": name, "signals": result["signals"][d], **record.get("words", {}).get(d, {}), **(net(record, d) if d in record.get("talks", {}) or sketches.on(record["devices"][d].get("runs")) else {}), **({} if code is None or name in code else {"missing": True})} for d, name in record["programs"].items()],
         **({"rooms": record["rooms"]} if record.get("rooms") else {}),
         **({"ports": record["ports"]} if record.get("ports") else {}),
         "to_do": unfinished(record),
@@ -958,7 +968,15 @@ def net(record, board):
         kind.get("motor") or MOVES.search(kind["name"]) or any(pin["does"] == "back" for pin in kind["pins"].values()) and not HARMLESS.search(kind["name"])
         for kind in record["devices"].values()
     )
-    return {"talks_to": record.get("talks", {}).get(board, []), "moves": moves, **({"tells": tells} if (tells := record.get("tells", {}).get(board)) else {}), **({"asks": asks} if (asks := record.get("asks", {}).get(board)) else {})}
+    motors = _motors(record, board) if sketches.on(record["devices"].get(board, {}).get("runs")) else []
+    return {"talks_to": record.get("talks", {}).get(board, []), "moves": moves, **({"tells": tells} if (tells := record.get("tells", {}).get(board)) else {}), **({"asks": asks} if (asks := record.get("asks", {}).get(board)) else {}), **({"motors": motors} if motors else {})}
+
+
+def _motors(record, board):
+    """The signals of this board that switch a motor."""
+    w = _Wired(record)
+    turns = {w.pins[x]["code"] for s, it in w.pins.items() if it["does"] in ("switch", "bridge") and any(map(w.motor, w.on(s, "back", "need"))) for x in w.turned_by(s) if x[0] == board}
+    return sorted(signal for signal, pin in _signals(w, record["programs"], lambda *a: None)[board].items() if pin in turns)
 
 
 ACTS = re.compile(r"\b(servo|motor|pump|fan|buzzer|beeper|lights|relay|solenoid)\b", re.I)
@@ -1076,6 +1094,7 @@ WAYS_OUT = {
     "board_loose": "Give it a seat in the printed piece: a post under each corner with a screw, slots its edges slide into, or four pins, and then something of the lid that reaches down to it, a millimeter away. Tape counts when it is drawn between the two. Then build again.",
     "list_lost": "Put it into the design, so that it has a step and stays on the list: made(Pos(...) * Cylinder(5, 3), \"bought\", \"Round magnet, 10 x 3 mm\") where it sits. Only when it really isn't needed: left_out(\"its name on the list\", \"the reason, for the person\") in the assembly, and say so in your last message too.",
     "needs_soldering": "Did they say in this chat that they can solder? Then keep it with save_tools, name \"Soldering iron\", and this is gone. Otherwise take what plugs in or goes under a screw, and never ask them whether they can solder.",
+    "no_board": "Give own_board(), over_board() and mount_board() the size named there and make the case fit it, or do what it says. Only when nothing helps, take own_board() out, and tell the person that this one keeps its wires.",
     "motor_pin": "Move that wire to one of the pins named there. A motor on another one can run as the board starts.",
     "not_held_off": "known(\"driver\") keeps itself off. For another driver look at its schematic: with a resistor from its input to ground, say switch(..., rests_off=True) and quote where it says so. Never claim it without having read it.",
     "supply_unknown": "Look for the number at the board's maker and say gives=. Or feed the parts from a supply of their own, with the grounds joined.",
