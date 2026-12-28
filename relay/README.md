@@ -25,6 +25,8 @@ APNS_SANDBOX_KEY_ID
 
 `APNS_TOPIC` in `wrangler.jsonc` is the iOS app's bundle id. Apple only takes a key from the team that owns it, so your own build needs your own.
 
+For Android it takes the key file of a Google service account that may send messages in your Firebase project and nothing else, whole, as `FCM_KEY`. The app carries that project's public numbers, so your own build needs your own.
+
 ## Reports about a reply
 
 The phone app can report something the AI said. Google Play asks that of apps that make things with AI. A report is a `POST` to `/v1/report` with the reply and the person's reason. The Durable Object `Reports` keeps those two and the day, nothing about who sent them, and deletes them after 30 days. Cloudflare's own recovery copy of the object goes back up to 30 days more.
