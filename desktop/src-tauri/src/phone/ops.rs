@@ -579,7 +579,13 @@ fn made_row(row: &Value) -> Option<Value> {
         "laser" => format!("Cut on your laser from {}", row["material"].as_str()?),
         "cutter" => format!("Cut on your cutting machine from {}", row["material"].as_str()?),
         "ordered" => format!("Order it in {}", row["material"].as_str()?),
-        _ => return Some(said),
+        // Their own circuit board is in no shop, and a phone has no steps that lead to it.
+        _ => {
+            if row["board"] == true {
+                said["note"] = json!("Order it on your computer, in Assemble");
+            }
+            return Some(said);
+        }
     };
     let size: Vec<String> = row["size"].as_array().into_iter().flatten().map(ToString::to_string).map(|mm| mm.trim_end_matches(".0").to_string()).collect();
     said["note"] = json!(if size.is_empty() { from } else { format!("{from}, {} mm", size.join(" × ")) });

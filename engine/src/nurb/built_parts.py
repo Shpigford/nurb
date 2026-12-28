@@ -24,6 +24,8 @@ from nanocct.TopAbs import TopAbs_Orientation
 from nanocct.TopLoc import TopLoc_Location
 from nanocct.TopoDS import TopoDS_Shape
 
+from .platform_support import PRIVATE
+
 # Where they go. None is nowhere, and only the build worker says where.
 folder = None
 ROOM = 600_000_000  # bytes in all; the biggest assembly measured takes about 80 MB
@@ -190,7 +192,7 @@ def keep(built):
         file = _file(key)
         part = file.with_suffix(f".{os.getpid()}")
         try:
-            file.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            file.parent.mkdir(parents=True, exist_ok=True, mode=PRIVATE)
             part.write_bytes(data.getbuffer())
             part.replace(file)
         except OSError:  # a full disk, or on Windows another worker that reads it now. It costs time and nothing else

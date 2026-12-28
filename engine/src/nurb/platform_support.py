@@ -7,6 +7,7 @@ import pathlib
 import re
 import struct
 import sys
+import tempfile
 import time
 
 
@@ -44,6 +45,20 @@ def migrate_windows_home():
     except OSError as exc:
         # A busy folder or redirected AppData on another drive can stay in place.
         print(f"Could not move the nurb library to {roaming}: {exc}", file=sys.stderr, flush=True)
+
+
+# Only for its owner. On Windows Python shuts a folder made with 0o700 to everything but its owner, a walled worker of nurb's
+# too, and what nurb keeps is in the person's own part of the disk there, which other accounts can't open.
+PRIVATE = 0o777 if os.name == "nt" else 0o700
+
+
+def temporary_folder(within, prefix="tmp"):
+    """A `TemporaryDirectory` inside another folder, open to whoever may open that one."""
+    folder = tempfile.TemporaryDirectory(dir=within, prefix=prefix)
+    if os.name == "nt":  # made again, for the reason above
+        os.rmdir(folder.name)
+        os.mkdir(folder.name)
+    return folder
 
 
 class HeldOpen(PermissionError):

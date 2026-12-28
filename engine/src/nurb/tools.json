@@ -1933,7 +1933,7 @@
  {
   "name": "save_code",
   "title": "Write a program for a board",
-  "description": "Save the complete source of a program that runs on a board in this project, in the board's own language (CircuitPython). A design says which board runs it with runs(board, \"name\"). It takes its pins from wiring, a file nurb writes from the design's wires: import wiring, then wiring.SOIL for the wire with signal=\"soil\". nurb never runs a program: the answer is a check of its text and its wires, without a build. Read one with get_project's part_name, and use list_revisions and restore_revision with its name as part_name. For a fix prefer edit_code.",
+  "description": "Save the complete source of a program that runs on a board in this project, in the board's own language (CircuitPython, or Arduino's for an Uno or Nano). A design says which board runs it with runs(board, \"name\"). It takes its pins from wiring, a file nurb writes from the design's wires: import wiring, then wiring.SOIL for the wire with signal=\"soil\". nurb never runs a program: the answer is a check of its text and its wires, without a build. Read one with get_project's part_name, and use list_revisions and restore_revision with its name as part_name. For a fix prefer edit_code.",
   "inputSchema": {
    "type": "object",
    "additionalProperties": false,

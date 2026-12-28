@@ -7,6 +7,8 @@ covers: every design with a board, a sensor or a motor: what is soldered, how a 
 
 **Their word wins, for the whole project:** they don't want to solder, they ask for a breadboard, or they clearly only want to try something out. Then `read_guide(topic="electronics-parts/no_solder")`, and none of what follows. A design that has plugs or a breadboard because they wanted it keeps that with every later change, until they say otherwise. After "no soldering, please" `ask_tools` says so too.
 
+**Several of the same, or "without all the wires":** a circuit board of their own can take their place, `read_guide(topic="own-board")`.
+
 **What still plugs in, in a soldered design:** the USB cable, a part whose plug is its only way in, the screen, which needs its window free, a sensor in the soil at its own end, and batteries that get changed. A board they own with pins or black sockets already on it, an Uno, a Nano, a Pico H, keeps them, and its wires plug on. Never solder a battery itself.
 
 **Work out how flat it gets before you say what it will look like.** Before the first answer and the first sketch, add up its depth:

@@ -101,7 +101,8 @@ A release is a version bump merged to main: `uv version X.Y.Z` in `engine/`, plu
 ```
 engine/src/nurb/registry.py      @part, signature introspection
 engine/src/nurb/builder.py       load, build, tessellate, GLB
-engine/src/nurb/sandbox.py       the walls around the build worker on macOS and Linux: closed by default, so a part reads nurb, the system and its own project, and nothing else. `walled()` is the one place that says whether there are any, `walled("program")` for the second kind (`behind`), around programs that build code for an Uno or Nano
+engine/src/nurb/sandbox.py       the walls around the build worker on macOS, Linux and Windows: closed by default, so a part reads nurb, the system and its own project, and nothing else. `walled()` is the one place that says whether there are any, `walled("program")` for the second kind (`behind`), around programs that build code for an Uno or Nano
+engine/src/nurb/appcontainer.py  Windows' walls: starts a process inside them, with an identity of its own that a project's folders name while it works on it, and says once at each start whether they hold
 engine/src/nurb/answers.py       what the serve takes from that worker, which part code may be speaking for: plain values, never objects, programs or paths
 engine/src/nurb/checks.py        printability rules, convexity, Finding/Context, variants
 engine/src/nurb/compare.py       deviation from a target mesh, the ghost's numbers
@@ -130,7 +131,7 @@ engine/src/nurb/owned.py         the tools and sheet materials a person has, ask
 engine/src/nurb/electronics.py   the words for electronics, an import of their own (`from nurb.electronics import *`): what a bought thing's pins are and can take, and what is wired to what
 engine/src/nurb/known_parts.py   the bought parts nurb knows by name, `known("motion")`: numbers in their makers' words, pictures, true shapes and the one cable most of them share; each has a page in topics/parts and a tried program in ready/ under the same name
 engine/src/nurb/circuit.py       that record read, checked and told, outside the build and without the kernel
-engine/src/nurb/own_board.py     a circuit board of the person's own in a design: own_board() moves the wires between a Pico and what plugs in onto it, and the record then has it like a screw board that was bought, so every check, step and picture works as it is. OPEN is the one switch for all of it, and it is closed
+engine/src/nurb/own_board.py     a circuit board of the person's own in a design: own_board() moves the wires between a Pico and what plugs in onto it, and the record then has it like a screw board that was bought, so every check, step and picture works as it is
 engine/src/nurb/board_traces.py  its traces, found by itself on two layers: as wide as their current asks, a pump's ground never a sensor's, or an honest no with the size that would do
 engine/src/nurb/board_files.py   the ZIP a manufacturer makes that board from: Gerber and holes. `saved` is the only way to it, and gives none with a fault
 engine/src/nurb/board_read.py    that ZIP opened again and held against the design. It never sees how the board was laid out, and has its own geometry and its own table of the Pico, so never share one with it
@@ -138,7 +139,7 @@ engine/src/nurb/board_picture.py that board from the front and the back, drawn f
 engine/src/nurb/board_makers.py  who can make it: side by side and none marked best, a price only where a maker publishes a rule, in board_makers.json with the day somebody read it; nurb never contacts one
 engine/src/nurb/board_orders.py  which of its boards somebody has a file of and which one they ordered, by revision, in the table `own_boards`
 engine/src/nurb/board_page.py    what the step "Order your board" of Assemble says and shows, for `OwnBoard.tsx`: the board, its numbers to compare on a company's page, the file of an older one, and why there is none
-engine/src/nurb/board_offer.py   the one time nurb offers such a board by itself: to somebody who solders and makes several, with its price, its wait and its joints
+engine/src/nurb/board_offer.py   the one time nurb offers such a board by itself: to somebody who makes several, with its price, its wait and its joints
 engine/src/nurb/board_solder.py  the steps after the mail: the Pico into its sockets, the joints, the pins and the plugs, on pictures of that board in its company's color
 engine/src/nurb/footprints.py    where each pin of a module sits on a circuit board of the person's own, from above, with its source. Never take a place from a picture in known_parts: the Pico is drawn from below there
 engine/src/nurb/moving.py        things that drive: a motor between the two ends of a bridge, what may not be joined to it, and a supply that holds out when every motor is stuck. OPEN is the one switch for all of it, and it is closed
@@ -164,7 +165,7 @@ engine/src/nurb/quotes.py        every number of a bought thing against the word
 engine/src/nurb/pages.py         opens those pages after a build: only links written or approved on this computer, only public https; page_text.py reads what came back in a process of its own
 engine/src/nurb/weeks.py         a pretend week for a board's program: what is on its pins, whose program may run, the cases in the background, and the sentence, which only says what happened. A thing that goes online also gets each kind of network trouble, and has to do its own work just as in the ordinary week
 engine/src/nurb/rooms.py         a pretend room for a program that drives: ten minutes on a floor with a wall, a hand, stuck wheels, a sensor that goes silent, weak batteries and claps, and the sentence, which only says what its motors did. `week_run.Room` is the floor
-engine/src/nurb/week_run.py      one such week, in a process of its own with nothing of nurb's in it: the pretend board, the soil and the power cuts. `sandbox.confine_alone` is its wall on macOS and Linux
+engine/src/nurb/week_run.py      one such week, in a process of its own with nothing of nurb's in it: the pretend board, the soil and the power cuts. `sandbox.confine_alone` is its wall on macOS and Linux, and on Windows it is started inside one
 engine/src/nurb/board_uno.py     a program onto an Uno or Nano over its serial line: the first page last, so a cable that comes out leaves a chip that does nothing, and a note beside it by which nurb knows the board and its version again. One that runs a motor goes on only after a pretend week without a mistake (`board_link._built`)
 engine/src/nurb/week_uno.cjs     the same week for an Arduino: the very bytes that go on its chip, on a pretend chip (`avr8js/`, copied unchanged) under the app's own Node, which gets no files, network or programs. It skips waiting the way the chip counts time; an engine without the app says that nobody tried the code
 engine/src/nurb/week_watch.py    the eye on that process's memory, in a process of its own, for a Mac whose system holds no limit itself; only this computer's own programs run there

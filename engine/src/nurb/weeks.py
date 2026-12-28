@@ -83,6 +83,14 @@ def _job(process):
     raise OSError("Windows would not hold the program to its limits")
 
 
+def _contained():
+    """The process inside Windows' walls, which hold it to its memory and its time as well."""
+    from . import appcontainer
+
+    python, _ = appcontainer.python()
+    return appcontainer.Program([python, "-P", "-S", "-E", str(RUNNER)], appcontainer.Identity(), {"SYSTEMROOT": os.environ["SYSTEMROOT"]}, RUNNER.parent, pipes=True, memory=MOST_MEMORY, seconds=600)
+
+
 def _python():
     """Python itself. In a virtual environment on Windows `sys.executable` starts another one, which would be outside the job."""
     return getattr(sys, "_base_executable", None) or sys.executable if sys.platform == "win32" else sys.executable
@@ -95,10 +103,10 @@ HOLDS = ("/usr/sbin/taskpolicy", "-m")  # in MB of 1024 * 1024
 
 @functools.cache
 def held():
-    """Whether the system itself holds a program to its memory. On Linux it does (`week_run.limits`). A Mac is looked at once,
+    """Whether the system itself holds a program to its memory. On Linux (`week_run.limits`) and Windows (`_job`) it does. A Mac is looked at once,
     with a program that takes 150 MB and may have 50."""
     if sys.platform != "darwin":
-        return sys.platform == "linux"
+        return sys.platform in ("linux", "win32")
     try:
         return subprocess.run([*HOLDS, "50", sys.executable, "-S", "-E", "-c", "x = bytearray(b'x') * 150_000_000"], env={}, timeout=60,
                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == -signal.SIGKILL
@@ -128,7 +136,12 @@ def run(job, stop=None):
     first = [*HOLDS, str(MOST_MEMORY >> 20)] if sys.platform == "darwin" and not watched else []
     flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
     env = {"SYSTEMROOT": os.environ.get("SYSTEMROOT", "C:\\Windows")} if sys.platform == "win32" else {}
-    process = subprocess.Popen(
+    contained = "arduino" not in job and sys.platform == "win32" and sandbox.walled(wait=True)
+    try:
+        process = _contained() if contained else None
+    except OSError:
+        return gone("nurb couldn't start it")
+    process = process or subprocess.Popen(
         [*first, *line], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
         env=env, cwd=RUNNER.parent, creationflags=flags, close_fds=True, bufsize=0)
     heard, holds = bytearray(), None
@@ -149,7 +162,7 @@ def run(job, stop=None):
     ends, blind, watcher = time.monotonic() + PATIENCE, 0, None
     try:
         crew.lower(process)
-        if sys.platform == "win32":
+        if sys.platform == "win32" and not contained:
             holds = _job(process)  # it waits for the job on its line until then
         if watched:  # and so it does here
             watcher = subprocess.Popen([sys.executable, "-P", "-S", "-E", str(WATCHER), str(process.pid), str(MOST_MEMORY)],
