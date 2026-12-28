@@ -46,7 +46,7 @@ FILES = {
 }
 NEEDED = ("design", "view", "picture", "social")
 NAME = r"[a-z0-9][a-z0-9_-]{0,79}"
-LIST, FILE, PHOTO, WHOLE, MOST = 256 * 1024, 40 * MB, 5 * MB, 100 * MB, 60
+LIST, FILE, DESIGN, PHOTO, WHOLE, MOST = 256 * 1024, 40 * MB, 20 * MB, 5 * MB, 100 * MB, 60
 # What a 3MF or a list inside a file may grow to once it is unpacked.
 UNPACKED = 200 * MB
 CODE = 200_000
@@ -269,15 +269,15 @@ def _entry(take, value, where, sent):
             raise Refused("kind", where)
         take.ignored.append("/" + re.sub(r"[.\[\]]+", "/", where).strip("/"))
         return None
-    one = take.object(value, where, ("path", "kind", "bytes", "sha256", "label", "note", "for", "number", "of", "unit", "paper", "copies"))
+    one = take.object(value, where, ("path", "kind", "bytes", "sha256", "label", "note", "more", "for", "number", "of", "unit", "paper", "copies"))
     if not isinstance(one.get("path"), str) or not re.fullmatch(FILES[one["kind"]][0].replace("{name}", NAME), one["path"]):
         raise Refused("path", where)
     if not isinstance(one.get("sha256"), str) or not SHA.fullmatch(one["sha256"]):
         raise Refused("field", f"{where}.sha256")
     one["bytes"] = _number(one.get("bytes"), f"{where}.bytes", 1, 2**53 - 1, whole=True)
-    if one["bytes"] > (PHOTO if one["kind"] == "photo" else FILE):
+    if one["bytes"] > {"photo": PHOTO, "design": DESIGN}.get(one["kind"], FILE):
         raise Refused("big", one["path"])
-    for key, most in (("label", 100), ("note", 200)):
+    for key, most in (("label", 100), ("note", 200), ("more", 1000)):
         if key in one:
             one[key] = _text(one[key], f"{where}.{key}", most)
     if "for" in one:
@@ -361,12 +361,16 @@ def agree(said, files):
             continue
         source = files[one["path"]].decode()
         ours = re.fullmatch(r"code/wiring(_[a-z0-9_]+)?\.py", one["path"]) and WIRING.fullmatch(source)
+        if re.fullmatch(r"code/code(_[a-z0-9_]+)?\.py", one["path"]) and (starts := STARTS.fullmatch(source)):
+            ours = f"code/{starts[1]}.py" in programs
         if not ours and programs.get(one["path"]) != source:
             raise Refused("code", one["path"])
 
 
 # What `programs.wiring_py` writes: names for pins, and nothing that does anything.
 WIRING = re.compile(r"# Written by nurb from the wires in the design\. A change here is lost\.\nimport board\n\n([A-Z][A-Z0-9_]* = board\.[A-Za-z][A-Za-z0-9_]*\n)*")
+# What `project_files` writes for a board to start with.
+STARTS = re.compile(r"# Starts ([a-z][a-z0-9_]*)\.py, which is the program\.\nimport \1\n")
 # What may be inside a design, besides its Python: meshes and drawings it reads, and plain tables.
 INSIDE = {"stl", "3mf", "step", "stp", "obj", "ply", "glb", "svg", "png", "jpg", "jpeg", "py", "json", "csv", "txt", "toml"}
 
