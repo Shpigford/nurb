@@ -194,6 +194,10 @@ def clean(record):
     talks = record.get("talks", {})
     need(isinstance(talks, dict) and all(board in programs for board in talks))
     talks = {board: going_online.hosts(row) for board, row in talks.items()}
+    tells = record.get("tells", {})
+    need(isinstance(tells, dict) and all(board in talks and isinstance(row, dict) and isinstance(row.get("says"), list) for board, row in tells.items()))
+    need(all(isinstance(pair, (list, tuple)) and len(pair) == 2 and isinstance(pair[0], str) for row in tells.values() for pair in row["says"]))
+    tells = {board: going_online.sentences(row.get("called"), dict(row["says"])) for board, row in tells.items()}
     waters = record.get("water", [])
     need(isinstance(waters, list) and len(waters) <= MOST_DEVICES and all(isinstance(row, dict) and isinstance(row.get("pump"), str) and row["pump"] in devices for row in waters))
     waters = [{"pump": row["pump"], **{k: [text(what, 40), number(ml, 1e6)] for k in ("holds", "catches") for what, ml in [pair(row.get(k))]}} for row in waters]
@@ -205,7 +209,7 @@ def clean(record):
     looks = record.get("looks", {})
     need(isinstance(looks, dict) and isinstance(looks.get("shown", []), list) and len(looks.get("shown", [])) <= 20)
     looks = {"looks": {"shown": [text(name, 60) for name in looks.get("shown", [])], "plain": looks.get("plain") is True}} if looks else {}
-    return {"devices": devices, "joins": joins, "programs": programs, **looks, **({"most": most} if most else {}), **({"words": words} if words else {}), **({"talks": talks} if talks else {}), **({"water": waters} if waters else {}), **({"rooms": [room(one) for one in rooms]} if rooms else {}), **({"left_out": left} if left else {})}
+    return {"devices": devices, "joins": joins, "programs": programs, **looks, **({"most": most} if most else {}), **({"words": words} if words else {}), **({"talks": talks} if talks else {}), **({"tells": tells} if tells else {}), **({"water": waters} if waters else {}), **({"rooms": [room(one) for one in rooms]} if rooms else {}), **({"left_out": left} if left else {})}
 
 
 def link_ok(link):
@@ -844,13 +848,13 @@ HARMLESS = re.compile(r"\b(led|lights?|lamp|buzzer|beeper|speaker)s?\b", re.I)
 
 
 def net(record, board):
-    """What programs.check has to know of the internet: the addresses the design names for this board, and whether anything in
-    the design moves or gets hot. What a driver switches does, unless its name says that it only shines or beeps."""
+    """What programs.check has to know of the internet: the addresses the design names for this board, what it can say on a
+    phone, and whether anything in the design moves or gets hot. What a driver switches does, unless its name says that it only shines or beeps."""
     moves = any(
         kind.get("motor") or MOVES.search(kind["name"]) or any(pin["does"] == "back" for pin in kind["pins"].values()) and not HARMLESS.search(kind["name"])
         for kind in record["devices"].values()
     )
-    return {"talks_to": record.get("talks", {}).get(board, []), "moves": moves}
+    return {"talks_to": record.get("talks", {}).get(board, []), "moves": moves, **({"tells": tells} if (tells := record.get("tells", {}).get(board)) else {})}
 
 
 ACTS = re.compile(r"\b(servo|motor|pump|fan|buzzer|beeper|lights|relay|solenoid)\b", re.I)

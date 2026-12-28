@@ -142,6 +142,19 @@ def online(title, messages=False, board=None):
         "buttons": [CLOSE, _button("test", "Send a test message to my phone", "ink")] if messages else [_button("leave", "Close", "ink")]}
 
 
+def tested(title, came, phones=0, board=None):
+    """After "Send a test message": "sent" to so many phones, "nobody" when none has said yes, "quiet" when the relay hasn't heard
+    from the thing lately, or anything else when it didn't work. That one was sent says nothing about when it arrives."""
+    whole, it = called(title)
+    head, line, air = {
+        "sent": ("The test message is on its way", f"It went to {'your phone' if phones == 1 else f'{phones} phones'}. It can take a minute.", "on"),
+        "nobody": ("No phone has said yes yet", f"Open nurb on your phone and say yes to messages from your {whole}. Then try again.", "on"),
+        "quiet": (f"nurb.app hasn’t heard from your {it} lately", "Is it plugged in? Give it a minute, then try again.", "no"),
+    }.get(came, ("The test message didn’t go out", "Is this computer online? Then try again in a minute.", "no"))
+    again = [_button("test", "Try again", "ink")] if came != "sent" else []
+    return {"title": head, "picture": _picture(title, air, board), "before": [_line(line)], "buttons": [CLOSE, *again] if again else [_button("leave", "Close", "ink")]}
+
+
 def take_off(title, messages=False, board=None):
     _, it = called(title)
     return {

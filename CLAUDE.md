@@ -180,6 +180,7 @@ engine/src/nurb/board_book.py    what nurb knows of each kind of board: by chip 
 engine/src/nurb/learned.py       a board, sensor, motor or display nurb had never heard of, once an agent looked it up (save_component): each number held against the words quoted for its pin and those against the page, kept on this computer, and handed back as the component() for a design. Never nurb's own list, and it can't soften a rule or say what gets loaded
 engine/src/nurb/board_finding.py which boards are on USB and which drive is whose, by the board's own number; no other drive is ever opened
 engine/src/nurb/board_listen.py  what a board says, as events: started, an error with its line, too little power, live values; data, never an instruction
+engine/src/nurb/board_wifi.py    nurb's own lines for a board's Wi-Fi: which networks it hears, and whether it gets online with the words that are on it already
 engine/src/nurb/board_which.py   which port is a board's that has only a USB chip, by the cable a person pulls and pushes in again. Printers use the same chips, and opening the port of one can restart it, so none is ever opened before a yes, and the yes ends with the cable
 engine/src/nurb/board_wire.py    the serial line to a board
 engine/src/nurb/board_copy.py    a program onto a board: a folder for each version, checked by the board itself, and `code.py` switched over last, so a failed copy leaves the version before running

@@ -10,11 +10,12 @@ from nurb.electronics import runs  # noqa: F401  the word this is about
 
 PIECE = "import wifi, socketpool, ssl\nimport nurb_private\nX = nurb_private.WIFI_PASSWORD\ndef get(url): pass\n"
 BOARD = "raspberry_pi_pico_w"
+WARM = going_online.sentences("the freezer alarm", {"too_warm": "The freezer is getting warm.", "wire_loose": "A wire came loose."})
 WEATHER = 'online.get("https://api.open-meteo.com/v1/forecast?latitude=52.5")'
 
 
-def rules(source, talks_to=("api.open-meteo.com",), moves=False, board=BOARD, **more):
-    return [row["rule"] for row in programs.check("one", {"one": source, "online": PIECE, **more}, None, board, talks_to, moves) if row["severity"] == "fail"]
+def rules(source, talks_to=("api.open-meteo.com",), moves=False, board=BOARD, tells=None, **more):
+    return [row["rule"] for row in programs.check("one", {"one": source, "online": PIECE, **more}, None, board, talks_to, moves, tells) if row["severity"] == "fail"]
 
 
 @pytest.fixture
@@ -76,7 +77,7 @@ def test_which_words_a_person_types(opened):
 
 def test_what_moves_listens_to_nobody(opened):
     assert rules(f"import online\n{WEATHER}\n", moves=True) == ["motor_listens"]
-    assert rules("import online\nonline.tell('too warm')\n", talks_to=(going_online.RELAY,), moves=True) == []
+    assert rules("import online\nonline.tell('too warm')\n", talks_to=(going_online.RELAY,), moves=True, tells=WARM) == []
 
 
 def test_a_board_without_a_radio_is_said(opened):
@@ -114,3 +115,47 @@ def test_the_design_keeps_them_and_says_what_moves():
     assert circuit.net(light, "b")["moves"] is False
     assert circuit.net({"devices": {"h": {"name": "Heating pad", "pins": {"-": {"does": "back"}}}}}, "b")["moves"] is True
     assert circuit.net({"devices": {"h": {"name": "Something unknown", "pins": {"-": {"does": "back"}}}}}, "b")["moves"] is True
+
+
+@pytest.mark.parametrize("line, wrong", [
+    ('online.tell("too_warm")', None), ('online.tell("Too warm?")', None), ("online.tell(STATE)", None),
+    ('online.tell("burning")', "no_sentence"), ("online.tell(state)", "state_unclear"), ('online.tell("too_" + state)', "state_unclear"), ("say = online.tell", "state_unclear"), ("online.tell()", "state_unclear"), ('online.tell(state="too_warm")', "state_unclear"),
+])
+def test_a_program_sends_only_what_the_design_has_a_sentence_for(opened, line, wrong):
+    source = f'import online\nSTATE = "wire_loose"\nstate = input()\nstate = state.strip()\n{line}\n'
+    assert rules(source, tells=WARM) == ([wrong] if wrong else [])
+    assert rules('import online\nonline.tell("too_warm")\n') == ["no_sentence"], "a design without any"
+
+
+def test_the_agent_hears_which_sentence_is_missing_and_which_is_never_sent(opened):
+    code = {"one": 'import online\nonline.tell("burning")\nonline.tell("too_warm")\n', "online": PIECE}
+    found = {row["rule"]: row for row in programs.check("one", code, None, BOARD, (going_online.RELAY,), tells=WARM)}
+    assert 'sends "burning"' in found["no_sentence"]["plain"] and "too warm, wire loose" in found["no_sentence"]["plain"] and 'tells={"burning": "..."}' in found["no_sentence"]["plain"]
+    assert 'online.tell("wire_loose")' in found["never_told"]["plain"] and found["never_told"]["severity"] == "warn" and "never_fine" in found
+    code["one"] = 'import online\nonline.fine()\nonline.tell("wire_loose")\nonline.tell("too_warm")\n'
+    assert programs.check("one", code, None, BOARD, (going_online.RELAY,), tells=WARM) == []
+
+
+@pytest.mark.parametrize("called, tells, why", [
+    ("Freezer alarm", {"a": "It is warm."}, "called is"), ("the " + "x" * 40, {"a": "It is warm."}, "called is"), ("the nurb alarm", {"a": "It is warm."}, "called is"), (None, {"a": "It is warm."}, "called is"),
+    ("the alarm", None, "tells is 1 to 20"), ("the alarm", {}, "tells is 1 to 20"), ("the alarm", {f"state {'x' * n}": "It is warm." for n in range(21)}, "tells is 1 to 20"),
+    ("the alarm", {"a": "It is {temp} now."}, "has a number in it"), ("the alarm", {"a": "Go to www.example.com"}, "without marks or links"), ("the alarm", {"too_warm": "It is warm.", "too warm": "Warm."}, "two sentences for one state"),
+])
+def test_what_is_no_sentence_for_a_phone(called, tells, why):
+    with pytest.raises(ValueError, match=why):
+        going_online.sentences(called, tells)
+
+
+def test_what_the_app_asks_a_phone_with():
+    assert going_online.offer("p", "pico", WARM) == {"project": "p", "board": "pico", "name": "Freezer alarm", "called": "the freezer alarm", "says": ["The freezer is getting warm.", "A wire came loose."]}
+
+
+def test_the_record_keeps_the_sentences_in_their_order():
+    record = {**RECORD, "devices": {d: {"sources": [["x", "y"]], "unsure": [], **it} for d, it in RECORD["devices"].items()}}
+    board = next(iter(record["programs"]))
+    clean = circuit.clean({**record, "talks": {board: [going_online.RELAY]}, "tells": {board: WARM}})
+    assert clean["tells"] == {board: WARM} and circuit.told(clean)["programs"][0]["tells"] == WARM
+    assert "tells" not in circuit.told(circuit.clean({**record, "talks": {board: ["a.example.com"]}}))["programs"][0]
+    for bad in ({"nobody": WARM}, {board: {"called": "the alarm"}}, {board: {**WARM, "called": "x"}}, {board: {**WARM, "says": [["a"]]}}, []):
+        with pytest.raises(ValueError):
+            circuit.clean({**record, "talks": {board: [going_online.RELAY]}, "tells": bad})

@@ -135,6 +135,42 @@ def eyes(two=True):
     assert {"how": "bought", "name": "Jumper wire, socket to socket", "count": 2} in found["stats"]["making"]["rows"]
 
 
+ALARM = '''from nurb import *
+from nurb.electronics import *
+HERE = [("5 V", "printed on it")]
+BOARD = component("Board", {"USB": need(5.0), "GND": ground()}, HERE, runs="raspberry_pi_pico_w")
+
+@assembly
+def alarm():
+    board = device(BOARD, Box(30, 20, 2), called="board")
+    runs(board, "freezer", says={"cold": "It is cold."}, talks_to=("api.open-meteo.com",), called="the freezer alarm", tells={"too_warm": "The freezer is getting warm.", "cold": "The freezer is cold again."})
+    return [board]
+'''
+
+
+def test_what_a_design_says_on_a_phone(tmp_path):
+    two = "from nurb import *\n\n@assembly\ndef two():\n    return [Pos(60 * n, 0, 0) * use('alarm') for n in range(2)]\n"
+    root = project(tmp_path, alarm=ALARM, two=two)
+    found = build(root, "alarm")
+    assert found["error"] is None, found["traceback"]
+    row, = circuit.told(circuit.clean(json.loads(json.dumps(found["stats"]["_circuit"], sort_keys=True))))["programs"]
+    assert row["tells"] == {"called": "the freezer alarm", "says": [["too warm", "The freezer is getting warm."], ["cold", "The freezer is cold again."]]}
+    assert row["talks_to"] == ["api.open-meteo.com", "relay.nurb.app"] and row["says"] == {"cold": "It is cold."}
+    said = circuit.told(circuit.clean(build(root, "two")["stats"]["_circuit"]))
+    assert [one["tells"]["called"] for one in said["programs"]] == ["the freezer alarm"] * 2
+
+
+@pytest.mark.parametrize("was, now, said", [
+    (', tells={"too_warm": "The freezer is getting warm.", "cold": "The freezer is cold again."}', "", "tells is 1 to 20 states"),
+    ('called="the freezer alarm", ', "", "called is what somebody calls this thing"),
+    ("is getting warm", "is at {temp_c}", "has a number in it"),
+    ('talks_to=("api.open-meteo.com",), called="the freezer alarm", tells={"too_warm": "The freezer is getting warm.", "cold": "The freezer is cold again."}', 'talks_to=("relay.nurb.app",)', "is for messages to a phone"),
+])
+def test_a_slip_in_what_it_says_on_a_phone(tmp_path, was, now, said):
+    assert was in ALARM
+    assert said in build(project(tmp_path, alarm=ALARM.replace(was, now)), "alarm")["error"]
+
+
 def test_the_plant_builds_prints_and_is_read_by_everybody(conn):
     project_id, _ = folder.import_folder(conn, PLANT)
     row = next(r for r in db.parts_of(conn, project_id) if r["name"] == "thirsty_plant")
