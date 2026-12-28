@@ -10,7 +10,7 @@ export function numbered(name: string, n: number): string {
 }
 
 // A download lands in the system Downloads directory, never over an earlier one.
-async function writeDownload(name: string, blob: Blob): Promise<string> {
+export async function writeDownload(name: string, blob: Blob): Promise<string> {
   const dir = await downloadDir();
   let path = await join(dir, name);
   for (let n = 2; await exists(path); n++) path = await join(dir, numbered(name, n));

@@ -4,6 +4,7 @@
 thing from then on, which goes into the piece that holds it before the piece its cables run through closes it.
 """
 
+import functools
 import json
 import re
 from dataclasses import dataclass
@@ -221,7 +222,7 @@ class Table:
 
     def before(self, leaves):
         """The steps on the table, as dicts. Cables from outside, like a USB charger's, wait until the end."""
-        out, pushed, power, last = [*self._coin(), *self._named(leaves)], set(), False, 0
+        out, pushed, power, last = [*self._board(), *self._coin(), *self._named(leaves)], set(), False, 0
         pin, self.know = self._first_pin(), self._know(leaves)
         every = max((n for n in range(1, len(self.record["joins"]) + 1) if n not in self.map.cords), default=0)
         batch_of, told = {n: batch for batch in self.batches for some in batch[0] for n in some}, set()
@@ -254,6 +255,14 @@ class Table:
         if power:
             out.append(self._unplug(last, None))
         return out
+
+    def _board(self):
+        """A circuit board of their own comes by mail, so somebody orders it before anything else."""
+        if "own_board" not in self.record:
+            return []
+        from . import board_page
+
+        return [{"text": "Order your board.", "more": "A company makes it from one file. It comes by mail in one to three weeks.", "board": True, "pictures": [(Alone(functools.partial(board_page.draw, self.record)), None, "")]}]
 
     def _tubes(self, wires):
         colors = [self.map.wires[n][0].colors[0] for n in wires][:2]

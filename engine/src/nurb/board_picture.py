@@ -28,12 +28,18 @@ def size(data):
     return max(max(a, c) for a, _, c, _, _ in rim), max(max(b, d) for _, b, _, d, _ in rim)
 
 
-def drawn(data, scale, color="green", back=False, hole=None):
+def holes(data):
+    """Every hole that gets drilled, as a company's page counts them."""
+    return _read(data)["drl"]
+
+
+def drawn(data, scale, color="green", back=False, hole=None, marks=(), page=None):
     """The board on a canvas of its own size times `scale`. `hole` is what is seen through the four in the corners: nothing
-    when left out. From behind it is turned over like a page."""
+    when left out. From behind it is turned over like a page. `marks` are places on it, (x, y, wide, high), to point at. On a
+    `page` it is drawn where that one is moved to."""
     layers, (w, h) = _read(data), size(data)
     face, near, far, rim = COLORS[color]
-    page = canvas.Canvas(w * scale, h * scale)
+    page = page or canvas.Canvas(w * scale, h * scale)
     at = lambda x, y: (((w - x) if back else x) * scale, (h - y) * scale)  # noqa: E731
     outline = canvas.poly([at(x, y) for x, y, *_ in layers["GKO"][0]])
     page.fill(outline, face)
@@ -58,4 +64,8 @@ def drawn(data, scale, color="green", back=False, hole=None):
         page.fill(canvas.ring(*at(x, y), ring / 2 * scale), GOLD)
         page.fill(canvas.ring(*at(x, y), wide / 2 * scale), hole or DARK if screw else DARK)
     page.line(outline, rim, EDGE * scale)
+    for x, y, a, b in marks:
+        left, top = at(x - 0.6, y + b + 0.6)
+        for tint, wide in (("#ffffff", 1.4), ("#15181c", 0.6)):
+            page.line(canvas.box(left, top, (a + 1.2) * scale, (b + 1.2) * scale, 1.8 * scale), tint, wide * scale)
     return page
