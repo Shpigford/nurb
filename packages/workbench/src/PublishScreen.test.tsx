@@ -115,3 +115,12 @@ test("without internet it says that nothing was sent", () => {
   expect(does.seen).toHaveBeenCalled()
   expect(does.open).toHaveBeenCalled()
 })
+
+test("while an old build is built again it says that it is getting ready", async () => {
+  const screenAt = (doing: string | null) => <PublishScreen partId="p" picture={null} unit="in" by={null} publication={null} doing={doing} onAsk={async () => {}} onLeave={() => {}} />
+  const { rerender } = render(screenAt(null))
+  screen.getByText("Getting it ready. You can type meanwhile.")
+  rerender(screenAt("Building Coat hook"))
+  screen.getByText("Getting it ready. Building Coat hook. You can type meanwhile.")
+  await waitFor(() => expect(publish().disabled).toBe(false))
+})

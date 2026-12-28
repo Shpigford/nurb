@@ -20,7 +20,7 @@ import urllib.parse
 import zipfile
 from dataclasses import dataclass
 
-from . import __version__, db, packing, private_line, project_files, published, requirements
+from . import __version__, db, engine_run, failures, packing, private_line, project_files, published, requirements, typed
 
 FIELDS = {"title": str, "about": str, "news": str, "license": str, "built": bool, "photos": list, "left": list}
 
@@ -41,10 +41,14 @@ _held, _lock, _gathering = {}, threading.Lock(), threading.Lock()
 def ready(conn, part, run):
     """What of this build would go along. Made once for a build, and only for the design looked at last."""
     while not _gathering.acquire(blocking=False):  # a second page asking for the same waits, and not with the library
-        with _let_go():
+        with engine_run.store_released():
             _gathering.acquire()
             _gathering.release()
     try:
+        if not typed.not_saved(conn, part, run):
+            run, broke = engine_run.as_now(conn, part["id"], run)
+            if run is None:
+                raise project_files.Refused(failures.said(broke))
         held = _held.get(part["id"])
         if not held or held.run != run["id"] or not packing.unchanged(conn, held.gathered):
             gathered = packing.gather(conn, part, run)
@@ -54,12 +58,6 @@ def ready(conn, part, run):
     finally:
         _gathering.release()
     return {"run_id": held.run, **held.gathered.told()}
-
-
-def _let_go():
-    from . import engine_run
-
-    return engine_run.store_released()
 
 
 def held(part_id, run_id):
@@ -180,7 +178,7 @@ def pack(conn, part_id, run_id, keeps=()):
     if words.get("license") is None:
         raise published.Refused("license", "license")
     photos = [shot for name in words.get("photos", ()) if (shot := photo(part_id, name))]
-    with _let_go():
+    with engine_run.store_released():
         page(part_id, run_id)
     sources = {(source["id"], source["version"]): source for source in one.gathered.sources}
     sources |= {(kept["id"], kept["version"]): kept for kept in keeps if kept["id"] not in {id for id, _ in sources}}

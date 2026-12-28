@@ -181,7 +181,7 @@ export default function PublishScreen({ partId, buildId, picture, unit, by, publ
         </div>
         {ready && plan ? null : (
           <p role="status" className="flex h-7 shrink-0 items-center gap-2 text-[13px] leading-5 text-on-stage-muted">
-            {stuck ? null : <><Icon name="loader" className="motion-safe:animate-spin" />{doing ?? (ready ? "Drawing the page" : "Making the files")}. You can type meanwhile.</>}
+            {stuck ? null : <><Icon name="loader" className="motion-safe:animate-spin" />{ready ? doing ?? "Drawing the page" : doing ? `Getting it ready. ${doing}` : "Getting it ready"}. You can type meanwhile.</>}
           </p>
         )}
         <Preview wide={wide}>
