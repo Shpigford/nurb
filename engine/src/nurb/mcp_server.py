@@ -2678,7 +2678,11 @@ ASKED_TOOLS_NOTE = (
 )
 
 
-def _can_use(have, looking=False, project=True):
+CAN_SOLDER_NOTE = "They can solder. For something with electronics, read_guide(topic=\"soldering\") says when a soldered joint is better than a plug. If they say they don't want it, that counts for this project."
+NO_SOLDERING_NOTE = "They have a soldering iron, and said that they don't want to solder in this project. So everything plugs in or goes under a screw."
+
+
+def _can_use(have, looking=False, project=True, said=()):
     """The list, and what to do with it. An empty `printers` alone would read as having none."""
     printer = owned.has_printer(have)
     if have["tools"]:
@@ -2694,6 +2698,7 @@ def _can_use(have, looking=False, project=True):
         "printers": [row["name"] for row in machines.read().values()] or [owned.PRINTER] * (printer is True),
         "has_3d_printer": "not known" if printer is None else printer,
         **owned.for_agent(have),
+        **({"soldering": CAN_SOLDER_NOTE} if owned.solders(have, said) else {"soldering": NO_SOLDERING_NOTE} if owned.solders(have) else {}),
         "note": f"{PRINTER_NOTES[printer]} {note}",
     }
 
@@ -2732,10 +2737,11 @@ def ask_tools(conn, args, base_url):
     have = owned.read()
     if project is None:
         return _ok(_can_use(have, project=False))
+    said = db.said_in(conn, project["id"])
     if have["tools"]:
-        return _ok(_can_use(have))
+        return _ok(_can_use(have, said=said))
     if args.get("only_look"):
-        return _ok(_can_use(have, looking=True))
+        return _ok(_can_use(have, looking=True, said=said))
     part = _ask_part(conn, project["id"])
     if waiting := _tool_cards(conn, project["id"], part):
         if waiting[-1]["sequence_number"] > _last_said(conn, project["id"]):
@@ -2743,7 +2749,7 @@ def ask_tools(conn, args, base_url):
         # They wrote something else instead, which is an answer too. A phone has no card to tap.
         _close_tool_cards(conn, project["id"], part)
     if have["asked"]:
-        return _ok(_can_use(have))
+        return _ok(_can_use(have, said=said))
     if args["they_said"].strip():
         # Nobody should have to answer a card with what they just wrote.
         raise Refused(
@@ -2784,7 +2790,7 @@ def save_tools(conn, args, base_url):
     if project:
         _record(conn, project["id"], "save_tools", args.get("note"), f"your tools: {', '.join(said)}", {})
     db.changed("tools", "tools", None)
-    reply = _can_use(have, project=project is not None)
+    reply = _can_use(have, project=project is not None, said=db.said_in(conn, project["id"]) if project else ())
     if project and not have["tools"] and not have["asked"]:
         reply["note"] = f"Saved. {PRINTER_NOTES[owned.has_printer(have)]} {NO_TOOLS_YET_NOTE}"
     if sold:

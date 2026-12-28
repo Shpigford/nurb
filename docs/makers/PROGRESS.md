@@ -378,7 +378,7 @@ Not covered:
 **Status:** Completed (#885). Every surface follows the drawings on the Paper page "Tools, designed".
 
 - [x] One Tools section in the library's sidebar (`desktop/src/Tools.tsx`), where a 3D printer is a tool like the others: a row for each printer with what it is doing, then a row for each tool with its drawing.
-- [x] The setup, "What do you make things with?" (`ToolsSetup.tsx`): ten tools to tick, a row for the model of each machine, and a box for anything else.
+- [x] The setup, "What do you make things with?" (`ToolsSetup.tsx`): the common tools to tick, a row for the model of each machine, and a box for anything else.
 - [x] The chat card (`ToolsCard.tsx`) with the same drawings. What was answered stays in the chat, with a way to change it.
 - [x] Settings, Tools and materials (`ToolsSetting.tsx`): a drawing and the size for each row, and a row opens in place.
 - [x] Settings has two pages for what somebody owns: Tools (`ToolsSetting.tsx`, with `PrinterRows.tsx` for the printers and slicers) and Materials and hardware (`MaterialsSetting.tsx`). They replace Printers, Tools and materials, and Hardware. Sizes moved to General.

@@ -2369,7 +2369,12 @@ class RevisionMoved(Exception):
 
 def said_by_person(conn, part_id):
     """What the person wrote in the project this part is in."""
-    return [row["content"] for row in conn.execute("SELECT content FROM messages WHERE role = 'user' AND project_id = (SELECT project_id FROM parts WHERE id = ?)", (part_id,)) if row["content"]]
+    return said_in(conn, conn.execute("SELECT project_id FROM parts WHERE id = ?", (part_id,)).fetchone()["project_id"])
+
+
+def said_in(conn, project_id):
+    """What the person wrote in a project, the oldest first."""
+    return [row["content"] for row in conn.execute("SELECT content FROM messages WHERE role = 'user' AND project_id = ? ORDER BY sequence_number", (project_id,)) if row["content"]]
 
 
 def message_numbers(conn, project_id):
