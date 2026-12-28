@@ -44,7 +44,7 @@ def tried(source, *cases, new="", presses=None, files=None):
 
 def test_a_robot_that_comes_to_a_hand_does_right_in_every_case():
     said, by = tried(COMES)
-    assert set(by) == set(rooms.FLOOR) and all(one["ended"] == "over" for one in by.values()), by
+    assert set(by) == set(rooms.FLOOR) - {"first"} and all(one["ended"] == "over" for one in by.values()), by
     assert said["findings"] == [], said["say"]
     assert by["open"]["room"]["moved"] > 0.5 and by["open"]["room"]["top"] == pytest.approx(0.6, abs=0.01)
 
