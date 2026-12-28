@@ -12,7 +12,7 @@ import { saveToDownloads } from "./downloads";
 
 const now = <T,>(kind: "state" | "call-off", about: object) => invoke<T>("people_now", { kind, about });
 /** The last question, in the app's own window. It comes back once the window stands there. */
-const ask = (kind: "publish" | "take-down", about: object) => invoke<void>("people_ask", { kind, about });
+const question = (kind: "publish" | "take-down", about: object) => invoke<void>("people_ask", { kind, about });
 
 /** Everything public about the open design, for the header and the stage. Undefined while there is no site to publish on,
  *  and then nothing of it is shown. */
@@ -41,9 +41,18 @@ export function usePublishing(): PublishView | undefined {
       setPerson(next);
       latest.current();
     });
-    readPerson().then((next) => live && setPerson(next), () => {});
+    // No answer counts as closed, and somebody can have been offline when nurb started. So it asks again until it knows.
+    let known = false;
+    const ask = () => {
+      if (!known) readPerson().then((next) => { if (live && next) { known = true; setPerson(next); } }, () => {});
+    };
+    ask();
+    window.addEventListener("focus", ask);
+    const again = setInterval(ask, 60_000);
     return () => {
       live = false;
+      clearInterval(again);
+      window.removeEventListener("focus", ask);
       void off.then((stop) => stop());
     };
   }, []);
@@ -93,7 +102,7 @@ export function usePublishing(): PublishView | undefined {
               setHere(design.partId);
             },
             callOff,
-            takeDown: () => ask("take-down", { part: design.partId }),
+            takeDown: () => question("take-down", { part: design.partId }),
             copy: writeText,
             visit: (address) => void openUrl(address).catch(() => {}),
             write: (about) => void openUrl(`mailto:hello@nurb.app?subject=${encodeURIComponent(about)}`).catch(() => {}),
@@ -118,7 +127,7 @@ export function usePublishing(): PublishView | undefined {
           onAsk={async (mark) => {
             setFailed(null);
             try {
-              await ask("publish", { part: design.partId, mark });
+              await question("publish", { part: design.partId, mark });
             } catch (e) {
               const failure = e as Failure;
               setFailed({ part: design.partId, failure });
