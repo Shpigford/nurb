@@ -97,11 +97,11 @@ def findings(shape, name, root=None, material=None):
             plain = f"{when}{'it' if when else 'It'} tips over{side}{'' if when else ' as it stands'}"
         else:
             plain = f"{when}{'a' if when else 'A'} light push at the top tips it over{side}"
+        helps = f"A wider foot{' on that side' if side else ''}, the heavy parts lower, or a screw to the wall helps"
         out.append(Finding(
             "standing", WARN,
-            f"{plain}. nurb counted every piece at the weight that helps most. A wider foot on that side, the heavy parts lower or further from it, or a screw to the wall helps. "
-            "Fix it, or say it to the person in one sentence and without a number",
-            plain=f"{plain}. A wider foot on that side, the heavy parts lower, or a screw to the wall helps",
+            f"{plain}. nurb counted every piece at the weight that helps most. {helps}. Fix it, or say it to the person in one sentence and without a number",
+            plain=f"{plain}. {helps}",
         ))
     return out
 

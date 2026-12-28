@@ -60,7 +60,7 @@ def told(tmp_path, source, name, others=(), **values):
 
 def test_a_heavy_shade_on_a_small_foot(tmp_path):
     [said] = told(tmp_path, LAMP, "desk_lamp")
-    assert said.startswith("A light push at the top tips it over.") and not any(c.isdigit() for c in said), "no number for the person"
+    assert said.startswith("A light push at the top tips it over. A wider foot, the") and not any(c.isdigit() for c in said), "no number for the person"
     assert told(tmp_path, LAMP, "desk_lamp", foot=220.0) == []
 
 
