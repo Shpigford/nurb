@@ -1111,7 +1111,7 @@ def brief(circuit, opening=0):
     open_ = [f"{f['severity']}: {f['plain']}" for f in circuit["findings"] if f["rule"] != "peak" and not f.get("fact")]
     weeks = [row["week"] for row in circuit["programs"] if "week" in row]
     if any(week["state"] == "running" for week in weeks):
-        open_.append("The pretend week is still running. Call read_findings again until it is done, and only then answer.")
+        open_.append("The code is still being tried on a pretend board. Call read_findings again until it is done, and only then answer.")
     if circuit.get("looking"):
         open_.append("nurb is still looking whether a screwdriver gets to every screw and something holds every board. Call read_findings once more in a few seconds, and only then answer.")
     not_ready = [*open_, *circuit.get("to_do", ())]

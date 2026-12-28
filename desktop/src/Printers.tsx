@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import clsx from "clsx";
 import { searchNetwork } from "./printerSearch";
-import { Button, ConfirmDialog, Icon, IconButton } from "@nurb/ui";
+import { Button, ConfirmDialog, Icon, IconButton, useModal } from "@nurb/ui";
 import { connectPrinter, discoverPrinters, fetchPrinters, removePrinter, type NearbyPrinter, type PrinterProfile, type PrinterCatalogueEntry, type PrinterStatus } from "@nurb/workbench/api";
 import ToolPicture from "@nurb/workbench/ToolPicture";
 
@@ -136,7 +136,7 @@ export function ConnectDialog({ printer, printers, close }: {
   printers: PrinterProfile[];
   close: () => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
+  const dialog = useModal();
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [search, setSearch] = useState<Search | null>(null);
@@ -151,12 +151,6 @@ export function ConnectDialog({ printer, printers, close }: {
   const candidates = printers.filter((p) => p.profile === profile && !p.status);
   const id = printer?.id || (candidates.length === 1 ? candidates[0].id : target) || "new";
   const modelName = (p: NearbyPrinter) => models.find((m) => m.name === p.profile)?.label ?? "Bambu Lab";
-
-  useEffect(() => {
-    const node = dialog.current!;
-    node.showModal();
-    return () => node.close();
-  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -207,7 +201,7 @@ export function ConnectDialog({ printer, printers, close }: {
   }
 
   return (
-    <dialog ref={dialog} aria-labelledby="connect-title" className="panel m-auto w-[400px] max-w-[calc(100vw-32px)] p-0 text-ink backdrop:bg-scrim/30"
+    <dialog ref={dialog} aria-labelledby="connect-title" className="modal panel m-auto w-[400px] max-w-[calc(100vw-32px)] p-0 text-ink backdrop:bg-scrim/30"
       onCancel={(e) => { e.preventDefault(); if (!busy) close(); }}>
       <form className="flex flex-col gap-4 p-6 text-sm" onSubmit={(e) => {
         e.preventDefault();

@@ -36,7 +36,7 @@ function Question({ desk, name, tried }: { desk: Desk; name: string; /** A yes a
           {asks.can.map((line) => <li key={line}>{line}</li>)}
         </ul>
         <p className="mt-2 text-[13px] leading-[18px] text-muted">nurb read the code to tell you this. It can miss what somebody hides on purpose.</p>
-        {tried ? <p className="mt-2 text-[13px] leading-[18px] text-ink-soft">After your yes, nurb also tries this code on this computer, in a pretend week.{asks.walled ? " There it can’t open your files or go online." : ""}</p> : null}
+        {tried ? <p className="mt-2 text-[13px] leading-[18px] text-ink-soft">After your yes, nurb also tries this code on this computer, on a pretend board.{asks.walled ? " There it can’t open your files or go online." : ""}</p> : null}
       </div>
       <Button className="self-start" aria-expanded={reading} onClick={() => setReading(!reading)}>{reading ? "Hide the code" : "Read the code"}</Button>
       {reading ? (
@@ -70,7 +70,7 @@ export default function CodeStep({ desk, circuit, projectId, onShowFolder }: { d
     <div className="flex min-h-0 flex-1 flex-col items-center">
       {/* It says what the code did, and holds nobody up. */}
       {/* One that waits for a yes is said by the question, and once the yes is there it is no longer true. */}
-      {week && !question && week.state !== "waiting" ? <p className="-mt-2.5 self-start text-[13px] leading-[18px] text-pretty text-muted">{week.state === "running" ? "nurb is still trying the code in a pretend week." : week.short}</p> : null}
+      {week && !question && week.state !== "waiting" ? <p className="-mt-2.5 self-start text-[13px] leading-[18px] text-pretty text-muted">{week.state === "running" ? "nurb is still trying the code on a pretend board." : week.short}</p> : null}
       {question ? null : <DeskPicture picture={desk?.picture ?? null} name={name} cable={cable} face={board?.state === "running" ? faceOf(circuit, board.values?.state) : null} className="min-h-[120px] w-full max-w-[620px] flex-1" />}
       <div className={question ? "my-auto flex w-full flex-col items-center gap-6 py-4" : "flex min-h-[152px] w-full shrink-0 flex-col items-center pt-4 [@media(max-height:760px)]:min-h-[104px]"}>
         <div role="status" className={question && question !== "project" ? "flex w-full max-w-[520px] flex-col gap-1" : "flex flex-col items-center gap-1 text-center"}>

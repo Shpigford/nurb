@@ -18,7 +18,8 @@ pub(super) struct Extras {
     pub(super) review_key: Option<String>,
     pub(super) captured: bool,
     acknowledged: bool,
-    pub(super) drawing: Option<String>,
+    /// What the message's drawings and PDFs came to: the note, and the pages to show.
+    pub(super) drawing: Option<(String, Vec<String>)>,
     pub(super) detected_drawing: bool,
     pub(super) followup: Option<String>,
     /// What the library chat said about this part, and its message that did.
@@ -50,7 +51,7 @@ impl Project {
     pub(super) fn prepare(&self, message: &Message, agent: &str, drafted: bool) {
         let mut live = self.live();
         let drawing = super::drawing::requested(message);
-        let reference = !drawing && self.reference(message);
+        let reference = !super::drawing::photographed(message) && self.reference(message);
         let review = self.id != LIBRARY
             && std::env::var_os("NURB_DISABLE_REVIEW").is_none()
             && (drawing || reference || super::review::consequential(&message.text));

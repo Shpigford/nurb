@@ -67,6 +67,15 @@ def test_when_the_text_cannot_tell_nothing_changes(conn, plant):  # noqa: F811
     assert set(code(conn, plant)) == {"thirsty", "watering"}
 
 
+def test_what_else_runs_says_is_no_name_of_a_program():
+    design = 'runs(clue, "thirsty", most={"pump": (3, 7)}, says=SAYS, tries=("Lift it.", "It beeps."))\n'
+    assert programs.run_by(design, "thirsty") and not programs.run_by(design, "watering")
+    assert 'runs(clue, "drinks", most=' in programs.with_new_name(design, "thirsty", "drinks", True)
+    assert programs.run_by('runs(clue, program="thirsty")', "thirsty")
+    with pytest.raises(programs.Unsure):
+        programs.run_by("runs(clue, **more)", "thirsty")
+
+
 def test_only_a_program_nothing_uses_is_deleted_and_a_message_brings_it_back(conn, plant):  # noqa: F811
     message = db.add_message(conn, plant, "user", "start again", {})
     assert "cube still runs thirsty" in call(conn, "delete_code", plant, name="thirsty")

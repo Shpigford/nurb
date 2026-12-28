@@ -260,6 +260,8 @@ def get(address, every=1800, most=4000):
     if now < kept[2] or not address.startswith("https://") or not _join():
         return kept[1]
     host, path = (address[8:] + "/").split("/", 1)
+    # A town can have a space or an accent in it, and an address can't.
+    path = "".join([chr(b) if 32 < b < 127 else "%%%02X" % b for b in path.encode()])
     came = _ask(host, "/" + path[:-1], most=most)
     if came is None:                # only this address waits, and never what goes to the phone
         kept[2] = _now() + 300000

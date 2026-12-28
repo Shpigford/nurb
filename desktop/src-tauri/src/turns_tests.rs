@@ -36,6 +36,7 @@ struct Fake {
     title: Mutex<Option<String>>,
     bad_file: Mutex<Option<String>>,
     snapshot: Mutex<Value>,
+    pdf: Mutex<serde_json::Value>,
     committing: Mutex<Option<oneshot::Receiver<()>>>,
     live_model: Option<String>,
     scans: Mutex<VecDeque<Result<String, String>>>,
@@ -152,6 +153,10 @@ impl Host for FakeHost {
                 let say = fake.say.lock().unwrap().clone();
                 fake.posts.lock().unwrap().push((path, body));
                 return Ok(json!({ "say": say }));
+            }
+            if path == "/api/pdf" {
+                let pdf = fake.pdf.lock().unwrap().clone();
+                return if pdf.is_null() { Err("this PDF can't be opened".into()) } else { Ok(pdf) };
             }
             if path.ends_with("/drawing") {
                 fake.posts.lock().unwrap().push((path, body.clone()));

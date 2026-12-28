@@ -14,6 +14,15 @@ covers: a board for what drives, with motor drivers
 
 **With the USB cable in, its motors run from the computer.** So a program lets them stand still while there is a computer. Its eight small white buttons beside the screws turn a motor at full speed, whatever the program does, so the case covers them.
 
+**Its program,** which nurb tries for ten minutes in a pretend room:
+
+- It drives only after a press, like on `GP20`, and waits for a new one after each start, because weak batteries restart the board.
+- No motor turns longer than 3 seconds without 1 second of rest. Nothing on it notices a stuck wheel.
+- It stands still while `supervisor.runtime.usb_connected`, and when a sensor it steers by says `None`.
+- `distance.cm()` takes a fifth of a second. A clap is over in half of that, so it only listens while it stands.
+
+Call the motors `left` and `right`, or `left_front`: so the room knows their sides.
+
 Every motor counts as stuck at the same time, because a robot against a wall is. That is a fail and no warning: `too_weak_to_drive`.
 
 Board 95.2 x 57.2 mm, four holes of 4.8 mm, 72 x 48 mm apart.
