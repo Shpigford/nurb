@@ -126,8 +126,10 @@ def words(what, values, told, at):
     """What nurb writes in the chat when it happens, or None. `told` is the design's circuit, `at` the time on the clock."""
     if not any("pump" in device["name"].lower() for device in told["devices"]) or not any("soil" in (join.get("signal") or "") for join in told["joins"]):
         # What follows are a plant's words. Any other project has its own, or nothing.
-        own = next((said for row in told.get("programs", ()) if (said := own_words.said(row, values))), None) if what == LOOSE else None
-        return f"“{own}” That is how this project puts “{own_words.plain(values['state'])}”, which its board said at {at}." if own else None
+        row, own = next(((row, said) for row in told.get("programs", ()) if (said := own_words.said(row, values))), (None, None)) if what == LOOSE else (None, None)
+        if own is None:
+            return None
+        return f"{own} Its board said so at {at}." if row.get("own") else f"“{own}” That is how this project puts “{own_words.plain(values['state'])}”, which its board said at {at}."
     if what == FIRST:
         smiled = " The box smiled." if any(device.get("screen") for device in told["devices"]) else ""
         return f"First drink, {at}. The plant said nothing.{smiled}"

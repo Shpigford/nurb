@@ -241,7 +241,7 @@ export function measured(name: string, value = "", circuit?: Circuit): { name: s
 /** As `own_words.plain` in the engine. */
 const plain = (state: string) => state.replace(/[_\s]+/g, " ").replace(/^[ ?!.]+|[ ?!.]+$/g, "").toLowerCase()
 
-/** The project's own sentence for what its board says right now, in quotes because nurb didn't write it, or null. A number in it is the board's, and without that number it isn't said. */
+/** The project's own sentence for what its board says right now, in quotes when somebody else wrote it, or null. A number in it is the board's, and without that number it isn't said. */
 export function ownWords(circuit: Circuit, values: Record<string, string>): string | null {
   const says = circuit.programs[0]?.says
   const state = plain(values.state ?? "")
@@ -251,7 +251,8 @@ export function ownWords(circuit: Circuit, values: Record<string, string>): stri
     if (!values[name] || number(values[name]) === null) whole = false
     return measured(name, values[name] ?? "", circuit).value
   })
-  return whole ? `“${curly(said)}”` : null
+  if (!whole) return null
+  return circuit.programs[0].own ? curly(said) : `“${curly(said)}”`
 }
 
 /** What a program says it is up to, as a sentence. */
@@ -310,10 +311,10 @@ export function liveWords(board: BoardState, circuit: Circuit, again?: string | 
   const state = board.values?.state
   const own = board.state === "running" && state ? ownWords(circuit, board.values!) : null
   if (!own) return words
-  const whose = `This project’s words for “${plain(state!)}”.`
+  const whose = circuit.programs[0].own ? "" : `This project’s words for “${plain(state!)}”.`
   // For a plant nurb knows more: how long it waits, and which wire to look at.
   const more = waters(circuit) ? [...words.big.slice(1), words.small].filter((line) => line && !line.startsWith("That’s what")) : []
-  return { ...words, big: [own], small: [whose, ...more].join(" ") }
+  return { ...words, big: [own], small: [whose, ...more].filter(Boolean).join(" ") }
 }
 
 function nurbsWords(board: BoardState, circuit: Circuit, again?: string | null): LiveWords {

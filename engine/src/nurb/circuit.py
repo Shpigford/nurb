@@ -803,13 +803,16 @@ def code_of(conn, project_id):
 
 def of_part(conn, part, stats):
     """The circuit of one build of this part, or None for a design without one."""
-    from . import pages, weeks
+    from . import db, pages, weeks
 
     record = (stats or {}).get("_circuit")
     if not record:
         return None
+    # One that came in and was deleted counts too: its design, with the sentences in it, is still somebody else's.
+    own = not any(db.came_in(conn, row["id"]) for hidden in (False, True) for row in db.programs_of(conn, part["project_id"], hidden))
     said = told(record, code_of(conn, part["project_id"]), pages.looked(record, part["project_id"]))
     for row in said["programs"]:
+        row["own"] = own
         if week := weeks.looked(conn, part, record, row["device"], row["code"], row["signals"]):
             said["findings"] = sorted([*said["findings"], *week.pop("findings")], key=lambda one: ORDER[one["severity"]])
             row["week"] = week

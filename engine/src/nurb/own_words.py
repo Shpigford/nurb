@@ -1,8 +1,8 @@
 """A project's own sentences for what its board says: "guarding" is "The fox is watching the cookies."
 
-Whoever designs it writes them beside the program, in runs(), and a stranger's design brings a stranger's. So the page and
-the chat always show them as the project's words, in quotes and with the state they stand for, and never as nurb's. A sentence
-is used only while the board says that state, and a number in it only comes from the board: it is a {name} from the
+Whoever designs it writes them beside the program, in runs(), and a stranger's design brings a stranger's. Those the page and
+the chat show in quotes and with the state they stand for, so that nobody takes them for nurb's. In a person's own project
+(`own`, which only the engine says) they stand alone. A sentence is used only while the board says that state, and a number in it only comes from the board: it is a {name} from the
 program's line, and one written out is refused.
 """
 

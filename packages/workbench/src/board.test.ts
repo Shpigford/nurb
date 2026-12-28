@@ -156,6 +156,10 @@ it("shows a project's own sentence as the project's, with the board's numbers, a
   for (const state of ["alarm", "constructor", "__proto__", "?"]) expect(ownWords(fox, { state })).toBeNull()
   expect(measured("barks", "12", fox)).toEqual({ name: "Dog", value: "12 barks" })
   expect(measured("constructor", "1", fox).name).toBe("Constructor")
+  // In the person's own project it stands alone.
+  const mine = { ...fox, programs: [{ ...fox.programs[0], own: true }] }
+  expect(liveWords(running({ state: "listening", barks: "12" }), mine)).toEqual({ big: ["It heard 12 barks so far."], small: "" })
+  expect(liveWords(running({ state: "alarm" }), mine).small).toBe("That’s what the CLUE says.")
   // What nurb says of the board itself stays nurb's.
   expect(liveWords(board({ state: "stopped", says: "The program ended.", values: { state: "guarding" } }), fox).big).toEqual(["The program ended."])
 })

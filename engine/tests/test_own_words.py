@@ -7,7 +7,7 @@ import re
 import pytest
 
 import nurb
-from nurb import board_story, circuit, own_words
+from nurb import board_story, circuit, db, own_words
 
 FOX = "The fox is watching the cookies."
 
@@ -49,6 +49,7 @@ def test_the_chat_says_whose_words_they_are_and_leaves_an_open_lid_alone():
     told = {"devices": [{"name": "Raspberry Pi Pico H"}], "joins": [], "programs": [{"says": {"wire loose": "The freezer's sensor doesn't answer. Its plug may be loose."}}]}
     assert story.feed(1, {"is": "values", "values": values}) == board_story.LOOSE
     assert board_story.words(board_story.LOOSE, values, told, "15:04") == "“The freezer's sensor doesn't answer. Its plug may be loose.” That is how this project puts “wire loose”, which its board said at 15:04."
+    assert board_story.words(board_story.LOOSE, values, {**told, "programs": [{**told["programs"][0], "own": True}]}, "15:04") == "The freezer's sensor doesn't answer. Its plug may be loose. Its board said so at 15:04."
     assert board_story.words(board_story.LOOSE, values, {**told, "programs": [{}]}, "15:04") is None
     assert board_story.Story("p").feed(1, {"is": "values", "values": {"state": "open_or_wire_loose"}}) is None
 
@@ -62,3 +63,24 @@ def test_every_sentence_in_the_guide_is_one_that_works():
                 assert own_words.fault(*((ast.literal_eval(given), {}) if name == "says" else ({}, ast.literal_eval(given)))) is None, (page.name, given)
                 found += 1
     assert found > 18
+
+
+def test_only_a_project_without_anybody_elses_program_is_ones_own(tmp_path, monkeypatch):
+    monkeypatch.setenv("NURB_HOME", str(tmp_path))
+    monkeypatch.setenv("NURB_ELECTRONICS", "1")
+    conn = db.connect(tmp_path / "x.db")
+    try:
+        project = db.create_project(conn, "Fox", folder=True)
+        part = conn.execute("SELECT * FROM parts WHERE id = ?", (db.create_part(conn, project, "fox", "from nurb import *"),)).fetchone()
+        db.create_part(conn, project, "guard", "x = 1", kind=db.CODE_KIND)
+        record = {"devices": {"pico": {"name": "Pico", "pins": {"GP0": {"does": "io", "volts": 3.3}}, "sources": [["What", "printed on it"]], "unsure": [], "runs": "raspberry_pi_pico"}}, "joins": [], "programs": {"pico": "guard"}, "words": {"pico": {"says": {"guarding": FOX}}}}
+        own = lambda: circuit.of_part(conn, part, {"_circuit": circuit.clean(record)})["programs"][0]["own"]  # noqa: E731
+        assert own() is True
+        theirs = db.create_part(conn, project, "helper", "y = 1", kind=db.CODE_KIND, note=db.CAME_IN)
+        db.add_revision(conn, theirs, "y = 2", note="the agent's change")
+        assert own() is False
+        # Its design is still theirs when only the program is gone.
+        conn.execute("UPDATE parts SET archived = 1 WHERE id = ?", (theirs,))
+        assert own() is False
+    finally:
+        conn.close()
