@@ -82,17 +82,29 @@ class GlbTest {
     @Test fun assemblySuffixDoesNotChangeTheFilamentColor() {
         assertEquals(Paint.of("color-2f6fed-1"), Paint.of("color-2f6fed-1@housing@2"))
         assertEquals(0x2f6fed, Paint.of("color-2f6fed-1").rgb)
-        assertEquals(0.4f, Paint.of("color-2f6fed-1").dim, 0f)
         assertEquals(0.3f, Paint.of("context").alpha, 0f)
     }
 
-    @Test fun fixedWorldLightMatchesTheDesktopPalette() {
-        val top = Paint.lit(Paint.of("part"), Point(0f, 0f, 1f))
-        // Formula from packages/ui/src/viewer/scene.ts, independently evaluated in linear sRGB.
-        assertArrayEquals(floatArrayOf(1f, 0.460692f, 0.278099f, 1f), top, 0.001f)
-        val tinted = Paint.lit(Paint.of("part"), Point(0f, 0f, -1f), floatArrayOf(89 / 255f, 166 / 255f, 1f))
-        assertTrue(tinted[0] < Paint.lit(Paint.of("part"), Point(0f, 0f, -1f))[0])
-        assertTrue(top.all { it.isFinite() && it in 0f..1f })
+    @Test fun aFaceThatLooksUpShowsItsOwnColorAndTheOthersAreShadesOfIt() {
+        val wood = Paint.of("color-d8b27a-1")
+        assertArrayEquals(Paint.channels(0xd8b27a), Paint.lit(wood, Point(0f, 0f, 1f)).copyOf(3), 0.001f)
+        // The library's pictures use the same shades, in engine/src/nurb/raster.py.
+        assertEquals(0.88f, Paint.shade(Point(0f, -1f, 0f)), 0.001f)
+        assertEquals(0.74f, Paint.shade(Point(1f, 0f, 0f)), 0.001f)
+        assertEquals(0.62f, Paint.shade(Point(0f, 0f, -1f)), 0.001f)
+        // A print's side is #c42d12 there.
+        assertArrayEquals(Paint.channels(0xc42d12), Paint.lit(Paint.of("part"), Point(1f, 0f, 0f)).copyOf(3), 0.02f)
+        val blue = Paint.lit(wood, Point(0f, 0f, 1f), floatArrayOf(89 / 255f, 166 / 255f, 1f))
+        assertTrue(blue[0] < 0xd8 / 255f && blue.all { it in 0f..1f })
+    }
+
+    @Test fun screwsAreMetalAndGlassIsSeenThrough() {
+        assertNotEquals(Paint.of("part").rgb, Paint.of("hardware-steel").rgb)
+        val glass = Paint.of("context@@3", Body.Look(0x9cc3dc, clear = true))
+        assertEquals(0x9cc3dc, glass.rgb); assertTrue(glass.alpha < 1f)
+        assertEquals(1f, Paint.of("context@@4", Body.Look(0x5fa35a, clear = false)).alpha, 0f)
+        val bytes = editJson { it.getJSONArray("meshes").getJSONObject(0).put("extras", JSONObject("""{"look":{"color":"#9cc3dc","clear":true}}""")) }
+        assertEquals(Body.Look(0x9cc3dc, true), Glb.read(bytes).bodies.firstNotNullOf { it.look })
     }
 
     private fun rejected(bytes: ByteArray) {

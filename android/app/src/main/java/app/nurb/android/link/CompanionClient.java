@@ -37,6 +37,7 @@ public final class CompanionClient implements AutoCloseable {
         Thread thread = new Thread(r, "nurb-companion"); thread.setDaemon(true); return thread;
     });
     private final SecureComputerStore store;
+    private final String version;
     private final Listener listener;
     private volatile Computer computer;
     private volatile RelayConnection connection;
@@ -55,6 +56,9 @@ public final class CompanionClient implements AutoCloseable {
 
     public CompanionClient(Context context, Listener listener) {
         this.listener = listener;
+        String found;
+        try { found = context.getPackageManager().getPackageInfo(context.getPackageName(), 0).versionName; } catch (android.content.pm.PackageManager.NameNotFoundException e) { found = "?"; }
+        version = found;
         store = new SecureComputerStore(context.getApplicationContext());
         worker.execute(() -> {
             try { computer = store.read(); } catch (IOException e) { loadFailure = e.getMessage(); }
@@ -75,11 +79,20 @@ public final class CompanionClient implements AutoCloseable {
             retry = 0; start(computer, null, null);
         });
     }
-    public CompletableFuture<JSONObject> pair(String link) {
-        CompletableFuture<JSONObject> result = new CompletableFuture<>();
-        final PairingCode code;
-        try { code = PairingCode.parse(link); } catch (IllegalArgumentException e) { result.completeExceptionally(e); return result; }
+    /** The phone has a network again, so the next try is now and not when the last pause is over. */
+    public void networkBack() {
         worker.execute(() -> {
+            if (!foreground || connection != null || computer == null) return;
+            retry = 0; start(computer, null, null);
+        });
+    }
+    /** Pairs from what the squares say, or from the six letters under them. */
+    public CompletableFuture<JSONObject> pair(String text) {
+        CompletableFuture<JSONObject> result = new CompletableFuture<>();
+        worker.execute(() -> {
+            final PairingCode code;
+            try { code = PairingCode.tidy(text) != null ? PairingCode.find(RelayConnection.HTTP, RELAY, text) : PairingCode.parse(text); }
+            catch (IOException | IllegalArgumentException e) { result.completeExceptionally(e); return; }
             stopConnection("The previous connection was replaced.");
             foreground = true; pairing = result; retry = 0; epoch = ""; sequence = 0;
             start(new Computer(code), code, result);
@@ -95,36 +108,46 @@ public final class CompanionClient implements AutoCloseable {
     }
     public CompletableFuture<JSONObject> request(String operation, JSONObject args) {
         RelayConnection active = connection;
-        if (!ready || active == null) return failed(new IOException("Connect to your computer before continuing."));
+        if (!ready || active == null) return failed(new RelayConnection.Lost("Connect to your computer before continuing."));
         if (!operations.contains(operation)) return failed(new IOException("Update nurb on your computer to use this feature."));
         return active.ask(operation, args);
     }
+    /** The computer's code for saying no, or null when it was the connection that failed. */
+    public static String refusal(Throwable failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) if (cause instanceof RelayConnection.Refusal) return ((RelayConnection.Refusal) cause).code;
+        return null;
+    }
+    /** True when the connection went, so the same request can go again on the next one. */
+    public static boolean lost(Throwable failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) if (cause instanceof RelayConnection.Lost) return true;
+        return false;
+    }
     public CompletableFuture<byte[]> blob(String name) {
         RelayConnection active = connection;
-        if (!ready || active == null) return failed(new IOException("Connect to your computer to download this part."));
+        if (!ready || active == null) return failed(new RelayConnection.Lost("Connect to your computer to download this part."));
         return active.blob(name);
     }
-    public CompletableFuture<String> uploadPhoto(byte[] jpeg) {
+    public CompletableFuture<String> uploadPhoto(String photo, byte[] jpeg) {
         CompletableFuture<String> result = new CompletableFuture<>();
         worker.execute(() -> {
             RelayConnection active = connection;
-            if (!ready || active == null) { result.completeExceptionally(new IOException("Connect to your computer before attaching a photo.")); return; }
+            if (!ready || active == null) { result.completeExceptionally(new RelayConnection.Lost("Connect to your computer before attaching a photo.")); return; }
             if (!operations.contains("photo.begin") || !operations.contains("photo.put")) {
                 result.completeExceptionally(new IOException("Update nurb on your computer to attach photos.")); return;
             }
-            active.uploadPhoto(jpeg).whenComplete((id, error) -> { if (error == null) result.complete(id); else result.completeExceptionally(error); });
+            active.uploadPhoto(photo, jpeg).whenComplete((id, error) -> { if (error == null) result.complete(id); else result.completeExceptionally(error); });
         });
         return result;
     }
-    public CompletableFuture<String> uploadFile(String name, byte[] bytes) {
+    public CompletableFuture<String> uploadFile(String file, String name, byte[] bytes) {
         CompletableFuture<String> result = new CompletableFuture<>();
         worker.execute(() -> {
             RelayConnection active = connection;
-            if (!ready || active == null) { result.completeExceptionally(new IOException("Connect to your computer before attaching a file.")); return; }
+            if (!ready || active == null) { result.completeExceptionally(new RelayConnection.Lost("Connect to your computer before attaching a file.")); return; }
             if (!operations.contains("file.begin") || !operations.contains("file.put")) {
                 result.completeExceptionally(new IOException("Update nurb on your computer to attach files.")); return;
             }
-            active.uploadFile(name, bytes).whenComplete((id, error) -> { if (error == null) result.complete(id); else result.completeExceptionally(error); });
+            active.uploadFile(file, name, bytes).whenComplete((id, error) -> { if (error == null) result.complete(id); else result.completeExceptionally(error); });
         });
         return result;
     }
@@ -185,7 +208,7 @@ public final class CompanionClient implements AutoCloseable {
             @Override public void onAway() {
                 if (!current(attempt)) return;
                 cancel(heartbeat);
-                status(State.AWAY, "Open nurb on " + target.name + " to connect.");
+                status(State.AWAY, "Can't reach " + target.name + ". Open nurb there, and check that the computer is awake.");
                 if (pairResult != null && !pairResult.isDone()) pairFailed(pairResult, new IOException("Your computer is offline. Keep nurb open and showing the pairing code."));
             }
             @Override public void onEvent(JSONObject event) {
@@ -245,7 +268,7 @@ public final class CompanionClient implements AutoCloseable {
     }
     private CompletableFuture<JSONObject> hello(RelayConnection active) {
         try {
-            return active.ask("hello", new JSONObject().put("proto", 1).put("min", 1).put("app", "android/0.1.0").put("epoch", epoch).put("after", sequence));
+            return active.ask("hello", new JSONObject().put("proto", 1).put("min", 1).put("app", "android/" + version).put("epoch", epoch).put("after", sequence));
         } catch (JSONException e) { return failed(e); }
     }
     private boolean acceptHello(JSONObject answer) {

@@ -29,7 +29,7 @@ from mcp.server import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
-from . import __version__, callouts, circuit, consent, db, designs, edit, engine_run, family, fit_tests, guide, inside, labels, library_story, machines, needed, objects, owned, pages, plate, programs, raster, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, weeks, workshop
+from . import __version__, callouts, circuit, consent, db, designs, edit, engine_run, facing, family, fit_tests, guide, inside, labels, library_story, machines, needed, objects, owned, pages, plate, programs, raster, reduce, requirements, revision_compare, saved_sizes, sheets, showing, sketch, spec as spec_module, trials, typed, units, variants, weeks, workshop
 
 TOOLS_FILE = pathlib.Path(__file__).with_name("tools.json")
 
@@ -77,9 +77,6 @@ class Refused(Exception):
 # Tools whose work is the app's own: the serve lends them its slice and export, which
 # take seconds to minutes and must not hold the lock the app reads and builds under.
 LENT_TOOLS = {"slice_part", "export_part", "export_plate", "look_at_board", "check_wire", "load_board"}
-
-# Tools for programs on boards. No agent is told of them until electronics has its screens (see `circuit.on`).
-ELECTRONICS_TOOLS = {"save_code", "edit_code", "rename_code", "delete_code", "choose_code", "show_things_needed", "show_inside", "look_at_board", "check_wire", "load_board"}  # listed only while circuit.on()
 
 
 class Later:
@@ -323,7 +320,11 @@ def _agent_stats(stats):
 def _wiring(conn, part, stats):
     """What a build's wires come to, or None for a design without electronics."""
     wired = circuit.of_part(conn, part, stats)
-    return circuit.brief(wired, pages.waiting(part["project_id"])) if wired else None
+    if not wired:
+        return None
+    first = needed.list_of(conn, part)
+    differs = needed.changes(first, stats, None if wired.get("looking") else wired.get("tools")) if first else None
+    return {**circuit.brief(wired, pages.waiting(part["project_id"])), **({"list_changed": differs} if differs else {})}
 
 
 def _controls(conn, project_id, part, params, stats=None):
@@ -416,6 +417,13 @@ def _motion_note(stats, source, params):
     )
 
 
+def _hidden_note(glb):
+    """Word for the agent when what stands around the design hides it from every side nurb could look from."""
+    if glb is None or facing.of(glb, raster.VIEW)[1] >= facing.HIDDEN:
+        return {}
+    return {"hidden_note": "The person can't see the design: what obstacle() shows around it hides it from every side. Make that smaller or lower, leave a side open, or give it clear=True in add_color()."}
+
+
 def _build(conn, project_id, part_row, base_url, deadline, saved=False):
     """Build one part and shape the run into what the model reads back."""
     if saved:
@@ -430,6 +438,7 @@ def _build(conn, project_id, part_row, base_url, deadline, saved=False):
         "passed": status == "ok" and not any(f["severity"] == "fail" for f in findings),
         # Up here because some agents read only the start of a reply.
         "motion_note": _motion_note(result["stats"], part_row["source"], result["params"]),
+        **_hidden_note(result["glb_bytes"]),
         "error": result.get("traceback") or result["error"],
         "findings": findings,
         "guides": guide.for_findings(findings) or None,
@@ -1861,7 +1870,7 @@ def get_project(conn, args, base_url):
     part_name = args.get("part_name")
     pinned = spec_module.current(conn, project["id"], part_name)
     archived_names = [row["name"] for row in rows if row["kind"] == "part" and row["archived"]]
-    kept = db.programs_of(conn, project["id"]) if circuit.on() else []
+    kept = db.programs_of(conn, project["id"])
     if part_name is not None:
         rows = [row for row in [*rows, *kept] if row["name"] == part_name]
         if not rows:
@@ -1911,7 +1920,7 @@ def get_project(conn, args, base_url):
     if readings := photo_readings.latest(conn, project, part_name):
         payload["photo_readings"] = readings
         payload["photo_note"] = "Opening as seen in the original image, never a measurement. User corrections (user_opening) and the current request take priority."
-    if circuit.on() and (things := needed.last_shown(conn, project["id"])):
+    if things := needed.last_shown(conn, project["id"]):
         payload["things_shown"] = [f"{one['name']} ({one['note']}), {needed.WHERE[one['where']]}" for one in things]
         payload["things_note"] = "The list that is on the person's screen. They may have ordered it, so design with exactly these."
     if part_name is None and kept:
@@ -1990,8 +1999,7 @@ def create_project(conn, args, base_url):
     return _ok({
         "id": project_id,
         "name": name,
-        "next": f"{NEVER} For anything else, call sketch_part now, before the guide: a rough shape is on the person's screen while you plan."
-                + (f" {guide.ELECTRONICS_FIRST}" if circuit.on() else ""),
+        "next": f"{NEVER} For anything else, call sketch_part now, before the guide: a rough shape is on the person's screen while you plan. {guide.ELECTRONICS_FIRST}",
     })
 
 
@@ -2061,8 +2069,9 @@ def show_things_needed(conn, args, base_url):
     db.changed("sketch", row["id"], project["id"])
     return _ok({
         "shown": [{"title": group["title"], "things": [one["name"] for _, one in group["things"]]} for group in needed.groups(things)],
+        "under_it": needed.words(things),
         **({"faces_to_fix": wrong} if wrong else {}),
-        "next": "It is on the person's screen, so don't list it in the chat. Now answer: what it will be, in two or three sentences, and at most one question. "
+        "next": "It is on the person's screen, so don't list it in the chat. Say the total of under_it in your answer too, the same number and never one of your own, with what isn't counted, that they should wait with the screws when it says so, and that a computer is needed once. Now answer: what it will be, in two or three sentences, and at most one question. "
                 "With a question, end your turn. Without one, go on with sketch_part.",
     })
 
@@ -4062,7 +4071,7 @@ def dispatch(conn, name, arguments, base_url, deadline=None, lent=None, unlocked
     `lent` is the serve's slice and export for the tools in LENT_TOOLS, and `unlocked`
     runs a Later's work with the caller's lock let go."""
     tool = BY_NAME.get(name)
-    if tool is None or name in ELECTRONICS_TOOLS and not circuit.on():
+    if tool is None:
         return _error(f"unknown tool {name}")
     problem = _schema_error(tool, arguments)
     if problem:
@@ -4083,7 +4092,7 @@ def dispatch(conn, name, arguments, base_url, deadline=None, lent=None, unlocked
                 f"{arguments['part_name']} was just renamed to {renamed}; use {renamed} for that part. "
                 "A new part needs a different name for now."
             )
-        if circuit.on() and name in ("write_part_source", "edit_part_source", "write_shared_source", "edit_shared_source"):
+        if name in ("write_part_source", "edit_part_source", "write_shared_source", "edit_shared_source"):
             pages.allow(arguments.get("source") or arguments.get("new_string"))
         if name in BUILD_TOOLS:
             result = HANDLERS[name](conn, arguments, base_url, deadline=deadline)
@@ -4190,7 +4199,7 @@ def make_server(conn, base_url, lock=None, lent=None):
             return work()
 
     async def on_list_tools(ctx, params):
-        return types.ListToolsResult(tools=[tool for tool in TOOLS if tool.name not in ELECTRONICS_TOOLS or circuit.on()])
+        return types.ListToolsResult(tools=TOOLS)
 
     async def on_call_tool(ctx, params):
         deadline = time.monotonic() + TOOL_TIMEOUT_SECONDS - TOOL_SAFETY_SECONDS
@@ -4260,7 +4269,7 @@ def make_server(conn, base_url, lock=None, lent=None):
     return Server(
         "nurb",
         version=__version__,
-        instructions=INSTRUCTIONS.format(base_url=base_url) + (f" {guide.ELECTRONICS_FIRST}" if circuit.on() else ""),
+        instructions=f"{INSTRUCTIONS.format(base_url=base_url)} {guide.ELECTRONICS_FIRST}",
         on_list_tools=on_list_tools,
         on_call_tool=on_call_tool,
         on_list_resources=on_list_resources,

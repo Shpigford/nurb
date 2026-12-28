@@ -6,7 +6,7 @@ import json
 import pytest
 from PIL import Image
 
-from nurb import db, mcp_server, needed, part_face, sketch
+from nurb import db, electronics, known_parts, mcp_server, needed, part_face, sketch
 
 BASE = "http://127.0.0.1:0"
 SCREEN = {"name": "Screen", "size": [27, 27], "color": "blue", "pieces": [{"piece": "pins", "names": ["GND", "VCC"], "from": [10, 2], "to": [17, 2]}]}
@@ -16,7 +16,6 @@ SCREEN = {"name": "Screen", "size": [27, 27], "color": "blue", "pieces": [{"piec
 def conn(tmp_path, monkeypatch):
     monkeypatch.setenv("NURB_HOME", str(tmp_path / "home"))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
-    monkeypatch.setenv("NURB_ELECTRONICS", "1")
     conn = db.connect(tmp_path / "x.db", check_same_thread=False)
     yield conn
     conn.close()
@@ -106,11 +105,6 @@ def test_every_drawing_an_agent_can_name_is_drawn_and_as_big_as_it_says():
             assert left > 0 and top > 0 and right < image.width and bottom < image.height, row["name"]
 
 
-def test_without_the_switch_there_is_no_such_tool(conn, basil, monkeypatch):
-    monkeypatch.delenv("NURB_ELECTRONICS")
-    assert "unknown tool" in call(conn, "show_things_needed", project_id=basil, things=[thing("Board")])[0]
-
-
 def test_a_page_that_asks_for_all_the_pictures_at_once_gets_them():
     from concurrent.futures import ThreadPoolExecutor
 
@@ -149,3 +143,152 @@ def test_the_agent_that_designs_reads_the_list_that_was_shown(conn, basil):
 def test_a_cable_is_never_drawn_as_loose_wires(conn, basil):
     for name, drawing in (("Adafruit 3894 cable", "plug_to_sockets"), ("3 jumper wires", "jumper_wires"), ("Hook-up wire, red", "wires")):
         assert needed.checked([thing(name, drawing="wires")], [], False, [])[0][0]["drawing"] == drawing
+
+
+def test_the_first_list_is_held_against_the_design():
+    first = [{"name": name, "note": note, "where": "get"} for name, note in (
+        ("SparkFun Qwiic Buzzer BOB-24474", "Sounds the reminder"), ("Raspberry Pi Pico H", "Pins attached"), ("STEMMA QT cable, 100 mm", "For the buzzer"), ("Soft tube, 6 mm inside", "From the pump"),
+        ("12 screws, M2.5 × 10 mm", "Close the case"), ("Double-sided mounting tape", "Holds the case"), ("USB-A to Micro USB data cable", "Power"), ("USB phone charger", "2.4 A or more"), ("Drinking glass", "For the water"))]
+    rows = [("Buzzer, SparkFun Qwiic Buzzer (BOB-24474)", 1), ("Raspberry Pi Pico H, with its pins already on", 1), ("Small 4-pin cable, Qwiic or STEMMA QT, 300 mm (Adafruit 5384)", 1), ("Soft tube, 6 mm inside, 50 cm", 1),
+            ("M2.5 × 10 mm socket-head screw", 6), ("USB charger, 2.4 A or more, and a micro USB data cable", 1), ("Magnetic door switch, SparkFun (COM-13247)", 1)]
+    stats = {"making": {"rows": [{"how": "bought", "name": name, "count": count} for name, count in rows]}, "_circuit": {"looks": {"shown": ["A drinking glass"]}}}
+    found = needed.changes(first, stats)
+    assert found["only_on_the_first_list"] == ["Double-sided mounting tape"] and found["only_in_the_design"] == ["Magnetic door switch, SparkFun (COM-13247)"]
+    cable, screws = found["different"]  # and not the tube, whose length the first list left open
+    assert "100 mm" in cable and "300 mm" in cable and "takes 6, not 12" in screws
+
+
+def test_one_thing_under_two_names_is_still_one():
+    """The agent said "Beeper" for the part whose design says "Buzzer", and drew eight batteries as one pack."""
+    first = [{"name": "Beeper", "note": "The alarm", "where": "get", "known": "beeper"}, {"name": "8 AA batteries, alkaline", "note": "All new", "where": "get"}]
+    rows = lambda many: {"making": {"rows": [{"how": "bought", "name": electronics.known("beeper").record["name"], "count": 1}, {"how": "bought", "name": many, "count": 1}]}}  # noqa: E731
+    assert needed.changes(first, rows("8 AA batteries, alkaline")) is None
+    assert needed.changes(first, rows("6 AA batteries, alkaline"))["different"] == ["8 AA batteries, alkaline: the design takes 6, not 8"]
+
+
+def test_the_agent_hears_of_it_with_the_build(conn, basil, monkeypatch):
+    call(conn, "show_things_needed", project_id=basil, things=[thing("Double-sided tape")])
+    monkeypatch.setattr(mcp_server.circuit, "of_part", lambda *_: {"findings": []})
+    monkeypatch.setattr(mcp_server.circuit, "brief", lambda *_: {"findings": []})
+    said = mcp_server._wiring(conn, db.draft_of(conn, basil), {"making": {"rows": [{"how": "bought", "name": "Buzzer", "count": 1}]}})
+    assert said["list_changed"]["only_on_the_first_list"] == ["Double-sided tape"] and "plainly" in said["list_changed"]["note"]
+
+
+def test_nothing_is_said_when_the_design_keeps_to_the_list_or_has_none():
+    first = [{"name": "Small screws", "note": "The design says which ones", "where": "get"}, {"name": "Double-sided tape", "note": "Holds it", "where": "get"}]
+    rows = [{"how": "bought", "name": "M3 × 8 mm screw", "count": 4}, {"how": "bought", "name": "M2.3 × 8 mm self-tapping screw, pan head", "count": 2}, {"how": "bought", "name": "Double-sided tape", "count": 2}]
+    assert needed.changes(first, {"making": {"rows": rows}}) is None and needed.changes(first, {}) is None
+
+
+def test_a_small_cable_is_one_that_nurb_knows_or_has_no_length():
+    show = lambda name, **more: needed.checked([{"name": name, "note": "To the sensor", "where": "get", **more}], [], False, [])  # noqa: E731
+    for wrong in ("2 Qwiic to Qwiic cables, 100 mm each", "STEMMA QT cable, 100 mm"):
+        with pytest.raises(needed.Refused, match="300 mm .Adafruit 5384. or .*500 mm"):
+            show(wrong)
+    for right in ("STEMMA QT cable", "Small cable, 300 mm", "Flexible Qwiic cable, 500 mm", "Qwiic to female sockets cable, 150 mm", "Outdoor two-wire cable, 30 m"):
+        show(right)
+
+
+def test_both_lists_draw_a_thing_the_same_way():
+    """What has no face has nurb's own drawing by its name, and never a gray box with words where Assemble has a picture."""
+    from nurb.electronics import known
+
+    for name in ("driver_cable", "charger", "cable", "cable_to_sockets", "servo_cable"):
+        [thing], _ = needed.checked([{"name": known(name).record["name"][:40], "note": "x", "where": "get", "known": name}], [], False, [])
+        assert needed._drawing(thing) is needed.Named(known(name).record["name"]).what is not None, name
+
+
+def test_what_the_design_lost_is_open_until_it_is_there_or_the_design_says_why(conn, basil):
+    from nurb import next_steps
+
+    call(conn, "show_things_needed", project_id=basil, things=[thing("Round magnets, 10 x 3 mm"), thing("Buzzer")])
+    part, record = db.draft_of(conn, basil), {"looks": {"shown": [], "plain": False}}
+    stats = {"making": {"rows": [{"how": "bought", "name": "Buzzer", "count": 1}]}, "_circuit": record}
+    [lost] = needed.lost(conn, part, stats, record)
+    assert lost["rule"] == "list_lost" and "Round magnets" in lost["plain"]
+    [fix] = next_steps._on_the_way({"name": "bell", "title": "Bell"}, next_steps.journey({"programs": [], "findings": [lost]}, False), False)
+    assert fix["id"] == "fix"
+    assert needed.lost(conn, part, stats, {**record, "left_out": [{"name": "Round magnets", "why": "It stands by itself."}]}) == []
+    stats["making"]["rows"].append({"how": "bought", "name": "Round magnet, 10 x 3 mm", "count": 4})
+    assert needed.lost(conn, part, stats, record) == []
+
+
+def test_a_list_for_a_later_wish_says_nothing_of_an_older_design(conn, basil):
+    call(conn, "show_things_needed", project_id=basil, things=[thing("Tape")])
+    old = db.draft_of(conn, basil)
+    assert [one["name"] for one in needed.list_of(conn, old)] == ["Tape"]
+    assert needed.list_of(conn, {**old, "id": "another", "created_at": "2020-01-01"}) is None
+    assert [one["name"] for one in needed.list_of(conn, {**old, "id": "another", "created_at": "2099-01-01"})] == ["Tape"]
+
+
+def test_the_total_is_under_the_list_with_what_it_leaves_out_and_the_computer():
+    things = [thing("Raspberry Pi Pico H", known="pico"), thing("CO2 sensor, Adafruit SCD-41", known="co2"), {**thing("2 small cables"), "known": "cable"}, thing("USB-A to Micro USB data cable, 1 m"), thing("Small screws"), thing("Double-sided tape"), thing("USB charger", "house")]
+    rows, _ = needed.checked(things, [], False, [])
+    cost, wait, computer = needed.words(rows)
+    assert cost.startswith("About $62 to buy, without shipping and the screws.") and "has no price: Double-sided tape." in cost  # 5.00 + 49.95 + 2 x 1.25 + 2.95 + 1.50 for the screwdriver
+    assert "computer with a USB port, once" in computer and "carry data" in computer
+    assert wait.startswith("Wait with the screws") and rows[4]["note"] == "Wait: the design says which ones"
+    assert needed.words([{**thing("Hook"), "note": "x"}]) == ["nurb has no price for Hook."]
+
+
+@pytest.mark.parametrize("name, waits", [("Small outdoor screws", True), ("M4 and M5 screws", True), ("Magnetic door switch, 3 screws", False), ("Round socket with 2 screws", False), ("Screw board for a Pico", False), ("Small Phillips screwdriver", False)])
+def test_only_screws_themselves_wait_for_the_design(name, waits):
+    assert any("Wait with the screws" in line for line in needed.words([thing(name)])) == waits
+
+
+def test_the_parts_of_the_plant_all_have_a_price():
+    """The chat said $24 and the list $22, because only the guide knew what jumper wires cost. They come 20 in a pack."""
+    names = {"pico": "Raspberry Pi Pico H", "soil": "Soil sensor", "pump": "Submersible pump with tube", "driver": "Motor driver", "driver_cable": "Cable for the motor driver", None: "3 jumper wires, pin to socket"}
+    rows, _ = needed.checked([*({**thing(name), **({"known": part} if part else {})} for part, name in names.items()), thing("Micro USB data cable")], [], False, [])
+    assert needed.words(rows)[0] == f"About $24 to buy, without shipping. Prices from {known_parts.READ}, in US dollars."
+
+
+def test_a_counted_thing_is_drawn_as_often_as_the_list_says():
+    wide = lambda name, many: needed.Named(name, many).what[0]  # noqa: E731
+    assert [wide("Small screws that came with the servo", many)[2] for many in (1, 3, 4, 14)] == [8, 34, 47, 8]
+    assert needed.DRAWINGS["screws"][0] == wide("Small screws", 4)
+    assert needed.Named("Servo arms that came with the servo", 3).pixels(200, 150)[..., 3].any()
+
+
+def test_a_part_is_recognized_by_the_number_a_shop_has_it_under():
+    rows, _ = needed.checked([{**thing("Qwiic to female sockets CAB-17261")}, {**thing("Pico terminal board, Adafruit 5907")}, thing("USB-A phone charger", "house")], [], False, [])
+    assert [row.get("known") for row in rows] == ["cable_to_sockets", "screws", None, None], "and the screwdriver for it"
+    names = ("Raspberry Pi Pico H", "Raspberry Pi Pico WH", "2 STEMMA QT cables", "Small 4-pin cable", "Screw board for the Pico", "Qwiic cable to sockets", "Adafruit SCD-41 CO₂ sensor", "Shoelaces")
+    assert [needed.checked([thing(name)], [], False, [])[0][0].get("known") for name in names] == ["pico", "pico", "cable", "cable", None, None, "co2", None]
+    assert needed._drawing(rows[0]) and rows[1]["face"]["name"] == "Screw board" and needed._drawing(rows[2]) is needed.DRAWINGS["charger"]
+
+
+@pytest.mark.parametrize("name, like", [
+    ("Cable, small plug to sockets", "Cable with four sockets"), ("Qwiic to female jumper cable", "Cable with four sockets"), ("Qwiic cable to sockets", "Cable with four sockets"),
+    ("STEMMA QT cable to male pins", "Cable with four pins"), ("Second small cable, 300 mm", "Small 4-pin cable"), ("Small plug cable", "Small 4-pin cable"), ("2 small cables, 300 mm", "Small 4-pin cable"),
+])
+def test_a_cable_with_the_small_plug_has_four_wires_whatever_it_is_called(name, like):
+    seen = needed._by_name(name)
+    assert seen is needed._by_name(like) and seen is not needed.DRAWINGS["plug_to_sockets"]
+    assert needed._by_name("Cable, three sockets to a small plug") is needed.DRAWINGS["plug_to_sockets"]
+
+
+def test_an_animals_food_takes_the_clock():
+    board, said = thing("Raspberry Pi Pico H", known="pico"), ["I want something that feeds my cat at noon"]
+    with pytest.raises(needed.Refused, match="forgets the time"):
+        needed.checked([board], said, False, [])
+    needed.checked([board, thing("Clock", known="clock"), thing("Coin battery CR1220")], said, False, [])
+    needed.checked([board], ["A light that comes on at night"], False, [])
+
+
+def test_a_piece_of_the_design_is_not_asked_for_the_whole_list_nor_for_power(conn, basil, monkeypatch):
+    from nurb import circuit, reach, serve
+
+    call(conn, "show_things_needed", project_id=basil, things=[thing("Tape"), thing("Buzzer"), thing("Motion sensor")])
+    whole = db.draft_of(conn, basil)
+    wrong = {"rule": "no_power", "severity": "fail", "plain": "The lights get no power.", "where": []}
+    monkeypatch.setattr(circuit, "told", lambda *_: {"findings": [wrong], "programs": []})
+    monkeypatch.setattr(circuit, "problems", lambda _: [wrong])
+    monkeypatch.setattr(reach, "looked", lambda *_: [])
+    stats = {"making": {"rows": [{"how": "bought", "name": name, "count": 1} for name in ("Buzzer", "Motion sensor")]}, "_circuit": {"looks": {"shown": [], "plain": False}, "devices": {}, "joins": [], "programs": {}}}
+    assert [f["rule"] for f in circuit.of_part(conn, whole, stats)["findings"]] == ["no_power", "list_lost"] and serve._wrong_wires(conn, whole, {}) == [wrong]
+    monkeypatch.setattr(circuit, "is_piece", lambda *_: True)
+    assert circuit.of_part(conn, whole, stats)["findings"] == [] and serve._wrong_wires(conn, whole, {}) == []
+    monkeypatch.setattr(circuit, "is_piece", lambda *_: False)
+    stats["making"]["rows"].pop()
+    assert [f["rule"] for f in circuit.of_part(conn, whole, stats)["findings"]] == ["no_power"], "it is only begun"

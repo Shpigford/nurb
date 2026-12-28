@@ -29,7 +29,7 @@ import uuid
 from dataclasses import dataclass
 
 from . import bambu, board_link, board_story, callouts, chat_repair, photo_readings, printer_status, publication, requirements, revision_compare
-from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, fit_tests, inside, labels, laser, library_story, machines, making, materialize, mcp_server, needed, nest, next_steps, og, ordered, owned, pages, pdfium, plate, print_compare, progress, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, sync, trials, true_size, turntable, typed, units, variants, weeks, workshop
+from . import __version__, board_finding, circuit, cnc, consent, cutlist, cutter, db, edit, engine_run, failures, family, fit_tests, inside, labels, laser, library_story, machines, making, materialize, mcp_server, needed, nest, next_steps, og, ordered, owned, pages, pdfium, plate, print_compare, progress, reports, sandbox, saved_beds, saved_sizes, share, share_dependencies, shared, sheets, showing, sketch, spec, step_tools, sync, trials, true_size, turntable, typed, units, variants, weeks, workshop
 from .lettered import letter
 from .platform_support import HeldOpen, migrate_windows_home, patiently, take_lock
 
@@ -144,6 +144,49 @@ class SameOrigin:
                 await send({"type": "http.response.body", "body": said})
                 return
         await self.app(scope, receive, send)
+
+
+class HearsOut:
+    """Take in the rest of a request before hanging up.
+
+    A refusal is often sent before all of the request has arrived. Uvicorn then closes the connection when it wasn't
+    to be kept, and closing one with something unread resets it: the caller reads "connection reset" and never the
+    answer. On Windows two bytes at the wrong moment are enough. So the answer goes out at once, and its end waits.
+    """
+
+    PATIENT = 5  # seconds for a caller that never sends the rest
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        # One that asks before it sends (Expect) has nothing on its way.
+        if scope["type"] != "http" or _header(scope, b"content-length") in ("", "0") and not _header(scope, b"transfer-encoding") or _header(scope, b"expect"):
+            return await self.app(scope, receive, send)
+        heard, asking = False, 0
+
+        async def listen():
+            nonlocal heard, asking
+            asking += 1
+            try:
+                message = await receive()
+            finally:
+                asking -= 1
+            heard = heard or message["type"] != "http.request" or not message.get("more_body", False)
+            return message
+
+        async def answer(message):
+            if message["type"] != "http.response.body" or message.get("more_body", False) or heard or asking:
+                return await send(message)
+            import anyio
+
+            await send({**message, "more_body": True})
+            with anyio.move_on_after(self.PATIENT):
+                while not heard:
+                    await listen()
+            await send({"type": "http.response.body", "body": b"", "more_body": False})
+
+        await self.app(scope, listen, answer)
 
 
 class AlreadyServing(Exception):
@@ -349,7 +392,7 @@ def _render_url(project_id, name, run_id):
 
 
 def _thumbnail_url(project_id, name, run_id):
-    return f"/thumbnail/{project_id}/{name}.png?run={run_id}"
+    return f"/thumbnail/{project_id}/{name}.png?run={run_id}&from=2"  # what `raster` draws changed: a page keeps a picture for a year by its address
 
 
 # Run id to the library card's picture. A run's geometry never changes, so neither
@@ -984,12 +1027,26 @@ def _shown(conn, part, run):
     return run if run["status"] == "ok" else db.latest_ok_run(conn, part["id"])
 
 
+def _wrong_wires(conn, part, record):
+    """What is wrong with the wires for the person. A piece of a bigger design gets its power there."""
+    found = circuit.problems(record)
+    if any(f["rule"] in circuit.FROM_THE_WHOLE for f in found) and circuit.is_piece(conn, part):
+        return [f for f in found if f["rule"] not in circuit.FROM_THE_WHOLE]
+    return found
+
+
 def _page_stats(conn, part, stats):
     """A build's stats as the page reads them, with its electronics checked against the project's programs as they are now."""
     wired = circuit.of_part(conn, part, stats)
+    check = (wired or {}).get("check_first") if stats.get("making") else None
+    tools = [{"how": "bought", "name": name, "count": 1} for name in (wired or {}).get("tools", ())] if stats.get("making") else []
+    if wired:  # each screw with what turns it, as the steps say it
+        spelled = lambda rows: [{**row, "name": step_tools.spelled(row["name"])} for row in rows]  # noqa: E731
+        stats = {**stats, **({"making": {**stats["making"], "rows": spelled(stats["making"]["rows"])}} if stats.get("making") else {}), **({"hardware": spelled(stats["hardware"])} if stats.get("hardware") else {})}
     return {**{k: v for k, v in stats.items() if not k.startswith("_")}, **({"circuit": wired} if wired else {}),
+            **({"making": {**stats["making"], "rows": [*stats["making"]["rows"], *tools], **({"check": check} if check else {})}} if check or tools else {}),
             # Whether there is something to see in its case.
-            **({"inside": True} if wired and circuit.on() and any("front" in d for d in stats["_circuit"]["devices"].values()) else {})}
+            **({"inside": True} if wired and any("front" in d for d in stats["_circuit"]["devices"].values()) else {})}
 
 
 def _drawn(run):
@@ -1026,7 +1083,7 @@ def _part_build(conn, project_id, part, run):
         "undo": undo and {**undo, "bbox": (was := json.loads(shown["stats"])).get("drawn_bbox") or was.get("bbox")},
         # With the face: the viewer glows the guilty triangles from it.
         # A wrong wire is one too: found before anybody buys a part, and it keeps nobody from printing.
-        "findings": [*findings, *requirements.notices(results), *(circuit.problems(stats["_circuit"]) if ok and circuit.on() and stats.get("_circuit") else [])],
+        "findings": [*findings, *requirements.notices(results), *(_wrong_wires(conn, part, stats["_circuit"]) if ok and stats.get("_circuit") else [])],
         **({"requirements": results} if results else {}),
         "stats": _page_stats(conn, part, stats),
         # Measured from the geometry on screen, so it dies with it: a new good build
@@ -1146,8 +1203,6 @@ def _program_view(conn, project_id, part, program, revision):
 
 def _program_of_revision(conn, part, revision_id):
     """The program this design runs whose version this is, or None. A version of another project's is nobody's."""
-    if not circuit.on():
-        return None
     return next((row for row in db.programs_run_by(conn, part) if db.get_revision(conn, row["id"], revision_id)), None)
 
 
@@ -1295,7 +1350,7 @@ def _part_entry(conn, project_id, part, grouping=({}, {})):
                                          any(p.get("kind") == "color" for p in params),
                                          making=(build or {}).get("stats", {}).get("making"),
                                          inside=bool((build or {}).get("stats", {}).get("inside")),
-                                         wired=next_steps.journey((build or {}).get("stats", {}).get("circuit") if circuit.on() else None, print_compare.printed(conn, part["project_id"])),
+                                         wired=next_steps.journey((build or {}).get("stats", {}).get("circuit"), print_compare.printed(conn, part["project_id"])),
                                          sizes=sum(units.is_size(p) and p.get("name") not in poses for p in params) + sum(map(units.is_size, loose)),
                                          words=[p["name"] for p in params if p.get("kind") == "str" and p.get("default")],
                                          bolder=any(f.get("rule") == "text" and " too " in f.get("message", "") for f in (build or {}).get("findings") or ())
@@ -1309,7 +1364,7 @@ def _part_entry(conn, project_id, part, grouping=({}, {})):
         # The agent's rough shape, on the stage until a build takes its place.
         "sketch": sketch.of(part["id"], shown["revision_id"] if shown else None),
         # What an electronics project takes, on the stage until there is a shape.
-        **({"needed": takes} if circuit.on() and shown is None and (takes := needed.of(conn, part)) else {}),
+        **({"needed": takes} if shown is None and (takes := needed.of(conn, part)) else {}),
     }
 
 
@@ -3175,7 +3230,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             "finer": {**bed.made["finer"], "offered": offered} if bed.made.get("finer") else None,
             "files": len(bed.files()),
             "plates": [
-                {"pieces": p["pieces"], "colors": p["colors"], "nozzle": p.get("nozzle"), "glb_url": f"/api/parts/{part_id}/print/{bed.version}/{i}.glb"}
+                {"pieces": p["pieces"], "colors": p["colors"], "nozzle": p.get("nozzle"), "tower": p.get("tower"), "crowded": p.get("crowded", False), "glb_url": f"/api/parts/{part_id}/print/{bed.version}/{i}.glb"}
                 for i, p in enumerate(bed.made["plates"])
             ],
         }, headers={"Cache-Control": "no-store"})
@@ -3257,6 +3312,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
                     colors = made["colors"] if slicer["multicolor"] else None
                     try:
                         return slicer["job"](model, gcode, colors, made["tuned"]["settings"], arrange)[0][0], gcode
+                    except slicing.Waiting:
+                        return None, None
                     except slicing.Unavailable:
                         # The same way out as for a price: the time without the changes of filament.
                         return (slicer["job"](model, gcode, None, made["tuned"]["settings"], arrange)[0][0], gcode) if colors and arrange else (None, None)
@@ -3358,9 +3415,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
         def work(conn):
             part = _part_row(conn, request.path_params["part_id"])
-            rows = db.list_revisions(conn, part["id"])
-            if circuit.on():
-                rows = db.with_programs(conn, part, rows)
+            rows = db.with_programs(conn, part, db.list_revisions(conn, part["id"]))
             return {"revisions": [_revision_entry(part["project_id"], part, row) for row in rows]}
 
         return await acted(work)
@@ -3584,16 +3639,14 @@ def _routes(conn, lock, server, token, pid, lent=None):
         """The electronics of a build for its steps, or None. Refused while a check of the wiring fails: nobody is led
         into connecting something that breaks."""
         stats = json.loads(run["stats"] or "{}")
-        if not circuit.on() or not stats.get("_circuit"):
+        if not stats.get("_circuit"):
             return None
         bad = circuit.problems(stats["_circuit"])
         told = None if bad else circuit.of_part(conn, part, stats)
         bad = bad or [{"message": f["plain"]} for f in told["findings"] if f["severity"] == circuit.FAIL]
         if bad:
             raise _Miswired(409, bad[0]["message"])  # the words Design has for it
-        pumps = [device["pumps"] for device in stats["_circuit"]["devices"].values() if device.get("pumps")]
-        dry = next((said for row in told["programs"] if (said := weeks.ran_dry(row.get("week", {}).get("cases", ()), pumps[0]))), None) if len(pumps) == 1 else None
-        return {**stats["_circuit"], **({"ran_dry": dry} if dry else {})}
+        return {**weeks.with_dry(told, stats["_circuit"]), "own": all(row["own"] for row in told["programs"]), **({"check_first": told["check_first"]} if told.get("check_first") else {})}
 
     def sheets_of(run, *, say=False):
         """The checked cut plan of a build: None when nothing in it is cut from sheet, and False, or
@@ -3642,7 +3695,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
                 **({"groups": step["groups"]} if "groups" in step else {}),
                 **({"use": step["use"]} if "use" in step else {}),
                 **({"careful": True} if step.get("careful") else {}),
-                **{k: step[k] for k in ("more", "wire", "draws", "says", "check", "code", "notes", "watch") if step.get(k)},
+                **{k: step[k] for k in ("more", "wire", "draws", "says", "check", "code", "notes", "watch", "turn") if step.get(k)},
+                **({"try": step["try"]} if "try" in step else {}),
                 "heading": step["heading"], "text": step["text"], "uses": step["uses"],
                 "pictures": [{"url": f"{url}/{n}/{k}.png", "label": label, **({"fits": True} if hasattr(shot, "pixels") else {})} for k, (shot, _, label) in enumerate(step["pictures"])],
                 "hardware": [
@@ -3664,7 +3718,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         return JSONResponse(steps[params["step"]]["pictures"][0][0].way(width / 2, height / 2))
 
     async def part_step_picture(request):
-        from . import instructions, raster
+        from . import instructions, raster, seat
 
         params = request.path_params
         steps = plans.get(params["run_id"], (None, []))[1]
@@ -3675,6 +3729,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
         # Twice what the page shows it at. Several share the page, so they are drawn smaller.
         width, height = (instructions.STEP_PICTURE if len(step["pictures"]) == 1 else (720, 600)) if big else (240, 180)
         dark = request.query_params.get("theme") == "dark"
+        if big and hasattr(step["pictures"][params["picture"]][0], "drawn"):
+            width, height = seat.SIZE
         if big and hasattr(step["pictures"][params["picture"]][0], "pixels"):
             # One of the wiring lays itself out for the room it gets, and its words stay readable in it.
             width, height = _asked_size(request)
@@ -3700,7 +3756,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         from . import wiring_steps
 
         record = json.loads(run["stats"] or "{}").get("_circuit")
-        if not circuit.on() or not record:
+        if not record:
             raise _Refused(404, "this design has no wiring")
         return wiring_steps.of(record)
 
@@ -3732,7 +3788,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             part = _part_row(conn, request.path_params["part_id"])
             run = _run_for(conn, part, _values(conn, part, sent.get("values")))
             record = json.loads(run["stats"] or "{}").get("_circuit")
-            if not circuit.on() or not record or run["glb"] is None:
+            if not record or run["glb"] is None:
                 raise _Refused(404, "this design has no electronics to look at")
             return run["id"], record, run["glb"]
 
@@ -3747,7 +3803,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
         def read(conn):
             run = _run_row(conn, request.path_params["run_id"])
             record = json.loads(run["stats"] or "{}").get("_circuit") if run else None
-            if not record or run["glb"] is None or not circuit.on():
+            if not record or run["glb"] is None:
                 raise _Refused(404, "that build is gone")
             return record, run["glb"]
 
@@ -4576,12 +4632,12 @@ def _routes(conn, lock, server, token, pid, lent=None):
                     try:
                         try:
                             (took, used), _ = job(model, model.with_suffix(".gcode"), colors, tuned["settings"], arrange)
-                        except slicing.Unavailable:
-                            if not colors:
+                        except slicing.Unavailable as exc:
+                            if not colors or isinstance(exc, slicing.Waiting):
                                 raise
-                            # Bambu Studio refuses some multi-filament slices from the command
-                            # line, every one on a two-nozzle H2C. One filament still prices
-                            # the part, without the purge, which beats no estimate at all.
+                            # A slicer refuses some multi-filament slices from the command
+                            # line. One filament still prices the part, without the purge,
+                            # which beats no estimate at all.
                             data, filename, colors, tuned = geometry(False)
                             model = pathlib.Path(scratch) / filename
                             model.write_bytes(data)
@@ -5527,8 +5583,6 @@ def _routes(conn, lock, server, token, pid, lent=None):
 
     async def on_desk(work, *args, **more):
         """One thing with the board that is plugged in. It can take a minute, so it never holds the library."""
-        if not circuit.on():
-            raise _Refused(404, "no board here")
         try:
             return JSONResponse(await anyio.to_thread.run_sync(lambda: work(*args, **more)))
         except board_finding.Trouble as wrong:
@@ -5537,13 +5591,17 @@ def _routes(conn, lock, server, token, pid, lent=None):
     async def project_board(request):
         """The board of a project's design as it is now. Asking keeps nurb looking for it, so a page asks again within half a minute."""
         project_id, device = request.path_params["project_id"], request.query_params.get("device") or None
-        return await on_desk(lambda: {"board": desk.state(project_id, device), "tests": desk.tests(project_id), "asks": desk.asks(project_id, device), "picture": pictured(project_id, device)})
+        return await on_desk(lambda: {"board": desk.state(project_id, device), "tests": desk.tests(project_id), "asks": desk.asks(project_id, device), **pictured(project_id, device)})
 
     def pictured(project_id, device):
-        from . import wiring_desk
+        from . import wiring_desk, wiring_words
 
         found = desk.picture(project_id, device)
-        return {**wiring_desk.told(*found), "url": f"/api/projects/{project_id}/board/picture.png"} if found else None
+        return {
+            "picture": {**wiring_desk.told(*found), "url": f"/api/projects/{project_id}/board/picture.png"} if found else None,
+            # What starts a pump again that stopped at an empty glass, as this very program did it in its pretend week.
+            "again": wiring_words.again(found[0]) or None if found else None,
+        }
 
     async def project_board_picture(request):
         """The boards as they are wired, for the step that puts the code on."""
@@ -5553,7 +5611,7 @@ def _routes(conn, lock, server, token, pid, lent=None):
             found = desk.picture(request.path_params["project_id"], request.query_params.get("device") or None)
             return found and raster.encode_png(wiring_desk.pixels(found[0], request.query_params.get("theme") == "dark"))
 
-        body = await anyio.to_thread.run_sync(draw) if circuit.on() else None
+        body = await anyio.to_thread.run_sync(draw)
         if body is None:
             raise _Refused(404, "no board here")
         return Response(body, media_type="image/png", headers={"Cache-Control": "no-cache"})
@@ -5595,6 +5653,15 @@ def _routes(conn, lock, server, token, pid, lent=None):
         if type(wire) is not int or type(moving) not in (int, type(None)) or step not in ("first", "changed", "moving"):
             raise _Refused(400, "wire is a wire's number, and step is first, changed or moving")
         return await on_desk(desk.test, request.path_params["project_id"], wire, "person", step=step, moving=moving, kind=kind)
+
+    async def project_board_turn(request):
+        servo = (await body_of(request)).get("device")
+        if not isinstance(servo, str):
+            raise _Refused(400, "device is the servo's name in the design")
+        return await on_desk(desk.turn, request.path_params["project_id"], servo)
+
+    async def project_board_let_go(request):
+        return await on_desk(desk.let_go)
 
     async def project_board_rest(request):
         return await on_desk(desk.rest)
@@ -5704,6 +5771,8 @@ def _routes(conn, lock, server, token, pid, lent=None):
         Route("/api/projects/{project_id}/board/update", endpoint=answering(project_board_update), methods=["POST"]),
         Route("/api/projects/{project_id}/code/{program_id}/undo", endpoint=answering(project_code_undo), methods=["POST"]),
         Route("/api/projects/{project_id}/board/test", endpoint=answering(project_board_test), methods=["POST"]),
+        Route("/api/projects/{project_id}/board/turn", endpoint=answering(project_board_turn), methods=["POST"]),
+        Route("/api/projects/{project_id}/board/let-go", endpoint=answering(project_board_let_go), methods=["POST"]),
         Route("/api/projects/{project_id}/board/rest", endpoint=answering(project_board_rest), methods=["POST"]),
         Route("/api/projects/{project_id}/system", endpoint=answering(project_system)),
         Route("/api/projects/{project_id}/settings", endpoint=answering(project_setting), methods=["POST"]),
@@ -6008,6 +6077,7 @@ def run(port=None):
         routes=routes,
         lifespan=lifespan,
         middleware=[
+            Middleware(HearsOut),
             Middleware(
                 TrustedHostMiddleware,
                 allowed_hosts=["127.0.0.1", "localhost"],

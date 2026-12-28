@@ -11,10 +11,9 @@ The record: {"devices": {called: {"name", "pins": {pin: {"does", ...}}, "sources
 
 import json
 import math
-import os
 import re
 
-from . import part_face, programs, quotes
+from . import own_words, part_face, programs, quotes
 
 FAIL, WARN = "fail", "warn"
 ORDER = {FAIL: 0, WARN: 1}
@@ -50,12 +49,6 @@ EFFICIENT = 0.85  # of the power that goes into a converter comes out
 FEWEST_OHMS, MOST_OHMS = 700, 20000
 WARM = 0.5  # W a small regulator turns into heat for what is wired to it, when its maker gives no limit
 STARTS = 5  # times its running current, for a motor whose start nobody measured
-
-
-def on():
-    """Whether agents are told that nurb does electronics. Off until its screens are in. A design that
-    has a circuit already works the same either way."""
-    return os.environ.get("NURB_ELECTRONICS") == "1"
 
 
 # ---------------------------------------------------------------- reading what the worker sent
@@ -123,6 +116,12 @@ def clean(record):
         need(isinstance(value, (list, tuple)) and len(value) == 3 and all(type(v) in (int, float) and math.isfinite(v) for v in value) and 0.99 < math.hypot(*value) < 1.01)
         return list(value)
 
+    def arm(it):
+        from .wiring_arm import ARMS
+
+        need(isinstance(it, dict) and isinstance(it.get("kind"), str) and it["kind"] in ARMS)
+        return {"at": number(it.get("at"), 180), "to": number(it.get("to"), 180), "kind": it["kind"], "piece": text(it.get("piece")), **({"over": True} if it.get("over") is True else {})}
+
     def room(it):
         need(isinstance(it, dict) and it.get("device") in devices and "front" in devices[it["device"]] and it.get("side") in SIDES)
         at = it.get("at", [])
@@ -150,6 +149,7 @@ def clean(record):
             **{k: text(it[k], 60) for k in ("inside", "own_name") if k in it},
             **{k: way(it[k]) for k in ("front", "top") if "front" in it and k in it},
             **({"proven": proven} if proven else {}),
+            **({"arm": arm(it["arm"])} if "arm" in it and "front" in it and "piece" in it else {}),
             **({"comes_with": [[text(what, 60), number(many, 999)] for what, many in map(pair, it["comes_with"])]} if isinstance(it.get("comes_with"), list) and len(it["comes_with"]) <= 20 else {}),
             **({"own": number(it["own"], 1e6)} if "own" in it else {}),
             **({"pumps": number(it["pumps"], 1000)} if "pumps" in it else {}),
@@ -186,15 +186,21 @@ def clean(record):
     need(isinstance(most, dict) and all(board in programs and isinstance(row, dict) for board, row in most.items()))
     need(all(motor in devices and isinstance(two, (list, tuple)) and len(two) == 2 for row in most.values() for motor, two in row.items()))
     most = {board: {motor: [number(two[0], 86400), number(two[1], 86400)] for motor, two in row.items()} for board, row in most.items()}
+    words = record.get("words", {})
+    need(isinstance(words, dict) and all(board in programs and isinstance(row, dict) for board, row in words.items()))
+    words = {board: own_words.kept(row.get("says", {}), row.get("numbers", {}), row.get("tries")) for board, row in words.items()}
     waters = record.get("water", [])
     need(isinstance(waters, list) and len(waters) <= MOST_DEVICES and all(isinstance(row, dict) and isinstance(row.get("pump"), str) and row["pump"] in devices for row in waters))
     waters = [{"pump": row["pump"], **{k: [text(what, 40), number(ml, 1e6)] for k in ("holds", "catches") for what, ml in [pair(row.get(k))]}} for row in waters]
     rooms = record.get("rooms", [])
     need(isinstance(rooms, list) and len(rooms) <= MOST_ROOMS)
+    left = record.get("left_out", [])
+    need(isinstance(left, list) and len(left) <= 20 and all(isinstance(one, dict) for one in left))
+    left = [{"name": text(one.get("name"), 60), "why": text(one.get("why"))} for one in left]
     looks = record.get("looks", {})
     need(isinstance(looks, dict) and isinstance(looks.get("shown", []), list) and len(looks.get("shown", [])) <= 20)
     looks = {"looks": {"shown": [text(name, 60) for name in looks.get("shown", [])], "plain": looks.get("plain") is True}} if looks else {}
-    return {"devices": devices, "joins": joins, "programs": programs, **looks, **({"most": most} if most else {}), **({"water": waters} if waters else {}), **({"rooms": [room(one) for one in rooms]} if rooms else {})}
+    return {"devices": devices, "joins": joins, "programs": programs, **looks, **({"most": most} if most else {}), **({"words": words} if words else {}), **({"water": waters} if waters else {}), **({"rooms": [room(one) for one in rooms]} if rooms else {}), **({"left_out": left} if left else {})}
 
 
 def link_ok(link):
@@ -724,12 +730,47 @@ def _signals(w, programs, say):
 # ---------------------------------------------------------------- what everybody reads
 
 
+ONLY_A_FACT = {"no_quote", "source_closed"}
+
+
+def _only_facts(record, findings):
+    """Mark what is open only because a maker doesn't publish it. Nobody can fix that, and it breaks nothing by itself, so
+    it doesn't stop somebody: they check it before they buy. How much a thing draws from a board's own pin isn't one of
+    these, because too much there breaks the board."""
+    wired = _Wired(record)
+    board = lambda d: "runs" in record["devices"][d]  # noqa: E731
+    for f in findings:
+        ends = [tuple(end.split(".", 1)) for end in f["where"]]
+        if f["severity"] == WARN and (f["rule"] in ONLY_A_FACT or f["rule"] == "current_unknown" and ends and not any(board(d) for d, _ in ends) and not any(
+                board(d) for x in ends for d, p in wired.net_of.get(x, ()) if record["devices"][d]["pins"][p]["does"] in ("supply", "io", "out"))):
+            f["fact"] = True
+    return findings
+
+
+def check_first(record, findings):
+    """What somebody should look at before they buy, in a sentence or two, or None."""
+    def name(f):
+        said = part_face.short(record["devices"][f["where"][0].split(".", 1)[0]]["name"])
+        return f"the {said[0].lower() + said[1:] if said[1:2].islower() else said}"
+
+    facts = [f for f in findings if f.get("fact") and f["where"]]
+    current = list(dict.fromkeys(name(f) for f in facts if f["rule"] == "current_unknown"))
+    numbers = [name(f) for f in facts if f["rule"] != "current_unknown" and name(f) not in current]
+    out = []
+    if current:
+        out.append(f"Before you buy {_and(current)}, look on the package or the shop's page for the current: what feeds the others has to give at least as much as they take together.")
+    if numbers:
+        out.append(f"Before you buy {_and(list(dict.fromkeys(numbers)))}, compare the numbers on the package with those in the design, because nurb couldn't check them.")
+    return " ".join(out) or None
+
+
 def told(record, code=None, looked=None):
     """What the page, Assemble, the phones and an agent read, and nothing else: plain values. `code` is {program: source},
     and `looked` what the pages say that its numbers are from: see `quotes.check`."""
     result, wired = check(record), _Wired(record)
     said = [row for d, name in record["programs"].items() if name in (code or {}) for row in programs.check(name, code, result["signals"][d], record["devices"][d].get("runs"))]
-    findings = result["findings"] + quotes.check(record, looked) + [row for n, row in enumerate(said) if row not in said[:n]]
+    findings = _only_facts(record, result["findings"] + quotes.check(record, looked)) + [row for n, row in enumerate(said) if row not in said[:n]]
+    first = check_first(record, findings)
     return {
         "version": 1,
         "devices": [
@@ -748,15 +789,20 @@ def told(record, code=None, looked=None):
              **({"wire": name} if (name := _jumper(record, join)) else {}), **({"drives": True} if join.get("signal") and _drives(wired, join) else {})}
             for n, join in enumerate(record["joins"], 1)
         ],
-        "programs": [{"device": d, "runs": record["devices"][d].get("runs"), "code": name, "signals": result["signals"][d], **({} if code is None or name in code else {"missing": True})} for d, name in record["programs"].items()],
+        "programs": [{"device": d, "runs": record["devices"][d].get("runs"), "code": name, "signals": result["signals"][d], **record.get("words", {}).get(d, {}), **({} if code is None or name in code else {"missing": True})} for d, name in record["programs"].items()],
         **({"rooms": record["rooms"]} if record.get("rooms") else {}),
         **({"ports": record["ports"]} if record.get("ports") else {}),
         "to_do": unfinished(record),
+        **({"check_first": first} if first else {}),
         "budget": result["budget"],
         "findings": sorted(findings, key=lambda row: ORDER[row["severity"]]),
     }
 
 
+CLOCK = re.compile(r"\b(clock|RTC)\b", re.I)
+ACTS = re.compile(r"\b(servo|motor|pump|fan|buzzer|beeper|lights|relay|solenoid)\b", re.I)
+PRESSED = re.compile(r"\b(button|knob|dial|encoder|keypad|joystick|touch|CLUE)s?\b|\b(push|toggle|micro) ?switch", re.I)
+SERVO = re.compile(r"\bservo\b(?!.*\b(cable|board|driver|controller)\b)", re.I)
 WET = re.compile(r"\b(plant|soil|water|pump|submersible|moisture|aquarium)\b", re.I)
 
 
@@ -775,6 +821,14 @@ def unfinished(record):
         out.append("The printed pieces have no color. Choose one or two that suit the thing, and add_color() them in their own files.")
     if lost := [called for called, kind in record["devices"].items() if "piece" in kind and "face" in kind and "front" not in kind and not kind.get("motor")]:
         out.append(f"nurb can't show the printed side of {_and(lost)}: say which way it looks, front= in its device().")
+    if still := [called for called, kind in record["devices"].items() if "piece" in kind and "arm" not in kind and SERVO.search(kind["name"])]:
+        out.append(f"Nobody can tell how what {_and(still)} turns goes on: which arm, and at which angle. Say it with servo_arm(servo, lid, at=145, to=25), `at` the angle your program gives for the piece as it is drawn. Topic `electronics-parts/servo`.")
+    # A feeder once wanted its plug pulled twice each morning to close the lid.
+    if all(any(what.search(kind["name"]) for kind in record["devices"].values()) for what in (CLOCK, ACTS)) and not any(PRESSED.search(kind["name"]) for kind in record["devices"].values()):
+        out.append('It goes by the clock, and there is nothing to press. What somebody does again and again, like closing the lid after filling the bowl, takes a button and never the plug. The same button starts right away what happens at that hour, so they can try it. Add known("button"), say in the program what a press does, and show the list again.')
+    # A plant that drinks has a last step of its own.
+    if record["programs"] and not any("submersible" in kind["name"].lower() for kind in record["devices"].values()) and not any("tries" in row for row in record.get("words", {}).values()):
+        out.append('Nobody can tell at the end whether it works. You wrote the program, so say in runs() what somebody does and what happens then: tries=("Cover the small window with your hand and walk past.", "The front glows.", "glowing"). Topic `live-board`.')
     return out
 
 
@@ -798,18 +852,39 @@ def code_of(conn, project_id):
     return {row["name"]: row["source"] for row in db.programs_of(conn, project_id) if row["source"] is not None}
 
 
+FROM_THE_WHOLE = {"no_power", "no_ground"}  # what a piece of a bigger design gets there, and can't have by itself
+
+
+def is_piece(conn, part):
+    """Whether another design of the project places this one, like the half of a case with its lights in it."""
+    from . import db, shared
+
+    return part["name"] in shared.owners({row["name"]: row["source"] for row in db.parts_of(conn, part["project_id"]) if row["kind"] == "part" and not row["archived"]})
+
+
 def of_part(conn, part, stats):
     """The circuit of one build of this part, or None for a design without one."""
-    from . import pages, weeks
+    from . import db, needed, pages, reach, weeks
 
     record = (stats or {}).get("_circuit")
     if not record:
         return None
+    # One that came in and was deleted counts too: its design, with the sentences in it, is still somebody else's.
+    own = not any(db.came_in(conn, row["id"]) for hidden in (False, True) for row in db.programs_of(conn, part["project_id"], hidden))
     said = told(record, code_of(conn, part["project_id"]), pages.looked(record, part["project_id"]))
     for row in said["programs"]:
+        row["own"] = own
         if week := weeks.looked(conn, part, record, row["device"], row["code"], row["signals"]):
             said["findings"] = sorted([*said["findings"], *week.pop("findings")], key=lambda one: ORDER[one["severity"]])
             row["week"] = week
+    lost = needed.lost(conn, part, stats, record)
+    if (lost or any(f["rule"] in FROM_THE_WHOLE for f in said["findings"])) and is_piece(conn, part):
+        lost, said["findings"] = [], [f for f in said["findings"] if f["rule"] not in FROM_THE_WHOLE]
+    seen = reach.looked(conn, part, stats, record) if not any(f["severity"] == FAIL for f in said["findings"]) else ([], [])  # Assemble has no steps yet
+    if seen is None:
+        said["looking"] = True
+    shut, said["tools"] = seen or ([], [])
+    said["findings"] = sorted([*said["findings"], *shut, *lost], key=lambda one: ORDER[one["severity"]])
     return said
 
 
@@ -831,8 +906,12 @@ def of_project(conn, project_id):
 # For an agent, beside a finding it may have no way to look up: how to go on, so no project ends there.
 WAYS_OUT = {
     "current_unknown": "Can't look it up? Take a part that has its number. read_guide(topic=\"electronics-parts\") has pumps, a small motor, a fan, a servo, sensors and boards by name. If the person owns this one, ask what is printed on it, and design with the known one meanwhile.",
-    "peak": "For one small pump or motor this is fine as it is, and no reason for a second supply: take a charger of 2.4 A or more, and start it softly, over half a second, with pwmio.",
+    "peak": "For one small pump, a motor or the CO2 sensor this is fine as it is, and no reason for a second supply: take a charger of 2.4 A or more, and start it softly, over half a second, with pwmio.",
     "peak_unknown": "known(\"driver\") carries 1500 mA, five times what a motor of 300 mA draws.",
+    "screw_shut": "Give the screwdriver a straight way as the box goes together: turn the screw round so its head is on the open side, move it, or let the piece in the way go in later. Then build again.",
+    "place_open": "Draw the real thing it goes on where it stands, in a few plain shapes with the name the person uses, so that Assemble can say and show it: obstacle(add_color(jar, \"#9cc3dc\", clear=True), \"Your cookie jar\"). The tape is between the two and touches both. The magnet of a door switch is a shown thing too, obstacle(..., \"Magnet of the door switch\"), on the part that moves. Ask the person when you don't know what it goes on. Then build again.",
+    "board_loose": "Give it a seat in the printed piece: a post under each corner with a screw, slots its edges slide into, or four pins, and then something of the lid that reaches down to it, a millimeter away. Tape counts when it is drawn between the two. Then build again.",
+    "list_lost": "Put it into the design, so that it has a step and stays on the list: made(Pos(...) * Cylinder(5, 3), \"bought\", \"Round magnet, 10 x 3 mm\") where it sits. Only when it really isn't needed: left_out(\"its name on the list\", \"the reason, for the person\") in the assembly, and say so in your last message too.",
     "other_board": "Take a Pico, or a CLUE if they have one: known(\"pico\") or known(\"clue\").",
 }
 NOTE = (
@@ -853,6 +932,12 @@ NOT_READY = (
 )
 
 
+LOOK_FIRST = (
+    "First look for another part that does the same and whose maker says it: the known ones, then another maker's. Only when there is none, keep this one. It doesn't stop the person, "
+    "and the page tells them, so say it in your last message too: \"{}\""
+)
+
+
 def brief(circuit, opening=0):
     """The same for an agent: a line for each join, and what is wrong. `opening` is how many pages nurb is still looking at."""
     lines = []
@@ -866,13 +951,16 @@ def brief(circuit, opening=0):
     unsure = {d["called"]: d["unsure"] for d in circuit["devices"] if d["unsure"]}
     faces = {d["called"]: d["face_trouble"] for d in circuit["devices"] if d.get("face_trouble")}
     # The moment a pump starts is fine as it is: `WAYS_OUT` says why.
-    open_ = [f"{f['severity']}: {f['plain']}" for f in circuit["findings"] if f["rule"] != "peak"]
+    open_ = [f"{f['severity']}: {f['plain']}" for f in circuit["findings"] if f["rule"] != "peak" and not f.get("fact")]
     weeks = [row["week"] for row in circuit["programs"] if "week" in row]
     if any(week["state"] == "running" for week in weeks):
         open_.append("The pretend week is still running. Call read_findings again until it is done, and only then answer.")
+    if circuit.get("looking"):
+        open_.append("nurb is still looking whether a screwdriver gets to every screw and something holds every board. Call read_findings once more in a few seconds, and only then answer.")
     not_ready = [*open_, *circuit.get("to_do", ())]
     return {
         **({"not_ready": not_ready, "before_you_answer": NOT_READY} if not_ready else {}),
+        **({"nobody_publishes": [f["plain"] for f in circuit["findings"] if f.get("fact")], "about_that": LOOK_FIRST.format(circuit["check_first"])} if circuit.get("check_first") else {}),
         "devices": {d["called"]: d["name"] for d in circuit["devices"]},
         "joins": lines,
         "say": SAY,

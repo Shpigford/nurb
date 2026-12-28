@@ -6,6 +6,9 @@
     xcrun simctl io <sim> screenshot <folder>/iphone/1-make.png       one for every name in PANELS
     ios/bin/panels <folder>
 
+For Android the folders are `android` and `android-tablet`. An emulator makes captures sharp enough:
+`adb shell wm size 2160x4800` with `wm density 840`, and 2560x1440 with 270 for the tablet.
+
 It writes ios/AppStore and android/Play at the sizes the stores take. A capture is only ever
 made smaller: one with fewer pixels than its place is refused. It needs Google Chrome.
 """
@@ -38,11 +41,16 @@ PANELS = {
         ("4-library", *LIBRARY, 0),
     ]),
     # Google Play refuses a picture more than twice as tall as it is wide.
-    "android": (root / "android/Play", 1080, 1920, 860, [
+    "android": (root / "android/Play", 2160, 3840, 1720, [
         PHONE[0],
-        (*SIZES, 330),
-        ("3-planter", *SEE, 0),
+        (*SIZES, 660),
+        ("3-case", *SEE, 0),
         ("4-library", *LIBRARY, 0),
+    ]),
+    "android-tablet": (root / "android/Play/tablet", 2560, 1440, 2244, [
+        ("1-make", "Make a part<br>from your tablet.", MAKE, 0),
+        ("2-case", *SEE, 0),
+        ("3-library", *LIBRARY, 0),
     ]),
 }
 
@@ -53,10 +61,13 @@ for kind, (out, wide, tall, place, panels) in PANELS.items():
     if not (shots / kind).is_dir():
         continue
     out.mkdir(parents=True, exist_ok=True)
-    u = wide / (2752 if kind == "ipad" else 1320)  # everything but the capture scales with the panel
-    side = kind == "ipad"
+    side = kind in ("ipad", "android-tablet")
+    u = wide / (2752 if side else 1320)  # everything but the capture scales with the panel
     for name, title, line, skip, *lift in panels:
         capture = shots / kind / f"{name}.png"
+        if not capture.exists():
+            print(f"no {kind}/{name}.png, so that picture stays as it is")
+            continue
         pixels = struct.unpack(">I", capture.read_bytes()[16:20])[0]
         if pixels < place:
             sys.exit(f"{capture} is {pixels} pixels wide, and its place is {place}")

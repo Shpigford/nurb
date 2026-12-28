@@ -1,7 +1,7 @@
 import { useState, type Ref } from "react"
 import { Button, useIsDark } from "@nurb/ui"
 import type { BoardState, BoardStory, Circuit } from "./api"
-import { clock, happened, liveWords, plural, triedWords, type Desk } from "./board"
+import { clock, happened, liveWords, measured, plural, triedWords, waters, type Desk } from "./board"
 import { whatFailed } from "./CodeStep"
 
 const WIDE = 286
@@ -15,7 +15,7 @@ const finite = (text: string | undefined) => (text === undefined || !Number.isFi
 export const isAlive = (board: BoardState | undefined) => !!board && (["starting", "running", "stopped", "newer_here", "changed_there"].includes(board.state) || (board.state === "working" && !!board.story))
 
 /** What the sensor read since nurb hears the board, with a drop for each drink. Wet is up, where the program says which way that is. */
-function Curve({ story, values }: { story: BoardStory; values: Record<string, string> }) {
+function Curve({ story, name, values }: { story: BoardStory; name: string; values: Record<string, string> }) {
   const color = useIsDark() ? "#58b4f0" : "#2a7fc0"
   const from = story.since!
   const to = Math.max(story.points.at(-1)![0], from + 1)
@@ -30,16 +30,17 @@ function Curve({ story, values }: { story: BoardStory; values: Record<string, st
   for (const [at, v] of story.points) v === null ? runs.push([]) : runs.at(-1)!.push([x(at), y(v)])
   const drawn = runs.filter((run) => run.length > 1)
   const path = (run: [number, number][]) => `M${run.map(([a, b]) => `${a.toFixed(1)} ${b.toFixed(1)}`).join("L")}`
-  const [lastX, lastY] = runs.at(-1)!.at(-1) ?? [WIDE, HIGH / 2]
+  // None while the sensor says nothing.
+  const last = runs.at(-1)!.at(-1)
   return (
-    <svg viewBox={`0 0 ${WIDE} ${HIGH + 6}`} className="w-full" role="img" aria-label={`${story.name} since ${clock(from)}`}>
+    <svg viewBox={`0 0 ${WIDE} ${HIGH + 6}`} className="w-full" role="img" aria-label={`${name} since ${clock(from)}`}>
       {drawn.map((run, n) => <path key={n} d={`${path(run)}L${run.at(-1)![0]} ${HIGH}L${run[0][0]} ${HIGH}Z`} fill={color} opacity=".1" />)}
       {known && line !== null ? <path d={`M0 ${y(line)}H${WIDE}`} stroke="var(--color-panel-edge)" strokeDasharray="3 3" /> : null}
       {drawn.map((run, n) => <path key={n} d={path(run)} fill="none" stroke={color} strokeWidth="2" strokeLinejoin="round" />)}
       {story.drinks.filter((at) => at >= from).map((at) => (
         <path key={at} data-testid="drink" transform={`translate(${Math.min(Math.max(x(at), 4), WIDE - 4).toFixed(1)} ${HIGH - 1}) scale(.8)`} d="M0 -12C3.6 -7.4 5 -5.2 5 -3A5 5 0 0 1 -5 -3C-5 -5.2 -3.6 -7.4 0 -12Z" fill={color} />
       ))}
-      <circle cx={Math.min(lastX, WIDE - 3.5)} cy={lastY} r="3.5" fill={color} />
+      {last ? <circle cx={Math.min(last[0], WIDE - 3.5)} cy={last[1]} r="3.5" fill={color} /> : null}
     </svg>
   )
 }
@@ -56,7 +57,7 @@ export default function BoardCard({ ref, desk, circuit, onWire, onLook, onAsk }:
   onAsk?: (text: string) => void
 }) {
   const { board } = desk
-  const words = liveWords(board, circuit)
+  const words = liveWords(board, circuit, desk.again)
   const { big, small, wire } = words
   // A yes is given only where the code can be read.
   const offer = words.offer === "put" && board.ask ? "look" : words.offer
@@ -64,6 +65,7 @@ export default function BoardCard({ ref, desk, circuit, onWire, onLook, onAsk }:
   const [settled, settle] = useState<number | null>(null)
   const tried = board.tried?.at === settled ? null : triedWords(board, circuit)
   const story = board.story
+  const plant = waters(circuit)
   const values = board.values ?? {}
   const long = !!story?.since && story.points.at(-1)![0] - story.since >= ENOUGH
   const asked = desk.putting || board.state === "working"
@@ -93,15 +95,16 @@ export default function BoardCard({ ref, desk, circuit, onWire, onLook, onAsk }:
       {!quiet && story?.name ? (
         <div className={`${section} flex flex-col gap-2 pt-3 pb-3.5`}>
           <div className="flex items-baseline justify-between">
-            <h2 className="text-label text-ink">{story.name[0].toUpperCase() + story.name.slice(1).replace(/_/g, " ")}</h2>
-            {values.drinks !== undefined && long ? <span className="text-caption text-muted">{plural(story.drinks.length, "drink")}</span> : null}
+            <h2 className="text-label text-ink">{measured(story.name, "", circuit).name}</h2>
+            {plant ? values.drinks !== undefined && long ? <span className="text-caption text-muted">{plural(story.drinks.length, "drink")}</span> : null
+              : finite(values[story.name]) !== null ? <span className="text-label text-ink">{measured(story.name, values[story.name], circuit).value}</span> : null}
           </div>
           {long ? (
             <>
-              <Curve story={story} values={values} />
+              <Curve story={story} name={measured(story.name, "", circuit).name} values={values} />
               <div className="text-caption flex justify-between text-muted">
                 <span>{clock(story.since!)}</span>
-                {finite(values.thirsty) !== null ? <span>below the line it’s thirsty</span> : null}
+                {plant && finite(values.thirsty) !== null ? <span>below the line it’s thirsty</span> : null}
                 <span>now</span>
               </div>
             </>
@@ -120,7 +123,7 @@ export default function BoardCard({ ref, desk, circuit, onWire, onLook, onAsk }:
           {[...story.happened].reverse().map((it) => (
             <li key={`${it.at}${it.is}`} className="flex gap-3.5 text-[13px] leading-[18px] text-ink">
               <span className="mono-value w-[38px] leading-[18px] font-normal text-muted">{clock(it.at)}</span>
-              {happened(it)}
+              {happened(it, plant)}
             </li>
           ))}
         </ul>

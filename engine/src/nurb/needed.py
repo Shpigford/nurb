@@ -11,7 +11,7 @@ import re
 
 import numpy as np
 
-from . import electronics, part_face, raster
+from . import electronics, part_face, raster, step_tools
 from .canvas import Canvas, bend, box, mix, poly, ring
 
 TOOL = "show_things_needed"
@@ -45,14 +45,17 @@ def checked(things, said, photos, saved):
             raise Refused(f"{name}: nurb doesn't help with loose lithium cells or homemade battery packs. Use a USB power bank, or a finished holder for AA or AAA batteries.")
         if MAINS.search(name) and not FINISHED.search(name):
             raise Refused(f"{name}: nurb doesn't help with mains wiring. Use a finished USB charger or power supply, or a smart plug, and say so to the person.")
+        if wrong_length := _wrong_length(thing):
+            raise Refused(wrong_length)
         if where == HAVE:
             _known(name, _plain(f"{name} {thing['note']}"), _plain(thing.get("known_from", "")), heard, known, photos)
-        if "known" in thing and "face" not in thing:
+        if part := thing.get("known") or _numbered(thing):
             try:
-                thing = {**thing, **({"face": face} if (face := electronics.known(thing["known"]).record.get("face")) else {})}
+                kind = electronics.known(part).record
             except ValueError as why:
                 raise Refused(f"{name}: {why}") from None
-        row = {"name": name, "note": " ".join(thing["note"].split()), "where": where}
+            thing = {**thing, **({"face": kind["face"]} if "face" in kind and "face" not in thing else {})}
+        row = {"name": name, "note": " ".join(thing["note"].split()), "where": where, **({"known": part} if part else {})}
         if "face" in thing:
             try:
                 row["face"] = part_face.clean(thing["face"])
@@ -61,8 +64,70 @@ def checked(things, said, photos, saved):
             wrong += [f"{name}: {one}" for one in _face(row).wrong]
         elif "drawing" in thing:
             row["drawing"] = _drawn_as(thing["drawing"], name)
+        if where == GET and SCREWS.match(name):
+            row["note"] = "Wait: the design says which ones"
         out.append(row)
-    return out, wrong
+    if FEEDS.search(heard) and ANIMAL.search(heard) and any(BOARD.search(one["name"]) for one in out) and not any(one.get("known") == "clock" for one in out):
+        raise Refused('An animal\'s food never depends on a board that forgets the time when the power fails. Put the clock on the list, "known": "clock", and its coin battery CR1220: read_guide(topic="electronics-parts/clock").')
+    return [*out, *_tools(out, saved)], wrong
+
+
+def _tools(things, saved):
+    """The screwdrivers this takes that the agent didn't list. nurb's wires go under slotted screws and its boxes close with Phillips screws."""
+    listed = [one["name"] for one in things]
+    takes = [
+        (step_tools.PHILLIPS, "For the small screws", any(re.search(r"\bscrews?\b(?! (board|terminal))", name, re.I) for name in listed) or any(one.get("known") == "buckaroo" for one in things)),
+        (step_tools.FLAT, "For the screws that hold the wires", any(piece["piece"] == "terminal" and piece.get("kind") == "screw" for one in things if one.get("known") for piece in electronics.known(one["known"]).record.get("face", {}).get("pieces", ()))),
+    ]
+    has = lambda name: any(step_tools.IS.search(whole) and step_tools.same(name, whole) for _, whole in saved)  # noqa: E731
+    return [{"name": name, "note": note, "where": HAVE if has(name) else GET} for name, note, needs in takes if needs and not any(step_tools.same(name, one) for one in listed)]
+
+
+FEEDS = re.compile(r"\b(feed|feeds|fed|feeder|feeding)\b")
+ANIMAL = re.compile(r"\b(cats?|dogs?|fish|fishes|guppy|guppies|birds?|hamsters?|rabbits?|bunny|bunnies|chickens?|hens?|turtles?|pets?|animals?|horses?|goats?|mice|mouse|rats?|parrots?|tank|aquarium)\b")
+BOARD = re.compile(r"\b(pico|clue)\b", re.I)
+SCREWS = re.compile(r"(?!.*\b(with|for)\b)[^,]*\bscrews?\s*(,|$)", re.I)  # and no switch with three of them
+# What else is bought for nearly every one of these, and what it costs where the parts are.
+ALSO = [(r"\bmicro\W?usb\b.*\bcable|\bcable\b.*\bmicro\W?usb\b", 2.95), (r"\bcr\W?1220\b", 0.95), (r"\bscd\W?40\b", 44.95), (r"\bscrewdriver\b(?!.*\bset\b)", 1.50), (r"\bhex key", 12.50), (r"^soft tube\b", 1.50), (JUMPERS := r"\bjumper wires?\b", 1.95)]
+
+
+def _numbered(thing):
+    """The part nurb knows by the number a shop has it under, or by a name only it has, when the agent only wrote that."""
+    from . import known_parts
+
+    name = thing["name"]
+    found = next((known_parts.by_number()[number] for number in re.findall(known_parts.NUMBER, f"{name} {thing['note']}") if number in known_parts.by_number()), None)
+    if found or thing["where"] == HAVE:
+        return found
+    if SMALL_CABLE.search(name) and not OTHER_ENDS.search(re.sub(r"\b4-pin\b", "", name)):
+        return "cable"
+    return "pico" if re.search(r"\bpico (w?h)\b", name, re.I) and not re.search(r"\b(for|board|cable)\b", name, re.I) else "co2" if re.search(r"\bscd\W?41\b", name, re.I) else None
+
+
+def words(things):
+    """What stands under the first list, for the person: what it costs together, and that it takes a computer once."""
+    from . import known_parts
+
+    total, unknown, out = 0.0, [], []
+    screws = any(one["where"] == GET and SCREWS.match(one["name"]) for one in things)
+    for one in things:
+        if one["where"] != GET or SCREWS.match(one["name"]):
+            continue
+        each = next((price for pattern, price in ALSO if re.search(pattern, one["name"], re.I)), None) or known_parts.PRICES.get(one.get("known"))
+        if each is None:
+            unknown.append(one["name"])
+        else:
+            total += each * (int(many[1]) if (many := MANY.match(one["name"])) and not re.search(JUMPERS, one["name"], re.I) else 1)  # those come 20 in a pack
+    listed = " and ".join([", ".join(unknown[:-1]), unknown[-1]] if len(unknown) > 1 else unknown)
+    if total:
+        out.append(f"About ${round(total)} to buy, without shipping{' and the screws' if screws else ''}. Prices from {known_parts.READ}, in US dollars.{f' Not counted, because nurb has no price: {listed}.' if unknown else ''}")
+    elif unknown:
+        out.append(f"nurb has no price for {listed}.")
+    if screws:
+        out.append("Wait with the screws: their size and number come with the design. Order everything then, and you order once.")
+    if any(BOARD.search(one["name"]) for one in things):
+        out.append("You also need a computer with a USB port, once, to put the code on. The micro USB cable for it has to carry data, and not only charge.")
+    return out
 
 
 def _drawn_as(drawing, name):
@@ -119,13 +184,110 @@ def last_shown(conn, project_id):
     return json.loads(row["payload"])["things"] if row else None
 
 
+# ---------------------------------------------------------------- the first list against the design
+
+LONG = re.compile(r"(\d+(?:\.\d+)?)\s*(mm|cm|m)\b|[x×]\s*(\d+(?:\.\d+)?)\b", re.I)
+SMALL_CABLE = re.compile(r"\b(qwiic|stemma|small)\b.*\bcables?\b", re.I)
+OTHER_ENDS = re.compile(r"\b(sockets?|pins?|headers?|jumpers?|usb)\b", re.I)
+MANY = re.compile(r"^(\d+)\s+(?!mm|cm|m\b)")
+DRAW_IT = (
+    "The person has seen that list and may order from it. Make the design match it where that does the job. What holds or feeds something belongs in the design, so that it has a step and stays on the list: "
+    'made(Pos(...) * Box(40, 20, 1), "bought", "Double-sided tape") between the two it joins, a screw or a battery the same way, each one by itself and with the name of one: eight times "AA battery" and never "8 AA batteries". '
+    'What still differs, say in your last message, plainly and with the reason: "The cable is longer now: 300 mm instead of 100, because the sensor sits outside." A thing that only the first list has stays open, and nobody is sent shopping, until the design has it or says left_out("its name on the list", "the reason, for the person").'
+)
+
+
+def _lengths(text):
+    """The lengths a text names, in mm: 300 for "300 mm", 10 for "M3 × 10"."""
+    return {float(a or c) * {"cm": 10, "m": 1000}.get((unit or "").lower(), 1) for a, unit, c in LONG.findall(text)}
+
+
+def _alike(one, name):
+    """How surely this thing of the first list is the one the design calls `name`: 0 is not at all."""
+    text, into = f"{one['name']} {one['note']}", _words(_plain(name))
+    if one.get("known") not in (None, "cable"):  # the cable comes in lengths, each with a number of its own
+        text += f" {electronics.known(one['known']).record['name']}"  # "Beeper" is what the design calls a buzzer
+    numbers = {n for n in re.findall(r"\d{3,}", LONG.sub(" ", text))}
+    if numbers & set(re.findall(r"\d{3,}", LONG.sub(" ", name))):
+        return 2.0
+    mine = {w for w in _words(_plain(MANY.sub("", one["name"]).split(",")[0])) if not w[0].isdigit()}
+    share = len(mine & into) / len(mine) if mine else 0.0
+    return share + 0.1 * bool(_lengths(text) & _lengths(name)) if share >= 0.5 else 0.0
+
+
+def changes(first, stats, tools=None):
+    """What differs between the list somebody saw first and what the design takes now, in words, or None. A build
+    without its own list of what to buy says nothing. `tools` are those of its steps, or None while nurb still works them out."""
+    rows = [(row["name"], row["count"]) for row in (stats.get("making") or {}).get("rows", ()) if row["how"] == "bought"]
+    if not rows:
+        return None
+    shown = (((stats.get("_circuit") or {}).get("looks")) or {}).get("shown", ())
+    gone, met = [], {}
+    lists = [one["name"] for one in first]
+    for one in (one for one in first if not step_tools.IS.search(one["name"])):  # a tool that nothing needs any more harms nobody
+        name, _ = max(((name, _alike(one, name)) for name in (*(name for name, _ in rows), *shown)), key=lambda it: it[1])
+        if _alike(one, name):
+            met.setdefault(name, []).append(one)
+        else:
+            gone.append(one["name"])
+    other = []
+    for name, count in rows:
+        for one in (ones := met.get(name, [])):
+            was, now = _lengths(f"{one['name']} {one['note']}"), _lengths(name)
+            if was and now and not was & now:
+                other.append(f"{one['name']}: the design has {name}")
+        said = [MANY.match(one["name"]) for one in ones]
+        takes = count * int(each[1]) if (each := MANY.match(name)) else count
+        if said and all(said) and (was := sum(int(it[1]) for it in said)) != takes:
+            other.append(f"{ones[0]['name']}: the design takes {takes}, not {was}")
+    new = [name for name, _ in rows if not any(_alike(one, name) for one in first)]  # "Small screws" may be two kinds
+    more = [tool for tool in tools or () if not any(step_tools.same(tool, name) for name in lists)]
+    new += more
+    found = {key: value for key, value in (("only_on_the_first_list", gone), ("only_in_the_design", new), ("different", other)) if value}
+    keys = [tool for tool in more if "hex key" in tool.lower()]
+    return {**found, "note": DRAW_IT + (f" The steps need a {' and a '.join(keys)}, which few people have: take Phillips screws of the same size, and call them so." if keys else "")} if found else None
+
+
+def list_of(conn, part):
+    """The list that was shown for this design, or None: its own, or the last one before it was begun. The agent often
+    makes the whole thing as another part than the one it showed the list for."""
+    row = conn.execute(
+        "SELECT json_extract(payload, '$.things') AS things FROM messages WHERE project_id = ? AND json_extract(payload, '$.tool') = ? AND json_extract(payload, '$.things') IS NOT NULL"
+        " AND (json_extract(payload, '$.for_part') = ? OR created_at <= ?) ORDER BY sequence_number DESC LIMIT 1",
+        (part["project_id"], TOOL, part["id"], part["created_at"]),
+    ).fetchone()
+    return json.loads(row["things"]) if row else None
+
+
+def lost(conn, part, stats, record):
+    """A finding for each thing of the first list that is nowhere in the design, unless the design says why not."""
+    first = list_of(conn, part)
+    found = changes(first, stats) if first else None
+    if found and len(found.get("only_on_the_first_list", ())) > len(first) / 2:
+        return []  # half a case, or a design that is only begun
+    told = [one["name"] for one in record.get("left_out", ())]
+    return [
+        {"rule": "list_lost", "severity": "warn", "where": [], "plain": f"{one['name']} ({one['note']}): it was on the first list, and the design has no place for it."}
+        for one in first or () if found and one["name"] in found.get("only_on_the_first_list", ()) and not any(_alike(one, name) for name in told)
+    ]
+
+
+def _wrong_length(thing):
+    """The small cable comes in the lengths nurb knows, and an agent knows another from habit."""
+    text = f"{thing['name']} {thing['note']}"
+    if thing["where"] == HAVE or not (thing.get("known") == "cable" or SMALL_CABLE.search(thing["name"]) and not OTHER_ENDS.search(thing["name"])):
+        return None
+    sold = {length: electronics.known("cable", mm=length).record["name"] for length in (300, 500)}
+    return None if not _lengths(text) or _lengths(text) & set(sold) else f"{thing['name']}: nurb's small cable is {' or '.join(sold.values())}, and the design will take one of these. Name that one, or no length."
+
+
 def of(conn, part):
     """What the page draws for this part, or None."""
     found = latest(conn, part)
     if found is None:
         return None
     message, things = found
-    return {"id": message, "groups": [
+    return {"id": message, "words": words(things), "groups": [
         {"title": group["title"], "things": [
             {"name": one["name"], "note": one["note"], "url": f"/api/needed/{message}/{n}.png", **dict(zip(("width", "height"), size(one)))} for n, one in group["things"]
         ]} for group in groups(things)
@@ -143,10 +305,19 @@ def _face(thing):
     return part_face.of({"name": word, "pins": {}, "face": part_face.clean({"size": [44, 28], "color": "gray", "corner": 3, "thick": 8, "pieces": [{"piece": "word", "says": word, "at": [22, 15.2], "high": min(3.4, 38 / len(word) / 0.56)}]})})
 
 
+def _drawing(thing):
+    """nurb's own drawing of a thing, (its extent, how it is drawn), or None for one with a face: the one the agent
+    named, or by its name, the same as in the list of Assemble."""
+    if "face" in thing:
+        return None
+    name = electronics.known(thing["known"]).record["name"] if thing.get("known") else thing["name"]
+    return next((what for pattern, what in ENDS if re.search(pattern, name, re.I)), None) or DRAWINGS.get(thing.get("drawing")) or _by_name(name) or _by_name(thing["name"])
+
+
 def _extent(thing):
     """(x, y, w, h of what is drawn, whether it lies on its side), in mm."""
-    if thing.get("drawing") in DRAWINGS:
-        return (*DRAWINGS[thing["drawing"]][0], False)
+    if drawing := _drawing(thing):
+        return (*drawing[0], False)
     pts = [p for item in _face(thing).items for p in item.points]
     x, y = min(p[0] for p in pts), min(p[1] for p in pts)
     w, h = max(p[0] for p in pts) - x, max(p[1] for p in pts) - y
@@ -154,7 +325,7 @@ def _extent(thing):
 
 
 def _scale(thing, w, h):
-    high = BESIDE if thing.get("drawing") in DRAWINGS else TALLEST
+    high = BESIDE if _drawing(thing) else TALLEST
     return min(max(min(SCALE, WIDEST / w, high / h), LEAST / max(w, h)), WIDEST / w, high / h)
 
 
@@ -172,8 +343,8 @@ def picture(thing, dark=False, scale=2.0):
     k = _scale(thing, *((h, w) if side else (w, h)))
     canvas = Canvas(*size(thing))
     with canvas.moved(*((0, -k, k, 0, 2 - y * k, 2 + (w + x) * k) if side else (k, 0, 0, k, 2 - x * k, 2 - y * k))):
-        if thing.get("drawing") in DRAWINGS:
-            DRAWINGS[thing["drawing"]][1](canvas, dark)
+        if drawing := _drawing(thing):
+            drawing[1](canvas, dark)
         else:
             face = _face(thing)
             for item in face.items:
@@ -203,8 +374,8 @@ def _tube(c, dark):
         c.line(end, color, width)
 
 
-def _screws(c, dark):
-    for n in range(4):
+def _screws(c, dark, many=4):
+    for n in range(many):
         with c.moved(1, 0, 0, 1, 5 + 13 * n, 1):
             c.fill(box(-1.7, 3.4, 3.4, 13, 0.3), "#aab1b9")
             c.line(box(-1.7, 3.4, 3.4, 13, 0.3), METAL_EDGE, 0.2)
@@ -285,17 +456,22 @@ def _strands(c, dark, colors, left, right):
         if dark and color == "black":
             edge = "#97a3b1"
         y = 5 + n * 7
-        close = 11 + (n - (len(colors) - 1) / 2) * 3 + (len(colors) - 3) * 3.5  # wires of one plug start side by side
-        ends = [close if end == "plug" else y for end in (left, right)]
+        close = 12 + (n - 1) * 3.4 if left == "box" else 11 + (n - (len(colors) - 1) / 2) * 3 + (len(colors) - 3) * 3.5  # wires of one plug start side by side
+        ends = [close if end in ("plug", "box") else y for end in (left, right)]
         path = [("m", (12, ends[0])), ("c", (28, ends[0] - 4, 44, ends[1] + 4, 60, ends[1]))]
         c.line(path, edge, 2.6)
         c.line(path, core, 2)
         for end, x, out, at in ((left, 12, -1, ends[0]), (right, 60, 1, ends[1])):
-            if end != "plug":
+            if end not in ("plug", "box"):
                 c.fill(box(min(x, x + out * 10), at - 1.9, 10, 3.8, 0.4), "#2b3036" if not dark else "#59626d")
             if end == "pin":
                 c.line(poly([(x + out * 10, at), (x + out * 15, at)], False), "#c9a45c", 1.1, flat=True)
     tall = len(colors) * 3 + 3
+    if left == "box":
+        c.fill(box(-3, 5.4, 15, 13.2, 0.6), "#2b3036" if not dark else "#59626d")
+        for y in (8.6, 12, 15.4):
+            c.fill(box(-3, y - 1.2, 9, 2.4, 0.2), "#0f1215")
+            c.line(poly([(-1.6, y), (6, y)], False), "#c9a45c", 0.9, flat=True)
     for end, x in ((left, 3), (right, 60)):
         if end == "plug":
             c.fill(box(x, 11 + (len(colors) - 3) * 3.5 - tall / 2, 9, tall, 0.8), "#f4f1e8")
@@ -310,8 +486,32 @@ def _plug_to_plug(c, dark):
     _strands(c, dark, ("black", "red", "blue", "yellow"), "plug", "plug")
 
 
-def _jumper_wires(c, dark):
-    _strands(c, dark, ("red", "black", "blue"), "pin", "socket")
+def _plug_to_pins(c, dark):
+    _strands(c, dark, ("black", "red", "blue", "yellow"), "plug", "pin")
+
+
+def _servo_adapter(c, dark):
+    """A black box with three pins in it, for the plug of a servo, and three single pins."""
+    _strands(c, dark, ("black", "red", "white"), "box", "pin")
+
+
+def _jumper_wires(c, dark, many=3):
+    _strands(c, dark, ("red", "black", "blue", "yellow")[:many], "pin", "socket")
+
+
+def _servo_arms(c, dark, many=3):
+    """The three from the bag of a servo, black as in the steps: with one side, with two, and like a cross."""
+    body, edge, hole = ("#59626d", "#97a3b1", "#23282e") if dark else ("#34393f", "#16191d", "#c3c9d0")
+    for n, ends in enumerate(([(0, -19)], [(0, -15), (0, 15)], [(0, -15), (0, 15), (-9, 0), (9, 0)])[:many]):
+        with c.moved(1, 0, 0, 1, (5, 18, 36)[n], 22):
+            for color, more in ((edge, 0.5), (body, 0)):
+                for x, y in ends:
+                    c.line(poly([(0, 0), (x, y)], False), color, 4.2 + more)
+                c.fill(ring(0, 0, 3.6 + more / 2), color)
+            for x, y in ends:
+                for k in (0.45, 0.65, 0.85):
+                    c.fill(ring(x * k, y * k, 0.6), hole)
+            c.fill(ring(0, 0, 1.3), hole)
 
 
 def _light_strip(c, dark):
@@ -382,6 +582,14 @@ DRAWINGS = {  # what it is: (x, y, w, h of the drawing, how it is drawn). tools.
 }
 
 
+def _coin(c, dark):
+    c.fill(ring(15, 15, 14), METAL)
+    c.line(ring(15, 15, 14), METAL_EDGE, 0.5)
+    c.line(ring(15, 15, 11.6), METAL_EDGE, 0.3)
+    c.fill(box(9.5, 14, 11, 2, 0.3), METAL_EDGE)
+    c.fill(box(14, 9.5, 2, 11, 0.3), METAL_EDGE)
+
+
 def _screwdriver(c, dark):
     c.fill(box(26, 9, 30, 2.4), METAL)
     c.line(box(26, 9, 30, 2.4), METAL_EDGE, 0.3)
@@ -391,18 +599,56 @@ def _screwdriver(c, dark):
         c.line(poly([(5, y), (21, y)], False), "#a8311a", 0.9)
 
 
-# What a thing on the list of an assembly looks like, by its name, where the design shows none: the first that fits.
+def _hex_key(c, dark):
+    c.line([("m", (4, 24)), ("l", (4, 9)), ("c", (4, 5.5, 6.5, 4, 9, 4)), ("l", (58, 4))], METAL_EDGE, 4.4, flat=True)
+    c.line([("m", (4, 24)), ("l", (4, 9)), ("c", (4, 5.5, 6.5, 4, 9, 4)), ("l", (58, 4))], METAL, 3.2, flat=True)
+    c.line([("m", (9, 3.4)), ("l", (58, 3.4))], "#eef1f4", 0.7, flat=True)
+
+
+def _drill_bit(c, dark):
+    c.fill(box(2, 6, 20, 4), METAL)
+    c.fill(poly([(22, 5.4), (58, 5.4), (63, 8), (58, 10.6), (22, 10.6)]), METAL_EDGE)
+    for x in range(24, 56, 7):
+        c.line(poly([(x, 10.2), (x + 5, 5.8)], False), "#eef1f4", 1.2)
+
+
+def _wrench(c, dark):
+    c.fill(box(9, 6.6, 42, 5.8, 1), METAL)
+    for x in (9, 51):
+        c.fill(ring(x, 9.5, 8), METAL)
+        c.line(ring(x, 9.5, 8), METAL_EDGE, 0.4)
+        c.fill(ring(x, 9.5, 3.8), METAL_EDGE)
+
+
+# A cable with the small plug at one end, however an agent words it: it always has four wires.
+SMALL_TO = r"^(?!.*\b(?:three|3)\b)(?=.*\bcables?\b)(?=.*\b(?:qwiic|stemma|small)\b).*(?:{})"
+
+# What a thing on either list looks like by its name, when nothing else says it: the first that fits.
 BY_NAME = [
-    (r"\bscrewdriver", ((0, 3, 62, 14), _screwdriver)), (r"\bjumper", DRAWINGS["jumper_wires"]), (r"\bcharger|power supply|adapter", DRAWINGS["charger"]), (r"\bscrews?\b", DRAWINGS["screws"]),
-    (r"\busb\b.*\bcable", DRAWINGS["usb_cable"]), (r"\bcable\b", DRAWINGS["plug_to_sockets"]), (r"\bbatter", DRAWINGS["battery_box"]), (r"\b(tube|hose)\b", DRAWINGS["tube"]), (r"\bmagnets?\b", DRAWINGS["magnets"]),
+    *(ENDS := [(r"\bservo\b.*\bcable|\b5515\b", ((-4, 2, 81, 20), _servo_adapter)), (r"\b17261\b|\bcable\b.*\bfour (single )?sockets\b|" + SMALL_TO.format(r"sockets?\b|female"), ((2, 1, 69, 28), lambda c, dark: _strands(c, dark, ("black", "red", "blue", "yellow"), "plug", "socket"))), (r"\b17912\b|\bcable\b.*\bfour (single )?pins\b|" + SMALL_TO.format(r"(?:(?<!-)\bpins\b)|\bmale"), ((2, 1, 75, 28), _plug_to_pins))]),  # how these end is known
+    (r"\bscrewdriver", ((0, 3, 62, 14), _screwdriver)), (r"\bhex key", ((0, 0, 60, 26), _hex_key)), (r"\bdrill bit", ((0, 3, 65, 10), _drill_bit)), (r"\bwrench", ((0, 0, 60, 19), _wrench)), (r"\bjumper", DRAWINGS["jumper_wires"]), (r"\bcharger|power supply|adapter", DRAWINGS["charger"]), (r"\bscrews?\b", DRAWINGS["screws"]), (r"\bservo arm", ((0.5, 1.5, 47, 38.5), _servo_arms)),
+    (r"\busb\b.*\bcable", DRAWINGS["usb_cable"]),
+    (r"^(?!.*(socket|pin\b|pins\b(?! at))).*\b(qwiic|stemma)\b.*\bcable|^(?!.*\b(sockets?|pins|usb)\b).*\bsmall\b.*\bcables?\b", DRAWINGS["plug_to_plug"]), (r"\bcable\b", DRAWINGS["plug_to_sockets"]), (r"\bcoin (battery|cell)|\bcr\W?1220", ((0.5, 0.5, 29, 29), _coin)), (r"\bbatter", DRAWINGS["battery_box"]), (r"\b(tube|hose)\b", DRAWINGS["tube"]), (r"\bmagnets?\b", DRAWINGS["magnets"]),
+    (r"\btape\b", DRAWINGS["tape"]),
 ]
+
+
+def _by_name(name):
+    return next((what for pattern, what in BY_NAME if re.search(pattern, name, re.I)), None)
+
+
+# What the list counts beside its picture is drawn as often as it says, up to four, and any more of it once.
+WIDE = {_screws: lambda many: (1, 0.5, 13 * many - 5, 17.5), _jumper_wires: lambda many: (-4, 2, 75, 7 * many - 1)}
 
 
 class Named:
     """nurb's own drawing of a thing by its name, at whatever size it is asked for."""
 
-    def __init__(self, name):
-        self.what = next((what for pattern, what in BY_NAME if re.search(pattern, name, re.I)), None)
+    def __init__(self, name, many=1):
+        self.what = _by_name(name)
+        if self.what and self.what[1] in WIDE:
+            draw, many = self.what[1], many if many <= 4 else 1
+            self.what = WIDE[draw](many), lambda c, dark: draw(c, dark, many)
 
     def pixels(self, width, height, dark=False, scale=2.0):
         canvas = Canvas(width, height)

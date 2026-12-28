@@ -42,7 +42,9 @@ FOLDER = re.compile(r"nurb_[0-9a-f]{8}[b-z]?")  # with a letter when somebody ch
 STARTER = "# Put here by nurb. The program is in the folder {0}.\nimport supervisor\nimport sys\nimport time\nif supervisor.runtime.run_reason is supervisor.RunReason.STARTUP:\n    time.sleep(3)\nprint('nurb rev={1}')\nsys.path.insert(0, '/{0}')\nimport {2}\n"
 IS_STARTER = re.compile(re.escape(STARTER).replace(r"\{0\}", "(nurb_[0-9a-f]{8}[b-z]?)", 1).replace(r"\{0\}", "nurb_[0-9a-f]{8}[b-z]?").replace(r"\{1\}", "[0-9a-f]{8}").replace(r"\{2\}", "[a-z][a-z0-9_]{0,59}"))
 PART = "nurb.new"
+TIME, STARTS_IN = "nurb_time.txt", 6  # seconds until the program reads it: the last check, the restart and its pause
 # What a board runs by itself besides code.py. They go when nurb's code comes, after a copy is kept.
+HELLO = re.compile(rb"""print\((["'])Hello World!\1\)""")  # the program a new CircuitPython brings
 STARTS = ("code.txt", "boot.py", "boot.txt", "safemode.py", "safemode.txt")
 MOST = 65536  # bytes of an answer, so a board can't fill the memory
 SPARE = 16 * 1024
@@ -268,6 +270,18 @@ def held(wire):
         _answer(wire, got, 5)
 
 
+def begin(wire, code, word, seconds=5):
+    """Start lines that go on by themselves, and come back as soon as they say `word`. `quiet` ends them. Returns the error of
+    lines that ended before that, and otherwise nothing."""
+    wire.write(code.encode() + b"\x04")
+    got = _until(wire, [f"{word}\r\n".encode(), b"\x04>"], seconds)
+    if f"{word}\r\n".encode() in got:
+        return ""
+    if not got.endswith(b"\x04>"):
+        raise Trouble("busy", STOPPED)
+    return got.split(b"\x04")[1].decode(errors="replace") or "ended"
+
+
 def arrived(wire, want):
     """Wait until the board itself has every file: {name: bytes}, or None for one that has to be gone."""
     want = {n: (-1, 0) if data is None else (len(data), zlib.crc32(data)) for n, data in want.items()}
@@ -321,8 +335,18 @@ def somebodys(drive):
             text = (_read(pathlib.Path(drive) / name) or b"").strip()
         except OSError:
             continue
-        if text and re.fullmatch(rb"""print\((["'])Hello World!\1\)""", text) is None:
+        if text and HELLO.fullmatch(text) is None:
             return True
+    return False
+
+
+def worth_a_word(kept):
+    """Whether there is something of the person's in this copy, and not only what a new CircuitPython brings or nurb wrote itself."""
+    for path in pathlib.Path(kept).rglob("*"):
+        if path.is_file() and path.parts[-2:] != ("sd", "placeholder.txt"):
+            text = path.read_bytes().strip()
+            if text and HELLO.fullmatch(text) is None and not _is_starter(path.read_bytes()):
+                return True
     return False
 
 
@@ -523,6 +547,8 @@ def put(wire, drive, files, entry, board, uid, backup, reopen, say=lambda words,
         say("Checking that it arrived", done=0.8)
         # Both versions are whole on the board, so whichever one code.py names from here on may run.
         with held(wire):
+            if "clock.py" in files:  # the clock on the cable takes its time from here, once
+                _write(drive, TIME, time.strftime("%Y %m %d %H %M %S\n", time.localtime(time.time() + STARTS_IN)).encode())
             patiently(lambda: os.replace(drive / PART, drive / "code.py"))
             _tidy(drive, "code.py")
             for name in others:

@@ -12,7 +12,6 @@ from nurb import board_bench, board_link, circuit, db, mcp_server
 @pytest.fixture
 def ask(desk, library, monkeypatch):  # noqa: F811
     conn, project, *_ = library
-    monkeypatch.setenv("NURB_ELECTRONICS", "1")
     monkeypatch.setattr(board_link, "HEARS", 2)
     told = circuit.told(circuit.clean({**RECORD, "devices": {d: {"sources": [["x", "y"]], "unsure": [], **it} for d, it in RECORD["devices"].items()}}))
     told["findings"] = []
@@ -79,9 +78,3 @@ def test_a_loose_wire_comes_with_the_numbers_for_the_picture(ask):
 def test_which_wires_to_look_at():
     assert board_bench.suspects(RECORD, 4, "plus") == [2] and board_bench.suspects(RECORD, 8, "down") == [7, 8]
     assert board_bench.suspects(RECORD, 4, "works") == [] and board_bench.suspects(RECORD, 2, "zero") == []
-
-
-def test_no_agent_hears_of_the_tools_until_electronics_is_on(ask, monkeypatch):
-    monkeypatch.delenv("NURB_ELECTRONICS")
-    for name in ("look_at_board", "check_wire", "load_board"):
-        assert ask(name, **({"wire": 4, "test": "feel"} if name == "check_wire" else {})) == f"unknown tool {name}"

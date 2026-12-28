@@ -29,6 +29,8 @@ import zlib
 import numpy as np
 import trimesh
 
+from . import facing
+
 VIEW = np.array([0.7, -0.75, 0.6])
 VIEWS = {
     "iso": VIEW,
@@ -70,6 +72,9 @@ SHADOW = (0xEE, 0xF2, 0xF8)
 # The same pool of shade for a picture that sits on the dark theme's ground, which a
 # light ellipse would light up instead of setting the part down on.
 SHADOW_DARK = (0x0E, 0x12, 0x18)
+# The page behind the pictures of Assemble, by whether it is dark, and the outline of what has nearly its color.
+PAGE = {False: (0xFF, 0xFF, 0xFF), True: (0x17, 0x1C, 0x22)}
+OUTLINE = {False: (0x6B, 0x75, 0x82), True: (0x93, 0x9E, 0xAD)}
 GHOST = (0x8B, 0x95, 0xA6)
 GHOST_EDGE = (0x4B, 0x55, 0x66)
 GHOST_EDGE_DARK = (0xA9, 0xB4, 0xC6)  # on a dark page, where the darker stroke disappears
@@ -108,11 +113,14 @@ def render(glb_bytes, width=WIDTH, height=HEIGHT, view=None, cut=None, shadow=SH
     return encode_png(frame(glb_bytes, view, width, height, ghost=False, cut=cut, shadow=shadow, scene=cut is None))
 
 
-def frame(glb_bytes, view=None, width=WIDTH, height=HEIGHT, ghost=True, cut=None, shadow=SHADOW, ghost_edge=GHOST_EDGE, scene=False):
-    """The picture as an (h, w, 4) uint8 array, which is what both PNG paths render."""
+def frame(glb_bytes, view=None, width=WIDTH, height=HEIGHT, ghost=True, cut=None, shadow=SHADOW, ghost_edge=GHOST_EDGE, scene=False, page=None):
+    """The picture as an (h, w, 4) uint8 array, which is what both PNG paths render. `page` is the color it lies on, for
+    outlines that are seen there: see `_seen_on`."""
     mesh, scenery = _split(glb_bytes, scene)
     direction = _direction(view)
-    out = _frame(*_sliced(mesh, cut, direction), scenery if ghost else None, width, height, direction, shadow, ghost_edge=ghost_edge)
+    if (around := mesh.metadata.get("around")) is not None and (view is None or isinstance(view, str) and view == "iso") and not around.all():
+        direction, _ = facing.seen(mesh.triangles[~around], mesh.triangles[around], direction)
+    out = _frame(*_sliced(mesh, cut, direction), scenery if ghost else None, width, height, direction, shadow, ghost_edge=ghost_edge, page=page)
     _spent(mesh, scenery)
     return out
 
@@ -135,10 +143,10 @@ def pointed_out(glb_bytes, over_bytes, view, width, height, dark=False):
     under, over = _split(glb_bytes)[0], _split(over_bytes)[0]
     direction = _direction(view)
     bounds = np.vstack([under.vertices, over.vertices])
-    faded = _frame(under, None, None, width, height, direction, SHADOW_DARK if dark else SHADOW, bounds=bounds)
+    faded = _frame(under, None, None, width, height, direction, SHADOW_DARK if dark else SHADOW, bounds=bounds, page=PAGE[dark])
     ground = SHADOW_DARK if dark else PAPER
     faded[..., :3] = (faded[..., :3] + (np.array(ground, dtype=float) - faded[..., :3]) * FADE).astype(np.uint8)
-    out = _over(_frame(over, None, None, width, height, direction, shadow=None, bounds=bounds), faded)
+    out = _over(_frame(over, None, None, width, height, direction, shadow=None, bounds=bounds, page=PAGE[dark]), faded)
     _spent(under, over)
     return out
 
@@ -280,7 +288,7 @@ def _camera(verts, view, width, height):
     return project, scale
 
 
-def _frame(mesh, cap_normal, ghost, width, height, view, shadow=SHADOW, bounds=None, ghost_edge=GHOST_EDGE):
+def _frame(mesh, cap_normal, ghost, width, height, view, shadow=SHADOW, bounds=None, ghost_edge=GHOST_EDGE, page=None):
     ss = SUPERSAMPLE
     w, h = width * ss, height * ss
     glass, sheets = mesh.metadata.get("glass", ()), mesh.metadata.get("sheets", ())
@@ -303,9 +311,10 @@ def _frame(mesh, cap_normal, ghost, width, height, view, shadow=SHADOW, bounds=N
     pts, depth = project(verts)
     visible = (normals @ view) > 1e-6
     paint = mesh.metadata.get("paint")
+    shown = _lifted(paint, page)
     # A section view re-cuts the faces, and paint for the uncut mesh describes none of them.
-    colors = _colors(normals, paint if paint is not None and len(paint) == len(faces) else None)
-    strokes = _strokes(mesh, visible, paint if paint is not None and len(paint) == len(faces) else None)
+    colors = _colors(normals, shown if paint is not None and len(paint) == len(faces) else None)
+    strokes = _strokes(mesh, visible, paint if paint is not None and len(paint) == len(faces) else None, page)
 
     depth_px, face_px = _rasterize(pts, depth, faces, visible, w, h)
     # The z-buffer's -1 selects the transparent last entry.
@@ -727,7 +736,7 @@ def _mesh(glb_bytes):
 def _split(glb_bytes, scene=False):
     """(the part, the `context` scenery or None), each welded for edge finding. With `scene`, scenery whose colors the
     design gives is drawn like the part, and what it calls clear is in the part's `glass` as [(mesh, color)]."""
-    parts, context, paint, sculpted, cut, glass, sheets = [], [], [], [], [], [], []
+    parts, context, paint, sculpted, cut, glass, sheets, around = [], [], [], [], [], [], [], []
     loaded = None if isinstance(glb_bytes, Shot) else trimesh.load(io.BytesIO(glb_bytes), file_type="glb", process=False)
     if loaded is None:
         for name, mesh in glb_bytes.meshes:
@@ -755,6 +764,7 @@ def _split(glb_bytes, scene=False):
             if look:
                 parts.append(geom.copy().apply_transform(transform))
                 paint.append(np.tile(_hex(look["color"]), (len(geom.faces), 1)))
+                around.append((sum(len(p.faces) for p in parts[:-1]), len(geom.faces)))
                 sculpted.append(np.zeros(len(geom.faces), dtype=bool))
                 cut.append(np.ones(len(geom.faces), dtype=bool))
                 continue
@@ -792,6 +802,10 @@ def _split(glb_bytes, scene=False):
         clear.merge_vertices()
     if glass:
         mesh.metadata["glass"] = glass
+    if around:  # which faces are only shown, for the side it is looked at from
+        mesh.metadata["around"] = np.zeros(len(mesh.faces), dtype=bool)
+        for start, many in around:
+            mesh.metadata["around"][start:start + many] = True
     if sheets:
         mesh.metadata["sheets"] = sheets
     return mesh, ghost
@@ -855,9 +869,37 @@ def _colors(normals, paint=None):
     return np.clip(np.round(out), 0, 255).astype(np.uint8)
 
 
-def _strokes(mesh, visible, paint):
+def _light(color):
+    """How light a color is to the eye, from 0 to 1."""
+    part = np.asarray(color, dtype=float) / 255
+    return float(np.where(part <= 0.04045, part / 12.92, ((part + 0.055) / 1.055) ** 2.4) @ (0.2126, 0.7152, 0.0722))
+
+
+def _seen_on(page, body, stroke):
+    """The stroke for a piece of this color, or a color that is seen when the piece nearly has the page's and its stroke
+    would be lost with it: a black board on a dark page, and anything white on a white one."""
+    if page is None:
+        return stroke
+    apart = lambda a, b: (max(_light(a), _light(b)) + 0.05) / (min(_light(a), _light(b)) + 0.05)  # noqa: E731
+    return OUTLINE[_light(page) < 0.5] if apart(body, page) < 1.45 and apart(stroke, page) < 3 else stroke
+
+
+def _lifted(paint, page):
+    """The colors on a dark page, with what nearly has the page's a bit lighter. An outline alone made a black board in its case look like an empty frame."""
+    if paint is None or page is None or _light(page) >= 0.5:
+        return paint
+    out = np.array(paint, dtype=float)
+    for tone in np.unique(out[out[:, 0] >= 0], axis=0):
+        if (_light(tone) + 0.05) / (_light(page) + 0.05) < 1.45:
+            out[(out == tone).all(axis=1)] = tone * 0.72 + np.array(OUTLINE[True]) * 0.28
+    return out
+
+
+def _strokes(mesh, visible, paint, page=None):
     """[(edges, color)] to stroke, the print's last: red for a print, and for each other piece a darker shade of its own."""
     cut = mesh.metadata.get("cut")
+    if page is not None and paint is not None and cut is None:
+        cut = np.zeros(len(mesh.faces), dtype=bool)  # all of it is printed
     if paint is None or cut is None or len(cut) != len(mesh.faces):
         return [(_stroked_edges(mesh, visible), EDGE)]
     edges, owner = _edges_and_faces(mesh, visible)
@@ -865,7 +907,13 @@ def _strokes(mesh, visible, paint):
     out = []
     for tone in np.unique(paint[owner[ours]], axis=0):
         same = ours & (paint[owner] == tone).all(axis=1)
-        out.append((np.unique(edges[same], axis=0), tuple(int(v) for v in tone * EDGE_SHADE)))
+        out.append((np.unique(edges[same], axis=0), _seen_on(page, tone, tuple(int(v) for v in tone * EDGE_SHADE))))
+    if page is not None:  # a print in the page's color, like a black case
+        for tone in np.unique(paint[owner[~ours & (paint[owner, 0] >= 0)]], axis=0):
+            if (line := _seen_on(page, tone, EDGE)) != EDGE:
+                same = ~ours & (paint[owner] == tone).all(axis=1)
+                out.append((np.unique(edges[same], axis=0), line))
+                ours |= same
     return [*out, (np.unique(edges[~ours], axis=0), EDGE)]
 
 

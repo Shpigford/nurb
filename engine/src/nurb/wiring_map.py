@@ -22,6 +22,8 @@ APART = 2.54
 STRAIGHT = 7.0, 3.0  # how far a wire goes straight on from its own end, and to the other one
 CROSS, NEAR, TURN, OVER, READ, HIDES = 14, 40, 9, 5, 45, 240  # what a wire pays for in its search, against 1 for each step
 CLOSE = 10.0  # mm round a pin that its close-up shows
+REACH = 27.0  # mm: a part's own cable with its plug, when another cable goes on from there
+WIDE = 175.0  # mm: a line of parts on one cable after the other that gets longer than this goes back under itself
 
 
 class Place:
@@ -30,6 +32,7 @@ class Place:
     def __init__(self, called, device, wired=()):
         self.called, self.device, self.wired, self.face = called, device, wired, part_face.of(device, wired)
         self.turn, self.x, self.y, self.base = 0, 0.0, 0.0, 0.0
+        self.reach = 0.0  # how long its own cable is drawn, with the plug at its end, for a cable that goes on from there
         self.screwed = False  # its gold edge is screwed onto posts, so a wire goes under a screw there
 
     def out(self, x, y):
@@ -49,7 +52,7 @@ class Place:
         for p, kind in self.face.ends.items():
             if kind in OWN:
                 (x, y), (ox, oy) = self.face.pins[p], self.face.outs[p]
-                far = {"lead": LEAD + 11, "cable": 14, "socket": 13}[kind]
+                far = {"lead": LEAD + 11, "cable": max(14, self.reach), "socket": 13}[kind]
                 pts.append((x + ox * far, y + oy * far))
         xs, ys = zip(*(self.out(*p) for p in pts))
         return min(xs), min(ys), max(xs), max(ys)
@@ -83,8 +86,12 @@ class Place:
             return x + lx * 2.95 + ox * 3.6, y + ly * 2.95 + oy * 3.6
         if kind == "lead":
             pins = self.beside(pin)
-            o = (pins.index(pin) - (len(pins) - 1) / 2) * 1.1
+            o = (pins.index(pin) - (len(pins) - 1) / 2) * (1.7 if self.face.around == "none" else 1.1)
             return x + ox * LEAD - oy * o, y + oy * LEAD + ox * o
+        if kind == "cable" and self.reach:
+            pins = self.beside(pin)
+            o = (pins.index(pin) - (len(pins) - 1) / 2) * 2.54
+            return x + ox * self.reach - oy * o, y + oy * self.reach + ox * o
         return x, y
 
     def height(self, pin):
@@ -124,6 +131,45 @@ class Wire:
         return flattened(bend(self.points, 7 if self.flat else 5.5), 8)
 
 
+class Cable:
+    """A cable with a plug at both ends: its wires find one way together, and lie side by side on it."""
+
+    flat = True
+
+    def __init__(self, wires, places):
+        self.wires = wires
+        self.tail, self.head = wires[0].tail, wires[0].head
+        self.ends = [[places[end[0]].tip(end[1]) for end in ends] for ends in ([w.tail for w in wires], [w.head for w in wires])]
+        self.start, self.stop = (tuple(sum(v) / len(tips) for v in zip(*tips)) for tips in self.ends)
+
+    @property
+    def points(self):
+        return self.wires[0].points
+
+    @points.setter
+    def points(self, way):
+        way = flattened(bend(way, 9), 10) if len(way) > 2 else way
+        line = []
+        for (ax, ay), (bx, by) in zip(way, way[1:]):
+            steps = max(1, int(math.dist((ax, ay), (bx, by)) / 1.2))
+            line += [(ax + (bx - ax) * i / steps, ay + (by - ay) * i / steps) for i in range(steps)]
+        line = np.array([*line, way[-1]])
+        along = np.gradient(line, axis=0)
+        along /= np.maximum(np.linalg.norm(along, axis=1), 1e-6)[:, None]
+        across = np.stack([-along[:, 1], along[:, 0]], axis=1)
+        far = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))])
+        near = np.clip(np.minimum(far, far[-1] - far) / 5, 0, 1)[:, None]
+        # Halfway it turns over where its two sockets have the colors the other way round.
+        turned = np.clip((far / max(far[-1], 1e-6) - 0.3) / 0.4, 0, 1)[:, None]
+        turned = turned * turned * (3 - 2 * turned)
+        rank = [[float(np.dot(np.subtract(tip, middle), across[i])) for tip in tips] for tips, middle, i in zip(self.ends, (self.start, self.stop), (0, -1))]
+        order = [[sorted(row).index(v) - (len(row) - 1) / 2 for v in row] for row in rank]
+        for n, wire in enumerate(self.wires):
+            at_plug = across * (rank[0][n] * (1 - turned) + rank[1][n] * turned)
+            free = across * 1.75 * (order[0][n] * (1 - turned) + order[1][n] * turned)
+            wire.points, wire.curved = [tuple(map(float, p)) for p in line + at_plug * (1 - near) + free * near], True
+
+
 class Map:
     def __init__(self, record, stand=None):
         """`stand` is a part that stands beside the middle with its wires on top, like a sensor over a glass."""
@@ -139,6 +185,8 @@ class Map:
         self.places = {called: Place(called, device, wired.get(called, ())) for called, device in record["devices"].items() if called not in cables}
         self.outside = {away for _, away in self.cords.values()} - set(wired)
         self.stacked, self.docked, self.wires = {}, {}, {}
+        self.pairs = {}  # {n: the pins its plug joins, each in the socket it goes into}
+        self.sockets = {}  # {(a part, the row of one of its sockets): the join whose plug is in it}
         for n, join in enumerate(record["joins"], 1):
             if n not in self.cords:
                 self._sort(n, join)
@@ -148,11 +196,13 @@ class Map:
 
     def _sort(self, n, join):
         """What this join is on the picture: a board on a board, a cable or single wires."""
-        ends = [[(d, p) for d, p in pair] for pair in join["pairs"]]
+        ends = self.pairs[n] = self._seated(n, [[(d, p) for d, p in pair] for pair in join["pairs"]])
         kinds = [[self.places[d].kind(p) for d, p in pair] for pair in ends]
         (a, _), (b, _) = ends[0]
         for i, (plug, into) in enumerate(((a, b), (b, a))):
             if a != b and all(kind[i] == "mate" and kind[1 - i] != "mate" for kind in kinds) and plug not in self._under(into) and plug not in dict(self.stacked.values()):
+                if all(kind[1 - i] == "cable" for kind in kinds):
+                    self.places[into].reach = REACH  # the two meet at the end of its own cable, and never at the thing itself
                 self.stacked[n] = self.docked[n] = plug, into  # the plug of a cable: it lies where it belongs, and its wires come out there
                 return
         if join["kind"] == "plug":
@@ -172,15 +222,64 @@ class Map:
                 self.wires[n] = [Wire(n, rows[0][side], rows[0][1 - side], [face.colors[pair[side][1]] for pair in rows], [(pair[side], pair[1 - side]) for pair in rows])]
                 return
         out = []
-        named = [next((color for _, p in pair if (color := part_face.SMALL_PLUG.get(p) or part_face.color_in(p))), None) for pair in ends]
+        named = [next((color for d, p in pair if (color := part_face.SMALL_PLUG.get(self.named(d, p)) or part_face.color_in(p))), None) for pair in ends]
         spare = itertools.cycle([c for c in ("yellow", "blue", "green", "white", "orange", "purple", "brown") if c not in named] or ["gray"])
         for pair, kind, own in zip(ends, kinds, named):
             tail, head = pair if kind[0] in OWN or kind[1] not in OWN else pair[::-1]
             head = self._free(head)
-            does = {self.places[d].device["pins"][p]["does"] for d, p in pair}
+            does = {self.places[d].device["pins"][self.named(d, p)]["does"] for d, p in pair}
             color = join.get("color") or own or ("black" if "ground" in does else "red" if does & {"supply", "need"} else next(spare))
             out.append(Wire(n, tail, head, [color], [(tail, head)]))
         self.wires[n] = out
+
+    def color(self, called, pin):
+        """The color of the wire that comes out of a part there."""
+        found = next((w.colors[0] for ws in self.wires.values() for w in ws if not w.flat and (called, pin) in (w.tail, w.head)), None)
+        return found or part_face.color_in(self.named(called, pin)) or "gray"
+
+    def named(self, called, pin):
+        """The design's name of a pin: a second socket has the same names as the first."""
+        return self.places[called].face.stands_for.get(pin, pin)
+
+    def _seated(self, n, ends):
+        """These with each plug in a socket of its own. A board with two sockets for the small plug has one name for the
+        pins of both, and one that has a cable in it already takes no other."""
+        for i in (0, 1):
+            called = ends[0][i][0]
+            face, pins = self.places[called].face, [pair[i][1] for pair in ends]
+            if len(ends) < 2 or any(pair[i][0] != called for pair in ends) or any(face.ends.get(p) != "socket" for p in pins):
+                continue
+            rows = {}
+            for p, row in face.rows.items():
+                rows.setdefault(row, {})[self.named(called, p)] = p
+            # From the left, because most parts stand to the right of the board, and so nothing has to stand on its head.
+            fits = sorted((row for row, names in rows.items() if set(pins) <= set(names)), key=lambda row: min(face.pins[p] for p in rows[row].values()))
+            free = [row for row in fits if (called, row) not in self.sockets]
+            if free:
+                self.sockets[called, free[0]] = n
+                ends = [[(called, rows[free[0]][p]) if j == i else (d, p) for j, (d, p) in enumerate(pair)] for pair in ends]
+        return ends
+
+    def _other_socket(self, called):
+        """Let the cables of a part with two sockets that face away from each other change places. False when it has no such two."""
+        face = self.places[called].face
+        rows = {}
+        for p, row in face.rows.items():
+            if face.ends[p] == "socket":
+                rows.setdefault(row, {})[self.named(called, p)] = p
+        if len(rows) != 2:
+            return False
+        (one, first), (two, second) = rows.items()
+        (ax, ay), (bx, by) = (face.outs[next(iter(row.values()))] for row in (first, second))
+        if set(first) != set(second) or (ax + bx, ay + by) != (0, 0):
+            return False
+        there = {(called, a): (called, b) for name in first for a, b in ((first[name], second[name]), (second[name], first[name]))}
+        to = lambda end: there.get(end, end)  # noqa: E731
+        self.sockets = {(d, {one: two, two: one}.get(row, row) if d == called else row): n for (d, row), n in self.sockets.items()}
+        self.pairs = {n: [[to(end) for end in pair] for pair in pairs] for n, pairs in self.pairs.items()}
+        for wire in itertools.chain(*self.wires.values()):
+            wire.tail, wire.head, wire.pins = to(wire.tail), to(wire.head), [(to(a), to(b)) for a, b in wire.pins]
+        return True
 
     def _free(self, end):
         """The nearest pin of the same name that has no wire yet: two sockets never go onto one pin."""
@@ -219,7 +318,7 @@ class Map:
         # The middle is the board that runs the code, unless something else has more than three times its wires, like a servo board.
         self.hub = max(clusters, key=lambda root: joined[root] * (3 if runs(root) else 1))
         for a, b in sorted(self.stacked.values(), key=lambda two: len(self._under(two[0]))):  # the lowest first, because the ones above go along
-            pairs = next(j["pairs"] for n, j in enumerate(self.record["joins"], 1) if self.stacked.get(n) == (a, b))
+            pairs = next(self.pairs[n] for n, two in self.stacked.items() if two == (a, b))
             over, under = self.places[a], self.places[b]
             if (a, b) in self.docked.values():
                 self._dock(a, b)
@@ -259,9 +358,15 @@ class Map:
         if ox == 0:
             middle = (self._bounds(self.hub)[0] + self._bounds(self.hub)[2]) / 2
             ox = 1 if (x0 + x1) / 2 > middle else -1
-        self._face_to(root, (-ox, 0))
+        self._face_to(root, (-ox, 0), self.home[end[0]])
         a, b, c, d = self._bounds(root)
         self._move_to(root, x1 + 14 if ox > 0 else x0 - 14 - (c - a), other.pin(end[1])[1] - (d - b) / 2)
+        a, b, c, d = self._bounds(root)
+        hub = self._bounds(self.hub)
+        if max(c, hub[2]) - min(a, hub[0]) > WIDE:  # under the one before, its cable round the corner, and from there back again
+            self._face_to(root, (ox, 0), self.home[end[0]])
+            a, b, c, d = self._bounds(root)
+            self._move_to(root, x1 - (c - a) if ox > 0 else x0, y1 + 12)
         a, b, c, d = self._bounds(root)
         while near := [q for r in self.clusters if r != root and r not in self.outside for q in [self._bounds(r)] if a < q[2] + 4 and q[0] < c + 4 and b < q[3] + 4 and q[1] < d + 4]:
             self._move_to(root, a, near[0][3] + 6)
@@ -271,7 +376,7 @@ class Map:
         """Put the plug of a cable where it goes in, turned to it and the right way round."""
         over, under = self.places[plug], self.places[into]
         n = next(n for n, two in self.docked.items() if two == (plug, into))
-        pairs = [dict(map(tuple, pair)) for pair in self.record["joins"][n - 1]["pairs"]]
+        pairs = [dict(pair) for pair in self.pairs[n]]
         ox, oy = under.leaves(pairs[0][into])
         over.x, over.y, over.turn = 0.0, 0.0, {(0, -1): 0, (1, 0): 90, (0, 1): 180, (-1, 0): 270}[round(-ox), round(-oy)]
         u, v = over.away(1, 0)
@@ -299,9 +404,10 @@ class Map:
                     out.append((mine, other))
         return out
 
-    def _face_to(self, root, way):
-        """Turn a part so that its wires leave it this way. A stack of boards stays as it is."""
-        links = self._links(root)
+    def _face_to(self, root, way, to=None):
+        """Turn a part so that its wires leave it this way, or only those to the part `to`. A stack of boards stays as it is."""
+        every = self._links(root)
+        links = [link for link in every if self.home[link[1][0]] == to] or every
         plugs = [two for two in self.docked.values() if two[1] in self.clusters[root]]
         if not links or len(self.clusters[root]) > 1 + len(plugs):
             return
@@ -317,6 +423,9 @@ class Map:
             return
         ways = [place.face.outs[mine[1]] for mine, _ in links]
         ox, oy = max(sorted(set(ways)), key=ways.count)
+        if (ox, oy) == (-way[0], -way[1]) and self._other_socket(root):
+            place.turn = 0  # its cable goes into the socket on that side, and nothing has to stand on its head
+            return
         if (ox, oy) == (-way[0], -way[1]) and place.face is part_face.of(place.device, place.wired) and (other := part_face.of(place.device, place.wired, True)) is not place.face:
             place.face = other  # a plain one is drawn the other way round, and its names stay the right way up
             ways = [place.face.outs[mine[1]] for mine, _ in links]
@@ -360,7 +469,7 @@ class Map:
             if not roots:
                 continue
             for root in roots:
-                self._face_to(root, (-1, 0) if way == "right" else (1, 0))
+                self._face_to(root, (-1, 0) if way == "right" else (1, 0), self.hub)
             count = sum(len(self._links(r)) for r in roots)
             room = 10 + 2.6 * min(count, 12)
             best = None
@@ -425,7 +534,8 @@ class Map:
                 p = tail, (tail[0], tail[1] - k), (head[0], head[1] + k), head
                 wire.points = [tuple(sum(w * q[i] for w, q in zip(((1 - t) ** 3, 3 * (1 - t) ** 2 * t, 3 * (1 - t) * t * t, t**3), p)) for i in (0, 1)) for t in np.linspace(0, 1, 40)]
                 wire.curved = True
-        left = [w for w in every if not w.points]
+        cables = [Cable(wires, self.places) for n, wires in self.wires.items() if len(wires) > 1 and "cable" in self.record["joins"][n - 1]]
+        left = [w for w in every if not w.points and not any(w in cable.wires for cable in cables)] + cables
         if not left:
             return
         grid = _Grid(self, fans if fans and fans[0].points else [])
@@ -453,6 +563,8 @@ class Map:
 
     def _ends(self, wire):
         tail, head = self.places[wire.tail[0]], self.places[wire.head[0]]
+        if isinstance(wire, Cable):
+            return wire.start, tail.leaves(wire.tail[1]), wire.stop, head.leaves(wire.head[1])
         return tail.tip(wire.tail[1]), tail.leaves(wire.tail[1]), self._plug(wire) if wire.flat else head.tip(wire.head[1]), head.leaves(wire.head[1])
 
 

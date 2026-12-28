@@ -86,7 +86,7 @@ def test_a_sensor_is_read_live(held):
 
 @pytest.mark.parametrize("pin", ["board.P1)\nimport os", "os", "", "board.P1.x", None, "board.P1\n"])
 def test_a_pin_is_only_a_pin(pin):
-    for test in (board_bench.feel, board_bench.nudge, board_bench.pressed):
+    for test in (board_bench.feel, board_bench.nudge, board_bench.pressed, lambda pin: board_bench.turn(pin, 90, 0)):
         with pytest.raises(ValueError):
             test(pin)
 
@@ -199,3 +199,137 @@ def test_the_program_runs_again_after_the_tests(wired):
 
 def test_nobody_can_hand_the_board_lines():
     assert set(inspect.signature(board_link.Desk.test).parameters) == {"self", "project", "wire", "by", "step", "moving", "kind"}  # kind is only compared
+
+
+def test_a_switch_that_a_magnet_closes_is_told_apart_from_a_button():
+    assert board_bench.magnetic("Magnetic door switch, SparkFun (COM-13247)") and board_bench.magnetic("Reed switch")
+    assert not board_bench.magnetic("Big red button") and not board_bench.magnetic("Magnetometer, Adafruit LIS3MDL")
+    judge = lambda said, magnetic: board_link.Desk._judge(None, "p", 1, {"test": "pressed", "magnetic": magnetic}, "pico", said, "first", None)  # noqa: E731
+    assert [judge(said, True)["why"] for said in "012"] == ["same", "works", "down"]
+    assert "press" not in " ".join(judge(said, True)["says"] for said in "012") and "I saw no press" in judge("0", False)["says"]
+
+
+# ---------------------------------------------------------------- a servo, for its arm
+
+SERVO = {
+    "devices": {
+        "clue": RECORD["devices"]["clue"],
+        "lead": {"name": "Servo cable", "pins": {p: {"does": "pad"} for p in ("black plug", "red plug", "white plug", "black", "red", "white")}, "same": [[f"{c} plug", c] for c in ("black", "red", "white")]},
+        "servo": {"name": "Micro servo", "arm": {"at": 145, "to": 25}, "pins": {"brown": {"does": "ground"}, "red": {"does": "need", "volts": 4.8}, "yellow": {"does": "io", "volts": 3.3}}},
+    },
+    "joins": [
+        {"kind": "plug", "pairs": [[["lead", "black plug"], ["servo", "brown"]], [["lead", "red plug"], ["servo", "red"]], [["lead", "white plug"], ["servo", "yellow"]]]},
+        {"kind": "wire", "pairs": [[["lead", "white"], ["clue", "2"]]]},
+        {"kind": "wire", "pairs": [[["lead", "black"], ["clue", "GND"]]]},
+    ],
+    "programs": {"clue": "thirsty"},
+}
+
+
+@pytest.fixture
+def armed(desk, library, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(board_link, "_circuit", lambda conn, project: (library[3], SERVO))
+    return desk, library[1], desk.table.board
+
+
+def test_a_servo_is_found_by_its_arm_and_is_no_test_an_agent_sees():
+    assert board_bench.turns(SERVO) == {1: {"device": "clue", "pin": "board.P2", "test": "turn", "servo": "servo", "at": 145, "to": 25, "says": "nurb turns Micro servo.", "wires": [2, 3]}}
+    assert board_bench.tests(SERVO) == {} and board_bench.turns(RECORD) == {}
+    bare = {**SERVO, "devices": {**SERVO["devices"], "servo": {k: v for k, v in SERVO["devices"]["servo"].items() if k != "arm"}}}
+    assert board_bench.turns(bare) == {}
+
+
+def test_a_servo_stands_where_its_own_program_would_put_it():
+    said = (board_bench.__file__.replace("board_bench.py", "ready/servo/servo.py"))
+    line = next(row for row in open(said, encoding="utf-8") if row.startswith("LEFT, RIGHT = "))
+    assert line.split("#")[0].split("=")[1].strip() == f"{board_bench.LEFT}, {board_bench.RIGHT}"
+    for wrong in (-1, 181, float("nan")):
+        with pytest.raises(ValueError):
+            board_bench.turn("board.P2", wrong, 90)
+
+
+def test_a_servo_turns_and_is_held_until_somebody_unplugs(armed, monkeypatch):
+    desk, project, board = armed  # noqa: F811
+    monkeypatch.setattr(board_link, "REST", 0.2)
+    came = desk.turn(project, "servo")
+    assert came["says"] == "Did it turn?" and came["wires"] == [2, 3]
+    at = lambda degrees: round(700 + 1600 * degrees / 180)  # noqa: E731
+    assert board.turned == [0, pytest.approx(at(105), abs=1), pytest.approx(at(145), abs=1)], "a visible way, and there"
+    assert until(desk, project, "ready")["holds"] == "servo"
+    assert board.motor and board.mode == "raw" and board.job, "held while the page is there"
+    desk.let_go()
+    assert board.motor == 0 and board.turned[-1] == 0 and board.mode == "raw", "its program would turn the arm in somebody's hand"
+    assert "holds" not in desk.state(project) and desk.stopped
+    desk.rest()
+    assert board.mode == "running"
+
+
+def test_a_servo_is_not_called_held_once_the_cable_was_out(armed):
+    desk, project, board = armed  # noqa: F811
+    desk.turn(project, "servo")
+    assert until(desk, project, "ready")["holds"] == "servo"
+    desk.table.board = None
+    assert "holds" not in until(desk, project, "no_board")
+    with pytest.raises(Trouble) as wrong:
+        desk.turn(project, "clue")
+    assert wrong.value.why == "no_test"
+
+
+def test_a_servo_is_let_go_when_nobody_is_there_any_more(armed, monkeypatch):
+    desk, project, board = armed  # noqa: F811
+    monkeypatch.setattr(board_link, "LEASE", 0.3)
+    desk.test(project, 1, "person", kind="turn")
+    desk.thread.join(10)
+    assert board.motor == 0 and board.mode == "running" and desk.wire is None
+
+
+def test_a_held_servo_can_be_turned_once_more_and_lets_go_by_itself(armed, monkeypatch):
+    desk, project, board = armed  # noqa: F811
+    desk.test(project, 1, "person", kind="turn")
+    monkeypatch.setattr(board_bench, "MOST_HOLD", 0.2)
+    desk.test(project, 1, "person", kind="turn")
+    board.job and board.job.join(5)
+    assert board.motor == 0 and board.mode == "raw", "its gears keep it, and its program still waits"
+
+
+def test_only_a_person_turns_a_servo(armed):
+    desk, project, board = armed  # noqa: F811
+    desk.load(project, "person")
+    with pytest.raises(Trouble) as wrong:
+        desk.test(project, 1, "agent", kind="turn")
+    assert wrong.value.why == "press" and board.turned == []
+    with pytest.raises(Trouble) as wrong:
+        desk.test(project, 1, "person")
+    assert wrong.value.why == "no_test"
+
+
+# ---------------------------------------------------------------- when a test comes to nothing
+
+
+def only(*names, **more):
+    """RECORD with these parts and their joins, and nothing else."""
+    return {**RECORD, "devices": {d: {**RECORD["devices"][d], **more.get(d, {})} for d in names}, "joins": [j for j in RECORD["joins"] if all(e[0] in names for pair in j["pairs"] for e in pair)]}
+
+
+def test_going_on_without_a_part_is_for_designs_that_can_do_no_harm():
+    assert board_bench.drives(RECORD) and board_bench.drives(SERVO)
+    assert not board_bench.drives(only("clue", "soil", "knob"))
+    assert not board_bench.drives(only("clue", "driver", "knob")), "a driver that switches nothing"
+    load = lambda name: only("clue", "driver", "pump", pump={"motor": False, "name": name})  # noqa: E731
+    assert not board_bench.drives(load("LED strip")) and not board_bench.drives(load("Loud buzzer"))
+    assert board_bench.drives(load("Heating pad")) and board_bench.drives(load("Something else")), "what nurb can't place counts"
+
+
+def test_the_steps_of_a_part_are_its_own_and_its_cables():
+    assert board_bench.joins_of(RECORD, "soil") == [2, 3, 4] and board_bench.joins_of(RECORD, "knob") == [7, 8]
+    assert board_bench.joins_of(SERVO, "servo") == [1, 2, 3], "with the wires of its cable"
+    # A board that only passes pins on takes several plugs, and what hangs on it isn't the screen's.
+    record = {"devices": {"base": {"pins": {"1": {"does": "pad"}}}, "pico": {"pins": {"1": {"does": "io"}}}, "hat": {"pins": {"1": {"does": "out"}}}, "soil": {"pins": {"1": {"does": "out"}}}},
+              "joins": [{"kind": kind, "pairs": [[[a, "1"], ["base", "1"]]]} for kind, a in (("plug", "pico"), ("plug", "hat"), ("wire", "soil"))]}
+    assert board_bench.joins_of(record, "hat") == [2]
+
+
+def test_what_is_pushed_on_has_no_loose_wire():
+    judge = lambda said, wired: board_link.Desk._judge(None, "p", 1, {"test": "pressed", "magnetic": False, "wired": wired}, "pico", said, "first", None)["says"]  # noqa: E731
+    assert "One of its wires is loose" in judge("0", True) and "wire" not in judge("0", False) + judge("2", False)
+    assert board_bench.tests(RECORD)[8]["wired"]

@@ -42,6 +42,9 @@ export declare function plate([w, d]: [number, number], pitch?: number): Group;
 export declare function floor(reach: number, pitch?: number): Group;
 /** Areas of the bed the printer uses itself, [x0, y0, x1, y1] from its middle, as flat shade under the grid. */
 export declare function keptClear(areas: [number, number, number, number][]): Group;
+/** Where a slicer will stand the tower it purges into, [x0, y0, x1, y1, height] from the bed's middle: a block of the bed's own shade, because it is no part. */
+export declare function purgeTower([x0, y0, x1, y1, height]: PurgeTower): Mesh;
+export type PurgeTower = [number, number, number, number, number];
 /** The purge line is one first-layer bead wide, the way a printer actually lays it. */
 export declare const PURGE_WIDTH = 1.2;
 /**
@@ -50,6 +53,9 @@ export declare const PURGE_WIDTH = 1.2;
  * rather than as part of the frame.
  */
 export declare function purgeBead(d: number): Mesh;
+export declare const ISO: Vector3;
+/** From the front, a little to the left and not far up: how somebody sits before a thing on a table. */
+export declare const SEATED: Vector3;
 /** A scene fills the stage. Measured at its own points, because the boxes round a pot, a plant and a glass reach well past them. */
 export declare function frameScene(camera: PerspectiveCamera, controls: OrbitControls, meshes: Object3D[], box: Box3, from?: Vector3, fill?: readonly [number, number]): void;
 /** The whole box in view, as near as leaves room around it for tags and tools. `from` is the side to see it from. */
@@ -87,6 +93,8 @@ export declare function edgeOf(hex: number, shade?: number): Color;
 export declare function buildPartGroup(gltfScene: Object3D, plane: Plane, pal: Palette): Group;
 /** Whether the design gave what is only shown colors of its own, which makes the whole of it a scene to look at. */
 export declare const isScene: (group: Object3D) => boolean;
+/** The side to look at it from: this one, unless what is only shown around it hides it from there. */
+export declare function visibleFrom(group: Object3D, from: Vector3): Vector3;
 /** Draw the part so what is inside it shows, or solid again. */
 export declare function seeThrough(group: Object3D, on: boolean): void;
 /** One piece of an assembly: the part it is, and its own number in the set. */

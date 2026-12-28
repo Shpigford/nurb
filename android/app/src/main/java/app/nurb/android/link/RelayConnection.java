@@ -2,7 +2,6 @@ package app.nurb.android.link;
 
 import org.json.JSONException;
 import org.json.JSONObject;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
@@ -10,7 +9,6 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
-import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
@@ -43,9 +41,10 @@ final class RelayConnection implements AutoCloseable {
         public final String code;
         Refusal(String code, String message) { super(message); this.code = code; }
     }
+    /** The connection went, and not the request: the same one can go again on the next. */
+    static final class Lost extends IOException { Lost(String message) { super(message); } }
     private static final int MAX_PENDING = 16;
-    private static final int MAX_BLOB = 64 << 20;
-    private static final OkHttpClient HTTP = new OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS)
+    static final OkHttpClient HTTP = new OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.SECONDS).pingInterval(20, TimeUnit.SECONDS).build();
     private final ScheduledExecutorService serial = Executors.newSingleThreadScheduledExecutor(r -> {
         Thread thread = new Thread(r, "nurb-relay"); thread.setDaemon(true); return thread;
@@ -56,6 +55,7 @@ final class RelayConnection implements AutoCloseable {
     private final Executor callbacks;
     private final OkHttpClient http;
     private final Map<Long, Pending> pending = new HashMap<>();
+    private final Downloads downloads = new Downloads(this::piece, this::dispatch);
     private WebSocket socket;
     private Noise.Greeting greeting;
     private Channel channel;
@@ -107,19 +107,19 @@ final class RelayConnection implements AutoCloseable {
             } catch (JSONException e) { throw new java.util.concurrent.CompletionException(new IOException("The computer sent an unreadable answer.", e)); }
         });
     }
-    CompletableFuture<byte[]> blob(String name) {
-        CompletableFuture<byte[]> result = new CompletableFuture<>();
-        readPiece(name, 0, new ByteArrayOutputStream(), result);
-        return result;
+    CompletableFuture<byte[]> blob(String name) { return downloads.read(name); }
+    private CompletableFuture<byte[]> piece(String name, int offset) {
+        try { return post("blob.get", new JSONObject().put("blob", name).put("offset", offset), true); }
+        catch (JSONException e) { CompletableFuture<byte[]> failed = new CompletableFuture<>(); failed.completeExceptionally(e); return failed; }
     }
-    CompletableFuture<String> uploadPhoto(byte[] jpeg) {
+    CompletableFuture<String> uploadPhoto(String id, byte[] jpeg) {
         CompletableFuture<String> result = new CompletableFuture<>();
         if (jpeg.length < 3 || jpeg.length > (10 << 20) || (jpeg[0] & 255) != 255 || (jpeg[1] & 255) != 216) {
             result.completeExceptionally(new IOException("Choose a JPEG photo no larger than 10 MB.")); return result;
         }
-        return upload("photo", null, jpeg, "The photo upload did not advance correctly.");
+        return upload("photo", id, null, jpeg, "The photo upload did not advance correctly.");
     }
-    CompletableFuture<String> uploadFile(String name, byte[] bytes) {
+    CompletableFuture<String> uploadFile(String id, String name, byte[] bytes) {
         CompletableFuture<String> result = new CompletableFuture<>();
         if (name == null || name.trim().isEmpty()) {
             result.completeExceptionally(new IOException("That file needs a name.")); return result;
@@ -130,11 +130,11 @@ final class RelayConnection implements AutoCloseable {
         if (bytes.length > (40 << 20)) {
             result.completeExceptionally(new IOException(name + " is too big to send (over 40 MB).")); return result;
         }
-        return upload("file", name, bytes, "The file upload did not advance correctly.");
+        return upload("file", id, name, bytes, "The file upload did not advance correctly.");
     }
-    private CompletableFuture<String> upload(String kind, String name, byte[] bytes, String orderError) {
+    /** The phone picks the id, so an upload the connection cut off goes on where it stopped. */
+    private CompletableFuture<String> upload(String kind, String id, String name, byte[] bytes, String orderError) {
         CompletableFuture<String> result = new CompletableFuture<>();
-        String id = UUID.randomUUID().toString().replace("-", "");
         StringBuilder hash = new StringBuilder(64);
         for (byte value : Noise.sha256(bytes)) hash.append(String.format(Locale.ROOT, "%02x", value & 255));
         try {
@@ -162,29 +162,16 @@ final class RelayConnection implements AutoCloseable {
             });
         } catch (JSONException e) { result.completeExceptionally(e); }
     }
-    private void readPiece(String name, int offset, ByteArrayOutputStream whole, CompletableFuture<byte[]> result) {
-        if (result.isDone()) return;
-        try {
-            post("blob.get", new JSONObject().put("blob", name).put("offset", offset), true).whenComplete((piece, failure) -> {
-                if (failure != null) { result.completeExceptionally(failure); return; }
-                if (result.isDone()) return;
-                if (whole.size() > MAX_BLOB - piece.length) { result.completeExceptionally(new IOException("This part is too large to open on this phone.")); return; }
-                whole.write(piece, 0, piece.length);
-                if (piece.length < Channel.PIECE_SIZE) result.complete(whole.toByteArray());
-                else readPiece(name, offset + piece.length, whole, result);
-            });
-        } catch (JSONException e) { result.completeExceptionally(e); }
-    }
     private CompletableFuture<byte[]> post(String operation, JSONObject args, boolean blob) { return post(operation, args, blob, null); }
     private CompletableFuture<byte[]> post(String operation, JSONObject args, boolean blob, byte[] piece) {
         Pending asked = new Pending(blob);
-        if (ended) { asked.fail(new IOException("The connection is closed.")); return asked.result; }
+        if (ended) { asked.fail(new Lost("The connection is closed.")); return asked.result; }
         // JSONObject is mutable. Snapshot before handing the request to another thread.
         final String arguments = args == null ? "{}" : args.toString();
         boolean accepted = dispatch(() -> {
-            if (ended || channel == null) { asked.fail(new IOException("Your computer is not connected.")); return; }
-            if (pending.size() >= MAX_PENDING) { asked.fail(new IOException("The computer is busy. Try again shortly.")); return; }
-            if (lastId == 0xffff_ffffL) { asked.fail(new IOException("The connection needs to be renewed.")); end(lost("Renewing the encrypted connection.")); return; }
+            if (ended || channel == null) { asked.fail(new Lost("Your computer is not connected.")); return; }
+            if (pending.size() >= MAX_PENDING) { asked.fail(new Refusal("starting", "The computer is busy. Try again shortly.")); return; }
+            if (lastId == 0xffff_ffffL) { asked.fail(new Lost("The connection needs to be renewed.")); end(lost("Renewing the encrypted connection.")); return; }
             long id = ++lastId;
             try {
                 byte[] json = new JSONObject().put("id", id).put("op", operation).put("args", new JSONObject(arguments)).toString().getBytes(StandardCharsets.UTF_8);
@@ -192,7 +179,7 @@ final class RelayConnection implements AutoCloseable {
                 pending.put(id, asked);
                 asked.timeout = serial.schedule(() -> {
                     if (pending.remove(id) != null) {
-                        asked.fail(new IOException("The computer did not answer in time. Check that nurb is still open there."));
+                        asked.fail(new Lost("The computer did not answer in time. Check that nurb is still open there."));
                         end(lost("The computer stopped answering."));
                     }
                 }, "part.file".equals(operation) || "part.open".equals(operation) ? 90 : 45, TimeUnit.SECONDS);
@@ -200,7 +187,7 @@ final class RelayConnection implements AutoCloseable {
                 if (piece != null) send(channel.sealPiece(id, piece));
             } catch (Exception e) { pending.remove(id); asked.fail(e); end(lost("The encrypted request could not be sent.")); }
         });
-        if (!accepted) asked.fail(new IOException("The connection is closed."));
+        if (!accepted) asked.fail(new Lost("The connection is closed."));
         return asked.result;
     }
     private void receiveControl(String text) {
@@ -210,7 +197,7 @@ final class RelayConnection implements AutoCloseable {
             JSONObject control = new JSONObject(text);
             if (!"host".equals(control.optString("t"))) return;
             channel = null; greeting = null; greetingNumber++;
-            failPending(new IOException("The computer connection changed."));
+            failPending(new Lost("The computer connection changed."));
             if (!control.getBoolean("up")) { emit(listener::onAway); return; }
             greeting = computer.greeting();
             send(greeting.first());
@@ -253,7 +240,7 @@ final class RelayConnection implements AutoCloseable {
             else throw new IOException("Response has no id or event");
         } catch (Exception e) { end(lost("The encrypted connection could not be verified. Reconnecting is required.")); }
     }
-    private void send(byte[] frame) throws IOException { if (socket == null || !socket.send(ByteString.of(frame))) throw new IOException("The relay connection is closed"); }
+    private void send(byte[] frame) throws IOException { if (socket == null || !socket.send(ByteString.of(frame))) throw new Lost("The relay connection is closed"); }
     private void failPending(Exception failure) {
         Pending[] old = pending.values().toArray(new Pending[0]); pending.clear();
         for (Pending asked : old) asked.fail(failure);
@@ -261,7 +248,7 @@ final class RelayConnection implements AutoCloseable {
     private void end(Ending reason) {
         if (ended) return;
         ended = true; greeting = null; channel = null;
-        failPending(new IOException(reason.message));
+        failPending(new Lost(reason.message));
         if (socket != null) socket.cancel();
         emit(() -> listener.onClosed(reason)); serial.shutdown();
     }
@@ -282,7 +269,7 @@ final class RelayConnection implements AutoCloseable {
                 return new Ending(Ending.Kind.WAIT, "The relay is temporarily unavailable. Reconnecting shortly.", Math.max(1, Math.min(delay, 3600)));
             }
         }
-        return lost("Could not reach the relay. Check your internet connection.");
+        return lost("Can't connect. Check the internet connection on this phone.");
     }
     @Override public void close() { dispatch(() -> end(lost("Disconnected."))); }
 }

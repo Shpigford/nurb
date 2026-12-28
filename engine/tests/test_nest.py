@@ -91,10 +91,9 @@ def test_the_bed_leaves_out_the_strip_and_the_corner_a_bambu_uses():
 
 
 def test_a_multi_color_plate_keeps_a_corner_for_the_prime_tower():
-    for colors, side in ((2, 44), (4, 56)):
-        p1s = nest.bed_of((256, 256), P1S, colors)
-        assert p1s.corners[-1] == p1s.kept[-1] == (-127, 127 - side, -127 + side, 127)
-        assert p1s.tower == (11, 255 - side + 10)
+    p1s = nest.bed_of((256, 256), P1S, (40, 30, 4, 10))
+    assert p1s.corners[-1] == p1s.kept[-1] == (-127, 97, -87, 127)
+    assert p1s.tower == (5, 235)
     assert nest.bed_of((256, 256), P1S).tower == ()
 
 

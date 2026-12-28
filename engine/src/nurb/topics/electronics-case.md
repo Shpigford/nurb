@@ -1,4 +1,4 @@
-functions: room
+functions: room, left_out, servo_arm
 rules: plug_blocked
 covers: a case around boards: which way they look, room for plugs and cables, and the see-through look inside
 
@@ -12,10 +12,13 @@ covers: a case around boards: which way they look, room for plugs and cables, an
 
 They look at it before they read a word, and it will stand in their room for years.
 
-- **Show it where it stands.** Beside a plant, `*potted_plant(...)` and `*glass_of_water(...)`. Anywhere else the desk, the shelf, the door or the hand it is for, in a few plain shapes with a color, `obstacle(add_color(desk, "#c9b79c"), "Your desk")`. Name them as the person would: Assemble says "Stand your pot on your saucer". Everything touches something, and nothing floats.
+- **Show it where it stands.** Beside a plant, `*potted_plant(...)` and `*glass_of_water(...)`. Anywhere else the desk, the shelf, the door or the hand it is for, in a few plain shapes with a color, `obstacle(add_color(desk, "#c9b79c"), "Your desk")`. Name them as the person would: Assemble says "Stand your pot on your saucer". What they own is shown and never bought: `obstacle(add_color(bowl, "#b8c3cb"), "Your cat's bowl")`. Everything touches something, and nothing floats.
 - **Rounded, and in one or two colors of its own:** `extrude(RectangleRounded(w, d, 14), h)`, and `add_color(body, "#f2b632")` on each printed piece in its own file.
 - **A board with a screen looks out of a window in the front, at the person.** Never lay it flat on top of something. What the program shows when all is well is on the glass in the model too: two eyes, a big number, `add_color(board, "#ffffff", eyes)`.
-- **Every board has a seat,** posts or a ledge, and the case holds it when it closes. No loose boards on tape. A sensor that watches something looks out of a hole of its own.
+- **What holds it is part of the design:** the tape behind the box, the glue, each screw. `made(Pos(...) * Box(40, 20, 1), "bought", "Double-sided tape")` between the two it joins gives it a step and keeps it on the list. The name is of one piece, "AA battery", because nurb counts them. Something of the first list that really isn't needed after all: `left_out("Round magnets", "The box is heavy enough to stay where it is.")` in the assembly. nurb tells the person, and until then it counts as open.
+- **Every screw is one a small Phillips screwdriver turns,** and its name says so: `"M2.5 × 8 mm Phillips pan-head self-tapping screw"`, M2 to M3. A socket-head screw needs a hex key, and somebody stopped there because they had none. nurb names the tool of each step from the screws' names and puts it on the lists. One size of screw for the whole case is best.
+- **A screwdriver has to get to each screw as the box goes together:** its head on the side that is still open. nurb looks after every build and says `screw_shut` with what is in the way.
+- **Every board has a seat,** posts or a ledge, and the case holds it when it closes: posts with screws, slots for its edges, or pins and a lid that reaches down to within a millimeter of it. nurb measures how far each board can still move and says `board_loose` when nothing holds it. No loose boards on tape. A sensor that watches something looks out of a hole of its own.
 - One small thing that makes them smile, when it costs nothing: feet, an ear, a cheek beside the button.
 
 ### The look inside

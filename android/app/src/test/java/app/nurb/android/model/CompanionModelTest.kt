@@ -38,6 +38,37 @@ class CompanionModelTest {
         assertEquals("returned", box.messages.single().state)
         assertEquals(0, box.acknowledged("2".repeat(32)).length())
     }
+    @Test fun waitingMessagesGoInOrderAndOneThatCameBackStays() {
+        val box = Outbox().apply {
+            messages.add(pending("returned").apply { why = "Sign in to Claude on your computer." })
+            messages.add(pending().copy(id = "a", photos = listOf("p")))
+            messages.add(pending().copy(id = "b", files = listOf("f")))
+        }
+        val restored = Outbox(JSONObject(box.saved().toString()))
+        assertEquals("Sign in to Claude on your computer.", restored.messages.first().why)
+        assertEquals("a", restored.next()?.id)
+        assertEquals(setOf("p", "f"), restored.kept())
+        restored.next()?.state = "accepted"
+        assertEquals("b", restored.next()?.id)
+        restored.next()?.state = "accepted"
+        assertNull(restored.next())
+    }
+    @Test fun aMessageThatLeftWithoutAnAnswerGoesFirstAndKeepsItsId() {
+        val box = Outbox().apply { messages.add(pending("handing")); messages.add(pending().copy(id = "later")) }
+        val restored = Outbox(JSONObject(box.saved().toString()))
+        assertEquals("1".repeat(32), restored.next()?.id)
+        assertEquals("handing", restored.next()?.state)
+    }
+    @Test fun whatAnOlderVersionLeftUnsentWaitsForATap() {
+        val old = JSONObject().put("messages", JSONArray().put(pending().toJson()).put(pending("accepted").toJson()))
+        val box = Outbox(old)
+        assertEquals(listOf("returned", "accepted"), box.messages.map { it.state })
+        assertNotNull(box.messages.first().why); assertNull(box.next())
+    }
+    @Test fun aFailureShowsTheSentenceForAPerson() {
+        val failure = java.util.concurrent.CompletionException(java.io.IOException("There is no internet connection here.", java.net.UnknownHostException("getaddrinfo failed")))
+        assertEquals("There is no internet connection here.", NurbModel.errorText(failure))
+    }
     @Test fun anotherConversationCannotRemovePendingMessage() {
         val box = Outbox().apply { messages.add(pending("accepted")) }
         box.reconcile("9".repeat(32), json("rows" to JSONArray().put(json("id" to "1".repeat(32)))))
@@ -74,6 +105,13 @@ class CompanionModelTest {
         assertEquals("Needs a fix", part("fail", "mixed" to true).headline)
         assertEquals("Ready to print", part("pass", "mixed" to false).headline)
         assertEquals("Ready to print", part("pass").headline) // an older computer
+    }
+    @Test fun aPartWithoutAShapeSaysWhatItWaitsFor() {
+        fun part(state: String) = Part.from(json("id" to "a", "project" to json("id" to "b"), "state" to state))
+        assertTrue(part("unbuilt").waiting.contains("on your computer"))
+        assertTrue(part("failed").waiting.contains("did not build"))
+        assertEquals("The part appears here as it is made.", part("draft").waiting)
+        assertEquals("The part appears here as it is made.", null.waiting)
     }
     @Test fun draftsPrecedeRecentlyBuiltParts() {
         fun part(id: String, state: String, built: String) = json("id" to id, "name" to id, "project" to json("id" to id), "state" to state, "built_at" to built)

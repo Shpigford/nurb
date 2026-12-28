@@ -1,7 +1,12 @@
 """Putting code on a board, against a pretend one that makes it hard."""
 
 import errno
+import os
+import pathlib
 import shutil
+import subprocess
+import sys
+import time
 import types
 
 import pytest
@@ -47,6 +52,57 @@ def test_the_first_time_keeps_what_was_there_and_starts_the_new_code(tmp_path):
     while got := wire.read(0.02):
         events += ear.feed(got)
     assert [e["is"] for e in events] == ["started", "running", "values"]
+
+
+def test_a_clock_gets_the_time_with_the_code_and_nothing_else_does(tmp_path):
+    board = Board(fill(tmp_path / "d"))
+    go(board, tmp_path)
+    assert not (board.folder / board_copy.TIME).exists()
+    before = time.time()
+    go(board, tmp_path, {**CODE, "clock.py": b"x = 1"}, backup="second")
+    told = time.mktime(time.strptime((board.folder / board_copy.TIME).read_text().strip(), "%Y %m %d %H %M %S"))
+    assert before - 1 <= told - board_copy.STARTS_IN <= time.time() + 1
+
+
+READS_IT = """
+exec(open({runner!r}).read().split('globals()["try_"')[0])
+Module("microcontroller", nvm=bytearray(b"\\xff" * 64))
+cable[0x68] = Clock()
+import clock as piece
+piece.PLACE = {place!r}
+sleep({starts})
+print(*piece.now(), piece.weekday())
+sleep(100000)
+print(*piece.now(), piece.weekday())
+"""
+
+
+@pytest.mark.skipif(not hasattr(time, "tzset"), reason="Windows can't change the time zone of one process")
+@pytest.mark.parametrize("interpreter", ["python", "circuitpython"])
+@pytest.mark.parametrize("zone", ["America/Los_Angeles", "Asia/Kolkata", "Pacific/Auckland", "UTC"])
+@pytest.mark.parametrize("moment", [1798416000, 1830297590, 1835395195])  # a midnight, a turn of the year, and the day before a leap day
+def test_the_program_reads_the_time_that_nurb_wrote(tmp_path, monkeypatch, zone, moment, interpreter):
+    """One pretend clock for both: what the computer's says as nurb writes, and what the board's says once the program runs, and a day later."""
+    python = sys.executable if interpreter == "python" else os.environ.get("NURB_CIRCUITPYTHON")
+    if not python:
+        pytest.skip("NURB_CIRCUITPYTHON doesn't name CircuitPython's interpreter")
+    monkeypatch.setenv("TZ", zone)
+    time.tzset()
+    try:
+        board = Board(fill(tmp_path / "d"))
+        with monkeypatch.context() as at:
+            at.setattr(board_copy, "time", types.SimpleNamespace(**{**vars(time), "time": lambda: moment + 0.4}))
+            go(board, tmp_path, {**CODE, "clock.py": b"x = 1"})
+        wants = [time.localtime(moment + board_copy.STARTS_IN + later) for later in (0, 100000)]
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+    here = pathlib.Path(__file__).parent
+    script = tmp_path / "reads.py"
+    script.write_text(READS_IT.format(runner=str(here / "parts_on_a_board.py"), place=str(board.folder / board_copy.TIME), starts=0))
+    ran = subprocess.run([python, script, here.parent / "src" / "nurb" / "ready" / "clock", "clock", "raspberry_pi_pico"], capture_output=True, text=True, timeout=60)
+    read = [tuple(map(int, line.split())) for line in [line for line in ran.stdout.splitlines() if not line.startswith("nurb clock ")]]
+    assert read == [(*want[:6], want.tm_wday) for want in wants], ran.stderr
 
 
 def test_the_next_version_replaces_the_one_before(tmp_path):
@@ -308,6 +364,18 @@ def test_an_answer_counts_only_whole_in_order_and_for_what_was_asked(monkeypatch
         with pytest.raises(Trouble) as wrong:
             ask(bad)
         assert wrong.value.why == "busy"
+
+
+def test_a_copy_of_a_new_board_is_not_worth_a_word(tmp_path):
+    from nurb import board_copy
+
+    kept = tmp_path / "CLUE 1"
+    for name, text in (("code.py", 'print("Hello World!")\n'), ("settings.toml", "\n"), ("sd/placeholder.txt", "SD cards mounted at /sd will hide this file."), ("nurb_part.py", "")):
+        (kept / name).parent.mkdir(parents=True, exist_ok=True)
+        (kept / name).write_text(text)
+    assert not board_copy.worth_a_word(kept)
+    (kept / "settings.toml").write_text("CIRCUITPY_WIFI_SSID = 'home'")
+    assert board_copy.worth_a_word(kept)
 
 
 def test_the_numbers_that_differ_are_ones_a_page_can_read(tmp_path):

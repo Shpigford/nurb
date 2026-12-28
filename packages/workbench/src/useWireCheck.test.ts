@@ -81,9 +81,9 @@ it("traps nobody: without a board they go on after a while", async () => {
   board = "no_board"
   const { result } = open(FEEL)
   await wait(100)
-  expect(result.current).toMatchObject({ line: ["Plug it in.", ""], look: 0, skip: false })
+  expect(result.current).toMatchObject({ line: ["Plug it in.", ""], look: 0, stuck: false })
   await wait(21_000)
-  expect(result.current).toMatchObject({ line: ["Plug it in.", "The engine’s own words."], skip: true })
+  expect(result.current).toMatchObject({ line: ["Plug it in.", "The engine’s own words."], stuck: true })
   expect(asked).toEqual([])
 })
 
@@ -109,7 +109,7 @@ it("updates a new board right there, and asks it nothing before", async () => {
   expect(result.current).toMatchObject({ look: 1, done: false, here: false })
   expect(result.current!.line[0]).toContain("needs an update first")
   await wait(30_000)
-  expect(result.current!.skip).toBe(false)
+  expect(result.current!.stuck).toBe(false)
   expect(asked).toEqual([])
   await act(async () => result.current!.update!())
   await wait(100)

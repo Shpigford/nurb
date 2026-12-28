@@ -53,6 +53,7 @@ def test_what_the_page_answered():
     assert said(source, looked={(PAGE, QUOTE): "found"})[0] == []
     assert said(source, looked={(PAGE, QUOTE): "missing"})[0] == [("fail", "not_in_source")]
     assert said(source, looked={(PAGE, QUOTE): "closed"})[0] == [("warn", "source_closed")]
+    assert said(source * 3, looked={(PAGE, QUOTE): "closed"})[0] == [("warn", "source_closed")], "said once for each page"
 
 
 @pytest.mark.parametrize("quote, why", [("5 V", "too short"), ("x" * 500, "at most"), ("", "where its numbers"), (7, "where its numbers")])

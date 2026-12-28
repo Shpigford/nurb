@@ -9,9 +9,11 @@ These parts, wires and programs were tried together: the wiring has only the not
 
 **With a CLUE they own:** `known("clue")`, `"buckaroo"`, `"pump_3v"`, `"soil"` and `"charger"`. The list: Adafruit Bonsai Buckaroo 4534, its five screws are in the package; 3 V submersible pump, Adafruit 4546; soft tube, 6 mm inside, 50 cm; the soil sensor; micro USB data cable.
 
-**What it costs,** read in the shops on December 27, 2026, in US dollars without shipping. Say it as that, "about $24 in late December", and round it.
-- With a Pico about $24, from two shops. DFRobot: sensor 5.90, pump 2.90. Adafruit: motor driver 3.95, its cable 1.25, jumper wires 1.95 (product 1954), USB cable 2.95 (592), Pico H 5.00. The Pico H was sold out there, and PiShop.us had it. A Pico WH does the same.
-- For a CLUE about $18. Adafruit: Buckaroo 4.95, pump 2.95, USB cable 2.95, tube 1.50, which was sold out, and any soft tube with 6 mm inside will do. DFRobot: sensor 5.90. The CLUE itself was sold out.
+**What it costs** is under the list, and `show_things_needed` answers with it. Say that number and no other.
+
+**Where it is sold,** looked up on December 27, 2026:
+- With a Pico, two shops. DFRobot: sensor, pump. Adafruit: motor driver, its cable, jumper wires (product 1954), USB cable (592), Pico H. The Pico H was sold out there, and PiShop.us had it. A Pico WH does the same.
+- For a CLUE. Adafruit: Buckaroo, pump, USB cable, tube, which was sold out, and any soft tube with 6 mm inside will do. DFRobot: sensor. The CLUE itself was sold out.
 
 ### The program
 
@@ -61,7 +63,7 @@ def basil_waterer(pot_height=130.0, glass_height=80.0):
     wire((pump, "red"), (driver, "OUT+"), "red")
     wire((pump, "black"), (driver, "OUT-"), "black")
     plug(charger, pico, {"USB": "USB", "GND": "USB GND"})
-    runs(pico, "waterer", most={"pump": (2, 6)})
+    runs(pico, "waterer", most={"pump": (2, 6)}, says={"happy": "The soil is wet enough, so the pump rests.", "thirsty": "The plant would like a drink.", "drinking": "The plant is getting a drink.", "stopped for today": "It has had all the water it may get for today."})
     water(pump, holds=("glass", glass.ml), catches=("saucer", plant.saucer_ml))
     room(pico, "above", 30, "For the USB plug", wide=11)  # an opening right in front of its port, and no post beside it
     return [box, lid, pico, driver, soil, pump, tube, *plant, *glass]

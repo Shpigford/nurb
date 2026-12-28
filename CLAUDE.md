@@ -124,7 +124,7 @@ engine/src/nurb/cutters.json     what makers of cutting machines publish: mats, 
 engine/src/nurb/owned.py         the tools and sheet materials a person has, asked for once and handed to an agent only by ask_tools, and the one list of common tools and known models that the library, Settings and the chat card pick from; a build never reads it
 engine/src/nurb/electronics.py   the words for electronics, an import of their own (`from nurb.electronics import *`): what a bought thing's pins are and can take, and what is wired to what
 engine/src/nurb/known_parts.py   the bought parts nurb knows by name, `known("motion")`: numbers in their makers' words, pictures, true shapes and the one cable most of them share; each has a page in topics/parts and a tried program in ready/ under the same name
-engine/src/nurb/circuit.py       that record read, checked and told, outside the build and without the kernel; `circuit.on()` (NURB_ELECTRONICS=1) lists the topic and the tools for programs for agents until the screens are in
+engine/src/nurb/circuit.py       that record read, checked and told, outside the build and without the kernel
 engine/src/nurb/programs.py      the programs a project keeps for its boards: their names, a check of their text against the wires, and the wiring.py nurb writes; it never runs one, and `db.parts_of` never returns one
 engine/src/nurb/consent.py       the person's yes before somebody else's program goes on a board, by hash, for every file that runs; what loads a board uses only what `consent.bundle` hands out
 engine/src/nurb/part_face.py     what a bought part looks like from the front, drawn from a recipe of facts an agent writes (topics/part-faces.md), or a plain board with its names; never a maker's logo or artwork
@@ -136,11 +136,13 @@ engine/src/nurb/wiring_words.py  what a wire's step says, only in names that are
 engine/src/nurb/wiring_desk.py   the wired boards cut out of that picture, for the step that puts the code on
 engine/src/nurb/wiring_steps.py  the wires as steps of Assemble: the table before the case, cables through first, each wire checked on the real board where `board_bench` can, USB out before the next wire, water before the plug; also the picture for a wire that may be loose
 engine/src/nurb/wiring_case.py   the steps once the wires are in: the box shut round its boards, then each piece where it hangs, lies or stands at the pot and the glass, in the words somebody would use
+engine/src/nurb/seat.py          where a board goes in its box: the look into it with the empty spot marked, the same look with the board in its place, and what holds it, measured by how far it can still move
 engine/src/nurb/canvas.py        flat drawings as one PDF page that PDFium draws at any size
 engine/src/nurb/quotes.py        every number of a bought thing against the words its source quotes, and those words against the page
 engine/src/nurb/pages.py         opens those pages after a build: only links written or approved on this computer, only public https; page_text.py reads what came back in a process of its own
 engine/src/nurb/weeks.py         a pretend week for a board's program: what is on its pins, whose program may run, the cases in the background, and the sentence, which only says what happened
 engine/src/nurb/week_run.py      one such week, in a process of its own with nothing of nurb's in it: the pretend board, the soil and the power cuts. `sandbox.confine_alone` is its wall on a Mac
+engine/src/nurb/week_watch.py    the eye on that process's memory, in a process of its own, for a Mac whose system holds no limit itself; only this computer's own programs run there
 engine/src/nurb/motion.py        what moves and what it meets on the way: the positions checked, the marks, the size at each and the room it needs
 engine/src/nurb/inplace.py       print_in_place(), for the bodies of a part and for a whole assembly: the one object it prints as, and the checks for that print
 engine/src/nurb/orient.py        stand(), the diagonal print stance with its bed facet, and laid(), a part turned to the side its card names
@@ -176,7 +178,8 @@ engine/src/nurb/board_kept.py    where the copies of somebody's board go, which 
 engine/src/nurb/board_update.py  CircuitPython onto a board that has none or an old one, through its loader, with a copy of what was there; the maker's files by hash
 engine/src/nurb/board_link.py    the board on the desk: its state for the page, live values, and the one way code gets onto it, from `consent.bundle` alone
 engine/src/nurb/board_story.py   what a board told lately: the curve, the last things that happened, and the two that nurb writes in the chat
-engine/src/nurb/board_bench.py   testing one wire on the real board: nurb's own lines, a motor for a second at most, and what a reading means
+engine/src/nurb/own_words.py     a project's own sentences for what its board says, from runs(): what they may be, and their numbers filled in; shown as the project's words and never as nurb's
+engine/src/nurb/board_bench.py   testing one wire on the real board: nurb's own lines, a motor for a second at most, a servo held at its arm's angle while a person puts the arm on, and what a reading means
 engine/src/nurb/progress.py      what the engine is busy with, piece by piece, for a page that waits
 engine/src/nurb/built_parts.py   the parts an assembly places, kept on disk as built with their triangles and findings, so a cold engine starts warm
 engine/src/nurb/crew.py          the helper processes that make an assembly's missing parts side by side, and how little of the computer they take
@@ -185,6 +188,7 @@ engine/src/nurb/slicing.py       the handoff to an installed slicer, and the two
 engine/src/nurb/fine.py          the small pieces whose letters a finer nozzle draws cleanly, on a plate of their own with that nozzle's presets
 engine/src/nurb/toolpaths.py     a small picture of what a nozzle will really draw, from a slicer's own file, for the offer of a finer nozzle
 engine/src/nurb/nest.py          as many copies of one part as a bed holds: the outline, the bed's usable area, the search and its plates; and different flat pieces on as few sheets as it finds
+engine/src/nurb/tower.py         how big the tower gets that a slicer purges the last color into, off its own presets, so its place is off the bed before anything is laid out
 engine/src/nurb/nest_search.py   the nesting solver in a process of its own, because nothing else can stop it
 engine/src/nurb/opc.py           OrcaSlicer 2.5's packed vendor profiles, unpacked into scratch as the JSON tree slicing reads
 engine/src/nurb/share.py         a part as a public link on nurb.app (NURB_SHARE_HOST overrides it), and a shared link back into the library
@@ -264,7 +268,7 @@ A folder has one tab. On desktop each part has its own conversation, the pieces 
 
 The strip at the top of the stage (`ProjectStrip.tsx`) is the one place to move about inside a project, and the header holds only tabs. It starts with All parts, which never moves and lists everything. Then comes the way down to the open part, one step per assembly it is inside, and the parts beside it. What can be done to the open part is behind the ⋯ on its own tile. A part's saved sizes stand right after it, each with its own picture, and a click goes there; the part's own tile is its own sizes. They are what the code calls variants, and the person never sees that word. A part that is alone in its project has no strip, and its tab names it, unless it has saved sizes: then the strip holds only those. Assemble and the overview have none either.
 
-The print plate lays the parts out in rows on the project's bed, one 3MF per plate when they need more than one. Rows rather than a tighter packing, because the slicer's own arrange packs better and rows are what a person can predict. Copies of one part are the exception: a print plate of one part nests them by their real outline, and the slicer gets that file with its own arranging off. It is the Copies count in a part's Print view, which Fill with one part on the project's print plate opens too.
+The print plate lays the parts out in rows on the project's bed, one 3MF per plate when they need more than one. Rows rather than a tighter packing, because the slicer's own arrange packs better and rows are what a person can predict. A plate in several colors keeps a back corner free for the slicer's purge tower, in the preview (`builder.plates`), for copies (`nest.bed_of`) and in the file, where `slicing.write_project` has the slicer arrange around it and writes its place once for every plate; a plate in one color gives nothing away. Copies of one part are the exception: a print plate of one part nests them by their real outline, and the slicer gets that file with its own arranging off. It is the Copies count in a part's Print view, which Fill with one part on the project's print plate opens too.
 
 The overview's panel, Make this project (`MakeProject.tsx`), says what the whole project takes: a row for each tool, one shopping list and Export. Its numbers come from `useMade` (`made.ts`), which asks for one checked plan at a time, only for a design built as it is saved now, and keeps each until that design or the person's tools change. What isn't built, saved or checked is said and never counted, and neither the panel nor Export may start a build, because that would replace the sizes somebody is trying. The list goes by the designs and never by their pieces (`shopping.ts`), because an assembly's build already has all of them. Export (`MakeExport.tsx`) saves through the same functions as Make and Assemble, so a file has one way to be made. A project that is only printed keeps the export dialog it had.
 

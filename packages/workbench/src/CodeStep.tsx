@@ -7,6 +7,8 @@ import DeskPicture from "./DeskPicture"
 
 /** A copy that is over at once needs no bar. */
 const SHOW_BAR = 2000
+/** How long somebody looks for the cable before nurb says what to try. */
+const PATIENT = 15_000
 
 function Bar({ value }: { value: number }) {
   const [late, setLate] = useState(false)
@@ -53,9 +55,16 @@ function Question({ desk, name, tried }: { desk: Desk; name: string; /** A yes a
 
 /** The step that puts the code on the board, under its title. */
 export default function CodeStep({ desk, circuit, projectId, onShowFolder }: { desk: Desk | null; circuit: Circuit; projectId: string; onShowFolder?: (path: string) => void }) {
-  const board = desk?.board ?? null
+  // nurb looks for the board from the first wire on. Nobody was asked to plug it in before this step.
+  const [late, setLate] = useState(false)
+  useEffect(() => {
+    const timer = setTimeout(() => setLate(true), PATIENT)
+    return () => clearTimeout(timer)
+  }, [])
+  const seen = desk?.board ?? null
+  const board = seen && !late ? { ...seen, waited: false } : seen
   const name = board?.board ?? "board"
-  const { big, small, cable, progress, question } = codeScreen(board, desk?.putting)
+  const { big, small, cable, progress, question } = codeScreen(board, desk?.putting, circuit)
   const week = circuit.programs[0]?.week
   return (
     <div className="flex min-h-0 flex-1 flex-col items-center">
@@ -70,8 +79,10 @@ export default function CodeStep({ desk, circuit, projectId, onShowFolder }: { d
         </div>
         {progress !== undefined ? <Bar value={progress} /> : null}
         {desk?.copy && board?.state === "running" ? (
-          onShowFolder ? <Button className="mt-3" onClick={() => onShowFolder(desk.copy!)}>Show the code from before</Button>
-            : <p className="mt-2 max-w-[520px] text-center text-[13px] leading-[18px] break-words text-muted select-text">What was on it before is kept in {desk.copy}</p>
+          <div className="mt-2 flex flex-col items-center gap-2">
+            <p className="text-center text-[13px] leading-[18px] text-muted">nurb kept what was on it before.</p>
+            {onShowFolder ? <Button onClick={() => onShowFolder(desk.copy!)}>Show the code from before</Button> : null}
+          </div>
         ) : null}
         {question === "project" ? <ApproveBuild bare projectId={projectId} what="this project" onApproved={desk?.refresh} /> : question && desk ? <Question desk={desk} name={name} tried={week?.state === "waiting" && week.why === "yes"} /> : null}
       </div>

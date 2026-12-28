@@ -5,8 +5,10 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Button, TaskSteps } from "@nurb/ui";
 import EngineFile from "./EngineFile";
+import WrongMac from "./WrongMac";
 import { engineFailure, type EngineFailure } from "./engineFailure";
-import { setupErrorMessage, setupReportUrl } from "./setupReport";
+import { whenBackOnline } from "./backOnline";
+import { isOffline, setupErrorMessage, setupReportUrl } from "./setupReport";
 import { AIChoices, choiceName, FirstRunPanel } from "./ConnectAI";
 
 type ProvisionEvent =
@@ -50,6 +52,8 @@ export default function Setup({
   const [line, setLine] = useState("");
   const [error, setError] = useState<EngineFailure | null>(null);
   const started = useRef(false);
+  // The Intel nurb on an Apple chip, before anything is downloaded for it.
+  const [wrongMac, setWrongMac] = useState(false);
 
   const start = async (asked: boolean) => {
     setError(null);
@@ -100,12 +104,30 @@ export default function Setup({
   useEffect(() => {
     if (started.current) return;
     started.current = true;
-    start(repair);
+    void invoke<boolean>("wrong_mac")
+      .catch(() => false)
+      .then((wrong) => (wrong ? setWrongMac(true) : start(repair)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const offline = Boolean(error && isOffline(error.message));
+  useEffect(() => (offline ? whenBackOnline(() => void start(true)) : undefined), [offline]);
+
   // Before the first stage event the first row is the one in flight.
   const current = Math.max(0, STAGES.findIndex((s) => s.id === stage));
+
+  if (wrongMac) {
+    return (
+      <FirstRunPanel label="Setting up">
+        <WrongMac
+          onAnyway={() => {
+            setWrongMac(false);
+            void start(repair);
+          }}
+        />
+      </FirstRunPanel>
+    );
+  }
 
   if (error?.file) {
     return (

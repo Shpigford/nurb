@@ -100,8 +100,7 @@ def edit(conn, project, name, old, new):
     assert not out.is_error, out.content
 
 
-def test_what_ones_own_agent_makes_of_it_needs_no_other_yes(conn, opened, monkeypatch):
-    monkeypatch.setenv("NURB_ELECTRONICS", "1")
+def test_what_ones_own_agent_makes_of_it_needs_no_other_yes(conn, opened):
     db.approve_project(conn, opened)
     edit(conn, opened, "watering", "2.0", "3.0")
     assert ask(conn, opened) == "code", "there was no yes to build on"
@@ -122,8 +121,7 @@ def test_what_ones_own_agent_makes_of_it_needs_no_other_yes(conn, opened, monkey
     assert ask(conn, opened) == "keyboard", "that one is always said out loud"
 
 
-def test_a_file_of_theirs_that_nothing_ran_before_asks(conn, opened, monkeypatch):
-    monkeypatch.setenv("NURB_ELECTRONICS", "1")
+def test_a_file_of_theirs_that_nothing_ran_before_asks(conn, opened):
     db.approve_project(conn, opened)
     yes(conn, opened)
     edit(conn, opened, "watering", "PULSE", "import other\nPULSE")

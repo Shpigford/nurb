@@ -28,6 +28,7 @@ import {
 } from "three"
 import type { Material, Object3D, PerspectiveCamera, Plane, Raycaster } from "three"
 import { Frustum } from "three"
+import { seenFrom } from "./facing"
 import { LineMaterial } from "three/addons/lines/LineMaterial.js"
 import { LineSegments2 } from "three/addons/lines/LineSegments2.js"
 import { LineSegmentsGeometry } from "three/addons/lines/LineSegmentsGeometry.js"
@@ -176,6 +177,15 @@ export function keptClear(areas: [number, number, number, number][]): Group {
   return group
 }
 
+/** Where a slicer will stand the tower it purges into, [x0, y0, x1, y1, height] from the bed's middle: a block of the bed's own shade, because it is no part. */
+export function purgeTower([x0, y0, x1, y1, height]: PurgeTower): Mesh {
+  const tall = Math.max(height, 1)
+  const block = new Mesh(new BoxGeometry(x1 - x0, y1 - y0, tall), new MeshBasicMaterial({ color: stageColors().gridBorder, transparent: true, opacity: 0.45, depthWrite: false, toneMapped: false }))
+  block.position.set((x0 + x1) / 2, (y0 + y1) / 2, tall / 2)
+  return block
+}
+export type PurgeTower = [number, number, number, number, number]
+
 /** The purge line is one first-layer bead wide, the way a printer actually lays it. */
 export const PURGE_WIDTH = 1.2
 
@@ -201,9 +211,9 @@ const spanOf = (box: Box3) => {
 /** How much of the free stage a part fills when it is framed, across and up. */
 const FILL = [0.8, 0.64] as const
 
-const ISO = new Vector3(0.7, -0.75, 0.6) // v1's VIEWS.iso
+export const ISO = new Vector3(0.7, -0.75, 0.6) // v1's VIEWS.iso
 /** From the front, a little to the left and not far up: how somebody sits before a thing on a table. */
-const SEATED = new Vector3(-0.375, -0.927, 0.364)
+export const SEATED = new Vector3(-0.375, -0.927, 0.364)
 const SCENE_FILL = [0.84, 0.78] as const
 
 /** A scene fills the stage. Measured at its own points, because the boxes round a pot, a plant and a glass reach well past them. */
@@ -476,6 +486,28 @@ const lookOf = (mesh: Object3D) => mesh.userData.look as Look | undefined
 
 /** Whether the design gave what is only shown colors of its own, which makes the whole of it a scene to look at. */
 export const isScene = (group: Object3D) => group.children.some((mesh) => mesh.name === "context" && !!lookOf(mesh))
+
+/** The side to look at it from: this one, unless what is only shown around it hides it from there. */
+export function visibleFrom(group: Object3D, from: Vector3): Vector3 {
+  const shown = (group.children as Mesh[]).filter((mesh) => mesh.isMesh && mesh.visible && mesh.name !== "target")
+  const others = shown.filter((mesh) => mesh.name === "context" && !lookOf(mesh)?.clear)
+  if (!others.length || others.length === shown.length) return from
+  const corners = (meshes: Mesh[]) => {
+    const out: number[] = []
+    const at = new Vector3()
+    for (const mesh of meshes) {
+      mesh.updateWorldMatrix(true, false)
+      const { index, attributes } = mesh.geometry
+      const many = index ? index.count : attributes.position.count
+      for (let i = 0; i < many; i++) {
+        mesh.localToWorld(at.fromBufferAttribute(attributes.position, index ? index.getX(i) : i))
+        out.push(at.x, at.y, at.z)
+      }
+    }
+    return out
+  }
+  return new Vector3(...seenFrom(corners(shown.filter((mesh) => mesh.name !== "context" && !lookOf(mesh)?.clear)), corners(others), [from.x, from.y, from.z]))
+}
 
 const CONTEXT_OPACITY = 0.9
 const CLEAR_OPACITY = 0.4

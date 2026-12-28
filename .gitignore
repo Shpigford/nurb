@@ -61,3 +61,6 @@ android/signing.properties
 /study/*.tar.gz
 /study/snapshots/
 /study/print-preference/
+
+# A scratch library that a script made with a placeholder still in its path, like @LIBRARIES@ or @SCRATCH@.
+@[A-Z]*@/

@@ -441,3 +441,37 @@ def test_the_same_fault_at_several_things_is_one_line():
     assert len([f for f in circuit.check(record)["findings"] if f["severity"] == "fail"]) == 2
     [line] = [f["message"] for f in circuit.problems(record)]
     assert line == "3V on the CLUE gives 250 mA at most, and 405 mA is asked of it. The same goes for the Bonsai Buckaroo."
+
+
+def shed(strip, box, feeds="box"):
+    """A strip of lights on a box of batteries, or on a board's own 3.3 V."""
+    here = [("made up", "printed on it")]
+    kinds = {"box": component("Battery box for 8 AA", pins={"red": supply(12.0, **box), "black": ground()}, sources=here),
+             "strip": component("LED strip", pins={"red": need(12.0 if feeds == "box" else 3.3, **strip), "black": back()}, always=True, sources=here)}
+    if feeds == "board":
+        kinds["box"] = component("Raspberry Pi Pico H", pins={"red": supply(3.3, **box), "black": ground()}, runs="raspberry_pi_pico", sources=here)
+    return circuit.told(table(kinds, ["box.red > strip.red", "strip.black > box.black"]))
+
+
+def test_what_no_maker_publishes_is_checked_before_buying_and_stops_nobody():
+    from nurb import next_steps
+
+    said = shed({}, {})
+    assert {f["rule"] for f in said["findings"]} <= {"current_unknown", "no_quote"} and all(f.get("fact") for f in said["findings"])
+    assert said["check_first"].startswith("Before you buy the battery box for 8 AA and the LED strip, look on the package")
+    way = next_steps._on_the_way({"name": "shed", "title": "Shed"}, next_steps.journey(said, False), False)
+    assert [step["id"] for step in way] == ["get_parts", "print_file", "assemble"]
+    brief = circuit.brief(said)
+    assert "not_ready" not in brief and "First look for another part" in brief["about_that"] and said["check_first"] in brief["about_that"]
+
+
+@pytest.mark.parametrize("wrong", [
+    lambda: shed({"takes": 2000}, {"gives": 1000}),               # more than the box gives
+    lambda: shed({}, {"gives": 300}, feeds="board"),              # unknown, on a board's own pin: that can break it
+])
+def test_a_real_danger_still_stops(wrong):
+    from nurb import next_steps
+
+    said = wrong()
+    assert next_steps._on_the_way({"name": "shed", "title": "Shed"}, next_steps.journey(said, False), False)[0]["id"] == "fix"
+    assert circuit.brief(said)["not_ready"]

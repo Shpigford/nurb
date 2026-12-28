@@ -1,4 +1,4 @@
-place: 19
+place: 21
 covers: a small motor for a wheel or a propeller
 
 ## A small motor

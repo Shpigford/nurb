@@ -34,6 +34,9 @@ const PYTHON_VERSION: &str = "3.13";
 // binary can stall for seconds while macOS assesses it (Gatekeeper/XProtect).
 // A healthy check returns as soon as the process exits; only a hung one waits.
 const HEALTH_TIMEOUT: Duration = Duration::from_secs(30);
+/// macOS translates a whole Intel program before its first start on an Apple chip. Codex is 307 MB and
+/// took 35 s on a slow one, and every Try again installs it anew, so it is translated from the start again.
+const TRANSLATED_TIMEOUT: Duration = Duration::from_secs(300);
 const NPM_CI_ARGS: &[&str] = &["ci", "--include=optional", "--no-fund", "--no-audit"];
 // Import `nurb` before `build123d` so its Windows font guard runs before
 // build123d 0.11.1 scans the system font folders at import time.
@@ -306,7 +309,8 @@ fn chat_runtime_check(paths: &Paths) -> Result<(), String> {
         command
     };
     codex.arg("--version");
-    probe_output(codex, paths.data(), HEALTH_TIMEOUT)
+    let patience = if crate::translated() { TRANSLATED_TIMEOUT } else { HEALTH_TIMEOUT };
+    probe_output(codex, paths.data(), patience)
         .map_err(|why| format!("the Codex CLI check failed: {why}"))?;
     Ok(())
 }
@@ -568,6 +572,31 @@ pub async fn provision_status(app: tauri::AppHandle) -> Result<bool, String> {
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// Whether somebody is about to set up the Intel nurb on a Mac with an Apple chip. One that was
+/// set up before goes on, because its next update brings the right build.
+#[tauri::command]
+pub fn wrong_mac(launcher: tauri::State<Launcher>) -> bool {
+    crate::translated() && launcher.paths().is_some_and(|paths| never_set_up(&read_stamp(paths)))
+}
+
+/// Whether GitHub can be reached, where most of what setup downloads comes from. The page's rules
+/// don't let it ask any site itself.
+#[tauri::command]
+pub async fn online() -> bool {
+    tauri::async_runtime::spawn_blocking(|| {
+        use std::net::{TcpStream, ToSocketAddrs};
+        let mut found = ("github.com", 443).to_socket_addrs().into_iter().flatten();
+        found.any(|address| TcpStream::connect_timeout(&address, Duration::from_secs(4)).is_ok())
+    })
+    .await
+    .unwrap_or(false)
+}
+
+/// The chat runtime is the last thing setup installs, so without it nobody has used this nurb yet.
+fn never_set_up(stamp: &Stamp) -> bool {
+    stamp.node.is_empty()
 }
 
 /// Asked after the serve fails to start, so a venv damaged since install goes
@@ -1298,6 +1327,13 @@ mod tests {
         assert!(!other_chip([0xca, 0xfe, 0xba, 0xbe, 0, 0, 0, 2], "aarch64"));
         assert!(!other_chip(*b"#!/bin/s", "aarch64"));
         assert!(!for_other_mac(std::path::Path::new("/no/such/program")));
+    }
+
+    #[test]
+    fn only_a_nurb_nobody_finished_setting_up_is_a_new_one() {
+        let parts = Stamp { lock: "a".into(), wheel: "b".into(), ..Stamp::default() };
+        assert!(super::never_set_up(&Stamp::default()) && super::never_set_up(&parts));
+        assert!(!super::never_set_up(&Stamp { node: "v24.0.0".into(), ..parts }));
     }
 
     /// The Intel nurb on an Apple chip has brought the right one. What it installed would still

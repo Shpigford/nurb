@@ -13,11 +13,11 @@ import math
 import re
 from dataclasses import dataclass
 
-from . import circuit, color, making, part_face, quotes
+from . import circuit, color, making, own_words, part_face, quotes
 from .assembly import _recorder
 from .scenery import glass_of_water, potted_plant
 
-__all__ = ["component", "supply", "need", "ground", "io", "out", "back", "switch", "pad", "select", "device", "wire", "plug", "runs", "water", "room", "potted_plant", "glass_of_water", "known", "chain", "true_shape"]
+__all__ = ["component", "supply", "need", "ground", "io", "out", "back", "switch", "pad", "select", "device", "wire", "plug", "runs", "water", "room", "left_out", "servo_arm", "potted_plant", "glass_of_water", "known", "chain", "true_shape"]
 
 SAFE = "nurb doesn't help with mains wiring or anything over 30 V. Use a finished power supply or USB charger that gives a low voltage, and describe only that side"
 LOOSE = re.compile(r"\b(18650|21700|26650|16340)\b|\b(loose|bare|single|raw)\b.*\b(li-?ion|li-?po|lithium)\b|\blithium(-ion)? cells?\b", re.I)
@@ -228,7 +228,7 @@ class Said:
     """What an assembly said about its electronics, while it runs."""
 
     def __init__(self):
-        self.devices, self.joins, self.programs, self.most, self.waters, self.rooms = {}, [], {}, {}, [], []
+        self.devices, self.joins, self.programs, self.most, self.words, self.waters, self.rooms, self.left_out, self.arms = {}, [], {}, {}, {}, [], [], [], {}
         self.nests = 0  # smaller assemblies with electronics of their own that use() placed
 
 
@@ -265,16 +265,17 @@ def known(name, **size):
     return known_parts.known(name, **size)
 
 
-def chain(*boards):
+def chain(*boards, far=()):
     """Everything with the small 4-pin plug on one line, a cable from each to the next: chain(pico, air, screen).
 
     boards: what device() returned, in the order they lie in the case. The board with the program first: a CLUE, a Pico, which
         takes the cable that ends in four single sockets, or a Pico and the screw board it sits in: chain(pico, screws, air).
+    far: a list of those whose cable has to be 500 mm and not 300, like a sensor in a freezer: chain(pico, button, air, far=[air])
     The program finds the line by itself, and so do the ready pieces in it.
     """
     from . import known_parts
 
-    return known_parts.chain(*boards)
+    return known_parts.chain(*boards, far=far)
 
 
 def true_shape(kind):
@@ -357,6 +358,45 @@ def room(board, side, needs, why, *, at=None, wide=12.0):
     said.rooms.append({"device": called, "side": side, "needs": needs, "why": " ".join(why.split()), "wide": wide, **({"at": numbers[2:]} if at is not None else {})})
 
 
+def left_out(name, why):
+    """Something of the list the person saw first that the design doesn't need after all. nurb tells them, with the reason.
+
+    name: what it is called on that list: "Round magnets, 10 x 3 mm".
+    why: the reason, in a sentence for them: "The box is heavy enough to stay where it is."
+    Only for what really isn't needed. What holds, joins or feeds something belongs in the design.
+    """
+    _, said = _said("left_out()")
+    if not all(isinstance(words, str) and words.strip() for words in (name, why)):
+        raise ValueError('left_out() needs the name and a reason for the person, like left_out("Round magnets", "The box is heavy enough to stay where it is.")')
+    said.left_out.append({"name": " ".join(name.split())[:60], "why": " ".join(why.split())[:200]})
+
+
+def servo_arm(servo, piece, at, to, arm="two sides", over=False):
+    """What a servo turns, and where it stands as it is drawn. Assemble makes the steps out of it: the servo turned to `at`
+    first, then the arm from its bag, the piece, and the smallest screw.
+
+    servo: what device() returned, with its `front`, and `top` the way its shaft points.
+    piece: the printed piece it turns, as you return it.
+    at: the angle the program gives servo.turn() for the piece as it is drawn, 0 to 180.
+    to: the angle at the other end of its way.
+    arm: which one of the bag: "two sides", "one side" or "cross". Its groove in the piece is 5.6 mm wide and 34 mm long for "two sides".
+    over: True when the arm lies on the far side of the piece and holds it down, False when it is between servo and piece.
+    """
+    from .wiring_arm import ARMS
+
+    rec, said = _said("servo_arm()")
+    if rec.missing is not None:
+        return
+    called = getattr(servo, "_nurb_called", None)
+    if "front" not in said.devices.get(called, {}):
+        raise ValueError('servo_arm() needs what device() returned for the servo, with the way it looks and the way its shaft points: front="-Y", top="+Z"')
+    if not all(type(v) in (int, float) and 0 <= v <= 180 for v in (at, to)) or at == to:
+        raise ValueError("servo_arm(): at and to are two different angles from 0 to 180, the ones the program gives servo.turn()")
+    if arm not in ARMS:
+        raise ValueError(f"servo_arm(): arm is one of {', '.join(ARMS)}, not {arm!r}")
+    said.arms[called] = {"at": at, "to": to, "kind": arm, **({"over": True} if over else {})}, piece
+
+
 def _end(said, end):
     """((nest or None, called), pin) of one end of a wire."""
     if not isinstance(end, (tuple, list)) or len(end) != 2 or not isinstance(end[1], str):
@@ -370,9 +410,16 @@ def _end(said, end):
             raise ValueError(f"{piece.label} has no device called {called!r}. Name one of {', '.join(devices)} and its pin, like \"{next(iter(devices))}.{next(iter(devices[next(iter(devices))]['pins']))}\"")
     if called not in devices:
         raise ValueError(f"{getattr(piece, 'label', '') or 'this piece'!r} has no pins. A wire goes to what device() returned")
+    pin = devices[called].get("once", {}).get(pin, pin)
     if pin not in devices[called]["pins"]:
         raise ValueError(f"{devices[called]['name']} has no pin {pin!r}. It has {', '.join(devices[called]['pins'])}")
     return (nest, called), pin
+
+
+def _once(piece, pin):
+    """What a pin is called now that had this name in an older nurb, or None."""
+    _, said = _said("wire()")
+    return said.devices.get(getattr(piece, "_nurb_called", None), {}).get("once", {}).get(pin)
 
 
 def _join(who, kind, pairs, through, **more):
@@ -387,6 +434,8 @@ def _join(who, kind, pairs, through, **more):
         if len(named) < len(more["signals"]):
             raise ValueError(f"{who}: two things in this smaller assembly have a pin of the same name. Write one plug() for each")
         more["signals"] = named
+    if more.get("signals"):
+        more["signals"] = {_end(said, (pairs[0][0][0], p))[1]: name for p, name in more["signals"].items()} if getattr(pairs[0][0][0], "_nurb_nest", None) is None else more["signals"]
     said.joins.append(({"kind": kind, **{k: v for k, v in more.items() if v is not None}}, [(_end(said, a), _end(said, b)) for a, b in pairs], through))
 
 
@@ -401,6 +450,8 @@ def wire(a, b, color, signal=None, how=None, through=None):
     """
     if not isinstance(color, str) or not color.strip():
         raise ValueError('wire() needs the color of the wire, like "red"')
+    # A wire that belongs to the part has the color it has there, whatever an older nurb called it.
+    color = next((new for piece, pin in (a, b) if isinstance(pin, str) and (new := _once(piece, pin)) and pin == color.strip()), color)
     _join("wire()", "wire", [(a, b)], through, color=color.strip(), signal=None if signal is None else _word(signal, "signal"), how=how)
 
 
@@ -417,11 +468,15 @@ def plug(a, b, pins, how=None, through=None, signals=None):
     _join("plug()", "plug", [((a, x), (b, y)) for x, y in pins.items()], through, how=how, signals={p: _word(name, "a signal") for p, name in signals.items()} if signals else None)
 
 
-def runs(board, program, most=None):
+def runs(board, program, most=None, says=None, numbers=None, tries=None):
     """Say which program of the project runs on this board, by its name.
 
     most: how long what it switches may run: {"pump": (3, 7)} is 3 seconds at a time and 7 times in any 24 hours. nurb holds the
         program to it in a pretend week.
+    says: a sentence for people for each state the program prints, like {"guarding": "The fox is watching the cookies."}.
+        A number in it is one of the program's line: "It heard {barks} barks."
+    numbers: what a number in that line is called, and its unit: {"temp_c": ("Freezer", "°C")}.
+    tries: how somebody sees it work: ("Walk past in the dark.", "It glows.", "glowing").
     """
     rec, said = _said("runs()")
     if rec.missing is not None:
@@ -438,6 +493,11 @@ def runs(board, program, most=None):
         if lost := [motor for motor in most if motor not in said.devices]:
             raise ValueError(f"runs(): most names {lost[0]!r}, and no device() is called that")
         said.most[called] = {motor: list(two) for motor, two in most.items()}
+    if says is not None or numbers is not None or tries is not None:
+        try:
+            said.words[called] = own_words.kept(says or {}, numbers or {}, tries)
+        except ValueError as why:
+            raise ValueError(f"runs(): {why}") from None
 
 
 def water(pump, holds, catches):
@@ -471,7 +531,7 @@ def settled(rec, returned, at):
             if called in pieces:
                 raise ValueError(f"{called!r} is returned twice. Call device() once for each, with a name of its own")
             pieces[called] = str(at[id(solid)])
-    devices, joins, programs, prefix, most, waters, rooms = {}, [], {}, {}, dict(said.most), [], []
+    devices, joins, programs, prefix, most, words, waters, rooms, left = {}, [], {}, {}, dict(said.most), dict(said.words), [], [], []
 
     def add(called, record):
         if called in devices:
@@ -492,6 +552,7 @@ def settled(rec, returned, at):
             turned = {k: [round(v, 6) for v in (solid.location * _at(record[k])).position - solid.location.position] for k in ("front", "top") if k in record}
             add(before + called, {
                 **record, **turned, **({"piece": f"{place}.{record['piece']}"} if "piece" in record else {}),
+                **({"arm": {**record["arm"], "piece": f"{place}.{record['arm']['piece']}"}} if "arm" in record else {}),
                 "inside": f"{where} {record['inside']}" if "inside" in record else where.replace("_", " "), "own_name": record.get("own_name", called),
             })
         for join in inner["joins"]:
@@ -504,13 +565,20 @@ def settled(rec, returned, at):
             })
         programs.update({before + called: program for called, program in inner["programs"].items()})
         most.update({before + board: {before + motor: two for motor, two in row.items()} for board, row in inner.get("most", {}).items()})
+        words.update({before + board: row for board, row in inner.get("words", {}).items()})
         waters += [{**row, "pump": before + row["pump"]} for row in inner.get("water", ())]
         rooms += [{**one, "device": before + one["device"]} for one in inner.get("rooms", ())]
+        left += inner.get("left_out", ())
     for called, record in said.devices.items():
         if "piece" in record:
             if called not in pieces:
                 raise ValueError(f"device {called!r} was not returned. Return what device() gave, after any Pos() and Rot()")
             record = {**record, "piece": pieces[called]}
+        if called in said.arms:
+            arm, on = said.arms[called]
+            if id(on) not in at:
+                raise ValueError(f"{getattr(on, 'label', '') or 'the piece'!r} in servo_arm() is not one of the pieces returned. Call it last, with the piece exactly as you return it")
+            record = {**record, "arm": {**arm, "piece": str(at[id(on)])}}
         add(called, record)
     for join, pairs, through in said.joins:
         for (nest, _), _ in [end for pair in pairs for end in pair]:
@@ -528,7 +596,8 @@ def settled(rec, returned, at):
         raise ValueError(f"nurb checks up to {circuit.MOST_DEVICES} devices and {circuit.MOST_JOINS} wires in one design")
     waters += said.waters
     rooms += said.rooms
-    return {"devices": devices, "joins": joins, "programs": programs, **({"most": most} if most else {}), **({"water": waters} if waters else {}), **({"rooms": rooms} if rooms else {})}
+    left += said.left_out
+    return {"devices": devices, "joins": joins, "programs": programs, **({"most": most} if most else {}), **({"words": words} if words else {}), **({"water": waters} if waters else {}), **({"rooms": rooms} if rooms else {}), **({"left_out": left} if left else {})}
 
 
 def _at(point):
