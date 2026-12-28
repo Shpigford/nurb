@@ -57,6 +57,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import app.nurb.android.model.*
 import app.nurb.android.viewer.PartViewer
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.withContext
@@ -134,11 +135,16 @@ private fun Stage(model: NurbModel, part: Part?, onViewer: (PartViewer) -> Unit)
         lifecycle.addObserver(watch)
         onDispose { lifecycle.removeObserver(watch); viewer?.onPause() }
     }
-    LaunchedEffect(viewer, blob, attempt) {
+    var shown by remember(viewer) { mutableStateOf<String?>(null) }
+    // Asked again when the computer connects, for a part opened before that.
+    LaunchedEffect(viewer, blob, attempt, model.ready) {
         val target = viewer ?: return@LaunchedEffect
         if (blob == null) { note = "The part appears here as it is made."; return@LaunchedEffect }
+        if (shown == blob) return@LaunchedEffect
         note = "Opening the part…"
-        note = runCatching { val bytes = model.loadBlob(blob).await(); withContext(Dispatchers.Default) { target.load(bytes) }; null }.getOrElse { NurbModel.errorText(it) + " Tap to try again." }
+        note = try { val bytes = model.loadBlob(blob).await(); withContext(Dispatchers.Default) { target.load(bytes) }; shown = blob; null }
+            catch (stopped: CancellationException) { throw stopped }
+            catch (failure: Throwable) { NurbModel.errorText(failure) + " Tap to try again." }
     }
     val rough = sketch
     BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().padding(start = 16.dp, end = 16.dp, top = 64.dp, bottom = 32.dp)) {
